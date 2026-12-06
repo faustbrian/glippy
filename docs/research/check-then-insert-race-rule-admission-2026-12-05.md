@@ -40,12 +40,32 @@ no `ON CONFLICT` clause; its table is the scanner's write target. Names
 compare as the scanner normalizes them, so a quoted `"Bookings"` is not
 `bookings`, and an unqualified name matches any schema.
 
-The insert is conditional on the lookup when it sits in the body of an
-`if` whose condition mentions `ErrNoRows`, or after an `if` in the same
-block that returns when the error is not `ErrNoRows`. A function is
-skipped when it mentions `pgx.Serializable` or `sql.LevelSerializable`,
-or when one of its queries calls a `pg_advisory` function, names the
-`SERIALIZABLE` isolation level or runs `LOCK TABLE`.
+The lookup's error is the variable that receives its `Scan` result,
+either in `err := q.QueryRow(...).Scan(...)` or through a row variable
+scanned later, as in `row := q.QueryRow(...)` and `err := row.Scan(...)`.
+The insert is conditional on that lookup when it sits in the body of an
+`if` whose condition proves the same variable is `ErrNoRows`, through
+`errors.Is(err, pgx.ErrNoRows)`, `err == sql.ErrNoRows` or one operand
+of an `&&`, or after an `if` in the same block that returns whenever
+that variable is not `ErrNoRows`, through `!errors.Is(...)`,
+`err != ErrNoRows` or one operand of an `||`. A condition that only
+mentions `ErrNoRows`, such as `!errors.Is(err, pgx.ErrNoRows)` guarding
+the insert itself, does not count, and the variable must not be assigned
+between the lookup and the guard. A lookup of the same table whose error
+is discarded or is not the one tested does not count.
+
+A function is skipped when it mentions `pgx.Serializable` or
+`sql.LevelSerializable`, or when one of its queries calls a
+`pg_advisory` or `pg_try_advisory` function, names the `SERIALIZABLE`
+isolation level or starts a statement with `LOCK`, with or without
+`TABLE`. A `SELECT ... FOR UPDATE` or `FOR SHARE` on another table, such
+as the parent account row, also serializes the insert and suppresses
+it. The same lock on the looked-up table does not, because a missing row
+takes no lock, so that shape still reports.
+
+Existence checks written as `SELECT EXISTS (...)` or `SELECT count(*)`
+are out of scope: they return a row either way, so no `ErrNoRows` guard
+follows them, and the rule does not read their result.
 
 ## Fixture
 
@@ -53,7 +73,9 @@ or when one of its queries calls a `pg_advisory` function, names the
 module. Positives cover a pgx lookup and insert through sqlc-style
 constants, a `database/sql` lookup with a schema-qualified table and a
 trailing comment, an inverted guard that returns unless the error is
-`ErrNoRows`, and lookups whose text has a quoted identifier, a block
+`ErrNoRows`, a lookup scanned through a row variable with an `&&`
+guard, an `||` return guard, a `FOR UPDATE` on the looked-up table
+itself, and lookups whose text has a quoted identifier, a block
 comment and escaped quotes, a `WITH ... INSERT`, an `INSERT ... SELECT`,
 and an `ON CONFLICT` that appears only in a trailing comment. Near misses cover `ON CONFLICT`, an insert
 into another table, an advisory lock, a serializable isolation level,
@@ -61,13 +83,21 @@ an unconditional insert, an insert before the lookup, dynamic SQL, an
 insert inside a function literal, an insert only on the found path,
 `ON CONFLICT` inside a string literal, an insert in another schema, an
 `UPDATE` in the guard, an insert made by a helper, an insert into a
-quoted `"Bookings"`, a lookup from a subquery, and an empty query.
+quoted `"Bookings"`, a lookup from a subquery, an empty query, a
+negated `!errors.Is` or `!=` condition guarding the insert, a
+`count(*)` lookup of the inserted table followed by a guard on another
+lookup's error, an error reassigned by another lookup before the guard,
+an earlier lookup of the same table whose error is discarded, a
+`pg_try_advisory` lock, a `LOCK` statement without `TABLE`, and a
+`FOR UPDATE` lock on a parent table.
 
 ## False-Positive Boundary
 
 A function whose caller already runs it in a serializable transaction or
 under a lock reports, because the rule only sees the function's own
-body. A suppression or `ON CONFLICT` resolves it. Inserts made by
+body. This includes a function literal passed to `pgx.BeginTxFunc`
+with a serializable `TxOptions`: the options sit in the enclosing call,
+outside the literal's body, so the literal reports. A suppression or `ON CONFLICT` resolves it. Inserts made by
 helpers, guards written as `switch` cases, and checks for an empty scan
 are false negatives.
 

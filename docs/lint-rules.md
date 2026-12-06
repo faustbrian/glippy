@@ -1625,10 +1625,12 @@ detects inserts that run only after a lookup on the same table found no row
 Looking for a row and inserting it when the lookup returns pgx.ErrNoRows or sql.ErrNoRows is a race:
 two concurrent requests, or a redelivered message, both see no row and both insert. The result is a
 duplicate booking or charge, or a unique-violation error the caller does not expect. This rule
-reports an INSERT INTO a table, without ON CONFLICT, that runs inside an if statement testing
-ErrNoRows after a SELECT from the same table in the same function. Constant SQL text is read;
-functions that take an advisory lock, lock the table, or run a serializable transaction are skipped.
-Use INSERT ... ON CONFLICT, or serialize the check and the insert.
+reports an INSERT INTO a table, without ON CONFLICT, that runs only when the error of an earlier
+SELECT from the same table in the same function is ErrNoRows: inside an if statement whose condition
+proves that error is ErrNoRows, or after an if statement that returns whenever it is not. Constant
+SQL text is read; functions that take an advisory lock, lock a table, lock a row of another table
+with FOR UPDATE or FOR SHARE, or run a serializable transaction are skipped. Use INSERT ... ON
+CONFLICT, or serialize the check and the insert.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -1655,13 +1657,18 @@ None.
 - Query text is read through querySources and internal/sqlscan, only from constant query arguments
   of pgx, database/sql and wrapper calls, including named constants such as sqlc-generated queries;
   queries built at run time are not checked.
-- The insert must sit in the body of an if statement whose condition mentions pgx.ErrNoRows or
-  sql.ErrNoRows, or after an if statement in the same block that returns when the error is not
-  ErrNoRows; switch cases, empty scans, inserts made by a helper and checks in another function are
-  not followed.
-- A function is skipped when it mentions pgx.Serializable or sql.LevelSerializable, or runs a query
-  that calls a pg_advisory function, names the SERIALIZABLE isolation level or runs LOCK TABLE; a
-  lock or isolation level set by a caller is not seen, so such functions report.
+- The insert must sit in the body of an if statement whose condition proves, through errors.Is, ==
+  or an && operand, that the lookup's Scan error is pgx.ErrNoRows or sql.ErrNoRows, or after an if
+  statement in the same block that returns whenever that error is not ErrNoRows; the error must not
+  be reassigned in between. Switch cases, empty scans, inserts made by a helper and checks in
+  another function are not followed.
+- SELECT EXISTS and SELECT count(*) existence checks are out of scope, because they return a row
+  either way.
+- A function is skipped when it mentions pgx.Serializable or sql.LevelSerializable, runs a query
+  that calls a pg_advisory or pg_try_advisory function, names the SERIALIZABLE isolation level or
+  starts a statement with LOCK, or locks a row of another table with FOR UPDATE or FOR SHARE; a lock
+  or isolation level set by a caller, including TxOptions passed to pgx.BeginTxFunc around a
+  function literal, is not seen, so such functions report.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Let the database resolve the race

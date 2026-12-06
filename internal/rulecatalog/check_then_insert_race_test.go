@@ -242,6 +242,148 @@ func insertWith(ctx context.Context, tx pgx.Tx, key string) error {
 	return err
 }
 
+func negated(ctx context.Context, tx pgx.Tx, db *sql.DB, key string) error {
+	var id int
+	err := tx.QueryRow(ctx, findBooking, key).Scan(&id)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		if err != nil { return err }
+		_, err = tx.Exec(ctx, insertBooking, key)
+	}
+	err = db.QueryRowContext(ctx, findBooking, key).Scan(&id)
+	if err != sql.ErrNoRows {
+		_, err = db.ExecContext(ctx, insertBooking, key)
+	}
+	return err
+}
+
+func otherLookup(ctx context.Context, tx pgx.Tx, user int) error {
+	var n, x int
+	_ = tx.QueryRow(ctx, "SELECT count(*) FROM bookings").Scan(&n)
+	err := tx.QueryRow(ctx, "SELECT id FROM users WHERE id = $1", user).Scan(&x)
+	if errors.Is(err, pgx.ErrNoRows) {
+		_, err = tx.Exec(ctx, "INSERT INTO bookings (user_id) VALUES ($1)", user)
+	}
+	return err
+}
+
+func reassignedError(ctx context.Context, tx pgx.Tx, key string) error {
+	var id int
+	err := tx.QueryRow(ctx, findBooking, key).Scan(&id)
+	err = tx.QueryRow(ctx, "SELECT id FROM users WHERE key = $1", key).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		_, err = tx.Exec(ctx, insertBooking, key)
+	}
+	return err
+}
+
+func rowThenScan(ctx context.Context, tx pgx.Tx, key string, ready bool) error {
+	var id int
+	row := tx.QueryRow(ctx, findBooking, key)
+	attempts := 1
+	scanErr := row.Scan(&id)
+	_ = attempts
+	if errors.Is(scanErr, pgx.ErrNoRows) && ready {
+		_, err := tx.Exec(ctx, "INSERT INTO bookings (key, ready) VALUES ($1, true)", key)
+		return err
+	}
+	return scanErr
+}
+
+func disjunctGuard(ctx context.Context, tx pgx.Tx, key string, skip bool) error {
+	var id int
+	guardErr := tx.QueryRow(ctx, findBooking, key).Scan(&id)
+	if skip || pgx.ErrNoRows != guardErr {
+		return guardErr
+	}
+	_, err := tx.Exec(ctx, "INSERT INTO bookings (key, skip) VALUES ($1, false)", key)
+	return err
+}
+
+func conjunctFirst(ctx context.Context, tx pgx.Tx, key string, ready bool) error {
+	var id int
+	readyErr := tx.QueryRow(ctx, findBooking, key).Scan(&id)
+	if ready && errors.Is(readyErr, pgx.ErrNoRows) {
+		_, readyErr = tx.Exec(ctx, "INSERT INTO bookings (key, first) VALUES ($1, true)", key)
+	}
+	return readyErr
+}
+
+func disjunctFirst(ctx context.Context, tx pgx.Tx, key string, skip bool) error {
+	var id int
+	firstErr := tx.QueryRow(ctx, findBooking, key).Scan(&id)
+	if firstErr != pgx.ErrNoRows || skip {
+		return firstErr
+	}
+	_, err := tx.Exec(ctx, "INSERT INTO bookings (key, skip) VALUES ($1, true)", key)
+	return err
+}
+
+func tryLocked(ctx context.Context, tx pgx.Tx, key string) error {
+	_, _ = tx.Exec(ctx, "SELECT pg_try_advisory_xact_lock(hashtext($1))", key)
+	var id int
+	err := tx.QueryRow(ctx, findBooking, key).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		_, err = tx.Exec(ctx, insertBooking, key)
+	}
+	return err
+}
+
+func tableLocked(ctx context.Context, tx pgx.Tx, key string) error {
+	_, _ = tx.Exec(ctx, "SET LOCAL lock_timeout = '1s'; /* serialize */ LOCK bookings IN SHARE ROW EXCLUSIVE MODE")
+	var id int
+	err := tx.QueryRow(ctx, findBooking, key).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		_, err = tx.Exec(ctx, insertBooking, key)
+	}
+	return err
+}
+
+func parentLocked(ctx context.Context, tx pgx.Tx, account int, key string) error {
+	var owner, id int
+	_ = tx.QueryRow(ctx, "SELECT id FROM accounts WHERE id = $1 FOR UPDATE", account).Scan(&owner)
+	err := tx.QueryRow(ctx, findBooking, key).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		_, err = tx.Exec(ctx, insertBooking, key)
+	}
+	return err
+}
+
+func selfLocked(ctx context.Context, tx pgx.Tx, key string) error {
+	var id int
+	err := tx.QueryRow(ctx, "SELECT id FROM bookings WHERE key = $1 FOR UPDATE", key).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		_, err = tx.Exec(ctx, "INSERT INTO bookings (key, locked) VALUES ($1, true)", key)
+	}
+	return err
+}
+
+type errorMatcher struct{}
+
+func (errorMatcher) Is(error, error) bool { return false }
+
+func isNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
+
+func unscanned(ctx context.Context, tx pgx.Tx, key string, matcher errorMatcher) error {
+	row := tx.QueryRow(ctx, findBooking, key)
+	_ = row
+	var err error
+	if errors.Is(err, pgx.ErrNoRows) {
+		_, err = tx.Exec(ctx, insertBooking, key)
+	}
+	var id int
+	err = tx.QueryRow(ctx, findBooking, key).Scan(&id)
+	if matcher.Is(err, pgx.ErrNoRows) {
+		_, err = tx.Exec(ctx, insertBooking, key)
+	}
+	if isNoRows(err) {
+		_, err = tx.Exec(ctx, insertBooking, key)
+	}
+	if errors.Is(err, sql.ErrConnDone) {
+		_, err = tx.Exec(ctx, insertBooking, key)
+	}
+	return err
+}
+
 func oddText(ctx context.Context, tx pgx.Tx, key string) error {
 	var id int
 	_ = tx.QueryRow(ctx, "SELECT id FROM \"orders\" /* hint */ WHERE note = 'it''s'", key).Scan(&id)
@@ -272,7 +414,11 @@ func oddText(ctx context.Context, tx pgx.Tx, key string) error {
 			`tx.Exec(ctx, "WITH k AS (SELECT $1::text AS key) INSERT INTO bookings (key) SELECT key FROM k", key)`,
 			`tx.Exec(ctx, "INSERT INTO bookings (key) VALUES ($1) -- ON CONFLICT DO NOTHING", key)`,
 			`tx.Exec(ctx, "INSERT INTO bookings (key) VALUES ($2)", key)`,
-			`tx.Exec(ctx, "INSERT INTO orders (key) VALUES ($1) /* unterminated", key)`,
+			`tx.Exec(ctx, "INSERT INTO bookings (key, ready) VALUES ($1, true)", key)`,
+			`tx.Exec(ctx, "INSERT INTO bookings (key, skip) VALUES ($1, false)", key)`,
+			`tx.Exec(ctx, "INSERT INTO bookings (key, first) VALUES ($1, true)", key)`,
+			`tx.Exec(ctx, "INSERT INTO bookings (key, skip) VALUES ($1, true)", key)`,
+			`tx.Exec(ctx, "INSERT INTO bookings (key, locked) VALUES ($1, true)", key)`,
 		},
 	)
 }
