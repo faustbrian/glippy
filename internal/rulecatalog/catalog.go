@@ -245,6 +245,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewByteRuneIndexMixRule(),
 		rules.NewUncheckedLastIndexRule(),
 		rules.NewShortResultLastIndexRule(),
+		rules.NewNegativeModuloIndexRule(),
+		rules.NewWrappedUnsignedModuloIndexRule(),
 		rules.NewSharedAppendBaseRule(),
 		rules.NewCopyIntoEmptySliceRule(),
 		rules.NewLostMapValueUpdateRule(),

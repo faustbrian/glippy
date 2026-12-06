@@ -459,14 +459,15 @@ rule waitgroup-negative-counter: warn (profile strict)
 rule weak-signature-hash: warn (profile strict)
 rule window-without-order: warn (profile strict)
 rule world-writable-chmod: warn (profile strict)
+rule wrapped-unsigned-modulo-index: warn (profile strict)
 rule writer-modifies-buffer: warn (profile strict)
 rule writer-not-finalized: warn (profile strict)
 rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/239
-type errors: enabled rules eligible=5/239
+generated files: readable; writes refused; enabled rules eligible=5/240
+type errors: enabled rules eligible=5/240
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -762,14 +763,15 @@ rule waitgroup-negative-counter: warn (profile pedantic)
 rule weak-signature-hash: warn (profile pedantic)
 rule window-without-order: warn (profile pedantic)
 rule world-writable-chmod: warn (profile pedantic)
+rule wrapped-unsigned-modulo-index: warn (profile pedantic)
 rule writer-modifies-buffer: warn (profile pedantic)
 rule writer-not-finalized: warn (profile pedantic)
 rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/267
-type errors: enabled rules eligible=5/267
+generated files: readable; writes refused; enabled rules eligible=5/268
+type errors: enabled rules eligible=5/268
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
