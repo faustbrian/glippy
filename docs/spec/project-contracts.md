@@ -174,13 +174,21 @@ field name and key and options by name. Wire types contribute to the canonical
 contract identity only when present, so existing function-only snapshots keep
 their identity.
 
-`glippy wire` generates these declarations for types marked `//glippy:wire`
-and for the packages that the `changed-wire-tag` rule's `packages` option
-matches. That rule compares loaded struct types with the declarations whose
-package it analyzes and reports removed types and fields, renamed encoded
-names, changed options and changed types, and tagged fields and marked types
-that the contract does not record. Wire types are not resolved against the
-type graph for effect analysis and MUST NOT affect function contracts.
+A field is the Go field name or, for a field `encoding/json` promotes from an
+untagged embedded struct, its dotted path such as `Base.ID`, whose last
+element is exported. `glippy wire` generates these declarations for types
+marked `//glippy:wire` and for types in the packages that the
+`wire-contract-out-of-date` rule's `packages` option matches. Three rules
+compare loaded struct types with the declarations whose package they analyze,
+matching each recorded entry first by key and encoded name and then by key and
+field: `changed-wire-tag` reports removed types and fields, renamed encoded
+names and changed options; `changed-wire-type` reports changed field types,
+compared after resolving a top-level alias and writing `interface{}` as `any`;
+and `wire-contract-out-of-date` reports encoded fields and selected types that
+the contract does not record and recorded types that are no longer selected.
+`glippy config show` lists each wire type and its field count. Wire types are
+not resolved against the type graph for effect analysis and MUST NOT affect
+function contracts.
 
 ## Analysis Semantics
 

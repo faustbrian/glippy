@@ -289,7 +289,8 @@ Contract parsing does not select an analysis tier. Lexical and syntax-only lint
 MUST remain file-oriented when contracts are configured. An enabled CFG or SSA
 effect consumer resolves exact contract symbols and validates their signatures
 against its already-required typed package graph. `glippy config show` MUST
-list the canonical files, function count, and normalized effects. The complete
+list the canonical files, function count, wire-type count, normalized effects
+and each wire type with its field count. The complete
 schema and resolution policy are defined by the
 [project semantic contract specification](project-contracts.md).
 

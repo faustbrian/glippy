@@ -99,7 +99,7 @@ func TestRunWireSelectsConfiguredPackages(t *testing.T) {
 	writeCLIFixture(
 		t,
 		configuration,
-		"version = 1\n\n[lint.rule-options.\"changed-wire-tag\"]\npackages = [\"example.com/wire\"]\n",
+		"version = 1\n\n[lint.rule-options.\"wire-contract-out-of-date\"]\npackages = [\"example.com/wire\"]\n",
 	)
 	var stdout, stderr bytes.Buffer
 	exitCode := Run(
@@ -240,5 +240,32 @@ func TestRunWireRequiresAContextAndAWritableOutput(t *testing.T) {
 	);
 		exitCode != ExitFilesystemError {
 		t.Fatalf("runWire(failing writer) = %d, stderr = %q", exitCode, stderr.String())
+	}
+}
+
+func TestRunWireUsesTheFirstAnalysisTarget(t *testing.T) {
+	t.Parallel()
+
+	root := writeWireModule(t, "package wire\n")
+	writeCLIFixture(
+		t,
+		filepath.Join(root, "plan9.go"),
+		"//go:build plan9\n\npackage wire\n\n//glippy:wire\ntype Plan9 struct {\n\tName string `json:\"name\"`\n}\n",
+	)
+	writeCLIFixture(
+		t,
+		filepath.Join(root, ".glippy.toml"),
+		"version = 1\n\n[[analysis.targets]]\ngoos = \"plan9\"\ngoarch = \"amd64\"\n\n" +
+			"[[analysis.targets]]\ngoos = \"windows\"\ngoarch = \"amd64\"\n",
+	)
+	var stdout, stderr bytes.Buffer
+	exitCode := Run([]string{"wire", root}, bytes.NewReader(nil), &stdout, &stderr)
+	if exitCode != ExitSuccess || !strings.Contains(stdout.String(), "example.com/wire.Plan9") {
+		t.Fatalf(
+			"wire exit = %d, stdout =\n%s, stderr = %q",
+			exitCode,
+			stdout.String(),
+			stderr.String(),
+		)
 	}
 }

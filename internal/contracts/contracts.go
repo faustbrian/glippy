@@ -60,7 +60,11 @@ type File struct {
 // Source identifies one declaration in a contract file.
 type Source struct {
 	Path string
+	// Function is the one-based index of the declaration in its file: of
+	// the [[functions]] tables, or of the [[wire-types]] tables when
+	// WireType is set.
 	Function int
+	WireType bool
 	Line int
 	Column int
 }
@@ -325,7 +329,7 @@ func ParseFiles(files []File) (Set, error) {
 			)
 		}
 		for index, raw := range decoded.WireTypes {
-			source := Source{Path: file.Path, Function: index + 1}
+			source := Source{Path: file.Path, Function: index + 1, WireType: true}
 			wire, err := normalizeWireType(raw, source)
 			if err != nil {
 				return Set{}, err
@@ -379,7 +383,7 @@ func normalizeWireType(raw wireTypeDocument, source Source) (WireType, error) {
 	fields := make([]WireField, 0, len(raw.Fields))
 	seen := make(map[[2]string]struct{}, len(raw.Fields))
 	for _, field := range raw.Fields {
-		if !token.IsIdentifier(field.Field) || !token.IsExported(field.Field) {
+		if !validWireFieldPath(field.Field) {
 			return WireType{}, sourceError(
 				source,
 				"wire type %q has invalid field name %q",
@@ -447,6 +451,18 @@ func normalizeWireType(raw wireTypeDocument, source Source) (WireType, error) {
 		},
 	)
 	return WireType{Symbol: raw.Symbol, Fields: fields, Source: source}, nil
+}
+
+// validWireFieldPath reports whether a field is a Go field name or the path
+// of a promoted field, such as Base.ID, whose last element is exported.
+func validWireFieldPath(path string) bool {
+	elements := strings.Split(path, ".")
+	for _, element := range elements {
+		if !token.IsIdentifier(element) {
+			return false
+		}
+	}
+	return token.IsExported(elements[len(elements) - 1])
 }
 
 // appendWireTypes extends the canonical identity with wire types. A
@@ -791,12 +807,17 @@ func cloneFunctions(input []Function) []Function {
 }
 
 func sourceError(source Source, format string, arguments ...any) error {
+	kind := "function"
+	if source.WireType {
+		kind = "wire type"
+	}
 	return &Error{
 		Path: source.Path,
 		Line: source.Line,
 		Column: source.Column,
 		Message: fmt.Sprintf(
-			"function %d: %s",
+			"%s %d: %s",
+			kind,
 			source.Function,
 			fmt.Sprintf(format, arguments...),
 		),
@@ -1178,50 +1199,212 @@ func functionIdentity(function *types.Func) string {
 	)
 }
 
-// WireShape returns the encoded shape of a struct: one field per exported
-// field and wire key whose tag names it, other than "-", ordered by field
-// name and key.
+// WireEntry is one encoded field of a struct and the struct's own field
+// that holds it: the field itself, or the embedded field that promotes it.
+type WireEntry struct {
+	WireField
+	Anchor *types.Var
+}
+
+// WireShape returns the encoded shape of a struct, ordered by field path
+// and key.
 func WireShape(structure *types.Struct) []WireField {
-	fields := make([]WireField, 0)
+	entries := WireEntries(structure)
+	fields := make([]WireField, len(entries))
+	for index, entry := range entries {
+		fields[index] = entry.WireField
+	}
+	return fields
+}
+
+// WireEntries returns the encoded fields of a struct with the fields that
+// hold them, ordered by field path and key.
+//
+// Under json the fields follow encoding/json: an exported field is encoded
+// under its tag name or, without one, its Go name; a field tagged "-" is
+// not; an embedded struct, or pointer to one, without a tag name promotes
+// its fields, where the shallowest field of a name wins, a tagged field
+// wins a tie, and other ties drop the name. Promoted fields are named by
+// their path, such as Base.ID. Under the other keys only the struct's own
+// exported fields with a tag for the key, other than "-", are recorded.
+func WireEntries(structure *types.Struct) []WireEntry {
+	entries := jsonEntries(structure)
 	for index := range structure.NumFields() {
 		field := structure.Field(index)
 		if !field.Exported() {
 			continue
 		}
 		tag := reflect.StructTag(structure.Tag(index))
-		for _, key := range WireKeys {
+		for _, key := range WireKeys[1:] {
 			value, present := tag.Lookup(key)
 			if !present || value == "-" {
 				continue
 			}
-			name, rest, _ := strings.Cut(value, ",")
+			name, options := splitWireTag(value)
 			if name == "" {
 				name = field.Name()
 			}
-			options := make([]string, 0)
-			for option := range strings.SplitSeq(rest, ",") {
-				if option != "" {
-					options = append(options, option)
-				}
-			}
-			slices.Sort(options)
-			fields = append(
-				fields,
-				WireField{
-					Field: field.Name(),
-					Key: key,
-					Name: name,
-					Options: slices.Compact(options),
-					Type: types.TypeString(field.Type(), nil),
+			entries = append(
+				entries,
+				WireEntry{
+					WireField: WireField{
+						Field: field.Name(),
+						Key: key,
+						Name: name,
+						Options: options,
+						Type: WireTypeString(field.Type()),
+					},
+					Anchor: field,
 				},
 			)
 		}
 	}
 	sort.SliceStable(
-		fields,
+		entries,
 		func(left, right int) bool {
-			return fields[left].Field < fields[right].Field
+			if entries[left].Field != entries[right].Field {
+				return entries[left].Field < entries[right].Field
+			}
+			return slices.Index(WireKeys, entries[left].Key) <
+				slices.Index(WireKeys, entries[right].Key)
 		},
 	)
-	return fields
+	return entries
+}
+
+type jsonCandidate struct {
+	entry WireEntry
+	depth int
+	tagged bool
+}
+
+// jsonEntries resolves a struct's json fields as encoding/json does.
+func jsonEntries(structure *types.Struct) []WireEntry {
+	candidates := make([]jsonCandidate, 0)
+	var walk func(*types.Struct, int, string, *types.Var, map[*types.Struct]bool)
+	walk = func(
+		current *types.Struct,
+		depth int,
+		prefix string,
+		anchor *types.Var,
+		visiting map[*types.Struct]bool,
+	) {
+		visiting[current] = true
+		defer delete(visiting, current)
+		for index := range current.NumFields() {
+			field := current.Field(index)
+			value := reflect.StructTag(current.Tag(index)).Get("json")
+			if value == "-" {
+				continue
+			}
+			name, options := splitWireTag(value)
+			holder := anchor
+			if depth == 0 {
+				holder = field
+			}
+			if field.Embedded() && name == "" {
+				embedded := field.Type()
+				if pointer, ok := types.Unalias(embedded).(*types.Pointer); ok {
+					embedded = pointer.Elem()
+				}
+				if inner, ok := embedded.Underlying().(*types.Struct); ok {
+					if !visiting[inner] {
+						walk(
+							inner,
+							depth + 1,
+							prefix + field.Name() + ".",
+							holder,
+							visiting,
+						)
+					}
+					continue
+				}
+			}
+			if !field.Exported() {
+				continue
+			}
+			encoded := name
+			if encoded == "" {
+				encoded = field.Name()
+			}
+			candidates = append(
+				candidates,
+				jsonCandidate{
+					entry: WireEntry{
+						WireField: WireField{
+							Field: prefix + field.Name(),
+							Key: "json",
+							Name: encoded,
+							Options: options,
+							Type: WireTypeString(field.Type()),
+						},
+						Anchor: holder,
+					},
+					depth: depth,
+					tagged: name != "",
+				},
+			)
+		}
+	}
+	walk(structure, 0, "", nil, make(map[*types.Struct]bool))
+	byName := make(map[string][]jsonCandidate)
+	names := make([]string, 0)
+	for _, candidate := range candidates {
+		if _, seen := byName[candidate.entry.Name]; !seen {
+			names = append(names, candidate.entry.Name)
+		}
+		byName[candidate.entry.Name] = append(byName[candidate.entry.Name], candidate)
+	}
+	entries := make([]WireEntry, 0, len(names))
+	for _, name := range names {
+		group := byName[name]
+		shallowest := group[0].depth
+		for _, candidate := range group {
+			shallowest = min(shallowest, candidate.depth)
+		}
+		var kept []jsonCandidate
+		var tagged []jsonCandidate
+		for _, candidate := range group {
+			if candidate.depth == shallowest {
+				kept = append(kept, candidate)
+				if candidate.tagged {
+					tagged = append(tagged, candidate)
+				}
+			}
+		}
+		switch {
+		case len(kept) == 1:
+			entries = append(entries, kept[0].entry)
+		case len(tagged) == 1:
+			entries = append(entries, tagged[0].entry)
+		}
+	}
+	return entries
+}
+
+// splitWireTag splits a tag value into its name and its sorted, distinct
+// options.
+func splitWireTag(value string) (string, []string) {
+	name, rest, _ := strings.Cut(value, ",")
+	options := make([]string, 0)
+	for option := range strings.SplitSeq(rest, ",") {
+		if option != "" {
+			options = append(options, option)
+		}
+	}
+	slices.Sort(options)
+	return name, slices.Compact(options)
+}
+
+// WireTypeString writes a field type as a wire contract records it: with
+// package paths, aliases resolved at the top level, and interface{} written
+// as any.
+func WireTypeString(type_ types.Type) string {
+	return NormalizeWireType(types.TypeString(types.Unalias(type_), nil))
+}
+
+// NormalizeWireType rewrites interface{} as any, so a recorded type compares
+// equal whichever spelling wrote it.
+func NormalizeWireType(text string) string {
+	return strings.ReplaceAll(text, "interface{}", "any")
 }

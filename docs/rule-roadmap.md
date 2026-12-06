@@ -696,6 +696,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6606 | `dropped-context-cancellation` | restriction | admitted, see [record](research/dropped-context-cancellation-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `sentinel-error-comparison` | restriction | admitted, see [record](research/sentinel-error-comparison-rule-admission-2026-12-05.md) |
 | DEVELOP-6655 | `changed-wire-tag` | correctness | admitted, see [record](research/changed-wire-tag-rule-admission-2026-12-06.md) |
+| DEVELOP-6655 | `changed-wire-type` | suspicious | admitted, see [record](research/changed-wire-tag-rule-admission-2026-12-06.md) |
+| DEVELOP-6655 | `wire-contract-out-of-date` | restriction | admitted, see [record](research/changed-wire-tag-rule-admission-2026-12-06.md) |
 | DEVELOP-6624 | `unconditional-message-ack` | restriction | admitted, see [record](research/unconditional-message-ack-rule-admission-2026-12-06.md) |
 | DEVELOP-6624 | `ack-before-effects` | restriction | admitted, see [record](research/ack-before-effects-rule-admission-2026-12-06.md) |
 | DEVELOP-6624 | `unbounded-message-requeue` | none | rejected, see [record](research/unbounded-message-requeue-rule-admission-2026-12-06.md) |

@@ -13,7 +13,6 @@ rule append-no-values: warn (profile default)
 rule atomic-update-assignment: warn (profile default)
 rule bad-bit-mask: warn (profile default)
 rule changed-wire-tag: warn (profile default)
-  option packages=[]
 rule channel-used-after-close: warn (profile default)
 rule context-cancel-leak: warn (profile default)
 rule contradictory-condition: warn (profile default)
@@ -88,7 +87,7 @@ testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
 analysis: goos=linux goarch=amd64 cgo=false build-tags=none
 analysis targets: 0
-semantic contracts: 0 files; 0 functions
+semantic contracts: 0 files; 0 functions; 0 wire types
 baseline: unset
 suppressions: require-reason=false expiry-cutoff=unset report-unused-staticcheck=false
 cache: enabled=false max-entries=4096 max-bytes=536870912
@@ -108,7 +107,6 @@ rule append-no-values: warn (profile recommended)
 rule atomic-update-assignment: warn (profile recommended)
 rule bad-bit-mask: warn (profile recommended)
 rule changed-wire-tag: warn (profile recommended)
-  option packages=[]
 rule channel-used-after-close: warn (profile recommended)
 rule context-cancel-leak: warn (profile recommended)
 rule contradictory-condition: warn (profile recommended)
@@ -201,7 +199,7 @@ testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
 analysis: goos=linux goarch=amd64 cgo=false build-tags=none
 analysis targets: 0
-semantic contracts: 0 files; 0 functions
+semantic contracts: 0 files; 0 functions; 0 wire types
 baseline: unset
 suppressions: require-reason=false expiry-cutoff=unset report-unused-staticcheck=false
 cache: enabled=false max-entries=4096 max-bytes=536870912
@@ -228,7 +226,7 @@ rule busy-select-loop: warn (profile strict)
 rule byte-rune-index-mix: warn (profile strict)
 rule case-folded-literal-mismatch: warn (profile strict)
 rule changed-wire-tag: warn (profile strict)
-  option packages=[]
+rule changed-wire-type: warn (profile strict)
 rule channel-used-after-close: warn (profile strict)
 rule compare-for-equal: warn (profile strict)
 rule constant-negative-zero: warn (profile strict)
@@ -478,14 +476,14 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/247
-type errors: enabled rules eligible=5/247
+generated files: readable; writes refused; enabled rules eligible=5/248
+type errors: enabled rules eligible=5/248
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
 analysis: goos=linux goarch=amd64 cgo=false build-tags=none
 analysis targets: 0
-semantic contracts: 0 files; 0 functions
+semantic contracts: 0 files; 0 functions; 0 wire types
 baseline: unset
 suppressions: require-reason=false expiry-cutoff=unset report-unused-staticcheck=false
 cache: enabled=false max-entries=4096 max-bytes=536870912
@@ -513,7 +511,7 @@ rule busy-select-loop: warn (profile pedantic)
 rule byte-rune-index-mix: warn (profile pedantic)
 rule case-folded-literal-mismatch: warn (profile pedantic)
 rule changed-wire-tag: warn (profile pedantic)
-  option packages=[]
+rule changed-wire-type: warn (profile pedantic)
 rule channel-used-after-close: warn (profile pedantic)
 rule commented-out-code: warn (profile pedantic)
 rule compare-for-equal: warn (profile pedantic)
@@ -790,14 +788,14 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/275
-type errors: enabled rules eligible=5/275
+generated files: readable; writes refused; enabled rules eligible=5/276
+type errors: enabled rules eligible=5/276
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
 analysis: goos=linux goarch=amd64 cgo=false build-tags=none
 analysis targets: 0
-semantic contracts: 0 files; 0 functions
+semantic contracts: 0 files; 0 functions; 0 wire types
 baseline: unset
 suppressions: require-reason=false expiry-cutoff=unset report-unused-staticcheck=false
 cache: enabled=false max-entries=4096 max-bytes=536870912

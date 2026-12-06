@@ -1,4 +1,4 @@
-# Changed Wire Tag Rule Admission, 2026-12-06
+# Wire Contract Rules Admission, 2026-12-06
 
 ## Defect
 
@@ -19,42 +19,60 @@ and `unsupported-marshal` checks encodable types.
 
 ## Contract
 
-Three parts deliver it.
+Four parts deliver it.
 
 - The project contract schema gains `[[wire-types]]`, described in the
   [specification](../spec/project-contracts.md): per struct type, each
-  exported field's encoded name, tag options and type under each of the
-  `json`, `xml`, `yaml`, `toml`, `db`, `bson` and `msgpack` keys. Wire types
-  load through `analysis.contract-files` with the existing limits, strict
-  decoding and canonical identity, and reach package rules through
-  `PackageContext.WireTypes`.
+  encoded field's name, tag options and type under each of the `json`,
+  `xml`, `yaml`, `toml`, `db`, `bson` and `msgpack` keys. Under `json` the
+  fields follow `encoding/json`: untagged exported fields are recorded under
+  their Go name, an untagged embedded struct promotes its fields by path, such
+  as `Base.ID`, and the shallowest or only tagged field of a name wins. Wire
+  types load through `analysis.contract-files` with the existing limits,
+  strict decoding and canonical identity, reach package rules through
+  `PackageContext.WireTypes`, survive package-session reloads in the LSP, and
+  appear in `glippy config show`.
 - `glippy wire [--config=<path>] [directory]` prints that contract for every
-  exported, non-generic struct type marked `//glippy:wire`, or declared in a
-  package that the rule's `packages` option matches. `//glippy:wire` is its
-  own directive kind, not a suppression, and the formatter keeps it with its
-  type.
-- `changed-wire-tag`, a package rule, reports for each contracted type in
-  the analyzed package a removed type, a type that is no longer a marked
-  struct, a removed field, a field no longer encoded under a recorded key, a
-  renamed encoded name, changed options and a changed type, and reports a
-  tagged field or a selected type that the contract does not record. Each has
-  its own message key.
+  exported, non-generic struct type marked `//glippy:wire`, or carrying a wire
+  tag in a package that the `wire-contract-out-of-date` rule's `packages`
+  option matches. It loads packages for the first `analysis.targets` entry, or
+  the base `analysis` selection, and reads generated files but not tests.
+  `//glippy:wire` is its own directive kind, not a suppression, and the
+  formatter keeps it with its type.
+- Each recorded entry is matched to the current shape by key and encoded name
+  first, then by key and field, so renaming only a Go field keeps the wire
+  shape. The rules compare every file of the package, generated ones
+  included, and report only in files the lint run targets.
+- Three rules split the differences:
+  - `changed-wire-tag` (correctness): a removed type, a recorded type that is
+    no longer a non-generic struct, a removed field or one no longer encoded
+    under a recorded key, a renamed encoded name, and changed options.
+  - `changed-wire-type` (suspicious): a changed field type, compared after
+    resolving a top-level alias and writing `interface{}` as `any`.
+  - `wire-contract-out-of-date` (restriction): an encoded field or selected
+    type the contract does not record, and a recorded type that is no longer
+    marked or matched, with a message that says which.
 
 ## Near Misses
 
-Each has a fixture: unexported fields, `json:"-"`, untagged fields, an
-unrecorded type outside the selection, generic, alias, unexported and
-non-struct types marked `//glippy:wire`, `//glippy:wired`, types of another
-package in the contract, and test files.
+Each has a fixture: a Go-only field rename that keeps the encoded name,
+`interface{}` recorded and `any` written, unexported fields, `json:"-"`,
+generic, alias, unexported and non-struct types marked `//glippy:wire`,
+`//glippy:wired`, types of another package in the contract, a generated file
+whose recorded type differs, and test files. Positives include a promoted
+field renamed through its embedded struct, a field that lost its json tag and
+is now encoded under its Go name, and a packages-matched type that lost its
+last tag.
 
 ## False-Positive Boundary
 
-Every report is a difference from the project's own snapshot, so it is either
-a break or a stale contract. Moving a named field type to another package
-changes its recorded type string even when the encoding is unchanged; that is
-reported and accepted by regenerating. Untagged exported fields, which
-`encoding/json` writes under their Go name, promoted fields and custom
-marshalers are not recorded.
+Every `changed-wire-tag` report is a break of the project's own snapshot. A
+type change can keep the encoded form, such as widening an int within its
+range, which is why `changed-wire-type` is suspicious rather than
+correctness. Named types nested inside a field type, such as the element of
+`[]pkg.Item`, are compared by name only, so a change inside them is not seen
+and moving them to another package is reported as a type change. Custom
+marshalers and xml's attribute and nesting rules are not modeled.
 
 ## Frequency And Classification
 
@@ -64,23 +82,26 @@ modules reports nothing. To check the round trip on real code, a copy of
 go-settings was given `packages = ["<module>/..."]` and its contract
 generated with `glippy wire . > wire.toml`: 5 types and 32 field entries.
 With that file in `analysis.contract-files`,
-`glippy lint --only=changed-wire-tag ./...` reported nothing; renaming
+`glippy lint --only=changed-wire-tag,changed-wire-type,wire-contract-out-of-date ./...`
+reported nothing; renaming
 `json:"stable_id"` to `json:"stable_id_renamed"` on
 `DefinitionDescriptor.StableID` produced exactly one `renamed-wire-field` report
 at the field.
 
 ## Preset
 
-The rule joins the `correctness` preset. It does nothing until a project
-records wire types or marks a type, and from then on every report is either a
-break of a recorded encoded shape or a contract that no longer matches the
-code, which the project must regenerate deliberately.
+`changed-wire-tag` joins `correctness`: once a project records a type, a
+removed or renamed encoded field or changed options always break that
+recorded shape. `changed-wire-type` joins `suspicious`, because some type
+changes keep the encoding. `wire-contract-out-of-date` joins the opt-in
+`restriction` preset, because additions do not break clients; it is the rule
+that keeps the snapshot complete.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
-The rule is a types-tier package rule. It skips generated files, test files
-and packages with type errors, supports Go 1.25 and later, and honors ordinary
-suppressions.
+The rules are types-tier package rules. They read generated files but report
+only in target files, skip test files and packages with type errors, support
+Go 1.25 and later, and honor ordinary suppressions.
 
 ## Fix
 
@@ -88,8 +109,9 @@ None: restoring the old shape and regenerating the contract are both valid.
 
 ## Compatibility
 
-This adds a rule to the `correctness` preset, which every profile enables, a
-`glippy wire` command and an optional `[[wire-types]]` table in contract
-files. Projects without wire types or markers see no new diagnostics, and
+This adds a rule to the `correctness` preset, which every profile enables,
+one to `suspicious`, one to `restriction`, a `glippy wire` command, an
+optional `[[wire-types]]` table in contract files and a wire-type count in
+`glippy config show`. Projects without wire types or markers see no new diagnostics, and
 existing contract snapshots keep their canonical identity, so this is a minor
 change.

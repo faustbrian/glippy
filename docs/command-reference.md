@@ -419,13 +419,20 @@ glippy wire --config=.glippy.toml ./services/orders > services/orders/wire.toml
 discovered or explicit configuration and prints a deterministic project
 contract file that records the encoded shape of every exported, non-generic
 struct type marked `//glippy:wire`, or declared in a package that the
-`changed-wire-tag` rule's `packages` option matches. For each exported field
-and each `json`, `xml`, `yaml`, `toml`, `db`, `bson` or `msgpack` tag other
-than `-` it records the encoded name, the sorted tag options and the field's
-type. Test files are not read. The command writes standard output only; select
-the saved file in `analysis.contract-files` so that `changed-wire-tag` compares
-the code with it, and regenerate it to accept a deliberate change. A package
-with type errors fails the command.
+`wire-contract-out-of-date` rule's `packages` option matches and carrying at
+least one wire tag on its own fields. Under `json` it records the fields
+`encoding/json` writes, including untagged exported fields under their Go
+name and fields promoted from untagged embedded structs by their path, such as
+`Base.ID`; under `xml`, `yaml`, `toml`, `db`, `bson` and `msgpack` it records
+the struct's own exported fields tagged for the key. Each entry gives the
+encoded name, the sorted tag options and the field's type. Packages load for
+the first `analysis.targets` entry in identity order when a target matrix is
+configured, and for the resolved base `analysis` selection otherwise. Test
+files are not read; generated files are. The command writes standard output
+only; select the saved file in `analysis.contract-files` so that
+`changed-wire-tag`, `changed-wire-type` and `wire-contract-out-of-date`
+compare the code with it, and regenerate it to accept a deliberate change. A
+package with type errors fails the command.
 
 ## Version
 

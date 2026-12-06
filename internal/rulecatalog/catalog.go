@@ -58,6 +58,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDroppedContextCancellationRule(),
 		rules.NewDuplicatedSentinelErrorRule(),
 		rules.NewChangedWireTagRule(),
+		rules.NewChangedWireTypeRule(),
+		rules.NewWireContractOutOfDateRule(),
 		rules.NewUnconditionalMessageAckRule(),
 		rules.NewAckBeforeEffectsRule(),
 		rules.NewEmptyBranchRule(),

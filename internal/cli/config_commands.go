@@ -453,12 +453,14 @@ func renderEffectiveConfiguration(
 		fmt.Fprintf(&output, "  target %s\n", target.ID())
 	}
 	functions := loaded.Analysis.Contracts.Functions()
+	wireTypes := loaded.Analysis.Contracts.WireTypes()
 	fmt.Fprintf(
 		&output,
-		"semantic contracts: %d %s; %d functions\n",
+		"semantic contracts: %d %s; %d functions; %d wire types\n",
 		len(loaded.Analysis.ContractFiles),
 		pluralize(len(loaded.Analysis.ContractFiles), "file", "files"),
 		len(functions),
+		len(wireTypes),
 	)
 	for _, contractPath := range loaded.Analysis.ContractFiles {
 		fmt.Fprintf(&output, "  contract-file %s\n", contractPath)
@@ -469,6 +471,15 @@ func renderEffectiveConfiguration(
 			"  function %s: %s\n",
 			function.Symbol,
 			contractEffectDescription(function),
+		)
+	}
+	for _, wire := range wireTypes {
+		fmt.Fprintf(
+			&output,
+			"  wire-type %s: %d %s\n",
+			wire.Symbol,
+			len(wire.Fields),
+			pluralize(len(wire.Fields), "field", "fields"),
 		)
 	}
 	fmt.Fprintf(&output, "baseline: %s\n", baselineDescription(inputPath, selection, loaded))

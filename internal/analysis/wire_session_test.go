@@ -21,7 +21,8 @@ func TestPackageSessionReloadKeepsWireTypes(t *testing.T) {
 			"go.mod": "module example.com/wire\n\ngo 1.26.0\n",
 			"wire.go": "package wire\n\n//glippy:wire\ntype Order struct {\n\tID string `json:\"id\"`\n}\n",
 		} {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600);
+			err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -51,7 +52,9 @@ func TestPackageSessionReloadKeepsWireTypes(t *testing.T) {
 			registry,
 			analysis.RunOptions{
 				Presets: []rules.Preset{},
-				Overrides: map[string]rules.Severity{"changed-wire-tag": rules.SeverityWarn},
+				Overrides: map[string]rules.Severity{
+					"changed-wire-tag": rules.SeverityWarn,
+				},
 				SourceGoVersion: "go1.26",
 				PackageSession: session,
 			},
@@ -83,6 +86,9 @@ func TestPackageSessionReloadKeepsWireTypes(t *testing.T) {
 		}
 	}
 	if session.Statistics().IncrementalLoads == 0 {
-		t.Fatalf("session statistics = %#v, want an incremental reload", session.Statistics())
+		t.Fatalf(
+			"session statistics = %#v, want an incremental reload",
+			session.Statistics(),
+		)
 	}
 }
