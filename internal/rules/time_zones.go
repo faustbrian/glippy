@@ -29,6 +29,17 @@ func businessLocalPackagesMetadata() []OptionMetadata {
 // an import path followed by /....
 func inBusinessLocalPackage(ctx *TypesContext) (bool, error) {
 	patterns, _ := ctx.StringsOption(businessLocalPackagesOption)
+	if len(patterns) == 0 {
+		return true, nil
+	}
+	return packageMatches(ctx, patterns)
+}
+
+// packageMatches reports whether the analyzed package matches one of the
+// import path patterns. An external test package, path_test, belongs to the
+// package it tests. It fails on a pattern that is not an import path or an
+// import path followed by /....
+func packageMatches(ctx *TypesContext, patterns []string) (bool, error) {
 	for _, pattern := range patterns {
 		tree := strings.TrimSuffix(pattern, "/...")
 		if tree == "" ||
@@ -42,9 +53,6 @@ func inBusinessLocalPackage(ctx *TypesContext) (bool, error) {
 				pattern,
 			)
 		}
-	}
-	if len(patterns) == 0 {
-		return true, nil
 	}
 	path := ctx.Package().Path()
 	if strings.HasSuffix(ctx.Package().Name(), "_test") {
