@@ -9,12 +9,12 @@ import (
 	"testing"
 )
 
-func runCompareAll(t *testing.T, mono, golib string) (int, string) {
+func runCompareAll(t *testing.T, apps, golib string) (int, string) {
 	t.Helper()
 	command := exec.Command(
 		"sh",
 		"compare-all.sh",
-		mono,
+		apps,
 		golib,
 		filepath.Join(t.TempDir(), "out"),
 	)
@@ -26,15 +26,15 @@ func runCompareAll(t *testing.T, mono, golib string) (int, string) {
 	return command.ProcessState.ExitCode(), string(output)
 }
 
-func TestCompareAllRejectsMonoOutsideGit(t *testing.T) {
+func TestCompareAllRejectsAppRootOutsideGit(t *testing.T) {
 	t.Parallel()
 
-	mono := t.TempDir()
-	if err := os.WriteFile(filepath.Join(mono, "go.mod"), []byte("module m\n"), 0o600);
+	apps := t.TempDir()
+	if err := os.WriteFile(filepath.Join(apps, "go.mod"), []byte("module m\n"), 0o600);
 		err != nil {
 		t.Fatal(err)
 	}
-	code, output := runCompareAll(t, mono, t.TempDir())
+	code, output := runCompareAll(t, apps, t.TempDir())
 	if code != 64 || !strings.Contains(output, "cannot list the modules git tracks") {
 		t.Fatalf("compare-all outside Git = %d, %q", code, output)
 	}
@@ -52,12 +52,12 @@ func TestCompareAllRejectsMissingRoot(t *testing.T) {
 func TestCompareAllRejectsEmptyRoots(t *testing.T) {
 	t.Parallel()
 
-	mono := t.TempDir()
-	if output, err := exec.Command("git", "-C", mono, "init", "-q").CombinedOutput();
+	apps := t.TempDir()
+	if output, err := exec.Command("git", "-C", apps, "init", "-q").CombinedOutput();
 		err != nil {
 		t.Fatalf("git init: %v: %s", err, output)
 	}
-	code, output := runCompareAll(t, mono, t.TempDir())
+	code, output := runCompareAll(t, apps, t.TempDir())
 	if code != 1 || !strings.Contains(output, "no modules found") {
 		t.Fatalf("compare-all without modules = %d, %q", code, output)
 	}

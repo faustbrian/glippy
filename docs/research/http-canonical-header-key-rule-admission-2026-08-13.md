@@ -22,7 +22,8 @@ sides. Glippy does the same. The net/http documentation for `Header` says
 that a key which must keep a noncanonical spelling is stored by assigning
 to the map directly, so a write is the documented way to opt out of
 canonicalization, not a defect. Glippy first reported writes too; the
-DEVELOP-6525 parity run over mono and golib found only deliberate
+DEVELOP-6525 parity run over the private application monorepo and golib
+found only deliberate
 noncanonical writes in tests, and the rule was narrowed to reads on
 2026-12-06. The rule stays opt-in because some programs read
 `http.Header` as a raw case-preserving map.
