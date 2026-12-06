@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
-	"os"
 	"slices"
 	"strings"
 )
@@ -22,7 +22,7 @@ func (uncheckedFileCloseRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unchecked-file-close",
 		Summary: "detects a discarded Close error on a file opened for writing and written to",
-		Documentation: "A write to an *os.File can be reported as failed only by Close, for example when a network file system or a full disk refuses data the kernel accepted earlier. defer f.Close(), f.Close() as a statement or _ = f.Close() on a file opened for writing throws that error away, so the function reports success for data that was lost. unchecked-writer-error covers buffered and encoding writers but not *os.File. The rule reports the first such discarded Close of a local *os.File assigned from os.Create, os.CreateTemp or os.OpenFile with a constant flag that opens it for writing, when the function also writes to the file, by a Write, WriteString, WriteAt or ReadFrom call or by passing it to another call, and never uses the result of a Close or Sync call on it.",
+		Documentation: "A write to an *os.File can be reported as failed only by Close, for example when a network file system or a full disk refuses data the kernel accepted earlier. defer f.Close(), f.Close() as a statement or _ = f.Close() on a file opened for writing throws that error away, so the function reports success for data that was lost. unchecked-writer-error covers buffered and encoding writers but not *os.File. The rule reports the first such discarded Close of a local *os.File opened by os.Create, os.CreateTemp or os.OpenFile with a constant flag that opens it for writing, when the function also writes to the file, by a Write, WriteString, WriteAt or ReadFrom call or by passing it as an *os.File or io.Writer-like argument, and never uses the result of a Close or Sync call on it.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -30,11 +30,11 @@ func (uncheckedFileCloseRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only a local variable assigned directly from os.Create, os.CreateTemp or os.OpenFile is followed, within one top-level function including its function literals; a file returned, stored, assigned to another variable, reassigned or whose address is taken is not reported, because another owner may close it or the variable names more than one file.",
-			"os.OpenFile counts only with a constant flag that includes os.O_WRONLY, os.O_RDWR, os.O_APPEND or os.O_CREATE.",
+			"Only a local variable assigned directly from os.Create, os.CreateTemp or os.OpenFile is followed, within one top-level function including its function literals; a file returned, stored, assigned to another variable, reassigned after it was opened or whose address is taken is not reported; a variable declared first and opened by f, err = os.Create(path) is followed, because another owner may close it or the variable names more than one file.",
+			"os.OpenFile counts only with a constant flag that includes os.O_WRONLY, os.O_RDWR, os.O_APPEND or os.O_CREATE, using the values of the analyzed platform's os package; opening for writing alone is not a write.",
 			"A checked Close or Sync anywhere in the function accepts every discarded Close of that file, such as a deferred Close kept as a safety net beside an explicit checked Close, without checking that the checked call runs on every successful return path.",
-			"Passing the file to any call counts as writing to it.",
-			"A discarded Close in the body of an if statement or a case, directly followed by a return whose last result is not nil, is on a failing path and is not reported, nor is a file opened at a constant path under /dev/, such as /dev/stderr, which buffers nothing for Close to lose.",
+			"Passing the file to a parameter of type *os.File, or of an interface type with the io.Writer Write method, counts as writing to it; passing it to any other parameter, to a conversion or a builtin, or to a call whose result is returned or stored outside a local variable lets it escape, because the callee may read it, keep it or close it.",
+			"A discarded Close in the body or else block of an if statement, or in a case, is on a failing path and is not reported when a later statement there returns a non-nil last result from a function whose last result is an error, or calls panic, os.Exit or a log Fatal or Panic function; a file opened at a constant path under /dev/, such as /dev/stderr, which buffers nothing for Close to lose, is not followed.",
 			"Test files are not checked, because tests write scratch files whose loss the test itself reveals.",
 			"No fix is offered, because returning the Close error from a deferred call needs a named result or a different structure.",
 		},
@@ -52,6 +52,9 @@ func (uncheckedFileCloseRule) Metadata() Metadata {
 type writableFile struct {
 	written bool
 	escaped bool
+	// opened records that an assignment to an already declared variable
+	// opened the file, which a second such assignment would replace.
+	opened bool
 	checked bool
 	discarded *ast.CallExpr
 }
@@ -78,7 +81,7 @@ func (uncheckedFileCloseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		if len(files) == 0 {
 			continue
 		}
-		observeFileUses(info, function.Body, files)
+		observeFileUses(info, function, files)
 		for _, state := range orderedWritableFiles(files) {
 			if !state.written || state.escaped || state.checked {
 				continue
@@ -108,14 +111,15 @@ func (uncheckedFileCloseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 // that opens an *os.File for writing.
 func writableFiles(info *types.Info, body *ast.BlockStmt) map[types.Object]*writableFile {
 	files := make(map[types.Object]*writableFile)
-	mark := func(name ast.Expr, value ast.Expr) {
+	mark := func(name ast.Expr, value ast.Expr, declared bool) {
 		identifier, _ := name.(*ast.Ident)
 		call, _ := ast.Unparen(value).(*ast.CallExpr)
 		if identifier == nil || call == nil || !opensFileForWriting(info, call) {
 			return
 		}
-		if variable, _ := info.ObjectOf(identifier).(*types.Var); variable != nil {
-			files[variable] = &writableFile{}
+		if variable, _ := info.ObjectOf(identifier).(*types.Var);
+			variable != nil && files[variable] == nil {
+			files[variable] = &writableFile{opened: declared}
 		}
 	}
 	ast.Inspect(
@@ -124,11 +128,11 @@ func writableFiles(info *types.Info, body *ast.BlockStmt) map[types.Object]*writ
 			switch node := node.(type) {
 			case *ast.AssignStmt:
 				if len(node.Rhs) == 1 && len(node.Lhs) == 2 {
-					mark(node.Lhs[0], node.Rhs[0])
+					mark(node.Lhs[0], node.Rhs[0], node.Tok == token.DEFINE)
 				}
 			case *ast.ValueSpec:
 				if len(node.Values) == 1 && len(node.Names) == 2 {
-					mark(node.Names[0], node.Values[0])
+					mark(node.Names[0], node.Values[0], true)
 				}
 			}
 			return true
@@ -158,21 +162,39 @@ func opensFileForWriting(info *types.Info, call *ast.CallExpr) bool {
 	if !exactPackageFunction(object, "os", "OpenFile") || len(call.Args) != 3 {
 		return false
 	}
-	value := info.Types[call.Args[1]].Value
+	return openFlagHas(info, object, call.Args[1], "O_WRONLY", "O_RDWR", "O_APPEND", "O_CREATE")
+}
+
+// openFlagHas reports whether flag, the flag argument of the os function
+// object, is constant and has a bit of any named os constant. The constants
+// come from the analyzed os package, whose values differ between platforms.
+func openFlagHas(info *types.Info, object types.Object, flag ast.Expr, names ...string) bool {
+	value := info.Types[flag].Value
 	if value == nil || value.Kind() != constant.Int {
 		return false
 	}
-	flag, exact := constant.Int64Val(value)
-	writing := int64(os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREATE)
-	return exact && flag & writing != 0
+	bits, _ := constant.Int64Val(value)
+	for _, name := range names {
+		// Every os package declares the open flags.
+		named := object.Pkg().Scope().Lookup(name).(*types.Const)
+		bit, _ := constant.Int64Val(constant.ToInt(named.Val()))
+		if bits & bit != 0 {
+			return true
+		}
+	}
+	return false
 }
 
-// observeFileUses records, for each file, whether body writes to it, lets
+// observeFileUses records, for each file, whether function writes to it, lets
 // it escape, uses the result of its Close or Sync, or discards a Close.
-func observeFileUses(info *types.Info, body *ast.BlockStmt, files map[types.Object]*writableFile) {
+func observeFileUses(
+	info *types.Info,
+	function *ast.FuncDecl,
+	files map[types.Object]*writableFile,
+) {
 	var stack []ast.Node
 	ast.Inspect(
-		body,
+		function,
 		func(node ast.Node) bool {
 			if node == nil {
 				stack = stack[:len(stack) - 1]
@@ -189,7 +211,7 @@ func observeFileUses(info *types.Info, body *ast.BlockStmt, files map[types.Obje
 			if state == nil || len(stack) == 0 {
 				return true
 			}
-			observeFileUse(identifier, stack, state)
+			observeFileUse(info, identifier, stack, state)
 			return true
 		},
 	)
@@ -197,7 +219,12 @@ func observeFileUses(info *types.Info, body *ast.BlockStmt, files map[types.Obje
 
 // observeFileUse classifies one use of a file variable by the nodes that
 // enclose it, innermost last.
-func observeFileUse(identifier *ast.Ident, stack []ast.Node, state *writableFile) {
+func observeFileUse(
+	info *types.Info,
+	identifier *ast.Ident,
+	stack []ast.Node,
+	state *writableFile,
+) {
 	parent := stack[len(stack) - 1]
 	switch parent := parent.(type) {
 	case *ast.SelectorExpr:
@@ -216,13 +243,35 @@ func observeFileUse(identifier *ast.Ident, stack []ast.Node, state *writableFile
 				state.checked = true
 			} else if parent.Sel.Name == "Close" &&
 				state.discarded == nil &&
-				!followedByErrorReturn(stack[:len(stack) - 2]) {
+				!onFailingBranch(info, stack[:len(stack) - 2]) {
 				state.discarded = call
 			}
 		}
 	case *ast.CallExpr:
-		// A file is never called, so it is an argument.
+		// A file is never called, so it is an argument. It is written when
+		// the parameter writes, and escapes when the callee may only read
+		// it or the call's result outlives the statement.
+		if !writerParameter(info, parent, identifier) ||
+			resultEscapes(stack[:len(stack) - 1]) {
+			state.escaped = true
+			return
+		}
 		state.written = true
+	case *ast.AssignStmt:
+		// The opening assignment of a declared variable, f, err = os.Create,
+		// names the file; any other assignment copies or replaces it.
+		if len(parent.Lhs) != 2 ||
+			parent.Lhs[0] != ast.Expr(identifier) ||
+			len(parent.Rhs) != 1 {
+			state.escaped = true
+			return
+		}
+		call, _ := ast.Unparen(parent.Rhs[0]).(*ast.CallExpr)
+		if call == nil || !opensFileForWriting(info, call) || state.opened {
+			state.escaped = true
+			return
+		}
+		state.opened = true
 	case *ast.BinaryExpr:
 	// A comparison such as file != nil reads the variable only.
 	default:
@@ -230,21 +279,85 @@ func observeFileUse(identifier *ast.Ident, stack []ast.Node, state *writableFile
 	}
 }
 
-// followedByErrorReturn reports whether the statement innermost in stack
-// sits in the body of an if statement or a case, the branch a failure
-// takes, and is directly followed there by a return whose last result is
-// not nil: the function is already failing, so the Close only releases the
-// file.
-func followedByErrorReturn(stack []ast.Node) bool {
-	if len(stack) < 3 {
+// writerParameter reports whether argument is passed to a parameter of type
+// *os.File or of an interface type with a Write([]byte) (int, error) method.
+func writerParameter(info *types.Info, call *ast.CallExpr, argument ast.Expr) bool {
+	// A conversion such as io.Writer(file), and a builtin such as append,
+	// copy the file rather than write it.
+	if _, builtin := info.Uses[calledIdentifier(call)].(*types.Builtin); builtin {
 		return false
 	}
+	signature, _ := info.TypeOf(call.Fun).Underlying().(*types.Signature)
+	if signature == nil {
+		return false
+	}
+	// A file argument is never spread with ..., so a variadic parameter
+	// receives it as one element.
+	position := min(slices.Index(call.Args, argument), signature.Params().Len() - 1)
+	parameter := signature.Params().At(position).Type()
+	if slice, ok := parameter.(*types.Slice);
+		ok && signature.Variadic() && position == signature.Params().Len() - 1 {
+		parameter = slice.Elem()
+	}
+	if types.Identical(parameter, info.TypeOf(argument)) {
+		return true
+	}
+	// A parameter of another type that a file is assignable to is an
+	// interface, so it writes when its method set has the io.Writer Write.
+	method, _, _ := types.LookupFieldOrMethod(parameter, false, nil, "Write")
+	write, _ := method.(*types.Func)
+	if write == nil {
+		return false
+	}
+	signature = write.Signature()
+	return signature.Params().Len() == 1 &&
+		signature.Results().Len() == 2 &&
+		types.Identical(
+			signature.Params().At(0).Type(),
+			types.NewSlice(types.Typ[types.Byte]),
+		) &&
+		types.Identical(signature.Results().At(0).Type(), types.Typ[types.Int])
+}
+
+// resultEscapes reports whether the call innermost in stack has a result
+// that leaves the statement: it is returned, or assigned to something
+// other than a local variable.
+func resultEscapes(stack []ast.Node) bool {
+	// A call always sits inside a statement of the function.
+	index := len(stack) - 1
+	for {
+		if _, statement := stack[index].(ast.Stmt); statement {
+			break
+		}
+		index--
+	}
+	switch node := stack[index].(type) {
+	case *ast.ReturnStmt:
+		return true
+	case *ast.AssignStmt:
+		for _, target := range node.Lhs {
+			if _, local := target.(*ast.Ident); !local {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// onFailingBranch reports whether the statement innermost in stack sits in
+// the body or else block of an if statement, or in a case, and the
+// statements after it there end the branch by failing: a return whose last
+// result is not nil in a function whose last result is an error, or a
+// panic, os.Exit or log Fatal call. The function is already failing, so the
+// Close only releases the file.
+func onFailingBranch(info *types.Info, stack []ast.Node) bool {
+	// A Close statement sits at least in the function's body block.
 	statement, _ := stack[len(stack) - 1].(ast.Stmt)
 	var list []ast.Stmt
 	switch container := stack[len(stack) - 2].(type) {
 	case *ast.BlockStmt:
-		if branch, _ := stack[len(stack) - 3].(*ast.IfStmt);
-			branch == nil || branch.Body != container {
+		branch, _ := stack[len(stack) - 3].(*ast.IfStmt)
+		if branch == nil || branch.Body != container && branch.Else != ast.Stmt(container) {
 			return false
 		}
 		list = container.List
@@ -253,18 +366,69 @@ func followedByErrorReturn(stack []ast.Node) bool {
 	case *ast.CommClause:
 		list = container.Body
 	}
-	for index, candidate := range list {
-		if candidate != statement || index + 1 == len(list) {
-			continue
+	// A statement outside a block or case, such as a switch init, has no
+	// statements after it.
+	for _, next := range list[slices.Index(list, statement) + 1:] {
+		switch next := next.(type) {
+		case *ast.ReturnStmt:
+			if len(next.Results) == 0 || !returnsError(info, stack) {
+				return false
+			}
+			last, _ := next.Results[len(next.Results) - 1].(*ast.Ident)
+			return last == nil || last.Name != "nil"
+		case *ast.ExprStmt:
+			if call, _ := next.X.(*ast.CallExpr);
+				call != nil && endsProcess(info, call) {
+				return true
+			}
 		}
-		next, _ := list[index + 1].(*ast.ReturnStmt)
-		if next == nil || len(next.Results) == 0 {
-			return false
-		}
-		last, _ := next.Results[len(next.Results) - 1].(*ast.Ident)
-		return last == nil || last.Name != "nil"
 	}
 	return false
+}
+
+// returnsError reports whether the function innermost in stack has an
+// error as its last result.
+func returnsError(info *types.Info, stack []ast.Node) bool {
+	// The stack starts at the function declaration.
+	var signature *types.Signature
+	for index := len(stack) - 1; signature == nil; index-- {
+		switch function := stack[index].(type) {
+		case *ast.FuncLit:
+			signature = info.TypeOf(function).(*types.Signature)
+		case *ast.FuncDecl:
+			signature = info.Defs[function.Name].Type().(*types.Signature)
+		}
+	}
+	results := signature.Results()
+	return results.Len() > 0 &&
+		types.Identical(
+			results.At(results.Len() - 1).Type(),
+			types.Universe.Lookup("error").Type(),
+		)
+}
+
+// endsProcess reports whether call is panic, os.Exit or a log Fatal or
+// Panic function.
+func endsProcess(info *types.Info, call *ast.CallExpr) bool {
+	if builtin, _ := info.Uses[calledIdentifier(call)].(*types.Builtin); builtin != nil {
+		return builtin.Name() == "panic"
+	}
+	object := restrictionCallObject(info, call)
+	if exactPackageFunction(object, "os", "Exit") {
+		return true
+	}
+	function, _ := object.(*types.Func)
+	return function != nil &&
+		function.Pkg() != nil &&
+		function.Pkg().Path() == "log" &&
+		(strings.HasPrefix(function.Name(), "Fatal") ||
+			strings.HasPrefix(function.Name(), "Panic"))
+}
+
+// calledIdentifier returns the identifier a call names directly, or nil.
+func calledIdentifier(call *ast.CallExpr) *ast.Ident {
+	identifier, _ := ast.Unparen(call.Fun).(*ast.Ident)
+	return identifier
 }
 
 // resultDiscarded reports whether the result of a call, enclosed by stack

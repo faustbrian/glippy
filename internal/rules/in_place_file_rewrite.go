@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/constant"
 	"go/types"
-	"os"
 	"strings"
 )
 
@@ -29,7 +28,7 @@ func (inPlaceFileRewriteRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
-			"A path matches only when both calls pass the same constant text or the same variable, constant or struct field directly; a path built by filepath.Join or passed through another function is not matched.",
+			"A path matches only when both calls pass the same constant text, the same variable or constant, or the same struct field reached through field selections from the same variable or from receivers of the same named type; a path built by filepath.Join, selected through an index, a call or a package-qualified variable, or passed through another function is not matched.",
 			"Reads and writes through os.Root, io/fs or helpers are not seen; a write through a temp-file-and-rename helper such as renameio is not reported, because it does not call these functions on the original path.",
 			"A rewrite that first renames the original away as a backup is still reported.",
 			"Test files are not checked, because tests rewrite scratch files on purpose.",
@@ -50,6 +49,7 @@ func (inPlaceFileRewriteRule) Metadata() Metadata {
 type filePathKey struct {
 	text string
 	object types.Object
+	root types.Object
 }
 
 func (inPlaceFileRewriteRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
@@ -161,11 +161,9 @@ func readsFile(info *types.Info, call *ast.CallExpr) bool {
 		return false
 	}
 	value := info.Types[call.Args[1]].Value
-	if value == nil || value.Kind() != constant.Int {
-		return false
-	}
-	flag, exact := constant.Int64Val(value)
-	return exact && flag & int64(os.O_WRONLY | os.O_TRUNC) == 0
+	return value != nil &&
+		value.Kind() == constant.Int &&
+		!openFlagHas(info, object, call.Args[1], "O_WRONLY", "O_TRUNC")
 }
 
 // truncatingFileWrite returns the name of call when it truncates the file
@@ -179,32 +177,58 @@ func truncatingFileWrite(info *types.Info, call *ast.CallExpr) (string, bool) {
 	case exactPackageFunction(object, "os", "Create"):
 		return "os.Create", true
 	case exactPackageFunction(object, "os", "OpenFile") && len(call.Args) == 3:
-		value := info.Types[call.Args[1]].Value
-		if value == nil || value.Kind() != constant.Int {
-			return "", false
-		}
-		flag, exact := constant.Int64Val(value)
-		return "os.OpenFile", exact && flag & int64(os.O_TRUNC) != 0
+		return "os.OpenFile", openFlagHas(info, object, call.Args[1], "O_TRUNC")
 	}
 	return "", false
 }
 
-// pathKey identifies path when it is a constant text or names a variable,
-// constant or struct field directly.
+// pathKey identifies path when it is a constant text, names a variable or
+// constant directly, or selects a field through a chain of field
+// selections. A field path also keeps its root: the same variable, or a
+// receiver of the same named type, so from.Path and to.Path differ while
+// s.path in two methods of one type matches. A path through an index or a
+// call is not identified.
 func pathKey(info *types.Info, path ast.Expr) (filePathKey, bool) {
 	path = ast.Unparen(path)
 	if value := info.Types[path].Value; value != nil && value.Kind() == constant.String {
 		return filePathKey{text: constant.StringVal(value)}, true
 	}
-	var identifier *ast.Ident
 	switch path := path.(type) {
 	case *ast.Ident:
-		identifier = path
+		variable, _ := info.Uses[path].(*types.Var)
+		return filePathKey{object: variable}, variable != nil
 	case *ast.SelectorExpr:
-		identifier = path.Sel
-	default:
-		return filePathKey{}, false
+		variable, _ := info.Uses[path.Sel].(*types.Var)
+		root, known := selectionRoot(info, path.X)
+		return filePathKey{object: variable, root: root}, variable != nil && known
 	}
-	variable, _ := info.Uses[identifier].(*types.Var)
-	return filePathKey{object: variable}, variable != nil
+	return filePathKey{}, false
+}
+
+// selectionRoot returns what identifies the root of a chain of field
+// selections: the receiver's named type for a method receiver, or the
+// root variable. A chain rooted elsewhere, such as at a call, an index or a
+// package-qualified variable, is not identified.
+func selectionRoot(info *types.Info, chain ast.Expr) (types.Object, bool) {
+	for {
+		switch current := ast.Unparen(chain).(type) {
+		case *ast.SelectorExpr:
+			chain = current.X
+		case *ast.StarExpr:
+			chain = current.X
+		case *ast.Ident:
+			variable, _ := info.Uses[current].(*types.Var)
+			if variable == nil || variable.Kind() != types.RecvVar {
+				return variable, variable != nil
+			}
+			receiver := variable.Type()
+			if pointer, ok := receiver.(*types.Pointer); ok {
+				receiver = pointer.Elem()
+			}
+			// A method receiver's base type is always a named type.
+			return types.Unalias(receiver).(*types.Named).Obj(), true
+		default:
+			return nil, false
+		}
+	}
 }

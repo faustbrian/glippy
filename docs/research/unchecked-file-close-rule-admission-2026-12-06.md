@@ -44,49 +44,69 @@ contracts simple.
 
 Outside test files, within one top-level function including its function
 literals, the rule reports the first discarded `Close` of a local variable
-assigned directly from `os.Create`, `os.CreateTemp` or `os.OpenFile` with a
-constant flag that includes `os.O_WRONLY`, `os.O_RDWR`, `os.O_APPEND` or
-`os.O_CREATE`, when:
+opened by `os.Create`, `os.CreateTemp` or `os.OpenFile` with a constant
+flag that includes `os.O_WRONLY`, `os.O_RDWR`, `os.O_APPEND` or
+`os.O_CREATE`, read from the analyzed platform's `os` package because the
+values differ between platforms. The variable may be declared by the
+opening `:=` or `var`, or declared first and opened by `f, err =
+os.Create(path)`. It is reported when:
 
 - the function writes to the file, by a `Write`, `WriteString`, `WriteAt`
-  or `ReadFrom` call or by passing it to another call, such as `io.Copy`,
-  `bufio.NewWriter` or `fmt.Fprintf`;
+  or `ReadFrom` call, or by passing it to a parameter of type `*os.File`
+  or of an interface type with the `io.Writer` `Write` method, such as
+  `io.Copy(file, source)`, `bufio.NewWriter(file)` or `fmt.Fprintf(file,
+  ...)`; opening for writing alone is not a write;
 - no `Close` or `Sync` call on it in the function has its result used;
-- the variable is not returned, stored, copied, reassigned, used as a
-  method value or otherwise let out of the function's sight.
+- the variable is not returned, stored, copied, reassigned after it was
+  opened, used as a method value, converted, given to a builtin such as
+  `append`, passed to any other parameter, such as the `io.Reader` of
+  `io.ReadAll`, `json.NewDecoder` or the source of `io.Copy`, or passed
+  to a call whose result is returned or stored outside a local variable,
+  such as `return newSink(file), nil`.
 
 A `Close` is discarded when it is deferred, run as a statement or as a
 goroutine, or assigned only to blank identifiers, including inside a
-deferred function literal. A discarded `Close` in the body of an `if` or a
-case, directly followed by a return whose last result is not `nil`, is on
-a failing path that already returns an error and is not reported. A file
-opened at a constant path under `/dev/`, such as `/dev/stderr`, is not
-followed, because a device buffers nothing that `Close` could fail to
-write.
+deferred function literal. A discarded `Close` in the body or else block
+of an `if`, or in a case, is on a failing path and is not reported when a
+later statement there returns a non-nil last result from a function whose
+last result is an `error`, or calls `panic`, `os.Exit` or a `log` `Fatal`
+or `Panic` function. A file opened at a constant path under `/dev/`, such
+as `/dev/stderr`, is not followed, because a device buffers nothing that
+`Close` could fail to write.
 
 ## Near Misses
 
 Each has a fixture: an explicit `return file.Close()`, a deferred `Close`
 kept as a safety net beside a checked `Close`, a checked `Sync`, a file
-opened read-only, a file never written, a file returned to the caller, a
-file stored in a map, a non-constant `os.OpenFile` flag, a reassigned file
-variable, a file used through a method value or copied into another
-variable, discarded closes before error returns in an `if` body and in a
-`select` case, and `/dev/stderr`.
+opened read-only, a file never written, a file opened with
+`os.O_RDWR|os.O_CREATE` and only read by `io.ReadAll`, read by
+`json.NewDecoder` or copied out by `io.Copy`, a file returned, stored in a
+map, wrapped by `return newSink(file), nil`, held in a field through
+`bufio.NewWriter`, converted to `io.Writer`, appended to a slice or passed
+spread in a slice literal, a non-constant `os.OpenFile` flag, a file
+reopened into the same variable, a method value, a copy into another
+variable, and discarded closes on failing paths: before a non-nil return
+after other statements, in an `else` block, in a `select` case, deferred in
+an error branch, inside a function literal, and before `os.Exit`,
+`log.Fatalf` and `panic`. `/dev/stderr` is not followed. The flags are
+checked against linux, darwin and windows targets.
 
 Positives: a deferred `Close`, a `Close` statement, `_ = file.Close()`, a
 deferred function literal over `os.CreateTemp` written through `bufio`, a
-`var` declaration, two files in one function, a `Close` statement before
-`return nil`, before falling off the end, before a bare return, and before
-a non-return statement in an error branch, and a deferred `Close` guarded
-by `file != nil`.
+`var` declaration, a variable declared first and opened by assignment, two
+files in one function, a file passed to a variadic `io.Writer` parameter
+or nested inside another call's arguments, a `Close` statement before
+`return nil`, before falling off the end, before a bare return, before a
+non-return statement in an error branch, before `return nil` in an error
+branch, before `return -1` in a function that returns no error, in a
+`switch` init, and a deferred `Close` guarded by `file != nil`.
 
 ## False-Positive Boundary
 
 A checked `Close` or `Sync` anywhere in the function accepts every
 discarded `Close` of that file without checking that it runs on every
-successful path. A file passed to a helper that closes it and returns the
-error, such as `return finish(file)`, still counts as written, so a
+successful path. A file passed to an `*os.File` parameter of a helper that
+closes it as a statement, such as `release(file)`, counts as written, so a
 discarded `Close` elsewhere in the function is reported unless it is on a
 failing path.
 

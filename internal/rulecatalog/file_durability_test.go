@@ -1,15 +1,24 @@
 package rulecatalog_test
 
 import (
+	"context"
+	"path/filepath"
+	"slices"
 	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
 )
 
 const uncheckedFileCloseInput = `package sample
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"os"
 )
 
@@ -222,6 +231,79 @@ func failing(path string, data []byte) error {
 
 func finish(file *os.File) error { return file.Close() }
 
+func release(file *os.File) { file.Close() }
+
+func failingThenReleased(path string, data []byte) error {
+	kept, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	if _, err := kept.Write(data); err != nil {
+		_ = kept.Close()
+		fmt.Println("write failed")
+		return err
+	}
+	release(kept)
+	return nil
+}
+
+func failingInLiteral(path string, data []byte) func() error {
+	return func() error {
+		inner, err := os.Create(path)
+		if err != nil {
+			return err
+		}
+		if _, err := inner.Write(data); err != nil {
+			inner.Close()
+			return err
+		}
+		release(inner)
+		return nil
+	}
+}
+
+func failingSelect(path string, data []byte, stop chan struct{}) error {
+	waiting, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	_, _ = waiting.Write(data)
+	select {
+	case <-stop:
+		waiting.Close()
+		return io.ErrClosedPipe
+	default:
+	}
+	release(waiting)
+	return nil
+}
+
+func failingDeferred(path string, data []byte) error {
+	deferredInBranch, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	if _, err := deferredInBranch.Write(data); err != nil {
+		defer deferredInBranch.Close()
+		return err
+	}
+	release(deferredInBranch)
+	return nil
+}
+
+func failingNilReturn(path string, data []byte) error {
+	nilled, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	if _, err := nilled.Write(data); err != nil {
+		nilled.Close()
+		return nil
+	}
+	release(nilled)
+	return nil
+}
+
 func selected(path string, data []byte, stop chan struct{}) error {
 	chosen, err := os.Create(path)
 	if err != nil {
@@ -288,6 +370,204 @@ func bareReturn(path string, data []byte) (err error) {
 	return
 }
 
+func readBack(path string) ([]byte, error) {
+	both, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	defer both.Close()
+	return io.ReadAll(both)
+}
+
+func decoded(path string, value any) error {
+	source, err := os.OpenFile(path, os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	return json.NewDecoder(source).Decode(value)
+}
+
+func copiedOut(path string, sink io.Writer) error {
+	origin, err := os.OpenFile(path, os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer origin.Close()
+	_, err = io.Copy(sink, origin)
+	return err
+}
+
+type sinkWriter struct{ out io.Writer }
+
+func newSink(out io.Writer) *sinkWriter { return &sinkWriter{out: out} }
+
+func wrapped(path string) (*sinkWriter, error) {
+	held, err := os.Create(path)
+	if err != nil {
+		return nil, err
+	}
+	defer held.Close()
+	return newSink(held), nil
+}
+
+func spread(path string, parts ...io.Writer) error {
+	return nil
+}
+
+func expanded(path string) error {
+	given, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer given.Close()
+	if err := spread(path, given); err != nil {
+		return err
+	}
+	return nil
+}
+
+func listed(path string) error {
+	inList, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer inList.Close()
+	return spread(path, []io.Writer{inList}...)
+}
+
+func assignedLater(path string) error {
+	var later *os.File
+	var err error
+	later, err = os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer later.Close()
+	_, err = later.WriteString("x")
+	return err
+}
+
+func elseFailure(path string, data []byte, ok bool) error {
+	branch, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	_, _ = branch.Write(data)
+	if ok {
+		return branch.Close()
+	} else {
+		branch.Close()
+		fmt.Println("giving up")
+		return io.ErrShortWrite
+	}
+}
+
+func fatal(path string, data []byte) {
+	ended, err := os.Create(path)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := ended.Write(data); err != nil {
+		ended.Close()
+		log.Fatalf("write: %v", err)
+	}
+	release(ended)
+}
+
+func panicked(path string, data []byte) {
+	thrown, err := os.Create(path)
+	if err != nil {
+		panic(err)
+	}
+	if _, err := thrown.Write(data); err != nil {
+		thrown.Close()
+		panic(err)
+	}
+	release(thrown)
+}
+
+func counted(path string, data []byte) int {
+	tally, err := os.Create(path)
+	if err != nil {
+		return -1
+	}
+	if _, err := tally.Write(data); err != nil {
+		tally.Close()
+		return -1
+	}
+	release(tally)
+	return len(data)
+}
+
+type holder struct{ out *bufio.Writer }
+
+func held(path string, h *holder) error {
+	stored, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer stored.Close()
+	h.out = bufio.NewWriter(stored)
+	return nil
+}
+
+func converted(path string) error {
+	asWriter, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer asWriter.Close()
+	_, err = io.Writer(asWriter).Write(nil)
+	return err
+}
+
+func appended(path string, files []*os.File) []*os.File {
+	collected, err := os.Create(path)
+	if err != nil {
+		return files
+	}
+	defer collected.Close()
+	return append(files, collected)
+}
+
+func switchInit(path string, data []byte) {
+	initClosed, err := os.Create(path)
+	if err != nil {
+		return
+	}
+	release(initClosed)
+	switch initClosed.Close(); {
+	}
+}
+
+func exited(path string, data []byte) {
+	gone, err := os.Create(path)
+	if err != nil {
+		os.Exit(1)
+	}
+	if _, err := gone.Write(data); err != nil {
+		gone.Close()
+		os.Exit(1)
+	}
+	release(gone)
+}
+
+func check(_ int, err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func nestedCall(path string) {
+	argument, err := os.Create(path)
+	if err != nil {
+		return
+	}
+	defer argument.Close()
+	check(io.WriteString(argument, "x"))
+}
+
 func compared(path string) error {
 	maybe, err := os.Create(path)
 	if maybe != nil {
@@ -319,10 +599,16 @@ func TestUncheckedFileCloseReportsDiscardedCloses(t *testing.T) {
 			"declaredFile.Close()",
 			"second.Close()",
 			"first.Close()",
+			"nilled.Close()",
 			"noisy.Close()",
 			"done.Close()",
 			"ending.Close()",
 			"bare.Close()",
+			"given.Close()",
+			"later.Close()",
+			"tally.Close()",
+			"initClosed.Close()",
+			"argument.Close()",
 			"maybe.Close()",
 		},
 	)
@@ -411,6 +697,42 @@ func readWrite(path string) error {
 	return file.Close()
 }
 
+type job struct{ Path string }
+
+func move(from, to job) error {
+	data, err := os.ReadFile(from.Path)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(to.Path, data, 0o600)
+}
+
+func batch(items []job, i, j int) error {
+	_, _ = os.ReadFile(items[i].Path)
+	return os.WriteFile(items[j].Path, nil, 0o600)
+}
+
+func called(next func() job) error {
+	_, _ = os.ReadFile(next().Path)
+	return os.WriteFile(next().Path, nil, 0o600)
+}
+
+func touch(current job) error {
+	_, _ = os.ReadFile(current.Path)
+	return os.WriteFile(current.Path, nil, 0o600)
+}
+
+func pointed(current *job) error {
+	_, _ = os.ReadFile((*current).Path)
+	return os.WriteFile(current.Path, nil, 0o600)
+}
+
+type settings struct{ inner job }
+
+func (s *settings) read() ([]byte, error) { return os.ReadFile(s.inner.Path) }
+
+func (s *settings) write(data []byte) error { return os.WriteFile(s.inner.Path, data, 0o600) }
+
 func writeOnly(data []byte) error { return os.WriteFile("report.txt", data, 0o600) }
 
 func appendOnly(data []byte) error {
@@ -452,6 +774,9 @@ func TestInPlaceFileRewriteReportsTruncatingRewritesOfReadPaths(t *testing.T) {
 			"os.Create(configPath)",
 			"os.OpenFile(s.path, os.O_WRONLY|os.O_TRUNC, 0o600)",
 			"os.WriteFile(path, append(data, '\\n'), 0o600)",
+			"os.WriteFile(current.Path, nil, 0o600)",
+			"os.WriteFile(current.Path, nil, 0o600)",
+			"os.WriteFile(s.inner.Path, data, 0o600)",
 		},
 	)
 	if result.Files[0].Diagnostics[0].Message !=
@@ -460,5 +785,76 @@ func TestInPlaceFileRewriteReportsTruncatingRewritesOfReadPaths(t *testing.T) {
 			"in-place-file-rewrite message = %q",
 			result.Files[0].Diagnostics[0].Message,
 		)
+	}
+}
+
+func TestFileDurabilityRulesReadFlagsFromTheTargetPlatform(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "os"
+
+const statePath = "state.json"
+
+func load() (*os.File, error) { return os.OpenFile(statePath, os.O_RDONLY, 0) }
+
+func save(data []byte) error {
+	file, err := os.OpenFile(statePath, os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	_, err = file.Write(data)
+	return err
+}
+`
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		root := t.TempDir()
+		writeFixture(
+			t,
+			filepath.Join(root, "go.mod"),
+			"module example.com/durability\n\ngo 1.25.0\n",
+		)
+		writeFixture(t, filepath.Join(root, "sample.go"), input)
+		registry, err := rulecatalog.NewRegistry()
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{},
+				Overrides: map[string]rules.Severity{
+					"unchecked-file-close": rules.SeverityWarn,
+					"in-place-file-rewrite": rules.SeverityWarn,
+				},
+				SourceGoVersion: "go1.25",
+			},
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"."},
+				ModuleMode: analysis.ModuleReadonly,
+				GOOS: goos,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found []string
+		for _, file := range result.Files {
+			for _, diagnostic := range file.Diagnostics {
+				found = append(found, diagnostic.RuleID)
+			}
+		}
+		if !slices.Equal(found, []string{"in-place-file-rewrite", "unchecked-file-close"}) {
+			t.Fatalf(
+				"%s diagnostics = %v, load %#v",
+				goos,
+				found,
+				result.LoadDiagnostics,
+			)
+		}
 	}
 }

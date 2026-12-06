@@ -30,11 +30,14 @@ Outside test files, the rule reports `os.WriteFile`, `os.Create`, and
 `os.OpenFile` with a constant flag that includes `os.O_TRUNC`, when any
 file of the same package also reads that path with `os.ReadFile`,
 `os.Open`, or `os.OpenFile` with a constant flag that is neither
-write-only nor truncating. Two path arguments are the same when both are
-the same constant text or name the same variable, constant or struct
-field directly, so a read-modify-write of one parameter in one function
-matches, and so does a field such as `s.path` read in one method and
-written in another.
+write-only nor truncating, with flag values from the analyzed platform's
+`os` package. Two path arguments are the same when both are the same
+constant text, name the same variable or constant, or select the same
+struct field through field selections from the same variable or from
+receivers of the same named type. A read-modify-write of one parameter
+matches, and so does `s.path` read in one method and written in another,
+while `from.Path` and `to.Path`, or `items[i].Path` and `items[j].Path`,
+do not.
 
 ## Near Misses
 
@@ -42,12 +45,16 @@ Each has a fixture: a write to a path the package never reads, an append
 with `os.O_APPEND` and no `os.O_TRUNC`, a write to another function's
 parameter of the same name, paths built by `filepath.Join`, a write-only
 `os.OpenFile` with no read of its path, a non-constant `os.OpenFile` flag,
-and a temporary file written and renamed over the original.
+a temporary file written and renamed over the original, the same field of
+two different variables, fields of two indexed elements, and fields of
+two call results.
 
 Positives: `os.WriteFile` of a constant read with `os.ReadFile`,
 `os.Create` of a package variable read with `os.Open`, a truncating
-`os.OpenFile` of a struct field read with a read-only `os.OpenFile`, and a
-read-modify-write of one parameter.
+`os.OpenFile` of a struct field read with a read-only `os.OpenFile` in
+another method of the same type, a read-modify-write of one parameter, the
+same field of one variable read through a dereference, a nested field of
+pointer receivers, and the same flags on linux, darwin and windows.
 
 ## False-Positive Boundary
 
@@ -55,7 +62,8 @@ A file the program can safely lose or regenerate, such as a cache or a
 report, is reported when the package also reads it. A rewrite that first
 renames the original away as a backup is still reported. Reads and writes
 through `os.Root`, `io/fs` or helper functions, and paths built by
-`filepath.Join` or passed through other functions, are not matched.
+`filepath.Join`, selected through an index, a call or a package-qualified
+variable, or passed through other functions, are not matched.
 Helpers in the style of renameio write a temporary file and rename it, so
 they never call these functions on the original path and are not reported.
 

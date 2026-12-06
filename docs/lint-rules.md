@@ -7535,9 +7535,10 @@ None.
 
 ### Known limitations
 
-- A path matches only when both calls pass the same constant text or the same variable, constant or
-  struct field directly; a path built by filepath.Join or passed through another function is not
-  matched.
+- A path matches only when both calls pass the same constant text, the same variable or constant, or
+  the same struct field reached through field selections from the same variable or from receivers of
+  the same named type; a path built by filepath.Join, selected through an index, a call or a
+  package-qualified variable, or passed through another function is not matched.
 - Reads and writes through os.Root, io/fs or helpers are not seen; a write through a
   temp-file-and-rename helper such as renameio is not reported, because it does not call these
   functions on the original path.
@@ -19696,10 +19697,10 @@ A write to an *os.File can be reported as failed only by Close, for example when
 system or a full disk refuses data the kernel accepted earlier. defer f.Close(), f.Close() as a
 statement or _ = f.Close() on a file opened for writing throws that error away, so the function
 reports success for data that was lost. unchecked-writer-error covers buffered and encoding writers
-but not *os.File. The rule reports the first such discarded Close of a local *os.File assigned from
+but not *os.File. The rule reports the first such discarded Close of a local *os.File opened by
 os.Create, os.CreateTemp or os.OpenFile with a constant flag that opens it for writing, when the
 function also writes to the file, by a Write, WriteString, WriteAt or ReadFrom call or by passing it
-to another call, and never uses the result of a Close or Sync call on it.
+as an *os.File or io.Writer-like argument, and never uses the result of a Close or Sync call on it.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -19725,17 +19726,24 @@ None.
 
 - Only a local variable assigned directly from os.Create, os.CreateTemp or os.OpenFile is followed,
   within one top-level function including its function literals; a file returned, stored, assigned
-  to another variable, reassigned or whose address is taken is not reported, because another owner
+  to another variable, reassigned after it was opened or whose address is taken is not reported; a
+  variable declared first and opened by f, err = os.Create(path) is followed, because another owner
   may close it or the variable names more than one file.
 - os.OpenFile counts only with a constant flag that includes os.O_WRONLY, os.O_RDWR, os.O_APPEND or
-  os.O_CREATE.
+  os.O_CREATE, using the values of the analyzed platform's os package; opening for writing alone is
+  not a write.
 - A checked Close or Sync anywhere in the function accepts every discarded Close of that file, such
   as a deferred Close kept as a safety net beside an explicit checked Close, without checking that
   the checked call runs on every successful return path.
-- Passing the file to any call counts as writing to it.
-- A discarded Close in the body of an if statement or a case, directly followed by a return whose
-  last result is not nil, is on a failing path and is not reported, nor is a file opened at a
-  constant path under /dev/, such as /dev/stderr, which buffers nothing for Close to lose.
+- Passing the file to a parameter of type *os.File, or of an interface type with the io.Writer Write
+  method, counts as writing to it; passing it to any other parameter, to a conversion or a builtin,
+  or to a call whose result is returned or stored outside a local variable lets it escape, because
+  the callee may read it, keep it or close it.
+- A discarded Close in the body or else block of an if statement, or in a case, is on a failing path
+  and is not reported when a later statement there returns a non-nil last result from a function
+  whose last result is an error, or calls panic, os.Exit or a log Fatal or Panic function; a file
+  opened at a constant path under /dev/, such as /dev/stderr, which buffers nothing for Close to
+  lose, is not followed.
 - Test files are not checked, because tests write scratch files whose loss the test itself reveals.
 - No fix is offered, because returning the Close error from a deferred call needs a named result or
   a different structure.
