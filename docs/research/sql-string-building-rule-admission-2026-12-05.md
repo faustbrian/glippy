@@ -32,25 +32,26 @@ Requiring constant SQL is a policy, so the rule is enabled only by exact ID.
 ## Frequency And Classification
 
 A read-only run over the 10 application modules in the monorepo and the 256
-golib modules, nested modules included, reported 255 findings, 32 of them
-in the applications. They are classified from the operand text at each
-location; two operands that start on another line are counted with the
-whole-query group:
+golib modules, nested modules included, reported 255 findings with the
+first version, which recognized only direct pgx and `database/sql` calls.
+With the shared receiver resolution of `querySources`, which also covers
+repository wrappers and interfaces shaped like them, it reports 793. They
+are classified from the operand text at each location:
 
 | Kind | Count | Classification |
 | --- | ---: | --- |
-| Schema name chosen when the store is built, such as `s.schema + ".table"` | 132 | identifier, checked at construction |
-| Whole query from a parameter, field, or helper function | 107 | statement assembled elsewhere |
-| Table or column name from an allowlist | 11 | identifier |
-| Placeholder lists such as `VALUES ($1, $2), ...` | 3 | generated placeholders, values stay parameters |
-| `go-migrations` ledger name compared as a value | 1 | already a `sql-value-interpolation` finding; not exploitable |
-| Lock list `strings.Join(names, ",")` | 1 | identifiers |
+| Schema name chosen when the store is built, such as `s.schema + ".table"` | 374 | identifier, checked at construction |
+| Whole query from a parameter, field, or helper function, such as a wrapper passing `sql` on | 293 | statement assembled elsewhere |
+| Statement fragments from helpers such as `subjectSelect(r.schema)`, and other spliced text | 82 | identifiers and prebuilt SQL |
+| Table or column name, or a column list from a helper | 43 | identifier |
+| Lock list `strings.Join(tables, ", ")` | 1 | identifiers |
 
-The largest users are `go-identity` (risk, oauth, session, and others),
-`go-oauth-server`, and `go-migrations`, which all keep the schema
-configurable. The applications' findings are Track, Postal, Location,
-Checkout, Forex, and Rate repositories that select tables or pass prepared
-statement text. None is an injection, which is why the rule is opt-in.
+The `go-migrations` ledger name, already a `sql-value-interpolation`
+finding, is among the spliced text. The largest users are `go-identity`
+(425), `go-oauth-server` (121), Track (38), Location (29),
+`go-state-machine`, `go-workflow`, and `go-migrations`, which all keep the
+schema configurable or pass prebuilt statements through a wrapper. None is
+an injection, which is why the rule is opt-in.
 
 ## Preset
 
