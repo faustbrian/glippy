@@ -336,6 +336,8 @@ need their own waivers.
 | S1038 | [`print-of-sprintf`](lint-rules.md#print-of-sprintf) |
 | S1039 | [`unnecessary-format`](lint-rules.md#unnecessary-format) |
 | S1040 | [`redundant-type-assertion`](lint-rules.md#redundant-type-assertion) |
+| ST1001 | [`dot-import`](lint-rules.md#dot-import) |
+| ST1003 | [`identifier-naming`](lint-rules.md#identifier-naming) |
 | ST1008 | [`error-not-last-result`](lint-rules.md#error-not-last-result) |
 | ST1011 | [`duration-unit-suffix`](lint-rules.md#duration-unit-suffix) |
 | ST1013 | [`http-status-literal`](lint-rules.md#http-status-literal) |
