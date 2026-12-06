@@ -28,7 +28,7 @@ func (monthAsMinutesLayoutRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only a constant layout passed directly is checked; a layout built at run time or passed through a variable that is not constant is not.",
+			"Only a constant layout, a literal or a named constant, passed directly is checked; a layout built at run time, passed through a variable that is not constant, or given to a method expression such as time.Time.Format(at, layout) is not.",
 			"An hour token counts only when no digit comes right before it, so a layout such as \"13:01\", which Go reads as month 1, hour 3 and month 01, is not reported.",
 			"No fix is offered, because the layout may also be wrong elsewhere; replace 01 after the hour with 04.",
 		},
