@@ -45,7 +45,9 @@ in 32 bits. Between two of them the width is the same on every target. The value
   when the result stays within the type, and otherwise the type's full
   range; `min` and `max`;
   `strconv.ParseInt` and `ParseUint` with a constant bit size, which both
-  return the bit size's limit on a range error; and the union of the values
+  return the bit size's limit on a range error, where a bit size written as
+  0 or `strconv.IntSize` fits `int` for `ParseInt` and `uint` for
+  `ParseUint` on every target; and the union of the values
   merged at a branch;
 - a loop counter that grows by one while a comparison on every path back
   to the loop keeps it, or its next value, below another value of its type,
@@ -79,7 +81,8 @@ with the constant on the left; a non-negative check before a conversion to
 unsigned; checks on `uint64(x)` and `int64(x)`; `==` and the else branch
 of `!=`; `len`, `cap` and a bounded
 remainder of `len`; masks, unsigned remainders and shifts; a clamp with
-`min` and `max`; `ParseInt` and `ParseUint` with 8, 31 and 32 bit sizes;
+`min` and `max`; `ParseInt` and `ParseUint` with 8, 31 and 32 bit sizes,
+and with 0 and `strconv.IntSize` converted to `int` and `uint`;
 values merged from two constants; loop counters bounded by a constant,
 ranging over a slice, and counting down; a constant offset that stays in
 range; a repeated field read through a value, including a range value the
@@ -109,56 +112,64 @@ suppression, a check the rule recognizes, or a wider type.
 ## Frequency And Classification
 
 A read-only run over the 10 application modules under the monorepo's
-`apps` and the 92 golib `go-*` modules reported 1,472 findings: 824 in
-production code at 784 sites, 282 of them in the applications, and 648 in
-tests. The most common pairs are `int` to `uint32` (155), `int` to
-`uint64` (122), `int64` to `uint64` (94), `uint64` to `int` (60) and
-`uint64` to `int64` (49). An earlier draft reported 882 production
-findings; following any `ParseInt` and `ParseUint` bit size and matching a
-field read again after its check removed 58 of them.
+`apps` and the 92 golib `go-*` modules reported 1,810 findings: 1,076 in
+production code at 1,014 sites, 357 of them in the applications, and 734
+in tests. The most common pairs are `int` to `uint32` (155), `uint32` to
+`int` (148), `int` to `uint64` (131), `int64` to `uint64` (94), `int64` to
+`int` (73) and `uint64` to `int` (68). Treating `int` as possibly 32 bits
+wide adds the `uint32` and `int64` to `int` findings; following `ParseInt`
+and `ParseUint` bit sizes, repeated field reads and checks on a widened
+copy removed findings an earlier draft reported.
 
-The production sites fall into these groups, which overlap:
+Each production site falls into exactly one group, assigned by its source
+line in this order:
 
-- 150 convert `len` or `cap` to a 32-bit or 16-bit type for a wire
-  format, a length prefix or a count field, where no real input is that
-  long.
-- 307 move counters, positions, ordinals, versions, fencing tokens and
-  page limits between signed database columns and unsigned domain types,
-  where the value is non-negative and bounded by the domain.
-- 47 are bit manipulation: hashing, encodings and byte extraction with
-  shifts and masks, which wrap on purpose.
-- 49 convert durations and Unix times between signed and unsigned
-  nanoseconds.
-- 81 already carry a `//nolint:gosec` or `// #nosec G115` comment from a
-  past gosec run, which records that the site was reviewed.
+| Group | Sites | What the sites do |
+| --- | --- | --- |
+| Reviewed for gosec | 75 | carry a `//nolint:gosec` or `// #nosec G115` comment from a past gosec run |
+| Lengths | 208 | convert `len` or `cap`, or compare with one, for a wire format, a length prefix or a limit |
+| Bit manipulation | 69 | shifts, masks, remainders and byte or rune extraction in encoders and hashes |
+| Time | 47 | move durations and Unix times between signed and unsigned nanoseconds |
+| Platform width | 215 | convert a fixed-width value to `int` or `uint`, which wraps only on a 32-bit target |
+| Domain counters | 306 | counters, positions, versions, fencing tokens, limits and sizes between signed columns and unsigned domain types |
+| Other | 94 | everything else, such as HTTP status codes and decimal exponents |
 
-The sampled sites in the applications and the libraries that move money,
-quantities and identifiers were checked by hand. One is a real wrap:
-`track-rpc-benchmark` checks its connection-count flag only for being
-positive before converting it to `int32`, filed as DEVELOP-6656 under
-DEVELOP-4738. It affects only that developer command. The rate
-application's currency exponents and money scales are checked against
-constants before conversion; the scale check is on a value computed from
-`len` and an index, which the rule can't bound, so it is reported. No other
-sampled site wraps on input the program accepts.
+Six sites per group, 42 in all, were drawn at random (seed 6608) and
+checked by hand against their callers, and every one is safe: the value is
+bounded by validation the rule can't see, such as a check against a
+configured limit or inside a parsing helper, by the domain, as for HTTP
+status codes, or by deliberate truncation in an encoder. Separately, every
+site found by a search for `strconv` parses, flags, environment reads and
+JSON input within twelve lines before a conversion was checked, along with
+the rate application's money scale and currency exponent conversions. That
+search found the one real wrap: `track-rpc-benchmark` checks its
+connection-count flag only for being positive before converting it to
+`int32`, filed as DEVELOP-6656 under DEVELOP-4738. It affects only that
+developer command. The rate application's scale conversion is still
+reported, because its bound comes from `len` minus an index, which the rule
+can't follow; its currency exponents are checked against constants and are
+no longer reported. The 42 sampled sites and the input-driven sites are the
+whole of the hand review; the other sites are classified only by group.
 
-The rule loads no extra packages. Each conversion walks its block's
-dominator chain and the values it is built from, with a guard against
-cycles, so the cost is proportional to the function's size per conversion.
+Each function's value ranges are computed once and reused, so the cost is
+linear in the function's size for the values the conversions depend on,
+plus a reachability walk for each field check. A function with forty
+conditional increments of one counter has a fixture and finishes at once.
+The rule loads no extra packages.
 
 ## Preset
 
 Almost every finding is a conversion that is correct for every value the
-program produces, and the corpus has one low-impact true positive in more
-than 800 production sites. Reporting them by default would fail the
-correctness and suspicious bar, so the rule is admitted to the opt-in
-`restriction` preset, enabled by exact ID, with the correctness and
-suspicious categories, for a codebase that wants every narrowing
-conversion checked or suppressed with a reason, as gosec G115 does. A
-narrower default form was considered: a value from `strconv.ParseInt` or
-`ParseUint` with a wider bit size converted straight to a narrower type is
-almost always a defect. The corpus has no such site, so no narrow form is
-admitted.
+program produces: the hand review found one low-impact true positive among
+the sampled and input-driven sites, and none in the random sample of 42.
+Reporting them by default would fail the correctness and suspicious bar,
+so the rule is admitted to the opt-in `restriction` preset, enabled by
+exact ID, with the correctness and suspicious categories, for a codebase
+that wants every narrowing conversion checked or suppressed with a reason,
+as gosec G115 does. A narrower default form was considered: a value from
+`strconv.ParseInt` or `ParseUint` with a wider bit size converted straight
+to a narrower type is almost always a defect. The corpus has no such site,
+so no narrow form is admitted.
 
 ## Tier, Generated Files, Versions, And Suppressions
 

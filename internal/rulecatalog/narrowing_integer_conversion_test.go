@@ -343,6 +343,15 @@ func parsed(text string) (int32, uint8, error) {
 	return int32(value), uint8(small), err
 }
 
+func parsedPlatform(text string) (uint, int, error) {
+	unsigned, err := strconv.ParseUint(text, 10, strconv.IntSize)
+	if err != nil {
+		return 0, 0, err
+	}
+	signed, err := strconv.ParseInt(text, 10, 0)
+	return uint(unsigned), int(signed), err
+}
+
 func parsedOdd(text string) (int32, error) {
 	value, err := strconv.ParseUint(text, 10, 31)
 	return int32(value), err

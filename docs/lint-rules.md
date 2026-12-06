@@ -10869,10 +10869,11 @@ value converted to an unsigned type becomes a large positive one. For amounts in
 quantities and identifiers that come from input, the result is a wrong number with no error. The
 rule reports such a conversion unless the value is known to fit: a constant that fits, a value from
 a narrower type, len or cap, a mask, remainder or right shift that bounds it, min or max with
-constant bounds, strconv.ParseInt or ParseUint with a bit size that fits, or a comparison with a
-constant on every path to the conversion, such as an early return when the value is out of range.
-int, uint and uintptr are taken as 32 bits wide when converting to them from a fixed-width type,
-because they are on some targets. This is the gosec G115 check.
+constant bounds, strconv.ParseInt or ParseUint with a bit size that fits, including 0 or
+strconv.IntSize for a conversion to int or uint, or a comparison with a constant on every path to
+the conversion, such as an early return when the value is out of range. int, uint and uintptr are
+taken as 32 bits wide when converting to them from a fixed-width type, because they are on some
+targets. This is the gosec G115 check.
 
 - Default severity: `warn`
 - Presets: `restriction`
