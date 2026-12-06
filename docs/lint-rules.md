@@ -34,6 +34,8 @@ the documented compatibility policy.
 - [busy-select-loop](#busy-select-loop)
 - [byte-rune-index-mix](#byte-rune-index-mix)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
+- [changed-wire-tag](#changed-wire-tag)
+- [changed-wire-type](#changed-wire-type)
 - [channel-used-after-close](#channel-used-after-close)
 - [check-then-insert-race](#check-then-insert-race)
 - [commented-out-code](#commented-out-code)
@@ -412,6 +414,7 @@ the documented compatibility policy.
 - [weak-hmac](#weak-hmac)
 - [weak-signature-hash](#weak-signature-hash)
 - [window-without-order](#window-without-order)
+- [wire-contract-out-of-date](#wire-contract-out-of-date)
 - [world-writable-chmod](#world-writable-chmod)
 - [wrapped-unsigned-modulo-index](#wrapped-unsigned-modulo-index)
 - [write-only-state](#write-only-state)
@@ -1913,6 +1916,180 @@ switch strings.ToLower(method) { case "GET": return read() }
 
 ```go
 switch strings.ToLower(method) { case "get": return read() }
+```
+
+## changed-wire-tag
+
+detects removed wire types and removed or renamed json fields against the committed wire contract
+
+Renaming json:"order_id" to json:"orderId", dropping omitempty, or removing an encoded field or type
+breaks every client and stored document that still uses the old shape, and nothing fails to compile.
+A wire contract, printed by glippy wire and selected in analysis.contract-files, records for each
+struct type and each json, xml, yaml, toml, db, bson or msgpack key the encoded name, tag options
+and type of every field. This rule compares the loaded types with it and reports only exact breaks:
+a removed or no longer struct type, and a json field that was removed, is no longer encoded or
+encodes under another name. Entries are matched by encoded name first, so renaming only the Go field
+keeps the wire shape and is not reported. A type missing only because the build selection excludes
+its file is not reported. Regenerating the contract accepts a deliberate break. changed-wire-type
+reports changed types and options and changes under other keys, and wire-contract-out-of-date
+reports a stale contract.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rules do nothing until a contract file selected in analysis.contract-files records wire types,
+  and wire-contract-out-of-date also reports types marked //glippy:wire or matched by its packages
+  option.
+- Under json the recorded fields follow encoding/json: exported fields under their tag name, or
+  their Go name when the tag gives none or an invalid one, fields promoted from untagged embedded
+  structs by their path such as Base.ID, an embedded struct with a tag name as a named field even
+  when its type is unexported, and the shallowest or only tagged field of a name. Under xml, yaml,
+  toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
+  and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
+  Custom marshalers, and xml's attribute and nesting rules, are not modeled.
+- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
+  instantiations keep the encoded shape.
+- A type with another declaration in a file the build selection excludes is defined per target, so
+  its fields are not compared; the persistent result cache keys those excluded files by path, so
+  editing one alone does not invalidate a cached result.
+- A field's type is compared by name with package paths, after resolving an alias at the top level
+  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
+  is compared by name only, so a change inside that type, or moving it to another package, is not
+  seen or is reported as a type change.
+- A contract type is compared only when its package is loaded and type-checks; a type the contract
+  lists in a package outside the load is not checked, and a type declared only in a file the build
+  selection excludes is not reported as removed. glippy wire records the union of every analysis
+  target. Types in generated files are compared, but findings are reported only in the files the
+  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
+  is reported at the type's name.
+- Generic types and types declared inside functions are not recorded.
+- No fix is offered: whether to restore the old shape or accept the change by regenerating the
+  contract with glippy wire is a decision.
+
+### Example: Keep the recorded encoded name
+
+**Incorrect**
+
+```go
+//glippy:wire
+type Order struct {
+	ID string `json:"orderId"` // the contract records "order_id"
+}
+```
+
+**Correct**
+
+```go
+//glippy:wire
+type Order struct {
+	ID string `json:"order_id"`
+}
+```
+
+## changed-wire-type
+
+detects encoded struct fields whose type, tag options or non-json encoding differ from the committed wire contract
+
+Changing an encoded field from int32 to int64 or from one struct to another, dropping omitempty,
+adding json's string option, or renaming or removing a field under an xml, yaml, toml, db, bson or
+msgpack tag can change what clients and stored documents see. This rule compares each field the wire
+contract records, matched by encoded name, with the current code and reports a changed type, changed
+options, and a renamed or removed field under a key other than json. Options are compared after
+dropping those that have no effect: unknown json and xml options, omitempty on a struct that is not
+a pointer, and json's string on anything but a bool, number or string. Some of these changes keep
+the encoded form, such as an int widened within its range, and encoders other than encoding/json
+read tags in their own ways, so the rule is in the suspicious preset; changed-wire-tag reports
+removed and renamed json fields and removed types, and wire-contract-out-of-date reports a stale
+contract.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rules do nothing until a contract file selected in analysis.contract-files records wire types,
+  and wire-contract-out-of-date also reports types marked //glippy:wire or matched by its packages
+  option.
+- Under json the recorded fields follow encoding/json: exported fields under their tag name, or
+  their Go name when the tag gives none or an invalid one, fields promoted from untagged embedded
+  structs by their path such as Base.ID, an embedded struct with a tag name as a named field even
+  when its type is unexported, and the shallowest or only tagged field of a name. Under xml, yaml,
+  toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
+  and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
+  Custom marshalers, and xml's attribute and nesting rules, are not modeled.
+- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
+  instantiations keep the encoded shape.
+- A type with another declaration in a file the build selection excludes is defined per target, so
+  its fields are not compared; the persistent result cache keys those excluded files by path, so
+  editing one alone does not invalidate a cached result.
+- A field's type is compared by name with package paths, after resolving an alias at the top level
+  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
+  is compared by name only, so a change inside that type, or moving it to another package, is not
+  seen or is reported as a type change.
+- A contract type is compared only when its package is loaded and type-checks; a type the contract
+  lists in a package outside the load is not checked, and a type declared only in a file the build
+  selection excludes is not reported as removed. glippy wire records the union of every analysis
+  target. Types in generated files are compared, but findings are reported only in the files the
+  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
+  is reported at the type's name.
+- Generic types and types declared inside functions are not recorded.
+- No fix is offered: whether to restore the old shape or accept the change by regenerating the
+  contract with glippy wire is a decision.
+
+### Example: Keep the recorded type
+
+**Incorrect**
+
+```go
+//glippy:wire
+type Order struct {
+	Total int32 `json:"total"` // the contract records int64
+}
+```
+
+**Correct**
+
+```go
+//glippy:wire
+type Order struct {
+	Total int64 `json:"total"`
+}
 ```
 
 ## channel-used-after-close
@@ -25535,6 +25712,89 @@ rows, err := pool.Query(ctx, "SELECT id, row_number() OVER (PARTITION BY custome
 
 ```go
 rows, err := pool.Query(ctx, "SELECT id, row_number() OVER (PARTITION BY customer_id ORDER BY created_at, id) FROM orders")
+```
+
+## wire-contract-out-of-date
+
+detects encoded struct fields and types that the committed wire contract does not record
+
+A wire contract only protects the shape it records. This rule reports an encoded field of a recorded
+type that the contract does not list, a type marked //glippy:wire or matched by the packages option
+that it does not list, and a recorded type that is no longer marked or matched, so every change to
+an encoded shape shows up as a reviewed change to the contract file. Run glippy wire to regenerate
+it. Additions do not break clients, so the rule is in the opt-in restriction preset;
+changed-wire-tag and changed-wire-type report breaking differences.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `packages` (`strings`; optional, default `[]`): exact import paths or trailing /... trees whose
+  exported, non-generic struct types with at least one json, xml, yaml, toml, db, bson or msgpack
+  tag belong in the wire contract, in addition to types marked //glippy:wire; glippy wire reads the
+  same option
+
+### Known limitations
+
+- The rules do nothing until a contract file selected in analysis.contract-files records wire types,
+  and wire-contract-out-of-date also reports types marked //glippy:wire or matched by its packages
+  option.
+- Under json the recorded fields follow encoding/json: exported fields under their tag name, or
+  their Go name when the tag gives none or an invalid one, fields promoted from untagged embedded
+  structs by their path such as Base.ID, an embedded struct with a tag name as a named field even
+  when its type is unexported, and the shallowest or only tagged field of a name. Under xml, yaml,
+  toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
+  and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
+  Custom marshalers, and xml's attribute and nesting rules, are not modeled.
+- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
+  instantiations keep the encoded shape.
+- A type with another declaration in a file the build selection excludes is defined per target, so
+  its fields are not compared; the persistent result cache keys those excluded files by path, so
+  editing one alone does not invalidate a cached result.
+- A field's type is compared by name with package paths, after resolving an alias at the top level
+  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
+  is compared by name only, so a change inside that type, or moving it to another package, is not
+  seen or is reported as a type change.
+- A contract type is compared only when its package is loaded and type-checks; a type the contract
+  lists in a package outside the load is not checked, and a type declared only in a file the build
+  selection excludes is not reported as removed. glippy wire records the union of every analysis
+  target. Types in generated files are compared, but findings are reported only in the files the
+  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
+  is reported at the type's name.
+- Generic types and types declared inside functions are not recorded.
+- No fix is offered: whether to restore the old shape or accept the change by regenerating the
+  contract with glippy wire is a decision.
+
+### Example: Regenerate the contract after adding a field
+
+**Incorrect**
+
+```go
+//glippy:wire
+type Order struct {
+	ID   string `json:"id"`
+	Note string `json:"note"` // not in the contract yet
+}
+```
+
+**Correct**
+
+```go
+glippy wire > wire.toml
 ```
 
 ## world-writable-chmod

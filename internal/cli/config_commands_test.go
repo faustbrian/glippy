@@ -571,6 +571,14 @@ nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
 symbol = "example.com/project.Resource.Finish"
 noreturn = true
 closes = [0]
+
+[[wire-types]]
+symbol = "example.com/project.Order"
+fields = [{ field = "ID", key = "json", name = "id", type = "string" }]
+
+[[wire-types]]
+symbol = "example.com/project.Empty"
+fields = []
 `,
 		),
 		0o600,
@@ -594,7 +602,9 @@ closes = [0]
 	}
 	for _, expected := range
 		[]string{
-			"semantic contracts: 1 file; 2 functions",
+			"semantic contracts: 1 file; 2 functions; 2 wire types",
+			"  wire-type example.com/project.Empty: 0 fields",
+			"  wire-type example.com/project.Order: 1 field",
 			"  contract-file .glippy-contracts.toml",
 			"  function example.com/project.Open: must-use=0,1; blocking; nil-error=0/1:non-nil/unknown",
 			"  function example.com/project.Resource.Finish: noreturn; closes=0",

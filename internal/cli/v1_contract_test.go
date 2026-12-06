@@ -87,6 +87,7 @@ func TestV1CommandHelpContractMatchesApprovedGolden(t *testing.T) {
 		"config",
 		"rules",
 		"explain",
+		"wire",
 		"version",
 		"completion",
 		"help",

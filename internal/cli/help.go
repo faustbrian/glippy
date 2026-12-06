@@ -20,6 +20,7 @@ Commands:
   config      Validate or show configuration
   rules       List compiled lint rules
   explain     Explain one lint rule
+  wire        Print the wire contract of struct types
   version     Print version information
   completion  Generate shell completion
   help        Show command help
@@ -108,6 +109,8 @@ func helpTopicUsage(topic string) (string, bool) {
 		usage = rulesUsage
 	case "explain":
 		usage = explainUsage
+	case "wire":
+		usage = wireUsage
 	case "version":
 		usage = versionUsage
 	case "completion":
