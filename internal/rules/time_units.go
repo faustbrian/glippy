@@ -424,18 +424,6 @@ func argumentEpochUnit(info *types.Info, expression ast.Expr) epochUnit {
 	return epochUnknown
 }
 
-func isTimeTimeMethod(method *types.Func) bool {
-	signature := method.Type().(*types.Signature)
-	if signature.Recv() == nil {
-		return false
-	}
-	named, _ := types.Unalias(signature.Recv().Type()).(*types.Named)
-	return named != nil &&
-		named.Obj().Pkg() != nil &&
-		named.Obj().Pkg().Path() == "time" &&
-		named.Obj().Name() == "Time"
-}
-
 // epochNameUnit reads a unit from the last one or two words of a
 // camel-case or snake-case name, as nameTimeUnit does, so MilliSeconds, MSec
 // and milli_seconds read as milliseconds and MicroSec as neither. A trailing
