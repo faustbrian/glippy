@@ -131,7 +131,7 @@ var definitions = []definition{
 		},
 		policyKeys: []string{"interface-names"},
 		owner: "platform-architecture",
-		overlaps: "Staticcheck ST1003 remains authoritative for Go initialism spelling; this rule " +
+		overlaps: "identifier-naming (Staticcheck ST1003) owns Go initialism spelling; this rule " +
 			"owns configured architectural-role prefixes and suffixes.",
 		documentation: "Exported package-scope interfaces usable as runtime values in the exact " +
 			"packages or trailing /... trees of interface-names must carry the configured exported " +

@@ -874,7 +874,7 @@ Exported package-scope interfaces usable as runtime values in the exact packages
 trees of interface-names must carry the configured exported required-prefix, required-suffix, or
 both; allowed-names lists exact compatibility names. Overlapping entries are rejected.
 
-Staticcheck ST1003 remains authoritative for Go initialism spelling; this rule owns configured
+identifier-naming (Staticcheck ST1003) owns Go initialism spelling; this rule owns configured
 architectural-role prefixes and suffixes.
 
 Configured by [lint.policy] `interface-names`. Owner: platform-architecture.
@@ -8538,9 +8538,9 @@ None.
 
 ### Known limitations
 
-- Exported function names marked //export or //go:linkname, functions without a body, interface
-  method names, and Test, Benchmark, Example and Fuzz functions in test files are not checked,
-  because other code dictates them, as in Staticcheck.
+- Functions marked //export with their own name, or //go:linkname, functions without a body,
+  interface method names, and Test, Benchmark, Example and Fuzz functions in test files are not
+  checked, because other code dictates them, as in Staticcheck.
 - LastInsertId and kWh are always accepted because database/sql and unit names dictate them.
 - A word counts as an initialism only when it is upper-cased exactly as listed in initialisms;
   mixed-case brands such as iOS need a suppression.

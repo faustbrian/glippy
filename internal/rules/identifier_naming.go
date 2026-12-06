@@ -99,7 +99,7 @@ func (identifierNamingRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"Exported function names marked //export or //go:linkname, functions without a body, interface method names, and Test, Benchmark, Example and Fuzz functions in test files are not checked, because other code dictates them, as in Staticcheck.",
+			"Functions marked //export with their own name, or //go:linkname, functions without a body, interface method names, and Test, Benchmark, Example and Fuzz functions in test files are not checked, because other code dictates them, as in Staticcheck.",
 			"LastInsertId and kWh are always accepted because database/sql and unit names dictate them.",
 			"A word counts as an initialism only when it is upper-cased exactly as listed in initialisms; mixed-case brands such as iOS need a suppression.",
 			"Names used but not declared, such as fields of composite literals or labels, are not checked.",
