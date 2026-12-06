@@ -2,6 +2,7 @@ package rulecatalog_test
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -151,7 +152,20 @@ func TestSQLTransactionRulesIgnoreLookalikeSQLX(t *testing.T) {
 
 	input := `package sample
 
-import "example.com/networktransaction/fake/sqlx"
+import (
+	"database/sql"
+
+	"example.com/networktransaction/fake/sqlx"
+)
+
+func controlNeverCompleted(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec("select 1")
+	return err
+}
 
 func neverCompleted(db *sqlx.DB) error {
 	tx, err := db.Beginx()
@@ -222,8 +236,12 @@ func Get(Queryer, any, string, ...any) error { return nil }
 			"statement-outside-transaction",
 			"sql-transaction-used-after-completion",
 		} {
-		if got := diagnosticFunctions(t, input, root, ruleID); len(got) != 0 {
-			t.Errorf("%s functions = %v, want none", ruleID, got)
+		want := []string(nil)
+		if ruleID == "sql-transaction-not-completed" {
+			want = []string{"controlNeverCompleted"}
+		}
+		if got := diagnosticFunctions(t, input, root, ruleID); !slices.Equal(got, want) {
+			t.Errorf("%s functions = %v, want %v", ruleID, got, want)
 		}
 	}
 }
