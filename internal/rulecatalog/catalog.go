@@ -240,6 +240,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewAlwaysTrueFilterRule(),
 		rules.NewProcessExitRule(),
 		rules.NewSentinelErrorComparisonRule(),
+		rules.NewFreshErrorComparisonRule(),
 		rules.NewShadowedErrorRule(),
 		rules.NewShadowedPredeclaredRule(),
 		rules.NewSingleCaseSelectRule(),
