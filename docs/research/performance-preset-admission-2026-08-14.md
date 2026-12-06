@@ -75,3 +75,20 @@ escape behavior materially changes, comment ownership supports the rune-range
 suggestion, or an `io.Writer` replacement contract can prove dispatch and error
 behavior. SA6001 remains deferred because its byte-slice map-key optimization
 depends on a subtler compiler and placement contract.
+
+## 2026-12-06: string-range-rune-conversion Widened For S1029 And SA6003
+
+`string-range-rune-conversion` now also follows a rune-slice conversion
+stored by `:=` in a local variable whose only other use is the range
+clause, and a conversion whose operand or target is a type parameter when
+every term its constraint names is a string type, or a rune slice type for
+the target. A variable that is read, written or has its address taken
+anywhere else in its file is left out, because the slice may then be
+needed. The range then yields the same runes as ranging over the string,
+so every report is still an avoidable allocation.
+
+It reports all five cases of Staticcheck v0.8.2's S1029 and SA6003 test
+packages. The fixture adds them, plus near misses for a reused or
+reassigned variable, a `[]byte` conversion, a `var` declaration, a
+parameter, a package-level slice and a constraint that also allows
+`~[]rune`.

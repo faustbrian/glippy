@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
 )
 
@@ -280,7 +281,7 @@ func (stringRangeRuneConversionRule) Metadata() Metadata {
 	return Metadata{
 		ID: "string-range-rune-conversion",
 		Summary: "detects rune-slice conversions used only to range over a string",
-		Documentation: "Ranging directly over a string produces the same decoded rune values as ranging over []rune(string) without allocating a rune slice. The byte index differs from the rune-slice index, so the conversion is reported only when the index is absent or discarded. It covers Staticcheck's S1029 when the conversion is written in the range clause; Staticcheck also follows a conversion stored in a variable.",
+		Documentation: "Ranging directly over a string produces the same decoded rune values as ranging over []rune(string) without allocating a rune slice. The byte index differs from the rune-slice index, so the conversion is reported only when the index is absent or discarded. It covers Staticcheck's S1029 and SA6003: the conversion may be written in the range clause, from a value whose type parameter allows only strings, or stored by := in a local variable that nothing else reads or writes.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPerformance},
 		MinimumGoVersion: "1.25",
@@ -288,7 +289,8 @@ func (stringRangeRuneConversionRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeRangeStmt},
 		Categories: []Category{CategoryPerformance},
 		KnownLimitations: []string{
-			"The rule requires a direct conversion from a string-like value to a rune slice in a range statement.",
+			"The rule requires a conversion from a string-like value to a rune slice in the range clause, or in the := definition of a local variable whose only other use is that range clause; a var declaration or a package-level variable is not followed.",
+			"For a type parameter, every term its constraint names must be a string type, or a rune slice type for the conversion target.",
 			"Ranges using a nonblank index are excluded because direct string iteration reports byte offsets instead of rune indexes.",
 			"No automatic fix is offered until delimiter-comment ownership is proven for this transformation.",
 		},
@@ -316,16 +318,15 @@ func (stringRangeRuneConversionRule) RunTypes(ctx *TypesContext, node ast.Node) 
 		return nil, nil
 	}
 	conversion, _ := ast.Unparen(rangeStatement.X).(*ast.CallExpr)
-	if conversion == nil ||
-		len(conversion.Args) != 1 ||
-		!ctx.Info().Types[conversion.Fun].IsType() {
+	reported := ast.Node(conversion)
+	if identifier, _ := ast.Unparen(rangeStatement.X).(*ast.Ident); identifier != nil {
+		conversion = rangeOnlyRuneConversion(ctx, identifier)
+		reported = identifier
+	}
+	if !stringToRuneSliceConversion(ctx.Info(), conversion) {
 		return nil, nil
 	}
-	if !isRuneSlice(ctx.Info().TypeOf(conversion.Fun)) ||
-		!isStringLike(ctx.Info().TypeOf(conversion.Args[0])) {
-		return nil, nil
-	}
-	range_, err := ctx.Range(conversion)
+	range_, err := ctx.Range(reported)
 	if err != nil {
 		return nil, err
 	}
@@ -337,6 +338,96 @@ func (stringRangeRuneConversionRule) RunTypes(ctx *TypesContext, node ast.Node) 
 			Help: "range over the string directly",
 		},
 	}, nil
+}
+
+func stringToRuneSliceConversion(info *types.Info, conversion *ast.CallExpr) bool {
+	return conversion != nil &&
+		len(conversion.Args) == 1 &&
+		info.Types[conversion.Fun].IsType() &&
+		everyTypeTerm(info.TypeOf(conversion.Fun), isRuneSlice) &&
+		everyTypeTerm(info.TypeOf(conversion.Args[0]), isStringLike)
+}
+
+// rangeOnlyRuneConversion returns the []rune conversion that defines the
+// local variable identifier when that definition is its only write and the
+// range clause holding identifier is its only other use.
+func rangeOnlyRuneConversion(ctx *TypesContext, identifier *ast.Ident) *ast.CallExpr {
+	info := ctx.Info()
+	variable, _ := info.Uses[identifier].(*types.Var)
+	if variable == nil ||
+		variable.Pkg() != ctx.Package() ||
+		variable.Parent() == ctx.Package().Scope() {
+		return nil
+	}
+	var definition *ast.CallExpr
+	uses := 0
+	ast.Inspect(
+		ctx.Syntax(),
+		func(node ast.Node) bool {
+			identifier, _ := node.(*ast.Ident)
+			if identifier == nil {
+				return true
+			}
+			if info.Uses[identifier] == variable {
+				uses++
+			}
+			if info.Defs[identifier] == variable {
+				definition = variableDefinition(ctx.Syntax(), identifier)
+			}
+			return true
+		},
+	)
+	// Every use other than the range clause, including a later assignment,
+	// counts, so one use means the range clause reads the only definition.
+	if uses != 1 {
+		return nil
+	}
+	return definition
+}
+
+// variableDefinition returns the single value a := statement defining name
+// assigns to it, or nil when name is defined any other way.
+func variableDefinition(file *ast.File, name *ast.Ident) *ast.CallExpr {
+	var definition *ast.CallExpr
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			assignment, _ := node.(*ast.AssignStmt)
+			if assignment == nil ||
+				assignment.Tok != token.DEFINE ||
+				len(assignment.Lhs) != len(assignment.Rhs) {
+				return definition == nil
+			}
+			for index, target := range assignment.Lhs {
+				if target == name {
+					definition, _ = ast.Unparen(
+						assignment.Rhs[index],
+					).(*ast.CallExpr)
+				}
+			}
+			return definition == nil
+		},
+	)
+	return definition
+}
+
+// everyTypeTerm reports whether matches holds for type_, or for every term
+// a type parameter's constraint names.
+func everyTypeTerm(type_ types.Type, matches func(types.Type) bool) bool {
+	if type_ == nil {
+		return false
+	}
+	parameter, ok := types.Unalias(type_).(*types.TypeParam)
+	if !ok {
+		return matches(type_)
+	}
+	terms := constraintTerms(parameter.Constraint().Underlying().(*types.Interface))
+	for _, term := range terms {
+		if !matches(term) {
+			return false
+		}
+	}
+	return len(terms) != 0
 }
 
 func isRuneSlice(type_ types.Type) bool {

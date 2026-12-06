@@ -577,8 +577,8 @@ func objectReferenced(info *types.Info, node ast.Node, object types.Object) bool
 func (nanComparisonRule) Metadata() Metadata {
 	return semanticMetadata(
 		"nan-comparison",
-		"detects equality comparisons involving NaN",
-		"IEEE floating-point NaN is unequal to every value, including itself. Comparing against math.NaN() with == or != therefore produces a constant result instead of testing whether a value is NaN.",
+		"detects comparisons involving NaN",
+		"IEEE floating-point NaN is unequal to every value, including itself, and every ordered comparison with it is false. Comparing against math.NaN(), or a local variable initialized from it and never changed, therefore produces a constant result instead of testing whether a value is NaN. Staticcheck reports the same defect as SA4012.",
 		PresetCorrectness,
 		NodeBinaryExpr,
 		"value == math.NaN()",
@@ -593,9 +593,12 @@ func (nanComparisonRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, 
 			"nan-comparison requires a binary expression and type information",
 		)
 	}
-	if comparison.Op != token.EQL && comparison.Op != token.NEQ ||
-		(!isMathNaNCall(ctx.Info(), comparison.X) &&
-			!isMathNaNCall(ctx.Info(), comparison.Y)) {
+	switch comparison.Op {
+	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+	default:
+		return nil, nil
+	}
+	if !nanOperand(ctx, comparison.X) && !nanOperand(ctx, comparison.Y) {
 		return nil, nil
 	}
 	range_, err := ctx.Range(comparison)
@@ -610,6 +613,78 @@ func (nanComparisonRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, 
 			Help: "use math.IsNaN to test for NaN",
 		},
 	}, nil
+}
+
+// nanOperand reports whether expression is math.NaN() or a local variable
+// initialized from it that is never assigned again or has its address taken.
+func nanOperand(ctx *TypesContext, expression ast.Expr) bool {
+	info := ctx.Info()
+	if isMathNaNCall(info, expression) {
+		return true
+	}
+	identifier, _ := ast.Unparen(expression).(*ast.Ident)
+	if identifier == nil {
+		return false
+	}
+	variable, _ := info.Uses[identifier].(*types.Var)
+	if variable == nil ||
+		variable.Pkg() != ctx.Package() ||
+		variable.Parent() == nil ||
+		variable.Parent() == ctx.Package().Scope() {
+		return false
+	}
+	return singleNaNDefinition(info, ctx.Syntax(), variable)
+}
+
+// singleNaNDefinition reports whether file defines variable once, with
+// math.NaN(), and never writes it or takes its address afterwards.
+func singleNaNDefinition(info *types.Info, file *ast.File, variable *types.Var) bool {
+	initialized := false
+	written := false
+	names := func(identifiers []*ast.Ident, values []ast.Expr, defining bool) {
+		for index, name := range identifiers {
+			if info.ObjectOf(name) != variable {
+				continue
+			}
+			if defining &&
+				len(values) == len(identifiers) &&
+				isMathNaNCall(info, values[index]) &&
+				!initialized {
+				initialized = true
+				continue
+			}
+			written = true
+		}
+	}
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.ValueSpec:
+				names(node.Names, node.Values, true)
+			case *ast.AssignStmt:
+				identifiers := make([]*ast.Ident, len(node.Lhs))
+				for index, target := range node.Lhs {
+					identifiers[index], _ = ast.Unparen(target).(*ast.Ident)
+				}
+				names(identifiers, node.Rhs, node.Tok == token.DEFINE)
+			case *ast.IncDecStmt:
+				target, _ := ast.Unparen(node.X).(*ast.Ident)
+				names([]*ast.Ident{target}, nil, false)
+			case *ast.RangeStmt:
+				key, _ := ast.Unparen(node.Key).(*ast.Ident)
+				value, _ := ast.Unparen(node.Value).(*ast.Ident)
+				names([]*ast.Ident{key, value}, nil, false)
+			case *ast.UnaryExpr:
+				if node.Op == token.AND {
+					target, _ := ast.Unparen(node.X).(*ast.Ident)
+					names([]*ast.Ident{target}, nil, false)
+				}
+			}
+			return !written
+		},
+	)
+	return initialized && !written
 }
 
 func isMathNaNCall(info *types.Info, expression ast.Expr) bool {

@@ -13822,10 +13822,12 @@ func parse(input string) (value int, err error) { /* 40 lines */ return value, e
 
 ## nan-comparison
 
-detects equality comparisons involving NaN
+detects comparisons involving NaN
 
-IEEE floating-point NaN is unequal to every value, including itself. Comparing against math.NaN()
-with == or != therefore produces a constant result instead of testing whether a value is NaN.
+IEEE floating-point NaN is unequal to every value, including itself, and every ordered comparison
+with it is false. Comparing against math.NaN(), or a local variable initialized from it and never
+changed, therefore produces a constant result instead of testing whether a value is NaN. Staticcheck
+reports the same defect as SA4012.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -21200,9 +21202,9 @@ detects rune-slice conversions used only to range over a string
 
 Ranging directly over a string produces the same decoded rune values as ranging over []rune(string)
 without allocating a rune slice. The byte index differs from the rune-slice index, so the conversion
-is reported only when the index is absent or discarded. It covers Staticcheck's S1029 when the
-conversion is written in the range clause; Staticcheck also follows a conversion stored in a
-variable.
+is reported only when the index is absent or discarded. It covers Staticcheck's S1029 and SA6003:
+the conversion may be written in the range clause, from a value whose type parameter allows only
+strings, or stored by := in a local variable that nothing else reads or writes.
 
 - Default severity: `warn`
 - Presets: `performance`
@@ -21226,8 +21228,11 @@ None.
 
 ### Known limitations
 
-- The rule requires a direct conversion from a string-like value to a rune slice in a range
-  statement.
+- The rule requires a conversion from a string-like value to a rune slice in the range clause, or in
+  the := definition of a local variable whose only other use is that range clause; a var declaration
+  or a package-level variable is not followed.
+- For a type parameter, every term its constraint names must be a string type, or a rune slice type
+  for the conversion target.
 - Ranges using a nonblank index are excluded because direct string iteration reports byte offsets
   instead of rune indexes.
 - No automatic fix is offered until delimiter-comment ownership is proven for this transformation.

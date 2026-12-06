@@ -142,7 +142,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4009 | A function argument is overwritten before its first use | `overwritten-parameter` | covered |  |
 | SA4010 | The result of append will never be observed anywhere | `ignored-append-result`, `ineffective-assignment` | partial | Reports an append result that is discarded, or assigned and never read, not every unobserved append. |
 | SA4011 | Break statement with no effect. Did you mean to break out of an outer loop? | `ineffective-break` | covered |  |
-| SA4012 | Comparing a value against NaN even though no value is equal to NaN | `nan-comparison` | partial | Reports == and != against math.NaN() only, not ordered comparisons or NaN held in a variable. |
+| SA4012 | Comparing a value against NaN even though no value is equal to NaN | `nan-comparison` | covered | A NaN held in a variable is followed only for a local whose single definition is math.NaN() and that is never changed. |
 | SA4013 | Negating a boolean twice (!!b) is the same as writing b. This is either redundant, or a typo. | `double-negation` | covered |  |
 | SA4014 | An if/else if chain has repeated conditions and no side-effects; if the condition didn't match the first time, it won't match the second time, either | `duplicate-condition` | covered |  |
 | SA4015 | Calling functions like math.Ceil on floats converted from integers doesn't do anything useful | `pointless-integer-rounding` | covered |  |
@@ -177,7 +177,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA6000 | Using regexp.Match or related in a loop, should use regexp.Compile | `regexp-compile-in-loop` | covered |  |
 | SA6001 | Missing an optimization opportunity when indexing maps by byte slices | `map-key-conversion-not-inlined` | partial | A type parameter constrained by both comparable and ~string \| []byte is not reported, because its type set holds no byte slice. |
 | SA6002 | Storing non-pointer values in sync.Pool allocates memory | `sync-pool-non-pointer` | covered |  |
-| SA6003 | Converting a string to a slice of runes before ranging over it | `string-range-rune-conversion` | partial | Reports a direct conversion in the range clause only, not a rune slice built first. |
+| SA6003 | Converting a string to a slice of runes before ranging over it | `string-range-rune-conversion` | covered | A rune slice built first is followed only when := stores it in a local variable that nothing else reads or writes. |
 | SA6005 | Inefficient string comparison with strings.ToLower or strings.ToUpper | `inefficient-string-comparison` | covered |  |
 | SA6006 | Using io.WriteString to write []byte | `inefficient-io-string-write` | covered |  |
 | SA9001 | Defers in range loops may not run when you expect them to | `defer-in-loop` | covered | Reports a defer in any finite loop, where it accumulates until the function returns; Staticcheck reports only a range over a channel the loop never leaves. |
@@ -218,7 +218,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | S1024 | Replace x.Sub(time.Now()) with time.Until(x) | `time-until` | covered |  |
 | S1025 | Don't use fmt.Sprintf("%s", x) unnecessarily | `unnecessary-sprintf`, `sprintf-of-stringer` | partial | Together the rules leave out spread argument lists and generated files, and unnecessary-sprintf leaves out rune slices and the wider formatting cases it documents. |
 | S1028 | Simplify error construction with fmt.Errorf | `errors-new-sprintf` | covered |  |
-| S1029 | Range over the string directly | `string-range-rune-conversion` | partial | Reports a direct conversion in the range clause only, not a rune slice built first. |
+| S1029 | Range over the string directly | `string-range-rune-conversion` | covered | A rune slice built first is followed only when := stores it in a local variable that nothing else reads or writes. |
 | S1030 | Use bytes.Buffer.String or bytes.Buffer.Bytes | `buffer-string-conversion` | covered |  |
 | S1031 | Omit redundant nil check around loop | `redundant-range-guard` | covered |  |
 | S1032 | Use sort.Ints(x), sort.Float64s(x), and sort.Strings(x) | `sort-wrapper-call` | covered |  |
@@ -279,4 +279,4 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 ## Summary
 
-Of 161 checks, 107 are covered, 31 partially covered, 0 gaps and 23 out of scope.
+Of 161 checks, 110 are covered, 28 partially covered, 0 gaps and 23 out of scope.

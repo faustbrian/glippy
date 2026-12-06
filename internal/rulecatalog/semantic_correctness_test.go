@@ -928,3 +928,116 @@ func (t T) Other() {
 		t.Fatalf("infinite recursion = %q, want %q", got, want)
 	}
 }
+
+func TestNaNComparisonReportsOrderedAndHeldNaN(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "math"
+
+var global = math.NaN()
+
+func direct(f float64) []bool {
+	return []bool{f == math.NaN(), f > math.NaN(), math.NaN() <= f, f != math.NaN()}
+}
+
+func held(f float64) bool {
+	x := math.NaN()
+	if true {
+		if f == x {
+			return true
+		}
+	}
+	return false
+}
+
+func declared(f float64) bool {
+	var x = math.NaN()
+	return x >= f
+}
+
+func reassigned(f float64) bool {
+	x := math.NaN()
+	x = f
+	return f == x
+}
+
+func addressed(f float64) bool {
+	x := math.NaN()
+	keep(&x)
+	return f == x
+}
+
+func incremented(f float64) bool {
+	x := math.NaN()
+	x++
+	return f == x
+}
+
+func ranged(f float64, values []float64) bool {
+	x := math.NaN()
+	for _, x = range values {
+	}
+	return f == x
+}
+
+func captured(f float64) bool {
+	x := math.NaN()
+	func() { x = 0 }()
+	return f == x
+}
+
+func later(f float64) bool {
+	var x float64
+	x = math.NaN()
+	return f == x
+}
+
+func split(f float64) bool {
+	x, y := math.NaN(), 1.0
+	return f == x && f == y
+}
+
+func pair(f float64) bool {
+	x, err := values()
+	_ = err
+	return f == x
+}
+
+func parameter(f, x float64) bool {
+	return f == x
+}
+
+func packageLevel(f float64) bool {
+	return f == global
+}
+
+func plus(f float64) bool {
+	return f+1 == f
+}
+
+func keep(*float64) {}
+
+func values() (float64, error) { return math.NaN(), nil }
+`
+	result := runSemanticCorrectnessRules(t, input, []string{"nan-comparison"})
+	want := []string{
+		"f == math.NaN()",
+		"f > math.NaN()",
+		"math.NaN() <= f",
+		"f != math.NaN()",
+		"f == x",
+		"x >= f",
+		"f == x",
+	}
+	got := make([]string, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			got = append(got, input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("nan comparison = %q, want %q", got, want)
+	}
+}

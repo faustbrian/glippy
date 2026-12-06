@@ -52,7 +52,7 @@ Code that is almost certainly wrong. Every profile enables this group.
 | [`invalid-unmarshal-target`](lint-rules.md#invalid-unmarshal-target) | `default`, `recommended`, `strict`, `pedantic` | none | detects non-pointer values passed to unmarshalling APIs |
 | [`loop-capture`](lint-rules.md#loop-capture) | `default`, `recommended`, `strict`, `pedantic` | none | detects reused loop variables captured by escaping closures |
 | [`must-use-result`](lint-rules.md#must-use-result) | `default`, `recommended`, `strict`, `pedantic` | none | detects results discarded contrary to a project contract |
-| [`nan-comparison`](lint-rules.md#nan-comparison) | `default`, `recommended`, `strict`, `pedantic` | none | detects equality comparisons involving NaN |
+| [`nan-comparison`](lint-rules.md#nan-comparison) | `default`, `recommended`, `strict`, `pedantic` | none | detects comparisons involving NaN |
 | [`net-ip-bytes-equal`](lint-rules.md#net-ip-bytes-equal) | `default`, `recommended`, `strict`, `pedantic` | suggestion | detects representation-sensitive net.IP comparisons |
 | [`nil-context`](lint-rules.md#nil-context) | `default`, `recommended`, `strict`, `pedantic` | none | detects nil passed where a context.Context is required |
 | [`nil-function-comparison`](lint-rules.md#nil-function-comparison) | `default`, `recommended`, `strict`, `pedantic` | none | detects comparisons between declared functions and nil |
