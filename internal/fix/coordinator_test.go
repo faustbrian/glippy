@@ -3,6 +3,7 @@ package fix_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -1324,6 +1325,63 @@ func switched(value any) int {
 				edit(input, `strings.TrimSpace(text)`, "text"),
 			),
 		},
+		typedFixOptions(map[string]string{"strings": "strings"}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportRemove, Path: "strings", Name: "strings"},
+	}
+	if !reflect.DeepEqual(result.ImportChanges, want) ||
+		bytes.Contains(result.Bytes, []byte(`import "strings"`)) ||
+		len(result.Applied) != 1 {
+		t.Fatalf("Coordinate() shadowed result = %#v, bytes %q", result, result.Bytes)
+	}
+}
+
+func TestCoordinatePrunesAssumedImportsShadowedByParametersAndBindings(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "strings"
+
+type box struct{ Builder int }
+
+func run(text string) string {
+	return strings.TrimSpace(text)
+}
+
+func parameter(strings box) int { return strings.Builder }
+
+func ranged(values []box) int {
+	for _, strings := range values {
+		return strings.Builder
+	}
+	return 0
+}
+
+func switched(value any) int {
+	switch strings := value.(type) {
+	case box:
+		return strings.Builder
+	}
+	return 0
+}
+`
+	file := loadSource(t, input)
+	result, err := fixengine.Coordinate(
+		file,
+		[]fixengine.Selection{
+			selection(
+				file,
+				"remove-strings-use",
+				"rewrite",
+				rules.FixSafe,
+				edit(input, `strings.TrimSpace(text)`, "text"),
+			),
+		},
 		fixOptions(),
 	)
 	if err != nil {
@@ -1336,5 +1394,788 @@ func switched(value any) int {
 		bytes.Contains(result.Bytes, []byte(`import "strings"`)) ||
 		len(result.Applied) != 1 {
 		t.Fatalf("Coordinate() shadowed result = %#v, bytes %q", result, result.Bytes)
+	}
+}
+
+func typedFixOptions(names map[string]string) fixengine.Options {
+	options := fixOptions()
+	options.PackageNames = names
+	return options
+}
+
+// coordinateRejection asserts that, without type information, removing use
+// rejects the fix because an import whose name is assumed may now be unused.
+func coordinateRejection(t *testing.T, input string, use string, path string) {
+	t.Helper()
+	file := loadSource(t, input)
+	result, err := fixengine.Coordinate(
+		file,
+		[]fixengine.Selection{
+			selection(
+				file,
+				"remove-use",
+				"rewrite",
+				rules.FixSafe,
+				edit(input, use, "4"),
+			),
+		},
+		fixOptions(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Applied) != 0 ||
+		len(result.Rejected) != 1 ||
+		result.Rejected[0].Reason != fixengine.RejectionValidation ||
+		!strings.Contains(
+			result.Rejected[0].Message,
+			fmt.Sprintf("cannot prove whether import %q is still used", path),
+		) ||
+		string(result.Bytes) != input {
+		t.Fatalf("Coordinate() result = %#v", result)
+	}
+}
+
+// coordinateRemoval applies one fix that replaces use with "4" and returns
+// the import changes and the fixed bytes.
+func coordinateRemoval(
+	t *testing.T,
+	input string,
+	use string,
+	options fixengine.Options,
+) fixengine.Result {
+	t.Helper()
+	file := loadSource(t, input)
+	result, err := fixengine.Coordinate(
+		file,
+		[]fixengine.Selection{
+			selection(
+				file,
+				"remove-use",
+				"rewrite",
+				rules.FixSafe,
+				edit(input, use, "4"),
+			),
+		},
+		options,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Applied) != 1 {
+		t.Fatalf("Coordinate() result = %#v", result)
+	}
+	return result
+}
+
+func TestCoordinatePrunesImportsWithRecordedPackageNames(t *testing.T) {
+	t.Parallel()
+
+	// math/rand/v2 is in the standard library table, which names it rand,
+	// so it is pruned without recorded names too; the other paths need
+	// them, and without them the fix is rejected.
+	tests := []struct {
+		path string
+		use string
+		name string
+		standard bool
+	}{
+		{path: "math/rand/v2", use: "rand.IntN(6)", name: "rand", standard: true},
+		{path: "gopkg.in/yaml.v3", use: "yaml.Marshal(nil)", name: "yaml"},
+		{path: "github.com/example/go-dice", use: "dice.Roll()", name: "dice"},
+	}
+	for _, test := range tests {
+		input := "package sample\n\nimport \"" +
+			test.path +
+			"\"\n\nfunc roll() any {\n\treturn " +
+			test.use +
+			"\n}\n"
+		typed := coordinateRemoval(
+			t,
+			input,
+			test.use,
+			typedFixOptions(map[string]string{test.path: test.name}),
+		)
+		want := []fixengine.ImportChange{
+			{Action: fixengine.ImportRemove, Path: test.path, Name: test.name},
+		}
+		if !reflect.DeepEqual(typed.ImportChanges, want) ||
+			bytes.Contains(typed.Bytes, []byte(test.path)) {
+			t.Errorf(
+				"typed Coordinate(%s) = %#v, bytes %q",
+				test.path,
+				typed.ImportChanges,
+				typed.Bytes,
+			)
+		}
+		if !test.standard {
+			// Without types the removed qualifier may be the import's real
+			// name, so the fix is rejected rather than leave it unused.
+			coordinateRejection(t, input, test.use, test.path)
+			continue
+		}
+		untyped := coordinateRemoval(t, input, test.use, fixOptions())
+		if !reflect.DeepEqual(untyped.ImportChanges, want) {
+			t.Errorf(
+				"untyped Coordinate(%s) = %#v, bytes %q",
+				test.path,
+				untyped.ImportChanges,
+				untyped.Bytes,
+			)
+		}
+	}
+}
+
+func TestCoordinateLeavesAnUnprovenTypedImportToValidation(t *testing.T) {
+	t.Parallel()
+
+	// Typed analysis recorded no name for gin, and prefix stays unresolved,
+	// so gin is kept; typed validation of the fixed file decides whether it
+	// is still used.
+	input := `package sample
+
+import "github.com/gin-gonic/gin"
+
+func setup() any {
+	_ = prefix.Value
+	return gin.Default()
+}
+`
+	result := coordinateRemoval(t, input, "gin.Default()", typedFixOptions(map[string]string{}))
+	if len(result.ImportChanges) != 0 ||
+		!bytes.Contains(result.Bytes, []byte("gin-gonic/gin")) {
+		t.Fatalf("Coordinate() = %#v, bytes %q", result.ImportChanges, result.Bytes)
+	}
+}
+
+func TestCoordinateResolvesAnImportWhoseUnrecordedNameCollides(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"github.com/gin-gonic/gin"
+	"github.com/zsais/go-gin-prometheus"
+)
+
+func setup() any {
+	_ = ginprometheus.NewPrometheus("app")
+	return gin.Default()
+}
+`
+	// ginprometheus stays unresolved against the assumed names, and it could
+	// be the real name of either import, so gin cannot be pruned; without
+	// type information nothing proves it is still used, so the fix is
+	// rejected.
+	coordinateRejection(t, input, "gin.Default()", "github.com/gin-gonic/gin")
+	typed := coordinateRemoval(
+		t,
+		input,
+		"gin.Default()",
+		typedFixOptions(
+			map[string]string{
+				"github.com/gin-gonic/gin": "gin",
+				"github.com/zsais/go-gin-prometheus": "ginprometheus",
+			},
+		),
+	)
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportRemove, Path: "github.com/gin-gonic/gin", Name: "gin"},
+	}
+	if !reflect.DeepEqual(typed.ImportChanges, want) ||
+		!bytes.Contains(typed.Bytes, []byte("go-gin-prometheus")) {
+		t.Fatalf("typed Coordinate() = %#v, bytes %q", typed.ImportChanges, typed.Bytes)
+	}
+}
+
+func TestCoordinateKeepsAnAssumedImportWhenAQualifierStaysUnresolved(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]string{
+		"declared in another file": `package sample
+
+import "math/rand/v2"
+
+func roll() int {
+	return v2.Offset + rand.IntN(6)
+}
+`,
+		"declared in the same file": `package sample
+
+import "math/rand/v2"
+
+var v2 = struct{ Offset int }{}
+
+func roll() int {
+	return v2.Offset + rand.IntN(6)
+}
+`,
+	}
+	for name, input := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				result := coordinateRemoval(t, input, "v2.Offset", fixOptions())
+				if len(result.ImportChanges) != 0 ||
+					!bytes.Contains(result.Bytes, []byte(`"math/rand/v2"`)) ||
+					!bytes.Contains(result.Bytes, []byte("rand.IntN(6)")) {
+					t.Fatalf(
+						"Coordinate() = %#v, bytes %q",
+						result.ImportChanges,
+						result.Bytes,
+					)
+				}
+			},
+		)
+	}
+}
+
+func TestCoordinateRejectsAnAssumedImportWhenAQualifierMayBeItsRealName(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		input string
+		use string
+		path string
+	}{
+		"another assumed import's name": {
+			use: "v5.Offset",
+			path: "github.com/go-git/go-git/v5",
+			input: `package sample
+
+import (
+	"example.com/tools/git"
+	"github.com/go-git/go-git/v5"
+)
+
+func open() any {
+	return v5.Offset + git.PlainOpen(".")
+}
+`,
+		},
+		"a predeclared name": {
+			use: "v2.Offset",
+			path: "example.com/max/v2",
+			input: `package sample
+
+import "example.com/max/v2"
+
+func largest() int {
+	return v2.Offset + max.Of(1, 2)
+}
+`,
+		},
+	}
+	for name, test := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				coordinateRejection(t, test.input, test.use, test.path)
+			},
+		)
+	}
+}
+
+func TestCoordinatePrunesAStandardLibraryImportBesideAnUnresolvedQualifier(t *testing.T) {
+	t.Parallel()
+
+	// A package-less file: prefix is declared in another file and stays
+	// unresolved, and fmt and strings are in the standard library table,
+	// so both names are certain without type information.
+	input := `package sample
+
+import (
+	"fmt"
+	"strings"
+)
+
+func value(text string) string {
+	return fmt.Sprint(prefix.Value) + strings.TrimSpace(text)
+}
+`
+	result := coordinateRemoval(t, input, "strings.TrimSpace(text)", fixOptions())
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportRemove, Path: "strings", Name: "strings"},
+	}
+	if !reflect.DeepEqual(result.ImportChanges, want) ||
+		bytes.Contains(result.Bytes, []byte(`"strings"`)) ||
+		!bytes.Contains(result.Bytes, []byte(`"fmt"`)) {
+		t.Fatalf("Coordinate() = %#v, bytes %q", result.ImportChanges, result.Bytes)
+	}
+}
+
+func TestCoordinateRejectsPruningADotlessImportOfTheFilesOwnModule(t *testing.T) {
+	t.Parallel()
+
+	// Module app has dotless import paths of its own: app/models declares
+	// package model, so model.Load is its use, and models.Count reads a
+	// package variable declared in another file. Guessing the name models
+	// would take the removed models.Count for the import's last use.
+	input := `package sample
+
+import "app/models"
+
+func count() int {
+	return models.Count
+}
+
+func other() any {
+	return model.Load()
+}
+`
+	coordinateRejection(t, input, "models.Count", "app/models")
+}
+
+func TestCoordinateKeepsAnUnrecordedImportBesideALocalOfItsName(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "github.com/example/go-bar"
+
+func use() any {
+	return bar.Do()
+}
+
+func other() int {
+	bar := struct{ X int }{}
+	return bar.X
+}
+`
+	untyped := coordinateRemoval(t, input, "bar.Do()", fixOptions())
+	if len(untyped.ImportChanges) != 0 || !bytes.Contains(untyped.Bytes, []byte("go-bar")) {
+		t.Fatalf(
+			"untyped Coordinate() = %#v, bytes %q",
+			untyped.ImportChanges,
+			untyped.Bytes,
+		)
+	}
+	typed := coordinateRemoval(
+		t,
+		input,
+		"bar.Do()",
+		typedFixOptions(map[string]string{"github.com/example/go-bar": "bar"}),
+	)
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportRemove, Path: "github.com/example/go-bar", Name: "bar"},
+	}
+	if !reflect.DeepEqual(typed.ImportChanges, want) ||
+		bytes.Contains(typed.Bytes, []byte("go-bar")) {
+		t.Fatalf("typed Coordinate() = %#v, bytes %q", typed.ImportChanges, typed.Bytes)
+	}
+}
+
+func TestCoordinateTreatsAVersionElementAsTheNameWhenItIs(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "k8s.io/api/core/v1"
+
+func pod() any {
+	return v1.Pod{}
+}
+
+func keep() any {
+	return v1.Service{}
+}
+`
+	kept := coordinateRemoval(t, input, "v1.Pod{}", fixOptions())
+	if len(kept.ImportChanges) != 0 || !bytes.Contains(kept.Bytes, []byte("core/v1")) {
+		t.Fatalf(
+			"Coordinate() with a remaining use = %#v, bytes %q",
+			kept.ImportChanges,
+			kept.Bytes,
+		)
+	}
+	only := strings.Replace(input, "return v1.Service{}", "return nil", 1)
+	pruned := coordinateRemoval(t, only, "v1.Pod{}", fixOptions())
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportRemove, Path: "k8s.io/api/core/v1", Name: "v1"},
+	}
+	if !reflect.DeepEqual(pruned.ImportChanges, want) ||
+		bytes.Contains(pruned.Bytes, []byte("core/v1")) {
+		t.Fatalf(
+			"Coordinate() of the last use = %#v, bytes %q",
+			pruned.ImportChanges,
+			pruned.Bytes,
+		)
+	}
+	beside := `package sample
+
+import (
+	"fmt"
+
+	"k8s.io/api/core/v1"
+)
+
+func pod() any {
+	return v1.Pod{}
+}
+
+func keep() string {
+	return fmt.Sprint(1)
+}
+`
+	besideStandard := coordinateRemoval(t, beside, "v1.Pod{}", fixOptions())
+	if !reflect.DeepEqual(besideStandard.ImportChanges, want) ||
+		bytes.Contains(besideStandard.Bytes, []byte("core/v1")) ||
+		!bytes.Contains(besideStandard.Bytes, []byte(`"fmt"`)) {
+		t.Fatalf(
+			"Coordinate() beside fmt.Sprint = %#v, bytes %q",
+			besideStandard.ImportChanges,
+			besideStandard.Bytes,
+		)
+	}
+}
+
+// coordinateRequiredImport applies one fix that replaces 0 with use and
+// requires requirement, and returns the coordinated result.
+func coordinateRequiredImport(
+	t *testing.T,
+	input string,
+	use string,
+	requirement rules.ImportRequirement,
+	options fixengine.Options,
+) fixengine.Result {
+	t.Helper()
+	file := loadSource(t, input)
+	selected := selection(
+		file,
+		"use-required-import",
+		"replace-zero",
+		rules.FixSafe,
+		edit(input, "_ = 0", "_ = " + use),
+	)
+	selected.Diagnostic.Fixes[0].RequiredImports = []rules.ImportRequirement{requirement}
+	result, err := fixengine.Coordinate(file, []fixengine.Selection{selected}, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func TestCoordinateRejectsReusingAnImportWhoseNameIsGuessed(t *testing.T) {
+	t.Parallel()
+
+	// example.com/foo/v2 may declare package foo, so the import may not
+	// bind v2, and a second import named v2 may redeclare it.
+	input := "package sample\n\nimport \"example.com/foo/v2\"\n\nfunc run() { _ = foo.X; _ = 0 }\n"
+	result := coordinateRequiredImport(
+		t,
+		input,
+		"v2.Y",
+		rules.ImportRequirement{Path: "example.com/foo/v2", Name: "v2"},
+		fixOptions(),
+	)
+	if len(result.Applied) != 0 ||
+		len(result.Rejected) != 1 ||
+		result.Rejected[0].Reason != fixengine.RejectionValidation ||
+		!strings.Contains(result.Rejected[0].Message, "cannot tell which name it binds") ||
+		string(result.Bytes) != input {
+		t.Fatalf("Coordinate() guessed import = %#v, bytes %q", result, result.Bytes)
+	}
+	other := strings.Replace(
+		input,
+		"import \"example.com/foo/v2\"",
+		"import \"example.com/bar\"",
+		1,
+	)
+	other = strings.Replace(other, "foo.X", "bar.X", 1)
+	differentName := coordinateRequiredImport(
+		t,
+		other,
+		"baz.Y",
+		rules.ImportRequirement{Path: "example.com/bar", Name: "baz"},
+		fixOptions(),
+	)
+	if len(differentName.Applied) != 0 ||
+		len(differentName.Rejected) != 1 ||
+		!strings.Contains(differentName.Rejected[0].Message, "cannot tell which name") {
+		t.Fatalf("Coordinate() guessed import with another name = %#v", differentName)
+	}
+}
+
+func TestCoordinateNamesARequiredImportWhoseNameIsGuessed(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\nfunc run() { _ = 0 }\n"
+	result := coordinateRequiredImport(
+		t,
+		input,
+		"v2.Y",
+		rules.ImportRequirement{Path: "example.com/foo/v2", Name: "v2"},
+		fixOptions(),
+	)
+	if len(result.Applied) != 1 ||
+		!bytes.Contains(result.Bytes, []byte("import v2 \"example.com/foo/v2\"")) {
+		t.Fatalf("Coordinate() guessed addition = %#v, bytes %q", result, result.Bytes)
+	}
+}
+
+func TestCoordinateReusesARequiredImportWhoseNameIsCertain(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		input string
+		use string
+		requirement rules.ImportRequirement
+		options fixengine.Options
+	}{
+		{
+			name: "standard library table",
+			input: "package sample\n\nimport \"math/rand/v2\"\n\nfunc run() { _ = rand.N(2); _ = 0 }\n",
+			use: "rand.IntN(6)",
+			requirement: rules.ImportRequirement{Path: "math/rand/v2", Name: "rand"},
+			options: fixOptions(),
+		},
+		{
+			name: "typed name",
+			input: "package sample\n\nimport \"example.com/foo/v2\"\n\nfunc run() { _ = foo.X; _ = 0 }\n",
+			use: "foo.Y",
+			requirement: rules.ImportRequirement{
+				Path: "example.com/foo/v2",
+				Name: "foo",
+			},
+			options: typedFixOptions(map[string]string{"example.com/foo/v2": "foo"}),
+		},
+		{
+			name: "explicit name",
+			input: "package sample\n\nimport v2 \"example.com/foo/v2\"\n\nfunc run() { _ = v2.X; _ = 0 }\n",
+			use: "v2.Y",
+			requirement: rules.ImportRequirement{
+				Path: "example.com/foo/v2",
+				Name: "v2",
+			},
+			options: fixOptions(),
+		},
+	}
+	for _, test := range cases {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				result := coordinateRequiredImport(
+					t,
+					test.input,
+					test.use,
+					test.requirement,
+					test.options,
+				)
+				if len(result.Applied) != 1 ||
+					len(result.ImportChanges) != 0 ||
+					!bytes.Contains(result.Bytes, []byte(test.use)) {
+					t.Fatalf(
+						"Coordinate() = %#v, bytes %q",
+						result,
+						result.Bytes,
+					)
+				}
+			},
+		)
+	}
+}
+
+func TestCoordinateRejectsAFixThatImportsARequiredPathUnderAGuessedName(t *testing.T) {
+	t.Parallel()
+
+	// The fix writes the unnamed import itself, so only the edited file
+	// shows that the required path's name is guessed.
+	input := "package sample\n\nfunc run() { _ = 0 }\n"
+	file := loadSource(t, input)
+	selected := selection(
+		file,
+		"use-required-import",
+		"replace-zero",
+		rules.FixSafe,
+		edit(
+			input,
+			"package sample\n",
+			"package sample\n\nimport \"example.com/foo/v2\"\n",
+		),
+		edit(input, "_ = 0", "_ = v2.Y"),
+	)
+	selected.Diagnostic.Fixes[0].RequiredImports = []rules.ImportRequirement{
+		{Path: "example.com/foo/v2", Name: "v2"},
+	}
+	result, err := fixengine.Coordinate(file, []fixengine.Selection{selected}, fixOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Applied) != 0 ||
+		len(result.Rejected) != 1 ||
+		!strings.Contains(result.Rejected[0].Message, "cannot tell which name it binds") ||
+		string(result.Bytes) != input {
+		t.Fatalf("Coordinate() fix-written guessed import = %#v", result)
+	}
+}
+
+func TestCoordinateRejectsARequiredNameAGuessedImportMayBind(t *testing.T) {
+	t.Parallel()
+
+	// github.com/x/go-errors may declare package errors, so adding the
+	// standard library errors could bind errors twice.
+	input := "package sample\n\nimport \"github.com/x/go-errors\"\n\nfunc run() { _ = errors.Wrap; _ = 0 }\n"
+	requirement := rules.ImportRequirement{Path: "errors", Name: "errors"}
+	result := coordinateRequiredImport(t, input, "errors.New(\"x\")", requirement, fixOptions())
+	if len(result.Applied) != 0 ||
+		len(result.Rejected) != 1 ||
+		result.Rejected[0].Reason != fixengine.RejectionValidation ||
+		!strings.Contains(result.Rejected[0].Message, "github.com/x/go-errors") ||
+		string(result.Bytes) != input {
+		t.Fatalf("Coordinate() guessed collision = %#v, bytes %q", result, result.Bytes)
+	}
+}
+
+func TestCoordinateAddsARequiredImportBesideImportsWithCertainNames(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		input string
+		options fixengine.Options
+	}{
+		{
+			name: "typed name",
+			input: "package sample\n\nimport \"github.com/x/go-errors\"\n\nfunc run() { _ = goerrors.Wrap; _ = 0 }\n",
+			options: typedFixOptions(
+				map[string]string{"github.com/x/go-errors": "goerrors"},
+			),
+		},
+		{
+			name: "standard library table",
+			input: "package sample\n\nimport \"math/rand/v2\"\n\nfunc run() { _ = rand.N(2); _ = 0 }\n",
+			options: fixOptions(),
+		},
+		{
+			name: "explicit name",
+			input: "package sample\n\nimport goerrors \"github.com/x/go-errors\"\n\nfunc run() { _ = goerrors.Wrap; _ = 0 }\n",
+			options: fixOptions(),
+		},
+	}
+	for _, test := range cases {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				result := coordinateRequiredImport(
+					t,
+					test.input,
+					"errors.New(\"x\")",
+					rules.ImportRequirement{Path: "errors", Name: "errors"},
+					test.options,
+				)
+				want := []fixengine.ImportChange{
+					{
+						Action: fixengine.ImportAdd,
+						Path: "errors",
+						Name: "errors",
+					},
+				}
+				if len(result.Applied) != 1 ||
+					!reflect.DeepEqual(result.ImportChanges, want) ||
+					!bytes.Contains(result.Bytes, []byte(`"errors"`)) {
+					t.Fatalf(
+						"Coordinate() = %#v, bytes %q",
+						result,
+						result.Bytes,
+					)
+				}
+			},
+		)
+	}
+}
+
+func TestCoordinateRejectsAFixThatImportsAGuessedPathBesideARequiredName(t *testing.T) {
+	t.Parallel()
+
+	// The fix writes the guessed import itself, so only the edited file
+	// shows that it may bind the required name.
+	input := "package sample\n\nfunc run() { _ = 0 }\n"
+	file := loadSource(t, input)
+	selected := selection(
+		file,
+		"use-required-import",
+		"replace-zero",
+		rules.FixSafe,
+		edit(
+			input,
+			"package sample\n",
+			"package sample\n\nimport \"github.com/x/go-errors\"\n",
+		),
+		edit(input, "_ = 0", "_ = errors.New(\"x\")"),
+	)
+	selected.Diagnostic.Fixes[0].RequiredImports = []rules.ImportRequirement{
+		{Path: "errors", Name: "errors"},
+	}
+	result, err := fixengine.Coordinate(file, []fixengine.Selection{selected}, fixOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Applied) != 0 ||
+		len(result.Rejected) != 1 ||
+		!strings.Contains(result.Rejected[0].Message, "github.com/x/go-errors") ||
+		string(result.Bytes) != input {
+		t.Fatalf("Coordinate() fix-written guessed collision = %#v", result)
+	}
+}
+
+func TestCoordinateAddsARequiredImportBesideAGuessedImportThatCannotBindIt(t *testing.T) {
+	t.Parallel()
+
+	// The file uses its guessed import as yaml and never uses errors, so
+	// that import cannot bind errors.
+	input := "package sample\n\nimport \"gopkg.in/yaml.v3\"\n\nfunc run() { _ = yaml.Marshal; _ = 0 }\n"
+	result := coordinateRequiredImport(
+		t,
+		input,
+		"errors.New(\"x\")",
+		rules.ImportRequirement{Path: "errors", Name: "errors"},
+		fixOptions(),
+	)
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportAdd, Path: "errors", Name: "errors"},
+	}
+	if len(result.Applied) != 1 ||
+		!reflect.DeepEqual(result.ImportChanges, want) ||
+		!bytes.Contains(result.Bytes, []byte(`"errors"`)) ||
+		!bytes.Contains(result.Bytes, []byte(`"gopkg.in/yaml.v3"`)) {
+		t.Fatalf(
+			"Coordinate() beside an unrelated guessed import = %#v, bytes %q",
+			result,
+			result.Bytes,
+		)
+	}
+}
+
+func TestCoordinateLeavesAGuessedImportCollisionToTypedValidation(t *testing.T) {
+	t.Parallel()
+
+	// Typed analysis recorded no name for go-errors; validation of the
+	// fixed file decides whether errors is bound twice.
+	input := "package sample\n\nimport \"github.com/x/go-errors\"\n\nfunc run() { _ = errors.Wrap; _ = 0 }\n"
+	result := coordinateRequiredImport(
+		t,
+		input,
+		"errors.New(\"x\")",
+		rules.ImportRequirement{Path: "errors", Name: "errors"},
+		typedFixOptions(map[string]string{}),
+	)
+	want := []fixengine.ImportChange{
+		{Action: fixengine.ImportAdd, Path: "errors", Name: "errors"},
+	}
+	if len(result.Applied) != 1 || !reflect.DeepEqual(result.ImportChanges, want) {
+		t.Fatalf(
+			"Coordinate() typed guessed collision = %#v, bytes %q",
+			result,
+			result.Bytes,
+		)
 	}
 }

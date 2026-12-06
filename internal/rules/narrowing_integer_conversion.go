@@ -147,18 +147,18 @@ func platformParse(syntax ast.Node, info *types.Info, conversion *ssa.Convert) b
 		constant_.Name() == "IntSize"
 }
 
-// integerRange is a closed interval of integers.
-type integerRange struct {
+// valueBounds is a closed interval of integers.
+type valueBounds struct {
 	low *big.Int
 	high *big.Int
 }
 
-func (r integerRange) contains(other integerRange) bool {
+func (r valueBounds) contains(other valueBounds) bool {
 	return r.low.Cmp(other.low) <= 0 && other.high.Cmp(r.high) <= 0
 }
 
 // intersect narrows the range to the other one where they overlap.
-func (r integerRange) intersect(other integerRange) integerRange {
+func (r valueBounds) intersect(other valueBounds) valueBounds {
 	result := r
 	if other.low.Cmp(result.low) > 0 {
 		result.low = other.low
@@ -169,7 +169,7 @@ func (r integerRange) intersect(other integerRange) integerRange {
 	return result
 }
 
-func (r integerRange) union(other integerRange) integerRange {
+func (r valueBounds) union(other valueBounds) valueBounds {
 	result := r
 	if other.low.Cmp(result.low) < 0 {
 		result.low = other.low
@@ -183,10 +183,10 @@ func (r integerRange) union(other integerRange) integerRange {
 // integerRangeOfType returns the values an integer type can hold. int, uint
 // and uintptr are 64 bits wide on some targets, so a value of one of them
 // can hold any 64-bit value.
-func integerRangeOfType(type_ types.Type) (integerRange, bool) {
+func integerRangeOfType(type_ types.Type) (valueBounds, bool) {
 	basic, ok := type_.Underlying().(*types.Basic)
 	if !ok || basic.Info() & types.IsInteger == 0 {
-		return integerRange{}, false
+		return valueBounds{}, false
 	}
 	bits := uint(64)
 	switch basic.Kind() {
@@ -200,14 +200,14 @@ func integerRangeOfType(type_ types.Type) (integerRange, bool) {
 	return integerRangeOfWidth(bits, basic.Info() & types.IsUnsigned == 0), true
 }
 
-func integerRangeOfWidth(bits uint, signed bool) integerRange {
+func integerRangeOfWidth(bits uint, signed bool) valueBounds {
 	one := big.NewInt(1)
 	if !signed {
 		high := new(big.Int).Lsh(one, bits)
-		return integerRange{big.NewInt(0), high.Sub(high, one)}
+		return valueBounds{big.NewInt(0), high.Sub(high, one)}
 	}
 	high := new(big.Int).Lsh(one, bits - 1)
-	return integerRange{new(big.Int).Neg(high), new(big.Int).Sub(high, one)}
+	return valueBounds{new(big.Int).Neg(high), new(big.Int).Sub(high, one)}
 }
 
 // platformWord reports whether the type is int, uint or uintptr, whose width
@@ -224,7 +224,7 @@ func platformWord(type_ types.Type) bool {
 // hold on every target. int, uint and uintptr are only 32 bits wide on some
 // targets, so a value from a fixed-width type must fit in 32 bits; between
 // two of them the width is always the same.
-func conversionTargetRange(from, to types.Type) (integerRange, bool) {
+func conversionTargetRange(from, to types.Type) (valueBounds, bool) {
 	result, ok := integerRangeOfType(to)
 	if !ok || !platformWord(to) || platformWord(from) {
 		return result, ok
@@ -232,8 +232,8 @@ func conversionTargetRange(from, to types.Type) (integerRange, bool) {
 	return integerRangeOfWidth(32, result.low.Sign() < 0), true
 }
 
-func exactIntegerRange(value *big.Int) integerRange {
-	return integerRange{value, value}
+func exactIntegerRange(value *big.Int) valueBounds {
+	return valueBounds{value, value}
 }
 
 // storeSite is a store to one field of a struct type, or to a whole struct
@@ -248,14 +248,14 @@ type storeSite struct {
 // with each value's definition computed once per function.
 type integerRangeAnalyzer struct {
 	visiting map[ssa.Value]bool
-	definitions map[ssa.Value]integerRange
+	definitions map[ssa.Value]valueBounds
 	stores []storeSite
 }
 
 func newIntegerRangeAnalyzer(function *ssa.Function) *integerRangeAnalyzer {
 	analyzer := &integerRangeAnalyzer{
 		visiting: make(map[ssa.Value]bool),
-		definitions: make(map[ssa.Value]integerRange),
+		definitions: make(map[ssa.Value]valueBounds),
 	}
 	for _, block := range function.Blocks {
 		for _, instruction := range block.Instrs {
@@ -356,7 +356,7 @@ func pointedStruct(type_ types.Type) *types.Struct {
 // valueRange returns the range of the value where the block uses it: the
 // range its definition gives it, narrowed by the comparisons with constants
 // that hold on every path to the block.
-func (a *integerRangeAnalyzer) valueRange(value ssa.Value, block *ssa.BasicBlock) integerRange {
+func (a *integerRangeAnalyzer) valueRange(value ssa.Value, block *ssa.BasicBlock) valueBounds {
 	// Callers only ask about integer values.
 	full, _ := integerRangeOfType(value.Type())
 	result := full.intersect(a.definition(value, full))
@@ -390,7 +390,7 @@ func entryCondition(block *ssa.BasicBlock) (ssa.Value, bool, bool) {
 // definition returns the range the value's definition gives it, computing
 // it once. A value reached again while its own definition is being
 // computed, around a loop, has its type's full range.
-func (a *integerRangeAnalyzer) definition(value ssa.Value, full integerRange) integerRange {
+func (a *integerRangeAnalyzer) definition(value ssa.Value, full valueBounds) valueBounds {
 	if known, found := a.definitions[value]; found {
 		return known
 	}
@@ -406,7 +406,7 @@ func (a *integerRangeAnalyzer) definition(value ssa.Value, full integerRange) in
 
 // definitionRange returns the range the instruction defining the value
 // gives it, or the type's full range.
-func (a *integerRangeAnalyzer) definitionRange(value ssa.Value, full integerRange) integerRange {
+func (a *integerRangeAnalyzer) definitionRange(value ssa.Value, full valueBounds) valueBounds {
 	switch defined := value.(type) {
 	case *ssa.Const:
 		if defined.Value != nil && defined.Value.Kind() == constant.Int {
@@ -439,9 +439,9 @@ func (a *integerRangeAnalyzer) definitionRange(value ssa.Value, full integerRang
 // by one under a guard that keeps it below another value of its type keeps
 // the low bound of its other edges, and one that shrinks by one under a
 // guard that keeps it above one keeps their high bound.
-func (a *integerRangeAnalyzer) phiRange(phi *ssa.Phi, full integerRange) integerRange {
+func (a *integerRangeAnalyzer) phiRange(phi *ssa.Phi, full valueBounds) valueBounds {
 	// The union starts empty: its low bound above its high bound.
-	merged := integerRange{
+	merged := valueBounds{
 		new(big.Int).Add(full.high, big.NewInt(1)),
 		new(big.Int).Sub(full.low, big.NewInt(1)),
 	}
@@ -485,8 +485,8 @@ func (a *integerRangeAnalyzer) stepLimit(
 	phi *ssa.Phi,
 	index int,
 	step int,
-	others integerRange,
-	full integerRange,
+	others valueBounds,
+	full valueBounds,
 ) (*big.Int, stepGuard) {
 	edge := phi.Edges[index]
 	if a.guardedBy(phi, edge.(*ssa.BinOp).Block(), step) {
@@ -546,7 +546,7 @@ func (a *integerRangeAnalyzer) guardLimit(
 		if !found || !types.Identical(other.Type(), subject.Type()) {
 			continue
 		}
-		bound, constant_ := constantInteger(other)
+		bound, constant_ := ssaConstantInteger(other)
 		switch {
 		case step == 1 && op == token.LSS && constant_:
 			return new(big.Int).Sub(bound, one), true
@@ -581,7 +581,7 @@ func unitStep(phi *ssa.Phi, edge ssa.Value) int {
 	default:
 		return 0
 	}
-	value, ok := constantInteger(step)
+	value, ok := ssaConstantInteger(step)
 	if !ok || value.CmpAbs(big.NewInt(1)) != 0 {
 		return 0
 	}
@@ -592,8 +592,8 @@ func unitStep(phi *ssa.Phi, edge ssa.Value) int {
 	return sign
 }
 
-// constantInteger returns an integer constant's exact value.
-func constantInteger(value ssa.Value) (*big.Int, bool) {
+// ssaConstantInteger returns an integer constant's exact value.
+func ssaConstantInteger(value ssa.Value) (*big.Int, bool) {
 	defined, ok := value.(*ssa.Const)
 	if !ok || defined.Value == nil || defined.Value.Kind() != constant.Int {
 		return nil, false
@@ -604,14 +604,14 @@ func constantInteger(value ssa.Value) (*big.Int, bool) {
 
 // binaryRange bounds a constant offset, a mask, a remainder by a constant,
 // or a right shift of an unsigned value by a constant.
-func (a *integerRangeAnalyzer) binaryRange(operation *ssa.BinOp, full integerRange) integerRange {
+func (a *integerRangeAnalyzer) binaryRange(operation *ssa.BinOp, full valueBounds) valueBounds {
 	zero := big.NewInt(0)
 	switch operation.Op {
 	case token.ADD, token.SUB:
-		step, found := constantInteger(operation.Y)
+		step, found := ssaConstantInteger(operation.Y)
 		operand := operation.X
 		if !found && operation.Op == token.ADD {
-			step, found = constantInteger(operation.X)
+			step, found = ssaConstantInteger(operation.X)
 			operand = operation.Y
 		}
 		if !found {
@@ -621,7 +621,7 @@ func (a *integerRangeAnalyzer) binaryRange(operation *ssa.BinOp, full integerRan
 			step = new(big.Int).Neg(step)
 		}
 		inner := a.valueRange(operand, operation.Block())
-		shifted := integerRange{
+		shifted := valueBounds{
 			new(big.Int).Add(inner.low, step),
 			new(big.Int).Add(inner.high, step),
 		}
@@ -640,33 +640,33 @@ func (a *integerRangeAnalyzer) binaryRange(operation *ssa.BinOp, full integerRan
 		return full
 	case token.AND:
 		for _, operand := range []ssa.Value{operation.X, operation.Y} {
-			if mask, ok := constantInteger(operand); ok && mask.Sign() >= 0 {
-				return integerRange{zero, mask}
+			if mask, ok := ssaConstantInteger(operand); ok && mask.Sign() >= 0 {
+				return valueBounds{zero, mask}
 			}
 		}
 	case token.REM:
-		divisor, ok := constantInteger(operation.Y)
+		divisor, ok := ssaConstantInteger(operation.Y)
 		if !ok || divisor.Sign() == 0 {
 			return full
 		}
 		limit := new(big.Int).Abs(divisor)
 		limit.Sub(limit, big.NewInt(1))
 		if a.valueRange(operation.X, operation.Block()).low.Sign() >= 0 {
-			return integerRange{zero, limit}
+			return valueBounds{zero, limit}
 		}
-		return integerRange{new(big.Int).Neg(limit), limit}
+		return valueBounds{new(big.Int).Neg(limit), limit}
 	case token.SHR:
-		shift, ok := constantInteger(operation.Y)
+		shift, ok := ssaConstantInteger(operation.Y)
 		if !ok || full.low.Sign() < 0 || !shift.IsUint64() || shift.Uint64() > 64 {
 			return full
 		}
-		return integerRange{zero, new(big.Int).Rsh(full.high, uint(shift.Uint64()))}
+		return valueBounds{zero, new(big.Int).Rsh(full.high, uint(shift.Uint64()))}
 	}
 	return full
 }
 
 // builtinRange bounds len, cap, min and max.
-func (a *integerRangeAnalyzer) builtinRange(call *ssa.Call, full integerRange) integerRange {
+func (a *integerRangeAnalyzer) builtinRange(call *ssa.Call, full valueBounds) valueBounds {
 	builtin, ok := call.Call.Value.(*ssa.Builtin)
 	if !ok {
 		return full
@@ -674,9 +674,9 @@ func (a *integerRangeAnalyzer) builtinRange(call *ssa.Call, full integerRange) i
 	switch builtin.Name() {
 	case "len", "cap":
 		maximum, _ := integerRangeOfType(types.Typ[types.Int])
-		return integerRange{big.NewInt(0), maximum.high}
+		return valueBounds{big.NewInt(0), maximum.high}
 	case "min", "max":
-		var result *integerRange
+		var result *valueBounds
 		for _, argument := range call.Call.Args {
 			argumentRange := a.valueRange(argument, call.Block())
 			if result == nil {
@@ -702,7 +702,7 @@ func (a *integerRangeAnalyzer) builtinRange(call *ssa.Call, full integerRange) i
 
 // parsedIntegerRange bounds strconv.ParseInt and ParseUint results by their
 // constant bit size; both return the bit size's limit on a range error.
-func parsedIntegerRange(call *ssa.Call, full integerRange) integerRange {
+func parsedIntegerRange(call *ssa.Call, full valueBounds) valueBounds {
 	callee := call.Call.StaticCallee()
 	if callee == nil || callee.Pkg == nil || callee.Pkg.Pkg.Path() != "strconv" {
 		return full
@@ -731,10 +731,10 @@ func parsedIntegerRange(call *ssa.Call, full integerRange) integerRange {
 	one := big.NewInt(1)
 	if !signed {
 		high := new(big.Int).Lsh(one, uint(size))
-		return integerRange{big.NewInt(0), high.Sub(high, one)}
+		return valueBounds{big.NewInt(0), high.Sub(high, one)}
 	}
 	high := new(big.Int).Lsh(one, uint(size - 1))
-	return integerRange{new(big.Int).Neg(high), new(big.Int).Sub(high, one)}
+	return valueBounds{new(big.Int).Neg(high), new(big.Int).Sub(high, one)}
 }
 
 // normalizedComparison returns a comparison's operator with the subject on
@@ -782,10 +782,10 @@ func (a *integerRangeAnalyzer) comparisonRange(
 	condition ssa.Value,
 	value ssa.Value,
 	holds bool,
-	full integerRange,
+	full valueBounds,
 	entry *ssa.BasicBlock,
 	use *ssa.BasicBlock,
-) integerRange {
+) valueBounds {
 	comparison, ok := condition.(*ssa.BinOp)
 	if !ok {
 		return full
@@ -802,7 +802,7 @@ func (a *integerRangeAnalyzer) comparisonRange(
 		return full
 	}
 	op, other, found := normalizedComparison(comparison, subject, holds)
-	limit, constant_ := constantInteger(other)
+	limit, constant_ := ssaConstantInteger(other)
 	if !found || !constant_ {
 		return full
 	}

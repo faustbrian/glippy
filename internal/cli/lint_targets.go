@@ -399,7 +399,31 @@ func mergeTargetFileResults(left, right analysis.Result) (analysis.Result, error
 		right.SuppressionProblems,
 	)
 	left.Abstentions = mergeRuleAbstentions(left.Abstentions, right.Abstentions)
+	left.ImportNames = mergeImportNames(left.ImportNames, right.ImportNames)
 	return left, nil
+}
+
+// mergeImportNames unites the package names targets recorded for each import
+// path, leaving out a path whose targets recorded different names, so fixes
+// treat its name as unknown. It is nil when neither target recorded names.
+func mergeImportNames(left, right map[string]string) map[string]string {
+	if left == nil && right == nil {
+		return nil
+	}
+	merged := make(map[string]string, len(left) + len(right))
+	conflicts := make(map[string]bool)
+	for _, names := range []map[string]string{left, right} {
+		for path, name := range names {
+			if existing, found := merged[path]; found && existing != name {
+				conflicts[path] = true
+			}
+			merged[path] = name
+		}
+	}
+	for path := range conflicts {
+		delete(merged, path)
+	}
+	return merged
 }
 
 // mergeRuleAbstentions unites the targets under which each rule abstained,
