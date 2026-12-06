@@ -27,43 +27,61 @@ function declaration.
 Two things are not request input here. The request's `Host` and `URL.Host`
 are supplied by the victim's own browser, which sends the host it is
 already on, so an HTTPS upgrade such as
-`"https://"+r.Host+r.URL.RequestURI()` is not reported, and neither is any
-concatenation that starts with a constant `http://` or `https://` followed
-by that host, whatever comes after it.
+`"https://"+r.Host+r.URL.RequestURI()` is not reported. The exemption
+covers a concatenation that starts with a constant `http://` or
+`https://`, then that host, then nothing, a constant starting with `/`,
+`?`, or `#`, or the request's own path (`r.URL.Path`,
+`r.URL.EscapedPath()`, `r.URL.RequestURI()`, or `r.RequestURI`). Other
+input after the host stays reported: `"https://"+r.Host+next` with
+`next=@evil.com` or `next=.evil.com` names another host.
 
-String prefix checks do not count. `strings.HasPrefix(next, "/")` together
-with tests for `//` and `/\` was accepted by the first version, but
-`/\t/evil.com`, with a tab after the first slash, passes all three:
+Most string prefix checks do not count. `strings.HasPrefix(next, "/")`
+together with tests for `//` and `/\` was accepted by the first version,
+but `/\t/evil.com`, with a tab after the first slash, passes all three:
 `url.Parse` rejects the tab, so `http.Redirect` sends the raw value, and
-browsers drop the tab and read `//evil.com`. `/a/../\evil.com` passes them too, and `http.Redirect` cleans
-it into `/\evil.com` after the check. A prefix against an absolute
-same-origin URL is dropped for the same reason. The only checks that count,
-each in a condition or in a variable a condition reads:
+browsers drop the tab and read `//evil.com`. `/a/../\evil.com` passes them
+too, and `http.Redirect` cleans it into `/\evil.com` after the check. The
+checks that count, each in a condition or in a variable a condition reads:
 
 - an exact allow list: a variable the target is built from compared with
-  `==` or `!=` against a constant, or with `strings.EqualFold` against a
-  constant, which is an exact match up to case; the key of a map index read
-  in a condition; or the tag of a switch whose case lists are all
-  constants; and
-- a `*url.URL` whose `Host` or `Hostname` is read in a condition, when the
-  redirect target is that URL's `String()` or `RequestURI()`. Both escape a
-  backslash, so `/\evil.com` cannot slip through. The raw string the URL
-  was parsed from, and fields such as `Path`, stay reported after such a
-  check. `IsAbs`, `Scheme`, and `Opaque` do not count without a `Host`
-  check, because `url.Parse("//evil.com")` has an empty scheme and the host
-  `evil.com`.
+  `==` or `!=` against a non-empty constant or the value of a range over a
+  slice, or with `strings.EqualFold` against a non-empty constant, which is
+  an exact match up to case; the key of a map index or the item of
+  `slices.Contains`; or the tag of a switch whose case lists are all
+  constants, at least one of them not empty. A comparison with `""` only
+  handles the empty case, so `if next == "" { next = "/" }` leaves every
+  other value unchecked and does not count;
+- `strings.HasPrefix` against a constant absolute `http` or `https` URL
+  whose authority is followed by a slash, such as `https://example.com/`,
+  which fixes the host; the form without the slash, which
+  `https://example.com.evil.com` passes, does not count; and
+- a `*url.URL` whose `Host` or `Hostname` is compared with a non-empty
+  constant, or is read in a condition together with its `Scheme`, `IsAbs`,
+  or `Opaque`, when the redirect target is that URL's `String()` or
+  `RequestURI()`. Both escape a backslash. A `Host` check alone does not
+  count: an opaque URL such as `x:../\evil.com` has an empty host, and
+  `RequestURI()` writes its opaque part raw, giving `/\evil.com`;
+  `http:evil.com` has an empty host too. Fields such as `Path` stay
+  reported, and so does the raw string the URL was parsed from, unless its
+  host was compared with a non-empty constant. `IsAbs`, `Scheme`, and
+  `Opaque` do not count without a `Host` check, because
+  `url.Parse("//evil.com")` has an empty scheme and the host `evil.com`.
 
 The finding is on the URL argument.
 
 ## Near Misses
 
 Each has a fixture: constant targets; a target compared with `==` against
-constants on either side; a map allow list; a switch with constant cases; a
-parsed URL whose `Host` and `Scheme` are checked, redirected with
-`String()`; one whose `Hostname` is compared with a constant, redirected
-with `RequestURI()`; an exact `strings.EqualFold` match; HTTPS upgrades
-built on `r.Host` and `r.URL.Host`, directly and through a variable; and
-test files.
+constants on either side; a map allow list; `slices.Contains` of an allow
+list; a comparison with each value of a range over an allow list; a switch
+with constant cases; a `https://example.com/` prefix check; a parsed URL
+whose `Host` and `Scheme` are checked, redirected with `String()`; one
+whose `Hostname` is compared with a constant, redirected with
+`RequestURI()`; a raw string whose parsed `Hostname` is compared with a
+constant using `strings.EqualFold`; an exact `strings.EqualFold` match;
+HTTPS upgrades built on `r.Host` and `r.URL.Host`, directly and through a
+variable, followed by a constant path, the request's path, its escaped
+path, its request URI, or nothing; and test files.
 
 Positives: a request value; the `Referer` header; a parsed URL with no
 host check; `PathValue`; a target checked only with
@@ -71,10 +89,14 @@ host check; `PathValue`; a target checked only with
 any condition; `r.URL.Path`, since a request for `/%5Cevil.com` has the path
 `/\evil.com`; `"/orders/"+id`, since an id of `../\evil.com` is cleaned
 into `/\evil.com`; the `/`, `//`, `/\` prefix trio; a raw string redirected
-after its parsed host was checked; a parsed URL checked only with `IsAbs`;
-a same-origin `https://example.com/` prefix check; a host-checked URL
-redirected through its `Path`; a switch with a non-constant case; and
-`https://` followed by request input other than the host.
+after its parsed host was read against a map; a parsed URL checked only
+with `IsAbs`; a host-checked URL redirected through its `Path`; a switch
+with a non-constant case; `https://` followed by request input other than
+the host; `"https://"+r.Host` followed by request input; a URL whose only
+check is `Host != ""`, redirected with `RequestURI()`, and one whose only
+check is `Hostname() != ""`, redirected with `String()`; and comparisons
+with the empty string through `==`, `!=`, a `case ""`, and
+`strings.EqualFold`.
 
 The `Referer` header stays reported. The page that links to this one sets
 it, so an attacker's page that links here gets the visitor sent back to the

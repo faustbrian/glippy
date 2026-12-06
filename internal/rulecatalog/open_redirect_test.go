@@ -86,14 +86,6 @@ func absolute(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, target.String(), http.StatusFound)
 }
 
-func sameOrigin(w http.ResponseWriter, r *http.Request) {
-	next := r.FormValue("next")
-	if !strings.HasPrefix(next, "https://example.com/") {
-		next = "https://example.com/"
-	}
-	http.Redirect(w, r, next, http.StatusFound)
-}
-
 func hostCheckedPath(w http.ResponseWriter, r *http.Request) {
 	target, err := url.Parse(r.FormValue("next"))
 	if err != nil || target.Host != "" {
@@ -115,6 +107,58 @@ func schemeOnly(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "https://"+r.URL.Path, http.StatusFound)
 }
 
+func opaque(w http.ResponseWriter, r *http.Request) {
+	target, err := url.Parse(r.FormValue("next"))
+	if err != nil || target.Host != "" {
+		target = &url.URL{Path: "/"}
+	}
+	http.Redirect(w, r, target.RequestURI(), http.StatusFound)
+}
+
+func hostOnly(w http.ResponseWriter, r *http.Request) {
+	target, err := url.Parse(r.FormValue("next"))
+	if err != nil || target.Hostname() != "" {
+		return
+	}
+	http.Redirect(w, r, target.String(), http.StatusFound)
+}
+
+func hostThenInput(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "https://"+r.Host+r.FormValue("next"), http.StatusFound)
+}
+
+func emptyFallback(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	if next == "" {
+		next = "/"
+	}
+	http.Redirect(w, r, next, http.StatusFound)
+}
+
+func emptyGuard(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	if next != "" {
+		http.Redirect(w, r, next, http.StatusFound)
+	}
+}
+
+func emptyCase(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	switch next {
+	case "":
+		next = "/"
+	}
+	http.Redirect(w, r, next, http.StatusFound)
+}
+
+func emptyFold(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	if strings.EqualFold(next, "") {
+		return
+	}
+	http.Redirect(w, r, next, http.StatusFound)
+}
+
 var allowed = map[string]bool{"example.com": true}
 `
 	result := runSecurityRule(t, "open-redirect", map[string]string{"sample.go": input})
@@ -130,11 +174,17 @@ var allowed = map[string]bool{"example.com": true}
 		"next",
 		"next",
 		"target.String()",
-		"next",
 		"target.Path",
 		"next",
 		"\"https://\"+r.FormValue(\"host\")",
 		"\"https://\"+r.URL.Path",
+		"target.RequestURI()",
+		"target.String()",
+		"\"https://\"+r.Host+r.FormValue(\"next\")",
+		"next",
+		"next",
+		"next",
+		"next",
 	}
 	if len(result.Files[0].Diagnostics) != len(want) {
 		for _, diagnostic := range result.Files[0].Diagnostics {
@@ -178,6 +228,7 @@ func TestOpenRedirectIgnoresCheckedAndConstantTargets(t *testing.T) {
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -226,6 +277,50 @@ func parsedHostname(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, target.RequestURI(), http.StatusFound)
+}
+
+var allowedTargets = []string{"/account", "/orders"}
+
+func contained(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	if !slices.Contains(allowedTargets, next) {
+		next = "/"
+	}
+	http.Redirect(w, r, next, http.StatusFound)
+}
+
+func ranged(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	for _, target := range allowedTargets {
+		if next == target {
+			http.Redirect(w, r, next, http.StatusFound)
+		}
+	}
+}
+
+func sameOrigin(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	if !strings.HasPrefix(next, "https://example.com/") {
+		next = "https://example.com/"
+	}
+	http.Redirect(w, r, next, http.StatusFound)
+}
+
+func exactHost(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	target, err := url.Parse(next)
+	if err != nil || !strings.EqualFold(target.Hostname(), "example.com") {
+		return
+	}
+	http.Redirect(w, r, next, http.StatusFound)
+}
+
+func upgradedPaths(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "https://"+r.Host+"/login?next="+r.FormValue("next"), http.StatusFound)
+	http.Redirect(w, r, "https://"+r.Host+r.URL.EscapedPath(), http.StatusFound)
+	http.Redirect(w, r, "https://"+r.Host+r.RequestURI, http.StatusFound)
+	http.Redirect(w, r, "https://"+r.Host+r.URL.Path, http.StatusFound)
+	http.Redirect(w, r, "https://"+r.Host, http.StatusFound)
 }
 
 func upgrade(w http.ResponseWriter, r *http.Request) {

@@ -13120,16 +13120,23 @@ None.
   in path-traversal-flow: from the *http.Request parameters of the function or of function literals
   inside it, within one function declaration, through reassignments in source order. The request's
   Host and URL.Host are not request input here: a victim's browser sends the host it was already
-  visiting, so "https://"+r.Host+r.URL.RequestURI() is not reported.
+  visiting, so "https://"+r.Host followed by nothing, a constant starting with /, ?, or #, or the
+  request's own path, as in "https://"+r.Host+r.URL.RequestURI(), is not reported. Other input after
+  the host, such as @evil.com, is.
 - The target counts as checked when a variable it is built from is compared with == or != against a
-  constant, or with strings.EqualFold against a constant, in a condition or in a variable a
-  condition reads; is the key of a map index read in such a condition; or is the tag of a switch
-  whose case lists are all constants. String prefix checks do not count, since /\, a tab, or a path
+  non-empty constant or the value of a range over a slice, or with strings.EqualFold against a
+  non-empty constant, in a condition or in a variable a condition reads; is the key of a map index
+  or the item of slices.Contains read in such a condition; is the tag of a switch whose case lists
+  are all constants and not all empty; or is tested with strings.HasPrefix against a constant
+  absolute URL whose authority ends in a slash, such as https://example.com/. A comparison with the
+  empty string does not count. Other string prefix checks do not count, since /\, a tab, or a path
   that cleans to one passes them. Whether the condition rejects every other target is not verified.
-- A *url.URL counts as checked when its Host or Hostname is read in such a condition; then only its
-  String() and RequestURI() results, which escape a backslash, are safe redirect targets. The raw
-  string it was parsed from, and fields such as Path, stay reported. IsAbs, Scheme, and Opaque do
-  not count without a Host check, because //evil.com has no scheme.
+- A *url.URL counts as checked when its Host or Hostname is compared with a non-empty constant, or
+  is read in such a condition together with its Scheme, IsAbs, or Opaque, since an opaque URL such
+  as x:../\evil.com has no host; then only its String() and RequestURI() results, which escape a
+  backslash, are safe redirect targets. Fields such as Path stay reported, and so does the raw
+  string it was parsed from unless its host was compared with a non-empty constant. IsAbs, Scheme,
+  and Opaque do not count without a Host check, because //evil.com has no scheme.
 - The request path, r.URL.Path, and a constant prefix plus request input, such as "/orders/"+id, are
   reported: a request for /%5Cevil.com has the path /\evil.com, and an id of ../\evil.com cleans to
   it. The Referer header is reported too, because the page that links here sets it, so an attacker's
