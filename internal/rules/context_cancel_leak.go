@@ -38,6 +38,7 @@ func (contextCancelLeakRule) Metadata() Metadata {
 			"A statically resolved helper in a selected local-source module that provably borrows the cancellation function does not discharge the obligation; guaranteed invocation or ownership transfer must cover every normally returning helper path.",
 			"An exact returned-alias contract preserves the obligation when the result is assigned back to the same cancellation variable; new alias bindings remain outside the tracked ownership identity.",
 			"Dynamic calls, interface dispatch, recursion, local aliases, and helpers outside selected modules retain the conservative use-or-transfer behavior when no summary is available.",
+			"Passing the cancellation function to a fmt function, or as an any-typed argument of a log or log/slog function or method, only formats it and neither calls nor transfers it.",
 			"The shared CFG propagates no-return behavior through selected local-source modules. Third-party helpers outside those modules remain conservatively returning unless they match an exact standard-library terminal API.",
 		},
 		Examples: []Example{

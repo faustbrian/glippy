@@ -421,7 +421,9 @@ func pgxOwnershipHandedOff(
 								current.Pos(),
 							)
 				}
-				if resource >= 0 && acquisitionError {
+				if resource >= 0 &&
+					acquisitionError &&
+					!FormattingBorrow(info, current, resource) {
 					summary := ctx.ParameterEffect(current, resource)
 					handedOff = handedOff ||
 						!summary.Known ||
