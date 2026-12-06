@@ -28,7 +28,7 @@ func (subtestStopsParentRule) Metadata() Metadata {
 	return Metadata{
 		ID: "subtest-stops-parent",
 		Summary: "detects a subtest that calls FailNow, Fatal, or Skip on its parent test",
-		Documentation: "testing.T.Run and testing.B.Run run the function literal in a new goroutine, and FailNow, Fatal, Fatalf, SkipNow, Skip, and Skipf must be called from the goroutine running the test they belong to. When a subtest calls one of them on the enclosing test's value instead of its own parameter, runtime.Goexit ends the subtest's goroutine, the parent keeps running the statements after Run as if it had not stopped, and the testing package reports \"subtest may have called FailNow on a parent test\". The require package of testify calls FailNow on the value it is given, so require assertions on the parent fail the same way.",
+		Documentation: "testing.T.Run and testing.B.Run run the function literal in a new goroutine, and FailNow, Fatal, Fatalf, SkipNow, Skip, and Skipf must be called from the goroutine running the test they belong to. When a subtest calls one of them on the enclosing test's value instead of its own parameter, the message is logged on the parent and runtime.Goexit ends the subtest's goroutine. The testing package then fails the subtest with \"test executed panic(nil) or runtime.Goexit: subtest may have called FailNow on a parent test\" and Run ends the parent too, so a Skip on the parent becomes a failure; when the subtest is parallel, the test binary panics instead. The require package of testify calls FailNow on the value it is given, so require functions given the parent, and require.New assertions built outside the subtest, fail the same way.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -39,7 +39,8 @@ func (subtestStopsParentRule) Metadata() Metadata {
 			"Only _test.go files are checked, and only function literals passed directly as the second argument of testing.T.Run or testing.B.Run; a named function or a function value is not followed.",
 			"The parent is a local variable or parameter of type *testing.T, *testing.B, or testing.TB declared outside the literal; a testing value reached through a struct field, such as a suite's s.t, is not reported.",
 			"Calls inside a function literal started by a go statement are left to goroutine-test-termination, which reports them for any test value.",
-			"Helpers that receive the parent and call FailNow are not followed, except testify's require package functions, which always do.",
+			"Helpers that receive the parent and call FailNow are not followed, except testify's require package functions with the parent as their first argument, and methods of *require.Assertions values declared outside the subtest, which always do.",
+			"Function literals passed to the parent's Cleanup run on the parent's goroutine at its end and are not walked.",
 			"No fix is offered, because the subtest's own parameter may be blank or named differently.",
 		},
 		Examples: []Example{
@@ -65,9 +66,9 @@ func (subtestUsesParentTestRule) Metadata() Metadata {
 		Categories: []Category{CategoryMaintainability, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only _test.go files are checked, and only function literals passed directly as the second argument of testing.T.Run or testing.B.Run.",
-			"Read-only methods, Name, Failed, Skipped, Deadline, Context, TempDir, Helper, Output, and ArtifactDir, are not reported, nor are FailNow, Fatal, and Skip calls and testify require functions, which subtest-stops-parent reports.",
+			"The read-only methods Name, Failed, Skipped, Deadline, and Context are not reported, nor are the calls subtest-stops-parent reports. Helper, TempDir, ArtifactDir, and Output are reported: they mark the parent's frames, tie a directory to the parent's lifetime, or write to the parent's output.",
 			"Any call that takes the parent as an argument is reported, including a helper that only reads its name; other uses, such as storing the parent in a variable, are not.",
-			"Uses inside a function literal started by a go statement are not reported.",
+			"Uses inside a function literal started by a go statement or passed to the parent's Cleanup are not reported.",
 			"No fix is offered.",
 		},
 		Examples: []Example{
@@ -88,12 +89,11 @@ func (subtestUsesParentTestRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 	return runSubtestParentRule(ctx, node, "subtest-uses-parent-test", false)
 }
 
-// subtestParentUse is one use of an enclosing test value inside a subtest
-// literal: the expression to report, the parent's name, and what the use
-// does.
+// subtestParentUse is one use of a testing value from outside a subtest
+// literal: the expression to report, what the use does, and whether it
+// stops a test other than the subtest.
 type subtestParentUse struct {
 	node ast.Node
-	parent string
 	what string
 	stops bool
 }
@@ -120,10 +120,10 @@ func runSubtestParentRule(
 		if err != nil {
 			return nil, err
 		}
-		message := fmt.Sprintf("subtest %s the parent test %s", use.what, use.parent)
+		message := "subtest " + use.what
 		help := "use the subtest's own testing parameter"
 		if stops {
-			message += "; the parent keeps running after Run returns"
+			message += "; the subtest fails as having called FailNow on a parent test, and in a parallel subtest the test binary panics"
 			help += "; FailNow and Skip must run on the goroutine of the test they stop"
 		}
 		findings = append(
@@ -161,11 +161,12 @@ func subtestParentUses(info *types.Info, file *ast.File) []subtestParentUse {
 }
 
 // parentUsesIn walks a subtest literal, skipping function literals started
-// by a go statement, and classifies every call that uses a testing value
-// declared outside the literal.
+// by a go statement and those registered with the parent's Cleanup, which
+// run on the parent's goroutine, and classifies every call that uses a
+// testing value or require assertions declared outside the literal.
 func parentUsesIn(info *types.Info, literal *ast.FuncLit, own types.Object) []subtestParentUse {
 	var uses []subtestParentUse
-	outside := func(expression ast.Expr) types.Object {
+	outside := func(expression ast.Expr) *types.Var {
 		identifier, _ := ast.Unparen(expression).(*ast.Ident)
 		if identifier == nil {
 			return nil
@@ -176,6 +177,13 @@ func parentUsesIn(info *types.Info, literal *ast.FuncLit, own types.Object) []su
 			variable.Parent() == nil ||
 			variable.Parent() == variable.Pkg().Scope() ||
 			variable.Pos() >= literal.Pos() && variable.Pos() < literal.End() {
+			return nil
+		}
+		return variable
+	}
+	testing := func(expression ast.Expr) *types.Var {
+		variable := outside(expression)
+		if variable == nil {
 			return nil
 		}
 		switch testingContextType(variable.Type()) {
@@ -196,20 +204,39 @@ func parentUsesIn(info *types.Info, literal *ast.FuncLit, own types.Object) []su
 			case *ast.CallExpr:
 				if selector, _ := ast.Unparen(typed.Fun).(*ast.SelectorExpr);
 					selector != nil {
-					if parent := outside(selector.X); parent != nil {
+					if parent := testing(selector.X); parent != nil {
 						if use, found := parentMethodUse(selector, parent);
 							found {
 							uses = append(uses, use)
 						}
+						if selector.Sel.Name == "Cleanup" {
+							return false
+						}
+					} else if assertions := outside(selector.X);
+						assertions != nil &&
+							requireAssertions(assertions.Type()) {
+						uses = append(
+							uses,
+							subtestParentUse{
+								node: selector,
+								what: fmt.Sprintf(
+									"calls %s on %s, require assertions built for another test",
+									selector.Sel.Name,
+									assertions.Name(),
+								),
+								stops: true,
+							},
+						)
 					}
 				}
-				for _, argument := range typed.Args {
-					if parent := outside(argument); parent != nil {
+				for index, argument := range typed.Args {
+					if parent := testing(argument); parent != nil {
 						uses = append(
 							uses,
 							parentArgumentUse(
 								info,
 								typed,
+								index,
 								argument,
 								parent,
 							),
@@ -234,15 +261,11 @@ var subtestParentStopMethods = map[string]bool{
 }
 
 var subtestParentReadMethods = map[string]bool{
-	"ArtifactDir": true,
 	"Context": true,
 	"Deadline": true,
 	"Failed": true,
-	"Helper": true,
 	"Name": true,
-	"Output": true,
 	"Skipped": true,
-	"TempDir": true,
 }
 
 func parentMethodUse(selector *ast.SelectorExpr, parent types.Object) (subtestParentUse, bool) {
@@ -252,29 +275,56 @@ func parentMethodUse(selector *ast.SelectorExpr, parent types.Object) (subtestPa
 	}
 	return subtestParentUse{
 		node: selector,
-		parent: parent.Name(),
-		what: "calls " + name + " on",
+		what: "calls " + name + " on the parent test " + parent.Name(),
 		stops: subtestParentStopMethods[name],
 	}, true
 }
 
+// parentArgumentUse classifies the parent passed as an argument: as the
+// first argument of a testify require function, which calls FailNow on it,
+// it stops the parent.
 func parentArgumentUse(
 	info *types.Info,
 	call *ast.CallExpr,
+	index int,
 	argument ast.Expr,
 	parent types.Object,
 ) subtestParentUse {
 	function, _ := restrictionCallObject(info, call).(*types.Func)
-	stops := function != nil &&
+	if index == 0 &&
+		function != nil &&
 		function.Pkg() != nil &&
-		function.Pkg().Path() == "github.com/stretchr/testify/require" &&
-		function.Type().(*types.Signature).Recv() == nil
+		function.Pkg().Path() == testifyRequirePath &&
+		function.Type().(*types.Signature).Recv() == nil {
+		return subtestParentUse{
+			node: argument,
+			what: "passes the parent test " +
+				parent.Name() +
+				" to require." +
+				function.Name(),
+			stops: true,
+		}
+	}
 	return subtestParentUse{
 		node: argument,
-		parent: parent.Name(),
-		what: "passes to a call",
-		stops: stops,
+		what: "passes the parent test " + parent.Name() + " to a call",
 	}
+}
+
+const testifyRequirePath = "github.com/stretchr/testify/require"
+
+// requireAssertions reports whether a type is testify's *require.Assertions,
+// whose methods call FailNow on the test it was built for.
+func requireAssertions(type_ types.Type) bool {
+	pointer, _ := types.Unalias(type_).(*types.Pointer)
+	if pointer == nil {
+		return false
+	}
+	named, _ := types.Unalias(pointer.Elem()).(*types.Named)
+	return named != nil &&
+		named.Obj().Pkg() != nil &&
+		named.Obj().Pkg().Path() == testifyRequirePath &&
+		named.Obj().Name() == "Assertions"
 }
 
 // testingRunLiteral returns the function literal passed as the second

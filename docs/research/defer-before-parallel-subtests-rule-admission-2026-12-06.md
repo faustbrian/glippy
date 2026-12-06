@@ -43,31 +43,40 @@ whose bodies call `Parallel` on their own parameter outside nested
 function literals. It collects the local variables and parameters of the
 enclosing function, other than testing values, that those literals use.
 It reports a `defer` of the same function body whose call uses one of
-them, or a variable declared by the same assignment or `var`
-specification as one of them, such as `cancel` next to the `ctx` the
-subtests use. Error variables do not link two values. Deferred methods
-of package `sync` values, such as `mu.Unlock`, are skipped.
+them outside the arguments of a logging call, or whose deferred function
+is a variable declared together with one of them by a single
+multi-result call, as `ctx, cancel := context.WithCancel(...)` declares
+`cancel` with the `ctx` the subtests use, in a `:=` assignment or a
+`var` specification with one value. Names declared together from
+separate values, as in `name, db := "users", open(t)`, are unrelated and
+do not link, and neither do error variables. Deferred methods of package
+`sync` values, such as `mu.Unlock`, are skipped, and so are uses inside
+the arguments of a logging call: an `fmt` print or `Errorf` function, a
+`log` or `log/slog` function or logger method, or a testing `Log` or
+`Logf` method, which only read the value.
 
 ## Near Misses
 
 Not reported: a defer that touches nothing the subtests use; a deferred
 `Unlock`; a deferred call on the testing value itself; an `f, err :=`
-pair where the subtests use only `err`; subtests that do not call
-`Parallel`, or call it inside a nested literal; subtests run inside a
-group `Run`, which waits for them; `t.Cleanup`; a subtest started on the
-parent's parameter from inside another subtest; a literal with an
-unnamed parameter; and a lookalike `Parallel` method. The fixtures in
-`internal/rulecatalog/testing_subtests_test.go` pin each case.
+pair where the subtests use only `err`; names declared together from
+separate values; a deferred call that only logs a shared value; subtests
+that do not call `Parallel`, or call it inside a nested literal;
+subtests run inside a group `Run`, which waits for them; `t.Cleanup`; a
+subtest started on the parent's parameter from inside another subtest; a
+literal with an unnamed parameter; and a lookalike `Parallel` method.
+The fixtures in `internal/rulecatalog/testing_subtests_test.go` pin each
+case.
 
 ## False-Positive Boundary
 
 Every report is a deferred call that runs, before the parallel subtests,
 on a value those subtests use. The reported call is a defect unless it
-leaves the shared value usable, for example a deferred call that only
-logs a field. Locks, the common usable case, are skipped. A broader
-form, reporting every defer next to parallel subtests, was considered
-and declined: a defer that touches nothing the subtests use is correct,
-and reporting correct code is not allowed in any preset.
+leaves the shared value usable. The usable cases found in practice,
+locks and logging, are skipped. A broader form, reporting every defer
+next to parallel subtests, was considered and declined: a defer that
+touches nothing the subtests use is correct, and reporting correct code
+is not allowed in any preset.
 
 ## Preset
 
@@ -81,8 +90,11 @@ suppressions.
 
 ## Fix
 
-None. Moving the call into `t.Cleanup` also changes when it runs for the
-sequential subtests and for code after the loop.
+None. A deferred call's arguments are evaluated at the `defer`
+statement, while a `t.Cleanup` closure reads them when it runs, and
+cleanups run in their own last-in, first-out order after all deferred
+calls, so a mechanical rewrite can change which value is released and
+the order of teardown.
 
 ## Frequency, Cost, And Dogfood
 

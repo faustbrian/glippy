@@ -30,19 +30,26 @@ other linters, but no glippy rule relates process state to `t.Parallel`.
 
 In a `_test.go` file, for each function or function literal with a
 `*testing.T` parameter that calls `Parallel` on that parameter outside
-nested function literals, both rules look at everything after that call
-in the body, including function literals and sequential subtests inside
-it, which run while other parallel tests do. Each position is reported
-once.
+nested function literals, both rules build the body's control-flow graph
+with `golang.org/x/tools/go/cfg` and look at every statement reachable
+from that call: the rest of its block and every block reachable from it,
+including function literals and sequential subtests inside those
+statements, which run while other parallel tests do. Every call is
+assumed to return. Source order alone is not enough: in `if tc.env == ""
+{ t.Parallel(); check(t); return }` followed by `os.Setenv("APP_MODE",
+tc.env)`, the change only runs in the branch that stays sequential, so
+it is not reported, while `if c { t.Parallel() }` followed by the same
+call is. Each position is reported once.
 
 - `parallel-test-mutates-process-state` reports direct calls of
   `os.Setenv`, `os.Unsetenv`, `os.Clearenv`, `os.Chdir`,
-  `syscall.Setenv`, `syscall.Unsetenv` and `syscall.Clearenv`.
+  `(*os.File).Chdir`, `syscall.Setenv`, `syscall.Unsetenv`,
+  `syscall.Clearenv`, `syscall.Chdir` and `syscall.Fchdir`.
 - `parallel-test-assigns-package-variable` reports an assignment,
-  compound assignment or increment whose target's root is a
-  package-level variable of any package, through fields, indexes and
-  dereferences, as in `mode = x`, `cache[k] = v`, `config.Timeout = d`
-  or `http.DefaultClient = c`.
+  compound assignment, increment or `for ... = range` assignment whose
+  target's root is a package-level variable of any package, through
+  fields, indexes and dereferences, as in `mode = x`, `cache[k] = v`,
+  `config.Timeout = d` or `http.DefaultClient = c`.
 
 Helpers called from the test are not followed. A helper that changes
 this state usually takes the testing value and uses `t.Setenv` or
@@ -52,11 +59,13 @@ other, sequential tests call safely.
 
 ## Near Misses
 
-Not reported: changes before `t.Parallel`; tests that never call it,
-even when a subtest does (the subtest is checked on its own); benchmarks
-and helpers; reads such as `os.Getenv`; local variables; and a target
-whose root is a call result, such as `*pick() = 5`. The fixtures in
-`internal/rulecatalog/testing_subtests_test.go` pin each case.
+Not reported: changes that cannot run after `t.Parallel`, such as those
+before it or after a branch that calls it and returns; tests that never
+call it, even when a subtest does (the subtest is checked on its own);
+benchmarks and helpers; reads such as `os.Getenv`; local variables; and
+a target whose root is a call result, such as `*pick() = 5`. The
+fixtures in `internal/rulecatalog/testing_subtests_test.go` pin each
+case.
 
 ## False-Positive Boundary
 

@@ -17,6 +17,7 @@ import (
 const subtestParentInput = `package sample
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -95,6 +96,23 @@ func (fake) Run(name string, f func(*testing.T)) {}
 func TestFake(t *testing.T) {
 	fake{}.Run("x", func(st *testing.T) { t.Fatal("x") })
 }
+
+func TestRequire(t *testing.T) {
+	r := require.New(t)
+	other := 1
+	var builder strings.Builder
+	pointer := &builder
+	t.Run("x", func(st *testing.T) {
+		r.NoError(nil)
+		require.Equal(st, t, other)
+		inner := require.New(st)
+		inner.NoError(nil)
+		t.Cleanup(func() { t.Fatal("cleanup runs on the parent") })
+		_ = other
+		_ = builder.Len()
+		_ = pointer.Len()
+	})
+}
 `
 
 func TestSubtestStopsParentReportsParentTermination(t *testing.T) {
@@ -102,30 +120,37 @@ func TestSubtestStopsParentReportsParentTermination(t *testing.T) {
 
 	result := runTestFileRule(t, "subtest-stops-parent", subtestParentInput)
 	want := []string{
-		"15:t.Fatal",
-		"17:t.Fatalf",
-		"18:t.FailNow",
-		"19:t.Skip",
-		"20:t.Skipf",
-		"21:t.SkipNow",
-		"22:t",
-		"38:t.Fatal",
-		"43:t.Fatal",
-		"53:b.Fatal",
-		"60:tb.Fatal",
+		"16:t.Fatal",
+		"18:t.Fatalf",
+		"19:t.FailNow",
+		"20:t.Skip",
+		"21:t.Skipf",
+		"22:t.SkipNow",
+		"23:t",
+		"39:t.Fatal",
+		"44:t.Fatal",
+		"54:b.Fatal",
+		"61:tb.Fatal",
+		"90:r.NoError",
 	}
 	assertTestFileRanges(t, subtestParentInput, result, "subtest-stops-parent", want)
 	diagnostic := result.Files[0].Diagnostics[0]
-	if diagnostic.Message !=
-		"subtest calls Fatal on the parent test t; the parent keeps running after Run returns" ||
-		diagnostic.Help !=
-			"use the subtest's own testing parameter; FailNow and Skip must run on the goroutine of the test they stop" {
+	if diagnostic.Help !=
+		"use the subtest's own testing parameter; FailNow and Skip must run on the goroutine of the test they stop" {
 		t.Fatalf("subtest-stops-parent diagnostic = %#v", diagnostic)
 	}
-	if message := result.Files[0].Diagnostics[6].Message;
-		message !=
-			"subtest passes to a call the parent test t; the parent keeps running after Run returns" {
-		t.Fatalf("require message = %q", message)
+	for index, message := range
+		map[int]string{
+			0: "subtest calls Fatal on the parent test t",
+			6: "subtest passes the parent test t to require.NoError",
+			11: "subtest calls NoError on r, require assertions built for another test",
+		} {
+		if got := result.Files[0].Diagnostics[index].Message;
+			got !=
+				message +
+					"; the subtest fails as having called FailNow on a parent test, and in a parallel subtest the test binary panics" {
+			t.Fatalf("subtest-stops-parent message[%d] = %q", index, got)
+		}
 	}
 }
 
@@ -133,11 +158,27 @@ func TestSubtestUsesParentTestReportsOtherUses(t *testing.T) {
 	t.Parallel()
 
 	result := runTestFileRule(t, "subtest-uses-parent-test", subtestParentInput)
-	want := []string{"23:t.Errorf", "24:t.Log", "25:t", "26:t.Cleanup", "52:b.ResetTimer"}
+	want := []string{
+		"24:t.Errorf",
+		"25:t.Log",
+		"26:t",
+		"27:t.Cleanup",
+		"29:t.TempDir",
+		"30:t.Helper",
+		"53:b.ResetTimer",
+		"91:t",
+		"94:t.Cleanup",
+	}
 	assertTestFileRanges(t, subtestParentInput, result, "subtest-uses-parent-test", want)
-	if message := result.Files[0].Diagnostics[0].Message;
-		message != "subtest calls Errorf on the parent test t" {
-		t.Fatalf("subtest-uses-parent-test message = %q", message)
+	for index, message := range
+		map[int]string{
+			0: "subtest calls Errorf on the parent test t",
+			2: "subtest passes the parent test t to a call",
+			7: "subtest passes the parent test t to a call",
+		} {
+		if got := result.Files[0].Diagnostics[index].Message; got != message {
+			t.Fatalf("subtest-uses-parent-test message[%d] = %q", index, got)
+		}
 	}
 }
 
@@ -146,6 +187,8 @@ const deferParallelInput = `package sample
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"log"
 	"net/http/httptest"
 	"os"
 	"sync"
@@ -181,6 +224,30 @@ func TestClosed(t *testing.T) {
 		})
 	}
 	_ = err
+}
+
+func TestTogether(t *testing.T) {
+	name, db := "users", open(t)
+	defer db.Close()
+	conn, closeConn := open(t), func() {}
+	defer closeConn()
+	defer t.Logf("%v", conn)
+	defer fmt.Println(name)
+	defer func() { log.Printf("%v %v", name, conn) }()
+	t.Run("x", func(t *testing.T) {
+		t.Parallel()
+		_ = name
+		_ = conn
+	})
+}
+
+func TestVarSpec(t *testing.T) {
+	var ctx, stop = context.WithCancel(context.Background())
+	defer stop()
+	t.Run("x", func(t *testing.T) {
+		t.Parallel()
+		_ = ctx
+	})
 }
 
 func TestErrorDoesNotLink(t *testing.T) {
@@ -271,14 +338,15 @@ func TestDeferBeforeParallelSubtestsReportsSharedState(t *testing.T) {
 
 	result := runTestFileRule(t, "defer-before-parallel-subtests", deferParallelInput)
 	want := []string{
-		"16:db.Close()",
-		"18:cancel()",
-		"20:func() { srv.Close() }()",
-		"22:os.RemoveAll(dir)",
-		"96:db.Close()",
+		"18:db.Close()",
+		"20:cancel()",
+		"22:func() { srv.Close() }()",
+		"24:os.RemoveAll(dir)",
+		"62:stop()",
+		"122:db.Close()",
 	}
 	assertTestFileRanges(t, deferParallelInput, result, "defer-before-parallel-subtests", want)
-	messages := []string{"db", "ctx", "srv", "dir", "db"}
+	messages := []string{"db", "ctx", "srv", "dir", "ctx", "db"}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message !=
 			"deferred call runs before the parallel subtests that use " +
@@ -354,6 +422,32 @@ func TestSequential(t *testing.T) {
 	})
 }
 
+func TestBranchReturns(t *testing.T) {
+	if mode == "" {
+		t.Parallel()
+		return
+	}
+	os.Setenv("APP_MODE", mode)
+	mode = "y"
+}
+
+func checkBranchFalls(t *testing.T, f *os.File) {
+	if mode == "" {
+		t.Parallel()
+	}
+	os.Setenv("APP_MODE", mode)
+	syscall.Chdir("/")
+	syscall.Fchdir(0)
+	f.Chdir()
+	for mode = range counts {
+	}
+	for _, mode = range []string{} {
+	}
+	for key := range counts {
+		_ = key
+	}
+}
+
 func BenchmarkState(b *testing.B) {
 	os.Setenv("A", "1")
 }
@@ -368,14 +462,18 @@ func TestParallelTestMutatesProcessStateReportsEnvironmentAndDirectory(t *testin
 
 	result := runTestFileRule(t, "parallel-test-mutates-process-state", parallelStateInput)
 	want := []string{
-		`24:os.Setenv("A", "1")`,
-		`25:os.Unsetenv("A")`,
-		`26:os.Clearenv()`,
-		`27:os.Chdir("/")`,
-		`28:syscall.Setenv("A", "1")`,
-		`42:os.Setenv("B", "1")`,
-		`46:os.Setenv("C", "1")`,
-		`57:os.Chdir("/")`,
+		"24:os.Setenv(\"A\", \"1\")",
+		"25:os.Unsetenv(\"A\")",
+		"26:os.Clearenv()",
+		"27:os.Chdir(\"/\")",
+		"28:syscall.Setenv(\"A\", \"1\")",
+		"42:os.Setenv(\"B\", \"1\")",
+		"46:os.Setenv(\"C\", \"1\")",
+		"57:os.Chdir(\"/\")",
+		"74:os.Setenv(\"APP_MODE\", mode)",
+		"75:syscall.Chdir(\"/\")",
+		"76:syscall.Fchdir(0)",
+		"77:f.Chdir()",
 	}
 	assertTestFileRanges(
 		t,
@@ -399,13 +497,15 @@ func TestParallelTestAssignsPackageVariableReportsWrites(t *testing.T) {
 	result := runTestFileRule(t, "parallel-test-assigns-package-variable", parallelStateInput)
 	want := []string{
 		"29:mode",
-		`30:counts["a"]`,
+		"30:counts[\"a\"]",
 		"31:config.Timeout",
 		"32:*pointer",
 		"33:list[0]",
 		"34:mode",
-		`35:counts["b"]`,
+		"35:counts[\"b\"]",
 		"36:http.DefaultClient",
+		"78:mode",
+		"80:mode",
 	}
 	assertTestFileRanges(
 		t,
@@ -507,7 +607,7 @@ func runTestFileRule(t *testing.T, ruleID string, input string) analysis.Package
 	writeFixture(
 		t,
 		filepath.Join(root, "testify", "require", "require.go"),
-		"package require\n\ntype TestingT interface{ FailNow() }\n\nfunc NoError(t TestingT, err error) {\n\tif err != nil {\n\t\tt.FailNow()\n\t}\n}\n\ntype Assertions struct{}\n\nfunc (Assertions) NoError(t TestingT, err error) {}\n",
+		"package require\n\ntype TestingT interface{ FailNow() }\n\nfunc NoError(t TestingT, err error) {\n\tif err != nil {\n\t\tt.FailNow()\n\t}\n}\n\nfunc Equal(t TestingT, expected, actual any) {}\n\ntype Assertions struct{ t TestingT }\n\nfunc New(t TestingT) *Assertions { return &Assertions{t: t} }\n\nfunc (a *Assertions) NoError(err error) { NoError(a.t, err) }\n",
 	)
 	writeFixture(t, filepath.Join(root, "sample_test.go"), input)
 	registry, err := rulecatalog.NewRegistry()

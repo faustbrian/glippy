@@ -6,22 +6,28 @@ This record admits `subtest-stops-parent` and
 ## Defect
 
 `testing.T.Run` and `testing.B.Run` run the function literal in a new
-goroutine and block until it finishes. The [testing package
+goroutine. The [testing package
 documentation](https://pkg.go.dev/testing#T.FailNow) says FailNow "must
 be called from the goroutine running the test or benchmark function, not
 from other goroutines created during the test", and Fatal, Fatalf,
-SkipNow, Skip and Skipf call it or its skip twin. When a subtest calls
-one of them on the enclosing test's value, runtime.Goexit ends the
-subtest's goroutine, not the parent's. The parent's `Run` returns and
-the parent goes on executing the statements after it as if it had
-stopped, and the testing package's tRunner reports "test executed
-panic(nil) or runtime.Goexit: subtest may have called FailNow on a
-parent test".
+SkipNow, Skip and Skipf end the same way. When a subtest calls one of
+them on the enclosing test's value, the message is logged on the parent
+and runtime.Goexit ends the subtest's goroutine. What follows depends on
+the subtest, as a run with Go 1.27.4 shows:
+
+- In a sequential subtest, the testing package fails the subtest with
+  "test executed panic(nil) or runtime.Goexit: subtest may have called
+  FailNow on a parent test", and `Run` then ends the parent too, so the
+  parent's statements after `Run` never run. A Skip on the parent is
+  reported as that failure, not as a skip.
+- In a parallel subtest, the test binary panics with "test executed
+  panic(nil) or runtime.Goexit", and every test still running in the
+  binary is lost.
 
 ```go
 t.Run(name, func(st *testing.T) {
 	if err != nil {
-		t.Fatal(err) // stops nothing; the parent keeps running
+		t.Fatal(err) // fails the subtest instead; panics if it is parallel
 	}
 })
 ```
@@ -54,33 +60,47 @@ function literal started by a `go` statement are skipped, because the
 goroutine rules already report them.
 
 - `subtest-stops-parent` reports FailNow, Fatal, Fatalf, SkipNow, Skip
-  and Skipf called on the parent, and the parent passed to a package
-  function of `github.com/stretchr/testify/require`, all of which call
-  FailNow on failure.
+  and Skipf called on the parent; the parent passed as the first
+  argument, the TestingT position, of a package function of
+  `github.com/stretchr/testify/require`, all of which call FailNow on
+  failure; and a method call on a `*require.Assertions` variable
+  declared outside the subtest, such as `r := require.New(t)` before
+  `Run`, which calls FailNow on the test it was built for.
 - `subtest-uses-parent-test` reports every other method call on the
-  parent except the read-only Name, Failed, Skipped, Deadline, Context,
-  TempDir, Helper, Output and ArtifactDir, and the parent passed as an
-  argument to any other call.
+  parent except the read-only Name, Failed, Skipped, Deadline and
+  Context, and the parent passed as any other argument. Helper, TempDir,
+  ArtifactDir and Output are reported: they mark the parent's frames,
+  tie a directory to the parent's lifetime, or write to the parent's
+  output.
+
+Function literals passed to the parent's Cleanup are not walked: they
+run on the parent's goroutine when it ends, where FailNow on the parent
+is allowed. The Cleanup call itself is reported by
+`subtest-uses-parent-test`.
 
 ## Near Misses
 
 Not reported: calls on the subtest's own parameter, including one that
-shadows the parent's name; read-only methods; a literal bound to a
-variable before it is passed to `Run`; a `Run` method of another type; a
-package-level testing variable; a testing value reached through a field,
-such as a suite's `s.t`; storing the parent in a variable; field reads
-such as `b.N`; and calls in a `go` statement's literal. The fixtures in
+shadows the parent's name; the read-only methods; the parent in a later
+argument of a require function, which `subtest-uses-parent-test` reports
+instead; require assertions built inside the subtest; calls inside the
+parent's Cleanup literals; a literal bound to a variable before it is
+passed to `Run`; a `Run` method of another type; a package-level testing
+variable; a testing value reached through a field, such as a suite's
+`s.t`; storing the parent in a variable; field reads such as `b.N`; and
+calls in a `go` statement's literal. The fixtures in
 `internal/rulecatalog/testing_subtests_test.go` pin each case.
 
 ## False-Positive Boundary
 
-Every `subtest-stops-parent` report is a call that, when it runs, ends
-the subtest instead of the parent and lets the parent continue. A suite
-that wants to stop the parent from a subtest has no correct way to do it
-with these calls, so the boundary is empty. `subtest-uses-parent-test`
-reports calls that are correct when meant: a suite can log progress or
-register a cleanup on the parent on purpose, and a helper that takes a
-`testing.TB` may only read its name.
+Every `subtest-stops-parent` report is a call that, when it runs, fails
+the subtest with the testing package's own diagnosis, or panics the test
+binary when the subtest is parallel. A suite that wants to stop the
+parent from a subtest has no correct way to do it with these calls, so
+the boundary is empty. `subtest-uses-parent-test` reports calls that are
+correct when meant: a suite can log progress or register a cleanup on
+the parent on purpose, and a helper that takes a `testing.TB` may only
+read its name.
 
 ## Preset
 

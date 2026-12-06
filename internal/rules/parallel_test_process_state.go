@@ -6,6 +6,8 @@ import (
 	"go/token"
 	"go/types"
 	"strings"
+
+	"golang.org/x/tools/go/cfg"
 )
 
 type parallelTestMutatesProcessStateRule struct{}
@@ -36,9 +38,9 @@ func (parallelTestMutatesProcessStateRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only _test.go files are checked. A call is reported when it comes after a call of Parallel on the enclosing function's own *testing.T parameter, anywhere later in that function's body, including function literals and sequential subtests inside it, which run while other parallel tests do. The Parallel call itself must be outside nested function literals.",
-			"Only direct calls of os.Setenv, os.Unsetenv, os.Clearenv, os.Chdir, syscall.Setenv, syscall.Unsetenv, and syscall.Clearenv are reported; helpers called from the test are not followed, because a helper usually takes the testing value and then uses t.Setenv or t.Chdir, which panic on their own, and following plain helpers would need the whole call graph.",
-			"Calls before t.Parallel are not reported, nor are calls in a test that never calls t.Parallel, even when one of its subtests does.",
+			"Only _test.go files are checked. A call is reported when the control-flow graph of the enclosing function can reach it from a call of Parallel on the function's own *testing.T parameter, including inside function literals and sequential subtests in the reached statements, which run while other parallel tests do. Every call is assumed to return. The Parallel call itself must be outside nested function literals.",
+			"Only direct calls of os.Setenv, os.Unsetenv, os.Clearenv, os.Chdir, (*os.File).Chdir, syscall.Setenv, syscall.Unsetenv, syscall.Clearenv, syscall.Chdir, and syscall.Fchdir are reported; helpers called from the test are not followed, because a helper usually takes the testing value and then uses t.Setenv or t.Chdir, which panic on their own, and following plain helpers would need the whole call graph.",
+			"Calls that cannot run after t.Parallel, such as those in a branch that returns after calling it, are not reported, nor are calls in a test that never calls t.Parallel, even when one of its subtests does.",
 			"No fix is offered.",
 		},
 		Examples: []Example{
@@ -63,7 +65,7 @@ func (parallelTestAssignsPackageVariableRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only _test.go files are checked, and only assignments, compound assignments, and increments that come after a call of Parallel on the enclosing function's own *testing.T parameter.",
+			"Only _test.go files are checked, and only assignments, compound assignments, increments, and range assignments that the control-flow graph can reach from a call of Parallel on the enclosing function's own *testing.T parameter.",
 			"The target is reported when its root is a package-level variable of any package, through fields, indexes, and dereferences, as in config.Timeout = d, cache[k] = v, or http.DefaultClient = c. Locks and atomic operations are not recognized, so guarded writes are reported too.",
 			"Helpers called from the test are not followed.",
 			"No fix is offered.",
@@ -169,33 +171,95 @@ func parallelMutations(info *types.Info, file *ast.File) []parallelMutation {
 			if parallel == nil {
 				return true
 			}
+			rangeTargets := make(map[ast.Node]bool)
 			ast.Inspect(
 				body,
 				func(inner ast.Node) bool {
-					if inner == nil || inner.Pos() < parallel.End() {
-						return true
-					}
-					for _, mutation := range stateMutations(info, inner) {
-						add(mutation)
+					if loop, ok := inner.(*ast.RangeStmt);
+						ok && loop.Tok == token.ASSIGN {
+						rangeTargets[loop.Key] = true
+						rangeTargets[loop.Value] = true
 					}
 					return true
 				},
 			)
+			for _, reached := range nodesReachedFrom(body, parallel) {
+				if rangeTargets[reached] {
+					for _, mutation := range
+						packageVariableTargets(
+							info,
+							[]ast.Expr{reached.(ast.Expr)},
+						) {
+						add(mutation)
+					}
+					continue
+				}
+				ast.Inspect(
+					reached,
+					func(inner ast.Node) bool {
+						for _, mutation := range
+							stateMutations(info, inner) {
+							add(mutation)
+						}
+						return true
+					},
+				)
+			}
 			return true
 		},
 	)
 	return mutations
 }
 
+// nodesReachedFrom returns the control-flow nodes of a body that can run
+// after the statement holding the given call: the rest of its block and
+// every node of the blocks reachable from it. Every call is assumed to
+// return.
+func nodesReachedFrom(body *ast.BlockStmt, call *ast.CallExpr) []ast.Node {
+	graph := cfg.New(
+		body,
+		func(*ast.CallExpr) bool {
+			return true
+		},
+	)
+	var reached []ast.Node
+	visited := make(map[*cfg.Block]bool)
+	var work []*cfg.Block
+	for _, block := range graph.Blocks {
+		for index, node := range block.Nodes {
+			if node.Pos() <= call.Pos() && call.End() <= node.End() {
+				reached = append(reached, block.Nodes[index + 1:]...)
+				work = append(work, block.Succs...)
+			}
+		}
+	}
+	for len(work) > 0 {
+		block := work[len(work) - 1]
+		work = work[:len(work) - 1]
+		if visited[block] {
+			continue
+		}
+		visited[block] = true
+		reached = append(reached, block.Nodes...)
+		work = append(work, block.Succs...)
+	}
+	return reached
+}
+
 var processStateFunctions = map[string][]string{
 	"os": {"Setenv", "Unsetenv", "Clearenv", "Chdir"},
-	"syscall": {"Setenv", "Unsetenv", "Clearenv"},
+	"syscall": {"Setenv", "Unsetenv", "Clearenv", "Chdir", "Fchdir"},
 }
 
 func stateMutations(info *types.Info, node ast.Node) []parallelMutation {
 	switch typed := node.(type) {
 	case *ast.CallExpr:
 		object := restrictionCallObject(info, typed)
+		if fileChdir(object) {
+			return []parallelMutation{
+				{node: typed, what: "calls (*os.File).Chdir", process: true},
+			}
+		}
 		for path, names := range processStateFunctions {
 			for _, name := range names {
 				if exactPackageFunction(object, path, name) {
@@ -213,19 +277,7 @@ func stateMutations(info *types.Info, node ast.Node) []parallelMutation {
 		if typed.Tok == token.DEFINE {
 			return nil
 		}
-		var mutations []parallelMutation
-		for _, target := range typed.Lhs {
-			if variable := packageVariableRoot(info, target); variable != nil {
-				mutations = append(
-					mutations,
-					parallelMutation{
-						node: target,
-						what: "assigns package variable " + variable.Name(),
-					},
-				)
-			}
-		}
-		return mutations
+		return packageVariableTargets(info, typed.Lhs)
 	case *ast.IncDecStmt:
 		if variable := packageVariableRoot(info, typed.X); variable != nil {
 			return []parallelMutation{
@@ -237,6 +289,36 @@ func stateMutations(info *types.Info, node ast.Node) []parallelMutation {
 		}
 	}
 	return nil
+}
+
+// packageVariableTargets returns a mutation for each target whose root is a
+// package-level variable.
+func packageVariableTargets(info *types.Info, targets []ast.Expr) []parallelMutation {
+	var mutations []parallelMutation
+	for _, target := range targets {
+		if variable := packageVariableRoot(info, target); variable != nil {
+			mutations = append(
+				mutations,
+				parallelMutation{
+					node: target,
+					what: "assigns package variable " + variable.Name(),
+				},
+			)
+		}
+	}
+	return mutations
+}
+
+// fileChdir reports whether a function is the Chdir method of *os.File.
+func fileChdir(object types.Object) bool {
+	method, _ := object.(*types.Func)
+	if method == nil ||
+		method.Name() != "Chdir" ||
+		method.Pkg() == nil ||
+		method.Pkg().Path() != "os" {
+		return false
+	}
+	return method.Type().(*types.Signature).Recv() != nil
 }
 
 // packageVariableRoot returns the package-level variable at the root of an

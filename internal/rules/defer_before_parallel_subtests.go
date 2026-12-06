@@ -20,7 +20,7 @@ func (deferBeforeParallelSubtestsRule) Metadata() Metadata {
 	return Metadata{
 		ID: "defer-before-parallel-subtests",
 		Summary: "detects a defer that releases state its parallel subtests still use",
-		Documentation: "A subtest that calls t.Parallel pauses until its parent's function returns, and only then runs. Deferred calls in the parent run when that function returns, so they run before the parallel subtests start: a deferred db.Close, cancel, srv.Close, or os.RemoveAll has already released what the subtests then use, and they fail or test nothing. t.Cleanup runs after every subtest, including parallel ones, has finished. The rule reports a defer whose call uses a local variable, or one declared in the same statement as it, that a parallel subtest literal of the same function also uses.",
+		Documentation: "A subtest that calls t.Parallel pauses until its parent's function returns, and only then runs. Deferred calls in the parent run when that function returns, so they run before the parallel subtests start: a deferred db.Close, cancel, srv.Close, or os.RemoveAll has already released what the subtests then use, and they fail or test nothing. t.Cleanup runs after every subtest, including parallel ones, has finished. The rule reports a defer whose call uses a local variable that a parallel subtest literal of the same function also uses, or that calls a function declared with such a variable by one multi-result call, as cancel is declared with ctx.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -29,10 +29,10 @@ func (deferBeforeParallelSubtestsRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only _test.go files are checked. A parallel subtest is a function literal passed directly to Run on the function's own *testing.T or *testing.B parameter whose body calls Parallel on its own parameter outside nested function literals; subtests run inside a group Run are not counted, because the group waits for them.",
-			"A defer is reported only when it uses a local variable or parameter, other than a testing value, that such a subtest also uses, or one declared by the same assignment or var specification, such as cancel next to the ctx the subtests use; error variables do not link. Defers that touch nothing the subtests use, such as a deferred Unlock or an unrelated cleanup, are correct and not reported.",
+			"A defer is reported only when it uses a local variable or parameter, other than a testing value, that such a subtest also uses, outside the arguments of a logging call, or when it calls a function that one multi-result call declared together with such a variable, such as cancel next to the ctx the subtests use; error variables do not link. Defers that touch nothing the subtests use, such as an unrelated cleanup, or that only log a shared value with fmt, log, log/slog, or t.Log, are correct and not reported.",
 			"Deferred calls on values from package sync, such as mu.Unlock, are not reported, because releasing a lock before the subtests start is harmless.",
 			"Helpers that run subtests, and subtests passed as named functions, are not followed.",
-			"No fix is offered: moving the call into t.Cleanup changes when it runs for the sequential subtests too.",
+			"No fix is offered: t.Cleanup evaluates the call's arguments when the cleanup runs, not at the defer statement, and runs cleanups in a different order relative to the function's other defers.",
 		},
 		Examples: []Example{
 			{
@@ -169,23 +169,30 @@ func prematureDefers(
 			continue
 		}
 		name := ""
+		// A deferred call of a function declared together with a shared
+		// value by one multi-result call, such as cancel next to ctx,
+		// releases that value.
+		if identifier, ok := ast.Unparen(statement.Call.Fun).(*ast.Ident); ok {
+			for _, sibling := range siblings[info.Uses[identifier]] {
+				if shared[sibling] {
+					name = sibling.Name()
+				}
+			}
+		}
 		ast.Inspect(
 			statement.Call,
 			func(node ast.Node) bool {
+				if name != "" {
+					return false
+				}
+				if call, ok := node.(*ast.CallExpr); ok && loggingCall(info, call) {
+					return false
+				}
 				identifier, _ := node.(*ast.Ident)
-				if identifier == nil || name != "" {
-					return name == ""
-				}
-				object := info.Uses[identifier]
-				if !local(object) {
-					return true
-				}
-				for _, candidate := range
-					append([]types.Object{object}, siblings[object]...) {
-					if shared[candidate] {
-						name = candidate.Name()
-						return false
-					}
+				if identifier != nil &&
+					local(info.Uses[identifier]) &&
+					shared[info.Uses[identifier]] {
+					name = identifier.Name
 				}
 				return true
 			},
@@ -249,15 +256,16 @@ func firstParallelCall(
 }
 
 // declarationSiblings maps each variable to the other non-error variables
-// declared by the same assignment or var specification in a body.
+// that one multi-result call declares with it, in a := assignment or a var
+// specification with a single value.
 func declarationSiblings(info *types.Info, body *ast.BlockStmt) map[types.Object][]types.Object {
 	siblings := make(map[types.Object][]types.Object)
 	group := func(names []*ast.Ident) {
 		var objects []types.Object
-		for _, name := range names {
-			object := info.Defs[name]
+		for _, identifier := range names {
+			object := info.Defs[identifier]
 			if object == nil {
-				object = info.Uses[name]
+				object = info.Uses[identifier]
 			}
 			if object != nil &&
 				!types.Identical(
@@ -280,23 +288,47 @@ func declarationSiblings(info *types.Info, body *ast.BlockStmt) map[types.Object
 		func(node ast.Node) bool {
 			switch typed := node.(type) {
 			case *ast.AssignStmt:
-				if typed.Tok != token.DEFINE {
-					return true
-				}
-				names := make([]*ast.Ident, 0, len(typed.Lhs))
-				for _, expression := range typed.Lhs {
-					if identifier, ok := expression.(*ast.Ident); ok {
-						names = append(names, identifier)
+				if typed.Tok == token.DEFINE &&
+					len(typed.Rhs) == 1 &&
+					len(typed.Lhs) > 1 {
+					names := make([]*ast.Ident, len(typed.Lhs))
+					for index, expression := range typed.Lhs {
+						names[index] = expression.(*ast.Ident)
 					}
+					group(names)
 				}
-				group(names)
 			case *ast.ValueSpec:
-				group(typed.Names)
+				if len(typed.Values) == 1 && len(typed.Names) > 1 {
+					group(typed.Names)
+				}
 			}
 			return true
 		},
 	)
 	return siblings
+}
+
+// loggingCall reports whether a call only reads its arguments to print or
+// log them: an fmt print or Errorf function, a log or log/slog function or
+// logger method, or a testing Log or Logf method.
+func loggingCall(info *types.Info, call *ast.CallExpr) bool {
+	function, _ := restrictionCallObject(info, call).(*types.Func)
+	if function == nil || function.Pkg() == nil {
+		return false
+	}
+	name := function.Name()
+	switch function.Pkg().Path() {
+	case "fmt":
+		return strings.HasPrefix(name, "Print") ||
+			strings.HasPrefix(name, "Fprint") ||
+			strings.HasPrefix(name, "Sprint") ||
+			name == "Errorf"
+	case "log", "log/slog":
+		return true
+	case "testing":
+		return name == "Log" || name == "Logf"
+	}
+	return false
 }
 
 // deferredSyncCall reports whether a deferred call is a method of a value

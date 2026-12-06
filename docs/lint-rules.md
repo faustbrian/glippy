@@ -3698,9 +3698,9 @@ A subtest that calls t.Parallel pauses until its parent's function returns, and 
 Deferred calls in the parent run when that function returns, so they run before the parallel
 subtests start: a deferred db.Close, cancel, srv.Close, or os.RemoveAll has already released what
 the subtests then use, and they fail or test nothing. t.Cleanup runs after every subtest, including
-parallel ones, has finished. The rule reports a defer whose call uses a local variable, or one
-declared in the same statement as it, that a parallel subtest literal of the same function also
-uses.
+parallel ones, has finished. The rule reports a defer whose call uses a local variable that a
+parallel subtest literal of the same function also uses, or that calls a function declared with such
+a variable by one multi-result call, as cancel is declared with ctx.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -3729,14 +3729,16 @@ None.
   parameter outside nested function literals; subtests run inside a group Run are not counted,
   because the group waits for them.
 - A defer is reported only when it uses a local variable or parameter, other than a testing value,
-  that such a subtest also uses, or one declared by the same assignment or var specification, such
-  as cancel next to the ctx the subtests use; error variables do not link. Defers that touch nothing
-  the subtests use, such as a deferred Unlock or an unrelated cleanup, are correct and not reported.
+  that such a subtest also uses, outside the arguments of a logging call, or when it calls a
+  function that one multi-result call declared together with such a variable, such as cancel next to
+  the ctx the subtests use; error variables do not link. Defers that touch nothing the subtests use,
+  such as an unrelated cleanup, or that only log a shared value with fmt, log, log/slog, or t.Log,
+  are correct and not reported.
 - Deferred calls on values from package sync, such as mu.Unlock, are not reported, because releasing
   a lock before the subtests start is harmless.
 - Helpers that run subtests, and subtests passed as named functions, are not followed.
-- No fix is offered: moving the call into t.Cleanup changes when it runs for the sequential subtests
-  too.
+- No fix is offered: t.Cleanup evaluates the call's arguments when the cleanup runs, not at the
+  defer statement, and runs cleanups in a different order relative to the function's other defers.
 
 ### Example: Release shared state in t.Cleanup
 
@@ -13555,8 +13557,9 @@ None.
 
 ### Known limitations
 
-- Only _test.go files are checked, and only assignments, compound assignments, and increments that
-  come after a call of Parallel on the enclosing function's own *testing.T parameter.
+- Only _test.go files are checked, and only assignments, compound assignments, increments, and range
+  assignments that the control-flow graph can reach from a call of Parallel on the enclosing
+  function's own *testing.T parameter.
 - The target is reported when its root is a package-level variable of any package, through fields,
   indexes, and dereferences, as in config.Timeout = d, cache[k] = v, or http.DefaultClient = c.
   Locks and atomic operations are not recognized, so guarded writes are reported too.
@@ -13617,16 +13620,19 @@ None.
 
 ### Known limitations
 
-- Only _test.go files are checked. A call is reported when it comes after a call of Parallel on the
-  enclosing function's own *testing.T parameter, anywhere later in that function's body, including
-  function literals and sequential subtests inside it, which run while other parallel tests do. The
-  Parallel call itself must be outside nested function literals.
-- Only direct calls of os.Setenv, os.Unsetenv, os.Clearenv, os.Chdir, syscall.Setenv,
-  syscall.Unsetenv, and syscall.Clearenv are reported; helpers called from the test are not
-  followed, because a helper usually takes the testing value and then uses t.Setenv or t.Chdir,
-  which panic on their own, and following plain helpers would need the whole call graph.
-- Calls before t.Parallel are not reported, nor are calls in a test that never calls t.Parallel,
-  even when one of its subtests does.
+- Only _test.go files are checked. A call is reported when the control-flow graph of the enclosing
+  function can reach it from a call of Parallel on the function's own *testing.T parameter,
+  including inside function literals and sequential subtests in the reached statements, which run
+  while other parallel tests do. Every call is assumed to return. The Parallel call itself must be
+  outside nested function literals.
+- Only direct calls of os.Setenv, os.Unsetenv, os.Clearenv, os.Chdir, (*os.File).Chdir,
+  syscall.Setenv, syscall.Unsetenv, syscall.Clearenv, syscall.Chdir, and syscall.Fchdir are
+  reported; helpers called from the test are not followed, because a helper usually takes the
+  testing value and then uses t.Setenv or t.Chdir, which panic on their own, and following plain
+  helpers would need the whole call graph.
+- Calls that cannot run after t.Parallel, such as those in a branch that returns after calling it,
+  are not reported, nor are calls in a test that never calls t.Parallel, even when one of its
+  subtests does.
 - No fix is offered.
 
 ### Example: Set the environment before going parallel, or not at all
@@ -18393,11 +18399,13 @@ detects a subtest that calls FailNow, Fatal, or Skip on its parent test
 
 testing.T.Run and testing.B.Run run the function literal in a new goroutine, and FailNow, Fatal,
 Fatalf, SkipNow, Skip, and Skipf must be called from the goroutine running the test they belong to.
-When a subtest calls one of them on the enclosing test's value instead of its own parameter,
-runtime.Goexit ends the subtest's goroutine, the parent keeps running the statements after Run as if
-it had not stopped, and the testing package reports "subtest may have called FailNow on a parent
-test". The require package of testify calls FailNow on the value it is given, so require assertions
-on the parent fail the same way.
+When a subtest calls one of them on the enclosing test's value instead of its own parameter, the
+message is logged on the parent and runtime.Goexit ends the subtest's goroutine. The testing package
+then fails the subtest with "test executed panic(nil) or runtime.Goexit: subtest may have called
+FailNow on a parent test" and Run ends the parent too, so a Skip on the parent becomes a failure;
+when the subtest is parallel, the test binary panics instead. The require package of testify calls
+FailNow on the value it is given, so require functions given the parent, and require.New assertions
+built outside the subtest, fail the same way.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -18429,7 +18437,10 @@ None.
 - Calls inside a function literal started by a go statement are left to goroutine-test-termination,
   which reports them for any test value.
 - Helpers that receive the parent and call FailNow are not followed, except testify's require
-  package functions, which always do.
+  package functions with the parent as their first argument, and methods of *require.Assertions
+  values declared outside the subtest, which always do.
+- Function literals passed to the parent's Cleanup run on the parent's goroutine at its end and are
+  not walked.
 - No fix is offered, because the subtest's own parameter may be blank or named differently.
 
 ### Example: Stop the subtest, not its parent
@@ -18490,12 +18501,14 @@ None.
 
 - Only _test.go files are checked, and only function literals passed directly as the second argument
   of testing.T.Run or testing.B.Run.
-- Read-only methods, Name, Failed, Skipped, Deadline, Context, TempDir, Helper, Output, and
-  ArtifactDir, are not reported, nor are FailNow, Fatal, and Skip calls and testify require
-  functions, which subtest-stops-parent reports.
+- The read-only methods Name, Failed, Skipped, Deadline, and Context are not reported, nor are the
+  calls subtest-stops-parent reports. Helper, TempDir, ArtifactDir, and Output are reported: they
+  mark the parent's frames, tie a directory to the parent's lifetime, or write to the parent's
+  output.
 - Any call that takes the parent as an argument is reported, including a helper that only reads its
   name; other uses, such as storing the parent in a variable, are not.
-- Uses inside a function literal started by a go statement are not reported.
+- Uses inside a function literal started by a go statement or passed to the parent's Cleanup are not
+  reported.
 - No fix is offered.
 
 ### Example: Report through the subtest
