@@ -16,9 +16,13 @@ No Glippy rule reports it.
 
 ## Contract
 
-The rule tracks untrusted values within one function declaration, through
-the shared tracker in `untrusted_input.go`, which takes the chain-ending
-calls and the checks from each rule's policy:
+This record admits two rules: `path-traversal` in `suspicious`, which
+follows only variables assigned once, and `path-traversal-flow` in
+`restriction`, which follows reassigned variables through a source-order
+flow model and reports only what `path-traversal` skips. Both track
+untrusted values within one function declaration, through the shared
+tracker in `untrusted_input.go`, which takes the chain-ending calls and the
+checks from each rule's policy:
 
 - **Sources.** Anything read from a `*http.Request` parameter of the
   function or of a function literal inside it, such as `FormValue`,
@@ -32,20 +36,20 @@ calls and the checks from each rule's policy:
   selectors, methods called on an untrusted value, and the string-building
   functions of `fmt`, `strings`, `path`, `path/filepath`, and `net/url`.
   Numeric and boolean values carry no taint, so neither do range keys over
-  a slice, array, string, or integer. An assignment takes effect at the end
-  of its statement, so `name = strings.TrimSpace(name)` reads the previous
-  value and keeps its taint. At a use, the variable carries the taint of
-  the last assignment whose block encloses the use, together with every
-  later assignment in a nested block that does not end in `return`, a
-  branch statement, or `panic`. So `name = filepath.Base(name)` clears it,
-  an assignment inside an `if` adds to it, and an assignment in an
-  early-return branch does not reach code after the branch. Loops are not
-  followed back to their start.
+  a slice, array, string, or integer. `path-traversal` follows a local
+  variable only when the function assigns it exactly once, counting its
+  declaration, so it needs no reasoning about which assignment reaches a
+  use; a variable assigned two or more times carries no taint there. The
+  flow model is described under `path-traversal-flow` below.
 - **Chain enders.** `filepath.Base` and `path.Base`, which drop every
   directory, and `path.Clean` or `filepath.Clean` of a concatenation whose
-  leading constant is exactly `/` or `\`, when the result, possibly through
-  `FromSlash` or `ToSlash`, is joined onto an untainted base: the
-  `http.Dir` idiom, whose cleaned result cannot climb above the root.
+  leading constant is exactly `/`, when the result, possibly through
+  `FromSlash` or `ToSlash`, or through a local assigned only that result,
+  is joined onto an untainted base: the `http.Dir` idiom, whose cleaned
+  result cannot climb above the root. A leading `\` is not accepted: on
+  Unix it is not a separator for `filepath.Clean`, and `path.Clean` never
+  treats it as one, so ``Clean(`\`+"../../../etc/passwd")`` keeps its `..`
+  elements.
   `Clean("/srv/files/"+name)` is reported, since a name such as
   `../../etc/passwd` still climbs out of `/srv/files`, and so is a bare
   `path.Clean("/"+name)` that is not joined onto a base, since it names a
@@ -57,12 +61,18 @@ calls and the checks from each rule's policy:
   assigned to a variable that a condition reads: `filepath.IsLocal`,
   `filepath.Localize`, `fs.ValidPath`, `filepath.Base(name)` or
   `path.Base(name)` compared with `==` or `!=` against the same `name`,
-  `strings.Contains` with a constant containing `..`, and
-  `strings.HasPrefix` on a value built by `Join`, `Clean`, `Rel`, `Abs`,
-  or `EvalSymlinks`. `filepath.Rel` alone is not a check, because it
-  returns a `../` path without an error for a target outside the base, and
-  `strings.HasPrefix` of an uncleaned name with a constant `..` is not one
-  either, because `a/../../x` passes it. The checked variable and the variables it was built from
+  `strings.Contains` with a constant containing `..`, `strings.HasPrefix`
+  of a `filepath.Rel` result with a constant prefix starting with `..`, and
+  `strings.HasPrefix` of a `Join`, `Clean`, `Abs`, or `EvalSymlinks`
+  result with a prefix that carries no request input and does not start
+  with `..`, the base. A `..` prefix test on a `Join`, `Clean`, or
+  `EvalSymlinks` result also counts when the path is relative, unless its
+  leading element is absolute by construction: a constant starting with
+  `/` or an `Abs` result, for which the test can never be true.
+  `filepath.Rel` alone is not a check, because it returns a `../` path
+  without an error for a target outside the base, and `strings.HasPrefix`
+  of an uncleaned name is not one either, because `a/../../x` passes a
+  `..` test. The checked variable and the variables it was built from
   count as checked. `filepath.IsAbs` alone is not a check. An archive
   `Name` counts as checked when it is checked directly or flows into a
   checked variable; a tar `Linkname` needs a direct check, or a check on a
@@ -92,11 +102,18 @@ part's `FileName()`; a path opened through `os.Root`; `r.Method` and
 `r.Context()`; a request the function creates itself as a client; zip and
 tar entries checked with `filepath.IsLocal`; a tar symlink whose
 `Linkname` is checked with `filepath.IsAbs` and whose resolved target is
-checked with `strings.HasPrefix`, as Glippy's release extraction does;
+checked with `strings.HasPrefix(target, ".."+separator)`, as Glippy's
+release extraction does, and a relative join whose base is a variable or a
+conversion with the same test;
 entry names only collected; integers and booleans parsed from the request
 and range keys over request values formatted into a path; a variable
-assigned from the request only inside an early-return branch; and test
-files.
+assigned from the request only inside an early-return branch; a local
+holding `path.Clean("/"+name)` joined onto a base; and test files. Because
+`path-traversal` follows only variables assigned once, these are near misses
+for it and positives or limitations of `path-traversal-flow`: the switch and
+if/else allowlists that replace the request value on every branch, a
+self-reassignment such as `name = strings.TrimSpace(name)`, a fallback
+assigned inside a loop that breaks out, and one assigned inside a closure.
 
 Positives added by the review: a name guarded only by `filepath.IsAbs`; a
 `strings.HasPrefix` on an uncleaned concatenation; a zip loop that skips
@@ -108,7 +125,55 @@ second review added: self-reassignments through `strings.TrimSpace`,
 `filepath.Clean("/srv/files/"+name)` and a bare `path.Clean("/"+name)`; a
 name guarded only by `strings.HasPrefix(name, "..")`; a joined path whose
 only check is the error of `filepath.Rel`; and a variable assigned from the
-request inside an `if` that falls through to the file call.
+request inside an `if` that falls through to the file call. The fourth
+review added ``filepath.Join(base, filepath.Clean(`\`+name))``, an `Abs`
+result tested with `strings.HasPrefix(full, "..")`, a `Rel` result tested
+only against `/`, a symlink target built on a constant absolute directory
+tested against `..`, and a cleaned local that also reaches a file call on
+its own.
+
+## `path-traversal-flow` (restriction)
+
+Four review rounds showed that a source-order flow model for reassigned
+variables fails in both directions, so it is opt-in. It reports only the
+file paths `path-traversal` skips because a variable assigned more than
+once carries the input, so enabling both reports each path once.
+
+An assignment takes effect at the end of its statement, so
+`name = strings.TrimSpace(name)` reads the previous value and keeps its
+taint. At a use, the variable carries the taint of the last assignment
+whose block encloses the use, together with every later assignment in a
+nested block, unless that block ends in a `return` or `panic` of the same
+function, or in a `break` or `continue` whose loop or switch holds the use.
+A `goto`, a `return` inside a function literal, and a `break` out of a
+loop all still reach code after it. So `name = filepath.Base(name)` clears
+the taint, an assignment inside an `if` adds to it, and an assignment in an
+early-return branch does not reach code after the branch. Loops are not
+followed back to their start.
+
+Positives with fixtures: the three self-reassignments, a fallback assigned
+inside an `if`, inside a loop that breaks out, inside a closure, before a
+channel receive, before a `goto`, and before a `break` out of a switch; an
+assignment in a case clause that ends in `return`; the switch allowlist; a
+reassigned name cleaned with a leading `\`; and a reassigned `Abs` result
+tested against `..`. Near misses with fixtures: a direct request value,
+which `path-traversal` reports; assignments in branches that end in
+`return`, `panic`, `continue`, or a labeled `break` of the loop holding the
+use; `name = filepath.Base(name)`; and `ServeFile` of a request path joined
+onto a base in one branch.
+
+Its documented limitations come from reading source order rather than
+control flow:
+
+- An if/else or a switch whose every branch assigns a safe value still
+  carries the earlier input, so the allowlist idiom is reported.
+- An assignment in a case clause that ends in `return` is treated as
+  reaching code after the switch, unlike the same code in an `if` block.
+- A path joined onto a base in only some branches is judged by its last
+  assignment, so `ServeFile` of a request path joined in one branch only is
+  not reported.
+- A reassignment later in a loop body that reaches a use on the next
+  iteration is not seen.
 
 ## False-Positive Boundary
 
@@ -119,9 +184,12 @@ treats as untrusted is constrained elsewhere, such as a `PathValue` checked
 by the router's pattern. Each needs a suppression with the reason.
 
 False negatives: the analysis is flow-insensitive about checks, so a check
-anywhere in the function counts even when it does not guard the file call,
-and a reassignment later in a loop body that reaches the use on the next
-iteration is not seen. A `.` or `..` that survives `Base` or a multipart
+anywhere in the function counts even when it does not guard the file call.
+`path-traversal` does not follow a variable assigned more than once, such
+as `name = strings.TrimSpace(name)`; `path-traversal-flow` covers those
+with the limitations above. A `..` prefix test on a relative join whose
+base is only known at run time counts, though it cannot catch an escape
+when that base is absolute. A `.` or `..` that survives `Base` or a multipart
 name is accepted.
 Values stored in struct fields, returned from other functions, or read
 through a request passed in a struct, a helper, or a context value are not
@@ -143,15 +211,17 @@ creates a symlink from `header.Linkname` after checking it with
 reviewed rule, per-assignment taint and the stricter checks, reports
 nothing; no handler in the scanned code opens a request-supplied path.
 
-## Preset
+## Presets
 
-`suspicious`, with the safety and suspicious categories.
+`path-traversal` is `suspicious` and `path-traversal-flow` is
+`restriction`, enabled only by exact ID. Both carry the safety and
+suspicious categories.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
-The rule needs types for the sources and sinks. It visits function
-declarations, skips test files, generated files, and packages with type
-errors, supports Go 1.25 and later, and honors ordinary suppressions.
+Both rules need types for the sources and sinks. They visit function
+declarations, skip test files, generated files, and packages with type
+errors, support Go 1.25 and later, and honor ordinary suppressions.
 
 ## Fix
 
@@ -159,6 +229,7 @@ None. The right check depends on whether nested paths are allowed.
 
 ## Compatibility
 
-New rule in the `suspicious` preset. It does not change the `default` or
-`recommended` profiles, so it is a minor change; `strict` and `pedantic`
-include it.
+`path-traversal` is new in the `suspicious` preset and
+`path-traversal-flow` is a new opt-in rule. Neither changes the `default`
+or `recommended` profiles, so this is a minor change; `strict` and
+`pedantic` include `path-traversal`.

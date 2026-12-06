@@ -217,6 +217,7 @@ rule contradictory-condition: warn (profile strict)
 rule copied-lock: warn (profile strict)
 rule dangerous-remove-all: warn (profile strict)
 rule debug-endpoint-exposed: warn (profile strict)
+rule decompressed-request-body-without-limit: warn (profile strict)
 rule default-case-position: warn (profile strict)
 rule defer-before-error-check: warn (profile strict)
 rule defer-in-infinite-loop: warn (profile strict)
@@ -266,6 +267,7 @@ rule impossible-interface-nil-comparison: warn (profile strict)
 rule impossible-platform-comparison: warn (profile strict)
 rule impossible-type-assertion: warn (profile strict)
 rule index-for-contains: warn (profile strict)
+rule ineffective-array-omitempty: warn (profile strict)
 rule ineffective-bitwise-operation: warn (profile strict)
 rule ineffective-break: warn (profile strict)
 rule ineffective-copy: warn (profile strict)
@@ -335,6 +337,7 @@ rule pointless-integer-rounding: warn (profile strict)
 rule pooled-value-escape: warn (profile strict)
 rule print-of-sprintf: warn (profile strict)
 rule printf-arguments: warn (profile strict)
+rule promoted-json-marshaler: warn (profile strict)
 rule read-before-finalize: warn (profile strict)
 rule redundant-assertion-nil-check: warn (profile strict)
 rule redundant-bool-comparison: warn (profile strict)
@@ -409,8 +412,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/198
-type errors: enabled rules eligible=5/198
+generated files: readable; writes refused; enabled rules eligible=0/201
+type errors: enabled rules eligible=5/201
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -452,6 +455,7 @@ rule contradictory-condition: warn (profile pedantic)
 rule copied-lock: warn (profile pedantic)
 rule dangerous-remove-all: warn (profile pedantic)
 rule debug-endpoint-exposed: warn (profile pedantic)
+rule decompressed-request-body-without-limit: warn (profile pedantic)
 rule default-case-position: warn (profile pedantic)
 rule defer-before-error-check: warn (profile pedantic)
 rule defer-in-infinite-loop: warn (profile pedantic)
@@ -508,6 +512,7 @@ rule impossible-platform-comparison: warn (profile pedantic)
 rule impossible-type-assertion: warn (profile pedantic)
 rule inconsistent-receiver-name: warn (profile pedantic)
 rule index-for-contains: warn (profile pedantic)
+rule ineffective-array-omitempty: warn (profile pedantic)
 rule ineffective-bitwise-operation: warn (profile pedantic)
 rule ineffective-break: warn (profile pedantic)
 rule ineffective-copy: warn (profile pedantic)
@@ -582,6 +587,7 @@ rule pointless-integer-rounding: warn (profile pedantic)
 rule pooled-value-escape: warn (profile pedantic)
 rule print-of-sprintf: warn (profile pedantic)
 rule printf-arguments: warn (profile pedantic)
+rule promoted-json-marshaler: warn (profile pedantic)
 rule read-before-finalize: warn (profile pedantic)
 rule redundant-assertion-nil-check: warn (profile pedantic)
 rule redundant-bool-comparison: warn (profile pedantic)
@@ -670,8 +676,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/226
-type errors: enabled rules eligible=5/226
+generated files: readable; writes refused; enabled rules eligible=0/229
+type errors: enabled rules eligible=5/229
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

@@ -11,35 +11,79 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
-type pathTraversalRule struct{}
+type pathTraversalRule struct {
+	// flow selects path-traversal-flow, which follows variables assigned
+	// more than once and reports only what path-traversal leaves out.
+	flow bool
+}
 
 // NewPathTraversalRule constructs the rule for file paths built from request
-// input or archive entry names without a containment check.
+// input or archive entry names, through values assigned once, without a
+// containment check.
 func NewPathTraversalRule() Rule {
 	return pathTraversalRule{}
 }
 
-func (pathTraversalRule) Metadata() Metadata {
-	return securityMetadata(
-		"path-traversal",
-		"detects file paths built from request input or archive entry names without a containment check",
-		"A path taken from an HTTP request, or the name of a zip or tar entry, can contain .. elements or be absolute, so joining it to a base directory can still name any file on the machine: the request reads or deletes files outside the base, and an archive writes outside its extraction directory (zip slip). filepath.Join and filepath.Clean do not prevent this. Check the name with filepath.IsLocal, filepath.Localize, or fs.ValidPath, check the joined and cleaned path against the base with strings.HasPrefix, keep only filepath.Base of it, or open it through an os.Root, which confines every path to one directory. gosec reports these as G304 and G305.",
+// NewPathTraversalFlowRule constructs the opt-in rule that follows
+// variables assigned more than once through branches, and reports the file
+// paths path-traversal skips for that reason.
+func NewPathTraversalFlowRule() Rule {
+	return pathTraversalRule{flow: true}
+}
+
+const pathTraversalDocumentation = "A path taken from an HTTP request, or the name of a zip or tar entry, can contain .. elements or be absolute, so joining it to a base directory can still name any file on the machine: the request reads or deletes files outside the base, and an archive writes outside its extraction directory (zip slip). filepath.Join and filepath.Clean do not prevent this. Check the name with filepath.IsLocal, filepath.Localize, or fs.ValidPath, check the joined and cleaned path against the base with strings.HasPrefix, keep only filepath.Base of it, or open it through an os.Root, which confines every path to one directory. gosec reports these as G304 and G305."
+
+var pathTraversalSharedLimitations = []string{
+	"Request input is read only from the *http.Request parameters of the function or of function literals inside it; a request passed through a struct, a helper, or a context value is not followed, nor are router parameters such as gorilla mux.Vars or chi.URLParam. Body and Method are not treated as path input.",
+	"A check counts when it sits in a condition, or its result is assigned to a variable a condition reads: filepath.IsLocal, filepath.Localize, fs.ValidPath, filepath.Base or path.Base of a variable compared with == or != to the same variable, strings.Contains with a constant containing .., strings.HasPrefix of a filepath.Rel result with a constant prefix starting with \"..\", and strings.HasPrefix of a Join, Clean, Abs, or EvalSymlinks result with a prefix that carries no request input and does not start with \"..\". filepath.Rel alone does not count, since it succeeds for paths outside the base, and neither does strings.HasPrefix of an uncleaned name. It covers the checked variable and the variables it was built from everywhere in the function, whether or not the check guards the file call. filepath.IsAbs alone does not count; for a tar Linkname it counts together with a check on a variable built from it.",
+	"filepath.Base and path.Base end the chain, and so does path.Clean or filepath.Clean of a concatenation whose leading constant is exactly / when the result, possibly through FromSlash or ToSlash, or through a local assigned only that result, is joined onto an untainted base, the http.Dir idiom; Clean(\"/srv/files/\"+name), a bare Clean(\"/\"+name), and a leading \\, which is not a separator on Unix, are reported. multipart.FileHeader.Filename and (*multipart.Part).FileName are already base names and are not tracked. Base and the multipart names can still be \"..\" or \".\", which names the base directory's parent or the base itself; the rule accepts that, so a caller that must not touch the parent still has to reject those names.",
+	"The file calls are os.Open, OpenFile, Create, ReadFile, WriteFile, ReadDir, Remove, RemoveAll, Mkdir, MkdirAll, Rename, Symlink, Link, Chmod, Chown, Lchown, Chtimes, and Truncate, io/ioutil ReadFile, WriteFile, and ReadDir, and the name argument of net/http ServeFile. ServeFile rejects .. in the request's URL path itself, so a name joined onto a constant or untainted base from the URL path or PathValue is not reported there, while ServeFile(w, r, r.URL.Path) is. os.Root methods are not reported, and an untrusted root passed to os.DirFS or http.Dir is not seen.",
+	"Test files and function literals outside a function declaration are not reported.",
+	"Generated files and packages with type errors are excluded.",
+}
+
+func (rule pathTraversalRule) Metadata() Metadata {
+	if !rule.flow {
+		return securityMetadata(
+			"path-traversal",
+			"detects file paths built from request input or archive entry names without a containment check",
+			pathTraversalDocumentation +
+				" This rule follows only variables assigned once in the function, so it needs no flow reasoning; path-traversal-flow covers variables assigned more than once.",
+			[]NodeKind{NodeFuncDecl},
+			append(
+				[]string{
+					"Values are followed through assignments, range statements, concatenation, conversions, selectors, methods called on them, and the string functions of fmt, strings, path, path/filepath, and net/url, within one function declaration; values stored in struct fields or returned from other functions are not. A local variable is followed only when the function assigns it exactly once, counting its declaration; a variable assigned two or more times, such as name = strings.TrimSpace(name) or a fallback set in an if, is not followed, so such paths are left to path-traversal-flow. Numeric and boolean values carry no taint, nor do range keys over a slice, array, string, or integer.",
+				},
+				pathTraversalSharedLimitations...,
+			),
+			Example{
+				Title: "Confine the name to the base directory",
+				Incorrect: "data, err := os.ReadFile(filepath.Join(base, r.URL.Query().Get(\"file\")))",
+				Correct: "root, err := os.OpenRoot(base)\nif err != nil {\n\treturn err\n}\ndefer root.Close()\nfile, err := root.Open(r.URL.Query().Get(\"file\"))",
+			},
+		)
+	}
+	metadata := securityMetadata(
+		"path-traversal-flow",
+		"detects file paths built from request input or archive entry names through variables assigned more than once",
+		pathTraversalDocumentation +
+			" This opt-in rule follows variables assigned more than once in source order and reports only the file paths that path-traversal skips because such a variable carries the input, so enabling both reports each path once.",
 		[]NodeKind{NodeFuncDecl},
-		[]string{
-			"Request input is read only from the *http.Request parameters of the function or of function literals inside it; a request passed through a struct, a helper, or a context value is not followed, nor are router parameters such as gorilla mux.Vars or chi.URLParam. Body and Method are not treated as path input.",
-			"Values are followed through assignments, range statements, concatenation, conversions, selectors, methods called on them, and the string functions of fmt, strings, path, path/filepath, and net/url, within one function declaration; values stored in struct fields or returned from other functions are not. An assignment takes effect at the end of its statement, so name = strings.TrimSpace(name) keeps the taint. At a use, the last assignment whose block encloses the use counts, together with every later assignment in a nested block that does not end in return, a branch statement, or panic: an assignment inside an if adds to the taint, one in an early-return branch does not reach code after it, and loops are not followed back to their start. Numeric and boolean values carry no taint, nor do range keys over a slice, array, string, or integer.",
-			"A check counts when it sits in a condition, or its result is assigned to a variable a condition reads: filepath.IsLocal, filepath.Localize, fs.ValidPath, filepath.Base or path.Base of a variable compared with == or != to the same variable, strings.Contains with a constant containing .., and strings.HasPrefix on a value built by Join, Clean, Rel, Abs, or EvalSymlinks. filepath.Rel alone does not count, since it succeeds for paths outside the base, and neither does strings.HasPrefix of an uncleaned name with \"..\", since a/../../x passes it. It covers the checked variable and the variables it was built from everywhere in the function, whether or not the check guards the file call. filepath.IsAbs alone does not count; for a tar Linkname it counts together with a check on a variable built from it.",
-			"filepath.Base and path.Base end the chain, and so does path.Clean or filepath.Clean of a concatenation whose leading constant is exactly / or \\ when the result, possibly through FromSlash or ToSlash, is joined onto an untainted base, the http.Dir idiom; Clean(\"/srv/files/\"+name) and a bare Clean(\"/\"+name) are reported. multipart.FileHeader.Filename and (*multipart.Part).FileName are already base names and are not tracked. Base and the multipart names can still be \"..\" or \".\", which names the base directory's parent or the base itself; the rule accepts that, so a caller that must not touch the parent still has to reject those names.",
-			"The file calls are os.Open, OpenFile, Create, ReadFile, WriteFile, ReadDir, Remove, RemoveAll, Mkdir, MkdirAll, Rename, Symlink, Link, Chmod, Chown, Lchown, Chtimes, and Truncate, io/ioutil ReadFile, WriteFile, and ReadDir, and the name argument of net/http ServeFile. ServeFile rejects .. in the request's URL path itself, so a name joined onto a constant or untainted base from the URL path or PathValue is not reported there, while ServeFile(w, r, r.URL.Path) is. os.Root methods are not reported, and an untrusted root passed to os.DirFS or http.Dir is not seen.",
-			"Test files and function literals outside a function declaration are not reported.",
-			"Generated files and packages with type errors are excluded.",
-		},
+		append(
+			[]string{
+				"Values are followed through assignments, range statements, concatenation, conversions, selectors, methods called on them, and the string functions of fmt, strings, path, path/filepath, and net/url, within one function declaration; values stored in struct fields or returned from other functions are not. An assignment takes effect at the end of its statement, so name = strings.TrimSpace(name) keeps the taint. At a use, the last assignment whose block encloses the use counts, together with every later assignment in a nested block, unless that block ends in a return or panic of the same function, or in a break or continue whose loop or switch holds the use. Loops are not followed back to their start.",
+				"The flow model reads source order, not control flow. An if/else or a switch whose every branch assigns a safe value still carries the earlier input, so the allowlist idiom is reported. An assignment in a case clause that ends in return is treated as reaching code after the switch, unlike the same code in an if block. A path that only some branches join onto a base is judged by its last assignment, so ServeFile of a request path joined in one branch only is not reported.",
+			},
+			pathTraversalSharedLimitations...,
+		),
 		Example{
-			Title: "Confine the name to the base directory",
-			Incorrect: "data, err := os.ReadFile(filepath.Join(base, r.URL.Query().Get(\"file\")))",
-			Correct: "root, err := os.OpenRoot(base)\nif err != nil {\n\treturn err\n}\ndefer root.Close()\nfile, err := root.Open(r.URL.Query().Get(\"file\"))",
+			Title: "Reject the name before any branch reuses it",
+			Incorrect: "name := \"index.html\"\nif r.FormValue(\"f\") != \"\" {\n\tname = r.FormValue(\"f\")\n}\ndata, err := os.ReadFile(filepath.Join(base, name))",
+			Correct: "name := \"index.html\"\nif r.FormValue(\"f\") != \"\" {\n\tname = r.FormValue(\"f\")\n}\nif !filepath.IsLocal(name) {\n\treturn errBadName\n}\ndata, err := os.ReadFile(filepath.Join(base, name))",
 		},
 	)
+	metadata.Presets = []Preset{PresetRestriction}
+	return metadata
 }
 
 var pathTraversalSinks = map[string]bool{
@@ -63,13 +107,26 @@ var pathTraversalSinks = map[string]bool{
 	"Truncate": true,
 }
 
-var pathTraversalPolicy = taintPolicy{ends: endsPathChain, checks: pathChecks}
+var (
+	pathTraversalPolicy = taintPolicy{
+		ends: endsPathChain,
+		checks: pathChecks,
+		endsAt: cleanedLocalOntoBase,
+		singleAssignment: true,
+	}
+	pathTraversalFlowPolicy = taintPolicy{
+		ends: endsPathChain,
+		checks: pathChecks,
+		endsAt: cleanedLocalOntoBase,
+	}
+)
 
-func (pathTraversalRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
+func (rule pathTraversalRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	declaration, ok := node.(*ast.FuncDecl)
 	if !ok || ctx == nil || ctx.Info() == nil {
 		return nil, fmt.Errorf(
-			"path-traversal requires a function declaration and type information",
+			"%s requires a function declaration and type information",
+			rule.Metadata().ID,
 		)
 	}
 	if declaration.Body == nil || isTestSourceFile(ctx) {
@@ -79,12 +136,21 @@ func (pathTraversalRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, 
 	if !hasUntrustedSources(info, declaration.Type.Params, declaration.Body) {
 		return nil, nil
 	}
-	input := newUntrustedInput(
+	single := newUntrustedInput(
 		info,
 		declaration.Type.Params,
 		declaration.Body,
 		pathTraversalPolicy,
 	)
+	var flow *untrustedInput
+	if rule.flow {
+		flow = newUntrustedInput(
+			info,
+			declaration.Type.Params,
+			declaration.Body,
+			pathTraversalFlowPolicy,
+		)
+	}
 	findings := make([]Finding, 0)
 	var failure error
 	ast.Inspect(
@@ -96,11 +162,12 @@ func (pathTraversalRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, 
 			}
 			arguments, serveFile := pathTraversalArguments(info, call)
 			for _, argument := range arguments {
-				kind := input.kind(argument)
-				if serveFile &&
-					kind &^ taintRequestPath == 0 &&
-					joinedOntoBase(input, argument) {
-					kind = 0
+				kind := pathTraversalKind(single, argument, serveFile)
+				if flow != nil {
+					if kind != 0 {
+						continue
+					}
+					kind = pathTraversalKind(flow, argument, serveFile)
 				}
 				if kind == 0 {
 					continue
@@ -130,6 +197,17 @@ func (pathTraversalRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, 
 		return nil, failure
 	}
 	return findings, nil
+}
+
+// pathTraversalKind returns the untrusted sources a file call's path
+// argument carries, treating a ServeFile name joined onto a base from the
+// request path as safe.
+func pathTraversalKind(input *untrustedInput, argument ast.Expr, serveFile bool) taintKind {
+	kind := input.kind(argument)
+	if serveFile && kind &^ taintRequestPath == 0 && joinedOntoBase(input, argument) {
+		return 0
+	}
+	return kind
 }
 
 // pathTraversalArguments returns the path arguments of a recognized file
@@ -221,7 +299,7 @@ func concatenationOperands(expression *ast.BinaryExpr) []ast.Expr {
 
 // endsPathChain reports whether a call's result is a single path element or
 // a path confined under a base: filepath.Base and path.Base, and Clean of a
-// concatenation whose leading constant is exactly / or \, the http.Dir idiom,
+// concatenation whose leading constant is exactly /, the http.Dir idiom,
 // when the cleaned result is joined onto a base.
 func endsPathChain(t *untrustedInput, call *ast.CallExpr, function *types.Func) bool {
 	if function.Pkg() == nil {
@@ -235,28 +313,47 @@ func endsPathChain(t *untrustedInput, call *ast.CallExpr, function *types.Func) 
 	case "Base":
 		return true
 	case "Clean":
-		if len(call.Args) != 1 {
-			return false
-		}
-		binary, ok := ast.Unparen(call.Args[0]).(*ast.BinaryExpr)
-		if !ok || binary.Op != token.ADD {
-			return false
-		}
-		value := t.info.Types[concatenationOperands(binary)[0]].Value
-		if value == nil || value.Kind() != constant.String {
-			return false
-		}
-		text := constant.StringVal(value)
-		return (text == "/" || text == `\`) && cleanedOntoBase(t, call)
+		return rootedClean(t, call) && cleanedOntoBase(t, call)
 	}
 	return false
 }
 
-// cleanedOntoBase reports whether a Clean call's result, possibly through
+// rootedClean reports whether call is path.Clean or filepath.Clean of a
+// concatenation whose leading constant is exactly /, so no .. element of
+// the result can climb above its root.
+func rootedClean(t *untrustedInput, call *ast.CallExpr) bool {
+	function, _ := typeutil.Callee(t.info, call).(*types.Func)
+	if function == nil ||
+		function.Pkg() == nil ||
+		function.Name() != "Clean" ||
+		function.Pkg().Path() != "path" && function.Pkg().Path() != "path/filepath" ||
+		len(call.Args) != 1 {
+		return false
+	}
+	binary, ok := ast.Unparen(call.Args[0]).(*ast.BinaryExpr)
+	if !ok || binary.Op != token.ADD {
+		return false
+	}
+	value := t.info.Types[concatenationOperands(binary)[0]].Value
+	return value != nil && value.Kind() == constant.String && constant.StringVal(value) == "/"
+}
+
+// cleanedLocalOntoBase reports whether a use of a local whose only
+// assignment is a confining Clean, as endsPathChain accepts it, is joined
+// onto a base at that use.
+func cleanedLocalOntoBase(t *untrustedInput, use *ast.Ident, value ast.Expr) bool {
+	call, ok := ast.Unparen(value).(*ast.CallExpr)
+	if !ok || !rootedClean(t, call) {
+		return false
+	}
+	return cleanedOntoBase(t, use)
+}
+
+// cleanedOntoBase reports whether a cleaned value, possibly through
 // filepath.FromSlash or ToSlash, is a later argument of a Join or a later
 // operand of a concatenation whose leading element carries no taint.
-func cleanedOntoBase(t *untrustedInput, call *ast.CallExpr) bool {
-	var child ast.Node = call
+func cleanedOntoBase(t *untrustedInput, cleaned ast.Expr) bool {
+	var child ast.Node = cleaned
 	for {
 		parent := t.parent(child)
 		switch current := parent.(type) {
@@ -318,11 +415,58 @@ func pathChecks(t *untrustedInput, call *ast.CallExpr, function *types.Func) []a
 		if len(call.Args) != 2 {
 			return nil
 		}
-		if builtByPathFunction(t, call.Args[0]) {
-			return call.Args[:1]
+		dots := constantHasPrefix(t.info, call.Args[1], "..")
+		builder, built := pathBuilder(t, call.Args[0])
+		switch builder {
+		case "Rel":
+			if dots {
+				return call.Args[:1]
+			}
+		case "Join", "Clean", "Abs", "EvalSymlinks":
+			if dots && !absolutePath(t.info, built) ||
+				!dots && t.kind(call.Args[1]) == 0 {
+				return call.Args[:1]
+			}
 		}
 	}
 	return nil
+}
+
+// absolutePath reports whether a path built by Join, Clean, Abs, or
+// EvalSymlinks is absolute by construction: an Abs result, or a leading
+// element that is a constant starting with / or itself such a result. A
+// ".." prefix test can never be true for such a path.
+func absolutePath(info *types.Info, expression ast.Expr) bool {
+	expression = ast.Unparen(expression)
+	if constantHasPrefix(info, expression, "/") {
+		return true
+	}
+	call, ok := expression.(*ast.CallExpr)
+	if !ok || len(call.Args) == 0 {
+		return false
+	}
+	function, _ := typeutil.Callee(info, call).(*types.Func)
+	if function == nil || function.Pkg() == nil {
+		return false
+	}
+	switch function.Pkg().Path() + "." + function.Name() {
+	case "path/filepath.Abs":
+		return true
+	case "path/filepath.Join",
+		"path/filepath.Clean",
+		"path/filepath.EvalSymlinks",
+		"path.Join",
+		"path.Clean":
+		return absolutePath(info, call.Args[0])
+	}
+	return false
+}
+
+func constantHasPrefix(info *types.Info, expression ast.Expr, prefix string) bool {
+	value := info.Types[expression].Value
+	return value != nil &&
+		value.Kind() == constant.String &&
+		strings.HasPrefix(constant.StringVal(value), prefix)
 }
 
 // comparedWithArgument reports whether a Base call is compared with == or !=
@@ -364,9 +508,10 @@ func constantContains(info *types.Info, expression ast.Expr, text string) bool {
 		strings.Contains(constant.StringVal(value), text)
 }
 
-// builtByPathFunction reports whether expression is, or is a variable last
-// assigned from, filepath or path Join, Clean, Rel, Abs, or EvalSymlinks.
-func builtByPathFunction(t *untrustedInput, expression ast.Expr) bool {
+// pathBuilder returns the name of the filepath or path function, Join,
+// Clean, Rel, Abs, or EvalSymlinks, that built expression directly or as
+// the last assignment of its variable, and that call, or "" and nil.
+func pathBuilder(t *untrustedInput, expression ast.Expr) (string, *ast.CallExpr) {
 	expression = ast.Unparen(expression)
 	if identifier, ok := expression.(*ast.Ident); ok {
 		list := t.assignments[t.info.Uses[identifier]]
@@ -379,11 +524,11 @@ func builtByPathFunction(t *untrustedInput, expression ast.Expr) bool {
 	}
 	call, ok := expression.(*ast.CallExpr)
 	if !ok {
-		return false
+		return "", nil
 	}
 	function, _ := typeutil.Callee(t.info, call).(*types.Func)
 	if function == nil || function.Pkg() == nil {
-		return false
+		return "", nil
 	}
 	switch function.Pkg().Path() + "." + function.Name() {
 	case "path/filepath.Join",
@@ -393,7 +538,7 @@ func builtByPathFunction(t *untrustedInput, expression ast.Expr) bool {
 		"path/filepath.EvalSymlinks",
 		"path.Join",
 		"path.Clean":
-		return true
+		return function.Name(), call
 	}
-	return false
+	return "", nil
 }
