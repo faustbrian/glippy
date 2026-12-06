@@ -433,6 +433,7 @@ func validateFragmentDirectives(path string, physical []byte, directives []Direc
 	var result error
 	for _, directive := range directives {
 		if directive.Kind == DirectiveGlippySuppression ||
+			directive.Kind == DirectiveGlippyWire ||
 			directive.Kind == DirectiveLegacyGoxSuppression ||
 			directive.Kind == DirectiveExternalSuppression {
 			continue

@@ -100,6 +100,8 @@ const (
 	DirectiveLegacyGoxSuppression
 	DirectiveExternalSuppression
 	DirectiveCgoPreamble
+	// DirectiveGlippyWire marks a struct type for the wire contract.
+	DirectiveGlippyWire
 )
 
 // Directive is a classified physical source comment.
@@ -609,6 +611,7 @@ func directiveLineAnchors(
 			return nil, err
 		}
 		if directive.Kind != DirectiveGlippySuppression &&
+			directive.Kind != DirectiveGlippyWire &&
 			directive.Kind != DirectiveLegacyGoxSuppression &&
 			beforeBreaks == 2 {
 			beforeBreaks = 1
@@ -1092,6 +1095,8 @@ func directiveKind(raw string) (DirectiveKind, bool) {
 		return DirectiveGoEmbed, true
 	case strings.HasPrefix(raw, "//line "), strings.HasPrefix(raw, "/*line "):
 		return DirectiveLine, true
+	case hasDirectivePrefix(raw, "//glippy:wire"):
+		return DirectiveGlippyWire, true
 	case strings.HasPrefix(raw, "//glippy:"):
 		return DirectiveGlippySuppression, true
 	case strings.HasPrefix(raw, "//gox:"):
