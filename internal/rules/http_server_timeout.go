@@ -69,7 +69,7 @@ func (errgroupWithoutLimitRule) Metadata() Metadata {
 			"Only groups declared in the function without a value and not as a pointer, or as new(errgroup.Group), an errgroup.Group literal or its address, or errgroup.WithContext, are checked; a group received as a parameter, copied from a field or returned by a helper may have its limit set elsewhere. A group declared inside the loop is a group per item and is reported only for a deeper loop.",
 			"sync.WaitGroup.Go, added in Go 1.25, starts a goroutine per call and has no limit, so a local WaitGroup declared without a value or as a literal, its address or new(sync.WaitGroup) is reported the same way, unless the innermost loop body, outside function literals, sends on a channel or calls a method named Acquire, the shapes of a counting semaphore; any such send or Acquire counts, whatever the channel or semaphore.",
 			"Any SetLimit call on the group in the function counts, whatever its argument and position.",
-			"A loop over a constant integer range, a constant string or an array, slice or map literal is treated as bounded; every other loop, including a three-clause for loop, is treated as runtime-sized.",
+			"A loop over a constant integer range, a constant string or an array, slice or map literal, or a range over an integer capped by a constant, min(limit, n) with a constant argument directly or through a local defined once from it, as in a fixed worker pool, is treated as bounded; every other loop, including a three-clause for loop, is treated as runtime-sized.",
 			"Go and TryGo calls in nested function literals are not attributed to an outer loop.",
 			"It is a restriction rule because a loop over a small runtime-sized collection is often fine.",
 			"Test files, generated files and packages with type errors are excluded.",
@@ -562,6 +562,7 @@ func unlimitedGroupLaunches(info *types.Info, body *ast.BlockStmt) []*ast.CallEx
 		depth int
 	}
 	launches := make([]launch, 0)
+	capped := cappedCounts(info, body)
 	var loops []ast.Node
 	declare := func(target ast.Expr, value ast.Expr, hasValue bool) {
 		identifier, _ := target.(*ast.Ident)
@@ -611,7 +612,8 @@ func unlimitedGroupLaunches(info *types.Info, body *ast.BlockStmt) []*ast.CallEx
 		case *ast.ForStmt, *ast.RangeStmt:
 			bounded := false
 			if loop, ok := value.(*ast.RangeStmt); ok {
-				bounded = staticRangeOperand(info, loop.X)
+				bounded = staticRangeOperand(info, loop.X) ||
+					cappedCount(info, loop.X, capped)
 			}
 			if !bounded {
 				loops = append(loops, value)
@@ -670,6 +672,77 @@ func unlimitedGroupLaunches(info *types.Info, body *ast.BlockStmt) []*ast.CallEx
 		}
 	}
 	return result
+}
+
+// cappedCounts returns the local variables in body defined once by :=
+// from a min call with a constant argument, such as
+// workers := min(maxWorkers, len(items)), and never assigned again.
+func cappedCounts(info *types.Info, body *ast.BlockStmt) map[types.Object]bool {
+	defined := make(map[types.Object]bool)
+	changed := make(map[types.Object]bool)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				for index, target := range node.Lhs {
+					identifier, ok := target.(*ast.Ident)
+					if !ok {
+						continue
+					}
+					if object := info.Defs[identifier]; object != nil {
+						if len(node.Rhs) == len(node.Lhs) &&
+							cappedCount(info, node.Rhs[index], nil) {
+							defined[object] = true
+						}
+						continue
+					}
+					changed[info.Uses[identifier]] = true
+				}
+			case *ast.IncDecStmt:
+				if identifier, ok := node.X.(*ast.Ident); ok {
+					changed[info.Uses[identifier]] = true
+				}
+			case *ast.UnaryExpr:
+				if identifier, ok := node.X.(*ast.Ident);
+					ok && node.Op == token.AND {
+					changed[info.Uses[identifier]] = true
+				}
+			}
+			return true
+		},
+	)
+	for object := range changed {
+		delete(defined, object)
+	}
+	return defined
+}
+
+// cappedCount reports whether a range operand is bounded by a constant: a
+// call of the builtin min with a constant argument, or a local variable in
+// capped.
+func cappedCount(info *types.Info, operand ast.Expr, capped map[types.Object]bool) bool {
+	operand = ast.Unparen(operand)
+	if identifier, ok := operand.(*ast.Ident); ok {
+		return capped[info.Uses[identifier]]
+	}
+	call, ok := operand.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	function, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	if !ok || function.Name != "min" {
+		return false
+	}
+	if _, builtin := info.Uses[function].(*types.Builtin); !builtin {
+		return false
+	}
+	for _, argument := range call.Args {
+		if info.Types[argument].Value != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // waitGroupType reports whether type_ is sync.WaitGroup or a pointer to it.

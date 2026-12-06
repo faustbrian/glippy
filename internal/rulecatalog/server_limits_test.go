@@ -592,6 +592,55 @@ func bounded(ctx context.Context, ids []string, weighted *semaphore) {
 	weightedGroup.Wait()
 }
 
+func pool(ids []string, limit int) {
+	workers := min(8, len(ids))
+	var fixedPool sync.WaitGroup
+	for range workers {
+		fixedPool.Go(func() { fetch(ids[0]) })
+	}
+	var inline sync.WaitGroup
+	for range min(len(ids), 4) {
+		inline.Go(func() { fetch(ids[0]) })
+	}
+	fixedPool.Wait()
+	inline.Wait()
+}
+
+func uncapped(ids []string, limit int) {
+	workers := min(limit, len(ids))
+	var dynamic sync.WaitGroup
+	for range workers {
+		dynamic.Go(func() { fetch(ids[0]) })
+	}
+	grown := min(8, len(ids))
+	grown++
+	var raised sync.WaitGroup
+	for range grown {
+		raised.Go(func() { fetch(ids[0]) })
+	}
+	addressed := min(8, len(ids))
+	counter := &addressed
+	*counter = len(ids)
+	var pointed sync.WaitGroup
+	for range addressed {
+		pointed.Go(func() { fetch(ids[0]) })
+	}
+	settings := struct{ n int }{}
+	settings.n = 2
+	dynamic.Wait()
+	raised.Wait()
+	pointed.Wait()
+}
+
+func shadowedMin(ids []string) {
+	min := func(a, b int) int { return a + b }
+	var summed sync.WaitGroup
+	for range min(8, len(ids)) {
+		summed.Go(func() { fetch(ids[0]) })
+	}
+	summed.Wait()
+}
+
 func borrowed(ids []string, shared *sync.WaitGroup) {
 	for _, id := range ids {
 		shared.Go(func() { fetch(id) })
@@ -643,6 +692,10 @@ func plainAdd(ids []string) {
 			"group.Go(func() { fetch(id) })",
 			"literal.Go(func() { fetch(id) })",
 			"allocated.Go(func() { fetch(ids[index]) })",
+			"dynamic.Go(func() { fetch(ids[0]) })",
+			"raised.Go(func() { fetch(ids[0]) })",
+			"pointed.Go(func() { fetch(ids[0]) })",
+			"summed.Go(func() { fetch(ids[0]) })",
 		},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
