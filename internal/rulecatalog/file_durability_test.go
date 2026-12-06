@@ -203,6 +203,91 @@ func copied(path string) error {
 	return err
 }
 
+func failing(path string, data []byte) error {
+	file, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return err
+	}
+	switch {
+	case len(data) == 0:
+		file.Close()
+		return io.ErrUnexpectedEOF
+	}
+	return finish(file)
+}
+
+func finish(file *os.File) error { return file.Close() }
+
+func selected(path string, data []byte, stop chan struct{}) error {
+	chosen, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	_, _ = chosen.Write(data)
+	select {
+	case <-stop:
+		chosen.Close()
+		return io.ErrClosedPipe
+	default:
+	}
+	return finish(chosen)
+}
+
+func logged(path string, data []byte) error {
+	noisy, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	if _, err := noisy.Write(data); err != nil {
+		noisy.Close()
+		fmt.Println(err)
+	}
+	return nil
+}
+
+func device(data []byte) error {
+	stderr, err := os.OpenFile("/dev/stderr", os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return err
+	}
+	defer stderr.Close()
+	_, err = stderr.Write(data)
+	return err
+}
+
+func succeeding(path string, data []byte) error {
+	done, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	_, _ = done.Write(data)
+	done.Close()
+	return nil
+}
+
+func lastStatement(path string, data []byte) {
+	ending, err := os.Create(path)
+	if err != nil {
+		return
+	}
+	_, _ = ending.Write(data)
+	ending.Close()
+}
+
+func bareReturn(path string, data []byte) (err error) {
+	bare, err := os.Create(path)
+	if err != nil {
+		return
+	}
+	_, err = bare.Write(data)
+	bare.Close()
+	return
+}
+
 func compared(path string) error {
 	maybe, err := os.Create(path)
 	if maybe != nil {
@@ -234,6 +319,10 @@ func TestUncheckedFileCloseReportsDiscardedCloses(t *testing.T) {
 			"declaredFile.Close()",
 			"second.Close()",
 			"first.Close()",
+			"noisy.Close()",
+			"done.Close()",
+			"ending.Close()",
+			"bare.Close()",
 			"maybe.Close()",
 		},
 	)
@@ -300,6 +389,22 @@ func bump(path string) error {
 
 func variableFlag(flag int) error {
 	file, err := os.OpenFile(statePath, flag, 0o600)
+	if err != nil {
+		return err
+	}
+	return file.Close()
+}
+
+func writeOnlyOpen(path string) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	return file.Close()
+}
+
+func readWrite(path string) error {
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}

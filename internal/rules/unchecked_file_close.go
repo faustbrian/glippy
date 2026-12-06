@@ -34,6 +34,7 @@ func (uncheckedFileCloseRule) Metadata() Metadata {
 			"os.OpenFile counts only with a constant flag that includes os.O_WRONLY, os.O_RDWR, os.O_APPEND or os.O_CREATE.",
 			"A checked Close or Sync anywhere in the function accepts every discarded Close of that file, such as a deferred Close kept as a safety net beside an explicit checked Close, without checking that the checked call runs on every successful return path.",
 			"Passing the file to any call counts as writing to it.",
+			"A discarded Close in the body of an if statement or a case, directly followed by a return whose last result is not nil, is on a failing path and is not reported, nor is a file opened at a constant path under /dev/, such as /dev/stderr, which buffers nothing for Close to lose.",
 			"Test files are not checked, because tests write scratch files whose loss the test itself reveals.",
 			"No fix is offered, because returning the Close error from a deferred call needs a named result or a different structure.",
 		},
@@ -139,6 +140,16 @@ func writableFiles(info *types.Info, body *ast.BlockStmt) map[types.Object]*writ
 // opensFileForWriting reports whether call is os.Create, os.CreateTemp, or
 // os.OpenFile with a constant flag that allows writing.
 func opensFileForWriting(info *types.Info, call *ast.CallExpr) bool {
+	if len(call.Args) > 0 {
+		// A device such as /dev/stderr buffers nothing that Close could
+		// fail to write.
+		value := info.Types[call.Args[0]].Value
+		if value != nil &&
+			value.Kind() == constant.String &&
+			strings.HasPrefix(constant.StringVal(value), "/dev/") {
+			return false
+		}
+	}
 	object := restrictionCallObject(info, call)
 	if exactPackageFunction(object, "os", "Create") ||
 		exactPackageFunction(object, "os", "CreateTemp") {
@@ -203,7 +214,9 @@ func observeFileUse(identifier *ast.Ident, stack []ast.Node, state *writableFile
 		case "Close", "Sync":
 			if !resultDiscarded(stack[:len(stack) - 2]) {
 				state.checked = true
-			} else if parent.Sel.Name == "Close" && state.discarded == nil {
+			} else if parent.Sel.Name == "Close" &&
+				state.discarded == nil &&
+				!followedByErrorReturn(stack[:len(stack) - 2]) {
 				state.discarded = call
 			}
 		}
@@ -215,6 +228,43 @@ func observeFileUse(identifier *ast.Ident, stack []ast.Node, state *writableFile
 	default:
 		state.escaped = true
 	}
+}
+
+// followedByErrorReturn reports whether the statement innermost in stack
+// sits in the body of an if statement or a case, the branch a failure
+// takes, and is directly followed there by a return whose last result is
+// not nil: the function is already failing, so the Close only releases the
+// file.
+func followedByErrorReturn(stack []ast.Node) bool {
+	if len(stack) < 3 {
+		return false
+	}
+	statement, _ := stack[len(stack) - 1].(ast.Stmt)
+	var list []ast.Stmt
+	switch container := stack[len(stack) - 2].(type) {
+	case *ast.BlockStmt:
+		if branch, _ := stack[len(stack) - 3].(*ast.IfStmt);
+			branch == nil || branch.Body != container {
+			return false
+		}
+		list = container.List
+	case *ast.CaseClause:
+		list = container.Body
+	case *ast.CommClause:
+		list = container.Body
+	}
+	for index, candidate := range list {
+		if candidate != statement || index + 1 == len(list) {
+			continue
+		}
+		next, _ := list[index + 1].(*ast.ReturnStmt)
+		if next == nil || len(next.Results) == 0 {
+			return false
+		}
+		last, _ := next.Results[len(next.Results) - 1].(*ast.Ident)
+		return last == nil || last.Name != "nil"
+	}
+	return false
 }
 
 // resultDiscarded reports whether the result of a call, enclosed by stack

@@ -21,7 +21,7 @@ func (inPlaceFileRewriteRule) Metadata() Metadata {
 	return Metadata{
 		ID: "in-place-file-rewrite",
 		Summary: "detects a truncating rewrite of a file that the same package also reads",
-		Documentation: "os.WriteFile, os.Create and os.OpenFile with os.O_TRUNC truncate the file before writing it. A process that dies, or a disk that fills, between the truncation and the last write leaves a state or configuration file empty or half written, and the next read fails or loads the wrong data. Writing a temporary file in the same directory, syncing it and renaming it over the original replaces the file atomically. The rule reports such a truncating write when the package also reads the same path with os.ReadFile, os.Open or os.OpenFile: the same constant text, or the same variable, constant or struct field.",
+		Documentation: "os.WriteFile, os.Create and os.OpenFile with os.O_TRUNC truncate the file before writing it. A process that dies, or a disk that fills, between the truncation and the last write leaves a state or configuration file empty or half written, and the next read fails or loads the wrong data. Writing a temporary file in the same directory, syncing it and renaming it over the original replaces the file atomically. The rule reports such a truncating write when the package also reads the same path with os.ReadFile, os.Open, or os.OpenFile with a constant flag that is neither write-only nor truncating: the same constant text, or the same variable, constant or struct field.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -130,10 +130,7 @@ func packageReadPaths(ctx *TypesContext) map[filePathKey]bool {
 					if call == nil || len(call.Args) == 0 {
 						return true
 					}
-					object := restrictionCallObject(info, call)
-					if !exactPackageFunction(object, "os", "ReadFile") &&
-						!exactPackageFunction(object, "os", "Open") &&
-						!exactPackageFunction(object, "os", "OpenFile") {
+					if !readsFile(info, call) {
 						return true
 					}
 					if key, known := pathKey(info, call.Args[0]); known {
@@ -149,6 +146,26 @@ func packageReadPaths(ctx *TypesContext) map[filePathKey]bool {
 		return syntax.memoized("in-place-file-rewrite-reads", build).(map[filePathKey]bool)
 	}
 	return ctx.memoized("in-place-file-rewrite-reads", build).(map[filePathKey]bool)
+}
+
+// readsFile reports whether call opens the file at its first argument for
+// reading: os.ReadFile, os.Open, or os.OpenFile with a constant flag that
+// neither opens it write-only nor truncates it.
+func readsFile(info *types.Info, call *ast.CallExpr) bool {
+	object := restrictionCallObject(info, call)
+	if exactPackageFunction(object, "os", "ReadFile") ||
+		exactPackageFunction(object, "os", "Open") {
+		return true
+	}
+	if !exactPackageFunction(object, "os", "OpenFile") || len(call.Args) != 3 {
+		return false
+	}
+	value := info.Types[call.Args[1]].Value
+	if value == nil || value.Kind() != constant.Int {
+		return false
+	}
+	flag, exact := constant.Int64Val(value)
+	return exact && flag & int64(os.O_WRONLY | os.O_TRUNC) == 0
 }
 
 // truncatingFileWrite returns the name of call when it truncates the file
