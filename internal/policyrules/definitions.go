@@ -679,8 +679,9 @@ var definitions = []definition{
 		},
 		policyKeys: []string{"transactions"},
 		owner: "platform-runtime",
-		overlaps: "golangci-lint sqlclosecheck remains authoritative for rows, statements, named " +
-			"statements, and pgx query results. Glippy's sql-transaction-not-completed proves " +
+		overlaps: "golangci-lint sqlclosecheck remains authoritative for database/sql rows, " +
+			"statements, and named statements; Glippy's pgx-rows-not-closed covers pgx query " +
+			"results. Glippy's sql-transaction-not-completed proves " +
 			"pgx and database/sql completion on every path; this rule owns the configured " +
 			"immediate-defer " +
 			"contract, so enabling both can report one missing rollback twice.",

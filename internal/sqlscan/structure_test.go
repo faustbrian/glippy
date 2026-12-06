@@ -56,7 +56,7 @@ func structureCases() []structureCase {
 			name: `empty statements and comments`,
 			source: `SELECT 1;; -- between
  SELECT 2; -- tail`,
-			want: "SELECT\n  statement SELECT\n    SELECT{1} items[1]\nSELECT -- between -- tail\n  statement SELECT\n    SELECT{2} items[2]\n",
+			want: "SELECT -- between\n  statement SELECT\n    SELECT{1} items[1]\nSELECT -- tail\n  statement SELECT\n    SELECT{2} items[2]\n",
 		},
 		{
 			name: `values level`,
@@ -237,6 +237,11 @@ func structureCases() []structureCase {
 			name: "comments after a semicolon",
 			source: "DELETE FROM a; -- keep a\nDELETE FROM b; /* b */\n-- before c\nDELETE FROM c; /* x */ SELECT 2",
 			want: "DELETE -- keep a\n  statement DELETE\n    target a\n    DELETE FROM{a}\nDELETE /* b */\n  statement DELETE\n    target b\n    DELETE FROM{b}\nDELETE -- before c /* x */\n  statement DELETE\n    target c\n    DELETE FROM{c}\nSELECT\n  statement SELECT\n    SELECT{2} items[2]\n",
+		},
+		{
+			name: "comments after an empty statement",
+			source: "; -- lead\nDELETE FROM a;; -- keep a\nDELETE FROM b",
+			want: "DELETE -- lead -- keep a\n  statement DELETE\n    target a\n    DELETE FROM{a}\nDELETE\n  statement DELETE\n    target b\n    DELETE FROM{b}\n",
 		},
 	}
 }
