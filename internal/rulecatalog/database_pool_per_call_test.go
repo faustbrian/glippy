@@ -716,6 +716,19 @@ func (s *service) handle(w http.ResponseWriter, r *http.Request) {
 	defer db.Close()
 }
 
+type store struct{ db *sql.DB }
+
+type database interface{ Ping() error }
+
+func newStore(db database) (*store, error) { return &store{}, db.Ping() }
+
+func openStore(dsn string) (*store, func() error, error) {
+	db, _ := sql.Open("pgx", dsn)
+	created, err := newStore(db)
+	if err != nil { _ = db.Close(); return nil, nil, err }
+	return created, db.Close, nil
+}
+
 func constructors(ctx context.Context, dsn string, config pgxv4.ConnConfig) {
 	must := sqlx.MustOpen("pgx", dsn)
 	defer must.Close()

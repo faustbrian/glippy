@@ -47,7 +47,8 @@ escape the loop body; and
 no constructor argument references a variable that the loop declares or
 assigns, or contains a call other than a conversion, `len` or `cap`.
 
-The pool escapes when it is returned, sent, stored into a field, map,
+The pool escapes when it is returned, itself or as a method value such
+as `pool.Close`, sent, stored into a field, map,
 slice, composite literal or any other variable, passed to a goroutine,
 captured by a stored or returned literal, or passed to a call that may
 keep it. A call may keep it unless the callee's parameter summary,

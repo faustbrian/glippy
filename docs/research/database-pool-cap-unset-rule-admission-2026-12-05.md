@@ -95,6 +95,9 @@ two more, for ten:
 | `postal/cmd/postal-legacy-migrate/main.go:655` | Intended. One-shot migration command opening its target with `stdlib.OpenDB`. |
 | `postal/internal/bootstrap/migrate_command.go:291` | Intended. Migration command composition opening one `*sql.DB` per run. |
 
+A rerun after `sqlx.NewDb` was excluded reports the same ten; none of
+them goes through `NewDb`.
+
 None is a defect in production serving paths, which build their pools
 through capped configuration. That is the expected profile for a
 restriction rule: it states a house style that some projects want

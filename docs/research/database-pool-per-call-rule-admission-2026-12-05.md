@@ -31,7 +31,8 @@ Constructors come from one table in
 `sqlx.NewDb` wraps a pool the caller already opened and is never
 reported.
 
-The result escapes, and is not reported, when it is returned, stored into
+The result escapes, and is not reported, when it is returned, itself or
+as a method value such as `db.Close`, stored into
 a field, map, slice, composite literal, channel or any other variable,
 passed to a goroutine, passed as an argument to a call that may keep it,
 or captured by a function literal that is returned or stored. A call
@@ -64,7 +65,8 @@ returning `(*Repo, error)`, a pool kept in an outer variable by a retry
 loop (`keepFirst`), a pool kept through `atomic.Pointer.Store`, a
 setter, an interface `Register` or a `go` statement, a pool passed to
 an interface method followed by an early return before `Close`,
-`sqlx.NewDb` in a handler, a
+`sqlx.NewDb` in a handler, a pool whose `Close` method value is
+returned beside a store built from it, a
 returned closure, a package-variable `Setup`, `init`, `main.main`, and a
 test function.
 
@@ -92,8 +94,10 @@ Earlier versions also reported `forex-legacy-migrate`,
 `location-rpc-load-target` and a third `rolling-probe` call, and before
 the call-argument escape `go-scheduler`'s `distributed-singleton`
 example and `postal-legacy-migrate`. In all of them the pool escapes to
-the caller, returned directly or inside a store or composition built
-from it, and the escape check removes them. No serving path opens a
+the caller, returned directly, through its `Close` method value, or
+inside a store or composition built from it, and the escape check
+removes them. A rerun after the parameter-summary escape check reports
+the same five findings. No serving path opens a
 pool per call.
 
 ## Preset

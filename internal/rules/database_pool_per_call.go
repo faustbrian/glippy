@@ -447,7 +447,8 @@ func declaredIn(object types.Object, node ast.Node) bool {
 	return object != nil && node.Pos() <= object.Pos() && object.Pos() < node.End()
 }
 
-// poolEscapes reports whether object leaves scope: returned, stored into
+// poolEscapes reports whether object leaves scope: returned itself or as a
+// method value such as pool.Close, stored into
 // a field, map, slice, composite literal, channel or any other variable,
 // passed to a goroutine, passed as an argument to a call that may keep it,
 // or captured by a function literal that is returned or stored. A call
@@ -465,8 +466,12 @@ func poolEscapes(ctx *ControlFlowContext, scope *ast.BlockStmt, object types.Obj
 		func(node ast.Node, stack []ast.Node) bool {
 			switch node := node.(type) {
 			case *ast.ReturnStmt:
+				// Returning the pool's Close as a method value hands its
+				// lifetime to the caller as surely as returning the pool.
 				for _, result := range node.Results {
-					escapes = escapes || directObject(info, result) == object
+					escapes = escapes ||
+						directObject(info, result) == object ||
+						methodValueUsesObject(info, result, object)
 				}
 			case *ast.SendStmt:
 				escapes = escapes || directObject(info, node.Value) == object
