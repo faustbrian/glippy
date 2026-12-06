@@ -385,6 +385,48 @@ func sendOnParameter[C ~chan any](c C) { c <- sentOnParameter{value: 1} }
 
 func SendOnParameter() { sendOnParameter(make(chan any, 1)) }
 
+type takesAny interface{ ~func(any) }
+
+type takesAnyAgain interface{ takesAny }
+
+type throughEmbedded struct{ value int }
+
+func applyEmbedded[F interface{ takesAny }](f F) { f(throughEmbedded{value: 1}) }
+
+func ApplyEmbedded() { applyEmbedded(func(any) {}) }
+
+type throughNested struct{ value int }
+
+func applyNested[F interface{ takesAnyAgain }](f F) { f(throughNested{value: 1}) }
+
+func ApplyNested() { applyNested(func(any) {}) }
+
+type takesAnyOrFlag interface{ ~func(any) | ~func(any, bool) }
+
+type throughIntersected struct{ value int }
+
+func applyIntersected[F interface {
+	takesAnyOrFlag
+	~func(any)
+}](f F) {
+	f(throughIntersected{value: 1})
+}
+
+func ApplyIntersected() { applyIntersected(func(any) {}) }
+
+type takesAnyOrInt interface{ ~func(any) | ~func(int) }
+
+type throughUnions struct{ value int }
+
+func applyUnions[F interface {
+	takesAnyOrFlag
+	takesAnyOrInt
+}](f F) {
+	f(throughUnions{value: 1})
+}
+
+func ApplyUnions() { applyUnions(func(any) {}) }
+
 func Boxed() bool {
 	ch := make(chan boxed, 1)
 	ch <- boxed{value: 1}

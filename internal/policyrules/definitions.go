@@ -6,6 +6,7 @@ import (
 	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/deniedmodule"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/forbiddentype"
+	"github.com/faustbrian/glippy/internal/policy/analyzers/idempotentconsumer"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/backenderror"
 	"github.com/faustbrian/glippy/internal/policy/upstream/analyzers/blockingcontext"
@@ -67,8 +68,9 @@ var definitions = []definition{
 			"backend-error-passthroughs",
 		},
 		owner: "platform-architecture",
-		overlaps: "golangci-lint errorlint remains authoritative for errors.Is, errors.As, and " +
-			"wrapping syntax; this rule owns configured backend provenance at exported boundaries.",
+		overlaps: "sentinel-error-comparison and error-type-assertion own errors.Is and errors.As " +
+			"use, and golangci-lint errorlint remains authoritative for wrapping syntax; this rule " +
+			"owns configured backend provenance at exported boundaries.",
 		documentation: "An error from a result listed in backend-error-sources must not be returned " +
 			"unclassified from an exported function, or an exported method of an exported type, in " +
 			"the packages or /... trees of backend-error-boundaries. SSA follows the result through " +
@@ -278,7 +280,8 @@ var definitions = []definition{
 			"subdirectory of the package, with or without Go files of its own. For a matching " +
 			"directory that holds no Go file the go command would build, one package reports " +
 			"instead: the one reached by descending into the first subdirectory, in name order, " +
-			"until a directory holds such a file. A closed layout " +
+			"that leads to such a file, until a directory holds one; empty and test-only " +
+			"subdirectories are passed over. A closed layout " +
 			"also reports every Go file that matches neither required-files nor optional-files, " +
 			"and every package below a matching package whose next path segment matches no " +
 			"required-subpackages or subpackages pattern, even through directories without Go " +
@@ -294,22 +297,25 @@ var definitions = []definition{
 			Correct: "// example.com/app/users holds users.go only",
 		},
 		limitations: []string{
-			"A matching directory without Go files is checked only when descending through first " +
-				"subdirectories reaches a package. The descent reaches none when it ends in a " +
-				"directory with no Go file and no subdirectory, such as an empty or test-only " +
-				"directory, or in a directory whose only Go files the build excludes or that is " +
-				"another module's root.",
+			"A matching directory without Go files is checked through the first subdirectory that " +
+				"holds, at any depth, a Go file the go command would build. Build constraints and nested " +
+				"module roots are not considered, so the descent can still end in a directory " +
+				"whose only Go files the build excludes or that is another module's root, and " +
+				"then nothing is checked. A vendor directory counts like any other, though " +
+				"module-mode ./... excludes it, so the descent can end in a vendored package that " +
+				"is not analyzed.",
 			"For a matching directory without Go files, only ancestors inside the analyzed " +
 				"package's module are checked, and the finding moves to another file when an " +
-				"earlier subdirectory appears, so a baseline entry for it goes stale.",
+				"earlier subdirectory gains or loses a Go file the go command would build, at any " +
+				"depth, so a baseline entry for it goes stale.",
 			"In an editor, an unsaved new Go file in a matching directory without Go files on disk " +
-				"reports the directory twice, from itself and from the descent, until it is saved. " +
-				"In GOPATH mode the editor does not rerun a package when its ancestors change.",
+				"reports the directory twice, from itself and from the descent, until it is saved.",
 			"Directories whose names begin with a dot or an underscore, and testdata directories, " +
 				"never satisfy required-subpackages, because the go command ignores them; an empty " +
 				"directory does.",
-			"In an editor, creating or removing a directory that holds no Go file is noticed at " +
-				"the next analysis, such as the next edit.",
+			"In an editor, creating or removing a directory that holds no Go file, or a Go file " +
+				"below an earlier sibling of the reporting package, is noticed at the next analysis, " +
+				"such as the next edit.",
 			"Only Go files the analysis compiles are checked: test files, files excluded by build " +
 				"constraints, non-Go files, and, with cgo enabled, files that import C are neither " +
 				"required nor reported.",
@@ -674,9 +680,11 @@ var definitions = []definition{
 		},
 		policyKeys: []string{"transactions"},
 		owner: "platform-runtime",
-		overlaps: "golangci-lint sqlclosecheck remains authoritative for rows, statements, named " +
-			"statements, and pgx query results. Glippy's sql-transaction-not-completed proves " +
-			"database/sql completion on every path; this rule owns the configured immediate-defer " +
+		overlaps: "golangci-lint sqlclosecheck remains authoritative for database/sql rows, " +
+			"statements, and named statements; Glippy's pgx-rows-not-closed covers pgx query " +
+			"results. Glippy's sql-transaction-not-completed proves " +
+			"pgx and database/sql completion on every path; this rule owns the configured " +
+			"immediate-defer " +
 			"contract, so enabling both can report one missing rollback twice.",
 		documentation: "After a call to a constructor listed in transactions, the zero-based result " +
 			"must have its rollback-method deferred immediately, either right after the call or after " +
@@ -877,6 +885,49 @@ var definitions = []definition{
 			"Only direct conversions keep the evidence; concatenation, formatting, and other " +
 				"expressions drop it.",
 			"Values held in interfaces, struct fields, and channels are not tracked.",
+		},
+	},
+	{
+		rule: idempotentconsumer.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return idempotentconsumer.New(configured.IdempotentConsumerPackages)
+		},
+		policyKeys: []string{"idempotent-consumer-packages"},
+		owner: "platform-runtime",
+		overlaps: "resilience/idempotent-mutation owns HTTP and JSON-RPC registrations; this " +
+			"rule owns queue consumer handlers.",
+		documentation: "Inactive until idempotent-consumer-packages lists governed packages or /... " +
+			"trees. There every argument passed to a parameter of a queue consumer handler type is " +
+			"a registration: a go-queue run function (a func(context.Context, core.TaskMessage) " +
+			"error, such as a WithRunFunc argument), a go-rabbitmq-queues DeliveryHandler, or a " +
+			"go-kafka Handler, HandlerFunc, BatchHandler or BatchHandlerFunc. Queues deliver at " +
+			"least once, so every registered handler is presumed to have effects. A registration " +
+			"passes when its handler expression refers to a go-idempotency entry point, " +
+			"recognized as in resilience/idempotent-mutation, directly or one hop into a " +
+			"same-package function or method. A parameter forwarded to such a parameter, nil, and " +
+			"the arguments of a function that returns a consumer handler, such as a telemetry " +
+			"wrapper, are not registrations; the call that passes the handler or the wrapped " +
+			"result on is. Mark a naturally " +
+			"idempotent consumer, or one that deduplicates without go-idempotency, with " +
+			"//analysis:idempotent and a reason on its own line directly above the registering " +
+			"call; a marker without a reason is reported.",
+		example: rules.Example{
+			Title: "Run the consumer through go-idempotency",
+			Incorrect: "valkeystream.WithRunFunc(worker.dispatch)",
+			Correct: "// dispatch calls processor.Handle\n" +
+				"valkeystream.WithRunFunc(worker.dispatch)",
+		},
+		limitations: []string{
+			"Handlers are recognized only by the parameter type they are passed to. A handler " +
+				"set as a struct field, such as go-kafka kafkaservice.ConsumerOptions.Handler or " +
+				"go-queue queueservice.HandlerOptions.Handler, is not a registration and is not " +
+				"checked.",
+			"A handler held in a local variable is judged by the value of its only assignment in " +
+				"the package, as in h, err := wrap(w.handle); a variable assigned more than once, " +
+				"a package-level variable, or a field is judged by the name alone.",
+			"Deduplication behind an application interface, in another package, more than one hop " +
+				"away, or without go-idempotency is not recognized and needs the marker.",
+			"Calls with a spread variadic argument are not inspected.",
 		},
 	},
 	{
