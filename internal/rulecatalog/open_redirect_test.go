@@ -159,6 +159,39 @@ func emptyFold(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, next, http.StatusFound)
 }
 
+func exactHost(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	target, err := url.Parse(next)
+	if err != nil || !strings.EqualFold(target.Hostname(), "example.com") {
+		return
+	}
+	http.Redirect(w, r, next, http.StatusFound)
+}
+
+func emptyOrExact(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	target, err := url.Parse(next)
+	if err != nil || target.Host != "" && target.Host != "example.com" {
+		return
+	}
+	http.Redirect(w, r, target.RequestURI(), http.StatusFound)
+	http.Redirect(w, r, target.String(), http.StatusFound)
+	http.Redirect(w, r, next, http.StatusFound)
+}
+
+func urlHost(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "https://"+r.URL.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
+	http.Redirect(w, r, "https://"+r.URL.Host+"/", http.StatusMovedPermanently)
+}
+
+func prefixNoSlash(w http.ResponseWriter, r *http.Request) {
+	next := r.FormValue("next")
+	if !strings.HasPrefix(next, "https://example.com") {
+		next = "/"
+	}
+	http.Redirect(w, r, next, http.StatusFound)
+}
+
 var allowed = map[string]bool{"example.com": true}
 `
 	result := runSecurityRule(t, "open-redirect", map[string]string{"sample.go": input})
@@ -184,6 +217,13 @@ var allowed = map[string]bool{"example.com": true}
 		"next",
 		"next",
 		"next",
+		"next",
+		"next",
+		"target.RequestURI()",
+		"target.String()",
+		"next",
+		"\"https://\"+r.URL.Host+r.URL.RequestURI()",
+		"\"https://\"+r.URL.Host+\"/\"",
 		"next",
 	}
 	if len(result.Files[0].Diagnostics) != len(want) {
@@ -306,15 +346,6 @@ func sameOrigin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, next, http.StatusFound)
 }
 
-func exactHost(w http.ResponseWriter, r *http.Request) {
-	next := r.FormValue("next")
-	target, err := url.Parse(next)
-	if err != nil || !strings.EqualFold(target.Hostname(), "example.com") {
-		return
-	}
-	http.Redirect(w, r, next, http.StatusFound)
-}
-
 func upgradedPaths(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "https://"+r.Host+"/login?next="+r.FormValue("next"), http.StatusFound)
 	http.Redirect(w, r, "https://"+r.Host+r.URL.EscapedPath(), http.StatusFound)
@@ -325,7 +356,6 @@ func upgradedPaths(w http.ResponseWriter, r *http.Request) {
 
 func upgrade(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
-	http.Redirect(w, r, "https://"+r.URL.Host+"/", http.StatusMovedPermanently)
 	target := "http://" + r.Host + r.URL.Path
 	http.Redirect(w, r, target, http.StatusMovedPermanently)
 }
