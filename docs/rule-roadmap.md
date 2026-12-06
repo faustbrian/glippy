@@ -598,6 +598,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
+| DEVELOP-6611 | `uncancellable-loop` | suspicious | admitted, see [record](research/uncancellable-loop-rule-admission-2026-12-05.md) |
+| DEVELOP-6611 | `uncancellable-send` | none | rejected, see [record](research/uncancellable-send-rule-rejection-2026-12-05.md) |
 | DEVELOP-6621 | `panicking-sync-once` | restriction | admitted, see [record](research/panicking-sync-once-rule-admission-2026-12-05.md) |
 | DEVELOP-6621 | `once-cached-error` | restriction | admitted, see [record](research/once-cached-error-rule-admission-2026-12-05.md) |
 | DEVELOP-6621 | `once-cached-context-error` | suspicious | admitted, see [record](research/once-cached-context-error-rule-admission-2026-12-05.md) |

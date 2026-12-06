@@ -393,6 +393,8 @@ rule too-many-results: warn (profile strict)
 rule type-switch-reassertion: warn (profile strict)
 rule typed-nil-error-return: warn (profile strict)
 rule unbuffered-signal-channel: warn (profile strict)
+rule uncancellable-loop: warn (profile strict)
+  option include-tests=false
 rule uncatchable-signal: warn (profile strict)
 rule unchecked-csv-writer-error: warn (profile strict)
 rule unchecked-rows-error: warn (profile strict)
@@ -414,8 +416,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/203
-type errors: enabled rules eligible=5/203
+generated files: readable; writes refused; enabled rules eligible=0/204
+type errors: enabled rules eligible=5/204
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -656,6 +658,8 @@ rule too-many-results: warn (profile pedantic)
 rule type-switch-reassertion: warn (profile pedantic)
 rule typed-nil-error-return: warn (profile pedantic)
 rule unbuffered-signal-channel: warn (profile pedantic)
+rule uncancellable-loop: warn (profile pedantic)
+  option include-tests=false
 rule uncatchable-signal: warn (profile pedantic)
 rule unchecked-csv-writer-error: warn (profile pedantic)
 rule unchecked-rows-error: warn (profile pedantic)
@@ -680,8 +684,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/231
-type errors: enabled rules eligible=5/231
+generated files: readable; writes refused; enabled rules eligible=0/232
+type errors: enabled rules eligible=5/232
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
