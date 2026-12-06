@@ -84,7 +84,7 @@ reported, although its toolchain drains on `Close`.
 
 ## Frequency And Dogfood
 
-A read-only run on 2026-12-06 over every module in the monorepo and golib
+A read-only run on 2026-12-06 over every module in the private application monorepo and golib
 at any depth, 268 modules including Glippy, reported 6 sites, all in the
 25 modules that still declare go 1.26; the other 243 declare 1.27 or
 later and are skipped. None is a defect:
