@@ -13322,19 +13322,25 @@ None.
 
 - A retry loop is a for statement without a range clause that assigns a call's error result to a
   local, and either leaves the loop through return or break when that error is nil, or continues the
-  loop when it is not nil and ends in return or break. Loops that keep working after a success, such
-  as workers and consumers, are not retry loops. Retries through helpers, recursion or goroutines
-  are not followed.
-- A wait is a call to time.Sleep, time.After, time.NewTimer, time.Timer.Reset, or any function or
-  method whose name contains sleep, wait, backoff, delay or pause. A wait whose time.Duration
-  argument is computed by a call, read from a field or a parameter, or indexed from a schedule, and
-  a wait with no time.Duration argument, such as a backoff helper's Wait(ctx), are treated as proper
-  backoff.
+  loop when it is not nil and ends in return or break; a for attempt := range limit loop is not
+  checked. Loops that keep working after a success, such as workers and consumers, are not retry
+  loops. A loop whose call reads a local that changes between iterations, such as the loop counter
+  or a parent directory, searches rather than retries and is not checked; a request built in the
+  body from unchanged values is still a retry, but one stored in a local declared outside the loop
+  counts as changing. One loop can be reported by several retry rules, since each checks a different
+  property. Retries through helpers, recursion or goroutines are not followed.
+- A wait is a call to time.Sleep, time.After, time.Tick, time.NewTimer, time.Timer.Reset, or any
+  function or method whose name contains sleep, wait, backoff, delay or pause. A wait whose
+  time.Duration argument is computed by a call, read from a field or a parameter, or indexed from a
+  schedule, and a wait with no time.Duration argument, such as a backoff helper's Wait(ctx), are
+  treated as proper backoff, as is a receive from a channel other than a timer, ticker or call. A
+  receive from a time.Ticker is a constant wait. Nothing in a select with a default clause waits.
 - A duration is constant when it is a constant expression or a local variable assigned only
   constants. It grows when it multiplies or shifts, or passes to math.Pow, a local variable assigned
   more than once, such as an attempt counter or a delay that the loop doubles, directly or through
-  other locals. Growth counts as jittered when the function calls anything in math/rand,
-  math/rand/v2 or crypto/rand, or any function whose name contains rand or jitter.
+  other locals. A duration that calls anything but a conversion or math.Pow, directly or through
+  locals, is treated as proper backoff. Growth counts as jittered when the function calls anything
+  in math/rand, math/rand/v2 or crypto/rand, or any function whose name contains rand or jitter.
 - Immediate retries of optimistic-concurrency conflicts, such as a serialization failure in a
   database transaction, and fixed waits for a server's rate-limit window are often deliberate; they
   are why this is a restriction rule.
@@ -16252,16 +16258,23 @@ None.
 
 - A retry loop is a for statement without a range clause that assigns a call's error result to a
   local, and either leaves the loop through return or break when that error is nil, or continues the
-  loop when it is not nil and ends in return or break. Loops that keep working after a success, such
-  as workers and consumers, are not retry loops. Retries through helpers, recursion or goroutines
-  are not followed.
-- Any return, break, panic, os.Exit or log.Fatal on the failure path counts as a bound when it is
-  unconditional or guarded by a condition that reads a local variable other than the error,
-  including a variable derived from the error, or by a select case; so a loop bounded only by an
-  error classification, such as if !retryable(err) { return err }, is reported, while one that reads
-  a status code taken from the error is not.
-- A loop condition that reads any local variable other than the error bounds the loop, even when
-  nothing changes that variable.
+  loop when it is not nil and ends in return or break; a for attempt := range limit loop is not
+  checked. Loops that keep working after a success, such as workers and consumers, are not retry
+  loops. A loop whose call reads a local that changes between iterations, such as the loop counter
+  or a parent directory, searches rather than retries and is not checked; a request built in the
+  body from unchanged values is still a retry, but one stored in a local declared outside the loop
+  counts as changing. One loop can be reported by several retry rules, since each checks a different
+  property. Retries through helpers, recursion or goroutines are not followed.
+- Any return, goto or break out of the loop, continue of an outer loop, panic, os.Exit,
+  runtime.Goexit, log.Fatal or test stop on the failure path counts as a bound when it is
+  unconditional, inside a select case, or guarded by a condition that reads something other than the
+  error: a local variable, including one derived from the error such as a status code, a package
+  variable that is not an error, or context.Canceled or context.DeadlineExceeded. A condition on the
+  error variable counts too once another call, such as ctx.Err() or a sleep helper, has stored its
+  error there. A loop bounded only by an error classification, such as if !retryable(err) { return
+  err }, or by an if that continues on such a classification, is reported.
+- A loop condition, an err == nil || ... success test or an err != nil && ... retry test that reads
+  anything that counts as a bound bounds the loop, even when nothing changes it.
 - Startup loops that wait for a dependency forever are reported; they are why this is a restriction
   rule.
 - Test files, generated files and packages with type errors are excluded.

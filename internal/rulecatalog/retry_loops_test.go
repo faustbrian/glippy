@@ -127,6 +127,12 @@ var _ = []any{
 	testing.Short,
 }
 
+var stopping bool
+
+var deadline time.Time
+
+func retryAfter(int) int { return 1 }
+
 type codeError struct{ code int }
 
 func (codeError) Error() string { return "code" }
@@ -162,7 +168,7 @@ func classified() error {
 		if err == nil && value > 0 {
 			return nil
 		}
-		if !retryable(err) || errors.Is(err, errPermanent) {
+		if !retryable(err) || errors.Is(err, errPermanent) || err.(codeError).code == 1 {
 			return err
 		}
 	}
@@ -281,6 +287,19 @@ func disjunct() error {
 		}
 	}
 }
+
+func nestedClassified() error {
+	for {
+		err := call()
+		if err != nil {
+			if retryable(err) {
+				continue
+			}
+			return err
+		}
+		return nil
+	}
+}
 `
 	result := runRetryLoopRule(t, "unbounded-retry", input)
 	assertRuleRanges(
@@ -298,6 +317,7 @@ func disjunct() error {
 			"fetch()",
 			"call()",
 			"call(ctx, request)",
+			"call()",
 			"call()",
 		},
 	)
@@ -523,6 +543,107 @@ func goexit(stop bool) {
 	}
 }
 
+func againAttempt() (int, error) {
+	for attempt := 0; ; attempt++ {
+		value, err := fetch()
+		if err != nil && attempt < 5 {
+			time.Sleep(time.Second)
+			continue
+		}
+		return value, err
+	}
+}
+
+func againContext(ctx context.Context) (int, error) {
+	for {
+		value, err := fetch(ctx)
+		if err != nil && ctx.Err() == nil {
+			continue
+		}
+		return value, err
+	}
+}
+
+func reusedError(ctx context.Context) error {
+	var err error
+	for {
+		if err = call(); err == nil {
+			return nil
+		}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+	}
+}
+
+func reusedSleep(ctx context.Context) error {
+	for {
+		err := call()
+		if err == nil {
+			return nil
+		}
+		err = sleep(ctx, time.Second)
+		if err != nil {
+			return err
+		}
+	}
+}
+
+func sentinels() error {
+	for {
+		err := call()
+		if err == nil {
+			return nil
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+	}
+}
+
+func stopFlag() {
+	for !stopping {
+		if err := call(); err == nil {
+			return
+		}
+	}
+}
+
+func pastDeadline() error {
+	for {
+		err := call()
+		if err == nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return err
+		}
+	}
+}
+
+func gotoOut() {
+	for {
+		if err := call(); err == nil {
+			return
+		}
+		goto done
+	}
+done:
+}
+
+func continueOuter(items []int) {
+outer:
+	for range items {
+		for {
+			err := call()
+			if err == nil {
+				break
+			}
+			continue outer
+		}
+	}
+}
+
 func exits(limit int) {
 	for {
 		if err := call(); err == nil {
@@ -607,6 +728,31 @@ func ticked(ticker *time.Ticker) error {
 	return nil
 }
 
+func ticks() error {
+	for attempt := 0; attempt < 3; attempt++ {
+		if err := call(); err == nil {
+			return nil
+		}
+		<-time.Tick(time.Second)
+	}
+	return nil
+}
+
+func nonBlocking(ready chan struct{}) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		if err := call(); err == nil {
+			return nil
+		}
+		select {
+		case <-ready:
+		case <-time.After(time.Second):
+		default:
+			_ = attempt
+		}
+	}
+	return nil
+}
+
 func constant(ctx context.Context) error {
 	const pause = 2 * time.Second
 	delay := time.Second
@@ -669,12 +815,24 @@ func powered() error {
 		result,
 		"retry-without-backoff",
 		"retry-without-backoff",
-		[]string{"call()", "call()", "call()", "call()", "call()", "call()", "call()"},
+		[]string{
+			"call()",
+			"call()",
+			"call()",
+			"call()",
+			"call()",
+			"call()",
+			"call()",
+			"call()",
+			"call()",
+		},
 	)
 	want := []string{
 		"call is retried immediately, without waiting between attempts",
 		"call is retried immediately, without waiting between attempts",
 		"call is retried after a constant delay",
+		"call is retried after a constant delay",
+		"call is retried immediately, without waiting between attempts",
 		"call is retried after a constant delay",
 		"call is retried after a growing delay without jitter",
 		"call is retried after a growing delay without jitter",
@@ -778,6 +936,16 @@ func incremented() error {
 		}
 		time.Sleep(delay)
 		delay++
+	}
+	return nil
+}
+
+func computedDelay() error {
+	for attempt := 0; attempt < 5; attempt++ {
+		if err := call(); err == nil {
+			return nil
+		}
+		time.Sleep(time.Duration(retryAfter(attempt)) * time.Millisecond)
 	}
 	return nil
 }

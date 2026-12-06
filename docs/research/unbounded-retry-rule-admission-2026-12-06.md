@@ -31,13 +31,17 @@ The call is the latest assignment of that error before the `if`, or the
 `if`'s own init. The failure path is the code that runs on an iteration whose
 attempt failed: the loop body without the success branch.
 
-The rule `unbounded-retry` reports the call when the loop condition is
-missing or reads only the error, and the failure path has no bound. A bound
-is a `return`, a `break` of the loop, `panic`, `os.Exit`, `runtime.Goexit`, a
-`log` Fatal or Panic function, or a `testing` method that stops the test,
-that is unconditional on the failure path, inside a `select` case, or guarded
-by a condition that reads a function-local variable other than the error. In
-`err == nil || attempt == limit` the other disjuncts bound the loop too.
+The rule `unbounded-retry` reports the call when the loop has no bound. A
+condition bounds the loop when it reads something other than the error: a
+function-local variable, a package variable that is not an error, or
+`context.Canceled` or `context.DeadlineExceeded`. The loop is bounded when
+its loop condition, the other operands of an `err == nil || ...` success
+test, or the other conjuncts of an `err != nil && ...` retry test bound it,
+or when the failure path has an exit that is unconditional, inside a
+`select` case, or under a bounding condition. An exit is a `return`, a
+`break` or `goto` out of the loop, a `continue` of an outer loop, `panic`,
+`os.Exit`, `runtime.Goexit`, a `log` Fatal or Panic function, or a `testing`
+method that stops the test.
 
 ## Decisions
 
@@ -49,16 +53,31 @@ by a condition that reads a function-local variable other than the error. In
   than retries, and is not checked. A value changes between iterations when
   it is declared outside the loop body and assigned in the body or the post
   statement, or declared in the body from a value that changes. A request
-  rebuilt each iteration from the same inputs is still a retry.
+  rebuilt in the body each iteration from unchanged values is still a
+  retry; one stored in a local declared outside the loop counts as
+  changing.
+- A `for attempt := range limit` loop is not checked; it is bounded by its
+  range anyway.
+- One loop can be reported by this rule and by `retry-without-backoff`;
+  they check different properties.
 - A condition that reads only the error, such as `if !retryable(err)` or
   `errors.Is(err, errPermanent)`, is not a bound: an error that stays
-  retryable keeps the loop going. A package-level variable such as a
+  retryable keeps the loop going. An error-typed package variable such as a
   sentinel does not count, and neither does a variable whose address the
   condition takes, such as the target of `errors.As`. A variable derived
   from the error, such as a status code, counts as a bound; that is a
   documented false negative.
-- Any loop condition that reads another local bounds the loop, even when
-  nothing changes that local.
+- The context sentinels are the exception: `errors.Is(err,
+  context.Canceled)` is a cancellation check.
+- Once another call stores its error in the same variable, as in
+  `if err = ctx.Err(); err != nil` or `err = sleep(ctx, d)`, conditions on
+  that variable are bounds.
+- An `if` that continues the loop on an error-only condition guards what
+  follows it, so `if retryable(err) { continue }; return err` is reported
+  like `if !retryable(err) { return err }`.
+- Package-level stop flags and deadlines, such as `for !stopping` or
+  `time.Now().After(deadline)`, are bounds.
+- Any bounding condition counts even when nothing changes what it reads.
 - A context check is a bound like any other: `ctx.Err()`, a `select` on
   `ctx.Done()`, or a sleep helper that takes the context and whose error ends
   the loop.
@@ -89,7 +108,8 @@ nil`; a labeled loop whose failure path breaks only an inner `range`, a
 that returns, a three-clause inner loop that breaks itself, a labeled inner
 loop that breaks itself, and an `errors.As` target; a labeled loop that
 continues itself from an inner loop; a request rebuilt from the same inputs
-each iteration; and `err == nil || !retryable(err)`.
+each iteration; `err == nil || !retryable(err)`; and
+`if retryable(err) { continue }; return err`.
 
 Near misses: a three-clause attempt loop; a counter checked on the failure
 path; a `select` on `ctx.Done()`; a sleep helper whose error returns; a
@@ -100,7 +120,12 @@ success; a loop that tests only `ctx.Err()`; a bounded loop in a function
 literal; a `var err error` tested without a call; a parent-directory walk; a
 call that reads a value derived from the loop counter; `err == nil ||
 attempt == limit`; a `select` whose `ctx.Done()` case calls `t.Fatalf`; a
-guarded `runtime.Goexit`; and an unbounded loop in a `_test.go` file.
+guarded `runtime.Goexit`; `err != nil && attempt < 5` and
+`err != nil && ctx.Err() == nil` retry tests; the error variable reused for
+`ctx.Err()` and for a sleep helper; `context.Canceled` and
+`context.DeadlineExceeded` checks; a package stop flag and deadline; a
+`goto` out of the loop; a `continue` of an outer loop; and an unbounded loop
+in a `_test.go` file.
 
 ## Fix
 

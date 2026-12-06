@@ -22,8 +22,8 @@ The rule `retry-without-backoff` uses the retry loop and failure path that
 - waits only constant durations; or
 - waits a growing duration in a function that never draws a random number.
 
-A wait is a call to `time.Sleep`, `time.After`, `time.NewTimer` or
-`time.Timer.Reset`, a call to any function or method whose name contains
+A wait is a call to `time.Sleep`, `time.After`, `time.Tick`, `time.NewTimer`
+or `time.Timer.Reset`, a call to any function or method whose name contains
 sleep, wait, backoff, delay or pause, or a receive from a `time.Ticker`,
 which ticks at a fixed period. The wait's duration is its first
 `time.Duration` argument.
@@ -49,6 +49,13 @@ which ticks at a fixed period. The wait's duration is its first
   that set the timer; a receive from a call such as `time.After` or
   `ctx.Done()` is judged by the call.
 - `sync` calls such as `WaitGroup.Wait` are not waits between attempts.
+- A duration that calls anything other than a conversion or `math.Pow`,
+  such as a `Retry-After` parser, directly or through locals, is treated as
+  proper backoff.
+- Nothing in a `select` with a `default` clause waits.
+- A `for attempt := range limit` loop is not checked.
+- One loop can be reported by this rule and by `unbounded-retry`; they check
+  different properties.
 - A wait inside a function literal, such as a goroutine, is not on the
   failure path.
 - When one wait on the failure path is proper backoff, the loop is not
@@ -73,7 +80,8 @@ which ticks at a fixed period. The wait's duration is its first
 
 Positives: an attempt loop that never waits; an attempt loop whose only wait
 is a sleep inside a goroutine, with a `WaitGroup.Wait`, `time.Now` and an
-indexed call on the failure path; a receive from a `time.Ticker`; a
+indexed call on the failure path; a receive from a `time.Ticker`; a receive from `time.Tick`; a `select` with a `default`
+clause; a
 `time.Sleep` of a local assigned a constant and a `select` on `ctx.Done()`
 and `time.After` of a named constant; a sleep helper whose delay doubles each
 attempt; `time.Duration(1<<attempt) * time.Millisecond`; and
@@ -83,7 +91,8 @@ Near misses: doubling with `rand.N` jitter; a delay passed through a
 `jitter` function; a backoff helper's `Wait(ctx)`; a delay indexed from a
 schedule; a delay computed by `Next()`; a parameter delay scaled by a
 parameter; a constant sleep next to a parameter sleep; a delay incremented
-by one; a receive from a signal channel; and a worker loop.
+by one; a delay computed by a `retryAfter` call; a receive from a signal
+channel; and a worker loop.
 
 ## Fix
 
