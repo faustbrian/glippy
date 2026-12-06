@@ -20,7 +20,10 @@ var ruleIndexGroups = []struct {
 }{
 	{preset: rules.PresetCorrectness, description: "Code that is almost certainly wrong."},
 	{preset: rules.PresetSuspicious, description: "Code that is probably wrong."},
-	{preset: rules.PresetPerformance, description: "Code with a cheaper equivalent."},
+	{
+		preset: rules.PresetPerformance,
+		description: "Code that wastes time or resources, often with a cheaper equivalent.",
+	},
 	{preset: rules.PresetComplexity, description: "Functions that are hard to read or change."},
 	{preset: rules.PresetStyle, description: "Idiomatic Go style."},
 	{preset: rules.PresetPedantic, description: "Stricter simplifications and conventions."},

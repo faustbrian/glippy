@@ -57,13 +57,24 @@ func (sqlValueInterpolationRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 	if query == nil {
 		return nil, nil
 	}
-	builder := sqlFragmentBuilder{
-		info: info,
-		body: enclosingFunctionBody(ctx.Syntax(), call),
-		call: call,
+	body := enclosingFunctionBody(ctx.Syntax(), call)
+	var holes []ast.Expr
+	if body == nil {
+		holes = sqlFragmentBuilder{
+			info: info,
+			call: call,
+		}.reportedHoles(query, map[ast.Expr]bool{})
+	} else {
+		byCall := ctx.memoized(
+			fmt.Sprintf("sql-value-interpolation:%d", body.Pos()),
+			func() any {
+				return sqlReportedHolesByCall(info, body)
+			},
+		).(map[*ast.CallExpr][]ast.Expr)
+		holes = byCall[call]
 	}
 	findings := make([]Finding, 0)
-	for _, hole := range builder.reportedHoles(query) {
+	for _, hole := range holes {
 		range_, err := ctx.Range(hole)
 		if err != nil {
 			return nil, err
@@ -524,12 +535,37 @@ func sqlCalleeIdentifier(expression ast.Expr) *ast.Ident {
 	return identifier
 }
 
+// sqlReportedHolesByCall walks the query calls of one function body in
+// source order and returns, per call, the operands it reports. An operand
+// built into a variable that several queries use is reported by the first
+// query that reports it; one pass keeps the cost linear in the calls.
+func sqlReportedHolesByCall(info *types.Info, body *ast.BlockStmt) map[*ast.CallExpr][]ast.Expr {
+	byCall := map[*ast.CallExpr][]ast.Expr{}
+	reported := map[ast.Expr]bool{}
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			query := sqlQueryArgument(info, call)
+			if query == nil {
+				return true
+			}
+			builder := sqlFragmentBuilder{info: info, body: body, call: call}
+			byCall[call] = builder.reportedHoles(query, reported)
+			return true
+		},
+	)
+	return byCall
+}
+
 // reportedHoles returns the operands of query this call reports: each
-// unsafe operand in a value position, once, unless an earlier query call in
-// the same function already reports it.
-func (b sqlFragmentBuilder) reportedHoles(query ast.Expr) []ast.Expr {
+// unsafe operand in a value position, once, unless it is already in
+// reported, which it then joins.
+func (b sqlFragmentBuilder) reportedHoles(query ast.Expr, reported map[ast.Expr]bool) []ast.Expr {
 	holes := make([]ast.Expr, 0)
-	seen := map[ast.Expr]bool{}
 	var text strings.Builder
 	for _, fragment := range b.fragments(query, 0, nil) {
 		if fragment.hole == nil {
@@ -538,43 +574,11 @@ func (b sqlFragmentBuilder) reportedHoles(query ast.Expr) []ast.Expr {
 		}
 		unsafe := !b.safeHole(fragment) && sqlValuePosition(text.String())
 		text.WriteString("x")
-		if !unsafe || seen[fragment.hole] || b.reportedEarlier(fragment.hole) {
+		if !unsafe || reported[fragment.hole] {
 			continue
 		}
-		seen[fragment.hole] = true
+		reported[fragment.hole] = true
 		holes = append(holes, fragment.hole)
 	}
 	return holes
-}
-
-// reportedEarlier reports whether a hole outside the current call, built
-// into a variable, is reported by an earlier query call in the same
-// function. An earlier call that reaches the hole where it is not a value
-// does not count.
-func (b sqlFragmentBuilder) reportedEarlier(hole ast.Expr) bool {
-	if b.body == nil || hole.Pos() >= b.call.Pos() && hole.End() <= b.call.End() {
-		return false
-	}
-	found := false
-	ast.Inspect(
-		b.body,
-		func(node ast.Node) bool {
-			call, ok := node.(*ast.CallExpr)
-			if found || !ok || call.Pos() >= b.call.Pos() {
-				return !found && (node == nil || node.Pos() < b.call.Pos())
-			}
-			query := sqlQueryArgument(b.info, call)
-			if query == nil {
-				return true
-			}
-			earlier := sqlFragmentBuilder{info: b.info, body: b.body, call: call}
-			for _, reported := range earlier.reportedHoles(query) {
-				if reported == hole {
-					found = true
-				}
-			}
-			return !found
-		},
-	)
-	return found
 }

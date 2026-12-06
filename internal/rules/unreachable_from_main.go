@@ -296,34 +296,7 @@ func analyzeMainReachability(
 		}
 		byTypes[view.Package()] = view
 	}
-	program := ssa.NewProgram(fileSet, ssa.InstantiateGenerics)
-	created := make(map[*types.Package]*ssa.Package)
-	var create func(*types.Package)
-	create = func(package_ *types.Package) {
-		if _, found := created[package_]; found {
-			return
-		}
-		created[package_] = nil
-		for _, imported := range package_.Imports() {
-			create(imported)
-		}
-		view, found := byTypes[package_]
-		files := viewSyntax(view)
-		if found && len(files) != 0 {
-			created[package_] = program.CreatePackage(
-				package_,
-				files,
-				view.Info(),
-				true,
-			)
-			return
-		}
-		created[package_] = program.CreatePackage(package_, nil, nil, true)
-	}
-	for _, view := range selected {
-		create(view.Package())
-	}
-	program.Build()
+	program, created := buildProgramSSA(fileSet, selected, byTypes)
 
 	rootSet := make(map[string]bool, len(extraRoots))
 	for _, root := range extraRoots {
@@ -441,6 +414,45 @@ func analyzeMainReachability(
 		used: usedDeclarations(selected, fileSet, reachable, result.Reachable, mainModules),
 		unmatchedRoots: unmatchedRoots,
 	}, nil
+}
+
+// buildProgramSSA builds SSA for the selected packages and every package
+// they import, from syntax where a view has it and from export data
+// otherwise.
+func buildProgramSSA(
+	fileSet *token.FileSet,
+	selected []PackageDependency,
+	byTypes map[*types.Package]PackageDependency,
+) (*ssa.Program, map[*types.Package]*ssa.Package) {
+	program := ssa.NewProgram(fileSet, ssa.InstantiateGenerics)
+	created := make(map[*types.Package]*ssa.Package)
+	var create func(*types.Package)
+	create = func(package_ *types.Package) {
+		if _, found := created[package_]; found {
+			return
+		}
+		created[package_] = nil
+		for _, imported := range package_.Imports() {
+			create(imported)
+		}
+		view, found := byTypes[package_]
+		files := viewSyntax(view)
+		if found && len(files) != 0 {
+			created[package_] = program.CreatePackage(
+				package_,
+				files,
+				view.Info(),
+				true,
+			)
+			return
+		}
+		created[package_] = program.CreatePackage(package_, nil, nil, true)
+	}
+	for _, view := range selected {
+		create(view.Package())
+	}
+	program.Build()
+	return program, created
 }
 
 // concreteRoots returns RTA roots for an entry point and the source
