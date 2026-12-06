@@ -41,6 +41,8 @@ dangerous-remove-all	default=warn	presets=suspicious	tier=ssa	fixes=none
 database-call-without-context	default=warn	presets=suspicious	tier=types	fixes=suggestion
 database-call-without-context-variant	default=warn	presets=restriction	tier=types	fixes=none
 database-pool-cap-unset	default=warn	presets=restriction	tier=types	fixes=none
+database-pool-per-call	default=warn	presets=restriction	tier=control-flow	fixes=none
+database-pool-per-request	default=warn	presets=suspicious	tier=control-flow	fixes=none
 date-format-in-server-zone	default=warn	presets=restriction	tier=types	fixes=none
 debug-endpoint-exposed	default=warn	presets=suspicious	tier=types	fixes=none
 debug-endpoint-import	default=warn	presets=restriction	tier=types	fixes=none
@@ -66,6 +68,7 @@ duplicate-build-constraint	default=warn	presets=suspicious	tier=syntax	fixes=non
 duplicate-condition	default=warn	presets=correctness	tier=syntax	fixes=none
 duplicate-cutset-character	default=warn	presets=suspicious	tier=types	fixes=none
 duplicated-sentinel-error	default=warn	presets=pedantic	tier=types	fixes=none
+duration-times-duration	default=warn	presets=suspicious	tier=types	fixes=none
 duration-unit-suffix	default=warn	presets=style	tier=types	fixes=none
 dynamic-regexp	default=warn	presets=suspicious	tier=types	fixes=none
 elaborate-sleep	default=warn	presets=style	tier=types	fixes=safe
@@ -313,6 +316,7 @@ unchecked-split-index	default=warn	presets=nursery	tier=types	fixes=none
 unchecked-writer-error	default=warn	presets=correctness	tier=control-flow	fixes=none
 undocumented-must-call	default=warn	presets=restriction	tier=types	fixes=none
 unescaped-url-segment	default=warn	presets=restriction	tier=types	fixes=none
+unix-time-unit-mismatch	default=warn	presets=suspicious	tier=types	fixes=suggestion
 unlock-without-lock	default=warn	presets=correctness	tier=control-flow	fixes=none
 unnecessary-conversion	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unnecessary-format	default=warn	presets=pedantic	tier=types	fixes=suggestion

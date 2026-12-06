@@ -34,7 +34,7 @@ func poolUsageModule(t *testing.T, files map[string]string) string {
 			"func Connect(string, string) (*DB, error) { return nil, nil }\n" +
 			"func ConnectContext(context.Context, string, string) (*DB, error) { return nil, nil }\n" +
 			"func MustConnect(string, string) *DB { return nil }\n" +
-			"func NewDb(*sql.DB, string) *DB { return nil }\n",
+			"func NewDb(db *sql.DB, _ string) *DB { return &DB{db} }\n",
 	)
 	writeFixture(
 		t,
@@ -340,6 +340,12 @@ func sqlxUncapped(ctx context.Context, dsn string, raw *sql.DB) {
 	_ = wrapped
 }
 
+type wrapper struct{ raw *sql.DB }
+
+func (s *wrapper) sqlxWrapped() *sqlx.DB {
+	return sqlx.NewDb(s.raw, "pgx")
+}
+
 func sqlxCapped(dsn string) *sqlx.DB {
 	db := sqlx.MustConnect("pgx", dsn)
 	db.DB.SetMaxOpenConns(10)
@@ -496,7 +502,6 @@ func TestPool(t *testing.T) {
 			`sqlx.Open("pgx", dsn)`,
 			`sqlx.MustOpen("pgx", dsn)`,
 			`sqlx.ConnectContext(ctx, "pgx", dsn)`,
-			`sqlx.NewDb(raw, "pgx")`,
 			`poolv4.Connect(ctx, dsn)`,
 			`stdlibv4.OpenDB(config)`,
 			`sql.Open("pgx", dsn)`,
