@@ -45,6 +45,8 @@ the documented compatibility policy.
 - [contradictory-condition](#contradictory-condition)
 - [copied-lock](#copied-lock)
 - [dangerous-remove-all](#dangerous-remove-all)
+- [database-call-without-context](#database-call-without-context)
+- [database-call-without-context-variant](#database-call-without-context-variant)
 - [decompressed-request-body-without-limit](#decompressed-request-body-without-limit)
 - [decompression-without-limit](#decompression-without-limit)
 - [default-case-position](#default-case-position)
@@ -2374,6 +2376,166 @@ defer os.RemoveAll(directory)
 directory, err := os.MkdirTemp("", "project-*")
 if err != nil { return err }
 defer os.RemoveAll(directory)
+```
+
+## database-call-without-context
+
+detects database calls that drop a context that is in scope
+
+A database call that does not carry the caller's context keeps running after the request is canceled
+or its deadline passes, and holds its pooled connection the whole time; under load, abandoned
+queries drain the pool. pgx v5 takes a context on every call, so the rule reports a pgx call whose
+context argument is context.Background() or context.TODO() written directly while a context is in
+scope. The same applies to the Context methods of database/sql and sqlx. database/sql and sqlx also
+keep methods such as Query, Exec, QueryRow, Prepare, Begin, Ping, Get and Select that run with
+context.Background internally; the rule reports a call to one of these that has a Context variant
+while a context is in scope. A context is in scope when a context.Context variable or an
+*http.Request variable is declared before the call. Calls in a defer statement, and pgx Rollback and
+Close calls anywhere, are not reported: pgx closes a connection whose Rollback or Close is canceled,
+so cleanup deliberately uses a root context.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `performance`
+
+### Fixes
+
+- `use-context-variant` (`suggestion`): call the Context variant with the context in scope
+- `pass-scope-context` (`suggestion`): pass the context in scope instead of a root context
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A root context is reported only when it is written directly as the call's context argument; a root
+  context stored in a variable first, or returned by a helper, is not followed.
+- Calls in a defer statement, including inside a deferred function literal, are not reported, and
+  neither are pgx Rollback and Close calls anywhere, such as _ = tx.Rollback(context.Background())
+  on an error branch, because cleanup must run even after the caller's context is canceled.
+- The context in scope is taken from the nearest function that has one, preferring a context.Context
+  over an *http.Request in that function. A context reached across a goroutine or callback function
+  literal, such as one passed to t.Cleanup, http.HandleFunc or a shutdown hook, is reported without
+  a fix and with help that names context.WithoutCancel, because that code may run after the caller
+  returns. The fix is also withheld when more than one context of the chosen kind is visible, when
+  one of the other kind is nearer, and when an existing argument would not fit the Context variant's
+  parameters, as with sqlx.Get given a Queryer that is not a QueryerContext.
+- Context-free calls made where no context is in scope, such as in main or init, are left to
+  database-call-without-context-variant.
+- Method values such as f := db.Query, and calls through wrappers and interfaces declared outside
+  database/sql, sqlx and pgx, such as sqlc's DBTX, are not reported.
+- Test files, generated files and packages with type errors are excluded. Tests commonly run setup
+  queries with a root context.
+- Both fixes are suggestions because a query that inherits the caller's context stops when the
+  caller is canceled, which is the intent but changes behavior for work that must finish.
+
+### Example: Pass the caller's context to pgx
+
+**Incorrect**
+
+```go
+func Load(ctx context.Context, pool *pgxpool.Pool) error {
+	_, err := pool.Exec(context.Background(), query)
+	return err
+}
+```
+
+**Correct**
+
+```go
+func Load(ctx context.Context, pool *pgxpool.Pool) error {
+	_, err := pool.Exec(ctx, query)
+	return err
+}
+```
+
+### Example: Use the database/sql Context variant
+
+**Incorrect**
+
+```go
+func Load(ctx context.Context, db *sql.DB) error {
+	_, err := db.Exec(query)
+	return err
+}
+```
+
+**Correct**
+
+```go
+func Load(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, query)
+	return err
+}
+```
+
+## database-call-without-context-variant
+
+detects context-free database/sql and sqlx calls where no context is in scope
+
+database/sql and sqlx keep methods such as Query, Exec, QueryRow, Prepare, Begin, Ping, Get and
+Select that run with context.Background internally, so nothing can cancel them or give them a
+deadline. This restriction rule reports a call to one of these that has a Context variant on the
+same receiver or in the same package, made where no context is in scope, such as in main, init or a
+function that does not accept a context. Calls made while a context is in scope are reported by
+database-call-without-context instead.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- No fix is offered, because the function first has to accept a context.
+- Calls in a defer statement where a context is in scope are reported by neither this rule nor
+  database-call-without-context.
+- It is a restriction rule because a command-line tool or migration run from main may reasonably
+  have no context to pass.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Accept a context and use the Context variant
+
+**Incorrect**
+
+```go
+func migrate(db *sql.DB) error {
+	_, err := db.Exec(schema)
+	return err
+}
+```
+
+**Correct**
+
+```go
+func migrate(ctx context.Context, db *sql.DB) error {
+	_, err := db.ExecContext(ctx, schema)
+	return err
+}
 ```
 
 ## decompressed-request-body-without-limit

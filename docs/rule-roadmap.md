@@ -598,6 +598,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
+| DEVELOP-6603 | `database-call-without-context` | suspicious | admitted, see [record](research/database-call-without-context-rule-admission-2026-12-05.md) |
+| DEVELOP-6603 | `database-call-without-context-variant` | restriction | admitted, see [record](research/database-call-without-context-rule-admission-2026-12-05.md) |
 | DEVELOP-6601 | `http-server-timeout` | suspicious | admitted, see [record](research/http-server-timeout-rule-admission-2026-12-05.md) |
 | DEVELOP-6601 | `errgroup-without-limit` | restriction | admitted, see [record](research/errgroup-without-limit-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | tls-insecure-skip-verify | suspicious | admitted, see [record](research/tls-insecure-skip-verify-rule-admission-2026-12-05.md) |
