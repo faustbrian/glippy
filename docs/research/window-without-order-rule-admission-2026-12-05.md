@@ -125,9 +125,11 @@ Over a window with ORDER BY and no frame clause, the default frame is
 `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`, so `last_value()`
 returns the current row's last peer instead of the partition's last row,
 and `nth_value(x, n)` is NULL until the nth row. The PostgreSQL
-documentation on window function calls describes the default frame and
-recommends an explicit `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED
-FOLLOWING` for these functions.
+documentation of window functions says these functions consider only the
+rows in the frame, which by default runs from the start of the partition
+through the current row's last peer, that this "is likely to give
+unhelpful results for last_value and sometimes also nth_value", and that a
+frame specification on the OVER clause redefines it.
 
 Contract: `last_value()`, and `nth_value()` unless its position is the
 constant `1`, which the default frame always holds, over a window that has
