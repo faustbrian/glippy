@@ -54,6 +54,7 @@ discarded-error	default=warn	presets=suspicious	tier=types	fixes=none
 discarded-pure-result	default=warn	presets=suspicious	tier=control-flow	fixes=none
 domain/typed-identifier	default=warn	presets=policy	tier=types	fixes=none
 double-negation	default=warn	presets=suspicious	tier=syntax	fixes=suggestion
+dropped-context-cancellation	default=warn	presets=restriction	tier=types	fixes=none
 duplicate-build-constraint	default=warn	presets=suspicious	tier=syntax	fixes=none
 duplicate-condition	default=warn	presets=correctness	tier=syntax	fixes=none
 duplicate-cutset-character	default=warn	presets=suspicious	tier=types	fixes=none
@@ -296,6 +297,8 @@ unsupported-marshal	default=warn	presets=suspicious	tier=types	fixes=none
 unused-identifier	default=warn	presets=restriction	tier=types	fixes=none
 unused-interface-or-generic	default=warn	presets=restriction	tier=types	fixes=none
 unused-result	default=warn	presets=correctness	tier=types	fixes=none
+unwrapped-error-cause	default=warn	presets=restriction	tier=types	fixes=unsafe
+unwrapped-error-format	default=warn	presets=restriction	tier=types	fixes=unsafe
 waitgroup-misuse	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-negative-counter	default=warn	presets=correctness	tier=control-flow	fixes=none
 weak-hash	default=warn	presets=restriction	tier=types	fixes=none
