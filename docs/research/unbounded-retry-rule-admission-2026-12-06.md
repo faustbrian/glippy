@@ -56,8 +56,8 @@ method that stops the test.
   rebuilt in the body each iteration from unchanged values is still a
   retry; one stored in a local declared outside the loop counts as
   changing.
-- A `for attempt := range limit` loop is not checked; it is bounded by its
-  range anyway.
+- A `for attempt := range limit` loop is bounded by its range and is not
+  reported; `retry-without-backoff` checks it.
 - One loop can be reported by this rule and by `retry-without-backoff`;
   they check different properties.
 - A condition that reads only the error, such as `if !retryable(err)` or
@@ -76,7 +76,11 @@ method that stops the test.
   follows it, so `if retryable(err) { continue }; return err` is reported
   like `if !retryable(err) { return err }`.
 - Package-level stop flags and deadlines, such as `for !stopping` or
-  `time.Now().After(deadline)`, are bounds.
+  `time.Now().After(deadline)`, are bounds, and so is any condition that is
+  not constant and does not read the error, such as `shuttingDown()`.
+- The reuse of the error variable lasts until the retried call stores into
+  it again. Wrapping it, as in `err = fmt.Errorf("x: %w", err)`, keeps the
+  retried error.
 - Any bounding condition counts even when nothing changes what it reads.
 - A context check is a bound like any other: `ctx.Err()`, a `select` on
   `ctx.Done()`, or a sleep helper that takes the context and whose error ends
@@ -108,8 +112,9 @@ nil`; a labeled loop whose failure path breaks only an inner `range`, a
 that returns, a three-clause inner loop that breaks itself, a labeled inner
 loop that breaks itself, and an `errors.As` target; a labeled loop that
 continues itself from an inner loop; a request rebuilt from the same inputs
-each iteration; `err == nil || !retryable(err)`; and
-`if retryable(err) { continue }; return err`.
+each iteration; `err == nil || !retryable(err)`; `if retryable(err) { continue }; return
+err`; an error wrapped with `errors.Join` before an error-only exit; and the
+retried call storing into the variable again after a sleep helper.
 
 Near misses: a three-clause attempt loop; a counter checked on the failure
 path; a `select` on `ctx.Done()`; a sleep helper whose error returns; a
@@ -123,8 +128,8 @@ attempt == limit`; a `select` whose `ctx.Done()` case calls `t.Fatalf`; a
 guarded `runtime.Goexit`; `err != nil && attempt < 5` and
 `err != nil && ctx.Err() == nil` retry tests; the error variable reused for
 `ctx.Err()` and for a sleep helper; `context.Canceled` and
-`context.DeadlineExceeded` checks; a package stop flag and deadline; a
-`goto` out of the loop; a `continue` of an outer loop; and an unbounded loop
+`context.DeadlineExceeded` checks; a package stop flag and deadline; `if !shuttingDown() { continue }` before
+a return; a `for range 3` retry; a `goto` out of the loop; a `continue` of an outer loop; and an unbounded loop
 in a `_test.go` file.
 
 ## Fix

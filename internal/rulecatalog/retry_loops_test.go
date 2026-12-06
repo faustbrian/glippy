@@ -151,6 +151,8 @@ var deadline time.Time
 
 func retryAfter(int) int { return 1 }
 
+func shuttingDown() bool { return false }
+
 type codeError struct{ code int }
 
 func (codeError) Error() string { return "code" }
@@ -318,6 +320,33 @@ func nestedClassified() error {
 		return nil
 	}
 }
+
+func wrapped() error {
+	for {
+		err := call()
+		if err == nil {
+			return nil
+		}
+		err = errors.Join(err, errPermanent)
+		if err != nil && !retryable(err) {
+			return err
+		}
+	}
+}
+
+func resetAfterWait(ctx context.Context) error {
+	var err error
+	for {
+		err = sleep(ctx, time.Second)
+		err = call()
+		if err == nil {
+			return nil
+		}
+		if !retryable(err) {
+			return err
+		}
+	}
+}
 `
 	result := runRetryLoopRule(t, "unbounded-retry", input)
 	assertRuleRanges(
@@ -335,6 +364,8 @@ func nestedClassified() error {
 			"fetch()",
 			"call()",
 			"call(ctx, request)",
+			"call()",
+			"call()",
 			"call()",
 			"call()",
 		},
@@ -662,6 +693,27 @@ outer:
 	}
 }
 
+func shutdown() error {
+	for {
+		err := call()
+		if err == nil {
+			return nil
+		}
+		if !shuttingDown() {
+			continue
+		}
+		return err
+	}
+}
+
+func ranged() {
+	for range 3 {
+		if err := call(); err == nil {
+			return
+		}
+	}
+}
+
 func exits(limit int) {
 	for {
 		if err := call(); err == nil {
@@ -771,6 +823,47 @@ func nonBlocking(ready chan struct{}) error {
 	return nil
 }
 
+func rangedImmediate() error {
+	for range 3 {
+		if err := call(); err == nil {
+			return nil
+		}
+	}
+	return nil
+}
+
+func rangedDoubling() error {
+	for attempt := range 5 {
+		if err := call(); err == nil {
+			return nil
+		}
+		time.Sleep(time.Duration(1<<attempt) * time.Millisecond)
+	}
+	return nil
+}
+
+func capped(maxDelay time.Duration) error {
+	delay := 100 * time.Millisecond
+	for attempt := 0; attempt < 5; attempt++ {
+		if err := call(); err == nil {
+			return nil
+		}
+		time.Sleep(delay)
+		delay = min(delay*2, maxDelay)
+	}
+	return nil
+}
+
+func cappedMath(maxDelay time.Duration) error {
+	for attempt := 0; attempt < 5; attempt++ {
+		if err := call(); err == nil {
+			return nil
+		}
+		time.Sleep(time.Duration(math.Min(math.Pow(2, float64(attempt)), float64(maxDelay))))
+	}
+	return nil
+}
+
 func constant(ctx context.Context) error {
 	const pause = 2 * time.Second
 	delay := time.Second
@@ -843,6 +936,10 @@ func powered() error {
 			"call()",
 			"call()",
 			"call()",
+			"call()",
+			"call()",
+			"call()",
+			"call()",
 		},
 	)
 	want := []string{
@@ -851,6 +948,10 @@ func powered() error {
 		"call is retried after a constant delay",
 		"call is retried after a constant delay",
 		"call is retried immediately, without waiting between attempts",
+		"call is retried immediately, without waiting between attempts",
+		"call is retried after a growing delay without jitter",
+		"call is retried after a growing delay without jitter",
+		"call is retried after a growing delay without jitter",
 		"call is retried after a constant delay",
 		"call is retried after a growing delay without jitter",
 		"call is retried after a growing delay without jitter",
@@ -954,6 +1055,16 @@ func incremented() error {
 		}
 		time.Sleep(delay)
 		delay++
+	}
+	return nil
+}
+
+func floored() error {
+	for attempt := 0; attempt < 5; attempt++ {
+		if err := call(); err == nil {
+			return nil
+		}
+		time.Sleep(time.Duration(math.Floor(float64(attempt))) * time.Second)
 	}
 	return nil
 }

@@ -217,6 +217,15 @@ func inlineRequest(ctx context.Context, client *http.Client, template *http.Requ
 	return nil
 }
 
+func rangedPost(endpoint string) error {
+	for range 3 {
+		if _, err := http.Post(endpoint, "text/plain", nil); err == nil {
+			return nil
+		}
+	}
+	return nil
+}
+
 func get(endpoint string) error {
 	for attempt := 0; attempt < 3; attempt++ {
 		if _, err := http.Get(endpoint); err == nil {
@@ -503,6 +512,16 @@ func goroutine(client *http.Client, request *http.Request, body []byte) error {
 		request.Header.Set("Idempotency-Key", strconv.Itoa(len(body)))
 		request.Header = http.Header{"Idempotency-Key": {"fixed"}}
 		_ = http.Header{}
+		if _, err := client.Do(request); err == nil {
+			return nil
+		}
+	}
+	return nil
+}
+
+func rangedKey(client *http.Client, request *http.Request) error {
+	for range 3 {
+		request.Header.Set("Idempotency-Key", uuid.NewString())
 		if _, err := client.Do(request); err == nil {
 			return nil
 		}

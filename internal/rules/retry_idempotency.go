@@ -43,6 +43,7 @@ func (nonIdempotentRetryRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			retryLoopShapeLimitation,
+			"A range over an integer, such as for range 3, is not checked by this rule.",
 			"The method is read only from a constant argument of http.NewRequest or http.NewRequestWithContext assigned in the same function to a local passed to the retried call, or from a Post or PostForm call; requests built in helpers, by client libraries or with a variable method are not followed. PUT and DELETE are idempotent by HTTP semantics and are not reported.",
 			"Any Set or Add call on an http.Header, assignment to one of its keys, or http.Header literal entry, with a constant name containing both idempotency and key in any case, anywhere in the function, counts as a key. A key set in a helper, or under a name built at run time such as http.CanonicalHeaderKey(name), is not seen.",
 			"A server that deduplicates by a business identifier in the body, such as an order or shipment reference, makes a keyless retry safe; that is why this is a restriction rule.",
@@ -71,6 +72,7 @@ func (idempotencyKeyPerAttemptRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			retryLoopShapeLimitation,
+			"A range over an integer, such as for range 3, is not checked by this rule.",
 			"A header is an http.Header Set or Add call, an assignment to one of its keys, or an http.Header literal entry, with a constant name containing both idempotency and key in any case. Only headers set on every iteration count: directly in the loop body or in plain blocks, not under an if, switch, select or inner loop, and not in function literals. Keys passed to client libraries as arguments are not checked.",
 			"A value is generated when it calls a UUID, ULID or nanoid constructor such as uuid.New, uuid.NewString, ulid.Make or gonanoid.New, any package-level function of crypto/rand, math/rand or math/rand/v2, time.Now, or a function or method whose name starts with New or Generate and contains uuid, ulid, nanoid or random, directly or through a local declared in the loop body and assigned unconditionally there. Methods of an existing identifier, such as uuid.UUID.String, and calls inside function literals, such as a get-or-create callback, do not generate.",
 			"Test files, generated files and packages with type errors are excluded.",
@@ -92,7 +94,8 @@ func (nonIdempotentRetryRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		nonIdempotentRetryID,
 		func(info *types.Info, body *ast.BlockStmt, retry retryLoop) retryReport {
 			method := retriedRequestMethod(info, body, retry.call)
-			if method == "" || setsIdempotencyHeader(info, body) {
+			// Ranges over integers are checked only for backoff.
+			if retry.ranged || method == "" || setsIdempotencyHeader(info, body) {
 				return retryReport{}
 			}
 			return retryReport{
@@ -113,7 +116,8 @@ func (idempotencyKeyPerAttemptRule) RunTypes(ctx *TypesContext, node ast.Node) (
 		idempotencyKeyPerAttemptID,
 		func(info *types.Info, _ *ast.BlockStmt, retry retryLoop) retryReport {
 			header := freshIdempotencyHeader(info, retry.loop.Body)
-			if header == nil {
+			// Ranges over integers are checked only for backoff.
+			if retry.ranged || header == nil {
 				return retryReport{}
 			}
 			return retryReport{

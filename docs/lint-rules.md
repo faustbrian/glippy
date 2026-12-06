@@ -5677,15 +5677,16 @@ None.
 
 ### Known limitations
 
-- A retry loop is a for statement without a range clause that assigns a call's error result to a
-  local, and either leaves the loop through return or break when that error is nil, or continues the
-  loop when it is not nil and ends in return or break; a for attempt := range limit loop is not
-  checked. Loops that keep working after a success, such as workers and consumers, are not retry
-  loops. A loop whose call reads a local that changes between iterations, such as the loop counter
-  or a parent directory, searches rather than retries and is not checked; a request built in the
-  body from unchanged values is still a retry, but one stored in a local declared outside the loop
-  counts as changing. One loop can be reported by several retry rules, since each checks a different
-  property. Retries through helpers, recursion or goroutines are not followed.
+- A retry loop is a for statement without a range clause, or a range over an integer, that assigns a
+  call's error result to a local, and either leaves the loop through return or break when that error
+  is nil, or continues the loop when it is not nil and ends in return or break. Loops that keep
+  working after a success, such as workers and consumers, are not retry loops. A loop whose call
+  reads a local that changes between iterations, such as the loop counter or a parent directory,
+  searches rather than retries and is not checked; a request built in the body from unchanged values
+  is still a retry, but one stored in a local declared outside the loop counts as changing. One loop
+  can be reported by several retry rules, since each checks a different property. Retries through
+  helpers, recursion or goroutines are not followed.
+- A range over an integer, such as for range 3, is not checked by this rule.
 - A header is an http.Header Set or Add call, an assignment to one of its keys, or an http.Header
   literal entry, with a constant name containing both idempotency and key in any case. Only headers
   set on every iteration count: directly in the loop body or in plain blocks, not under an if,
@@ -10689,15 +10690,16 @@ None.
 
 ### Known limitations
 
-- A retry loop is a for statement without a range clause that assigns a call's error result to a
-  local, and either leaves the loop through return or break when that error is nil, or continues the
-  loop when it is not nil and ends in return or break; a for attempt := range limit loop is not
-  checked. Loops that keep working after a success, such as workers and consumers, are not retry
-  loops. A loop whose call reads a local that changes between iterations, such as the loop counter
-  or a parent directory, searches rather than retries and is not checked; a request built in the
-  body from unchanged values is still a retry, but one stored in a local declared outside the loop
-  counts as changing. One loop can be reported by several retry rules, since each checks a different
-  property. Retries through helpers, recursion or goroutines are not followed.
+- A retry loop is a for statement without a range clause, or a range over an integer, that assigns a
+  call's error result to a local, and either leaves the loop through return or break when that error
+  is nil, or continues the loop when it is not nil and ends in return or break. Loops that keep
+  working after a success, such as workers and consumers, are not retry loops. A loop whose call
+  reads a local that changes between iterations, such as the loop counter or a parent directory,
+  searches rather than retries and is not checked; a request built in the body from unchanged values
+  is still a retry, but one stored in a local declared outside the loop counts as changing. One loop
+  can be reported by several retry rules, since each checks a different property. Retries through
+  helpers, recursion or goroutines are not followed.
+- A range over an integer, such as for range 3, is not checked by this rule.
 - The method is read only from a constant argument of http.NewRequest or http.NewRequestWithContext
   assigned in the same function to a local passed to the retried call, or from a Post or PostForm
   call; requests built in helpers, by client libraries or with a variable method are not followed.
@@ -13337,15 +13339,16 @@ None.
 
 ### Known limitations
 
-- A retry loop is a for statement without a range clause that assigns a call's error result to a
-  local, and either leaves the loop through return or break when that error is nil, or continues the
-  loop when it is not nil and ends in return or break; a for attempt := range limit loop is not
-  checked. Loops that keep working after a success, such as workers and consumers, are not retry
-  loops. A loop whose call reads a local that changes between iterations, such as the loop counter
-  or a parent directory, searches rather than retries and is not checked; a request built in the
-  body from unchanged values is still a retry, but one stored in a local declared outside the loop
-  counts as changing. One loop can be reported by several retry rules, since each checks a different
-  property. Retries through helpers, recursion or goroutines are not followed.
+- A retry loop is a for statement without a range clause, or a range over an integer, that assigns a
+  call's error result to a local, and either leaves the loop through return or break when that error
+  is nil, or continues the loop when it is not nil and ends in return or break. Loops that keep
+  working after a success, such as workers and consumers, are not retry loops. A loop whose call
+  reads a local that changes between iterations, such as the loop counter or a parent directory,
+  searches rather than retries and is not checked; a request built in the body from unchanged values
+  is still a retry, but one stored in a local declared outside the loop counts as changing. One loop
+  can be reported by several retry rules, since each checks a different property. Retries through
+  helpers, recursion or goroutines are not followed.
+- A range over an integer, such as for range 3, is not checked by this rule.
 - A status is the StatusCode field of an http.Response, an integer result of the retried call whose
   name contains status or code, or a local declared in the loop body and assigned once from one of
   them.
@@ -13415,27 +13418,30 @@ None.
 
 ### Known limitations
 
-- A retry loop is a for statement without a range clause that assigns a call's error result to a
-  local, and either leaves the loop through return or break when that error is nil, or continues the
-  loop when it is not nil and ends in return or break; a for attempt := range limit loop is not
-  checked. Loops that keep working after a success, such as workers and consumers, are not retry
-  loops. A loop whose call reads a local that changes between iterations, such as the loop counter
-  or a parent directory, searches rather than retries and is not checked; a request built in the
-  body from unchanged values is still a retry, but one stored in a local declared outside the loop
-  counts as changing. One loop can be reported by several retry rules, since each checks a different
-  property. Retries through helpers, recursion or goroutines are not followed.
+- A retry loop is a for statement without a range clause, or a range over an integer, that assigns a
+  call's error result to a local, and either leaves the loop through return or break when that error
+  is nil, or continues the loop when it is not nil and ends in return or break. Loops that keep
+  working after a success, such as workers and consumers, are not retry loops. A loop whose call
+  reads a local that changes between iterations, such as the loop counter or a parent directory,
+  searches rather than retries and is not checked; a request built in the body from unchanged values
+  is still a retry, but one stored in a local declared outside the loop counts as changing. One loop
+  can be reported by several retry rules, since each checks a different property. Retries through
+  helpers, recursion or goroutines are not followed.
 - A wait is a call to time.Sleep, time.After, time.Tick, time.NewTimer, time.Timer.Reset, or any
   function or method whose name contains sleep, wait, backoff, delay or pause. A wait whose
   time.Duration argument is computed by a call, read from a field or a parameter, or indexed from a
   schedule, and a wait with no time.Duration argument, such as a backoff helper's Wait(ctx), are
   treated as proper backoff, as is a receive from a channel other than a timer, ticker or call. A
-  receive from a time.Ticker is a constant wait. Nothing in a select with a default clause waits.
+  receive from a time.Ticker is a constant wait. A receive or call in the cases of a select with a
+  default clause does not wait; a wait in a clause body, such as default: time.Sleep(d), still does.
 - A duration is constant when it is a constant expression or a local variable assigned only
   constants. It grows when it multiplies or shifts, or passes to math.Pow, a local variable assigned
   more than once, such as an attempt counter or a delay that the loop doubles, directly or through
-  other locals. A duration that calls anything but a conversion or math.Pow, directly or through
-  locals, is treated as proper backoff. Growth counts as jittered when the function calls anything
-  in math/rand, math/rand/v2 or crypto/rand, or any function whose name contains rand or jitter.
+  other locals. A duration that calls anything but a conversion, the min or max builtin, or
+  math.Pow, math.Min or math.Max, directly or through locals, is treated as proper backoff, so a
+  capped min(delay*2, maxDelay) still grows. Growth counts as jittered when the function calls
+  anything in math/rand, math/rand/v2 or crypto/rand, or any function whose name contains rand or
+  jitter.
 - Immediate retries of optimistic-concurrency conflicts, such as a serialization failure in a
   database transaction, and fixed waits for a server's rate-limit window are often deliberate; they
   are why this is a restriction rule.
@@ -16351,25 +16357,28 @@ None.
 
 ### Known limitations
 
-- A retry loop is a for statement without a range clause that assigns a call's error result to a
-  local, and either leaves the loop through return or break when that error is nil, or continues the
-  loop when it is not nil and ends in return or break; a for attempt := range limit loop is not
-  checked. Loops that keep working after a success, such as workers and consumers, are not retry
-  loops. A loop whose call reads a local that changes between iterations, such as the loop counter
-  or a parent directory, searches rather than retries and is not checked; a request built in the
-  body from unchanged values is still a retry, but one stored in a local declared outside the loop
-  counts as changing. One loop can be reported by several retry rules, since each checks a different
-  property. Retries through helpers, recursion or goroutines are not followed.
+- A retry loop is a for statement without a range clause, or a range over an integer, that assigns a
+  call's error result to a local, and either leaves the loop through return or break when that error
+  is nil, or continues the loop when it is not nil and ends in return or break. Loops that keep
+  working after a success, such as workers and consumers, are not retry loops. A loop whose call
+  reads a local that changes between iterations, such as the loop counter or a parent directory,
+  searches rather than retries and is not checked; a request built in the body from unchanged values
+  is still a retry, but one stored in a local declared outside the loop counts as changing. One loop
+  can be reported by several retry rules, since each checks a different property. Retries through
+  helpers, recursion or goroutines are not followed.
 - Any return, goto or break out of the loop, continue of an outer loop, panic, os.Exit,
   runtime.Goexit, log.Fatal or test stop on the failure path counts as a bound when it is
   unconditional, inside a select case, or guarded by a condition that reads something other than the
   error: a local variable, including one derived from the error such as a status code, a package
-  variable that is not an error, or context.Canceled or context.DeadlineExceeded. A condition on the
-  error variable counts too once another call, such as ctx.Err() or a sleep helper, has stored its
-  error there. A loop bounded only by an error classification, such as if !retryable(err) { return
+  variable that is not an error, context.Canceled or context.DeadlineExceeded, or nothing about the
+  error at all, such as shuttingDown(). A condition on the error variable counts too once another
+  call, such as ctx.Err() or a sleep helper, has stored its error there, until the retried call
+  stores into it again; wrapping the error, as in err = fmt.Errorf("x: %w", err), keeps it the
+  retried error. A loop bounded only by an error classification, such as if !retryable(err) { return
   err }, or by an if that continues on such a classification, is reported.
-- A loop condition, an err == nil || ... success test or an err != nil && ... retry test that reads
-  anything that counts as a bound bounds the loop, even when nothing changes it.
+- A loop condition, an err == nil || ... success test or an err != nil && ... retry test that counts
+  as a bound bounds the loop, even when nothing changes what it reads. A range over an integer is
+  bounded by its range and is not reported.
 - Startup loops that wait for a dependency forever are reported; they are why this is a restriction
   rule.
 - Test files, generated files and packages with type errors are excluded.

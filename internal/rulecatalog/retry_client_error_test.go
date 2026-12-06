@@ -265,6 +265,16 @@ func unknownCase(client *http.Client, request *http.Request, retryOn int) (*http
 
 func retryableStatusCode(*http.Response) int { return 503 }
 
+func rangedStatus(client *http.Client, request *http.Request) error {
+	for range 3 {
+		response, err := client.Do(request)
+		if err == nil && response.StatusCode < 400 {
+			return nil
+		}
+	}
+	return nil
+}
+
 func plainError(client *http.Client, request *http.Request) error {
 	for attempt := 0; attempt < 3; attempt++ {
 		if _, err := client.Do(request); err == nil {

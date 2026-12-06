@@ -32,6 +32,7 @@ func (retryOnClientErrorRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategoryPerformance},
 		KnownLimitations: []string{
 			retryLoopShapeLimitation,
+			"A range over an integer, such as for range 3, is not checked by this rule.",
 			"A status is the StatusCode field of an http.Response, an integer result of the retried call whose name contains status or code, or a local declared in the loop body and assigned once from one of them.",
 			"The loop body is followed from the attempt with the error nil and the status fixed. Conditions on the status, the error and constants are evaluated; other conditions are followed both ways, except one that passes the response, the status or the error to a call, such as a classification helper, which stops the rule from reporting. Inner loops, type switches, goto, labeled branches other than a continue of the retry loop, and reassigning the response, status or error also stop it.",
 			"Errors classified as permanent by a helper, rather than by status, are not checked; DEVELOP-6367 plans that classification.",
@@ -54,7 +55,8 @@ func (retryOnClientErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		retryOnClientErrorID,
 		func(info *types.Info, _ *ast.BlockStmt, retry retryLoop) retryReport {
 			code := retriedClientError(info, retry)
-			if code == 0 {
+			// Ranges over integers are checked only for backoff.
+			if retry.ranged || code == 0 {
 				return retryReport{}
 			}
 			return retryReport{
