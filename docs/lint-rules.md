@@ -235,6 +235,7 @@ the documented compatibility policy.
 - [offset-paging](#offset-paging)
 - [once-cached-context-error](#once-cached-context-error)
 - [once-cached-error](#once-cached-error)
+- [open-redirect](#open-redirect)
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
@@ -14043,6 +14044,91 @@ func Connect() (*Client, error) {
 	client = connected
 	return client, nil
 }
+```
+
+## open-redirect
+
+detects redirects to a URL taken from the request without a check
+
+http.Redirect to a URL read from the request, such as a next or return_to parameter, lets anyone
+build a link on this site that sends the visitor to a site of their choosing: an open redirect,
+which phishing pages use to borrow the site's name, and which can leak tokens in the URL to the
+other site. A path that starts with / is not enough: //evil.com and /\evil.com name another host,
+and http.Redirect cleans a path such as /a/../\evil.com into /\evil.com after any string check.
+Compare the target with an exact allow list, or parse it, check the parsed URL's host, and redirect
+to the parsed URL's String().
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The URL argument of net/http Redirect and RedirectHandler is checked. Request input is followed as
+  in path-traversal-flow: from the *http.Request parameters of the function or of function literals
+  inside it, within one function declaration, through reassignments in source order. The request's
+  Host is not request input here: a victim's browser sends the host it was already visiting, so
+  "https://"+r.Host followed by nothing, a constant starting with /, ?, or #, or the request's own
+  path, as in "https://"+r.Host+r.URL.RequestURI(), is not reported. Other input after the host,
+  such as @evil.com, is, and so is the request URL's Host, which is empty for most server requests
+  and makes https:// plus a path scheme-relative.
+- The target counts as checked when a variable it is built from is compared with == or != against a
+  non-empty constant or the value of a range over a slice, or with strings.EqualFold against a
+  non-empty constant, in a condition or in a variable a condition reads; or is the key of a map
+  index or the item of slices.Contains read in such a condition. In each of these the checked value
+  must be a plain variable, and a variable that only copies a parsed URL's Host or Hostname counts
+  toward that URL's host check instead, never toward the string it was parsed from. A target also
+  counts as checked when it is the tag of a switch whose case lists are all constants and not all
+  empty; or is tested with strings.HasPrefix against a constant absolute URL whose authority ends in
+  a slash, such as https://example.com/. A comparison with the empty string does not count. Other
+  string prefix checks do not count, since /\, a tab, or a path that cleans to one passes them.
+  Whether the condition rejects every other target is not verified.
+- A *url.URL counts as checked when its Host or Hostname is compared with a non-empty constant and
+  never with "", or is read in such a condition together with its Scheme, IsAbs, or Opaque, since an
+  opaque URL such as x:../\evil.com has no host and Host != "" && Host != "example.com" lets it
+  through; then only its String() and RequestURI() results, which escape a backslash, are safe
+  redirect targets. Fields such as Path, and the raw string the URL was parsed from, stay reported
+  after any check of the parsed URL. IsAbs, Scheme, and Opaque do not count without a Host check,
+  because //evil.com has no scheme.
+- The request path, r.URL.Path, and a constant prefix plus request input, such as "/orders/"+id, are
+  reported: a request for /%5Cevil.com has the path /\evil.com, and an id of ../\evil.com cleans to
+  it. The Referer header is reported too, because the page that links here sets it, so an attacker's
+  page gets sent back to itself through this site.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Redirect only to a parsed URL on this site
+
+**Incorrect**
+
+```go
+http.Redirect(w, r, r.FormValue("next"), http.StatusFound)
+```
+
+**Correct**
+
+```go
+target, err := url.Parse(r.FormValue("next"))
+if err != nil || target.Host != "" || target.Scheme != "" {
+	target = &url.URL{Path: "/"}
+}
+http.Redirect(w, r, target.String(), http.StatusFound)
 ```
 
 ## overlapping-encoder-slices
