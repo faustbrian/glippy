@@ -14,12 +14,13 @@ DEVELOP-6628 under DEVELOP-6600.
 
 ## Sources
 
-`net/http/transport.go` in the Go 1.26.0 toolchain: `bodyEOFSignal.Close`
+`net/http/transport.go` in the Go 1.25.0 and 1.26.0 toolchains:
+`bodyEOFSignal.Close`
 calls `earlyCloseFn` when the body has not reached `io.EOF`, and the
 `earlyCloseFn` that `persistConn.readLoop` installs sends `false` on
 `waitForBodyRead`, which closes the connection instead of returning it to
-the idle pool. There is no `maxPostCloseReadBytes` or `maybeDrainBody` in
-that file. Go 1.27.4's `transport.go` adds both: `Close` reads up to
+the idle pool. Neither file has `maxPostCloseReadBytes` or
+`maybeDrainBody`. Go 1.27.4's `transport.go` adds both: `Close` reads up to
 256 KiB for at most 50 ms and keeps the connection when it reaches the
 end. The 2026-12-05 record cited only the Go 1.27.4 source and so
 rejected a defect that every module still declaring an older go version
