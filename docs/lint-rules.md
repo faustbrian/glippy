@@ -196,6 +196,7 @@ the documented compatibility policy.
 - [overwritten-error](#overwritten-error)
 - [overwritten-parameter](#overwritten-parameter)
 - [partially-typed-const-group](#partially-typed-const-group)
+- [permissive-file-mode](#permissive-file-mode)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
 - [pooled-value-escape](#pooled-value-escape)
@@ -263,6 +264,7 @@ the documented compatibility policy.
 - [time-until](#time-until)
 - [timer-channel-len](#timer-channel-len)
 - [timer-reset-result](#timer-reset-result)
+- [tls-insecure-skip-verify](#tls-insecure-skip-verify)
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
 - [too-many-results](#too-many-results)
@@ -290,6 +292,7 @@ the documented compatibility policy.
 - [unused-result](#unused-result)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
+- [world-writable-chmod](#world-writable-chmod)
 - [write-only-state](#write-only-state)
 - [writer-modifies-buffer](#writer-modifies-buffer)
 - [writer-not-finalized](#writer-not-finalized)
@@ -11108,6 +11111,67 @@ const (
 )
 ```
 
+## permissive-file-mode
+
+detects file modes that grant group or other users access and directory modes wider than 0o750
+
+Some deployments require every file a service writes to be readable only by its owner, so that
+another process or user on the host cannot read keys, exports, or temporary data. This restriction
+rule reports file creation and permission changes whose constant mode grants group or other users
+more than 0o600 allows for a file or 0o750 for a directory, the thresholds gosec uses for G301,
+G302, and G306. Go's own convention passes 0o666 and 0o777 and lets the umask narrow them, so the
+rule is opt-in for code that does not rely on the umask.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- os.WriteFile, io/ioutil.WriteFile, os.OpenFile, os.Chmod, (*os.File).Chmod, and the matching
+  (*os.Root) methods are checked against 0o600; os.Mkdir, os.MkdirAll, and the matching (*os.Root)
+  methods against 0o750. os.Create and os.CreateTemp take no mode and are not reported.
+- Chmod cannot tell a file from a directory, so it is held to 0o600 like a file; a directory that
+  needs 0o750 needs a suppression.
+- OpenFile with a constant flag that lacks os.O_CREATE is not reported, because the mode is used
+  only when the file is created.
+- world-writable-chmod also reports a Chmod whose mode has the others-write bit; enabling both
+  reports such a call twice.
+- Only group and other bits are compared, so an owner-only mode such as 0o700 for an executable is
+  not reported. Only constant modes are reported, and the umask is not taken into account.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Create the file for its owner only
+
+**Incorrect**
+
+```go
+err := os.WriteFile(path, data, 0o644)
+```
+
+**Correct**
+
+```go
+err := os.WriteFile(path, data, 0o600)
+```
+
 ## pointer-to-reference-type
 
 detects parameters that point to an interface, map, channel, or function but only read through the pointer
@@ -15159,6 +15223,61 @@ if !timer.Reset(delay) {
 timer.Reset(delay)
 ```
 
+## tls-insecure-skip-verify
+
+detects tls.Config values that switch off certificate verification
+
+Setting InsecureSkipVerify to true makes a TLS client accept any certificate for any host, so anyone
+on the network path can read and change the traffic. Trust a private certificate authority through
+RootCAs instead, or keep InsecureSkipVerify and verify the peer yourself in VerifyConnection or
+VerifyPeerCertificate. gosec reports the same setting as G402.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the constant true is reported; a value read from configuration or a flag is a deliberate
+  choice and is not reported.
+- The exemption is syntactic: only a tls.Config literal that sets a non-nil VerifyConnection or
+  VerifyPeerCertificate in the same literal is not reported. A verifier assigned to the field before
+  or after the skip is reported on purpose, because the analysis cannot prove it covers the same
+  config.
+- Test files are not reported, because tests commonly talk to httptest servers with self-signed
+  certificates.
+- Generated files and packages with type errors are excluded.
+
+### Example: Trust the private certificate authority
+
+**Incorrect**
+
+```go
+config := &tls.Config{InsecureSkipVerify: true}
+```
+
+**Correct**
+
+```go
+config := &tls.Config{RootCAs: pool}
+```
+
 ## too-many-lines
 
 detects functions with too many logical source lines
@@ -16833,6 +16952,64 @@ group.Done()
 var group sync.WaitGroup
 group.Add(1)
 group.Done()
+```
+
+## world-writable-chmod
+
+detects permission changes that make a file writable by every user
+
+Chmod sets permission bits exactly, without the process umask, so a mode with the others-write bit
+(0o002) lets every local user and every process in a shared container change or replace the file.
+Drop the bit, or create the file with the mode you need. File creation calls such as os.WriteFile,
+os.OpenFile, and os.MkdirAll are not reported: their mode passes through the umask, and 0o666 or
+0o777 there is the Go convention for letting the umask decide. gosec reports permissive modes as
+G302.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only os.Chmod, (*os.File).Chmod, and (*os.Root).Chmod with a constant mode are reported; a mode
+  computed at run time is not.
+- A mode with os.ModeSticky and the others-execute bit set, as for a shared scratch directory, is
+  not reported; os.ModeSticky|0o666 on a file is. The octal 0o1000 bit is not os.ModeSticky and
+  os.Chmod ignores it, so 0o1777 is reported.
+- The opt-in permissive-file-mode also reports these calls, because a world-writable mode is wider
+  than 0o600; enabling both reports such a call twice.
+- Test files are not reported, because tests reproduce shared mounts such as a writable Kubernetes
+  emptyDir.
+- Generated files and packages with type errors are excluded.
+
+### Example: Leave out the others-write bit
+
+**Incorrect**
+
+```go
+err := os.Chmod(path, 0o666)
+```
+
+**Correct**
+
+```go
+err := os.Chmod(path, 0o644)
 ```
 
 ## write-only-state
