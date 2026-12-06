@@ -17,7 +17,7 @@ for target in aix/ppc64 android/arm64 darwin/arm64 dragonfly/amd64 \
 	freebsd/amd64 illumos/amd64 ios/arm64 js/wasm linux/amd64 netbsd/amd64 \
 	openbsd/amd64 plan9/amd64 solaris/amd64 wasip1/wasm windows/amd64; do
 	output="$scratch/${target%/*}-${target#*/}.txt"
-	if ! GOTOOLCHAIN="$toolchain" GOFLAGS= GOEXPERIMENT= CGO_ENABLED=1 \
+	if ! GOTOOLCHAIN="$toolchain" GOENV=off GOFLAGS= GOEXPERIMENT= CGO_ENABLED=1 \
 		GOOS="${target%/*}" GOARCH="${target#*/}" \
 		go list -e -f '{{.ImportPath}} {{.Name}}' std >"$output"; then
 		echo "standard_library_names.sh: go list std failed for $target" >&2

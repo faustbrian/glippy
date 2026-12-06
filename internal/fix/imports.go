@@ -760,8 +760,15 @@ func importUses(
 					result[identity] = true
 				}
 			}
-			if !names.typed() {
-				unresolved = unresolvedQualifiers(fileSet, syntax, names)
+			if names.typed() {
+				return nil
+			}
+			for _, specification := range syntax.Imports {
+				if _, eligible := importSpecIdentity(specification, names);
+					eligible && !certainBinding(specification, names) {
+					unresolved = unresolvedQualifiers(fileSet, syntax, names)
+					break
+				}
 			}
 			return nil
 		},

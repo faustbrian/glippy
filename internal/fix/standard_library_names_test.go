@@ -1,7 +1,9 @@
 package fix
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -101,8 +103,10 @@ func TestMustParseStandardLibraryNamesPanicsOnAMalformedTable(t *testing.T) {
 }
 
 // TestStandardLibraryNamesMatchTheHostToolchain fails when the generated
-// table is stale for the toolchain running the tests: regenerate it with go
-// generate ./internal/fix.
+// table is stale for the toolchain go.mod pins: regenerate it with go
+// generate ./internal/fix. It lists the standard library with the
+// generator's environment and skips when the local go command is another
+// version, so it never downloads a toolchain.
 func TestStandardLibraryNamesMatchTheHostToolchain(t *testing.T) {
 	t.Parallel()
 
@@ -110,13 +114,41 @@ func TestStandardLibraryNamesMatchTheHostToolchain(t *testing.T) {
 	if err != nil {
 		t.Skip("go command unavailable")
 	}
-	output, err := exec.
-		Command(goCommand, "list", "-e", "-f", "{{.ImportPath}} {{.Name}}", "std").
-		Output()
+	modFile, err := os.ReadFile(filepath.Join("..", "..", "go.mod"))
 	if err != nil {
-		t.Fatalf("go list std: %v", err)
+		t.Fatal(err)
 	}
-	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
+	pinned := ""
+	for _, line := range strings.Split(string(modFile), "\n") {
+		if version, found := strings.CutPrefix(strings.TrimSpace(line), "toolchain ");
+			found {
+			pinned = strings.TrimSpace(version)
+		}
+	}
+	if pinned == "" {
+		t.Fatal("go.mod names no toolchain")
+	}
+	run := func(arguments ...string) string {
+		command := exec.Command(goCommand, arguments...)
+		command.Env = append(
+			os.Environ(),
+			"GOTOOLCHAIN=local",
+			"GOENV=off",
+			"GOFLAGS=",
+			"GOEXPERIMENT=",
+			"CGO_ENABLED=1",
+		)
+		output, err := command.Output()
+		if err != nil {
+			t.Fatalf("go %s: %v", strings.Join(arguments, " "), err)
+		}
+		return strings.TrimSpace(string(output))
+	}
+	if version := run("env", "GOVERSION"); version != pinned {
+		t.Skipf("local go is %s, the table is generated with %s", version, pinned)
+	}
+	output := run("list", "-e", "-f", "{{.ImportPath}} {{.Name}}", "std")
+	for _, line := range strings.Split(output, "\n") {
 		path, name, _ := strings.Cut(line, " ")
 		if strings.HasPrefix(path, "vendor/") {
 			continue
