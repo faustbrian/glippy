@@ -52,7 +52,11 @@ the documented compatibility policy.
 - [database-call-without-context](#database-call-without-context)
 - [database-call-without-context-variant](#database-call-without-context-variant)
 - [database-pool-cap-unset](#database-pool-cap-unset)
+- [database-pool-per-call](#database-pool-per-call)
+- [database-pool-per-request](#database-pool-per-request)
 - [date-format-in-server-zone](#date-format-in-server-zone)
+- [debug-endpoint-exposed](#debug-endpoint-exposed)
+- [debug-endpoint-import](#debug-endpoint-import)
 - [decompressed-request-body-without-limit](#decompressed-request-body-without-limit)
 - [decompression-without-limit](#decompression-without-limit)
 - [default-case-position](#default-case-position)
@@ -75,7 +79,9 @@ the documented compatibility policy.
 - [duplicate-condition](#duplicate-condition)
 - [duplicate-cutset-character](#duplicate-cutset-character)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
+- [duration-times-duration](#duration-times-duration)
 - [duration-unit-suffix](#duration-unit-suffix)
+- [dynamic-regexp](#dynamic-regexp)
 - [elaborate-sleep](#elaborate-sleep)
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
@@ -186,6 +192,7 @@ the documented compatibility policy.
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
 - [missing-sum-type-case](#missing-sum-type-case)
+- [missing-tzdata](#missing-tzdata)
 - [mixed-atomic-access](#mixed-atomic-access)
 - [mixed-receiver-type](#mixed-receiver-type)
 - [modernize](#modernize)
@@ -196,6 +203,7 @@ the documented compatibility policy.
 - [nan-comparison](#nan-comparison)
 - [needless-blank-identifier](#needless-blank-identifier)
 - [net-ip-bytes-equal](#net-ip-bytes-equal)
+- [network-call-in-transaction](#network-call-in-transaction)
 - [nil-context](#nil-context)
 - [nil-error-wrap](#nil-error-wrap)
 - [nil-function-comparison](#nil-function-comparison)
@@ -209,6 +217,7 @@ the documented compatibility policy.
 - [observability/high-cardinality-label](#observabilityhigh-cardinality-label)
 - [obsolete-timer-drain](#obsolete-timer-drain)
 - [odd-pair-argument](#odd-pair-argument)
+- [offset-paging](#offset-paging)
 - [once-cached-context-error](#once-cached-context-error)
 - [once-cached-error](#once-cached-error)
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
@@ -251,12 +260,16 @@ the documented compatibility policy.
 - [redundant-type-assertion](#redundant-type-assertion)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
+- [request-context-in-goroutine](#request-context-in-goroutine)
+- [request-template-conversion](#request-template-conversion)
 - [resilience/idempotent-mutation](#resilienceidempotent-mutation)
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
+- [retried-request-body-reused](#retried-request-body-reused)
 - [safety/no-mutable-global](#safetyno-mutable-global)
 - [security/no-unsafe](#securityno-unsafe)
 - [security/sensitive-sink](#securitysensitive-sink)
+- [select-star-by-position](#select-star-by-position)
 - [self-assignment](#self-assignment)
 - [sentinel-error-comparison](#sentinel-error-comparison)
 - [shadowed-error](#shadowed-error)
@@ -270,6 +283,8 @@ the documented compatibility policy.
 - [split-declaration-assignment](#split-declaration-assignment)
 - [sprint-of-literal](#sprint-of-literal)
 - [sprintf-of-stringer](#sprintf-of-stringer)
+- [sql-multi-statement-arguments](#sql-multi-statement-arguments)
+- [sql-placeholder-mismatch](#sql-placeholder-mismatch)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [standard-library-version](#standard-library-version)
@@ -289,6 +304,7 @@ the documented compatibility policy.
 - [test-failure-omits-value](#test-failure-omits-value)
 - [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
+- [text-template-response](#text-template-response)
 - [time-duration-unit](#time-duration-unit)
 - [time-equality](#time-equality)
 - [time-key-or-struct-equality](#time-key-or-struct-equality)
@@ -313,6 +329,8 @@ the documented compatibility policy.
 - [unchecked-split-index](#unchecked-split-index)
 - [unchecked-writer-error](#unchecked-writer-error)
 - [undocumented-must-call](#undocumented-must-call)
+- [unescaped-url-segment](#unescaped-url-segment)
+- [unix-time-unit-mismatch](#unix-time-unit-mismatch)
 - [unlock-without-lock](#unlock-without-lock)
 - [unnecessary-conversion](#unnecessary-conversion)
 - [unnecessary-format](#unnecessary-format)
@@ -325,6 +343,7 @@ the documented compatibility policy.
 - [unreachable-from-main](#unreachable-from-main)
 - [unreachable-type-case](#unreachable-type-case)
 - [unsafe-host-port](#unsafe-host-port)
+- [unsafe-template-conversion](#unsafe-template-conversion)
 - [unscoped-delete-update](#unscoped-delete-update)
 - [unsupported-marshal](#unsupported-marshal)
 - [unused-identifier](#unused-identifier)
@@ -2878,6 +2897,151 @@ config.MaxConns = maxConns
 return pgxpool.NewWithConfig(ctx, config)
 ```
 
+## database-pool-per-call
+
+detects functions that open and close a database pool or connection within one call
+
+A function other than main and init that opens a database pool or dedicated connection, with
+sql.Open, sql.OpenDB, pgx's stdlib.OpenDB, sqlx's Open and Connect, pgxpool's New and NewWithConfig,
+or pgx.Connect and pgx.ConnectConfig, and closes it before returning creates one per call. When such
+a function runs per request or per job, every call pays the connection handshake and the process can
+exceed the server's connection limit. This opt-in rule reports such constructors whose result is a
+local variable the same function closes and does not let escape. sqlx.NewDb wraps a pool the caller
+already opened and is never reported. One-shot commands that open a pool for their single run are
+correct and report too, which is why the rule is opt-in.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The result must be assigned to a variable declared in the function that the same function closes,
+  directly or with defer; a pool closed by a helper or a cleanup function is not followed.
+- A result that escapes is not reported: one that is returned or is a named result, stored into a
+  field, map, slice, composite literal, channel or any other variable, passed to a goroutine, passed
+  to a call that may keep it, or captured by a function literal that is returned or stored, since
+  the caller then owns it.
+- A call keeps the pool unless its parameter summary proves a plain borrow, a later unconditional
+  top-level Close with no return, break, continue or goto in between ends the pool anyway, or the
+  function defers the pool's Close; calls through interfaces, function values and library functions
+  without a summary, such as atomic.Pointer.Store or append, count as keeping it.
+- main.main, init functions and test files are excluded; command handlers that open a pool once per
+  invocation are reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Accept the shared pool instead of opening one
+
+**Incorrect**
+
+```go
+func count(ctx context.Context, dsn string) (int, error) {
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil { return 0, err }
+	defer pool.Close()
+	return countWith(ctx, pool)
+}
+```
+
+**Correct**
+
+```go
+func count(ctx context.Context, pool *pgxpool.Pool) (int, error) {
+	return countWith(ctx, pool)
+}
+```
+
+## database-pool-per-request
+
+detects database pools opened inside loops or HTTP handlers
+
+sql.Open, sql.OpenDB, pgx's stdlib.OpenDB, sqlx's Open and Connect, and pgxpool's New and
+NewWithConfig each create a connection pool that opens new server connections and runs background
+maintenance. Creating one for every HTTP request, or opening and closing one on every loop
+iteration, multiplies connections by the request or iteration rate, pays a TCP, TLS and
+authentication handshake each time, and under load takes the database server past its connection
+limit. A pool belongs to the process: open it once at startup and share it. This rule reports a pool
+constructor called in a function or function literal that takes an http.ResponseWriter and an
+*http.Request, including literals nested in such a handler, and a pool constructor in a loop body
+whose result is a variable declared in that loop body, closed or discarded there and kept nowhere
+else, when no constructor argument depends on a variable the loop declares or assigns or contains a
+call other than a conversion, len or cap. sqlx.NewDb wraps a pool the caller already opened and is
+never reported. Lazy initialization inside a handler, a result that the handler keeps by storing it
+in a field, package variable or another variable, handing it to a goroutine or to a call that may
+keep it, or a literal passed to sync.Once.Do, OnceFunc, OnceValue or OnceValues, is not reported.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Handlers are recognized by their (http.ResponseWriter, *http.Request) parameters; message and RPC
+  handlers with other signatures, and constructors reached through helpers, are not followed.
+- A loop is reported only when the pool is opened and closed or discarded inside the same loop body,
+  does not escape it, and has arguments that do not change between iterations; pools opened per
+  tenant, per DSN, from an argument that calls a function, or in a retry loop that returns or keeps
+  the first success are not reported.
+- A handler that keeps the pool for later requests through a helper whose parameter summary shows a
+  plain borrow is still reported.
+- Dedicated connections from pgx.Connect and pgx.ConnectConfig are not reported, because a
+  per-subscriber LISTEN connection is deliberate.
+- An embedded database/sql driver such as SQLite opens files rather than network connections, so a
+  pool per request is cheaper there; such calls still report.
+- Generated files and packages with type errors are excluded.
+
+### Example: Share the pool opened at startup
+
+**Incorrect**
+
+```go
+func handle(w http.ResponseWriter, r *http.Request) {
+	pool, err := pgxpool.New(r.Context(), dsn)
+	if err != nil { return }
+	defer pool.Close()
+}
+```
+
+**Correct**
+
+```go
+func (s *server) handle(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.pool.Query(r.Context(), query)
+}
+```
+
 ## date-format-in-server-zone
 
 detects date-only formatting of a time not converted to a business location
@@ -2942,6 +3106,128 @@ period := time.Now().Format("2006-01")
 
 ```go
 period := time.Now().In(helsinki).Format("2006-01")
+```
+
+## debug-endpoint-exposed
+
+detects packages that import net/http/pprof or expvar and serve the default mux on a reachable address
+
+Importing net/http/pprof or expvar registers debug handlers on http.DefaultServeMux. When the same
+package serves that mux, with a nil handler or http.DefaultServeMux, on an address that is not a
+loopback address, anyone who can reach the port can read CPU and heap profiles, goroutine stacks,
+command lines, and memory statistics, and can make the process spend CPU on profiling. Serve the
+default mux only on localhost, as the net/http/pprof documentation shows, or register the debug
+handlers on a separate mux behind authentication.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `composite-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- http.ListenAndServe, ListenAndServeTLS, Serve, and ServeTLS with a nil handler or
+  http.DefaultServeMux, and an http.Server literal whose Handler is nil or http.DefaultServeMux, or
+  omitted and not set later in the file through the variable or field chain holding the literal, are
+  checked; a server whose only serving calls are Serve or ServeTLS on a loopback listener is not
+  reported, since its Addr is unused,, in a package that imports net/http/pprof or expvar in any
+  file.
+- An address counts as loopback when its host is localhost or a loopback IP and is a constant: a
+  constant address, a concatenation whose leading constant operands spell such a host and a colon,
+  as in "localhost:"+port or debugHost+":"+port, fmt.Sprintf with a constant format starting so,
+  net.JoinHostPort with such a constant host or a local assigned it once, or a local assigned
+  exactly once from one of these. An empty host such as :6060 listens on every interface and is
+  reported, and so is a host read at run time. Serve and ServeTLS count as loopback only for a
+  listener assigned exactly once from net.Listen with such an address; any other listener is
+  reported.
+- The default mux served from another package than the one that imports the debug package is not
+  seen.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Serve the default mux only on localhost
+
+**Incorrect**
+
+```go
+import _ "net/http/pprof"
+
+go http.ListenAndServe(":6060", nil)
+```
+
+**Correct**
+
+```go
+import _ "net/http/pprof"
+
+go http.ListenAndServe("localhost:6060", nil)
+```
+
+## debug-endpoint-import
+
+detects imports of net/http/pprof and expvar, which register debug endpoints on the default mux
+
+Importing net/http/pprof registers /debug/pprof/ handlers on http.DefaultServeMux, and importing
+expvar registers /debug/vars, in the packages' init functions. Any server that serves the default
+mux then exposes CPU and heap profiles, goroutine stacks, command lines, and memory statistics. This
+restriction rule reports every import so that a codebase can keep the debug handlers in one reviewed
+package; the suspicious rule debug-endpoint-exposed reports the case where the same package serves
+the default mux on a reachable address. gosec reports the pprof import as G108.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Every import of net/http/pprof or expvar in a non-test file is reported, blank or named, because
+  the registration happens in init whether or not the program uses the default mux.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Keep profiling off the default mux
+
+**Incorrect**
+
+```go
+import _ "net/http/pprof"
+```
+
+**Correct**
+
+```go
+// Serve runtime/pprof data from a separate, localhost-only listener.
 ```
 
 ## decompressed-request-body-without-limit
@@ -4239,6 +4525,65 @@ var ErrNotFound = errors.New("not found")
 func find() error { return ErrNotFound }
 ```
 
+## duration-times-duration
+
+detects a time.Duration multiplied by another time.Duration
+
+Multiplying two time.Duration values compiles, because both operands have the same type, but
+multiplies their units as well: a timeout already read as 30 * time.Second and multiplied by
+time.Second again is 30 billion seconds, so the timer or deadline never fires. One operand of a
+duration product should be a count: an untyped constant, a value of an integer type, or a
+time.Duration conversion of one. This is the durationcheck linter's check.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An operand is a count when every identifier and selector in it has a non-duration type, as an
+  untyped constant or an integer variable has; when it is a time.Duration conversion of a count,
+  though not of a duration; when it is a constant below one microsecond; when it is a quotient whose
+  divisor is a duration, as in (d + time.Second - 1) / time.Second; or when it is a variable or
+  field, not a constant, whose name gives the unit it is multiplied by, as in milliseconds *
+  time.Millisecond or cfg.TimeoutSeconds * time.Second. The last two name words decide when they
+  name any unit, else the last word, so waitMilliSeconds * time.Second is reported; a unit word
+  after per is a rate, a unit word after micro or nano is in microseconds or nanoseconds, and the
+  bare word min gives no unit, because RetryMin usually means a minimum.
+- Any other count stored in a time.Duration, such as retries := time.Duration(3) multiplied by a
+  variable duration, is reported, as in durationcheck; convert at the multiplication instead.
+- Generated files and packages with type errors are excluded.
+
+### Example: Multiply a duration by a count
+
+**Incorrect**
+
+```go
+timeout := cfg.Timeout * time.Second // cfg.Timeout is a time.Duration
+```
+
+**Correct**
+
+```go
+timeout := cfg.Timeout
+```
+
 ## duration-unit-suffix
 
 detects time.Duration names with a unit suffix such as Secs or Ms
@@ -4285,6 +4630,68 @@ var timeoutSecs = 30 * time.Second
 
 ```go
 var timeout = 30 * time.Second
+```
+
+## dynamic-regexp
+
+detects regular expressions compiled from patterns taken from requests
+
+A regular expression compiled from an HTTP request lets the client choose what is compiled and
+matched. Go's regexp runs in linear time, so there is no catastrophic backtracking, but compiling
+and matching are not free. Counted repetition expands the program: a 9 KB pattern of repeated
+\pL{1000} compiles for about 0.4 seconds and allocates about 240 MB, regexp/syntax accepts programs
+of up to about 128 MB of instructions, and matching costs time in proportion to the program size
+times the input. MustCompile panics on a pattern that does not parse; net/http recovers a panic in
+the handler goroutine, but one in a goroutine the handler started crashes the process. Quote request
+text with regexp.QuoteMeta to match it literally; a search feature that must accept patterns has to
+cap the pattern length or parse it with regexp/syntax and bound the program size before compiling.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Compile, CompilePOSIX, MustCompile, and MustCompilePOSIX are reported when the pattern derives
+  from a *http.Request parameter of the function or of a function literal inside it, followed as in
+  path-traversal-flow, unless it passes through regexp.QuoteMeta or another function outside fmt,
+  strings, path, path/filepath, and net/url.
+- MustCompile with a non-constant pattern that does not come from a request, such as one built from
+  configuration, is not reported here; the restriction rule undocumented-must-call reports runtime
+  Must calls that lack a Panic: comment.
+- Only function declarations and the function literals inside them are checked; a handler written as
+  a function literal in a package-level variable is not.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Match request text literally
+
+**Incorrect**
+
+```go
+pattern, err := regexp.Compile(r.FormValue("q"))
+```
+
+**Correct**
+
+```go
+pattern, err := regexp.Compile(regexp.QuoteMeta(r.FormValue("q")))
 ```
 
 ## elaborate-sleep
@@ -10741,6 +11148,96 @@ case Square:
 }
 ```
 
+## missing-tzdata
+
+detects main programs that reach time.LoadLocation without embedding time/tzdata
+
+time.LoadLocation reads the zoneinfo database from the host: ZONEINFO, the system zoneinfo
+directories, or $GOROOT/lib/time/zoneinfo.zip. Images built FROM scratch, and other minimal images
+without a tzdata package, have none of them, so the call fails with unknown time zone and code that
+falls back to UTC silently uses the wrong zone. Importing time/tzdata, or building with -tags
+timetzdata, embeds the database in the binary. The rule builds the whole program, runs rapid type
+analysis from each main package's init and main functions, and reports a main package whose program
+reaches a time.LoadLocation call, other than one for UTC, Local or the empty name, when the package
+does not import time/tzdata directly or through its dependencies.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A -tags timetzdata passed only to go build cannot be seen; list the tag in the analysis targets so
+  the load includes it, or import time/tzdata in the main package.
+- An image that ships a zoneinfo database, such as distroless or an Alpine image with the tzdata
+  package, or one that sets ZONEINFO, does not need the embedded copy; the rule cannot see the
+  image, which is why it is opt-in.
+- A time.LoadLocation call in a package-level variable initializer runs at startup and counts as
+  reached; a call inside a function counts when the innermost function or closure around it is
+  reached; a function value such as loader := time.LoadLocation counts only when time.LoadLocation
+  itself is reached through a call other than a direct time.LoadLocation call, such as a dynamic
+  call or a call of the local alias. A call reached only through reflection or go:linkname is not
+  seen.
+- A call whose name is not a constant is reported even when the name is always UTC or Local at run
+  time, and so is a call through a function value, such as load("UTC") after load :=
+  time.LoadLocation.
+- Only time.LoadLocation is checked: time.Local, which the runtime loads from the TZ environment
+  variable and /etc/localtime, falls back to UTC silently and is out of scope.
+- As in rapid type analysis generally, a function value that is created but never called counts as
+  reached when the program makes any dynamic call with the same signature, or when the program
+  imports reflect.Value.Call, as any program using fmt does.
+- The whole program, including the standard library, is loaded from source, and each main package
+  whose imports have a candidate call inside a function is converted to SSA on its own, which costs
+  seconds per program on a large application.
+- Packages with type errors anywhere in the program disable the rule for the load.
+
+### Example: Embed the time zone database in the program
+
+**Incorrect**
+
+```go
+package main
+
+import "time"
+
+func main() {
+	helsinki, err := time.LoadLocation("Europe/Helsinki")
+	...
+}
+```
+
+**Correct**
+
+```go
+package main
+
+import (
+	"time"
+	_ "time/tzdata"
+)
+
+func main() {
+	helsinki, err := time.LoadLocation("Europe/Helsinki")
+	...
+}
+```
+
 ## mixed-atomic-access
 
 detects fields and variables accessed both atomically and directly
@@ -11364,6 +11861,95 @@ same := bytes.Equal(first, second)
 
 ```go
 same := first.Equal(second)
+```
+
+## network-call-in-transaction
+
+detects network and RPC calls made while a database transaction is open
+
+A transaction holds its pooled connection and every row lock it has taken until Commit or Rollback.
+An HTTP, gRPC or raw network call made while it is open holds them for the remote side's whole
+latency, so under load the pool runs dry and other work waits on the locked rows. If the call
+succeeds and the transaction then rolls back, the remote side has acted on state that never existed.
+The rule follows pgx v5 transactions first, then database/sql and sqlx transactions: one begun in
+the function and checked with a returning err != nil guard, or one the function receives as a
+parameter, which its caller holds open. It reports a call to net/http, gRPC or net dialing on any
+path where that transaction may still be open.
+
+- Default severity: `warn`
+- Presets: `performance`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`, `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Transactions are pgx.Tx, *sql.Tx and *sqlx.Tx values; a *pgxpool.Tx is not tracked, since
+  pgxpool.Pool.Begin returns pgx.Tx. One is tracked when it comes from a call whose name starts with
+  Begin and that returns the transaction and an error, followed directly by a returning err != nil
+  guard, or when it is a named parameter of the function or function literal; pgx.BeginFunc
+  callbacks are covered through their transaction parameter.
+- Network calls are net/http Get, Head, Post and PostForm; http.Client Do, Get, Head, Post and
+  PostForm, matched on the method's declared receiver so an embedded *http.Client counts; any method
+  named Do or RoundTrip with the signature func(*http.Request) (*http.Response, error), which covers
+  doer interfaces, http.RoundTripper and concrete transports; gRPC ClientConn Invoke and NewStream;
+  generated gRPC client methods recognized by a trailing ...grpc.CallOption parameter; and net.Dial,
+  net.DialTimeout and net.Dialer Dial and DialContext. Calls inside project helpers are not
+  followed, so a helper that makes an HTTP request is not reported at its call site.
+- SDK, Redis and message broker clients are not sinks: their calls have no common shape to recognize
+  them by, and broker publishing belongs in the transactional outbox, which messaging/outbox-only
+  covers.
+- A deferred Rollback or Commit does not close the transaction, because it runs only when the
+  function returns. A Commit or Rollback, or a helper whose effect summary guarantees completion,
+  closes it on that path; reassigning the transaction variable or taking its address stops tracking
+  it.
+- Calls inside deferred calls, goroutines and nested function literals are not reported at the outer
+  transaction; a function literal with its own transaction parameter is checked on its own.
+- There is no configuration to exempt adapters such as an outbox relay; suppress a reviewed call
+  with a reason.
+- Test files are checked, because a test that holds a transaction across a network call holds the
+  same locks and connection. Generated files and packages with type errors are excluded.
+
+### Example: Call the remote service after the transaction ends
+
+**Incorrect**
+
+```go
+tx, err := pool.Begin(ctx)
+if err != nil { return err }
+defer tx.Rollback(ctx)
+if _, err := tx.Exec(ctx, insertOrder, id); err != nil { return err }
+resp, err := client.Do(request)
+if err != nil { return err }
+defer resp.Body.Close()
+return tx.Commit(ctx)
+```
+
+**Correct**
+
+```go
+tx, err := pool.Begin(ctx)
+if err != nil { return err }
+defer tx.Rollback(ctx)
+if _, err := tx.Exec(ctx, insertOrder, id); err != nil { return err }
+if err := tx.Commit(ctx); err != nil { return err }
+resp, err := client.Do(request)
+if err != nil { return err }
+return resp.Body.Close()
 ```
 
 ## nil-context
@@ -12132,6 +12718,64 @@ strings.NewReplacer("a", "b", "c")
 strings.NewReplacer("a", "b", "c", "d")
 ```
 
+## offset-paging
+
+advises keyset paging for constant SQL that pages with OFFSET
+
+OFFSET n makes PostgreSQL produce and discard n rows before the page, so deep pages cost as much as
+reading everything before them, and rows inserted or deleted between requests shift the window so
+clients see duplicates or miss rows. Keyset paging, `WHERE (created_at, id) > ($1, $2) ORDER BY
+created_at, id LIMIT $3`, reads only the page and is stable under writes. OFFSET is still right for
+small fixed tables and admin screens, so this advisory rule is in the opt-in restriction preset. It
+reads compile-time constant SQL passed to pgx v5 and database/sql query methods, to wrappers with
+the same method shape, and in sqlc-generated query constants, and reports a statement-level OFFSET
+other than OFFSET 0.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- OFFSET inside a subquery or common table expression is not reported.
+- The rule does not know whether the table is small or the paging is for an internal tool; enable it
+  where keyset paging is the policy.
+- It reports the cost of skipping rows, not their order; unordered-paging reports an OFFSET without
+  ORDER BY, so a query can get both findings.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Page by key
+
+**Incorrect**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id, title FROM posts ORDER BY id LIMIT 50 OFFSET $1", offset)
+```
+
+**Correct**
+
+```go
+rows, err := pool.Query(ctx, "SELECT id, title FROM posts WHERE id > $1 ORDER BY id LIMIT 50", lastID)
+```
+
 ## once-cached-context-error
 
 detects sync.Once functions that keep the first caller's context error for every caller
@@ -12538,10 +13182,11 @@ page boundary. The rule reads compile-time constant SQL passed to pgx v5 and dat
 methods, to wrappers with the same method shape, and in sqlc-generated query constants, and reports
 a SELECT with ORDER BY and LIMIT, OFFSET, or FETCH whose last ORDER BY term is not a column named in
 key-columns, by default id, written bare or qualified. A positional term such as ORDER BY 1 is read
-as the SELECT item it names. random() as the last term, an ORDER BY that covers every GROUP BY item
-or every SELECT DISTINCT item, an EXISTS operand, paging on a SELECT level that itself carries FOR
-... SKIP LOCKED, and a SELECT that returns one row are not reported. The rule cannot see which
-columns are unique, so it is in the opt-in restriction preset.
+as the SELECT item it names, without its output name. random() as the last term, an ORDER BY that
+covers every DISTINCT ON expression, every GROUP BY item, or every SELECT DISTINCT item, FETCH ...
+WITH TIES without OFFSET, an EXISTS operand, a subquery its parent only counts, FOR ... SKIP LOCKED
+on any level of the shell chain, and a SELECT that returns one row are not reported. The rule cannot
+see which columns are unique, so it is in the opt-in restriction preset.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -14816,6 +15461,133 @@ pattern := regexp.MustCompile(`^[a-z]+$`)
 for _, value := range values { pattern.MatchString(value) }
 ```
 
+## request-context-in-goroutine
+
+detects goroutines that use a request's context after the handler may have returned
+
+The context of an incoming *http.Request is canceled when the handler returns. A goroutine that the
+handler starts and does not wait for, and that uses r.Context() or a context derived from it, is
+canceled partway through its work as soon as the response is written, usually without any error
+being reported. Detach the work with context.WithoutCancel(r.Context()), which keeps the request's
+values but not its cancellation, and give it its own deadline, or wait for the goroutine before
+returning.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A handler is a function declaration or literal whose signature takes both an http.ResponseWriter
+  and a *http.Request; RoundTrip and client wrappers that take only a request are not handlers.
+  Package-level handler literals are not checked.
+- A context counts as the request's when it is r.Context() or a local variable whose every
+  assignment derives from it through context.WithCancel, WithCancelCause, WithDeadline,
+  WithDeadlineCause, WithTimeout, WithTimeoutCause, or WithValue; context.WithoutCancel ends the
+  chain.
+- Among the go call's arguments only context.Context values count, so go work(r) is not reported;
+  inside a function literal, reading a value with ctx.Value is not reported. A helper that starts
+  its own goroutine with the request's context is not followed.
+- The handler counts as waiting when, after the go statement, the function that contains it calls a
+  Wait method, receives from a channel, ranges over a channel, or runs a select, or when anywhere in
+  that function a defer calls Wait or runs a literal that waits. Waits inside helper functions are
+  not followed, and whether a wait covers this goroutine is not checked.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Detach background work from the request
+
+**Incorrect**
+
+```go
+go audit.Record(r.Context(), event)
+```
+
+**Correct**
+
+```go
+ctx := context.WithoutCancel(r.Context())
+go audit.Record(ctx, event)
+```
+
+## request-template-conversion
+
+detects request input converted to html/template's trusted content types
+
+html/template escapes every value for the context it is written into, except values of its HTML,
+HTMLAttr, JS, JSStr, CSS, URL, and Srcset types, which it inserts unchanged because the program
+vouches for them. Converting a string to one of these types switches the escaping off for that
+value, so any user-controlled part of it can inject script: cross-site scripting. Keep the value a
+plain string so the template escapes it, or build the trusted fragment only from constants and
+values escaped with template.HTMLEscapeString or its relatives.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Conversions to the html/template types HTML, HTMLAttr, JS, JSStr, CSS, URL, and Srcset are
+  reported when the operand derives from a *http.Request parameter of the function or of a function
+  literal inside it, followed as in path-traversal-flow. A value passed through
+  template.HTMLEscapeString, html.EscapeString, url.QueryEscape, url.PathEscape, url.Values.Encode,
+  a sanitizer method such as bluemonday's Sanitize, or any function outside fmt, strings, path,
+  path/filepath, and net/url ends the chain, and so does a value stored in a struct field or
+  returned from another function.
+- Only function declarations and the function literals inside them are checked; a handler written as
+  a function literal in a package-level variable is not.
+- A conversion whose operand already has the target type is not reported.
+- unsafe-template-conversion also reports these conversions; enabling both reports such a call
+  twice.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Let the template escape the request value
+
+**Incorrect**
+
+```go
+data := map[string]any{"Bio": template.HTML(r.FormValue("bio"))}
+```
+
+**Correct**
+
+```go
+data := map[string]any{"Bio": r.FormValue("bio")}
+```
+
 ## resilience/idempotent-mutation
 
 Callers retry mutating requests after timeouts; without an idempotency key checked through go-idempotency a retry can apply the mutation twice.
@@ -15073,6 +15845,77 @@ _, err = file.Read(buffer)
 file.Close()
 ```
 
+## retried-request-body-reused
+
+detects requests with a body sent again in a loop without resetting the body
+
+Sending an *http.Request reads its Body to the end and closes it. When the same request value is
+sent again, as in a retry loop, the second send reads the already-drained body: the server receives
+an empty or truncated body, or the send fails. This holds for every body type, bytes and strings
+readers included: Client.Do calls GetBody only to follow redirects, never for a new Do. Build the
+request inside the loop, or reset the body before each send with request.Body, err =
+request.GetBody().
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only (*http.Client).Do and RoundTrip of http.RoundTripper or *http.Transport called inside a for
+  or range loop are checked, for a local request variable. A request derived with WithContext or
+  Clone, assigned or passed inline, counts as the request it came from; both copies share its Body.
+- The request must be created by http.NewRequest or http.NewRequestWithContext with a body other
+  than nil or http.NoBody; a request built by a helper or passed as a parameter is not followed.
+- Each enclosing loop is checked from the innermost outwards, and a send is reported when one of
+  them neither creates the request nor resets its body. A loop resets the body when, anywhere inside
+  it, before or after the send, it rebuilds the sent request, or a request it derives from inside
+  that loop, or assigns its Body, from a body built inside the loop: a GetBody call, or a call such
+  as bytes.NewReader(payload) none of whose arguments is a reader from outside the loop. Rebuilding
+  the request around a reader created outside the loop is reported, since that reader is drained
+  after the first send, unless the loop rewinds that reader with Seek and it has no Close method, so
+  the transport does not close it.
+- Whether the loop actually repeats the send, for example because it returns after the first
+  success, is not checked.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Build the request on every attempt
+
+**Incorrect**
+
+```go
+request, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(payload))
+for attempt := 0; attempt < 3; attempt++ {
+	response, err = client.Do(request)
+}
+```
+
+**Correct**
+
+```go
+for attempt := 0; attempt < 3; attempt++ {
+	request, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(payload))
+	response, err = client.Do(request)
+}
+```
+
 ## safety/no-mutable-global
 
 Composite package variables hide shared ownership and mutable process state.
@@ -15246,6 +16089,72 @@ slog.Any("token", token) // with Token and slog.Any configured
 
 ```go
 slog.String("token", token.Redacted())
+```
+
+## select-star-by-position
+
+detects constant SELECT * results that are read by column position
+
+Scan and pgx.RowToStructByPos assign columns by position. When the query selects `*` or `t.*`, the
+column list is whatever the table has at run time, so a migration that adds, drops, or reorders a
+column makes the scan fail, or worse, silently swaps two values of the same type. The rule reads
+compile-time constant SQL passed to pgx v5 and database/sql query methods and to wrappers with the
+same method shape, and reports a query whose outermost SELECT list or RETURNING list contains `*` or
+`t.*` when its result is read by position in the same function: Scan on the returned row or rows,
+pgx.ForEachRow, or pgx.CollectRows, CollectOneRow, CollectExactlyOneRow, or AppendRows with
+RowToStructByPos, RowToAddrOfStructByPos, RowTo, or RowToAddrOf. Name-based mappers such as
+pgx.RowToStructByName are the fix.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only compile-time constant SQL is read; queries built at run time are not.
+- sqlc expands `*` into the column list when it generates code, so sqlc query constants never
+  contain it and are not checked.
+- The result must be read in the function that runs the query; rows returned to or scanned by
+  another function are not followed.
+- A result variable is followed from its assignment to the next assignment to it, in source order,
+  and when it is assigned more than once only reads inside the assigning statement's own block
+  count, so a read that a loop reaches after a later reassignment, or a read after the block of a
+  branch that reassigned it, is not seen; a closure defined earlier that reads the variable is not
+  followed either.
+- A bare `*` is not reported when every FROM item is a common table expression, a derived table, or
+  a function call, whose columns the query fixes, and `t.*` is not reported when t names one; a
+  function declared to return a table's row type, such as SETOF users, is treated as fixed too.
+- Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
+  skipped.
+
+### Example: Name the columns
+
+**Incorrect**
+
+```go
+err := conn.QueryRow(ctx, "SELECT * FROM users WHERE id = $1", id).Scan(&user.ID, &user.Email)
+```
+
+**Correct**
+
+```go
+err := conn.QueryRow(ctx, "SELECT id, email FROM users WHERE id = $1", id).Scan(&user.ID, &user.Email)
 ```
 
 ## self-assignment
@@ -16078,6 +16987,137 @@ text := fmt.Sprintf("%s", status)
 
 ```go
 text := status.String()
+```
+
+## sql-multi-statement-arguments
+
+detects constant queries with several statements sent with arguments
+
+A query with arguments goes through PostgreSQL's extended protocol, which prepares exactly one
+statement, so a constant query containing several semicolon-separated statements fails with "cannot
+insert multiple commands into a prepared statement" every time it runs. This rule reads the constant
+query text passed to Exec, Query, QueryRow and their Context variants and to Batch.Queue on pgx v5
+and v4 and pgxpool, and on wrapper methods with the same signature declared in packages that import
+pgx, and reports when it contains more than one statement and at least one argument is bound. A call
+that selects the simple protocol, which interpolates the arguments client-side, is not reported; the
+last exec mode option wins, as in pgx.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant query strings are read; semicolons inside comments, string constants, quoted
+  identifiers and dollar-quoted bodies do not separate statements.
+- A connection configured with the simple protocol as its default exec mode is not seen, so its
+  calls report; pass QueryExecModeSimpleProtocol on the call instead. A query exec mode held in a
+  variable is treated as unknown and the call is skipped.
+- database/sql calls are not checked, because the driver is unknown and SQLite drivers run several
+  statements with arguments.
+- Generated files and packages with type errors are excluded.
+
+### Example: Send one statement per call
+
+**Incorrect**
+
+```go
+tx.Exec(ctx, "DELETE FROM a WHERE id = $1; DELETE FROM b WHERE id = $1", id)
+```
+
+**Correct**
+
+```go
+tx.Exec(ctx, "DELETE FROM a WHERE id = $1", id)
+tx.Exec(ctx, "DELETE FROM b WHERE id = $1", id)
+```
+
+## sql-placeholder-mismatch
+
+detects constant queries whose placeholders do not match the arguments passed
+
+PostgreSQL binds one argument to each $n placeholder. pgx, pgx's database/sql driver and lib/pq
+reject a query whose highest $n differs from the number of arguments, and database/sql itself checks
+the driver's parameter count, so the call fails every time it runs. pgx.NamedArgs rewrites @name
+placeholders and binds a name with no key as NULL without an error, and pgx.StrictNamedArgs fails
+when a name has no key or a key has no name. This rule reads the constant query text passed to Exec,
+Query, QueryRow and their Context variants and to Batch.Queue on pgx v5 and v4, pgxpool and
+database/sql. It reports when the highest $n differs from the number of arguments left after pgx's
+leading options for that method, when a pgx.NamedArgs literal lacks a key for one of the query's
+@names, and when a pgx.StrictNamedArgs literal's keys differ from the @names. Names are read the way
+pgx reads them, after any @ outside quotes and comments, and compared case-sensitively. Named
+arguments are also checked on wrapper methods with the same signature; positional counts are not,
+because a wrapper may add its own arguments.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant query strings are read; argument lists spread with ... and named arguments held in
+  variables or built with non-constant keys are skipped.
+- Leading pgx options are not counted as arguments: QueryExecMode and QueryRewriter for Exec, those
+  plus QueryResultFormats and QueryResultFormatsByOID for Query and QueryRow, and QueryRewriter only
+  for Batch.Queue. A call whose leading argument has an interface type, or is a query rewriter other
+  than NamedArgs and StrictNamedArgs, is skipped because it may rewrite the arguments.
+- A pgx call whose text is one bare word is skipped, because pgx reads it as the name of a prepared
+  statement. A statement name that is not one bare word, such as users.get, is still reported.
+- A query that declares parameters, such as PREPARE, CREATE FUNCTION or EXPLAIN (GENERIC_PLAN), is
+  not reported when it is sent without arguments. Only the first statement's keyword is read, so
+  such a statement after another one is still reported.
+- Outside pgx a query with arguments but no $n placeholder is not reported, because database/sql
+  drivers for other databases use ? placeholders, and database/sql calls passing sql.Named arguments
+  are skipped. SQLite also accepts $n and counts distinct names, so a SQLite query that skips a
+  number is reported.
+- A NamedArgs key with no @name is not reported, because pgx ignores it. A named call whose
+  dollar-quoted body contains @ is skipped, because pgx before v5.13 rewrites names there.
+- Generated files and packages with type errors are excluded.
+
+### Example: Pass one argument per placeholder
+
+**Incorrect**
+
+```go
+pool.Exec(ctx, "UPDATE t SET a = $1, b = $2 WHERE id = $3", a, b)
+```
+
+**Correct**
+
+```go
+pool.Exec(ctx, "UPDATE t SET a = $1, b = $2 WHERE id = $3", a, b, id)
 ```
 
 ## sql-transaction-not-completed
@@ -17210,6 +18250,71 @@ go func() { t.Fatal("failed") }()
 
 ```go
 if err := <-result; err != nil { t.Fatal(err) }
+```
+
+## text-template-response
+
+detects text/template output written to an HTTP response
+
+text/template never escapes its output. Rendering it into an http.ResponseWriter serves every value
+exactly as written, and without a Content-Type the server sniffs HTML from the output, so a value
+containing markup or script becomes part of the page: cross-site scripting. html/template has the
+same API and escapes each value for its context; use it for anything a browser renders.
+text/template remains right for plain text, email bodies, and code generation that are not served as
+HTML.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only Execute and ExecuteTemplate of text/template's *Template whose writer argument has the static
+  type http.ResponseWriter are reported; a response written through a wrapper, a buffer, or an
+  io.Writer variable is not.
+- A call is not reported when the last Content-Type the function sets on the same writer variable
+  before it, through Header().Set or Add, a local assigned once from Header(), or an index
+  assignment on the header, is a constant plain type: text/plain, text/csv, application/json,
+  application/octet-stream, or a shell script type. A Content-Type set after a WriteHeader or Write
+  on that writer has no effect and is ignored. Other types, including image/svg+xml, XML types, and
+  an empty value, are reported, since a browser can run script from them. Statements are read in
+  source order and branches are not followed; a Content-Type set through a helper or a non-constant
+  value is not seen.
+- Only function declarations and the function literals inside them are checked; a handler written as
+  a function literal in a package-level variable is not.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Render HTML with html/template
+
+**Incorrect**
+
+```go
+page := texttemplate.Must(texttemplate.New("page").Parse(source))
+page.Execute(w, data)
+```
+
+**Correct**
+
+```go
+page := template.Must(template.New("page").Parse(source)) // html/template
+page.Execute(w, data)
 ```
 
 ## time-duration-unit
@@ -18649,6 +19754,134 @@ pattern := regexp.MustCompile(config.Pattern)
 pattern := regexp.MustCompile(config.Pattern)
 ```
 
+## unescaped-url-segment
+
+detects strings inserted into request URL paths or queries without escaping
+
+A tracking number, postcode or other value concatenated or formatted into a request URL path or
+query without url.PathEscape or url.QueryEscape breaks when it contains /, ?, #, % or a space, and
+can call a different endpoint than intended. The rule reports a string operand of + or a %s, %v or
+%q argument of fmt.Sprintf that builds the URL argument of http.NewRequest,
+http.NewRequestWithContext, or the Get, Head, Post and PostForm functions and http.Client methods,
+when the operand lies after the scheme and host and is not an escaping call, a constant, a field of
+the method's receiver, or a value of a named string type.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The URL argument is followed through one local variable assigned once in the same function; URLs
+  built in helpers or other functions are not followed.
+- A non-constant operand with no text before it is the base URL, and an operand between :// and the
+  first /, ? or # is the host; neither is reported. Only a :// before any path character names the
+  scheme, so one inside a query, as in /cb?next=http://, does not reset the path. Constants,
+  including named constants and locals assigned a constant, are never reported. A fmt.Sprintf format
+  with explicit argument indexes or starred widths is not followed.
+- Escaped operands are calls to url.PathEscape, url.QueryEscape, url.Values.Encode, url.URL.String,
+  EscapedPath and RequestURI, and strconv formatting functions. Fields of the method's receiver are
+  treated as configuration, such as a base URL, while fields of other values, such as
+  shipment.TrackingNumber, are reported. Values of named string types, and conversions from them,
+  are treated as already-safe identifiers, so a type TrackingNumber string silences the rule. A
+  local variable assigned once is judged by its value.
+- A path built elsewhere and passed in as a plain string, such as a path parameter, is reported even
+  when its builder escaped it, which is why this is a restriction rule.
+- strings.Join and url.JoinPath are not followed.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Escape the path segment
+
+**Incorrect**
+
+```go
+request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/shipments/"+trackingNumber, nil)
+```
+
+**Correct**
+
+```go
+request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/shipments/"+url.PathEscape(trackingNumber), nil)
+```
+
+## unix-time-unit-mismatch
+
+detects milliseconds passed to time.Unix and seconds passed to time.UnixMilli
+
+Carrier and payment APIs often send epoch timestamps in milliseconds. time.Unix(ms, 0) with a
+millisecond value gives a date tens of thousands of years ahead, and time.UnixMilli with a second
+value gives a date in January 1970; either then sorts, expires or schedules wrongly without an
+error. The rule reports time.Unix with a zero nanosecond argument whose seconds argument is named or
+tagged as milliseconds or comes from UnixMilli, and time.UnixMilli whose argument is named or tagged
+as seconds or comes from Unix.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+- `use-matching-unix-constructor` (`suggestion`): call the constructor that matches the value's unit
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The unit is read from the argument's last name, the JSON tag of a struct field, or a direct Unix
+  or UnixMilli method call; a conversion such as int64(v) is looked through, but arithmetic and
+  other calls are not.
+- A name counts as milliseconds when its last one or two camel-case or snake-case words are a
+  millisecond word such as ms, msec, millis or milliseconds, so MilliSeconds, MSec and milli_seconds
+  count, and as seconds when they are sec, secs, second or seconds, or when the last word is Unix
+  after another word, as in createdAtUnix; microsecond and nanosecond words, and a unit word after
+  micro or nano as in SentMicroSec, count as neither, and a unit word after per is a rate. A JSON
+  tag counts the same way, except that unix never implies seconds in a tag, and a field's tag
+  decides before a trailing Unix word in its name.
+- time.Unix with a nonzero or non-constant nanosecond argument is not reported, and time.UnixMicro
+  is not checked.
+- The suggestion is withheld when the replacement would remove a comment.
+- Generated files and packages with type errors are excluded.
+
+### Example: Read millisecond timestamps with UnixMilli
+
+**Incorrect**
+
+```go
+at := time.Unix(event.TimestampMs, 0)
+```
+
+**Correct**
+
+```go
+at := time.UnixMilli(event.TimestampMs)
+```
+
 ## unlock-without-lock
 
 detects path-proven unmatched or mismatched sync unlocks
@@ -18952,11 +20185,13 @@ between runs. The rule reads compile-time constant SQL passed to pgx v5 and data
 methods, to wrappers with the same method shape, and in sqlc-generated query constants, and reports
 a SELECT at any level, including subqueries and common table expressions, that has LIMIT or FETCH,
 no OFFSET, and no ORDER BY of its own or of a parenthesized shell around or inside it. LIMIT ALL,
-LIMIT NULL, and LIMIT 0 restrict nothing. An EXISTS operand, a SELECT whose FROM is one subquery
-with its own ORDER BY, a LIMIT or FETCH on a SELECT level that itself carries FOR ... SKIP LOCKED, a
-SELECT of literals only, and a SELECT that returns one row are not reported. A limit is often meant
-to take any matching rows, such as a batch of work or a lookup by a unique key, so the rule is in
-the opt-in restriction preset; OFFSET without ORDER BY is reported by unordered-paging.
+LIMIT NULL, and LIMIT 0 restrict nothing. An EXISTS operand, a subquery whose parent only counts its
+rows with count(*), FOR ... SKIP LOCKED on any level of the shell chain, a SELECT that reads one
+subquery with its own ORDER BY and does nothing that reorders it, a SELECT of literals only, and a
+SELECT that returns one row are not reported, reading SELECT items without their output names. A
+limit is often meant to take any matching rows, such as a batch of work or a lookup by a unique key,
+so the rule is in the opt-in restriction preset; OFFSET without ORDER BY is reported by
+unordered-paging.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -19014,14 +20249,16 @@ OFFSET skips the first rows of a result, and PostgreSQL documents that without O
 come in an unspecified order, so each page is drawn from a different ordering and pages repeat or
 skip rows as plans, parallel workers, and data change. The rule reads compile-time constant SQL
 passed to pgx v5 and database/sql query methods, to wrappers with the same method shape, and in
-sqlc-generated query constants, and reports a SELECT at any level whose OFFSET is not 0 when neither
-it nor a parenthesized shell around or inside it has ORDER BY. An EXISTS operand, a SELECT whose
-FROM is one subquery with its own ORDER BY, an OFFSET on a SELECT level that itself carries FOR ...
-SKIP LOCKED, a SELECT of literals only, and a SELECT that returns one row, without FROM or with only
-aggregates and no GROUP BY, are not reported, because the rows skipped make no difference to the
-result. LIMIT or FETCH without OFFSET belongs to the restriction rule unordered-limit. The
-restriction rule offset-paging reports a different defect: the cost of skipping rows with any
-OFFSET, ordered or not, where this rule reports rows chosen in no defined order.
+sqlc-generated query constants, and reports a SELECT at any level whose OFFSET is not 0 or NULL when
+neither it nor a parenthesized shell around or inside it has ORDER BY. An EXISTS operand, a subquery
+whose parent only counts its rows with count(*), FOR ... SKIP LOCKED on any level of the shell
+chain, a SELECT that reads one subquery with its own ORDER BY and has no set operation, GROUP BY,
+DISTINCT, aggregate, or window call, a SELECT of literals only, and a SELECT that returns one row,
+without FROM or with only aggregates and no GROUP BY, are not reported, reading SELECT items without
+their output names, because the rows skipped make no difference to the result. LIMIT or FETCH
+without OFFSET belongs to the restriction rule unordered-limit. The restriction rule offset-paging
+reports a different defect: the cost of skipping rows with any OFFSET, ordered or not, where this
+rule reports rows chosen in no defined order.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -19402,6 +20639,61 @@ net.Dial("tcp", fmt.Sprintf("%s:%d", host, port))
 
 ```go
 net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+```
+
+## unsafe-template-conversion
+
+detects non-constant values converted to html/template's trusted content types
+
+html/template escapes every value for the context it is written into, except values of its HTML,
+HTMLAttr, JS, JSStr, CSS, URL, and Srcset types, which it inserts unchanged because the program
+vouches for them. Converting a string to one of these types switches the escaping off for that
+value, so any user-controlled part of it can inject script: cross-site scripting. Keep the value a
+plain string so the template escapes it, or build the trusted fragment only from constants and
+values escaped with template.HTMLEscapeString or its relatives.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Conversions to the html/template types HTML, HTMLAttr, JS, JSStr, CSS, URL, and Srcset whose
+  operand is not a constant are reported, whatever the operand's source; a value already escaped,
+  such as the result of template.HTMLEscapeString or a sanitizer, is still reported and needs a
+  suppression. request-template-conversion is the default-reachable form for request input.
+- A conversion whose operand already has the target type is not reported.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Let the template escape the value
+
+**Incorrect**
+
+```go
+data := map[string]any{"Bio": template.HTML(user.Bio)}
+```
+
+**Correct**
+
+```go
+data := map[string]any{"Bio": user.Bio}
 ```
 
 ## unscoped-delete-update

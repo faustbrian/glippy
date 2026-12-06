@@ -1,0 +1,93 @@
+package rules_test
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/rules"
+	"github.com/faustbrian/glippy/internal/source"
+)
+
+func TestSQLArgumentRulesReportRangeErrors(t *testing.T) {
+	t.Parallel()
+
+	fileSet := token.NewFileSet()
+	pgxSyntax, err := parser.ParseFile(
+		fileSet,
+		"pgx.go",
+		"package pgx\n\ntype NamedArgs map[string]any\n",
+		0,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pgx, err := (&types.Config{}).Check(
+		"github.com/jackc/pgx/v5",
+		fileSet,
+		[]*ast.File{pgxSyntax},
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := "package sample\n\nimport \"github.com/jackc/pgx/v5\"\n\ntype db struct{}\n\nfunc (db) Exec(string, ...any) {}\n\nfunc run(d db) {\n\td.Exec(\"SELECT @a; SELECT @b\", pgx.NamedArgs{\"a\": 1})\n}\n"
+	syntax, err := parser.ParseFile(fileSet, "sample.go", input, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Types: make(map[ast.Expr]types.TypeAndValue),
+		Defs: make(map[*ast.Ident]types.Object),
+		Uses: make(map[*ast.Ident]types.Object),
+		Selections: make(map[*ast.SelectorExpr]*types.Selection),
+	}
+	config := &types.Config{Importer: pgxImporter{pgx}}
+	package_, err := config.Check("sample", fileSet, []*ast.File{syntax}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := source.Load("other.go", []byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := rules.NewTypesContext(
+		other,
+		syntax,
+		fileSet,
+		"sample",
+		package_,
+		info,
+		false,
+		rules.OptionSet{},
+		nil,
+	)
+	body := syntax.Decls[3].(*ast.FuncDecl).Body
+	call := body.List[0].(*ast.ExprStmt).X
+	for _, rule := range
+		[]rules.Rule{
+			rules.NewSQLPlaceholderMismatchRule(),
+			rules.NewSQLMultiStatementArgumentsRule(),
+		} {
+		findings, err := rule.(rules.TypesRule).RunTypes(ctx, call)
+		if err == nil || findings != nil {
+			t.Fatalf(
+				"%s RunTypes(mismatched source) = %#v, %v",
+				rule.Metadata().ID,
+				findings,
+				err,
+			)
+		}
+	}
+}
+
+// pgxImporter resolves only the stub pgx package.
+type pgxImporter struct {
+	pgx *types.Package
+}
+
+func (importer pgxImporter) Import(string) (*types.Package, error) {
+	return importer.pgx, nil
+}
