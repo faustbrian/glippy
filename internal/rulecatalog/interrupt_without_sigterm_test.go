@@ -2,6 +2,7 @@ package rulecatalog_test
 
 import (
 	"fmt"
+	"go/ast"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -244,6 +245,37 @@ func main() {
 	<-signals
 }
 `,
+		"odd/main.go": `package main
+
+import (
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+)
+
+type custom int
+
+func (custom) String() string { return "custom" }
+func (custom) Signal()        {}
+
+const mine custom = 1
+
+var stops = []os.Signal{syscall.SIGTERM}
+
+func main() {
+	interrupts := make(chan os.Signal, 1)
+	signal.Notify(interrupts, os.Interrupt)
+	a := make(chan os.Signal, 1)
+	signal.Notify(a, mine)
+	b := make(chan os.Signal, 1)
+	signal.Notify(b, syscall.Signal(0))
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, stops[0])
+	go func() { _ = http.ListenAndServe(":8080", nil) }()
+	<-interrupts
+}
+`,
 		"tested/main.go": `package main
 
 func main() {}
@@ -301,6 +333,16 @@ func TestInterruptWithoutSIGTERMReportsOtherPackages(t *testing.T) {
 func TestSIGTERMRulesMetadata(t *testing.T) {
 	t.Parallel()
 
+	for _, rule := range
+		[]rules.Rule{
+			rules.NewServerIgnoresSIGTERMRule(),
+			rules.NewInterruptWithoutSIGTERMRule(),
+		} {
+		if findings, err := rule.(rules.TypesRule).RunTypes(nil, &ast.CallExpr{});
+			err == nil || findings != nil {
+			t.Fatalf("RunTypes(nil) = %#v, %v", findings, err)
+		}
+	}
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)
