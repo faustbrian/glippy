@@ -31,9 +31,8 @@ The production retry loops that the `retry-without-backoff` corpus run
 reported over the 10 application modules in the monorepo and all 253 golib
 modules already stop on permanent errors: they return when
 `postgres.IsRetryable`, a deadlock or serialization check, a dataset race
-check, a storage
-conflict check, a status other than 429, or a reconnect check says the error
-is not transient. No retry of a 4xx or a validation error was found.
+check, a storage conflict check, a status other than 429, or a reconnect
+check says the error is not transient. No retry of a 4xx or a validation error was found.
 
 ## Revisit
 
