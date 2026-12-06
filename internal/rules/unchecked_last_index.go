@@ -711,7 +711,7 @@ func producerChecked(
 			(checkAssigned && checkAssignment.end != splitAssignment.end) {
 			continue
 		}
-		if assignedBetween(facts, input, atom.node.Pos(), call.Pos()) {
+		if assignedBetweenFacts(facts, input, atom.node.Pos(), call.Pos()) {
 			continue
 		}
 		holds, decided := atomTruthAt(parents, atom.node, index)
@@ -725,9 +725,9 @@ func producerChecked(
 	return false
 }
 
-// assignedBetween reports whether variable is assigned between two
+// assignedBetweenFacts reports whether variable is assigned between two
 // positions, in either order.
-func assignedBetween(facts *functionFacts, variable types.Object, first, second token.Pos) bool {
+func assignedBetweenFacts(facts *functionFacts, variable types.Object, first, second token.Pos) bool {
 	if first > second {
 		first, second = second, first
 	}
@@ -835,6 +835,12 @@ func constantTextOf(info *types.Info, expression ast.Expr) (string, bool) {
 		if !exact || code < 0 || code > 0x10FFFF {
 			return "", false
 		}
+		// A byte stands for that one byte, not the rune with its code:
+		// 0xC3 is "\xc3", while 'Ã' is "\xc3\x83".
+		if basic, _ := types.Unalias(info.TypeOf(expression)).(*types.Basic);
+			basic != nil && basic.Kind() == types.Uint8 {
+			return string([]byte{byte(code)}), true
+		}
 		return string(rune(code)), true
 	}
 	return "", false
@@ -843,7 +849,9 @@ func constantTextOf(info *types.Info, expression ast.Expr) (string, bool) {
 // atomTruthAt returns the value atom must have whenever index runs, when an
 // if statement's condition decides it: index in the body of an if whose
 // condition holds only with the atom at that value, or in its else branch
-// or after an if whose body always leaves, with the condition false.
+// or after an if whose body always leaves, with the condition false. The
+// single expression of a tagless switch case decides it the same way for
+// an index in that case's body.
 func atomTruthAt(parents map[ast.Node]ast.Node, atom ast.Expr, index *ast.IndexExpr) (bool, bool) {
 	// whenTrue and whenFalse give the atom's value when the current node
 	// is true or false, when known.
@@ -888,6 +896,11 @@ func atomTruthAt(parents map[ast.Node]ast.Node, atom ast.Expr, index *ast.IndexE
 				return whenFalse, true
 			}
 			return false, false
+		case *ast.CaseClause:
+			if knownTrue && taglessCaseRuns(parents, parent, index) {
+				return whenTrue, true
+			}
+			return false, false
 		default:
 			return false, false
 		}
@@ -896,6 +909,55 @@ func atomTruthAt(parents map[ast.Node]ast.Node, atom ast.Expr, index *ast.IndexE
 		}
 		node = parent
 	}
+}
+
+// taglessCaseRuns reports whether index is in clause, a case of a switch
+// without a tag that lists one expression, so the body runs only when that
+// expression is true. The index may also follow the atom inside the
+// expression, which evaluates it only after the atom. A fallthrough from the
+// clause before would run the body without the expression. A case clause
+// holding an atom always sits in a switch statement's block, since a type
+// switch lists types.
+func taglessCaseRuns(
+	parents map[ast.Node]ast.Node,
+	clause *ast.CaseClause,
+	index *ast.IndexExpr,
+) bool {
+	if len(clause.List) != 1 || !within(clause, index) {
+		return false
+	}
+	block := parents[clause].(*ast.BlockStmt)
+	if parents[block].(*ast.SwitchStmt).Tag != nil {
+		return false
+	}
+	for position, other := range block.List {
+		if other != clause || position == 0 {
+			continue
+		}
+		return !endsInFallthrough(block.List[position - 1].(*ast.CaseClause))
+	}
+	return true
+}
+
+// endsInFallthrough reports whether the last non-empty statement of clause,
+// unwrapped from any labels, is a fallthrough.
+func endsInFallthrough(clause *ast.CaseClause) bool {
+	for index := len(clause.Body) - 1; index >= 0; index-- {
+		statement := clause.Body[index]
+		if _, empty := statement.(*ast.EmptyStmt); empty {
+			continue
+		}
+		for {
+			labeled, ok := statement.(*ast.LabeledStmt)
+			if !ok {
+				break
+			}
+			statement = labeled.Stmt
+		}
+		branch, _ := statement.(*ast.BranchStmt)
+		return branch != nil && branch.Tok == token.FALLTHROUGH
+	}
+	return false
 }
 
 // within reports whether node contains index.

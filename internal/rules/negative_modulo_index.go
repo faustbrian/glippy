@@ -380,7 +380,8 @@ func unsignedWidth(
 			if lengthCall(info, operand.Args[0]) {
 				width = min(width, 8 * sizes.Sizeof(types.Typ[types.Int]) - 1)
 			}
-			if pointerType(info.TypeOf(operand.Args[0])) && sizes.Sizeof(basic) == 8 {
+			if moduloPointerType(info.TypeOf(operand.Args[0])) &&
+				sizes.Sizeof(basic) == 8 {
 				width = min(width, 63)
 			}
 		}
@@ -445,7 +446,7 @@ func definedOnce(
 }
 
 // pointerType reports whether type_ is unsafe.Pointer.
-func pointerType(type_ types.Type) bool {
+func moduloPointerType(type_ types.Type) bool {
 	basic, _ := types.Unalias(type_).Underlying().(*types.Basic)
 	return basic != nil && basic.Kind() == types.UnsafePointer
 }

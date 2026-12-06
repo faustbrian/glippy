@@ -22,12 +22,12 @@ type functionFacts struct {
 	// assignments maps a variable to the values assigned to it, with the
 	// position after each assignment; a nil value means an assignment the
 	// rules do not interpret.
-	assignments map[types.Object][]assignedValue
+	assignments map[types.Object][]indexAssignedValue
 	// body is the function body the facts were collected from.
 	body *ast.BlockStmt
 }
 
-type assignedValue struct {
+type indexAssignedValue struct {
 	end token.Pos
 	value ast.Expr
 	operator token.Token
@@ -39,7 +39,7 @@ func collectFunctionFacts(info *types.Info, body *ast.BlockStmt) *functionFacts 
 		comparisons: make(map[types.Object][]token.Pos),
 		lengthComparisons: make(map[types.Object][]token.Pos),
 		rangeBodies: make(map[types.Object][]*ast.BlockStmt),
-		assignments: make(map[types.Object][]assignedValue),
+		assignments: make(map[types.Object][]indexAssignedValue),
 		body: body,
 	}
 	record := func(target ast.Expr, end token.Pos, value ast.Expr, operator token.Token) {
@@ -50,7 +50,7 @@ func collectFunctionFacts(info *types.Info, body *ast.BlockStmt) *functionFacts 
 		if object := info.ObjectOf(identifier); object != nil {
 			facts.assignments[object] = append(
 				facts.assignments[object],
-				assignedValue{end: end, value: value, operator: operator},
+				indexAssignedValue{end: end, value: value, operator: operator},
 			)
 		}
 	}
@@ -225,8 +225,8 @@ func (f *functionFacts) insideRangeOver(object types.Object, position token.Pos)
 func (f *functionFacts) lastAssignment(
 	object types.Object,
 	position token.Pos,
-) (assignedValue, bool) {
-	var last assignedValue
+) (indexAssignedValue, bool) {
+	var last indexAssignedValue
 	found := false
 	for _, assignment := range f.assignments[object] {
 		if assignment.end <= position && (!found || assignment.end > last.end) {

@@ -264,6 +264,131 @@ func listedNonEmpty(list string) string {
 	entries := filepath.SplitList(list)
 	return entries[len(entries)-1]
 }
+
+func switchContains(line string) string {
+	switch {
+	case strings.Contains(line, "="):
+		pairs := strings.Split(line, "=")
+		return pairs[len(pairs)-2]
+	}
+	return ""
+}
+
+func switchJoined(line string, ok bool) string {
+	switch {
+	case ok && strings.Contains(line, "="):
+		pairs := strings.Split(line, "=")
+		return pairs[len(pairs)-2]
+	}
+	return ""
+}
+
+func switchEitherCase(line string, ok bool) string {
+	switch {
+	case ok, strings.Contains(line, "="):
+		either := strings.Split(line, "=")
+		return either[len(either)-2]
+	}
+	return ""
+}
+
+func switchFallthrough(line string, ok bool) string {
+	switch {
+	case ok:
+		fallthrough
+	case strings.Contains(line, "="):
+		fallen := strings.Split(line, "=")
+		return fallen[len(fallen)-2]
+	}
+	return ""
+}
+
+func switchAfterEmptyCase(line string, ok bool) string {
+	switch {
+	case ok:
+	case strings.Contains(line, "="):
+		halves := strings.Split(line, "=")
+		return halves[len(halves)-2]
+	}
+	return ""
+}
+
+func switchInCase(line string) bool {
+	keys := strings.Split(line, "=")
+	switch {
+	case strings.Contains(line, "=") && keys[len(keys)-2] == "key":
+		return true
+	}
+	return false
+}
+
+func switchLabeledFallthrough(line string, ok bool) string {
+	switch {
+	case ok:
+		goto next
+	next:
+		fallthrough
+	case strings.Contains(line, "="):
+		labeled := strings.Split(line, "=")
+		return labeled[len(labeled)-2]
+	}
+	return ""
+}
+
+func switchFallthroughEmpty(line string, ok bool) string {
+	switch {
+	case ok:
+		fallthrough;;
+	case strings.Contains(line, "="):
+		spaced := strings.Split(line, "=")
+		return spaced[len(spaced)-2]
+	}
+	return ""
+}
+
+func switchOtherCase(line string) string {
+	switch {
+	case strings.Contains(line, "="):
+		return ""
+	default:
+		rest := strings.Split(line, "=")
+		return rest[len(rest)-2]
+	}
+}
+
+func switchTagged(line string) string {
+	switch strings.Contains(line, "=") {
+	case true:
+		tagged := strings.Split(line, "=")
+		return tagged[len(tagged)-2]
+	}
+	return ""
+}
+
+func switchTaggedCase(line string, ok bool) string {
+	switch ok {
+	case strings.Contains(line, "="):
+		matched := strings.Split(line, "=")
+		return matched[len(matched)-2]
+	}
+	return ""
+}
+
+func runeSeparator(text string) string {
+	if !strings.ContainsRune(text, '\u00c3') {
+		return ""
+	}
+	glyphs := strings.Split(text, "\u00c3")
+	return glyphs[len(glyphs)-2]
+}
+
+func byteNotRune(text string) string {
+	if strings.IndexByte(text, 0xC3) < 0 {
+		return ""
+	}
+	letters := strings.Split(text, "\u00c3")
+	return letters[len(letters)-2]
+}
 `
 
 func TestUncheckedLastIndexReportsUncheckedEndIndexes(t *testing.T) {
@@ -321,6 +446,15 @@ func TestShortResultLastIndexReportsShortResults(t *testing.T) {
 			"terms[len(terms)-3]",
 			"tokens[len(tokens)-2]",
 			"captures[len(captures)-1]",
+			"func switchEitherCase",
+			"either[len(either)-2]",
+			"fallen[len(fallen)-2]",
+			"labeled[len(labeled)-2]",
+			"spaced[len(spaced)-2]",
+			"rest[len(rest)-2]",
+			"tagged[len(tagged)-2]",
+			"matched[len(matched)-2]",
+			"letters[len(letters)-2]",
 		},
 	)
 	if result.Files[0].Diagnostics[1].Message !=
