@@ -12922,10 +12922,10 @@ word of a variable or of an allocated struct, array or slice is guaranteed to be
 offset from the start of that variable or allocation is not a multiple of 8 on such a target is
 never aligned, so the call panics at run time there. The rule adds up the offsets along the field
 path from the variable or the last pointer dereference, including embedded structs and constant
-array indexes, and reports the address of such a field passed to one of these functions, when the
-analysis target has 32-bit pointers, for example with --target linux/386. On 64-bit targets it
-reports nothing. The atomic.Int64 and atomic.Uint64 types are aligned on every target and avoid the
-problem. This is Staticcheck's SA1027.
+array indexes, assuming that start is aligned, and reports the address of such a field passed to one
+of these functions, when the analysis target has 32-bit pointers, for example with --target
+linux/386. On 64-bit targets it reports nothing. The atomic.Int64 and atomic.Uint64 types are
+aligned on every target and avoid the problem. This is Staticcheck's SA1027.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -12952,8 +12952,12 @@ None.
 - Only the analysis targets with 32-bit pointers are checked, so a project analysed only for 64-bit
   targets gets no findings; add a 32-bit target to report these.
 - The offset is counted from the variable or the last pointer dereference on the field path, which
-  the language guarantees to be 8-byte aligned for these calls; an index that is not a constant into
-  elements whose size is not a multiple of 8 makes the offset unknown, and the call is not reported.
+  the rule assumes to be 8-byte aligned, as Staticcheck does; sync/atomic only guarantees this for
+  the first word of a variable or allocation, so the address of a field reached through a pointer
+  into the middle of an allocation, such as p := &arr[1] followed by &p.C, can be reported although
+  it is aligned. An index that is not a constant into elements whose size is not a multiple of 8
+  makes the offset unknown, and the call is not reported, as does a field or element whose size
+  depends on a type parameter.
 - The address must be passed directly, as &v.f, or through a local variable assigned once from such
   an address and never reassigned, address-taken or assigned by a range clause; package-level
   variables are not followed, and only struct fields are checked, not bare array or slice elements.

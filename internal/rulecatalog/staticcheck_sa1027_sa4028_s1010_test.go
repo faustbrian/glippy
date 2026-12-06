@@ -128,6 +128,37 @@ func generic[S ~[]T](s S) {
 	atomic.AddInt64(&s[0].C, 1)
 }
 
+type counter[K comparable] struct {
+	key  K
+	hits int64
+}
+
+func (c *counter[K]) inc() {
+	atomic.AddInt64(&c.hits, 1)
+}
+
+func f[K comparable](s []counter[K], i int) {
+	atomic.AddInt64(&s[i].hits, 1)
+}
+
+type boxed[K any] struct {
+	pad  [2]K
+	hits int64
+}
+
+func (b *boxed[K]) inc() {
+	atomic.AddInt64(&b.hits, 1)
+}
+
+type wrapped[K any] struct {
+	inner struct{ k K }
+	hits  int64
+}
+
+func (w *wrapped[K]) inc() {
+	atomic.AddInt64(&w.hits, 1)
+}
+
 func reassigned(t *T, other *int64, list []*int64) {
 	t.A = 0
 	addr := &t.C
@@ -153,6 +184,10 @@ func reassigned(t *T, other *int64, list []*int64) {
 	for _, cur = range list {
 	}
 	atomic.LoadInt64(cur)
+	wrappedCur := &t.C
+	for _, (wrappedCur) = range list {
+	}
+	atomic.LoadInt64(wrappedCur)
 	for range list {
 	}
 }

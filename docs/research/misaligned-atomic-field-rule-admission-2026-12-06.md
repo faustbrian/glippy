@@ -40,13 +40,17 @@ address-taken, where the field `f` is at an offset that is not a multiple
 of 8.
 
 The offset is counted from the start of the variable, or of the last
-pointer dereference, because those are the starting points the
-`sync/atomic` documentation guarantees to be aligned. It is the sum of the
+pointer dereference. The rule assumes that start is aligned, as Staticcheck
+does. The `sync/atomic` documentation only guarantees that for the first
+word of a variable or allocation, so a pointer into the middle of an
+allocation can break the assumption. It is the sum of the
 field offsets along the whole path: embedded structs, explicit field
 selectors and constant indexes into arrays, restarting at zero at every
 explicit or implicit pointer dereference and at a slice element's backing
 array. An index that is not a constant into elements whose size is not a
-multiple of 8 makes the offset unknown, and the call is not reported. The
+multiple of 8 makes the offset unknown, and the call is not reported. So
+does a field before the selected one, or an element, whose size depends on
+a type parameter, because the target's type sizes cannot measure it. The
 report covers the call and names the field and the function, with
 Staticcheck's message.
 
@@ -70,14 +74,22 @@ an explicit selector chain that adds up to 16, the first array element,
 an unknown index into 20-byte elements, a type-parameter slice, package
 variables, a package-level address variable, a reassigned, range-assigned
 or address-taken variable, a variable from a call or without a value,
-`atomic.Int64` methods and 32-bit functions. On amd64 nothing is reported.
+`atomic.Int64` methods and 32-bit functions. Generic structs whose
+earlier field is a type parameter, an array of one, or a struct holding
+one, and a slice of a generic struct indexed by a variable, are not
+reported; they used to crash the rule. On amd64 nothing is reported.
 
 ## False-Positive Boundary
 
-A report is a field the compiler places at a non-multiple of 8 from an
-aligned start on the analysed 32-bit target, passed to a function that
-requires 8-byte alignment there, so every report panics when that call runs
-on that target. The variable tracking only follows a local definition that
+A report is a field the compiler places at a non-multiple of 8 from the
+start of its variable or of the last pointer dereference on the analysed
+32-bit target, passed to a function that requires 8-byte alignment there.
+When that start is aligned, as it is for a variable and for a pointer to
+the start of an allocation, every report panics when the call runs on that
+target. A pointer into the middle of an allocation, such as `p := &arr[1]`
+followed by `&p.C`, can make a report wrong in either direction; this is
+the same assumption Staticcheck makes, and it is documented as a
+limitation. The variable tracking only follows a local definition that
 is never reassigned and never has its address taken, so the address cannot
 change.
 
