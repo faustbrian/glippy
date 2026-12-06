@@ -265,7 +265,11 @@ checks' rules, and the same rule options the migration sets, on module
 directories for one target, normalizes both reports
 to path, line and check, and lists the covered-check findings only one tool
 reports. A Staticcheck finding matches any Glippy finding of one of its
-rules on the same line:
+rules on the same line. The harness analyses one target, linux/amd64
+with cgo disabled by default, the platform mono and golib deploy to. It
+does not run Staticcheck's matrix mode, which merges several build
+configurations; that is an intended divergence, because code that only
+builds for another target is not part of the published result:
 
 ` +
 	"```sh" +
