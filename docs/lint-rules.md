@@ -7408,8 +7408,6 @@ None.
 - A go statement inside a function that a test starts with go, such as go s.run() where run starts
   its own goroutine, can be reported by both rules, because the go vet analyzer also reads nested
   goroutines of the function it follows.
-- Goroutines started in the body of a range-over-func loop are not checked, because the loop body
-  becomes a synthetic function that SSA rules do not visit.
 - Calls through the testing.TB interface are not reported, because the callee is not static.
 - Each goroutine is reported once per method name, at the go statement.
 
@@ -11779,8 +11777,6 @@ None.
   variable whose address is taken or that a closure captures is not reported.
 - Only the tested variable is proven unchanged; the other side of the condition may change, as in
   Staticcheck.
-- Loops in the body of a range-over-func loop are not checked, because the body becomes a synthetic
-  function that SSA rules do not visit; see DEVELOP-6552.
 
 ### Example: Advance the variable the condition tests
 
@@ -13921,6 +13917,9 @@ None.
 - Conversions written to wrap on purpose, as in hashing or checksums, are reported and need a
   reasoned suppression or a mask that states the intended width.
 - Conversions to and from floating-point types, and conversions of type parameters, are not checked.
+- A range check in the enclosing function does not count for a conversion inside a function literal
+  or a range-over-func loop body, which reads the value as a captured variable, so such a conversion
+  is reported.
 - Package-level variable initializers are not checked.
 - No fix is offered because whether to reject, clamp or widen an out-of-range value is a program
   decision.
@@ -23087,6 +23086,8 @@ None.
 - Values are reported only when SSA proves every incoming value nil; values that may be nil are
   conservatively excluded.
 - Generated files and packages with type errors are excluded.
+- Variables captured by a function literal or a range-over-func loop body are not followed, so a
+  typed nil declared outside the literal or loop and returned inside it is not reported.
 
 ### Example: Return a nil error interface directly
 
@@ -26294,6 +26295,8 @@ None.
   checked.
 - Only a direct element store into the parameter and an append to the parameter are reported; copies
   made through other slices, helpers, or a reassigned parameter are not followed.
+- Captured variables are not followed, so a change to the buffer inside a function literal or a
+  range-over-func loop body in Write is not reported.
 
 ### Example: Copy before changing the data
 
