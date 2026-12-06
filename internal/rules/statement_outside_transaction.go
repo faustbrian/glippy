@@ -54,6 +54,7 @@ func (statementOutsideTransactionRule) Metadata() Metadata {
 			"The pool is matched by the identifier or field-selector path used to begin the transaction, such as pool or s.pool; a copy of the pool in another variable, a pool passed to a helper, and wrappers around the pool are not followed.",
 			"Transactions are the ones sql-transaction-not-completed tracks: calls returning (pgx.Tx, error) and database/sql Begin methods, followed by a returning error guard; only a Begin made directly on a *pgxpool.Pool or *sql.DB names the pool to watch.",
 			"Statements inside function literals, goroutines and deferred calls are not reported.",
+			"Passing the transaction to a fmt function, or as an any-typed argument of a log or log/slog function or method, only formats it, so the transaction stays open and later pool statements are still reported.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{

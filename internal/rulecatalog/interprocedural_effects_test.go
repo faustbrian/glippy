@@ -26,9 +26,10 @@ func TestLifecycleRulesUseImportedParameterEffects(t *testing.T) {
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"io"
 )
+
+var opaqueSink = func(any) {}
 
 var retainedCloser io.Closer
 var retainedCancel context.CancelFunc
@@ -42,7 +43,7 @@ func MaybeCloseCloser(closer io.Closer, close bool) {
 	if close { _ = closer.Close() }
 }
 
-func OpaqueCloser(closer io.Closer) { _, _ = fmt.Fprint(io.Discard, closer) }
+func OpaqueCloser(closer io.Closer) { opaqueSink(closer) }
 func RecursiveCloser(closer io.Closer) { RecursiveCloser(closer) }
 
 func BorrowCancel(context.CancelFunc) {}

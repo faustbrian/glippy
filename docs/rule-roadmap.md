@@ -639,6 +639,12 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6609 | math-rand-token | suspicious | admitted, see [record](research/math-rand-token-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | path-traversal | suspicious | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | path-traversal-flow | restriction | admitted, see [record](research/path-traversal-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | math-rand-use | restriction | admitted, see [record](research/math-rand-use-rule-admission-2026-12-05.md) |
+| DEVELOP-6609 | sql-string-building | restriction | admitted, see [record](research/sql-string-building-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | timing-unsafe-mac-compare | suspicious | admitted, see [record](research/timing-unsafe-compare-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | timing-unsafe-secret-compare | restriction | admitted, see [record](research/timing-unsafe-compare-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | fixed-aead-nonce | suspicious | admitted, see [record](research/fixed-aead-nonce-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | fixed-aead-nonce-local | restriction | admitted, see [record](research/fixed-aead-nonce-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-hash | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-hmac | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-signature-hash | suspicious | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
@@ -650,6 +656,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6617 | retried-request-body-reused | suspicious | admitted, see [record](research/retried-request-body-reused-rule-admission-2026-12-05.md) |
 | DEVELOP-6617 | debug-endpoint-import | restriction | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
 | DEVELOP-6617 | debug-endpoint-exposed | suspicious | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | open-redirect | suspicious | admitted, see [record](research/open-redirect-rule-admission-2026-12-05.md) |
 | DEVELOP-6604 | `time-equality` | restriction | admitted, see [record](research/time-equality-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `time-key-or-struct-equality` | restriction | admitted, see [record](research/time-key-or-struct-equality-rule-admission-2026-12-05.md) |
 | DEVELOP-6601 | `grow-only-package-state` | restriction | admitted, see [record](research/grow-only-package-state-rule-admission-2026-12-05.md) |
@@ -657,6 +664,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6601 | `decompression-without-limit` | restriction | admitted, see [record](research/decompression-without-limit-rule-admission-2026-12-05.md) |
 | DEVELOP-6601 | `decompressed-request-body-without-limit` | suspicious | admitted, see [record](research/decompression-without-limit-rule-admission-2026-12-05.md) |
 | DEVELOP-6604 | wall-clock reads in domain code | policy | rejected, covered by an `api/forbidden-call` recipe, see [record](research/wall-clock-in-domain-rule-admission-2026-12-05.md) |
+| DEVELOP-6608 | `narrowing-integer-conversion` | restriction | admitted, see [record](research/narrowing-integer-conversion-rule-admission-2026-12-06.md) |
+| DEVELOP-6608 | `manual-half-rounding` | restriction | admitted, see [record](research/manual-half-rounding-rule-admission-2026-12-06.md) |
 | DEVELOP-6610 | environment reads outside configuration | policy | rejected, covered by an `api/forbidden-call` recipe, see [record](research/env-read-outside-config-rule-admission-2026-12-06.md) |
 | DEVELOP-6610 | undrained shutdown | none | rejected, see [record](research/undrained-shutdown-rule-admission-2026-12-06.md) |
 | DEVELOP-6610 | `server-ignores-sigterm` | suspicious | admitted, see [record](research/interrupt-without-sigterm-rule-admission-2026-12-06.md) |
@@ -696,10 +705,16 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
 | DEVELOP-6605 | `unbounded-retry` | restriction | admitted, see [record](research/unbounded-retry-rule-admission-2026-12-06.md) |
 | DEVELOP-6605 | `retry-without-backoff` | restriction | admitted, see [record](research/retry-without-backoff-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | `non-idempotent-retry` | restriction | admitted, see [record](research/non-idempotent-retry-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | `idempotency-key-per-attempt` | suspicious | admitted, see [record](research/idempotency-key-per-attempt-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | `retry-on-client-error` | restriction | admitted, see [record](research/retry-on-client-error-rule-admission-2026-12-06.md) |
+| DEVELOP-6605 | retries of errors classified as permanent | restriction | deferred to DEVELOP-6367, see [record](research/retry-permanent-error-rule-admission-2026-12-06.md) |
 | DEVELOP-6630 | `pgx-batch-not-closed` | correctness | admitted, see [record](research/pgx-batch-not-closed-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `pgx-batch-result-count` | correctness | admitted, see [record](research/pgx-batch-result-count-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-placeholder-mismatch` | correctness | admitted, see [record](research/sql-placeholder-mismatch-rule-admission-2026-12-05.md) |
 | DEVELOP-6630 | `sql-multi-statement-arguments` | correctness | admitted, see [record](research/sql-multi-statement-arguments-rule-admission-2026-12-05.md) |
+| DEVELOP-6623 | `exec-start-not-waited` | restriction | admitted, see [record](research/exec-start-not-waited-rule-admission-2026-12-06.md) |
+| DEVELOP-6623 | `exec-cmd-reused` | correctness | admitted, see [record](research/exec-cmd-reused-rule-admission-2026-12-06.md) |
 | DEVELOP-6625 | `subtest-stops-parent` | suspicious | admitted, see [record](research/subtest-stops-parent-rule-admission-2026-12-06.md) |
 | DEVELOP-6625 | `subtest-uses-parent-test` | restriction | admitted, see [record](research/subtest-stops-parent-rule-admission-2026-12-06.md) |
 | DEVELOP-6625 | `defer-before-parallel-subtests` | suspicious | admitted, see [record](research/defer-before-parallel-subtests-rule-admission-2026-12-06.md) |
