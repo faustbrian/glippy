@@ -85,9 +85,26 @@ idempotent-consumer-packages = ["<module>/..."]
 and `glippy lint --config=<file> --only=resilience/idempotent-consumer
 --reporter=short ./...` in each module directory. Governing whole modules
 over-approximates real configuration, which lists only application
-consumer packages. It found HITS reports:
+consumer packages. It found 18 reports:
 
-CLASSIFICATION
+- the application monorepo's three consumers (3): postal's import worker
+  (`worker.dispatch` passed to `WithRunFunc`), track's tracking event
+  handler (passed to its RabbitMQ consumer runner), and location's runtime
+  worker (its telemetry-wrapped handler passed to `WorkerOptions`). Each
+  deduplicates behind an application interface rather than through
+  go-idempotency: postal through the import job's state, track through a
+  durable plan it acknowledges only when complete, and location through
+  the idempotency key its envelope must carry. They are correct and are the
+  cases the marker exists for;
+- location's rolling probe script (1), which drives a test queue;
+- library internals that a project would not govern (14): go-kafka's
+  failure retry wrappers (2) and its `kafkatest` conformance harness (7),
+  go-queue's RabbitMQ adapter (1) and examples (3), and go-service's
+  reference durability integration (1).
+
+An earlier run, before wrapper arguments were excluded, also reported
+location's raw handler passed to its telemetry wrapper, so the same
+handler was reported twice; that run found 19.
 
 None is a confirmed defect, and none was filed.
 
