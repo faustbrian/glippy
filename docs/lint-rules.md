@@ -26065,7 +26065,7 @@ signature, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
 
 ## window-without-order
 
-detects constant SQL order-dependent window functions over a window without ORDER BY
+detects constant SQL order-dependent window functions over a window without ORDER BY, and last_value or nth_value over the default frame
 
 row_number, ntile, lag, lead, first_value, last_value, and nth_value depend on the order of rows in
 their window, and without ORDER BY in the window that order is unspecified, so `row_number() OVER
@@ -26114,8 +26114,10 @@ None.
 - last_value() and nth_value() over a window with ORDER BY and no frame clause, in the window or a
   named window it builds on, use the default frame, which ends at the current row and its peers, so
   last_value returns the current row's last peer and nth_value is NULL until the nth row; both are
-  reported, except nth_value with the constant position 1. A frame that still ends at the current
-  row, such as ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW, is taken as intended.
+  reported, except nth_value whose position is the number 1, possibly parenthesized, zero-padded or
+  cast, as in 01, (1) or 1::int; a position passed as a parameter, such as $1, is reported. A frame
+  that still ends at the current row, such as ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW, is
+  taken as intended.
 - Scripts with unterminated constants or comments, unbalanced parentheses, or an unclosed CASE are
   skipped.
 

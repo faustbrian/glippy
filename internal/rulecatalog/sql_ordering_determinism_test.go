@@ -278,12 +278,16 @@ func use(ctx context.Context, conn *pgx.Conn) {
 	_, _ = conn.Query(ctx, "SELECT last_value(x) OVER (PARTITION BY a ORDER BY b) FROM t")
 	_, _ = conn.Query(ctx, "SELECT nth_value(x, 2) OVER w FROM t WINDOW w AS (ORDER BY b)")
 	_, _ = conn.Query(ctx, "SELECT last_value(x) OVER (w) FROM t WINDOW w AS (PARTITION BY a ORDER BY b)")
+	_, _ = conn.Query(ctx, "SELECT nth_value(x, $1) OVER (ORDER BY b) FROM t")
+	_, _ = conn.Query(ctx, "SELECT LAST_VALUE(x) OVER (ORDER BY b) FROM t")
 
 	_, _ = conn.Query(ctx, "SELECT last_value(x) OVER (ORDER BY b ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM t")
 	_, _ = conn.Query(ctx, "SELECT nth_value(x, 1) OVER (ORDER BY b), first_value(x) OVER (ORDER BY b), lag(x) OVER (ORDER BY b) FROM t")
 	_, _ = conn.Query(ctx, "SELECT last_value(x) OVER w FROM t WINDOW w AS (ORDER BY b RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)")
 	_, _ = conn.Query(ctx, "SELECT last_value(x) OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM t WINDOW w AS (ORDER BY b)")
 	_, _ = conn.Query(ctx, "SELECT last_value(x) OVER (ORDER BY b ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM t")
+	_, _ = conn.Query(ctx, "SELECT last_value(x) OVER (ORDER BY b ROWS UNBOUNDED PRECEDING) FROM t")
+	_, _ = conn.Query(ctx, "SELECT nth_value(x, 01) OVER (ORDER BY b), nth_value(x, (1)) OVER (ORDER BY b), nth_value(x, 1::int) OVER (ORDER BY b), nth_value(x, ( 1 )::bigint) OVER (ORDER BY b) FROM t")
 }
 `,
 		},
@@ -296,6 +300,9 @@ func use(ctx context.Context, conn *pgx.Conn) {
 			frame,
 		`sample.go "SELECT last_value(x) OVER (w) FROM t WINDOW w AS (PARTITION BY a ORDER BY b)": last_value() ` +
 			frame,
+		`sample.go "SELECT nth_value(x, $1) OVER (ORDER BY b) FROM t": nth_value() ` +
+			frame,
+		`sample.go "SELECT LAST_VALUE(x) OVER (ORDER BY b) FROM t": last_value() ` + frame,
 	}
 	slices.Sort(got)
 	slices.Sort(want)
@@ -310,6 +317,16 @@ func use(ctx context.Context, conn *pgx.Conn) {
 		help !=
 			"add ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING to the window" {
 		t.Fatalf("help = %q", help)
+	}
+	referenced := 0
+	for _, diagnostic := range diagnostics {
+		if diagnostic.Help ==
+			"write OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) at the call" {
+			referenced++
+		}
+	}
+	if referenced != 2 {
+		t.Fatalf("named window helps = %d, want 2", referenced)
 	}
 }
 

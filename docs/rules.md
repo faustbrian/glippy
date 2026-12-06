@@ -227,7 +227,7 @@ whole group. The `recommended` profile enables some of its rules.
 | [`unscoped-delete-update`](lint-rules.md#unscoped-delete-update) | `strict`, `pedantic` | none | detects constant SQL DELETE and UPDATE statements without a WHERE clause |
 | [`unsupported-marshal`](lint-rules.md#unsupported-marshal) | `strict`, `pedantic` | none | detects json and xml encoding of channels, functions, and other unsupported types |
 | [`weak-signature-hash`](lint-rules.md#weak-signature-hash) | `strict`, `pedantic` | none | detects signatures generated over MD5 or SHA-1 digests |
-| [`window-without-order`](lint-rules.md#window-without-order) | `strict`, `pedantic` | none | detects constant SQL order-dependent window functions over a window without ORDER BY |
+| [`window-without-order`](lint-rules.md#window-without-order) | `strict`, `pedantic` | none | detects constant SQL order-dependent window functions over a window without ORDER BY, and last_value or nth_value over the default frame |
 | [`world-writable-chmod`](lint-rules.md#world-writable-chmod) | `strict`, `pedantic` | none | detects permission changes that make a file writable by every user |
 | [`wrapped-unsigned-modulo-index`](lint-rules.md#wrapped-unsigned-modulo-index) | `strict`, `pedantic` | none | detects x % n used as an index where x converts an unsigned value that can set the sign bit of the result |
 | [`writer-modifies-buffer`](lint-rules.md#writer-modifies-buffer) | `strict`, `pedantic` | none | detects io.Writer implementations that modify the buffer they are given |

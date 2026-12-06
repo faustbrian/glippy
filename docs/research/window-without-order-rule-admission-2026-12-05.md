@@ -132,17 +132,24 @@ unhelpful results for last_value and sometimes also nth_value", and that a
 frame specification on the OVER clause redefines it.
 
 Contract: `last_value()`, and `nth_value()` unless its position is the
-constant `1`, which the default frame always holds, over a window that has
+number 1, possibly parenthesized, zero-padded or cast as in `01`, `(1)` or
+`1::int`, which the default frame always holds; a parameter such as `$1`
+is reported, over a window that has
 ORDER BY, directly or through the named windows it builds on, and no
 `ROWS`, `RANGE` or `GROUPS` frame clause in any of them. The SQL scanner
 now records a frame clause on each window. A frame that still ends at the
 current row, such as `ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`,
-is taken as intended.
+is taken as intended. When the call's window refers to a named window,
+the help suggests the frame at the call site, `OVER (w ROWS BETWEEN
+UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)`, so a named window other
+calls share stays as it is.
 
 Fixture positives: `last_value` over a partitioned, ordered window,
 `nth_value(x, 2)` over a named ordered window, and `last_value` over a
-window that copies an ordered named window. Near misses: an explicit
-unbounded frame, `nth_value(x, 1)`, `first_value` and `lag` over an ordered
+window that copies an ordered named window, `nth_value(x, $1)`, and an
+uppercase `LAST_VALUE`. Near misses: an explicit unbounded frame,
+`ROWS UNBOUNDED PRECEDING`, `nth_value` at `1`, `01`, `(1)`, `1::int` and
+`( 1 )::bigint`, `first_value` and `lag` over an ordered
 window, a frame in the named window, a frame added to a copied named
 window, and a frame that ends at the current row on purpose.
 
