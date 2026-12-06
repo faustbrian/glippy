@@ -279,6 +279,7 @@ rule failed-type-assertion-value: warn (profile strict)
 rule finalizer-captures-object: warn (profile strict)
 rule fixed-aead-nonce: warn (profile strict)
 rule for-true-loop: warn (profile strict)
+rule forwarded-for-trusted: warn (profile strict)
 rule goroutine-test-termination: warn (profile strict)
 rule http-canonical-header-key: warn (profile strict)
 rule http-error-without-return: warn (profile strict)
@@ -477,8 +478,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/249
-type errors: enabled rules eligible=5/249
+generated files: readable; writes refused; enabled rules eligible=5/250
+type errors: enabled rules eligible=5/250
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -571,6 +572,7 @@ rule failed-type-assertion-value: warn (profile pedantic)
 rule finalizer-captures-object: warn (profile pedantic)
 rule fixed-aead-nonce: warn (profile pedantic)
 rule for-true-loop: warn (profile pedantic)
+rule forwarded-for-trusted: warn (profile pedantic)
 rule goroutine-test-termination: warn (profile pedantic)
 rule http-canonical-header-key: warn (profile pedantic)
 rule http-error-without-return: warn (profile pedantic)
@@ -790,8 +792,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/277
-type errors: enabled rules eligible=5/277
+generated files: readable; writes refused; enabled rules eligible=5/278
+type errors: enabled rules eligible=5/278
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

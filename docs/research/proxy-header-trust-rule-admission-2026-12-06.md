@@ -61,7 +61,29 @@ a response's request, and test files are near misses.
 
 ## Frequency And Classification
 
-HITRUN_PROXY
+A read-only run over the 10 application modules in the monorepo and the 256
+golib modules, nested modules included, and over Glippy itself, reports
+nothing for `forwarded-for-trusted` and `host-header-url`, so both are
+preventive. Eight golib modules did not load because their local
+dependencies are out of step and were not checked:
+`go-identity/apikey/postgres`, `go-identity/http/scim`,
+`go-identity/http/session`, `go-identity/oauth`, `go-identity/reference`,
+`go-identity/risk/postgres`, `go-library-tools/release/compatibility-consumer`,
+and `go-passkey`.
+
+Earlier drafts of `forwarded-for-trusted` reported 121 and then 89
+comparisons, all false positives: they tainted the whole `r.Header`, then
+`r.URL.EscapedPath()` and checks against the empty string. The rule now
+takes taint only from reads of `X-Forwarded-For` and `Forwarded`, and
+none of those reach a comparison, switch or map key in these modules.
+
+`client-ip-header` reports 4 reads, all in helpers that take a list of
+trusted proxy prefixes and pick the address from the right of the header:
+`go-http-middleware/proxy/proxy.go` reads `Forwarded` and
+`X-Forwarded-For`, and the `client_ip.go` helpers in
+`go-rate-limit/adapters/http` and `go-rate-limit/ratelimithttp` read
+`X-Forwarded-For`. These are the reads the restriction rule exists to
+show for review, and each is correct, so the rule stays opt-in.
 
 ## Presets
 

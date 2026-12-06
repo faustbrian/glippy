@@ -35,6 +35,7 @@ the documented compatibility policy.
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
 - [channel-used-after-close](#channel-used-after-close)
 - [check-then-insert-race](#check-then-insert-race)
+- [client-ip-header](#client-ip-header)
 - [commented-out-code](#commented-out-code)
 - [compare-for-equal](#compare-for-equal)
 - [constant-negative-zero](#constant-negative-zero)
@@ -114,9 +115,11 @@ the documented compatibility policy.
 - [fixed-aead-nonce](#fixed-aead-nonce)
 - [fixed-aead-nonce-local](#fixed-aead-nonce-local)
 - [for-true-loop](#for-true-loop)
+- [forwarded-for-trusted](#forwarded-for-trusted)
 - [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
 - [grow-only-package-state](#grow-only-package-state)
+- [host-header-url](#host-header-url)
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-error-without-return](#http-error-without-return)
 - [http-response-before-error](#http-response-before-error)
@@ -1953,6 +1956,59 @@ if errors.Is(err, pgx.ErrNoRows) {
 
 ```go
 _, err := tx.Exec(ctx, "INSERT INTO bookings (key) VALUES ($1) ON CONFLICT (key) DO NOTHING", key)
+```
+
+## client-ip-header
+
+detects reads of request headers that carry a client address or host set by a proxy
+
+X-Forwarded-For, Forwarded, X-Real-IP, True-Client-IP, CF-Connecting-IP, X-Client-IP, and
+X-Forwarded-Host are only as trustworthy as the proxy in front of the service: without one that
+overwrites them, the client sets them. This opt-in rule reports every read so that a codebase can
+keep them in one reviewed helper that knows the proxy setup. forwarded-for-trusted reports the
+provable misuse of X-Forwarded-For.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `index-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Reads through Get, Values, or an index on the Header of a *http.Request, with a constant key
+  compared after canonicalization, are reported. A key read through a variable is not.
+- A helper that reads the header behind a trusted proxy is reported once and needs a suppression
+  naming the proxy.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Read client addresses in one reviewed helper
+
+**Incorrect**
+
+```go
+ip := r.Header.Get("X-Real-IP")
+```
+
+**Correct**
+
+```go
+ip := clientaddr.FromRequest(r) // trusts only the configured proxy
 ```
 
 ## commented-out-code
@@ -6694,6 +6750,72 @@ for {
 }
 ```
 
+## forwarded-for-trusted
+
+detects client-supplied X-Forwarded-For entries used to decide access or to key a limit
+
+Every proxy appends the address it saw to X-Forwarded-For and Forwarded, so the header's leftmost
+entries are whatever the client sent. Comparing them with an allow list, checking them against a
+network, or using them as a rate-limit or lockout key lets any client choose its address: it can
+pass an IP allow list, spread its requests over invented addresses, or lock out someone else's. Take
+the address from the entry your own proxy appended, counted from the right, or from RemoteAddr
+behind a trusted proxy that overwrites the header.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The value is read from the Header of a *http.Request parameter with Get, Values, or an index for
+  X-Forwarded-For or Forwarded, and followed as in path-traversal-flow, also through net and
+  net/netip parsing. An element taken counted from the right, as in parts[len(parts)-1], is the
+  proxy's and is not followed.
+- A use is reported when the value, other than an error or another interface value such as the error
+  of a parse, is compared with == or != against anything but "" or used as a switch tag, checked
+  with a Contains method or slices.Contains in a condition, or used as a map index. Logging and
+  other uses are not reported. X-Real-IP and similar headers, which a configured proxy overwrites,
+  are left to the opt-in client-ip-header.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use the address your proxy appended
+
+**Incorrect**
+
+```go
+ip := strings.Split(r.Header.Get("X-Forwarded-For"), ",")[0]
+if !allowed[ip] {
+	return errForbidden
+}
+```
+
+**Correct**
+
+```go
+parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+ip := strings.TrimSpace(parts[len(parts)-1])
+if !allowed[ip] {
+	return errForbidden
+}
+```
+
 ## goroutine-test-termination
 
 detects FailNow, Fatal, and Skip calls in goroutines started by any function
@@ -6919,6 +7041,61 @@ var sessions = map[string]Session{}
 func login(id string, session Session) { sessions[id] = session }
 
 func logout(id string) { delete(sessions, id) }
+```
+
+## host-header-url
+
+detects absolute URLs built from the request's Host or X-Forwarded-Host header
+
+The Host header, and X-Forwarded-Host, are chosen by whoever sends the request. An absolute URL
+built from them and sent elsewhere, such as a password-reset or e-mail confirmation link, a webhook
+callback, or a canonical link, points at the attacker's host when the attacker requests it for a
+victim: host header injection. Build such URLs from a configured base URL. A redirect back to the
+same request is safe, because the victim's browser sent that Host itself.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A concatenation that starts with a constant http:// or https:// followed by r.Host, or a Get of
+  X-Forwarded-Host, of a *http.Request parameter, and fmt.Sprintf with a constant format starting
+  with http://%s, https://%s, or %s://%s and such a host argument, are reported, unless the URL is
+  the target argument of http.Redirect or http.RedirectHandler.
+- A host stored in a variable first, or an application behind a proxy that validates Host, is not
+  seen; such a code base can suppress with the reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Build links from a configured base URL
+
+**Incorrect**
+
+```go
+link := "https://" + r.Host + "/reset?token=" + token
+```
+
+**Correct**
+
+```go
+link := config.BaseURL + "/reset?token=" + token
 ```
 
 ## http-canonical-header-key
