@@ -26,12 +26,16 @@ pgx and sqlx.
 
 The rule `network-call-in-transaction` tracks a transaction in two ways:
 
-- Begun in the function: a call whose name starts with `Begin` and that
-  returns a transaction and an `error`, assigned to a named variable and
-  followed directly by a returning `err != nil` guard. This covers
-  `pgxpool.Pool.Begin`, `pgx.Conn.Begin` and `BeginTx`, database/sql
-  `DB.Begin`, `DB.BeginTx` and `Conn.BeginTx`, sqlx `Beginx` and `BeginTxx`,
-  and project wrappers with the same shape.
+- Begun in the function: a call that `databaseBeginCall`, the helper the
+  transaction lifecycle rules share, recognizes, assigned to a named
+  variable and followed directly by a returning `err != nil` guard. That is
+  any function or method whose name starts with begin, in any letter case,
+  and that returns `(pgx.Tx, error)`, which covers `pgxpool.Pool.Begin`,
+  `pgx.Conn.Begin` and `BeginTx` and project wrappers; database/sql
+  `DB.Begin`, `DB.BeginTx` and `Conn.BeginTx`; and sqlx `Beginx` and
+  `BeginTxx` on `DB` and `Conn`. Wrappers returning `(*sql.Tx, error)` or
+  `(*sqlx.Tx, error)` are not followed, as in `sql-transaction-not-completed`
+  (DEVELOP-6650).
 - Received as a parameter: a named parameter of a function or function literal
   whose type is a transaction. Its caller holds the transaction open while the
   function runs. This covers `pgx.BeginFunc` and `BeginTxFunc` callbacks and

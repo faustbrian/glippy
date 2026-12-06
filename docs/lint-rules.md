@@ -12917,10 +12917,13 @@ None.
 ### Known limitations
 
 - Transactions are pgx.Tx, *sql.Tx and *sqlx.Tx values; a *pgxpool.Tx is not tracked, since
-  pgxpool.Pool.Begin returns pgx.Tx. One is tracked when it comes from a call whose name starts with
-  Begin and that returns the transaction and an error, followed directly by a returning err != nil
-  guard, or when it is a named parameter of the function or function literal; pgx.BeginFunc
-  callbacks are covered through their transaction parameter.
+  pgxpool.Pool.Begin returns pgx.Tx. One is tracked when it comes from a call that
+  sql-transaction-not-completed also recognizes, followed directly by a returning err != nil guard:
+  a function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx,
+  error); database/sql DB.Begin, DB.BeginTx and Conn.BeginTx; or sqlx Beginx and BeginTxx on DB and
+  Conn. Wrappers returning (*sql.Tx, error) or (*sqlx.Tx, error) are not followed. A named
+  transaction parameter of the function or function literal is tracked too, which covers
+  pgx.BeginFunc callbacks.
 - Network calls are net/http Get, Head, Post and PostForm; http.Client Do, Get, Head, Post and
   PostForm, matched on the method's declared receiver so an embedded *http.Client counts; any method
   named Do or RoundTrip with the signature func(*http.Request) (*http.Response, error), which covers
@@ -18941,9 +18944,10 @@ connection, locks, and transaction state. This rule follows the result of any fu
 whose name starts with begin, in any letter case, and that returns (pgx.Tx, error), which covers pgx
 and pgxpool Begin and BeginTx, savepoints from Tx.Begin, and application wrappers around them, and
 of database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx, including methods promoted through
-embedding. It follows the transaction through the shared control-flow graph after a conventional
-acquisition-error guard and consumes versioned helper effects and returned-alias contracts. A
-deferred Rollback covers every path.
+embedding, and sqlx DB.Beginx, DB.BeginTxx, Conn.Beginx and Conn.BeginTxx. It follows the
+transaction through the shared control-flow graph after a conventional acquisition-error guard and
+consumes versioned helper effects and returned-alias contracts. A deferred Rollback covers every
+path.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -18968,10 +18972,10 @@ None.
 ### Known limitations
 
 - The contract recognizes calls to a function or method whose name starts with begin, in any letter
-  case, and that returns (pgx.Tx, error), and database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx
-  calls, in assignments or one-spec initialized local var declarations followed immediately by an
-  err != nil guard whose body returns; declarations containing multiple specifications and parallel
-  multi-expression declarations remain conservative.
+  case, and that returns (pgx.Tx, error), database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx calls,
+  and sqlx Beginx and BeginTxx calls on DB and Conn, in assignments or one-spec initialized local
+  var declarations followed immediately by an err != nil guard whose body returns; declarations
+  containing multiple specifications and parallel multi-expression declarations remain conservative.
 - A statically resolved helper in a selected local-source module that provably borrows the
   transaction leaves the obligation open; guaranteed Commit, Rollback, or transfer must cover every
   normally returning helper path.
@@ -18985,8 +18989,9 @@ None.
   TxFromContext are not candidates, and wrappers named otherwise, such as StartTx or NewTx, are
   missed. A transaction stored in a field transfers ownership and is not followed further.
 - database/sql transactions are recognized only from DB.Begin, DB.BeginTx and Conn.BeginTx,
-  including promoted methods; wrapper functions or interface methods returning (*sql.Tx, error) are
-  not followed.
+  including promoted methods, and sqlx transactions only from Beginx and BeginTxx on sqlx.DB and
+  sqlx.Conn; wrapper functions or interface methods returning (*sql.Tx, error) or (*sqlx.Tx, error)
+  are not followed.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Roll back an uncommitted pgx transaction

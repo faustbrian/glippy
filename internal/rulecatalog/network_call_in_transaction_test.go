@@ -1,6 +1,7 @@
 package rulecatalog_test
 
 import (
+	"strings"
 	"context"
 	"path/filepath"
 	"testing"
@@ -116,6 +117,13 @@ func (*ClientConn) NewStream(context.Context, *StreamDesc, string, ...CallOption
 
 func runNetworkCallInTransaction(t *testing.T, root string) analysis.PackageResult {
 	t.Helper()
+	return runTransactionRule(t, root, "network-call-in-transaction")
+}
+
+// runTransactionRule runs one rule over the sample package of a module that
+// networkTransactionModule wrote.
+func runTransactionRule(t *testing.T, root, ruleID string) analysis.PackageResult {
+	t.Helper()
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)
@@ -125,9 +133,7 @@ func runNetworkCallInTransaction(t *testing.T, root string) analysis.PackageResu
 		registry,
 		analysis.RunOptions{
 			Presets: []rules.Preset{},
-			Overrides: map[string]rules.Severity{
-				"network-call-in-transaction": rules.SeverityWarn,
-			},
+			Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
 			SourceGoVersion: "go1.25",
 		},
 		analysis.PackageLoadOptions{
@@ -559,4 +565,114 @@ func partial(ctx context.Context, pool *pgxpool.Pool, ok bool) error {
 		"network-call-in-transaction",
 		[]string{`http.Get("https://example.com/partial")`},
 	)
+}
+
+// TestTransactionRulesAgreeOnTransactionBegins pins that
+// network-call-in-transaction and sql-transaction-not-completed recognize
+// the same calls as beginning a transaction: each function below begins
+// one, never completes it, and calls the network.
+func TestTransactionRulesAgreeOnTransactionBegins(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jmoiron/sqlx"
+)
+
+func BeginWork(ctx context.Context, pool *pgxpool.Pool) (pgx.Tx, error) { return pool.Begin(ctx) }
+
+func beginSQL(db *sql.DB) (*sql.Tx, error) { return db.Begin() }
+
+// Tx is a local type named like a transaction.
+type Tx struct{}
+
+func localTx(tx Tx) error {
+	_, _ = http.Get("https://example.com")
+	_ = tx
+	return nil
+}
+
+func pgxPool(ctx context.Context, pool *pgxpool.Pool) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	_, _ = http.Get("https://example.com")
+	_, err = tx.Exec(ctx, "select 1")
+	return err
+}
+
+func pgxWrapper(ctx context.Context, pool *pgxpool.Pool) error {
+	tx, err := BeginWork(ctx, pool)
+	if err != nil {
+		return err
+	}
+	_, _ = http.Get("https://example.com")
+	_, err = tx.Exec(ctx, "select 1")
+	return err
+}
+
+func databaseSQL(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	_, _ = http.Get("https://example.com")
+	_, err = tx.Exec("select 1")
+	return err
+}
+
+func sqlxDB(ctx context.Context, db *sqlx.DB) error {
+	tx, err := db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	_, _ = http.Get("https://example.com")
+	_, err = tx.Exec("select 1")
+	return err
+}
+
+func sqlWrapper(db *sql.DB) error {
+	tx, err := beginSQL(db)
+	if err != nil {
+		return err
+	}
+	_, _ = http.Get("https://example.com")
+	_, err = tx.Exec("select 1")
+	return err
+}
+`
+	root := networkTransactionModule(t, input)
+	functions := func(ruleID string) []string {
+		result := runTransactionRule(t, root, ruleID)
+		names := make([]string, 0)
+		for _, file := range result.Files {
+			for _, diagnostic := range file.Diagnostics {
+				if diagnostic.RuleID != ruleID {
+					continue
+				}
+				declaration := strings.LastIndex(
+					input[:diagnostic.Range.Start],
+					"\nfunc ",
+				)
+				name := input[declaration + len("\nfunc "):]
+				names = append(names, name[:strings.Index(name, "(")])
+			}
+		}
+		return names
+	}
+	want := []string{"pgxPool", "pgxWrapper", "databaseSQL", "sqlxDB"}
+	for _, ruleID := range
+		[]string{"network-call-in-transaction", "sql-transaction-not-completed"} {
+		if got := functions(ruleID); strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Fatalf("%s transactions = %v, want %v", ruleID, got, want)
+		}
+	}
 }
