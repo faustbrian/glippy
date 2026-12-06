@@ -598,6 +598,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 
 | Ticket | Rule | Preset | State |
 | --- | --- | --- | --- |
+| DEVELOP-6614 | `missing-tzdata` | restriction | admitted, see [record](research/missing-tzdata-rule-admission-2026-12-05.md) |
+| DEVELOP-6628 | `unescaped-url-segment` | restriction | admitted, see [record](research/unescaped-url-segment-rule-admission-2026-12-05.md) |
+| DEVELOP-6602 | `network-call-in-transaction` | performance | admitted, see [record](research/network-call-in-transaction-rule-admission-2026-12-05.md) |
 | DEVELOP-6621 | `errgroup-parent-context` | suspicious | admitted, see [record](research/errgroup-parent-context-rule-admission-2026-12-05.md) |
 | DEVELOP-6621 | `copied-buffer` | suspicious | admitted, see [record](research/copied-buffer-rule-admission-2026-12-05.md) |
 | DEVELOP-6616 | `shared-append-base` | suspicious | admitted, see [record](research/shared-append-base-rule-admission-2026-12-05.md) |
@@ -627,6 +630,14 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6609 | weak-hash | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-hmac | restriction | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
 | DEVELOP-6609 | weak-signature-hash | suspicious | admitted, see [record](research/weak-hash-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | unsafe-template-conversion | restriction | admitted, see [record](research/unsafe-template-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | request-template-conversion | suspicious | admitted, see [record](research/unsafe-template-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | text-template-response | suspicious | admitted, see [record](research/unsafe-template-rule-admission-2026-12-05.md) |
+| DEVELOP-6618 | dynamic-regexp | suspicious | admitted, see [record](research/dynamic-regexp-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | request-context-in-goroutine | suspicious | admitted, see [record](research/request-context-in-goroutine-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | retried-request-body-reused | suspicious | admitted, see [record](research/retried-request-body-reused-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | debug-endpoint-import | restriction | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
+| DEVELOP-6617 | debug-endpoint-exposed | suspicious | admitted, see [record](research/debug-endpoint-import-rule-admission-2026-12-05.md) |
 | DEVELOP-6604 | `time-equality` | restriction | admitted, see [record](research/time-equality-rule-admission-2026-12-05.md) |
 | DEVELOP-6614 | `time-key-or-struct-equality` | restriction | admitted, see [record](research/time-key-or-struct-equality-rule-admission-2026-12-05.md) |
 | DEVELOP-6601 | `grow-only-package-state` | restriction | admitted, see [record](research/grow-only-package-state-rule-admission-2026-12-05.md) |
@@ -656,6 +667,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6606 | `dropped-context-cancellation` | restriction | admitted, see [record](research/dropped-context-cancellation-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `sentinel-error-comparison` | restriction | admitted, see [record](research/sentinel-error-comparison-rule-admission-2026-12-05.md) |
 | DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `sql-placeholder-mismatch` | correctness | admitted, see [record](research/sql-placeholder-mismatch-rule-admission-2026-12-05.md) |
+| DEVELOP-6630 | `sql-multi-statement-arguments` | correctness | admitted, see [record](research/sql-multi-statement-arguments-rule-admission-2026-12-05.md) |
 
 ## Admission Evidence
 

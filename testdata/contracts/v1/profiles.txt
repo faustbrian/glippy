@@ -56,6 +56,8 @@ rule pgx-listen-on-pool: warn (profile default)
 rule pgx-rows-not-closed: warn (profile default)
 rule printf-arguments: warn (profile default)
 rule self-assignment: warn (profile default)
+rule sql-multi-statement-arguments: warn (profile default)
+rule sql-placeholder-mismatch: warn (profile default)
 rule sql-transaction-not-completed: warn (profile default)
 rule sql-transaction-used-after-completion: warn (profile default)
 rule standard-library-version: warn (profile default)
@@ -75,8 +77,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/64
-type errors: enabled rules eligible=5/64
+generated files: readable; writes refused; enabled rules eligible=0/66
+type errors: enabled rules eligible=5/66
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -156,6 +158,8 @@ rule pgx-rows-not-closed: warn (profile recommended)
 rule printf-arguments: warn (profile recommended)
 rule self-assignment: warn (profile recommended)
 rule shadowed-error: warn (profile recommended)
+rule sql-multi-statement-arguments: warn (profile recommended)
+rule sql-placeholder-mismatch: warn (profile recommended)
 rule sql-transaction-not-completed: warn (profile recommended)
 rule sql-transaction-used-after-completion: warn (profile recommended)
 rule standard-library-version: warn (profile recommended)
@@ -182,8 +186,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/83
-type errors: enabled rules eligible=5/83
+generated files: readable; writes refused; enabled rules eligible=0/85
+type errors: enabled rules eligible=5/85
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -226,6 +230,7 @@ rule copied-lock: warn (profile strict)
 rule copy-into-empty-slice: warn (profile strict)
 rule dangerous-remove-all: warn (profile strict)
 rule database-call-without-context: warn (profile strict)
+rule debug-endpoint-exposed: warn (profile strict)
 rule decompressed-request-body-without-limit: warn (profile strict)
 rule default-case-position: warn (profile strict)
 rule defer-before-error-check: warn (profile strict)
@@ -243,6 +248,7 @@ rule duplicate-build-constraint: warn (profile strict)
 rule duplicate-condition: warn (profile strict)
 rule duplicate-cutset-character: warn (profile strict)
 rule duration-unit-suffix: warn (profile strict)
+rule dynamic-regexp: warn (profile strict)
 rule elaborate-sleep: warn (profile strict)
 rule empty-critical-section: warn (profile strict)
 rule empty-spin-loop: warn (profile strict)
@@ -331,6 +337,7 @@ rule naked-return-in-long-function: warn (profile strict)
   option maximum=30
 rule nan-comparison: warn (profile strict)
 rule net-ip-bytes-equal: warn (profile strict)
+rule network-call-in-transaction: warn (profile strict)
 rule nil-context: warn (profile strict)
   option include-tests=false
 rule nil-error-wrap: warn (profile strict)
@@ -370,7 +377,10 @@ rule redundant-map-access-guard: warn (profile strict)
 rule redundant-range-guard: warn (profile strict)
 rule redundant-type-assertion: warn (profile strict)
 rule regexp-compile-in-loop: warn (profile strict)
+rule request-context-in-goroutine: warn (profile strict)
+rule request-template-conversion: warn (profile strict)
 rule resource-not-closed: warn (profile strict)
+rule retried-request-body-reused: warn (profile strict)
 rule self-assignment: warn (profile strict)
 rule shadowed-error: warn (profile strict)
 rule shared-append-base: warn (profile strict)
@@ -381,6 +391,8 @@ rule sort-wrapper-call: warn (profile strict)
 rule split-declaration-assignment: warn (profile strict)
 rule sprint-of-literal: warn (profile strict)
 rule sprintf-of-stringer: warn (profile strict)
+rule sql-multi-statement-arguments: warn (profile strict)
+rule sql-placeholder-mismatch: warn (profile strict)
 rule sql-transaction-not-completed: warn (profile strict)
 rule sql-transaction-used-after-completion: warn (profile strict)
 rule standard-library-version: warn (profile strict)
@@ -394,6 +406,7 @@ rule swapped-seek-arguments: warn (profile strict)
 rule sync-pool-non-pointer: warn (profile strict)
 rule tautological-comparison: warn (profile strict)
 rule testing-goroutine-call: warn (profile strict)
+rule text-template-response: warn (profile strict)
 rule time-duration-unit: warn (profile strict)
 rule time-layout: warn (profile strict)
 rule timer-channel-len: warn (profile strict)
@@ -436,8 +449,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=4/218
-type errors: enabled rules eligible=5/218
+generated files: readable; writes refused; enabled rules eligible=4/227
+type errors: enabled rules eligible=5/227
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -482,6 +495,7 @@ rule copied-lock: warn (profile pedantic)
 rule copy-into-empty-slice: warn (profile pedantic)
 rule dangerous-remove-all: warn (profile pedantic)
 rule database-call-without-context: warn (profile pedantic)
+rule debug-endpoint-exposed: warn (profile pedantic)
 rule decompressed-request-body-without-limit: warn (profile pedantic)
 rule default-case-position: warn (profile pedantic)
 rule defer-before-error-check: warn (profile pedantic)
@@ -500,6 +514,7 @@ rule duplicate-condition: warn (profile pedantic)
 rule duplicate-cutset-character: warn (profile pedantic)
 rule duplicated-sentinel-error: warn (profile pedantic)
 rule duration-unit-suffix: warn (profile pedantic)
+rule dynamic-regexp: warn (profile pedantic)
 rule elaborate-sleep: warn (profile pedantic)
 rule embedded-mutex: warn (profile pedantic)
 rule empty-branch: warn (profile pedantic)
@@ -598,6 +613,7 @@ rule naked-return-in-long-function: warn (profile pedantic)
 rule nan-comparison: warn (profile pedantic)
 rule needless-blank-identifier: warn (profile pedantic)
 rule net-ip-bytes-equal: warn (profile pedantic)
+rule network-call-in-transaction: warn (profile pedantic)
 rule nil-context: warn (profile pedantic)
   option include-tests=false
 rule nil-error-wrap: warn (profile pedantic)
@@ -642,7 +658,10 @@ rule redundant-range-guard: warn (profile pedantic)
 rule redundant-type-assertion: warn (profile pedantic)
 rule redundant-type-declaration: warn (profile pedantic)
 rule regexp-compile-in-loop: warn (profile pedantic)
+rule request-context-in-goroutine: warn (profile pedantic)
+rule request-template-conversion: warn (profile pedantic)
 rule resource-not-closed: warn (profile pedantic)
+rule retried-request-body-reused: warn (profile pedantic)
 rule self-assignment: warn (profile pedantic)
 rule shadowed-error: warn (profile pedantic)
 rule shadowed-predeclared: warn (profile pedantic)
@@ -655,6 +674,8 @@ rule sort-wrapper-call: warn (profile pedantic)
 rule split-declaration-assignment: warn (profile pedantic)
 rule sprint-of-literal: warn (profile pedantic)
 rule sprintf-of-stringer: warn (profile pedantic)
+rule sql-multi-statement-arguments: warn (profile pedantic)
+rule sql-placeholder-mismatch: warn (profile pedantic)
 rule sql-transaction-not-completed: warn (profile pedantic)
 rule sql-transaction-used-after-completion: warn (profile pedantic)
 rule standard-library-version: warn (profile pedantic)
@@ -671,6 +692,7 @@ rule tautological-comparison: warn (profile pedantic)
 rule test-context-not-t-context: warn (profile pedantic)
 rule test-failure-omits-value: warn (profile pedantic)
 rule testing-goroutine-call: warn (profile pedantic)
+rule text-template-response: warn (profile pedantic)
 rule time-duration-unit: warn (profile pedantic)
 rule time-layout: warn (profile pedantic)
 rule time-since: warn (profile pedantic)
@@ -718,8 +740,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=4/246
-type errors: enabled rules eligible=5/246
+generated files: readable; writes refused; enabled rules eligible=4/255
+type errors: enabled rules eligible=5/255
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
