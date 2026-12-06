@@ -15,6 +15,10 @@ type sqlTransactionCandidate struct {
 	object types.Object
 	call *ast.CallExpr
 	start obligationStart
+	// acquisition is the statement that begins a transaction without an
+	// acquisition error, such as tx := db.MustBegin(); it is nil for a
+	// transaction followed by an err != nil guard.
+	acquisition ast.Node
 }
 
 // NewSQLTransactionNotCompletedRule constructs the database transaction
@@ -27,7 +31,7 @@ func (sqlTransactionNotCompletedRule) Metadata() Metadata {
 	return Metadata{
 		ID: "sql-transaction-not-completed",
 		Summary: "detects database transactions left without commit or rollback",
-		Documentation: "pgx v5 and database/sql both require every successful transaction to end with Commit or Rollback. A locally owned transaction that reaches a normal return without either call can retain a pooled connection, locks, and transaction state. This rule follows the result of any function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx, error), which covers pgx and pgxpool Begin and BeginTx, savepoints from Tx.Begin, and application wrappers around them, and of database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx, including methods promoted through embedding. It follows the transaction through the shared control-flow graph after a conventional acquisition-error guard and consumes versioned helper effects and returned-alias contracts. A deferred Rollback covers every path.",
+		Documentation: "pgx v5 and database/sql both require every successful transaction to end with Commit or Rollback. A locally owned transaction that reaches a normal return without either call can retain a pooled connection, locks, and transaction state. This rule follows the result of any function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx, error), which covers pgx and pgxpool Begin and BeginTx, savepoints from Tx.Begin, and application wrappers around them, of database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx, including methods promoted through embedding, and of sqlx Beginx, BeginTxx, MustBegin, and MustBeginTx. It follows the transaction through the shared control-flow graph after a conventional acquisition-error guard and consumes versioned helper effects and returned-alias contracts. A deferred Rollback covers every path.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetCorrectness},
 		MinimumGoVersion: "1.25",
@@ -41,7 +45,7 @@ func (sqlTransactionNotCompletedRule) Metadata() Metadata {
 			"Dynamic calls, interface dispatch, recursion, wrapper finalizers, and helpers outside selected modules retain the conservative ownership-transfer behavior when no summary is available.",
 			"pgx.BeginFunc and pgx.BeginTxFunc manage completion inside the callback and are not candidates. A function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx, error) is assumed to start a transaction the caller owns; getters such as Tx, Current or TxFromContext are not candidates, and wrappers named otherwise, such as StartTx or NewTx, are missed. A transaction stored in a field transfers ownership and is not followed further.",
 			"database/sql transactions are recognized only from DB.Begin, DB.BeginTx and Conn.BeginTx, including promoted methods; wrapper functions or interface methods returning (*sql.Tx, error) are not followed.",
-			"Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for network-call-in-transaction, are left alone on purpose: they are completed and handed on through the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does not follow.",
+			"sqlx transactions come from Beginx and BeginTxx on sqlx.DB and sqlx.Conn, followed by the same err != nil guard, and from DB.MustBegin and DB.MustBeginTx, which panic instead of returning an error. The embedded *sql.Tx, tx.Tx, and the copy tx.Unsafe() returns are the same transaction: tx.Tx.Commit() and tx.Unsafe().Rollback() complete it, and returning, storing or passing either one hands it on like tx itself. Passing the transaction to a package-level sqlx function as its query interface, as in sqlx.Get(tx, &value, query), only runs a statement and leaves the obligation open.",
 			"Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept and transfers ownership.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -125,6 +129,15 @@ func sqlTransactionCandidates(
 				if !found {
 					continue
 				}
+				if candidate, panicking := sqlMustBeginCandidate(
+					info,
+					graph,
+					acquisition,
+				);
+					panicking {
+					result = append(result, candidate)
+					continue
+				}
 				identifier, object, errorObject, matched := sqlBeginAcquisition(
 					info,
 					acquisition,
@@ -168,11 +181,7 @@ func sqlBeginAcquisition(
 		errorIdentifier == nil ||
 		errorIdentifier.Name == "_" ||
 		call == nil ||
-		!databaseBeginCall(info, call, info.TypeOf(transaction)) ||
-		// An sqlx transaction is completed and handed on through its
-		// embedded *sql.Tx, tx.Tx, or through Unsafe, which the lifecycle
-		// rules do not follow, so they leave it alone.
-		namedReceiver(info.TypeOf(transaction), sqlxPackagePath, "Tx") {
+		!databaseBeginCall(info, call, info.TypeOf(transaction)) {
 		return nil, nil, nil, false
 	}
 	transactionObject := info.ObjectOf(transaction)
@@ -181,6 +190,35 @@ func sqlBeginAcquisition(
 		return nil, nil, nil, false
 	}
 	return transaction, transactionObject, errorObject, true
+}
+
+// sqlMustBeginCandidate returns the transaction an sqlx MustBegin or
+// MustBeginTx call begins. The call panics instead of returning an error,
+// so the transaction is open from the statement after the acquisition.
+func sqlMustBeginCandidate(
+	info *types.Info,
+	graph *cfg.CFG,
+	acquisition localCallAcquisition,
+) (sqlTransactionCandidate, bool) {
+	if len(acquisition.identifiers) != 1 || !sqlxMustBeginCall(info, acquisition.call) {
+		return sqlTransactionCandidate{}, false
+	}
+	identifier := acquisition.identifiers[0]
+	if identifier == nil || identifier.Name == "_" {
+		return sqlTransactionCandidate{}, false
+	}
+	object := info.ObjectOf(identifier)
+	start, found := obligationStartAfter(graph, acquisition.node)
+	if object == nil || !found || !start.block.Live {
+		return sqlTransactionCandidate{}, false
+	}
+	return sqlTransactionCandidate{
+		identifier: identifier,
+		object: object,
+		call: acquisition.call,
+		start: start,
+		acquisition: acquisition.node,
+	}, true
 }
 
 func sqlTransactionReturnsOpen(candidate sqlTransactionCandidate, ctx *ControlFlowContext) bool {
@@ -213,7 +251,7 @@ func sqlTransactionCompletionCall(info *types.Info, call *ast.CallExpr, object t
 		return false
 	}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if selector == nil || directObject(info, selector.X) != object {
+	if selector == nil || ownedValueObject(info, selector.X) != object {
 		return false
 	}
 	function, _ := selectionObject(info.Selections[selector]).(*types.Func)

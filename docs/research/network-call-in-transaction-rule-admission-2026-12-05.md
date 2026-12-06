@@ -35,10 +35,10 @@ The rule `network-call-in-transaction` tracks a transaction in two ways:
   `DB.Begin`, `DB.BeginTx` and `Conn.BeginTx`; and sqlx `Beginx` and
   `BeginTxx` on `DB` and `Conn`. Wrappers returning `(*sql.Tx, error)` or
   `(*sqlx.Tx, error)` are not followed (DEVELOP-6650). The transaction
-  lifecycle rules use the same matcher but leave sqlx transactions alone,
-  because those are completed and handed on through the embedded `*sql.Tx`.
-  This rule counts `tx.Tx.Commit()` and `tx.Tx.Rollback()` as completing
-  `tx`; a helper that receives `tx.Tx` is not followed.
+  lifecycle rules use the same matcher and, since DEVELOP-6718, follow sqlx
+  transactions too. This rule counts `tx.Tx.Commit()` and
+  `tx.Tx.Rollback()` as completing `tx`; a helper that receives `tx.Tx` is
+  not followed.
 - Received as a parameter: a named parameter of a function or function literal
   whose type is a transaction. Its caller holds the transaction open while the
   function runs. This covers `pgx.BeginFunc` and `BeginTxFunc` callbacks and

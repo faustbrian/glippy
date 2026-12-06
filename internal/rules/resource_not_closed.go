@@ -677,7 +677,7 @@ func methodValueUsesObject(info *types.Info, expression ast.Expr, object types.O
 	return selector != nil &&
 		selection != nil &&
 		selection.Kind() == types.MethodVal &&
-		directObject(info, selector.X) == object
+		ownedValueObject(info, selector.X) == object
 }
 
 func directObject(info *types.Info, expression ast.Expr) types.Object {
