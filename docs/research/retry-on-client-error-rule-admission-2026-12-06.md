@@ -34,7 +34,8 @@ status.
 
 - Conditions are evaluated over the status, the error, the response, `nil`
   and constants, with `&&`, `||`, `!`, comparisons and integer `+`, `-` and
-  `/`. The response is not `nil`, since the error is.
+  `/`. The response is not `nil`, since the error is. `errors.Is` and `errors.As` on the
+  nil error are false.
 - A condition the rule cannot evaluate that reads the response, the status,
   the error or a local derived from them, such as a classification helper,
   a lookup table or `retry := shouldRetry(response)`, stops the rule from
@@ -80,7 +81,9 @@ from a helper result with a counter exit; a tag `switch` whose `default`
 continues and whose 429 and 503 case continues a labeled loop; a local
 `code` from `StatusCode` tested with division, negation and addition; an
 unbounded loop with a `select` on `ctx.Done()`; a named `statusCode` result;
-and a loop that returns on 400 and 404 and so retries 422.
+a loop that returns on 400 and 404 and so retries 422; and a loop whose
+`errors.Is` cancellation checks are false for the nil error of a 4xx
+response.
 
 Near misses: success below 500 except 429; the UPS shape that returns on
 any status but 429; a classification helper; a tagless `switch` that

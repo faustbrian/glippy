@@ -6,6 +6,7 @@ const clientErrorPreamble = `package sample
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 )
@@ -28,7 +29,7 @@ type decoder struct{}
 
 func (decoder) Decode(any) error { return nil }
 
-var _ = []any{context.Background, time.Sleep}
+var _ = []any{context.Background, time.Sleep, errors.Is}
 `
 
 func TestRetryOnClientErrorReportsRetried4xxResponses(t *testing.T) {
@@ -142,6 +143,19 @@ func conflict(client *http.Client, request *http.Request) error {
 	}
 	return nil
 }
+
+func cancelChecked(ctx context.Context, client *http.Client, request *http.Request) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		response, err := client.Do(request)
+		if err == nil && response.StatusCode < 400 {
+			return nil
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, ctx.Err()) {
+			return err
+		}
+	}
+	return nil
+}
 `
 	result := runRetryLoopRule(t, "retry-on-client-error", input)
 	assertRuleRanges(
@@ -158,6 +172,7 @@ func conflict(client *http.Client, request *http.Request) error {
 			"client.Do(request)",
 			"client.Do(request)",
 			"c.sendCode()",
+			"client.Do(request)",
 			"client.Do(request)",
 		},
 	)
@@ -336,7 +351,7 @@ func earlierCheck(client *http.Client, request *http.Request, body decoder) erro
 		if response.StatusCode >= 400 && response.StatusCode < 500 {
 			return nil
 		}
-		if err := body.Decode(response); err == nil {
+		if err := body.Decode(response); err == nil && response.StatusCode == http.StatusOK {
 			return nil
 		}
 	}

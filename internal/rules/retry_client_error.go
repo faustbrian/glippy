@@ -565,6 +565,17 @@ func (simulation *statusSimulation) evaluate(expression ast.Expr) simulatedValue
 		if simulation.tracked[object] && httpResponse(object.Type()) {
 			return simulatedValue{kind: valueNonNil}
 		}
+	case *ast.CallExpr:
+		// errors.Is and errors.As are false for the nil error of an
+		// attempt that succeeded.
+		function := staticCalleeFunc(simulation.info, expression)
+		if function != nil &&
+			function.Pkg() != nil &&
+			function.Pkg().Path() == "errors" &&
+			(function.Name() == "Is" || function.Name() == "As") &&
+			simulation.evaluate(expression.Args[0]).kind == valueNil {
+			return valueOf(false)
+		}
 	case *ast.UnaryExpr:
 		if value := simulation.evaluate(expression.X);
 			expression.Op == token.NOT && value.kind == valueBool {
