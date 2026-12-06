@@ -28,48 +28,74 @@ No Glippy rule reported this.
 
 ## Contract
 
-Both rules visit `range` statements over a map and report the range
-expression when the loop body, outside function literals, writes to a sink
-whose root variable is declared outside the range statement, or is a
-package-level variable of another package:
+Both rules visit `range` statements over a map, directly or through
+`maps.All`, `maps.Keys` or `maps.Values`, and report the range expression.
+Writes count only in the loop body outside function literals, and only to
+a sink whose root variable is declared outside the range statement or is
+another package's variable.
 
-- `map-order-hash`: `Write` or `WriteString` on a value whose method set
-  has `Sum`, `Reset` and `BlockSize`, such as a `hash.Hash`, a
-  `*sha256.digest` or a type of the package's own, and `fmt.Fprint`,
-  `Fprintf` and `Fprintln` to one;
-- `map-order-output`: writes to a `*strings.Builder` or `*bytes.Buffer`,
-  `fmt.Fprint`, `Fprintf` and `Fprintln` to one, `Encode`,
-  `EncodeElement` and `EncodeToken` on `encoding/json`, `encoding/gob` and
-  `encoding/xml` encoders, and `Write` on an `encoding/csv` writer.
+`map-order-output` reports a write to a `*strings.Builder` or
+`*bytes.Buffer`, through its own methods or `fmt.Fprint`, `Fprintf`,
+`Fprintln`, `io.WriteString` or `binary.Write`; `Encode`, `EncodeElement`
+or `EncodeToken` on an `encoding/json`, `encoding/gob` or `encoding/xml`
+encoder; or `Write` on an `encoding/csv` writer.
 
-One finding is reported per loop, naming the first sink found.
+`map-order-hash` reports two shapes:
+
+- a hash fed across entries: `Write` or `WriteString` on a value whose
+  method set has `Sum`, `Reset` and `BlockSize`, or one of the functions
+  above writing to it, unless the hash is an element of a slice, array or
+  map (a hash per entry) or the loop calls `Reset`, `Sum`, `Sum32` or
+  `Sum64` on it (each entry hashed on its own, as in sharding or per-entry
+  digests);
+- a buffer built in map order that the function then digests or signs: a
+  builder or buffer written in the loop, or a `[]byte` variable extended
+  with `append`, when a call after the loop in the same function passes an
+  expression that mentions it to a `Sum` function of `crypto/md5`,
+  `crypto/sha1`, `crypto/sha256`, `crypto/sha512` or `crypto/sha3`, to
+  `Write` on a hash, or to `ed25519.Sign`, `rsa.SignPKCS1v15`,
+  `rsa.SignPSS`, `ecdsa.Sign` or `ecdsa.SignASN1`.
+
+One finding is reported per loop. Each rule uses its own ID as its message
+key.
 
 ## Near Misses
 
 Each has a fixture: ranging over sorted keys or a slice, a builder
 declared inside the loop, a write in a goroutine's function literal, other
 `io.Writer` values such as a parameter, an interface literal and
-`os.Stdout`, a builder returned by a call, `fmt.Println`, calls without a
-sink and non-writing methods such as `Reset` and `Len`.
+`os.Stdout`, a builder returned by a call, `fmt.Println`, and calls without
+a sink. For `map-order-hash`: a hash reset and summed per entry, a hash
+summed per entry and folded with XOR, a map of hashes indexed per entry, a
+hash created per entry, a buffer digested before the loop, a buffer never
+digested, a digest of something else, and a slice rebuilt inside the loop.
 
 ## False-Positive Boundary
 
 A map that holds at most one entry, or a loop whose writes are guarded so
 that only one entry is ever written, is deterministic but still reported.
 For `map-order-output`, text meant for people, such as an error message or
-a log line, may not care about order; that is why it is opt-in. A hash
-never ignores order, so `map-order-hash` keeps no such boundary.
+a log line, may not care about order; that is why it is opt-in. For
+`map-order-hash`, a hash written across entries depends on their order,
+but per-entry hashing does not, and the rule skips the per-entry shapes it
+can see: a `Reset` or `Sum` on the hash in the loop, or one hash per entry.
+Per-entry digests combined afterwards in an order-dependent way, such as
+by appending them to a slice, are a missed case. The buffer flow is
+followed only within one function.
 
 ## Frequency And Classification
 
-A read-only run of the first, combined version of the rule over the 263 Go
-modules under the application monorepo's `apps` and `~/Developer/golib`:
+Read-only runs of each rule at the final head over the 263 Go modules
+under the application monorepo's `apps` and `~/Developer/golib`, one rule
+at a time:
 
 ```sh
+glippy lint --only=map-order-hash --reporter=short ./...     # in each module directory
 glippy lint --only=map-order-output --reporter=short ./...   # in each module directory
 ```
 
-found no report. A search for loops that write to builders or hashes,
+found no report for either rule. A search for loops that write to
+builders or hashes,
 `rg -U 'range [^\n]*\{\n[^\n]*(\.WriteString|Fprintf\(&|h\.Write)'`,
 found only loops over slices and arrays: these code bases already sort map
 keys before writing them. Hit runs with zero results confirm precision

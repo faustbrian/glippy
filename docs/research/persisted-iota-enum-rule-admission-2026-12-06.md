@@ -47,8 +47,9 @@ integer type that:
   encoder writes it: `MarshalJSON` or `MarshalText` for json, `MarshalXML`,
   `MarshalXMLAttr` or `MarshalText` for xml, `MarshalYAML` or `MarshalText`
   for yaml, `MarshalTOML` or `MarshalText` for toml, `Value` for db,
-  `MarshalBSONValue` for bson, and `MarshalMsgpack` or `EncodeMsgpack` for
-  msgpack.
+  `MarshalBSONValue` for bson, and `MarshalMsgpack`, `EncodeMsgpack`,
+  `MarshalBinary` or `MarshalText` for msgpack, which vmihailenco/msgpack
+  v5 honors on the value and its pointer.
 
 A tag value of exactly `-` omits the field and is not reported; `-,` names
 the field `-` and is. One finding is reported per field, for the first
@@ -61,8 +62,14 @@ package of the module.
 Each has a fixture: constants with explicit values, string enums, a type
 with a single constant, a type with `MarshalText` under a json tag (but
 reported under a db tag, where only `Value` matters), a type with `Value`
-under a db tag, `json:"-"`, untagged fields, tags with no encoding key,
-map keys, and test files.
+under a db tag, a type with `MarshalBinary` under a msgpack tag (but
+reported under a json tag), `json:"-"`, untagged fields, tags with no
+encoding key, an enum from another module, and test files.
+
+Map keys are a known false negative, not a near miss: `encoding/json`
+writes an integer map key as its number unless the key type has
+`MarshalText`, so `map[Status]int` under a json tag stores the enum's
+numbers too, and the rule does not follow keys.
 
 ## False-Positive Boundary
 
@@ -74,8 +81,13 @@ helper, rather than a method on the type, are also reported.
 ## Frequency And Classification
 
 A read-only run over the Go modules under the application monorepo's
-`apps` and `~/Developer/golib` (263 modules) found 14 reports, all in
-production code:
+`apps` and `~/Developer/golib` (263 modules):
+
+```sh
+glippy lint --only=persisted-iota-enum --reporter=short ./...   # in each module directory
+```
+
+found 14 reports, all in production code:
 
 - go-audit's canonical record (3): `Outcome`, `ActorKind` and
   `IntegrityAlgorithm` are encoded into the canonical JSON that the audit
