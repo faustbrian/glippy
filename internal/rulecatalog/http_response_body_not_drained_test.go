@@ -390,6 +390,30 @@ func headLiteral(client *http.Client, url string) (int, error) {
 	return literalHead.StatusCode, nil
 }
 
+func noArguments(request *http.Request, response *http.Response) error {
+	reader, err := request.MultipartReader()
+	if err != nil {
+		return err
+	}
+	_ = reader
+	location, err := response.Location()
+	if err != nil {
+		return err
+	}
+	_ = location
+	return nil
+}
+
+func doExpression(client *http.Client, requests []*http.Request) error {
+	indexed, err := client.Do(requests[0])
+	if err != nil {
+		return err
+	}
+	defer indexed.Body.Close()
+	_, err = io.ReadAll(indexed.Body)
+	return err
+}
+
 func nilBody(client *http.Client, request *http.Request) error {
 	response, err := client.Do(request)
 	if err != nil {

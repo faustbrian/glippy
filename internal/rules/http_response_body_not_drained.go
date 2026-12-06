@@ -417,8 +417,11 @@ func headRequest(info *types.Info, body *ast.BlockStmt, call *ast.CallExpr) bool
 	if callee.Name() == "Head" {
 		return true
 	}
-	request, ok := ast.Unparen(call.Args[len(call.Args) - 1]).(*ast.Ident)
-	if callee.Name() != "Do" || !ok {
+	if callee.Name() != "Do" || len(call.Args) != 1 {
+		return false
+	}
+	request, ok := ast.Unparen(call.Args[0]).(*ast.Ident)
+	if !ok {
 		return false
 	}
 	object := info.Uses[request]
