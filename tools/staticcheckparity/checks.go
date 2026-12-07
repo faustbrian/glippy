@@ -225,9 +225,8 @@ var checks = []Check{
 	{ID: "SA4011", Status: Covered, Rules: []string{"ineffective-break"}},
 	{
 		ID: "SA4012",
-		Status: Partial,
+		Status: Covered,
 		Rules: []string{"nan-comparison"},
-		Note: "A NaN held in a variable is followed only for a local whose single definition is math.NaN() and that is never written again anywhere, so a local reassigned after the comparison is left out.",
 	},
 	{ID: "SA4013", Status: Covered, Rules: []string{"double-negation"}},
 	{ID: "SA4014", Status: Covered, Rules: []string{"duplicate-condition"}},
@@ -299,9 +298,9 @@ var checks = []Check{
 	{ID: "SA4032", Status: Covered, Rules: []string{"impossible-platform-comparison"}},
 	{
 		ID: "SA5000",
-		Status: Partial,
+		Status: Covered,
 		Rules: []string{"nil-map-write"},
-		Note: "Follows straight-line code, if branches, loop, switch and select bodies, and function literals, but not a copy of a nil map (n := m), a named result, or a map that a switch tag or case expression mentions.",
+		Note: "Intended: a write that a branch on a comparison of definitely nil values skips, as after if m == nil { return }, is not reported, because it never runs and so cannot panic. Staticcheck reports it.",
 	},
 	{
 		ID: "SA5001",
