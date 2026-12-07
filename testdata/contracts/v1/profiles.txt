@@ -429,6 +429,7 @@ rule pgx-listen-on-pool: warn (profile strict)
 rule pgx-rows-not-closed: warn (profile strict)
 rule pointless-integer-rounding: warn (profile strict)
 rule pooled-value-escape: warn (profile strict)
+rule preallocatable-slice: warn (profile strict)
 rule print-of-sprintf: warn (profile strict)
 rule printf-arguments: warn (profile strict)
 rule promoted-json-marshaler: warn (profile strict)
@@ -557,8 +558,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/307
-type errors: enabled rules eligible=5/307
+generated files: readable; writes refused; enabled rules eligible=6/308
+type errors: enabled rules eligible=5/308
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -793,6 +794,7 @@ rule pgx-rows-not-closed: warn (profile pedantic)
 rule pointer-to-reference-type: warn (profile pedantic)
 rule pointless-integer-rounding: warn (profile pedantic)
 rule pooled-value-escape: warn (profile pedantic)
+rule preallocatable-slice: warn (profile pedantic)
 rule print-of-sprintf: warn (profile pedantic)
 rule printf-arguments: warn (profile pedantic)
 rule promoted-json-marshaler: warn (profile pedantic)
@@ -935,8 +937,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/336
-type errors: enabled rules eligible=5/336
+generated files: readable; writes refused; enabled rules eligible=6/337
+type errors: enabled rules eligible=5/337
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

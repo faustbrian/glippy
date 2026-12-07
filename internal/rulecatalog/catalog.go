@@ -396,6 +396,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewRegexpCompileInLoopRule(),
 		rules.NewSyncPoolNonPointerRule(),
 		rules.NewStringRangeRuneConversionRule(),
+		rules.NewPreallocatableSliceRule(),
 		rules.NewStringConcatInLoopRule(),
 		rules.NewInefficientIOStringWriteRule(),
 		rules.NewExcessiveNestingRule(),

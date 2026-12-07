@@ -323,6 +323,7 @@ the documented compatibility policy.
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
 - [pooled-value-escape](#pooled-value-escape)
+- [preallocatable-slice](#preallocatable-slice)
 - [predictable-temp-file](#predictable-temp-file)
 - [print-of-sprintf](#print-of-sprintf)
 - [printf-arguments](#printf-arguments)
@@ -20988,6 +20989,83 @@ defer pool.Put(buf)
 buf.Reset()
 buf.WriteString(value)
 return bytes.Clone(buf.Bytes())
+```
+
+## preallocatable-slice
+
+detects empty slices that a loop of known length grows one element at a time
+
+Why it matters: the slice reallocates and copies its elements as it grows, while one allocation of
+the known size would do.
+
+A slice declared empty and then appended to once per iteration of a loop whose iteration count is
+known before it starts reallocates and copies its backing array repeatedly as it grows. Making it
+with that count as its capacity allocates once. The rule reports a slice declared with var and no
+value, as nil, as an empty composite literal or as make with length 0 and no capacity, when the
+first statement after the declaration that uses it is a range loop over a slice, array, map or
+integer, or a counted loop such as for i := 0; i < n; i++, and that loop's body appends exactly one
+element to it with a top-level s = append(s, e) statement, uses it nowhere else, and has no break,
+continue, goto or return. It follows prealloc v1.1.0's default simple mode, which leaves loops with
+those statements alone, and extends it to counted loops, which prealloc checks only with its
+forloops option.
+
+- Default severity: `warn`
+- Presets: `performance`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+- `make-with-capacity` (`suggestion`): declare the slice with make, length 0 and the loop's
+  iteration count as capacity
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a loop that appends on every iteration is reported: an append under a condition, a second
+  append, an append of several elements or a spread, and a loop with break, continue, goto or return
+  are left alone, because the final length is then unknown.
+- Range loops over strings, channels and functions, and counted loops other than from 0 below n,
+  from 0 to n inclusive, or from 1 to n inclusive with an increment of one, are left alone, as are
+  counted loops whose bound the body may change.
+- A slice declared as nil stays nil when the loop runs no iterations, while the fix makes it empty
+  and non-nil; code that compares it with nil or encodes it as JSON null sees the difference, which
+  is why the fix is a suggestion.
+- A count that may be negative, such as a signed n in range n or i < n, runs the loop zero times but
+  would make make panic, so the fix writes max(n, 0) as the capacity, and is withheld when max is
+  shadowed.
+- The fix is withheld when statements between the declaration and the loop could change the count,
+  when the count calls a function other than len, when len or make is shadowed, when the declaration
+  declares several names, and when it would remove comments.
+
+### Example: Make the slice with the loop's length as capacity
+
+**Incorrect**
+
+```go
+var names []string
+for _, user := range users {
+	names = append(names, user.Name)
+}
+```
+
+**Correct**
+
+```go
+names := make([]string, 0, len(users))
+for _, user := range users {
+	names = append(names, user.Name)
+}
 ```
 
 ## predictable-temp-file
