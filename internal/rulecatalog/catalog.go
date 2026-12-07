@@ -187,6 +187,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewInvalidFlagNameRule(),
 		rules.NewReversedSearchArgumentsRule(),
 		rules.NewAppendResultToOtherSliceRule(),
+		rules.NewResliceAppendAliasRule(),
 		rules.NewSingleArgumentPathJoinRule(),
 		rules.NewMalformedGeneratedHeaderRule(),
 		rules.NewZeroRegexpMatchLimitRule(),

@@ -352,6 +352,7 @@ var ruleWhy = map[string]string{
 	"regexp-compile-constant": "a constant pattern either always compiles or never does, so the error path is dead and `regexp.MustCompile` says so",
 	"regexp-compile-in-loop": "recompiling the same constant pattern on every iteration wastes CPU and allocations",
 	"relative-path-in-service": "relative paths resolve against the working directory, so files found locally are missing when deployed",
+	"reslice-append-alias": "appending to a prefix of a slice writes into its array, so the original sees values it never stored",
 	"request-context-in-goroutine": "the request context is canceled when the handler returns, so the goroutine's work aborts unexpectedly",
 	"request-csv-formula-injection": "a cell starting with `=`, `+`, `-` or `@` runs as a formula when the CSV is opened in a spreadsheet",
 	"request-forgery": "a request URL from user input lets attackers make the server call internal or arbitrary hosts",
