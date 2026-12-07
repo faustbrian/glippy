@@ -106,12 +106,12 @@ No fix is offered. Which operand was meant is a program decision.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's Go modules, every module under the local `go-*` checkouts, and Glippy itself
-reported nothing. Six `go-*` modules did not load because their local
-dependencies are out of step (`go-identity/oauth`, `go-identity/reference`,
-`go-passkey`, and the three `go-scim` modules), so they were not checked. The
-rule guards against a rare but certain mistake rather than an existing
-backlog.
+A read-only run over the private application monorepo's Go modules, every
+module under the local `go-*` checkouts, and Glippy itself reported nothing.
+Six `go-*` modules did not load because their local dependencies are out of
+step (`go-identity/oauth`, `go-identity/reference`, `go-passkey`, and the
+three `go-scim` modules), so they were not checked. The rule guards against a
+rare but certain mistake rather than an existing backlog.
 
 Each binary expression costs an operator check, a type walk, and, only for
 repeatable operands, two printer passes. The focused benchmark is

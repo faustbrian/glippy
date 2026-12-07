@@ -53,9 +53,10 @@ pgx v4's `pgxpool`; and `LISTEN` passed to `Prepare`.
 
 ## Hit Run
 
-A read-only run covered every module in the private application monorepo and every `~/Developer/golib` `go-*` module. A rerun on 2026-12-06
-with the `sqlscan`-based reader, where only `go-passkey` was unloadable because
-of a type error in its tests, also reported no findings.
+A read-only run covered every module in the private application monorepo and
+every `~/Developer/golib` `go-*` module. A rerun on 2026-12-06 with the
+`sqlscan`-based reader, where only `go-passkey` was unloadable because of a
+type error in its tests, also reported no findings.
 
 ## Preset
 

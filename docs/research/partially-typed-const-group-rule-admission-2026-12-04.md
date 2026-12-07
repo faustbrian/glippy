@@ -66,15 +66,16 @@ offered only when every later value fits the type, such as no `-1` for a
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's Go modules, every module under the local `go-*` checkouts, and Glippy itself
-reported nothing. An earlier draft that skipped the checks on the first
-constant reported seven groups whose first value was an expression such as
-`4 << 20`, all deliberate `int64` byte limits beside untyped counts, which
-Staticcheck does not report either. Six `go-*` modules did not load because
-their local dependencies are out of step (`go-identity/oauth`,
-`go-identity/reference`, `go-passkey`, and the three `go-scim` modules), so
-they were not checked. Each group costs a pass over its specifications. The
-focused benchmark for this batch is `BenchmarkDeadLogicRulesPackageAnalysis`.
+A read-only run over the private application monorepo's Go modules, every
+module under the local `go-*` checkouts, and Glippy itself reported nothing.
+An earlier draft that skipped the checks on the first constant reported seven
+groups whose first value was an expression such as `4 << 20`, all deliberate
+`int64` byte limits beside untyped counts, which Staticcheck does not report
+either. Six `go-*` modules did not load because their local dependencies are
+out of step (`go-identity/oauth`, `go-identity/reference`, `go-passkey`, and
+the three `go-scim` modules), so they were not checked. Each group costs a
+pass over its specifications. The focused benchmark for this batch is
+`BenchmarkDeadLogicRulesPackageAnalysis`.
 
 ## Compatibility
 

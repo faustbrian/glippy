@@ -95,8 +95,9 @@ comment in the removed text would be lost.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 12 Go modules of the private application monorepo and the 93 local `go-*` and Glippy modules reported nothing.
-The rule is preventive. Staticcheck v0.8.1 could not run on these modules
+A read-only run over the 12 Go modules of the private application
+monorepo and the 93 local `go-*` and Glippy modules reported nothing. The
+rule is preventive. Staticcheck v0.8.1 could not run on these modules
 because they require Go 1.27.
 
 Each call costs constant work unless both sizes are compared. The focused
