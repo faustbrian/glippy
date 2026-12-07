@@ -55,9 +55,19 @@ func TestFailurePrefixInWrapReportsFailurePhrases(t *testing.T) {
 			"prefixed",
 		},
 	)
-	want := []string{"failed to", "unable to", "couldn't", "could not", "failed to", "failed to"}
+	want := []string{
+		"failed to",
+		"unable to",
+		"couldn't",
+		"could not",
+		"failed to",
+		"failed to",
+	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.Message != "wrap text starts with \""+want[index]+"\", which repeats at every level of the error chain" ||
+		if diagnostic.Message !=
+			"wrap text starts with \"" +
+				want[index] +
+				"\", which repeats at every level of the error chain" ||
 			len(diagnostic.Fixes) != 0 {
 			t.Fatalf("failure-prefix-in-wrap diagnostic[%d] = %#v", index, diagnostic)
 		}

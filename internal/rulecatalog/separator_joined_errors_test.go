@@ -60,7 +60,8 @@ func TestSeparatorJoinedErrorsReportsSeparatorOnlyFormats(t *testing.T) {
 		},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.Message != "fmt.Errorf only joins errors with a separator; errors.Join says so directly" ||
+		if diagnostic.Message !=
+			"fmt.Errorf only joins errors with a separator; errors.Join says so directly" ||
 			len(diagnostic.Fixes) != 0 {
 			t.Fatalf("separator-joined-errors diagnostic = %#v", diagnostic)
 		}

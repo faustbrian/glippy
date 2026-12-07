@@ -16,7 +16,7 @@ import (
 
 var ErrInvalid = errors.New("invalid")
 
-const middle = "open %w at %s"
+const middle = "read %w from %s"
 
 func cases(err error, path string, format string) []error {
 	return []error{
@@ -51,7 +51,8 @@ func TestWrapVerbPositionReportsWrapInTheMiddle(t *testing.T) {
 		[]string{`"open %w at %s"`, `"load: %w."`, "middle"},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.Message != "%w sits in the middle of the format, so the wrapped error's text is not where readers look for it" ||
+		if diagnostic.Message !=
+			"%w sits in the middle of the format, so the wrapped error's text is not where readers look for it" ||
 			len(diagnostic.Fixes) != 0 {
 			t.Fatalf("wrap-verb-position diagnostic = %#v", diagnostic)
 		}

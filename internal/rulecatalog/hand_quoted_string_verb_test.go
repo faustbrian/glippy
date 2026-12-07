@@ -31,7 +31,9 @@ func printf(format string, args ...any) {}
 func cases(name string, data []byte, tag label, w io.Writer, t *testing.T, tb testing.TB, logger *log.Logger, count int, custom formatted, stringer named, format string) {
 	_ = fmt.Sprintf("open \"%s\"", name)
 	fmt.Printf("'%s'\n", name)
-	_ = fmt.Errorf(` + "`key \"%s\" missing`" + `, name)
+	_ = fmt.Errorf(` +
+	"`key \"%s\" missing`" +
+	`, name)
 	fmt.Fprintf(w, "\"%s\"\n", data)
 	t.Errorf("got \"%s\"", tag)
 	tb.Fatalf("got '%s'", name)
@@ -51,6 +53,7 @@ func cases(name string, data []byte, tag label, w io.Writer, t *testing.T, tb te
 	_ = fmt.Sprint("\"%s\"", name)
 	_ = fmt.Sprintf("%!")
 	printf("\"%s\"", name)
+	(func(string, ...any) {})("\"%s\"", name)
 }
 `
 
@@ -64,13 +67,23 @@ func TestHandQuotedStringVerbReportsQuotedPercentS(t *testing.T) {
 		result,
 		"hand-quoted-string-verb",
 		"hand-quoted-string-verb",
-		[]string{"name", "name", "name", "data", "tag", "name", "name", "name"},
+		[]string{
+			`"open \"%s\""`,
+			`"'%s'\n"`,
+			"`key \"%s\" missing`",
+			`"\"%s\"\n"`,
+			`"got \"%s\""`,
+			`"got '%s'"`,
+			`"'%s'"`,
+			`"%d \"%s\""`,
+		},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.Message != "the format quotes %s by hand; %q quotes the value and escapes quotes and control characters inside it" ||
+		if diagnostic.Message !=
+			"the format quotes %s by hand; %q quotes the value and escapes quotes and control characters inside it" ||
 			len(diagnostic.Fixes) != 0 ||
 			len(diagnostic.Related) != 1 ||
-			diagnostic.Related[0].Label != "quoted by hand here" {
+			diagnostic.Related[0].Label != "value quoted by hand" {
 			t.Fatalf("hand-quoted-string-verb diagnostic = %#v", diagnostic)
 		}
 	}

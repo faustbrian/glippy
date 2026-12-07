@@ -103,7 +103,8 @@ func TestNilNilReturnReportsNilValueWithNilError(t *testing.T) {
 		},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
-		if diagnostic.Message != "returns a nil value with a nil error, so callers cannot tell a missing value from success" ||
+		if diagnostic.Message !=
+			"returns a nil value with a nil error, so callers cannot tell a missing value from success" ||
 			len(diagnostic.Fixes) != 0 {
 			t.Fatalf("nil-nil-return diagnostic = %#v", diagnostic)
 		}
@@ -116,5 +117,8 @@ func TestNilNilReturnRejectsUnexpectedInput(t *testing.T) {
 	rule := rules.NewNilNilReturnRule().(rules.TypesRule)
 	if _, err := rule.RunTypes(nil, &ast.FuncDecl{}); err == nil {
 		t.Fatal("nil-nil-return accepted a missing context")
+	}
+	if _, err := rule.RunTypes(nil, &ast.CallExpr{}); err == nil {
+		t.Fatal("nil-nil-return accepted a call")
 	}
 }
