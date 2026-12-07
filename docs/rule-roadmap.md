@@ -813,6 +813,22 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6744 | `reflect-value-compare` | correctness | admitted, see [record](research/govet-extras-rule-admission-2026-12-07.md) |
 | DEVELOP-6744 | `sentinel-error-comparison` option `report-non-sentinel-comparisons` | restriction | admitted, see [record](research/non-sentinel-error-comparison-option-admission-2026-12-07.md) |
 
+## Linter Overlay Catch-Up Queue
+
+The golangci-lint overlays of the private application monorepo enable
+revive's default rule set, unparam, and copyloopvar. Each row closes one
+gap between those linters and Glippy.
+
+| Ticket | Linter check | Rule | Preset | State |
+| --- | --- | --- | --- | --- |
+| DEVELOP-6747 | revive `increment-decrement` | `increment-decrement` | style | admitted, see [record](research/increment-decrement-rule-admission-2026-12-07.md) |
+| DEVELOP-6747 | revive `unexported-return` | `unexported-return` | restriction | admitted, see [record](research/unexported-return-rule-admission-2026-12-07.md) |
+| DEVELOP-6747 | revive `exported` stutter check | `package-name-stutter` | restriction | admitted, see [record](research/package-name-stutter-rule-admission-2026-12-07.md) |
+| DEVELOP-6747 | revive `empty-block` | `empty-branch` | pedantic | extended, see [record](research/pedantic-control-rule-admission-2026-08-15.md#empty-loop-switch-and-plain-blocks-2026-12-07) |
+| DEVELOP-6747 | unparam methods, revive `unused-parameter` | `constant-or-unread-parameter` | restriction | extended, see [record](research/constant-or-unread-parameter-rule-admission-2026-12-04.md#methods-and-exported-functions-2026-12-07) |
+| DEVELOP-6747 | revive `var-declaration` zero value | `redundant-type-declaration` | pedantic | extended, see [record](research/pedantic-control-rule-admission-2026-08-15.md#zero-value-initializers-2026-12-07) |
+| DEVELOP-6747 | copyloopvar | `redundant-loop-variable-copy` | style | extended, see [record](research/redundant-loop-variable-copy-rule-admission-2026-12-04.md#copies-later-in-the-body-2026-12-07) |
+
 ## Admission Evidence
 
 Before implementation, each candidate receives its own record under
