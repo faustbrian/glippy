@@ -153,6 +153,7 @@ the documented compatibility policy.
 - [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
 - [grow-only-package-state](#grow-only-package-state)
+- [hardcoded-credential](#hardcoded-credential)
 - [host-header-url](#host-header-url)
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-dir-root](#http-dir-root)
@@ -9433,6 +9434,73 @@ var sessions = map[string]Session{}
 func login(id string, session Session) { sessions[id] = session }
 
 func logout(id string) { delete(sessions, id) }
+```
+
+## hardcoded-credential
+
+detects credentials written as string literals
+
+A password, token, or key written in source is readable by everyone who can read the repository, its
+history, or the built binary, and cannot be rotated without a release. Read credentials from the
+environment or a secret store at run time. This restriction rule follows gosec G101: it reports a
+string literal that matches a known credential format, such as an AWS access key, a GitHub token, a
+private key header, or a password in a URL, and a random-looking string literal of at least 8 bytes
+assigned, declared, compared, or set as a composite literal value under a name or key that mentions
+a password, pass, pwd, pw, secret, token, API key, bearer, or credential.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`, `value-spec`, `binary-expr`, `composite-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A value counts as random when, after trailing control bytes such as a NUL terminator are trimmed,
+  it has no space or no-break space and no "://", is neither two or more letter-only words separated
+  by -._:/ that, with short version segments such as v1, make up at least three quarters of it nor a
+  CamelCase identifier whose segments are acronyms or words with a lowercase letter and a vowel,
+  mixes at least two of lowercase, uppercase, and digits, and carries at least 3 bits of Shannon
+  entropy per byte over its first 16 bytes. gosec uses the zxcvbn estimate with a 40-bit bar
+  instead; the shape checks stand in for zxcvbn's dictionaries, so the two disagree on some
+  borderline values. A passphrase of words, such as CorrectHorseBattery, is missed, as zxcvbn also
+  rates it down.
+- A known credential format is reported without the randomness check, as a superset of gosec, which
+  applies it to formats too; a well-known default such as a guest password in a URL is therefore
+  reported and needs a suppression with that reason.
+- Like gosec, names are matched as substrings, so pw also matches names such as upward; the format
+  patterns are gosec's list.
+- Only string literals are checked; a credential built by concatenation or held in a named constant
+  used elsewhere is reported only at its declaration.
+- Test files are not reported, because fixtures need fake credentials.
+- Generated files and packages with type errors are excluded.
+
+### Example: Read the credential at run time
+
+**Incorrect**
+
+```go
+const apiToken = "tk_9f8a7b6c5d4e3f2a1b0c"
+```
+
+**Correct**
+
+```go
+apiToken := os.Getenv("API_TOKEN")
 ```
 
 ## host-header-url
