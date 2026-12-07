@@ -67,3 +67,65 @@ The focused benchmark for this batch is
 This is a new rule in the `style` preset. It does not change the `default`
 preset or the `default` or `recommended` profiles, so it is a minor change.
 The `strict` and `pedantic` profiles now include it.
+
+## Response Status Sites, 2026-12-07
+
+DEVELOP-6748 asked for the usestdlibvars v1.29.0 status checks that a
+golangci-lint configuration runs and Glippy lacked. usestdlibvars reports
+the same helper arguments as ST1013 and also these sites, which the rule
+now reports too:
+
+- the argument of `WriteHeader` called on a value whose method takes one
+  `int` and whose type has a `Header` method returning `http.Header`, as
+  every `http.ResponseWriter`, `httptest.ResponseRecorder` and wrapper
+  does;
+- the `StatusCode` value in an `http.Response` composite literal and the
+  `Code` value in an `httptest.ResponseRecorder` one;
+- either operand of `==` or `!=` whose other operand is
+  `http.Response.StatusCode` or `httptest.ResponseRecorder.Code`;
+- the case values of a `switch` on one of those fields.
+
+usestdlibvars matches `WriteHeader`, `StatusCode`, `Code` and the package
+names `http` and `httptest` by name. The rule resolves them with types, so
+an aliased import still counts, while a `WriteHeader(columns int)` method
+on an unrelated type, a struct of its own with a `StatusCode` field, and a
+`WriteHeader` field of function type do not. Ordering comparisons such as
+`StatusCode >= 300` are ranges, not codes, and stay unreported, as in
+usestdlibvars.
+
+usestdlibvars knows every status net/http names, including 103
+`StatusEarlyHints`, 421 `StatusMisdirectedRequest` and 425
+`StatusTooEarly`, which Staticcheck's ST1013 table lacks. The new sites use
+the full table; the helper arguments keep Staticcheck's table, so ST1013
+parity there is unchanged, and `http.Error(w, msg, 425)` stays unreported
+while `w.WriteHeader(425)` is reported.
+
+usestdlibvars has no allow-list and reports every code. The `allowed-codes`
+option already covers that: an empty list reports every code, which a
+fixture pins. The default stays Staticcheck's list.
+
+At the new sites no call names net/http, so the fix qualifies the constant
+with the name the file imports net/http under, adds the import when the
+file lacks it, and is withheld when net/http is dot-imported or its name is
+shadowed at the literal, as by a parameter named `http`. The message then
+says `http.`. A `WriteHeader` method counts only when its type's `Header`
+method takes no arguments and returns `http.Header`.
+
+Positives with fixtures: `WriteHeader` on a `ResponseWriter`, on a struct
+embedding one and on a recorder, the two composite literal fields, both
+comparison orders, the recorder's `Code`, and switch cases on both fields.
+Near misses with fixtures: the allowed codes, a variable, a code without a
+constant, the unrelated methods and fields above, a `Header` method with
+the wrong result, other `http.Response` and `http.Request` fields, an
+ordering comparison, a tagless switch, and slice and map literals.
+
+Compatibility: a project that enabled `http-status-literal` for ST1013
+parity now also gets these usestdlibvars sites and codes, so the `strict`
+and `pedantic` profiles report more; this is a minor change.
+
+A capped, read-only run over 92 golib modules and the eight application
+modules of the private application monorepo that the run covers reports
+85 findings, all in test files and 72 of them in the applications: 27
+`WriteHeader` arguments in test handlers, recorder `Code` comparisons, and
+`http.Response` literals in transport fakes. All are correct. One golib
+module did not load because of a type error in its tests.

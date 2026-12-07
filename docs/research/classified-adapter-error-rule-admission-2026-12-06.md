@@ -116,7 +116,7 @@ trailing marker and a look-alike directive.
 
 The rule reports nothing until configured, so a run over the golib modules
 without configuration is empty by construction. A read-only run over the
-monorepo at `79b641fe0f` governed each app's carrier adapters with:
+private application monorepo governed each app's carrier adapters with:
 
 ```toml
 version = 1

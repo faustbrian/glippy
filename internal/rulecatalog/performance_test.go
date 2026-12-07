@@ -604,8 +604,21 @@ func TestPerformanceRulesHonorSharedPoliciesAndSourceVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(selection) != len(performanceRuleIDs()) {
-		t.Fatalf("minimum-version performance selection = %#v", selection)
+	selected := make([]string, 0, len(selection))
+	for _, rule := range selection {
+		selected = append(selected, rule.ID)
+	}
+	var wantSelected []string
+	for _, ruleID := range registry.IDs() {
+		metadata, _ := registry.Metadata(ruleID)
+		if slices.Contains(metadata.Presets, rules.PresetPerformance) {
+			wantSelected = append(wantSelected, ruleID)
+		}
+	}
+	slices.Sort(selected)
+	slices.Sort(wantSelected)
+	if !slices.Equal(selected, wantSelected) {
+		t.Fatalf("minimum-version performance selection = %v", selected)
 	}
 }
 
