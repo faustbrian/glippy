@@ -21,7 +21,7 @@ func (divisionByLengthRule) Metadata() Metadata {
 	return Metadata{
 		ID: divisionByLengthID,
 		Summary: "detects integer division or modulo by len(s) with no earlier length check",
-		Documentation: "Integer division and modulo by zero panic, and len(s) is zero for an empty slice, map, or string, so total / len(values) and n % len(slots) panic on empty input. The rule reports /, %, /= and %= whose divisor is len(s) of a variable or field selection with a slice, map, or string type, when the function mentions len(s) nowhere before the division, the division is not inside a range loop over s, and s is not a local variable defined from a composite literal with at least one element and never assigned or addressed again. It is a restriction rule: a ring buffer or a value whose length a constructor fixes is never empty, which the rule cannot see, and the strict rules survey found mostly such code.",
+		Documentation: "Integer division and modulo by zero panic, and len(s) is zero for an empty slice, map, or string, so total / len(values) and n % len(slots) panic on empty input. The rule reports /, %, /= and %= whose divisor is len(s) of a variable or field selection with a slice, map, or string type, when the function mentions len(s) nowhere before the division, the division is not inside a range loop over s whose body neither assigns s nor passes it to delete or clear, and s is not a local slice variable defined from a composite literal with at least one element and never assigned or addressed again. A map literal is not exempt, because delete and clear can empty it. It is a restriction rule: a ring buffer or a value whose length a constructor fixes is never empty, which the rule cannot see, and the strict rules survey found mostly such code.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -92,7 +92,7 @@ func (divisionByLengthRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 	var findings []Finding
 	for _, division := range divisions {
 		if lengthCheckedBefore(checks[division.key], division.node.Pos()) ||
-			insideRangeOver(ranges, division) ||
+			insideRangeOver(info, ranges, division) ||
 			filled[division.variable] {
 			continue
 		}
@@ -185,15 +185,50 @@ func lengthCheckedBefore(checks []token.Pos, position token.Pos) bool {
 	return false
 }
 
-func insideRangeOver(ranges []*ast.RangeStmt, division lengthDivision) bool {
+// insideRangeOver reports whether a division is in the body of a range loop
+// over its operand that cannot empty the operand: the body neither assigns
+// it nor passes it to delete or clear.
+func insideRangeOver(info *types.Info, ranges []*ast.RangeStmt, division lengthDivision) bool {
 	for _, loop := range ranges {
 		if loop.Body.Pos() <= division.node.Pos() &&
 			division.node.End() <= loop.Body.End() &&
-			types.ExprString(ast.Unparen(loop.X)) == division.key {
+			types.ExprString(ast.Unparen(loop.X)) == division.key &&
+			!mayEmpty(info, loop.Body, division.key) {
 			return true
 		}
 	}
 	return false
+}
+
+// mayEmpty reports whether a body assigns the expression or passes it to the
+// delete or clear builtin.
+func mayEmpty(info *types.Info, body *ast.BlockStmt, key string) bool {
+	matches := func(expression ast.Expr) bool {
+		return types.ExprString(ast.Unparen(expression)) == key
+	}
+	empties := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch typed := node.(type) {
+			case *ast.AssignStmt:
+				for _, target := range typed.Lhs {
+					empties = empties || matches(target)
+				}
+			case *ast.CallExpr:
+				name, ok := ast.Unparen(typed.Fun).(*ast.Ident)
+				_, builtin := info.Uses[name].(*types.Builtin)
+				empties = empties ||
+					ok &&
+						builtin &&
+						(name.Name == "delete" || name.Name == "clear") &&
+						len(typed.Args) > 0 &&
+						matches(typed.Args[0])
+			}
+			return !empties
+		},
+	)
+	return empties
 }
 
 func identifierVariable(info *types.Info, expression ast.Expr) *types.Var {
@@ -205,8 +240,8 @@ func identifierVariable(info *types.Info, expression ast.Expr) *types.Var {
 	return variable
 }
 
-// filledLiteralVariables returns the local variables a function defines
-// from a composite literal with at least one element and never assigns or
+// filledLiteralVariables returns the local slice variables a function
+// defines from a composite literal with at least one element and never assigns or
 // takes the address of again, so their length is never zero.
 func filledLiteralVariables(info *types.Info, function *ast.FuncDecl) map[*types.Var]bool {
 	filled := make(map[*types.Var]bool)
@@ -214,7 +249,7 @@ func filledLiteralVariables(info *types.Info, function *ast.FuncDecl) map[*types
 	define := func(name *ast.Ident, value ast.Expr) {
 		variable, _ := info.Defs[name].(*types.Var)
 		literal, ok := ast.Unparen(value).(*ast.CompositeLit)
-		if variable != nil && ok && len(literal.Elts) > 0 {
+		if variable != nil && ok && len(literal.Elts) > 0 && isSliceType(variable.Type()) {
 			filled[variable] = true
 			written[variable]--
 		}
@@ -262,4 +297,9 @@ func filledLiteralVariables(info *types.Info, function *ast.FuncDecl) map[*types
 		filled[variable] = written[variable] == 0
 	}
 	return filled
+}
+
+func isSliceType(type_ types.Type) bool {
+	_, ok := type_.Underlying().(*types.Slice)
+	return ok
 }

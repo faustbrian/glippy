@@ -12,6 +12,8 @@ const inclusiveLengthLoopInput = `package sample
 import (
 	"fmt"
 	"os"
+	"runtime"
+	"testing"
 )
 
 type holder struct{ items []int }
@@ -208,6 +210,52 @@ func headers(rows, other []int) {
 		for k := rows[i]; k < 0; k++ {
 			break loop
 		}
+	}
+}
+func gotoFirst(values []int) {
+	for i := 0; i <= len(values); i++ {
+		if i == len(values) {
+			goto done
+		}
+		_ = values[i]
+	}
+done:
+	return
+}
+
+func testingFirst(t *testing.T, values []int) {
+	for i := 0; i <= len(values); i++ {
+		if i == len(values) {
+			t.FailNow()
+		}
+		_ = values[i]
+	}
+	for i := 0; i <= len(values); i++ {
+		if i == len(values) {
+			t.SkipNow()
+		}
+		_ = values[i]
+	}
+	for i := 0; i <= len(values); i++ {
+		if i == len(values) {
+			t.Skip("end")
+		}
+		_ = values[i]
+	}
+	for i := 0; i <= len(values); i++ {
+		if i == len(values) {
+			t.Skipf("end %d", i)
+		}
+		_ = values[i]
+	}
+}
+
+func goexitFirst(values []int) {
+	for i := 0; i <= len(values); i++ {
+		if i == len(values) {
+			runtime.Goexit()
+		}
+		_ = values[i]
 	}
 }
 `

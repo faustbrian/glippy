@@ -125,6 +125,36 @@ func emptied(n int, more []string) int {
 	}
 	return n % len(kinds) + n % len(empty) + n % len(taken) + n % len(listed)
 }
+
+func rangeDelete(counts map[string]int, n int) int {
+	for key := range counts {
+		delete(counts, key)
+		n += n % len(counts)
+	}
+	return n
+}
+
+func rangeClear(items []int, n int) int {
+	for range items {
+		clear(items)
+		n += n / len(items)
+	}
+	return n
+}
+
+func rangeAssign(rows []int, n int) int {
+	for range rows {
+		rows = rows[:0]
+		n += n / len(rows)
+	}
+	return n
+}
+
+func deletedLiteral(n int) int {
+	labels := map[string]int{"a": 1}
+	delete(labels, "a")
+	return n % len(labels)
+}
 `
 
 func TestDivisionByLengthReportsUncheckedDivisors(t *testing.T) {
@@ -146,10 +176,15 @@ func TestDivisionByLengthReportsUncheckedDivisors(t *testing.T) {
 			"n / len(values)",
 			"n / len(values)",
 			"n / len(os.Args)",
+			"n % len(sizes)",
 			"n % len(kinds)",
 			"n % len(empty)",
 			"n % len(taken)",
 			"n % len(listed)",
+			"n % len(counts)",
+			"n / len(items)",
+			"n / len(rows)",
+			"n % len(labels)",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics

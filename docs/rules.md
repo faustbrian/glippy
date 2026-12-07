@@ -225,7 +225,7 @@ whole group. The `recommended` profile enables some of its rules.
 | [`sql-value-interpolation`](lint-rules.md#sql-value-interpolation) | `strict`, `pedantic` | none | detects string values spliced into SQL text where a query parameter belongs |
 | [`ssh-insecure-host-key`](lint-rules.md#ssh-insecure-host-key) | `strict`, `pedantic` | none | detects SSH clients that accept any host key |
 | [`ssh-stateful-public-key-callback`](lint-rules.md#ssh-stateful-public-key-callback) | `strict`, `pedantic` | none | detects SSH server public key callbacks that record state outside the call |
-| [`stale-element-pointer`](lint-rules.md#stale-element-pointer) | `strict`, `pedantic` | none | detects pointers to slice elements used after an append to that slice |
+| [`stale-element-pointer`](lint-rules.md#stale-element-pointer) | `strict`, `pedantic` | none | detects writes through a slice element pointer after an append to that slice |
 | [`statement-outside-transaction`](lint-rules.md#statement-outside-transaction) | `strict`, `pedantic` | none | detects pool statements issued while a transaction from the same pool is open |
 | [`subsumed-condition`](lint-rules.md#subsumed-condition) | `recommended`, `strict`, `pedantic` | none | detects else-if conditions covered by an earlier branch |
 | [`subtest-stops-parent`](lint-rules.md#subtest-stops-parent) | `strict`, `pedantic` | none | detects a subtest that calls FailNow, Fatal, or Skip on its parent test |

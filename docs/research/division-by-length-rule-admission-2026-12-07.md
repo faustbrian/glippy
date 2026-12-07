@@ -25,9 +25,12 @@ with a slice, map or string type, unless:
 
 - the function mentions `len(s)` anywhere before the division, other than
   as another divisor;
-- the division is inside a `range` loop over `s`;
-- `s` is a local variable defined from a composite literal with at least
-  one element and never assigned, ranged into, or addressed again.
+- the division is inside a `range` loop over `s` whose body neither
+  assigns `s` nor passes it to `delete` or `clear`;
+- `s` is a local slice variable defined from a composite literal with at
+  least one element and never assigned, ranged into, or addressed again.
+  A map literal is not exempt, because `delete` and `clear` can empty
+  it.
 
 Function literals are checked with the function declaration that
 contains them.
@@ -35,13 +38,14 @@ contains them.
 Positives with fixtures: an average, a ring index through a field, `/=`
 and `%=` on a map and a string, a parenthesized divisor, a package
 variable, a closure, a check of another slice, a package-qualified
-standard-library variable, and literals that are emptied, reassigned,
-addressed or ranged into. Near misses with fixtures: an early return on
+standard-library variable, slice literals that are emptied,
+reassigned, addressed or ranged into, a map literal, a map literal
+emptied by `delete`, and range loops whose body deletes from, clears or
+reassigns the ranged value. Near misses with fixtures: an early return on
 an empty slice, a positive-length guard, a saved length, a `range` over
 the same slice, a counting loop over it, arrays and pointers to arrays,
 constant lengths, float division, channels, a call operand, a divisor
-that is not `len`, multiplication, and literal slices and maps with
-elements.
+that is not `len`, multiplication, and slice literals with elements.
 
 ## Frequency And Classification
 
@@ -55,8 +59,11 @@ The rule as admitted reports 12 of those findings, 2 in the applications
 and 10 in golib, 6 of them in tests. All are correct code by the
 contract: ring buffers and round-robin indexes whose constructors reject
 an empty size, a column list assigned only when there is something to
-place in it, and test inputs that are never empty. None is a defect. One
-golib module did not load because of a type error in its tests.
+place in it, and test inputs that are never empty. None is a defect. A
+second run after map literals lost the exemption and the range exemption
+was limited to loops that cannot empty the operand reported the same 12
+findings. One golib module did not load because of a type error in its
+tests.
 
 ## Presets
 

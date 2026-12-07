@@ -22,8 +22,8 @@ func NewStaleElementPointerRule() Rule {
 func (staleElementPointerRule) Metadata() Metadata {
 	return Metadata{
 		ID: staleElementPointerID,
-		Summary: "detects pointers to slice elements used after an append to that slice",
-		Documentation: "p := &s[i] points into the array behind s. When s = append(s, v) runs out of capacity it copies the elements to a new, larger array and s refers to that array from then on, while p still points into the old one: writes through p no longer reach s and reads miss later updates. Whether the append reallocates depends on the capacity at run time, so the code works until a slice grows past it. The rule follows the control-flow graph from a local variable assigned the address of an element of a local slice variable, or of a field reached from the element without a pointer indirection, through an append that assigns back to the same slice variable, and reports the first use of the pointer on a path after that append, unless the pointer or the slice is assigned in between.",
+		Summary: "detects writes through a slice element pointer after an append to that slice",
+		Documentation: "p := &s[i] points into the array behind s. When s = append(s, v) runs out of capacity it copies the elements to a new, larger array and s refers to that array from then on, while p still points into the old one, so every write through p after a reallocating append is lost: s never sees it. Whether the append reallocates depends on the capacity at run time, so the code works until a slice grows past it. A read through p still returns the value the element had, so reads are not reported. The rule follows the control-flow graph from a local variable assigned the address of an element of a local slice variable, or of a field reached from the element without a pointer indirection, through an append that assigns back to the same slice variable, and reports the first write through the pointer on a path after that append: an assignment or increment of *p, or of a field or array element reached from *p with no further pointer indirection. A path stops where the pointer, or before the append the slice, is assigned.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -32,8 +32,8 @@ func (staleElementPointerRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only a slice held in a local variable or parameter and a pointer held in a local variable are tracked; slices in fields, pointers stored in other values, and pointers passed to functions before the append are not.",
 			"Only an assignment s = append(s, ...) to the same variable counts as the append; append(s[:n], ...) and appends inside called functions do not.",
-			"A slice whose capacity provably covers the append is still reported, because the rule does not track capacity; reserve the capacity and take the pointer after the append, or keep an index instead of a pointer.",
-			"A use reached only around a loop back edge after the append counts, but a pointer assigned inside a closure is not seen.",
+			"A slice made with make and enough capacity for every append before the write is still reported, because the rule does not track capacity, although such a write is not lost; take the pointer after the append, or keep an index instead of a pointer.",
+			"A write reached only around a loop back edge after the append counts, and so does a write inside a function literal in a statement after the append, whenever the literal runs; a pointer assigned inside a closure is not seen. Writes through method calls, through a pointer passed to a function, through a pointer field, into a slice field, and through a field promoted from an embedded struct are not reported.",
 			"No fix is offered: an index or a fresh address after the append both change the code's structure.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -112,9 +112,8 @@ func staleElementPointerFinding(
 	return Finding{
 		MessageKey: staleElementPointerID,
 		Message: fmt.Sprintf(
-			"%s points into the array %s had before the append, which may have moved %s to a new array",
+			"this write through %s is lost if the append moved %s to a new array",
 			pointer,
-			slice,
 			slice,
 		),
 		Range: useRange,
@@ -234,7 +233,7 @@ func firstStalePointerUse(info *types.Info, definition elementPointer) *stalePoi
 	walk = func(block *cfg.Block, nodes []ast.Node, appended ast.Node) {
 		for _, node := range nodes {
 			if appended != nil {
-				if use := pointerUse(info, node, definition.pointer); use != nil {
+				if use := pointerWrite(info, node, definition.pointer); use != nil {
 					if found == nil || use.Pos() < found.use.Pos() {
 						found = &stalePointerUse{
 							use: use,
@@ -268,32 +267,73 @@ func firstStalePointerUse(info *types.Info, definition elementPointer) *stalePoi
 	return found
 }
 
-// pointerUse returns the first reference to the pointer in a node other than
-// as the target of a plain assignment or as a bare identifier node.
-func pointerUse(info *types.Info, node ast.Node, pointer *types.Var) *ast.Ident {
-	if _, bare := node.(*ast.Ident); bare {
-		return nil
-	}
-	targets := make(map[*ast.Ident]bool)
-	if assignment, ok := node.(*ast.AssignStmt); ok {
-		for _, target := range assignment.Lhs {
-			if name, ok := target.(*ast.Ident); ok {
-				targets[name] = true
-			}
+// pointerWrite returns the pointer's identifier in the first assignment or
+// increment in a node that writes through the pointer into the element.
+func pointerWrite(info *types.Info, node ast.Node, pointer *types.Var) *ast.Ident {
+	var write *ast.Ident
+	check := func(target ast.Expr) {
+		if write == nil {
+			write = writtenThrough(info, target, pointer)
 		}
 	}
-	var use *ast.Ident
 	ast.Inspect(
 		node,
 		func(child ast.Node) bool {
-			name, ok := child.(*ast.Ident)
-			if ok && use == nil && !targets[name] && info.Uses[name] == pointer {
-				use = name
+			switch typed := child.(type) {
+			case *ast.AssignStmt:
+				for _, target := range typed.Lhs {
+					check(target)
+				}
+			case *ast.IncDecStmt:
+				check(typed.X)
 			}
-			return use == nil
+			return write == nil
 		},
 	)
-	return use
+	return write
+}
+
+// writtenThrough returns the pointer's identifier when an assignment target
+// is *p, or a field or array element reached from *p with no further
+// pointer indirection, so the write lands in the element p points to.
+func writtenThrough(info *types.Info, target ast.Expr, pointer *types.Var) *ast.Ident {
+	expression := ast.Unparen(target)
+	for {
+		switch typed := expression.(type) {
+		case *ast.StarExpr:
+			return pointerIdentifier(info, typed.X, pointer)
+		case *ast.SelectorExpr:
+			selection := info.Selections[typed]
+			if selection == nil || selection.Kind() != types.FieldVal {
+				return nil
+			}
+			if name := pointerIdentifier(info, typed.X, pointer); name != nil {
+				if len(selection.Index()) != 1 {
+					return nil
+				}
+				return name
+			}
+			if selection.Indirect() {
+				return nil
+			}
+			expression = ast.Unparen(typed.X)
+		case *ast.IndexExpr:
+			if _, array := info.TypeOf(typed.X).Underlying().(*types.Array); !array {
+				return nil
+			}
+			expression = ast.Unparen(typed.X)
+		default:
+			return nil
+		}
+	}
+}
+
+func pointerIdentifier(info *types.Info, expression ast.Expr, pointer *types.Var) *ast.Ident {
+	name, ok := ast.Unparen(expression).(*ast.Ident)
+	if ok && info.Uses[name] == pointer {
+		return name
+	}
+	return nil
 }
 
 // stalePointerAssigns reports whether a control-flow node assigns the

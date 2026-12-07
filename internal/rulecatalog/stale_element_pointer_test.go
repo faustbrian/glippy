@@ -9,11 +9,19 @@ import (
 
 const staleElementPointerInput = `package sample
 
+import "os"
+
 type entry struct {
 	name  string
 	count int
 	next  *entry
+	pair  [2]int
+	inner struct{ total int }
+	tags  []string
+	base
 }
+
+type base struct{ id int }
 
 type holder struct{ items []entry }
 
@@ -23,10 +31,10 @@ func last(items []entry, value entry) {
 	current.count++
 }
 
-func field(items []entry, value entry) string {
+func field(items []entry, value entry) {
 	name := &items[0].name
 	items = append(items, value)
-	return *name
+	*name = "renamed"
 }
 
 func conditional(items []entry, value entry, grow bool) {
@@ -45,10 +53,10 @@ func looped(items []entry, values []entry) {
 	}
 }
 
-func closure(items []entry, value entry) func() int {
+func closure(items []entry, value entry) func() {
 	pointer := &items[0]
 	items = append(items, value)
-	return func() int { return pointer.count }
+	return func() { pointer.count = 0 }
 }
 
 func beforeOnly(items []entry, value entry) []entry {
@@ -153,6 +161,38 @@ func branches(items []entry, value entry, flag bool) {
 	}
 	pointer.count += 2
 }
+
+func reads(items []entry, value entry) int {
+	pointer := &items[0]
+	items = append(items, value)
+	copied := *pointer
+	pointer.next.count = 1
+	pointer.tags[0] = "a"
+	use(pointer)
+	pointer.id = 2
+	os.Args = nil
+	return pointer.count + copied.count
+}
+
+func use(*entry) {}
+
+func nested(items []entry, value entry) {
+	element := &items[0]
+	items = append(items, value)
+	element.inner.total = 3
+}
+
+func indexed(items []entry, value entry) {
+	element := &items[0]
+	items = append(items, value)
+	element.pair[1] = 4
+}
+
+func whole(items []entry, value entry) {
+	element := &items[0]
+	items = append(items, value)
+	(*element) = value
+}
 `
 
 func TestStaleElementPointerReportsUseAfterAppend(t *testing.T) {
@@ -165,15 +205,14 @@ func TestStaleElementPointerReportsUseAfterAppend(t *testing.T) {
 		statement, prefix, name string
 	}{
 		{"current.count++", "", "current"},
-		{"return *name", "return *", "name"},
+		{"*name = \"renamed\"", "*", "name"},
 		{"first.count = 1", "", "first"},
 		{"pointer.count = value.count", "", "pointer"},
-		{
-			"return func() int { return pointer.count }",
-			"return func() int { return ",
-			"pointer",
-		},
+		{"return func() { pointer.count = 0 }", "return func() { ", "pointer"},
 		{"pointer.count += 2", "", "pointer"},
+		{"element.inner.total = 3", "", "element"},
+		{"element.pair[1] = 4", "", "element"},
+		{"(*element) = value", "(*", "element"},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(uses) {
@@ -194,7 +233,7 @@ func TestStaleElementPointerReportsUseAfterAppend(t *testing.T) {
 	}
 	diagnostic := diagnostics[0]
 	if diagnostic.Message !=
-		"current points into the array items had before the append, which may have moved items to a new array" ||
+		"this write through current is lost if the append moved items to a new array" ||
 		len(diagnostic.Related) != 2 ||
 		diagnostic.Related[0].Label != "element address taken here" ||
 		diagnostic.Related[1].Label != "append may reallocate items here" ||

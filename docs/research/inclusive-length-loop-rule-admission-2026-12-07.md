@@ -18,9 +18,10 @@ differently, and no rule reported it.
 
 ## Contract
 
-`for i := lo; i <= len(s); i++` runs once more than `s` has elements: on
-the last iteration `i == len(s)` and `s[i]` panics. The rule reports the
-first `s[i]` in the body that runs on every iteration when:
+`for i := lo; i <= len(s); i++` runs once more than `s` has elements, so
+a loop that reaches `i == len(s)` evaluates `s[i]` there and panics.
+The rule reports the first `s[i]` in the body that runs on every
+iteration when:
 
 - the loop initializes an integer counter with one assignment and
   increments it by exactly one;
@@ -41,16 +42,18 @@ or the right operand of `&&` and `||`. The condition is a labelled
 related span.
 
 Positives with fixtures: a sum, an assignment through the index with a
-start of one and `i += 1`, a string with `len(s) >= i`, a field selection
-in an `if` condition with an outer counter, an array, and an index in a
-labelled loop's init after nested loops, switches and a select. Near
-misses with fixtures: a `break`, `continue`, `return`, `os.Exit` or
-`panic` before the index when `i == len(s)`, an index guarded by an `if`
-or `&&`, strict bounds, slicing, other slices and offsets, a counter or
-slice changed in the body, other steps, a decrementing loop, a function
-literal, a map, a call operand, a loop with no init, a non-identifier or
-float counter, a non-comparison condition, the counter's address taken,
-and a nested `range` that assigns the counter.
+start of one and `i += 1`, a string with `len(s) >= i`, a field
+selection in an `if` condition with an outer counter, an array, and an
+index in a labelled loop's init after nested loops, switches and a
+select. Near misses with fixtures: a `break`, `continue`, `goto`,
+`return`, `os.Exit`, `panic`, `t.FailNow`, `t.SkipNow`, `t.Skip`,
+`t.Skipf` or `runtime.Goexit` before the index when `i == len(s)`, an
+index guarded by an `if` or `&&`, strict bounds, slicing, other slices
+and offsets, a counter or slice changed in the body, other steps, a
+decrementing loop, a function literal, a map, a call operand, a loop
+with no init, a non-identifier or float counter, a non-comparison
+condition, the counter's address taken, and a nested `range` that
+assigns the counter.
 
 ## Frequency And Classification
 
@@ -61,8 +64,9 @@ tests.
 
 ## Presets
 
-Every reported loop panics on its last iteration, so the rule reports only
-defects and belongs in suspicious.
+Every reported loop panics if it reaches `i == len(s)`, which it does
+whenever it runs at all from a start no greater than the length, so the
+rule reports only defects and belongs in suspicious.
 
 ## Tier, Generated Files, Versions, And Suppressions
 

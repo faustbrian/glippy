@@ -400,7 +400,7 @@ var ruleWhy = map[string]string{
 	"sql-value-interpolation": "a value spliced into SQL text enables SQL injection where a query parameter would be safe",
 	"ssh-insecure-host-key": "accepting any host key lets an attacker in the middle impersonate the server",
 	"ssh-stateful-public-key-callback": "the callback also sees keys the client never proved it holds, so trusting recorded state allows auth bypass",
-	"stale-element-pointer": "after an append reallocates the slice, writes through the old element pointer no longer reach the slice",
+	"stale-element-pointer": "once an append reallocates the slice, a write through the old element pointer never reaches the slice",
 	"standard-library-version": "an API newer than the declared Go version breaks the build for anyone on that version",
 	"standard-method-signature": "a conventional method with the wrong signature is not recognised by the interfaces that expect it",
 	"statement-outside-transaction": "the statement uses a second connection that misses the transaction's writes and can deadlock the pool",
