@@ -29,18 +29,31 @@ The rule follows gosec G101's two checks:
 
 gosec decides "random-looking" with the zxcvbn password strength estimate
 of the first 16 bytes: at least 80 bits, or at least 40 bits at 3 or more
-bits per byte. Glippy has no zxcvbn dependency and adds none, so the rule
-uses the Shannon entropy of the same 16 bytes with the same thresholds.
-Shannon entropy reaches at most 4 bits per byte over 16 bytes, so only the
-second condition can hold; the two estimates disagree on some borderline
-strings, which the rule's documentation says. Like gosec, names match as
-substrings, so `pw` also matches names such as `upward`.
+bits per byte. Glippy has no zxcvbn dependency and adds none. zxcvbn's
+dictionaries are what rate text as weak, so the rule rejects text shapes
+directly instead: a value with whitespace, as in SQL; with `://`, as in
+URLs, whose passwords the format check still catches; or with two or more
+letter-only words separated by `-._:/`, as in header names, URNs, and
+dotted identifiers. A remaining value counts when it mixes at least two of
+lowercase, uppercase, and digits and its first 16 bytes carry at least 3
+bits of Shannon entropy per byte. gosec's 40-bit total at 16 bytes is 2.5
+bits per byte, so the per-byte bar is the stricter one and also covers
+values from 8 to 15 bytes, which a fixed 40-bit total would exclude. Like
+gosec, names match as substrings, so `pw` also matches names such as
+`upward`.
+
+A known credential format is reported without the randomness check. gosec
+applies the check to formats too, so the rule reports a superset there,
+such as a well-known default password in a URL.
 
 The rule reports the string literal rather than the whole statement, so a
 suppression covers exactly the value.
 
-Near misses with fixtures: a low-entropy default such as `changeme`, a
-repeated character, a short value, an environment lookup, a non-matching
+Positives with fixtures include a letters-only random secret, a base64
+secret, and a 10-byte strong password. Near misses with fixtures: a
+low-entropy default such as `changeme`, a repeated character, a header
+name, a dotted identifier, a SQL statement, a digits-only value, a short
+value, an environment lookup, a non-matching
 name, a literal in a multi-value assignment under a non-matching name,
 values from a map, an ordering comparison, a positional composite literal,
 an unkeyed slice, a non-string value, and test files, which need fake
@@ -60,13 +73,22 @@ such text as weak through its dictionaries, which Shannon entropy has
 none of, so the rule now also requires no whitespace, a letter, and
 digits making up at least a fifth of the value.
 
-The second run reported one finding: the RabbitMQ default
-`amqp://guest:guest@localhost:5672/` in a golib adapter's default options,
-matched by the password-in-URL format. It is a well-known local default
-rather than a secret; a suppression with that reason fits. The
-application monorepo's existing `//nolint:gosec` G101 exclusions name
-token endpoint URLs and other non-secrets, which the tightened rule no
-longer reports.
+A second run required digits to make up a fifth of the value and
+reported one finding, but that bar missed most generated secrets, about
+16 percent of whose characters are digits, and every value under 12
+bytes. The third run uses the shape checks and the per-byte bar described
+above and reports 7 findings:
+
+| Shape | Count | Classification |
+| --- | ---: | --- |
+| a CamelCase type or field name under a credential-like name, such as `SCIMManagedUsersSearchBearer` or `TokenURL` | 6 | not a secret; suppress |
+| the RabbitMQ default `amqp://guest:guest@localhost:5672/`, by the URL password format | 1 | well-known local default; suppress |
+
+A CamelCase identifier mixes cases and has no separators, so it passes the
+shape checks; telling it from a letters-only random secret would need a
+dictionary, which is the recall the restriction preset trades for. The
+application monorepo's existing gosec G101 exclusions name token endpoint
+URLs and other non-secrets, which the rule no longer reports.
 
 ## Presets
 

@@ -9119,12 +9119,14 @@ None.
 
 ### Known limitations
 
-- A value counts as random when it has no whitespace, at least one letter, digits making up at least
-  a fifth of it, and at least 40 bits of Shannon entropy at 3 or more bits per byte in its first 16
-  bytes. gosec uses the zxcvbn estimate with the same entropy thresholds; Shannon entropy alone
-  would report SQL, header names, URNs, and dotted identifiers, so the shape checks replace zxcvbn's
-  dictionary. A generated secret of letters only, or with few digits, is therefore missed unless it
-  matches a known format.
+- A value counts as random when it has no whitespace, no "://", and fewer than two letter-only words
+  separated by -._:/, mixes at least two of lowercase, uppercase, and digits, and carries at least 3
+  bits of Shannon entropy per byte over its first 16 bytes. gosec uses the zxcvbn estimate with a
+  40-bit bar instead; the shape checks stand in for zxcvbn's dictionaries, so the two disagree on
+  some borderline values, such as a generated secret that happens to contain two letter-only words.
+- A known credential format is reported without the randomness check, as a superset of gosec, which
+  applies it to formats too; a well-known default such as a guest password in a URL is therefore
+  reported and needs a suppression with that reason.
 - Like gosec, names are matched as substrings, so pw also matches names such as upward; the format
   patterns are gosec's list.
 - Only string literals are checked; a credential built by concatenation or held in a named constant

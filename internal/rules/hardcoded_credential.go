@@ -7,6 +7,7 @@ import (
 	"math"
 	"regexp"
 	"strconv"
+	"strings"
 	"unicode"
 )
 
@@ -107,44 +108,67 @@ const (
 	credentialEntropyPrefix = 16
 )
 
+// credentialSeparators split text such as header names, URNs, and dotted
+// identifiers into words.
+const credentialSeparators = "-._:/"
+
 // isHighEntropyCredential estimates whether value looks like a generated
-// secret rather than text: it has no whitespace, mixes letters with digits
-// that make up at least a fifth of it, and its first 16 bytes carry at least
-// 40 bits of Shannon entropy at 3 or more bits per byte. gosec G101 uses
-// the zxcvbn estimate with the same entropy thresholds instead; Shannon
-// entropy alone rates SQL, header names, URNs, and dotted identifiers as
-// random, which the shape checks exclude.
+// secret rather than text. gosec G101 uses the zxcvbn estimate, whose
+// dictionaries rate words as weak; without them, the rule rejects text
+// shapes directly: whitespace, as in SQL; "://", as in URLs, whose
+// passwords the format check still catches; and two or more letter-only
+// words separated by -._:/, as in header names, URNs, and dotted
+// identifiers. A remaining value counts when it mixes at least two of
+// lowercase, uppercase, and digits and its first 16 bytes carry at least 3
+// bits of Shannon entropy per byte. gosec's 40-bit total bar at 16 bytes is
+// 2.5 bits per byte, so the per-byte bar is the stricter one and applies to
+// values from 8 bytes up.
 func isHighEntropyCredential(value string) bool {
-	if len(value) < minimumCredentialLength {
+	if len(value) < minimumCredentialLength ||
+		strings.Contains(value, "://") ||
+		strings.IndexFunc(value, unicode.IsSpace) >= 0 {
 		return false
 	}
-	letters, digits := 0, 0
-	for _, character := range value {
-		switch {
-		case unicode.IsSpace(character):
-			return false
-		case unicode.IsLetter(character):
-			letters++
-		case unicode.IsDigit(character):
-			digits++
+	words := 0
+	for _, part := range
+		strings.FieldsFunc(
+			value,
+			func(character rune) bool {
+				return strings.ContainsRune(credentialSeparators, character)
+			},
+		) {
+		if strings.IndexFunc(
+			part,
+			func(character rune) bool {
+				return !unicode.IsLetter(character)
+			},
+		) <
+			0 {
+			words++
 		}
 	}
-	if letters == 0 || digits * 5 < len(value) {
+	if words >= 2 {
 		return false
 	}
-	if len(value) > credentialEntropyPrefix {
-		value = value[:credentialEntropyPrefix]
+	lower := strings.IndexFunc(value, unicode.IsLower) >= 0
+	upper := strings.IndexFunc(value, unicode.IsUpper) >= 0
+	digit := strings.IndexFunc(value, unicode.IsDigit) >= 0
+	if lower && upper || lower && digit || upper && digit {
+		if len(value) > credentialEntropyPrefix {
+			value = value[:credentialEntropyPrefix]
+		}
+		counts := make(map[byte]int)
+		for index := range len(value) {
+			counts[value[index]]++
+		}
+		perByte := 0.0
+		for _, count := range counts {
+			probability := float64(count) / float64(len(value))
+			perByte -= probability * math.Log2(probability)
+		}
+		return perByte >= 3
 	}
-	counts := make(map[byte]int)
-	for index := range len(value) {
-		counts[value[index]]++
-	}
-	perByte := 0.0
-	for _, count := range counts {
-		probability := float64(count) / float64(len(value))
-		perByte -= probability * math.Log2(probability)
-	}
-	return perByte >= 3 && perByte * float64(len(value)) >= 40
+	return false
 }
 
 // secretFormatOf returns the name of the credential format value matches.
@@ -175,7 +199,8 @@ func (hardcodedCredentialRule) Metadata() Metadata {
 		"A password, token, or key written in source is readable by everyone who can read the repository, its history, or the built binary, and cannot be rotated without a release. Read credentials from the environment or a secret store at run time. This restriction rule follows gosec G101: it reports a string literal that matches a known credential format, such as an AWS access key, a GitHub token, a private key header, or a password in a URL, and a random-looking string literal of at least 8 bytes assigned, declared, compared, or set as a composite literal value under a name or key that mentions a password, pass, pwd, pw, secret, token, API key, bearer, or credential.",
 		[]NodeKind{NodeAssignStmt, NodeValueSpec, NodeBinaryExpr, NodeCompositeLit},
 		[]string{
-			"A value counts as random when it has no whitespace, at least one letter, digits making up at least a fifth of it, and at least 40 bits of Shannon entropy at 3 or more bits per byte in its first 16 bytes. gosec uses the zxcvbn estimate with the same entropy thresholds; Shannon entropy alone would report SQL, header names, URNs, and dotted identifiers, so the shape checks replace zxcvbn's dictionary. A generated secret of letters only, or with few digits, is therefore missed unless it matches a known format.",
+			"A value counts as random when it has no whitespace, no \"://\", and fewer than two letter-only words separated by -._:/, mixes at least two of lowercase, uppercase, and digits, and carries at least 3 bits of Shannon entropy per byte over its first 16 bytes. gosec uses the zxcvbn estimate with a 40-bit bar instead; the shape checks stand in for zxcvbn's dictionaries, so the two disagree on some borderline values, such as a generated secret that happens to contain two letter-only words.",
+			"A known credential format is reported without the randomness check, as a superset of gosec, which applies it to formats too; a well-known default such as a guest password in a URL is therefore reported and needs a suppression with that reason.",
 			"Like gosec, names are matched as substrings, so pw also matches names such as upward; the format patterns are gosec's list.",
 			"Only string literals are checked; a credential built by concatenation or held in a named constant used elsewhere is reported only at its declaration.",
 			"Test files are not reported, because fixtures need fake credentials.",

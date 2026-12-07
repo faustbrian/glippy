@@ -49,6 +49,10 @@ func credentials(input string) {
 	_ = map[string]string{"key": "` +
 		exampleGitHubToken +
 		`"}
+	apiSecret := "kQzVxWpLmNbHgTrEaYcDsFuJ"
+	clientSecret := "dGhpcyBpcyBhIHNlY3JldCBrZXk="
+	userPassword := "Xk9#mQ2$vL"
+	_, _, _ = apiSecret, clientSecret, userPassword
 	dsn := "postgres://app:Hunter2Hunter2@db:5432/app"
 	_ = dsn
 	_ = examplePem == "` +
@@ -76,6 +80,9 @@ var examplePem string
 			`"` + exampleAccessKey + `"`,
 			`"` + exampleAccessKey + `"`,
 			`"` + exampleGitHubToken + `"`,
+			`"kQzVxWpLmNbHgTrEaYcDsFuJ"`,
+			`"dGhpcyBpcyBhIHNlY3JldCBrZXk="`,
+			`"Xk9#mQ2$vL"`,
 			`"postgres://app:Hunter2Hunter2@db:5432/app"`,
 			`"` + examplePrivateKey + `"`,
 			`"tk_9f8a7b6c5d4e3f2a"`,
@@ -90,6 +97,9 @@ var examplePem string
 		"the string literal looks like a hardcoded AWS access key",
 		"the string literal looks like a hardcoded AWS access key",
 		"the string literal looks like a hardcoded GitHub personal access token",
+		`"apiSecret" looks like a hardcoded credential`,
+		`"clientSecret" looks like a hardcoded credential`,
+		`"userPassword" looks like a hardcoded credential`,
 		"the string literal looks like a hardcoded password in URL",
 		"the string literal looks like a hardcoded RSA private key",
 		`"apiToken" looks like a hardcoded credential`,
@@ -174,7 +184,7 @@ func TestHardcodedCredentialMetadata(t *testing.T) {
 				rules.NodeCompositeLit,
 			},
 		) ||
-		len(metadata.KnownLimitations) != 5 ||
+		len(metadata.KnownLimitations) != 6 ||
 		!strings.Contains(metadata.Documentation, "gosec G101") {
 		t.Fatalf("hardcoded-credential metadata = %#v, found = %v", metadata, found)
 	}
