@@ -541,6 +541,8 @@ needs its own admission record before implementation.
 
 | Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
+| B4 | `reslice-append-alias` | suspicious | [record](research/reslice-append-alias-rule-admission-2026-12-07.md) |
+| B13 | `preallocatable-slice` | performance | covered by the existing rule, see [record](research/preallocatable-slice-rule-admission-2026-12-07.md) |
 | B3 | `shadowed-variable` | restriction | [record](research/shadowed-variable-rule-admission-2026-12-07.md) |
 | B14 | `struct-allocation-form` | restriction | [record](research/struct-allocation-form-rule-admission-2026-12-07.md) |
 | B14 | `import-grouping` | restriction | [record](research/import-grouping-rule-admission-2026-12-07.md) |

@@ -381,6 +381,7 @@ request-template-conversion	default=warn	presets=suspicious	tier=types	fixes=non
 resilience/classified-adapter-error	default=warn	presets=policy	tier=types	fixes=none
 resilience/idempotent-consumer	default=warn	presets=policy	tier=types	fixes=none
 resilience/idempotent-mutation	default=warn	presets=policy	tier=types	fixes=none
+reslice-append-alias	default=warn	presets=suspicious	tier=types	fixes=none
 resource-not-closed	default=warn	presets=suspicious	tier=control-flow	fixes=none
 resource-used-after-close	default=warn	presets=nursery	tier=control-flow	fixes=none
 retried-request-body-reused	default=warn	presets=suspicious	tier=types	fixes=none

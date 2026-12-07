@@ -392,6 +392,7 @@ the documented compatibility policy.
 - [resilience/classified-adapter-error](#resilienceclassified-adapter-error)
 - [resilience/idempotent-consumer](#resilienceidempotent-consumer)
 - [resilience/idempotent-mutation](#resilienceidempotent-mutation)
+- [reslice-append-alias](#reslice-append-alias)
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
 - [retried-request-body-reused](#retried-request-body-reused)
@@ -25553,6 +25554,83 @@ return registry.Register("orders.create", createHandler(service))
 ```go
 // createHandler calls middleware.Call
 return registry.Register("orders.create", createHandler(middleware))
+```
+
+## reslice-append-alias
+
+detects b := append(a[:i], v) when a is still used afterwards
+
+Why it matters: appending to a prefix of a slice writes into its array, so the original sees values
+it never stored.
+
+a[:i] shares a's backing array, so append(a[:i], v) writes v into a[i] whenever a has room, and the
+new slice and a then share and overwrite each other's elements. Removing an element as b :=
+append(a[:i], a[i+1:]...) shifts a's own elements too. When a is used again after the append, it
+sees values it never stored. The rule reports a declaration or assignment whose value is append on a
+two-index slice expression of a local variable or parameter, with a high bound other than len of
+that variable, at least one appended value, and a different variable as the target, when the base
+variable is used again on a path that follows the statement, before anything replaces it. len and
+cap of the variable are not uses. Copy first, for example with slices.Clone(a[:i]) or a full slice
+expression a[:i:i], to give the result its own array.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a base that is a local variable or parameter named directly is followed; a field, an index
+  expression or a call result is not.
+- The search follows statements after the append in its block, then after each enclosing if, switch,
+  select, block or loop that falls through, to the end of the function or function literal; it stops
+  at a return, a branch, or a call that ends the goroutine or the process (panic, os.Exit,
+  runtime.Goexit, and the Fatal, Panic, FailNow and Skip families, matched by name), at a loop
+  without a condition, and at an assignment that replaces the base. A replacement inside a compound
+  statement before its first use also ends the search, even on another branch.
+- A use reached only on a later iteration of a loop around the append is not reported, because it
+  may read only indexes below the slice bound.
+- The capacity of the base and the indexes of the later use are not checked, so a base with no room
+  left past the bound, or a use of indexes below it, is reported too: the rule is preventive.
+- len and cap of the base are not uses, because neither sees the shared elements; an element
+  assignment such as a[j] = v is a use, because it overwrites the shared array.
+- A slice without a high bound, or with len of the base as the high bound, appends past the base's
+  length and is not reported; neither is a full slice expression a[lo:hi:max], whose capacity limit
+  can force a copy.
+- Plain assignments are also reported by append-result-to-other-slice, which does not follow later
+  uses; declarations and array bases are reported only here.
+- Function literals at package level are not checked.
+- No fix is offered, because whether the result should share a's elements is a program decision.
+
+### Example: Copy before appending to a prefix
+
+**Incorrect**
+
+```go
+prefix := append(items[:i], extra)
+use(prefix, items)
+```
+
+**Correct**
+
+```go
+prefix := append(slices.Clone(items[:i]), extra)
+use(prefix, items)
 ```
 
 ## resource-not-closed
