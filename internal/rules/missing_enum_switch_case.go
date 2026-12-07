@@ -66,7 +66,7 @@ func (missingEnumSwitchCaseRule) Metadata() Metadata {
 			"Members of an enum declared in another package come from its type information, so an //exhaustive:ignore on that package's declarations is not visible; use ignore-enum-types or ignore-enum-members instead.",
 			"Unexported members are required only for enums declared in the switch's own package.",
 			"The three modes apply to this rule only; missing-enum-map-key has no explicit-exhaustive-map or package-scope-only option.",
-			"With package-scope-only, a switch whose tag is a type parameter is checked only when every enum in its constraint is declared at package scope.",
+			"An //exhaustive: directive above a labeled switch attaches to the label, not the switch, so it is not seen, as upstream.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{

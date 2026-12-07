@@ -31,14 +31,14 @@ report exactly what they did:
   without the option. A switch with neither every member nor a default is
   reported once, for the missing default, as before.
 - `package-scope-only`: only types declared at package scope are enums. A
-  switch on a type declared inside a function is skipped. A switch whose tag
-  is a type parameter is checked only when every enum in its constraint is
-  declared at package scope, matching how a non-enum constraint term already
-  skips the switch.
+  switch on a type declared inside a function is skipped. A type parameter's
+  constraint can only name package-scope or imported types, so a switch on a
+  type parameter is unaffected.
 
 The modes apply to `missing-enum-switch-case` only. `missing-enum-map-key`
 gains no `explicit-exhaustive-map` or `package-scope-only` option in this
-change; both are documented as limitations.
+change; both are documented as limitations. A directive above a labeled
+switch attaches to the label and is not seen, as upstream.
 
 ## Near Misses
 
@@ -56,7 +56,11 @@ One fixture runs under each option and with none:
 - `package-scope-only`: the function-local enum switch is not reported, and
   the package-enum switches are.
 
-The metadata test pins the option list.
+Combination rows run the same fixture under explicit mode with a required
+default, under explicit mode against a switch marked only
+`//exhaustive:enforce-default-case-required`, under a required default with
+`default-signifies-exhaustive`, and under package scope with a required
+default. The metadata test pins the option list.
 
 ## False-Positive Boundary
 

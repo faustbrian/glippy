@@ -356,6 +356,13 @@ func defaults(color Color) {
 	default:
 	}
 }
+
+func directive(color Color) {
+	//exhaustive:enforce-default-case-required
+	switch color {
+	case Red, Green:
+	}
+}
 `
 
 func TestMissingEnumSwitchCaseModes(t *testing.T) {
@@ -374,6 +381,7 @@ func TestMissingEnumSwitchCaseModes(t *testing.T) {
 					"modes/modes.go:16: missing-cases: missing cases in switch of type modes.Size: modes.Large",
 					"modes/modes.go:23: missing-cases: missing cases in switch of type modes.Color: modes.Green",
 					"modes/modes.go:26: missing-cases: missing cases in switch of type modes.Color: modes.Green",
+					"modes/modes.go:47: missing-default-case: missing default case in switch of type modes.Color",
 				},
 			},
 			{
@@ -395,6 +403,7 @@ func TestMissingEnumSwitchCaseModes(t *testing.T) {
 					"modes/modes.go:23: missing-default-case: missing default case in switch of type modes.Color",
 					"modes/modes.go:26: missing-default-case: missing default case in switch of type modes.Color",
 					"modes/modes.go:32: missing-default-case: missing default case in switch of type modes.Color",
+					"modes/modes.go:47: missing-default-case: missing default case in switch of type modes.Color",
 				},
 			},
 			{
@@ -405,6 +414,44 @@ func TestMissingEnumSwitchCaseModes(t *testing.T) {
 				want: []string{
 					"modes/modes.go:23: missing-cases: missing cases in switch of type modes.Color: modes.Green",
 					"modes/modes.go:26: missing-cases: missing cases in switch of type modes.Color: modes.Green",
+					"modes/modes.go:47: missing-default-case: missing default case in switch of type modes.Color",
+				},
+			},
+			{
+				name: "explicit-exhaustive-switch and default-case-required",
+				options: map[string]rules.OptionValue{
+					"explicit-exhaustive-switch": rules.BooleanOption(true),
+					"default-case-required": rules.BooleanOption(true),
+				},
+				want: []string{
+					"modes/modes.go:23: missing-default-case: missing default case in switch of type modes.Color",
+				},
+			},
+			{
+				name: "default-case-required and default-signifies-exhaustive",
+				options: map[string]rules.OptionValue{
+					"default-case-required": rules.BooleanOption(true),
+					"default-signifies-exhaustive": rules.BooleanOption(true),
+				},
+				want: []string{
+					"modes/modes.go:16: missing-default-case: missing default case in switch of type modes.Size",
+					"modes/modes.go:23: missing-default-case: missing default case in switch of type modes.Color",
+					"modes/modes.go:26: missing-default-case: missing default case in switch of type modes.Color",
+					"modes/modes.go:32: missing-default-case: missing default case in switch of type modes.Color",
+					"modes/modes.go:47: missing-default-case: missing default case in switch of type modes.Color",
+				},
+			},
+			{
+				name: "package-scope-only and default-case-required",
+				options: map[string]rules.OptionValue{
+					"package-scope-only": rules.BooleanOption(true),
+					"default-case-required": rules.BooleanOption(true),
+				},
+				want: []string{
+					"modes/modes.go:23: missing-default-case: missing default case in switch of type modes.Color",
+					"modes/modes.go:26: missing-default-case: missing default case in switch of type modes.Color",
+					"modes/modes.go:32: missing-default-case: missing default case in switch of type modes.Color",
+					"modes/modes.go:47: missing-default-case: missing default case in switch of type modes.Color",
 				},
 			},
 		} {

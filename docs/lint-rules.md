@@ -13795,8 +13795,8 @@ None.
 - Unexported members are required only for enums declared in the switch's own package.
 - The three modes apply to this rule only; missing-enum-map-key has no explicit-exhaustive-map or
   package-scope-only option.
-- With package-scope-only, a switch whose tag is a type parameter is checked only when every enum in
-  its constraint is declared at package scope.
+- An //exhaustive: directive above a labeled switch attaches to the label, not the switch, so it is
+  not seen, as upstream.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Name every member instead of relying on default
