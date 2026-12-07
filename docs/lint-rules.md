@@ -6287,9 +6287,11 @@ None.
 
 ### Known limitations
 
-- Any earlier len(s) of the same variable in the function counts as a check, whether or not it
-  guards the division, including an assignment such as n := len(s); a check in a caller or a
-  constructor is not seen.
+- Any earlier len(s) of the same variable in the function, or comparison of a string s with "",
+  counts as a check, whether or not it guards the division, including an assignment such as n :=
+  len(s); a check in a caller or a constructor is not seen.
+- A range loop over s whose body empties s through a method or function call, rather than delete,
+  clear, or an assignment, keeps the range exemption.
 - Only a divisor that is exactly len(s), possibly parenthesized, is reported; len(s) - 1, a variable
   holding the length, and float divisions are not.
 - Arrays, pointers to arrays, and channels are not reported, and neither is len of a call or of an

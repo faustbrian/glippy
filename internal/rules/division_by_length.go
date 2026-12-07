@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 )
@@ -29,7 +30,8 @@ func (divisionByLengthRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl},
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
-			"Any earlier len(s) of the same variable in the function counts as a check, whether or not it guards the division, including an assignment such as n := len(s); a check in a caller or a constructor is not seen.",
+			"Any earlier len(s) of the same variable in the function, or comparison of a string s with \"\", counts as a check, whether or not it guards the division, including an assignment such as n := len(s); a check in a caller or a constructor is not seen.",
+			"A range loop over s whose body empties s through a method or function call, rather than delete, clear, or an assignment, keeps the range exemption.",
 			"Only a divisor that is exactly len(s), possibly parenthesized, is reported; len(s) - 1, a variable holding the length, and float divisions are not.",
 			"Arrays, pointers to arrays, and channels are not reported, and neither is len of a call or of an expression that is not a variable or field selection.",
 			"Function literals at package level are not checked; literals inside a function are checked with that function.",
@@ -74,6 +76,11 @@ func (divisionByLengthRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 			switch typed := node.(type) {
 			case *ast.RangeStmt:
 				ranges = append(ranges, typed)
+			case *ast.BinaryExpr:
+				if operand := emptyStringTest(info, typed); operand != nil {
+					key := types.ExprString(operand)
+					checks[key] = append(checks[key], typed.Pos())
+				}
 			case *ast.CallExpr:
 				if divisors[typed] {
 					return true
@@ -302,4 +309,25 @@ func filledLiteralVariables(info *types.Info, function *ast.FuncDecl) map[*types
 func isSliceType(type_ types.Type) bool {
 	_, ok := type_.Underlying().(*types.Slice)
 	return ok
+}
+
+// emptyStringTest returns s from s == "" or s != "", in either order, when s
+// is a variable or field selection, because that test checks len(s) too.
+func emptyStringTest(info *types.Info, comparison *ast.BinaryExpr) ast.Expr {
+	if comparison.Op != token.EQL && comparison.Op != token.NEQ {
+		return nil
+	}
+	for _, pair := range
+		[][2]ast.Expr{{comparison.X, comparison.Y}, {comparison.Y, comparison.X}} {
+		value := info.Types[pair[1]].Value
+		operand := ast.Unparen(pair[0])
+		if value != nil &&
+			value.Kind() == constant.String &&
+			constant.StringVal(value) == "" &&
+			info.Types[operand].Value == nil &&
+			plainVariableRoot(info, operand) != nil {
+			return operand
+		}
+	}
+	return nil
 }

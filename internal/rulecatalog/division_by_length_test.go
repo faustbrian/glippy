@@ -104,6 +104,20 @@ func plain(n, count int) int {
 	return n / count
 }
 
+func named(name string, total int) int {
+	if name == "" {
+		return 0
+	}
+	return total % len(name)
+}
+
+func titled(title string, total int) int {
+	if "" != title {
+		return total % len(title)
+	}
+	return 0
+}
+
 func qualified(n int, builder *strings.Builder) int {
 	return n / len(os.Args) + n / builder.Len()
 }

@@ -24,9 +24,11 @@ variable, a package-qualified variable, or a chain of field selections
 with a slice, map or string type, unless:
 
 - the function mentions `len(s)` anywhere before the division, other than
-  as another divisor;
+  as another divisor, or compares a string `s` with `""`;
 - the division is inside a `range` loop over `s` whose body neither
   assigns `s` nor passes it to `delete` or `clear`;
+  a body that empties `s` through a method or function call instead
+  keeps the exemption, because the rule does not follow calls;
 - `s` is a local slice variable defined from a composite literal with at
   least one element and never assigned, ranged into, or addressed again.
   A map literal is not exempt, because `delete` and `clear` can empty
@@ -38,14 +40,15 @@ contains them.
 Positives with fixtures: an average, a ring index through a field, `/=`
 and `%=` on a map and a string, a parenthesized divisor, a package
 variable, a closure, a check of another slice, a package-qualified
-standard-library variable, slice literals that are emptied,
-reassigned, addressed or ranged into, a map literal, a map literal
-emptied by `delete`, and range loops whose body deletes from, clears or
-reassigns the ranged value. Near misses with fixtures: an early return on
-an empty slice, a positive-length guard, a saved length, a `range` over
-the same slice, a counting loop over it, arrays and pointers to arrays,
-constant lengths, float division, channels, a call operand, a divisor
-that is not `len`, multiplication, and slice literals with elements.
+standard-library variable, slice literals that are emptied, reassigned,
+addressed or ranged into, a map literal, a map literal emptied by
+`delete`, and range loops whose body deletes from, clears or reassigns
+the ranged value. Near misses with fixtures: an early return on an empty
+slice, empty-string tests in either order, a positive-length guard, a
+saved length, a `range` over the same slice, a counting loop over it,
+arrays and pointers to arrays, constant lengths, float division,
+channels, a call operand, a divisor that is not `len`, multiplication,
+and slice literals with elements.
 
 ## Frequency And Classification
 
