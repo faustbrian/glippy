@@ -125,7 +125,12 @@ func client() *http.Client {
 func policy(via []*http.Request, req *http.Request, other *http.Request) error {
 	(req).Header.Set("Proxy-Authorization", "Basic x")
 	other.Header.Set("Authorization", "x")
-	req.Header, req.Host = nil, ""
+	req.Header, req.Host = via[0].Header, ""
+	req.Header = nil
+	req.Header = http.Header{}
+	req.Header = make(http.Header)
+	req.Header = http.Header{"Accept": {"text/plain"}}
+	req.Header, req.Host = func() (http.Header, string) { return nil, "" }()
 	return nil
 }
 `
@@ -145,7 +150,9 @@ func policy(via []*http.Request, req *http.Request, other *http.Request) error {
 			`req.Header.Set(authorization, "Bearer token")`,
 			`req.Header.Add("Cookie", "session=1")`,
 			`(req).Header.Set("Proxy-Authorization", "Basic x")`,
-			`req.Header, req.Host = nil, ""`,
+			`req.Header, req.Host = via[0].Header, ""`,
+			`req.Header = http.Header{"Accept": {"text/plain"}}`,
+			`req.Header, req.Host = func() (http.Header, string) { return nil, "" }()`,
 		},
 	)
 }
@@ -194,12 +201,19 @@ func TestCrossOriginBypassPatternReportsBroadAndRequestPatterns(t *testing.T) {
 
 import "net/http"
 
-const everything = "/*"
+const everything = "/{path...}"
 
 func setup(protection *http.CrossOriginProtection) {
 	protection.AddInsecureBypassPattern("/")
 	protection.AddInsecureBypassPattern(everything)
+	protection.AddInsecureBypassPattern("POST /")
+	protection.AddInsecureBypassPattern("example.com/")
+	protection.AddInsecureBypassPattern("GET  example.com/{rest...}")
+	protection.AddInsecureBypassPattern("/*")
 	protection.AddInsecureBypassPattern("/healthz")
+	protection.AddInsecureBypassPattern("POST /webhooks/{id}")
+	protection.AddInsecureBypassPattern("/files/{path...}")
+	protection.AddInsecureBypassPattern("/{id}")
 }
 
 func handler(w http.ResponseWriter, r *http.Request) {
@@ -239,12 +253,26 @@ func fromGlobal(protection *http.CrossOriginProtection) {
 		result,
 		"cross-origin-bypass-pattern",
 		"cross-origin-bypass-pattern",
-		[]string{`"/"`, "everything", `r.URL.Query().Get("bypass")`, "request.URL.Path"},
+		[]string{
+			`"/"`,
+			"everything",
+			`"POST /"`,
+			`"example.com/"`,
+			`"GET  example.com/{rest...}"`,
+			`"/*"`,
+			`r.URL.Query().Get("bypass")`,
+			"request.URL.Path",
+		},
 	)
 	if message := result.Files[0].Diagnostics[1].Message;
 		message !=
-			`the bypass pattern "/*" matches every path, which turns cross-origin protection off` {
+			`the bypass pattern "/{path...}" matches every path, which turns cross-origin protection off` {
 		t.Fatalf("cross-origin-bypass-pattern message = %q", message)
+	}
+	if message := result.Files[0].Diagnostics[5].Message;
+		message !=
+			`ServeMux patterns have no globs, so "/*" exempts only that literal path` {
+		t.Fatalf("cross-origin-bypass-pattern glob message = %q", message)
 	}
 }
 
@@ -280,6 +308,10 @@ func cookies(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, full)
 	_ = []*http.Cookie{{Name: "h", Expires: time.Now()}}
 	_ = http.Cookie{"i", "", false, "", "", time.Time{}, "", 0, true, true, http.SameSiteLaxMode, false, "", nil}
+	built := &http.Cookie{}
+	built.Name = "session"
+	built.Secure = true
+	http.SetCookie(w, built)
 	_ = http.Cookie{}
 }
 `
@@ -297,6 +329,7 @@ func cookies(w http.ResponseWriter, r *http.Request) {
 			`http.Cookie{Name: "d", Secure: true}`,
 			`http.Cookie{Name: "e"}`,
 			`{Name: "h", Expires: time.Now()}`,
+			"http.Cookie{}",
 		},
 	)
 	want := []string{
@@ -306,6 +339,7 @@ func cookies(w http.ResponseWriter, r *http.Request) {
 		"the cookie lacks a Lax or Strict SameSite",
 		"the cookie lacks a Lax or Strict SameSite",
 		"the cookie lacks Secure, HttpOnly, and a Lax or Strict SameSite",
+		"the cookie lacks HttpOnly and a Lax or Strict SameSite",
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message != want[index] {

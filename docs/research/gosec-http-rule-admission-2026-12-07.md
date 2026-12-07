@@ -48,7 +48,9 @@ to the request's `Header` field and a `Set` or `Add` of `Authorization`,
 `Proxy-Authorization`, or `Cookie`. The rule reports the same, and also
 `Cookie2`, `WWW-Authenticate`, and `Proxy-Authenticate`, which `net/http`
 drops with them; it
-follows only direct uses of the first `*http.Request` parameter. Near
+follows only direct uses of the first `*http.Request` parameter. Unlike gosec, an assignment of `nil`, an empty
+`http.Header{}`, or `make(http.Header)` to the request's `Header` is not
+reported, because it strips the headers rather than copying them. Near
 misses with fixtures: a handler with an `*http.Request` but no slice, a
 function with only the slice, unnamed and blank parameters, a header held
 in a local variable, other fields, other headers, a nested function
@@ -58,13 +60,25 @@ literal, and test files.
 
 `http.CrossOriginProtection`, new in Go 1.25, rejects cross-origin
 state-changing requests, and `AddInsecureBypassPattern` exempts the paths a
-pattern matches. The rule reports the call with one of gosec's overbroad
-constant patterns, `""`, `"/"`, `"*"`, `"/*"`, `"/**"`, `".*"`, and `"/.*"`,
-and, as gosec does for request-derived values, an argument that uses an
-`*http.Request` parameter of the enclosing function or function literal.
-A value first stored in a variable is not followed. Near misses with
-fixtures: specific paths, a pattern from a non-request parameter, a
-request held in a package variable, a look-alike method, and test files.
+`ServeMux` pattern matches. gosec reports the constant patterns `""`,
+`"/"`, `"*"`, `"/*"`, `"/**"`, `".*"`, and `"/.*"` as matching every path.
+`ServeMux` patterns have no globs, so `"/*"`, `"/**"`, and `"/.*"` match
+only those literal paths, and `""`, `"*"`, and `".*"` are invalid and make
+the call panic. The real catch-alls gosec misses are a pattern whose path,
+after an optional method and host, is `"/"`, such as `"POST /"` and
+`"example.com/"`, or a lone remainder wildcard such as `"/{path...}"`.
+
+The rule parses the pattern that way: it reports a catch-all as turning
+the protection off, and reports gosec's glob strings with their own
+message, that the pattern exempts only the literal path, because the
+author meant something else. The invalid patterns panic at startup and are
+not reported. As gosec does for request-derived values, it also reports an
+argument that uses an `*http.Request` parameter of the enclosing function
+or function literal; a value first stored in a variable is not followed.
+Near misses with fixtures: specific paths, a path with a single-segment
+wildcard, a remainder wildcard under a prefix, a pattern from a
+non-request parameter, a request held in a package variable, a look-alike
+method, and test files.
 
 ## `insecure-cookie` (G124)
 
@@ -75,8 +89,10 @@ unless they are, either in the literal or by later assignments, in the same
 block, to the variable the literal initializes. An assignment inside a
 nested block counts, which keeps a conditionally completed cookie quiet.
 Like gosec, a non-constant value counts as unsafe. Unlike gosec, an empty
-`http.Cookie{}` literal is not reported: it is the zero value, used as a
-sentinel return or a comparison operand. Positional literals,
+`http.Cookie{}` literal that no later assignment fills is not reported: it
+is the zero value, used as a sentinel return or a comparison operand. An
+empty literal whose fields are assigned afterwards is a cookie built field
+by field and is judged like any other. Positional literals,
 which break whenever `net/http` adds a field, are left alone. Near misses
 with fixtures: a fully protected literal, a cookie completed by later
 assignments, including one inside an `if`, and test files; package-level

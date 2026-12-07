@@ -7,6 +7,8 @@ import (
 	"go/token"
 	"go/types"
 	"net/http"
+	"regexp"
+	"strings"
 
 	"golang.org/x/tools/go/ast/astutil"
 	"golang.org/x/tools/go/types/typeutil"
@@ -189,7 +191,7 @@ func (redirectHeaderPropagationRule) Metadata() Metadata {
 	return securityMetadata(
 		"redirect-header-propagation",
 		"detects redirect policies that copy credentials onto the redirected request",
-		"When a redirect leads to another domain, http.Client drops Authorization, Cookie, and the other credential headers from the new request, because the new host must not receive them. A CheckRedirect function that copies the original request's Header onto the new one, or sets one of those headers again, sends the credentials to whatever host the redirect names, which an attacker who controls a redirect chooses. This rule reports, in a function that takes an *http.Request and a []*http.Request as CheckRedirect does, an assignment to the request's Header field and a Header Set or Add of Authorization, Proxy-Authorization, Cookie, Cookie2, WWW-Authenticate, or Proxy-Authenticate with a constant key, as gosec does with G119.",
+		"When a redirect leads to another domain, http.Client drops Authorization, Cookie, and the other credential headers from the new request, because the new host must not receive them. A CheckRedirect function that copies the original request's Header onto the new one, or sets one of those headers again, sends the credentials to whatever host the redirect names, which an attacker who controls a redirect chooses. This rule reports, in a function that takes an *http.Request and a []*http.Request as CheckRedirect does, an assignment to the request's Header field, other than nil, an empty http.Header, or make(http.Header), which strip the headers, and a Header Set or Add of Authorization, Proxy-Authorization, Cookie, Cookie2, WWW-Authenticate, or Proxy-Authenticate with a constant key, as gosec does with G119.",
 		[]NodeKind{NodeFuncDecl, NodeFuncLit},
 		[]string{
 			"Only the first *http.Request parameter of a function that also takes a []*http.Request is checked, and only direct assignments and Set or Add calls on its Header with a constant key.",
@@ -226,8 +228,10 @@ func (redirectHeaderPropagationRule) RunTypes(ctx *TypesContext, node ast.Node) 
 		func(node ast.Node) {
 			switch node := node.(type) {
 			case *ast.AssignStmt:
-				for _, target := range node.Lhs {
-					if isRequestHeaderField(info, target, request) {
+				for index, target := range node.Lhs {
+					if isRequestHeaderField(info, target, request) &&
+						(len(node.Rhs) != len(node.Lhs) ||
+							!isEmptyHeader(info, node.Rhs[index])) {
 						reported = append(reported, node)
 						return
 					}
@@ -259,6 +263,29 @@ func (redirectHeaderPropagationRule) RunTypes(ctx *TypesContext, node ast.Node) 
 		)
 	}
 	return findings, nil
+}
+
+// isEmptyHeader reports whether expression is nil, an empty http.Header
+// literal, or make(http.Header), which clear the headers rather than copy
+// them.
+func isEmptyHeader(info *types.Info, expression ast.Expr) bool {
+	expression = ast.Unparen(expression)
+	if info.Types[expression].IsNil() {
+		return true
+	}
+	if literal, ok := expression.(*ast.CompositeLit); ok {
+		return len(literal.Elts) == 0
+	}
+	call, ok := expression.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	function, _ := ast.Unparen(call.Fun).(*ast.Ident)
+	if function == nil {
+		return false
+	}
+	builtin, _ := info.Uses[function].(*types.Builtin)
+	return builtin != nil && builtin.Name() == "make"
 }
 
 // redirectRequestParameter returns the first *http.Request parameter of a
@@ -298,16 +325,25 @@ func isRequestHeaderField(info *types.Info, expression ast.Expr, request types.O
 	return ok && info.Uses[identifier] == request
 }
 
-// overbroadBypassPatterns are the patterns gosec G121 treats as bypassing
-// cross-origin protection for every path.
-var overbroadBypassPatterns = map[string]bool{
-	"": true,
-	"/": true,
-	"*": true,
-	"/*": true,
-	"/**": true,
-	".*": true,
-	"/.*": true,
+// globBypassPatterns are the glob strings gosec G121 treats as matching
+// every path. ServeMux patterns have no globs, so they match only the
+// literal path.
+var globBypassPatterns = map[string]bool{"/*": true, "/**": true, "/.*": true}
+
+// catchAllWildcard matches a ServeMux path that is one remainder wildcard.
+var catchAllWildcard = regexp.MustCompile(`^/\{[A-Za-z_][A-Za-z0-9_]*\.\.\.\}$`)
+
+// bypassPatternPath returns the path of a ServeMux pattern, after its
+// optional method and host.
+func bypassPatternPath(pattern string) string {
+	if method, rest, found := strings.Cut(pattern, " ");
+		found && method != "" && !strings.Contains(method, "/") {
+		pattern = strings.TrimLeft(rest, " \t")
+	}
+	if slash := strings.Index(pattern, "/"); slash > 0 {
+		pattern = pattern[slash:]
+	}
+	return pattern
 }
 
 type crossOriginBypassPatternRule struct{}
@@ -322,7 +358,7 @@ func (crossOriginBypassPatternRule) Metadata() Metadata {
 	return securityMetadata(
 		"cross-origin-bypass-pattern",
 		"detects cross-origin protection bypass patterns that cover every path or come from a request",
-		"http.CrossOriginProtection rejects cross-origin state-changing requests, and AddInsecureBypassPattern exempts the paths a ServeMux pattern matches. A pattern such as \"/\" matches every path and turns the protection off, and a pattern taken from a request lets the client choose what to exempt. This rule reports AddInsecureBypassPattern called with a constant \"\", \"/\", \"*\", \"/*\", \"/**\", \".*\", or \"/.*\", or, in a function with an *http.Request parameter, with an argument that uses that parameter, as gosec does with G121.",
+		"http.CrossOriginProtection rejects cross-origin state-changing requests, and AddInsecureBypassPattern exempts the paths a ServeMux pattern matches. A pattern such as \"/\" matches every path and turns the protection off, and a pattern taken from a request lets the client choose what to exempt. This rule reports AddInsecureBypassPattern called with a constant pattern whose path, after an optional method and host, is \"/\" or a lone remainder wildcard such as \"/{path...}\", or, in a function with an *http.Request parameter, with an argument that uses that parameter, as gosec does with G121. gosec treats \"/*\", \"/**\", and \"/.*\" as matching every path, but ServeMux has no globs, so they exempt only the literal path; this rule reports them as that mistake instead.",
 		[]NodeKind{NodeCallExpr},
 		[]string{
 			"A request-derived argument is recognized only when the argument expression itself uses the function's *http.Request parameter; a value first stored in a variable is not followed.",
@@ -359,9 +395,16 @@ func (crossOriginBypassPatternRule) RunTypes(ctx *TypesContext, node ast.Node) (
 	}
 	message := ""
 	if pattern, ok := constantString(info, call.Args[0]); ok {
-		if overbroadBypassPatterns[pattern] {
+		path := bypassPatternPath(pattern)
+		switch {
+		case path == "/" || catchAllWildcard.MatchString(path):
 			message = fmt.Sprintf(
 				"the bypass pattern %q matches every path, which turns cross-origin protection off",
+				pattern,
+			)
+		case globBypassPatterns[path]:
+			message = fmt.Sprintf(
+				"ServeMux patterns have no globs, so %q exempts only that literal path",
 				pattern,
 			)
 		}
@@ -448,7 +491,7 @@ func (insecureCookieRule) Metadata() Metadata {
 		[]NodeKind{NodeCompositeLit},
 		[]string{
 			"Only constant values count; Secure set from a condition, such as whether the request used TLS, is reported, as gosec does.",
-			"An empty http.Cookie{} literal is the zero value, used as a sentinel or comparison operand, and is not reported; gosec reports it.",
+			"An empty http.Cookie{} literal that no later assignment fills is the zero value, used as a sentinel or comparison operand, and is not reported; gosec reports it.",
 			"Fields set through a pointer passed to a helper, or outside the block that declares the variable, are not seen.",
 			"Cookies that must reach scripts or cross-site requests, such as a CSRF token read by JavaScript, are reported; suppress them with the reason.",
 			"Test files are not reported.",
@@ -504,11 +547,6 @@ func (insecureCookieRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding,
 		!isNamedReceiver(ctx.Info().TypeOf(literal), "net/http", "Cookie") {
 		return nil, nil
 	}
-	if len(literal.Elts) == 0 {
-		// http.Cookie{} is the zero value, used as a sentinel or a
-		// comparison operand, not a cookie anyone sends.
-		return nil, nil
-	}
 	info := ctx.Info()
 	var protections cookieProtections
 	for _, element := range literal.Elts {
@@ -520,7 +558,12 @@ func (insecureCookieRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding,
 		}
 		protections.record(info, pair.Key.(*ast.Ident).Name, pair.Value)
 	}
-	recordLaterCookieAssignments(ctx, literal, &protections)
+	assigned := recordLaterCookieAssignments(ctx, literal, &protections)
+	if len(literal.Elts) == 0 && !assigned {
+		// An http.Cookie{} that no field is set on is the zero value, used
+		// as a sentinel or a comparison operand, not a cookie anyone sends.
+		return nil, nil
+	}
 	if protections.secure && protections.httpOnly && protections.sameSite {
 		return nil, nil
 	}
@@ -539,12 +582,13 @@ func (insecureCookieRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding,
 }
 
 // recordLaterCookieAssignments records the protections assigned, after the
-// literal and in the same block, to the variable the literal initializes.
+// literal and in the same block, to the variable the literal initializes,
+// and reports whether any field is assigned there.
 func recordLaterCookieAssignments(
 	ctx *TypesContext,
 	literal *ast.CompositeLit,
 	protections *cookieProtections,
-) {
+) bool {
 	info := ctx.Info()
 	path, _ := astutil.PathEnclosingInterval(ctx.Syntax(), literal.Pos(), literal.End())
 	var variable types.Object
@@ -572,13 +616,14 @@ func recordLaterCookieAssignments(
 			statement, _ = path[index - 1].(ast.Stmt)
 		default:
 			if variable == nil {
-				return
+				return false
 			}
 		}
 	}
 	if variable == nil || block == nil || statement == nil {
-		return
+		return false
 	}
+	assigned := false
 	after := false
 	for _, current := range block.List {
 		if current == statement {
@@ -604,6 +649,7 @@ func recordLaterCookieAssignments(
 					}
 					if identifier, ok := ast.Unparen(selector.X).(*ast.Ident);
 						ok && info.Uses[identifier] == variable {
+						assigned = true
 						protections.record(
 							info,
 							selector.Sel.Name,
@@ -615,6 +661,7 @@ func recordLaterCookieAssignments(
 			},
 		)
 	}
+	return assigned
 }
 
 // encloses reports whether outer contains inner.

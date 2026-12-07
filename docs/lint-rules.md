@@ -3687,9 +3687,11 @@ detects cross-origin protection bypass patterns that cover every path or come fr
 http.CrossOriginProtection rejects cross-origin state-changing requests, and
 AddInsecureBypassPattern exempts the paths a ServeMux pattern matches. A pattern such as "/" matches
 every path and turns the protection off, and a pattern taken from a request lets the client choose
-what to exempt. This rule reports AddInsecureBypassPattern called with a constant "", "/", "*",
-"/*", "/**", ".*", or "/.*", or, in a function with an *http.Request parameter, with an argument
-that uses that parameter, as gosec does with G121.
+what to exempt. This rule reports AddInsecureBypassPattern called with a constant pattern whose
+path, after an optional method and host, is "/" or a lone remainder wildcard such as "/{path...}",
+or, in a function with an *http.Request parameter, with an argument that uses that parameter, as
+gosec does with G121. gosec treats "/*", "/**", and "/.*" as matching every path, but ServeMux has
+no globs, so they exempt only the literal path; this rule reports them as that mistake instead.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -11318,8 +11320,8 @@ None.
 
 - Only constant values count; Secure set from a condition, such as whether the request used TLS, is
   reported, as gosec does.
-- An empty http.Cookie{} literal is the zero value, used as a sentinel or comparison operand, and is
-  not reported; gosec reports it.
+- An empty http.Cookie{} literal that no later assignment fills is the zero value, used as a
+  sentinel or comparison operand, and is not reported; gosec reports it.
 - Fields set through a pointer passed to a helper, or outside the block that declares the variable,
   are not seen.
 - Cookies that must reach scripts or cross-site requests, such as a CSRF token read by JavaScript,
@@ -19668,7 +19670,8 @@ credential headers from the new request, because the new host must not receive t
 function that copies the original request's Header onto the new one, or sets one of those headers
 again, sends the credentials to whatever host the redirect names, which an attacker who controls a
 redirect chooses. This rule reports, in a function that takes an *http.Request and a []*http.Request
-as CheckRedirect does, an assignment to the request's Header field and a Header Set or Add of
+as CheckRedirect does, an assignment to the request's Header field, other than nil, an empty
+http.Header, or make(http.Header), which strip the headers, and a Header Set or Add of
 Authorization, Proxy-Authorization, Cookie, Cookie2, WWW-Authenticate, or Proxy-Authenticate with a
 constant key, as gosec does with G119.
 
