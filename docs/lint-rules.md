@@ -158,6 +158,7 @@ the documented compatibility policy.
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-dir-root](#http-dir-root)
 - [http-error-without-return](#http-error-without-return)
+- [http-method-literal](#http-method-literal)
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
 - [http-response-body-not-drained](#http-response-body-not-drained)
@@ -10144,6 +10145,61 @@ if err != nil {
 json.NewEncoder(w).Encode(result)
 ```
 
+## http-method-literal
+
+detects HTTP method names written as strings where net/http takes or compares a method
+
+Why it matters: a method written as a string can be misspelled and still compile, while the constant
+cannot.
+
+http.NewRequest, http.NewRequestWithContext and httptest.NewRequest take a method, and
+http.Request.Method holds one. Writing it as a string such as "POST" risks a typo that compiles; the
+net/http constant such as http.MethodPost cannot be misspelled and names the intent. The rule
+follows usestdlibvars v1.29.0's http-method check: the method argument, the Method field in a
+composite literal, == and != comparisons with the field, and switch cases on it.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `composite-lit`, `binary-expr`, `switch-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-http-method-constant` (`safe`): replace the string with the net/http constant
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a string literal, optionally parenthesized, whose value is exactly one of the nine methods
+  net/http names is reported. usestdlibvars also suggests http.MethodGet for "get", but methods are
+  case-sensitive, so that rewrite would change the request; the rule leaves other spellings alone.
+- The field counts only as net/http's Request.Method, not as a same-named field of another type.
+- The fix is withheld when net/http is dot-imported or its package name is shadowed at the literal.
+
+### Example: Name the method
+
+**Incorrect**
+
+```go
+request, err := http.NewRequest("POST", url, body)
+```
+
+**Correct**
+
+```go
+request, err := http.NewRequest(http.MethodPost, url, body)
+```
+
 ## http-response-before-error
 
 detects HTTP responses used before their errors are checked
@@ -10578,20 +10634,23 @@ server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.
 
 ## http-status-literal
 
-detects numeric HTTP status codes passed to net/http helpers
+detects numeric HTTP status codes where net/http takes or compares a status
 
 Why it matters: a numeric status code makes readers look it up, while the `net/http` constant names
 it.
 
-http.Error, http.Redirect, http.StatusText, and http.RedirectHandler take a status code. Writing it
-as a number such as 422 makes readers look it up; the net/http constant such as
-http.StatusUnprocessableEntity names it. Staticcheck reports the same convention as ST1013.
+http.Error, http.Redirect, http.StatusText, http.RedirectHandler and a ResponseWriter's WriteHeader
+take a status code, and http.Response.StatusCode and httptest.ResponseRecorder.Code hold one.
+Writing it as a number such as 422 makes readers look it up; the net/http constant such as
+http.StatusUnprocessableEntity names it. Staticcheck reports the helper arguments as ST1013;
+usestdlibvars v1.29.0 also reports WriteHeader, the StatusCode and Code fields in composite
+literals, == and != comparisons, and switch cases, which this rule covers too.
 
 - Default severity: `warn`
 - Presets: `style`
 - Minimum Go: `1.25`
 - Analysis tier: types
-- Node interests: `call-expr`
+- Node interests: `call-expr`, `composite-lit`, `binary-expr`, `switch-stmt`
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -10611,22 +10670,27 @@ http.StatusUnprocessableEntity names it. Staticcheck reports the same convention
 ### Known limitations
 
 - Codes in allowed-codes are not reported; the default, 200, 400, 404, and 500, matches
-  Staticcheck's default http_status_code_whitelist.
-- Only an integer literal, optionally behind a unary plus, written directly as the status argument
-  is reported, and only for codes that have a net/http constant.
+  Staticcheck's default http_status_code_whitelist. An empty list reports every code, as
+  usestdlibvars does.
+- Only an integer literal, optionally parenthesized or behind a unary plus, is reported, and only
+  for codes that have a net/http constant.
+- WriteHeader counts when it takes one int and its receiver has a Header method returning
+  http.Header, as every http.ResponseWriter does. The fields count only as net/http's
+  Response.StatusCode and httptest's ResponseRecorder.Code, not as same-named fields of other types.
+- The fix is withheld when net/http is dot-imported or its package name is shadowed at the literal.
 
 ### Example: Name the status
 
 **Incorrect**
 
 ```go
-http.Error(w, "invalid input", 422)
+w.WriteHeader(201)
 ```
 
 **Correct**
 
 ```go
-http.Error(w, "invalid input", http.StatusUnprocessableEntity)
+w.WriteHeader(http.StatusCreated)
 ```
 
 ## http/client-timeout
