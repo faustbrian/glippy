@@ -95,8 +95,30 @@ func sliceOrString(value types.Type) bool {
 }
 
 // sameExpressionText reports whether two expressions print the same.
+// types.ExprString shortens composite and function literals to T{…} and
+// func(){…}, so expressions that contain one are never treated as equal.
 func sameExpressionText(left, right ast.Expr) bool {
+	if containsShortenedLiteral(left) || containsShortenedLiteral(right) {
+		return false
+	}
 	return types.ExprString(ast.Unparen(left)) == types.ExprString(ast.Unparen(right))
+}
+
+// containsShortenedLiteral reports whether expression contains a composite
+// or function literal.
+func containsShortenedLiteral(expression ast.Expr) bool {
+	found := false
+	ast.Inspect(
+		expression,
+		func(node ast.Node) bool {
+			switch node.(type) {
+			case *ast.CompositeLit, *ast.FuncLit:
+				found = true
+			}
+			return !found
+		},
+	)
+	return found
 }
 
 type duplicateCallArgumentRule struct{}
@@ -111,7 +133,7 @@ func (duplicateCallArgumentRule) Metadata() Metadata {
 	return Metadata{
 		ID: "duplicate-call-argument",
 		Summary: "detects the same expression passed twice to a comparison, copy, search or replace call",
-		Documentation: "Comparing a value with itself, copying a slice onto itself, searching a string for itself or replacing a substring with itself gives a fixed result, such as true for strings.HasPrefix(s, s) or a no-op for copy(a, a). Passing the same expression twice usually means one argument was copied and not updated. The rule reports copy, cmp.Compare, maps.Equal, slices.Compare, slices.Equal, math.Dim, math.Max, math.Min, reflect.Copy, reflect.DeepEqual, the strings and bytes Contains, Compare, Equal, EqualFold, HasPrefix, HasSuffix, Index, LastIndex, Split, SplitAfter, SplitN, SplitAfterN, Replace and ReplaceAll functions, go/types Identical and IdenticalIgnoreTags, and image/draw Draw when the compared arguments are the same side-effect-free expression, and an Equal, Equals, Compare or Cmp method called with its own receiver. Test files are not checked, because tests call x.Equal(x) and x.Compare(x) on purpose to check reflexivity. gocritic reports the same mistake as dupArg.",
+		Documentation: "Comparing a value with itself, copying a slice onto itself, searching a string for itself or replacing a substring with itself gives a fixed result, such as true for strings.HasPrefix(s, s) or a no-op for copy(a, a). Passing the same expression twice usually means one argument was copied and not updated. The rule reports copy, cmp.Compare, maps.Equal, slices.Compare, slices.Equal, math.Dim, math.Max, math.Min, reflect.Copy, reflect.DeepEqual, the strings and bytes Contains, Compare, Equal, EqualFold, HasPrefix, HasSuffix, Index, LastIndex, Split, SplitAfter, SplitN, SplitAfterN, Replace and ReplaceAll functions, and go/types Identical and IdenticalIgnoreTags when the compared arguments are the same side-effect-free expression, and an Equal, Equals, Compare or Cmp method called with its own receiver. In test files the receiver form is not reported, because tests call x.Equal(x) and x.Compare(x) on purpose to check reflexivity; the function forms still are. image/draw.Draw with the same destination and source is not reported, because it is a valid in-place operation. gocritic reports the same mistake as dupArg, including both.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -122,7 +144,7 @@ func (duplicateCallArgumentRule) Metadata() Metadata {
 			"Arguments are compared by their printed form, so syntactically different spellings of the same value are not reported.",
 			"Arguments that contain a function call other than a type conversion or a pure builtin, or a channel receive, are not reported, because two evaluations can differ.",
 			"Only the listed functions are recognized, by package path and name; function values and wrappers are not followed.",
-			"Test files are not checked.",
+			"In test files, an Equal, Equals, Compare or Cmp method called with its own receiver is not reported.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -176,7 +198,6 @@ var duplicateArgumentPairs = map[string][2]int{
 	"bytes.ReplaceAll": {1, 2},
 	"go/types.Identical": {0, 1},
 	"go/types.IdenticalIgnoreTags": {0, 1},
-	"image/draw.Draw": {0, 2},
 }
 
 // selfComparisonMethods are methods that compare their receiver with their
@@ -196,11 +217,13 @@ func (duplicateCallArgumentRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 		)
 	}
 	info := ctx.Info()
-	if call.Ellipsis != token.NoPos || isTestFilePath(ctx.File().Path()) {
+	if call.Ellipsis != token.NoPos {
 		return nil, nil
 	}
-	first, second, name := duplicateArgumentCandidates(info, call)
-	if first == nil || !operandIsRepeatable(info, first) {
+	first, second, name, receiverForm := duplicateArgumentCandidates(info, call)
+	if first == nil ||
+		receiverForm && isTestFilePath(ctx.File().Path()) ||
+		!operandIsRepeatable(info, first) {
 		return nil, nil
 	}
 	if !sameExpressionText(first, second) {
@@ -224,35 +247,38 @@ func (duplicateCallArgumentRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 }
 
 // duplicateArgumentCandidates returns the two expressions of call that must
-// differ and a name for the call, or nils when call is not a recognized one.
+// differ, a name for the call, and whether it is the method receiver form,
+// or nils when call is not a recognized one.
 func duplicateArgumentCandidates(
 	info *types.Info,
 	call *ast.CallExpr,
-) (ast.Expr, ast.Expr, string) {
+) (ast.Expr, ast.Expr, string, bool) {
 	if isBuiltinCall(info, call, "copy") && len(call.Args) == 2 {
-		return call.Args[0], call.Args[1], "copy"
+		return call.Args[0], call.Args[1], "copy", false
 	}
 	if selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr);
 		selector != nil && len(call.Args) == 1 && selfComparisonMethods[selector.Sel.Name] {
 		selection := info.Selections[selector]
 		if selection != nil && selection.Kind() == types.MethodVal {
-			return selector.X, call.Args[0], selector.Sel.Name
+			return selector.X, call.Args[0], selector.Sel.Name, true
 		}
 	}
 	function := staticCalleeFunc(info, call)
 	if function == nil || function.Pkg() == nil {
-		return nil, nil, ""
+		return nil, nil, "", false
 	}
 	if signature, _ := function.Type().(*types.Signature);
 		signature == nil || signature.Recv() != nil {
-		return nil, nil, ""
+		return nil, nil, "", false
 	}
 	key := function.Pkg().Path() + "." + function.Name()
 	pair, found := duplicateArgumentPairs[key]
 	if !found || len(call.Args) <= pair[1] {
-		return nil, nil, ""
+		return nil, nil, "", false
 	}
-	return call.Args[pair[0]], call.Args[pair[1]], function.Pkg().Name() + "." + function.Name()
+	return call.Args[pair[0]], call.Args[pair[1]], function.Pkg().Name() +
+		"." +
+		function.Name(), false
 }
 
 type suspiciousMapLiteralKeyRule struct{}
@@ -267,7 +293,7 @@ func (suspiciousMapLiteralKeyRule) Metadata() Metadata {
 	return Metadata{
 		ID: "suspicious-map-literal-key",
 		Summary: "detects a string map literal whose key has a stray space or repeats an earlier non-constant key",
-		Documentation: "In a map literal with string keys, one key with a single leading or trailing space, such as \"bar \" among \"foo\" and \"baz\", is a typo: the lookup with \"bar\" misses it. A key expression that repeats an earlier one, such as two entries keyed by the same field, makes the earlier entry unreachable, because the later value overwrites it; the compiler rejects repeated constant keys but not repeated variables or fields. The rule reports the only key in a literal of at least two entries that has a single space at exactly one end, unless a key is a single space, and a side-effect-free non-literal key that prints the same as an earlier key. A key padded on both ends, such as \" 21 \", looks like deliberate input for trimming and is not reported, and test files, whose tables often hold such inputs on purpose, are not checked. gocritic reports the same mistakes as mapKey, including keys padded on both ends and keys in tests.",
+		Documentation: "In a map literal with string keys, one key with a single leading or trailing space, such as \"bar \" among \"foo\" and \"baz\", is a typo: the lookup with \"bar\" misses it. A key expression that repeats an earlier one, such as two entries keyed by the same field, makes the earlier entry unreachable, because the later value overwrites it; the compiler rejects repeated constant keys but not repeated variables or fields. The rule reports the only key in a literal of at least two entries that has a single space at exactly one end, unless a key is a single space, and a side-effect-free non-literal key that prints the same as an earlier key. A key padded on both ends, such as \" 21 \", looks like deliberate input for trimming and is not reported, and test files, whose tables often hold such inputs on purpose, are not checked for stray spaces; repeated keys are reported in tests too. gocritic reports the same mistakes as mapKey, including keys padded on both ends and stray spaces in tests.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -277,7 +303,7 @@ func (suspiciousMapLiteralKeyRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only maps whose key type is a string kind are checked; type-parameter keys are not.",
 			"A literal with more than one key containing a space is not reported, because the spaces are then likely part of the keys, and neither is a key padded on both ends.",
-			"Test files are not checked.",
+			"Test files are not checked for stray spaces.",
 			"Repeated keys are compared by their printed form and must be free of calls other than conversions and pure builtins, and of channel receives.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -299,13 +325,11 @@ func (suspiciousMapLiteralKeyRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 		)
 	}
 	info := ctx.Info()
-	if len(literal.Elts) < 2 ||
-		isTestFilePath(ctx.File().Path()) ||
-		!stringKeyedMap(info.TypeOf(literal)) {
+	if len(literal.Elts) < 2 || !stringKeyedMap(info.TypeOf(literal)) {
 		return nil, nil
 	}
 	findings := make([]Finding, 0)
-	if key := strayWhitespaceKey(literal); key != nil {
+	if key := strayWhitespaceKey(literal); key != nil && !isTestFilePath(ctx.File().Path()) {
 		range_, err := ctx.Range(key)
 		if err != nil {
 			return nil, err
@@ -331,6 +355,9 @@ func (suspiciousMapLiteralKeyRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 		key := ast.Unparen(pair.Key)
 		if _, isLiteral := key.(*ast.BasicLit);
 			isLiteral || !operandIsRepeatable(info, key) {
+			continue
+		}
+		if containsShortenedLiteral(key) {
 			continue
 		}
 		text := types.ExprString(key)
@@ -414,7 +441,7 @@ func (invalidFlagNameRule) Metadata() Metadata {
 	return Metadata{
 		ID: "invalid-flag-name",
 		Summary: "detects flag definitions whose name is empty, starts with a hyphen, or contains = or a space",
-		Documentation: "The flag package panics when a flag is defined with a name that starts with a hyphen or contains =, so flag.Bool(\"-verbose\", ...) crashes the program at start-up. An empty name or one with a space defines a flag that no command line can set. The rule reports a constant name passed to a flag definition function of the flag package or a flag.FlagSet method: Bool, Duration, Float64, Int, Int64, String, Uint, Uint64, Func and BoolFunc take the name first, and their Var forms, Var and TextVar take it second. gocritic reports the same mistake as flagName.",
+		Documentation: "The flag package panics when a flag is defined with a name that starts with a hyphen or contains =, so flag.Bool(\"-verbose\", ...) crashes the program at start-up. An empty name defines a flag that no command line can set, and a name with whitespace can only be set by quoting the argument, which no user expects. The rule reports a constant name passed to a flag definition function of the flag package or a flag.FlagSet method: Bool, Duration, Float64, Int, Int64, String, Uint, Uint64, Func and BoolFunc take the name first, and their Var forms, Var and TextVar take it second. gocritic reports the same mistake as flagName.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -511,7 +538,7 @@ func flagNameProblem(name string) string {
 		return fmt.Sprintf("flag name %q contains =, so defining it panics", name)
 	case strings.ContainsAny(name, " \t\n"):
 		return fmt.Sprintf(
-			"flag name %q contains whitespace, so no command line can set it",
+			"flag name %q contains whitespace, so it can only be set by quoting the argument",
 			name,
 		)
 	}

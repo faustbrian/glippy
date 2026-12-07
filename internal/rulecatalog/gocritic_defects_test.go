@@ -1,11 +1,13 @@
 package rulecatalog_test
 
 import (
+	"context"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
 )
@@ -82,7 +84,7 @@ func (v value) Less(other value) bool  { return v.n < other.n }
 
 func pick() string { return "" }
 
-func bad(a, b []byte, s, t string, x, y int, m map[string]int, v value, ty types.Type, img draw.Image, r image.Rectangle, at time.Time) {
+func bad(a, b []byte, s, t string, x, y int, m map[string]int, v value, ty types.Type, at time.Time) {
 	copy(a, a)
 	_ = cmp.Compare(x, x)
 	_ = maps.Equal(m, m)
@@ -95,7 +97,6 @@ func bad(a, b []byte, s, t string, x, y int, m map[string]int, v value, ty types
 	_ = bytes.Equal(a, a)
 	_ = bytes.SplitN(a, a, 2)
 	_ = types.Identical(ty, ty)
-	draw.Draw(img, r, img, image.Point{}, draw.Src)
 	_ = v.Equal(v)
 	_ = at.Compare(at)
 }
@@ -111,6 +112,15 @@ func good(a, b []byte, s, t string, x, y int, v, w value) {
 	_ = append(a, a...)
 	compare := strings.Compare
 	_ = compare(s, s)
+}
+
+func literals() {
+	_ = maps.Equal(map[string]int{"a": 1}, map[string]int{"b": 2})
+	_ = slices.Equal([]int{1}, []int{1})
+}
+
+func scroll(img draw.Image, r image.Rectangle) {
+	draw.Draw(img, r, img, image.Point{X: 0, Y: 1}, draw.Src)
 }
 `
 	result := runRulesOnSource(t, input, "duplicate-call-argument")
@@ -133,7 +143,6 @@ func good(a, b []byte, s, t string, x, y int, v, w value) {
 			"bytes.Equal(a, a)",
 			"bytes.SplitN(a, a, 2)",
 			"types.Identical(ty, ty)",
-			"draw.Draw(img, r, img, image.Point{}, draw.Src)",
 			"v.Equal(v)",
 			"at.Compare(at)",
 		},
@@ -172,6 +181,7 @@ func good(e entry, k string) {
 		`: 2, "z ": 3}
 	_ = []string{"a ", "b"}
 	_ = map[string]int{" both ": 1, "x": 2}
+	_ = map[string]int{string([]byte{'a'}): 1, string([]byte{'b'}): 2}
 }
 
 func generic[K ~string]() { _ = map[K]int{"a ": 1, "b": 2} }
@@ -262,7 +272,7 @@ func good(set *flag.FlagSet, target *string, name string, o other) {
 		"starts with a hyphen",
 		"is empty",
 		"contains =",
-		"contains whitespace",
+		"contains whitespace, so it can only be set by quoting",
 	}
 	for index, message := range messages {
 		if !strings.Contains(result.Files[0].Diagnostics[index].Message, message) {
@@ -275,36 +285,75 @@ func good(set *flag.FlagSet, target *string, name string, o other) {
 	}
 }
 
-func TestGocriticDefectRulesSkipTestFiles(t *testing.T) {
+func TestGocriticDefectRulesInTestFiles(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
 	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/rules\n\ngo 1.25.0\n")
 	writeFixture(t, filepath.Join(root, "sample.go"), "package sample\n")
-	writeFixture(
-		t,
-		filepath.Join(root, "sample_test.go"),
-		`package sample
+	input := `package sample
 
-import "strings"
+import (
+	"bytes"
+	"reflect"
+	"time"
+)
 
-func reflexive(s string, a []byte) bool {
-	copy(a, a)
+type testCase struct{ name string }
+
+func reflexive(at time.Time, got []byte, tc testCase) {
+	_ = at.Equal(at)
+	_ = at.Compare(at)
 	_ = map[string]int{"trim ": 1, "x": 2}
-	return strings.EqualFold(s, s)
+	_ = reflect.DeepEqual(got, got)
+	_ = bytes.Equal(got, got)
+	_ = map[string]int{tc.name: 1, tc.name: 2}
 }
-`,
+`
+	writeFixture(t, filepath.Join(root, "sample_test.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"duplicate-call-argument": rules.SeverityWarn,
+				"suspicious-map-literal-key": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
+		},
 	)
-	result := runRulesInDirectory(
-		t,
-		root,
-		"duplicate-call-argument",
-		"suspicious-map-literal-key",
-	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0)
 	for _, file := range result.Files {
-		if len(file.Diagnostics) != 0 {
-			t.Fatalf("test file diagnostics = %#v", file.Diagnostics)
+		for _, diagnostic := range file.Diagnostics {
+			got = append(
+				got,
+				diagnostic.RuleID +
+					" " +
+					input[diagnostic.Range.Start:diagnostic.Range.End],
+			)
 		}
+	}
+	want := []string{
+		"duplicate-call-argument reflect.DeepEqual(got, got)",
+		"duplicate-call-argument bytes.Equal(got, got)",
+		"suspicious-map-literal-key tc.name",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("test file diagnostics = %#v", got)
 	}
 }
 

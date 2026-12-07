@@ -5465,10 +5465,12 @@ a no-op for copy(a, a). Passing the same expression twice usually means one argu
 not updated. The rule reports copy, cmp.Compare, maps.Equal, slices.Compare, slices.Equal, math.Dim,
 math.Max, math.Min, reflect.Copy, reflect.DeepEqual, the strings and bytes Contains, Compare, Equal,
 EqualFold, HasPrefix, HasSuffix, Index, LastIndex, Split, SplitAfter, SplitN, SplitAfterN, Replace
-and ReplaceAll functions, go/types Identical and IdenticalIgnoreTags, and image/draw Draw when the
-compared arguments are the same side-effect-free expression, and an Equal, Equals, Compare or Cmp
-method called with its own receiver. Test files are not checked, because tests call x.Equal(x) and
-x.Compare(x) on purpose to check reflexivity. gocritic reports the same mistake as dupArg.
+and ReplaceAll functions, and go/types Identical and IdenticalIgnoreTags when the compared arguments
+are the same side-effect-free expression, and an Equal, Equals, Compare or Cmp method called with
+its own receiver. In test files the receiver form is not reported, because tests call x.Equal(x) and
+x.Compare(x) on purpose to check reflexivity; the function forms still are. image/draw.Draw with the
+same destination and source is not reported, because it is a valid in-place operation. gocritic
+reports the same mistake as dupArg, including both.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -5498,7 +5500,8 @@ None.
   channel receive, are not reported, because two evaluations can differ.
 - Only the listed functions are recognized, by package path and name; function values and wrappers
   are not followed.
-- Test files are not checked.
+- In test files, an Equal, Equals, Compare or Cmp method called with its own receiver is not
+  reported.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Compare against the intended value
@@ -11045,11 +11048,12 @@ func slow() {}
 detects flag definitions whose name is empty, starts with a hyphen, or contains = or a space
 
 The flag package panics when a flag is defined with a name that starts with a hyphen or contains =,
-so flag.Bool("-verbose", ...) crashes the program at start-up. An empty name or one with a space
-defines a flag that no command line can set. The rule reports a constant name passed to a flag
-definition function of the flag package or a flag.FlagSet method: Bool, Duration, Float64, Int,
-Int64, String, Uint, Uint64, Func and BoolFunc take the name first, and their Var forms, Var and
-TextVar take it second. gocritic reports the same mistake as flagName.
+so flag.Bool("-verbose", ...) crashes the program at start-up. An empty name defines a flag that no
+command line can set, and a name with whitespace can only be set by quoting the argument, which no
+user expects. The rule reports a constant name passed to a flag definition function of the flag
+package or a flag.FlagSet method: Bool, Duration, Float64, Int, Int64, String, Uint, Uint64, Func
+and BoolFunc take the name first, and their Var forms, Var and TextVar take it second. gocritic
+reports the same mistake as flagName.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -23262,8 +23266,9 @@ variables or fields. The rule reports the only key in a literal of at least two 
 single space at exactly one end, unless a key is a single space, and a side-effect-free non-literal
 key that prints the same as an earlier key. A key padded on both ends, such as " 21 ", looks like
 deliberate input for trimming and is not reported, and test files, whose tables often hold such
-inputs on purpose, are not checked. gocritic reports the same mistakes as mapKey, including keys
-padded on both ends and keys in tests.
+inputs on purpose, are not checked for stray spaces; repeated keys are reported in tests too.
+gocritic reports the same mistakes as mapKey, including keys padded on both ends and stray spaces in
+tests.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -23290,7 +23295,7 @@ None.
 - Only maps whose key type is a string kind are checked; type-parameter keys are not.
 - A literal with more than one key containing a space is not reported, because the spaces are then
   likely part of the keys, and neither is a key padded on both ends.
-- Test files are not checked.
+- Test files are not checked for stray spaces.
 - Repeated keys are compared by their printed form and must be free of calls other than conversions
   and pure builtins, and of channel receives.
 - Generated files and packages with type errors are excluded.

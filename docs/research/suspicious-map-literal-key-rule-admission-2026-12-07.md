@@ -5,8 +5,8 @@
 Admit `suspicious-map-literal-key` to the `suspicious` preset as a
 types-tier rule. It ports gocritic's `mapKey` check: in a string-keyed map
 literal, it reports the only key with a stray space at one end, and a
-non-constant key that repeats an earlier one. Test files are not checked. No
-fix is offered.
+non-constant key that repeats an earlier one. Test files are not checked for
+stray spaces. No fix is offered.
 
 ## Defect
 
@@ -27,8 +27,8 @@ side-effect-free non-literal key equal to an earlier one.
 - A key padded on both ends, such as `" 21 "`, is not reported. The hit run
   found such keys only in tables of input for trimming, where the padding is
   deliberate. gocritic reports them.
-- Test files are not checked, because their tables hold such inputs on
-  purpose.
+- Test files are not checked for stray spaces, because their tables hold
+  such inputs on purpose. Repeated keys are still reported in tests.
 
 ## Fixture
 
@@ -37,7 +37,8 @@ testdata: positives for a trailing and a leading stray space, a named string
 key type, and a repeated field key; near misses for one-entry literals,
 inner spaces, several spaced keys, a single-space key, double padding, both
 ends padded, non-string keys, distinct keys, a raw string key, a slice
-literal, a type-parameter key and a test file.
+literal, a type-parameter key, keys built from composite literals, and a test
+file, where a repeated key is reported and a stray space is not.
 
 ## Hit Run
 

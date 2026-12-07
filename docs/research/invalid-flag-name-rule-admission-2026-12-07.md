@@ -12,7 +12,8 @@ offered.
 `flag.(*FlagSet).Var` panics when a name begins with `-` or contains `=`
 (`$GOROOT/src/flag/flag.go`, "Flag must not begin \"-\" or contain \"=\""),
 so `flag.Bool("-verbose", ...)` crashes the program at start-up. An empty
-name or one with whitespace defines a flag no command line can set.
+name defines a flag no command line can set, and a name with whitespace can
+only be set by quoting the argument.
 
 ## Source
 
@@ -42,5 +43,5 @@ module directories failed to load from their local checkouts.
 
 ## Preset
 
-`suspicious`: every report is a flag that panics when defined or that no
-command line can set.
+`suspicious`: every report is a flag that panics when defined, that no
+command line can set, or that needs a quoted argument no user expects.
