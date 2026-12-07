@@ -459,6 +459,10 @@ func NewRegistry() (*rules.Registry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("construct product rule registry: %w", err)
 	}
+	registry, err = registry.WithWhy(ruleWhy)
+	if err != nil {
+		return nil, fmt.Errorf("construct product rule registry: %w", err)
+	}
 	return registry, nil
 }
 

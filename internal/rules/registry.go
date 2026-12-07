@@ -16,6 +16,8 @@ var (
 		`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`,
 	)
 	goVersionPattern = regexp.MustCompile(`^1\.(?:0|[1-9][0-9]*)$`)
+	// whySentenceBreak finds the end of a sentence followed by another.
+	whySentenceBreak = regexp.MustCompile(`[.!?]\s+[A-Z]`)
 )
 
 type registryEntry struct {
@@ -72,6 +74,49 @@ func NewRegistry(nativeRules ...Rule) (*Registry, error) {
 }
 
 // NewDefaultRegistry constructs the native built-in rule registry.
+// WithWhy returns a copy of the registry with each rule's Why taken from
+// lines. It rejects a line for an unknown rule, for a rule whose metadata
+// already says why, and a line that is not one sentence in the Why style.
+func (r *Registry) WithWhy(lines map[string]string) (*Registry, error) {
+	entries := make(map[string]registryEntry, len(r.entries))
+	for id, entry := range r.entries {
+		entries[id] = entry
+	}
+	for id, line := range lines {
+		entry, found := entries[id]
+		if !found {
+			return nil, fmt.Errorf("why line for unknown rule %q", id)
+		}
+		if entry.metadata.Why != "" {
+			return nil, fmt.Errorf("%s: why is already set", id)
+		}
+		if err := validateWhy(line); err != nil {
+			return nil, fmt.Errorf("%s: %w", id, err)
+		}
+		entry.metadata.Why = line
+		entries[id] = entry
+	}
+	return &Registry{ids: slices.Clone(r.ids), entries: entries}, nil
+}
+
+// validateWhy checks the Why style: one sentence on one line, at most 120
+// characters, without a closing period.
+func validateWhy(line string) error {
+	switch {
+	case strings.TrimSpace(line) != line || line == "":
+		return fmt.Errorf("why must be non-empty without surrounding space")
+	case strings.ContainsAny(line, "\n\t"):
+		return fmt.Errorf("why must be one line")
+	case len(line) > 120:
+		return fmt.Errorf("why must be at most 120 characters")
+	case strings.HasSuffix(line, "."):
+		return fmt.Errorf("why must not end with a period")
+	case whySentenceBreak.MatchString(line):
+		return fmt.Errorf("why must be one sentence")
+	}
+	return nil
+}
+
 func NewDefaultRegistry() (*Registry, error) {
 	return NewRegistry(DefaultRules()...)
 }
