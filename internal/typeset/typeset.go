@@ -178,3 +178,34 @@ func coreTypeOf(set typeSet) types.Type {
 	}
 	return channel
 }
+
+// Terms returns the types of the specific terms in the type set of t, and
+// false when the type set is unrestricted, as for a type parameter whose
+// constraint lists no types. The type of a non-interface type is its only
+// term; an empty type set yields no terms and true.
+func Terms(t types.Type) ([]types.Type, bool) {
+	set := typeSetOf(t)
+	if set.terms == nil {
+		return nil, false
+	}
+	result := make([]types.Type, 0, len(set.terms))
+	for _, term := range set.terms {
+		result = append(result, term.typ)
+	}
+	return result, true
+}
+
+// NonInterface reports whether no type in the type set of t is an interface
+// type, so that converting a value of t to an interface always yields a
+// non-nil interface. It holds for every non-interface type, and for a type
+// parameter whose constraint lists specific types: a normalized type set
+// lists only non-interface types, because an embedded interface contributes
+// its own terms. A type parameter constrained only by methods or by
+// comparable may be instantiated with an interface type.
+func NonInterface(t types.Type) bool {
+	if _, parameter := types.Unalias(t).(*types.TypeParam); !parameter {
+		return !types.IsInterface(t)
+	}
+	terms, restricted := Terms(t)
+	return restricted && len(terms) != 0
+}

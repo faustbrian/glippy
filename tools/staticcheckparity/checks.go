@@ -325,9 +325,9 @@ var checks = []Check{
 	},
 	{
 		ID: "SA5008",
-		Status: Partial,
-		Rules: []string{"invalid-struct-tag"},
-		Note: "Reports the go vet structtag checks only. Staticcheck's checks of encoding/json and encoding/xml tag options, such as duplicate or unknown options, are not implemented yet.",
+		Status: Covered,
+		Rules: []string{"invalid-struct-tag", "encoding-tag-option"},
+		Note: "invalid-struct-tag reports tag syntax and json or xml tags on unexported fields, and encoding-tag-option reports json and xml tag options and repeated tag keys.",
 	},
 	{ID: "SA5009", Status: Covered, Rules: []string{"printf-arguments"}},
 	{ID: "SA5010", Status: Covered, Rules: []string{"impossible-type-assertion"}},

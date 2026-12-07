@@ -105,6 +105,7 @@ the documented compatibility policy.
 - [empty-critical-section](#empty-critical-section)
 - [empty-deprecation-notice](#empty-deprecation-notice)
 - [empty-spin-loop](#empty-spin-loop)
+- [encoding-tag-option](#encoding-tag-option)
 - [errgroup-parent-context](#errgroup-parent-context)
 - [errgroup-without-limit](#errgroup-without-limit)
 - [error-message-match](#error-message-match)
@@ -6304,6 +6305,71 @@ for {
 ```go
 go serve()
 select {}
+```
+
+## encoding-tag-option
+
+detects json and xml struct tag options the encoders ignore or reject
+
+encoding/json ignores tag options it does not know, so a misspelled `omitEmpty`, a quoted
+`'omitempty'`, or `string` on a field that is not a number, boolean or string changes nothing and
+the field encodes differently from what the tag says. encoding/xml rejects some option combinations,
+such as `attr` with `innerxml`, a namespace without a name, a trailing `>` or a `>` chain on an
+attribute, and returns an error from every Marshal and Unmarshal of the type. A tag key written
+twice, such as `json:"a" json:"b"`, keeps only the first value. This rule reports these struct tags,
+matching Staticcheck SA5008's encoding checks; malformed tag syntax and tags on unexported fields
+are left to invalid-struct-tag.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `struct-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Options that only encoding/json/v2 understands, such as inline, unknown, case and format, are
+  accepted as Staticcheck accepts them, although encoding/json v1 ignores them.
+- A json name of "-" followed by options other than a lone trailing comma is reported, as is any
+  other trailing comma, because encoding/json/v2 rejects them; `json:"-,"`, which encoding/json
+  documents as naming the field "-", is accepted.
+- Only xml tags that encoding/xml reads are checked: "-" tags, unexported fields that are not
+  embedded, and embedded structs or pointers to structs are skipped, although Staticcheck checks
+  them.
+- An XML name that conflicts with the XMLName of the field's type is reported, but conflicts between
+  the paths of sibling fields are not.
+- Repeated choice, optional-value and default keys are not reported in a package that imports
+  github.com/jessevdk/go-flags, which allows them.
+- Tags in the encoding/json packages themselves are not checked for json options.
+- A type parameter whose constraint has more than 100 terms is treated as unrestricted, so string on
+  it is reported directly and accepted behind a pointer.
+
+### Example: Spell json tag options as encoding/json expects
+
+**Incorrect**
+
+```go
+Name string `json:"name,omitEmpty"`
+```
+
+**Correct**
+
+```go
+Name string `json:"name,omitempty"`
 ```
 
 ## errgroup-parent-context

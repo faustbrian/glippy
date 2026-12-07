@@ -20,6 +20,7 @@ rule copied-lock: warn (profile default)
 rule deferred-lock: warn (profile default)
 rule deferred-time-since: warn (profile default)
 rule duplicate-condition: warn (profile default)
+rule encoding-tag-option: warn (profile default)
 rule errors-as-target: warn (profile default)
 rule exec-cmd-reused: warn (profile default)
 rule exec-output-after-redirect: warn (profile default)
@@ -85,8 +86,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/74
-type errors: enabled rules eligible=5/74
+generated files: readable; writes refused; enabled rules eligible=0/75
+type errors: enabled rules eligible=5/75
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -121,6 +122,7 @@ rule defer-in-infinite-loop: warn (profile recommended)
 rule deferred-lock: warn (profile recommended)
 rule deferred-time-since: warn (profile recommended)
 rule duplicate-condition: warn (profile recommended)
+rule encoding-tag-option: warn (profile recommended)
 rule errors-as-target: warn (profile recommended)
 rule errors-is-arguments: warn (profile recommended)
 rule exec-cmd-reused: warn (profile recommended)
@@ -202,8 +204,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/93
-type errors: enabled rules eligible=5/93
+generated files: readable; writes refused; enabled rules eligible=0/94
+type errors: enabled rules eligible=5/94
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -277,6 +279,7 @@ rule dynamic-regexp: warn (profile strict)
 rule elaborate-sleep: warn (profile strict)
 rule empty-critical-section: warn (profile strict)
 rule empty-spin-loop: warn (profile strict)
+rule encoding-tag-option: warn (profile strict)
 rule errgroup-parent-context: warn (profile strict)
 rule error-not-last-result: warn (profile strict)
 rule errors-as-target: warn (profile strict)
@@ -505,8 +508,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/267
-type errors: enabled rules eligible=5/267
+generated files: readable; writes refused; enabled rules eligible=5/268
+type errors: enabled rules eligible=5/268
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -586,6 +589,7 @@ rule empty-branch: warn (profile pedantic)
 rule empty-critical-section: warn (profile pedantic)
 rule empty-deprecation-notice: warn (profile pedantic)
 rule empty-spin-loop: warn (profile pedantic)
+rule encoding-tag-option: warn (profile pedantic)
 rule errgroup-parent-context: warn (profile pedantic)
 rule error-message-match: warn (profile pedantic)
 rule error-not-last-result: warn (profile pedantic)
@@ -836,8 +840,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/295
-type errors: enabled rules eligible=5/295
+generated files: readable; writes refused; enabled rules eligible=5/296
+type errors: enabled rules eligible=5/296
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
