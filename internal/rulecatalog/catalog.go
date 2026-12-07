@@ -236,6 +236,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewWeakHashRule(),
 		rules.NewWeakHMACRule(),
 		rules.NewWeakSignatureHashRule(),
+		rules.NewHardcodedCredentialRule(),
 		rules.NewUnsafeTemplateConversionRule(),
 		rules.NewRequestTemplateConversionRule(),
 		rules.NewTextTemplateResponseRule(),

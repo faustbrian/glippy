@@ -763,6 +763,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6710 | `errgroup-without-limit` (sync.WaitGroup.Go) | restriction | extended, see [record](research/errgroup-without-limit-rule-admission-2026-12-05.md#waitgroupgo-2026-12-06) |
 | DEVELOP-6710 | `fresh-error-comparison` | correctness | admitted, see [record](research/fresh-error-comparison-rule-admission-2026-12-06.md) |
 | DEVELOP-6710 | `month-as-minutes-layout` | suspicious | admitted, see [record](research/month-as-minutes-layout-rule-admission-2026-12-06.md) |
+| DEVELOP-6739 | `hardcoded-credential` | restriction | admitted, see [record](research/hardcoded-credential-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `reversed-search-arguments` | restriction | admitted, see [record](research/reversed-search-arguments-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `append-result-to-other-slice` | restriction | admitted, see [record](research/append-result-to-other-slice-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `single-argument-path-join` | suspicious | admitted, see [record](research/single-argument-path-join-rule-admission-2026-12-07.md) |
