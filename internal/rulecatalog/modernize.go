@@ -16,6 +16,11 @@ import (
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
+const (
+	modernizeAnalyzersOption = "analyzers"
+	modernizeExcludeOption = "exclude-analyzers"
+)
+
 func modernizeRule() (rules.Rule, error) {
 	suite := modernize.Suite
 	composite, err := modernizeComposite(suite)
@@ -38,52 +43,110 @@ func modernizeRule() (rules.Rule, error) {
 			},
 		)
 	}
-	return adaptStandardAnalyzerWithDependencyFactFilter(
+	every := rules.StringsOption(names)
+	none := rules.StringsOption([]string{})
+	return analysis.AdaptAnalyzer(
 		composite,
-		rules.Metadata{
-			ID: "modernize",
-			Summary: "suggests modern Go forms that the source Go version allows",
-			Documentation: "Newer Go releases add simpler forms for common code: range over an integer, sync.WaitGroup.Go, errors.AsType, slices.Sort, min and max, new(expr), any, strings.Cut, maps and slices helpers, and the removal of // +build lines and per-iteration loop variable copies. Glippy adapts the upstream golang.org/x/tools modernize suite as one migration rule. Each upstream analyzer reports only forms that the file's Go version supports, and its name is the diagnostic's message key: " +
-				strings.Join(names, ", ") +
-				".",
-			DefaultSeverity: rules.SeverityWarn,
-			Presets: []rules.Preset{rules.PresetMigration},
-			MinimumGoVersion: "1.25",
-			Requirement: rules.RequireTypes,
-			NodeInterests: []rules.NodeKind{rules.NodeFile},
-			Categories: []rules.Category{rules.CategoryMigration, rules.CategoryStyle},
-			KnownLimitations: []string{
-				"The rule runs the upstream modernize suite pinned by Glippy's golang.org/x/tools version, which leaves out bloop, fmtappendf, appendclipped, and slicesdelete because they can change behavior or results.",
-				"Each fix is the upstream suggested edit, offered as a suggestion. Only the first upstream fix of a diagnostic is offered, so omitzero offers removing omitempty and not its alternative of switching to omitzero, which changes JSON encoding.",
-				"A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files, is dropped and the diagnostic is kept.",
-				"An atomictypes fix for a package-level variable or struct field is dropped, because files excluded by build constraints or a test variant may use the variable in ways the conversion breaks; the diagnostic is kept.",
-				"Upstream fixes add imports with their own text edits, so two fixes in one file that each add an import insert at the same offset and conflict, so neither applies until one is applied by hand.",
-				"Dependency packages run the suite only when their source may declare a new-like function, the one shape whose facts the newexpr analyzer exports.",
+		analysis.AnalyzerAdapterOptions{
+			Metadata: rules.Metadata{
+				ID: "modernize",
+				Summary: "suggests modern Go forms that the source Go version allows",
+				Documentation: "Newer Go releases add simpler forms for common code: range over an integer, sync.WaitGroup.Go, errors.AsType, slices.Sort, min and max, new(expr), any, strings.Cut, maps and slices helpers, and the removal of // +build lines and per-iteration loop variable copies. Glippy adapts the upstream golang.org/x/tools modernize suite as one migration rule. Each upstream analyzer reports only forms that the file's Go version supports, and its name is the diagnostic's message key: " +
+					strings.Join(names, ", ") +
+					". The analyzers option lists the analyzers to run and exclude-analyzers lists analyzers to leave out of that list, so analyzers = [\"omitzero\"] under [lint.rule-options.\"modernize\"] runs omitzero alone. Both accept only the analyzer names above, each at most once, and configuration whose selection leaves no analyzer to run is rejected.",
+				DefaultSeverity: rules.SeverityWarn,
+				Presets: []rules.Preset{rules.PresetMigration},
+				MinimumGoVersion: "1.25",
+				Requirement: rules.RequireTypes,
+				NodeInterests: []rules.NodeKind{rules.NodeFile},
+				Categories: []rules.Category{
+					rules.CategoryMigration,
+					rules.CategoryStyle,
+				},
+				Options: []rules.OptionMetadata{
+					{
+						Name: modernizeAnalyzersOption,
+						Summary: "suite analyzers to run, by name; the default is every analyzer",
+						Kind: rules.OptionStrings,
+						Default: &every,
+						Choices: names,
+					},
+					{
+						Name: modernizeExcludeOption,
+						Summary: "suite analyzers to leave out of the analyzers list",
+						Kind: rules.OptionStrings,
+						Default: &none,
+						Choices: names,
+					},
+				},
+				KnownLimitations: []string{
+					"The rule runs the upstream modernize suite pinned by Glippy's golang.org/x/tools version, which leaves out bloop, fmtappendf, appendclipped, and slicesdelete because they can change behavior or results.",
+					"Each fix is the upstream suggested edit, offered as a suggestion. Only the first upstream fix of a diagnostic is offered, so omitzero offers removing omitempty and not its alternative of switching to omitzero, which changes JSON encoding.",
+					"A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files, is dropped and the diagnostic is kept.",
+					"An atomictypes fix for a package-level variable or struct field is dropped, because files excluded by build constraints or a test variant may use the variable in ways the conversion breaks; the diagnostic is kept.",
+					"Upstream fixes add imports with their own text edits, so two fixes in one file that each add an import insert at the same offset and conflict, so neither applies until one is applied by hand.",
+					"Dependency packages run the suite only when their source may declare a new-like function, the one shape whose facts the newexpr analyzer exports.",
+					"An analyzer left out by the analyzers or exclude-analyzers option still runs when it exports facts, as newexpr does, so dependency facts do not depend on the selection; only its findings are dropped.",
+				},
+				Examples: []rules.Example{
+					{
+						Title: "Range over an integer",
+						Incorrect: "for i := 0; i < n; i++ {\n\tuse(i)\n}",
+						Correct: "for i := range n {\n\tuse(i)\n}",
+					},
+				},
 			},
-			Examples: []rules.Example{
-				{
-					Title: "Range over an integer",
-					Incorrect: "for i := 0; i < n; i++ {\n\tuse(i)\n}",
-					Correct: "for i := range n {\n\tuse(i)\n}",
+			SuggestedFixes: fixes,
+			ReadOnlyAudited: true,
+			DependencyFactFilter: &analysis.AnalyzerDependencyFactFilter{
+				Identity: "modernize-newexpr-shape-v1",
+				PackageMayExport: func(
+					sources []analysis.AnalyzerDependencyFactSource,
+				) (bool, error) {
+					for _, source := range sources {
+						if modernizeMayDeclareNewLike(source) {
+							return true, nil
+						}
+					}
+					return false, nil
+				},
+				Audited: true,
+			},
+			RunBinding: &analysis.AnalyzerRunBinding{
+				Options: []string{modernizeAnalyzersOption, modernizeExcludeOption},
+				Build: func(
+					options rules.OptionSet,
+				) (func(*goanalysis.Pass) (any, error), error) {
+					return modernizeSelectedRun(suite, options)
 				},
 			},
 		},
-		fixes,
-		&analysis.AnalyzerDependencyFactFilter{
-			Identity: "modernize-newexpr-shape-v1",
-			PackageMayExport: func(
-				sources []analysis.AnalyzerDependencyFactSource,
-			) (bool, error) {
-				for _, source := range sources {
-					if modernizeMayDeclareNewLike(source) {
-						return true, nil
-					}
-				}
-				return false, nil
-			},
-			Audited: true,
-		},
 	)
+}
+
+// modernizeSelectedRun builds the composite's Run for the analyzers that the
+// analyzers option names and exclude-analyzers does not.
+func modernizeSelectedRun(
+	suite []*goanalysis.Analyzer,
+	options rules.OptionSet,
+) (func(*goanalysis.Pass) (any, error), error) {
+	analyzers, _ := options.Strings(modernizeAnalyzersOption)
+	excluded, _ := options.Strings(modernizeExcludeOption)
+	selected := make(map[string]bool, len(analyzers))
+	for _, name := range analyzers {
+		selected[name] = true
+	}
+	for _, name := range excluded {
+		delete(selected, name)
+	}
+	if len(selected) == 0 {
+		return nil, fmt.Errorf(
+			"modernize %s and %s leave no analyzer to run",
+			modernizeAnalyzersOption,
+			modernizeExcludeOption,
+		)
+	}
+	return modernizeRun(suite, selected), nil
 }
 
 // modernizeLocalVariable reports whether the variable declared at the
@@ -158,15 +221,16 @@ func modernizeFixMessage(analyzer string, index int) string {
 }
 
 // modernizeComposite builds one analyzer that runs every suite analyzer on
-// the same pass. Each diagnostic carries its analyzer's name as the
-// category, and each suggested fix gets a stable message the adapter maps,
-// because upstream fix messages embed identifiers.
+// the same pass; the rule's run binding narrows it to the configured
+// selection.
 func modernizeComposite(suite []*goanalysis.Analyzer) (*goanalysis.Analyzer, error) {
+	every := make(map[string]bool, len(suite))
 	requires := make([]*goanalysis.Analyzer, 0)
 	seenRequirement := make(map[*goanalysis.Analyzer]bool)
 	factTypes := make([]goanalysis.Fact, 0)
 	seenFact := make(map[reflect.Type]bool)
 	for _, analyzer := range suite {
+		every[analyzer.Name] = true
 		if analyzer.ResultType != nil {
 			return nil, fmt.Errorf(
 				"modernize analyzer %s returns a result",
@@ -192,50 +256,70 @@ func modernizeComposite(suite []*goanalysis.Analyzer) (*goanalysis.Analyzer, err
 		URL: "https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/modernize",
 		Requires: requires,
 		FactTypes: factTypes,
-		Run: func(pass *goanalysis.Pass) (any, error) {
-			for _, analyzer := range suite {
-				subpass := *pass
-				subpass.Analyzer = analyzer
-				name := analyzer.Name
-				url := analyzer.URL
-				subpass.Report = func(diagnostic goanalysis.Diagnostic) {
-					diagnostic.Category = name
-					if diagnostic.URL == "" {
-						diagnostic.URL = url
-					}
-					home := pass.Fset.File(diagnostic.Pos)
-					fixes := make(
-						[]goanalysis.SuggestedFix,
-						0,
-						len(diagnostic.SuggestedFixes),
-					)
-					if name == "atomictypes" &&
-						!modernizeLocalVariable(pass, diagnostic.Pos) {
-						// Upstream skips non-local variables when the package
-						// has ignored files; the adapter cannot see those, so it
-						// never offers the conversion for package state.
-						diagnostic.SuggestedFixes = nil
-					}
-					for index, fix := range diagnostic.SuggestedFixes {
-						if index >= 1 {
-							break
-						}
-						if !modernizeEditsStayIn(pass, home, fix) {
-							// Native fixes edit one file; keep the
-							// diagnostic without this fix.
-							continue
-						}
-						fix.Message = modernizeFixMessage(name, index)
-						fixes = append(fixes, fix)
-					}
-					diagnostic.SuggestedFixes = fixes
-					pass.Report(diagnostic)
-				}
-				if _, err := analyzer.Run(&subpass); err != nil {
-					return nil, fmt.Errorf("modernize %s: %w", name, err)
-				}
-			}
-			return nil, nil
-		},
+		Run: modernizeRun(suite, every),
 	}, nil
+}
+
+// modernizeRun runs every selected suite analyzer on the same pass. Each
+// diagnostic carries its analyzer's name as the category, and each
+// suggested fix gets a stable message the adapter maps, because upstream fix
+// messages embed identifiers. An analyzer that is not selected still runs
+// when it exports facts, so the facts never depend on the selection, but its
+// diagnostics are dropped.
+func modernizeRun(
+	suite []*goanalysis.Analyzer,
+	selected map[string]bool,
+) func(*goanalysis.Pass) (any, error) {
+	return func(pass *goanalysis.Pass) (any, error) {
+		for _, analyzer := range suite {
+			reports := selected[analyzer.Name]
+			if !reports && len(analyzer.FactTypes) == 0 {
+				continue
+			}
+			subpass := *pass
+			subpass.Analyzer = analyzer
+			name := analyzer.Name
+			url := analyzer.URL
+			subpass.Report = func(diagnostic goanalysis.Diagnostic) {
+				if !reports {
+					return
+				}
+				diagnostic.Category = name
+				if diagnostic.URL == "" {
+					diagnostic.URL = url
+				}
+				home := pass.Fset.File(diagnostic.Pos)
+				fixes := make(
+					[]goanalysis.SuggestedFix,
+					0,
+					len(diagnostic.SuggestedFixes),
+				)
+				if name == "atomictypes" &&
+					!modernizeLocalVariable(pass, diagnostic.Pos) {
+					// Upstream skips non-local variables when the package
+					// has ignored files; the adapter cannot see those, so it
+					// never offers the conversion for package state.
+					diagnostic.SuggestedFixes = nil
+				}
+				for index, fix := range diagnostic.SuggestedFixes {
+					if index >= 1 {
+						break
+					}
+					if !modernizeEditsStayIn(pass, home, fix) {
+						// Native fixes edit one file; keep the
+						// diagnostic without this fix.
+						continue
+					}
+					fix.Message = modernizeFixMessage(name, index)
+					fixes = append(fixes, fix)
+				}
+				diagnostic.SuggestedFixes = fixes
+				pass.Report(diagnostic)
+			}
+			if _, err := analyzer.Run(&subpass); err != nil {
+				return nil, fmt.Errorf("modernize %s: %w", name, err)
+			}
+		}
+		return nil, nil
+	}
 }

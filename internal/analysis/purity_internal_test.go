@@ -87,7 +87,7 @@ func TestPurityAnalysisSkipsUnusablePackagesAndHonoursCancellation(t *testing.T)
 	broken := &packages.Package{ID: "broken", IllTyped: true}
 	inputs := append([]*packages.Package{nil, broken, loaded.Packages[0]}, loaded.Packages...)
 	facts := newNativeEffectFacts()
-	if err := addPurityFacts(context.Background(), inputs, facts); err != nil {
+	if err := addPurityFacts(context.Background(), inputs, facts, false); err != nil {
 		t.Fatal(err)
 	}
 	if !facts.Pure(purityInternalFunction(loaded.Packages[0], "Add")) {
@@ -108,7 +108,8 @@ func TestPurityAnalysisSkipsUnusablePackagesAndHonoursCancellation(t *testing.T)
 	if len(interrupted.results) != 0 {
 		t.Fatalf("canceled build summarized %d functions", len(interrupted.results))
 	}
-	if err := addPurityFacts(stopping, loaded.Packages, newNativeEffectFacts()); err == nil {
+	if err := addPurityFacts(stopping, loaded.Packages, newNativeEffectFacts(), true);
+		err == nil {
 		t.Fatal("canceled purity analysis did not report cancellation")
 	}
 }

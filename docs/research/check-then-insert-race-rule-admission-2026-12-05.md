@@ -113,7 +113,7 @@ are false negatives.
 ## Hit Run
 
 A read-only run with only this rule enabled covered all 10 modules in the
-private application monorepo at `ae64a43e27` and all 92 `~/Developer/golib`
+private application monorepo and all 92 `~/Developer/golib`
 `go-*` modules, and every module loaded. The first version, which only
 recognized inserts inside the `ErrNoRows` branch, reported nothing; the monorepo
 writes this pattern with an inverted guard instead, which the contract now

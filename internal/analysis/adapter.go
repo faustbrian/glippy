@@ -43,6 +43,20 @@ type AnalyzerAdapterOptions struct {
 	// own SSA program from pass.Files. Its diagnostics in compiled files that
 	// are not owned editable files are dropped.
 	CompiledSyntax bool
+	// RunBinding builds the adapted analyzer's Run function from rule
+	// options, for typed analyzers that take options without a factory.
+	RunBinding *AnalyzerRunBinding
+}
+
+// AnalyzerRunBinding builds the adapted root analyzer's Run function from
+// the configured values of its options. It serves a composite whose
+// prerequisites are shared upstream analyzers, which a fresh factory graph
+// per run cannot provide: the graph stays fixed and only the root Run
+// changes. Every bound option needs a default, and Build must accept the
+// defaults.
+type AnalyzerRunBinding struct {
+	Options []string
+	Build func(rules.OptionSet) (func(*goanalysis.Pass) (any, error), error)
 }
 
 // AnalyzerDependencyFactFilter proves from exact source bytes that a
@@ -107,6 +121,8 @@ type packageAnalyzerRule struct {
 	// including cgo-processed ones, and drops its diagnostics in compiled
 	// files that are not owned editable files.
 	compiledSyntax bool
+	// runBinding rebuilds the root Run from each run's options.
+	runBinding *AnalyzerRunBinding
 }
 
 type packageAnalyzerStep struct {
@@ -382,6 +398,15 @@ func adaptAnalyzer(
 	if err := goanalysis.Validate([]*goanalysis.Analyzer{analyzer}); err != nil {
 		return nil, fmt.Errorf("adapt go/analysis: %w", err)
 	}
+	runBound, err := validateAnalyzerRunBinding(
+		analyzer,
+		factory,
+		options.Metadata,
+		options.RunBinding,
+	)
+	if err != nil {
+		return nil, err
+	}
 	typed := options.Metadata.Requirement == rules.RequireTypes
 	if len(analyzer.Requires) != 0 && !typed {
 		return nil, fmt.Errorf(
@@ -465,6 +490,7 @@ func adaptAnalyzer(
 		plan,
 		options.Metadata,
 		options.FlagBindings,
+		runBound,
 	);
 		err != nil {
 		return nil, err
@@ -603,6 +629,7 @@ func adaptAnalyzer(
 			admission: admission,
 			dependencyFactFilter: dependencyFactFilter,
 			externalFactExecution: externalFactExecution,
+			runBinding: options.RunBinding,
 		}
 	default:
 		return nil, fmt.Errorf(
@@ -780,15 +807,97 @@ func analyzerHasFlags(analyzer *goanalysis.Analyzer) bool {
 	return hasFlags
 }
 
+// validateAnalyzerRunBinding checks a run binding and returns the options
+// it binds. Build must accept the default options, so admission rejects a
+// binding whose defaults cannot run.
+func validateAnalyzerRunBinding(
+	analyzer *goanalysis.Analyzer,
+	factory AnalyzerFactory,
+	metadata rules.Metadata,
+	binding *AnalyzerRunBinding,
+) (map[string]struct{}, error) {
+	if binding == nil {
+		return nil, nil
+	}
+	if binding.Build == nil {
+		return nil, fmt.Errorf(
+			"adapt go/analysis %q: run binding requires a build function",
+			analyzer.Name,
+		)
+	}
+	if factory != nil {
+		return nil, fmt.Errorf(
+			"adapt go/analysis %q: run binding cannot combine with an analyzer factory",
+			analyzer.Name,
+		)
+	}
+	if metadata.Requirement != rules.RequireTypes {
+		return nil, fmt.Errorf(
+			"adapt go/analysis %q: run binding requires typed package execution",
+			analyzer.Name,
+		)
+	}
+	if len(binding.Options) == 0 {
+		return nil, fmt.Errorf(
+			"adapt go/analysis %q: run binding requires options",
+			analyzer.Name,
+		)
+	}
+	schema := make(map[string]rules.OptionMetadata, len(metadata.Options))
+	for _, option := range metadata.Options {
+		schema[option.Name] = option
+	}
+	bound := make(map[string]struct{}, len(binding.Options))
+	defaults := make(map[string]rules.OptionValue, len(binding.Options))
+	for _, name := range binding.Options {
+		option, found := schema[name]
+		if !found {
+			return nil, fmt.Errorf(
+				"adapt go/analysis %q: run binding references unknown option %q",
+				analyzer.Name,
+				name,
+			)
+		}
+		if _, duplicate := bound[name]; duplicate {
+			return nil, fmt.Errorf(
+				"adapt go/analysis %q: run binding option %q is bound more than once",
+				analyzer.Name,
+				name,
+			)
+		}
+		if option.Default == nil {
+			return nil, fmt.Errorf(
+				"adapt go/analysis %q: run-bound option %q requires a default",
+				analyzer.Name,
+				name,
+			)
+		}
+		bound[name] = struct{}{}
+		defaults[name] = *option.Default
+	}
+	if _, err := binding.Build(rules.NewOptionSet(defaults)); err != nil {
+		return nil, fmt.Errorf(
+			"adapt go/analysis %q: run binding rejects the default options: %w",
+			analyzer.Name,
+			err,
+		)
+	}
+	return bound, nil
+}
+
 func validateAnalyzerFlagBindings(
 	root *goanalysis.Analyzer,
 	plan []*goanalysis.Analyzer,
 	metadata rules.Metadata,
 	bindings []AnalyzerFlagBinding,
+	runBound map[string]struct{},
 ) error {
 	options := make(map[string]rules.OptionMetadata, len(metadata.Options))
 	for _, option := range metadata.Options {
 		options[option.Name] = option
+		if _, found := runBound[option.Name]; found {
+			continue
+		}
 		if option.Kind == rules.OptionStrings {
 			return fmt.Errorf(
 				"adapt go/analysis %q: string-list option %q cannot bind to an analyzer flag",
@@ -920,7 +1029,8 @@ func validateAnalyzerFlagBindings(
 		boundFlags[flagID] = struct{}{}
 	}
 	for _, option := range metadata.Options {
-		if _, found := boundOptions[option.Name]; !found {
+		_, runFound := runBound[option.Name]
+		if _, found := boundOptions[option.Name]; !found && !runFound {
 			return fmt.Errorf(
 				"adapt go/analysis %q: native option %q has no analyzer flag binding",
 				root.Name,
@@ -986,7 +1096,7 @@ func bindAnalyzerFlags(
 	options analyzerOptionLookup,
 ) error {
 	plan := analyzerExecutionPlan(root)
-	if err := validateAnalyzerFlagBindings(root, plan, metadata, bindings); err != nil {
+	if err := validateAnalyzerFlagBindings(root, plan, metadata, bindings, nil); err != nil {
 		return err
 	}
 	analyzers := make(map[string]*goanalysis.Analyzer, len(plan))

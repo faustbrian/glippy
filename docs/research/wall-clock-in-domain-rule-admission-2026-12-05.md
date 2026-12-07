@@ -47,7 +47,7 @@ adapter in `allowed-packages` reported `time.Now`, `time.Since` and
 `time.Until` in the domain package and nothing in the adapter.
 
 A read-only run of the recipe, with `**/domain/**` as the domain path, over the
-private application monorepo at `ae64a43e27` reported nothing: its six Go
+private application monorepo reported nothing: its six Go
 `domain` trees, in applications A, B, C, D, E and F, already take the time from
 an injected clock. The `go-*` modules are libraries without domain packages.
 

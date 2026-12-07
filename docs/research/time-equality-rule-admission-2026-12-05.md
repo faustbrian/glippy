@@ -109,7 +109,7 @@ comment. No fix is offered for an interface operand.
 ## Frequency, Cost, And Dogfood
 
 A read-only run with `--only=time-equality` over every Go module in the
-private application monorepo at `ae64a43e27` (12 modules) and every module
+private application monorepo (12 modules) and every module
 under the local `go-*` checkouts (253 modules) reported 516 comparisons:
 65 in production code and 451 in tests. Eight `go-*` modules did not load
 because their local checkouts reference packages missing from sibling

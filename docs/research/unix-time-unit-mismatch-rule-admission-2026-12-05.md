@@ -93,7 +93,7 @@ test shows the replacements type-check.
 ## Frequency, Cost, And Dogfood
 
 A read-only run with `--only=unix-time-unit-mismatch` over the same
-modules (the private application monorepo at `ae64a43e27` and every local
+modules (the private application monorepo and every local
 `go-*` module) reports nothing, and so does a run over Glippy itself.
 
 No existing defect was found, so the rule is preventive. The monorepo's

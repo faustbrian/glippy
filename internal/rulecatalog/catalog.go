@@ -173,6 +173,14 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewGenericReceiverNameRule(),
 		rules.NewErrorVariablePrefixRule(),
 		rules.NewZeroReplaceCountRule(),
+		rules.NewIndexAtLengthRule(),
+		rules.NewDuplicateCallArgumentRule(),
+		rules.NewSuspiciousMapLiteralKeyRule(),
+		rules.NewInvalidFlagNameRule(),
+		rules.NewReversedSearchArgumentsRule(),
+		rules.NewAppendResultToOtherSliceRule(),
+		rules.NewSingleArgumentPathJoinRule(),
+		rules.NewMalformedGeneratedHeaderRule(),
 		rules.NewZeroRegexpMatchLimitRule(),
 		rules.NewLegacyOctalLiteralRule(),
 		rules.NewLockHeldAcrossBlockingCallRule(),
@@ -262,6 +270,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewEncodingTagOptionRule(),
 		rules.NewSlogMixedArgumentsRule(),
 		rules.NewVariadicAnySliceNotSpreadRule(),
+		rules.NewUntaggedMarshaledFieldRule(),
+		rules.NewForeignPackageVariableAssignmentRule(),
 		rules.NewRedundantAssertionNilCheckRule(),
 		rules.NewRedundantCanonicalHeaderKeyRule(),
 		rules.NewRedundantClosureRule(),
@@ -284,6 +294,13 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewRedundantNilCheckRule(),
 		rules.NewRedundantRangeGuardRule(),
 		rules.NewRedundantSliceLengthRule(),
+		rules.NewVerboseAssignmentRule(),
+		rules.NewNestedElseIfRule(),
+		rules.NewIfElseChainRule(),
+		rules.NewSingleCaseSwitchRule(),
+		rules.NewSwitchTrueRule(),
+		rules.NewDereferencedNewRule(),
+		rules.NewRedundantDereferenceRule(),
 		rules.NewRedundantTypeAssertionRule(),
 		rules.NewRedundantTypeDeclarationRule(),
 		rules.NewSortWrapperCallRule(),
@@ -753,15 +770,6 @@ func adaptStandardAnalyzer(
 	fixes []analysis.AnalyzerFixMapping,
 ) (rules.Rule, error) {
 	return adaptStandardAnalyzerWithFactExecution(analyzer, metadata, fixes, nil, nil)
-}
-
-func adaptStandardAnalyzerWithDependencyFactFilter(
-	analyzer *goanalysis.Analyzer,
-	metadata rules.Metadata,
-	fixes []analysis.AnalyzerFixMapping,
-	filter *analysis.AnalyzerDependencyFactFilter,
-) (rules.Rule, error) {
-	return adaptStandardAnalyzerWithFactExecution(analyzer, metadata, fixes, filter, nil)
 }
 
 func adaptStandardAnalyzerWithFactExecution(
