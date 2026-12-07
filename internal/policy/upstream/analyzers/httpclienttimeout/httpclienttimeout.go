@@ -10,7 +10,11 @@
 // http.Client type, or pointer-to-http.Client type, comes from its enclosing
 // slice, array or map is checked like any other client literal and reported at
 // its opening brace, where upstream panics on its missing type expression.
-// Element types that are type parameters are not checked.
+// A literal whose type is a type parameter is checked as its core type when
+// every term of the parameter's type set is http.Client, or every term is
+// *http.Client, and an elided pointer element whose element type is such a
+// type parameter is checked too; other type parameters stay silent. new and
+// zero-value declarations of a type parameter are not checked.
 //
 // Analyzer descriptors and Rule metadata are exported mutable records. Configure
 // before execution and do not mutate descriptors or shared metadata concurrently.
@@ -104,12 +108,12 @@ func New(options Options) (*analysis.Analyzer, error) {
 }
 
 func reportComposite(pass *analysis.Pass, literal *ast.CompositeLit) {
-	literalType := pass.TypesInfo.TypeOf(literal)
+	literalType := coreType(pass.TypesInfo.TypeOf(literal))
 	// An element literal that omits its type takes it from the enclosing
 	// slice, array or map, where *http.Client elements also elide the &.
 	if literalType != nil && literal.Type == nil {
 		if pointer, ok := literalType.Underlying().(*types.Pointer); ok {
-			literalType = pointer.Elem()
+			literalType = coreType(pointer.Elem())
 		}
 	}
 	if !isHTTPClient(literalType) {
@@ -178,6 +182,52 @@ func reportZeroValue(pass *analysis.Pass, specification *ast.ValueSpec) {
 			ruleID,
 		)
 	}
+}
+
+// coreType returns the single type in a type parameter's type set, or the
+// type itself when it is not a type parameter. A type parameter whose terms
+// are not all identical yields nil, even when they share an underlying type.
+func coreType(value types.Type) types.Type {
+	parameter, ok := types.Unalias(value).(*types.TypeParam)
+	if !ok {
+		return value
+	}
+	var core types.Type
+	for _, term := range constraintTerms(parameter.Constraint(), nil) {
+		if core == nil {
+			core = term
+			continue
+		}
+		if !types.Identical(term, core) {
+			return nil
+		}
+	}
+	return core
+}
+
+// constraintTerms appends the term types of a constraint's embedded unions
+// and nested interfaces. Methods do not change the type set's element types.
+func constraintTerms(constraint types.Type, terms []types.Type) []types.Type {
+	contract := constraint.Underlying().(*types.Interface)
+	for index := range contract.NumEmbeddeds() {
+		embedded := contract.EmbeddedType(index)
+		union, ok := embedded.(*types.Union)
+		if !ok {
+			terms = appendTerm(embedded, terms)
+			continue
+		}
+		for term := range union.Len() {
+			terms = appendTerm(union.Term(term).Type(), terms)
+		}
+	}
+	return terms
+}
+
+func appendTerm(term types.Type, terms []types.Type) []types.Type {
+	if _, nested := term.Underlying().(*types.Interface); nested {
+		return constraintTerms(term, terms)
+	}
+	return append(terms, term)
 }
 
 func isHTTPClient(value types.Type) bool {

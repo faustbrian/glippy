@@ -34,7 +34,7 @@ func TestStandardLibraryNamesComeFromThePackageClause(t *testing.T) {
 func TestImportNamesTrustOnlyRecordedOrStandardLibraryNames(t *testing.T) {
 	t.Parallel()
 
-	names := newImportNames(map[string]string{"github.com/example/go-dice": "dice"})
+	names := newImportNames(map[string]string{"github.com/example/go-dice": "dice"}, nil)
 	for _, test := range
 		[]struct {
 			path string

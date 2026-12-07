@@ -90,8 +90,8 @@ var definitions = []definition{
 			"Tracing visits at most 256 values per returned error and stops silently beyond that.",
 			"Exported functions containing a defer statement, and errors read back through " +
 				"pointers, closures, or address-taken locals, are not traced.",
-			"With cgo enabled, code in files that import C is analyzed, but findings in those " +
-				"files are not reported.",
+			"With cgo enabled, findings in files that import C are reported where the line " +
+				"directives cgo writes place them; findings in cgo's own generated code are not.",
 		},
 	},
 	{
@@ -600,8 +600,10 @@ var definitions = []definition{
 		documentation: "Keyed http.Client literals with a missing or non-positive constant Timeout, " +
 			"new(http.Client), and zero-value client declarations are reported, including element " +
 			"literals whose http.Client or *http.Client type comes from an enclosing slice, array " +
-			"or map, which go-analysis fails on. Construct the client with its timeout; list " +
-			"reviewed streaming packages in http-timeout-exceptions.",
+			"or map, which go-analysis fails on. A literal whose type is a type parameter is " +
+			"checked when every type in the parameter's type set is http.Client, or every one " +
+			"is *http.Client. Construct the client with its timeout; list reviewed streaming " +
+			"packages in http-timeout-exceptions.",
 		example: rules.Example{
 			Title: "Bound the client",
 			Incorrect: "client := &http.Client{}",
@@ -610,7 +612,7 @@ var definitions = []definition{
 		limitations: []string{
 			"Unkeyed literals are left to go vet; later assignments to Timeout are not modeled.",
 			"Only the exact packages in http-timeout-exceptions are exempt; package trees are not.",
-			"Element literals whose element type is a type parameter are not checked.",
+			"new and zero-value declarations of a type parameter are not checked.",
 		},
 	},
 	{
@@ -970,8 +972,8 @@ var definitions = []definition{
 			"Local variables, unnamed parameters and results, maps, embedded fields, names ending in a " +
 				"currency code such as PriceUSD, integer amounts, and floats that never reach go-money are " +
 				"not reported.",
-			"With cgo enabled, code in files that import C is analyzed, but findings in those " +
-				"files are not reported.",
+			"With cgo enabled, findings in files that import C are reported where the line " +
+				"directives cgo writes place them; findings in cgo's own generated code are not.",
 		},
 	},
 	{
