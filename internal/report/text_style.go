@@ -14,6 +14,9 @@ type TextOptions struct {
 	// Color adds ANSI terminal colours in the style of rustc. Without it the
 	// output holds no escape sequences.
 	Color bool
+	// FixCommand, when set, names the command that applies fixes, such as
+	// "glippy lint", in output of a command that cannot apply them.
+	FixCommand string
 }
 
 const (
@@ -28,6 +31,11 @@ const (
 // textStyle paints human output. The zero value paints nothing.
 type textStyle struct {
 	color bool
+	fixCommand string
+}
+
+func newTextStyle(options TextOptions) textStyle {
+	return textStyle{color: options.Color, fixCommand: options.FixCommand}
 }
 
 func (s textStyle) paint(code, text string) string {

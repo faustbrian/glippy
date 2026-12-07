@@ -56,7 +56,7 @@ func RenderLintShortText(inputs []LintTextInput) ([]byte, error) {
 
 // RenderLintTextWith renders human diagnostics as options select.
 func RenderLintTextWith(inputs []LintTextInput, options TextOptions) ([]byte, error) {
-	return renderLintText(inputs, !options.Short, textStyle{color: options.Color})
+	return renderLintText(inputs, !options.Short, newTextStyle(options))
 }
 
 func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) ([]byte, error) {
@@ -741,7 +741,7 @@ func RenderLintFixShortText(inputs []LintFixTextInput) ([]byte, error) {
 // RenderLintFixTextWith renders remaining diagnostics and rejected-fix reasons
 // as options select.
 func RenderLintFixTextWith(inputs []LintFixTextInput, options TextOptions) ([]byte, error) {
-	return renderLintFixText(inputs, !options.Short, textStyle{color: options.Color})
+	return renderLintFixText(inputs, !options.Short, newTextStyle(options))
 }
 
 func renderLintFixText(

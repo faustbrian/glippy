@@ -19,6 +19,9 @@ import (
 
 const checkUsage = "glippy: expected 'check [-A|--allow <rules-or-groups>] [-W|--warn <rules-or-groups>] [-D|--deny <rules-or-groups>] [-F|--forbid <rules-or-groups>] [--new-from=<git-ref>] [--target=<goos>/<goarch>[+cgo][+tags=<tags>]...] [--reporter=text|short|json|github|sarif] [--color=auto|always|never] [--stats[=text|json]] [--config=<path>] [path...]'\n"
 
+// checkFixCommand names the command that applies the fixes check reports.
+const checkFixCommand = "glippy lint"
+
 type checkInvocation struct {
 	configPath string
 	newFrom string
@@ -481,6 +484,7 @@ func runCombinedCheck(
 		lintOutput, err := renderLintText(
 			invocation.reporter,
 			color,
+			checkFixCommand,
 			[]glippyreport.LintTextInput{
 				{File: execution.file, Result: execution.analysis},
 			},
@@ -820,6 +824,7 @@ func reportCombinedPackageCheck(
 	lintOutput, err := renderPackageLintText(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
+		checkFixCommand,
 		inputs,
 		result.LoadDiagnostics,
 		result.SourceProblems,
