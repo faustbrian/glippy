@@ -140,9 +140,21 @@ and gofmt then sorts the specifications within each import block. The
 formatter itself adds or removes no import; the coordinator still adds
 required imports and prunes newly unused ones as above.
 
-Import coordination MUST NOT remove blank imports, dot imports, cgo imports,
+Import coordination MUST NOT remove blank imports, cgo imports,
 pre-existing unused imports, two imports that bind the same name, or one
-import from multiple specifications sharing a physical line. An import's name
+import from multiple specifications sharing a physical line. It MAY remove a
+dot import that the fix left unused only when typed analysis recorded the
+exported names of the imported package: the original file used one of them
+unqualified, no unqualified identifier in the fixed file resolves to one,
+and the file does not dot-import that path twice. A selector name, a local
+binding that shadows an export, and an object of the file's own package are
+not uses, while an embedded field of an exported type and a name the file
+leaves unresolved that the import exports, such as an array length, are. With
+types but without recorded exports, the coordinator keeps the dot import for
+typed validation. Without types no exports are recorded, so the coordinator
+MUST reject each fix that, applied alone, removes an unqualified identifier
+the file does not resolve on its own, since that identifier may have been the
+dot import's last use; the file's other fixes still apply. An import's name
 is known when the import writes it, typed analysis recorded the imported
 package's name, or the path is in the standard library table generated from
 `go list std`, which gives the name its package clause declares. A path the
