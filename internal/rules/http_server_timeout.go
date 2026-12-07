@@ -741,7 +741,7 @@ func cappedCount(info *types.Info, operand ast.Expr, capped map[types.Object]boo
 		return false
 	}
 	basic, ok := type_.Underlying().(*types.Basic)
-	if !ok || basic.Info()&types.IsInteger == 0 {
+	if !ok || basic.Info() & types.IsInteger == 0 {
 		return false
 	}
 	if identifier, ok := operand.(*ast.Ident); ok {
