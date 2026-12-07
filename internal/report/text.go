@@ -112,6 +112,7 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 					input.Result.Path,
 				)
 			}
+			gutterWidth := 1
 			relatedPositions := make([]source.Position, len(diagnostic.Related))
 			for index, related := range diagnostic.Related {
 				relatedPosition, valid := physicalRangePosition(
@@ -137,24 +138,15 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 						label: relatedLabel(related),
 					}
 				}
-				writeTextIssueSeparator(&output)
-				fmt.Fprintf(
-					&output,
-					"%s%s\n",
-					lintDiagnosticLabel(diagnostic, style),
-					style.bold(": " + safeHumanText(diagnostic.Message)),
-				)
-				drawn, err := writeLabelledSourceFrame(
-					&output,
+				primaryLabels := frameLabels{
+					primary: diagnostic.Label,
+					secondary: secondary,
+				}
+				plan, err := planFrame(
 					textFile,
 					diagnostic.Range,
 					position,
-					style,
-					severityCode(diagnostic.Severity),
-					frameLabels{
-						primary: diagnostic.Label,
-						secondary: secondary,
-					},
+					primaryLabels,
 				)
 				if err != nil {
 					return nil, fmt.Errorf(
@@ -163,21 +155,54 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 						err,
 					)
 				}
-				for index, related := range diagnostic.Related {
-					if drawn[index] {
-						continue
-					}
-					output.WriteString(style.gutter("   |") + "\n")
+				groups := relatedFrameGroups(
+					textFile,
+					diagnostic.Related,
+					relatedPositions,
+					drawnSpans(textFile, plan, secondary),
+				)
+				gutterWidth = plan.width()
+				for _, group := range groups {
+					gutterWidth = max(gutterWidth, group.plan.width())
+				}
+				primaryLabels.width = gutterWidth
+				writeTextIssueSeparator(&output)
+				fmt.Fprintf(
+					&output,
+					"%s%s\n",
+					lintDiagnosticLabel(diagnostic, style),
+					style.bold(": " + safeHumanText(diagnostic.Message)),
+				)
+				if _, err := writeLabelledSourceFrame(
+					&output,
+					textFile,
+					diagnostic.Range,
+					position,
+					style,
+					severityCode(diagnostic.Severity),
+					primaryLabels,
+				);
+					err != nil {
+					return nil, fmt.Errorf(
+						"%s: render diagnostic frame: %w",
+						input.Result.Path,
+						err,
+					)
+				}
+				for _, group := range groups {
+					output.WriteString(textBar(style, gutterWidth) + "\n")
 					if _, err := writeLabelledSourceFrame(
 						&output,
 						textFile,
-						related.Range,
-						relatedPositions[index],
+						group.anchor.Range,
+						group.position,
 						style,
 						ansiBlue,
 						frameLabels{
-							primary: relatedLabel(related),
+							primary: relatedLabel(group.anchor),
+							secondary: group.members,
 							related: true,
+							width: gutterWidth,
 						},
 					);
 						err != nil {
@@ -192,7 +217,7 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 					diagnostic.Help != "" ||
 					len(diagnostic.Fixes) > 0 ||
 					len(diagnostic.WithheldFixes) > 0 {
-					output.WriteString(style.gutter("   |") + "\n")
+					output.WriteString(textBar(style, gutterWidth) + "\n")
 				}
 			} else {
 				fmt.Fprintf(
@@ -218,7 +243,7 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 				fmt.Fprintf(
 					&output,
 					"%s%s %s\n",
-					textLead(style, sourceFrames),
+					textLead(style, sourceFrames, gutterWidth),
 					style.bold("note:"),
 					safeHumanText(note),
 				)
@@ -227,7 +252,7 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 				fmt.Fprintf(
 					&output,
 					"%s%s %s\n",
-					textLead(style, sourceFrames),
+					textLead(style, sourceFrames, gutterWidth),
 					style.paint(ansiCyan, "help:"),
 					safeHumanText(diagnostic.Help),
 				)
@@ -251,7 +276,7 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 				fmt.Fprintf(
 					&output,
 					"%s%s\n",
-					textLead(style, sourceFrames),
+					textLead(style, sourceFrames, gutterWidth),
 					fixHeading(style, fix),
 				)
 				if sourceFrames {
@@ -269,7 +294,7 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 				fmt.Fprintf(
 					&output,
 					"%s%s %s\n",
-					textLead(style, sourceFrames),
+					textLead(style, sourceFrames, gutterWidth),
 					style.bold(
 						"fix[" + safeHumanText(fix.Name) + "] withheld:",
 					),
@@ -451,17 +476,23 @@ func shortLocation(style textStyle, path string, position source.Position) strin
 	)
 }
 
-// textNoteLead renders the "   = " lead of a framed note line.
-func textNoteLead(style textStyle) string {
-	return "   " + style.gutter("=") + " "
+// textNoteLead renders the "   = " lead of a framed note line, its = under
+// the bars of a gutter width wide.
+func textNoteLead(style textStyle, width int) string {
+	return strings.Repeat(" ", width + 2) + style.gutter("=") + " "
 }
 
 // textLead renders the lead of a note line in framed or short output.
-func textLead(style textStyle, sourceFrames bool) string {
+func textLead(style textStyle, sourceFrames bool, width int) string {
 	if sourceFrames {
-		return textNoteLead(style)
+		return textNoteLead(style, width)
 	}
 	return "  "
+}
+
+// textBar renders an empty gutter bar of a gutter width wide.
+func textBar(style textStyle, width int) string {
+	return style.gutter(fmt.Sprintf("%*s |", width + 1, ""))
 }
 
 func targetSuffix(values []string) string {
@@ -512,21 +543,33 @@ func writeSourceFrame(
 	return err
 }
 
-func writeLabelledSourceFrame(
-	output *strings.Builder,
+// framePlan is the lines a source frame shows: the span's first and last
+// line and every shown line, in order.
+type framePlan struct {
+	first int
+	last int
+	lines []int
+}
+
+// width is the gutter width the plan's largest line number needs.
+func (plan framePlan) width() int {
+	return len(strconv.Itoa(plan.lines[len(plan.lines) - 1] + 1))
+}
+
+// planFrame returns the lines a frame of sourceRange shows with the nearby
+// secondary spans of labels.
+func planFrame(
 	textFile textSource,
 	sourceRange source.Range,
 	position source.Position,
-	style textStyle,
-	markerCode string,
 	labels frameLabels,
-) ([]bool, error) {
+) (framePlan, error) {
 	if !physicalRangeValid(textFile.file, sourceRange) {
-		return nil, errors.New("invalid physical range")
+		return framePlan{}, errors.New("invalid physical range")
 	}
 	lineIndex := position.Line - 1
 	if lineIndex < 0 || lineIndex >= len(textFile.lineStarts) {
-		return nil, errors.New("invalid physical line")
+		return framePlan{}, errors.New("invalid physical line")
 	}
 	lastOffset := sourceRange.Start
 	if sourceRange.End > sourceRange.Start {
@@ -537,7 +580,7 @@ func writeLabelledSourceFrame(
 	}
 	lastPosition, valid := textFile.file.Position(lastOffset)
 	if !valid {
-		return nil, errors.New("invalid physical range end")
+		return framePlan{}, errors.New("invalid physical range end")
 	}
 	lastLineIndex := lastPosition.Line - 1
 	indices := boundedFrameLineIndices(lineIndex, lastLineIndex)
@@ -546,8 +589,27 @@ func writeLabelledSourceFrame(
 		nearbySpanLines(textFile, lineIndex, lastLineIndex, labels.secondary)...,
 	)
 	slices.Sort(indices)
-	indices = slices.Compact(indices)
-	lineWidth := len(strconv.Itoa(indices[len(indices) - 1] + 1))
+	return framePlan{first: lineIndex, last: lastLineIndex, lines: slices.Compact(indices)}, nil
+}
+
+// writeLabelledSourceFrame writes a frame of sourceRange with the labels and
+// nearby secondary spans of labels, its gutter at least labels.width wide.
+// It reports which secondary spans it drew.
+func writeLabelledSourceFrame(
+	output *strings.Builder,
+	textFile textSource,
+	sourceRange source.Range,
+	position source.Position,
+	style textStyle,
+	markerCode string,
+	labels frameLabels,
+) ([]bool, error) {
+	plan, err := planFrame(textFile, sourceRange, position, labels)
+	if err != nil {
+		return nil, err
+	}
+	lineIndex, lastLineIndex, indices := plan.first, plan.last, plan.lines
+	lineWidth := max(plan.width(), labels.width)
 	arrow := "-->"
 	if labels.related {
 		arrow = ":::"

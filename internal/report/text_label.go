@@ -1,9 +1,11 @@
 package report
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
 
@@ -18,6 +20,9 @@ type frameLabels struct {
 	secondary []frameSpan
 	// related draws the frame for a related span: a ::: arrow and - markers.
 	related bool
+	// width is the smallest gutter width, so every frame of one finding
+	// shares the widest line number's gutter.
+	width int
 }
 
 // frameSpanWindow is how many lines around the primary span a secondary span
@@ -235,4 +240,87 @@ func paintCells(style textStyle, cells []byte, codes []string) string {
 		start = next
 	}
 	return painted.String()
+}
+
+// drawnSpans reports which secondary spans a frame with plan draws: those on
+// one of its lines, within that line, on a line short enough for markers.
+func drawnSpans(textFile textSource, plan framePlan, spans []frameSpan) []bool {
+	drawn := make([]bool, len(spans))
+	for index, span := range spans {
+		line := textFile.lineIndex(span.sourceRange.Start)
+		lineStart, lineEnd := textFile.lineBounds(line)
+		_, shown := slices.BinarySearch(plan.lines, line)
+		drawn[index] = shown &&
+			span.sourceRange.End <= lineEnd &&
+			lineEnd - lineStart <= textFrameMaxSourceBytes
+	}
+	return drawn
+}
+
+// relatedFrame is one ::: frame: an anchor related span and the related
+// spans near it that the frame also draws.
+type relatedFrame struct {
+	anchor rules.Related
+	position source.Position
+	members []frameSpan
+	plan framePlan
+}
+
+// relatedFrameGroups groups the related spans the primary frame does not
+// draw into ::: frames in source order. Each frame starts at the first span
+// left and also draws the later spans nearbySpanLines finds near it.
+func relatedFrameGroups(
+	textFile textSource,
+	related []rules.Related,
+	positions []source.Position,
+	drawn []bool,
+) []relatedFrame {
+	order := make([]int, 0, len(related))
+	for index := range related {
+		if !drawn[index] {
+			order = append(order, index)
+		}
+	}
+	slices.SortStableFunc(
+		order,
+		func(left, right int) int {
+			return related[left].Range.Start - related[right].Range.Start
+		},
+	)
+	groups := make([]relatedFrame, 0, len(order))
+	for len(order) > 0 {
+		anchor := order[0]
+		rest := order[1:]
+		candidates := make([]frameSpan, len(rest))
+		for index, member := range rest {
+			candidates[index] = frameSpan{
+				sourceRange: related[member].Range,
+				label: relatedLabel(related[member]),
+			}
+		}
+		// The anchor's range is valid, so its plan cannot fail.
+		plan, _ := planFrame(
+			textFile,
+			related[anchor].Range,
+			positions[anchor],
+			frameLabels{secondary: candidates},
+		)
+		taken := drawnSpans(textFile, plan, candidates)
+		group := relatedFrame{
+			anchor: related[anchor],
+			position: positions[anchor],
+			plan: plan,
+		}
+		remaining := make([]int, 0, len(rest))
+		for index, member := range rest {
+			if taken[index] {
+				group.members = append(group.members, candidates[index])
+				continue
+			}
+			remaining = append(remaining, member)
+		}
+		groups = append(groups, group)
+		order = remaining
+	}
+	return groups
 }

@@ -232,7 +232,9 @@ span with why it matters; the label follows the span's carets. Every related
 location is drawn as code with `-` markers and its label, or its message when
 it has none: in the finding's frame when it is on one line within three
 lines of the finding, and otherwise, or when its line is longer than 160
-bytes, in a frame of its own introduced by `::: path:line:column`. Under each
+bytes, in a frame introduced by `::: path:line:column`. Such frames follow
+in source order, related spans within three lines of each other share one,
+and every frame of a finding uses the same gutter width. Under each
 finding it
 names every fix with its safety, the flag that applies it and any import it
 needs, then shows the lines the fix changes: removed lines marked `-`, added
