@@ -539,6 +539,11 @@ needs its own admission record before implementation.
 | B25 | `partially-tagged-struct` | restriction | [record](research/partially-tagged-struct-rule-admission-2026-12-07.md) |
 | B43 | `broad-interface-parameter` | restriction | [record](research/broad-interface-parameter-rule-admission-2026-12-07.md) |
 | B44 | `unnamed-same-type-results` | restriction | [record](research/unnamed-same-type-results-rule-admission-2026-12-07.md) |
+The candidates both surveys and the pedantic catalog audit left without a
+decision, or rejected for noise, zero hits or cost, are decided in the
+[survey candidate decisions](research/survey-candidate-decisions-2026-12-07.md):
+fourteen are admitted, mostly to restriction, and five are covered by
+existing rules or report correct code.
 
 ## Staticcheck Catch-Up Queue
 
