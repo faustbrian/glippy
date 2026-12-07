@@ -747,7 +747,13 @@ var definitions = []definition{
 		documentation: "After a call to a constructor listed in transactions, the zero-based result " +
 			"must have its rollback-method deferred immediately, either right after the call or after " +
 			"one err != nil (or nil != err) guard whose last statement is return, break, continue, or " +
-			"goto. Returning the transaction at once " +
+			"goto. A deferred function literal with no arguments counts when one of its " +
+			"top-level statements calls rollback-method on the transaction unconditionally " +
+			"before any return, goto, panic, or runtime.Goexit, as in " +
+			"defer func() { _ = tx.Rollback(ctx) }(), and the constructor's := declared the " +
+			"transaction variable and nothing in the function assigns it again, ranges into it, " +
+			"increments it, or takes its address. " +
+			"Returning the transaction at once " +
 			"transfers ownership to the caller.",
 		example: rules.Example{
 			Title: "Defer rollback before transactional work",
@@ -756,7 +762,14 @@ var definitions = []definition{
 		},
 		limitations: []string{
 			"The contract is structural: conditional defers, helper defers, work before the defer, " +
-				"and rollback inside a deferred function literal are reported.",
+				"and a deferred function literal that rolls back only on some paths, such as " +
+				"under if, switch, a loop, or after an early return, are reported.",
+			"In a deferred function literal, only these statement forms count: an expression " +
+				"statement, an assignment, and an if statement's init or condition. Within them the " +
+				"call counts as a call argument, the operand of a unary operator, either operand of " +
+				"a binary operator other than && and ||, or the left operand of && and ||, and never " +
+				"in a constant expression. A rollback in a switch or select init, a var declaration, " +
+				"a labelled statement, or any other form is reported.",
 			"It does not prove that the rollback runs or succeeds.",
 			"Only assignment statements directly inside a {} block are checked; calls in case bodies, " +
 				"init statements, var declarations, bare calls, field or index targets, function " +
