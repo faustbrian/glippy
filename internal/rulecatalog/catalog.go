@@ -38,6 +38,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewShutdownWithDoneContextRule(),
 		rules.NewCaseFoldedLiteralMismatchRule(),
 		rules.NewChannelUsedAfterCloseRule(),
+		rules.NewInclusiveLengthLoopRule(),
 		rules.NewCommentedOutCodeRule(),
 		rules.NewCompareForEqualRule(),
 		rules.NewConstantOrUnreadParameterRule(),

@@ -180,6 +180,7 @@ var ruleWhy = map[string]string{
 	"in-place-file-rewrite": "a crash or full disk after truncation leaves the file empty or half written",
 	"inconsistent-receiver-name": "varying receiver names on one type make methods harder to scan and usually survive a copy or rename",
 	"increment-decrement": "`x++` and `x--` are the idiomatic forms readers recognise at a glance",
+	"inclusive-length-loop": "the last iteration of a loop up to `i <= len(s)` indexes `s[len(s)]`, which is out of range and panics",
 	"index-at-length": "`x[len(x)]` is always out of range and panics, usually an off-by-one for the last element",
 	"index-for-contains": "comparing an `Index` result only tests for a match, which `Contains` states directly",
 	"ineffective-array-omitempty": "a non-empty array type is never empty, so `omitempty` never omits the field",
