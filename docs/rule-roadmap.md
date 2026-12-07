@@ -593,6 +593,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA4020 | `unreachable-type-case` | suspicious | admitted, see [record](research/unreachable-type-case-rule-admission-2026-12-05.md) |
 | SA2001 | `empty-critical-section` | suspicious | admitted, see [record](research/empty-critical-section-rule-admission-2026-12-05.md) |
 | SA5002 | `empty-spin-loop` | suspicious | admitted, see [record](research/empty-spin-loop-rule-admission-2026-12-05.md) |
+| SA5008 | `encoding-tag-option` | correctness | admitted, see [record](research/encoding-tag-option-rule-admission-2026-12-07.md) |
 | SA4029 | `ineffective-sort-conversion` | suspicious | admitted, see [record](research/ineffective-sort-conversion-rule-admission-2026-12-05.md) |
 | SA4016 | `ineffective-bitwise-operation` | suspicious | admitted, see [record](research/ineffective-bitwise-operation-rule-admission-2026-12-05.md) |
 | SA4025 | `literal-division-truncates-to-zero` | suspicious | admitted, see [record](research/literal-division-truncates-to-zero-rule-admission-2026-12-05.md) |
@@ -762,6 +763,33 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6710 | `errgroup-without-limit` (sync.WaitGroup.Go) | restriction | extended, see [record](research/errgroup-without-limit-rule-admission-2026-12-05.md#waitgroupgo-2026-12-06) |
 | DEVELOP-6710 | `fresh-error-comparison` | correctness | admitted, see [record](research/fresh-error-comparison-rule-admission-2026-12-06.md) |
 | DEVELOP-6710 | `month-as-minutes-layout` | suspicious | admitted, see [record](research/month-as-minutes-layout-rule-admission-2026-12-06.md) |
+| DEVELOP-6740 | `callee-drops-context` | restriction | admitted, see [record](research/callee-drops-context-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `temporary-variable-swap` | style | admitted, see [record](research/temporary-variable-swap-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `regexp-compile-constant` | style | admitted, see [record](research/regexp-compile-constant-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `wrapper-function` | style | admitted, see [record](research/wrapper-function-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `capitalized-local-name` | style | admitted, see [record](research/capitalized-local-name-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `comment-missing-space` | style | admitted, see [record](research/comment-missing-space-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `flag-dereferenced-at-definition` | suspicious | admitted, see [record](research/flag-dereferenced-at-definition-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `append-to-nonzero-length-make` | suspicious | admitted, see [record](research/append-to-nonzero-length-make-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `variadic-any-slice-not-spread` | suspicious | admitted, see [record](research/variadic-any-slice-not-spread-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `slog-mixed-arguments` | style | admitted, see [record](research/slog-mixed-arguments-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `index-at-length` | suspicious | admitted, see [record](research/index-at-length-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `duplicate-call-argument` | suspicious | admitted, see [record](research/duplicate-call-argument-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `suspicious-map-literal-key` | suspicious | admitted, see [record](research/suspicious-map-literal-key-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `invalid-flag-name` | suspicious | admitted, see [record](research/invalid-flag-name-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `verbose-assignment` (gocritic assignOp) | style | admitted, see [record](research/verbose-assignment-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `nested-else-if` (gocritic elseif) | style | admitted, see [record](research/nested-else-if-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `if-else-chain` (gocritic ifElseChain) | pedantic | admitted, see [record](research/if-else-chain-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `single-case-switch` (gocritic singleCaseSwitch) | style | admitted, see [record](research/single-case-switch-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `switch-true` (gocritic switchTrue) | style | admitted, see [record](research/switch-true-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `dereferenced-new` (gocritic newDeref) | style | admitted, see [record](research/dereferenced-new-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `redundant-dereference` (gocritic underef) | style | admitted, see [record](research/redundant-dereference-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `untagged-marshaled-field` | restriction | admitted, see [record](research/untagged-marshaled-field-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `foreign-package-variable-assignment` | suspicious | admitted, see [record](research/foreign-package-variable-assignment-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `reversed-search-arguments` | restriction | admitted, see [record](research/reversed-search-arguments-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `append-result-to-other-slice` | restriction | admitted, see [record](research/append-result-to-other-slice-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `single-argument-path-join` | suspicious | admitted, see [record](research/single-argument-path-join-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `malformed-generated-header` | suspicious | admitted, see [record](research/malformed-generated-header-rule-admission-2026-12-07.md) |
 | DEVELOP-6744 | `deep-equal-errors` | correctness | admitted, see [record](research/govet-extras-rule-admission-2026-12-07.md) |
 | DEVELOP-6744 | `reflect-value-compare` | correctness | admitted, see [record](research/govet-extras-rule-admission-2026-12-07.md) |
 

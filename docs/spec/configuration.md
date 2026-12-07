@@ -179,6 +179,14 @@ Integer options MAY declare inclusive minimum and maximum bounds. Bounds MUST
 apply only to integer options, the minimum MUST NOT exceed the maximum, and any
 default or configured value outside the declared range MUST fail before source
 discovery. The bounds MUST appear in human and machine rule documentation.
+A string-list option MAY declare choices, the only values its items may take.
+Choices MUST apply only to string-list options and MUST be non-empty and
+unique. A default or configured list naming a value outside the choices, or
+naming one value twice, MUST fail before source discovery. The choices MUST
+appear in human and machine rule documentation. A rule MAY also validate its
+whole resolved option set, defaults included, when it is enabled; a rejected
+combination MUST fail rule resolution, so `glippy config check` and `glippy
+lint` refuse it as invalid configuration before analysis starts.
 Options for disabled rules MAY remain in configuration so preset changes do not
 require destructive edits. Each run MUST bind one immutable option snapshot,
 including resolved defaults, to every callback for that rule across syntax,
