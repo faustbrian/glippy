@@ -526,14 +526,17 @@ func rawImportBinding(
 // the typed package. An unnamed import without a recorded name is taken to
 // bind the last element of its path, which is certain only for a standard
 // library package, whose name comes from the generated standard library
-// table.
+// table. exports holds, for each dot-imported path, the exported names of
+// the imported package.
 type importNames struct {
 	recorded map[string]string
+	exports map[string][]string
 }
 
-// newImportNames wraps the recorded package names, which may be nil.
-func newImportNames(recorded map[string]string) importNames {
-	return importNames{recorded: recorded}
+// newImportNames wraps the recorded package names and dot import exports,
+// either of which may be nil.
+func newImportNames(recorded map[string]string, exports map[string][]string) importNames {
+	return importNames{recorded: recorded, exports: exports}
 }
 
 // typed reports whether the names come from typed analysis, which also
@@ -812,7 +815,7 @@ func pruneNewlyUnusedImports(
 	if original == nil || edited == nil {
 		return nil, nil, fmt.Errorf("import coordination requires source versions")
 	}
-	originalUses, originalUnresolved, err := importUses(original, names)
+	originalUses, originalUnresolved, originalDots, err := importUses(original, names)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -820,6 +823,15 @@ func pruneNewlyUnusedImports(
 	edits := make([]unusedImportEdit, 0)
 	err = edited.ReadSyntaxView(
 		func(fileSet *token.FileSet, syntax *ast.File) error {
+			unusedDots, err := newlyUnusedDotImports(
+				syntax,
+				names,
+				originalDots,
+				dotImportUses(fileSet, syntax, names),
+			)
+			if err != nil {
+				return err
+			}
 			var candidates []importIdentity
 			uncertain := false
 			for _, specification := range syntax.Imports {
@@ -852,6 +864,10 @@ func pruneNewlyUnusedImports(
 				unused := make(map[int]importIdentity)
 				for index, raw := range imports.Specs {
 					specification, _ := raw.(*ast.ImportSpec)
+					if identity, found := unusedDots[specification]; found {
+						unused[index] = identity
+						continue
+					}
 					identity, eligible := importSpecIdentity(
 						specification,
 						names,
@@ -986,17 +1002,224 @@ func removableImportDeclarationRange(
 	return fullPhysicalLines(fileSet, input, start, end)
 }
 
-// importUses reports which imports the original file uses by name and,
-// without type information, the qualifiers that stay unresolved against
-// the assumed import names.
+// dotUses records, for one file, which dot-imported paths with known exports
+// an unqualified identifier resolves to, and how often each unqualified
+// identifier that resolves to nothing occurs.
+type dotUses struct {
+	used map[string]bool
+	unresolved map[string]int
+}
+
+// dotImportUses type-checks syntax alone against stand-in packages, in
+// which each dot-imported package with known exports holds them, and
+// records which dot imports the file's unqualified identifiers use. A
+// selector's name is never such a use, and an object of the checked
+// package itself is not one even when its path names a dot import.
+// Identifiers that define an object, or that resolve to nothing, are not
+// uses; the latter are counted by name.
+func dotImportUses(fileSet *token.FileSet, syntax *ast.File, names importNames) dotUses {
+	result := dotUses{used: make(map[string]bool), unresolved: make(map[string]int)}
+	exporters := make(map[string][]string)
+	dotted := false
+	for _, specification := range syntax.Imports {
+		if specification.Name == nil || specification.Name.Name != "." {
+			continue
+		}
+		dotted = true
+		path, _ := strconv.Unquote(specification.Path.Value)
+		for _, export := range names.exports[path] {
+			exporters[export] = append(exporters[export], path)
+		}
+	}
+	if !dotted {
+		return result
+	}
+	info := &types.Info{
+		Defs: make(map[*ast.Ident]types.Object),
+		Uses: make(map[*ast.Ident]types.Object),
+	}
+	configuration := types.Config{
+		Importer: standInImporter{names: names},
+		Error: func(error) {},
+		FakeImportC: true,
+	}
+	checked, _ := configuration.Check(syntax.Name.Name, fileSet, []*ast.File{syntax}, info)
+	selected := make(map[*ast.Ident]bool)
+	ast.Inspect(
+		syntax,
+		func(node ast.Node) bool {
+			if selector, ok := node.(*ast.SelectorExpr); ok {
+				selected[selector.Sel] = true
+			}
+			return true
+		},
+	)
+	ast.Inspect(
+		syntax,
+		func(node ast.Node) bool {
+			identifier, ok := node.(*ast.Ident)
+			if !ok || selected[identifier] {
+				return true
+			}
+			// An embedded field's name is in both Uses, as its type, and
+			// Defs, as the field, so Uses is read first.
+			if object, used := info.Uses[identifier]; used {
+				package_ := object.Pkg()
+				if package_ != nil &&
+					package_ != checked &&
+					object.Parent() == package_.Scope() {
+					result.used[package_.Path()] = true
+				}
+				return true
+			}
+			// Defs also holds the package clause name, the dot of a dot
+			// import and blank identifiers.
+			if _, defined := info.Defs[identifier]; defined {
+				return true
+			}
+			// The checker records no object for some resolved names, such
+			// as an array length that the untyped stand-in cannot make a
+			// constant, so an unrecorded name that a dot import exports
+			// counts as that import's use.
+			result.unresolved[identifier.Name]++
+			for _, path := range exporters[identifier.Name] {
+				result.used[path] = true
+			}
+			return true
+		},
+	)
+	return result
+}
+
+// newlyUnusedDotImports returns the dot imports of the edited file that the
+// fix left unused: the original file used the import and no unqualified
+// identifier in the edited file resolves to its exports. A path imported
+// twice is kept. With types, a dot import whose exports are unknown is kept
+// for typed validation. Without types no exports are known, so a fix that
+// removed an unresolved identifier, which may have been the dot import's
+// last use, is rejected.
+func newlyUnusedDotImports(
+	syntax *ast.File,
+	names importNames,
+	original dotUses,
+	edited dotUses,
+) (map[*ast.ImportSpec]importIdentity, error) {
+	dotted := make(map[string]int)
+	for _, specification := range syntax.Imports {
+		if specification.Name != nil && specification.Name.Name == "." {
+			path, _ := strconv.Unquote(specification.Path.Value)
+			dotted[path]++
+		}
+	}
+	result := make(map[*ast.ImportSpec]importIdentity)
+	for _, specification := range syntax.Imports {
+		if specification.Name == nil || specification.Name.Name != "." {
+			continue
+		}
+		path, _ := strconv.Unquote(specification.Path.Value)
+		if _, known := names.exports[path]; !known {
+			if names.typed() {
+				continue
+			}
+			if unresolvedRemoved(original, edited) {
+				return nil, unprovableDotImportError(path)
+			}
+			continue
+		}
+		if dotted[path] > 1 || !original.used[path] || edited.used[path] {
+			continue
+		}
+		result[specification] = importIdentity{name: ".", path: path}
+	}
+	return result, nil
+}
+
+// unresolvedRemoved reports whether the edited file has fewer occurrences
+// of some unqualified name that resolves to nothing than the original.
+func unresolvedRemoved(original, edited dotUses) bool {
+	for name, count := range original.unresolved {
+		if edited.unresolved[name] < count {
+			return true
+		}
+	}
+	return false
+}
+
+func unprovableDotImportError(path string) error {
+	return fmt.Errorf("cannot prove whether dot import %q is still used", path)
+}
+
+// unprovableDotImportFixes returns, without type information, the index of
+// each candidate whose fix alone removes an unqualified name the file does
+// not resolve on its own, which may have been a dot import's last use, with
+// the error that rejects it. With types, or without a dot import, it
+// returns none.
+func unprovableDotImportFixes(
+	file *source.File,
+	candidates []candidate,
+	names importNames,
+) (map[int]error, error) {
+	if names.typed() {
+		return nil, nil
+	}
+	var path string
+	var original dotUses
+	err := file.ReadSyntaxView(
+		func(fileSet *token.FileSet, syntax *ast.File) error {
+			for _, specification := range syntax.Imports {
+				if specification.Name != nil && specification.Name.Name == "." {
+					path, _ = strconv.Unquote(specification.Path.Value)
+					break
+				}
+			}
+			original = dotImportUses(fileSet, syntax, names)
+			return nil
+		},
+	)
+	if err != nil || path == "" {
+		return nil, err
+	}
+	result := make(map[int]error)
+	for index, prepared := range candidates {
+		alone, err := source.Load(
+			file.Path(),
+			applyCandidates(file.Bytes(), []candidate{prepared}),
+		)
+		if err != nil {
+			// The transaction's own parse check reports this fix.
+			continue
+		}
+		err = alone.ReadSyntaxView(
+			func(fileSet *token.FileSet, syntax *ast.File) error {
+				if unresolvedRemoved(
+					original,
+					dotImportUses(fileSet, syntax, names),
+				) {
+					result[index] = unprovableDotImportError(path)
+				}
+				return nil
+			},
+		)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// importUses reports which imports the original file uses by name, its dot
+// import uses and, without type information, the qualifiers that stay
+// unresolved against the assumed import names.
 func importUses(
 	file *source.File,
 	names importNames,
-) (map[importIdentity]bool, map[string]bool, error) {
+) (map[importIdentity]bool, map[string]bool, dotUses, error) {
 	result := make(map[importIdentity]bool)
 	var unresolved map[string]bool
+	var dots dotUses
 	err := file.ReadSyntaxView(
 		func(fileSet *token.FileSet, syntax *ast.File) error {
+			dots = dotImportUses(fileSet, syntax, names)
 			uses := selectorNames(syntax)
 			for _, specification := range syntax.Imports {
 				identity, eligible := importSpecIdentity(specification, names)
@@ -1018,9 +1241,9 @@ func importUses(
 		},
 	)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read original imports: %w", err)
+		return nil, nil, dotUses{}, fmt.Errorf("read original imports: %w", err)
 	}
-	return result, unresolved, nil
+	return result, unresolved, dots, nil
 }
 
 // selectorNames maps each name that qualifies a selector to those qualifying
@@ -1232,9 +1455,11 @@ func certainBinding(specification *ast.ImportSpec, names importNames) bool {
 	return certain
 }
 
-// standInImporter imports every path as an empty package with the name the
-// typed package recorded for it, or the path's last element when it recorded
-// none.
+// standInImporter imports every path as a package with the name the typed
+// package recorded for it, or the path's last element when it recorded none.
+// The package is empty unless the path is dot-imported and its exports are
+// known; then each exported name is an untyped stand-in object, so a use
+// of the dot import resolves to it.
 type standInImporter struct {
 	names importNames
 }
@@ -1242,6 +1467,11 @@ type standInImporter struct {
 func (importer standInImporter) Import(path string) (*types.Package, error) {
 	name, _ := importer.names.name(path)
 	package_ := types.NewPackage(path, name)
+	for _, export := range importer.names.exports[path] {
+		package_.Scope().Insert(
+			types.NewVar(token.NoPos, package_, export, types.Typ[types.Invalid]),
+		)
+	}
 	package_.MarkComplete()
 	return package_, nil
 }
