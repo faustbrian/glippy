@@ -689,6 +689,7 @@ func runLintCheck(
 	output, err := renderLintText(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
+		glippyreport.NewRuleNotes(registry),
 		"",
 		inputs,
 	)
@@ -1044,6 +1045,7 @@ func runLintPackageCheck(
 	output, err := renderPackageLintText(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
+		glippyreport.NewRuleNotes(registry),
 		"",
 		inputs,
 		result.LoadDiagnostics,
@@ -1980,6 +1982,7 @@ func runLintFix(
 			rejectedOutput, renderErr := renderLintFixText(
 				invocation.reporter,
 				false,
+				nil,
 				previewInputs,
 			)
 			if renderErr != nil {
@@ -2045,6 +2048,7 @@ func runLintFix(
 	output, err := renderLintFixText(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
+		glippyreport.NewRuleNotes(registry),
 		inputs,
 	)
 	if err != nil {

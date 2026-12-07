@@ -15,13 +15,11 @@ func RenderRuleText(registry *rules.Registry, ruleID string) ([]byte, bool) {
 	}
 
 	var output strings.Builder
-	fmt.Fprintf(
-		&output,
-		"%s\n%s\n\n%s\n\n",
-		metadata.ID,
-		metadata.Summary,
-		metadata.Documentation,
-	)
+	fmt.Fprintf(&output, "%s\n%s\n\n", metadata.ID, metadata.Summary)
+	if metadata.Why != "" {
+		fmt.Fprintf(&output, "why it matters: %s\n\n", metadata.Why)
+	}
+	fmt.Fprintf(&output, "%s\n\n", metadata.Documentation)
 	fmt.Fprintf(&output, "default severity: %s\n", metadata.DefaultSeverity)
 	fmt.Fprintf(&output, "presets: %s\n", joinPresets(metadata.Presets))
 	fmt.Fprintf(&output, "minimum Go: %s\n", metadata.MinimumGoVersion)

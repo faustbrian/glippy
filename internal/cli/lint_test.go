@@ -161,7 +161,8 @@ func inspect(pointer *int) {
 	)
 	want := path +
 		":4:7: warn[nilness]: nil dereference in load\n" +
-		"  help: run `glippy explain nilness` for the rule contract and limitations\n"
+		"  help: run `glippy explain nilness` for the rule contract and limitations\n" +
+		whyNote(t, "nilness")
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"Run(lint nilness) = exit %d, stdout %q, stderr %q",
@@ -245,7 +246,8 @@ func attach(ctx context.Context) context.Context {
 	)
 	want := path +
 		":4:32: warn[context-key]: context.WithValue key has built-in type string and may collide across packages\n" +
-		"  help: use a comparable package-specific defined key type\n"
+		"  help: use a comparable package-specific defined key type\n" +
+		whyLines(t, "context-key", false, 0)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"Run(lint context-key) = exit %d, stdout %q, stderr %q",
@@ -336,7 +338,8 @@ func match(err error) bool {
 	)
 	want := path +
 		":9:19: warn[errors-is-arguments]: errors.Is arguments appear to be reversed\n" +
-		"  help: pass the error value first and the package sentinel second\n"
+		"  help: pass the error value first and the package sentinel second\n" +
+		whyLines(t, "errors-is-arguments", false, 0)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"Run(lint errors-is-arguments) = exit %d, stdout %q, stderr %q",
@@ -433,7 +436,8 @@ func run() {
 	)
 	want := path +
 		":5:3: warn[defer-in-infinite-loop]: defer in this infinite loop cannot reach function exit and will never run\n" +
-		"  help: invoke the cleanup explicitly in each iteration or make a function exit reachable\n"
+		"  help: invoke the cleanup explicitly in each iteration or make a function exit reachable\n" +
+		whyLines(t, "defer-in-infinite-loop", false, 0)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"Run(lint defer-in-infinite-loop) = exit %d, stdout %q, stderr %q",
@@ -7946,8 +7950,9 @@ func replace(value, replacement int) int {
 	)
 	want := path +
 		":4:5: warn[self-assignment]: self-assignment of value\n" +
-		"  help: https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign\n" +
-		"  fix[suggestion]: remove-self-assignment (apply with --fix-suggestions)\n"
+		"  help: for further information visit https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign\n" +
+		"  fix[suggestion]: remove-self-assignment (apply with --fix-suggestions)\n" +
+		whyLines(t, "self-assignment", false, 0)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"Run(lint self-assignment) = exit %d, stdout %q, stderr %q",

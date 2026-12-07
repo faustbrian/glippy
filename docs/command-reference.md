@@ -243,7 +243,10 @@ run of nearby changed lines is a separate hunk, separated by `...`, and a fix
 shows at most six lines. The snippet shows the fix's raw edits before
 formatting; `--fix` then formats the file, adds the imports the fix needs and
 removes imports it leaves unused, so the written file can differ in layout
-and imports. A withheld fix states why it is withheld. `short` retains one
+and imports. A withheld fix states why it is withheld. The first finding of each rule in a
+run also says why the rule's findings matter, as a `note`, and points at
+`glippy explain <rule>` for details; a help that is only a link reads "for
+further information visit <link>". `short` retains one
 source-free location line plus notes, help, and fix names with the flag that
 applies each, for log-oriented human use. In `check` output the flag is named
 with the command that applies it, as `glippy lint --fix`. JSON uses Glippy's schema-version-1 envelope; GitHub emits

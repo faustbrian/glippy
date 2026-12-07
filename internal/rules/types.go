@@ -186,6 +186,12 @@ type TargetMatrixMerge struct {
 type Metadata struct {
 	ID string
 	Summary string
+	// Why says in one sentence why a finding of the rule matters, as in
+	// "append may return a new slice, so the discarded result loses the
+	// appended values". It starts in lower case unless it starts with code
+	// or an acronym and has no closing period. The text reporter prints it
+	// once per rule per run.
+	Why string
 	Documentation string
 	DefaultSeverity Severity
 	Presets []Preset

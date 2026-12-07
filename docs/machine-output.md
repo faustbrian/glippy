@@ -102,6 +102,7 @@ project or configuration discovery:
   "rule": {
     "id": "duplicate-condition",
     "summary": "...",
+    "why": "...",
     "documentation": "...",
     "default_severity": "warn",
     "presets": ["correctness"],
@@ -133,7 +134,9 @@ a finding of an analysis target matrix only when every target that compiled
 its file reported it, and a finding under one of its `package_message_keys`
 only when every target that compiled its package reported it. `maximum_go_version`
 appears only for a rule limited to modules whose go version is before it,
-such as `"1.27"`, and is absent otherwise. Deprecation appears only when
+such as `"1.27"`, and is absent otherwise. `why`, one sentence saying why a
+finding of the rule matters, is absent for a rule without one. Deprecation
+appears only when
 present;
 all collection fields are arrays rather than `null`.
 
