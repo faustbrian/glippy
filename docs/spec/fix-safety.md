@@ -73,8 +73,9 @@ For one source version, the coordinator MUST:
    declaration can be deleted without changing another import, unless another
    accepted fix requires that exact binding;
 9. format through the selected fix formatter: the canonical formatter by
-   default, or gofmt with goimports import ordering when
-   `lint.fix-formatter = "gofmt"` or `--fix-formatter=gofmt` selects it;
+   default, or `go/format` when `lint.fix-formatter = "gofmt"` or
+   `--fix-formatter=gofmt` selects it, rejecting gofmt output that changes
+   any comment's text or order or the code a suppression owns;
 10. reparse and run normalized syntax, comment, directive, and fix-specific
    validation;
 11. recheck the on-disk source identity and digest;
@@ -133,10 +134,11 @@ and a newly introduced selector that resolves to a local source binding. It
 MUST reuse an existing exact binding. It MAY append to one safely represented
 grouped declaration; otherwise it MUST add independent declarations without
 sorting, merging, renaming, or otherwise organizing existing imports. The
-`gofmt` fix formatter is the exception: it adds required imports the way
-goimports does, which may group a lone import declaration, and then sorts
-each import group and separates standard-library imports the way
-`goimports` does. It never adds or removes an import itself.
+`gofmt` fix formatter is the exception: it adds a required import the way
+goimports adds a missing one, which may merge or group import declarations,
+and gofmt then sorts the specifications within each import block. The
+formatter itself adds or removes no import; the coordinator still adds
+required imports and prunes newly unused ones as above.
 
 Import coordination MUST NOT remove blank imports, dot imports, cgo imports,
 pre-existing unused imports, two imports that bind the same name, or one

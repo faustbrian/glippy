@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
+	"fmt"
 	"go/token"
 	"slices"
 	"sort"
@@ -576,10 +577,68 @@ func validateDirectiveSyntax(
 	return parsed, nil
 }
 
+// ValidateOwnedText verifies that every structurally valid suppression owns
+// the same normalized token text after a source transformation. Unlike
+// ValidateStable it notices a reordering that keeps token positions but puts
+// different code under a directive, such as gofmt sorting import
+// specifications.
+func ValidateOwnedText(before, after physicalSource) error {
+	if before == nil || after == nil {
+		return errors.New("suppression ownership requires two source units")
+	}
+	if !slices.Equal(ownedTokenTexts(before), ownedTokenTexts(after)) {
+		return errors.New("suppression owned text changed")
+	}
+	return nil
+}
+
+type ownedTarget struct {
+	directive int
+	target source.Range
+}
+
 func suppressionOwnership(unit physicalSource) []ownershipFingerprint {
+	tokenStarts := normalizedTokenStarts(unit.Tokens())
+	targets := suppressionTargets(unit)
+	result := make([]ownershipFingerprint, len(targets))
+	for index, owned := range targets {
+		result[index] = ownershipFingerprintForRange(
+			owned.directive,
+			tokenStarts,
+			owned.target,
+		)
+	}
+	return result
+}
+
+// ownedTokenTexts returns, for each suppression in directive order, the text
+// of the normalized tokens its target holds.
+func ownedTokenTexts(unit physicalSource) []string {
+	tokens := unit.Tokens()
+	targets := suppressionTargets(unit)
+	result := make([]string, len(targets))
+	for index, owned := range targets {
+		var text strings.Builder
+		fmt.Fprintf(&text, "%d", owned.directive)
+		for _, item := range tokens {
+			switch item.Kind {
+			case token.COMMENT, token.SEMICOLON, token.COMMA:
+				continue
+			}
+			if item.Range.Start >= owned.target.Start &&
+				item.Range.Start < owned.target.End {
+				text.WriteByte(0)
+				text.WriteString(item.Raw)
+			}
+		}
+		result[index] = text.String()
+	}
+	return result
+}
+
+func suppressionTargets(unit physicalSource) []ownedTarget {
 	input := unit.Bytes()
 	tokens := unit.Tokens()
-	tokenStarts := normalizedTokenStarts(tokens)
 	packageOffset := len(input)
 	for _, item := range tokens {
 		if item.Kind == token.PACKAGE {
@@ -588,7 +647,7 @@ func suppressionOwnership(unit physicalSource) []ownershipFingerprint {
 		}
 	}
 
-	result := make([]ownershipFingerprint, 0)
+	result := make([]ownedTarget, 0)
 	openRanges := make(
 		map[string]struct {
 			directive int
@@ -614,14 +673,13 @@ func suppressionOwnership(unit physicalSource) []ownershipFingerprint {
 			}
 			result = append(
 				result,
-				ownershipFingerprintForRange(
-					opened.directive,
-					tokenStarts,
-					source.Range{
+				ownedTarget{
+					directive: opened.directive,
+					target: source.Range{
 						Start: opened.parsed.range_.End,
 						End: parsed.range_.Start,
 					},
-				),
+				},
 			)
 			delete(openRanges, parsed.ruleID)
 			continue
@@ -651,11 +709,11 @@ func suppressionOwnership(unit physicalSource) []ownershipFingerprint {
 		default:
 			continue
 		}
-		result = append(result, ownershipFingerprintForRange(current, tokenStarts, target))
+		result = append(result, ownedTarget{directive: current, target: target})
 	}
 	slices.SortFunc(
 		result,
-		func(left, right ownershipFingerprint) int {
+		func(left, right ownedTarget) int {
 			return cmp.Compare(left.directive, right.directive)
 		},
 	)

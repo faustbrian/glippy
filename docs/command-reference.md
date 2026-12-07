@@ -221,12 +221,16 @@ run:
 | Value | Normalization after fixes |
 | --- | --- |
 | `glippy` (default) | `glippy fmt` over the whole file |
-| `gofmt` | `go/format`, with imports ordered the way `goimports` does |
+| `gofmt` | `go/format` over the whole file |
 
 Use `gofmt` in a codebase that keeps gofmt or goimports formatting. A file
 that already matches gofmt then changes only on the fixed lines, plus any
-normalization gofmt itself applies to them. Imports a fix needs are added
-where goimports adds a missing import; no other import is added or removed.
+normalization gofmt itself applies to them; a file that does not is gofmt'd
+as a whole. The formatter adds or removes no import. An import a fix needs
+is added where goimports adds a missing one, which may merge import
+declarations the way goimports does, and an import the fix leaves unused is
+removed as in every mode. Glippy refuses the fix when gofmt would change a
+comment's text or order or the code a suppression owns.
 `--diff` previews use the same formatter, so a preview shows exactly what a
 write produces. Editor code actions from `glippy lsp` follow
 `lint.fix-formatter`.

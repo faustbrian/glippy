@@ -2,6 +2,7 @@ package fix_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	fixengine "github.com/faustbrian/glippy/internal/fix"
@@ -139,7 +140,7 @@ func TestCoordinateGofmtFormatterNormalizesOnlyWhatGofmtNormalizes(t *testing.T)
 	}
 }
 
-func TestCoordinateGofmtFormatterSortsAndGroupsImportsLikeGoimports(t *testing.T) {
+func TestCoordinateGofmtFormatterPlacesARequiredImportLikeGoimports(t *testing.T) {
 	t.Parallel()
 
 	input := `package sample
@@ -393,5 +394,184 @@ func TestCoordinateRejectsAnUnknownFormatter(t *testing.T) {
 		result.Rejected[0].Message !=
 			"fixed source did not format: unknown fix formatter Formatter(99)" {
 		t.Fatalf("Coordinate() result = %#v", result)
+	}
+}
+
+func coordinateGofmtRename(t *testing.T, input string) fixengine.Result {
+	t.Helper()
+	file := loadSource(t, input)
+	options := fixOptions()
+	options.Formatter = fixengine.FormatterGofmt
+	result, err := fixengine.Coordinate(
+		file,
+		[]fixengine.Selection{
+			selection(
+				file,
+				"rename",
+				"rename",
+				rules.FixSafe,
+				edit(input, "first", "primary"),
+			),
+		},
+		options,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func TestCoordinateGofmtFormatterLeavesUntouchedImportsByteIdentical(t *testing.T) {
+	t.Parallel()
+
+	for name, imports := range
+		map[string]string{
+			"separate declarations": "import \"strings\"\n\nimport \"fmt\"\n",
+			"third party before standard library": "import (\n\t\"example.com/other\"\n\t\"fmt\"\n\t\"strings\"\n)\n",
+		} {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				input := "package sample\n\n" +
+					imports +
+					"\nfunc run() { first() }\n"
+				result := coordinateGofmtRename(t, input)
+				want := "package sample\n\n" +
+					imports +
+					"\nfunc run() { primary() }\n"
+				if len(result.Applied) != 1 || string(result.Bytes) != want {
+					t.Fatalf(
+						"Coordinate() = %#v, bytes %q, want %q",
+						result,
+						result.Bytes,
+						want,
+					)
+				}
+			},
+		)
+	}
+}
+
+func TestCoordinateGofmtFormatterRejectsAFixWhenGofmtMovesASuppression(t *testing.T) {
+	t.Parallel()
+
+	// gofmt sorts "strings" above "zz", so the directive would own a
+	// different import.
+	input := "package sample\n\n" +
+		"import (\n" +
+		"\t//glippy:ignore deprecated-import -- keep until the migration\n" +
+		"\t\"zz\"\n" +
+		"\t\"strings\"\n" +
+		")\n\n" +
+		"func run() { first() }\n"
+	result := coordinateGofmtRename(t, input)
+	if string(result.Bytes) != input ||
+		len(result.Applied) != 0 ||
+		len(result.Rejected) != 1 ||
+		!strings.Contains(result.Rejected[0].Message, "suppression owned text changed") {
+		t.Fatalf("Coordinate() = %#v, bytes %q", result, result.Bytes)
+	}
+}
+
+func TestCoordinateGofmtFormatterKeepsASortedSuppressionInPlace(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\n" +
+		"import (\n" +
+		"\t\"example.com/legacy\"\n" +
+		"\t//glippy:ignore deprecated-import -- keep until the migration\n" +
+		"\t\"io/ioutil\"\n" +
+		")\n\n" +
+		"func run() { first(); legacy.Use(); _ = ioutil.Discard }\n"
+	result := coordinateGofmtRename(t, input)
+	want := strings.Replace(input, "first()", "primary()", 1)
+	if len(result.Applied) != 1 || string(result.Bytes) != want {
+		t.Fatalf("Coordinate() = %#v, bytes %q", result, result.Bytes)
+	}
+}
+
+func TestCoordinateGofmtFormatterKeepsAByteOrderMark(t *testing.T) {
+	t.Parallel()
+
+	input := "\xef\xbb\xbfpackage sample\n\nfunc run() { first() }\n"
+	result := coordinateGofmtRename(t, input)
+	want := "\xef\xbb\xbfpackage sample\n\nfunc run() { primary() }\n"
+	if len(result.Applied) != 1 || string(result.Bytes) != want {
+		t.Fatalf("Coordinate() = %#v, bytes %q", result, result.Bytes)
+	}
+}
+
+func TestCoordinateGofmtFormatterRejectsAFixWhenGofmtReordersComments(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\n" +
+		"import (\n" +
+		"\t\"zz\"      // second\n" +
+		"\t\"strings\" // first\n" +
+		")\n\n" +
+		"func run() { first() }\n"
+	result := coordinateGofmtRename(t, input)
+	if string(result.Bytes) != input ||
+		len(result.Applied) != 0 ||
+		len(result.Rejected) != 1 ||
+		!strings.Contains(
+			result.Rejected[0].Message,
+			"gofmt changed comment text or order",
+		) {
+		t.Fatalf("Coordinate() = %#v, bytes %q", result, result.Bytes)
+	}
+}
+
+func coordinateGofmtImport(t *testing.T, input string) fixengine.Result {
+	t.Helper()
+	file := loadSource(t, input)
+	selected := selection(
+		file,
+		"use-net-constant",
+		"replace-zero",
+		rules.FixSafe,
+		edit(input, "_ = 0", "_ = net.IPv4len"),
+	)
+	selected.Diagnostic.Fixes[0].RequiredImports = []rules.ImportRequirement{
+		{Path: "net", Name: "net"},
+	}
+	options := fixOptions()
+	options.Formatter = fixengine.FormatterGofmt
+	result, err := fixengine.Coordinate(file, []fixengine.Selection{selected}, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func TestCoordinateGofmtFormatterRejectsAnImportPlacementThatMovesASuppression(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\n" +
+		"import (\n" +
+		"\t//glippy:ignore deprecated-import -- keep until the migration\n" +
+		"\t\"zz\"\n" +
+		"\t\"strings\"\n" +
+		")\n\n" +
+		"func run() { _ = 0 }\n"
+	result := coordinateGofmtImport(t, input)
+	if string(result.Bytes) != input ||
+		len(result.Applied) != 0 ||
+		len(result.Rejected) != 1 ||
+		!strings.Contains(result.Rejected[0].Message, "suppression owned text changed") {
+		t.Fatalf("Coordinate() = %#v, bytes %q", result, result.Bytes)
+	}
+}
+
+func TestCoordinateGofmtFormatterKeepsAByteOrderMarkWhenAddingAnImport(t *testing.T) {
+	t.Parallel()
+
+	input := "\xef\xbb\xbfpackage sample\n\nfunc run() { _ = 0 }\n"
+	result := coordinateGofmtImport(t, input)
+	want := "\xef\xbb\xbfpackage sample\n\nimport \"net\"\n\nfunc run() { _ = net.IPv4len }\n"
+	if len(result.Applied) != 1 || string(result.Bytes) != want {
+		t.Fatalf("Coordinate() = %#v, bytes %q", result, result.Bytes)
 	}
 }

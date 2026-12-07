@@ -165,9 +165,11 @@ configuration or cache identity. It maps go-analysis advisory status onto
 It selects how `lint --fix` and editor code actions normalize a file after
 applying fixes. `glippy` formats the complete file with `glippy fmt`, so a
 fixed file also receives glippy's formatting outside the fixed lines. `gofmt`
-formats the file with `go/format` and orders imports the way `goimports`
-does, without adding or removing any, so a file that already matches gofmt
-changes only on the fixed lines and where gofmt itself normalizes them.
+formats the file with `go/format`, so a file that already matches gofmt
+changes only on the fixed lines and where gofmt itself normalizes them, and
+a file that does not is gofmt'd as a whole. The formatter adds or removes no
+import; an import a fix requires is added the way goimports adds a missing
+one, which may merge import declarations.
 `--fix-formatter=glippy|gofmt` on `lint` overrides the key for one run, and
 `--diff` previews use the same formatter as writes. Fix validation runs on
 the result either way. Because the field shapes only fixed output, it MUST NOT

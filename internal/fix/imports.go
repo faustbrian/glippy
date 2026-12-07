@@ -280,7 +280,15 @@ func addRequiredImports(
 	}
 	sortImportChanges(changes)
 	if formatter == FormatterGofmt {
-		return placed.Bytes(), changes, nil
+		withImports := restoreByteOrderMark(input, placed.Bytes())
+		placedFile, err := source.Load(edited.Path(), withImports)
+		if err != nil {
+			return nil, nil, fmt.Errorf("parse placed imports: %w", err)
+		}
+		if err := validateGofmtComments(edited, placedFile); err != nil {
+			return nil, nil, err
+		}
+		return withImports, changes, nil
 	}
 
 	var addition strings.Builder
