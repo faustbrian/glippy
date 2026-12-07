@@ -38,12 +38,14 @@ the documented compatibility policy.
 - [bufio-reader-in-loop](#bufio-reader-in-loop)
 - [busy-select-loop](#busy-select-loop)
 - [byte-rune-index-mix](#byte-rune-index-mix)
+- [capitalized-local-name](#capitalized-local-name)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
 - [changed-wire-tag](#changed-wire-tag)
 - [changed-wire-type](#changed-wire-type)
 - [channel-used-after-close](#channel-used-after-close)
 - [check-then-insert-race](#check-then-insert-race)
 - [client-ip-header](#client-ip-header)
+- [comment-missing-space](#comment-missing-space)
 - [commented-out-code](#commented-out-code)
 - [compare-for-equal](#compare-for-equal)
 - [constant-negative-zero](#constant-negative-zero)
@@ -135,6 +137,7 @@ the documented compatibility policy.
 - [finalizer-captures-object](#finalizer-captures-object)
 - [fixed-aead-nonce](#fixed-aead-nonce)
 - [fixed-aead-nonce-local](#fixed-aead-nonce-local)
+- [flag-dereferenced-at-definition](#flag-dereferenced-at-definition)
 - [for-true-loop](#for-true-loop)
 - [foreign-package-variable-assignment](#foreign-package-variable-assignment)
 - [forwarded-for-trusted](#forwarded-for-trusted)
@@ -330,6 +333,7 @@ the documented compatibility policy.
 - [redundant-slice-length](#redundant-slice-length)
 - [redundant-type-assertion](#redundant-type-assertion)
 - [redundant-type-declaration](#redundant-type-declaration)
+- [regexp-compile-constant](#regexp-compile-constant)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [relative-path-in-service](#relative-path-in-service)
 - [request-context-in-goroutine](#request-context-in-goroutine)
@@ -391,6 +395,7 @@ the documented compatibility policy.
 - [switch-true](#switch-true)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
 - [tautological-comparison](#tautological-comparison)
+- [temporary-variable-swap](#temporary-variable-swap)
 - [test-context-not-t-context](#test-context-not-t-context)
 - [test-failure-omits-value](#test-failure-omits-value)
 - [test-pairing](#test-pairing)
@@ -463,6 +468,7 @@ the documented compatibility policy.
 - [wire-contract-out-of-date](#wire-contract-out-of-date)
 - [world-writable-chmod](#world-writable-chmod)
 - [wrapped-unsigned-modulo-index](#wrapped-unsigned-modulo-index)
+- [wrapper-function](#wrapper-function)
 - [write-only-state](#write-only-state)
 - [writer-modifies-buffer](#writer-modifies-buffer)
 - [writer-not-finalized](#writer-not-finalized)
@@ -2237,6 +2243,62 @@ first, _, _ := strings.Cut(name, " ")
 initial := []rune(first)
 ```
 
+## capitalized-local-name
+
+detects parameters and local names that start with an upper-case letter
+
+In Go a leading capital letter means exported. A parameter, result or receiver named like an
+exported identifier, such as func f(IN int) (ERR error), reads as if it were visible outside the
+package although it never can be, and it stands out from the lower-case names around it. The rule
+reports function parameters, results and receivers whose name starts with an upper-case letter. With
+params-only set to false it also reports local variables and constants declared in the function
+body. This is gocritic's captLocal, whose paramsOnly option also defaults to true.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `params-only` (`boolean`; optional, default `true`): report only parameters, results and
+  receivers, not local variables and constants
+
+### Known limitations
+
+- Only the parameters of function and method declarations are checked, as in gocritic, not those of
+  function literals. With params-only set to false, names declared anywhere in the body are
+  reported, including inside function literals, which gocritic skips when the literal is on the
+  right of an assignment.
+- Local type declarations are not reported.
+- No fix is offered, because renaming touches every use of the name.
+- identifier-naming may also report the same name when it is in ALL_CAPS with underscores.
+
+### Example: Name parameters in lower case
+
+**Incorrect**
+
+```go
+func copyTo(IN io.Reader, OUT io.Writer) error
+```
+
+**Correct**
+
+```go
+func copyTo(in io.Reader, out io.Writer) error
+```
+
 ## case-folded-literal-mismatch
 
 detects constant strings compared with a case-folded value they can never equal
@@ -2647,6 +2709,64 @@ ip := r.Header.Get("X-Real-IP")
 
 ```go
 ip := clientaddr.FromRequest(r) // trusts only the configured proxy
+```
+
+## comment-missing-space
+
+detects line comments without a space after //
+
+Go comments are written with a space between // and the text, as in // Reset clears the buffer. A
+comment that starts right after the slashes, such as //this is a comment, reads like a directive,
+because the toolchain and other tools reserve the //word: form, and godoc renders it unlike the
+comments around it. The rule reports the first such comment in each comment group and offers a fix
+that inserts the space in every such comment of the group. Directives are left alone: every comment
+Glippy classifies as a directive, such as //go:, //line, //nolint and build constraints, plus
+//export, //extern, //sys and //sysnb, any //word: form, region markers, divider lines of /, +, #, -
+or !, and block comments. This is gocritic's commentFormatting.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `insert-comment-space` (`safe`): insert a space after // in each such comment of the group
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- As in gocritic, a group is reported once, at its first comment without a space, and a group that
+  starts with a block comment is skipped.
+- Any comment of the form //word: text is treated as a directive and left alone, so prose such as
+  //note: check this is not reported.
+- The fix covers every comment of the group that lacks the space; gocritic's fix covers only the
+  reported comment.
+
+### Example: Put a space after the slashes
+
+**Incorrect**
+
+```go
+//Reset clears the buffer.
+func (b *Buffer) Reset()
+```
+
+**Correct**
+
+```go
+// Reset clears the buffer.
+func (b *Buffer) Reset()
 ```
 
 ## commented-out-code
@@ -8219,6 +8339,63 @@ if _, err := rand.Read(nonce); err != nil {
 	return nil, err
 }
 sealed := aead.Seal(nil, nonce, plaintext, nil)
+```
+
+## flag-dereferenced-at-definition
+
+detects flag values dereferenced where the flag is defined
+
+flag.Bool, flag.String and the other value constructors define a flag and return a pointer that
+flag.Parse fills in later. Dereferencing that pointer in the defining expression, as in name :=
+*flag.String("name", "x", ""), reads the value before any command line is parsed, so the program
+always sees the default and the flag the user passes has no effect. Keep the pointer and dereference
+it after Parse, or bind the flag to a variable with the Var form such as flag.StringVar. This is
+gocritic's flagDeref.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `star-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the eight constructors gocritic checks are reported, called as package functions of flag or
+  as methods of *flag.FlagSet; flag.Func, flag.TextVar and the Var forms return no pointer.
+- A pointer stored first and dereferenced before Parse in a later statement is not reported.
+- No fix is offered, because moving the dereference after Parse changes where the value is read.
+
+### Example: Read the flag after parsing
+
+**Incorrect**
+
+```go
+verbose := *flag.Bool("v", false, "verbose output")
+flag.Parse()
+```
+
+**Correct**
+
+```go
+verbose := flag.Bool("v", false, "verbose output")
+flag.Parse()
+if *verbose {
+	enableTracing()
+}
 ```
 
 ## for-true-loop
@@ -20465,6 +20642,60 @@ var retries int = configuredRetries()
 var retries = configuredRetries()
 ```
 
+## regexp-compile-constant
+
+detects regexp.Compile of a constant pattern
+
+regexp.Compile and regexp.CompilePOSIX return an error for a pattern that does not parse. When the
+pattern is a constant, that error can only come from a bug in the source, and it either fails every
+run or never. regexp.MustCompile and regexp.MustCompilePOSIX state that, usually in a package-level
+variable that compiles once at start-up, and drop the error handling that can never run. This is
+gocritic's regexpMust.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the package functions regexp.Compile and regexp.CompilePOSIX are reported, with any constant
+  string pattern, including a named constant or a concatenation of constants.
+- No fix is offered, because MustCompile panics where Compile returned an error, so the caller's
+  error handling has to be removed by hand.
+
+### Example: Compile a constant pattern with MustCompile
+
+**Incorrect**
+
+```go
+re, err := regexp.Compile(`^[0-9]+$`)
+if err != nil {
+	return err
+}
+```
+
+**Correct**
+
+```go
+var digits = regexp.MustCompile(`^[0-9]+$`)
+```
+
 ## regexp-compile-in-loop
 
 detects repeated compilation of constant regular expressions in loops
@@ -24521,6 +24752,64 @@ if len(items) < 0 { return errEmpty }
 
 ```go
 if len(items) == 0 { return errEmpty }
+```
+
+## temporary-variable-swap
+
+detects swaps written with a temporary variable
+
+Go assigns all operands of a tuple assignment at once, so x, y = y, x swaps two values. The
+three-statement form tmp := y; y = x; x = tmp says the same thing with an extra name the reader has
+to track. The rule reports that sequence and, when the temporary is not used anywhere else, offers a
+fix that rewrites it as a tuple assignment. This is gocritic's valSwap.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-tuple-assignment` (`safe`): replace the three statements with a tuple assignment
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only three adjacent statements of exactly the form tmp := y; y = x; x = tmp are reported, where x
+  and y are identifiers, field selectors, dereferences, or index expressions whose operands are
+  identifiers or constants; operands containing calls or other expressions that could have side
+  effects are not reported, which is narrower than gocritic.
+- A swap whose second location is reached through the first, as in tmp := n; n = n.next; n.next =
+  tmp or tmp := i; i = a[i]; a[i] = tmp, is not reported: the sequential form writes the second
+  location through the new value of the first, which a tuple assignment does not.
+- The fix is offered only when neither operand is reached through a pointer, because pointer
+  aliasing can make one write move the other location; it is also offered only when the temporary is
+  not used outside the three statements and no comment sits inside them.
+
+### Example: Swap with a tuple assignment
+
+**Incorrect**
+
+```go
+tmp := p.first
+p.first = p.second
+p.second = tmp
+```
+
+**Correct**
+
+```go
+p.first, p.second = p.second, p.first
 ```
 
 ## test-context-not-t-context
@@ -29077,6 +29366,70 @@ shard := shards[int(hasher.Sum64())%len(shards)]
 
 ```go
 shard := shards[hasher.Sum64()%uint64(len(shards))]
+```
+
+## wrapper-function
+
+detects standard library calls that a dedicated wrapper already expresses
+
+Several standard library functions exist only to name a common argument: WaitGroup.Done is Add(-1),
+Buffer.Reset is Truncate(0), strings.Split is SplitN with -1, strings.ReplaceAll is Replace with -1,
+strings.ToTitle is Map(unicode.ToTitle, s), the bytes equivalents of those and of ToUpper and
+ToLower, http.NotFoundHandler is HandlerFunc(http.NotFound), and draw.Draw is DrawMask with a nil
+mask. Calling the wrapper says what the code means without a magic argument. The rule reports the
+long form and offers a fix that calls the wrapper. This is gocritic's wrapperFunc.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-wrapper-function` (`safe`): call the dedicated wrapper function
+- `use-not-found-handler` (`suggestion`): call http.NotFoundHandler, which returns an http.Handler
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- gocritic's Index comparisons that test for a match are left to index-for-contains, and its
+  strings.Cut suggestions to the modernize rule's stringscut analyzer, which reports only the forms
+  whose rewrite keeps the behavior.
+- The count argument must be the constant -1, as in gocritic, although any negative count means all.
+- bytes.SplitN with -1 is reported for any arguments; gocritic's pattern only matches the literal
+  bytes.SplitN(b, []byte("."), -1).
+- WaitGroup.Add(-1) and Buffer.Truncate(0) are reported when the receiver expression is a
+  sync.WaitGroup or bytes.Buffer or a pointer to one; gocritic matches only the value type. A call
+  promoted from an embedded field is not reported, because the outer type may define its own Done or
+  Reset.
+- The http.NotFoundHandler fix, use-not-found-handler, is a suggestion, because it returns an
+  http.Handler rather than an http.HandlerFunc and can change the type of the expression.
+- No fix is offered when the edited range contains a comment.
+
+### Example: Call the wrapper
+
+**Incorrect**
+
+```go
+parts := strings.SplitN(line, ",", -1)
+wg.Add(-1)
+```
+
+**Correct**
+
+```go
+parts := strings.Split(line, ",")
+wg.Done()
 ```
 
 ## write-only-state

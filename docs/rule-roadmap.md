@@ -763,6 +763,12 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6710 | `errgroup-without-limit` (sync.WaitGroup.Go) | restriction | extended, see [record](research/errgroup-without-limit-rule-admission-2026-12-05.md#waitgroupgo-2026-12-06) |
 | DEVELOP-6710 | `fresh-error-comparison` | correctness | admitted, see [record](research/fresh-error-comparison-rule-admission-2026-12-06.md) |
 | DEVELOP-6710 | `month-as-minutes-layout` | suspicious | admitted, see [record](research/month-as-minutes-layout-rule-admission-2026-12-06.md) |
+| DEVELOP-6746 | `temporary-variable-swap` | style | admitted, see [record](research/temporary-variable-swap-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `regexp-compile-constant` | style | admitted, see [record](research/regexp-compile-constant-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `wrapper-function` | style | admitted, see [record](research/wrapper-function-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `capitalized-local-name` | style | admitted, see [record](research/capitalized-local-name-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `comment-missing-space` | style | admitted, see [record](research/comment-missing-space-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `flag-dereferenced-at-definition` | suspicious | admitted, see [record](research/flag-dereferenced-at-definition-rule-admission-2026-12-07.md) |
 | DEVELOP-6745 | `append-to-nonzero-length-make` | suspicious | admitted, see [record](research/append-to-nonzero-length-make-rule-admission-2026-12-07.md) |
 | DEVELOP-6745 | `variadic-any-slice-not-spread` | suspicious | admitted, see [record](research/variadic-any-slice-not-spread-rule-admission-2026-12-07.md) |
 | DEVELOP-6745 | `slog-mixed-arguments` | style | admitted, see [record](research/slog-mixed-arguments-rule-admission-2026-12-07.md) |
