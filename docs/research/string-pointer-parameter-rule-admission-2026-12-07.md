@@ -31,7 +31,15 @@ literal.
 
 ## Frequency And Classification
 
-FREQ
+A capped, read-only run over 92 golib modules and the eight modules of
+applications A–D in the private application monorepo that the run covers reports
+456 findings, 446 in the applications and 10 in golib; 97 are in test
+files. 203 parameters are named `value`, mostly optional-value helpers
+such as `func optionalValue(value *string) (string, bool)`, and most of
+the rest are optional query filters passed on to SQL. Every sampled
+finding is a `*string` used as an optional value: correct by the contract
+and correct code, as the survey found. One golib module did not load
+because of a type error in its own tests.
 
 ## Presets
 

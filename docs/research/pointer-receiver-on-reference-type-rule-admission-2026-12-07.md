@@ -31,7 +31,10 @@ type and a slice type.
 
 ## Frequency And Classification
 
-FREQ
+A capped, read-only run over 92 golib modules and the eight modules of
+applications A–D in the private application monorepo that the run covers reports
+no findings, as the survey predicted. One golib module did not load
+because of a type error in its own tests.
 
 ## Presets
 

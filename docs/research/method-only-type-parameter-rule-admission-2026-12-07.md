@@ -45,7 +45,14 @@ the body, a generic type's method, and an assignment to the parameter.
 
 ## Frequency And Classification
 
-FREQ
+A capped, read-only run over 92 golib modules and the eight modules of
+applications A–D in the private application monorepo that the run covers reports
+one finding, in an application: a helper
+`stringifyIdentifier[T fmt.Stringer](identifier T, err error)` that calls
+`identifier.String()` when `err` is nil. An `fmt.Stringer` parameter does
+the same job, so the finding is correct by the contract, and the code is
+not wrong. One golib module did not load because of a type error in its
+own tests.
 
 ## Presets
 

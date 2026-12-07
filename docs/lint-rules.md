@@ -9092,8 +9092,8 @@ to the result changes the value behind the method, past any invariant or lock th
 shared references forbid that mutation, and Go has no such guarantee. Return a copy, such as
 slices.Clone(r.items) or maps.Clone(r.index), or an iterator. Returning internal storage is
 sometimes a deliberate, documented zero-copy choice, so this is a restriction rule. It reports a
-return statement of an exported method, in a file that is not a test, whose result is a field
-selected directly from the receiver variable and whose type is a slice or map.
+return statement of an exported method, in a file that is not a test, whose result is an unexported
+field selected directly from the receiver variable and whose type is a slice or map.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -9117,11 +9117,13 @@ None.
 
 ### Known limitations
 
-- Only a field selected directly from the receiver, such as r.items, is reported; a field of a
-  nested struct, a slice expression such as r.items[1:], a local copy of the field and a return
-  inside a function literal are not.
+- Only an unexported field selected directly from the receiver, such as r.items, is reported. An
+  exported field, which callers can already change, a field of a nested struct, a slice expression
+  such as r.items[1:], a local copy of the field and a return inside a function literal are not.
 - Returning the storage on purpose, for a zero-copy read-only view, needs a reasoned suppression.
-- Methods in _test.go files and unexported methods are not reported.
+- Methods in _test.go files, unexported methods, and Unwrap methods without parameters are not
+  reported; the errors package defines Unwrap() []error and errors.Join returns its own slice from
+  it.
 - No fix is offered because a copy changes the method's cost and what callers observe.
 
 ### Example: Return a copy of the slice

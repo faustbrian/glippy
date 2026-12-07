@@ -32,7 +32,16 @@ exported struct in package main, and one in a test file.
 
 ## Frequency And Classification
 
-FREQ
+A capped, read-only run over 92 golib modules and the eight modules of
+applications A–D in the private application monorepo that the run covers reports
+104 findings, 19 in the applications and 85 in golib, none in tests.
+Most compose request and document types: 31 embed one extensibility
+struct in a WSDL model, 12 embed shared object fields in an OpenRPC model,
+and the passkey module embeds request types in its transport types. Two
+embed `sync.Mutex`, which `embedded-mutex` also reports. All are real
+embeddings in exported structs, correct by the contract; none is a
+defect. One golib module did not load because of a type error in its own
+tests, so its findings come from its non-test packages only.
 
 ## Presets
 
