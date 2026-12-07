@@ -1,0 +1,213 @@
+package rules
+
+import (
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/types"
+	"strings"
+)
+
+const testOSCallNotTMethodID = "test-os-call-not-t-method"
+
+// testOSReplacement describes a process-wide os call and the testing method
+// that undoes it when the test ends.
+type testOSReplacement struct {
+	method string
+	effect string
+	undo string
+	// parallelSafe reports whether the testing method may be called after
+	// t.Parallel; Setenv and Chdir panic there.
+	parallelSafe bool
+}
+
+var testOSReplacements = map[string]testOSReplacement{
+	"os.Setenv": {
+		method: "Setenv",
+		effect: "changes the environment for the rest of the process",
+		undo: "restores it when the test ends",
+	},
+	"os.Chdir": {
+		method: "Chdir",
+		effect: "changes the working directory for the rest of the process",
+		undo: "restores it when the test ends",
+	},
+	"os.MkdirTemp": {
+		method: "TempDir",
+		effect: "leaves the directory behind unless the test removes it",
+		undo: "removes it when the test ends",
+		parallelSafe: true,
+	},
+	"io/ioutil.TempDir": {
+		method: "TempDir",
+		effect: "leaves the directory behind unless the test removes it",
+		undo: "removes it when the test ends",
+		parallelSafe: true,
+	},
+}
+
+type testOSCallNotTMethodRule struct{}
+
+// NewTestOSCallNotTMethodRule constructs the restriction rule for os calls
+// in tests that a testing method replaces.
+func NewTestOSCallNotTMethodRule() Rule {
+	return testOSCallNotTMethodRule{}
+}
+
+func (testOSCallNotTMethodRule) Metadata() Metadata {
+	return Metadata{
+		ID: testOSCallNotTMethodID,
+		Summary: "detects os.Setenv, os.Chdir and os.MkdirTemp in tests that can use t.Setenv, t.Chdir and t.TempDir",
+		Documentation: "os.Setenv and os.Chdir change the whole process, and os.MkdirTemp creates a directory that stays until something removes it. A test that calls them has to restore the state or remove the directory itself, in every path out of the test, or the change leaks into later tests and the directory into the disk. testing.T, B, F and TB provide Setenv, Chdir (Go 1.24) and TempDir, which undo the change when the test and its subtests end. go-skills' testing and Cobra references and the usetesting linter ask tests to use them. This restriction rule reports the os call, and ioutil.TempDir, in a _test.go file inside a function or function literal that can see a named testing parameter.",
+		DefaultSeverity: SeverityWarn,
+		Presets: []Preset{PresetRestriction},
+		MinimumGoVersion: "1.25",
+		Requirement: RequireTypes,
+		NodeInterests: []NodeKind{NodeFile},
+		Categories: []Category{CategoryMaintainability},
+		KnownLimitations: []string{
+			"Only _test.go files are checked, and only calls that can see a named *testing.T, *testing.B, *testing.F or testing.TB parameter, as test-context-not-t-context finds it; TestMain and functions without one are not reported, nor are calls inside a cleanup callback or a fuzz target.",
+			"os.Setenv and os.Chdir are not reported in a function that calls Parallel on its testing parameter, because t.Setenv and t.Chdir panic there; the suspicious rule parallel-test-mutates-process-state reports those calls.",
+			"os.MkdirTemp and ioutil.TempDir are reported only when the parent directory argument is the constant empty string, because t.TempDir always uses the default location.",
+			"os.Unsetenv has no testing counterpart and is not reported.",
+			"No fix is offered: the testing methods also undo the change, which tests that restore the state by hand would now do twice.",
+		},
+		Examples: []Example{
+			{
+				Title: "Let the test restore the environment",
+				Incorrect: "func TestConfig(t *testing.T) {\n\tos.Setenv(\"MODE\", \"test\")\n\tdefer os.Unsetenv(\"MODE\")\n}",
+				Correct: "func TestConfig(t *testing.T) {\n\tt.Setenv(\"MODE\", \"test\")\n}",
+			},
+		},
+	}
+}
+
+func (testOSCallNotTMethodRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
+	file, _ := node.(*ast.File)
+	if file == nil || ctx == nil || ctx.Info() == nil {
+		return nil, fmt.Errorf(
+			"%s requires a file and type information",
+			testOSCallNotTMethodID,
+		)
+	}
+	if !strings.HasSuffix(ctx.File().Path(), "_test.go") {
+		return nil, nil
+	}
+	info := ctx.Info()
+	callbacks := func(function ast.Node) map[*ast.FuncLit]bool {
+		return cleanupCallbacks(info, function)
+	}
+	findings := make([]Finding, 0)
+	var stack []ast.Node
+	var rangeErr error
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			if rangeErr != nil {
+				return false
+			}
+			if node == nil {
+				stack = stack[:len(stack) - 1]
+				return true
+			}
+			stack = append(stack, node)
+			call, _ := node.(*ast.CallExpr)
+			name, replacement, found := testOSCall(info, call)
+			if !found {
+				return true
+			}
+			testing, function := enclosingTestingParameter(info, stack, callbacks)
+			if testing == "" ||
+				!replacement.parallelSafe &&
+					callsTestingParallel(info, function, testing) {
+				return true
+			}
+			range_, err := ctx.Range(call)
+			if err != nil {
+				rangeErr = err
+				return false
+			}
+			findings = append(
+				findings,
+				Finding{
+					MessageKey: testOSCallNotTMethodID,
+					Message: fmt.Sprintf(
+						"%s %s; %s.%s %s",
+						name,
+						replacement.effect,
+						testing,
+						replacement.method,
+						replacement.undo,
+					),
+					Range: range_,
+					Help: fmt.Sprintf(
+						"use %s.%s()",
+						testing,
+						replacement.method,
+					),
+				},
+			)
+			return true
+		},
+	)
+	if rangeErr != nil {
+		return nil, rangeErr
+	}
+	return findings, nil
+}
+
+// testOSCall returns the qualified name and replacement of a call the rule
+// reports wherever a testing parameter is in scope.
+func testOSCall(info *types.Info, call *ast.CallExpr) (string, testOSReplacement, bool) {
+	if call == nil {
+		return "", testOSReplacement{}, false
+	}
+	function, _ := restrictionCallObject(info, call).(*types.Func)
+	if function == nil || function.Pkg() == nil {
+		return "", testOSReplacement{}, false
+	}
+	signature, _ := function.Type().(*types.Signature)
+	key := function.Pkg().Path() + "." + function.Name()
+	replacement, found := testOSReplacements[key]
+	if !found || signature.Recv() != nil {
+		return "", testOSReplacement{}, false
+	}
+	if replacement.method == "TempDir" {
+		parent := info.Types[call.Args[0]].Value
+		if parent == nil ||
+			parent.Kind() != constant.String ||
+			constant.StringVal(parent) != "" {
+			return "", testOSReplacement{}, false
+		}
+	}
+	return function.Pkg().Name() + "." + function.Name(), replacement, true
+}
+
+// callsTestingParallel reports whether the function calls Parallel on its testing
+// parameter of the given name. Nested function literals, such as subtests,
+// are skipped: a subtest's Parallel call does not make its parent parallel.
+func callsTestingParallel(info *types.Info, function ast.Node, testing string) bool {
+	parallel := false
+	ast.Inspect(
+		function,
+		func(node ast.Node) bool {
+			if literal, _ := node.(*ast.FuncLit); literal != nil && node != function {
+				return false
+			}
+			call, _ := node.(*ast.CallExpr)
+			if call == nil || parallel {
+				return !parallel
+			}
+			selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+			if selector == nil || selector.Sel.Name != "Parallel" {
+				return true
+			}
+			receiver, _ := ast.Unparen(selector.X).(*ast.Ident)
+			parallel = receiver != nil &&
+				receiver.Name == testing &&
+				testingContextType(info.TypeOf(receiver)) != ""
+			return !parallel
+		},
+	)
+	return parallel
+}

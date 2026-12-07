@@ -1,0 +1,133 @@
+package rulecatalog_test
+
+import (
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+func TestMissingTestHelperCallReportsNamedHelpers(t *testing.T) {
+	t.Parallel()
+
+	findings := runToolingFixture(
+		t,
+		"missing-test-helper-call",
+		map[string]string{
+			"go.mod": "module example.com/helpers\n\ngo 1.25.0\n",
+			"sample/sample.go": "package sample\n",
+			"sample/helpers_test.go": `package sample
+
+import "testing"
+
+type suite struct{}
+
+func assertEqual(t *testing.T, got, want int) { //@ diag
+	if got != want {
+		t.Fatalf("got %d, want %d", got, want)
+	}
+}
+
+func requireNoError(tb testing.TB, err error) { //@ diag
+	if err != nil {
+		tb.Fatal(err)
+	}
+}
+
+func mustSetUp(b *testing.B) { //@ diag
+	b.Error("set-up failed")
+}
+
+func checkLater(t *testing.T) { //@ diag
+	func() { t.FailNow() }()
+}
+
+func Assert(t *testing.T, ok bool) { //@ diag
+	if !ok {
+		t.Fail()
+	}
+}
+
+func (suite) expectEmpty(t *testing.T, values []int) { //@ diag
+	if len(values) != 0 {
+		t.Errorf("values = %v", values)
+	}
+}
+
+func verifyFuzz(f *testing.F) { //@ diag
+	f.Fatal("unexpected")
+}
+
+func assertHelped(t *testing.T, ok bool) {
+	t.Helper()
+	if !ok {
+		t.Fatal("not ok")
+	}
+}
+
+func assertLogsOnly(t *testing.T) { t.Log("nothing fails") }
+
+func runCase(t *testing.T) { t.Fatal("not a helper name") }
+
+func assertion(t *testing.T) { t.Fatal("the prefix is part of a longer word") }
+
+func assertSubtest(t *testing.T) {
+	t.Run("case", func(t *testing.T) { t.Fatal("the subtest's own t") })
+}
+
+func assertUnnamed(*testing.T) {}
+
+func assertBlank(_ *testing.T) {}
+
+func assertNoTesting(ok bool) bool { return ok }
+
+func TestAssert(t *testing.T) { t.Fatal("a test, not a helper") }
+
+func BenchmarkCheck(b *testing.B) { b.Fatal("a benchmark") }
+
+func FuzzVerify(f *testing.F) { f.Fatal("a fuzz test") }
+`,
+			"testutil/assert.go": `package testutil
+
+import "testing"
+
+func AssertTrue(t testing.TB, ok bool) { //@ diag
+	if !ok {
+		t.Fatal("not true")
+	}
+}
+`,
+		},
+	)
+	requireToolingFinding(
+		t,
+		findings,
+		"sample/helpers_test.go:7",
+		"assertEqual reports test failures through t but never calls t.Helper(), so a failure points at this function instead of its caller",
+		"assertEqual",
+	)
+	requireToolingFinding(
+		t,
+		findings,
+		"sample/helpers_test.go:13",
+		"requireNoError reports test failures through tb but never calls tb.Helper(), so a failure points at this function instead of its caller",
+		"requireNoError",
+	)
+	finding := findings["sample/helpers_test.go:7"].diagnostic
+	if finding.Help != "call t.Helper() at the start of the helper" ||
+		len(finding.Fixes) != 1 ||
+		finding.Fixes[0].Name != "add-helper-call" ||
+		finding.Fixes[0].Safety != rules.FixSuggestion ||
+		len(finding.Fixes[0].Edits) != 1 ||
+		finding.Fixes[0].Edits[0].NewText != "\n\tt.Helper()" {
+		t.Fatalf("missing-test-helper-call fix = %#v", finding)
+	}
+}
+
+func TestMissingTestHelperCallRejectsUnexpectedInput(t *testing.T) {
+	t.Parallel()
+
+	rule := rules.NewMissingTestHelperCallRule().(rules.TypesRule)
+	if _, err := rule.RunTypes(nil, nil); err == nil {
+		t.Fatal("missing-test-helper-call accepted a missing context")
+	}
+}

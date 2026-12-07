@@ -508,4 +508,13 @@ var ruleWhy = map[string]string{
 	"yoda-condition": "a literal on the left of a comparison reads backwards and adds nothing in Go, where `=` cannot slip in",
 	"zero-regexp-match-limit": "a zero limit makes FindAll return no matches at all, so the call does nothing",
 	"zero-replace-count": "a replacement count of zero replaces nothing, so the call returns its input unchanged",
+	"missing-test-helper-call": "without t.Helper a failure names the helper's line, not the test case that failed",
+	"test-os-call-not-t-method": "the os call leaks environment, directory or temp files into later tests unless the test undoes it on every path",
+	"benchmark-n-in-loop": "inside a b.Loop loop `b.N` is not the iteration count, so code using it measures the wrong thing",
+	"math-rand-v1-import": "math/rand/v2 replaces the original API, dropping global seeding and renaming Intn to IntN",
+	"os-filesystem-in-test": "a test on the real disk depends on the machine, leaves files behind and cannot run in parallel safely",
+	"package-level-cobra-command": "a package-level command keeps flag values between executions, so repeated and parallel tests interfere",
+	"viper-global-instance": "the global Viper instance is shared by the whole process, so tests interfere and callers cannot pass configuration",
+	"flag-outside-main": "a library flag lands in every importing binary and can collide with the program's own flags",
+	"global-logger-in-library": "a library logging through the default logger decides output for every program and cannot be given a logger",
 }
