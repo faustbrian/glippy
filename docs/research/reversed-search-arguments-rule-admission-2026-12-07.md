@@ -25,7 +25,8 @@ and the second must not be constant.
 Functions are matched by package path and name through type information. A
 constant written in place is a constant expression other than a bare
 identifier, or a conversion of a constant to a slice type such as
-`[]byte("GET ")`. A named constant in the first position is not reported.
+`[]byte("GET ")`. A named constant in the first position, unqualified or
+qualified by its package such as `http.MethodGet`, is not reported.
 
 ## Fixture
 

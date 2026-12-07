@@ -1055,11 +1055,13 @@ detects x = append(y, ...) where the result goes to a different slice than y
 
 x = append(x, v) is the usual way to grow x. x = append(y, v) instead builds on y and may write into
 y's backing array, so a typo such as p.positives = append(p.negatives, v) both loses x's elements
-and can change y. The rule reports an assignment or declaration whose right side is append on a
-slice variable, field or index expression that differs from the left side, unless the left side is
-the blank identifier, the appended values include the left side spread with ..., or the base is a
-slice of an array. A map or slice element assigned from append on a plain variable, as in m[k] =
-append(xs, v) after xs := m[k], is not reported. gocritic reports the same pattern as appendAssign.
+and can change y. The rule reports an assignment whose right side is append on a slice variable,
+field or index expression that differs from the left side, unless the left side is the blank
+identifier, the appended values include the left side spread with ..., or the base is a slice of an
+array. A map or slice element assigned from append on a plain variable, as in m[k] = append(xs, v)
+after xs := m[k], is not reported, and neither is a declaration such as all := append(base, extra),
+which always builds a new slice on purpose. gocritic reports the same pattern as appendAssign,
+including declarations.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -1083,8 +1085,8 @@ None.
 
 ### Known limitations
 
-- Building a new slice from another on purpose, as in all := append(base, extra), is reported too,
-  which is why the rule is opt-in.
+- Building a new slice from another on purpose with plain assignment, as in all = append(base,
+  extra), is reported too, which is why the rule is opt-in.
 - Slices are compared by their printed form, so an alias of the same slice in another variable is
   reported.
 - Generated files and packages with type errors are excluded.
@@ -20780,9 +20782,10 @@ strings.HasPrefix("https://", url) instead asks whether the literal starts with 
 is false for almost every url. The rule reports HasPrefix, HasSuffix, Contains, TrimPrefix,
 TrimSuffix and Split from strings and bytes when the first argument is a constant written in place,
 such as a string literal or []byte("..."), and the second is not constant. A named constant in the
-first position is not reported. A literal character set searched for one character, as in
-strings.Contains("0123456789", digit), is correct code that reads the same as the swapped form, and
-it is the common case, so the rule is opt-in. gocritic reports the same pattern as argOrder.
+first position, unqualified or qualified by its package such as http.MethodGet, is not reported. A
+literal character set searched for one character, as in strings.Contains("0123456789", digit), is
+correct code that reads the same as the swapped form, and it is the common case, so the rule is
+opt-in. gocritic reports the same pattern as argOrder.
 
 - Default severity: `warn`
 - Presets: `restriction`

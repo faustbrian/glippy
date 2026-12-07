@@ -19,6 +19,7 @@ func TestReversedSearchArgumentsReportsSwappedLiterals(t *testing.T) {
 
 import (
 	"bytes"
+	"net/http"
 	"strings"
 )
 
@@ -38,6 +39,7 @@ func bad(url string, raw []byte) {
 func good(url, other string, raw []byte) {
 	_ = strings.HasPrefix(url, "https://")
 	_ = strings.HasPrefix(scheme, url)
+	_ = strings.HasPrefix(http.MethodGet, url)
 	_ = strings.HasPrefix("a", "b")
 	_ = strings.HasPrefix(url, other)
 	_ = strings.Index("abc", url)
@@ -118,7 +120,6 @@ func split(values []int) ([]int, []int) { return values, values }
 			"append(ys, 1)",
 			"append(p.b, 1)",
 			`append(m["y"], 1)`,
-			"append(xs, 1)",
 			"append(ys[:1], 1)",
 		},
 	)

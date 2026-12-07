@@ -21,7 +21,7 @@ func (reversedSearchArgumentsRule) Metadata() Metadata {
 	return Metadata{
 		ID: "reversed-search-arguments",
 		Summary: "detects strings and bytes search calls whose literal and variable arguments look swapped",
-		Documentation: "strings.HasPrefix(s, prefix) asks whether s starts with prefix. Writing strings.HasPrefix(\"https://\", url) instead asks whether the literal starts with the variable, which is false for almost every url. The rule reports HasPrefix, HasSuffix, Contains, TrimPrefix, TrimSuffix and Split from strings and bytes when the first argument is a constant written in place, such as a string literal or []byte(\"...\"), and the second is not constant. A named constant in the first position is not reported. A literal character set searched for one character, as in strings.Contains(\"0123456789\", digit), is correct code that reads the same as the swapped form, and it is the common case, so the rule is opt-in. gocritic reports the same pattern as argOrder.",
+		Documentation: "strings.HasPrefix(s, prefix) asks whether s starts with prefix. Writing strings.HasPrefix(\"https://\", url) instead asks whether the literal starts with the variable, which is false for almost every url. The rule reports HasPrefix, HasSuffix, Contains, TrimPrefix, TrimSuffix and Split from strings and bytes when the first argument is a constant written in place, such as a string literal or []byte(\"...\"), and the second is not constant. A named constant in the first position, unqualified or qualified by its package such as http.MethodGet, is not reported. A literal character set searched for one character, as in strings.Contains(\"0123456789\", digit), is correct code that reads the same as the swapped form, and it is the common case, so the rule is opt-in. gocritic reports the same pattern as argOrder.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -71,8 +71,8 @@ func (reversedSearchArgumentsRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 		return nil, nil
 	}
 	first, second := ast.Unparen(call.Args[0]), ast.Unparen(call.Args[1])
-	if _, isIdentifier := first.(*ast.Ident);
-		isIdentifier || !inPlaceConstant(info, first) || inPlaceConstant(info, second) {
+	if searchNamedConstant(info, first) || !inPlaceConstant(info, first) ||
+		inPlaceConstant(info, second) {
 		return nil, nil
 	}
 	range_, err := ctx.Range(call)
@@ -91,6 +91,19 @@ func (reversedSearchArgumentsRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 			Help: "pass the value being searched first and the constant pattern second",
 		},
 	}, nil
+}
+
+// searchNamedConstant reports whether expression names a constant, directly or
+// through a package qualifier, such as scheme or http.MethodGet.
+func searchNamedConstant(info *types.Info, expression ast.Expr) bool {
+	switch typed := expression.(type) {
+	case *ast.Ident:
+		return true
+	case *ast.SelectorExpr:
+		_, isConstant := info.Uses[typed.Sel].(*types.Const)
+		return isConstant
+	}
+	return false
 }
 
 // inPlaceConstant reports whether expression is a constant or a conversion
@@ -118,7 +131,7 @@ func (appendResultToOtherSliceRule) Metadata() Metadata {
 	return Metadata{
 		ID: "append-result-to-other-slice",
 		Summary: "detects x = append(y, ...) where the result goes to a different slice than y",
-		Documentation: "x = append(x, v) is the usual way to grow x. x = append(y, v) instead builds on y and may write into y's backing array, so a typo such as p.positives = append(p.negatives, v) both loses x's elements and can change y. The rule reports an assignment or declaration whose right side is append on a slice variable, field or index expression that differs from the left side, unless the left side is the blank identifier, the appended values include the left side spread with ..., or the base is a slice of an array. A map or slice element assigned from append on a plain variable, as in m[k] = append(xs, v) after xs := m[k], is not reported. gocritic reports the same pattern as appendAssign.",
+		Documentation: "x = append(x, v) is the usual way to grow x. x = append(y, v) instead builds on y and may write into y's backing array, so a typo such as p.positives = append(p.negatives, v) both loses x's elements and can change y. The rule reports an assignment whose right side is append on a slice variable, field or index expression that differs from the left side, unless the left side is the blank identifier, the appended values include the left side spread with ..., or the base is a slice of an array. A map or slice element assigned from append on a plain variable, as in m[k] = append(xs, v) after xs := m[k], is not reported, and neither is a declaration such as all := append(base, extra), which always builds a new slice on purpose. gocritic reports the same pattern as appendAssign, including declarations.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -126,7 +139,7 @@ func (appendResultToOtherSliceRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeAssignStmt},
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
-			"Building a new slice from another on purpose, as in all := append(base, extra), is reported too, which is why the rule is opt-in.",
+			"Building a new slice from another on purpose with plain assignment, as in all = append(base, extra), is reported too, which is why the rule is opt-in.",
 			"Slices are compared by their printed form, so an alias of the same slice in another variable is reported.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -148,7 +161,7 @@ func (appendResultToOtherSliceRule) RunTypes(ctx *TypesContext, node ast.Node) (
 		)
 	}
 	info := ctx.Info()
-	if assignment.Tok != token.ASSIGN && assignment.Tok != token.DEFINE ||
+	if assignment.Tok != token.ASSIGN ||
 		len(assignment.Lhs) != len(assignment.Rhs) {
 		return nil, nil
 	}
