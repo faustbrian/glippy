@@ -767,6 +767,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6739 | `redirect-header-propagation` | suspicious | admitted, see [record](research/gosec-http-rule-admission-2026-12-07.md) |
 | DEVELOP-6739 | `cross-origin-bypass-pattern` | suspicious | admitted, see [record](research/gosec-http-rule-admission-2026-12-07.md) |
 | DEVELOP-6739 | `insecure-cookie` | restriction | admitted, see [record](research/gosec-http-rule-admission-2026-12-07.md) |
+| DEVELOP-6740 | `callee-drops-context` | restriction | admitted, see [record](research/callee-drops-context-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `temporary-variable-swap` | style | admitted, see [record](research/temporary-variable-swap-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `regexp-compile-constant` | style | admitted, see [record](research/regexp-compile-constant-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `wrapper-function` | style | admitted, see [record](research/wrapper-function-rule-admission-2026-12-07.md) |

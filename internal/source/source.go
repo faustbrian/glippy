@@ -208,7 +208,7 @@ func Load(path string, input []byte) (*File, error) {
 	trivia := buildTrivia(physical, tokens)
 	comments := buildComments(tokens)
 	directives := classifyDirectives(tokens, syntax, tokenFile)
-	metadata := inspectMetadata(physical, directives)
+	metadata := inspectMetadata(physical, tokens, directives)
 	directiveErr := validateDirectives(directives)
 	loadErr := errors.Join(parseErr, scanErr, ledgerErr, directiveErr)
 
@@ -243,7 +243,7 @@ func CaptureParsedBytes(path string, input []byte) (*File, error) {
 		path: filepath.Clean(path),
 		bytes: physical,
 		digest: sha256.Sum256(physical),
-		metadata: inspectMetadata(physical, nil),
+		metadata: inspectMetadata(physical, nil, nil),
 		lineStarts: physicalLineStarts(physical),
 	}, nil
 }
@@ -288,7 +288,7 @@ func LoadModuleFile(path string, input []byte, comments []Range) (*File, error) 
 		bytes: physical,
 		digest: sha256.Sum256(physical),
 		directives: directives,
-		metadata: inspectMetadata(physical, nil),
+		metadata: inspectMetadata(physical, nil, nil),
 		lineStarts: physicalLineStarts(physical),
 	}, nil
 }
@@ -1150,12 +1150,19 @@ func directiveKind(raw string) (DirectiveKind, bool) {
 		return DirectiveExternalSuppression, true
 	case strings.HasPrefix(raw, "//go:"):
 		return DirectiveCompiler, true
-	case strings.HasPrefix(raw, "// Code generated ") &&
-		strings.HasSuffix(raw, " DO NOT EDIT."):
+	case isGeneratedMarker(raw):
 		return DirectiveGenerated, true
 	default:
 		return 0, false
 	}
+}
+
+// isGeneratedMarker reports whether raw has the generated-file marker form.
+// The prefix and suffix must not share their separating space, as in
+// go/ast.IsGenerated.
+func isGeneratedMarker(raw string) bool {
+	rest, found := strings.CutPrefix(raw, "// Code generated ")
+	return found && strings.HasSuffix(rest, " DO NOT EDIT.")
 }
 
 func isNolintDirective(raw string) bool {
@@ -1191,7 +1198,7 @@ func validateDirectives(directives []Directive) error {
 	return result
 }
 
-func inspectMetadata(input []byte, directives []Directive) Metadata {
+func inspectMetadata(input []byte, tokens []Token, directives []Directive) Metadata {
 	lf := 0
 	crlf := 0
 	for index, value := range input {
@@ -1213,14 +1220,33 @@ func inspectMetadata(input []byte, directives []Directive) Metadata {
 	case crlf > 0:
 		newlines = NewlineCRLF
 	}
-	generated := false
-	for _, directive := range directives {
-		generated = generated || directive.Kind == DirectiveGenerated
-	}
 	return Metadata{
 		HasBOM: bytes.HasPrefix(input, []byte{0xef, 0xbb, 0xbf}),
 		Newlines: newlines,
 		FinalNewline: len(input) > 0 && input[len(input) - 1] == '\n',
-		Generated: generated,
+		Generated: hasGeneratedHeader(tokens, directives),
 	}
+}
+
+// hasGeneratedHeader reports whether a generated-file marker precedes the
+// package clause, which go/ast.IsGenerated requires. A marker anywhere else,
+// such as a trailing comment or one inside a declaration, does not make the
+// file generated.
+func hasGeneratedHeader(tokens []Token, directives []Directive) bool {
+	packageStart := -1
+	for _, item := range tokens {
+		if item.Kind == token.COMMENT {
+			continue
+		}
+		if item.Kind == token.PACKAGE {
+			packageStart = item.Range.Start
+		}
+		break
+	}
+	for _, directive := range directives {
+		if directive.Kind == DirectiveGenerated && directive.Range.Start < packageStart {
+			return true
+		}
+	}
+	return false
 }
