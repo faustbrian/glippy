@@ -597,6 +597,7 @@ rule changed-wire-tag: warn (profile pedantic)
 rule changed-wire-type: warn (profile pedantic)
 rule channel-used-after-close: warn (profile pedantic)
 rule comment-missing-space: warn (profile pedantic)
+rule comment-sentence-end: warn (profile pedantic)
 rule commented-out-code: warn (profile pedantic)
 rule compare-for-equal: warn (profile pedantic)
 rule constant-negative-zero: warn (profile pedantic)
@@ -747,6 +748,7 @@ rule marshal-without-exported-fields: warn (profile pedantic)
 rule math-rand-token: warn (profile pedantic)
 rule misaligned-atomic-field: warn (profile pedantic)
 rule mismatched-bit-width: warn (profile pedantic)
+rule misspelled-word: warn (profile pedantic)
 rule mixed-atomic-access: warn (profile pedantic)
 rule mixed-receiver-type: warn (profile pedantic)
 rule modulo-by-one: warn (profile pedantic)
@@ -929,8 +931,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/333
-type errors: enabled rules eligible=5/333
+generated files: readable; writes refused; enabled rules eligible=6/335
+type errors: enabled rules eligible=5/335
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

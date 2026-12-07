@@ -25,7 +25,9 @@ var (
 		`[[:alnum:]_.%+-]+@[[:alnum:]-.]+\.[[:alpha:]]{2,6}[^[:alpha:]]`,
 	)
 	misspellHost = regexp.MustCompile(`([[:alnum:]-]+\.)+[[:alpha:]]{2,63}`)
-	misspellEscape = regexp.MustCompile(`\\[[:lower:]]`)
+	// misspellEscape matches an escaped backslash before a backslash escape
+	// such as \n, so the letters after \\ stay a word.
+	misspellEscape = regexp.MustCompile(`\\\\|\\[[:lower:]]`)
 	misspellCorrections = sync.OnceValue(
 		func() map[string]string {
 			corrections := make(map[string]string, len(misspellDictionary) / 2)
@@ -204,7 +206,8 @@ func matchWordCase(word, correction string) (string, bool) {
 
 // withoutMisspellNonWords blanks out URLs, file paths, e-mail addresses,
 // lower-case host names and backslash escapes, keeping every offset, as
-// misspell's RemoveNotWords does.
+// misspell's RemoveNotWords does. Unlike misspell it reads an escaped
+// backslash as one escape, so the source text \\other keeps the word other.
 func withoutMisspellNonWords(text string) string {
 	blank := func(match string) string {
 		return strings.Repeat(" ", len(match))

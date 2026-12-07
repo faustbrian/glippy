@@ -81,6 +81,7 @@ func TestMisspelledWordIgnoresNearMisses(t *testing.T) {
 // too, as is a path at the end such as /tmp/recieve
 func Receive(recieve string) string {
 	_ = "\nto"
+	_ = "/provider\\other/acs"
 	return recieve + "occurred" + "x"
 }
 `
