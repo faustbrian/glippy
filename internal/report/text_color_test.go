@@ -201,16 +201,58 @@ func TestRenderLintTextWithColorPaintsLikeRustc(t *testing.T) {
 		t.Fatalf("RenderLintTextWith(color) =\n%q\nwant:\n%q", got, want)
 	}
 
-	plain, err := RenderLintTextWith(inputs, TextOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	unchanged, err := RenderLintText(inputs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(plain) != string(unchanged) || strings.Contains(string(plain), "\x1b") {
-		t.Fatalf("RenderLintTextWith(plain) = %q, want %q", plain, unchanged)
+	plainWant := "error[call-rule][linux/amd64]: call requires review\n" +
+		"  --> /project/source.go:3:2\n" +
+		"   |\n" +
+		" 3 |         target()\n" +
+		"   |         ^^^^^^^^\n" +
+		"   |\n" +
+		"   = related: /project/source.go:2:1: owning function\n" +
+		"   = note: review the result\n" +
+		"   = help: replace the target\n" +
+		"   = fix[safe]: rewrite\n" +
+		"   = fix[keep-comments] withheld[comments]: it would remove comments\n" +
+		"\n" +
+		"warn[other-rule]: other call\n" +
+		"  --> /project/source.go:4:2\n" +
+		"   |\n" +
+		" 4 |         other()\n" +
+		"   |         ^\n" +
+		"\n" +
+		"suppression[malformed]: malformed suppression\n" +
+		"  --> /project/source.go:1:1\n" +
+		"   |\n" +
+		" 1 | package sample\n" +
+		"   | ^^^^^^^\n" +
+		"\n" +
+		"unused suppression[call-rule]: legacy call\n" +
+		"  --> /project/source.go:6:1\n" +
+		"   |\n" +
+		" 6 | //glippy:ignore call-rule -- legacy call\n" +
+		"   | " +
+		strings.Repeat("^", 40) +
+		"\n" +
+		"\n" +
+		"/project/source.go: baseline[stale]: call-rule/call has 1 unmatched occurrence(s)\n"
+	for name, render := range
+		map[string]func() (
+			[]byte,
+			error,
+		){
+			"RenderLintText": func() ([]byte, error) {
+				return RenderLintText(inputs)
+			},
+			"RenderLintTextWith": func() ([]byte, error) {
+				return RenderLintTextWith(inputs, TextOptions{})
+			},
+		} {
+		plain, err := render()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(plain) != plainWant {
+			t.Fatalf("%s() =\n%q\nwant:\n%q", name, plain, plainWant)
+		}
 	}
 }
 
@@ -318,22 +360,33 @@ func TestRenderPackageLintTextWithColorPaintsProblemLabels(t *testing.T) {
 				want,
 			)
 		}
+		plainWant := "/project/a.go:1:1: package[parse] a/package: expected declaration\n" +
+			"/project/a.go: source: invalid source a\n"
 		plain, err := RenderPackageLintTextWith(
 			nil,
 			diagnostics,
 			problems,
 			TextOptions{Short: short},
 		)
-		if err != nil || strings.Contains(string(plain), "\x1b") {
-			t.Fatalf("RenderPackageLintTextWith(plain) = %q, %v", plain, err)
-		}
-		unchanged, err := RenderPackageLintShortText(nil, diagnostics, problems)
-		if err != nil || (short && string(plain) != string(unchanged)) {
+		if err != nil || string(plain) != plainWant {
 			t.Fatalf(
-				"RenderPackageLintShortText() = %q, %v; want %q",
+				"RenderPackageLintTextWith(plain) = %q, %v; want %q",
+				plain,
+				err,
+				plainWant,
+			)
+		}
+		render := RenderPackageLintText
+		if short {
+			render = RenderPackageLintShortText
+		}
+		unchanged, err := render(nil, diagnostics, problems)
+		if err != nil || string(unchanged) != plainWant {
+			t.Fatalf(
+				"plain package render = %q, %v; want %q",
 				unchanged,
 				err,
-				plain,
+				plainWant,
 			)
 		}
 	}

@@ -2,10 +2,14 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	glippyreport "github.com/faustbrian/glippy/internal/report"
+	"github.com/faustbrian/glippy/internal/rules"
 )
 
 func TestParseColorFlagAcceptsEveryModeInBothForms(t *testing.T) {
@@ -217,6 +221,52 @@ func TestRunLintColorFlagControlsTextOutput(t *testing.T) {
 					stderr.String(),
 				)
 			}
+		}
+	}
+}
+
+func TestRunLintFixDiffStaysPlainWithColorAlways(t *testing.T) {
+	t.Parallel()
+
+	input := []byte("package sample\nfunc run(){target()}\n")
+	registry, err := rules.NewRegistry(
+		newCLIFixRule("first-fix", "first", rules.FixSafe),
+		newCLIFixRule("second-fix", "second", rules.FixSafe),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, diff := range []bool{true, false} {
+		path := filepath.Join(t.TempDir(), "source.go")
+		if err := os.WriteFile(path, input, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var stdout bytes.Buffer
+		var stderr bytes.Buffer
+		exitCode := runLintFix(
+			context.Background(),
+			lintInvocation{
+				fix: true,
+				diff: diff,
+				paths: []string{path},
+				reporter: glippyreport.Text,
+				color: colorAlways,
+			},
+			&stdout,
+			&stderr,
+			registry,
+		)
+		colored := strings.Contains(stdout.String(), "\x1b")
+		if exitCode != ExitConflict ||
+			!strings.Contains(stdout.String(), "rejected fix[") ||
+			colored == diff {
+			t.Fatalf(
+				"runLintFix(diff %v, color always) exit = %d, stdout = %q, stderr = %q",
+				diff,
+				exitCode,
+				stdout.String(),
+				stderr.String(),
+			)
 		}
 	}
 }

@@ -238,7 +238,8 @@ reporters, in the style of rustc: severities in red or yellow, bold rule
 IDs and messages, and a blue gutter. The default, `auto`, colours output
 only when standard output is a terminal; a non-empty `NO_COLOR` turns colour
 off, and a non-empty `CLICOLOR_FORCE` or `FORCE_COLOR` other than `0` turns it
-on. `always` and `never` override the environment. Machine reporters and
+on. Glippy detects terminals only on Darwin and Linux, so elsewhere `auto`
+is plain unless forced. `always` and `never` override the environment. Machine reporters and
 `--diff` previews never contain colour codes.
 Combined `check --reporter=json` uses schema version 2; other diagnostic JSON
 uses schema version 1. See the [machine output reference](machine-output.md) for
