@@ -130,6 +130,7 @@ exec-pipe-run	default=warn	presets=correctness	tier=types	fixes=none
 exec-start-not-waited	default=warn	presets=restriction	tier=control-flow	fixes=none
 exit-after-defer	default=warn	presets=suspicious	tier=control-flow	fixes=none
 exported-api-documentation	default=warn	presets=restriction	tier=syntax	fixes=none
+exported-function-panics	default=warn	presets=restriction	tier=types	fixes=none
 failed-type-assertion-value	default=warn	presets=correctness	tier=ssa	fixes=none
 finalizer-captures-object	default=warn	presets=correctness	tier=ssa	fixes=none
 fixed-aead-nonce	default=warn	presets=suspicious	tier=types	fixes=none
@@ -374,7 +375,10 @@ shutdown-with-done-context	default=warn	presets=suspicious	tier=types	fixes=none
 single-argument-path-join	default=warn	presets=suspicious	tier=types	fixes=none
 single-case-select	default=warn	presets=style	tier=types	fixes=safe
 single-case-switch	default=warn	presets=style	tier=syntax	fixes=none
+single-implementation-interface	default=warn	presets=restriction	tier=types	fixes=none
+single-instantiation-generic	default=warn	presets=restriction	tier=types	fixes=none
 single-iteration-loop	default=warn	presets=suspicious	tier=types	fixes=none
+single-product-factory	default=warn	presets=restriction	tier=types	fixes=none
 sleep-in-test	default=warn	presets=pedantic	tier=types	fixes=none
 slog-mixed-arguments	default=warn	presets=style	tier=types	fixes=none
 sort-wrapper-call	default=warn	presets=style	tier=types	fixes=safe

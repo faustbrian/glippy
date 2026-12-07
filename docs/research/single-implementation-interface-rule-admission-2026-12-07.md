@@ -54,7 +54,19 @@ has an internal element.
 
 ## Frequency And Classification
 
-HITS
+A capped, read-only run over 92 golib modules and the eight application
+modules of the private application monorepo that the run covers reports 10
+findings, all in the applications and none in golib. Four name a
+production type as the only implementation, and six name a test double:
+those interfaces are ports whose production implementation is not in the
+load, so the only type that implements them is the recording fake in a
+test. Every finding is correct by the contract; none is a defect. The
+first run reported 144 findings in the applications and 1 in golib;
+reading them found three precision gaps, now fixed with fixtures: an
+implementation that named its parameters differently did not count, nor
+did one that wrote a parameter type through an alias, nor a dependency
+module's type or a generic type, such as a generic poller. One golib
+module did not load because of a type error in its tests.
 
 ## Presets
 
