@@ -47,7 +47,17 @@ parameter result, a function that only panics, a method, and a test file.
 
 ## Frequency And Classification
 
-HITS
+A capped, read-only run over 92 golib modules and the eight application
+modules of the private application monorepo that the run covers reports
+279 findings, 67 in the applications and 212 in golib, all in production
+code. 100 return a function type adapted to the interface, such as an
+option function, an `http.HandlerFunc` or a validator function, 23 more
+are option constructors of other shapes, and the rest are constructors
+that hide an unexported implementation behind an interface. Each reported
+function does return one concrete type through every non-nil return, so
+every finding is correct by the contract; none is a defect, because hiding
+the implementation is a deliberate API choice in each sampled case. One
+golib module did not load because of a type error in its tests.
 
 ## Presets
 

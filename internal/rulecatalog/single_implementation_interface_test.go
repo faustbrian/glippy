@@ -47,6 +47,10 @@ type Putter interface{ Put(key string, values ...int) error }
 type Request struct{}
 
 type Saver interface{ Save(Request) }
+
+type Cycler interface{ Cycle() error }
+
+type Taker interface{ Take(int) }
 `
 
 func TestSingleImplementationInterfaceReportsOneImplementer(t *testing.T) {
@@ -57,7 +61,7 @@ func TestSingleImplementationInterfaceReportsOneImplementer(t *testing.T) {
 		"single-implementation-interface",
 		map[string]string{
 			"internal/kit/kit.go": singleImplementationKit,
-			"internal/kit/kit_test.go": "package kit\n\nimport \"testing\"\n\nfunc TestFake(t *testing.T) {}\n\ntype fakeGetter struct{}\n\nfunc (fakeGetter) Get() {}\n\ntype fakeRepo struct{}\n\nfunc (fakeRepo) Find() Order { return Order{} }\n",
+			"internal/kit/kit_test.go": "package kit\n\nimport \"testing\"\n\nfunc TestFake(t *testing.T) {}\n\ntype fakeGetter struct{}\n\nfunc (fakeGetter) Get() {}\n\ntype fakeRepo struct{}\n\nfunc (fakeRepo) Find() Order { return Order{} }\n\ntype cyclerStub struct{}\n\nfunc (cyclerStub) Cycle() error { return nil }\n",
 			"internal/impl/impl.go": `package impl
 
 import "example.com/app/internal/kit"
@@ -99,6 +103,18 @@ func (SaverA) Save(Req) {}
 type SaverB struct{}
 
 func (SaverB) Save(kit.Request) {}
+
+type Poller[T any] struct{ value T }
+
+func (*Poller[T]) Cycle() error { return nil }
+
+type GenericTaker[T any] struct{}
+
+func (GenericTaker[T]) Take(T) {}
+
+type IntTaker struct{}
+
+func (IntTaker) Take(int) {}
 
 type Holder[T any] struct{}
 

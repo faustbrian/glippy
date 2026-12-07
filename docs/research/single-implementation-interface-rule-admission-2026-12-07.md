@@ -18,17 +18,21 @@ no implementation. Nothing reported one with exactly one implementation.
 ## Contract
 
 The rule reports an exported, non-generic interface with methods, declared
-in a non-test file of an internal package, when exactly one package-level,
-non-generic named type of its module, or of a module nested below it,
-implements it by value or by pointer. Types declared in test files count,
-so an interface kept for a test fake is not reported. The message names the
-implementation, and when it is declared in the same file a related span
-marks it.
+in a non-test file of an internal package, when exactly one package-level
+named type in the load implements it by value or by pointer. A generic
+type counts when each of its methods matches or mentions a type
+parameter, because some instantiation may match.
+Types of every module the load type-checks count, including dependencies,
+because a dependency's type can be the production implementation, and
+types declared in test files count, so an interface kept for a test fake
+is not reported. The message names the implementation, and when it is
+declared in the same file a related span marks it.
 
 A test variant type-checks its package again, so a fake declared in a test
 file refers to copies of the package's types. The rule therefore compares
-method names and printed signatures rather than calling `types.Implements`,
-which would reject such a fake.
+methods by name and by their parameter and result types rather than
+calling `types.Implements`, which would reject such a fake. Parameter
+names are ignored, and a top-level alias is compared as the type it names.
 
 The module-wide scope is the one `unused-interface-or-generic` uses: only
 internal packages, nothing when the load lacks test variants, nothing when
@@ -38,12 +42,15 @@ has an internal element.
 Positives with fixtures: an interface whose one implementation has a
 pointer receiver in another package, an interface that embeds it, and an
 interface implemented in its own file. Near misses with fixtures: two
-implementations; no implementation; a production implementation plus a
-fake in a test file, also when the signature names a package type; a
-struct field with the method's name; a constraint interface; an empty
-interface; an unexported interface; a generic interface and a generic type;
-an interface outside an internal package; `file=` queries, ill-typed loads
-and modules whose path has an internal element.
+implementations, also when they name parameters differently or write a
+parameter type through an alias; a dependency module's type plus a test
+stub; no implementation; a production implementation plus a fake in a test
+file, also when the signature names a package type; a struct field with
+the method's name; a constraint interface; an empty interface; an
+unexported interface; a generic interface; a generic implementation beside
+a test stub and beside a plain implementation; an interface outside an
+internal package; `file=` queries, ill-typed loads and modules whose path
+has an internal element.
 
 ## Frequency And Classification
 

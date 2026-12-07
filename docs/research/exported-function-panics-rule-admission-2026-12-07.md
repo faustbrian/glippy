@@ -45,7 +45,18 @@ a panic, a call through an interface, a shadowed `panic`, a test file and a
 
 ## Frequency And Classification
 
-HITS
+A capped, read-only run over 92 golib modules and the eight application
+modules of the private application monorepo that the run covers reports
+120 findings, 11 in the applications and 109 in golib, all in production
+code. 21 call `panic` directly and 99 reach it through same-package
+helpers, 20 of them through a `Must` function. The 11 application findings
+are exported accessors of one application that build a static schema and
+panic if it is invalid; the golib findings guard internal invariants, such
+as validated dates in a calendar module and invariant checks in encoding
+code. Every sampled finding reaches a real `panic` call, so all are
+correct by the contract; none was a defect, because each panic guards an
+invariant callers cannot break through the API. One golib module did not
+load because of a type error in its tests.
 
 ## Presets
 

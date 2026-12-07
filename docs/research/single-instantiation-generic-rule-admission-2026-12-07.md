@@ -51,7 +51,12 @@ and modules whose path has an internal element.
 
 ## Frequency And Classification
 
-HITS
+A capped, read-only run over 92 golib modules and the eight application
+modules of the private application monorepo that the run covers reports no
+findings. Both corpora have exported generic declarations in internal
+packages, such as option and patch constructors and decoding helpers, and
+each was instantiated with more than one type. One golib module did not
+load because of a type error in its tests.
 
 ## Presets
 
