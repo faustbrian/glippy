@@ -139,6 +139,7 @@ goroutine-without-recover	default=warn	presets=restriction	tier=types	fixes=none
 grow-only-package-state	default=warn	presets=restriction	tier=types	fixes=none
 host-header-url	default=warn	presets=restriction	tier=types	fixes=none
 http-canonical-header-key	default=warn	presets=suspicious	tier=types	fixes=none
+http-dir-root	default=warn	presets=restriction	tier=types	fixes=none
 http-error-without-return	default=warn	presets=suspicious	tier=types	fixes=none
 http-response-before-error	default=warn	presets=correctness	tier=types	fixes=none
 http-response-body-not-closed	default=warn	presets=suspicious	tier=control-flow	fixes=none
@@ -207,6 +208,7 @@ lifecycle/no-init	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/no-process-control	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/transaction-rollback	default=warn	presets=policy	tier=types	fixes=none
 lifecycle/unbounded-goroutine-fanout	default=warn	presets=policy	tier=types	fixes=none
+listen-all-interfaces	default=warn	presets=restriction	tier=types	fixes=none
 literal-division-truncates-to-zero	default=warn	presets=suspicious	tier=types	fixes=none
 local-module-replace	default=warn	presets=restriction	tier=types	fixes=none
 lock-held-across-blocking-call	default=warn	presets=suspicious	tier=control-flow	fixes=none
@@ -300,6 +302,7 @@ pgx-rows-not-closed	default=warn	presets=correctness	tier=control-flow	fixes=non
 pointer-to-reference-type	default=warn	presets=pedantic	tier=types	fixes=none
 pointless-integer-rounding	default=warn	presets=suspicious	tier=types	fixes=none
 pooled-value-escape	default=warn	presets=suspicious	tier=types	fixes=none
+predictable-temp-file	default=warn	presets=restriction	tier=types	fixes=none
 print-of-sprintf	default=warn	presets=style	tier=types	fixes=safe
 printf-arguments	default=warn	presets=correctness	tier=types	fixes=suggestion
 process-exit	default=warn	presets=restriction	tier=types	fixes=none
@@ -368,6 +371,8 @@ sql-transaction-not-committed	default=warn	presets=correctness	tier=control-flow
 sql-transaction-not-completed	default=warn	presets=correctness	tier=control-flow	fixes=none
 sql-transaction-used-after-completion	default=warn	presets=correctness	tier=control-flow	fixes=none
 sql-value-interpolation	default=warn	presets=suspicious	tier=types	fixes=none
+ssh-insecure-host-key	default=warn	presets=suspicious	tier=types	fixes=none
+ssh-stateful-public-key-callback	default=warn	presets=suspicious	tier=types	fixes=none
 standard-library-version	default=warn	presets=correctness,migration	tier=types	fixes=none
 standard-method-signature	default=warn	presets=pedantic	tier=types	fixes=none
 statement-outside-transaction	default=warn	presets=suspicious	tier=control-flow	fixes=none
@@ -403,6 +408,9 @@ timer-reset-result	default=warn	presets=suspicious	tier=ssa	fixes=none
 timing-unsafe-mac-compare	default=warn	presets=suspicious	tier=types	fixes=none
 timing-unsafe-secret-compare	default=warn	presets=restriction	tier=types	fixes=none
 tls-insecure-skip-verify	default=warn	presets=suspicious	tier=types	fixes=none
+tls-verify-peer-resumption	default=warn	presets=suspicious	tier=types	fixes=none
+tls-weak-cipher-suite	default=warn	presets=suspicious	tier=types	fixes=none
+tls-weak-version	default=warn	presets=suspicious	tier=types	fixes=none
 too-many-lines	default=warn	presets=complexity	tier=syntax	fixes=none
 too-many-parameters	default=warn	presets=complexity	tier=syntax	fixes=none
 too-many-results	default=warn	presets=complexity	tier=syntax	fixes=none
@@ -453,8 +461,13 @@ variadic-any-slice-not-spread	default=warn	presets=suspicious	tier=types	fixes=n
 verbose-assignment	default=warn	presets=style	tier=types	fixes=safe
 waitgroup-misuse	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-negative-counter	default=warn	presets=correctness	tier=control-flow	fixes=none
+walk-path-race	default=warn	presets=restriction	tier=types	fixes=none
+weak-cipher	default=warn	presets=suspicious	tier=types	fixes=none
+weak-crypto-import	default=warn	presets=restriction	tier=syntax	fixes=none
 weak-hash	default=warn	presets=restriction	tier=types	fixes=none
 weak-hmac	default=warn	presets=restriction	tier=types	fixes=none
+weak-legacy-hash	default=warn	presets=suspicious	tier=types	fixes=none
+weak-rsa-key	default=warn	presets=suspicious	tier=types	fixes=none
 weak-signature-hash	default=warn	presets=suspicious	tier=types	fixes=none
 window-without-order	default=warn	presets=suspicious	tier=types	fixes=none
 wire-contract-out-of-date	default=warn	presets=restriction	tier=types	fixes=none
