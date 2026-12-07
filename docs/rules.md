@@ -123,7 +123,7 @@ whole group. The `recommended` profile enables some of its rules.
 | [`defer-in-infinite-loop`](lint-rules.md#defer-in-infinite-loop) | `recommended`, `strict`, `pedantic` | none | detects defers that cannot run inside infinite loops |
 | [`defer-in-loop`](lint-rules.md#defer-in-loop) | `strict`, `pedantic` | none | detects defers accumulated across loop iterations |
 | [`deferred-function-not-called`](lint-rules.md#deferred-function-not-called) | `strict`, `pedantic` | none | detects deferred calls whose returned function is never invoked |
-| [`discarded-error`](lint-rules.md#discarded-error) | `strict`, `pedantic` | none | detects call statements that discard an error result |
+| [`discarded-error`](lint-rules.md#discarded-error) | `strict`, `pedantic` | none | detects call, defer and go statements that discard an error result |
 | [`discarded-pure-result`](lint-rules.md#discarded-pure-result) | `strict`, `pedantic` | none | detects call statements that discard the result of a function without side effects |
 | [`distinct-on-without-order-by`](lint-rules.md#distinct-on-without-order-by) | `strict`, `pedantic` | none | detects constant SQL DISTINCT ON whose ORDER BY does not choose the kept row |
 | [`double-negation`](lint-rules.md#double-negation) | `strict`, `pedantic` | suggestion | detects a boolean negated twice |

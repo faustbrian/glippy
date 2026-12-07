@@ -266,6 +266,9 @@ rule deferred-lock: warn (profile strict)
 rule deferred-time-since: warn (profile strict)
 rule discarded-error: warn (profile strict)
   option include-tests=false
+  option include-defer=true
+  option include-go=true
+  option exclude-calls=["(os\\.)?std(out|err)\\..*", ".*Close", ".*Flush", "os\\.Remove(All)?", "(.*\\.)?[ef]?print(f|ln)?", "os\\.(Un)?Setenv"]
 rule discarded-pure-result: warn (profile strict)
 rule distinct-on-without-order-by: warn (profile strict)
 rule double-negation: warn (profile strict)
@@ -573,6 +576,9 @@ rule deferred-lock: warn (profile pedantic)
 rule deferred-time-since: warn (profile pedantic)
 rule discarded-error: warn (profile pedantic)
   option include-tests=false
+  option include-defer=true
+  option include-go=true
+  option exclude-calls=["(os\\.)?std(out|err)\\..*", ".*Close", ".*Flush", "os\\.Remove(All)?", "(.*\\.)?[ef]?print(f|ln)?", "os\\.(Un)?Setenv"]
 rule discarded-pure-result: warn (profile pedantic)
 rule distinct-on-without-order-by: warn (profile pedantic)
 rule double-negation: warn (profile pedantic)
