@@ -185,6 +185,19 @@ because those calls only format the value. A writer or handler handed to
 `log.New`, `log.SetOutput`, `slog.New` or a handler constructor is kept by the
 logger and still makes the summary unknown.
 
+The 2026-12-07 interface-typedness refinement advances the active schema to 22
+and the cache component to `native-effects-v22`; schema 21, from the sqlx
+transaction change, kept the v20 component name. Exact selected-module
+functions may export staticcheck's nilness fact for their pointer-like
+results: whether each result can be nil and, for an interface result, whether
+the value it stores can be nil, plus whether the function is a trivial stub.
+It is derived over SSA in the same import-ordered waves as purity, by a forward
+dataflow that refines a value on the branches of a comparison with nil, with
+`errors.New` and `fmt.Errorf` as the only standard-library entries. Package
+variants merge their summaries, build-variant files and unknown callees may be
+nil, and a function whose deferred call may recover may return its zero value.
+Only rules that declare `RequiresPurityFacts` pay for it.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

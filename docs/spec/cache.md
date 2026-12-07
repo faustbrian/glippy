@@ -108,7 +108,7 @@ native execution. A valid warm entry MAY bypass native callbacks and CFG or SSA
 construction because the key and payload bind every selected rule and
 loaded-graph input.
 
-An effect-aware native entry MUST include the `native-effects-v20` component.
+An effect-aware native entry MUST include the `native-effects-v22` component.
 Its digest binds the effect schema version, canonically ordered no-return
 identities, testing-skip identities, testing-failure identities, and every
 exported parameter-effect identity, parameter index,
@@ -127,7 +127,9 @@ captured nor address-taken, including exact bounded static delegation through
 selected local-source packages. It also binds configured must-use
 result indexes, blocking identities, result-to-argument
 aliases, and exact cleanup-managed function result indexes inferred from
-selected local-source modules, including bounded exact static delegation. A
+selected local-source modules, including bounded exact static delegation. It
+also binds every interface-result typedness identity, its triviality, and the
+outer and stored-value nilness of each of its results. A
 dependency or project-contract change that
 alters a borrow, guaranteed completion, invocation, testing-skip or
 testing-failure classification, ownership transfer,
