@@ -102,6 +102,7 @@ the documented compatibility policy.
 - [discarded-error](#discarded-error)
 - [discarded-pure-result](#discarded-pure-result)
 - [distinct-on-without-order-by](#distinct-on-without-order-by)
+- [division-by-length](#division-by-length)
 - [domain/constructor-only](#domainconstructor-only)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [dot-import](#dot-import)
@@ -193,6 +194,7 @@ the documented compatibility policy.
 - [impossible-platform-comparison](#impossible-platform-comparison)
 - [impossible-type-assertion](#impossible-type-assertion)
 - [in-place-file-rewrite](#in-place-file-rewrite)
+- [inclusive-length-loop](#inclusive-length-loop)
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
 - [increment-decrement](#increment-decrement)
 - [index-at-length](#index-at-length)
@@ -423,6 +425,7 @@ the documented compatibility policy.
 - [sql-value-interpolation](#sql-value-interpolation)
 - [ssh-insecure-host-key](#ssh-insecure-host-key)
 - [ssh-stateful-public-key-callback](#ssh-stateful-public-key-callback)
+- [stale-element-pointer](#stale-element-pointer)
 - [standard-library-version](#standard-library-version)
 - [standard-method-signature](#standard-method-signature)
 - [statement-outside-transaction](#statement-outside-transaction)
@@ -6579,6 +6582,76 @@ rows, err := pool.Query(ctx, "SELECT DISTINCT ON (customer_id) customer_id, id F
 rows, err := pool.Query(ctx, "SELECT DISTINCT ON (customer_id) customer_id, id FROM orders ORDER BY customer_id, created_at DESC, id DESC")
 ```
 
+## division-by-length
+
+detects integer division or modulo by len(s) with no earlier length check
+
+Why it matters: an empty slice, map or string has length zero, so dividing by its length panics at
+run time.
+
+Integer division and modulo by zero panic, and len(s) is zero for an empty slice, map, or string, so
+total / len(values) and n % len(slots) panic on empty input. The rule reports /, %, /= and %= whose
+divisor is len(s) of a variable or field selection with a slice, map, or string type, when the
+function mentions len(s) nowhere before the division, the division is not inside a range loop over s
+whose body neither assigns s nor passes it to delete or clear, and s is not a local slice variable
+defined from a composite literal with at least one element and never assigned or addressed again. A
+map literal is not exempt, because delete and clear can empty it. It is a restriction rule: a ring
+buffer or a value whose length a constructor fixes is never empty, which the rule cannot see, and
+the strict rules survey found mostly such code.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Any earlier len(s) of the same variable in the function, or comparison of a string s with "",
+  counts as a check, whether or not it guards the division, including an assignment such as n :=
+  len(s); a check in a caller or a constructor is not seen.
+- A range loop over s whose body empties s through a method or function call, rather than delete,
+  clear, or an assignment, keeps the range exemption.
+- Only a divisor that is exactly len(s), possibly parenthesized, is reported; len(s) - 1, a variable
+  holding the length, and float divisions are not.
+- Arrays, pointers to arrays, and channels are not reported, and neither is len of a call or of an
+  expression that is not a variable or field selection.
+- Function literals at package level are not checked; literals inside a function are checked with
+  that function.
+- No fix is offered: what an empty input should produce is a program decision.
+- Generated files and packages with type errors are excluded.
+
+### Example: Check for empty input first
+
+**Incorrect**
+
+```go
+return total / len(values)
+```
+
+**Correct**
+
+```go
+if len(values) == 0 {
+	return 0
+}
+return total / len(values)
+```
+
 ## domain/constructor-only
 
 A domain value built without its constructor skips the invariants the constructor enforces, such as a valid currency or a non-empty identifier.
@@ -12542,6 +12615,72 @@ if err := temp.Close(); err != nil {
 	return err
 }
 return os.Rename(temp.Name(), statePath)
+```
+
+## inclusive-length-loop
+
+detects loops up to i <= len(s) that index s[i] on every iteration
+
+Why it matters: the last iteration of a loop up to `i <= len(s)` indexes `s[len(s)]`, which is out
+of range and panics.
+
+A loop for i := 0; i <= len(s); i++ runs one more time than s has elements: on the last iteration i
+equals len(s), and s[i] is out of range and panics. It is an off-by-one for i < len(s). The rule
+reports the first index s[i] in the body that runs on every iteration, before any statement that can
+leave the iteration early, when the loop counts up by one from any start with a condition i <=
+len(s) or len(s) >= i, and neither the counter nor the variable s is assigned in the body. s is a
+variable or a chain of field selections whose type is a slice, a string, or an array. The surveys
+found such loops only in correct retry and sentinel code, which leaves the loop before the index;
+this rule reports only the shape that cannot.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An index after any break, continue, goto, return, panic call, or call of a function named Exit,
+  Fatal, Fatalf, Fatalln, Panic, Panicf, Panicln, FailNow, SkipNow, Skip, Skipf, or Goexit is not
+  reported, even when that statement cannot run on the last iteration.
+- Only the exact index s[i] is reported; s[i+1], slicing such as s[i:], and indexes inside function
+  literals, conditional branches, or the right operand of && and || are not.
+- A loop whose body assigns to the counter, or to s or the variable at the root of its field
+  selections, is not reported.
+- No fix is offered: whether the intent is i < len(s) or a sentinel iteration is a program decision.
+- Generated files and packages with type errors are excluded.
+
+### Example: Stop before the length
+
+**Incorrect**
+
+```go
+for i := 0; i <= len(values); i++ {
+	total += values[i]
+}
+```
+
+**Correct**
+
+```go
+for i := 0; i < len(values); i++ {
+	total += values[i]
+}
 ```
 
 ## inconsistent-receiver-name
@@ -27830,6 +27969,81 @@ config.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.
 config.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 	return &ssh.Permissions{Extensions: map[string]string{"key": string(key.Marshal())}}, nil
 }
+```
+
+## stale-element-pointer
+
+detects writes through a slice element pointer after an append to that slice
+
+Why it matters: once an append reallocates the slice, a write through the old element pointer never
+reaches the slice.
+
+p := &s[i] points into the array behind s. When s = append(s, v) runs out of capacity it copies the
+elements to a new, larger array and s refers to that array from then on, while p still points into
+the old one, so every write through p after a reallocating append is lost: s never sees it. Whether
+the append reallocates depends on the capacity at run time, so the code works until a slice grows
+past it. A read through p still returns the value the element had, so reads are not reported. The
+rule follows the control-flow graph from a local variable assigned the address of an element of a
+local slice variable, or of a field reached from the element without a pointer indirection, through
+an append that assigns back to the same slice variable, and reports the first write through the
+pointer on a path after that append: an assignment or increment of *p, or of a field or array
+element reached from *p with no further pointer indirection. A path stops where the pointer, or
+before the append the slice, is assigned.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a slice held in a local variable or parameter and a pointer held in a local variable are
+  tracked; slices in fields, pointers stored in other values, and pointers passed to functions
+  before the append are not.
+- Only an assignment s = append(s, ...) to the same variable counts as the append; append(s[:n],
+  ...) and appends inside called functions do not.
+- A slice made with make and enough capacity for every append before the write is still reported,
+  because the rule does not track capacity, although such a write is not lost; take the pointer
+  after the append, or keep an index instead of a pointer.
+- A write reached only around a loop back edge after the append counts, and so does a write inside a
+  function literal in a statement after the append, whenever the literal runs; a pointer assigned
+  inside a closure is not seen. Writes through method calls, through a pointer passed to a function,
+  through a pointer field, into a slice field, and through a field promoted from an embedded struct
+  are not reported.
+- No fix is offered: an index or a fresh address after the append both change the code's structure.
+- Generated files and packages with type errors are excluded.
+
+### Example: Take the address after the append
+
+**Incorrect**
+
+```go
+last := &items[len(items)-1]
+items = append(items, next)
+last.count++
+```
+
+**Correct**
+
+```go
+items = append(items, next)
+last := &items[len(items)-2]
+last.count++
 ```
 
 ## standard-library-version

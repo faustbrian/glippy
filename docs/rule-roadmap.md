@@ -539,6 +539,9 @@ needs its own admission record before implementation.
 
 | Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
+| B6 | `stale-element-pointer` | suspicious | [record](research/stale-element-pointer-rule-admission-2026-12-07.md) |
+| B9 | `division-by-length` | restriction | [record](research/division-by-length-rule-admission-2026-12-07.md) |
+| B10 | `inclusive-length-loop` | suspicious | [record](research/inclusive-length-loop-rule-admission-2026-12-07.md) |
 | B28 | `flag-outside-main` | restriction | [record](research/flag-outside-main-rule-admission-2026-12-07.md) |
 | B28 | `global-logger-in-library` | restriction | [record](research/global-logger-in-library-rule-admission-2026-12-07.md) |
 | B28 | none: cgo build constraint covered by the implicit `cgo` constraint | covered | [note](research/test-tooling-survey-coverage-2026-12-07.md) |

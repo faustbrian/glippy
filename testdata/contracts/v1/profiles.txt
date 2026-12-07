@@ -343,6 +343,7 @@ rule impossible-comparison: warn (profile strict)
 rule impossible-interface-nil-comparison: warn (profile strict)
 rule impossible-platform-comparison: warn (profile strict)
 rule impossible-type-assertion: warn (profile strict)
+rule inclusive-length-loop: warn (profile strict)
 rule increment-decrement: warn (profile strict)
 rule index-at-length: warn (profile strict)
 rule index-for-contains: warn (profile strict)
@@ -489,6 +490,7 @@ rule sql-transaction-used-after-completion: warn (profile strict)
 rule sql-value-interpolation: warn (profile strict)
 rule ssh-insecure-host-key: warn (profile strict)
 rule ssh-stateful-public-key-callback: warn (profile strict)
+rule stale-element-pointer: warn (profile strict)
 rule standard-library-version: warn (profile strict)
 rule statement-outside-transaction: warn (profile strict)
 rule string-concat-in-loop: warn (profile strict)
@@ -566,8 +568,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/313
-type errors: enabled rules eligible=5/313
+generated files: readable; writes refused; enabled rules eligible=6/315
+type errors: enabled rules eligible=5/315
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -709,6 +711,7 @@ rule impossible-comparison: warn (profile pedantic)
 rule impossible-interface-nil-comparison: warn (profile pedantic)
 rule impossible-platform-comparison: warn (profile pedantic)
 rule impossible-type-assertion: warn (profile pedantic)
+rule inclusive-length-loop: warn (profile pedantic)
 rule inconsistent-receiver-name: warn (profile pedantic)
 rule increment-decrement: warn (profile pedantic)
 rule index-at-length: warn (profile pedantic)
@@ -869,6 +872,7 @@ rule sql-transaction-used-after-completion: warn (profile pedantic)
 rule sql-value-interpolation: warn (profile pedantic)
 rule ssh-insecure-host-key: warn (profile pedantic)
 rule ssh-stateful-public-key-callback: warn (profile pedantic)
+rule stale-element-pointer: warn (profile pedantic)
 rule standard-library-version: warn (profile pedantic)
 rule standard-method-signature: warn (profile pedantic)
 rule statement-outside-transaction: warn (profile pedantic)
@@ -954,8 +958,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/344
-type errors: enabled rules eligible=5/344
+generated files: readable; writes refused; enabled rules eligible=6/346
+type errors: enabled rules eligible=5/346
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
