@@ -104,7 +104,7 @@ func TestStaticcheckUnusedReportingFollowsPackageSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

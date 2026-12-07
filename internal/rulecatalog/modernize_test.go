@@ -55,7 +55,7 @@ func runModernize(t *testing.T, goVersion string) analysis.PackageResult {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -178,7 +178,7 @@ func runModernizeFilesWithOptions(
 	if options != nil {
 		ruleOptions["modernize"] = rules.NewOptionSet(options)
 	}
-	return analysis.RunPackages(
+	return runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -289,7 +289,7 @@ func TestModernizeReadsNewexprFactsFromNonRootDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -415,7 +415,7 @@ var broken string = 1
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

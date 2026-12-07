@@ -296,7 +296,7 @@ func BenchmarkCommentedOutCodeFileAnalysis(b *testing.B) {
 		SourceGoVersion: "go1.25",
 	}
 	for b.Loop() {
-		if _, err := analysis.Run(context.Background(), file, registry, options);
+		if _, err := runFixtureFile(context.Background(), file, registry, options);
 			err != nil {
 			b.Fatal(err)
 		}
@@ -313,7 +313,7 @@ func runCommentedOutCode(t testing.TB, path string, input string) analysis.Resul
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.Run(
+	result, err := runFixtureFile(
 		context.Background(),
 		file,
 		registry,

@@ -194,7 +194,7 @@ func TestBusinessLocalPackagesOptionScopesZoneRules(t *testing.T) {
 	packages := rules.StringsOption(
 		[]string{"example.com/zones/billing/...", "example.com/zones/pickup"},
 	)
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		t.Context(),
 		registry,
 		analysis.RunOptions{
@@ -279,7 +279,7 @@ func TestBusinessLocalPackagesOptionRejectsInvalidEntries(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = analysis.RunPackages(
+			_, err = runFixturePackages(
 				t.Context(),
 				registry,
 				analysis.RunOptions{

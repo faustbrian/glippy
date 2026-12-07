@@ -51,7 +51,7 @@ func good() error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -136,7 +136,7 @@ func TestDiscardedErrorCanIncludeTestFiles(t *testing.T) {
 	}
 	run := func(includeTests bool) analysis.PackageResult {
 		t.Helper()
-		result, runErr := analysis.RunPackages(
+		result, runErr := runFixturePackages(
 			context.Background(),
 			registry,
 			analysis.RunOptions{

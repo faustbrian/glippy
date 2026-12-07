@@ -297,7 +297,7 @@ func invalid() error {
 }
 `,
 	)
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -356,7 +356,7 @@ func runShadowedError(
 	if overrides == nil {
 		overrides = map[string]rules.Severity{"shadowed-error": rules.SeverityWarn}
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

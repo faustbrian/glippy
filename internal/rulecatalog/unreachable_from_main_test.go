@@ -585,7 +585,7 @@ func runUnreachableFromMainIn(
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		unreachableFromMainOptions(includeTests, roots),
@@ -744,7 +744,7 @@ const Level = 3
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		unreachableFromMainOptions(false, nil),

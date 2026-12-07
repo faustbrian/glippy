@@ -237,7 +237,7 @@ func TestConstantOrUnreadParameterSkipsIllTypedTestVariants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -342,7 +342,7 @@ func runConstantOrUnreadParameter(t *testing.T, root string, tests bool) analysi
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

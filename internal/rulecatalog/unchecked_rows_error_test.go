@@ -110,7 +110,7 @@ func handle(error) {}
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -238,7 +238,7 @@ func run() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -395,7 +395,7 @@ func BenchmarkUncheckedRowsErrorSharedCFG(b *testing.B) {
 		b.Fatal(err)
 	}
 	for b.Loop() {
-		result, runErr := analysis.RunPackages(
+		result, runErr := runFixturePackages(
 			context.Background(),
 			registry,
 			analysis.RunOptions{
@@ -437,7 +437,7 @@ func runUncheckedRowsError(
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

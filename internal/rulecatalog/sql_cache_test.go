@@ -43,7 +43,7 @@ func runCachedSQLRule(t *testing.T, ruleID string, files map[string]string) anal
 	var result analysis.PackageResult
 	for run := range 2 {
 		statistics := analysis.NewStatistics()
-		result, err = analysis.RunPackages(
+		result, err = runFixturePackages(
 			context.Background(),
 			registry,
 			analysis.RunOptions{

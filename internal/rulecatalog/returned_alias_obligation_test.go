@@ -151,7 +151,7 @@ returns-alias = [{ result = 0, argument = 0 }]
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -298,7 +298,7 @@ returns-alias = [{ result = 0, argument = 0 }]
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -450,7 +450,7 @@ returns-alias = [{ result = 0, argument = 0 }, { result = 1, argument = 0 }]
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

@@ -16,7 +16,7 @@ import (
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
-const nativePackageCacheEntryVersion = 4
+const nativePackageCacheEntryVersion = 5
 
 type nativePackageCacheEntry struct {
 	Version int `json:"version"`
@@ -470,6 +470,7 @@ func restoreNativePackageCacheEntry(
 			Help: diagnostic.Help,
 			Fixes: diagnostic.Fixes,
 			WithheldFixes: diagnostic.WithheldFixes,
+			WidenedFromPoint: diagnostic.WidenedFromPoint,
 		}
 		validated, err := diagnosticForFinding(
 			file,

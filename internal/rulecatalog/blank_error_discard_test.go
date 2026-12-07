@@ -244,7 +244,7 @@ func runBlankErrorDiscard(t testing.TB, root string, goVersion string) analysis.
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -276,7 +276,7 @@ func runBlankErrorDiscardWithTests(
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

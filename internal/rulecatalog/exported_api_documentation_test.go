@@ -294,7 +294,7 @@ func TestExportedAPIDocumentationPrefixOnlyMatchesStaticcheckST1021(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = analysis.Run(
+	_, err = runFixtureFile(
 		context.Background(),
 		file,
 		registry,
@@ -489,7 +489,7 @@ func BenchmarkExportedAPIDocumentationSyntax(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		result, runErr := analysis.Run(
+		result, runErr := runFixtureFile(
 			context.Background(),
 			file,
 			registry,
@@ -529,7 +529,7 @@ func runExportedAPIDocumentation(
 	for name, value := range options {
 		optionValues[name] = rules.BooleanOption(value)
 	}
-	result, err := analysis.Run(
+	result, err := runFixtureFile(
 		context.Background(),
 		file,
 		registry,

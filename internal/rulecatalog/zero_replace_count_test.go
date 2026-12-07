@@ -138,7 +138,7 @@ func invalid(path string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -191,7 +191,7 @@ func runZeroReplaceCount(t *testing.T, input string) analysis.PackageResult {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -237,7 +237,7 @@ func BenchmarkZeroReplaceCount(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		result, runErr := analysis.RunPackages(
+		result, runErr := runFixturePackages(
 			context.Background(),
 			registry,
 			analysis.RunOptions{

@@ -18,7 +18,7 @@ import (
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-const packageAnalyzerCacheEntryVersion = 4
+const packageAnalyzerCacheEntryVersion = 5
 
 // PackageCacheOptions binds a caller-owned persistent store to the complete
 // non-source identity of one typed analysis run. Source, package, module,
@@ -127,6 +127,7 @@ type persistedDiagnostic struct {
 	Help string `json:"help"`
 	Fixes []persistedFix `json:"fixes"`
 	WithheldFixes []persistedWithheldFix `json:"withheldFixes"`
+	WidenedFromPoint bool `json:"widenedFromPoint"`
 }
 
 type packageAnalyzerCacheEntry struct {
@@ -277,6 +278,7 @@ func (r *packageAnalyzerRule) restorePackageCacheEntry(
 			Help: diagnostic.Help,
 			Fixes: diagnostic.Fixes,
 			WithheldFixes: diagnostic.WithheldFixes,
+			WidenedFromPoint: diagnostic.WidenedFromPoint,
 		}
 		validated, err := diagnosticForFinding(file, r.metadata, severity, finding)
 		if err != nil {
@@ -435,6 +437,7 @@ func persistDiagnostic(diagnostic rules.Diagnostic) persistedDiagnostic {
 		Help: diagnostic.Help,
 		Fixes: fixes,
 		WithheldFixes: withheldFixes,
+		WidenedFromPoint: diagnostic.WidenedFromPoint,
 	}
 }
 
@@ -522,6 +525,7 @@ func restorePersistedDiagnostic(persisted persistedDiagnostic) (rules.Diagnostic
 		Help: persisted.Help,
 		Fixes: fixes,
 		WithheldFixes: withheldFixes,
+		WidenedFromPoint: persisted.WidenedFromPoint,
 	}, nil
 }
 

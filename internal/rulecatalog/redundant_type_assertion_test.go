@@ -217,7 +217,7 @@ func invalid(reader io.Reader) {
 	for _, ruleID := range ruleIDs {
 		overrides[ruleID] = rules.SeverityError
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

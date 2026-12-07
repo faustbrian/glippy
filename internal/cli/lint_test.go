@@ -8333,7 +8333,7 @@ func shareState(value *state) *state {
 			ruleID: "impossible-type-assertion",
 			message: "impossible type assertion",
 			needle: "writer)",
-			rangeLength: 0,
+			rangeLength: len("writer"),
 			help: "https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/ifaceassert",
 			source: `package sample
 

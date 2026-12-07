@@ -245,7 +245,7 @@ func invalid(pattern *regexp.Regexp) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -300,7 +300,7 @@ func runRegexpRule(t *testing.T, input string, id string) analysis.PackageResult
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -353,7 +353,7 @@ func benchmarkRegexpRule(b *testing.B, id string, statement string) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		result, runErr := analysis.RunPackages(
+		result, runErr := runFixturePackages(
 			context.Background(),
 			registry,
 			analysis.RunOptions{

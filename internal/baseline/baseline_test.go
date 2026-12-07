@@ -850,3 +850,247 @@ func TestGenerateIdentifiesZeroWidthFindingsByToken(t *testing.T) {
 		t.Fatalf("entries = %#v", entries)
 	}
 }
+
+// widenedInput holds two self-assignments in separate declarations. Glippy
+// 1.x reported them at their start alone; later releases underline the whole
+// statement from the same start.
+const widenedInput = "package sample\n\n" +
+	"func first(value int) { value = value; value = value }\n\n" +
+	"func second(value int) { value = value }\n"
+
+func widenedDiagnostics(file *source.File, width int) []rules.Diagnostic {
+	diagnostics := make([]rules.Diagnostic, 0, 3)
+	for offset := 0; ; {
+		index := strings.Index(widenedInput[offset:], "value = value")
+		if index < 0 {
+			return diagnostics
+		}
+		start := offset + index
+		diagnostic := baselineDiagnostic(
+			file,
+			"self-assignment",
+			"assign",
+			source.Range{Start: start, End: start + width},
+		)
+		diagnostic.WidenedFromPoint = width > 0
+		diagnostics = append(diagnostics, diagnostic)
+		offset = start + 1
+	}
+}
+
+func TestApplyMatchesPointBaselinesAfterTheRangeWidens(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	file := loadBaselineFileWithSource(t, filepath.Join(root, "file.go"), widenedInput)
+	points := widenedDiagnostics(file, 0)
+	widened := widenedDiagnostics(file, len("value = value"))
+	// The baseline was generated before the range widened, and covers the
+	// two findings in first only.
+	document, err := baseline.Generate(
+		root,
+		[]baseline.InputFile{{File: file, Diagnostics: points[:2]}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(document.Entries) != 1 || document.Entries[0].Count != 2 {
+		t.Fatalf("Generate() = %#v", document)
+	}
+	result, err := baseline.Apply(
+		root,
+		document,
+		[]baseline.InputFile{{File: file, Diagnostics: widened}},
+		baseline.ApplyOptions{ReportStale: true},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied := result.Files[0]
+	if len(applied.Baselined) != 2 ||
+		applied.Baselined[0].Range != widened[0].Range ||
+		applied.Baselined[1].Range != widened[1].Range ||
+		len(applied.Diagnostics) != 1 ||
+		applied.Diagnostics[0].Range != widened[2].Range ||
+		len(result.Problems) != 0 {
+		t.Fatalf("Apply() = %#v", result)
+	}
+
+	// A baseline generated after the change uses the span and still
+	// matches exactly.
+	current, err := baseline.Generate(
+		root,
+		[]baseline.InputFile{{File: file, Diagnostics: widened[:2]}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err = baseline.Apply(
+		root,
+		current,
+		[]baseline.InputFile{{File: file, Diagnostics: widened}},
+		baseline.ApplyOptions{ReportStale: true},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files[0].Baselined) != 2 ||
+		len(result.Files[0].Diagnostics) != 1 ||
+		len(result.Problems) != 0 {
+		t.Fatalf("Apply(current) = %#v", result)
+	}
+}
+
+func TestApplyMatchesLegacyPointBaselinesAfterTheRangeWidens(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	file := loadBaselineFileWithSource(t, filepath.Join(root, "file.go"), widenedInput)
+	widened := widenedDiagnostics(file, len("value = value"))
+	// Glippy 1.5 and earlier fingerprinted a point finding by its empty span.
+	sum := sha256.Sum256([]byte("glippy-baseline-source-v1\x00"))
+	document, err := baseline.Parse(
+		".glippy-baseline.json",
+		[]byte(baselineJSON("self-assignment", "file.go", hex.EncodeToString(sum[:]), 2)),
+		baseline.ParseOptions{KnownRules: []string{"self-assignment"}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document.Entries[0].MessageKey = "assign"
+	result, err := baseline.Apply(
+		root,
+		document,
+		[]baseline.InputFile{{File: file, Diagnostics: widened}},
+		baseline.ApplyOptions{ReportStale: true},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files[0].Baselined) != 2 ||
+		len(result.Files[0].Diagnostics) != 1 ||
+		len(result.Problems) != 0 {
+		t.Fatalf("Apply() = %#v", result)
+	}
+}
+
+func TestApplyReportsExpiredPointBaselinesAfterTheRangeWidens(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	file := loadBaselineFileWithSource(t, filepath.Join(root, "file.go"), widenedInput)
+	points := widenedDiagnostics(file, 0)
+	widened := widenedDiagnostics(file, len("value = value"))
+	document, err := baseline.Generate(
+		root,
+		[]baseline.InputFile{{File: file, Diagnostics: points[2:]}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	document.Entries[0].ExpiresOn = "2026-01-01"
+	result, err := baseline.Apply(
+		root,
+		document,
+		[]baseline.InputFile{{File: file, Diagnostics: widened}},
+		baseline.ApplyOptions{ExpiryCutoff: "2026-06-01", Incomplete: true},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files[0].Baselined) != 0 ||
+		len(result.Files[0].Diagnostics) != 3 ||
+		len(result.Problems) != 1 ||
+		result.Problems[0].Kind != baseline.ProblemExpired {
+		t.Fatalf("Apply() = %#v", result)
+	}
+}
+
+func TestGenerateRejectsDiagnosticsWithoutSourceIdentity(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	file := loadBaselineFileWithSource(t, filepath.Join(root, "file.go"), widenedInput)
+	valid := widenedDiagnostics(file, 0)[0]
+	noRule := valid
+	noRule.RuleID = ""
+	otherFile := valid
+	otherFile.Path = filepath.Join(root, "other.go")
+	outOfRange := valid
+	outOfRange.Range = source.Range{Start: 0, End: len(widenedInput) + 1}
+	tests := []struct {
+		name string
+		diagnostic rules.Diagnostic
+		want string
+	}{
+		{name: "rule", diagnostic: noRule, want: "no rule ID or message key"},
+		{name: "path", diagnostic: otherFile, want: "source identity does not match"},
+		{name: "range", diagnostic: outOfRange, want: "invalid source range"},
+	}
+	for _, test := range tests {
+		_, err := baseline.Generate(
+			root,
+			[]baseline.InputFile{
+				{File: file, Diagnostics: []rules.Diagnostic{test.diagnostic}},
+			},
+		)
+		if err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Fatalf("%s: Generate() error = %v, want %q", test.name, err, test.want)
+		}
+	}
+	_, err := baseline.Apply(
+		root,
+		baseline.Document{
+			SchemaVersion: baseline.SchemaVersion,
+			Entries: []baseline.Entry{},
+		},
+		[]baseline.InputFile{{File: file, Diagnostics: []rules.Diagnostic{noRule}}},
+		baseline.ApplyOptions{},
+	)
+	if err == nil || !strings.Contains(err.Error(), "no rule ID") {
+		t.Fatalf("Apply() error = %v", err)
+	}
+}
+
+func TestApplyKeepsPointEntriesFromOwningFindingsThatAlwaysHadASpan(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	file := loadBaselineFileWithSource(t, filepath.Join(root, "file.go"), widenedInput)
+	points := widenedDiagnostics(file, 0)
+	// The same rule, message key, declaration and start token, but the rule
+	// reported this finding with its span; it was never a point.
+	ranged := widenedDiagnostics(file, len("value"))
+	for index := range ranged {
+		ranged[index].WidenedFromPoint = false
+	}
+	for _, version := range []int{baseline.SchemaVersion, baseline.LegacySchemaVersion} {
+		document, err := baseline.Generate(
+			root,
+			[]baseline.InputFile{{File: file, Diagnostics: points[:1]}},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if version == baseline.LegacySchemaVersion {
+			sum := sha256.Sum256([]byte("glippy-baseline-source-v1\x00"))
+			document.SchemaVersion = version
+			document.Entries[0].SourceFingerprint = hex.EncodeToString(sum[:])
+		}
+		result, err := baseline.Apply(
+			root,
+			document,
+			[]baseline.InputFile{{File: file, Diagnostics: ranged[:1]}},
+			baseline.ApplyOptions{ReportStale: true},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Files[0].Baselined) != 0 ||
+			len(result.Files[0].Diagnostics) != 1 ||
+			len(result.Problems) != 1 ||
+			result.Problems[0].Kind != baseline.ProblemStale {
+			t.Fatalf("schema %d: Apply() = %#v", version, result)
+		}
+	}
+}

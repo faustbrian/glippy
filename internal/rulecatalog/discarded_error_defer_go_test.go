@@ -100,7 +100,7 @@ func runDiscardedErrorDeferGo(t *testing.T, options map[string]rules.OptionValue
 			"discarded-error": rules.NewOptionSet(options),
 		}
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		runOptions,
@@ -245,7 +245,7 @@ func TestDiscardedErrorRejectsInvalidExcludeEntries(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				_, err = analysis.RunPackages(
+				_, err = runFixturePackages(
 					context.Background(),
 					registry,
 					analysis.RunOptions{
@@ -349,7 +349,7 @@ func fallback(h holder, c closer) {
 				),
 			},
 		} {
-		result, err := analysis.RunPackages(
+		result, err := runFixturePackages(
 			context.Background(),
 			registry,
 			analysis.RunOptions{

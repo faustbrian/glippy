@@ -135,7 +135,7 @@ func typedNil() error {
 		len(metadata.KnownLimitations) == 0 {
 		t.Fatalf("nil-error-wrap metadata = %#v, %t", metadata, found)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -316,7 +316,7 @@ func delegatedConflicting(found bool) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -509,7 +509,7 @@ func merged(selectLocal bool) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -613,7 +613,7 @@ func invalid() error {
 }
 `,
 	)
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

@@ -233,7 +233,7 @@ func runReassignWithOptions(
 	if err != nil {
 		t.Fatal(err)
 	}
-	return analysis.RunPackages(
+	return runFixturePackages(
 		t.Context(),
 		registry,
 		analysis.RunOptions{

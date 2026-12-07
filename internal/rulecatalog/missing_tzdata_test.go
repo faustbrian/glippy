@@ -249,7 +249,7 @@ func TestMissingTZDataIgnoresTestFilesAndTestPackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		t.Context(),
 		registry,
 		analysis.RunOptions{
@@ -296,7 +296,7 @@ func TestMissingTZDataSeesTheTimetzdataBuildTag(t *testing.T) {
 			tags []string
 			want int
 		}{{tags: nil, want: 1}, {tags: []string{"timetzdata"}, want: 0}} {
-		result, err := analysis.RunPackages(
+		result, err := runFixturePackages(
 			t.Context(),
 			registry,
 			analysis.RunOptions{

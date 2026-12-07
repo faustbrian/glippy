@@ -45,7 +45,7 @@ func runTestPairing(
 			map[string]rules.OptionValue{"exclude-files": rules.StringsOption(exclude)},
 		)
 	}
-	return analysis.RunPackages(
+	return runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

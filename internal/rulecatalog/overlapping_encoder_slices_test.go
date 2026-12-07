@@ -251,7 +251,7 @@ var unrelated = hex.Encode(zeroBuffer, zeroBuffer)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -372,7 +372,7 @@ func invalid(buffer []byte) {
 }
 `,
 	)
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -444,7 +444,7 @@ func runOverlappingEncoderSlices(t *testing.T, input string) analysis.PackageRes
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

@@ -80,7 +80,7 @@ func runRulesInDirectory(t *testing.T, root string, ruleIDs ...string) analysis.
 	for _, ruleID := range ruleIDs {
 		overrides[ruleID] = rules.SeverityWarn
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
