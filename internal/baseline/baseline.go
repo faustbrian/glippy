@@ -167,7 +167,7 @@ func Generate(root string, inputs []InputFile) (Document, error) {
 		}
 		declarations := newDeclarationIndex(input.File)
 		for _, diagnostic := range input.Diagnostics {
-			key, err := diagnosticKey(
+			key, _, err := diagnosticKeys(
 				SchemaVersion,
 				portable,
 				input.File,
@@ -240,7 +240,7 @@ func Apply(
 		}
 		declarations := newDeclarationIndex(input.File)
 		for _, diagnostic := range input.Diagnostics {
-			key, err := diagnosticKey(
+			key, point, err := diagnosticKeys(
 				document.SchemaVersion,
 				portable,
 				input.File,
@@ -250,9 +250,23 @@ func Apply(
 			if err != nil {
 				return ApplyResult{}, err
 			}
-			observed[key]++
-			if !expired[key] && remaining[key] > 0 {
-				remaining[key]--
+			// A finding whose range now spans the code at fault was
+			// reported at its start alone before, so an entry generated
+			// then still owns it.
+			keys := []entryKey{key}
+			if point != key {
+				keys = append(keys, point)
+			}
+			baselined := false
+			for _, candidate := range keys {
+				observed[candidate]++
+				if !expired[candidate] && remaining[candidate] > 0 {
+					remaining[candidate]--
+					baselined = true
+					break
+				}
+			}
+			if baselined {
 				applied.Baselined = append(applied.Baselined, diagnostic)
 				continue
 			}
@@ -393,29 +407,58 @@ func portablePath(root string, file *source.File) (string, error) {
 	return portable, nil
 }
 
-func diagnosticKey(
+// diagnosticKeys returns the entry key that identifies a diagnostic, and the
+// key the same diagnostic had when it was reported at its start alone. The
+// two are equal for a diagnostic without a span.
+func diagnosticKeys(
 	version int,
 	portable string,
 	file *source.File,
 	declarations *declarationIndex,
 	diagnostic rules.Diagnostic,
-) (entryKey, error) {
+) (entryKey, entryKey, error) {
 	if diagnostic.RuleID == "" || diagnostic.MessageKey == "" {
-		return entryKey{}, fmt.Errorf("baseline diagnostic has no rule ID or message key")
+		return entryKey{}, entryKey{}, fmt.Errorf(
+			"baseline diagnostic has no rule ID or message key",
+		)
 	}
 	if diagnostic.Path != file.Path() || diagnostic.Digest != file.Digest() {
-		return entryKey{}, fmt.Errorf(
+		return entryKey{}, entryKey{}, fmt.Errorf(
 			"baseline diagnostic source identity does not match %q",
 			file.Path(),
 		)
 	}
 	span, valid := file.Slice(diagnostic.Range)
 	if !valid {
-		return entryKey{}, fmt.Errorf(
+		return entryKey{}, entryKey{}, fmt.Errorf(
 			"baseline diagnostic %q has invalid source range",
 			diagnostic.RuleID,
 		)
 	}
+	key := entryKey{
+		RuleID: diagnostic.RuleID,
+		Path: portable,
+		MessageKey: diagnostic.MessageKey,
+		SourceFingerprint: sourceFingerprint(
+			version,
+			declarations,
+			diagnostic.Range.Start,
+			span,
+		),
+	}
+	point := key
+	if span != "" {
+		point.SourceFingerprint = sourceFingerprint(
+			version,
+			declarations,
+			diagnostic.Range.Start,
+			"",
+		)
+	}
+	return key, point, nil
+}
+
+func sourceFingerprint(version int, declarations *declarationIndex, start int, span string) string {
 	hash := sha256.New()
 	if version == LegacySchemaVersion {
 		_, _ = hash.Write([]byte(legacyFingerprintDomain))
@@ -427,21 +470,16 @@ func diagnosticKey(
 		// starts there identifies it instead. Message wording is never part
 		// of the identity.
 		_, _ = hash.Write([]byte(fingerprintDomain))
-		_, _ = hash.Write([]byte(declarations.name(diagnostic.Range.Start)))
+		_, _ = hash.Write([]byte(declarations.name(start)))
 		if span == "" {
 			_, _ = hash.Write([]byte("\x00token\x00"))
-			_, _ = hash.Write([]byte(declarations.tokenAt(diagnostic.Range.Start)))
+			_, _ = hash.Write([]byte(declarations.tokenAt(start)))
 		} else {
 			_, _ = hash.Write([]byte("\x00span\x00"))
 			_, _ = hash.Write([]byte(span))
 		}
 	}
-	return entryKey{
-		RuleID: diagnostic.RuleID,
-		Path: portable,
-		MessageKey: diagnostic.MessageKey,
-		SourceFingerprint: hex.EncodeToString(hash.Sum(nil)),
-	}, nil
+	return hex.EncodeToString(hash.Sum(nil))
 }
 
 // tokenAt returns the spelling of the Go token that starts at offset, such as

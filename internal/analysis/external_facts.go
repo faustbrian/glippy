@@ -152,6 +152,7 @@ func (r *packageAnalyzerRule) runExternalFactAnalyzer(
 		if file.Metadata().Generated && !metadata.RunOnGenerated {
 			continue
 		}
+		diagnostic.Range = pointSourceRange(file, diagnostic.Range)
 		fixes := make([]rules.Fix, len(diagnostic.SuggestedFixes))
 		for fixIndex, suggested := range diagnostic.SuggestedFixes {
 			mapped, found := r.fixes[suggested.Message]

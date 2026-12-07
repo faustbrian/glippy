@@ -1247,6 +1247,9 @@ func (r *analyzerRule) RunSyntaxFile(ctx *rules.Context) ([]rules.Finding, error
 				return fmt.Errorf("analyzer returned an unexpected result")
 			}
 			for _, diagnostic := range diagnostics {
+				if !diagnostic.End.IsValid() {
+					diagnostic.End = pointNodeEnd(syntax, diagnostic.Pos)
+				}
 				finding, err := r.finding(file, fileSet, tokenFile, diagnostic)
 				if err != nil {
 					return err
