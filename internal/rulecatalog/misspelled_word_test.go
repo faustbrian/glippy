@@ -1,13 +1,16 @@
 package rulecatalog_test
 
 import (
+	"context"
 	"go/ast"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
+	"github.com/faustbrian/glippy/internal/source"
 )
 
 func TestMisspelledWordReportsCommentsAndStrings(t *testing.T) {
@@ -140,5 +143,85 @@ func TestMisspelledWordMetadataAndInvalidInput(t *testing.T) {
 	rule := rules.NewMisspelledWordRule().(rules.SyntaxRule)
 	if findings, err := rule.RunSyntax(nil, &ast.File{}); err == nil || findings != nil {
 		t.Fatalf("RunSyntax(nil, file) = %#v, %v", findings, err)
+	}
+}
+
+func TestMisspelledWordReportsIdentifiersOnlyWhenAsked(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+const UNKOWN_CODE = 1
+
+func Recieve(recieveAll int) int { return recieveAll }
+
+var seperately = Recieve(UNKOWN_CODE)
+`
+	run := func(identifiers bool) []rules.Diagnostic {
+		file, err := source.Load("sample.go", []byte(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		registry, err := rulecatalog.NewRegistry()
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := runFixtureFile(
+			context.Background(),
+			file,
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{},
+				Overrides: map[string]rules.Severity{
+					"misspelled-word": rules.SeverityWarn,
+				},
+				RuleOptions: map[string]rules.OptionSet{
+					"misspelled-word": rules.NewOptionSet(
+						map[string]rules.OptionValue{
+							"identifiers": rules.BooleanOption(
+								identifiers,
+							),
+						},
+					),
+				},
+				SourceGoVersion: "go1.25",
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result.Diagnostics
+	}
+	if diagnostics := run(false); len(diagnostics) != 0 {
+		t.Fatalf("misspelled-word without identifiers = %#v", diagnostics)
+	}
+	want := []struct {
+		offset, word, correction string
+	}{
+		{"UNKOWN_CODE = 1", "UNKOWN", "UNKNOWN"},
+		{"Recieve(recieveAll", "Recieve", "Receive"},
+		{"seperately =", "seperately", "separately"},
+		{"Recieve(UNKOWN_CODE)", "Recieve", "Receive"},
+		{"UNKOWN_CODE)", "UNKOWN", "UNKNOWN"},
+	}
+	diagnostics := run(true)
+	if len(diagnostics) != len(want) {
+		t.Fatalf("misspelled-word identifiers = %#v", diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		start := strings.Index(input, want[index].offset)
+		if diagnostic.Message !=
+			"`" +
+				want[index].word +
+				"` is a misspelling of `" +
+				want[index].correction +
+				"`" ||
+			diagnostic.Help !=
+				"rename it and its uses to `" + want[index].correction + "`" ||
+			diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len(want[index].word) ||
+			len(diagnostic.Fixes) != 0 {
+			t.Fatalf("misspelled-word identifier[%d] = %#v", index, diagnostic)
+		}
 	}
 }

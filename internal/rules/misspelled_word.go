@@ -49,6 +49,7 @@ func NewMisspelledWordRule() Rule {
 }
 
 func (misspelledWordRule) Metadata() Metadata {
+	identifiersDefault := BooleanOption(false)
 	return Metadata{
 		ID: misspelledWordID,
 		Summary: "detects commonly misspelled English words in comments and string literals",
@@ -71,9 +72,17 @@ func (misspelledWordRule) Metadata() Metadata {
 				Safety: FixSuggestion,
 			},
 		},
+		Options: []OptionMetadata{
+			{
+				Name: "identifiers",
+				Summary: "also report misspelled words in identifiers, without a fix, as golangci-lint's default mode does",
+				Kind: OptionBoolean,
+				Default: &identifiersDefault,
+			},
+		},
 		KnownLimitations: []string{
 			"Only misspell's main list is used; its American and British locale lists, extra words and ignore rules are not ported.",
-			"Identifiers are not checked: golangci-lint's default mode checks the whole file as text, but renaming an identifier is a refactoring that its references must follow.",
+			"Identifiers are checked only with the identifiers option, which matches golangci-lint's default mode of scanning the whole file as text. Their findings carry no fix, because renaming an identifier is a refactoring its references in other files must follow; each occurrence is reported, and mixed-case names such as camelCase ones are skipped, as in misspell.",
 			"The fix in a string literal, correct-string-spelling, is a suggestion, because the string may be data, such as a stored key or a protocol value, that other code matches exactly.",
 		},
 		Examples: []Example{
@@ -90,6 +99,10 @@ func (misspelledWordRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, err
 	file, ok := node.(*ast.File)
 	if !ok || ctx == nil || ctx.File() == nil {
 		return nil, fmt.Errorf("%s requires a file and source context", misspelledWordID)
+	}
+	identifiers, found := ctx.BooleanOption("identifiers")
+	if !found {
+		return nil, fmt.Errorf("%s requires the identifiers option", misspelledWordID)
 	}
 	findings := make([]Finding, 0)
 	for _, group := range file.Comments {
@@ -113,6 +126,21 @@ func (misspelledWordRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, err
 	ast.Inspect(
 		file,
 		func(node ast.Node) bool {
+			if identifier, ok := node.(*ast.Ident); ok && identifiers && err == nil {
+				var range_ source.Range
+				range_, err = ctx.Range(identifier)
+				if err != nil {
+					return false
+				}
+				for _, finding := range
+					misspelledWords(identifier.Name, range_.Start, "", "") {
+					finding.Fixes = nil
+					finding.Help = "rename it and its uses to " +
+						strings.TrimPrefix(finding.Help, "write ")
+					findings = append(findings, finding)
+				}
+				return false
+			}
 			literal, ok := node.(*ast.BasicLit)
 			if !ok || literal.Kind != token.STRING || err != nil {
 				return err == nil

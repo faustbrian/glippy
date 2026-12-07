@@ -16811,14 +16811,17 @@ escapes before splitting the text into words.
 
 ### Configuration
 
-None.
+- `identifiers` (`boolean`; optional, default `false`): also report misspelled words in identifiers,
+  without a fix, as golangci-lint's default mode does
 
 ### Known limitations
 
 - Only misspell's main list is used; its American and British locale lists, extra words and ignore
   rules are not ported.
-- Identifiers are not checked: golangci-lint's default mode checks the whole file as text, but
-  renaming an identifier is a refactoring that its references must follow.
+- Identifiers are checked only with the identifiers option, which matches golangci-lint's default
+  mode of scanning the whole file as text. Their findings carry no fix, because renaming an
+  identifier is a refactoring its references in other files must follow; each occurrence is
+  reported, and mixed-case names such as camelCase ones are skipped, as in misspell.
 - The fix in a string literal, correct-string-spelling, is a suggestion, because the string may be
   data, such as a stored key or a protocol value, that other code matches exactly.
 

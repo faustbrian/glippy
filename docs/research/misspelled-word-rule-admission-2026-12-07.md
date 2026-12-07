@@ -41,10 +41,13 @@ rule to stop at.
 
 golangci-lint's default mode runs misspell over the whole file as plain
 text, identifiers included; its `restricted` mode checks only comments.
-The rule checks comments and string literals and leaves identifiers
-alone: renaming an identifier is a refactoring its references must follow,
-which a spelling fix cannot do. misspell's locale lists, extra words and
-ignore rules are not ported.
+By default the rule checks comments and string literals. The boolean
+option `identifiers`, off by default, adds identifiers for golangci-lint
+parity: each occurrence is reported, with no fix, because renaming an
+identifier is a refactoring its references in other files must follow,
+and mixed-case names such as camelCase ones are skipped, as misspell skips
+them. misspell's locale lists, extra words and ignore rules are not
+ported.
 
 Positives with fixtures: a capitalized and a lower-case word in a doc
 comment, an upper-case word in a block comment, a word in an interpreted
@@ -53,7 +56,10 @@ capitals. Near misses with fixtures: correct words, mixed-case words,
 words inside a URL, a path, a bracketed and a parenthesized path, a path
 at the end of a comment, an e-mail address and a lower-case host name,
 `\nto`, whose `nto` is in the list, an escaped backslash before a word,
-and identifiers.
+and identifiers while the option is off. With the option on, fixtures
+pin findings for an upper-case word in an underscored constant, a
+function name and a variable, at declarations and uses, and skip a
+camelCase parameter.
 
 ## Frequency And Classification
 
@@ -63,7 +69,7 @@ reported 5 findings, all in string literals, 3 in the applications. Two
 were false positives: `ther` in test strings such as
 `"/provider\\other/acs"`, where misspell's escape rule blanked only `\o`.
 The rule now reads `\\` as an escape, which removes both. The other three
-are real misspellings in data: a status code a carrier sends, written
+are real misspellings in data: a status code from an external API, written
 with `UNKOWN`, and a map key spelled `celcius`, which other code must
 match exactly. They are why the string fix is a suggestion. One golib
 module did not load because of a type error in its tests.

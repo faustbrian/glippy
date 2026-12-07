@@ -749,6 +749,7 @@ rule math-rand-token: warn (profile pedantic)
 rule misaligned-atomic-field: warn (profile pedantic)
 rule mismatched-bit-width: warn (profile pedantic)
 rule misspelled-word: warn (profile pedantic)
+  option identifiers=false
 rule mixed-atomic-access: warn (profile pedantic)
 rule mixed-receiver-type: warn (profile pedantic)
 rule modulo-by-one: warn (profile pedantic)
