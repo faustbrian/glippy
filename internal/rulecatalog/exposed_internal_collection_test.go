@@ -17,6 +17,7 @@ type Registry struct {
 	labels Labels
 	inner inner
 	count int
+	Public []string
 }
 
 type inner struct{ items []int }
@@ -46,6 +47,10 @@ func (r *Registry) names2() []string {
 
 func (r *Registry) Items() []int {
 	return r.inner.items
+}
+
+func (r *Registry) Exposed() []string {
+	return r.Public
 }
 
 func (r *Registry) Count() int {

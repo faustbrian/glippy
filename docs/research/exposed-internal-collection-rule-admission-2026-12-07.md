@@ -20,7 +20,8 @@ map.
 ## Contract
 
 The rule reports a return statement of an exported method on an exported
-type, outside test files, whose result is a field selected directly from
+type, outside test files, whose result is an unexported field selected
+directly from
 the receiver variable, such as `return r.names` or `return (r.index), true`,
 when the field's type is a slice or map, including a named slice or map
 type. An `Unwrap` method without parameters is left out: the errors
@@ -33,7 +34,8 @@ parenthesized map field returned with a second result from a value
 receiver, a named map type returned after a nil check, and a method with
 parameters that returns an error slice. Near misses
 with fixtures: an appended copy, an unexported method, a field of a nested
-struct, a non-collection field, an indexed element, a slice expression, a
+struct, an exported field, which callers can already change, a
+non-collection field, an indexed element, a slice expression, a
 return inside a function literal, a method value, an anonymous receiver,
 an exported method of an unexported type, a plain function, a field of
 another value of the same type, an `Unwrap() []error` method, and a
