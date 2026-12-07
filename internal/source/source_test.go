@@ -1179,3 +1179,38 @@ func TestMetadataGeneratedRequiresHeaderMarker(t *testing.T) {
 		)
 	}
 }
+
+func TestOffsetAtMapsLinesAndColumnsToOffsets(t *testing.T) {
+	t.Parallel()
+
+	file, err := source.Load("sample.go", []byte("package p\n\nvar x = 1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		line int
+		column int
+		want int
+		found bool
+	}{
+		{1, 1, 0, true},
+		{1, 10, 9, true},
+		{1, 11, 0, false},
+		{2, 1, 10, true},
+		{3, 10, 20, true},
+		{3, 11, 0, false},
+		{0, 1, 0, false},
+		{4, 1, 0, false},
+		{1, 0, 0, false},
+	}
+	for _, test := range tests {
+		got, found := file.OffsetAt(test.line, test.column)
+		if found != test.found || (found && got != test.want) {
+			t.Fatalf("OffsetAt(%d, %d) = %d, %v", test.line, test.column, got, found)
+		}
+	}
+	var missing *source.File
+	if _, found := missing.OffsetAt(1, 1); found {
+		t.Fatal("nil OffsetAt() found an offset")
+	}
+}
