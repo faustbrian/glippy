@@ -43,6 +43,10 @@ classified:
   `copy(x, src)`, `r.Read(buf)`, `x[i] = v` or a reserved header written
   after the payload is appended.
 
+A slice that is read before its first `append` is also dropped, because
+the read uses the zero values as they are, for example to pass a
+slice of exactly `n` entries before checking that `n + 1` are rejected.
+
 When the variable is never dropped, each recorded `append` is reported.
 
 ## Fixture
@@ -59,7 +63,8 @@ buffer, `copy`, taking the address, reassignment from another slice or a
 tuple-valued call, a short redeclaration from a literal, constant-zero
 lengths (literal and named), a `make` with capacity, a map, a type
 parameter, a method call on the slice, a write inside a closure, and a
-package variable. `internal/rules/slice_slog_rules_test.go` covers context
+package variable, and a slice stored in a struct before an append
+extends it. `internal/rules/slice_slog_rules_test.go` covers context
 errors, a function without a body and the wrong node.
 
 ## False-Positive Boundary
@@ -74,7 +79,16 @@ branch and only appended in another is not reported.
 
 ## Hit Run
 
-HITRUN
+One capped, sequential run on 2026-12-07 covered the 10 Go modules of the
+private application monorepo and the 253 golib module directories, and
+every module loaded. The first build reported one site, a golib test that
+passes a slice of 128 nil entries to check a limit and then appends one
+more to check that 129 are rejected. The zero values were intended, so it
+was a false positive: the rule now drops a slice that is read before its
+first `append`, and the site is a fixture near miss. With that change the
+rule reports nothing on the corpus; the change can only remove reports,
+and the one site is confirmed silent. A probe module with an append loop
+after `make([]int, n)` is reported through the CLI. No defect is filed.
 
 ## Preset
 

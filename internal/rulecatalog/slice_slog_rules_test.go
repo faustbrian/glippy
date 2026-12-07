@@ -163,6 +163,14 @@ func badRedeclare() ([]int, error) {
 	return append(x, 1), err
 }
 
+type options struct{ items []any }
+
+func readFirst() (options, options) {
+	items := make([]any, 128)
+	exact := options{items: items}
+	return exact, options{items: append(items, nil)}
+}
+
 func compound() []int {
 	x := make([]int, 2)
 	y := 0

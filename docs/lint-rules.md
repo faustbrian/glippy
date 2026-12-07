@@ -19,6 +19,7 @@ the documented compatibility policy.
 - [api/interface-naming](#apiinterface-naming)
 - [api/interface-placement](#apiinterface-placement)
 - [append-no-values](#append-no-values)
+- [append-to-nonzero-length-make](#append-to-nonzero-length-make)
 - [approximate-math-constant](#approximate-math-constant)
 - [architecture/forbidden-type-in-package](#architectureforbidden-type-in-package)
 - [architecture/import-boundary](#architectureimport-boundary)
@@ -346,6 +347,7 @@ the documented compatibility policy.
 - [single-case-select](#single-case-select)
 - [single-iteration-loop](#single-iteration-loop)
 - [sleep-in-test](#sleep-in-test)
+- [slog-mixed-arguments](#slog-mixed-arguments)
 - [sort-wrapper-call](#sort-wrapper-call)
 - [split-declaration-assignment](#split-declaration-assignment)
 - [sprint-of-literal](#sprint-of-literal)
@@ -433,6 +435,7 @@ the documented compatibility policy.
 - [unused-result](#unused-result)
 - [unwrapped-error-cause](#unwrapped-error-cause)
 - [unwrapped-error-format](#unwrapped-error-format)
+- [variadic-any-slice-not-spread](#variadic-any-slice-not-spread)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
 - [weak-hash](#weak-hash)
@@ -1043,6 +1046,75 @@ items = append(items)
 
 ```go
 items = append(items, item)
+```
+
+## append-to-nonzero-length-make
+
+detects appends to slices made with a non-zero length that are never filled by index
+
+make([]T, n) creates a slice that already holds n zero values, so appending to it adds elements
+after them. When the slice is only ever appended to, the result starts with n zero values the code
+never meant to keep: make([]T, 0, n), which reserves capacity, was intended. This rule reports an
+append to a local slice variable whose value comes from a two-argument make with a length that is
+not the constant zero, when the function never indexes, slices or takes the address of the variable,
+never passes it to a call other than append, len or cap, any of which could fill the zero values,
+and never reads it before the first append, which would use the zero values on purpose. This is
+makezero's append check, restricted to slices that are never filled.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only local variables assigned with := , = or var from make([]T, n) are followed, in function
+  declarations; slices held in fields, package variables, or created in package-level function
+  literals are not.
+- A variable that is indexed, sliced, has its address taken, is passed to any call other than
+  append, len or cap, or is reassigned from anything other than make or an append to itself, is
+  skipped, because the zero values may be filled before the append.
+- A slice read before its first append, for example stored in a struct or returned, is skipped,
+  because its zero values were used as they are, for example for its length.
+- A length that is a constant zero, whether a literal or a named constant, is accepted; makezero
+  accepts only the literal 0.
+- make with a capacity argument, and make of a type parameter, are not followed, as in makezero for
+  the former.
+- No fix is offered, because changing the length changes what the slice holds.
+
+### Example: Reserve capacity instead of length
+
+**Incorrect**
+
+```go
+ids := make([]int, len(users))
+for _, user := range users {
+	ids = append(ids, user.ID)
+}
+```
+
+**Correct**
+
+```go
+ids := make([]int, 0, len(users))
+for _, user := range users {
+	ids = append(ids, user.ID)
+}
 ```
 
 ## approximate-math-constant
@@ -21599,6 +21671,59 @@ case <-time.After(5 * time.Second):
 }
 ```
 
+## slog-mixed-arguments
+
+detects slog calls that mix key-value pairs and attributes
+
+log/slog accepts structured arguments either as alternating keys and values or as slog.Attr values,
+and a call may mix both. A call that mixes them is harder to read and review, and a key-value pair
+placed after an Attr is easy to misalign when the list is edited. This rule reports a log/slog
+function or slog.Logger method call that passes at least one string key and at least one slog.Attr,
+pointing at the first Attr. A slog.Group call among key-value pairs is accepted, as in sloglint.
+This is sloglint's default no-mixed-args check.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only log/slog's own functions and slog.Logger methods are checked; wrappers that forward to them
+  are not, because sloglint checks them only when configured by name.
+- A key is an argument whose type is exactly string, as in sloglint, so a key of a named string type
+  is treated as a value.
+- A spread []any or []slog.Attr argument is skipped, because its elements are not visible.
+
+### Example: Use one argument style per call
+
+**Incorrect**
+
+```go
+slog.Info("saved", "id", id, slog.Int("size", size))
+```
+
+**Correct**
+
+```go
+slog.Info("saved", "id", id, "size", size)
+```
+
 ## sort-wrapper-call
 
 detects sort.Sort(sort.IntSlice(x)) and its float and string forms
@@ -27120,6 +27245,71 @@ return fmt.Errorf("load config: %v", err)
 
 ```go
 return fmt.Errorf("load config: %w", err)
+```
+
+## variadic-any-slice-not-spread
+
+detects a []any passed without ... to a ...any parameter that is forwarded
+
+A []any passed to a ...any parameter without ... becomes a single argument, so the function receives
+a one-element slice holding the whole slice. When the function forwards its arguments with args...
+to another call, that call sees one value instead of the elements the caller collected, which is
+almost never intended. This rule reports such a call when the callee is declared in the same package
+and spreads its variadic parameter into a call that is not a print, format or logging function,
+directly or through another such function in the package. The argument must have exactly type []any
+and be the only variadic argument, as in asasalint.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only callees declared in the analysed package are followed, because their bodies show whether the
+  arguments are forwarded; asasalint also reports callees in other packages, whose use of a single
+  []any value may be intended.
+- A forward into fmt, log, log/slog or testing, or into any function or method named like Print,
+  Printf, Println, Sprint, Fatal, Panic, Error, Warn, Warning, Info, Debug or Log with an f or ln
+  suffix, is not counted, because printing the slice as one value may be intended; printf and
+  invalid-slog-arguments check those calls.
+- A forward through a function value or an interface method with another name counts; a forward that
+  only stores or indexes the arguments does not.
+- A named slice type, or an argument whose type is only assignable to []any, is not reported, as in
+  asasalint.
+- No fix is offered, because adding ... changes the call's meaning.
+
+### Example: Spread the collected arguments
+
+**Incorrect**
+
+```go
+func query(sql string, args ...any) error { return db.Exec(sql, args...) }
+
+func save(values []any) error { return query(insert, values) }
+```
+
+**Correct**
+
+```go
+func query(sql string, args ...any) error { return db.Exec(sql, args...) }
+
+func save(values []any) error { return query(insert, values...) }
 ```
 
 ## waitgroup-misuse
