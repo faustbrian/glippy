@@ -36,10 +36,14 @@ var reassignDefaultsFixture = map[string]string{
 	"d/e/f/f.go": "package f\n\nimport \"errors\"\n\nvar ErrF = errors.New(\"f\")\n",
 	"dotimport/dotimport.go": "package dotimport\n\nimport . \"io\"\n\nfunc direct() {\n\tEOF = nil //@ diag(`reassigning variable`)\n}\n",
 	"shadow/shadow.go": "package shadow\n\nimport \"fmt\"\n\nfunc use() {\n\tfmt.Println(\"hi\")\n}\n\nfunc shadow() any {\n\tfmt := struct{ EOF int }{}\n\tfmt.EOF = 5\n\treturn fmt\n}\n",
-	"more/more.go": "package more\n\nimport (\n\t\"errors\"\n\t\"io\"\n\n\t\"example.com/annotated/b\"\n)\n\n" +
+	"logcfg/logcfg.go": "package logcfg\n\nvar ErrorFieldName = \"error\"\n\nvar ErrorStackMarshaler func(error) any\n\nvar ErrPlain error\n",
+	"more/more.go": "package more\n\nimport (\n\t\"errors\"\n\t\"io\"\n\n\t\"example.com/annotated/b\"\n\t\"example.com/annotated/logcfg\"\n)\n\n" +
 		"var ErrLocal = errors.New(\"local\")\n\n" +
 		"func more() (count int) {\n" +
 		"\tErrLocal = io.EOF\n" +
+		"\tlogcfg.ErrorFieldName = \"err\"\n" +
+		"\tlogcfg.ErrorStackMarshaler = nil\n" +
+		"\tlogcfg.ErrPlain = nil //@ diag(`error-typed sentinel`)\n" +
 		"\tio.EOF, count = nil, 1 //@ diag(`multiple targets`)\n" +
 		"\t(io.ErrUnexpectedEOF) = nil //@ diag(`parenthesized`)\n" +
 		"\tb.NotErr += \"!\"\n" +
@@ -122,14 +126,31 @@ func TestForeignPackageVariableAssignmentHonorsPattern(t *testing.T) {
 func TestForeignPackageVariableAssignmentSkipsTestFiles(t *testing.T) {
 	t.Parallel()
 
-	got, want := runReassignPattern(
+	root := t.TempDir()
+	writeFixture(
 		t,
-		reassignTestFileFixture,
-		rules.StringOption(`^(Err.*|EOF)$`),
-		true,
+		filepath.Join(root, "go.mod"),
+		"module example.com/annotated\n\ngo 1.25.0\n",
 	)
-	if len(got) != 0 || len(want) != 0 {
-		t.Fatalf("test file lines = %v, want none", got)
+	for name, content := range reassignTestFileFixture {
+		writeFixture(t, filepath.Join(root, name), content)
+	}
+	result, err := runReassignWithOptions(t, root, rules.StringOption(`^(Err.*|EOF)$`), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.LoadDiagnostics) != 0 {
+		t.Fatalf("test file load diagnostics = %v", result.LoadDiagnostics)
+	}
+	loaded := false
+	for _, file := range result.Files {
+		loaded = loaded || filepath.Base(file.Path) == "more_test.go"
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("test file diagnostics = %#v", file.Diagnostics)
+		}
+	}
+	if !loaded {
+		t.Fatalf("test file was not analysed: %#v", result.Files)
 	}
 }
 

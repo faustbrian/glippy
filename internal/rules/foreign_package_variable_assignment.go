@@ -27,7 +27,7 @@ func (foreignPackageVariableAssignmentRule) Metadata() Metadata {
 	return Metadata{
 		ID: "foreign-package-variable-assignment",
 		Summary: "detects assignments to another package's sentinel variables, such as io.EOF = nil",
-		Documentation: "A package-level variable such as io.EOF or a sentinel error is shared by every package in the program. Assigning to it from another package changes what every caller compares against: errors.Is(err, io.EOF) stops matching the error io.Reader implementations return, and a sentinel set to nil makes failures look like success. This rule reports an assignment whose target is another package's variable, reached through its package name or a dot import, when the variable's name or its package-qualified name matches pattern. The default pattern, ^(Err.*|EOF)$, matches sentinel errors and io.EOF, as the reassign linter's default does.",
+		Documentation: "A package-level variable such as io.EOF or a sentinel error is shared by every package in the program. Assigning to it from another package changes what every caller compares against: errors.Is(err, io.EOF) stops matching the error io.Reader implementations return, and a sentinel set to nil makes failures look like success. This rule reports an assignment whose target is another package's variable, reached through its package name or a dot import, when the variable's name or its package-qualified name matches pattern. The default pattern, ^(Err.*|EOF)$, is the reassign linter's default; with it, only variables whose type implements error are reported, so logger settings such as an ErrorFieldName string are left alone. A configured pattern applies to variables of any type.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -45,6 +45,7 @@ func (foreignPackageVariableAssignmentRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only plain and compound assignments are checked; ++ and --, taking the variable's address, and writes to its fields or elements, such as pkg.Config.Timeout = 0, are not reported.",
 			"A variable reached through a local alias or a pointer is not followed.",
+			"A variable reached through a dot import is matched by its name and by its import path and name, as through its package name; the reassign linter matches only the name there.",
 			"Test files are not checked: a test may replace another package's sentinel on purpose to exercise a documented replacement contract and restore it afterwards. The reassign linter checks them.",
 		},
 		Examples: []Example{
@@ -73,7 +74,7 @@ func (foreignPackageVariableAssignmentRule) RunTypes(
 		strings.HasSuffix(filepath.Base(ctx.File().Path()), "_test.go") {
 		return nil, nil
 	}
-	pattern, err := foreignVariablePattern(ctx)
+	pattern, errorsOnly, err := foreignVariablePattern(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -85,6 +86,11 @@ func (foreignPackageVariableAssignmentRule) RunTypes(
 				!pattern.MatchString(
 					variable.Pkg().Path() + "." + variable.Name(),
 				) {
+			continue
+		}
+		// The default pattern targets sentinel errors; a name such as
+		// ErrorFieldName on a logger's string setting is configuration.
+		if errorsOnly && !types.Implements(variable.Type(), foreignErrorInterface) {
 			continue
 		}
 		range_, err := ctx.Range(target)
@@ -109,10 +115,16 @@ func (foreignPackageVariableAssignmentRule) RunTypes(
 	return findings, nil
 }
 
-// foreignVariablePattern compiles the configured pattern once per context.
-func foreignVariablePattern(ctx *TypesContext) (*regexp.Regexp, error) {
+// foreignErrorInterface is the predeclared error interface.
+var foreignErrorInterface = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+
+// foreignVariablePattern compiles the configured pattern once per context
+// and reports whether it is the default, which only applies to variables
+// whose type implements error.
+func foreignVariablePattern(ctx *TypesContext) (*regexp.Regexp, bool, error) {
 	type compiled struct {
 		pattern *regexp.Regexp
+		errorsOnly bool
 		err error
 	}
 	result := ctx.memoized(
@@ -130,10 +142,14 @@ func foreignVariablePattern(ctx *TypesContext) (*regexp.Regexp, error) {
 					err,
 				)
 			}
-			return compiled{pattern: pattern, err: err}
+			return compiled{
+				pattern: pattern,
+				errorsOnly: text == defaultForeignVariablePattern,
+				err: err,
+			}
 		},
 	).(compiled)
-	return result.pattern, result.err
+	return result.pattern, result.errorsOnly, result.err
 }
 
 // foreignPackageVariable returns the package-level variable of another

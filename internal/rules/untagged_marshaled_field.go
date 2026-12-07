@@ -33,8 +33,8 @@ func (untaggedMarshaledFieldRule) Metadata() Metadata {
 			"Only direct calls to the encoding/json, encoding/xml, gopkg.in/yaml.v3, github.com/BurntSushi/toml, github.com/mitchellh/mapstructure and github.com/jmoiron/sqlx functions and methods that musttag lists are checked, on the static type of the argument; a call through a function value or a wrapper is not.",
 			"Named struct types declared outside the module being checked are not inspected, because their tags cannot be changed there; an anonymous struct is always inspected.",
 			"A type whose value or pointer method set has the codec's marshaling method, or MarshalText or UnmarshalText, is skipped by method name, as musttag skips implementers of those interfaces; go vet checks the signatures.",
-			"An embedded field needs no tag, but the struct it embeds is inspected; a field tagged with \"-\" is skipped together with its type.",
-			"Unlike musttag, a package-level variable declared in another file is checked, and a method expression such as (*json.Encoder).Encode(encoder, value) is read with its receiver argument.",
+			"An embedded field needs no tag, but the struct it embeds is inspected, also when an unexported struct is embedded by value; a field tagged with \"-\" is skipped together with its type.",
+			"Unlike musttag, a package-level variable declared in another file is checked, a method expression such as (*json.Encoder).Encode(encoder, value) is read past its receiver argument, and the exported fields of an unexported struct embedded by value, which encoding/json promotes, are inspected.",
 		},
 		Examples: []Example{
 			{
@@ -257,6 +257,7 @@ type untaggedFieldChecker struct {
 // untagged returns the first exported field without the tag in the structs
 // reachable from type_, and the struct that declares it.
 func (c untaggedFieldChecker) untagged(type_ types.Type) (string, types.Type, bool) {
+	type_ = types.Unalias(type_)
 	key := types.TypeString(type_, nil)
 	if c.seen[key] {
 		return "", nil, false
@@ -292,10 +293,20 @@ func (c untaggedFieldChecker) fields(
 ) (string, types.Type, bool) {
 	for index := range structure.NumFields() {
 		field := structure.Field(index)
+		value, tagged := reflect.StructTag(structure.Tag(index)).Lookup(c.tag)
+		// encoding/json promotes the exported fields of an embedded struct
+		// even when the embedded type is unexported, unless it is embedded
+		// through a pointer.
 		if !field.Exported() {
+			if _, pointer := types.Unalias(field.Type()).(*types.Pointer);
+				!field.Embedded() || pointer || value == "-" {
+				continue
+			}
+			if name, declaring, found := c.untagged(field.Type()); found {
+				return name, declaring, true
+			}
 			continue
 		}
-		value, tagged := reflect.StructTag(structure.Tag(index)).Lookup(c.tag)
 		if !tagged && !field.Embedded() {
 			return field.Name(), owner, true
 		}

@@ -34,8 +34,10 @@ slices and map values into structs. An anonymous struct is always
 inspected; a named struct only when it is declared in the module being
 checked, because tags on other modules' types cannot be changed there.
 Every exported field must have the codec's tag. An embedded field needs
-no tag, but the struct it embeds is inspected; a field tagged `"-"` is
-skipped together with its type. A type whose value or pointer method set
+no tag, but the struct it embeds is inspected, also an unexported struct
+embedded by value, whose exported fields encoding/json promotes; a field
+tagged `"-"` is skipped together with its type. Type aliases are
+resolved first. A type whose value or pointer method set
 has the codec's own method, MarshalJSON or UnmarshalJSON for json, the
 XML and YAML equivalents, UnmarshalTOML, Scan for sqlx, or MarshalText
 or UnmarshalText where musttag accepts them, is skipped. The finding
@@ -53,7 +55,9 @@ left out, because the rule has no option for custom functions. Further
 cases cover a tagged struct with `-`, unexported and embedded fields, a
 struct from another module, a slice of one, a struct from another
 package of the same module, an embedded untagged struct, a method
-expression, an interface argument and an explicit `any` conversion, a
+expression, an alias of a struct and of an anonymous struct, an
+unexported struct embedded by value, by pointer and with `"-"`, an
+interface argument and an explicit `any` conversion, a
 type that only decodes itself, a map key, and a function value.
 
 ## Differences From musttag
@@ -64,6 +68,9 @@ type that only decodes itself, a map key, and a function value.
 - A method expression such as `(*json.Encoder).Encode(encoder, value)`
   is read past its receiver argument; musttag reads the receiver and
   misses the value.
+- The exported fields of an unexported struct embedded by value are
+  inspected, because encoding/json encodes them; musttag skips every
+  unexported field.
 - Self-encoding types are recognised by method name, as glippy's other
   codec rules do, rather than by interface satisfaction; go vet checks
   the signatures.

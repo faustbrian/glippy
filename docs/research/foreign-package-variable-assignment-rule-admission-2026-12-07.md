@@ -23,7 +23,11 @@ another package, through its package name (`io.EOF`) or a dot import
 (`EOF`), when the variable's name or its import path and name joined
 with a dot matches the `pattern` option. The default pattern is the
 reassign linter's, `^(Err.*|EOF)$`, so it covers sentinel errors and
-`io.EOF`. A pattern that does not compile fails the run with the
+`io.EOF`. With the default pattern only variables whose type implements
+error are reported, so a logger setting such as zerolog's
+`ErrorFieldName` string or `ErrorStackMarshaler` function, which is
+documented as meant to be set, is left alone. A configured pattern
+applies to variables of any type. A pattern that does not compile fails the run with the
 pattern in the error, as reassign does. Test files are not checked:
 the hit run below found tests that replace a sentinel on purpose to
 exercise a documented replacement contract, and restore it afterwards.
@@ -36,15 +40,25 @@ nested packages, a dot import and a shadowed package name, and its
 `packagepattern` testdata with `pattern` set to `^net/http\.Default.*$`.
 Both report exactly reassign's marked lines. Further cases cover a
 target in a multiple assignment, a parenthesized target, this
-package's own sentinel, a non-matching name, a field of a struct field,
+package's own sentinel, a non-matching name, logger settings named
+`ErrorFieldName` and `ErrorStackMarshaler` that are not errors, an
+error-typed variable in the same package, a field of a struct field,
 an index expression, a local that shadows a package name, a test that
 replaces and restores a sentinel, and an invalid pattern.
 
 ## Differences From reassign
 
-A parenthesized target is unwrapped before matching; reassign reports
-only the unparenthesized form. Test files are skipped, which reassign
-checks. Otherwise the rule follows reassign:
+- With the default pattern, the variable's type must implement error;
+  reassign matches the default by name alone, so it reports logger
+  settings such as `ErrorFieldName`.
+- A variable reached through a dot import is matched by its name and by
+  its import path and name, as one reached through its package name;
+  reassign matches only the name there.
+- A parenthesized target is unwrapped before matching; reassign reports
+  only the unparenthesized form.
+- Test files are skipped, which reassign checks.
+
+Otherwise the rule follows reassign:
 increments, taking the address, and writes to fields or elements of the
 variable are not reported.
 
