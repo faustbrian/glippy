@@ -26,7 +26,7 @@ func (partiallyTaggedStructRule) Metadata() Metadata {
 	return Metadata{
 		ID: partiallyTaggedStructID,
 		Summary: "detects structs that give some exported fields a json, xml, yaml, or toml tag and leave others untagged",
-		Documentation: "When some fields of a struct carry a json tag, the struct has an agreed encoded form, and an exported field without the tag silently takes its Go name in that form, so renaming it changes the format and its spelling differs from its tagged neighbours. Tagging every exported field, with `json:\"-\"` for one that must not be encoded, makes each field's encoded name a decision. This restriction rule reports each exported, non-embedded field that lacks a json, xml, yaml, or toml tag while another field of the same struct has one. untagged-marshaled-field requires tags on structs that reach a codec call; this rule needs no call and applies to every struct whose author started tagging it.",
+		Documentation: "When some fields of a struct carry a json tag, the struct has an agreed encoded form, and an exported field without the tag silently takes its Go name in that form, so renaming it changes the format and its spelling differs from its tagged neighbours. Tagging every exported field, with `json:\"-\"` for one that must not be encoded, makes each field's encoded name a decision. This restriction rule reports each exported, non-embedded field that lacks a json, xml, yaml, or toml tag while another field of the same struct has one that names its field; a tag such as `json:\",omitempty\"` or `json:\"-\"` keeps or drops the Go name, so it does not show the struct has an agreed form, but it does count as a tag for its own field. untagged-marshaled-field requires tags on structs that reach a codec call; this rule needs no call and applies to every struct whose author started tagging it.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -57,8 +57,8 @@ func (partiallyTaggedStructRule) RunSyntax(ctx *Context, node ast.Node) ([]Findi
 			partiallyTaggedStructID,
 		)
 	}
-	// firstTagged holds, per codec, the tag literal of the first field that
-	// has that codec's key.
+	// firstTagged holds, per codec, the tag literal of the first field whose
+	// tag gives it a name under that codec's key.
 	firstTagged := make(map[string]*ast.BasicLit)
 	type candidate struct {
 		name *ast.Ident
@@ -74,9 +74,14 @@ func (partiallyTaggedStructRule) RunSyntax(ctx *Context, node ast.Node) ([]Findi
 		}
 		missing := make([]string, 0)
 		for _, codec := range partiallyTaggedCodecs {
-			if _, found := tag.Lookup(codec); !found {
+			value, found := tag.Lookup(codec)
+			name, _, _ := strings.Cut(value, ",")
+			switch {
+			case !found:
 				missing = append(missing, codec)
-			} else if firstTagged[codec] == nil {
+			case firstTagged[codec] == nil && name != "" && name != "-":
+				// Only a tag that names the field shows the struct has an
+				// agreed encoded form; `json:",omitempty"` keeps the Go name.
 				firstTagged[codec] = field.Tag
 			}
 		}

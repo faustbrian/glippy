@@ -163,6 +163,16 @@ type Untagged struct {
 	B int
 }
 
+type GoNames struct {
+	A string ` +
+		"`json:\",omitempty\"`" +
+		`
+	B int ` +
+		"`json:\"-\"`" +
+		`
+	C bool
+}
+
 type AllTagged struct {
 	A string ` +
 		"`json:\"a\"`" +
@@ -338,6 +348,27 @@ func generic[T io.ReadCloser](value T) { _ = value.Close() }
 func blank(_ io.ReadCloser, kept Store) { kept.Delete("") }
 
 var literal = func(source io.ReadWriteCloser) { _ = source.Close() }
+
+func viaValue(store Store) { store.Delete("") }
+
+var _ = viaValue
+
+type Fetcher interface{ Fetch(store Store) }
+
+type fetcher struct{}
+
+func (fetcher) Fetch(store Store) { store.Delete("") }
+
+func (*fetcher) Other(cache Store) { cache.Delete("") }
+
+func one[T any](gone Store, value T) { gone.Delete("") }
+
+func two[T, U any](gtwo Store, first T, second U) { gtwo.Delete("") }
+
+func callers() {
+	one[int](nil, 0)
+	(two[int, int])(nil, 0, 0)
+}
 `
 	result := runOnePedanticRule(t, "broad-interface-parameter", input)
 	assertRuleRanges(
@@ -346,14 +377,16 @@ var literal = func(source io.ReadWriteCloser) { _ = source.Close() }
 		result,
 		"broad-interface-parameter",
 		"broad-interface-parameter",
-		[]string{"source", "repository", "store", "kept", "source"},
+		[]string{"source", "repository", "store", "kept", "cache", "gone", "gtwo"},
 	)
 	wantMessages := []string{
 		"parameter source is an io.ReadCloser, which has 2 methods, but the function calls only Read",
 		"parameter repository is a Repository, which has 4 methods, but the function calls only Count, Remove and Save",
 		"parameter store is a Store, which has 3 methods, but the function calls only Get and Put",
 		"parameter kept is a Store, which has 3 methods, but the function calls only Delete",
-		"parameter source is an io.ReadWriteCloser, which has 3 methods, but the function calls only Close",
+		"parameter cache is a Store, which has 3 methods, but the function calls only Delete",
+		"parameter gone is a Store, which has 3 methods, but the function calls only Delete",
+		"parameter gtwo is a Store, which has 3 methods, but the function calls only Delete",
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		if diagnostic.Message != wantMessages[index] ||
@@ -450,7 +483,7 @@ func TestAPIShapeRulesMetadata(t *testing.T) {
 		},
 		"broad-interface-parameter": {
 			rules.RequireTypes,
-			[]rules.NodeKind{rules.NodeFuncDecl, rules.NodeFuncLit},
+			[]rules.NodeKind{rules.NodeFuncDecl},
 		},
 		"unnamed-same-type-results": {
 			rules.RequireTypes,

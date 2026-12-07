@@ -27,13 +27,13 @@ func (broadInterfaceParameterRule) Metadata() Metadata {
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
-		NodeInterests: []NodeKind{NodeFuncDecl, NodeFuncLit},
+		NodeInterests: []NodeKind{NodeFuncDecl},
 		Categories: []Category{CategoryStyle, CategoryMaintainability},
 		KnownLimitations: []string{
 			"A parameter that the function passes on, assigns, compares, converts, asserts, or uses as a method value is not reported, because those uses may need the whole interface.",
 			"An unused parameter is not reported; constant-or-unread-parameter owns that case.",
 			"Interfaces with an unexported method, such as testing.TB, are not reported, because no other package can implement a narrower one that callers would satisfy, and context.Context is not reported, because callers always hold one.",
-			"A method whose signature an interface fixes, and a function literal that must match a function type, are reported like any other function.",
+			"Function literals are not checked, because the function type they are passed or assigned to usually fixes their parameters. A function the package uses as a value, not only calls, is not checked for the same reason, and neither is a method that implements a method of an interface declared in its package or a directly imported one, such as ServeHTTP or Format; a function another package uses as a value is still reported.",
 			"Type parameters and unnamed interface types are not reported.",
 			"No fix is offered because the narrower interface may not exist yet and changing the signature affects every caller.",
 		},
@@ -51,20 +51,15 @@ func (broadInterfaceParameterRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 	if ctx == nil || ctx.Info() == nil {
 		return nil, fmt.Errorf("%s requires type information", broadInterfaceParameterID)
 	}
-	var function *ast.FuncType
-	var body *ast.BlockStmt
-	switch value := node.(type) {
-	case *ast.FuncDecl:
-		function, body = value.Type, value.Body
-	case *ast.FuncLit:
-		function, body = value.Type, value.Body
-	default:
+	declaration, ok := node.(*ast.FuncDecl)
+	if !ok {
 		return nil, fmt.Errorf(
-			"%s requires a function declaration or literal",
+			"%s requires a function declaration",
 			broadInterfaceParameterID,
 		)
 	}
-	if body == nil {
+	function, body := declaration.Type, declaration.Body
+	if body == nil || signatureFixedElsewhere(ctx, declaration) {
 		return nil, nil
 	}
 	info := ctx.Info()
@@ -108,6 +103,115 @@ func (broadInterfaceParameterRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 		}
 	}
 	return findings, nil
+}
+
+// signatureFixedElsewhere reports whether a function's parameter types are
+// dictated by something other than the function: a method that implements
+// a method of an interface declared in its package or a direct import, or a
+// function the package uses as a value rather than only calling it.
+func signatureFixedElsewhere(ctx *TypesContext, declaration *ast.FuncDecl) bool {
+	object := ctx.Info().Defs[declaration.Name].(*types.Func)
+	if declaration.Recv != nil {
+		return implementsKnownInterfaceMethod(ctx.Package(), object)
+	}
+	return functionValues(ctx)[object]
+}
+
+// implementsKnownInterfaceMethod reports whether the method's receiver type
+// implements an interface, declared at the top level of the method's
+// package or of one of its direct imports, that has a method of the same
+// name.
+func implementsKnownInterfaceMethod(package_ *types.Package, method *types.Func) bool {
+	receiver := method.Signature().Recv().Type()
+	if pointer, ok := receiver.(*types.Pointer); ok {
+		receiver = pointer.Elem()
+	}
+	pointer := types.NewPointer(receiver)
+	for _, scope := range append([]*types.Package{package_}, package_.Imports()...) {
+		for _, name := range scope.Scope().Names() {
+			typeName, ok := scope.Scope().Lookup(name).(*types.TypeName)
+			if !ok {
+				continue
+			}
+			interface_, ok := typeName.Type().Underlying().(*types.Interface)
+			if !ok {
+				continue
+			}
+			declares := false
+			for candidate := range interface_.Methods() {
+				declares = declares || candidate.Name() == method.Name()
+			}
+			if declares && types.Implements(pointer, interface_) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// functionValues returns the package-level functions of the package that
+// some file of the package refers to other than as the function of a call.
+func functionValues(ctx *TypesContext) map[*types.Func]bool {
+	info := ctx.Info()
+	build := func(files []*ast.File) map[*types.Func]bool {
+		called := make(map[*ast.Ident]bool)
+		values := make(map[*types.Func]bool)
+		for _, file := range files {
+			ast.Inspect(
+				file,
+				func(node ast.Node) bool {
+					if call, ok := node.(*ast.CallExpr); ok {
+						function := ast.Unparen(call.Fun)
+						for {
+							switch index := function.(type) {
+							case *ast.IndexExpr:
+								function = ast.Unparen(index.X)
+								continue
+							case *ast.IndexListExpr:
+								function = ast.Unparen(index.X)
+								continue
+							}
+							break
+						}
+						if identifier, ok := function.(*ast.Ident); ok {
+							called[identifier] = true
+						}
+					}
+					return true
+				},
+			)
+		}
+		for _, file := range files {
+			ast.Inspect(
+				file,
+				func(node ast.Node) bool {
+					identifier, ok := node.(*ast.Ident)
+					if !ok || called[identifier] {
+						return true
+					}
+					if function, ok := info.Uses[identifier].(*types.Func); ok {
+						values[function.Origin()] = true
+					}
+					return true
+				},
+			)
+		}
+		return values
+	}
+	syntax := ctx.PackageSyntax()
+	if syntax == nil {
+		return build([]*ast.File{ctx.Syntax()})
+	}
+	return syntax.memoized(
+		broadInterfaceParameterID + "/values",
+		func() any {
+			files := make([]*ast.File, 0, syntax.Len())
+			for index := range syntax.Len() {
+				files = append(files, syntax.At(index))
+			}
+			return build(files)
+		},
+	).(map[*types.Func]bool)
 }
 
 // broadInterfaceMethods returns a named interface type with at least two
