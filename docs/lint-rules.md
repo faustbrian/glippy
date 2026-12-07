@@ -28733,8 +28733,9 @@ None.
 - Test files are not checked unless include-tests is set: tests often change a returned copy on
   purpose to prove that the original is unaffected.
 - A write to a range value variable inside the loop body is left to suspicious-range, in both the :=
-  and the = form. A write after the loop to a variable that for k, v = range assigns is not reported
-  either, because upstream does not track a variable assigned in more than one place.
+  and the = form.
+- As upstream, any other read or write of the same field anywhere in the function counts as a use,
+  so two dead writes to one field hide each other.
 
 ### Example: Update the element, not a copy
 
