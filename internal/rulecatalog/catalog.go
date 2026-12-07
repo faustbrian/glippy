@@ -75,6 +75,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewErrorMessageMatchRule(),
 		rules.NewErrorTypeAssertionRule(),
 		rules.NewErrorsNewSprintfRule(),
+		rules.NewCallWithoutContextRule(),
+		rules.NewUnwrappedExternalErrorRule(),
 		rules.NewSwallowedErrorRule(),
 		rules.NewContextGrowsInLoopRule(),
 		rules.NewEscapedRegexpLiteralRule(),
