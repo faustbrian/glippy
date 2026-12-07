@@ -28,7 +28,7 @@ import (
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-const lintUsage = "glippy: expected 'lint [--fix] [--fix-suggestions] [--fix-unsafe] [--diff] [-A|--allow <rules-or-groups>] [-W|--warn <rules-or-groups>] [-D|--deny <rules-or-groups>] [-F|--forbid <rules-or-groups>] [--only=<rules>] [--except=<rules>] [--new-from=<git-ref>] [--generate-baseline=<path>] [--target=<goos>/<goarch>[+cgo][+tags=<tags>]...] [--reporter=text|short|json|github|sarif] [--stats[=text|json]] [--config=<path>] [path...]'\n"
+const lintUsage = "glippy: expected 'lint [--fix] [--fix-suggestions] [--fix-unsafe] [--diff] [-A|--allow <rules-or-groups>] [-W|--warn <rules-or-groups>] [-D|--deny <rules-or-groups>] [-F|--forbid <rules-or-groups>] [--only=<rules>] [--except=<rules>] [--new-from=<git-ref>] [--generate-baseline=<path>] [--target=<goos>/<goarch>[+cgo][+tags=<tags>]...] [--reporter=text|short|json|github|sarif] [--color=auto|always|never] [--stats[=text|json]] [--config=<path>] [path...]'\n"
 
 type lintStatisticsFormat string
 
@@ -52,6 +52,7 @@ type lintInvocation struct {
 	targets []config.AnalysisTarget
 	paths []string
 	reporter glippyreport.Format
+	color colorMode
 	statistics lintStatisticsFormat
 }
 
@@ -129,8 +130,9 @@ func parseLintInvocation(arguments []string) (lintInvocation, bool) {
 	if len(arguments) == 0 || arguments[0] != "lint" {
 		return lintInvocation{}, false
 	}
-	result := lintInvocation{reporter: glippyreport.Text}
+	result := lintInvocation{reporter: glippyreport.Text, color: colorAuto}
 	reporterSet := false
+	colorSet := false
 	statisticsSet := false
 	fixSet := false
 	onlySet := false
@@ -249,6 +251,14 @@ func parseLintInvocation(arguments []string) (lintInvocation, bool) {
 			if !baseline.ValidPath(result.generateBaseline) {
 				return lintInvocation{}, false
 			}
+		case strings.HasPrefix(argument, "--color"):
+			mode, consumed, matched, valid := parseColorFlag(arguments, index)
+			if !matched || !valid || colorSet {
+				return lintInvocation{}, false
+			}
+			result.color = mode
+			colorSet = true
+			index += consumed
 		case strings.HasPrefix(argument, "--reporter=") && !reporterSet:
 			reporter, valid := parseDiagnosticReporter(
 				strings.TrimPrefix(argument, "--reporter="),
@@ -676,7 +686,11 @@ func runLintCheck(
 			exitCode,
 		)
 	}
-	output, err := renderLintText(invocation.reporter, inputs)
+	output, err := renderLintText(
+		invocation.reporter,
+		stdoutColor(invocation.color, stdout),
+		inputs,
+	)
 	if err != nil {
 		return report(
 			stderr,
@@ -1028,6 +1042,7 @@ func runLintPackageCheck(
 	}
 	output, err := renderPackageLintText(
 		invocation.reporter,
+		stdoutColor(invocation.color, stdout),
 		inputs,
 		result.LoadDiagnostics,
 		result.SourceProblems,
@@ -1959,8 +1974,10 @@ func runLintFix(
 			)
 		}
 		if len(previewInputs) > 0 {
+			// A diff preview stays plain so it can be applied as a patch.
 			rejectedOutput, renderErr := renderLintFixText(
 				invocation.reporter,
+				false,
 				previewInputs,
 			)
 			if renderErr != nil {
@@ -2023,7 +2040,11 @@ func runLintFix(
 			},
 		)
 	}
-	output, err := renderLintFixText(invocation.reporter, inputs)
+	output, err := renderLintFixText(
+		invocation.reporter,
+		stdoutColor(invocation.color, stdout),
+		inputs,
+	)
 	if err != nil {
 		return reportLintFixFailure(
 			invocation,

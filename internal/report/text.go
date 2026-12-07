@@ -46,15 +46,20 @@ type textSource struct {
 // RenderLintText renders ordered human diagnostics with bounded physical-source
 // frames. Machine reporters retain their source-free contracts.
 func RenderLintText(inputs []LintTextInput) ([]byte, error) {
-	return renderLintText(inputs, true)
+	return RenderLintTextWith(inputs, TextOptions{})
 }
 
 // RenderLintShortText renders source-free, location-oriented human diagnostics.
 func RenderLintShortText(inputs []LintTextInput) ([]byte, error) {
-	return renderLintText(inputs, false)
+	return RenderLintTextWith(inputs, TextOptions{Short: true})
 }
 
-func renderLintText(inputs []LintTextInput, sourceFrames bool) ([]byte, error) {
+// RenderLintTextWith renders human diagnostics as options select.
+func RenderLintTextWith(inputs []LintTextInput, options TextOptions) ([]byte, error) {
+	return renderLintText(inputs, !options.Short, textStyle{color: options.Color})
+}
+
+func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) ([]byte, error) {
 	ordered := slices.Clone(inputs)
 	sort.Slice(
 		ordered,
@@ -111,15 +116,17 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool) ([]byte, error) {
 				writeTextIssueSeparator(&output)
 				fmt.Fprintf(
 					&output,
-					"%s: %s\n",
-					lintDiagnosticLabel(diagnostic),
-					safeHumanText(diagnostic.Message),
+					"%s%s\n",
+					lintDiagnosticLabel(diagnostic, style),
+					style.bold(": " + safeHumanText(diagnostic.Message)),
 				)
 				if err := writeSourceFrame(
 					&output,
 					textFile,
 					diagnostic.Range,
 					position,
+					style,
+					severityCode(diagnostic.Severity),
 				);
 					err != nil {
 					return nil, fmt.Errorf(
@@ -131,12 +138,10 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool) ([]byte, error) {
 			} else {
 				fmt.Fprintf(
 					&output,
-					"%s:%d:%d: %s: %s\n",
-					safeHumanText(input.Result.Path),
-					position.Line,
-					position.Column,
-					lintDiagnosticLabel(diagnostic),
-					safeHumanText(diagnostic.Message),
+					"%s %s%s\n",
+					shortLocation(style, input.Result.Path, position),
+					lintDiagnosticLabel(diagnostic, style),
+					style.bold(": " + safeHumanText(diagnostic.Message)),
 				)
 			}
 			if sourceFrames &&
@@ -145,7 +150,7 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool) ([]byte, error) {
 					diagnostic.Help != "" ||
 					len(diagnostic.Fixes) > 0 ||
 					len(diagnostic.WithheldFixes) > 0) {
-				output.WriteString("   |\n")
+				output.WriteString(style.gutter("   |") + "\n")
 			}
 			for _, related := range diagnostic.Related {
 				relatedPosition, valid := physicalRangePosition(
@@ -161,7 +166,9 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool) ([]byte, error) {
 				if sourceFrames {
 					fmt.Fprintf(
 						&output,
-						"   = related: %s:%d:%d: %s\n",
+						"%s%s %s:%d:%d: %s\n",
+						textNoteLead(style),
+						style.bold("related:"),
 						safeHumanText(input.Result.Path),
 						relatedPosition.Line,
 						relatedPosition.Column,
@@ -170,7 +177,8 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool) ([]byte, error) {
 				} else {
 					fmt.Fprintf(
 						&output,
-						"  related %s:%d:%d: %s\n",
+						"  %s %s:%d:%d: %s\n",
+						style.bold("related"),
 						safeHumanText(input.Result.Path),
 						relatedPosition.Line,
 						relatedPosition.Column,
@@ -179,26 +187,22 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool) ([]byte, error) {
 				}
 			}
 			for _, note := range diagnostic.Notes {
-				if sourceFrames {
-					fmt.Fprintf(&output, "   = note: %s\n", safeHumanText(note))
-				} else {
-					fmt.Fprintf(&output, "  note: %s\n", safeHumanText(note))
-				}
+				fmt.Fprintf(
+					&output,
+					"%s%s %s\n",
+					textLead(style, sourceFrames),
+					style.bold("note:"),
+					safeHumanText(note),
+				)
 			}
 			if diagnostic.Help != "" {
-				if sourceFrames {
-					fmt.Fprintf(
-						&output,
-						"   = help: %s\n",
-						safeHumanText(diagnostic.Help),
-					)
-				} else {
-					fmt.Fprintf(
-						&output,
-						"  help: %s\n",
-						safeHumanText(diagnostic.Help),
-					)
-				}
+				fmt.Fprintf(
+					&output,
+					"%s%s %s\n",
+					textLead(style, sourceFrames),
+					style.paint(ansiCyan, "help:"),
+					safeHumanText(diagnostic.Help),
+				)
 			}
 			fixes := slices.Clone(diagnostic.Fixes)
 			sort.Slice(
@@ -216,21 +220,15 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool) ([]byte, error) {
 						)
 					}
 				}
-				if sourceFrames {
-					fmt.Fprintf(
-						&output,
-						"   = fix[%s]: %s\n",
-						safeHumanText(string(fix.Safety)),
-						safeHumanText(fix.Name),
-					)
-				} else {
-					fmt.Fprintf(
-						&output,
-						"  fix[%s]: %s\n",
-						safeHumanText(string(fix.Safety)),
-						safeHumanText(fix.Name),
-					)
-				}
+				fmt.Fprintf(
+					&output,
+					"%s%s %s\n",
+					textLead(style, sourceFrames),
+					style.bold(
+						"fix[" + safeHumanText(string(fix.Safety)) + "]:",
+					),
+					safeHumanText(fix.Name),
+				)
 			}
 			withheldFixes := slices.Clone(diagnostic.WithheldFixes)
 			sort.Slice(
@@ -240,23 +238,19 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool) ([]byte, error) {
 				},
 			)
 			for _, fix := range withheldFixes {
-				if sourceFrames {
-					fmt.Fprintf(
-						&output,
-						"   = fix[%s] withheld[%s]: %s\n",
-						safeHumanText(fix.Name),
-						safeHumanText(string(fix.Reason)),
-						safeHumanText(fix.Message),
-					)
-				} else {
-					fmt.Fprintf(
-						&output,
-						"  fix[%s] withheld[%s]: %s\n",
-						safeHumanText(fix.Name),
-						safeHumanText(string(fix.Reason)),
-						safeHumanText(fix.Message),
-					)
-				}
+				fmt.Fprintf(
+					&output,
+					"%s%s %s\n",
+					textLead(style, sourceFrames),
+					style.bold(
+						"fix[" +
+							safeHumanText(fix.Name) +
+							"] withheld[" +
+							safeHumanText(string(fix.Reason)) +
+							"]:",
+					),
+					safeHumanText(fix.Message),
+				)
 			}
 		}
 		for _, problem := range input.Result.SuppressionProblems {
@@ -271,15 +265,22 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool) ([]byte, error) {
 				writeTextIssueSeparator(&output)
 				fmt.Fprintf(
 					&output,
-					"suppression[%s]: %s\n",
-					safeHumanText(string(problem.Kind)),
-					safeHumanText(problem.Message),
+					"%s%s\n",
+					style.paint(
+						ansiYellow,
+						"suppression[" +
+							safeHumanText(string(problem.Kind)) +
+							"]",
+					),
+					style.bold(": " + safeHumanText(problem.Message)),
 				)
 				if err := writeSourceFrame(
 					&output,
 					textFile,
 					problem.Range,
 					position,
+					style,
+					ansiYellow,
 				);
 					err != nil {
 					return nil, fmt.Errorf(
@@ -291,12 +292,15 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool) ([]byte, error) {
 			} else {
 				fmt.Fprintf(
 					&output,
-					"%s:%d:%d: suppression[%s]: %s\n",
-					safeHumanText(input.Result.Path),
-					position.Line,
-					position.Column,
-					safeHumanText(string(problem.Kind)),
-					safeHumanText(problem.Message),
+					"%s %s%s\n",
+					shortLocation(style, input.Result.Path, position),
+					style.paint(
+						ansiYellow,
+						"suppression[" +
+							safeHumanText(string(problem.Kind)) +
+							"]",
+					),
+					style.bold(": " + safeHumanText(problem.Message)),
 				)
 			}
 		}
@@ -316,23 +320,23 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool) ([]byte, error) {
 			}
 			if sourceFrames {
 				writeTextIssueSeparator(&output)
-				fmt.Fprintf(
-					&output,
-					"unused suppression[%s]",
-					safeHumanText(directive.RuleID),
-				)
 			} else {
-				fmt.Fprintf(
-					&output,
-					"%s:%d:%d: unused suppression[%s]",
-					safeHumanText(input.Result.Path),
-					position.Line,
-					position.Column,
-					safeHumanText(directive.RuleID),
+				output.WriteString(
+					shortLocation(style, input.Result.Path, position) + " ",
 				)
 			}
+			output.WriteString(
+				style.paint(
+					ansiYellow,
+					"unused suppression[" +
+						safeHumanText(directive.RuleID) +
+						"]",
+				),
+			)
 			if directive.Reason != "" {
-				fmt.Fprintf(&output, ": %s", safeHumanText(directive.Reason))
+				output.WriteString(
+					style.bold(": " + safeHumanText(directive.Reason)),
+				)
 			}
 			output.WriteByte('\n')
 			if sourceFrames {
@@ -341,6 +345,8 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool) ([]byte, error) {
 					textFile,
 					directive.Range,
 					position,
+					style,
+					ansiYellow,
 				);
 					err != nil {
 					return nil, fmt.Errorf(
@@ -362,9 +368,14 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool) ([]byte, error) {
 			if problem.Kind == baseline.ProblemExpired {
 				fmt.Fprintf(
 					&output,
-					"%s: baseline[%s]: %s/%s expired on %s (%d configured occurrence(s))\n",
+					"%s: %s: %s/%s expired on %s (%d configured occurrence(s))\n",
 					safeHumanText(input.Result.Path),
-					safeHumanText(string(problem.Kind)),
+					style.paint(
+						ansiYellow,
+						"baseline[" +
+							safeHumanText(string(problem.Kind)) +
+							"]",
+					),
 					safeHumanText(problem.Entry.RuleID),
 					safeHumanText(problem.Entry.MessageKey),
 					safeHumanText(problem.Entry.ExpiresOn),
@@ -374,9 +385,12 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool) ([]byte, error) {
 			}
 			fmt.Fprintf(
 				&output,
-				"%s: baseline[%s]: %s/%s has %d unmatched occurrence(s)\n",
+				"%s: %s: %s/%s has %d unmatched occurrence(s)\n",
 				safeHumanText(input.Result.Path),
-				safeHumanText(string(problem.Kind)),
+				style.paint(
+					ansiYellow,
+					"baseline[" + safeHumanText(string(problem.Kind)) + "]",
+				),
 				safeHumanText(problem.Entry.RuleID),
 				safeHumanText(problem.Entry.MessageKey),
 				problem.Remaining,
@@ -386,12 +400,35 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool) ([]byte, error) {
 	return []byte(output.String()), nil
 }
 
-func lintDiagnosticLabel(diagnostic rules.Diagnostic) string {
-	label := safeHumanText(string(diagnostic.Severity)) +
-		"[" +
-		safeHumanText(diagnostic.RuleID) +
-		"]"
-	return label + targetSuffix(diagnostic.Targets)
+// lintDiagnosticLabel renders the severity in its colour, the bold rule ID
+// and the targets, as in warn[rule-id][linux/amd64].
+func lintDiagnosticLabel(diagnostic rules.Diagnostic, style textStyle) string {
+	return style.paint(
+		severityCode(diagnostic.Severity),
+		safeHumanText(string(diagnostic.Severity)),
+	) +
+		style.bold("[" + safeHumanText(diagnostic.RuleID) + "]") +
+		targetSuffix(diagnostic.Targets)
+}
+
+// shortLocation renders the path:line:column: lead of a short line.
+func shortLocation(style textStyle, path string, position source.Position) string {
+	return style.bold(
+		fmt.Sprintf("%s:%d:%d:", safeHumanText(path), position.Line, position.Column),
+	)
+}
+
+// textNoteLead renders the "   = " lead of a framed note line.
+func textNoteLead(style textStyle) string {
+	return "   " + style.gutter("=") + " "
+}
+
+// textLead renders the lead of a note line in framed or short output.
+func textLead(style textStyle, sourceFrames bool) string {
+	if sourceFrames {
+		return textNoteLead(style)
+	}
+	return "  "
 }
 
 func targetSuffix(values []string) string {
@@ -427,6 +464,8 @@ func writeSourceFrame(
 	textFile textSource,
 	sourceRange source.Range,
 	position source.Position,
+	style textStyle,
+	markerCode string,
 ) error {
 	if !physicalRangeValid(textFile.file, sourceRange) {
 		return errors.New("invalid physical range")
@@ -450,17 +489,23 @@ func writeSourceFrame(
 	lineWidth := len(strconv.Itoa(lastPosition.Line))
 	fmt.Fprintf(
 		output,
-		"  --> %s:%d:%d\n",
+		"  %s %s:%d:%d\n",
+		style.gutter("-->"),
 		safeHumanText(textFile.file.Path()),
 		position.Line,
 		position.Column,
 	)
-	fmt.Fprintf(output, "%*s |\n", lineWidth + 1, "")
+	bar := style.gutter(fmt.Sprintf("%*s |", lineWidth + 1, ""))
+	output.WriteString(bar + "\n")
 	indices := boundedFrameLineIndices(lineIndex, lastLineIndex)
 	previous := lineIndex - 1
 	for _, current := range indices {
 		if current > previous + 1 {
-			fmt.Fprintf(output, "%*s | ...\n", lineWidth + 1, "...")
+			fmt.Fprintf(
+				output,
+				"%s ...\n",
+				style.gutter(fmt.Sprintf("%*s |", lineWidth + 1, "...")),
+			)
 		}
 		lineStart, lineEnd := textFile.lineBounds(current)
 		highlightStart := max(sourceRange.Start, lineStart)
@@ -473,8 +518,13 @@ func writeSourceFrame(
 			highlightStart - lineStart,
 			highlightEnd - lineStart,
 		)
-		fmt.Fprintf(output, " %*d | %s\n", lineWidth, current + 1, line)
-		fmt.Fprintf(output, "%*s | %s\n", lineWidth + 1, "", marker)
+		fmt.Fprintf(
+			output,
+			"%s %s\n",
+			style.gutter(fmt.Sprintf(" %*d |", lineWidth, current + 1)),
+			line,
+		)
+		fmt.Fprintf(output, "%s %s\n", bar, style.marker(markerCode, marker))
 		previous = current
 	}
 	return nil
@@ -683,16 +733,26 @@ func ensureFrameMarkerWidth(marker []byte, width int) []byte {
 
 // RenderLintFixText renders remaining diagnostics and rejected-fix reasons.
 func RenderLintFixText(inputs []LintFixTextInput) ([]byte, error) {
-	return renderLintFixText(inputs, true)
+	return RenderLintFixTextWith(inputs, TextOptions{})
 }
 
 // RenderLintFixShortText renders remaining source-free diagnostics and
 // rejected-fix reasons.
 func RenderLintFixShortText(inputs []LintFixTextInput) ([]byte, error) {
-	return renderLintFixText(inputs, false)
+	return RenderLintFixTextWith(inputs, TextOptions{Short: true})
 }
 
-func renderLintFixText(inputs []LintFixTextInput, sourceFrames bool) ([]byte, error) {
+// RenderLintFixTextWith renders remaining diagnostics and rejected-fix reasons
+// as options select.
+func RenderLintFixTextWith(inputs []LintFixTextInput, options TextOptions) ([]byte, error) {
+	return renderLintFixText(inputs, !options.Short, textStyle{color: options.Color})
+}
+
+func renderLintFixText(
+	inputs []LintFixTextInput,
+	sourceFrames bool,
+	style textStyle,
+) ([]byte, error) {
 	ordered := slices.Clone(inputs)
 	sort.Slice(
 		ordered,
@@ -724,13 +784,7 @@ func renderLintFixText(inputs []LintFixTextInput, sourceFrames bool) ([]byte, er
 			LintTextInput{File: resultFile, Result: input.Result},
 		)
 	}
-	var base []byte
-	var err error
-	if sourceFrames {
-		base, err = RenderLintText(textInputs)
-	} else {
-		base, err = RenderLintShortText(textInputs)
-	}
+	base, err := renderLintText(textInputs, sourceFrames, style)
 	if err != nil {
 		return nil, err
 	}
@@ -760,13 +814,18 @@ func renderLintFixText(inputs []LintFixTextInput, sourceFrames bool) ([]byte, er
 				writeTextIssueSeparator(&output)
 				fmt.Fprintf(
 					&output,
-					"rejected fix[%s/%s/%s]: %s\n",
-					safeHumanText(item.RuleID),
-					safeHumanText(item.FixName),
-					safeHumanText(string(item.Reason)),
-					safeHumanText(item.Message),
+					"%s%s\n",
+					rejectedFixLabel(style, item),
+					style.bold(": " + safeHumanText(item.Message)),
 				)
-				if err := writeSourceFrame(&output, textFile, item.Range, position);
+				if err := writeSourceFrame(
+					&output,
+					textFile,
+					item.Range,
+					position,
+					style,
+					ansiYellow,
+				);
 					err != nil {
 					return nil, fmt.Errorf(
 						"%s: render rejected fix frame: %w",
@@ -777,19 +836,28 @@ func renderLintFixText(inputs []LintFixTextInput, sourceFrames bool) ([]byte, er
 			} else {
 				fmt.Fprintf(
 					&output,
-					"%s:%d:%d: rejected fix[%s/%s/%s]: %s\n",
-					safeHumanText(input.Outcome.Path),
-					position.Line,
-					position.Column,
-					safeHumanText(item.RuleID),
-					safeHumanText(item.FixName),
-					safeHumanText(string(item.Reason)),
-					safeHumanText(item.Message),
+					"%s %s%s\n",
+					shortLocation(style, input.Outcome.Path, position),
+					rejectedFixLabel(style, item),
+					style.bold(": " + safeHumanText(item.Message)),
 				)
 			}
 		}
 	}
 	return []byte(output.String()), nil
+}
+
+func rejectedFixLabel(style textStyle, item fixengine.Rejection) string {
+	return style.paint(
+		ansiYellow,
+		"rejected fix[" +
+			safeHumanText(item.RuleID) +
+			"/" +
+			safeHumanText(item.FixName) +
+			"/" +
+			safeHumanText(string(item.Reason)) +
+			"]",
+	)
 }
 
 func compareFixRejection(left, right fixengine.Rejection) int {

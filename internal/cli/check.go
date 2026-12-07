@@ -17,7 +17,7 @@ import (
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-const checkUsage = "glippy: expected 'check [-A|--allow <rules-or-groups>] [-W|--warn <rules-or-groups>] [-D|--deny <rules-or-groups>] [-F|--forbid <rules-or-groups>] [--new-from=<git-ref>] [--target=<goos>/<goarch>[+cgo][+tags=<tags>]...] [--reporter=text|short|json|github|sarif] [--stats[=text|json]] [--config=<path>] [path...]'\n"
+const checkUsage = "glippy: expected 'check [-A|--allow <rules-or-groups>] [-W|--warn <rules-or-groups>] [-D|--deny <rules-or-groups>] [-F|--forbid <rules-or-groups>] [--new-from=<git-ref>] [--target=<goos>/<goarch>[+cgo][+tags=<tags>]...] [--reporter=text|short|json|github|sarif] [--color=auto|always|never] [--stats[=text|json]] [--config=<path>] [path...]'\n"
 
 type checkInvocation struct {
 	configPath string
@@ -26,6 +26,7 @@ type checkInvocation struct {
 	targets []config.AnalysisTarget
 	paths []string
 	reporter glippyreport.Format
+	color colorMode
 	statistics lintStatisticsFormat
 }
 
@@ -40,8 +41,9 @@ func parseCheckInvocation(arguments []string) (checkInvocation, bool) {
 	if len(arguments) == 0 || arguments[0] != "check" {
 		return checkInvocation{}, false
 	}
-	result := checkInvocation{reporter: glippyreport.Text}
+	result := checkInvocation{reporter: glippyreport.Text, color: colorAuto}
 	reporterSet := false
+	colorSet := false
 	statisticsSet := false
 	for index := 1; index < len(arguments); index++ {
 		argument := arguments[index]
@@ -55,6 +57,14 @@ func parseCheckInvocation(arguments []string) (checkInvocation, bool) {
 			continue
 		}
 		switch {
+		case strings.HasPrefix(argument, "--color"):
+			mode, consumed, matched, valid := parseColorFlag(arguments, index)
+			if !matched || !valid || colorSet {
+				return checkInvocation{}, false
+			}
+			result.color = mode
+			colorSet = true
+			index += consumed
 		case argument == "--stats" && !statisticsSet:
 			result.statistics = lintStatisticsText
 			statisticsSet = true
@@ -462,6 +472,7 @@ func runCombinedCheck(
 	}
 	var output bytes.Buffer
 	exitCode = ExitSuccess
+	color := stdoutColor(invocation.color, stdout)
 	for _, execution := range executions {
 		if execution.formatChanged {
 			fmt.Fprintf(&output, "%s: format differs\n", execution.file.Path())
@@ -469,6 +480,7 @@ func runCombinedCheck(
 		}
 		lintOutput, err := renderLintText(
 			invocation.reporter,
+			color,
 			[]glippyreport.LintTextInput{
 				{File: execution.file, Result: execution.analysis},
 			},
@@ -807,6 +819,7 @@ func reportCombinedPackageCheck(
 	}
 	lintOutput, err := renderPackageLintText(
 		invocation.reporter,
+		stdoutColor(invocation.color, stdout),
 		inputs,
 		result.LoadDiagnostics,
 		result.SourceProblems,

@@ -7,54 +7,63 @@ import (
 	glippyreport "github.com/faustbrian/glippy/internal/report"
 )
 
-func renderLintText(
+// humanReporterOptions maps the text or short reporter to text options.
+func humanReporterOptions(
 	reporter glippyreport.Format,
-	inputs []glippyreport.LintTextInput,
-) ([]byte, error) {
+	color bool,
+) (glippyreport.TextOptions, error) {
 	switch reporter {
 	case "", glippyreport.Text:
-		return glippyreport.RenderLintText(inputs)
+		return glippyreport.TextOptions{Color: color}, nil
 	case glippyreport.Short:
-		return glippyreport.RenderLintShortText(inputs)
+		return glippyreport.TextOptions{Short: true, Color: color}, nil
 	default:
-		return nil, fmt.Errorf("unsupported human reporter %q", reporter)
+		return glippyreport.TextOptions{}, fmt.Errorf(
+			"unsupported human reporter %q",
+			reporter,
+		)
 	}
+}
+
+func renderLintText(
+	reporter glippyreport.Format,
+	color bool,
+	inputs []glippyreport.LintTextInput,
+) ([]byte, error) {
+	options, err := humanReporterOptions(reporter, color)
+	if err != nil {
+		return nil, err
+	}
+	return glippyreport.RenderLintTextWith(inputs, options)
 }
 
 func renderPackageLintText(
 	reporter glippyreport.Format,
+	color bool,
 	inputs []glippyreport.LintTextInput,
 	packageDiagnostics []analysis.PackageDiagnostic,
 	sourceProblems []analysis.PackageSourceProblem,
 ) ([]byte, error) {
-	switch reporter {
-	case "", glippyreport.Text:
-		return glippyreport.RenderPackageLintText(
-			inputs,
-			packageDiagnostics,
-			sourceProblems,
-		)
-	case glippyreport.Short:
-		return glippyreport.RenderPackageLintShortText(
-			inputs,
-			packageDiagnostics,
-			sourceProblems,
-		)
-	default:
-		return nil, fmt.Errorf("unsupported human reporter %q", reporter)
+	options, err := humanReporterOptions(reporter, color)
+	if err != nil {
+		return nil, err
 	}
+	return glippyreport.RenderPackageLintTextWith(
+		inputs,
+		packageDiagnostics,
+		sourceProblems,
+		options,
+	)
 }
 
 func renderLintFixText(
 	reporter glippyreport.Format,
+	color bool,
 	inputs []glippyreport.LintFixTextInput,
 ) ([]byte, error) {
-	switch reporter {
-	case "", glippyreport.Text:
-		return glippyreport.RenderLintFixText(inputs)
-	case glippyreport.Short:
-		return glippyreport.RenderLintFixShortText(inputs)
-	default:
-		return nil, fmt.Errorf("unsupported human reporter %q", reporter)
+	options, err := humanReporterOptions(reporter, color)
+	if err != nil {
+		return nil, err
 	}
+	return glippyreport.RenderLintFixTextWith(inputs, options)
 }
