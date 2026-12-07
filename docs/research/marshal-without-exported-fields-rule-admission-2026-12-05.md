@@ -93,8 +93,7 @@ call are design decisions.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's Go modules at
-`ae64a43e27`, every module under the local `go-*` checkouts, and Glippy itself
+A read-only run over the private application monorepo's Go modules, every module under the local `go-*` checkouts, and Glippy itself
 reported five calls, the same five Staticcheck v0.8.1 reports with
 `-checks SA9005 -tests=true`, at the same positions. All five are in tests
 that marshal or unmarshal a type with private state on purpose, to assert

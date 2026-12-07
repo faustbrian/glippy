@@ -47,7 +47,7 @@ favors missed leaks over noise.
 
 A read-only run with this rule and `pgx-batch-result-count` enabled, on an
 otherwise empty preset set, covered all 10 modules in the private application
-monorepo at `ae64a43e27` and all 92 `~/Developer/golib` `go-*` modules. Every
+monorepo and all 92 `~/Developer/golib` `go-*` modules. Every
 module loaded. Nine non-test files in applications A and B call `SendBatch`; no
 golib module does. The run reported no findings: each result set is closed on
 every path.

@@ -131,8 +131,7 @@ Three questions were settled during review:
 
 ## Hit Run
 
-A read-only run covered all 10 modules under the private application monorepo at
-`ae64a43e27` and all 92 `~/Developer/golib` `go-*` modules on 2026-12-06.
+A read-only run covered all 10 modules under the private application monorepo and all 92 `~/Developer/golib` `go-*` modules on 2026-12-06.
 `go-passkey` did not load because its tests still use `go-authentication/v2`;
 every other module loaded. The run reported no findings. These mismatches fail
 on every call, so code that has run once is already correct; the rule's value is

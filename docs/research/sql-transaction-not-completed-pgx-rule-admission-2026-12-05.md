@@ -93,7 +93,7 @@ negative, not a report.
 ## Hit Run
 
 A read-only run with only this rule enabled covered every module in the private
-application monorepo at `ae64a43e27` and every `~/Developer/golib` `go-*`
+application monorepo and every `~/Developer/golib` `go-*`
 module. Six modules in `go-scim`, `go-passkey` and `go-identity` fail to load
 for unrelated dependency reasons and were not analyzed. The run before the
 change produced no findings for this rule. After the change one finding
