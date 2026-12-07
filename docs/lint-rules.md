@@ -28,6 +28,7 @@ the documented compatibility policy.
 - [architecture/module-require](#architecturemodule-require)
 - [architecture/module-require-deny](#architecturemodule-require-deny)
 - [architecture/package-layout](#architecturepackage-layout)
+- [assertion-library-import](#assertion-library-import)
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
 - [benchmark-n-assignment](#benchmark-n-assignment)
@@ -381,6 +382,7 @@ the documented compatibility policy.
 - [redundant-type-assertion](#redundant-type-assertion)
 - [redundant-type-declaration](#redundant-type-declaration)
 - [reentrant-lock](#reentrant-lock)
+- [reflect-deep-equal-in-test](#reflect-deep-equal-in-test)
 - [reflect-value-compare](#reflect-value-compare)
 - [regexp-compile-constant](#regexp-compile-constant)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
@@ -1798,6 +1800,72 @@ None.
 
 ```go
 // example.com/app/users holds users.go only
+```
+
+## assertion-library-import
+
+forbids assertion library imports in test files
+
+Why it matters: assertion helpers stop early or print generic failures, where plain comparisons
+report the input, got and want.
+
+The Google Go Style Guide asks tests to compare with plain Go and cmp, and to report failures with
+t.Errorf naming the input, the result and the expected value, instead of using an assertion library:
+such libraries stop at the first failure or print generic messages, and each brings its own
+vocabulary to learn. The Uber guide uses testify in its own examples, so the sources disagree, and
+this is an opt-in restriction rule for a codebase that chooses Google's position. It reports an
+import, in a file whose base name ends in _test.go, of a path in the libraries option or below one;
+by default testify's assert, require and suite packages and its v2 assert, gomega, gocheck, is,
+gotest.tools assert and quicktest. The policy rule architecture/import-boundary cannot express this
+because it never analyzes test files.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `libraries` (`strings`; optional, default `["github.com/stretchr/testify/assert", "github.com/stretchr/testify/require", "github.com/stretchr/testify/suite", "github.com/stretchr/testify/v2/assert", "github.com/onsi/gomega", "gopkg.in/check.v1", "github.com/matryer/is", "gotest.tools/v3/assert", "github.com/frankban/quicktest"]`): import
+  paths of assertion libraries; an import of a listed path or of a package below it is reported
+
+### Known limitations
+
+- The default list is a starting point covering widely used libraries; a codebase that uses another
+  one adds its path to the libraries option.
+- Only files whose base name ends in _test.go are checked; a test helper package that wraps an
+  assertion library is not reported.
+- Imports are matched by path, so a fork or a vendored copy under another path is reported only when
+  its path is configured.
+- No fix is offered because rewriting assertions changes how failures are reported.
+
+### Example: Compare in plain Go
+
+**Incorrect**
+
+```go
+import "github.com/stretchr/testify/assert"
+
+assert.Equal(t, want, got)
+```
+
+**Correct**
+
+```go
+if got != want {
+	t.Errorf("Add(1, 1) = %d, want %d", got, want)
+}
 ```
 
 ## atomic-update-assignment
@@ -24789,6 +24857,66 @@ func (c *cache) Sum(keys []string) (total int) {
 		total += c.get(key)
 	}
 	return total
+}
+```
+
+## reflect-deep-equal-in-test
+
+forbids reflect.DeepEqual calls in test files
+
+Why it matters: a failing reflect.DeepEqual says only that values differ, not where, and it is
+strict about nil versus empty.
+
+reflect.DeepEqual answers only whether two values are equal, so a failing test cannot say what
+differs, and it compares unexported fields and treats a nil slice and an empty one as different,
+which makes tests depend on representation. The Google Go Style Guide asks tests to use cmp.Equal
+and cmp.Diff instead; since Go 1.21 slices.Equal and maps.Equal cover slices and maps of comparable
+values without a dependency. Other guides accept reflect.DeepEqual, so this is an opt-in restriction
+rule. It reports a call of reflect.DeepEqual in a file whose base name ends in _test.go. The policy
+rule api/forbidden-call cannot express this because it never analyzes test files.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct calls are reported; reflect.DeepEqual used as a function value is not.
+- Production code is not checked, where reflect.DeepEqual can be the right tool.
+- No fix is offered because cmp.Diff is a new dependency and its options depend on the compared
+  types.
+
+### Example: Show the difference
+
+**Incorrect**
+
+```go
+if !reflect.DeepEqual(got, want) {
+	t.Errorf("got %v, want %v", got, want)
+}
+```
+
+**Correct**
+
+```go
+if diff := cmp.Diff(want, got); diff != "" {
+	t.Errorf("mismatch (-want +got):\n%s", diff)
 }
 ```
 

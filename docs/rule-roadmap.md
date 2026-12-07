@@ -541,6 +541,8 @@ needs its own admission record before implementation.
 
 | Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
+| B16 | `assertion-library-import` | restriction | [record](research/assertion-library-import-rule-admission-2026-12-07.md) |
+| B16 | `reflect-deep-equal-in-test` | restriction | [record](research/reflect-deep-equal-in-test-rule-admission-2026-12-07.md) |
 | B4 | `reslice-append-alias` | suspicious | [record](research/reslice-append-alias-rule-admission-2026-12-07.md) |
 | B13 | `preallocatable-slice` | performance | covered by the existing rule, see [record](research/preallocatable-slice-rule-admission-2026-12-07.md) |
 | B3 | `shadowed-variable` | restriction | [record](research/shadowed-variable-rule-admission-2026-12-07.md) |

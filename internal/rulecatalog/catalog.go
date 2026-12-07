@@ -339,6 +339,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewCapitalizedLocalNameRule(),
 		rules.NewCommentMissingSpaceRule(),
 		rules.NewBlockPaddingRule(),
+		rules.NewAssertionLibraryImportRule(),
+		rules.NewReflectDeepEqualInTestRule(),
 		rules.NewShadowedVariableRule(),
 		rules.NewStructAllocationFormRule(),
 		rules.NewImportGroupingRule(),
