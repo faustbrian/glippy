@@ -19766,14 +19766,17 @@ use(reader)
 
 ## redundant-type-declaration
 
-detects variable types already inferred from their initializer
+detects variable types already inferred from their initializer, and initializers that only set the zero value
 
 A variable declaration does not need an explicit type when Go infers the identical static type from
 its initializer. Removing that duplicate spelling keeps the initializer as the single source of type
 information without changing the variable's type. This covers Staticcheck's ST1023 and also reports
 declarations ST1023 leaves alone: package-level variables, blank identifiers, unqualified named
 untyped constants, untyped comparison and shift results such as var ok bool = a == b, the default
-type spelled through an alias or as int32, and packages that import syscall or unsafe.
+type spelled through an alias or as int32, and packages that import syscall or unsafe. A declaration
+with an explicit type whose initializer is a literal, false, or nil equal to the type's zero value,
+such as var count int = 0, is reported instead as an initializer to drop, since var count int means
+the same; revive's var-declaration rule reports both cases.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -19790,6 +19793,7 @@ type spelled through an alias or as int32, and packages that import syscall or u
 ### Fixes
 
 - `remove-redundant-type` (`safe`): remove the explicit type already inferred from the initializer
+- `remove-zero-value-initializer` (`safe`): remove an initializer that only sets the zero value
 
 ### Configuration
 
@@ -19805,6 +19809,12 @@ None.
 - A constant initializer is used only when it is a literal, an unqualified constant name, or a
   conversion, so typed constant expressions such as time.Second, 5 * time.Second, X + 1 for a typed
   constant X, or len("abc") are not reported, although ST1023 reports them.
+- A zero-value initializer is reported only for a literal, false, or nil, so a named constant equal
+  to zero, a conversion such as int64(0), and -0 are kept as written. A literal or false assigned to
+  an interface variable, or a literal assigned to a type parameter, is not a zero value and is not
+  reported.
+- var count = 0, without an explicit type, is not reported, because dropping the initializer would
+  need the type spelled out; revive leaves it alone too.
 
 ### Example: Infer the initializer type
 

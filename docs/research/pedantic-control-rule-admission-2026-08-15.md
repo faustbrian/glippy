@@ -8,7 +8,7 @@ Admit three warning-level rules to the opt-in `pedantic` preset:
 | --- | --- | --- |
 | `empty-branch` | syntax | Report a direct empty `if` or `else` block unless the block contains a comment; since 2026-12-07 also empty loop bodies, switch bodies, and plain blocks |
 | `manual-min-max` | types | Report a one-statement integer bound update over two exact variables |
-| `redundant-type-declaration` | types | Report a one-variable declaration whose initializer infers the identical type |
+| `redundant-type-declaration` | types | Report a one-variable declaration whose initializer infers the identical type; since 2026-12-07 also a zero-value initializer |
 
 None enters the default correctness preset. All three exclude generated files
 and packages with type errors do not run the two typed rules.
@@ -132,3 +132,48 @@ only with a separate control-flow contract. Revisit type-parameter min/max only 
 inference behavior can be expressed without false positives. Broaden redundant
 type inference only when `go/types` can prove the omitted declaration's exact
 type rather than reflecting its existing contextual type.
+
+## Zero-Value Initializers, 2026-12-07
+
+DEVELOP-6747 extends `redundant-type-declaration` to cover the second
+half of revive's `var-declaration` rule. revive v1.17.0 reports a
+one-name `var` with an explicit type whose initializer is a zero literal
+or `nil`, as in `var count int = 0`, with "should drop = 0 from
+declaration of var count; it is the zero value". The rule now reports
+that case with the message key `zero-value-initializer` and revive's
+message, at the initializer, instead of the redundant type. The safe fix
+`remove-zero-value-initializer` deletes ` = 0` and is withheld when a
+comment sits in the removed text.
+
+The initializer must be a basic literal whose constant value is zero,
+the predeclared `false`, or the predeclared `nil`, in parentheses or not.
+Deliberate differences from revive:
+
+- revive matches literal text, so it misses `false`, which is not a basic
+  literal in Go's syntax tree; the rule reports it. It also reports any
+  zero-valued literal spelling, such as `0x0`.
+- A literal or `false` assigned to an interface variable, as in
+  `var value any = 0`, stores a value and is not a zero value, so it is
+  not reported; revive agrees for `any` and interface literals but not
+  for named interface types.
+- A literal assigned to a type parameter is not reported.
+- `var count = 0`, which the ticket named, is not reported: without a
+  type the initializer cannot be dropped, and revive does not report it
+  either.
+
+Blank identifiers and specs with several names stay excluded, as in
+revive. The fixture in `redundant_type_zero_value_test.go` covers every
+literal kind, named and imported types, slices, error and `any` with
+`nil`, parentheses, locals, and a commented initializer, and near misses
+for an untyped declaration, non-zero values, a named zero constant, a
+conversion, `-0`, `true`, literals stored in `any`, the blank
+identifier, two names, and a type parameter. The earlier fixture's
+`var absent []int = nil`, a near miss for the redundant type, is now a
+zero-value report and moved to the new fixture.
+
+A read-only run of all seven new and changed rules together, one module at a
+time, over the Go modules of the private application monorepo, apart from two
+applications under rework, and all 256 golib modules found no
+zero-value initializers, so the extension is preventive. The rule stays in
+`pedantic`. Seven golib modules, six in go-identity and go-passkey, reported load errors
+from in-progress work and were not fully analyzed.

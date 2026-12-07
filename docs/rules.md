@@ -342,7 +342,7 @@ whole group. The `recommended` and `strict` profiles enable some of its rules.
 | [`redundant-closure`](lint-rules.md#redundant-closure) | `pedantic` | none | detects function literals that only delegate their parameters |
 | [`redundant-else`](lint-rules.md#redundant-else) | `pedantic` | none | detects else blocks after a branch that always terminates |
 | [`redundant-nil-check`](lint-rules.md#redundant-nil-check) | `pedantic` | safe | detects nil checks already implied by len comparisons |
-| [`redundant-type-declaration`](lint-rules.md#redundant-type-declaration) | `pedantic` | safe | detects variable types already inferred from their initializer |
+| [`redundant-type-declaration`](lint-rules.md#redundant-type-declaration) | `pedantic` | safe | detects variable types already inferred from their initializer, and initializers that only set the zero value |
 | [`shadowed-predeclared`](lint-rules.md#shadowed-predeclared) | `pedantic` | none | detects declarations that shadow a predeclared identifier |
 | [`sleep-in-test`](lint-rules.md#sleep-in-test) | `pedantic` | none | detects tests that wait with time.Sleep |
 | [`standard-method-signature`](lint-rules.md#standard-method-signature) | `pedantic` | none | detects incorrect signatures for conventional standard methods |
