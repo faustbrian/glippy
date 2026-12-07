@@ -235,6 +235,7 @@ rule approximate-math-constant: warn (profile strict)
 rule atomic-update-assignment: warn (profile strict)
 rule bad-bit-mask: warn (profile strict)
 rule benchmark-n-assignment: warn (profile strict)
+rule bidirectional-control-character: warn (profile strict)
 rule bufio-reader-in-loop: warn (profile strict)
 rule busy-select-loop: warn (profile strict)
 rule byte-rune-index-mix: warn (profile strict)
@@ -527,8 +528,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/283
-type errors: enabled rules eligible=5/283
+generated files: readable; writes refused; enabled rules eligible=6/284
+type errors: enabled rules eligible=5/284
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -558,6 +559,7 @@ rule approximate-math-constant: warn (profile pedantic)
 rule atomic-update-assignment: warn (profile pedantic)
 rule bad-bit-mask: warn (profile pedantic)
 rule benchmark-n-assignment: warn (profile pedantic)
+rule bidirectional-control-character: warn (profile pedantic)
 rule buffer-string-conversion: warn (profile pedantic)
 rule bufio-reader-in-loop: warn (profile pedantic)
 rule busy-select-loop: warn (profile pedantic)
@@ -879,8 +881,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/312
-type errors: enabled rules eligible=5/312
+generated files: readable; writes refused; enabled rules eligible=6/313
+type errors: enabled rules eligible=5/313
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
