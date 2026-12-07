@@ -23,6 +23,7 @@ benchmark-n-assignment	default=warn	presets=suspicious	tier=types	fixes=none
 bidirectional-control-character	default=warn	presets=suspicious	tier=syntax	fixes=none
 blank-error-discard	default=warn	presets=restriction	tier=types	fixes=none
 blank-import-in-library	default=warn	presets=restriction	tier=syntax	fixes=none
+block-padding	default=warn	presets=restriction	tier=syntax	fixes=safe
 buffer-string-conversion	default=warn	presets=pedantic	tier=types	fixes=none
 bufio-reader-in-loop	default=warn	presets=suspicious	tier=types	fixes=none
 busy-select-loop	default=warn	presets=suspicious	tier=syntax	fixes=none

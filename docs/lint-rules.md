@@ -34,6 +34,7 @@ the documented compatibility policy.
 - [bidirectional-control-character](#bidirectional-control-character)
 - [blank-error-discard](#blank-error-discard)
 - [blank-import-in-library](#blank-import-in-library)
+- [block-padding](#block-padding)
 - [buffer-string-conversion](#buffer-string-conversion)
 - [bufio-reader-in-loop](#bufio-reader-in-loop)
 - [busy-select-loop](#busy-select-loop)
@@ -2091,6 +2092,68 @@ import _ "github.com/lib/pq"
 package main
 
 import _ "github.com/lib/pq"
+```
+
+## block-padding
+
+detects blocks that start or end with a blank line
+
+Why it matters: a blank line against a brace separates nothing and only spreads the code out.
+
+A blank line right after a block's opening brace or right before its closing brace separates
+nothing, so it only spreads the code out. glippy fmt removes these lines; the rule reports them for
+code formatted with gofmt, which keeps them. It reports a block, including a function body and the
+body of a switch or select, whose first statement or comment starts more than one line below the
+opening brace, or whose last statement or comment ends more than one line above the closing brace. A
+comment on the opening brace's line moves the start to the comment's end, and a comment that starts
+on that line and continues below counts as the first content. It follows whitespace v0.2.0 with its
+multi-if and multi-func options off.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `block-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `remove-blank-lines` (`safe`): delete the blank lines
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Blank lines at the start or end of a case or select clause, a struct or interface type, or a
+  composite literal are not reported, as in whitespace; glippy fmt removes some of them.
+- An empty block is not reported, whatever its blank lines.
+- whitespace checks only blocks inside function declarations; the rule also checks function literals
+  at package level.
+
+### Example: Start the body right after the brace
+
+**Incorrect**
+
+```go
+func run() {
+
+	start()
+}
+```
+
+**Correct**
+
+```go
+func run() {
+	start()
+}
 ```
 
 ## buffer-string-conversion

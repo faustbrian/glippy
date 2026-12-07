@@ -29,7 +29,7 @@ func (blockPaddingRule) Metadata() Metadata {
 		Summary: "detects blocks that start or end with a blank line",
 		Documentation: "A blank line right after a block's opening brace or right before its closing brace separates nothing, so it only spreads the code out. glippy fmt removes these lines; the rule reports them for code formatted with gofmt, which keeps them. It reports a block, including a function body and the body of a switch or select, whose first statement or comment starts more than one line below the opening brace, or whose last statement or comment ends more than one line above the closing brace. A comment on the opening brace's line moves the start to the comment's end, and a comment that starts on that line and continues below counts as the first content. It follows whitespace v0.2.0 with its multi-if and multi-func options off.",
 		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetStyle},
+		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireSyntax,
 		NodeInterests: []NodeKind{NodeBlockStmt},

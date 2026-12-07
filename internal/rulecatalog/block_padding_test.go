@@ -136,7 +136,7 @@ func TestBlockPaddingMetadataAndInvalidInput(t *testing.T) {
 	metadata, found := registry.Metadata("block-padding")
 	if !found ||
 		metadata.DefaultSeverity != rules.SeverityWarn ||
-		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetStyle}) ||
+		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetRestriction}) ||
 		metadata.MinimumGoVersion != "1.25" ||
 		metadata.Requirement != rules.RequireSyntax ||
 		!reflect.DeepEqual(metadata.NodeInterests, []rules.NodeKind{rules.NodeBlockStmt}) ||
