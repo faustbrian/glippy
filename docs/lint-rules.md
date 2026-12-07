@@ -402,6 +402,7 @@ the documented compatibility policy.
 - [unchecked-rows-error](#unchecked-rows-error)
 - [unchecked-scanner-error](#unchecked-scanner-error)
 - [unchecked-split-index](#unchecked-split-index)
+- [unchecked-type-assertion](#unchecked-type-assertion)
 - [unchecked-writer-error](#unchecked-writer-error)
 - [unconditional-message-ack](#unconditional-message-ack)
 - [undocumented-must-call](#undocumented-must-call)
@@ -15149,11 +15150,12 @@ None.
   sql-transaction-not-completed also recognizes, followed directly by a returning err != nil guard:
   a function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx,
   error); database/sql DB.Begin, DB.BeginTx and Conn.BeginTx; or sqlx Beginx and BeginTxx on DB and
-  Conn. Wrappers returning (*sql.Tx, error) or (*sqlx.Tx, error) are not followed. Commit or
-  Rollback through an embedded field, such as tx.Tx.Commit() on an *sqlx.Tx, completes the
-  transaction; a helper that receives tx.Tx is not followed. The transaction lifecycle rules leave
-  sqlx transactions alone. A named transaction parameter of the function or function literal is
-  tracked too, which covers pgx.BeginFunc callbacks.
+  Conn. Wrappers returning (*sql.Tx, error) or (*sqlx.Tx, error) are not followed. sqlx MustBegin
+  and MustBeginTx transactions are not tracked. On an *sqlx.Tx, the embedded tx.Tx and the copy
+  tx.Unsafe() are the same transaction: Commit or Rollback through either, such as tx.Tx.Commit(),
+  and a helper that receives tx.Tx and guarantees completion, complete it. A named transaction
+  parameter of the function or function literal is tracked too, which covers pgx.BeginFunc
+  callbacks.
 - Network calls are net/http Get, Head, Post and PostForm; http.Client Do, Get, Head, Post and
   PostForm, matched on the method's declared receiver so an embedded *http.Client counts; any method
   named Do or RoundTrip with the signature func(*http.Request) (*http.Response, error), which covers
@@ -15370,8 +15372,9 @@ if lookup() == nil {}
 detects writes to maps proven to remain nil
 
 A declared map has a nil value until it is initialized. Assigning an entry through that nil map
-panics at runtime. This rule follows local straight-line declarations and assignments and reports
-only writes whose map is still proven nil.
+panics at runtime. This rule follows local declarations and assignments through straight-line code,
+if branches, the bodies of loops, switches and selects, and function literals, which start from
+their own state, and reports only writes whose map is still proven nil.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -15395,8 +15398,13 @@ None.
 
 ### Known limitations
 
-- The rule reports only the directly proven syntax and type pattern documented above.
 - Generated files and packages with type errors are excluded.
+- A copy of a nil map, such as n := m followed by n[key] = 1, is not followed, so a write through
+  the copy is not reported.
+- A named result is not treated as nil, so a write to it before any assignment is not reported.
+- A map that a switch tag or case expression mentions is not reported anywhere in that switch,
+  because a case such as m == nil decides which clause runs.
+- A function literal does not know that the maps it captures are nil.
 
 ### Example: Preserve the intended behavior
 
@@ -21823,11 +21831,11 @@ pgx v5 and database/sql both require every successful transaction to end with Co
 locally owned transaction that reaches a normal return without either call can retain a pooled
 connection, locks, and transaction state. This rule follows the result of any function or method
 whose name starts with begin, in any letter case, and that returns (pgx.Tx, error), which covers pgx
-and pgxpool Begin and BeginTx, savepoints from Tx.Begin, and application wrappers around them, and
-of database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx, including methods promoted through
-embedding. It follows the transaction through the shared control-flow graph after a conventional
-acquisition-error guard and consumes versioned helper effects and returned-alias contracts. A
-deferred Rollback covers every path.
+and pgxpool Begin and BeginTx, savepoints from Tx.Begin, and application wrappers around them, of
+database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx, including methods promoted through embedding,
+and of sqlx Beginx, BeginTxx, MustBegin, and MustBeginTx. It follows the transaction through the
+shared control-flow graph after a conventional acquisition-error guard and consumes versioned helper
+effects and returned-alias contracts. A deferred Rollback covers every path.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -21871,10 +21879,13 @@ None.
 - database/sql transactions are recognized only from DB.Begin, DB.BeginTx and Conn.BeginTx,
   including promoted methods; wrapper functions or interface methods returning (*sql.Tx, error) are
   not followed.
-- Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for
-  network-call-in-transaction, are left alone on purpose: they are completed and handed on through
-  the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does
-  not follow.
+- sqlx transactions come from Beginx and BeginTxx on sqlx.DB and sqlx.Conn, followed by the same err
+  != nil guard, and from DB.MustBegin and DB.MustBeginTx, which panic instead of returning an error.
+  The embedded *sql.Tx, tx.Tx, and the copy tx.Unsafe() returns are the same transaction:
+  tx.Tx.Commit() and tx.Unsafe().Rollback() complete it, and returning, storing or passing either
+  one hands it on like tx itself. Passing the transaction to a package-level sqlx function as its
+  query interface, as in sqlx.Get(tx, &value, query), only runs a statement and leaves the
+  obligation open.
 - Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
   method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
   obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
@@ -21927,8 +21938,9 @@ return err
 
 detects operations on definitely completed database transactions
 
-After database/sql Tx.Commit or Tx.Rollback, every transaction operation fails with ErrTxDone. The
-rule follows directly acquired transactions through bounded control flow, consumes proven project
+After database/sql Tx.Commit or Tx.Rollback, every transaction operation fails with ErrTxDone,
+including statements an sqlx transaction runs through its embedded *sql.Tx. The rule follows
+directly acquired transactions through bounded control flow, consumes proven project
 transaction-completion effects, and reports only when every reaching state is completed.
 
 - Default severity: `warn`
@@ -21953,17 +21965,19 @@ None.
 
 ### Known limitations
 
-- Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for
-  network-call-in-transaction, are left alone on purpose: they are completed and handed on through
-  the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does
-  not follow.
-- The initial contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx
-  assignments followed immediately by a returning acquisition-error guard.
+- The contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx assignments and
+  sqlx Beginx and BeginTxx assignments followed immediately by a returning acquisition-error guard,
+  and sqlx DB.MustBegin and DB.MustBeginTx assignments.
+- On an sqlx transaction, the embedded *sql.Tx, tx.Tx, and the copy tx.Unsafe() returns are the same
+  transaction. Every *sqlx.Tx method except BindNamed, DriverName, Rebind and Unsafe runs a
+  statement, and so does a package-level sqlx function such as sqlx.Get that receives the
+  transaction as its query interface.
 - A finding requires every reaching path to have completed the transaction; conditional completion,
   aliases, ownership transfer, reassignment, asynchronous use, and unknown helpers become
   conservative unknown state.
-- Deferred completion is not applied at registration time, and a CFG node containing multiple
-  transaction calls becomes unknown instead of assuming nested evaluation order.
+- Deferred calls, including deferred helpers that complete the transaction, are not applied at
+  registration time, and a CFG node containing multiple transaction calls becomes unknown instead of
+  assuming nested evaluation order.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Do not execute after committing a transaction
@@ -22167,16 +22181,16 @@ func (value) WriteTo(io.Writer) (int64, error)
 
 detects pool statements issued while a transaction from the same pool is open
 
-A transaction begun on a *pgxpool.Pool or *sql.DB holds one pooled connection. A Query, QueryRow,
-Exec, SendBatch or CopyFrom call made on the same pool before that transaction commits or rolls back
-borrows a second connection, so it does not see the transaction's uncommitted writes, and its own
-writes are not rolled back with the transaction. Each request on this path needs two connections at
-once; when as many requests as the pool has connections each hold their transaction and wait for a
-second connection, none can proceed, and every one of them waits until its context expires, or
-indefinitely without a deadline. This rule follows each transaction from its acquisition guard
-through the shared control-flow graph and reports statement calls on the same pool expression until
-Commit, Rollback, or an ownership transfer ends the transaction. A deferred Rollback does not end it
-early.
+A transaction begun on a *pgxpool.Pool, *sql.DB or *sqlx.DB holds one pooled connection. A Query,
+QueryRow, Exec, SendBatch or CopyFrom call made on the same pool before that transaction commits or
+rolls back borrows a second connection, so it does not see the transaction's uncommitted writes, and
+its own writes are not rolled back with the transaction. Each request on this path needs two
+connections at once; when as many requests as the pool has connections each hold their transaction
+and wait for a second connection, none can proceed, and every one of them waits until its context
+expires, or indefinitely without a deadline. This rule follows each transaction from its acquisition
+guard through the shared control-flow graph and reports statement calls on the same pool expression
+until Commit, Rollback, or an ownership transfer ends the transaction. A deferred Rollback does not
+end it early.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -22200,16 +22214,16 @@ None.
 
 ### Known limitations
 
-- Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for
-  network-call-in-transaction, are left alone on purpose: they are completed and handed on through
-  the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does
-  not follow.
+- On an *sqlx.DB, the statement methods are the promoted database/sql ones and sqlx Get, Select,
+  Queryx, QueryRowx, NamedExec, NamedQuery and MustExec with their Context variants; package-level
+  sqlx functions that receive the pool, such as sqlx.Get(db, &value, query), are not reported.
 - The pool is matched by the identifier or field-selector path used to begin the transaction, such
   as pool or s.pool; a copy of the pool in another variable, a pool passed to a helper, and wrappers
   around the pool are not followed.
-- Transactions are the ones sql-transaction-not-completed tracks: calls returning (pgx.Tx, error)
-  and database/sql Begin methods, followed by a returning error guard; only a Begin made directly on
-  a *pgxpool.Pool or *sql.DB names the pool to watch.
+- Transactions are the ones sql-transaction-not-completed tracks: calls returning (pgx.Tx, error),
+  database/sql Begin methods and sqlx Beginx and BeginTxx, followed by a returning error guard, and
+  sqlx MustBegin and MustBeginTx; only a Begin made directly on a *pgxpool.Pool, *sql.DB or *sqlx.DB
+  names the pool to watch.
 - Statements inside function literals, goroutines and deferred calls are not reported.
 - Passing the transaction to a fmt function, or as an any-typed argument of a log or log/slog
   function or method, only formats it, so the transaction stays open and later pool statements are
@@ -24959,6 +24973,62 @@ token := strings.Split(header, " ")[1]
 _, token, found := strings.Cut(header, " ")
 if !found {
 	return errMalformedHeader
+}
+```
+
+## unchecked-type-assertion
+
+detects single-result type assertions on elements of map[string]any and []any
+
+doc["total"].(float64) panics when the element holds another type or is missing. Elements of a map
+or slice whose element type is any usually come from decoded JSON, YAML or another outside source,
+so their types are whatever the input says, and a malformed request crashes the handler instead of
+being rejected. The comma-ok form, total, ok := doc["total"].(float64), or a type switch, lets the
+code reject the input. The rule reports a type assertion with one result whose operand is an index
+into a map, slice, array or pointer to an array with an empty-interface element type. This is
+golangci-lint's forcetypeassert, limited to values whose type comes from data.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a direct index into a map, slice or array of an empty interface is checked; an element first
+  stored in a variable, a field of type any, or a parameter of an interface type is not.
+- An assertion that schema validation has already made safe is still reported.
+- A container whose type is a type parameter, such as M with M ~map[string]any, is skipped.
+
+### Example: Check the type of a decoded value
+
+**Incorrect**
+
+```go
+total := document["total"].(float64)
+```
+
+**Correct**
+
+```go
+total, ok := document["total"].(float64)
+if !ok {
+	return errInvalidTotal
 }
 ```
 

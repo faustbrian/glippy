@@ -173,7 +173,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4030 | Ineffective attempt at generating random number | `invalid-random-bound` | covered |  |
 | SA4031 | Checking never-nil value against nil | `nilness`, `nil-function-comparison` | partial | Reported for functions and where SSA proves the value non-nil. |
 | SA4032 | Comparing runtime.GOOS or runtime.GOARCH against impossible value | `impossible-platform-comparison` | covered |  |
-| SA5000 | Assignment to nil map | `nil-map-write` | partial | Follows straight-line code and if branches, including nil checks that return before the write, but not loop, switch or select bodies, so a write inside one is not reported. |
+| SA5000 | Assignment to nil map | `nil-map-write` | partial | Follows straight-line code, if branches, loop, switch and select bodies, and function literals, but not a copy of a nil map (n := m), a named result, or a map that a switch tag or case expression mentions. |
 | SA5001 | Deferring Close before checking for a possible error | `defer-before-error-check`, `http-response-before-error` | covered |  |
 | SA5002 | The empty for loop ('for {}') spins and can block the scheduler | `empty-spin-loop` | partial | A call inside a type expression in the condition, such as the array length in for [len(arr)]int{} == x {}, counts as a possible change, so that loop is not reported. |
 | SA5003 | Defers in infinite loops will never execute | `defer-in-infinite-loop` | covered |  |
