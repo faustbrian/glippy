@@ -29,6 +29,7 @@ func (mathRandV1ImportRule) Metadata() Metadata {
 		Categories: []Category{CategoryMigration},
 		KnownLimitations: []string{
 			"Every import is reported, including test files; code that needs the v1 generator's exact sequence for a fixed seed, such as golden test data, needs a reasoned suppression.",
+			"testing/quick's Config.Rand takes a math/rand *Rand, so a property test that seeds it cannot move to v2 and needs a reasoned suppression.",
 			"No fix is offered because several functions change names and rand.Seed has no replacement.",
 		},
 		Examples: []Example{

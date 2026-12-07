@@ -531,6 +531,27 @@ DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
 measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
+## Restriction Admissions From The Surveys
+
+DEVELOP-6714 admits the strict rules and expert guidance survey candidates
+that were dropped for noise, zero hits, low value or conflicting sources
+as opt-in rules, or closes them with evidence. Rows are the audit's
+numbers.
+
+| Row | Candidate | Rule | Group |
+| --- | --- | --- | --- |
+| B28 | Flags only in `main` | `flag-outside-main` | restriction, see [record](research/flag-outside-main-rule-admission-2026-12-07.md) |
+| B28 | No global logger in libraries | `global-logger-in-library` | restriction, see [record](research/global-logger-in-library-rule-admission-2026-12-07.md) |
+| B28 | Cgo files carry a build constraint | none | covered by the implicit `cgo` constraint, see [note](research/test-tooling-survey-coverage-2026-12-07.md) |
+| B35 | Test helpers call `t.Helper()` | `missing-test-helper-call` | restriction, see [record](research/missing-test-helper-call-rule-admission-2026-12-07.md) |
+| B37 | `math/rand/v2` over `math/rand` | `math-rand-v1-import` | restriction, see [record](research/math-rand-v1-import-rule-admission-2026-12-07.md) |
+| B38 | `t.Setenv`, `t.Chdir`, `t.TempDir` in tests | `test-os-call-not-t-method` | restriction, see [record](research/test-os-call-not-t-method-rule-admission-2026-12-07.md) |
+| B39 | `b.N` inside a `b.Loop()` loop | `benchmark-n-in-loop` | suspicious, see [record](research/benchmark-n-in-loop-rule-admission-2026-12-07.md) |
+| B40 | `tools.go` blank imports | `blank-import-in-library` | covered, see [note](research/test-tooling-survey-coverage-2026-12-07.md) |
+| B40 | No `afero.NewOsFs()` in tests | `os-filesystem-in-test` | restriction, see [record](research/os-filesystem-in-test-rule-admission-2026-12-07.md) |
+| B40 | Factory-built Cobra commands | `package-level-cobra-command` | restriction, see [record](research/package-level-cobra-command-rule-admission-2026-12-07.md) |
+| B40 | No Viper singleton | `viper-global-instance` | restriction, see [record](research/viper-global-instance-rule-admission-2026-12-07.md) |
+
 ## Staticcheck Catch-Up Queue
 
 DEVELOP-6521 compared `staticcheck -list-checks` against the Staticcheck
