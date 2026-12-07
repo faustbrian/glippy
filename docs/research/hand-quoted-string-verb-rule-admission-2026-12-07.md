@@ -20,7 +20,8 @@ message for people: `fmt.Errorf`, the `log` package's and `log.Logger`'s
 `Logf` and `Skipf` methods, without spread arguments. It reports a `%s`
 without flags, width, precision or argument index that has the same quote
 character, a double or a single quote, right before and right after it,
-when the formatted value is a string or byte slice without a `Format`
+unless a backslash escapes the opening quote in the format's value, as in
+a message that shows Go or JSON source, when the formatted value is a string or byte slice without a `Format`
 method. For such a value `%q` prints the quoted text, escaping quotes and
 control characters. The finding underlines the format and labels the value
 as a related location.
@@ -33,7 +34,7 @@ Go's quoting would be wrong.
 Positives with fixtures: double and single quotes, a raw-string format, a
 byte slice, a defined string type, the `testing.T` and `testing.TB`
 methods, a `log.Logger` method, the `log` functions, and a quoted `%s`
-after another directive. Near misses with fixtures: `fmt.Sprintf`,
+after another directive. Near misses with fixtures: quotes escaped with backslashes, `fmt.Sprintf`,
 `fmt.Printf` and `fmt.Fprintf`, `log.Print`, mismatched quotes,
 `%v`, a width, an argument index, a type with a `Format` method, a
 `fmt.Stringer`, an unquoted `%s`, `%q`, a non-constant format, a missing

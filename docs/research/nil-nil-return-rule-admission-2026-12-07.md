@@ -18,19 +18,28 @@ reports a typed nil in the error result.
 ## Contract
 
 The rule reports a `return` statement whose two operands are the untyped
-`nil`, with or without parentheses, in a function declaration or literal
-whose results are exactly a nillable value and the predeclared `error`.
-The value's type must be a pointer, interface, map, channel, function or
-`unsafe.Pointer`, nilnil's default checked types. Slices are left out
-because a nil slice is a usable empty value, and type parameters because
-their zero value need not be nil.
+`nil`, with or without parentheses, in a function declaration whose results
+are exactly a nillable value and the predeclared `error`. The value's type
+must be a pointer, interface (the empty interface included), map, channel,
+function or `unsafe.Pointer`, nilnil's default checked types. Slices are
+left out because a nil slice is a usable empty value, and type parameters
+because their zero value need not be nil.
 
-Positives with fixtures: each checked type, named results, a function
-literal, and a parenthesized `nil`. Near misses with fixtures: a slice
-result, a non-nil value, a non-nil error, a bare return, three results, a
+A function or method the package uses as a value rather than only calling
+it, such as an analyzer's `Run` function stored in a struct, a method value
+or a method expression, is not checked: the function type it is stored as
+fixes its results, and that type's contract may allow `nil, nil`. Function
+literals are not checked for the same reason. Uses in other packages are
+not seen.
+
+Positives with fixtures: each checked type, `any` and `interface{}`, named
+results, a parenthesized `nil`, and a generic function called with two type
+arguments. Near misses with fixtures: a function literal, a slice result,
+a non-nil value, a non-nil error, a bare return, three results, a
 non-nillable value, two pointer results, an error type other than `error`,
 type parameters, a converted `(*T)(nil)`, a nested literal with another
-signature, and a forwarded call.
+signature, a forwarded call, a function stored in a struct field, a method
+value, a method expression, and an instantiated generic function value.
 
 ## Frequency And Classification
 

@@ -46,11 +46,13 @@ func conditional(ok bool) (*user, error) {
 	return (nil), nil
 }
 
-func slice() ([]int, error) { return nil, nil }
-
 func empty() (any, error) { return nil, nil }
 
 func absent() (interface{}, error) { return nil, nil }
+
+func index[K comparable, V any]() (map[K]V, error) { return nil, nil }
+
+func slice() ([]int, error) { return nil, nil }
 
 func present() (*user, error) { return &user{}, nil }
 
@@ -82,6 +84,31 @@ func nested() (*user, error) {
 }
 
 func forwarded() (*user, error) { return pointer() }
+
+type analyzer struct{ Run func() (any, error) }
+
+func run() (any, error) { return nil, nil }
+
+var registered = analyzer{Run: run}
+
+type store struct{}
+
+func (store) find() (*user, error) { return nil, nil }
+
+var finder = store{}.find
+
+func (store) open() (*user, error) { return nil, nil }
+
+var opener = (store).open
+
+func choose[T any]() (*T, error) { return nil, nil }
+
+var chosen = choose[int]
+
+func instantiated() {
+	_, _ = choose[string]()
+	_, _ = index[int, string]()
+}
 `
 
 func TestNilNilReturnReportsNilValueWithNilError(t *testing.T) {
@@ -102,8 +129,10 @@ func TestNilNilReturnReportsNilValueWithNilError(t *testing.T) {
 			"return nil, nil",
 			"return nil, nil",
 			"return nil, nil",
-			"return nil, nil",
 			"return (nil), nil",
+			"return nil, nil",
+			"return nil, nil",
+			"return nil, nil",
 		},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {

@@ -56,6 +56,8 @@ func cases(name string, data []byte, tag label, w io.Writer, t *testing.T, tb te
 	log.Print("\"%s\"", name)
 	_ = fmt.Errorf("%!")
 	printf("\"%s\"", name)
+	t.Errorf("want \\\"%s\\\"", name)
+	t.Errorf("want \\\"%s\"", name)
 	(func(string, ...any) {})("\"%s\"", name)
 }
 `

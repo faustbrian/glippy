@@ -41,7 +41,7 @@ func (handQuotedStringVerbRule) Metadata() Metadata {
 		Categories: []Category{CategoryStyle},
 		KnownLimitations: []string{
 			"Only fmt.Errorf, the log Printf, Fatalf and Panicf functions and Logger methods, and the testing Errorf, Fatalf, Logf and Skipf methods are checked, with a constant format and no spread arguments. fmt.Sprintf, Printf, Fprintf and Appendf are not, because their output is often SQL, YAML, shell or an HTTP header, and other printf wrappers are not.",
-			"Only a %s without flags, width, precision or argument index, with the same quote character, a double or single quote, right before and right after it, is reported, and only when the value is a string or byte slice without a Format method, whose %q output is the quoted text.",
+			"Only a %s without flags, width, precision or argument index, with the same quote character, a double or single quote, right before and right after it, is reported, unless that opening quote is escaped with a backslash in the value, as in text that itself shows Go or JSON source, and only when the value is a string or byte slice without a Format method, whose %q output is the quoted text.",
 			"No fix is offered because %q escapes characters the hand-quoted form prints as they are.",
 		},
 		Examples: []Example{
@@ -85,6 +85,7 @@ func (handQuotedStringVerbRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 			offset < 2 ||
 			offset + 1 >= len(format) ||
 			format[offset - 2] != format[offset + 1] ||
+			offset >= 3 && format[offset - 3] == '\\' ||
 			format[offset + 1] != '"' && format[offset + 1] != '\'' ||
 			directive.argument >= len(arguments) ||
 			!quotableString(info.TypeOf(arguments[directive.argument])) {
