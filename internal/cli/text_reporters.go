@@ -25,21 +25,26 @@ func humanReporterOptions(
 	}
 }
 
+// renderLintText renders lint diagnostics. fixCommand names the command
+// that applies fixes when the rendering command cannot.
 func renderLintText(
 	reporter glippyreport.Format,
 	color bool,
+	fixCommand string,
 	inputs []glippyreport.LintTextInput,
 ) ([]byte, error) {
 	options, err := humanReporterOptions(reporter, color)
 	if err != nil {
 		return nil, err
 	}
+	options.FixCommand = fixCommand
 	return glippyreport.RenderLintTextWith(inputs, options)
 }
 
 func renderPackageLintText(
 	reporter glippyreport.Format,
 	color bool,
+	fixCommand string,
 	inputs []glippyreport.LintTextInput,
 	packageDiagnostics []analysis.PackageDiagnostic,
 	sourceProblems []analysis.PackageSourceProblem,
@@ -48,6 +53,7 @@ func renderPackageLintText(
 	if err != nil {
 		return nil, err
 	}
+	options.FixCommand = fixCommand
 	return glippyreport.RenderPackageLintTextWith(
 		inputs,
 		packageDiagnostics,

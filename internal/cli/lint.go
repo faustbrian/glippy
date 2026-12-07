@@ -689,6 +689,7 @@ func runLintCheck(
 	output, err := renderLintText(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
+		"",
 		inputs,
 	)
 	if err != nil {
@@ -1043,6 +1044,7 @@ func runLintPackageCheck(
 	output, err := renderPackageLintText(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
+		"",
 		inputs,
 		result.LoadDiagnostics,
 		result.SourceProblems,

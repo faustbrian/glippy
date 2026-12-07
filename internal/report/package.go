@@ -92,7 +92,7 @@ func RenderPackageLintTextWith(
 	options TextOptions,
 ) ([]byte, error) {
 	sourceFrames := !options.Short
-	style := textStyle{color: options.Color}
+	style := newTextStyle(options)
 	mappedPackages, err := mapPackageDiagnostics(packageDiagnostics)
 	if err != nil {
 		return nil, err

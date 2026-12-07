@@ -4849,10 +4849,10 @@ goarch = "arm64"
 	)
 	want := darwinPath +
 		":5:17: warn[fix-rule]: target call requires replacement\n" +
-		"  fix[safe]: rewrite\n" +
+		"  fix[safe]: rewrite (apply with --fix)\n" +
 		linuxPath +
 		":5:16: warn[fix-rule]: target call requires replacement\n" +
-		"  fix[safe]: rewrite\n"
+		"  fix[safe]: rewrite (apply with --fix)\n"
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(syntax target policy) = exit %d, stdout %q, stderr %q",
@@ -7947,7 +7947,7 @@ func replace(value, replacement int) int {
 	want := path +
 		":4:5: warn[self-assignment]: self-assignment of value\n" +
 		"  help: https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign\n" +
-		"  fix[suggestion]: remove-self-assignment\n"
+		"  fix[suggestion]: remove-self-assignment (apply with --fix-suggestions)\n"
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"Run(lint self-assignment) = exit %d, stdout %q, stderr %q",

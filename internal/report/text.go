@@ -56,7 +56,7 @@ func RenderLintShortText(inputs []LintTextInput) ([]byte, error) {
 
 // RenderLintTextWith renders human diagnostics as options select.
 func RenderLintTextWith(inputs []LintTextInput, options TextOptions) ([]byte, error) {
-	return renderLintText(inputs, !options.Short, textStyle{color: options.Color})
+	return renderLintText(inputs, !options.Short, newTextStyle(options))
 }
 
 func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) ([]byte, error) {
@@ -222,13 +222,13 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 				}
 				fmt.Fprintf(
 					&output,
-					"%s%s %s\n",
+					"%s%s\n",
 					textLead(style, sourceFrames),
-					style.bold(
-						"fix[" + safeHumanText(string(fix.Safety)) + "]:",
-					),
-					safeHumanText(fix.Name),
+					fixHeading(style, fix),
 				)
+				if sourceFrames {
+					writeFixSnippet(&output, style, fixSnippet(textFile, fix))
+				}
 			}
 			withheldFixes := slices.Clone(diagnostic.WithheldFixes)
 			sort.Slice(
@@ -243,11 +243,7 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 					"%s%s %s\n",
 					textLead(style, sourceFrames),
 					style.bold(
-						"fix[" +
-							safeHumanText(fix.Name) +
-							"] withheld[" +
-							safeHumanText(string(fix.Reason)) +
-							"]:",
+						"fix[" + safeHumanText(fix.Name) + "] withheld:",
 					),
 					safeHumanText(fix.Message),
 				)
@@ -745,7 +741,7 @@ func RenderLintFixShortText(inputs []LintFixTextInput) ([]byte, error) {
 // RenderLintFixTextWith renders remaining diagnostics and rejected-fix reasons
 // as options select.
 func RenderLintFixTextWith(inputs []LintFixTextInput, options TextOptions) ([]byte, error) {
-	return renderLintFixText(inputs, !options.Short, textStyle{color: options.Color})
+	return renderLintFixText(inputs, !options.Short, newTextStyle(options))
 }
 
 func renderLintFixText(

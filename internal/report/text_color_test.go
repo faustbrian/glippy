@@ -143,9 +143,9 @@ func TestRenderLintTextWithColorPaintsLikeRustc(t *testing.T) {
 		" replace the target\n" +
 		equals +
 		painted(colorBold, "fix[safe]:") +
-		" rewrite\n" +
+		" rewrite (apply with --fix)\n" +
 		equals +
-		painted(colorBold, "fix[keep-comments] withheld[comments]:") +
+		painted(colorBold, "fix[keep-comments] withheld:") +
 		" it would remove comments\n" +
 		"\n" +
 		painted(colorYellow, "warn") +
@@ -210,8 +210,8 @@ func TestRenderLintTextWithColorPaintsLikeRustc(t *testing.T) {
 		"   = related: /project/source.go:2:1: owning function\n" +
 		"   = note: review the result\n" +
 		"   = help: replace the target\n" +
-		"   = fix[safe]: rewrite\n" +
-		"   = fix[keep-comments] withheld[comments]: it would remove comments\n" +
+		"   = fix[safe]: rewrite (apply with --fix)\n" +
+		"   = fix[keep-comments] withheld: it would remove comments\n" +
 		"\n" +
 		"warn[other-rule]: other call\n" +
 		"  --> /project/source.go:4:2\n" +
@@ -286,9 +286,9 @@ func TestRenderLintTextWithColorPaintsShortOutput(t *testing.T) {
 		" replace the target\n" +
 		"  " +
 		painted(colorBold, "fix[safe]:") +
-		" rewrite\n" +
+		" rewrite (apply with --fix)\n" +
 		"  " +
-		painted(colorBold, "fix[keep-comments] withheld[comments]:") +
+		painted(colorBold, "fix[keep-comments] withheld:") +
 		" it would remove comments\n" +
 		painted(colorBold, "/project/source.go:4:2:") +
 		" " +
