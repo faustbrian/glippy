@@ -35,6 +35,7 @@ func (branchesSharingCodeRule) Metadata() Metadata {
 			"Only an if with a plain else block is checked; else-if chains and switch statements are not.",
 			"Statements are compared by their printed form, so statements that differ in spelling but do the same thing are not matched.",
 			"Branches that contain a comment are not reported, because the comment may explain why the copies are kept.",
+			"Moving a shared leading statement before a condition that can panic, such as n / d, changes the order of effects: the statement then runs before the panic instead of not at all. The rule does not check whether the condition can panic.",
 			"No fix is offered: moving code out of the branches is left to the author, who may prefer to restructure the condition instead.",
 			"Generated files and packages with type errors are excluded.",
 		},

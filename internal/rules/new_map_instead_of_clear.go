@@ -80,7 +80,7 @@ func (newMapInsteadOfClearRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	body, _ := functionBody(function)
 	if !unsharedLocalMap(info, body, variable) ||
 		variableEscapes(info, function, variable) ||
-		insideRangeOver(ctx.Syntax(), info, assignment, variable) {
+		assignmentInsideRangeOver(ctx.Syntax(), info, assignment, variable) {
 		return nil, nil
 	}
 	whole, err := ctx.Range(assignment)
@@ -228,9 +228,9 @@ func allowedMapUse(info *types.Info, use *ast.Ident, parent ast.Node) bool {
 	return false
 }
 
-// insideRangeOver reports whether the statement runs inside a range over the
+// assignmentInsideRangeOver reports whether the statement runs inside a range over the
 // variable's map, which clear would end early.
-func insideRangeOver(
+func assignmentInsideRangeOver(
 	file *ast.File,
 	info *types.Info,
 	statement ast.Node,

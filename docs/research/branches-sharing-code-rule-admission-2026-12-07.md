@@ -30,7 +30,11 @@ no function literal captures and no statement takes the address of, with
 operators, conversions, and pure builtins; and the shared statements do
 not assign those variables, step them, or select through them, which
 covers pointer-method calls. A declaration, return, jump, or label ends the
-leading run. Branches that contain a comment are not reported.
+leading run. Branches that contain a comment are not reported. The
+rule does not check whether the condition can panic: hoisting a shared
+leading statement before a condition such as `n / d > 0` changes the order
+of effects, because the statement then runs before the panic instead of not
+at all; this is a known limitation.
 
 Positives with fixtures: a shared first statement, a run of two, a shared
 last statement, a shared `return`, a trailing run after a condition with a
