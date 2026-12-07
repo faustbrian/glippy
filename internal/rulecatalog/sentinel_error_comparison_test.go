@@ -3,6 +3,7 @@ package rulecatalog_test
 import (
 	"go/ast"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -482,6 +483,98 @@ func TestErrorIdentityRulesSkipTestFiles(t *testing.T) {
 		}
 		if !analysedTest {
 			t.Fatalf("%s did not analyse the test file: %#v", ruleID, result.Files)
+		}
+	}
+}
+
+const nonSentinelComparisonFixture = `package sample
+
+import (
+	"errors"
+	"os"
+)
+
+var ErrA = errors.New("a")
+
+var ErrB = errors.New("b")
+
+type codeError struct{}
+
+func (*codeError) Error() string { return "code" }
+
+func compare(err error, last error, path *os.PathError, code *codeError) bool {
+	same := err == last
+	different := last != err
+	concrete := err == path
+	typed := code == err
+	nilled := err == nil
+	sentinels := ErrA == ErrB
+	sentinel := err == ErrA
+	return same || different || concrete || typed || nilled || sentinels || sentinel
+}
+
+func (*codeError) Is(target error) bool { return target == ErrA }
+`
+
+func TestSentinelErrorComparisonReportsNonSentinelComparisonsWhenEnabled(t *testing.T) {
+	t.Parallel()
+
+	for _, enabled := range []bool{false, true} {
+		root := t.TempDir()
+		writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/compare\n\ngo 1.25.0\n")
+		writeFixture(t, filepath.Join(root, "sample.go"), nonSentinelComparisonFixture)
+		registry, err := rulecatalog.NewRegistry()
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := analysis.RunPackages(
+			t.Context(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{},
+				Overrides: map[string]rules.Severity{"sentinel-error-comparison": rules.SeverityWarn},
+				RuleOptions: map[string]rules.OptionSet{
+					"sentinel-error-comparison": rules.NewOptionSet(
+						map[string]rules.OptionValue{
+							"report-non-sentinel-comparisons": rules.BooleanOption(enabled),
+						},
+					),
+				},
+				SourceGoVersion: "go1.25",
+			},
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"."},
+				ModuleMode: analysis.ModuleReadonly,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, diagnostic := range result.Files[0].Diagnostics {
+			text := nonSentinelComparisonFixture[diagnostic.Range.Start:diagnostic.Range.End]
+			got = append(got, diagnostic.MessageKey + ": " + text + ": " + diagnostic.Message)
+			if diagnostic.MessageKey == "error-comparison" &&
+				(len(diagnostic.Fixes) != 0 ||
+					diagnostic.Help != "use errors.Is with the error you expect as its target") {
+				t.Fatalf("error-comparison diagnostic = %#v", diagnostic)
+			}
+		}
+		want := []string{
+			"sentinel-comparison: err == ErrA: comparing an error with ErrA by == misses wrapped errors",
+		}
+		if enabled {
+			want = []string{
+				"error-comparison: err == last: comparing two error values by == misses wrapped errors",
+				"error-comparison: last != err: comparing two error values by != misses wrapped errors",
+				"error-comparison: err == path: comparing two error values by == misses wrapped errors",
+				"error-comparison: code == err: comparing two error values by == misses wrapped errors",
+				want[0],
+			}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("enabled=%v diagnostics = %q, want %q", enabled, got, want)
 		}
 	}
 }

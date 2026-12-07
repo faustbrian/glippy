@@ -20,6 +20,7 @@ func NewSentinelErrorComparisonRule() Rule {
 }
 
 func (sentinelErrorComparisonRule) Metadata() Metadata {
+	reportNonSentinelDefault := BooleanOption(false)
 	return Metadata{
 		ID: "sentinel-error-comparison",
 		Summary: "detects errors compared with a sentinel by == or a switch case instead of errors.Is",
@@ -30,6 +31,14 @@ func (sentinelErrorComparisonRule) Metadata() Metadata {
 		Requirement: RequireTypes,
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
+		Options: []OptionMetadata{
+			{
+				Name: "report-non-sentinel-comparisons",
+				Summary: "also report == and != between two error values when neither is a package-level sentinel, as go-errorlint does",
+				Kind: OptionBoolean,
+				Default: &reportNonSentinelDefault,
+			},
+		},
 		Fixes: []FixMetadata{
 			{
 				Name: useErrorsIsFix,
@@ -38,7 +47,7 @@ func (sentinelErrorComparisonRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"One operand must have the static type error and the other must name a package-level variable whose type implements error. Comparisons with nil, between two package-level variables, and between two other error values are not reported, unlike go-errorlint, which reports any comparison of two error values. Neither is a local variable that can hold only package-level error variables, such as the value of for _, known := range []error{ErrA, ErrB}.",
+			"One operand must have the static type error and the other must name a package-level variable whose type implements error. Comparisons with nil and between two package-level variables are not reported. Comparisons between two other error values, such as err == lastErr, are reported only with report-non-sentinel-comparisons, which follows go-errorlint's comparison check; they get no fix, because which side is the target of errors.Is is a decision the rule cannot make. Neither is a local variable that can hold only package-level error variables, such as the value of for _, known := range []error{ErrA, ErrB}.",
 			"Test files are not checked: a test that compares an error with == fails loudly when wrapping is added, and many tests check on purpose that an error is returned unwrapped.",
 			"Comparisons inside an Is(error) bool or As(any) bool method, including function literals in it, are not reported, because those methods implement errors.Is and errors.As.",
 			"A comparison with io.EOF, io.ErrUnexpectedEOF, bufio.ErrBufferFull, database/sql.ErrNoRows, pgx v5's ErrNoRows, http.ErrServerClosed, context.Canceled, context.DeadlineExceeded and a few other sentinels is not reported when the error comes straight from a function documented to return the sentinel unwrapped, such as io.Reader.Read, (*xml.Decoder).Token, (*sql.Row).Scan, pgx.Row.Scan or context.Context.Err. A local variable counts when the assignment that reaches the comparison in straight-line code is such a call, or, when that assignment cannot be determined because of a loop, a branch, a closure or a goto, when every assignment to it in the function is; a parameter, including one of a function literal, counts only through a reaching assignment in the function, and a variable whose address is taken never counts. The list follows go-errorlint v1.8.0, with pgx v5, encoding/xml, x/net/html and bufio.ErrBufferFull added.",
@@ -59,6 +68,12 @@ func (sentinelErrorComparisonRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 	if !ok || ctx == nil || ctx.Info() == nil {
 		return nil, fmt.Errorf(
 			"sentinel-error-comparison requires a file and type information",
+		)
+	}
+	reportNonSentinel, found := ctx.BooleanOption("report-non-sentinel-comparisons")
+	if !found {
+		return nil, fmt.Errorf(
+			"sentinel-error-comparison requires the report-non-sentinel-comparisons option",
 		)
 	}
 	if strings.HasSuffix(ctx.File().Path(), "_test.go") {
@@ -88,6 +103,7 @@ func (sentinelErrorComparisonRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 							file,
 							scope.body,
 							node,
+							reportNonSentinel,
 						)
 					case *ast.SwitchStmt:
 						found, failure = sentinelSwitchFindings(
@@ -113,6 +129,7 @@ func sentinelComparisonFindings(
 	file *ast.File,
 	body *ast.BlockStmt,
 	comparison *ast.BinaryExpr,
+	reportNonSentinel bool,
 ) ([]Finding, error) {
 	if comparison.Op != token.EQL && comparison.Op != token.NEQ {
 		return nil, nil
@@ -123,6 +140,14 @@ func sentinelComparisonFindings(
 	if sentinel == nil || !hasErrorInterfaceType(info, value) {
 		value, target = comparison.Y, comparison.X
 		sentinel = sentinelError(info, target)
+	}
+	if sentinel == nil &&
+		sentinelError(info, comparison.X) == nil &&
+		sentinelError(info, comparison.Y) == nil {
+		if !reportNonSentinel {
+			return nil, nil
+		}
+		return errorValueComparisonFindings(ctx, comparison)
 	}
 	if sentinel == nil ||
 		!hasErrorInterfaceType(info, value) ||
@@ -153,6 +178,43 @@ func sentinelComparisonFindings(
 		finding.Fixes = []Fix{*fix}
 	}
 	return []Finding{finding}, nil
+}
+
+// errorValueComparisonFindings reports == or != between two error values,
+// neither nil, when one has the static type error and the other implements
+// it, as go-errorlint's comparison check does.
+func errorValueComparisonFindings(
+	ctx *TypesContext,
+	comparison *ast.BinaryExpr,
+) ([]Finding, error) {
+	info := ctx.Info()
+	if info.Types[comparison.X].IsNil() ||
+		info.Types[comparison.Y].IsNil() ||
+		!(hasErrorInterfaceType(info, comparison.X) && implementsError(info, comparison.Y) ||
+			hasErrorInterfaceType(info, comparison.Y) && implementsError(info, comparison.X)) {
+		return nil, nil
+	}
+	whole, err := ctx.Range(comparison)
+	if err != nil {
+		return nil, err
+	}
+	return []Finding{
+		{
+			MessageKey: "error-comparison",
+			Message: fmt.Sprintf(
+				"comparing two error values by %s misses wrapped errors",
+				comparison.Op,
+			),
+			Range: whole,
+			Help: "use errors.Is with the error you expect as its target",
+		},
+	}, nil
+}
+
+func implementsError(info *types.Info, expression ast.Expr) bool {
+	type_ := info.TypeOf(expression)
+	return type_ != nil &&
+		types.Implements(type_, types.Universe.Lookup("error").Type().Underlying().(*types.Interface))
 }
 
 func sentinelSwitchFindings(

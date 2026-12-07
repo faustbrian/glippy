@@ -20864,15 +20864,18 @@ Is method. This is the comparison check of go-errorlint.
 
 ### Configuration
 
-None.
+- `report-non-sentinel-comparisons` (`boolean`; optional, default `false`): also report == and !=
+  between two error values when neither is a package-level sentinel, as go-errorlint does
 
 ### Known limitations
 
 - One operand must have the static type error and the other must name a package-level variable whose
-  type implements error. Comparisons with nil, between two package-level variables, and between two
-  other error values are not reported, unlike go-errorlint, which reports any comparison of two
-  error values. Neither is a local variable that can hold only package-level error variables, such
-  as the value of for _, known := range []error{ErrA, ErrB}.
+  type implements error. Comparisons with nil and between two package-level variables are not
+  reported. Comparisons between two other error values, such as err == lastErr, are reported only
+  with report-non-sentinel-comparisons, which follows go-errorlint's comparison check; they get no
+  fix, because which side is the target of errors.Is is a decision the rule cannot make. Neither is
+  a local variable that can hold only package-level error variables, such as the value of for _,
+  known := range []error{ErrA, ErrB}.
 - Test files are not checked: a test that compares an error with == fails loudly when wrapping is
   added, and many tests check on purpose that an error is returned unwrapped.
 - Comparisons inside an Is(error) bool or As(any) bool method, including function literals in it,
