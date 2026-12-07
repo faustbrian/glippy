@@ -25,7 +25,11 @@ The rule builds a call graph of the package's functions and methods from
 the calls that the type checker resolves statically to the same package,
 outside function literals and `go` statements. A function panics when it
 calls `panic` directly or calls a function that panics, unless it defers a
-function literal that calls `recover`. The rule reports each exported
+function literal that calls `recover`, or defers a call of a package
+function or method whose own body calls `recover`, such as
+`defer s.catch(&err)`. Function literals are not followed. A recover
+deferred after the panic, or only on some paths, still counts as
+recovering. The rule reports each exported
 function, and each exported method of an exported type, in a package other
 than `main` that panics, naming the first callee on the path, with a
 related span on the `panic` call when it is in the same file.
@@ -36,12 +40,13 @@ not checked.
 
 Positives with fixtures: a direct panic, a panic through an unexported
 helper, through a `Must` function, through a value method and through a
-pointer method calling another method. Near misses with fixtures: a
-function that defers a recovering literal, a helper that recovers, a
-`Must` function, a panic in a returned function literal and in a
-goroutine, an exported method of an unexported type, a call cycle without
-a panic, a call through an interface, a shadowed `panic`, a test file and a
-`main` package.
+pointer method calling another method, and a method whose deferred method
+does not recover. Near misses with fixtures: a function that defers a
+recovering literal, a method that defers a recovering method of its type,
+a helper that recovers, a `Must` function, a panic in a returned function
+literal and in a goroutine, an exported method of an unexported type, a
+call cycle without a panic, a call through an interface, a shadowed
+`panic`, a test file and a `main` package.
 
 ## Frequency And Classification
 

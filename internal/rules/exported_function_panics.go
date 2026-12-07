@@ -21,7 +21,7 @@ func (exportedFunctionPanicsRule) Metadata() Metadata {
 	return Metadata{
 		ID: "exported-function-panics",
 		Summary: "detects exported functions and methods that can reach a panic call in their package without recovering",
-		Documentation: "Code Review Comments, Effective Go and the Uber and Google style guides agree that a library reports failures as errors, and that a panic used inside a package must not escape it: a caller in another package cannot see from the signature that it has to recover, so a panic there crashes a program that followed the API. This restriction rule reports an exported function, or an exported method of an exported type, in a package other than main that calls panic directly or through functions and methods of the same package it calls statically, unless a function on that path defers a function literal that calls recover. Functions whose name starts with Must panic by convention and are not reported, but a call to one still counts. The restriction rule direct-panic reports every panic call wherever it is; this rule reports only the panics that reach a package's exported API.",
+		Documentation: "Code Review Comments, Effective Go and the Uber and Google style guides agree that a library reports failures as errors, and that a panic used inside a package must not escape it: a caller in another package cannot see from the signature that it has to recover, so a panic there crashes a program that followed the API. This restriction rule reports an exported function, or an exported method of an exported type, in a package other than main that calls panic directly or through functions and methods of the same package it calls statically, unless a function on that path defers a function literal, or a function of the package, that calls recover. Functions whose name starts with Must panic by convention and are not reported, but a call to one still counts. The restriction rule direct-panic reports every panic call wherever it is; this rule reports only the panics that reach a package's exported API.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -29,9 +29,9 @@ func (exportedFunctionPanicsRule) Metadata() Metadata {
 		Categories: []Category{CategorySafety, CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only calls the type checker resolves statically to a function or concrete method of the same package are followed; calls through interfaces, function values and other packages, including the standard library, are not.",
-			"Panics inside function literals, including goroutines and callbacks, are not followed, and neither are functions started with a go statement; a panic there does not cross the caller's call.",
+			"Function literals, including goroutines and callbacks, are not followed, and neither are functions started with a go statement.",
 			"A panic that cannot happen, such as an unreachable default case, is reported; that is why this is a restriction rule. Runtime panics such as a nil dereference or an index out of range are not.",
-			"A deferred function literal that calls recover counts as recovering every panic on the path, even when it re-panics.",
+			"A deferred function literal that calls recover, or a deferred call of a package function whose own body calls recover, counts as recovering every panic on the path, even when it re-panics. A recover deferred after the panic, or only on some paths, still counts.",
 			"Test files and main packages are not checked.",
 			"No fix is offered because the right way to report the failure is an API decision.",
 		},
@@ -54,6 +54,7 @@ type panicFunction struct {
 	declaration *ast.FuncDecl
 	file PackageFile
 	recovers bool
+	deferred []*types.Func
 	direct *ast.CallExpr
 	callees []*types.Func
 }
@@ -87,6 +88,16 @@ func (exportedFunctionPanicsRule) RunPackage(ctx *PackageContext) ([]PackageFind
 					function,
 				)
 				order = append(order, object)
+			}
+		}
+	}
+	// A deferred call of a package function that calls recover itself
+	// recovers too.
+	for _, function := range functions {
+		for _, deferred := range function.deferred {
+			if handler, found := functions[deferred];
+				found && callsBuiltin(info, handler.declaration.Body, "recover") {
+				function.recovers = true
 			}
 		}
 	}
@@ -170,8 +181,9 @@ func exportedPanicFinding(
 }
 
 // scanPanicFunction records a function's first direct panic call, whether it
-// defers a recovering function literal, and the functions and methods of the
-// package it calls statically, outside function literals and go statements.
+// defers a recovering function literal, the functions and methods of the
+// package it defers by name, and those it calls statically, outside function
+// literals and go statements.
 func scanPanicFunction(
 	info *types.Info,
 	package_ *types.Package,
@@ -189,6 +201,12 @@ func scanPanicFunction(
 				if literal, ok := ast.Unparen(value.Call.Fun).(*ast.FuncLit); ok {
 					function.recovers = function.recovers ||
 						callsBuiltin(info, literal.Body, "recover")
+				} else if callee := typeutil.StaticCallee(info, value.Call);
+					callee != nil && callee.Pkg() == package_ {
+					function.deferred = append(
+						function.deferred,
+						callee.Origin(),
+					)
 				}
 			case *ast.CallExpr:
 				if builtinCall(info, value, "panic") {

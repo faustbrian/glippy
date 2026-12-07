@@ -62,6 +62,28 @@ func Shadowed() {
 	panic("not the builtin")
 }
 
+type S struct{}
+
+func (s *S) catch(err *error) {
+	if recovered := recover(); recovered != nil {
+		*err = fmt.Errorf("%v", recovered)
+	}
+}
+
+func (s *S) Guarded() (err error) {
+	defer s.catch(&err)
+	helper()
+	return nil
+}
+
+func (s *S) cleanup() {}
+
+func (s *S) NotGuarded() (err error) {
+	defer s.cleanup()
+	helper()
+	return nil
+}
+
 func ViaRecoveredHelper() { recovering() }
 
 func recovering() {
@@ -94,6 +116,7 @@ func TestExportedFunctionPanicsReportsPanicsReachingTheBoundary(t *testing.T) {
 		"lib.go: Direct: exported function Direct can panic",
 		"lib.go: Indirect: exported function Indirect can panic through helper",
 		"lib.go: Method: exported method Method can panic through helper",
+		"lib.go: NotGuarded: exported method NotGuarded can panic through helper",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("exported-function-panics diagnostics = %q, want %q", got, want)

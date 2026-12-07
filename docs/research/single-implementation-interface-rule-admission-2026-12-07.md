@@ -32,7 +32,10 @@ A test variant type-checks its package again, so a fake declared in a test
 file refers to copies of the package's types. The rule therefore compares
 methods by name and by their parameter and result types rather than
 calling `types.Implements`, which would reject such a fake. Parameter
-names are ignored, and a top-level alias is compared as the type it names.
+names are ignored, every alias, at any depth, is compared as the type it
+names, and named types match by package path and name. The load is indexed
+once by method name, each interface starts from the types that have its
+rarest method, and each method's signature shape is computed once.
 
 The module-wide scope is the one `unused-interface-or-generic` uses: only
 internal packages, nothing when the load lacks test variants, nothing when
@@ -40,17 +43,19 @@ any module package has a type error, and nothing in a module whose own path
 has an internal element.
 
 Positives with fixtures: an interface whose one implementation has a
-pointer receiver in another package, an interface that embeds it, and an
-interface implemented in its own file. Near misses with fixtures: two
-implementations, also when they name parameters differently or write a
-parameter type through an alias; a dependency module's type plus a test
-stub; no implementation; a production implementation plus a fake in a test
-file, also when the signature names a package type; a struct field with
-the method's name; a constraint interface; an empty interface; an
-unexported interface; a generic interface; a generic implementation beside
-a test stub and beside a plain implementation; an interface outside an
-internal package; `file=` queries, ill-typed loads and modules whose path
-has an internal element.
+pointer receiver in another package, an interface whose rarest method only
+one type has, an interface that embeds it, and an interface implemented in
+its own file. Near misses with fixtures: two implementations, also when
+they name parameters differently or write a parameter type through an
+alias, also nested, as `[]ID` against `[]string`, and a signature using
+pointers, arrays, maps, channels, function, struct, interface and generic
+types; a dependency module's type plus a test stub; no implementation; a
+production implementation plus a fake in a test file, also when the
+signature names a package type; a struct field with the method's name; a
+constraint interface; an empty interface; an unexported interface; a
+generic interface; a generic implementation beside a test stub and beside
+a plain implementation; an interface outside an internal package; `file=`
+queries, ill-typed loads and modules whose path has an internal element.
 
 ## Frequency And Classification
 

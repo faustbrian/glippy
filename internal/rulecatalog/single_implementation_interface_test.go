@@ -51,6 +51,37 @@ type Saver interface{ Save(Request) }
 type Cycler interface{ Cycle() error }
 
 type Taker interface{ Take(int) }
+
+type Tagger interface{ Tag([]string) }
+
+type Rare interface {
+	Close()
+	Zap()
+}
+
+type Loader interface{ Load() error }
+
+type Box[T any] struct{ value T }
+
+type Wide interface {
+	Do(
+		*Order,
+		[2]int,
+		map[string][]string,
+		chan int,
+		<-chan int,
+		func(int) error,
+		struct {
+			Order
+			Name string ` +
+	"`json:\"name\"`" +
+	`
+		},
+		interface{ M() },
+		Box[int],
+		...string,
+	) error
+}
 `
 
 func TestSingleImplementationInterfaceReportsOneImplementer(t *testing.T) {
@@ -116,6 +147,68 @@ type IntTaker struct{}
 
 func (IntTaker) Take(int) {}
 
+type Zapper struct{}
+
+func (Zapper) Close() {}
+
+func (Zapper) Zap() {}
+
+type ID = string
+
+type IDs = []ID
+
+type AliasTagger struct{}
+
+func (AliasTagger) Tag([]ID) {}
+
+type PlainTagger struct{}
+
+func (PlainTagger) Tag([]string) {}
+
+type WideA struct{}
+
+func (WideA) Do(
+	*kit.Order,
+	[2]int,
+	map[ID]IDs,
+	chan int,
+	<-chan int,
+	func(int) error,
+	struct {
+		kit.Order
+		Name string ` +
+				"`json:\"name\"`" +
+				`
+	},
+	interface{ M() },
+	kit.Box[int],
+	...ID,
+) error {
+	return nil
+}
+
+type WideB struct{}
+
+func (WideB) Do(
+	*kit.Order,
+	[2]int,
+	map[string][]string,
+	chan int,
+	<-chan int,
+	func(int) error,
+	struct {
+		kit.Order
+		Name string ` +
+				"`json:\"name\"`" +
+				`
+	},
+	interface{ M() },
+	kit.Box[int],
+	...string,
+) error {
+	return nil
+}
+
 type Holder[T any] struct{}
 
 func (Holder[T]) Put(T) {}
@@ -132,6 +225,7 @@ func (Holder[T]) Put(T) {}
 	want := []string{
 		"kit.go: Embeds: interface Embeds has only one implementation in the load, impl.Memory",
 		"kit.go: Local: interface Local has only one implementation in the load, kit.pinger",
+		"kit.go: Rare: interface Rare has only one implementation in the load, impl.Zapper",
 		"kit.go: Store: interface Store has only one implementation in the load, impl.Memory",
 	}
 	if !reflect.DeepEqual(got, want) {
