@@ -142,6 +142,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewLeakedGuardedStateRule(),
 		rules.NewLockOrderInversionRule(),
 		rules.NewReentrantLockRule(),
+		rules.NewChannelBufferSizeRule(),
+		rules.NewChannelParameterDirectionRule(),
 		rules.NewNarrowingIntegerConversionRule(),
 		rules.NewManualHalfRoundingRule(),
 		rules.NewServerIgnoresSIGTERMRule(),
