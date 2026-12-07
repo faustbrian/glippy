@@ -767,6 +767,17 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6739 | `http-dir-root` | restriction | admitted, see [record](research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
 | DEVELOP-6739 | `predictable-temp-file` | restriction | admitted, see [record](research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
 | DEVELOP-6739 | `walk-path-race` | restriction | admitted, see [record](research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `ssh-insecure-host-key` | suspicious | admitted, see [record](research/gosec-ssh-tls-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `ssh-stateful-public-key-callback` | suspicious | admitted, see [record](research/gosec-ssh-tls-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `tls-verify-peer-resumption` | suspicious | admitted, see [record](research/gosec-ssh-tls-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `weak-rsa-key` | suspicious | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `weak-cipher` | suspicious | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `weak-legacy-hash` | suspicious | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `tls-weak-version` | suspicious | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `tls-weak-cipher-suite` | suspicious | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `weak-crypto-import` | restriction | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | gosec G402 `PreferServerCipherSuites` | none | rejected, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | gosec G504 `net/http/cgi` import | none | rejected, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
 | DEVELOP-6740 | `callee-drops-context` | restriction | admitted, see [record](research/callee-drops-context-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `temporary-variable-swap` | style | admitted, see [record](research/temporary-variable-swap-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `regexp-compile-constant` | style | admitted, see [record](research/regexp-compile-constant-rule-admission-2026-12-07.md) |
