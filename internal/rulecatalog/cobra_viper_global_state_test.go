@@ -42,6 +42,8 @@ func KeyDelimiter(value string) Option { return delimiter(value) }
 
 func GetViper() *Viper { return global }
 
+func Reset() { global = New() }
+
 func GetString(key string) string { return global.GetString(key) }
 
 func Set(key string, value any) { global.Set(key, value) }
@@ -110,6 +112,7 @@ func Load() string {
 	instance.Set("a", 1)
 	read := viper.GetString //@ diag
 	_ = read
+	viper.Reset() //@ diag
 	return viper.GetString("a") //@ diag
 }
 `

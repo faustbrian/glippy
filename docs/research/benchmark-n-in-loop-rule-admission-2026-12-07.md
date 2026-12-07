@@ -25,13 +25,18 @@ loop to `b.N`, not both, and that `b.N` holds the total iterations after
 `Loop` returns false. The rule finds a `for` statement whose whole
 condition is `b.Loop()` on a `*testing.B` variable, with no init or post
 statement, the form the compiler recognizes, and reports each `b.N` of the
-same variable in the loop body, nested function literals included. The
-finding underlines `b.N` and labels the loop condition.
+same variable in the loop body, nested function literals included, except
+deferred function literals and cleanup callbacks registered in the loop,
+which run after it. The arguments of a deferred call are evaluated in the
+loop and are reported. The finding underlines `b.N` and labels the loop
+condition.
 
-Positives with fixtures: `b.N` as a call argument and inside a function
-literal in the loop. Near misses with fixtures: `b.N` after the loop, a
-classic `b.N` loop, an outer benchmark's `b.N` inside a sub-benchmark's
-loop, a condition that combines `b.Loop()` with another test, calls with
+Positives with fixtures: `b.N` as a call argument, inside a function
+literal in the loop, and as the argument of a deferred call. Near misses
+with fixtures: a deferred function literal, a cleanup callback passed
+directly and through a variable, `b.N` after the loop, a classic `b.N`
+loop, an outer benchmark's `b.N` inside a sub-benchmark's loop, a
+condition that combines `b.Loop()` with another test, calls with
 arguments, plain function calls, an infinite loop, a `Loop` method of
 another type, a parenthesized receiver, and `b.N` before the loop.
 

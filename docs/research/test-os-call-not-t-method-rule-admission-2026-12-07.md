@@ -16,9 +16,10 @@ value.
 ## Existing Coverage
 
 The suspicious rule `parallel-test-mutates-process-state` reports
-`os.Setenv` and `os.Chdir` after `t.Parallel`, where they race with other
-tests. It does not report the calls in sequential tests or temporary
-directories. The usetesting linter is not on the application floor.
+`os.Setenv` and `os.Chdir` after `t.Parallel` and in a subtest of a
+parallel test, where they race with other tests. It does not report the
+calls in sequential tests or temporary directories. The usetesting linter
+is not on the application floor.
 
 ## Contract
 
@@ -27,11 +28,12 @@ In a `_test.go` file, the rule reports calls of `os.Setenv`, `os.Chdir`,
 `*testing.B`, `*testing.F` or `testing.TB` parameter is in scope, found
 the way `test-context-not-t-context` finds it: calls inside cleanup
 callbacks and fuzz targets are left alone. `os.Setenv` and `os.Chdir` are
-not reported in a function that calls `Parallel` on its testing parameter
-outside nested literals, because `t.Setenv` and `t.Chdir` panic there.
-`os.MkdirTemp` and `ioutil.TempDir` are reported only when the parent
-directory is the constant empty string, because `t.TempDir` cannot choose
-the location. The message names the testing parameter's method.
+not reported in a function, or a subtest of a function, that calls
+`Parallel` on its testing parameter, because `t.Setenv` and `t.Chdir`
+panic there. `os.MkdirTemp` and `ioutil.TempDir` are reported only when
+the parent directory is the constant empty string, because `t.TempDir`
+cannot choose the location. The message names the testing parameter's
+method.
 
 Positives with fixtures: all four calls in a test, a call inside a subtest
 literal, a temporary directory after `t.Parallel`, a benchmark, and a

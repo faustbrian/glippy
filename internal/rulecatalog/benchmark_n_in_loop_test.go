@@ -23,6 +23,11 @@ func BenchmarkLoop(b *testing.B) {
 	for b.Loop() {
 		work(b.N) //@ diag
 		func() { work(b.N) }() //@ diag
+		defer func() { b.ReportMetric(float64(b.N), "items/op") }()
+		defer work(b.N) //@ diag
+		b.Cleanup(func() { work(b.N) })
+		report := func() { work(b.N) }
+		b.Cleanup(report)
 	}
 	b.ReportMetric(float64(b.N), "items/op")
 }

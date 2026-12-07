@@ -115,7 +115,7 @@ func (viperGlobalInstanceRule) Metadata() Metadata {
 	return Metadata{
 		ID: viperGlobalInstanceID,
 		Summary: "detects Viper's package-level functions that use its global instance",
-		Documentation: "Viper's top-level functions, such as viper.GetString, viper.Set and viper.BindEnv, act on one global *viper.Viper. Configuration read through it is shared by everything in the process: tests that set values affect each other and cannot run in parallel, and a library that reads it depends on configuration its caller cannot pass in. go-skills' Cobra and Viper reference asks for an instance built with viper.New and passed to the code that needs it. This restriction rule reports references to viper's top-level functions that have a *viper.Viper method of the same name, which delegate to the global instance, and to viper.GetViper, which returns it.",
+		Documentation: "Viper's top-level functions, such as viper.GetString, viper.Set and viper.BindEnv, act on one global *viper.Viper. Configuration read through it is shared by everything in the process: tests that set values affect each other and cannot run in parallel, and a library that reads it depends on configuration its caller cannot pass in. go-skills' Cobra and Viper reference asks for an instance built with viper.New and passed to the code that needs it. This restriction rule reports references to viper's top-level functions that have a *viper.Viper method of the same name, which delegate to the global instance, to viper.GetViper, which returns it, and to viper.Reset, which replaces it.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -173,7 +173,7 @@ func viperGlobalFunction(function *types.Func) bool {
 	if function == nil || function.Pkg() == nil || function.Pkg().Path() != viperPackagePath {
 		return false
 	}
-	if function.Name() == "GetViper" {
+	if function.Name() == "GetViper" || function.Name() == "Reset" {
 		return true
 	}
 	instance, _ := function.Pkg().Scope().Lookup("Viper").(*types.TypeName)

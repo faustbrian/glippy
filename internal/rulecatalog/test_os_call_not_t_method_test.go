@@ -69,6 +69,16 @@ func TestMain(m *testing.M) {
 func noTesting() { _ = os.Setenv("A", "1") }
 
 func blankTesting(_ *testing.T) { _ = os.Setenv("A", "1") }
+
+func TestParallelParent(t *testing.T) {
+	t.Parallel()
+	t.Run("sub", func(t *testing.T) {
+		_ = os.Setenv("A", "1")
+		_ = os.Chdir("/")
+		dir, _ := os.MkdirTemp("", "case") //@ diag
+		_ = dir
+	})
+}
 `,
 		},
 	)

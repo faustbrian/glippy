@@ -17,13 +17,14 @@ project configures it, outside tests.
 ## Contract
 
 Viper's top-level functions that have a `*viper.Viper` method of the same
-name delegate to the global instance, and `viper.GetViper` returns it. The
-rule reports references to those functions, called or not, and underlines
-the qualified name. `viper.New`, `viper.NewWithOptions` and option
-constructors have no method twin and are allowed. Fixtures use a replaced
-Viper module: `Set`, `GetString` as a call and as a value, and `GetViper`
-are reported; `NewWithOptions`, `KeyDelimiter` and calls on an instance
-are not, and a Viper package without a `Viper` type reports nothing.
+name delegate to the global instance, `viper.GetViper` returns it, and
+`viper.Reset` replaces it. The rule reports references to those functions,
+called or not, and underlines the qualified name. `viper.New`,
+`viper.NewWithOptions` and option constructors have no method twin and are
+allowed. Fixtures use a replaced Viper module: `Set`, `GetString` as a
+call and as a value, `GetViper` and `Reset` are reported;
+`NewWithOptions`, `KeyDelimiter` and calls on an instance are not, and a
+Viper package without a `Viper` type reports nothing.
 
 ## Frequency And Classification
 

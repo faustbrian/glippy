@@ -29,15 +29,55 @@ func runToolingFixture(
 	files map[string]string,
 ) map[string]toolingFinding {
 	t.Helper()
-	root := t.TempDir()
 	want := make([]string, 0)
 	for name, content := range files {
-		writeFixture(t, filepath.Join(root, name), content)
 		for index, line := range strings.Split(content, "\n") {
 			if strings.Contains(line, "//@ diag") {
 				want = append(want, fmt.Sprintf("%s:%d", name, index + 1))
 			}
 		}
+	}
+	root, result := runToolingRule(t, ruleID, files)
+	got := make([]string, 0)
+	findings := make(map[string]toolingFinding)
+	for _, file := range result.Files {
+		name := filepath.ToSlash(strings.TrimPrefix(file.Path, root + "/"))
+		content := files[name]
+		for _, diagnostic := range file.Diagnostics {
+			if diagnostic.RuleID != ruleID {
+				t.Fatalf("%s fixture diagnostic = %#v", ruleID, diagnostic)
+			}
+			key := fmt.Sprintf(
+				"%s:%d",
+				name,
+				strings.Count(content[:diagnostic.Range.Start], "\n") + 1,
+			)
+			got = append(got, key)
+			findings[key] = toolingFinding{
+				diagnostic: diagnostic,
+				text: content[diagnostic.Range.Start:diagnostic.Range.End],
+			}
+		}
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s lines = %v, want %v", ruleID, got, want)
+	}
+	return findings
+}
+
+// runToolingRule writes a module of files and runs one rule over it with
+// its test variants loaded. It returns the module root and the result.
+func runToolingRule(
+	t *testing.T,
+	ruleID string,
+	files map[string]string,
+) (string, analysis.PackageResult) {
+	t.Helper()
+	root := t.TempDir()
+	for name, content := range files {
+		writeFixture(t, filepath.Join(root, name), content)
 	}
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
@@ -69,33 +109,42 @@ func runToolingFixture(
 			result.SourceProblems,
 		)
 	}
-	got := make([]string, 0)
-	findings := make(map[string]toolingFinding)
+	return root, result
+}
+
+// applyToolingFixes runs one rule over a module whose only Go file is
+// fix_test.go and returns that file with every offered edit applied.
+func applyToolingFixes(t *testing.T, ruleID, source string) string {
+	t.Helper()
+	_, result := runToolingRule(
+		t,
+		ruleID,
+		map[string]string{
+			"go.mod": "module example.com/fix\n\ngo 1.25.0\n",
+			"fix_test.go": source,
+		},
+	)
+	edits := make([]rules.Edit, 0)
 	for _, file := range result.Files {
-		name := filepath.ToSlash(strings.TrimPrefix(file.Path, root + "/"))
-		content := files[name]
 		for _, diagnostic := range file.Diagnostics {
-			if diagnostic.RuleID != ruleID {
-				t.Fatalf("%s fixture diagnostic = %#v", ruleID, diagnostic)
-			}
-			key := fmt.Sprintf(
-				"%s:%d",
-				name,
-				strings.Count(content[:diagnostic.Range.Start], "\n") + 1,
-			)
-			got = append(got, key)
-			findings[key] = toolingFinding{
-				diagnostic: diagnostic,
-				text: content[diagnostic.Range.Start:diagnostic.Range.End],
+			for _, fix := range diagnostic.Fixes {
+				edits = append(edits, fix.Edits...)
 			}
 		}
 	}
-	slices.Sort(got)
-	slices.Sort(want)
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("%s lines = %v, want %v", ruleID, got, want)
+	if len(edits) == 0 {
+		t.Fatalf("%s offered no edits for %q", ruleID, source)
 	}
-	return findings
+	slices.SortFunc(
+		edits,
+		func(a, b rules.Edit) int {
+			return b.Range.Start - a.Range.Start
+		},
+	)
+	for _, edit := range edits {
+		source = source[:edit.Range.Start] + edit.NewText + source[edit.Range.End:]
+	}
+	return source
 }
 
 // requireToolingFinding checks one finding's message and underlined text.

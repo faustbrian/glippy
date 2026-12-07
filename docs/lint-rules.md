@@ -1966,6 +1966,8 @@ None.
   as the compiler's own recognition of the form requires.
 - Only b.N of the same variable whose Loop method the loop calls is reported; the N of an enclosing
   benchmark read inside a sub-benchmark's loop is not.
+- Reads inside a deferred function literal or a cleanup callback registered in the loop run after
+  the loop and are not reported; the arguments of a deferred call are evaluated in the loop and are.
 - No fix is offered because the intended value depends on what the code computes.
 
 ### Example: Read b.N after the loop
@@ -28323,8 +28325,8 @@ None.
 - Only _test.go files are checked, and only calls that can see a named *testing.T, *testing.B,
   *testing.F or testing.TB parameter, as test-context-not-t-context finds it; TestMain and functions
   without one are not reported, nor are calls inside a cleanup callback or a fuzz target.
-- os.Setenv and os.Chdir are not reported in a function that calls Parallel on its testing
-  parameter, because t.Setenv and t.Chdir panic there; the suspicious rule
+- os.Setenv and os.Chdir are not reported in a function, or a subtest of a function, that calls
+  Parallel on its testing parameter, because t.Setenv and t.Chdir panic there; the suspicious rule
   parallel-test-mutates-process-state reports those calls.
 - os.MkdirTemp and ioutil.TempDir are reported only when the parent directory argument is the
   constant empty string, because t.TempDir always uses the default location.
@@ -32754,7 +32756,7 @@ values affect each other and cannot run in parallel, and a library that reads it
 configuration its caller cannot pass in. go-skills' Cobra and Viper reference asks for an instance
 built with viper.New and passed to the code that needs it. This restriction rule reports references
 to viper's top-level functions that have a *viper.Viper method of the same name, which delegate to
-the global instance, and to viper.GetViper, which returns it.
+the global instance, to viper.GetViper, which returns it, and to viper.Reset, which replaces it.
 
 - Default severity: `warn`
 - Presets: `restriction`

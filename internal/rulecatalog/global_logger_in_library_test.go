@@ -57,14 +57,14 @@ func main() { log.Fatal("stop") }
 		t,
 		findings,
 		"store/store.go:10",
-		"log.Printf writes through the process-wide default logger from library package store; take a logger from the caller",
+		"log.Printf uses the process-wide default logger from library package store; take a logger from the caller",
 		"log.Printf",
 	)
 	requireToolingFinding(
 		t,
 		findings,
 		"store/store.go:11",
-		"slog.Info writes through the process-wide default logger from library package store; take a logger from the caller",
+		"slog.Info uses the process-wide default logger from library package store; take a logger from the caller",
 		"slog.Info",
 	)
 }

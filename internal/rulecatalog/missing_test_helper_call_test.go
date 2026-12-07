@@ -1,6 +1,9 @@
 package rulecatalog_test
 
 import (
+	"go/parser"
+	"go/token"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/rules"
@@ -56,6 +59,8 @@ func (suite) expectEmpty(t *testing.T, values []int) { //@ diag
 func verifyFuzz(f *testing.F) { //@ diag
 	f.Fatal("unexpected")
 }
+
+func checkOneLine(t *testing.T) { t.Fatal("one line") } //@ diag
 
 func assertHelped(t *testing.T, ok bool) {
 	t.Helper()
@@ -120,6 +125,17 @@ func AssertTrue(t testing.TB, ok bool) { //@ diag
 		len(finding.Fixes[0].Edits) != 1 ||
 		finding.Fixes[0].Edits[0].NewText != "\n\tt.Helper()" {
 		t.Fatalf("missing-test-helper-call fix = %#v", finding)
+	}
+	for source, want := range
+		map[string]string{
+			"package sample\n\nimport \"testing\"\n\nfunc checkOne(t *testing.T) { t.Fatal(\"x\") }\n": "{\n\tt.Helper()\n t.Fatal(",
+			"package sample\n\nimport \"testing\"\n\nfunc checkMany(t *testing.T) {\n\tt.Fatal(\"x\")\n}\n": "{\n\tt.Helper()\n\tt.Fatal(",
+		} {
+		fixed := applyToolingFixes(t, "missing-test-helper-call", source)
+		if _, err := parser.ParseFile(token.NewFileSet(), "fixed.go", fixed, 0);
+			err != nil || !strings.Contains(fixed, want) {
+			t.Fatalf("missing-test-helper-call fixed source = %q, %v", fixed, err)
+		}
 	}
 }
 

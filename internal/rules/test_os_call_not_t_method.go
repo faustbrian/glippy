@@ -67,7 +67,7 @@ func (testOSCallNotTMethodRule) Metadata() Metadata {
 		Categories: []Category{CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only _test.go files are checked, and only calls that can see a named *testing.T, *testing.B, *testing.F or testing.TB parameter, as test-context-not-t-context finds it; TestMain and functions without one are not reported, nor are calls inside a cleanup callback or a fuzz target.",
-			"os.Setenv and os.Chdir are not reported in a function that calls Parallel on its testing parameter, because t.Setenv and t.Chdir panic there; the suspicious rule parallel-test-mutates-process-state reports those calls.",
+			"os.Setenv and os.Chdir are not reported in a function, or a subtest of a function, that calls Parallel on its testing parameter, because t.Setenv and t.Chdir panic there; the suspicious rule parallel-test-mutates-process-state reports those calls.",
 			"os.MkdirTemp and ioutil.TempDir are reported only when the parent directory argument is the constant empty string, because t.TempDir always uses the default location.",
 			"The name pattern of os.MkdirTemp is not considered: t.TempDir chooses its own names, so code that finds directories by their pattern needs a reasoned suppression.",
 			"os.Unsetenv has no testing counterpart and is not reported.",
@@ -117,10 +117,9 @@ func (testOSCallNotTMethodRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 			if !found {
 				return true
 			}
-			testing, function := enclosingTestingParameter(info, stack, callbacks)
+			testing, _ := enclosingTestingParameter(info, stack, callbacks)
 			if testing == "" ||
-				!replacement.parallelSafe &&
-					callsTestingParallel(info, function, testing) {
+				!replacement.parallelSafe && enclosingTestIsParallel(info, stack) {
 				return true
 			}
 			range_, err := ctx.Range(call)
@@ -182,6 +181,28 @@ func testOSCall(info *types.Info, call *ast.CallExpr) (string, testOSReplacement
 		}
 	}
 	return function.Pkg().Name() + "." + function.Name(), replacement, true
+}
+
+// enclosingTestIsParallel reports whether any function on the stack calls
+// Parallel on its testing parameter: a subtest of a parallel test also runs
+// beside other tests, and t.Setenv and t.Chdir panic there.
+func enclosingTestIsParallel(info *types.Info, stack []ast.Node) bool {
+	for _, node := range stack {
+		var function *ast.FuncType
+		switch value := node.(type) {
+		case *ast.FuncDecl:
+			function = value.Type
+		case *ast.FuncLit:
+			function = value.Type
+		default:
+			continue
+		}
+		name, _, found := testingContextParameter(info, function)
+		if found && name != "" && callsTestingParallel(info, node, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // callsTestingParallel reports whether the function calls Parallel on its testing

@@ -30,6 +30,7 @@ func (benchmarkNInLoopRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only a loop whose condition is exactly b.Loop(), with no init or post statement, is a b.Loop loop, as the compiler's own recognition of the form requires.",
 			"Only b.N of the same variable whose Loop method the loop calls is reported; the N of an enclosing benchmark read inside a sub-benchmark's loop is not.",
+			"Reads inside a deferred function literal or a cleanup callback registered in the loop run after the loop and are not reported; the arguments of a deferred call are evaluated in the loop and are.",
 			"No fix is offered because the intended value depends on what the code computes.",
 		},
 		Examples: []Example{
@@ -59,11 +60,23 @@ func (benchmarkNInLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 	if err != nil {
 		return nil, err
 	}
+	// Deferred function literals and cleanup callbacks run after the loop,
+	// when b.N holds the total, so their reads are not reported.
+	later := cleanupCallbacks(info, loop.Body)
 	findings := make([]Finding, 0)
 	var rangeErr error
 	ast.Inspect(
 		loop.Body,
 		func(node ast.Node) bool {
+			if deferred, _ := node.(*ast.DeferStmt); deferred != nil {
+				if literal, _ := ast.Unparen(deferred.Call.Fun).(*ast.FuncLit);
+					literal != nil {
+					later[literal] = true
+				}
+			}
+			if literal, _ := node.(*ast.FuncLit); literal != nil && later[literal] {
+				return false
+			}
 			selector, _ := node.(*ast.SelectorExpr)
 			if rangeErr != nil || selector == nil || selector.Sel.Name != "N" {
 				return rangeErr == nil

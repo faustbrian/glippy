@@ -66,8 +66,10 @@ honors ordinary suppressions.
 ## Fix
 
 `add-helper-call` inserts `t.Helper()`, with the parameter's name, as the
-first statement. It is a suggestion: it changes the line failure messages
-name, which is its purpose, and nothing the test does.
+first statement, ending it with a newline when the body sits on the
+brace's line so the result still parses. It is a suggestion: it changes
+the line failure messages name, which is its purpose, and nothing the test
+does.
 
 ## Compatibility
 

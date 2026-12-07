@@ -83,7 +83,7 @@ func (globalLoggerInLibraryRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 		{
 			MessageKey: globalLoggerInLibraryID,
 			Message: fmt.Sprintf(
-				"%s.%s writes through the process-wide default logger from library package %s; take a logger from the caller",
+				"%s.%s uses the process-wide default logger from library package %s; take a logger from the caller",
 				function.Pkg().Name(),
 				function.Name(),
 				ctx.Package().Name(),

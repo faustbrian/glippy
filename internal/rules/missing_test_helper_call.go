@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	"go/types"
@@ -116,6 +117,16 @@ func missingHelperFinding(
 	if err != nil {
 		return nil, err
 	}
+	body, err := ctx.Range(declaration.Body)
+	if err != nil {
+		return nil, err
+	}
+	text := "\n\t" + parameter + ".Helper()"
+	// A body on the brace's own line needs the statement ended by a newline
+	// too; a longer body already starts on the next line.
+	if !bytes.ContainsRune(ctx.File().Bytes()[body.Start:body.End], '\n') {
+		text += "\n"
+	}
 	return []Finding{
 		{
 			MessageKey: missingTestHelperCallID,
@@ -131,12 +142,7 @@ func missingHelperFinding(
 				{
 					Name: addHelperCallFix,
 					Safety: FixSuggestion,
-					Edits: []Edit{
-						{
-							Range: insertion,
-							NewText: "\n\t" + parameter + ".Helper()",
-						},
-					},
+					Edits: []Edit{{Range: insertion, NewText: text}},
 				},
 			},
 		},
