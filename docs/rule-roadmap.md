@@ -539,6 +539,10 @@ needs its own admission record before implementation.
 
 | Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
+| B7 | `shared-unsafe-value-in-goroutines` | restriction | [record](research/shared-unsafe-value-in-goroutines-rule-admission-2026-12-07.md) |
+| B11 | `unsynchronized-goroutine-read` | suspicious | [record](research/unsynchronized-goroutine-read-rule-admission-2026-12-07.md) |
+| B18 | `closed-channel-spin` | suspicious | [record](research/closed-channel-spin-rule-admission-2026-12-07.md) |
+| B18 | `value-signal-channel` | restriction | [record](research/value-signal-channel-rule-admission-2026-12-07.md) |
 | B21 | `pointer-to-reference-field-or-result` | restriction | [record](research/pointer-to-reference-field-or-result-rule-admission-2026-12-07.md) |
 | B25 | `partially-tagged-struct` | restriction | [record](research/partially-tagged-struct-rule-admission-2026-12-07.md) |
 | B43 | `broad-interface-parameter` | restriction | [record](research/broad-interface-parameter-rule-admission-2026-12-07.md) |

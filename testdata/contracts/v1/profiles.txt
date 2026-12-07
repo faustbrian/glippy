@@ -252,6 +252,7 @@ rule case-folded-literal-mismatch: warn (profile strict)
 rule changed-wire-tag: warn (profile strict)
 rule changed-wire-type: warn (profile strict)
 rule channel-used-after-close: warn (profile strict)
+rule closed-channel-spin: warn (profile strict)
 rule comment-missing-space: warn (profile strict)
 rule compare-for-equal: warn (profile strict)
 rule constant-negative-zero: warn (profile strict)
@@ -542,6 +543,7 @@ rule unreachable-type-case: warn (profile strict)
 rule unsafe-host-port: warn (profile strict)
 rule unscoped-delete-update: warn (profile strict)
 rule unsupported-marshal: warn (profile strict)
+rule unsynchronized-goroutine-read: warn (profile strict)
 rule unused-result: warn (profile strict)
 rule unused-struct-write: warn (profile strict)
   option include-tests=false
@@ -563,8 +565,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/310
-type errors: enabled rules eligible=5/310
+generated files: readable; writes refused; enabled rules eligible=6/312
+type errors: enabled rules eligible=5/312
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -606,6 +608,7 @@ rule case-folded-literal-mismatch: warn (profile pedantic)
 rule changed-wire-tag: warn (profile pedantic)
 rule changed-wire-type: warn (profile pedantic)
 rule channel-used-after-close: warn (profile pedantic)
+rule closed-channel-spin: warn (profile pedantic)
 rule comment-missing-space: warn (profile pedantic)
 rule comment-sentence-end: warn (profile pedantic)
 rule commented-out-code: warn (profile pedantic)
@@ -927,6 +930,7 @@ rule unreachable-type-case: warn (profile pedantic)
 rule unsafe-host-port: warn (profile pedantic)
 rule unscoped-delete-update: warn (profile pedantic)
 rule unsupported-marshal: warn (profile pedantic)
+rule unsynchronized-goroutine-read: warn (profile pedantic)
 rule unused-result: warn (profile pedantic)
 rule unused-struct-write: warn (profile pedantic)
   option include-tests=false
@@ -948,8 +952,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/341
-type errors: enabled rules eligible=5/341
+generated files: readable; writes refused; enabled rules eligible=6/343
+type errors: enabled rules eligible=5/343
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
