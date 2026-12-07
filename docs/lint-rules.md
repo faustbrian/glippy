@@ -25679,8 +25679,10 @@ or slice whose element type is any usually come from decoded JSON, YAML or anoth
 so their types are whatever the input says, and a malformed request crashes the handler instead of
 being rejected. The comma-ok form, total, ok := doc["total"].(float64), or a type switch, lets the
 code reject the input. The rule reports a type assertion with one result whose operand is an index
-into a map, slice, array or pointer to an array with an empty-interface element type. This is
-golangci-lint's forcetypeassert, limited to values whose type comes from data.
+into a map, slice, array or pointer to an array with an empty-interface element type. With the
+strict option, the rule reports every single-result type assertion outside a type switch, except one
+to any or interface{}, as golangci-lint's forcetypeassert does; by default it is forcetypeassert
+limited to values whose type comes from data.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -25700,12 +25702,14 @@ None.
 
 ### Configuration
 
-None.
+- `strict` (`boolean`; optional, default `false`): report every single-result type assertion outside
+  a type switch, not only those on elements of empty-interface containers
 
 ### Known limitations
 
-- Only a direct index into a map, slice or array of an empty interface is checked; an element first
-  stored in a variable, a field of type any, or a parameter of an interface type is not.
+- Without strict, only a direct index into a map, slice or array of an empty interface is checked;
+  an element first stored in a variable, a field of type any, or a parameter of an interface type is
+  not.
 - An assertion that schema validation has already made safe is still reported.
 - A container whose type is a type parameter, such as M with M ~map[string]any, is skipped.
 
