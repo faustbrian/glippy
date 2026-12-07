@@ -251,6 +251,7 @@ func TestUnwrappedExternalErrorReportsBareExternalErrors(t *testing.T) {
 					want[index].callee +
 					" without saying which operation failed" ||
 			diagnostic.Help != `wrap it with fmt.Errorf("...: %w", err)` ||
+			diagnostic.Label != "returned here without context" ||
 			diagnostic.Range.Start != start ||
 			diagnostic.Range.End != end {
 			t.Fatalf(

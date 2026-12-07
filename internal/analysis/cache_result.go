@@ -18,7 +18,7 @@ import (
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-const packageAnalyzerCacheEntryVersion = 5
+const packageAnalyzerCacheEntryVersion = 6
 
 // PackageCacheOptions binds a caller-owned persistent store to the complete
 // non-source identity of one typed analysis run. Source, package, module,
@@ -89,6 +89,7 @@ type persistedRange struct {
 type persistedRelated struct {
 	Range persistedRange `json:"range"`
 	Message string `json:"message"`
+	Label string `json:"label"`
 }
 
 type persistedEdit struct {
@@ -122,6 +123,7 @@ type persistedDiagnostic struct {
 	Path string `json:"path"`
 	Digest string `json:"digest"`
 	Range persistedRange `json:"range"`
+	Label string `json:"label"`
 	Related []persistedRelated `json:"related"`
 	Notes []string `json:"notes"`
 	Help string `json:"help"`
@@ -273,6 +275,7 @@ func (r *packageAnalyzerRule) restorePackageCacheEntry(
 			MessageKey: diagnostic.MessageKey,
 			Message: diagnostic.Message,
 			Range: diagnostic.Range,
+			Label: diagnostic.Label,
 			Related: diagnostic.Related,
 			Notes: diagnostic.Notes,
 			Help: diagnostic.Help,
@@ -379,6 +382,7 @@ func persistDiagnostic(diagnostic rules.Diagnostic) persistedDiagnostic {
 		related[index] = persistedRelated{
 			Range: persistRange(item.Range),
 			Message: item.Message,
+			Label: item.Label,
 		}
 	}
 	var fixes []persistedFix
@@ -432,6 +436,7 @@ func persistDiagnostic(diagnostic rules.Diagnostic) persistedDiagnostic {
 		Path: diagnostic.Path,
 		Digest: hex.EncodeToString(diagnostic.Digest[:]),
 		Range: persistRange(diagnostic.Range),
+		Label: diagnostic.Label,
 		Related: related,
 		Notes: slices.Clone(diagnostic.Notes),
 		Help: diagnostic.Help,
@@ -458,6 +463,7 @@ func restorePersistedDiagnostic(persisted persistedDiagnostic) (rules.Diagnostic
 		related[index] = rules.Related{
 			Range: restoreRange(item.Range),
 			Message: item.Message,
+			Label: item.Label,
 		}
 	}
 	var fixes []rules.Fix
@@ -520,6 +526,7 @@ func restorePersistedDiagnostic(persisted persistedDiagnostic) (rules.Diagnostic
 		Path: persisted.Path,
 		Digest: digest,
 		Range: restoreRange(persisted.Range),
+		Label: persisted.Label,
 		Related: related,
 		Notes: slices.Clone(persisted.Notes),
 		Help: persisted.Help,

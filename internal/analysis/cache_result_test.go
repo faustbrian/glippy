@@ -154,7 +154,14 @@ func TestPackageAnalyzerCacheEntryRestoresDiagnosticsAndFacts(t *testing.T) {
 			Path: path,
 			Digest: firstSource.Digest(),
 			Range: source.Range{Start: 0, End: 7},
-			Related: []rules.Related{},
+			Label: "cached here",
+			Related: []rules.Related{
+				{
+					Range: source.Range{Start: 0, End: 7},
+					Message: "context",
+					Label: "also here",
+				},
+			},
 			Notes: []string{"note"},
 			Fixes: []rules.Fix{
 				{
@@ -582,7 +589,15 @@ func TestRestoreNativePackageCacheEntryRejectsChangedPackageOwnership(t *testing
 		file,
 		metadata,
 		rules.SeverityWarn,
-		rules.Finding{MessageKey: "owner", Message: "owner", Range: range_},
+		rules.Finding{
+			MessageKey: "owner",
+			Message: "owner",
+			Range: range_,
+			Label: "owned here",
+			Related: []rules.Related{
+				{Range: range_, Message: "owner", Label: "also here"},
+			},
+		},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -596,6 +611,25 @@ func TestRestoreNativePackageCacheEntryRejectsChangedPackageOwnership(t *testing
 	)
 	if err != nil {
 		t.Fatal(err)
+	}
+	restored, _, err := restoreNativePackageCacheEntry(
+		registry,
+		selection,
+		snapshots,
+		loaded,
+		encoded,
+	)
+	if err != nil ||
+		len(restored) != 1 ||
+		restored[0].Label != "owned here" ||
+		restored[0].Related[0].Label != "also here" ||
+		!reflect.DeepEqual(restored[0], diagnostic) {
+		t.Fatalf(
+			"restoreNativePackageCacheEntry() = %#v, %v; want %#v",
+			restored,
+			err,
+			diagnostic,
+		)
 	}
 	entry, err := decodeNativePackageCacheEntry(encoded)
 	if err != nil {

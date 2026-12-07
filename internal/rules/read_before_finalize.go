@@ -125,10 +125,12 @@ func (readBeforeFinalizeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 							pair.writer.Name(),
 						),
 						Range: range_,
+						Label: "read here, before the writer finishes",
 						Related: []Related{
 							{
 								Range: finalizeRange,
 								Message: "writer finalized here, after the read",
+								Label: "finalized here, after the read",
 							},
 						},
 						Help: "close or flush the writer in an earlier statement, then read the buffer",

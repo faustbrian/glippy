@@ -34,6 +34,8 @@ func work() {}
 		diagnostic.MessageKey != "identical-else-branch" ||
 		diagnostic.Range.Start != second ||
 		len(diagnostic.Related) != 1 ||
+		diagnostic.Related[0].Label != "matching if branch" ||
+		diagnostic.Label != "identical else branch" ||
 		diagnostic.Related[0].Range.Start != first ||
 		len(diagnostic.Fixes) != 0 {
 		t.Fatalf("diagnostic = %#v", diagnostic)

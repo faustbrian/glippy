@@ -96,10 +96,12 @@ func (httpErrorWithoutReturnRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 								writer.Name(),
 							),
 							Range: errorRange,
+							Label: "error response written here",
 							Related: []Related{
 								{
 									Range: useRange,
 									Message: "writer used again here",
+									Label: "writer used again here",
 								},
 							},
 							Help: "return right after http.Error",

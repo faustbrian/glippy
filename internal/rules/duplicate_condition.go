@@ -84,10 +84,12 @@ func (duplicateConditionRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding,
 				MessageKey: "duplicate-condition",
 				Message: "condition occurs more than once in this if/else-if chain",
 				Range: conditionRange,
+				Label: "repeated here",
 				Related: []Related{
 					{
 						Range: firstRange,
 						Message: "first occurrence of this condition",
+						Label: "first checked here",
 					},
 				},
 				Help: "change the repeated condition or remove the unreachable branch",

@@ -1885,6 +1885,10 @@ func (c *Context) Range(node ast.Node) (source.Range, error) {
 type Related struct {
 	Range source.Range
 	Message string
+	// Label, when set, is a short phrase saying why this span matters, such
+	// as "error assigned here". The text reporter writes it after the span's
+	// markers when the span is on a line of the finding's source frame.
+	Label string
 }
 
 // Edit is one exact byte replacement proposed by a fix.
@@ -1940,6 +1944,10 @@ type Finding struct {
 	MessageKey string
 	Message string
 	Range source.Range
+	// Label, when set, is a short phrase saying why the primary span is at
+	// fault, such as "returned here without context". The text reporter
+	// writes it after the span's carets.
+	Label string
 	Related []Related
 	Notes []string
 	Help string
@@ -1961,6 +1969,8 @@ type Diagnostic struct {
 	Path string
 	Digest source.Digest
 	Range source.Range
+	// Label is the primary span's label, as Finding.Label.
+	Label string
 	Related []Related
 	Notes []string
 	Help string

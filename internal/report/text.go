@@ -112,6 +112,26 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 					input.Result.Path,
 				)
 			}
+			// Related spans with a label are drawn in the finding's frame
+			// when they lie on one of its lines; the others are listed.
+			labelled := make([]frameSpan, 0, len(diagnostic.Related))
+			labelledIndex := make([]int, 0, len(diagnostic.Related))
+			for index, related := range diagnostic.Related {
+				if related.Label != "" {
+					labelled = append(
+						labelled,
+						frameSpan{
+							sourceRange: related.Range,
+							label: related.Label,
+						},
+					)
+					labelledIndex = append(labelledIndex, index)
+				}
+			}
+			listed := make([]bool, len(diagnostic.Related))
+			for index := range listed {
+				listed[index] = true
+			}
 			if sourceFrames {
 				writeTextIssueSeparator(&output)
 				fmt.Fprintf(
@@ -120,15 +140,21 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 					lintDiagnosticLabel(diagnostic, style),
 					style.bold(": " + safeHumanText(diagnostic.Message)),
 				)
-				if err := writeSourceFrame(
+				drawn, err := writeLabelledSourceFrame(
 					&output,
 					textFile,
 					diagnostic.Range,
 					position,
 					style,
 					severityCode(diagnostic.Severity),
-				);
-					err != nil {
+					frameLabels{primary: diagnostic.Label, secondary: labelled},
+				)
+				for index, done := range drawn {
+					if done {
+						listed[labelledIndex[index]] = false
+					}
+				}
+				if err != nil {
 					return nil, fmt.Errorf(
 						"%s: render diagnostic frame: %w",
 						input.Result.Path,
@@ -144,15 +170,21 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 					style.bold(": " + safeHumanText(diagnostic.Message)),
 				)
 			}
+			listedCount := 0
+			for _, list := range listed {
+				if list {
+					listedCount++
+				}
+			}
 			if sourceFrames &&
-				(len(diagnostic.Related) > 0 ||
+				(listedCount > 0 ||
 					len(diagnostic.Notes) > 0 ||
 					diagnostic.Help != "" ||
 					len(diagnostic.Fixes) > 0 ||
 					len(diagnostic.WithheldFixes) > 0) {
 				output.WriteString(style.gutter("   |") + "\n")
 			}
-			for _, related := range diagnostic.Related {
+			for relatedIndex, related := range diagnostic.Related {
 				relatedPosition, valid := physicalRangePosition(
 					input.File,
 					related.Range,
@@ -162,6 +194,9 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 						"%s: related diagnostic has invalid physical range",
 						safeHumanText(input.Result.Path),
 					)
+				}
+				if !listed[relatedIndex] {
+					continue
 				}
 				if sourceFrames {
 					fmt.Fprintf(
@@ -463,12 +498,33 @@ func writeSourceFrame(
 	style textStyle,
 	markerCode string,
 ) error {
+	_, err := writeLabelledSourceFrame(
+		output,
+		textFile,
+		sourceRange,
+		position,
+		style,
+		markerCode,
+		frameLabels{},
+	)
+	return err
+}
+
+func writeLabelledSourceFrame(
+	output *strings.Builder,
+	textFile textSource,
+	sourceRange source.Range,
+	position source.Position,
+	style textStyle,
+	markerCode string,
+	labels frameLabels,
+) ([]bool, error) {
 	if !physicalRangeValid(textFile.file, sourceRange) {
-		return errors.New("invalid physical range")
+		return nil, errors.New("invalid physical range")
 	}
 	lineIndex := position.Line - 1
 	if lineIndex < 0 || lineIndex >= len(textFile.lineStarts) {
-		return errors.New("invalid physical line")
+		return nil, errors.New("invalid physical line")
 	}
 	lastOffset := sourceRange.Start
 	if sourceRange.End > sourceRange.Start {
@@ -479,7 +535,7 @@ func writeSourceFrame(
 	}
 	lastPosition, valid := textFile.file.Position(lastOffset)
 	if !valid {
-		return errors.New("invalid physical range end")
+		return nil, errors.New("invalid physical range end")
 	}
 	lastLineIndex := lastPosition.Line - 1
 	lineWidth := len(strconv.Itoa(lastPosition.Line))
@@ -494,6 +550,7 @@ func writeSourceFrame(
 	bar := style.gutter(fmt.Sprintf("%*s |", lineWidth + 1, ""))
 	output.WriteString(bar + "\n")
 	indices := boundedFrameLineIndices(lineIndex, lastLineIndex)
+	drawn := make([]bool, len(labels.secondary))
 	previous := lineIndex - 1
 	for _, current := range indices {
 		if current > previous + 1 {
@@ -520,10 +577,25 @@ func writeSourceFrame(
 			style.gutter(fmt.Sprintf(" %*d |", lineWidth, current + 1)),
 			line,
 		)
-		fmt.Fprintf(output, "%s %s\n", bar, style.marker(markerCode, marker))
+		primaryLabel := ""
+		if current == lastLineIndex {
+			primaryLabel = labels.primary
+		}
+		writeFrameMarkers(
+			output,
+			style,
+			bar,
+			textFile.bytes[lineStart:lineEnd],
+			lineStart,
+			marker,
+			markerCode,
+			primaryLabel,
+			labels.secondary,
+			drawn,
+		)
 		previous = current
 	}
-	return nil
+	return drawn, nil
 }
 
 func (textFile textSource) lineBounds(index int) (int, int) {
