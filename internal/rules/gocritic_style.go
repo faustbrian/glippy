@@ -564,7 +564,7 @@ func (dereferencedNewRule) Metadata() Metadata {
 	return Metadata{
 		ID: dereferencedNewID,
 		Summary: "detects *new(T), which is the zero value of T",
-		Documentation: "Dereferencing the result of new(T) at once yields the zero value of T, which a literal such as 0, \"\", false, T(nil) or T{} writes directly without the allocation. The rule reports *new(T) for basic, pointer, slice, map, interface, array and struct types, and its fix writes the zero value the way gocritic's newDeref check suggests it. A type parameter is not reported, because no literal names its zero value.",
+		Documentation: "Dereferencing the result of new(T) at once yields the zero value of T, which a literal such as 0, \"\", false, T(nil) or T{} writes directly without the allocation. The rule reports *new(T) for basic, pointer, slice, map, interface, array and struct types, and its message names the zero value the way gocritic's newDeref check suggests it. The fix is offered only for struct and array types, whose T{} is not a constant: replacing *new(T) with a constant zero such as 0 can change a constant expression's value, overflow, or make it fail to compile. A type parameter is not reported, because no literal names its zero value.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetStyle},
 		MinimumGoVersion: "1.25",
@@ -574,15 +574,15 @@ func (dereferencedNewRule) Metadata() Metadata {
 		Fixes: []FixMetadata{
 			{
 				Name: dereferencedNewFix,
-				Description: "replace *new(T) with the zero value of T",
+				Description: "replace *new(T) with T{} for a struct or array type T",
 				Safety: FixSafe,
 			},
 		},
 		KnownLimitations: []string{
 			"Channel and function types are not reported, as in gocritic.",
 			"Unlike gocritic, complex types and unsafe.Pointer are reported, as T(0) and T(nil).",
-			"A diagnostic has no fix when false or nil is shadowed at the expression, or when the expression contains a comment.",
-			"A diagnostic has no fix where a constant zero would make the program invalid: as a divisor, a switch case, an index or slice bound, or a composite literal key, directly or inside an operation whose other operands are constants.",
+			"Only struct and array types get a fix. Basic, pointer, slice, map and interface types are reported without one, because their zero value is a constant or a nil conversion that can change how the surrounding expression is evaluated.",
+			"A diagnostic has no fix where the expression must be addressable: taken by address, assigned, incremented, ranged into, or the receiver of a pointer-receiver method, directly or through fields and array elements, because T{} is not addressable. It also has no fix when the expression contains a comment.",
 			"In the header of an if, for or switch statement, the fix writes T{} as (T{}), which gofmt keeps and the parser needs.",
 		},
 		Examples: []Example{
@@ -630,12 +630,13 @@ func (dereferencedNewRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 	}
 	typeRange, expressionRange := ranges[0], ranges[1]
 	typeText := string(ctx.File().Bytes()[typeRange.Start:typeRange.End])
-	zero, universal, found := zeroValueText(typeExpression, typeText, argument.Type)
+	zero, found := zeroValueText(typeExpression, typeText, argument.Type)
 	if !found {
 		return nil, nil
 	}
 	path, _ := astutil.PathEnclosingInterval(ctx.Syntax(), expression.Pos(), expression.End())
-	if strings.HasSuffix(zero, "{}") && inControlClauseHeader(path) {
+	composite := strings.HasSuffix(zero, "{}")
+	if composite && inControlClauseHeader(path) {
 		zero = "(" + zero + ")"
 	}
 	original := string(ctx.File().Bytes()[expressionRange.Start:expressionRange.End])
@@ -645,17 +646,14 @@ func (dereferencedNewRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 		Range: expressionRange,
 		Help: "write the zero value directly instead of allocating it",
 	}
+	if !composite || requiresAddressableOperand(info, path) {
+		return []Finding{finding}, nil
+	}
 	if rangeContainsComment(ctx.File().Comments(), expressionRange) {
 		finding.WithheldFixes = commentWithheldFix(
 			dereferencedNewFix,
 			"replacing the expression would remove comments",
 		)
-		return []Finding{finding}, nil
-	}
-	if universal != "" && !universeNameVisible(ctx.Package(), expression.Pos(), universal) {
-		return []Finding{finding}, nil
-	}
-	if zeroIsConstant(argument.Type) && constantSensitivePosition(info, path) {
 		return []Finding{finding}, nil
 	}
 	finding.Fixes = []Fix{
@@ -669,13 +667,9 @@ func (dereferencedNewRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 }
 
 // zeroValueText returns the source text of the zero value of value, whose
-// type expression is written as typeText, and the predeclared name the text
-// relies on, following gocritic's lintutil.ZeroValueOf.
-func zeroValueText(
-	typeExpression ast.Expr,
-	typeText string,
-	value types.Type,
-) (string, string, bool) {
+// type expression is written as typeText, following gocritic's
+// lintutil.ZeroValueOf.
+func zeroValueText(typeExpression ast.Expr, typeText string, value types.Type) (string, bool) {
 	conversion := typeText
 	switch typeExpression.(type) {
 	case *ast.StarExpr, *ast.FuncType, *ast.ChanType:
@@ -684,37 +678,31 @@ func zeroValueText(
 	switch underlying := value.Underlying().(type) {
 	case *types.Basic:
 		if underlying.Kind() == types.UnsafePointer {
-			return conversion + "(nil)", "nil", true
+			return conversion + "(nil)", true
 		}
-		literal, universal := "false", "false"
+		literal := "false"
 		information := underlying.Info()
 		switch {
 		case information & types.IsInteger != 0, information & types.IsComplex != 0:
-			literal, universal = "0", ""
+			literal = "0"
 		case information & types.IsFloat != 0:
-			literal, universal = "0.0", ""
+			literal = "0.0"
 		case information & types.IsString != 0:
-			literal, universal = `""`, ""
+			literal = `""`
 		}
 		if basic, isBasic := value.(*types.Basic); isBasic {
 			switch basic.Kind() {
 			case types.Bool, types.Int, types.Float64, types.String:
-				return literal, universal, true
+				return literal, true
 			}
 		}
-		return conversion + "(" + literal + ")", universal, true
+		return conversion + "(" + literal + ")", true
 	case *types.Slice, *types.Map, *types.Pointer, *types.Interface:
-		return conversion + "(nil)", "nil", true
+		return conversion + "(nil)", true
 	case *types.Array, *types.Struct:
-		return typeText + "{}", "", true
+		return typeText + "{}", true
 	}
-	return "", "", false
-}
-
-// zeroIsConstant reports whether the zero value text of value is a constant.
-func zeroIsConstant(value types.Type) bool {
-	basic, isBasic := value.Underlying().(*types.Basic)
-	return isBasic && basic.Kind() != types.UnsafePointer
+	return "", false
 }
 
 // inControlClauseHeader reports whether the innermost node of path sits in
@@ -745,54 +733,42 @@ func inControlClauseHeader(path []ast.Node) bool {
 	return false
 }
 
-// constantSensitivePosition reports whether the innermost node of path,
-// once it is a constant, would make the program invalid: as a divisor, a
-// switch case, an index or slice bound, or a composite literal key, directly
-// or inside an operation whose other operands are constants.
-func constantSensitivePosition(info *types.Info, path []ast.Node) bool {
+// requiresAddressableOperand reports whether the innermost node of path is
+// used where Go needs an addressable operand: taken by address, assigned,
+// incremented, ranged into, or the receiver of a pointer-receiver method,
+// directly or through fields and array elements. A composite literal is not
+// addressable, so the fix cannot replace the expression there.
+func requiresAddressableOperand(info *types.Info, path []ast.Node) bool {
 	child := path[0]
 	for index := 1; ; index++ {
-		parent := path[index]
-		switch current := parent.(type) {
-		case *ast.ParenExpr, *ast.UnaryExpr:
+		switch parent := path[index].(type) {
+		case *ast.ParenExpr:
 			child = parent
 			continue
-		case *ast.BinaryExpr:
-			if (current.Op == token.QUO || current.Op == token.REM) &&
-				current.Y == child {
-				return true
+		case *ast.SelectorExpr:
+			if method, isMethod := info.Uses[parent.Sel].(*types.Func); isMethod {
+				_, pointer := method.Type().(*types.Signature).Recv().Type().(*types.Pointer)
+				return pointer
 			}
-			other := current.X
-			if other == child {
-				other = current.Y
-			}
-			if info.Types[other].Value == nil {
+			child = parent
+			continue
+		case *ast.IndexExpr:
+			if parent.X != child {
 				return false
 			}
 			child = parent
 			continue
+		case *ast.UnaryExpr:
+			return parent.Op == token.AND
 		case *ast.AssignStmt:
-			return (current.Tok == token.QUO_ASSIGN ||
-				current.Tok == token.REM_ASSIGN) &&
-				slices.Contains(current.Rhs, child.(ast.Expr))
-		case *ast.CaseClause:
-			return slices.Contains(current.List, child.(ast.Expr))
-		case *ast.IndexExpr:
-			return current.Index == child
-		case *ast.SliceExpr:
-			return current.Low == child || current.High == child || current.Max == child
-		case *ast.KeyValueExpr:
-			return current.Key == child
+			return slices.Contains(parent.Lhs, child.(ast.Expr))
+		case *ast.IncDecStmt:
+			return true
+		case *ast.RangeStmt:
+			return parent.Key == child || parent.Value == child
 		}
 		return false
 	}
-}
-
-// universeNameVisible reports whether name refers to the predeclared object
-// at position in package_.
-func universeNameVisible(package_ *types.Package, position token.Pos, name string) bool {
-	_, object := package_.Scope().Innermost(position).LookupParent(name, position)
-	return object == types.Universe.Lookup(name)
 }
 
 type redundantDereferenceRule struct{}

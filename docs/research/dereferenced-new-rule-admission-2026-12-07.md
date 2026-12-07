@@ -33,6 +33,8 @@ variable, user functions and methods, and `new` of an expression.
 
 Unlike gocritic, complex types are reported as `T(0)` and `unsafe.Pointer`
 as `unsafe.Pointer(nil)`; gocritic builds no valid suggestion for them.
+gocritic suggests a replacement for every reported type, while this rule
+offers an automatic fix only for struct and array types.
 
 ## Preset
 
@@ -47,18 +49,22 @@ suppressions.
 
 ## Fix
 
-The safe `use-zero-value` fix writes the replacement. It has the same type
-as `*new(T)`, and the default literal types are exactly those an untyped
-constant defaults to. In the header of an `if`, `for`, `range` or `switch`
-statement the fix writes `T{}` as `(T{})`, because a bare composite
-literal there does not parse; gofmt keeps the parentheses. A constant zero
-can make a valid program invalid, as a divisor (`n / 0`), a duplicate
-switch case, a constant index or slice bound, or a duplicate composite
-literal key, so the fix is omitted in those positions, directly or inside an
-operation whose other operands are constants. It is also omitted when
-`false` or `nil` is shadowed at the expression, and withheld when the
-expression contains a comment. A fixture applies every fix and loads the
-result to check that it compiles.
+The safe `use-zero-value` fix is offered only for struct and array types,
+whose zero value `T{}` is not a constant. A constant zero such as `0`, `""`
+or `false` takes part in constant evaluation, so replacing `*new(T)` with
+one can silently change a value (`*new(float64) + 0.1 + 0.2`), overflow
+(`*new(uint) - 1`), or stop compiling (`n / int64(*new(int))`). A nil
+conversion can likewise change how an expression is evaluated. Those types
+are reported with the suggested replacement in the message and no fix.
+
+`T{}` is not addressable, so the fix is also left out where the expression
+must be: taken by address, assigned, incremented, ranged into, or the
+receiver of a pointer-receiver method, directly or through fields and array
+elements. In the header of an `if`, `for`, `range` or `switch` statement the
+fix writes `(T{})`, because a bare composite literal there does not parse;
+gofmt keeps the parentheses. The fix is withheld when the expression
+contains a comment. A fixture applies every fix and loads the result to
+check that it compiles.
 
 ## Frequency, Cost, And Dogfood
 

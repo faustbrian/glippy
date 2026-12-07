@@ -602,6 +602,7 @@ func badNewExpressions() {
 	_ = *new(complex128)
 	_ = *new(unsafe.Pointer)
 	_ = *new( /* zero */ int)
+	_ = *new( /* zero */ point)
 }
 
 func shadowed() {
@@ -654,6 +655,7 @@ func noWarnings(x int, holder maker) {
 		"*new(complex128)",
 		"*new(unsafe.Pointer)",
 		"*new( /* zero */ int)",
+		"*new( /* zero */ point)",
 		"*new([]int)",
 		"*new(bool)",
 	}
@@ -679,6 +681,7 @@ func noWarnings(x int, holder maker) {
 		"complex128(0)",
 		"unsafe.Pointer(nil)",
 		"0",
+		"point{}",
 		"[]int(nil)",
 		"false",
 	}
@@ -693,23 +696,26 @@ func noWarnings(x int, holder maker) {
 			)
 		}
 	}
-	if len(diagnostics[18].Fixes) != 0 || len(diagnostics[18].WithheldFixes) != 1 {
-		t.Fatalf("dereferenced-new commented diagnostic = %#v", diagnostics[18])
-	}
-	for _, index := range []int{19, 20} {
-		if len(diagnostics[index].Fixes) != 0 ||
-			len(diagnostics[index].WithheldFixes) != 0 {
-			t.Fatalf(
-				"dereferenced-new shadowed diagnostic[%d] = %#v",
-				index,
-				diagnostics[index],
-			)
+	for index, diagnostic := range diagnostics {
+		fixable := index == 8 || index == 10 || index == 11
+		if fixable != (len(diagnostic.Fixes) == 1) {
+			t.Fatalf("dereferenced-new fix[%d] = %#v", index, diagnostic)
+		}
+		withheld := index == 19
+		if withheld != (len(diagnostic.WithheldFixes) == 1) {
+			t.Fatalf("dereferenced-new withheld fix[%d] = %#v", index, diagnostic)
 		}
 	}
-	fixed := applyFirstFixes(t, input, diagnostics[:18])
-	fixed = strings.Replace(fixed, "*new( /* zero */ int)", "0", 1)
-	fixed = strings.Replace(fixed, "\t_ = *new([]int)\n\t_ = *new(bool)\n", "", 1)
-	requireNoFindingsAfterFix(t, "dereferenced-new", fixed)
+	fixed := applyFirstFixes(t, input, fixableDiagnostics(diagnostics))
+	for _, expected := range []string{"\t_ = point{}\n", "\t_ = [4][2]int{}\n"} {
+		if !strings.Contains(fixed, expected) {
+			t.Fatalf("dereferenced-new fixed source lacks %q:\n%s", expected, fixed)
+		}
+	}
+	after := runOnePedanticRule(t, "dereferenced-new", fixed)
+	if len(after.Files[0].Diagnostics) != len(diagnostics) - 3 {
+		t.Fatalf("dereferenced-new after fix = %#v", after.Files[0].Diagnostics)
+	}
 }
 
 func TestRedundantDereferenceReportsImplicitDereferencesWithSafeFixes(t *testing.T) {
@@ -826,14 +832,18 @@ func generic[P *sampleStruct](p P) {
 	requireNoFindingsAfterFix(t, "redundant-dereference", fixed)
 }
 
-func TestDereferencedNewKeepsFixesValidInHeadersAndConstantPositions(t *testing.T) {
+func TestDereferencedNewFixesOnlyNonConstantAddressFreeZeroValues(t *testing.T) {
 	t.Parallel()
 
 	input := `package sample
 
 type point struct{ x int }
 
-func uses(n int, s []int) {
+func (p *point) set() {}
+
+func (p point) get() int { return p.x }
+
+func uses(n int, s []int, n64 int64, m map[point]int) {
 	if p := *new(point); p.x == 0 {
 	}
 	for p := *new(point); p.x < 1; p.x++ {
@@ -844,19 +854,6 @@ func uses(n int, s []int) {
 	_ = func() point {
 		return *new(point)
 	}
-	_ = n / *new(int)
-	_ = n % (1 * *new(int))
-	n /= *new(int)
-	switch n {
-	case *new(int), 1:
-	}
-	_ = s[*new(int)]
-	_ = s[1:*new(int)]
-	_ = map[int]bool{*new(int): true}
-	_ = n + *new(int)
-	_ = n / (n + *new(int))
-	_ = -*new(int) + n
-	use(*new(int))
 	for _, c := range *new([2]point) {
 		_ = c
 	}
@@ -864,18 +861,28 @@ func uses(n int, s []int) {
 	case point:
 		_ = v
 	}
+	_ = (*new(point)).get()
+	_ = *new(float64) + 0.1 + 0.2
+	_ = *new(uint) - 1
+	_ = n64 / int64(*new(int))
+	_ = n / *new(int)
+	_ = &*new(point)
+	(*new(point)).set()
+	(*new(point)).x = 1
+	(*new([2]int))[0]++
+	for (*new(point)).x = range s {
+	}
+	m[*new(point)] = 1
 }
-
-func use(int) {}
 `
 	result := runOnePedanticRule(t, "dereferenced-new", input)
 	diagnostics := result.Files[0].Diagnostics
-	if len(diagnostics) != 17 {
-		t.Fatalf("dereferenced-new diagnostics = %#v", diagnostics)
-	}
 	fixes := []string{
 		"(point{})",
 		"(point{})",
+		"(point{})",
+		"point{}",
+		"([2]point{})",
 		"(point{})",
 		"point{}",
 		"",
@@ -885,12 +892,12 @@ func use(int) {}
 		"",
 		"",
 		"",
-		"0",
-		"0",
-		"0",
-		"0",
-		"([2]point{})",
-		"(point{})",
+		"",
+		"",
+		"point{}",
+	}
+	if len(diagnostics) != len(fixes) {
+		t.Fatalf("dereferenced-new diagnostics = %#v", diagnostics)
 	}
 	for index, want := range fixes {
 		diagnostic := diagnostics[index]
@@ -910,7 +917,7 @@ func use(int) {}
 	}
 	fixed := applyFirstFixes(t, input, fixableDiagnostics(diagnostics))
 	after := runOnePedanticRule(t, "dereferenced-new", fixed)
-	if len(after.Files[0].Diagnostics) != 7 {
+	if len(after.Files[0].Diagnostics) != 9 {
 		t.Fatalf("dereferenced-new after fix = %#v\n%s", after.Files[0].Diagnostics, fixed)
 	}
 }

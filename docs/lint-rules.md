@@ -4800,9 +4800,11 @@ detects *new(T), which is the zero value of T
 
 Dereferencing the result of new(T) at once yields the zero value of T, which a literal such as 0,
 "", false, T(nil) or T{} writes directly without the allocation. The rule reports *new(T) for basic,
-pointer, slice, map, interface, array and struct types, and its fix writes the zero value the way
-gocritic's newDeref check suggests it. A type parameter is not reported, because no literal names
-its zero value.
+pointer, slice, map, interface, array and struct types, and its message names the zero value the way
+gocritic's newDeref check suggests it. The fix is offered only for struct and array types, whose T{}
+is not a constant: replacing *new(T) with a constant zero such as 0 can change a constant
+expression's value, overflow, or make it fail to compile. A type parameter is not reported, because
+no literal names its zero value.
 
 - Default severity: `warn`
 - Presets: `style`
@@ -4818,7 +4820,7 @@ its zero value.
 
 ### Fixes
 
-- `use-zero-value` (`safe`): replace *new(T) with the zero value of T
+- `use-zero-value` (`safe`): replace *new(T) with T{} for a struct or array type T
 
 ### Configuration
 
@@ -4828,11 +4830,13 @@ None.
 
 - Channel and function types are not reported, as in gocritic.
 - Unlike gocritic, complex types and unsafe.Pointer are reported, as T(0) and T(nil).
-- A diagnostic has no fix when false or nil is shadowed at the expression, or when the expression
+- Only struct and array types get a fix. Basic, pointer, slice, map and interface types are reported
+  without one, because their zero value is a constant or a nil conversion that can change how the
+  surrounding expression is evaluated.
+- A diagnostic has no fix where the expression must be addressable: taken by address, assigned,
+  incremented, ranged into, or the receiver of a pointer-receiver method, directly or through fields
+  and array elements, because T{} is not addressable. It also has no fix when the expression
   contains a comment.
-- A diagnostic has no fix where a constant zero would make the program invalid: as a divisor, a
-  switch case, an index or slice bound, or a composite literal key, directly or inside an operation
-  whose other operands are constants.
 - In the header of an if, for or switch statement, the fix writes T{} as (T{}), which gofmt keeps
   and the parser needs.
 
