@@ -35,6 +35,7 @@ the documented compatibility policy.
 - [blank-error-discard](#blank-error-discard)
 - [blank-import-in-library](#blank-import-in-library)
 - [block-padding](#block-padding)
+- [branches-sharing-code](#branches-sharing-code)
 - [buffer-string-conversion](#buffer-string-conversion)
 - [bufio-reader-in-loop](#bufio-reader-in-loop)
 - [busy-select-loop](#busy-select-loop)
@@ -101,6 +102,7 @@ the documented compatibility policy.
 - [domain/constructor-only](#domainconstructor-only)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [dot-import](#dot-import)
+- [double-comparison](#double-comparison)
 - [double-negation](#double-negation)
 - [dropped-context-cancellation](#dropped-context-cancellation)
 - [duplicate-build-constraint](#duplicate-build-constraint)
@@ -174,6 +176,7 @@ the documented compatibility policy.
 - [identical-branches](#identical-branches)
 - [identical-operands](#identical-operands)
 - [identifier-naming](#identifier-naming)
+- [identity-operation](#identity-operation)
 - [if-as-logical-operator](#if-as-logical-operator)
 - [if-else-chain](#if-else-chain)
 - [if-return-condition](#if-return-condition)
@@ -282,6 +285,7 @@ the documented compatibility policy.
 - [nested-else-if](#nested-else-if)
 - [net-ip-bytes-equal](#net-ip-bytes-equal)
 - [network-call-in-transaction](#network-call-in-transaction)
+- [new-map-instead-of-clear](#new-map-instead-of-clear)
 - [nil-context](#nil-context)
 - [nil-error-wrap](#nil-error-wrap)
 - [nil-function-comparison](#nil-function-comparison)
@@ -2163,6 +2167,82 @@ func run() {
 func run() {
 	start()
 }
+```
+
+## branches-sharing-code
+
+detects if and else branches that start or end with the same statements
+
+Why it matters: code repeated at the start or end of both branches hides what actually differs and
+must be edited twice.
+
+When both branches of an if/else start or end with the same statements, the code that really depends
+on the condition is hidden between copies that must be edited together. Moving the shared statements
+before or after the if leaves only the difference in the branches. Clippy reports the same shape as
+branches_sharing_code. Statements at the end are reported when moving them after the if keeps their
+meaning: they are not labeled, declare nothing, and use nothing declared inside the branches.
+Statements at the start are reported only when moving them before the if cannot change the
+condition: the if has no init statement, the condition reads only local variables of basic type that
+no function literal captures and no statement takes the address of, with constants, operators,
+conversions, and the len, cap, min, max, real, imag, and complex builtins, and the shared statements
+do not assign those variables or call their methods. Shared statements that declare a variable,
+return, or jump end the run at the start. An if/else whose branches are entirely the same is left to
+identical-branches.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `complexity`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only an if with a plain else block is checked; else-if chains and switch statements are not.
+- Statements are compared by their printed form, so statements that differ in spelling but do the
+  same thing are not matched.
+- Branches that contain a comment are not reported, because the comment may explain why the copies
+  are kept.
+- No fix is offered: moving code out of the branches is left to the author, who may prefer to
+  restructure the condition instead.
+- Generated files and packages with type errors are excluded.
+
+### Example: Move the shared statement after the if
+
+**Incorrect**
+
+```go
+if ok {
+	save(a)
+	log.Print("done")
+} else {
+	save(b)
+	log.Print("done")
+}
+```
+
+**Correct**
+
+```go
+if ok {
+	save(a)
+} else {
+	save(b)
+}
+log.Print("done")
 ```
 
 ## buffer-string-conversion
@@ -6474,6 +6554,69 @@ var parts = Split(line, ",")
 import "strings"
 
 var parts = strings.Split(line, ",")
+```
+
+## double-comparison
+
+detects two comparisons of the same operands that one operator expresses, such as a == b || a < b
+
+Why it matters: two comparisons of the same operands read as two conditions where one operator says
+the same thing.
+
+a == b || a < b is a <= b, a == b || a > b is a >= b, a < b || a > b is a != b, and a <= b && a >= b
+is a == b. Writing two comparisons makes the reader combine them to find the single relation they
+express. Clippy reports the same shapes as double_comparisons. The two comparisons must compare the
+same operands, in either order, and each operand must give the same value when evaluated twice. A
+merged comparison evaluates each operand once instead of twice, which is the same result because the
+operands are repeatable. a < b || a > b is not reported for floating-point operands, because it is
+false for NaN where a != b is true; the other three forms give the same result for NaN.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `merge-comparisons` (`safe`): replace the two comparisons with the one comparison they express
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a || or && whose two direct operands, after parentheses, are the comparisons is reported; a
+  pair inside a longer chain such as x || a == b || a < b is not, because the chain groups x with
+  the first comparison.
+- Operands are compared by their printed form, so different spellings of the same value are not
+  matched.
+- Operands that contain a function call other than a type conversion or the len, cap, min, max,
+  real, imag, or complex builtins, or a channel receive, are not reported, because two evaluations
+  can differ.
+- Redundant pairs such as a == b || a <= b are not reported, as in clippy.
+- The fix is withheld when the comparisons contain a comment, which it would delete.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use the single operator
+
+**Incorrect**
+
+```go
+if count == limit || count < limit {
+```
+
+**Correct**
+
+```go
+if count <= limit {
 ```
 
 ## double-negation
@@ -11220,6 +11363,71 @@ func parseUrl(raw string) {}
 ```go
 var userID int
 func parseURL(raw string) {}
+```
+
+## identity-operation
+
+detects operations such as x + 0 or x * 1 that leave their operand unchanged
+
+Why it matters: an operation that leaves its operand unchanged makes the reader check that nothing
+happens.
+
+An operation whose literal operand is the identity of the operator, such as x + 0, x - 0, x * 1, x /
+1, 0 | x, x << 0, or x & 0xff on a uint8, evaluates to its other operand, so it only makes the
+reader check that nothing happens. It is sometimes written on purpose to line up a series, such as
+base + 0, base + 1, base + 2, or to keep one step of a shift pattern, which is why this is a
+restriction rule. Clippy reports the same operations as identity_op. The rule reports integer
+operands for every operator and floating-point operands for - 0, * 1, 1 *, and / 1, which IEEE 754
+defines to return the operand exactly; x + 0 on a float is not reported, because it turns a negative
+zero into a positive one.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-identity-operation` (`safe`): replace the operation with its other operand
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only an operand written without identifiers, such as 0, 1, 0xff, or -1, counts as the identity; a
+  named constant that happens to be zero or one is not reported, because its value is a separate
+  decision that may change.
+- x | 0 and x ^ 0 with the zero on the right are left to ineffective-bitwise-operation, which
+  reports them as a likely wrong mask; a zero on the left is reported here.
+- x & mask is reported only when the mask has every bit of a sized integer type set, or is -1 on a
+  signed type; int, uint, and uintptr masks other than -1 depend on the platform's word size and are
+  not reported.
+- Complex operands, strings, and type parameters are not reported, and neither is an operation whose
+  operands are both constant.
+- The fix is withheld when the operation contains a comment, which it would delete.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use the operand directly
+
+**Incorrect**
+
+```go
+offset := base + 0
+```
+
+**Correct**
+
+```go
+offset := base
 ```
 
 ## if-as-logical-operator
@@ -18153,6 +18361,79 @@ if err := tx.Commit(ctx); err != nil { return err }
 resp, err := client.Do(request)
 if err != nil { return err }
 return resp.Body.Close()
+```
+
+## new-map-instead-of-clear
+
+detects local maps replaced with a new empty map where clear would empty them in place
+
+Why it matters: allocating a fresh map throws away the old map's buckets, which clear would reuse.
+
+m = make(map[K]V) allocates a new map and leaves the old one, with all its buckets, to the garbage
+collector. When nothing else can see the old map, clear(m), available since Go 1.21, empties it in
+place and keeps the buckets for the next round, which is what a map reused across loop iterations
+wants. Clippy reports the same choice for Rust collections as new_instead_of_clear. In Go the two
+differ whenever the old map is shared, so the rule reports only a local variable whose map provably
+stays in the variable: it is declared in the function with a new map, every assignment gives it a
+new map, no function literal refers to it, its address is never taken, and every other use indexes
+it, ranges over it, passes it to len, delete, or clear, or compares it with nil. It must also not
+run inside a range over the same map, where clear would end the iteration early. Under those
+conditions the fix replaces the assignment with clear(m).
+
+- Default severity: `warn`
+- Presets: `performance`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+- `use-clear` (`safe`): empty the map in place with clear
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Struct fields, package variables, and parameters are not reported, because other code may hold the
+  same map and expect it to keep its contents.
+- A map passed to any function other than len, delete, and clear, returned, stored, sent, or used as
+  a method receiver counts as shared, even when the callee only reads it.
+- A map that a large burst filled keeps its buckets after clear; reallocating to release that memory
+  is a reason to keep the new map and suppress the finding.
+- Only make calls and empty composite literals count as a new empty map; a literal with elements is
+  not reported.
+- The fix is withheld when the name clear does not refer to the builtin at the assignment, or when
+  the assignment contains a comment.
+- Generated files and packages with type errors are excluded.
+
+### Example: Empty the map in place
+
+**Incorrect**
+
+```go
+seen := make(map[string]bool)
+for _, line := range lines {
+	seen = make(map[string]bool)
+	count(line, seen)
+}
+```
+
+**Correct**
+
+```go
+seen := make(map[string]bool)
+for _, line := range lines {
+	clear(seen)
+	count(line, seen)
+}
 ```
 
 ## nil-context

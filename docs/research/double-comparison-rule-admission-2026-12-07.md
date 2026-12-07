@@ -38,11 +38,20 @@ side, and `a == b || b == a`.
 
 ## Frequency And Classification
 
-FREQ
+A capped, read-only run over 92 golib modules and the eight application
+modules of the private application monorepo that the run covers reports 2
+findings, both in one application's production code: `recordCount < 0 ||
+recordCount == 0`, which is `recordCount <= 0`. Both are correct by the
+contract, and the fix gives the shorter comparison. One golib module did
+not load because of a type error in its tests.
 
 ## Presets
 
-PRESET
+The findings are real simplifications with a safe fix, the rule never
+reports a pair that one operator does not express, and the shape has no
+legitimate reason to be kept, so the rule belongs to the opt-in style
+preset with the other simplifications, such as `redundant-bool-comparison`,
+rather than to restriction.
 
 ## Tier, Generated Files, Versions, And Suppressions
 

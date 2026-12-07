@@ -56,11 +56,21 @@ literal of a different named type.
 
 ## Frequency And Classification
 
-FREQ
+A capped, read-only run over 92 golib modules and the eight application
+modules of the private application monorepo that the run covers reports no
+finding. A text search found 32 single assignments of `make(map...)` to a
+plain variable outside the excluded applications; the sampled ones are
+first initializations of a nil map or a parameter, which the rule leaves
+out because `clear` would not be equivalent. One golib module did not load
+because of a type error in its tests.
 
 ## Presets
 
-PRESET
+The fix is safe and every finding is a real reuse opportunity, but
+reallocating to release the memory of a large map is a legitimate reason to
+keep the new map. The rule is a performance improvement, so it goes to the
+opt-in performance preset, as clippy places `new_instead_of_clear` in its
+perf group. Zero hits are not a reason to leave it out.
 
 ## Tier, Generated Files, Versions, And Suppressions
 

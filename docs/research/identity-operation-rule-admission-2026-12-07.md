@@ -46,11 +46,20 @@ operation (reported, fix withheld). Near misses with fixtures: `x | 0`,
 
 ## Frequency And Classification
 
-FREQ
+A capped, read-only run over 92 golib modules and the eight application
+modules of the private application monorepo that the run covers reports no
+finding. A text search of the same trees for the literal shapes found none
+outside fixtures either. One golib module did not load because of a type
+error in its tests.
 
 ## Presets
 
-PRESET
+Every finding is an operation that does nothing, so it is correct by the
+contract, but the shape has legitimate uses: an aligned series such as
+`base + 0`, `base + 1`, or one step of a shift pattern such as
+`x << 0 | x << 8`, which is why Staticcheck skips shifts. The rule goes to
+the opt-in restriction preset. Zero hits are not a reason to leave it
+out.
 
 ## Tier, Generated Files, Versions, And Suppressions
 

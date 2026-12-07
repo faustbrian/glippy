@@ -286,6 +286,7 @@ rule discarded-error: warn (profile strict)
   option exclude-calls=["(os\\.)?std(out|err)\\..*", ".*Close", ".*Flush", "os\\.Remove(All)?", "(.*\\.)?[ef]?print(f|ln)?", "os\\.(Un)?Setenv"]
 rule discarded-pure-result: warn (profile strict)
 rule distinct-on-without-order-by: warn (profile strict)
+rule double-comparison: warn (profile strict)
 rule double-negation: warn (profile strict)
 rule duplicate-build-constraint: warn (profile strict)
 rule duplicate-call-argument: warn (profile strict)
@@ -404,6 +405,7 @@ rule negative-search-bound: warn (profile strict)
 rule nested-else-if: warn (profile strict)
 rule net-ip-bytes-equal: warn (profile strict)
 rule network-call-in-transaction: warn (profile strict)
+rule new-map-instead-of-clear: warn (profile strict)
 rule nil-context: warn (profile strict)
   option include-tests=false
 rule nil-error-wrap: warn (profile strict)
@@ -561,8 +563,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/308
-type errors: enabled rules eligible=5/308
+generated files: readable; writes refused; enabled rules eligible=6/310
+type errors: enabled rules eligible=5/310
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -640,6 +642,7 @@ rule discarded-error: warn (profile pedantic)
   option exclude-calls=["(os\\.)?std(out|err)\\..*", ".*Close", ".*Flush", "os\\.Remove(All)?", "(.*\\.)?[ef]?print(f|ln)?", "os\\.(Un)?Setenv"]
 rule discarded-pure-result: warn (profile pedantic)
 rule distinct-on-without-order-by: warn (profile pedantic)
+rule double-comparison: warn (profile pedantic)
 rule double-negation: warn (profile pedantic)
 rule duplicate-build-constraint: warn (profile pedantic)
 rule duplicate-call-argument: warn (profile pedantic)
@@ -772,6 +775,7 @@ rule negative-search-bound: warn (profile pedantic)
 rule nested-else-if: warn (profile pedantic)
 rule net-ip-bytes-equal: warn (profile pedantic)
 rule network-call-in-transaction: warn (profile pedantic)
+rule new-map-instead-of-clear: warn (profile pedantic)
 rule nil-context: warn (profile pedantic)
   option include-tests=false
 rule nil-error-wrap: warn (profile pedantic)
@@ -944,8 +948,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/339
-type errors: enabled rules eligible=5/339
+generated files: readable; writes refused; enabled rules eligible=6/341
+type errors: enabled rules eligible=5/341
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

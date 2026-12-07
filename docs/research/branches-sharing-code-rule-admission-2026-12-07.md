@@ -47,11 +47,22 @@ pointer-method call on the condition's variable.
 
 ## Frequency And Classification
 
-FREQ
+A capped, read-only run over 92 golib modules and the eight application
+modules of the private application monorepo that the run covers reports 4
+findings, all trailing runs in golib production code: an error-checked call
+that closes both branches in each. All are correct by the contract,
+and none is a defect. A first run reported 5 more, in tests, whose shared
+last statement used a variable each branch declared for itself; the check
+for branch-local names stopped at the first such name and a later name
+reset it, which the fixtures now pin. One golib module did not load because
+of a type error in its tests.
 
 ## Presets
 
-PRESET
+The findings are correct, but keeping a short shared statement in each
+branch is often a deliberate choice for symmetry, and the advice to move it
+changes the code's layout rather than its behavior. The rule goes to the
+opt-in restriction preset.
 
 ## Tier, Generated Files, Versions, And Suppressions
 

@@ -24,6 +24,7 @@ bidirectional-control-character	default=warn	presets=suspicious	tier=syntax	fixe
 blank-error-discard	default=warn	presets=restriction	tier=types	fixes=none
 blank-import-in-library	default=warn	presets=restriction	tier=syntax	fixes=none
 block-padding	default=warn	presets=restriction	tier=syntax	fixes=safe
+branches-sharing-code	default=warn	presets=restriction	tier=types	fixes=none
 buffer-string-conversion	default=warn	presets=pedantic	tier=types	fixes=none
 bufio-reader-in-loop	default=warn	presets=suspicious	tier=types	fixes=none
 busy-select-loop	default=warn	presets=suspicious	tier=syntax	fixes=none
@@ -90,6 +91,7 @@ distinct-on-without-order-by	default=warn	presets=suspicious	tier=types	fixes=no
 domain/constructor-only	default=warn	presets=policy	tier=types	fixes=none
 domain/typed-identifier	default=warn	presets=policy	tier=types	fixes=none
 dot-import	default=warn	presets=restriction	tier=syntax	fixes=none
+double-comparison	default=warn	presets=style	tier=types	fixes=safe
 double-negation	default=warn	presets=suspicious	tier=syntax	fixes=suggestion
 dropped-context-cancellation	default=warn	presets=restriction	tier=types	fixes=none
 duplicate-build-constraint	default=warn	presets=suspicious	tier=syntax	fixes=none
@@ -163,6 +165,7 @@ idempotency-key-per-attempt	default=warn	presets=suspicious	tier=types	fixes=non
 identical-branches	default=warn	presets=suspicious,pedantic	tier=syntax	fixes=none
 identical-operands	default=warn	presets=suspicious	tier=types	fixes=none
 identifier-naming	default=warn	presets=restriction	tier=syntax	fixes=none
+identity-operation	default=warn	presets=restriction	tier=types	fixes=safe
 if-as-logical-operator	default=warn	presets=pedantic	tier=types	fixes=none
 if-else-chain	default=warn	presets=pedantic	tier=syntax	fixes=none
 if-return-condition	default=warn	presets=style	tier=types	fixes=safe
@@ -271,6 +274,7 @@ negative-search-bound	default=warn	presets=suspicious	tier=types	fixes=none
 nested-else-if	default=warn	presets=style	tier=syntax	fixes=none
 net-ip-bytes-equal	default=warn	presets=correctness	tier=types	fixes=suggestion
 network-call-in-transaction	default=warn	presets=performance	tier=control-flow	fixes=none
+new-map-instead-of-clear	default=warn	presets=performance	tier=types	fixes=safe
 nil-context	default=warn	presets=correctness	tier=types	fixes=none
 nil-error-wrap	default=warn	presets=suspicious	tier=ssa	fixes=none
 nil-function-comparison	default=warn	presets=correctness	tier=types	fixes=none
