@@ -1150,12 +1150,19 @@ func directiveKind(raw string) (DirectiveKind, bool) {
 		return DirectiveExternalSuppression, true
 	case strings.HasPrefix(raw, "//go:"):
 		return DirectiveCompiler, true
-	case strings.HasPrefix(raw, "// Code generated ") &&
-		strings.HasSuffix(raw, " DO NOT EDIT."):
+	case isGeneratedMarker(raw):
 		return DirectiveGenerated, true
 	default:
 		return 0, false
 	}
+}
+
+// isGeneratedMarker reports whether raw has the generated-file marker form.
+// The prefix and suffix must not share their separating space, as in
+// go/ast.IsGenerated.
+func isGeneratedMarker(raw string) bool {
+	rest, found := strings.CutPrefix(raw, "// Code generated ")
+	return found && strings.HasSuffix(rest, " DO NOT EDIT.")
 }
 
 func isNolintDirective(raw string) bool {
