@@ -35,6 +35,7 @@ the documented compatibility policy.
 - [bufio-reader-in-loop](#bufio-reader-in-loop)
 - [busy-select-loop](#busy-select-loop)
 - [byte-rune-index-mix](#byte-rune-index-mix)
+- [callee-drops-context](#callee-drops-context)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
 - [changed-wire-tag](#changed-wire-tag)
 - [changed-wire-type](#changed-wire-type)
@@ -2022,6 +2023,78 @@ initial := runes[:strings.Index(name, " ")]
 ```go
 first, _, _ := strings.Cut(name, " ")
 initial := []rune(first)
+```
+
+## callee-drops-context
+
+detects calls that drop the caller's context because the callee starts its own root context
+
+A function that holds a context.Context, as a parameter or through an *http.Request parameter,
+expects cancellation, deadlines and request values to reach everything it calls. When it calls a
+function of the same module that takes no context and builds its own with context.Background() or
+context.TODO(), directly or through other same-module helpers, that work escapes the caller's
+cancellation and deadline. The rule reports the call in the function that has the context. It is the
+part of contextcheck that follows calls across functions; the local cases are covered by
+context-background and context/no-background. Give the callee a context parameter and pass the
+caller's context, or context.WithoutCancel(ctx) when the work must outlive the caller.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A callee counts only when it is declared in the same module as the call, takes no context.Context
+  or *http.Request parameter, returns no context.Context, and calls context.Background or
+  context.TODO in its own body, or makes a static call to another such function of the module; calls
+  inside function literals in the callee, including goroutines it starts for detached work, are not
+  followed.
+- Only static calls to declared functions and methods are checked; calls through interfaces or
+  function values are not.
+- A caller has a context in scope only through its own or an enclosing function's context.Context or
+  *http.Request parameter; a context held in a local variable or a struct field does not count.
+- Test files are neither checked for calls nor used to learn callees.
+
+### Example: Pass the caller's context
+
+**Incorrect**
+
+```go
+func (s *Service) Handle(ctx context.Context) error {
+	return s.refresh()
+}
+
+func (s *Service) refresh() error {
+	return s.store.Load(context.Background())
+}
+```
+
+**Correct**
+
+```go
+func (s *Service) Handle(ctx context.Context) error {
+	return s.refresh(ctx)
+}
+
+func (s *Service) refresh(ctx context.Context) error {
+	return s.store.Load(ctx)
+}
 ```
 
 ## case-folded-literal-mismatch

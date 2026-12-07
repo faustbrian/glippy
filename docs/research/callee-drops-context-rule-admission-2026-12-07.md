@@ -111,11 +111,60 @@ its values, so the fix is available in both cases.
 
 ## Hit Run
 
-PENDING
+A read-only run on 2026-12-07 covered the 92 `go-*` modules of the
+library workspace and eight applications of a private application
+monorepo, one module at a time with test files included in the load.
+One library module's tests do not type-check and were not analyzed, as
+in earlier runs. The run found 107 calls:
+
+| Source | Calls |
+| --- | --- |
+| go-service | 16 |
+| go-scheduler | 13 |
+| go-knapsack | 9 |
+| go-money | 9 |
+| go-kafka | 4 |
+| go-verkle-tree | 4 |
+| go-queue-control-plane | 3 |
+| go-state-machine | 2 |
+| go-transactional-outbox | 2 |
+| go-hedge, go-lease, go-rabbitmq-queues, go-sequencer | 1 each |
+| application A | 18 |
+| application B | 11 |
+| application C | 8 |
+| application D | 4 |
+
+Every sampled call is code that works as intended:
+
+- Shutdown, drain, rollback and cleanup helpers build a fresh context
+  with its own timeout because they must run after the caller's context
+  is already cancelled. This is most of the run: the service and
+  scheduler libraries' drain and shutdown paths, a lease manager's
+  release, a hedging executor's disposal, and the applications' runtime
+  shutdowns and pool closes.
+- Decimal arithmetic in the money library passes `context.Background()`
+  to an exact-arithmetic API that only uses it to bound a short CPU-bound
+  operation, so callers of `Money.Add` and `RationalMoney.Round` are
+  reported although no caller deadline matters there.
+- Observation and callback paths that a client library invokes without a
+  context, such as a consumer's rebalance hooks, dispatch with a new
+  root.
+- Configuration validation that pings a database once at start-up.
+
+None of these is a confirmed defect, so nothing was filed. Several would
+still read better with `context.WithoutCancel(ctx)`, which keeps the
+caller's values while detaching cancellation.
 
 ## Preset
 
-PENDING
+`restriction`. The rule reports exactly what it describes, a callee that
+starts a root context under a caller that holds one, but the run shows
+that most such callees do so on purpose: cleanup that must outlive the
+caller and APIs that take a context for a bound that does not matter.
+That is correct but noisy, so by the phase-two preset policy the rule is
+opt-in rather than in the suspicious preset the ticket proposed. No
+narrower form was found that keeps the real cases and drops the
+intended ones without guessing from function names.
 
 ## Limitations
 

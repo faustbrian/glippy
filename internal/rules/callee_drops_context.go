@@ -24,7 +24,7 @@ func (calleeDropsContextRule) Metadata() Metadata {
 		Summary: "detects calls that drop the caller's context because the callee starts its own root context",
 		Documentation: "A function that holds a context.Context, as a parameter or through an *http.Request parameter, expects cancellation, deadlines and request values to reach everything it calls. When it calls a function of the same module that takes no context and builds its own with context.Background() or context.TODO(), directly or through other same-module helpers, that work escapes the caller's cancellation and deadline. The rule reports the call in the function that has the context. It is the part of contextcheck that follows calls across functions; the local cases are covered by context-background and context/no-background. Give the callee a context parameter and pass the caller's context, or context.WithoutCancel(ctx) when the work must outlive the caller.",
 		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetSuspicious},
+		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		RequiresDependencySyntax: true,
