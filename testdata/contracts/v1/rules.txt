@@ -24,6 +24,7 @@ bidirectional-control-character	default=warn	presets=suspicious	tier=syntax	fixe
 blank-error-discard	default=warn	presets=restriction	tier=types	fixes=none
 blank-import-in-library	default=warn	presets=restriction	tier=syntax	fixes=none
 block-padding	default=warn	presets=restriction	tier=syntax	fixes=safe
+broad-interface-parameter	default=warn	presets=restriction	tier=types	fixes=none
 buffer-string-conversion	default=warn	presets=pedantic	tier=types	fixes=none
 bufio-reader-in-loop	default=warn	presets=suspicious	tier=types	fixes=none
 busy-select-loop	default=warn	presets=suspicious	tier=syntax	fixes=none
@@ -301,6 +302,7 @@ parallel-test-assigns-package-variable	default=warn	presets=restriction	tier=typ
 parallel-test-mutates-process-state	default=warn	presets=suspicious	tier=types	fixes=none
 parse-without-location	default=warn	presets=restriction	tier=types	fixes=none
 partial-read	default=warn	presets=suspicious	tier=types	fixes=none
+partially-tagged-struct	default=warn	presets=restriction	tier=syntax	fixes=none
 partially-typed-const-group	default=warn	presets=suspicious	tier=types	fixes=suggestion
 path-traversal	default=warn	presets=suspicious	tier=types	fixes=none
 path-traversal-flow	default=warn	presets=restriction	tier=types	fixes=none
@@ -312,6 +314,7 @@ pgx-batch-result-count	default=warn	presets=correctness	tier=control-flow	fixes=
 pgx-conn-not-released	default=warn	presets=correctness	tier=control-flow	fixes=none
 pgx-listen-on-pool	default=warn	presets=correctness	tier=types	fixes=none
 pgx-rows-not-closed	default=warn	presets=correctness	tier=control-flow	fixes=none
+pointer-to-reference-field-or-result	default=warn	presets=restriction	tier=types	fixes=none
 pointer-to-reference-type	default=warn	presets=pedantic	tier=types	fixes=none
 pointless-integer-rounding	default=warn	presets=suspicious	tier=types	fixes=none
 pooled-value-escape	default=warn	presets=suspicious	tier=types	fixes=none
@@ -457,6 +460,7 @@ unescaped-url-segment	default=warn	presets=restriction	tier=types	fixes=none
 unexported-return	default=warn	presets=restriction	tier=types	fixes=none
 unix-time-unit-mismatch	default=warn	presets=suspicious	tier=types	fixes=suggestion
 unlock-without-lock	default=warn	presets=correctness	tier=control-flow	fixes=none
+unnamed-same-type-results	default=warn	presets=restriction	tier=types	fixes=none
 unnecessary-conversion	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unnecessary-format	default=warn	presets=pedantic	tier=types	fixes=suggestion
 unnecessary-sprintf	default=warn	presets=pedantic	tier=types	fixes=suggestion
