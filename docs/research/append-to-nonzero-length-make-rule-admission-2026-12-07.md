@@ -37,7 +37,9 @@ the source, or they sit in a `for` or `range` loop that encloses the
 `make` and that was entered with the variable already declared, so a later
 iteration runs them after the `make`. Appends and reads of an earlier
 value, such as `x = append(x, 1)` before `if clear { x = make([]int, n) }`,
-are ignored, and a loop whose range variable or body declares the slice
+are ignored, except that a read inside a function literal counts as
+following every `make`, because the literal can run after it; and a loop
+whose range variable or body declares the slice
 does not count, because each iteration starts with a fresh variable.
 
 The classification is:
@@ -80,7 +82,8 @@ replaces it with `make`. An append that comes first in a loop body that
 later assigns the `make` is reported, because the next iteration appends
 to the made slice. A fill inside a closure written above the `make`, a
 range variable that is appended to before being replaced by `make`, and a
-slice declared inside the loop body are near misses. `internal/rules/slice_slog_rules_test.go` covers context
+slice declared inside the loop body are near misses, and so is a closure
+written above the `make` that reads the slice before the append. `internal/rules/slice_slog_rules_test.go` covers context
 errors, a function without a body and the wrong node.
 
 ## False-Positive Boundary

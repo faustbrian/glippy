@@ -206,6 +206,21 @@ func closureFill() []byte {
 	return append(buf, 'z')
 }
 
+func readBeforeMake(x []int, n int) ([]int, []int) {
+	previous := x
+	x = make([]int, n)
+	x = append(x, 9)
+	return previous, x
+}
+
+func snapshotFirst() []int {
+	var items []int
+	snapshot := func() []int { return items }
+	items = make([]int, 3)
+	_ = snapshot()
+	return append(items, 1)
+}
+
 func freshRange(rows [][]int) {
 	for _, row := range rows {
 		row = append(row, 1)
@@ -255,6 +270,7 @@ func compound() []int {
 			"append(x, 1)",
 			"append(x, 7)",
 			"append(x, 8)",
+			"append(x, 9)",
 			"append(x, y)",
 		},
 	)

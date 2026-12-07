@@ -1095,6 +1095,8 @@ None.
 - The loop rule is positional, not flow-sensitive: an append earlier in a loop that keeps the
   variable and later assigns the make is reported even when the loop always exits after the make,
   for example with break.
+- A read inside a function literal counts as following every make, because the literal can run after
+  it.
 - A slice read before its first append, for example stored in a struct or returned, is skipped,
   because its zero values were used as they are, for example for its length.
 - A length that is a constant zero, whether a literal or a named constant, is accepted; makezero

@@ -35,6 +35,7 @@ func (appendToNonzeroLengthMakeRule) Metadata() Metadata {
 			"A variable that is indexed, sliced, has its address taken, is passed to any call other than append, len or cap, or is reassigned from anything other than make or an append to itself, is skipped, because the zero values may be filled before the append.",
 			"Only uses that can see the made slice are considered: those after the make in the source, or in a for or range loop that contains it and was entered with the variable already declared; an append to an earlier value, before a make that replaces it, is not reported.",
 			"The loop rule is positional, not flow-sensitive: an append earlier in a loop that keeps the variable and later assigns the make is reported even when the loop always exits after the make, for example with break.",
+			"A read inside a function literal counts as following every make, because the literal can run after it.",
 			"A slice read before its first append, for example stored in a struct or returned, is skipped, because its zero values were used as they are, for example for its length.",
 			"A length that is a constant zero, whether a literal or a named constant, is accepted; makezero accepts only the literal 0.",
 			"make with a capacity argument, and make of a type parameter, are not followed, as in makezero for the former.",
@@ -97,13 +98,15 @@ func (appendToNonzeroLengthMakeRule) RunTypes(ctx *TypesContext, node ast.Node) 
 				rejected[variable] = true
 				return true
 			}
-			if !followsNonzeroLengthMake(sites, identifier.Pos()) {
-				return true
-			}
+			follows := followsNonzeroLengthMake(sites, identifier.Pos())
 			switch {
-			case call != nil:
+			case call != nil && follows:
 				appends[variable] = append(appends[variable], call)
-			case read && !firstRead[variable].IsValid():
+			case read &&
+				!firstRead[variable].IsValid() &&
+				(follows || insideFunctionLiteral(stack)):
+				// A read inside a function literal can run after any
+				// make, so it counts as following every one.
 				firstRead[variable] = identifier.Pos()
 			}
 			return true
@@ -238,6 +241,17 @@ func nonzeroLengthMakeVariables(
 		},
 	)
 	return candidates
+}
+
+// insideFunctionLiteral reports whether a node with this ancestor stack sits
+// inside a function literal.
+func insideFunctionLiteral(stack []ast.Node) bool {
+	for _, ancestor := range stack {
+		if _, literal := ancestor.(*ast.FuncLit); literal {
+			return true
+		}
+	}
+	return false
 }
 
 // followsNonzeroLengthMake reports whether a use at position can see a
