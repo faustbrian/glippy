@@ -74,9 +74,12 @@ func TestInvalidDirectiveReportsSpacedDirectives(t *testing.T) {
 		"// The rule names directives such as\n// go:generate.\nfunc good9() {\n}\n\n" +
 		"// go:nosplit\nfunc bad5() {\n}\n"
 	result := runAdoptionSyntaxRule(t, "invalid-directive", input)
+	// The unknown name in good2 is reported as unknown-directive, as
+	// gocheckcompilerdirectives does.
 	want := []string{
 		"// go:linkname bad1 foo.Bad1",
 		"//\tgo:foobar sdlkfjlaksdj",
+		"//go:foobar blahblah",
 		"// go:nosplit",
 	}
 	if len(result.Diagnostics) != len(want) {
@@ -84,12 +87,15 @@ func TestInvalidDirectiveReportsSpacedDirectives(t *testing.T) {
 	}
 	for index, diagnostic := range result.Diagnostics {
 		text := input[diagnostic.Range.Start:diagnostic.Range.End]
+		key, message := "ineffectual-directive", "ineffectual compiler directive due to whitespace after //: " +
+			strconv.Quote(want[index])
+		if index == 2 {
+			key, message = "unknown-directive", "unknown compiler directive \"//go:foobar\" is ignored by the toolchain"
+		}
 		if text != want[index] ||
 			diagnostic.RuleID != "invalid-directive" ||
-			diagnostic.MessageKey != "ineffectual-directive" ||
-			diagnostic.Message !=
-				"ineffectual compiler directive due to whitespace after //: " +
-					strconv.Quote(want[index]) ||
+			diagnostic.MessageKey != key ||
+			diagnostic.Message != message ||
 			diagnostic.Help !=
 				"https://pkg.go.dev/cmd/compile#hdr-Compiler_Directives" ||
 			len(diagnostic.Fixes) != 0 {
@@ -99,6 +105,142 @@ func TestInvalidDirectiveReportsSpacedDirectives(t *testing.T) {
 				diagnostic,
 				text,
 			)
+		}
+	}
+}
+
+func TestInvalidDirectiveReportsUnknownDirectives(t *testing.T) {
+	t.Parallel()
+
+	// gocheckcompilerdirectives' test data, plus a name with no arguments,
+	// an indented one, and a capitalized one.
+	input := "package pkg\n\n" +
+		"import \"embed\"\n\n" +
+		"//go:embedd files\nvar files embed.FS\n\n" +
+		"//go:noinlin\nfunc bad1() {\n}\n\n" +
+		"var (\n\t//go:embod static\n\tstatic embed.FS\n)\n\n" +
+		"//go:Noinline\nfunc bad2() {\n}\n\n" +
+		"//go:notinheap\ntype node struct{}\n"
+	result := runAdoptionSyntaxRule(t, "invalid-directive", input)
+	// The compiler no longer recognizes notinheap.
+	want := []string{
+		"//go:embedd files",
+		"//go:noinlin",
+		"//go:embod static",
+		"//go:Noinline",
+		"//go:notinheap",
+	}
+	if got := diagnosticNames(input, result); !reflect.DeepEqual(got, want) {
+		t.Fatalf("invalid-directive ranges = %q, want %q", got, want)
+	}
+	for index, diagnostic := range result.Diagnostics {
+		name, _, _ := strings.Cut(want[index], " ")
+		if diagnostic.RuleID != "invalid-directive" ||
+			diagnostic.MessageKey != "unknown-directive" ||
+			diagnostic.Message !=
+				"unknown compiler directive " +
+					strconv.Quote(name) +
+					" is ignored by the toolchain" ||
+			diagnostic.Help !=
+				"https://pkg.go.dev/cmd/compile#hdr-Compiler_Directives" ||
+			len(diagnostic.Fixes) != 0 {
+			t.Fatalf("invalid-directive diagnostic %d = %#v", index, diagnostic)
+		}
+	}
+}
+
+func TestInvalidDirectiveAcceptsKnownDirectivesAndProse(t *testing.T) {
+	t.Parallel()
+
+	input := "//go:build linux\n\n" +
+		"//go:debug panicnil=1\n\n" +
+		"// Package main has every directive the toolchain knows.\n" +
+		"package main\n\n" +
+		"import (\n\t\"embed\"\n\t_ \"unsafe\"\n)\n\n" +
+		"//go:generate stringer -type=Kind\n" +
+		"//go:generate\techo tab\n\n" +
+		"//go:embed static\nvar static embed.FS\n\n" +
+		"var (\n\t//go:embed indented\n\tindented embed.FS\n)\n\n" +
+		"//go:linkname now time.now\n" +
+		"//go:linknamestd now2 time.now\n" +
+		"//go:noinline\n//go:noescape\n//go:nosplit\n//go:norace\n" +
+		"//go:nocheckptr\n//go:uintptrescapes\n//go:uintptrkeepalive\n" +
+		"//go:systemstack\n//go:nowritebarrier\n//go:nowritebarrierrec\n" +
+		"//go:yeswritebarrierrec\n//go:cgo_unsafe_args\n//go:registerparams\n" +
+		"//go:nointerface\n" +
+		"//go:wasmimport env f\n//go:wasmexport g\n//go:fix inline\n" +
+		"//go:cgo_import_dynamic a b \"c\"\n//go:cgo_import_static x\n" +
+		"//go:cgo_export_static y\n//go:cgo_export_dynamic z\n" +
+		"//go:cgo_ldflag \"-lm\"\n//go:cgo_dynamic_linker \"/lib/ld.so\"\n" +
+		"//go:binary-only-package\n" +
+		"func now() int64\n\n" +
+		"// TODO go: is the language, not a directive\n" +
+		"//go:\n" +
+		"//golang:embedd is not a directive prefix\n" +
+		"/*go:embedd in a block comment*/\n" +
+		"func main() {}\n"
+	result := runAdoptionSyntaxRule(t, "invalid-directive", input)
+	if len(result.Diagnostics) != 0 {
+		t.Fatalf("invalid-directive result = %#v", result)
+	}
+}
+
+func TestInvalidDirectiveSkipsUnknownNamesInTinyGoFiles(t *testing.T) {
+	t.Parallel()
+
+	// TinyGo has its own directives, such as export, extern, wasm-module,
+	// and inline, in files that only TinyGo builds.
+	tinygo := "//go:build tinygo && wasm\n\npackage pkg\n\n" +
+		"//go:export add\n//go:wasm-module env\n//go:inline\nfunc add() {}\n"
+	if result := runAdoptionSyntaxRule(t, "invalid-directive", tinygo);
+		len(result.Diagnostics) != 0 {
+		t.Fatalf("tinygo invalid-directive result = %#v", result)
+	}
+	for name, input := range
+		map[string]string{
+			"not tinygo": "//go:build !tinygo\n\npackage pkg\n\n//go:export add\nfunc add() {}\n",
+			"either": "//go:build tinygo || linux\n\npackage pkg\n\n//go:export add\nfunc add() {}\n",
+			"no constraint": "package pkg\n\n//go:export add\nfunc add() {}\n",
+			"negated other tag": "//go:build !windows\n\npackage pkg\n\n//go:export add\nfunc add() {}\n",
+			"legacy line only": "// +build tinygo\n\npackage pkg\n\n//go:export add\nfunc add() {}\n",
+		} {
+		result := runAdoptionSyntaxRule(t, "invalid-directive", input)
+		if got := diagnosticNames(input, result);
+			!reflect.DeepEqual(got, []string{"//go:export add"}) {
+			t.Fatalf("%s invalid-directive ranges = %q", name, got)
+		}
+	}
+}
+
+func TestInvalidDirectiveReportsIndentedSpacedDirectives(t *testing.T) {
+	t.Parallel()
+
+	input := "package pkg\n\n" +
+		"import \"embed\"\n\n" +
+		"var (\n\t// go:embed static\n\tstatic embed.FS\n)\n\n" +
+		"type (\n  //  go:nointerface\n  node struct{}\n)\n\n" +
+		// An indented go:generate is ignored by go generate with or without
+		// the space, so the space is not what keeps it from running.
+		"var (\n\t// go:generate stringer -type=Kind\n\tkinds int\n)\n\n" +
+		// An indented spaced comment needs a known directive name, a line of
+		// its own, and a place outside function bodies, where no directive
+		// applies.
+		"var (\n\t// go:embedded is prose about a field\n\tother embed.FS\n)\n\n" +
+		"var (\n\tthird embed.FS // go:embed trailing\n)\n\n" +
+		"func run() {\n\t// go:noinline inside a body is indented\n" +
+		"\tfn := func() {\n\t\t// go:embed nested\n\t}\n\t_ = fn\n}\n" +
+		"var hook = func() {\n\t// go:noinline in a package-level literal\n}\n"
+	result := runAdoptionSyntaxRule(t, "invalid-directive", input)
+	want := []string{"// go:embed static", "//  go:nointerface"}
+	if got := diagnosticNames(input, result); !reflect.DeepEqual(got, want) {
+		t.Fatalf("invalid-directive ranges = %q, want %q", got, want)
+	}
+	for index, diagnostic := range result.Diagnostics {
+		if diagnostic.MessageKey != "ineffectual-directive" ||
+			diagnostic.Message !=
+				"ineffectual compiler directive due to whitespace after //: " +
+					strconv.Quote(want[index]) {
+			t.Fatalf("invalid-directive diagnostic %d = %#v", index, diagnostic)
 		}
 	}
 }

@@ -72,8 +72,8 @@ var definitions = []definition{
 		},
 		owner: "platform-architecture",
 		overlaps: "sentinel-error-comparison and error-type-assertion own errors.Is and errors.As " +
-			"use, and golangci-lint errorlint remains authoritative for wrapping syntax; this rule " +
-			"owns configured backend provenance at exported boundaries.",
+			"use, and unwrapped-error-format and unwrapped-external-error own wrapping syntax; this " +
+			"rule owns configured backend provenance at exported boundaries.",
 		documentation: "An error from a result listed in backend-error-sources must not be returned " +
 			"unclassified from an exported function, or an exported method of an exported type, in " +
 			"the packages or /... trees of backend-error-boundaries. SSA follows the result through " +
@@ -595,8 +595,8 @@ var definitions = []definition{
 		},
 		policyKeys: []string{"http-timeout-exceptions"},
 		owner: "platform-runtime",
-		overlaps: "golangci-lint noctx remains authoritative for outbound request context and gosec " +
-			"G114 for HTTP server timeouts; this rule owns explicit http.Client timeout construction.",
+		overlaps: "call-without-context owns outbound request context, and gosec G114 owns " +
+			"HTTP server timeouts; this rule owns explicit http.Client timeout construction.",
 		documentation: "Keyed http.Client literals with a missing or non-positive constant Timeout, " +
 			"new(http.Client), and zero-value client declarations are reported, including element " +
 			"literals whose http.Client or *http.Client type comes from an enclosing slice, array " +
@@ -617,8 +617,8 @@ var definitions = []definition{
 		rule: nodefaulthttp.Rule,
 		construct: fresh(nodefaulthttp.Analyzer),
 		owner: "platform-runtime",
-		overlaps: "golangci-lint noctx remains authoritative for contextless HTTP convenience calls; " +
-			"this rule owns direct use of the shared globals.",
+		overlaps: "call-without-context owns contextless HTTP convenience calls; this rule owns " +
+			"direct use of the shared globals.",
 		documentation: "http.DefaultClient and http.DefaultTransport are resolved as typed package " +
 			"variables. The ownership transfer http.DefaultTransport.(*http.Transport).Clone() " +
 			"is accepted, also when the assertion first defines a local variable, checked or " +
@@ -630,7 +630,8 @@ var definitions = []definition{
 			Correct: "response, err := client.Do(request)",
 		},
 		limitations: []string{
-			"Convenience functions such as http.Get are left to golangci-lint noctx.",
+			"Convenience functions such as http.Get, which use the default client, are left to " +
+				"call-without-context.",
 			"A local variable holding the asserted transport is an owned clone only when " +
 				"every use calls Clone on it; passing it anywhere else reports the assertion.",
 			"Only fmt's Printf, Sprintf, Errorf, Fprintf and Appendf with a constant format, " +
@@ -1050,7 +1051,8 @@ var definitions = []definition{
 		owner: "platform-runtime",
 		overlaps: "api/backend-error-boundary requires configured backend errors to be mapped to " +
 			"a package-owned error; this rule requires every error leaving an adapter to carry a " +
-			"go-retry outcome class. wrapcheck and unwrapped-error-format own wrapping syntax.",
+			"go-retry outcome class. unwrapped-external-error and unwrapped-error-format own wrapping " +
+			"syntax.",
 		documentation: "Inactive until classified-adapter-packages lists governed packages or /... " +
 			"trees. There every non-nil error returned from an exported function other than a New " +
 			"constructor, or an exported method of an exported type, must carry a class from the go-retry outcome package, so " +
