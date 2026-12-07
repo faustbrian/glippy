@@ -398,6 +398,14 @@ func TestRenderLintTextFixMatchesAppliedFixBytes(t *testing.T) {
 				Safety: rules.FixSafe,
 				Edits: []rules.Edit{replace(input, "\tvalue = value\n", "")},
 			},
+			{
+				Name: "split-and-close",
+				Safety: rules.FixSafe,
+				Edits: []rules.Edit{
+					replace(input, "value = value", "value = value\n\tvalue++"),
+					replace(input, "}\n", "} // end\n"),
+				},
+			},
 		} {
 		applied, err := fixengine.Coordinate(
 			file,
@@ -716,6 +724,29 @@ func TestRenderLintTextSkipsHunksAFixLeavesUnchanged(t *testing.T) {
 		"   |\n" +
 		" 5 -         println(value)\n" +
 		" 5 +         print(value)\n" +
+		"   |\n"
+	if got != want {
+		t.Fatalf("fix =\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestRenderLintTextNumbersLinesAfterABlankedHunk(t *testing.T) {
+	t.Parallel()
+
+	got := fixOnly(
+		t,
+		fixInput,
+		"println",
+		TextOptions{},
+		replace(fixInput, "value = value", ""),
+		replace(fixInput, "}\n", "} // end\n"),
+	)
+	want := "   = fix[safe]: edit (apply with --fix)\n" +
+		"   |\n" +
+		" 4 -         value = value\n" +
+		"   | ...\n" +
+		" 6 - }\n" +
+		" 6 + } // end\n" +
 		"   |\n"
 	if got != want {
 		t.Fatalf("fix =\n%q\nwant:\n%q", got, want)

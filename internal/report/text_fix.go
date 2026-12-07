@@ -157,7 +157,10 @@ func hunkSnippet(textFile textSource, hunk fixHunk, shift int) ([]fixSnippetLine
 	if strings.TrimSpace(replaced.String()) == "" {
 		after = nil
 	}
-	change := len(after) - len(before)
+	// The net change counts line breaks, so a hunk left blank still
+	// occupies the lines its breaks keep.
+	change := strings.Count(replaced.String(), "\n") -
+		strings.Count(string(textFile.bytes[spanStart:spanEnd]), "\n")
 	if edit := hunk.edits[0];
 		len(hunk.edits) == 1 &&
 			edit.Range.Start == edit.Range.End &&
