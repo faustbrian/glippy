@@ -38,6 +38,7 @@ the documented compatibility policy.
 - [bufio-reader-in-loop](#bufio-reader-in-loop)
 - [busy-select-loop](#busy-select-loop)
 - [byte-rune-index-mix](#byte-rune-index-mix)
+- [call-without-context](#call-without-context)
 - [callee-drops-context](#callee-drops-context)
 - [capitalized-local-name](#capitalized-local-name)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
@@ -458,6 +459,7 @@ the documented compatibility policy.
 - [unused-result](#unused-result)
 - [unwrapped-error-cause](#unwrapped-error-cause)
 - [unwrapped-error-format](#unwrapped-error-format)
+- [unwrapped-external-error](#unwrapped-external-error)
 - [variadic-any-slice-not-spread](#variadic-any-slice-not-spread)
 - [verbose-assignment](#verbose-assignment)
 - [waitgroup-misuse](#waitgroup-misuse)
@@ -796,8 +798,8 @@ backend-error-boundaries. SSA follows the result through local assignments, bran
 conversions, generic calls, and the wrappers listed in backend-error-passthroughs.
 
 sentinel-error-comparison and error-type-assertion own errors.Is and errors.As use, and
-golangci-lint errorlint remains authoritative for wrapping syntax; this rule owns configured backend
-provenance at exported boundaries.
+unwrapped-error-format and unwrapped-external-error own wrapping syntax; this rule owns configured
+backend provenance at exported boundaries.
 
 Configured by [lint.policy] `backend-error-boundaries`, `backend-error-sources` and
 `backend-error-passthroughs`. Owner: platform-architecture.
@@ -2244,6 +2246,68 @@ first, _, _ := strings.Cut(name, " ")
 initial := []rune(first)
 ```
 
+## call-without-context
+
+detects standard library network and process calls that cannot be canceled
+
+http.Get, http.NewRequest, httptest.NewRequest, net.Dial, net.LookupHost, exec.Command and their
+relatives run without a context, so a canceled request, an expired deadline or a shutdown cannot
+stop them; a slow server or a hung process holds the goroutine until its own timeout, if it has one.
+Each has a variant that takes a context: http.NewRequestWithContext with Client.Do,
+httptest.NewRequestWithContext, (*net.Dialer).DialContext, (*net.ListenConfig).Listen, the
+(*net.Resolver) lookup methods, (*tls.Dialer).DialContext, (*tls.Conn).HandshakeContext and
+exec.CommandContext. The rule reports a call of the context-free form. Database calls are
+database-call-without-context's. The rule is modeled on golangci-lint's noctx; unlike noctx it
+leaves database/sql to that rule and skips test files unless include-tests is set.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): report context-free calls in files whose
+  base name ends in _test.go
+
+### Known limitations
+
+- Test files are excluded by default; include-tests enables the rule for tests.
+- A call is reported even where no context exists, such as in main before one is created; pass
+  context.Background() to the context variant there.
+- Method values and functions passed by reference are not followed.
+- http.NewRequest and httptest.NewRequest are reported even when the request later gets a context
+  through WithContext or Clone.
+
+### Example: Make the request cancelable
+
+**Incorrect**
+
+```go
+response, err := http.Get(url)
+```
+
+**Correct**
+
+```go
+request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+if err != nil {
+	return err
+}
+response, err := client.Do(request)
+```
+
 ## callee-drops-context
 
 detects calls that drop the caller's context because the callee starts its own root context
@@ -3204,7 +3268,7 @@ defer cancel()
 
 ## context-grows-in-loop
 
-detects a context reassigned from itself inside a loop
+detects a context reassigned from itself inside a loop or a function literal
 
 ctx = context.WithValue(ctx, key, value) inside a loop wraps the context once more on every
 iteration. Each layer keeps the previous one alive, so memory grows with the iteration count, and
@@ -3218,15 +3282,21 @@ an expression that does not mention it, or when a later statement always leaves 
 the language's terminating statements: a return, a panic, os.Exit, log.Fatal, runtime.Goexit or a
 test's Fatal, FailNow or Skip method, a goto, break or continue to a label outside the loop body
 other than a continue to the loop's own label, an unlabeled break outside a switch or select, and an
-if, switch or select whose branches all leave. The rule is modeled on golangci-lint's fatcontext;
-unlike fatcontext it reports any call that returns a context, such as a tracer's Start, and a
-context passed as a value argument, and it does not report struct fields.
+if, switch or select whose branches all leave. The same holds for a function literal that derives a
+context it captures from outside and stores it back: every call of the literal, such as a middleware
+or a callback, adds a layer. A literal called where it is written, including with go or defer, or
+passed to (*sync.Once).Do, sync.OnceFunc, OnceValue, OnceValues or a test's Cleanup, runs at most
+once each time it is evaluated and is not reported. A context field reached through a variable, as
+in s.ctx = context.WithValue(s.ctx, key, value), counts like a variable; s.ctx = s.root resets it,
+and so does assigning the variable itself, as in n = n.next. The rule is modeled on golangci-lint's
+fatcontext; unlike fatcontext it reports any call that returns a context, such as a tracer's Start,
+and a context passed as a value argument, and it skips literals that run once.
 
 - Default severity: `warn`
 - Presets: `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
-- Node interests: `for-stmt`, `range-stmt`
+- Node interests: `for-stmt`, `range-stmt`, `func-lit`
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -3244,12 +3314,19 @@ None.
 
 ### Known limitations
 
-- Only local variables are tracked; a context stored in a struct field and rederived from it in a
-  loop is not reported.
-- Some growing derivations are not reported: one followed by a conditional continue before the
-  statement that leaves or the later reset, and one followed by a break or labeled continue out of
-  an inner loop when the context is declared outside an enclosing loop, which runs the inner loop
-  again.
+- A field counts only when reached through a variable, as in s.ctx; a field of a field or of a call
+  result is not tracked, and a use of the variable other than to select another field, such as
+  passing it to a call, counts as mentioning the field.
+- A function literal is reported wherever it is stored; one that is only ever called once, but not
+  where it is written, is still reported.
+- A literal called where it is written inside a loop is not reported, although each iteration
+  derives the captured context once more.
+- Rebinding a field's variable in a for statement's post statement or a range with = is not seen as
+  resetting the field.
+- Some growing derivations are not reported: one followed by a conditional continue, or in a
+  function literal a conditional return, before the statement that leaves or the later reset, and
+  one followed by a break or labeled continue out of an inner loop when the context is declared
+  outside an enclosing loop, which runs the inner loop again.
 
 ### Example: Derive the context inside the loop
 
@@ -9658,8 +9735,8 @@ zero-value client declarations are reported, including element literals whose ht
 *http.Client type comes from an enclosing slice, array or map, which go-analysis fails on. Construct
 the client with its timeout; list reviewed streaming packages in http-timeout-exceptions.
 
-golangci-lint noctx remains authoritative for outbound request context and gosec G114 for HTTP
-server timeouts; this rule owns explicit http.Client timeout construction.
+call-without-context owns outbound request context, and gosec G114 owns HTTP server timeouts; this
+rule owns explicit http.Client timeout construction.
 
 Configured by [lint.policy] `http-timeout-exceptions`. Owner: platform-runtime.
 
@@ -9718,8 +9795,8 @@ transfer http.DefaultTransport.(*http.Transport).Clone() is accepted, also when 
 defines a local variable, checked or not, that is only ever cloned. A reference that a constant fmt
 format prints only with %T names its type and is not reported.
 
-golangci-lint noctx remains authoritative for contextless HTTP convenience calls; this rule owns
-direct use of the shared globals.
+call-without-context owns contextless HTTP convenience calls; this rule owns direct use of the
+shared globals.
 
 The rule has no [lint.policy] configuration. Owner: platform-runtime.
 
@@ -9745,7 +9822,8 @@ None.
 
 ### Known limitations
 
-- Convenience functions such as http.Get are left to golangci-lint noctx.
+- Convenience functions such as http.Get, which use the default client, are left to
+  call-without-context.
 - A local variable holding the asserted transport is an owned clone only when every use calls Clone
   on it; passing it anywhere else reports the assertion.
 - Only fmt's Printf, Sprintf, Errorf, Fprintf and Appendf with a constant format, no explicit
@@ -21116,8 +21194,8 @@ own line directly above the return; a marker without a reason is reported wherev
 governed package.
 
 api/backend-error-boundary requires configured backend errors to be mapped to a package-owned error;
-this rule requires every error leaving an adapter to carry a go-retry outcome class. wrapcheck and
-unwrapped-error-format own wrapping syntax.
+this rule requires every error leaving an adapter to carry a go-retry outcome class.
+unwrapped-external-error and unwrapped-error-format own wrapping syntax.
 
 Configured by [lint.policy] `classified-adapter-packages`. Owner: platform-runtime.
 
@@ -28743,6 +28821,85 @@ return fmt.Errorf("load config: %v", err)
 
 ```go
 return fmt.Errorf("load config: %w", err)
+```
+
+## unwrapped-external-error
+
+detects errors from another package returned without added context
+
+return err, where err came straight from another package, hands the caller a message such as
+"connection refused" or "EOF" with no trace of which operation failed. Wrapping it, as in
+fmt.Errorf("load invoice %d: %w", id, err), keeps the error for errors.Is and errors.As and says
+where it happened. The rule reports a return of an error that comes from a call to a function or
+method of another package: returned directly, forwarded as in return strconv.Atoi(s), or held in a
+variable, including a bare return of a named error, when a definition of that variable from such a
+call reaches the return. Reaching definitions are computed on the shared control-flow graph: a write
+replaces a variable's definitions, the edge on which an if, for or untagged switch condition proves
+the variable nil removes them, also through an err != nil disjunct of || on the false edge or an err
+== nil conjunct of && on the true edge, and joins take their union, so an error already returned or
+proven nil is never named. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and
+errors.New, errors.Unwrap and errors.Join are not reported, and neither are ctx.Err() and
+context.Cause, whose cancellation errors callers compare rather than read. Other constructors of
+errors meant to be returned as they are, such as gRPC's status.Error, are listed in ignore-calls,
+whose default holds a few well-known ones. A variable whose address is taken, that a function
+literal assigns, or that a function literal captures from outside is not traced at all, and case
+expressions of tagged switches do not refine. Nor is a return after a deferred call that rewrites
+the named error from itself, as in err = wrap(err), or passes &err, as the deferred-wrap idiom does.
+The rule is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not report the context
+errors, skips the proven-nil and deferred-wrap returns, and skips test files unless include-tests is
+set.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): report unwrapped external errors in files
+  whose base name ends in _test.go
+- `ignore-calls` (`strings`; optional, default `["google.golang.org/grpc/status.Error", "google.golang.org/grpc/status.Errorf", "connectrpc.com/connect.NewError", "github.com/labstack/echo/v4.NewHTTPError"]`): functions
+  whose returned error is not reported: full names such as connectrpc.com/connect.NewError,
+  path.Match patterns over full names, or package paths; a configured list replaces the default
+
+### Known limitations
+
+- Test files are excluded by default; include-tests enables the rule for tests.
+- Every other package counts as external, including packages of the same module.
+- Errors passed through a function's parameters, error variables whose address is taken or that a
+  function literal assigns, and variables a function literal captures from outside are not traced.
+- A configured ignore-calls list replaces the default list, so repeat the defaults to keep them.
+- A negated nil check, such as if !(err == nil), does not prove the variable nil on either edge.
+
+### Example: Say which operation failed
+
+**Incorrect**
+
+```go
+row, err := store.Load(ctx, id)
+if err != nil {
+	return err
+}
+```
+
+**Correct**
+
+```go
+row, err := store.Load(ctx, id)
+if err != nil {
+	return fmt.Errorf("load invoice %d: %w", id, err)
+}
 ```
 
 ## variadic-any-slice-not-spread

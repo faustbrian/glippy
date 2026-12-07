@@ -26,6 +26,18 @@ func stubbedMismatchedTypesContext(
 	input string,
 ) (*rules.TypesContext, *ast.File) {
 	t.Helper()
+	return stubbedMismatchedTypesContextWithOptions(t, stubs, input, rules.OptionSet{})
+}
+
+// stubbedMismatchedTypesContextWithOptions is stubbedMismatchedTypesContext
+// with rule options.
+func stubbedMismatchedTypesContextWithOptions(
+	t *testing.T,
+	stubs map[string]string,
+	input string,
+	options rules.OptionSet,
+) (*rules.TypesContext, *ast.File) {
+	t.Helper()
 	fileSet := token.NewFileSet()
 	imports := stubImporter{}
 	for path, text := range stubs {
@@ -67,7 +79,7 @@ func stubbedMismatchedTypesContext(
 		package_,
 		info,
 		false,
-		rules.OptionSet{},
+		options,
 		nil,
 	)
 	return ctx, syntax
