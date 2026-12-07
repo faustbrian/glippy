@@ -6155,9 +6155,10 @@ per item of a runtime-sized slice, map, channel or other loop, it starts as many
 are items, so the number of concurrent requests, connections and allocations follows the input size.
 Call SetLimit on the group before the loop. sync.WaitGroup.Go, added in Go 1.25, starts a goroutine
 per call the same way but has no limit at all, so the rule also reports it in such a loop unless the
-loop takes a permit from a counting semaphore. lifecycle/unbounded-goroutine-fanout reports loops
-that launch goroutines with the go statement and does not recognize errgroup or WaitGroup.Go, so the
-two rules report different call sites.
+innermost runtime-sized loop takes a permit from a counting semaphore by sending on a channel or
+calling Acquire. lifecycle/unbounded-goroutine-fanout reports loops that launch goroutines with the
+go statement and does not recognize errgroup or WaitGroup.Go, so the two rules report different call
+sites.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -6188,14 +6189,17 @@ None.
   a deeper loop.
 - sync.WaitGroup.Go, added in Go 1.25, starts a goroutine per call and has no limit, so a local
   WaitGroup declared without a value or as a literal, its address or new(sync.WaitGroup) is reported
-  the same way, unless the innermost loop body, outside function literals, sends on a channel or
-  calls a method named Acquire, the shapes of a counting semaphore; any such send or Acquire counts,
-  whatever the channel or semaphore.
+  the same way, unless the body of the innermost runtime-sized loop, outside function literals,
+  sends on a channel or calls a function or method named Acquire, the shapes of a counting
+  semaphore; any such send or Acquire counts, whatever the channel or semaphore. Other bounds are
+  still reported: a semaphore that hands out permits by receiving from a pre-filled channel,
+  TryAcquire, and a worker count capped by runtime.GOMAXPROCS or runtime.NumCPU rather than a
+  constant.
 - Any SetLimit call on the group in the function counts, whatever its argument and position.
 - A loop over a constant integer range, a constant string or an array, slice or map literal, or a
-  range over an integer capped by a constant, min(limit, n) with a constant argument directly or
-  through a local defined once from it, as in a fixed worker pool, is treated as bounded; every
-  other loop, including a three-clause for loop, is treated as runtime-sized.
+  range over an integer capped by a constant, min(limit, n) of integer type with a constant argument
+  directly or through a local defined once from it, as in a fixed worker pool, is treated as
+  bounded; every other loop, including a three-clause for loop, is treated as runtime-sized.
 - Go and TryGo calls in nested function literals are not attributed to an outer loop.
 - It is a restriction rule because a loop over a small runtime-sized collection is often fine.
 - Test files, generated files and packages with type errors are excluded.

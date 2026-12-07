@@ -278,8 +278,11 @@ func limited(ctx context.Context, ids []string) error {
 	return group.Wait()
 }
 
-func static(ctx context.Context) error {
+func static(ctx context.Context, ids []string) error {
 	var group errgroup.Group
+	for range min(8, len(ids)) {
+		group.Go(func() error { return nil })
+	}
 	for _, id := range []string{"a", "b"} {
 		group.Go(func() error { return fetch(ctx, id) })
 	}
@@ -606,7 +609,7 @@ func pool(ids []string, limit int) {
 	inline.Wait()
 }
 
-func uncapped(ids []string, limit int) {
+func uncapped(ids []string, limit int, line string) {
 	workers := min(limit, len(ids))
 	var dynamic sync.WaitGroup
 	for range workers {
@@ -625,6 +628,19 @@ func uncapped(ids []string, limit int) {
 	for range addressed {
 		pointed.Go(func() { fetch(ids[0]) })
 	}
+	reassigned := min(8, len(ids))
+	for reassigned = range len(ids) {
+	}
+	var rerun sync.WaitGroup
+	for range reassigned {
+		rerun.Go(func() { fetch(ids[0]) })
+	}
+	var textual sync.WaitGroup
+	for range min("~", line) {
+		textual.Go(func() { fetch(ids[0]) })
+	}
+	rerun.Wait()
+	textual.Wait()
 	settings := struct{ n int }{}
 	settings.n = 2
 	dynamic.Wait()
@@ -695,6 +711,8 @@ func plainAdd(ids []string) {
 			"dynamic.Go(func() { fetch(ids[0]) })",
 			"raised.Go(func() { fetch(ids[0]) })",
 			"pointed.Go(func() { fetch(ids[0]) })",
+			"rerun.Go(func() { fetch(ids[0]) })",
+			"textual.Go(func() { fetch(ids[0]) })",
 			"summed.Go(func() { fetch(ids[0]) })",
 		},
 	)
@@ -702,7 +720,7 @@ func plainAdd(ids []string) {
 		if diagnostic.Message !=
 			"sync.WaitGroup.Go starts a goroutine per loop iteration and nothing limits how many run at once" ||
 			diagnostic.Help !=
-				"take a permit from a counting semaphore in the loop, or use a fixed worker pool or an errgroup with SetLimit" {
+				"send on a buffered channel or call Acquire in the loop before Go, or range over min(constant, n) workers, or use an errgroup with SetLimit" {
 			t.Fatalf("errgroup-without-limit WaitGroup diagnostic = %#v", diagnostic)
 		}
 	}

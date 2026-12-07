@@ -128,18 +128,24 @@ goroutine is bounded.
 
 Contract: a `Go` call on a `sync.WaitGroup` declared in the function
 without a value, as a literal or its address, or as `new(sync.WaitGroup)`,
-inside a runtime-sized loop that encloses the declaration, is reported
-unless the innermost loop body, outside function literals, sends on a
-channel or calls a method named `Acquire`, the shapes of a counting
-semaphore. A range over an integer capped by a constant, `min(limit, n)`
-with a constant argument directly or through a local defined once from it
-and never changed, is bounded for both `Go` methods: it is the shape of a
-fixed worker pool.
+inside a runtime-sized loop that encloses the call but not the
+declaration, is reported unless the body of the innermost runtime-sized
+loop, outside function literals, sends on a channel or calls a function or
+method named `Acquire`, the shapes of a counting semaphore. A range over
+an integer capped by a constant, `min(limit, n)` of integer type with a
+constant argument directly or through a local defined once from it and
+never changed, including by a range clause assignment, is bounded for both
+`Go` methods: it is the shape of a fixed worker pool. A semaphore that
+hands out permits by receiving from a pre-filled channel, `TryAcquire`,
+and a worker count capped by `runtime.GOMAXPROCS` or `runtime.NumCPU`
+are still reported.
 
 Fixture positives: `Go` over a slice on a `var` WaitGroup, over a channel
 on a literal's address, in a counting loop on `new(sync.WaitGroup)`, over
-a count capped by a parameter, over a capped count changed by `++` or
-through a pointer, and over a call of a local function named `min`.
+a count capped by a parameter, over a capped count changed by `++`,
+through a pointer or by a range clause assignment, over `min` of a
+constant string and a string, and over a call of a local function named
+`min`.
 Near misses: a range over an array literal, a channel permit taken in the
 loop, a semaphore `Acquire` in the loop, a WaitGroup received as a
 parameter, one declared per item, `Go` in a function literal, the classic
