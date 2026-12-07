@@ -56,6 +56,12 @@ error is held in a variable of type `any`.
 - The list of sentinels returned unwrapped is the rule's extended one, and
   a variable counts only through its reaching assignment, as the rule's
   limitations describe.
+- Comparisons outside function bodies, such as in package-level variable
+  initializers, are not checked.
+- The exclusion for fresh error values relies on `fresh-error-comparison`
+  being enabled. With that rule off, or with `--only` selecting this rule
+  alone, a comparison such as `err == fmt.Errorf(...)` is reported by
+  neither rule.
 
 Like go-errorlint, the rule does not report operands whose type is a type
 parameter constrained by `error`, because their static type is not
