@@ -752,15 +752,6 @@ func adaptStandardAnalyzer(
 	return adaptStandardAnalyzerWithFactExecution(analyzer, metadata, fixes, nil, nil)
 }
 
-func adaptStandardAnalyzerWithDependencyFactFilter(
-	analyzer *goanalysis.Analyzer,
-	metadata rules.Metadata,
-	fixes []analysis.AnalyzerFixMapping,
-	filter *analysis.AnalyzerDependencyFactFilter,
-) (rules.Rule, error) {
-	return adaptStandardAnalyzerWithFactExecution(analyzer, metadata, fixes, filter, nil)
-}
-
 func adaptStandardAnalyzerWithFactExecution(
 	analyzer *goanalysis.Analyzer,
 	metadata rules.Metadata,
