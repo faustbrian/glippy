@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 )
@@ -86,7 +87,7 @@ func (sshStatefulPublicKeyCallbackRule) Metadata() Metadata {
 		"An SSH server calls ServerConfig.PublicKeyCallback for every key a client offers, including keys the client only queries and never proves it holds, so the last key the callback saw need not be the key that authenticated. Code that records the key in a captured variable, a field, a map, or a package variable and later trusts it as the authenticated identity can be bypassed, which is CVE-2024-45337. Return what the connection needs in the Permissions value instead and read it from ssh.ServerConn.Permissions after the handshake, or act on the key in VerifiedPublicKeyCallback, which runs only after the client proves it holds the key. This rule reports a function literal assigned to PublicKeyCallback that assigns to, increments, or sends on a variable declared outside the literal, or to a field, element, or map entry reached through one, as gosec does with G408.",
 		[]NodeKind{NodeCompositeLit, NodeAssignStmt},
 		[]string{
-			"Only a function literal written directly as the PublicKeyCallback of a golang.org/x/crypto/ssh.ServerConfig literal or field assignment is checked; a named function, a method value, or a callback built elsewhere is not. gosec G408 matches any type named ServerConfig.",
+			"Only a function literal written directly as the PublicKeyCallback of a golang.org/x/crypto/ssh.ServerConfig or ServerAuthCallbacks literal or field assignment, including the field promoted through an embedding struct, is checked; a named function, a method value, or a callback built elsewhere is not. gosec G408 matches any type named ServerConfig.",
 			"State changed through a call, such as a method that stores the key, is not reported.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
@@ -165,10 +166,7 @@ func sshServerConfigCallbacks(info *types.Info, node ast.Node) []ast.Expr {
 			if !ok || selector.Sel.Name != "PublicKeyCallback" {
 				continue
 			}
-			selection := info.Selections[selector]
-			if selection != nil &&
-				selection.Kind() == types.FieldVal &&
-				isSSHServerConfigType(selection.Recv()) {
+			if isSSHPublicKeyCallbackField(info, selector) {
 				values = append(values, node.Rhs[index])
 			}
 		}
@@ -177,17 +175,37 @@ func sshServerConfigCallbacks(info *types.Info, node ast.Node) []ast.Expr {
 }
 
 func isSSHServerConfigType(type_ types.Type) bool {
-	if type_ == nil {
+	return isNamedReceiver(type_, sshPackagePath, "ServerConfig") ||
+		isNamedReceiver(type_, sshPackagePath, "ServerAuthCallbacks")
+}
+
+// isSSHPublicKeyCallbackField reports whether selector selects the
+// PublicKeyCallback field of ssh.ServerConfig or ssh.ServerAuthCallbacks,
+// directly or promoted through an embedded struct.
+func isSSHPublicKeyCallbackField(info *types.Info, selector *ast.SelectorExpr) bool {
+	selection := info.Selections[selector]
+	if selection == nil ||
+		selection.Kind() != types.FieldVal ||
+		selector.Sel.Name != "PublicKeyCallback" {
 		return false
 	}
-	if pointer, ok := types.Unalias(type_).(*types.Pointer); ok {
-		type_ = pointer.Elem()
+	field := selection.Obj()
+	if field.Pkg() == nil || field.Pkg().Path() != sshPackagePath {
+		return false
 	}
-	named, _ := types.Unalias(type_).(*types.Named)
-	return named != nil &&
-		named.Obj().Pkg() != nil &&
-		named.Obj().Pkg().Path() == sshPackagePath &&
-		named.Obj().Name() == "ServerConfig"
+	for _, owner := range []string{"ServerConfig", "ServerAuthCallbacks"} {
+		// Older versions of the package have no ServerAuthCallbacks.
+		if declared, _ := field.Pkg().Scope().Lookup(owner).(*types.TypeName);
+			declared != nil {
+			structure, _ := declared.Type().Underlying().(*types.Struct)
+			for index := range structure.NumFields() {
+				if structure.Field(index) == field {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // firstOuterWrite returns the first statement in literal's body, outside
@@ -196,7 +214,7 @@ func isSSHServerConfigType(type_ types.Type) bool {
 // variable, or a send on one.
 func firstOuterWrite(info *types.Info, literal *ast.FuncLit) ast.Node {
 	outer := func(expression ast.Expr) bool {
-		root := sharedWriteRoot(expression)
+		root := sharedWriteRoot(info, expression)
 		if root == nil {
 			return false
 		}
@@ -224,6 +242,13 @@ func firstOuterWrite(info *types.Info, literal *ast.FuncLit) ast.Node {
 						return false
 					}
 				}
+			case *ast.RangeStmt:
+				if node.Tok == token.ASSIGN &&
+					(node.Key != nil && outer(node.Key) ||
+						node.Value != nil && outer(node.Value)) {
+					found = node
+					return false
+				}
 			case *ast.IncDecStmt:
 				if outer(node.X) {
 					found = node
@@ -242,8 +267,10 @@ func firstOuterWrite(info *types.Info, literal *ast.FuncLit) ast.Node {
 }
 
 // sharedWriteRoot returns the variable identifier a write target is rooted at,
-// following fields, elements, map entries, and dereferences, or nil.
-func sharedWriteRoot(expression ast.Expr) *ast.Ident {
+// following fields, elements, map entries, and dereferences, or nil. A
+// qualified identifier such as auth.LastKey is rooted at the package
+// variable itself.
+func sharedWriteRoot(info *types.Info, expression ast.Expr) *ast.Ident {
 	for {
 		switch current := ast.Unparen(expression).(type) {
 		case *ast.Ident:
@@ -252,6 +279,12 @@ func sharedWriteRoot(expression ast.Expr) *ast.Ident {
 			}
 			return current
 		case *ast.SelectorExpr:
+			if qualifier, ok := ast.Unparen(current.X).(*ast.Ident); ok {
+				if _, isPackage := info.Uses[qualifier].(*types.PkgName);
+					isPackage {
+					return current.Sel
+				}
+			}
 			expression = current.X
 		case *ast.IndexExpr:
 			expression = current.X
@@ -275,11 +308,11 @@ func (tlsVerifyPeerResumptionRule) Metadata() Metadata {
 	return securityMetadata(
 		"tls-verify-peer-resumption",
 		"detects tls.Config literals whose VerifyPeerCertificate check resumed sessions skip",
-		"crypto/tls does not call VerifyPeerCertificate on resumed connections, including connections resumed across Configs returned by Clone, so a peer whose certificate the callback rejects can reconnect with a session ticket from an earlier connection and skip the check. VerifyConnection runs on every connection, resumed or not. This rule reports a tls.Config literal that sets a non-nil VerifyPeerCertificate without also setting a non-nil VerifyConnection or SessionTicketsDisabled to true, as gosec does with G123.",
+		"crypto/tls does not call VerifyPeerCertificate on resumed connections, including connections resumed across Configs returned by Clone, so a peer whose certificate the callback rejects can reconnect with a session ticket from an earlier connection and skip the check. VerifyConnection runs on every connection, resumed or not. This rule reports a tls.Config literal that sets a non-nil VerifyPeerCertificate and either a non-nil ClientSessionCache or a ClientAuth that requests client certificates, without also setting a non-nil VerifyConnection or SessionTicketsDisabled to true, as gosec does with G123.",
 		[]NodeKind{NodeCompositeLit},
 		[]string{
 			"Only a tls.Config composite literal is checked; fields assigned after the literal are not, so setting VerifyConnection or SessionTicketsDisabled later does not suppress the finding. gosec G123 follows field stores and GetConfigForClient through SSA.",
-			"A client literal without a ClientSessionCache does not resume sessions, but the same literal may configure a server, which issues session tickets by default, so it is still reported.",
+			"Only a literal that can resume a session in which the callback matters is reported: one with a non-nil ClientSessionCache, which a client needs to resume, or a ClientAuth other than the constant NoClientCert, without which a server never calls VerifyPeerCertificate. A non-constant value counts. gosec G123 does not make this distinction.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -306,6 +339,9 @@ func (tlsVerifyPeerResumptionRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 		return nil, nil
 	}
 	var verifyPeer ast.Node
+	// A client resumes only with a ClientSessionCache, and a server calls
+	// VerifyPeerCertificate only when it requests client certificates.
+	resumes := false
 	for _, element := range literal.Elts {
 		// tls.Config has unexported fields, so its literals are always keyed
 		// by field name.
@@ -323,9 +359,14 @@ func (tlsVerifyPeerResumptionRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 			if isConstantTrue(info, pair.Value) {
 				return nil, nil
 			}
+		case "ClientSessionCache":
+			resumes = resumes || !isNilIdentifier(info, pair.Value)
+		case "ClientAuth":
+			mode := info.Types[pair.Value].Value
+			resumes = resumes || mode == nil || constant.Sign(mode) != 0
 		}
 	}
-	if verifyPeer == nil {
+	if verifyPeer == nil || !resumes {
 		return nil, nil
 	}
 	range_, err := ctx.Range(verifyPeer)

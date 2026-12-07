@@ -52,7 +52,7 @@ body, outside nested function literals, assigns to, increments, or sends on
 a variable declared outside the literal, or on a field, element, map entry,
 or dereference rooted at one. It reports the first such statement.
 
-Differences from gosec:
+Differences from gosec, and what the rule shares with it:
 
 - gosec matches any type named `ServerConfig`, as its samples declare a
   local one; this rule matches only `golang.org/x/crypto/ssh.ServerConfig`.
@@ -60,6 +60,11 @@ Differences from gosec:
   gosec's samples, which expect no finding for a named function.
 - State changed through a call, such as a method that stores the key, is not
   reported.
+- Like gosec, it reports writes to another package's variable, such as
+  `auth.LastKey = key`, and `for _, outer = range ...` loops that assign
+  outer variables. It also covers the field promoted through a struct that
+  embeds `ServerConfig`, and `ServerAuthCallbacks.PublicKeyCallback` in
+  newer versions of the package.
 
 Every gosec sample is reproduced with the real package type: the five
 positives (package variable, field of a captured pointer, map entry, slice
@@ -75,20 +80,28 @@ parameter, a nil callback, a look-alike struct type, and test files.
 resumed connections", including connections resumed across Configs from
 `Clone`, so a peer the callback would reject can reconnect with a session
 ticket from an earlier connection. `VerifyConnection` runs on every
-connection. The rule reports a `tls.Config` literal that sets a non-nil
-`VerifyPeerCertificate` without also setting a non-nil `VerifyConnection` or
-`SessionTicketsDisabled: true`.
+connection. The callback matters on a resumed connection only when one can
+resume: a client resumes only with a `ClientSessionCache`, and a server
+calls `VerifyPeerCertificate` only when `ClientAuth` requests client
+certificates. The rule therefore reports a `tls.Config` literal that sets a
+non-nil `VerifyPeerCertificate` and either a non-nil `ClientSessionCache`
+or a `ClientAuth` other than the constant `NoClientCert`, a non-constant
+value counting, without also setting a non-nil `VerifyConnection` or
+`SessionTicketsDisabled: true`. A pinning client such as
+`{InsecureSkipVerify: true, VerifyPeerCertificate: pinLeaf}` never
+resumes and is not reported; gosec reports it.
 
 gosec G123 tracks field stores through SSA and also follows
 `GetConfigForClient`. The rule checks only the composite literal, so a field
 assigned after the literal neither causes nor suppresses a finding; this is
-documented. A client literal without a `ClientSessionCache` does not resume,
-but the same literal may serve as a server configuration, which issues
-tickets by default, so it is reported, as gosec does. Near misses with
-fixtures: `SessionTicketsDisabled: true`, a non-nil `VerifyConnection`, a
-nil `VerifyPeerCertificate`, another field, another type, and test files. A
-non-constant `SessionTicketsDisabled` and a nil `VerifyConnection` are
-positives, as is an element of a `[]*tls.Config` literal.
+documented. Near misses with fixtures: a literal with neither a session
+cache nor client authentication, `ClientAuth: tls.NoClientCert` with a nil
+cache, `SessionTicketsDisabled: true`, a non-nil `VerifyConnection`, a nil
+`VerifyPeerCertificate`, another field, another type, and test files. A
+constant and a non-constant `ClientAuth`, a constant and a non-constant
+`ClientSessionCache`, a non-constant `SessionTicketsDisabled`, a nil
+`VerifyConnection`, and an element of a `[]*tls.Config` literal are
+positives.
 
 ## Frequency And Classification
 

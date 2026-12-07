@@ -39,6 +39,14 @@ type ServerConfig struct {
 	hostKeys []PublicKey
 }
 
+type ServerAuthCallbacks struct {
+	PublicKeyCallback func(ConnMetadata, PublicKey) (*Permissions, error)
+}
+
+type ClientHooks struct {
+	PublicKeyCallback func(ConnMetadata, PublicKey) (*Permissions, error)
+}
+
 func InsecureIgnoreHostKey() HostKeyCallback { return nil }
 
 func FixedHostKey(key PublicKey) HostKeyCallback { return nil }
@@ -105,7 +113,11 @@ func TestSSHStatefulPublicKeyCallbackReportsOuterWrites(t *testing.T) {
 
 	input := `package sample
 
-import "golang.org/x/crypto/ssh"
+import (
+	"example.com/security/auth"
+
+	"golang.org/x/crypto/ssh"
+)
 
 var lastKey ssh.PublicKey
 
@@ -113,6 +125,8 @@ type server struct {
 	current ssh.PublicKey
 	session struct{ key ssh.PublicKey }
 }
+
+type embedded struct{ ssh.ServerConfig }
 
 func setup(srv *server, seen chan ssh.PublicKey) {
 	keys := make(map[string]ssh.PublicKey)
@@ -149,10 +163,37 @@ func setup(srv *server, seen chan ssh.PublicKey) {
 		seen <- key
 		return nil, nil
 	}
+	config.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		auth.LastKey = key
+		return nil, nil
+	}
+	config.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		for _, lastKey = range keys {
+		}
+		return nil, nil
+	}
+	var wrapper embedded
+	wrapper.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		count--
+		return nil, nil
+	}
+	callbacks := ssh.ServerAuthCallbacks{}
+	callbacks.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		lastKey = key
+		return nil, nil
+	}
+	_ = ssh.ServerAuthCallbacks{
+		PublicKeyCallback: func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			list[0] = key
+			return nil, nil
+		},
+	}
 	_ = count
 }
 `
-	result := runSecurityRule(t, "ssh-stateful-public-key-callback", sshFixture(input))
+	files := sshFixture(input)
+	files["auth/auth.go"] = "package auth\n\nimport \"golang.org/x/crypto/ssh\"\n\nvar LastKey ssh.PublicKey\n"
+	result := runSecurityRule(t, "ssh-stateful-public-key-callback", files)
 	assertRuleRanges(
 		t,
 		input,
@@ -166,6 +207,11 @@ func setup(srv *server, seen chan ssh.PublicKey) {
 			"(*srv).current = key",
 			"count++",
 			"seen <- key",
+			"auth.LastKey = key",
+			"for _, lastKey = range keys {\n\t\t}",
+			"count--",
+			"lastKey = key",
+			"list[0] = key",
 		},
 	)
 }
@@ -175,7 +221,11 @@ func TestSSHStatefulPublicKeyCallbackIgnoresLocalState(t *testing.T) {
 
 	input := `package sample
 
-import "golang.org/x/crypto/ssh"
+import (
+	"example.com/security/auth"
+
+	"golang.org/x/crypto/ssh"
+)
 
 type otherConfig struct {
 	PublicKeyCallback func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error)
@@ -213,6 +263,15 @@ func setup(authorized map[string]bool, callback func(ssh.ConnMetadata, ssh.Publi
 		lastKey = key
 		return nil, nil
 	}}
+	hooks := ssh.ClientHooks{}
+	hooks.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		lastKey = key
+		return nil, nil
+	}
+	auth.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		lastKey = key
+		return nil, nil
+	}
 	other := otherConfig{}
 	other.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 		lastKey = key
@@ -228,6 +287,7 @@ func setup(authorized map[string]bool, callback func(ssh.ConnMetadata, ssh.Publi
 }
 `
 	files := sshFixture(input)
+	files["auth/auth.go"] = "package auth\n\nimport \"golang.org/x/crypto/ssh\"\n\nvar PublicKeyCallback func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error)\n"
 	files["sample_test.go"] = "package sample\n\nimport \"golang.org/x/crypto/ssh\"\n\nvar testKey ssh.PublicKey\n\nvar testConfig = &ssh.ServerConfig{PublicKeyCallback: func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {\n\ttestKey = key\n\treturn nil, nil\n}}\n"
 	result := runSecurityRule(t, "ssh-stateful-public-key-callback", files)
 	for _, file := range result.Files {
@@ -249,13 +309,16 @@ import (
 
 func check(raw [][]byte, chains [][]*x509.Certificate) error { return nil }
 
-func configs(disabled bool) {
-	_ = &tls.Config{VerifyPeerCertificate: check}
-	_ = tls.Config{VerifyPeerCertificate: check, SessionTicketsDisabled: disabled, VerifyConnection: nil}
-	_ = []*tls.Config{{VerifyPeerCertificate: check}}
-	_ = &tls.Config{VerifyPeerCertificate: check, SessionTicketsDisabled: true}
-	_ = &tls.Config{VerifyPeerCertificate: check, VerifyConnection: func(tls.ConnectionState) error { return nil }}
-	_ = &tls.Config{VerifyPeerCertificate: nil}
+func configs(disabled bool, cache tls.ClientSessionCache, auth tls.ClientAuthType) {
+	_ = &tls.Config{VerifyPeerCertificate: check, ClientSessionCache: tls.NewLRUClientSessionCache(0)}
+	_ = tls.Config{VerifyPeerCertificate: check, ClientAuth: tls.RequireAndVerifyClientCert, SessionTicketsDisabled: disabled, VerifyConnection: nil}
+	_ = []*tls.Config{{ClientAuth: auth, VerifyPeerCertificate: check}}
+	_ = &tls.Config{VerifyPeerCertificate: check, ClientSessionCache: cache}
+	_ = &tls.Config{InsecureSkipVerify: true, VerifyPeerCertificate: check}
+	_ = &tls.Config{VerifyPeerCertificate: check, ClientAuth: tls.NoClientCert, ClientSessionCache: nil}
+	_ = &tls.Config{VerifyPeerCertificate: check, ClientSessionCache: cache, SessionTicketsDisabled: true}
+	_ = &tls.Config{VerifyPeerCertificate: check, ClientSessionCache: cache, VerifyConnection: func(tls.ConnectionState) error { return nil }}
+	_ = &tls.Config{VerifyPeerCertificate: nil, ClientSessionCache: cache}
 	_ = &tls.Config{ServerName: "example.com"}
 	_ = &x509.VerifyOptions{}
 }
@@ -269,6 +332,7 @@ func configs(disabled bool) {
 		"tls-verify-peer-resumption",
 		"tls-verify-peer-resumption",
 		[]string{
+			"VerifyPeerCertificate: check",
 			"VerifyPeerCertificate: check",
 			"VerifyPeerCertificate: check",
 			"VerifyPeerCertificate: check",
