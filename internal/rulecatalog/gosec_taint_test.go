@@ -32,6 +32,8 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	_ = syscall.Exec("/bin/sh", []string{"sh", "-c", script}, nil)
 	_, _ = syscall.ForkExec(r.URL.Path, nil, nil)
 	_, _, _ = syscall.StartProcess("/bin/true", nil, nil)
+	_ = syscall.Exec(execArguments(r))
+	_, _ = os.StartProcess(processArguments(r))
 	if tool := r.FormValue("tool"); allowed[tool] {
 		_ = exec.Command(tool)
 	}
@@ -50,6 +52,10 @@ func handler(w http.ResponseWriter, r *http.Request) {
 func noRequest(name string) {
 	_ = exec.Command(name)
 }
+
+func execArguments(r *http.Request) (string, []string, []string) { return "", nil, nil }
+
+func processArguments(r *http.Request) (string, []string, *os.ProcAttr) { return "", nil, nil }
 
 func routes(mux *http.ServeMux) {
 	mux.HandleFunc("/run", func(w http.ResponseWriter, request *http.Request) {
@@ -83,6 +89,7 @@ func TestRequestForgeryReportsRequestURLs(t *testing.T) {
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -108,6 +115,8 @@ func handler(w http.ResponseWriter, r *http.Request, client *http.Client) {
 	_ = len(target)
 	client.CloseIdleConnections()
 	_, _ = net.Dial("tcp", "localhost:80")
+	_, _ = net.Dial(endpoint(r))
+	_, _ = http.NewRequest(requestParts(r))
 	_, _ = http.Get(target)
 	_, _ = http.Head("https://" + r.Host)
 	_, _ = http.Post(r.FormValue("callback"), "text/plain", strings.NewReader(""))
@@ -121,6 +130,10 @@ func handler(w http.ResponseWriter, r *http.Request, client *http.Client) {
 	_ = r.URL.Query().Get("url")
 	_, _ = client.Do(nil)
 }
+
+func endpoint(r *http.Request) (string, string) { return "tcp", "" }
+
+func requestParts(r *http.Request) (string, string, io.Reader) { return "", "", nil }
 
 func noRequest(target string) {
 	_, _ = http.Get(target)

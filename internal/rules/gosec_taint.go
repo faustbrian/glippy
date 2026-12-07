@@ -131,6 +131,11 @@ func commandArguments(info *types.Info, _ *ast.BlockStmt, call *ast.CallExpr) []
 	}
 	var arguments []ast.Expr
 	for _, index := range commandSinks[function.Pkg().Path()][function.Name()] {
+		// A call spread from a multi-result call, f(g()), has fewer
+		// arguments than parameters.
+		if index >= len(call.Args) {
+			continue
+		}
 		// The tracker does not follow values into a slice literal, so its
 		// elements are checked one by one.
 		if list, ok := ast.Unparen(call.Args[index]).(*ast.CompositeLit); ok {
@@ -223,7 +228,7 @@ func requestURLArguments(info *types.Info, body *ast.BlockStmt, call *ast.CallEx
 		return nil
 	}
 	index, found := requestSinks[function.Pkg().Path()][function.Name()]
-	if !found {
+	if !found || index >= len(call.Args) {
 		return nil
 	}
 	return []ast.Expr{call.Args[index]}
