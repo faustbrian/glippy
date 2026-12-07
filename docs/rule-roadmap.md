@@ -786,6 +786,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6739 | gosec G402 `PreferServerCipherSuites` | none | rejected, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
 | DEVELOP-6739 | gosec G504 `net/http/cgi` import | none | rejected, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
 | DEVELOP-6740 | `callee-drops-context` | restriction | admitted, see [record](research/callee-drops-context-rule-admission-2026-12-07.md) |
+| DEVELOP-6748 | `block-padding` | restriction | admitted, see [record](research/block-padding-rule-admission-2026-12-07.md) |
 | DEVELOP-6748 | `comment-sentence-end` | pedantic | admitted, see [record](research/comment-sentence-end-rule-admission-2026-12-07.md) |
 | DEVELOP-6748 | `misspelled-word` | pedantic | admitted, see [record](research/misspelled-word-rule-admission-2026-12-07.md) |
 | DEVELOP-6748 | `preallocatable-slice` | performance | admitted, see [record](research/preallocatable-slice-rule-admission-2026-12-07.md) |
