@@ -302,7 +302,7 @@ func invalid(t *testing.F) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -416,12 +416,7 @@ func BenchmarkGoroutineTestTerminationPackageAnalysis(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		result, runErr := analysis.RunPackages(
-			context.Background(),
-			registry,
-			options,
-			load,
-		)
+		result, runErr := runFixturePackages(context.Background(), registry, options, load)
 		if runErr != nil ||
 			len(result.Files) != 1 ||
 			len(result.Files[0].Diagnostics) != 11 {
@@ -524,7 +519,7 @@ func TestGoroutineTestTerminationAndVetReportEachMistakeOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

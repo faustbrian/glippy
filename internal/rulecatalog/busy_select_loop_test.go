@@ -256,7 +256,7 @@ func runBusySelectLoop(
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.Run(
+	result, err := runFixtureFile(
 		context.Background(),
 		file,
 		registry,

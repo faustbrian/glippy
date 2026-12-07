@@ -122,7 +122,7 @@ func goodConditionalReassignment(values []item, reset bool) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -193,7 +193,7 @@ func bad(values []item) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -252,7 +252,7 @@ func observed(values []item) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -1658,7 +1658,7 @@ func runSuspiciousRange(t *testing.T, root string) analysis.PackageResult {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

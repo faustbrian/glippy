@@ -105,8 +105,9 @@ func transform(value string) (string, error) { return value, nil }
 func run(items []string, counters []counter, handle func(string)) {
 	outer := "x"
 	for _, item := range items {
-		handle(item)
+		pointer := &item
 		item := item
+		*pointer = "changed"
 		_ = item
 	}
 	for _, item := range items {
@@ -252,7 +253,7 @@ func invalid(items []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

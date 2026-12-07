@@ -248,7 +248,7 @@ func runIdentifierNaming(
 			"identifier-naming": rules.NewOptionSet(options),
 		}
 	}
-	result, err := analysis.Run(context.Background(), file, registry, runOptions)
+	result, err := runFixtureFile(context.Background(), file, registry, runOptions)
 	if err != nil {
 		t.Fatal(err)
 	}

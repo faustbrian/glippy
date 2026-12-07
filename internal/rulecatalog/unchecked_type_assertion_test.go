@@ -127,7 +127,7 @@ func runStrictTypeAssertion(t *testing.T, input string, strict bool) analysis.Pa
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

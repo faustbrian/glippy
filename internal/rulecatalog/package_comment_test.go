@@ -116,7 +116,7 @@ func runPackageComment(t *testing.T, files map[string]string) analysis.PackageRe
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

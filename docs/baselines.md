@@ -34,6 +34,10 @@ such as `const Limit`, together with its doc comment; a position in a grouped
 declaration but in none of its specifications, such as the `import` keyword,
 belongs to the group. Message wording is never part of the fingerprint, so
 improving a message or a position it mentions in another file keeps entries.
+When a rule that reported a position starts underlining the code at fault
+from that same position, an entry generated before the change still matches:
+a diagnostic that no entry matches by its span is matched by the fingerprint
+it had as a position.
 
 Findings of one rule in different declarations of a file are therefore
 separate entries, and moving code, adding a specification to a group, or

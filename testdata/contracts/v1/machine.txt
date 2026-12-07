@@ -66,7 +66,7 @@ stdout:
       "source_digest": "c5f32c988bf976c5bccecae0c9e70cd1373d64c69c99c1f8e46473a242c1eebf",
       "range": {
         "start": 52,
-        "end": 52
+        "end": 65
       },
       "related": [],
       "notes": [],
@@ -87,7 +87,7 @@ stdout:
       "source_digest": "35b664d2ebe26e68cc1b12538e371b588d274b45dc16f3bd41df95719f3472f4",
       "range": {
         "start": 47,
-        "end": 47
+        "end": 60
       },
       "related": [],
       "notes": [],
@@ -150,7 +150,7 @@ stdout:
       "source_digest": "c5f32c988bf976c5bccecae0c9e70cd1373d64c69c99c1f8e46473a242c1eebf",
       "range": {
         "start": 52,
-        "end": 52
+        "end": 65
       },
       "related": [],
       "notes": [],
@@ -171,7 +171,7 @@ stdout:
       "source_digest": "35b664d2ebe26e68cc1b12538e371b588d274b45dc16f3bd41df95719f3472f4",
       "range": {
         "start": 47,
-        "end": 47
+        "end": 60
       },
       "related": [],
       "notes": [],

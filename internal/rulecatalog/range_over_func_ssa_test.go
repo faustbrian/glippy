@@ -330,7 +330,7 @@ func TestSSARulesRunOnceInsideRangeOverFuncBodies(t *testing.T) {
 	if len(overrides) < 16 {
 		t.Fatalf("SSA rules = %d", len(overrides))
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

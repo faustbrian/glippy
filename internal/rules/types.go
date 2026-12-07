@@ -214,6 +214,10 @@ type Metadata struct {
 	Deprecation *Deprecation
 	KnownLimitations []string
 	Examples []Example
+	// PointPositions, when set, says why the rule reports findings at a
+	// position with no span, such as the end of a file, instead of
+	// underlining the code at fault. Rules without it must report spans.
+	PointPositions string
 }
 
 // Rule is the common metadata boundary implemented by every native rule.
@@ -1941,6 +1945,10 @@ type Finding struct {
 	Help string
 	Fixes []Fix
 	WithheldFixes []WithheldFix
+	// WidenedFromPoint reports that the source located the finding at its
+	// start alone and Range was widened from there to underline the code at
+	// fault. A baseline entry generated while it was a point still owns it.
+	WidenedFromPoint bool
 }
 
 // Diagnostic is one source-versioned, reporter-ready lint diagnostic.
@@ -1958,6 +1966,10 @@ type Diagnostic struct {
 	Help string
 	Fixes []Fix
 	WithheldFixes []WithheldFix
+	// WidenedFromPoint reports that the source located the finding at its
+	// start alone and Range was widened from there to underline the code at
+	// fault. A baseline entry generated while it was a point still owns it.
+	WidenedFromPoint bool
 }
 
 // Selection is one enabled rule with its resolved severity and cost.

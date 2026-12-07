@@ -202,7 +202,7 @@ func maybeClosedResponse(close bool) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -301,7 +301,7 @@ func Close(closer io.Closer) { _ = closer.Close() }
 	}
 	b.ResetTimer()
 	for b.Loop() {
-		result, err := analysis.RunPackages(context.Background(), registry, options, load)
+		result, err := runFixturePackages(context.Background(), registry, options, load)
 		if err != nil {
 			b.Fatal(err)
 		}

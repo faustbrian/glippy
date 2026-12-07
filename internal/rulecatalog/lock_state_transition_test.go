@@ -358,7 +358,7 @@ blocking = true
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -472,7 +472,7 @@ func runLockStateRules(t *testing.T, input string, ruleIDs ...string) analysis.P
 	for _, ruleID := range ruleIDs {
 		overrides[ruleID] = rules.SeverityWarn
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

@@ -878,7 +878,7 @@ func TestSemanticCorrectnessPackHonorsSharedPolicies(t *testing.T) {
 	for _, ruleID := range semanticCorrectnessRuleIDs() {
 		overrides[ruleID] = rules.SeverityWarn
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -1018,7 +1018,7 @@ func runSemanticCorrectnessRules(
 	for _, ruleID := range ruleIDs {
 		overrides[ruleID] = rules.SeverityWarn
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

@@ -642,7 +642,7 @@ func runTestFileRule(t *testing.T, ruleID string, input string) analysis.Package
 		Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
 		SourceGoVersion: "go1.25",
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		runOptions,

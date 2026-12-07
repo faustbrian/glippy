@@ -37,7 +37,7 @@ func use() {}
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.Run(
+	result, err := runFixtureFile(
 		context.Background(),
 		file,
 		registry,
@@ -144,13 +144,12 @@ var converted Count = Count(1)
 var named Count = 1
 var widened int64 = 1
 var boxed any = 1
-var absent []int = nil
 
 func run() {
 	var local int = source()
 	var inferred int = 1
 	var commented int /* keep */ = 1
-	_, _, _, _, _, _, _, _, _, _, _, _ = packageValue, fromUntypedConstant, fromTypedConstant, fromNamedConstant, converted, named, widened, boxed, absent, local, inferred, commented
+	_, _, _, _, _, _, _, _, _, _, _ = packageValue, fromUntypedConstant, fromTypedConstant, fromNamedConstant, converted, named, widened, boxed, local, inferred, commented
 }
 `
 	result := runOnePedanticRule(t, "redundant-type-declaration", input)
@@ -207,7 +206,19 @@ func TestAdditionalPedanticMetadata(t *testing.T) {
 		requirement rules.Requirement
 		interests []rules.NodeKind
 	}{
-		"empty-branch": {rules.RequireSyntax, []rules.NodeKind{rules.NodeIfStmt}},
+		"empty-branch": {
+			rules.RequireSyntax,
+			[]rules.NodeKind{
+				rules.NodeIfStmt,
+				rules.NodeForStmt,
+				rules.NodeRangeStmt,
+				rules.NodeSwitchStmt,
+				rules.NodeTypeSwitchStmt,
+				rules.NodeBlockStmt,
+				rules.NodeCaseClause,
+				rules.NodeCommClause,
+			},
+		},
 		"manual-min-max": {rules.RequireTypes, []rules.NodeKind{rules.NodeIfStmt}},
 		"redundant-type-declaration": {
 			rules.RequireTypes,
@@ -239,6 +250,11 @@ func TestAdditionalPedanticMetadata(t *testing.T) {
 				Description: "remove the explicit type already inferred from the initializer",
 				Safety: rules.FixSafe,
 			},
+			{
+				Name: "remove-zero-value-initializer",
+				Description: "remove an initializer that only sets the zero value",
+				Safety: rules.FixSafe,
+			},
 		},
 	) {
 		t.Fatalf("redundant-type-declaration fixes = %#v", redundant.Fixes)
@@ -266,7 +282,7 @@ func BenchmarkEmptyBranchSyntaxAnalysis(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		result, runErr := analysis.Run(
+		result, runErr := runFixtureFile(
 			context.Background(),
 			file,
 			registry,

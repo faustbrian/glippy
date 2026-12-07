@@ -204,7 +204,7 @@ func TestMalformedGeneratedHeaderReportsNonstandardNotice(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, err := analysis.Run(
+		result, err := runFixtureFile(
 			context.Background(),
 			file,
 			registry,

@@ -153,7 +153,7 @@ func stopOrCancel(parent context.Context, stop bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -222,7 +222,7 @@ func inspect(pointer *int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -290,7 +290,7 @@ func value() int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -377,7 +377,7 @@ func inspect(pointer *int) {
 	}
 	b.ResetTimer()
 	for b.Loop() {
-		result, err := analysis.RunPackages(context.Background(), registry, options, load)
+		result, err := runFixturePackages(context.Background(), registry, options, load)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -441,7 +441,7 @@ func invalid(value int) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -678,7 +678,7 @@ func benchmarkPackageRuns(
 	b.Helper()
 	b.ResetTimer()
 	for range b.N {
-		result, err := analysis.RunPackages(context.Background(), registry, options, load)
+		result, err := runFixturePackages(context.Background(), registry, options, load)
 		if err != nil {
 			b.Fatal(err)
 		}

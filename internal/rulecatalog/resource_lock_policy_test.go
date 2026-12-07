@@ -64,7 +64,7 @@ func invalid(mu *sync.Mutex) { file, _ := os.Open("input"); _ = file.Name(); mu.
 		"lock-held-across-blocking-call": rules.SeverityWarn,
 		"resource-not-closed": rules.SeverityWarn,
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

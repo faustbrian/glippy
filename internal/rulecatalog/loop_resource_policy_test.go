@@ -69,7 +69,7 @@ func invalid(values []item) { fail(); for _, value := range values { value.ready
 		"discarded-error": rules.SeverityWarn,
 		"suspicious-range": rules.SeverityWarn,
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

@@ -476,7 +476,7 @@ func calls(s string, b []byte, m map[string]int) {
 	for _, ruleID := range ruleIDs {
 		overrides[ruleID] = rules.SeverityError
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -545,7 +545,7 @@ func TestDuplicateCutsetCharacterBesideOtherCutsetRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
