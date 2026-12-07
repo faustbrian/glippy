@@ -231,6 +231,50 @@ func run(start, deadline clock.Time) {
 	}
 }
 
+func TestTimeConvenienceRulesFixThroughADotImport(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import . "time"
+
+func run(start, deadline Time) {
+	_ = Now().Sub(start)
+	_ = deadline.Sub(Now())
+}
+
+func shadowed(start, deadline Time, Since, Until int) {
+	_ = Now().Sub(start)
+	_ = deadline.Sub(Now())
+}
+
+func commented(start, deadline Time) {
+	_ = Now(/* keep */).Sub(start)
+	_ = deadline.Sub(Now(/* keep */))
+}
+`
+	for id, replacement := range
+		map[string]string{"time-since": "Since(start)", "time-until": "Until(deadline)"} {
+		t.Run(
+			id,
+			func(t *testing.T) {
+				t.Parallel()
+				diagnostics := runOnePedanticRule(t, id, input).Files[0].Diagnostics
+				if len(diagnostics) != 3 ||
+					len(diagnostics[0].Fixes) != 1 ||
+					len(diagnostics[0].Fixes[0].Edits) != 1 ||
+					diagnostics[0].Fixes[0].Edits[0].NewText != replacement ||
+					len(diagnostics[1].Fixes) != 0 ||
+					len(diagnostics[1].WithheldFixes) != 0 ||
+					len(diagnostics[2].Fixes) != 0 ||
+					len(diagnostics[2].WithheldFixes) != 1 {
+					t.Fatalf("%s dot import diagnostics = %#v", id, diagnostics)
+				}
+			},
+		)
+	}
+}
+
 func TestPedanticSimplificationSuggestionsPreserveComments(t *testing.T) {
 	t.Parallel()
 
@@ -486,7 +530,7 @@ func run(text string) int {
 	}
 }
 
-func TestUnnecessaryFormatReportsDotImportedSprintfWithoutFix(t *testing.T) {
+func TestUnnecessaryFormatFixesADotImportedSprintf(t *testing.T) {
 	t.Parallel()
 
 	input := `package sample
@@ -499,8 +543,9 @@ func run() string {
 `
 	result := runOnePedanticRule(t, "unnecessary-format", input)
 	if len(result.Files[0].Diagnostics) != 1 ||
-		len(result.Files[0].Diagnostics[0].Fixes) != 0 ||
-		len(result.Files[0].Diagnostics[0].WithheldFixes) != 0 {
+		len(result.Files[0].Diagnostics[0].Fixes) != 1 ||
+		len(result.Files[0].Diagnostics[0].Fixes[0].Edits) != 1 ||
+		result.Files[0].Diagnostics[0].Fixes[0].Edits[0].NewText != `"ready"` {
 		t.Fatalf("unnecessary-format dot import result = %#v", result)
 	}
 }

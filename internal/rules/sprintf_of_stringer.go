@@ -40,7 +40,6 @@ func (sprintfOfStringerRule) Metadata() Metadata {
 			"An argument that also implements error is reported without a fix: fmt prints its Error method for %s, so x.String() could return different text. Staticcheck offers the String fix there.",
 			"Arguments whose static type is an interface or a pointer are reported without a fix, because the value may be nil, or its dynamic type may implement error or fmt.Formatter, and fmt then prints something else instead of calling String.",
 			"The fix is a suggestion rather than a safe fix because fmt recovers a panic inside String and prints it, while a direct call lets the panic propagate.",
-			"A call through a dot import of fmt is reported without a fix, because the fix coordinator does not remove a dot import the fix could leave unused.",
 			"The suggestion is withheld when replacing the call would remove a comment.",
 		},
 		Examples: []Example{
@@ -87,7 +86,7 @@ func (sprintfOfStringerRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		Range: callRange,
 		Help: "call the String method directly",
 	}
-	if !stringerFixPreservesOutput(argumentType) || dotImportedCall(call.Fun) {
+	if !stringerFixPreservesOutput(argumentType) {
 		return []Finding{finding}, nil
 	}
 	argumentRange, err := ctx.Range(argument)
@@ -226,11 +225,4 @@ func startsWithCompositeLiteral(expression ast.Expr) bool {
 			return false
 		}
 	}
-}
-
-// dotImportedCall reports whether the callee is named without a package
-// qualifier, which for a standard library function means a dot import.
-func dotImportedCall(function ast.Expr) bool {
-	_, isIdent := ast.Unparen(function).(*ast.Ident)
-	return isIdent
 }

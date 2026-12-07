@@ -35,6 +35,8 @@ the documented compatibility policy.
 - [blank-error-discard](#blank-error-discard)
 - [blank-import-in-library](#blank-import-in-library)
 - [block-padding](#block-padding)
+- [branches-sharing-code](#branches-sharing-code)
+- [broad-interface-parameter](#broad-interface-parameter)
 - [buffer-string-conversion](#buffer-string-conversion)
 - [bufio-reader-in-loop](#bufio-reader-in-loop)
 - [busy-select-loop](#busy-select-loop)
@@ -48,6 +50,7 @@ the documented compatibility policy.
 - [channel-used-after-close](#channel-used-after-close)
 - [check-then-insert-race](#check-then-insert-race)
 - [client-ip-header](#client-ip-header)
+- [closed-channel-spin](#closed-channel-spin)
 - [command-injection](#command-injection)
 - [comment-missing-space](#comment-missing-space)
 - [comment-sentence-end](#comment-sentence-end)
@@ -101,6 +104,7 @@ the documented compatibility policy.
 - [domain/constructor-only](#domainconstructor-only)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [dot-import](#dot-import)
+- [double-comparison](#double-comparison)
 - [double-negation](#double-negation)
 - [dropped-context-cancellation](#dropped-context-cancellation)
 - [duplicate-build-constraint](#duplicate-build-constraint)
@@ -176,6 +180,7 @@ the documented compatibility policy.
 - [identical-branches](#identical-branches)
 - [identical-operands](#identical-operands)
 - [identifier-naming](#identifier-naming)
+- [identity-operation](#identity-operation)
 - [if-as-logical-operator](#if-as-logical-operator)
 - [if-else-chain](#if-else-chain)
 - [if-return-condition](#if-return-condition)
@@ -285,6 +290,7 @@ the documented compatibility policy.
 - [nested-else-if](#nested-else-if)
 - [net-ip-bytes-equal](#net-ip-bytes-equal)
 - [network-call-in-transaction](#network-call-in-transaction)
+- [new-map-instead-of-clear](#new-map-instead-of-clear)
 - [nil-context](#nil-context)
 - [nil-error-wrap](#nil-error-wrap)
 - [nil-function-comparison](#nil-function-comparison)
@@ -315,6 +321,7 @@ the documented compatibility policy.
 - [parallel-test-mutates-process-state](#parallel-test-mutates-process-state)
 - [parse-without-location](#parse-without-location)
 - [partial-read](#partial-read)
+- [partially-tagged-struct](#partially-tagged-struct)
 - [partially-typed-const-group](#partially-typed-const-group)
 - [path-traversal](#path-traversal)
 - [path-traversal-flow](#path-traversal-flow)
@@ -327,6 +334,7 @@ the documented compatibility policy.
 - [pgx-listen-on-pool](#pgx-listen-on-pool)
 - [pgx-rows-not-closed](#pgx-rows-not-closed)
 - [pointer-receiver-on-reference-type](#pointer-receiver-on-reference-type)
+- [pointer-to-reference-field-or-result](#pointer-to-reference-field-or-result)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
 - [pooled-value-escape](#pooled-value-escape)
@@ -384,6 +392,7 @@ the documented compatibility policy.
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
 - [shared-append-base](#shared-append-base)
+- [shared-unsafe-value-in-goroutines](#shared-unsafe-value-in-goroutines)
 - [short-result-last-index](#short-result-last-index)
 - [shutdown-with-done-context](#shutdown-with-done-context)
 - [single-argument-path-join](#single-argument-path-join)
@@ -473,6 +482,7 @@ the documented compatibility policy.
 - [unexported-return](#unexported-return)
 - [unix-time-unit-mismatch](#unix-time-unit-mismatch)
 - [unlock-without-lock](#unlock-without-lock)
+- [unnamed-same-type-results](#unnamed-same-type-results)
 - [unnecessary-conversion](#unnecessary-conversion)
 - [unnecessary-format](#unnecessary-format)
 - [unnecessary-sprintf](#unnecessary-sprintf)
@@ -487,6 +497,7 @@ the documented compatibility policy.
 - [unsafe-template-conversion](#unsafe-template-conversion)
 - [unscoped-delete-update](#unscoped-delete-update)
 - [unsupported-marshal](#unsupported-marshal)
+- [unsynchronized-goroutine-read](#unsynchronized-goroutine-read)
 - [untagged-marshaled-field](#untagged-marshaled-field)
 - [unused-identifier](#unused-identifier)
 - [unused-interface-or-generic](#unused-interface-or-generic)
@@ -495,6 +506,7 @@ the documented compatibility policy.
 - [unwrapped-error-cause](#unwrapped-error-cause)
 - [unwrapped-error-format](#unwrapped-error-format)
 - [unwrapped-external-error](#unwrapped-external-error)
+- [value-signal-channel](#value-signal-channel)
 - [variadic-any-slice-not-spread](#variadic-any-slice-not-spread)
 - [verbose-assignment](#verbose-assignment)
 - [waitgroup-misuse](#waitgroup-misuse)
@@ -889,8 +901,8 @@ None.
 - Tracing visits at most 256 values per returned error and stops silently beyond that.
 - Exported functions containing a defer statement, and errors read back through pointers, closures,
   or address-taken locals, are not traced.
-- With cgo enabled, code in files that import C is analyzed, but findings in those files are not
-  reported.
+- With cgo enabled, findings in files that import C are reported where the line directives cgo
+  writes place them; findings in cgo's own generated code are not.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
@@ -2170,6 +2182,161 @@ func run() {
 }
 ```
 
+## branches-sharing-code
+
+detects if and else branches that start or end with the same statements
+
+Why it matters: code repeated at the start or end of both branches hides what actually differs and
+must be edited twice.
+
+When both branches of an if/else start or end with the same statements, the code that really depends
+on the condition is hidden between copies that must be edited together. Moving the shared statements
+before or after the if leaves only the difference in the branches. Clippy reports the same shape as
+branches_sharing_code. Statements at the end are reported when moving them after the if keeps their
+meaning: they are not labeled, declare nothing, and use nothing declared inside the branches.
+Statements at the start are reported only when moving them before the if cannot change the
+condition: the if has no init statement, the condition reads only local variables of basic type that
+no function literal captures and no statement takes the address of, with constants, operators,
+conversions, and the len, cap, min, max, real, imag, and complex builtins, and the shared statements
+do not assign those variables or call their methods. Shared statements that declare a variable,
+return, or jump end the run at the start. An if/else whose branches are entirely the same is left to
+identical-branches.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `complexity`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only an if with a plain else block is checked; else-if chains and switch statements are not.
+- Statements are compared by their printed form, so statements that differ in spelling but do the
+  same thing are not matched.
+- Branches that contain a comment are not reported, because the comment may explain why the copies
+  are kept.
+- Moving a shared leading statement before a condition that can panic, such as n / d, changes the
+  order of effects: the statement then runs before the panic instead of not at all. The rule does
+  not check whether the condition can panic.
+- No fix is offered: moving code out of the branches is left to the author, who may prefer to
+  restructure the condition instead.
+- Generated files and packages with type errors are excluded.
+
+### Example: Move the shared statement after the if
+
+**Incorrect**
+
+```go
+if ok {
+	save(a)
+	log.Print("done")
+} else {
+	save(b)
+	log.Print("done")
+}
+```
+
+**Correct**
+
+```go
+if ok {
+	save(a)
+} else {
+	save(b)
+}
+log.Print("done")
+```
+
+## broad-interface-parameter
+
+detects interface parameters whose function calls only some of the interface's methods
+
+Why it matters: asking for methods the function never calls shuts out callers and fakes that
+implement only what it needs.
+
+The bigger the interface, the weaker the abstraction, says the Go Proverbs, and Code Review Comments
+asks consumers to define the small interface they need. A function that takes an io.ReadCloser and
+only calls Read asks every caller for a Close it never uses, so a caller holding only an io.Reader
+cannot pass it, and a test fake must implement methods nothing calls. This restriction rule reports
+a parameter of a named interface type with at least two methods when the function uses the parameter
+only to call its methods and calls fewer of them than the interface declares. Narrowing by usage
+alone can be the wrong call when the wider interface is part of a stable contract, which is why the
+rule is opt-in.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A parameter that the function passes on, assigns, compares, converts, asserts, or uses as a method
+  value is not reported, because those uses may need the whole interface.
+- An unused parameter is not reported; constant-or-unread-parameter owns that case.
+- Interfaces with an unexported method, such as testing.TB, are not reported, because no other
+  package can implement a narrower one that callers would satisfy, and context.Context is not
+  reported, because callers always hold one.
+- Function literals are not checked, because the function type they are passed or assigned to
+  usually fixes their parameters. A function or method the package uses as a value, not only calls,
+  such as a handler registered as s.health, is not checked for the same reason, and neither is a
+  method that implements a method of an interface declared in its package or a directly imported
+  one, such as ServeHTTP or Format; a function or method another package uses as a value is still
+  reported.
+- Type parameters and unnamed interface types are not reported.
+- No fix is offered because the narrower interface may not exist yet and changing the signature
+  affects every caller.
+
+### Example: Accept only what the function calls
+
+**Incorrect**
+
+```go
+func first(source io.ReadCloser) byte {
+	buffer := make([]byte, 1)
+	_, _ = source.Read(buffer)
+	return buffer[0]
+}
+```
+
+**Correct**
+
+```go
+func first(source io.Reader) byte {
+	buffer := make([]byte, 1)
+	_, _ = source.Read(buffer)
+	return buffer[0]
+}
+```
+
 ## buffer-string-conversion
 
 detects conversions that duplicate bytes.Buffer accessors
@@ -3059,6 +3226,94 @@ ip := r.Header.Get("X-Real-IP")
 
 ```go
 ip := clientaddr.FromRequest(r) // trusts only the configured proxy
+```
+
+## closed-channel-spin
+
+detects select loops whose receive case keeps firing after the channel is closed
+
+Why it matters: a closed channel is always ready, so the loop spins on a CPU core instead of
+waiting.
+
+A receive from a closed channel never blocks: it returns the zero value and false at once. In a for
+loop around a select, a case `v, ok := <-ch` whose !ok path neither leaves the loop nor sets ch to
+nil is therefore ready on every iteration once ch is closed, so the loop spins, burning a CPU core,
+and keeps choosing that case at random among the ready ones. Setting a closed channel to nil
+disables its case, because a nil channel is never ready, and returning or breaking out of the loop
+ends it. The rule reports such a receive in a select that is a statement of a for loop without a
+condition when the path taken on !ok, including the rest of the loop body after the select unless
+the path ends in continue, then the loop's post statement and the loop body before the select, does
+nothing that could change the loop's course: it has no return, goto, labeled break or continue out
+of the case, panic, os.Exit, runtime.Goexit or log Fatal or Panic call, no assignment to a variable
+declared outside the case, no channel operation, select, go or defer statement, and no call other
+than conversions, builtins other than close, and functions of fmt, log, log/slog, strings, strconv
+and errors.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The !ok path is found only for a case body whose if statement tests !ok, ok == false or ok
+  directly, and it starts with the case statements before that if and the if's init statement; any
+  other use of ok makes the whole case body the path.
+- Only a select that is a statement of the body of a for loop without a condition is checked; a
+  range loop, a loop with a condition, and a select nested in another statement are not.
+- A call to any function outside the listed logging and formatting packages could stop the loop
+  through another goroutine, so it suppresses the report.
+- No fix is offered because the right handling of a closed channel, nil or return, is a design
+  decision.
+
+### Example: Disable the case once the channel is closed
+
+**Incorrect**
+
+```go
+for {
+	select {
+	case value, ok := <-values:
+		if !ok {
+			continue
+		}
+		handle(value)
+	case <-ctx.Done():
+		return
+	}
+}
+```
+
+**Correct**
+
+```go
+for {
+	select {
+	case value, ok := <-values:
+		if !ok {
+			values = nil
+			continue
+		}
+		handle(value)
+	case <-ctx.Done():
+		return
+	}
+}
 ```
 
 ## command-injection
@@ -6479,6 +6734,69 @@ var parts = Split(line, ",")
 import "strings"
 
 var parts = strings.Split(line, ",")
+```
+
+## double-comparison
+
+detects two comparisons of the same operands that one operator expresses, such as a == b || a < b
+
+Why it matters: two comparisons of the same operands read as two conditions where one operator says
+the same thing.
+
+a == b || a < b is a <= b, a == b || a > b is a >= b, a < b || a > b is a != b, and a <= b && a >= b
+is a == b. Writing two comparisons makes the reader combine them to find the single relation they
+express. Clippy reports the same shapes as double_comparisons. The two comparisons must compare the
+same operands, in either order, and each operand must give the same value when evaluated twice. A
+merged comparison evaluates each operand once instead of twice, which is the same result because the
+operands are repeatable. a < b || a > b is not reported for floating-point operands, because it is
+false for NaN where a != b is true; the other three forms give the same result for NaN.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `merge-comparisons` (`safe`): replace the two comparisons with the one comparison they express
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a || or && whose two direct operands, after parentheses, are the comparisons is reported; a
+  pair inside a longer chain such as x || a == b || a < b is not, because the chain groups x with
+  the first comparison.
+- Operands are compared by their printed form, so different spellings of the same value are not
+  matched.
+- Operands that contain a function call other than a type conversion or the len, cap, min, max,
+  real, imag, or complex builtins, or a channel receive, are not reported, because two evaluations
+  can differ.
+- Redundant pairs such as a == b || a <= b are not reported, as in clippy.
+- The fix is withheld when the comparisons contain a comment, which it would delete.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use the single operator
+
+**Incorrect**
+
+```go
+if count == limit || count < limit {
+```
+
+**Correct**
+
+```go
+if count <= limit {
 ```
 
 ## double-negation
@@ -10976,8 +11294,10 @@ streaming client in an approved package.
 
 Keyed http.Client literals with a missing or non-positive constant Timeout, new(http.Client), and
 zero-value client declarations are reported, including element literals whose http.Client or
-*http.Client type comes from an enclosing slice, array or map, which go-analysis fails on. Construct
-the client with its timeout; list reviewed streaming packages in http-timeout-exceptions.
+*http.Client type comes from an enclosing slice, array or map, which go-analysis fails on. A literal
+whose type is a type parameter is checked when every type in the parameter's type set is
+http.Client, or every one is *http.Client. Construct the client with its timeout; list reviewed
+streaming packages in http-timeout-exceptions.
 
 call-without-context owns outbound request context, and gosec G114 owns HTTP server timeouts; this
 rule owns explicit http.Client timeout construction.
@@ -11008,7 +11328,7 @@ None.
 
 - Unkeyed literals are left to go vet; later assignments to Timeout are not modeled.
 - Only the exact packages in http-timeout-exceptions are exempt; package trees are not.
-- Element literals whose element type is a type parameter are not checked.
+- new and zero-value declarations of a type parameter are not checked.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
@@ -11355,6 +11675,71 @@ func parseUrl(raw string) {}
 ```go
 var userID int
 func parseURL(raw string) {}
+```
+
+## identity-operation
+
+detects operations such as x + 0 or x * 1 that leave their operand unchanged
+
+Why it matters: an operation that leaves its operand unchanged makes the reader check that nothing
+happens.
+
+An operation whose literal operand is the identity of the operator, such as x + 0, x - 0, x * 1, x /
+1, 0 | x, x << 0, or x & 0xff on a uint8, evaluates to its other operand, so it only makes the
+reader check that nothing happens. It is sometimes written on purpose to line up a series, such as
+base + 0, base + 1, base + 2, or to keep one step of a shift pattern, which is why this is a
+restriction rule. Clippy reports the same operations as identity_op. The rule reports integer
+operands for every operator and floating-point operands for - 0, * 1, 1 *, and / 1, which IEEE 754
+defines to return the operand exactly; x + 0 on a float is not reported, because it turns a negative
+zero into a positive one.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `binary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+- `remove-identity-operation` (`safe`): replace the operation with its other operand
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only an operand written without identifiers, such as 0, 1, 0xff, or -1, counts as the identity; a
+  named constant that happens to be zero or one is not reported, because its value is a separate
+  decision that may change.
+- x | 0 and x ^ 0 with the zero on the right are left to ineffective-bitwise-operation, which
+  reports them as a likely wrong mask; a zero on the left is reported here.
+- x & mask is reported only when the mask has every bit of a sized integer type set, or is -1 on a
+  signed type; int, uint, and uintptr masks other than -1 depend on the platform's word size and are
+  not reported.
+- Complex operands, strings, and type parameters are not reported, and neither is an operation whose
+  operands are both constant.
+- The fix is withheld when the operation contains a comment, which it would delete.
+- Generated files and packages with type errors are excluded.
+
+### Example: Use the operand directly
+
+**Incorrect**
+
+```go
+offset := base + 0
+```
+
+**Correct**
+
+```go
+offset := base
 ```
 
 ## if-as-logical-operator
@@ -17515,8 +17900,8 @@ None.
   field or global still counts once it is the loaded value.
 - Local variables, unnamed parameters and results, maps, embedded fields, names ending in a currency
   code such as PriceUSD, integer amounts, and floats that never reach go-money are not reported.
-- With cgo enabled, code in files that import C is analyzed, but findings in those files are not
-  reported.
+- With cgo enabled, findings in files that import C are reported where the line directives cgo
+  writes place them; findings in cgo's own generated code are not.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
@@ -18353,6 +18738,79 @@ if err := tx.Commit(ctx); err != nil { return err }
 resp, err := client.Do(request)
 if err != nil { return err }
 return resp.Body.Close()
+```
+
+## new-map-instead-of-clear
+
+detects local maps replaced with a new empty map where clear would empty them in place
+
+Why it matters: allocating a fresh map throws away the old map's buckets, which clear would reuse.
+
+m = make(map[K]V) allocates a new map and leaves the old one, with all its buckets, to the garbage
+collector. When nothing else can see the old map, clear(m), available since Go 1.21, empties it in
+place and keeps the buckets for the next round, which is what a map reused across loop iterations
+wants. Clippy reports the same choice for Rust collections as new_instead_of_clear. In Go the two
+differ whenever the old map is shared, so the rule reports only a local variable whose map provably
+stays in the variable: it is declared in the function with a new map, every assignment gives it a
+new map, no function literal refers to it, its address is never taken, and every other use indexes
+it, ranges over it, passes it to len, delete, or clear, or compares it with nil. It must also not
+run inside a range over the same map, where clear would end the iteration early. Under those
+conditions the fix replaces the assignment with clear(m).
+
+- Default severity: `warn`
+- Presets: `performance`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+- `use-clear` (`safe`): empty the map in place with clear
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Struct fields, package variables, and parameters are not reported, because other code may hold the
+  same map and expect it to keep its contents.
+- A map passed to any function other than len, delete, and clear, returned, stored, sent, or used as
+  a method receiver counts as shared, even when the callee only reads it.
+- A map that a large burst filled keeps its buckets after clear; reallocating to release that memory
+  is a reason to keep the new map and suppress the finding.
+- Only make calls and empty composite literals count as a new empty map; a literal with elements is
+  not reported.
+- The fix is withheld when the name clear does not refer to the builtin at the assignment, or when
+  the assignment contains a comment.
+- Generated files and packages with type errors are excluded.
+
+### Example: Empty the map in place
+
+**Incorrect**
+
+```go
+seen := make(map[string]bool)
+for _, line := range lines {
+	seen = make(map[string]bool)
+	count(line, seen)
+}
+```
+
+**Correct**
+
+```go
+seen := make(map[string]bool)
+for _, line := range lines {
+	clear(seen)
+	count(line, seen)
+}
 ```
 
 ## nil-context
@@ -20333,6 +20791,75 @@ if _, err := io.ReadFull(conn, header); err != nil {
 size := binary.BigEndian.Uint64(header)
 ```
 
+## partially-tagged-struct
+
+detects structs that give some exported fields a json, xml, yaml, or toml tag and leave others untagged
+
+Why it matters: an untagged field among tagged ones gets a name derived from its Go name, so
+renaming the field changes the format.
+
+When some fields of a struct carry a json tag, the struct has an agreed encoded form, and an
+exported field without the tag silently gets a name derived from its Go name, the name itself for
+json, xml and toml and its lowercase for yaml, so renaming it changes the format and its spelling
+differs from its tagged neighbours. Tagging every exported field, with `json:"-"` for one that must
+not be encoded, makes each field's encoded name a decision. This restriction rule reports each
+exported, non-embedded field that lacks a json, xml, yaml, or toml tag while another encoded field
+of the same struct has one that names its field; the tag of an unexported field does not count,
+because the codecs ignore that field, and a tag such as `json:",omitempty"` or `json:"-"` keeps or
+drops the Go name, so it does not show the struct has an agreed form, but it does count as a tag for
+its own field. untagged-marshaled-field requires tags on structs that reach a codec call; this rule
+needs no call and applies to every struct whose author started tagging it.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `struct-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `maintainability`, `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Embedded fields are not reported, because encoding/json and the other codecs inline an untagged
+  embedded struct on purpose.
+- Unexported fields are neither counted nor reported, because the codecs ignore them, and an
+  untagged XMLName field is not reported for xml, which names the element from its value or the type
+  instead.
+- A struct that is never encoded, but tags some fields for one codec, is reported like any other.
+- No fix is offered because the encoded name of the field is a format decision.
+
+### Example: Tag every exported field
+
+**Incorrect**
+
+```go
+type Order struct {
+	ID    string `json:"id"`
+	Total int
+}
+```
+
+**Correct**
+
+```go
+type Order struct {
+	ID    string `json:"id"`
+	Total int    `json:"total"`
+}
+```
+
 ## partially-typed-const-group
 
 detects constant groups in which only the first constant has an explicit type
@@ -21247,6 +21774,65 @@ func (s *Set) Has(key string) bool {
 func (s Set) Has(key string) bool {
 	return s[key]
 }
+```
+
+## pointer-to-reference-field-or-result
+
+detects struct fields and function results that point to an interface, map, channel, or function
+
+Why it matters: a pointer to a map, interface, channel or function adds an indirection and a nil
+risk the value never needed.
+
+Interface, map, channel, and function values already refer to their underlying data, so a pointer to
+one adds an indirection and a possible nil dereference. The Uber style guide says a pointer to an
+interface is almost never needed, and Code Review Comments recommends holding and returning these
+types by value. pointer-to-reference-type reports such parameters, where an out-parameter is a
+legitimate reason for the pointer; this restriction rule reports the same types as struct fields and
+function results, where a pointer is needed only to share one replaceable value between holders,
+which is rare enough to justify a reviewed suppression.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `struct-type`, `func-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Every struct type and every function signature is checked, including interface methods, function
+  types and function literals, because a field or result type is chosen where it is declared.
+- A field that holders share on purpose, so that replacing the map or interface through one is seen
+  by all of them, is reported; suppress it with a reason.
+- Pointers to type parameters are not reported, even when every type in the constraint is a
+  reference type.
+- No fix is offered because removing the pointer changes every use of the field or result.
+
+### Example: Hold the map by value
+
+**Incorrect**
+
+```go
+type Cache struct { entries *map[string]int }
+```
+
+**Correct**
+
+```go
+type Cache struct { entries map[string]int }
 ```
 
 ## pointer-to-reference-type
@@ -25078,6 +25664,84 @@ right := append(prefix, "right")
 use(left, right)
 ```
 
+## shared-unsafe-value-in-goroutines
+
+detects maps, builders, buffers and random sources that concurrent goroutines change without a lock
+
+Why it matters: goroutines that change one map, builder, buffer or random source at once corrupt it,
+and a map race can crash the process.
+
+strings.Builder, bytes.Buffer, math/rand.Rand and Go maps are not safe for concurrent use: two
+goroutines that change one at the same time corrupt it, and a map write that races with any other
+access can crash the program with a fatal error. The rule reports a change to such a variable inside
+a function literal started by a go statement when that goroutine can run more than once at a time,
+because the go statement is inside a loop and the variable is declared outside it, or when another
+go statement's literal in the same function also uses the variable, and the literal calls no Lock or
+RLock method. A change is a map assignment, increment, delete or clear, a call of any method of a
+random source, a call of a builder or buffer method other than String, Bytes, Len, Cap, Available
+and AvailableBuffer, or passing a builder, buffer or random source, or its address, to a function;
+passing a map to a function does not count, because most callees only read it. Named map types count
+as maps. The fix is a mutex, a value per goroutine, or a channel that collects results. Code that
+synchronizes the goroutines another way, such as a channel handoff that runs them one at a time, is
+correct and is why this is a restriction rule.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only local variables and parameters of the function that contains the go statement are tracked;
+  package variables and fields are not.
+- Only a go statement that starts a function literal is checked; go f(buffer) and go
+  buffer.WriteString(s) are not.
+- A Lock or RLock call anywhere in the literal, on any value, counts as protection.
+- Two go statements in different branches of an if or switch count as two goroutines even when only
+  one of them can run.
+- Uses by the spawning function itself, outside any goroutine, are not checked.
+- No fix is offered because the right synchronization is a design decision.
+
+### Example: Lock the shared builder
+
+**Incorrect**
+
+```go
+var builder strings.Builder
+for _, item := range items {
+	go func() { builder.WriteString(item) }()
+}
+```
+
+**Correct**
+
+```go
+var builder strings.Builder
+var mutex sync.Mutex
+for _, item := range items {
+	go func() {
+		mutex.Lock()
+		defer mutex.Unlock()
+		builder.WriteString(item)
+	}()
+}
+```
+
 ## short-result-last-index
 
 detects x[len(x)-k] on a Fields, Split, SplitList or regexp Find result that can be shorter than k
@@ -25790,8 +26454,6 @@ None.
   offered only when the call is an assigned or declared value, a return result, a send value, an
   argument to a function call other than a built-in or a conversion, or a composite literal element
   value; elsewhere the call is reported without a fix.
-- A call through a dot import of fmt is reported without a fix, because the fix coordinator does not
-  remove a dot import the fix could leave unused.
 - The fix is withheld when replacing the call would remove a comment.
 
 ### Example: Use the literal directly
@@ -25994,8 +26656,6 @@ None.
   something else instead of calling String.
 - The fix is a suggestion rather than a safe fix because fmt recovers a panic inside String and
   prints it, while a direct call lets the panic propagate.
-- A call through a dot import of fmt is reported without a fix, because the fix coordinator does not
-  remove a dot import the fix could leave unused.
 - The suggestion is withheld when replacing the call would remove a comment.
 
 ### Example: Call the String method
@@ -28630,8 +29290,7 @@ detects time.Now().Sub calls that can use time.Since
 Why it matters: `time.Since` states the elapsed-time intent more directly than `time.Now().Sub`.
 
 time.Since expresses elapsed time directly and has the same monotonic-clock behavior as
-time.Now().Sub for a time.Time argument. It covers Staticcheck's S1012, except that time.Now called
-through a dot import is not reported.
+time.Now().Sub for a time.Time argument. It covers Staticcheck's S1012.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -28679,8 +29338,7 @@ detects Time.Sub(time.Now()) calls that can use time.Until
 Why it matters: `time.Until` states the remaining-time intent more directly than `Sub(time.Now())`.
 
 time.Until expresses duration until a deadline directly and has the same monotonic-clock behavior as
-deadline.Sub(time.Now()). It covers Staticcheck's S1024, except that time.Now called through a dot
-import is not reported.
+deadline.Sub(time.Now()). It covers Staticcheck's S1024.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -30958,6 +31616,62 @@ defer mu.RUnlock()
 return
 ```
 
+## unnamed-same-type-results
+
+detects function signatures with two or more unnamed results of the same type
+
+Why it matters: unnamed results of the same type do not say which is which, so callers can swap them
+and still compile.
+
+A signature such as func bounds() (int, int) does not say which result is which, so a caller has to
+read the body or the documentation, and swapping them compiles. Code Review Comments recommends
+naming results when a function returns two or more parameters of the same type, and gocritic's
+unnamedResult reports the same shape. This restriction rule reports a signature whose results are
+unnamed when two or more of them have identical types, once for each such type, with the other
+results of that type as related locations.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Every signature is checked, including interface methods, function types and function literals.
+- Results of the same type are reported even when their order is a well-known convention, such as a
+  pair of byte slices from a split.
+- An alias counts as the type it denotes.
+- No fix is offered because the names are the author's choice.
+
+### Example: Name results of the same type
+
+**Incorrect**
+
+```go
+func bounds() (int, int)
+```
+
+**Correct**
+
+```go
+func bounds() (low, high int)
+```
+
 ## unnecessary-conversion
 
 detects conversions whose input already has the target type
@@ -31058,10 +31772,8 @@ None.
   value, an argument to a function call other than a built-in or a conversion, or a composite
   literal element value. Elsewhere, such as a switch case, a map key, an indexed operand, or an
   argument to len, the call is reported without a fix.
-- A call through a dot import of fmt is reported without a fix, because the fix coordinator does not
-  remove a dot import the fix could leave unused.
-- When the accepted fix makes its qualified fmt import unused, the fix coordinator removes only that
-  fix-owned import; unrelated import organization remains out of scope.
+- When the accepted fix makes its fmt import unused, including a dot import, the fix coordinator
+  removes only that fix-owned import; unrelated import organization remains out of scope.
 
 ### Example: Use a literal directly
 
@@ -31880,6 +32592,80 @@ type Job struct {
 json.Marshal(job)
 ```
 
+## unsynchronized-goroutine-read
+
+detects variables read right after starting a goroutine that writes them, with nothing in between that could wait for it
+
+Why it matters: the read races with the goroutine's write, so it may see the old value or a torn
+one.
+
+A go statement returns at once, so a variable the new goroutine writes and the spawning function
+reads straight afterwards is a data race: the read may see the old value, the new one, or for
+multi-word values a torn mix, and the race detector reports it. The rule reports a read of a local
+variable that a function literal started by a go statement assigns, when the read is in the
+statements that follow the go statement in the same block and comes before anything that could
+synchronize with the goroutine: a channel send or receive, a select, a go or defer statement, a
+block, or a call other than a conversion or the builtins len, cap, min, max, real, imag, complex,
+append, make, new, copy, delete and clear. A read in the arguments of such a call still races,
+because arguments are evaluated before the call. Only writes the goroutine makes directly, before
+its first channel operation, select, or Lock, RLock, Wait, Do, Acquire or atomic Load or
+CompareAndSwap call, count, and taking a variable's address is not a read. Wait for the goroutine
+first, with a sync.WaitGroup, a channel, or errgroup, or pass the result back over a channel.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only plain assignments and increments of a variable of the spawning function inside the literal
+  count as writes; writes through pointers, fields and elements do not.
+- A write that comes after a channel operation, a select, or a Lock, RLock, Wait, Do, Acquire or
+  atomic Load or CompareAndSwap call in the literal, or that sits in a nested function literal, does
+  not count, because it may be ordered after the read.
+- Taking a variable's address, as in wait(&err), is not a read.
+- Only the header of an if, for, range, switch or type switch statement that follows the go
+  statement is checked, and the scan stops after it, so reads inside its body are not reported.
+- A read whose order against a call in the same statement is unspecified by the language, as in
+  compute() + result, is not reported.
+- No fix is offered because the right way to wait for the goroutine is a design decision.
+
+### Example: Wait for the goroutine before reading
+
+**Incorrect**
+
+```go
+result := 0
+go func() { result = compute() }()
+return result
+```
+
+**Correct**
+
+```go
+result := 0
+var wait sync.WaitGroup
+wait.Go(func() { result = compute() })
+wait.Wait()
+return result
+```
+
 ## untagged-marshaled-field
 
 detects structs passed to a json, xml, yaml, toml, mapstructure or sqlx call that have an exported field without that codec's tag
@@ -32436,6 +33222,77 @@ row, err := store.Load(ctx, id)
 if err != nil {
 	return fmt.Errorf("load invoice %d: %w", id, err)
 }
+```
+
+## value-signal-channel
+
+detects bool or integer channels used only to signal, which should be chan struct{}
+
+Why it matters: a channel that only signals hides that intent behind values nobody reads; chan
+struct{} states it.
+
+A channel whose sends are all constants such as true or 1, and whose receives all discard the value,
+carries no data: it only signals. Dave Cheney and 100 Go Mistakes recommend chan struct{} for that,
+because the empty struct takes no space and says to the reader that only the event matters, and
+close lets one signal reach every receiver. The rule reports a local channel variable made with
+make, or an unexported struct field, of a bidirectional channel type whose element is a boolean or
+integer type, when every use in the package is a send of a constant, a receive whose value is
+discarded, a range without a key, close, len, cap, an assignment of a make call, or a struct literal
+element, keyed or not, that is a make call, and there is at least one receive and at least one send
+or close. A channel whose values may matter to a later reader is correct code, which is why this is
+a restriction rule.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Parameters, results, package variables and exported fields are not reported, because code outside
+  the function or package may use their values.
+- Any other use, such as passing the channel to a function, returning it or storing it, means its
+  values may be read elsewhere and suppresses the report.
+- No fix is offered because changing the element type changes every send and receive and, for a
+  field, the struct's layout.
+
+### Example: Signal with an empty struct
+
+**Incorrect**
+
+```go
+done := make(chan bool)
+go func() {
+	work()
+	done <- true
+}()
+<-done
+```
+
+**Correct**
+
+```go
+done := make(chan struct{})
+go func() {
+	defer close(done)
+	work()
+}()
+<-done
 ```
 
 ## variadic-any-slice-not-spread
