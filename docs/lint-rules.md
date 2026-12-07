@@ -22233,9 +22233,12 @@ Is method. This is the comparison check of go-errorlint.
   test files and As methods are skipped as described below, that every offending switch case is
   reported rather than the first, that a comparison or case whose operand is a call to fmt.Errorf,
   errors.New or errors.Join, or a local variable declared from one, is left to
-  fresh-error-comparison, which reports it, and that the list of sentinels returned unwrapped is the
-  extended one below. Like go-errorlint, it does not report operands whose type is a type parameter
-  constrained by error.
+  fresh-error-comparison, which reports it, that the list of sentinels returned unwrapped is the
+  extended one below, and that comparisons outside function bodies, such as in package-level
+  variable initializers, are not checked. The fresh-operand exclusion relies on
+  fresh-error-comparison being enabled: with it off, or with --only selecting this rule alone, a
+  comparison such as err == fmt.Errorf(...) is reported by neither rule. Like go-errorlint, it does
+  not report operands whose type is a type parameter constrained by error.
 - Test files are not checked: a test that compares an error with == fails loudly when wrapping is
   added, and many tests check on purpose that an error is returned unwrapped.
 - Comparisons inside an Is(error) bool or As(any) bool method, including function literals in it,
