@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"strconv"
 	"strings"
 )
 
@@ -377,36 +376,5 @@ func errorsIsFix(
 // import, the standard errors package, and whether that name refers to it at
 // the position.
 func errorsPackageName(ctx *TypesContext, file *ast.File, position token.Pos) (string, bool) {
-	name := "errors"
-	for _, spec := range file.Imports {
-		path, err := strconv.Unquote(spec.Path.Value)
-		if err != nil {
-			return "", false
-		}
-		local := ""
-		if spec.Name != nil {
-			local = spec.Name.Name
-		}
-		switch {
-		case path == "errors" && (local == "_" || local == "."):
-			return "", false
-		case path == "errors" && local != "":
-			name = local
-		case path != "errors" && local == "errors":
-			return "", false
-		}
-	}
-	if ctx.Package() == nil {
-		return "", false
-	}
-	scope := ctx.Package().Scope().Innermost(position)
-	if scope == nil {
-		return "", false
-	}
-	_, object := scope.LookupParent(name, position)
-	if object == nil {
-		return name, true
-	}
-	imported, ok := object.(*types.PkgName)
-	return name, ok && imported.Imported().Path() == "errors"
+	return importedPackageName(ctx, file, position, "errors", "errors")
 }

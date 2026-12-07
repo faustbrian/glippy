@@ -470,6 +470,7 @@ rule slog-mixed-arguments: warn (profile strict)
 rule sort-wrapper-call: warn (profile strict)
 rule split-declaration-assignment: warn (profile strict)
 rule sprint-of-literal: warn (profile strict)
+rule sprintf-for-conversion: warn (profile strict)
 rule sprintf-of-stringer: warn (profile strict)
 rule sql-multi-statement-arguments: warn (profile strict)
 rule sql-placeholder-mismatch: warn (profile strict)
@@ -481,6 +482,7 @@ rule ssh-insecure-host-key: warn (profile strict)
 rule ssh-stateful-public-key-callback: warn (profile strict)
 rule standard-library-version: warn (profile strict)
 rule statement-outside-transaction: warn (profile strict)
+rule string-concat-in-loop: warn (profile strict)
 rule string-range-rune-conversion: warn (profile strict)
 rule struct-literal-conversion: warn (profile strict)
 rule subsumed-condition: warn (profile strict)
@@ -554,8 +556,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/304
-type errors: enabled rules eligible=5/304
+generated files: readable; writes refused; enabled rules eligible=6/306
+type errors: enabled rules eligible=5/306
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -837,6 +839,7 @@ rule slog-mixed-arguments: warn (profile pedantic)
 rule sort-wrapper-call: warn (profile pedantic)
 rule split-declaration-assignment: warn (profile pedantic)
 rule sprint-of-literal: warn (profile pedantic)
+rule sprintf-for-conversion: warn (profile pedantic)
 rule sprintf-of-stringer: warn (profile pedantic)
 rule sql-multi-statement-arguments: warn (profile pedantic)
 rule sql-placeholder-mismatch: warn (profile pedantic)
@@ -849,6 +852,7 @@ rule ssh-stateful-public-key-callback: warn (profile pedantic)
 rule standard-library-version: warn (profile pedantic)
 rule standard-method-signature: warn (profile pedantic)
 rule statement-outside-transaction: warn (profile pedantic)
+rule string-concat-in-loop: warn (profile pedantic)
 rule string-range-rune-conversion: warn (profile pedantic)
 rule struct-literal-conversion: warn (profile pedantic)
 rule subsumed-condition: warn (profile pedantic)
@@ -929,8 +933,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/333
-type errors: enabled rules eligible=5/333
+generated files: readable; writes refused; enabled rules eligible=6/335
+type errors: enabled rules eligible=5/335
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
