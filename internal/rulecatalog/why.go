@@ -328,6 +328,7 @@ var ruleWhy = map[string]string{
 	"process-exit": "terminating the process skips deferred cleanup and takes control away from the caller",
 	"promoted-json-marshaler": "a promoted marshal method encodes only the embedded field, silently dropping the outer struct's fields",
 	"query-in-loop": "one query per iteration multiplies round trips and makes latency grow with the data size",
+	"reentrant-lock": "Go mutexes are not re-entrant, so locking one the goroutine already holds waits forever",
 	"read-before-finalize": "reading the buffer before the writer is closed or flushed misses data still held by the writer",
 	"read-error-before-data": "`Read` can return data together with an error, so handling the error first drops those bytes",
 	"redirect-header-propagation": "copying credentials onto redirected requests can leak them to a different host",
