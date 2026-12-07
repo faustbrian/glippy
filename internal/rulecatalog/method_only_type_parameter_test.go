@@ -94,6 +94,14 @@ func (b Box[T]) Text() string {
 	return b.value.String()
 }
 
+func ordered[T interface{ Less(T) bool }](first, second T) bool {
+	return first.Less(second)
+}
+
+func selfOnly[T interface{ Clone() T }](value T) {
+	value.Clone()
+}
+
 func assigned[T fmt.Stringer](value T) string {
 	value = value
 	return value.String()

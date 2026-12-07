@@ -100,6 +100,12 @@ func Names(r *Registry) []string {
 func (r *Registry) Other(o *Registry) []string {
 	return o.names
 }
+
+type Box[T any] struct{ items []T }
+
+func (b *Box[T]) Items() []T {
+	return b.items
+}
 `
 
 func TestExposedInternalCollectionReportsReturnedFields(t *testing.T) {
@@ -116,7 +122,7 @@ func TestExposedInternalCollectionReportsReturnedFields(t *testing.T) {
 		result,
 		"exposed-internal-collection",
 		"exposed-internal-collection",
-		[]string{"r.names", "(r.index)", "r.labels", "(j.errs)"},
+		[]string{"r.names", "(r.index)", "r.labels", "(j.errs)", "b.items"},
 	)
 	diagnostics := result.Files[0].Diagnostics
 	if diagnostics[0].Message !=

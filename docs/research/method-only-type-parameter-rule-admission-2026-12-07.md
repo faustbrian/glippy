@@ -7,8 +7,8 @@ The [expert guidance survey](go-expert-guidance-2026-12-04.md) records
 methods" from the Go blog post
 [When To Use Generics](https://go.dev/blog/when-generics#dont-replace-interface-types-with-type-parameters),
 with 1 production and 6 test candidates, and did not shortlist it for high
-false positives. The audit of dropped work (row B22, DEVELOP-6714) puts it
-in the restriction preset instead. The audit row describes the direction
+false positives. The DEVELOP-6707 audit (row B22, DEVELOP-6714) puts it
+in the restriction preset instead. The DEVELOP-6707 audit row describes the direction
 loosely as "interface where a methods-only type parameter fits"; the
 survey row and its source say the opposite, a type parameter where an
 interface fits, and this rule follows the source.
@@ -41,7 +41,8 @@ interface literal. Near misses with fixtures: passing the value on,
 returning it, a slice of it, a variadic parameter, a local variable of the
 type, a union, `any`, `comparable`, a constraint with a type term and a
 method, a method value, an unused parameter, a type parameter used only in
-the body, a generic type's method, and an assignment to the parameter.
+the body, a generic type's method, an assignment to the parameter, and
+self-referential constraints such as `interface{ Less(T) bool }`.
 
 ## Frequency And Classification
 

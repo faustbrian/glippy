@@ -19,7 +19,7 @@ func (embeddedFieldInExportedStructRule) Metadata() Metadata {
 	return Metadata{
 		ID: embeddedFieldInExportedStructID,
 		Summary: "detects exported struct types that embed another type",
-		Documentation: "Embedding promotes every exported field and method of the embedded type into the outer struct's API, and makes the embedded type itself an exported field. The outer type can then never stop embedding it, nor add a method the embedded type later gains, without breaking callers, and readers cannot see the struct's API in its own declaration. The Uber style guide says to avoid embedding types in public structs and to write delegating methods instead; 100 Go Mistakes #10 describes the same leak. Embedding is also the idiomatic way to compose behaviour, so this is a restriction rule. It reports each embedded field of an exported, package-level struct type in a package other than main, outside test files.",
+		Documentation: "Embedding promotes every exported field and method of the embedded type into the outer struct's API, and, when the embedded type is exported, adds an exported field named after it. The outer type can then never stop embedding it, nor add a method the embedded type later gains, without breaking callers, and readers cannot see the struct's API in its own declaration. The Uber style guide says to avoid embedding types in public structs and to write delegating methods instead; 100 Go Mistakes #10 describes the same leak. Embedding is also the idiomatic way to compose behaviour, so this is a restriction rule. It reports each embedded field of an exported, package-level struct type in a package other than main, outside test files.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",

@@ -9,6 +9,8 @@ import (
 
 const stringPointerParameterInput = `package sample
 
+import "strings"
+
 type Name string
 
 func greet(name *string) string {
@@ -17,7 +19,7 @@ func greet(name *string) string {
 	}
 	prefix := "hello "
 	prefix = prefix + ""
-	return prefix + *name
+	return strings.TrimSpace(prefix + *name)
 }
 
 func pair(first, second *string, count int) int {
@@ -27,6 +29,16 @@ func pair(first, second *string, count int) int {
 type Client struct{}
 
 func (Client) Find(id *string) {}
+
+type Getter interface {
+	Get(key *string) bool
+}
+
+type Lookup struct{}
+
+func (*Lookup) Get(key *string) bool {
+	return key != nil
+}
 
 func fill(out *string) {
 	*out = "filled"

@@ -5,7 +5,7 @@
 The [expert guidance survey](go-expert-guidance-2026-12-04.md) records "No
 pointer receivers on map, function, or channel types" from Code Review
 Comments ("Receiver Type") and the Google style guide, with no hits, and
-called it preventive. It was never shortlisted. The audit of dropped work
+called it preventive. It was never shortlisted. The DEVELOP-6707 audit
 (row B20, DEVELOP-6714) notes that zero hits are not a reason to drop a
 rule. This record admits `pointer-receiver-on-reference-type` to the
 restriction preset.

@@ -531,21 +531,15 @@ DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
 measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
-## Restriction Admissions From The Surveys
+## Survey Candidate Decisions
 
-DEVELOP-6714 admits to the opt-in restriction preset the candidates that
-the [strict rules survey](research/strict-rules-survey-2026-12-03.md) and
-the [expert guidance survey](research/go-expert-guidance-2026-12-04.md)
-dropped for noise, zero hits, legitimate uses or conflicting sources. Rows
-are the audit's B-numbers.
-
-| Row | Rule | Group | Status |
+| Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
-| B2 | `exposed-internal-collection` | restriction | admitted, see [record](research/exposed-internal-collection-rule-admission-2026-12-07.md) |
-| B19 | `string-pointer-parameter` | restriction | admitted, see [record](research/string-pointer-parameter-rule-admission-2026-12-07.md) |
-| B20 | `pointer-receiver-on-reference-type` | restriction | admitted, see [record](research/pointer-receiver-on-reference-type-rule-admission-2026-12-07.md) |
-| B22 | `method-only-type-parameter` | restriction | admitted, see [record](research/method-only-type-parameter-rule-admission-2026-12-07.md) |
-| B24 | `embedded-field-in-exported-struct` | restriction | admitted, see [record](research/embedded-field-in-exported-struct-rule-admission-2026-12-07.md) |
+| B2 | `exposed-internal-collection` | restriction | [record](research/exposed-internal-collection-rule-admission-2026-12-07.md) |
+| B19 | `string-pointer-parameter` | restriction | [record](research/string-pointer-parameter-rule-admission-2026-12-07.md) |
+| B20 | `pointer-receiver-on-reference-type` | restriction | [record](research/pointer-receiver-on-reference-type-rule-admission-2026-12-07.md) |
+| B22 | `method-only-type-parameter` | restriction | [record](research/method-only-type-parameter-rule-admission-2026-12-07.md) |
+| B24 | `embedded-field-in-exported-struct` | restriction | [record](research/embedded-field-in-exported-struct-rule-admission-2026-12-07.md) |
 
 ## Staticcheck Catch-Up Queue
 

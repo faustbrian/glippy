@@ -5,7 +5,7 @@
 The [strict rules survey](strict-rules-survey-2026-12-03.md) listed
 "returning internal slices and maps" under immutability, after Rust's shared
 references, and did not shortlist it because the defensive copy is a design
-choice and false positives dominate. The audit of dropped work (row B2,
+choice and false positives dominate. The DEVELOP-6707 audit (row B2,
 DEVELOP-6714) notes that the policy puts a correct but noisy rule in the
 opt-in restriction preset rather than rejecting it. This record admits
 `exposed-internal-collection` as that restriction rule.
@@ -32,7 +32,8 @@ the method, the kind of collection and the field.
 Positives with fixtures: a slice field from a pointer receiver, a
 parenthesized map field returned with a second result from a value
 receiver, a named map type returned after a nil check, and a method with
-parameters that returns an error slice. Near misses
+parameters that returns an error slice, and a method of a generic type
+returning its `[]T` field. Near misses
 with fixtures: an appended copy, an unexported method, a field of a nested
 struct, an exported field, which callers can already change, a
 non-collection field, an indexed element, a slice expression, a

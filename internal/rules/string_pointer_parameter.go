@@ -32,6 +32,7 @@ func (stringPointerParameterRule) Metadata() Metadata {
 			"Only the predeclared string type is checked; a pointer to a named string type, a double pointer and pointers to other basic types are not reported.",
 			"Parameters of function literals are not checked, because their signature is usually fixed by the callback they implement.",
 			"A pointer the callee passes on to code that writes through it is reported; such an out-parameter needs a reasoned suppression.",
+			"A method whose receiver type implements an interface, from its package or a package it imports, that declares a method of the same name is not reported, because the interface fixes the signature.",
 			"No fix is offered because every caller must change too.",
 		},
 		Examples: []Example{
@@ -52,8 +53,11 @@ func (stringPointerParameterRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 			stringPointerParameterID,
 		)
 	}
-	written := writtenThroughParameters(ctx.Info(), declaration.Body)
 	findings := make([]Finding, 0)
+	if declaration.Recv != nil && methodDeclaredByInterface(ctx, declaration) {
+		return findings, nil
+	}
+	written := writtenThroughParameters(ctx.Info(), declaration.Body)
 	for _, field := range declaration.Type.Params.List {
 		if !isStringPointer(ctx.Info().TypeOf(field.Type)) {
 			continue
@@ -120,4 +124,43 @@ func writtenThroughParameters(info *types.Info, body *ast.BlockStmt) map[types.O
 		},
 	)
 	return written
+}
+
+// methodDeclaredByInterface reports whether the method's receiver type, or a
+// pointer to it, implements an interface of its package or of a package it
+// imports that declares a method of the same name, so the interface fixes
+// the method's signature.
+func methodDeclaredByInterface(ctx *TypesContext, method *ast.FuncDecl) bool {
+	// A method name always defines a function.
+	function := ctx.Info().Defs[method.Name].(*types.Func)
+	receiver := function.Signature().Recv().Type()
+	if _, pointer := receiver.(*types.Pointer); !pointer {
+		receiver = types.NewPointer(receiver)
+	}
+	scopes := []*types.Scope{ctx.Package().Scope()}
+	for _, imported := range ctx.Package().Imports() {
+		scopes = append(scopes, imported.Scope())
+	}
+	for _, scope := range scopes {
+		for _, name := range scope.Names() {
+			typeName, ok := scope.Lookup(name).(*types.TypeName)
+			if !ok {
+				continue
+			}
+			candidate, ok := typeName.Type().Underlying().(*types.Interface)
+			if !ok {
+				continue
+			}
+			object, _, _ := types.LookupFieldOrMethod(
+				candidate,
+				false,
+				function.Pkg(),
+				method.Name.Name,
+			)
+			if object != nil && types.Implements(receiver, candidate) {
+				return true
+			}
+		}
+	}
+	return false
 }

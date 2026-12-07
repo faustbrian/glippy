@@ -6,7 +6,7 @@ The [expert guidance survey](go-expert-guidance-2026-12-04.md) records
 "Avoid embedding in exported structs" from the
 [Uber style guide](https://github.com/uber-go/guide/blob/master/style.md#avoid-embedding-types-in-public-structs)
 and 100 Go Mistakes #10, and did not prototype it because it is an API
-design choice with high expected false positives. The audit of dropped work
+design choice with high expected false positives. The DEVELOP-6707 audit
 (row B24, DEVELOP-6714) puts it in the restriction preset instead. This
 record admits `embedded-field-in-exported-struct`.
 
