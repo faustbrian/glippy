@@ -38,6 +38,7 @@ the documented compatibility policy.
 - [bufio-reader-in-loop](#bufio-reader-in-loop)
 - [busy-select-loop](#busy-select-loop)
 - [byte-rune-index-mix](#byte-rune-index-mix)
+- [call-without-context](#call-without-context)
 - [callee-drops-context](#callee-drops-context)
 - [capitalized-local-name](#capitalized-local-name)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
@@ -415,6 +416,8 @@ the documented compatibility policy.
 - [timing-unsafe-mac-compare](#timing-unsafe-mac-compare)
 - [timing-unsafe-secret-compare](#timing-unsafe-secret-compare)
 - [tls-insecure-skip-verify](#tls-insecure-skip-verify)
+- [tls-weak-cipher-suite](#tls-weak-cipher-suite)
+- [tls-weak-version](#tls-weak-version)
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
 - [too-many-results](#too-many-results)
@@ -460,12 +463,17 @@ the documented compatibility policy.
 - [unused-result](#unused-result)
 - [unwrapped-error-cause](#unwrapped-error-cause)
 - [unwrapped-error-format](#unwrapped-error-format)
+- [unwrapped-external-error](#unwrapped-external-error)
 - [variadic-any-slice-not-spread](#variadic-any-slice-not-spread)
 - [verbose-assignment](#verbose-assignment)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
+- [weak-cipher](#weak-cipher)
+- [weak-crypto-import](#weak-crypto-import)
 - [weak-hash](#weak-hash)
 - [weak-hmac](#weak-hmac)
+- [weak-legacy-hash](#weak-legacy-hash)
+- [weak-rsa-key](#weak-rsa-key)
 - [weak-signature-hash](#weak-signature-hash)
 - [window-without-order](#window-without-order)
 - [wire-contract-out-of-date](#wire-contract-out-of-date)
@@ -798,8 +806,8 @@ backend-error-boundaries. SSA follows the result through local assignments, bran
 conversions, generic calls, and the wrappers listed in backend-error-passthroughs.
 
 sentinel-error-comparison and error-type-assertion own errors.Is and errors.As use, and
-golangci-lint errorlint remains authoritative for wrapping syntax; this rule owns configured backend
-provenance at exported boundaries.
+unwrapped-error-format and unwrapped-external-error own wrapping syntax; this rule owns configured
+backend provenance at exported boundaries.
 
 Configured by [lint.policy] `backend-error-boundaries`, `backend-error-sources` and
 `backend-error-passthroughs`. Owner: platform-architecture.
@@ -2246,6 +2254,68 @@ first, _, _ := strings.Cut(name, " ")
 initial := []rune(first)
 ```
 
+## call-without-context
+
+detects standard library network and process calls that cannot be canceled
+
+http.Get, http.NewRequest, httptest.NewRequest, net.Dial, net.LookupHost, exec.Command and their
+relatives run without a context, so a canceled request, an expired deadline or a shutdown cannot
+stop them; a slow server or a hung process holds the goroutine until its own timeout, if it has one.
+Each has a variant that takes a context: http.NewRequestWithContext with Client.Do,
+httptest.NewRequestWithContext, (*net.Dialer).DialContext, (*net.ListenConfig).Listen, the
+(*net.Resolver) lookup methods, (*tls.Dialer).DialContext, (*tls.Conn).HandshakeContext and
+exec.CommandContext. The rule reports a call of the context-free form. Database calls are
+database-call-without-context's. The rule is modeled on golangci-lint's noctx; unlike noctx it
+leaves database/sql to that rule and skips test files unless include-tests is set.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): report context-free calls in files whose
+  base name ends in _test.go
+
+### Known limitations
+
+- Test files are excluded by default; include-tests enables the rule for tests.
+- A call is reported even where no context exists, such as in main before one is created; pass
+  context.Background() to the context variant there.
+- Method values and functions passed by reference are not followed.
+- http.NewRequest and httptest.NewRequest are reported even when the request later gets a context
+  through WithContext or Clone.
+
+### Example: Make the request cancelable
+
+**Incorrect**
+
+```go
+response, err := http.Get(url)
+```
+
+**Correct**
+
+```go
+request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+if err != nil {
+	return err
+}
+response, err := client.Do(request)
+```
+
 ## callee-drops-context
 
 detects calls that drop the caller's context because the callee starts its own root context
@@ -3206,7 +3276,7 @@ defer cancel()
 
 ## context-grows-in-loop
 
-detects a context reassigned from itself inside a loop
+detects a context reassigned from itself inside a loop or a function literal
 
 ctx = context.WithValue(ctx, key, value) inside a loop wraps the context once more on every
 iteration. Each layer keeps the previous one alive, so memory grows with the iteration count, and
@@ -3220,15 +3290,21 @@ an expression that does not mention it, or when a later statement always leaves 
 the language's terminating statements: a return, a panic, os.Exit, log.Fatal, runtime.Goexit or a
 test's Fatal, FailNow or Skip method, a goto, break or continue to a label outside the loop body
 other than a continue to the loop's own label, an unlabeled break outside a switch or select, and an
-if, switch or select whose branches all leave. The rule is modeled on golangci-lint's fatcontext;
-unlike fatcontext it reports any call that returns a context, such as a tracer's Start, and a
-context passed as a value argument, and it does not report struct fields.
+if, switch or select whose branches all leave. The same holds for a function literal that derives a
+context it captures from outside and stores it back: every call of the literal, such as a middleware
+or a callback, adds a layer. A literal called where it is written, including with go or defer, or
+passed to (*sync.Once).Do, sync.OnceFunc, OnceValue, OnceValues or a test's Cleanup, runs at most
+once each time it is evaluated and is not reported. A context field reached through a variable, as
+in s.ctx = context.WithValue(s.ctx, key, value), counts like a variable; s.ctx = s.root resets it,
+and so does assigning the variable itself, as in n = n.next. The rule is modeled on golangci-lint's
+fatcontext; unlike fatcontext it reports any call that returns a context, such as a tracer's Start,
+and a context passed as a value argument, and it skips literals that run once.
 
 - Default severity: `warn`
 - Presets: `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
-- Node interests: `for-stmt`, `range-stmt`
+- Node interests: `for-stmt`, `range-stmt`, `func-lit`
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -3246,12 +3322,19 @@ None.
 
 ### Known limitations
 
-- Only local variables are tracked; a context stored in a struct field and rederived from it in a
-  loop is not reported.
-- Some growing derivations are not reported: one followed by a conditional continue before the
-  statement that leaves or the later reset, and one followed by a break or labeled continue out of
-  an inner loop when the context is declared outside an enclosing loop, which runs the inner loop
-  again.
+- A field counts only when reached through a variable, as in s.ctx; a field of a field or of a call
+  result is not tracked, and a use of the variable other than to select another field, such as
+  passing it to a call, counts as mentioning the field.
+- A function literal is reported wherever it is stored; one that is only ever called once, but not
+  where it is written, is still reported.
+- A literal called where it is written inside a loop is not reported, although each iteration
+  derives the captured context once more.
+- Rebinding a field's variable in a for statement's post statement or a range with = is not seen as
+  resetting the field.
+- Some growing derivations are not reported: one followed by a conditional continue, or in a
+  function literal a conditional return, before the statement that leaves or the later reset, and
+  one followed by a break or labeled continue out of an inner loop when the context is declared
+  outside an enclosing loop, which runs the inner loop again.
 
 ### Example: Derive the context inside the loop
 
@@ -9718,8 +9801,8 @@ zero-value client declarations are reported, including element literals whose ht
 *http.Client type comes from an enclosing slice, array or map, which go-analysis fails on. Construct
 the client with its timeout; list reviewed streaming packages in http-timeout-exceptions.
 
-golangci-lint noctx remains authoritative for outbound request context and gosec G114 for HTTP
-server timeouts; this rule owns explicit http.Client timeout construction.
+call-without-context owns outbound request context, and gosec G114 owns HTTP server timeouts; this
+rule owns explicit http.Client timeout construction.
 
 Configured by [lint.policy] `http-timeout-exceptions`. Owner: platform-runtime.
 
@@ -9778,8 +9861,8 @@ transfer http.DefaultTransport.(*http.Transport).Clone() is accepted, also when 
 defines a local variable, checked or not, that is only ever cloned. A reference that a constant fmt
 format prints only with %T names its type and is not reported.
 
-golangci-lint noctx remains authoritative for contextless HTTP convenience calls; this rule owns
-direct use of the shared globals.
+call-without-context owns contextless HTTP convenience calls; this rule owns direct use of the
+shared globals.
 
 The rule has no [lint.policy] configuration. Owner: platform-runtime.
 
@@ -9805,7 +9888,8 @@ None.
 
 ### Known limitations
 
-- Convenience functions such as http.Get are left to golangci-lint noctx.
+- Convenience functions such as http.Get, which use the default client, are left to
+  call-without-context.
 - A local variable holding the asserted transport is an owned clone only when every use calls Clone
   on it; passing it anywhere else reports the assertion.
 - Only fmt's Printf, Sprintf, Errorf, Fprintf and Appendf with a constant format, no explicit
@@ -21231,8 +21315,8 @@ own line directly above the return; a marker without a reason is reported wherev
 governed package.
 
 api/backend-error-boundary requires configured backend errors to be mapped to a package-owned error;
-this rule requires every error leaving an adapter to carry a go-retry outcome class. wrapcheck and
-unwrapped-error-format own wrapping syntax.
+this rule requires every error leaving an adapter to carry a go-retry outcome class.
+unwrapped-external-error and unwrapped-error-format own wrapping syntax.
 
 Configured by [lint.policy] `classified-adapter-packages`. Owner: platform-runtime.
 
@@ -25933,6 +26017,112 @@ config := &tls.Config{InsecureSkipVerify: true}
 config := &tls.Config{RootCAs: pool}
 ```
 
+## tls-weak-cipher-suite
+
+detects tls.Config cipher suite lists with suites outside Mozilla's intermediate configuration
+
+Go's default TLS 1.2 cipher suites are already safe, so a CipherSuites list only adds risk when it
+names a suite without forward secrecy, such as RSA key exchange, or a CBC, RC4, or Triple DES suite,
+which padding-oracle, bias, and Sweet32 attacks target. This rule reports each constant cipher suite
+ID in a CipherSuites composite literal of a tls.Config literal or field assignment that is not in
+Mozilla's intermediate configuration: the ECDHE and DHE suites with AES-GCM or ChaCha20-Poly1305,
+and the TLS 1.3 suites. gosec reports the same list as G402.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant elements, such as crypto/tls constants, named constants, and integer literals, of a
+  composite literal assigned to CipherSuites are checked; a list built elsewhere, held in a
+  variable, or returned by a function is not, nor is an ID crypto/tls does not know.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Keep forward-secret AEAD suites
+
+**Incorrect**
+
+```go
+config := &tls.Config{CipherSuites: []uint16{tls.TLS_RSA_WITH_AES_128_CBC_SHA}}
+```
+
+**Correct**
+
+```go
+config := &tls.Config{CipherSuites: []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256}}
+```
+
+## tls-weak-version
+
+detects tls.Config values that allow TLS versions older than 1.2
+
+RFC 8996 deprecates TLS 1.0 and 1.1, and NIST SP 800-52 Rev. 2 requires TLS 1.2 or later. Since Go
+1.22 a tls.Config without MinVersion negotiates TLS 1.2 or later on both sides, so the old versions
+come back only when MinVersion is set below TLS 1.2, or when MaxVersion caps the connection below
+it. This rule reports a constant MinVersion or MaxVersion below tls.VersionTLS12 in a tls.Config
+literal or a field assignment, as gosec does with G402.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a constant version is checked, including a named constant; a version held in a variable or
+  chosen at run time is not, while gosec G402 also follows a variable's initializer.
+- A zero version is not reported, because it selects Go's defaults. gosec G402 also reports a
+  MaxVersion of TLS 1.2, which disables TLS 1.3 but is not a weakness; this rule does not.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Leave the minimum at TLS 1.2
+
+**Incorrect**
+
+```go
+config := &tls.Config{MinVersion: tls.VersionTLS10}
+```
+
+**Correct**
+
+```go
+config := &tls.Config{MinVersion: tls.VersionTLS12}
+```
+
 ## too-many-lines
 
 detects functions with too many logical source lines
@@ -28845,6 +29035,85 @@ return fmt.Errorf("load config: %v", err)
 return fmt.Errorf("load config: %w", err)
 ```
 
+## unwrapped-external-error
+
+detects errors from another package returned without added context
+
+return err, where err came straight from another package, hands the caller a message such as
+"connection refused" or "EOF" with no trace of which operation failed. Wrapping it, as in
+fmt.Errorf("load invoice %d: %w", id, err), keeps the error for errors.Is and errors.As and says
+where it happened. The rule reports a return of an error that comes from a call to a function or
+method of another package: returned directly, forwarded as in return strconv.Atoi(s), or held in a
+variable, including a bare return of a named error, when a definition of that variable from such a
+call reaches the return. Reaching definitions are computed on the shared control-flow graph: a write
+replaces a variable's definitions, the edge on which an if, for or untagged switch condition proves
+the variable nil removes them, also through an err != nil disjunct of || on the false edge or an err
+== nil conjunct of && on the true edge, and joins take their union, so an error already returned or
+proven nil is never named. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and
+errors.New, errors.Unwrap and errors.Join are not reported, and neither are ctx.Err() and
+context.Cause, whose cancellation errors callers compare rather than read. Other constructors of
+errors meant to be returned as they are, such as gRPC's status.Error, are listed in ignore-calls,
+whose default holds a few well-known ones. A variable whose address is taken, that a function
+literal assigns, or that a function literal captures from outside is not traced at all, and case
+expressions of tagged switches do not refine. Nor is a return after a deferred call that rewrites
+the named error from itself, as in err = wrap(err), or passes &err, as the deferred-wrap idiom does.
+The rule is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not report the context
+errors, skips the proven-nil and deferred-wrap returns, and skips test files unless include-tests is
+set.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): report unwrapped external errors in files
+  whose base name ends in _test.go
+- `ignore-calls` (`strings`; optional, default `["google.golang.org/grpc/status.Error", "google.golang.org/grpc/status.Errorf", "connectrpc.com/connect.NewError", "github.com/labstack/echo/v4.NewHTTPError"]`): functions
+  whose returned error is not reported: full names such as connectrpc.com/connect.NewError,
+  path.Match patterns over full names, or package paths; a configured list replaces the default
+
+### Known limitations
+
+- Test files are excluded by default; include-tests enables the rule for tests.
+- Every other package counts as external, including packages of the same module.
+- Errors passed through a function's parameters, error variables whose address is taken or that a
+  function literal assigns, and variables a function literal captures from outside are not traced.
+- A configured ignore-calls list replaces the default list, so repeat the defaults to keep them.
+- A negated nil check, such as if !(err == nil), does not prove the variable nil on either edge.
+
+### Example: Say which operation failed
+
+**Incorrect**
+
+```go
+row, err := store.Load(ctx, id)
+if err != nil {
+	return err
+}
+```
+
+**Correct**
+
+```go
+row, err := store.Load(ctx, id)
+if err != nil {
+	return fmt.Errorf("load invoice %d: %w", id, err)
+}
+```
+
 ## variadic-any-slice-not-spread
 
 detects a []any passed without ... to a ...any parameter that is forwarded
@@ -29115,6 +29384,114 @@ group.Add(1)
 group.Done()
 ```
 
+## weak-cipher
+
+detects uses of the DES, Triple DES and RC4 ciphers
+
+DES has a 56-bit key that can be searched exhaustively, Triple DES has a 64-bit block that Sweet32
+attacks exploit after a few dozen gigabytes, and NIST SP 800-131A Rev. 2 disallowed it for
+encryption after 2023, and RC4's keystream is biased enough that RFC 7465 prohibits it in TLS. This
+rule reports every package-qualified reference to des.NewCipher, des.NewTripleDESCipher, and
+rc4.NewCipher, called or used as a value, as gosec does with G405. Encrypt with AES-GCM or
+ChaCha20-Poly1305; where a legacy protocol fixes one of these ciphers, suppress with the protocol's
+name.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `selector-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only package-qualified references are reported; a dot import of crypto/des or crypto/rc4 is not,
+  nor is an import with no reference. The restriction rule weak-crypto-import reports the import
+  itself, as gosec G502 and G503 do.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Encrypt with AES-GCM
+
+**Incorrect**
+
+```go
+block, err := des.NewTripleDESCipher(key)
+```
+
+**Correct**
+
+```go
+block, err := aes.NewCipher(key)
+```
+
+## weak-crypto-import
+
+detects imports of the DES, RC4, MD4 and RIPEMD-160 packages
+
+crypto/des, crypto/rc4, golang.org/x/crypto/md4, and golang.org/x/crypto/ripemd160 provide only
+broken primitives. This restriction rule reports every import of them, including blank and dot
+imports, so that a codebase can keep the remaining legacy uses in reviewed, suppressed places, as
+gosec does with G502, G503, G506, and G507. The suspicious rules weak-cipher and weak-legacy-hash
+report the references themselves.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- gosec G504 also blocks net/http/cgi, for the httpoxy flaw (CVE-2016-5386) of Go before 1.6.3; Go
+  has ignored the Proxy request header since then and Glippy supports only Go 1.25 and later, so
+  that import is not reported.
+- deprecated-identifier-use also reports imports of the deprecated golang.org/x/crypto md4 and
+  ripemd160 packages, so a codebase that enables both rules sees those imports twice.
+- Test files are not reported.
+- Generated files are excluded.
+
+### Example: Import a current primitive
+
+**Incorrect**
+
+```go
+import "crypto/des"
+```
+
+**Correct**
+
+```go
+import "crypto/aes"
+```
+
 ## weak-hash
 
 detects uses of the MD5 and SHA-1 hash functions
@@ -29228,6 +29605,113 @@ mac := hmac.New(sha1.New, key)
 
 ```go
 mac := hmac.New(sha256.New, key)
+```
+
+## weak-legacy-hash
+
+detects uses of the MD4 and RIPEMD-160 hash functions
+
+MD4 is broken for collision and preimage resistance, and RIPEMD-160, though not broken, has only an
+80-bit collision bound; golang.org/x/crypto deprecates both packages and says they are kept only for
+compatibility with legacy systems. This rule reports every package-qualified reference to md4.New
+and ripemd160.New from golang.org/x/crypto, called or used as a value, as gosec does with G406, and
+to the crypto.MD4 and crypto.RIPEMD160 hash identifiers used to hash: as the receiver of New or
+HashFunc, or as a crypto.Hash argument. Hash with SHA-256 or stronger; where a legacy format fixes
+one of these hashes, such as NTLM or Bitcoin addresses, suppress with the format's name.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `selector-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only package-qualified references are reported; a dot import is not, nor is an import with no
+  reference. The restriction rule weak-crypto-import reports the import itself, as gosec G506 and
+  G507 do.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Hash with SHA-256
+
+**Incorrect**
+
+```go
+digest := md4.New()
+```
+
+**Correct**
+
+```go
+digest := sha256.New()
+```
+
+## weak-rsa-key
+
+detects RSA keys generated with fewer than 2048 bits
+
+NIST SP 800-131A Rev. 2 disallows RSA keys shorter than 2048 bits for generating signatures and for
+key establishment, because moduli of 1024 bits are within reach of a well-funded attacker. Go 1.24
+refuses keys below 1024 bits unless GODEBUG rsa1024min=0 is set, but still generates 1024-bit keys.
+This rule reports rsa.GenerateKey and rsa.GenerateMultiPrimeKey called with a constant size below
+2048 bits, as gosec does with G403.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a constant size is checked, including a named constant; a size held in a variable or read
+  from configuration is not.
+- gosec G403 checks rsa.GenerateKey with an integer literal; this rule also checks named constants
+  and rsa.GenerateMultiPrimeKey.
+- Test files are not reported, because tests often generate small keys for speed.
+- Generated files and packages with type errors are excluded.
+
+### Example: Generate a 2048-bit key
+
+**Incorrect**
+
+```go
+key, err := rsa.GenerateKey(rand.Reader, 1024)
+```
+
+**Correct**
+
+```go
+key, err := rsa.GenerateKey(rand.Reader, 2048)
 ```
 
 ## weak-signature-hash
