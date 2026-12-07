@@ -112,7 +112,9 @@ was a false positive: the rule now drops a slice that is read before its
 first `append`, and the site is a fixture near miss. With that change the
 rule reports nothing on the corpus; the change can only remove reports,
 and the one site is confirmed silent. A probe module with an append loop
-after `make([]int, n)` is reported through the CLI. No defect is filed.
+after `make([]int, n)` is reported through the CLI. A third run after the
+flow fixes of the second review round also reports nothing. No defect is
+filed.
 
 ## Preset
 
