@@ -50,6 +50,7 @@ the documented compatibility policy.
 - [comment-missing-space](#comment-missing-space)
 - [commented-out-code](#commented-out-code)
 - [compare-for-equal](#compare-for-equal)
+- [conflicting-framing-headers](#conflicting-framing-headers)
 - [constant-negative-zero](#constant-negative-zero)
 - [constant-or-unread-parameter](#constant-or-unread-parameter)
 - [context-background](#context-background)
@@ -65,6 +66,7 @@ the documented compatibility policy.
 - [copied-buffer](#copied-buffer)
 - [copied-lock](#copied-lock)
 - [copy-into-empty-slice](#copy-into-empty-slice)
+- [cross-origin-bypass-pattern](#cross-origin-bypass-pattern)
 - [csv-formula-injection](#csv-formula-injection)
 - [dangerous-remove-all](#dangerous-remove-all)
 - [database-call-without-context](#database-call-without-context)
@@ -151,6 +153,7 @@ the documented compatibility policy.
 - [grow-only-package-state](#grow-only-package-state)
 - [host-header-url](#host-header-url)
 - [http-canonical-header-key](#http-canonical-header-key)
+- [http-dir-root](#http-dir-root)
 - [http-error-without-return](#http-error-without-return)
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
@@ -189,6 +192,7 @@ the documented compatibility policy.
 - [inefficient-io-string-write](#inefficient-io-string-write)
 - [inefficient-string-comparison](#inefficient-string-comparison)
 - [infinite-recursion](#infinite-recursion)
+- [insecure-cookie](#insecure-cookie)
 - [integer-division-before-conversion](#integer-division-before-conversion)
 - [interrupt-without-sigterm](#interrupt-without-sigterm)
 - [invalid-binary-write](#invalid-binary-write)
@@ -219,6 +223,7 @@ the documented compatibility policy.
 - [lifecycle/no-process-control](#lifecycleno-process-control)
 - [lifecycle/transaction-rollback](#lifecycletransaction-rollback)
 - [lifecycle/unbounded-goroutine-fanout](#lifecycleunbounded-goroutine-fanout)
+- [listen-all-interfaces](#listen-all-interfaces)
 - [literal-division-truncates-to-zero](#literal-division-truncates-to-zero)
 - [local-module-replace](#local-module-replace)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
@@ -312,6 +317,7 @@ the documented compatibility policy.
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
 - [pooled-value-escape](#pooled-value-escape)
+- [predictable-temp-file](#predictable-temp-file)
 - [print-of-sprintf](#print-of-sprintf)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
@@ -319,6 +325,7 @@ the documented compatibility policy.
 - [query-in-loop](#query-in-loop)
 - [read-before-finalize](#read-before-finalize)
 - [read-error-before-data](#read-error-before-data)
+- [redirect-header-propagation](#redirect-header-propagation)
 - [redundant-assertion-nil-check](#redundant-assertion-nil-check)
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-canonical-header-key](#redundant-canonical-header-key)
@@ -381,6 +388,8 @@ the documented compatibility policy.
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [sql-value-interpolation](#sql-value-interpolation)
+- [ssh-insecure-host-key](#ssh-insecure-host-key)
+- [ssh-stateful-public-key-callback](#ssh-stateful-public-key-callback)
 - [standard-library-version](#standard-library-version)
 - [standard-method-signature](#standard-method-signature)
 - [statement-outside-transaction](#statement-outside-transaction)
@@ -416,6 +425,7 @@ the documented compatibility policy.
 - [timing-unsafe-mac-compare](#timing-unsafe-mac-compare)
 - [timing-unsafe-secret-compare](#timing-unsafe-secret-compare)
 - [tls-insecure-skip-verify](#tls-insecure-skip-verify)
+- [tls-verify-peer-resumption](#tls-verify-peer-resumption)
 - [tls-weak-cipher-suite](#tls-weak-cipher-suite)
 - [tls-weak-version](#tls-weak-version)
 - [too-many-lines](#too-many-lines)
@@ -468,6 +478,7 @@ the documented compatibility policy.
 - [verbose-assignment](#verbose-assignment)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
+- [walk-path-race](#walk-path-race)
 - [weak-cipher](#weak-cipher)
 - [weak-crypto-import](#weak-crypto-import)
 - [weak-hash](#weak-hash)
@@ -3035,6 +3046,59 @@ if !bytes.Equal(got, want) {
 }
 ```
 
+## conflicting-framing-headers
+
+detects handlers that set both Transfer-Encoding and Content-Length on one response
+
+A message with both Transfer-Encoding and Content-Length has two lengths, and a proxy and a server
+that pick different ones split the stream differently, which is how request smuggling works (RFC
+9112 section 6.3). net/http removes Content-Length from such a response and logs "WriteHeader called
+with both Transfer-Encoding and a Content-Length", so the header the handler meant to send is
+dropped. This restriction rule reports the second of the two Header().Set or Header().Add calls with
+those constant keys on the same ResponseWriter in one function, as gosec does with G113.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only Set and Add calls with constant keys on writer.Header() for the same ResponseWriter variable
+  in one function body are compared; headers set through a stored http.Header or a helper are not.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Send one framing header
+
+**Incorrect**
+
+```go
+w.Header().Set("Transfer-Encoding", "chunked")
+w.Header().Set("Content-Length", size)
+```
+
+**Correct**
+
+```go
+w.Header().Set("Content-Length", size)
+```
+
 ## constant-negative-zero
 
 detects constants such as -0.0 that try to express negative zero
@@ -3905,6 +3969,60 @@ copy(dst, src)
 ```go
 dst := make([]byte, len(src))
 copy(dst, src)
+```
+
+## cross-origin-bypass-pattern
+
+detects cross-origin protection bypass patterns that cover every path or come from a request
+
+http.CrossOriginProtection rejects cross-origin state-changing requests, and
+AddInsecureBypassPattern exempts the paths a ServeMux pattern matches. A pattern such as "/" matches
+every path and turns the protection off, and a pattern taken from a request lets the client choose
+what to exempt. This rule reports AddInsecureBypassPattern called with a constant pattern whose
+path, after an optional method and host, is "/" or a lone remainder wildcard such as "/{path...}",
+or, in a function with an *http.Request parameter, with an argument that uses that parameter, as
+gosec does with G121. gosec treats "/*", "/**", and "/.*" as matching every path, but ServeMux has
+no globs, so they exempt only the literal path; this rule reports them as that mistake instead.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A request-derived argument is recognized only when the argument expression itself uses the
+  function's *http.Request parameter; a value first stored in a variable is not followed.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Exempt only the paths that need it
+
+**Incorrect**
+
+```go
+protection.AddInsecureBypassPattern("/")
+```
+
+**Correct**
+
+```go
+protection.AddInsecureBypassPattern("POST /webhooks/payments")
 ```
 
 ## csv-formula-injection
@@ -9258,6 +9376,56 @@ value := header["content-type"]
 value := header["Content-Type"]
 ```
 
+## http-dir-root
+
+detects http.Dir file systems rooted at /
+
+http.Dir("/") hands the whole file system to whatever serves it, so http.FileServer(http.Dir("/"))
+lets any client read /etc/passwd, private keys, and every other file the process can read. Root the
+file system at the directory that holds the public files. This restriction rule reports a conversion
+of the constant "/" to http.Dir, as gosec does with G111.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the constant root path is reported, including a named constant; another directory, or one
+  chosen at run time, is not.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Serve only the public directory
+
+**Incorrect**
+
+```go
+handler := http.FileServer(http.Dir("/"))
+```
+
+**Correct**
+
+```go
+handler := http.FileServer(http.Dir("/srv/public"))
+```
+
 ## http-error-without-return
 
 detects handlers that keep using the response writer after http.Error
@@ -11573,6 +11741,65 @@ func recurse(value int) int { return recurse(value) }
 func recurse(value int) int { if value == 0 { return 0 }; return recurse(value - 1) }
 ```
 
+## insecure-cookie
+
+detects http.Cookie values without Secure, HttpOnly, and a Lax or Strict SameSite
+
+A cookie without Secure is sent over plain HTTP, where anyone on the path reads it; without
+HttpOnly, any script injected into the page reads it; and without SameSite Lax or Strict, other
+sites' requests carry it, which enables cross-site request forgery. Session and authentication
+cookies need all three. This restriction rule reports an http.Cookie composite literal unless, by
+the end of the block that declares it, Secure and HttpOnly are the constant true and SameSite is
+http.SameSiteLaxMode or http.SameSiteStrictMode, set in the literal or by assignments to the
+variable that holds it, as gosec does with G124.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant values count; Secure set from a condition, such as whether the request used TLS, is
+  reported, as gosec does.
+- An empty http.Cookie{} literal that no later assignment fills is the zero value, used as a
+  sentinel or comparison operand, and is not reported; gosec reports it.
+- Fields set through a pointer passed to a helper, or outside the block that declares the variable,
+  are not seen.
+- Cookies that must reach scripts or cross-site requests, such as a CSRF token read by JavaScript,
+  are reported; suppress them with the reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Set every protection
+
+**Incorrect**
+
+```go
+http.SetCookie(w, &http.Cookie{Name: "session", Value: token})
+```
+
+**Correct**
+
+```go
+http.SetCookie(w, &http.Cookie{Name: "session", Value: token, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+```
+
 ## integer-division-before-conversion
 
 detects integer division converted to floating point afterward
@@ -13282,6 +13509,64 @@ for _, item := range request.Items {
 	group.Go(func() error { return process(item) })
 }
 err := group.Wait()
+```
+
+## listen-all-interfaces
+
+detects listeners bound to every network interface
+
+An address with an empty host, 0.0.0.0, or :: accepts connections on every interface of the machine,
+including public ones, so a service meant for a private network or for the host alone is reachable
+from anywhere its ports are routed. Containers need it to accept traffic from outside their network
+namespace, which is why this is a restriction rule: it lets a codebase review each such listener and
+suppress the ones that must be reachable, as gosec does with G102. It reports a constant address
+passed to net.Listen, tls.Listen, http.ListenAndServe, or http.ListenAndServeTLS, or set as the Addr
+of an http.Server literal, whose host is empty or an unspecified IP address such as 0.0.0.0 or ::.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `composite-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a constant address, including a named constant, is checked; an address built at run time or
+  read from configuration is not.
+- gosec G102 checks only net.Listen and tls.Listen and matches the address text against
+  ^(0.0.0.0|:), which also reports hosts such as 0a0b0c0d; this rule parses the host, so it also
+  reports [::] and other spellings of the unspecified addresses, and adds the net/http listeners.
+- An empty address listens on every interface and is reported. An http.Server without an Addr also
+  listens on ":http", every interface, but the rule reports only an Addr that the literal sets.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Bind to the interface the service needs
+
+**Incorrect**
+
+```go
+listener, err := net.Listen("tcp", ":8080")
+```
+
+**Correct**
+
+```go
+listener, err := net.Listen("tcp", "127.0.0.1:8080")
 ```
 
 ## literal-division-truncates-to-zero
@@ -19439,6 +19724,60 @@ buf.WriteString(value)
 return bytes.Clone(buf.Bytes())
 ```
 
+## predictable-temp-file
+
+detects files created at predictable paths in a shared temporary directory
+
+Every user on a machine can write to /tmp, so another user can create a file or a symbolic link at a
+predictable path there before the program does. os.Create and os.WriteFile then write into the
+attacker's file, or through the link into any file the program may write. os.CreateTemp and
+os.MkdirTemp choose an unpredictable name and fail if it exists. This restriction rule reports
+os.Create, os.WriteFile, and ioutil.WriteFile with a path in /tmp, /var/tmp, or /usr/tmp: a constant
+path, os.TempDir(), a concatenation that starts with one, or a path.Join or filepath.Join whose
+first element is one, as gosec does with G303.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the forms listed are recognized; a path built in a variable first, or by fmt.Sprintf, is not.
+- A program that runs in a container with a private /tmp is still reported, because the analysis
+  cannot see the deployment; suppress with that reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Let the runtime pick the name
+
+**Incorrect**
+
+```go
+file, err := os.Create("/tmp/report.csv")
+```
+
+**Correct**
+
+```go
+file, err := os.CreateTemp("", "report-*.csv")
+```
+
 ## print-of-sprintf
 
 detects print calls that only pass on the result of fmt.Sprintf
@@ -19888,6 +20227,71 @@ n, err := r.Read(buf)
 out.Write(buf[:n])
 if err != nil {
 	return err
+}
+```
+
+## redirect-header-propagation
+
+detects redirect policies that copy credentials onto the redirected request
+
+When a redirect leads to another domain, http.Client drops Authorization, Cookie, and the other
+credential headers from the new request, because the new host must not receive them. A CheckRedirect
+function that copies the original request's Header onto the new one, or sets one of those headers
+again, sends the credentials to whatever host the redirect names, which an attacker who controls a
+redirect chooses. This rule reports, in a function that takes an *http.Request and a []*http.Request
+as CheckRedirect does, an assignment to the request's Header field, other than nil, an empty
+http.Header, or make(http.Header), which strip the headers, and a Header Set or Add of
+Authorization, Proxy-Authorization, Cookie, Cookie2, WWW-Authenticate, or Proxy-Authenticate with a
+constant key, as gosec does with G119.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the first *http.Request parameter of a function that also takes a []*http.Request is checked,
+  and only direct assignments and Set or Add calls on its Header with a constant key.
+- A policy that checks the new host before copying the headers is still reported; suppress with that
+  reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Leave the credential headers to net/http
+
+**Incorrect**
+
+```go
+client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+	req.Header = via[0].Header.Clone()
+	return nil
+}
+```
+
+**Correct**
+
+```go
+client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("too many redirects")
+	}
+	return nil
 }
 ```
 
@@ -23968,6 +24372,121 @@ rows, err := conn.Query(ctx, "SELECT id FROM orders WHERE customer = '"+customer
 rows, err := conn.Query(ctx, "SELECT id FROM orders WHERE customer = $1", customer)
 ```
 
+## ssh-insecure-host-key
+
+detects SSH clients that accept any host key
+
+ssh.InsecureIgnoreHostKey returns a HostKeyCallback that accepts every server key, so anyone on the
+network path can impersonate the server, read the session, and capture the credentials the client
+sends. Check host keys against a known_hosts file with golang.org/x/crypto/ssh/knownhosts, or pin
+the expected key with ssh.FixedHostKey. This rule reports every package-qualified reference to
+ssh.InsecureIgnoreHostKey, called or used as a value, as gosec does with G106.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `selector-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only package-qualified references to golang.org/x/crypto/ssh.InsecureIgnoreHostKey are reported; a
+  dot import or a hand-written callback that accepts every key is not.
+- Test files are not reported, because tests commonly connect to throwaway servers.
+- Generated files and packages with type errors are excluded.
+
+### Example: Check the host key against known_hosts
+
+**Incorrect**
+
+```go
+config := &ssh.ClientConfig{HostKeyCallback: ssh.InsecureIgnoreHostKey()}
+```
+
+**Correct**
+
+```go
+callback, err := knownhosts.New(path)
+config := &ssh.ClientConfig{HostKeyCallback: callback}
+```
+
+## ssh-stateful-public-key-callback
+
+detects SSH server public key callbacks that record state outside the call
+
+An SSH server calls ServerConfig.PublicKeyCallback for every key a client offers, including keys the
+client only queries and never proves it holds, so the last key the callback saw need not be the key
+that authenticated. Code that records the key in a captured variable, a field, a map, or a package
+variable and later trusts it as the authenticated identity can be bypassed, which is CVE-2024-45337.
+Return what the connection needs in the Permissions value instead and read it from
+ssh.ServerConn.Permissions after the handshake, or act on the key in VerifiedPublicKeyCallback,
+which runs only after the client proves it holds the key. This rule reports a function literal
+assigned to PublicKeyCallback that assigns to, increments, or sends on a variable declared outside
+the literal, or to a field, element, or map entry reached through one, as gosec does with G408.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a function literal written directly as the PublicKeyCallback of a
+  golang.org/x/crypto/ssh.ServerConfig or ServerAuthCallbacks literal or field assignment, including
+  the field promoted through an embedding struct, is checked; a named function, a method value, or a
+  callback built elsewhere is not. gosec G408 matches any type named ServerConfig.
+- State changed through a call, such as a method that stores the key, is not reported.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Return the key in Permissions
+
+**Incorrect**
+
+```go
+config.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+	lastKey = key
+	return &ssh.Permissions{}, nil
+}
+```
+
+**Correct**
+
+```go
+config.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+	return &ssh.Permissions{Extensions: map[string]string{"key": string(key.Marshal())}}, nil
+}
+```
+
 ## standard-library-version
 
 detects standard-library APIs newer than the source Go version
@@ -26015,6 +26534,64 @@ config := &tls.Config{InsecureSkipVerify: true}
 
 ```go
 config := &tls.Config{RootCAs: pool}
+```
+
+## tls-verify-peer-resumption
+
+detects tls.Config literals whose VerifyPeerCertificate check resumed sessions skip
+
+crypto/tls does not call VerifyPeerCertificate on resumed connections, including connections resumed
+across Configs returned by Clone, so a peer whose certificate the callback rejects can reconnect
+with a session ticket from an earlier connection and skip the check. VerifyConnection runs on every
+connection, resumed or not. This rule reports a tls.Config literal that sets a non-nil
+VerifyPeerCertificate and either a non-nil ClientSessionCache or a ClientAuth that requests client
+certificates, without also setting a non-nil VerifyConnection or SessionTicketsDisabled to true, as
+gosec does with G123.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a tls.Config composite literal is checked; fields assigned after the literal are not, so
+  setting VerifyConnection or SessionTicketsDisabled later does not suppress the finding. gosec G123
+  follows field stores and GetConfigForClient through SSA.
+- Only a literal that can resume a session in which the callback matters is reported: one with a
+  non-nil ClientSessionCache, which a client needs to resume, or a ClientAuth other than the
+  constant NoClientCert, without which a server never calls VerifyPeerCertificate. A non-constant
+  value counts. gosec G123 does not make this distinction.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Check the peer in VerifyConnection
+
+**Incorrect**
+
+```go
+config := &tls.Config{VerifyPeerCertificate: checkPeer}
+```
+
+**Correct**
+
+```go
+config := &tls.Config{VerifyConnection: checkConnection}
 ```
 
 ## tls-weak-cipher-suite
@@ -29382,6 +29959,65 @@ group.Done()
 var group sync.WaitGroup
 group.Add(1)
 group.Done()
+```
+
+## walk-path-race
+
+detects file system calls on paths that a tree walk reported
+
+filepath.Walk, filepath.WalkDir, and fs.WalkDir report a path after reading its directory, and the
+callback acts on it later. Anyone who can write to the tree can replace a directory with a symbolic
+link in between, so os.Open, os.Remove, os.Chmod, and the like follow the link out of the tree: a
+cleanup job then deletes files elsewhere, or a reader serves them. os.Root, from Go 1.24, keeps
+every operation inside the tree. This restriction rule reports a call to one of those os or ioutil
+functions inside a function literal passed to a walk, when a path argument uses the callback's path
+parameter or a local variable derived from it, as gosec does with G122.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a function literal passed directly to the walk is checked; a named callback is not, while
+  gosec G122 resolves it through SSA.
+- A path derived through a variable is followed only for variables declared with := or var inside
+  the callback from an expression that uses the path.
+- Trees that no other user can write to have no race; suppress with that reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Walk inside an os.Root
+
+**Incorrect**
+
+```go
+filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	return os.Remove(path)
+})
+```
+
+**Correct**
+
+```go
+root, err := os.OpenRoot(dir)
+// walk root.FS() and remove with root.Remove(path)
 ```
 
 ## weak-cipher
