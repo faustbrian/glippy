@@ -48,6 +48,7 @@ the documented compatibility policy.
 - [channel-used-after-close](#channel-used-after-close)
 - [check-then-insert-race](#check-then-insert-race)
 - [client-ip-header](#client-ip-header)
+- [closed-channel-spin](#closed-channel-spin)
 - [command-injection](#command-injection)
 - [comment-missing-space](#comment-missing-space)
 - [comment-sentence-end](#comment-sentence-end)
@@ -380,6 +381,7 @@ the documented compatibility policy.
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
 - [shared-append-base](#shared-append-base)
+- [shared-unsafe-value-in-goroutines](#shared-unsafe-value-in-goroutines)
 - [short-result-last-index](#short-result-last-index)
 - [shutdown-with-done-context](#shutdown-with-done-context)
 - [single-argument-path-join](#single-argument-path-join)
@@ -482,6 +484,7 @@ the documented compatibility policy.
 - [unsafe-template-conversion](#unsafe-template-conversion)
 - [unscoped-delete-update](#unscoped-delete-update)
 - [unsupported-marshal](#unsupported-marshal)
+- [unsynchronized-goroutine-read](#unsynchronized-goroutine-read)
 - [untagged-marshaled-field](#untagged-marshaled-field)
 - [unused-identifier](#unused-identifier)
 - [unused-interface-or-generic](#unused-interface-or-generic)
@@ -490,6 +493,7 @@ the documented compatibility policy.
 - [unwrapped-error-cause](#unwrapped-error-cause)
 - [unwrapped-error-format](#unwrapped-error-format)
 - [unwrapped-external-error](#unwrapped-external-error)
+- [value-signal-channel](#value-signal-channel)
 - [variadic-any-slice-not-spread](#variadic-any-slice-not-spread)
 - [verbose-assignment](#verbose-assignment)
 - [waitgroup-misuse](#waitgroup-misuse)
@@ -3054,6 +3058,92 @@ ip := r.Header.Get("X-Real-IP")
 
 ```go
 ip := clientaddr.FromRequest(r) // trusts only the configured proxy
+```
+
+## closed-channel-spin
+
+detects select loops whose receive case keeps firing after the channel is closed
+
+Why it matters: a closed channel is always ready, so the loop spins on a CPU core instead of
+waiting.
+
+A receive from a closed channel never blocks: it returns the zero value and false at once. In a for
+loop around a select, a case `v, ok := <-ch` whose !ok path neither leaves the loop nor sets ch to
+nil is therefore ready on every iteration once ch is closed, so the loop spins, burning a CPU core,
+and keeps choosing that case at random among the ready ones. Setting a closed channel to nil
+disables its case, because a nil channel is never ready, and returning or breaking out of the loop
+ends it. The rule reports such a receive in a select that is a statement of a for loop without a
+condition when the path taken on !ok, including the rest of the loop body after the select unless
+the path ends in continue, does nothing that could change the loop's course: it has no return, goto,
+labeled break or continue out of the case, panic, os.Exit, runtime.Goexit or log Fatal or Panic
+call, no assignment to a variable declared outside the case, no channel operation, select, go or
+defer statement, and no call other than conversions, builtins other than close, and functions of
+fmt, log, log/slog, strings, strconv and errors.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The !ok path is found only for a case body whose if statement tests !ok, ok == false or ok
+  directly; any other use of ok makes the whole case body the path.
+- Only a select that is a statement of the body of a for loop without a condition is checked; a
+  range loop, a loop with a condition, and a select nested in another statement are not.
+- A call to any function outside the listed logging and formatting packages could stop the loop
+  through another goroutine, so it suppresses the report.
+- No fix is offered because the right handling of a closed channel, nil or return, is a design
+  decision.
+
+### Example: Disable the case once the channel is closed
+
+**Incorrect**
+
+```go
+for {
+	select {
+	case value, ok := <-values:
+		if !ok {
+			continue
+		}
+		handle(value)
+	case <-ctx.Done():
+		return
+	}
+}
+```
+
+**Correct**
+
+```go
+for {
+	select {
+	case value, ok := <-values:
+		if !ok {
+			values = nil
+			continue
+		}
+		handle(value)
+	case <-ctx.Done():
+		return
+	}
+}
 ```
 
 ## command-injection
@@ -24815,6 +24905,81 @@ right := append(prefix, "right")
 use(left, right)
 ```
 
+## shared-unsafe-value-in-goroutines
+
+detects maps, builders, buffers and random sources that concurrent goroutines change without a lock
+
+Why it matters: goroutines that change one map, builder, buffer or random source at once corrupt it,
+and a map race can crash the process.
+
+strings.Builder, bytes.Buffer, math/rand.Rand and Go maps are not safe for concurrent use: two
+goroutines that change one at the same time corrupt it, and a map write that races with any other
+access can crash the program with a fatal error. The rule reports a change to such a variable inside
+a function literal started by a go statement when that goroutine can run more than once at a time,
+because the go statement is inside a loop and the variable is declared outside it, or when another
+go statement's literal in the same function also uses the variable, and the literal calls no Lock or
+RLock method. A change is a map assignment, increment, delete or clear, a call of any method of a
+random source, a call of a builder or buffer method other than String, Len, Cap, Available and
+AvailableBuffer, or passing the variable or its address to a function. The fix is a mutex, a value
+per goroutine, or a channel that collects results. Code that synchronizes the goroutines another
+way, such as a channel handoff that runs them one at a time, is correct and is why this is a
+restriction rule.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only local variables and parameters of the function that contains the go statement are tracked;
+  package variables and fields are not.
+- Only a go statement that starts a function literal is checked; go f(buffer) and go
+  buffer.WriteString(s) are not.
+- A Lock or RLock call anywhere in the literal, on any value, counts as protection.
+- Uses by the spawning function itself, outside any goroutine, are not checked.
+- No fix is offered because the right synchronization is a design decision.
+
+### Example: Lock the shared builder
+
+**Incorrect**
+
+```go
+var builder strings.Builder
+for _, item := range items {
+	go func() { builder.WriteString(item) }()
+}
+```
+
+**Correct**
+
+```go
+var builder strings.Builder
+var mutex sync.Mutex
+for _, item := range items {
+	go func() {
+		mutex.Lock()
+		defer mutex.Unlock()
+		builder.WriteString(item)
+	}()
+}
+```
+
 ## short-result-last-index
 
 detects x[len(x)-k] on a Fields, Split, SplitList or regexp Find result that can be shorter than k
@@ -31550,6 +31715,74 @@ type Job struct {
 json.Marshal(job)
 ```
 
+## unsynchronized-goroutine-read
+
+detects variables read right after starting a goroutine that writes them, with nothing in between that could wait for it
+
+Why it matters: the read races with the goroutine's write, so it may see the old value or a torn
+one.
+
+A go statement returns at once, so a variable the new goroutine writes and the spawning function
+reads straight afterwards is a data race: the read may see the old value, the new one, or for
+multi-word values a torn mix, and the race detector reports it. The rule reports a read of a local
+variable that a function literal started by a go statement assigns, when the read is in the
+statements that follow the go statement in the same block and comes before anything that could
+synchronize with the goroutine: a channel send or receive, a select, a go or defer statement, a
+block, or a call other than a conversion or the builtins len, cap, min, max, real, imag, complex,
+append, make, new, copy, delete and clear. A read in the arguments of such a call still races,
+because arguments are evaluated before the call. Wait for the goroutine first, with a
+sync.WaitGroup, a channel, or errgroup, or pass the result back over a channel.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only plain assignments and increments of a variable of the spawning function inside the literal
+  count as writes; writes through pointers, fields and elements do not.
+- Only the header of an if, for, range, switch or type switch statement that follows the go
+  statement is checked, and the scan stops after it, so reads inside its body are not reported.
+- A read whose order against a call in the same statement is unspecified by the language, as in
+  compute() + result, is not reported.
+- No fix is offered because the right way to wait for the goroutine is a design decision.
+
+### Example: Wait for the goroutine before reading
+
+**Incorrect**
+
+```go
+result := 0
+go func() { result = compute() }()
+return result
+```
+
+**Correct**
+
+```go
+result := 0
+var wait sync.WaitGroup
+wait.Go(func() { result = compute() })
+wait.Wait()
+return result
+```
+
 ## untagged-marshaled-field
 
 detects structs passed to a json, xml, yaml, toml, mapstructure or sqlx call that have an exported field without that codec's tag
@@ -32106,6 +32339,76 @@ row, err := store.Load(ctx, id)
 if err != nil {
 	return fmt.Errorf("load invoice %d: %w", id, err)
 }
+```
+
+## value-signal-channel
+
+detects bool or integer channels used only to signal, which should be chan struct{}
+
+Why it matters: a channel that only signals hides that intent behind values nobody reads; chan
+struct{} states it.
+
+A channel whose sends are all constants such as true or 1, and whose receives all discard the value,
+carries no data: it only signals. Dave Cheney and 100 Go Mistakes recommend chan struct{} for that,
+because the empty struct takes no space and says to the reader that only the event matters, and
+close lets one signal reach every receiver. The rule reports a local channel variable made with
+make, or an unexported struct field, of a bidirectional channel type whose element is a boolean or
+integer type, when every use in the package is a send of a constant, a receive whose value is
+discarded, a range without a key, close, len, cap, or an assignment of a make call, and there is at
+least one receive and at least one send or close. A channel whose values may matter to a later
+reader is correct code, which is why this is a restriction rule.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Parameters, results, package variables and exported fields are not reported, because code outside
+  the function or package may use their values.
+- Any other use, such as passing the channel to a function, returning it or storing it, means its
+  values may be read elsewhere and suppresses the report.
+- No fix is offered because changing the element type changes every send and receive and, for a
+  field, the struct's layout.
+
+### Example: Signal with an empty struct
+
+**Incorrect**
+
+```go
+done := make(chan bool)
+go func() {
+	work()
+	done <- true
+}()
+<-done
+```
+
+**Correct**
+
+```go
+done := make(chan struct{})
+go func() {
+	defer close(done)
+	work()
+}()
+<-done
 ```
 
 ## variadic-any-slice-not-spread

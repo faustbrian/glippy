@@ -145,6 +145,71 @@ func deferred() int {
 	return result
 }
 
+var counter int
+
+func sent(results chan int) {
+	result := 0
+	go compute()
+	go func() {
+		result = 1
+		counter = 2
+		_ = compute()
+	}()
+	results <- result
+}
+
+func inCase(mode int, results chan int) int {
+	result := 0
+	switch mode {
+	case 1:
+		go func() {
+			result = 1
+		}()
+		switch result {
+		}
+	}
+	select {
+	case <-results:
+		go func() {
+			result = 2
+		}()
+		switch value := any(result).(type) {
+		default:
+			_ = value
+		}
+	}
+	return 0
+}
+
+func loopHeader() {
+	start := 0
+	go func() {
+		start = 1
+	}()
+	for index := start; index < 3; index++ {
+	}
+}
+
+func unordered() int {
+	result := 0
+	go func() {
+		result = 1
+	}()
+	read := func() int { return result }
+	value := result + compute()
+	return read() + value
+}
+
+func innerCall() {
+	result := 0
+	go func() {
+		items := []int{0}
+		items[0] = 1
+		result = 1
+	}()
+	fmt.Println(result, compute())
+}
+
 func builtinOnly() int {
 	values := []int{}
 	go func() {
@@ -167,7 +232,18 @@ func TestUnsynchronizedGoroutineReadReportsRacingReads(t *testing.T) {
 		unsynchronizedGoroutineReadInput,
 		result,
 		"unsynchronized-goroutine-read",
-		[]string{"15:result", "23:count", "31:total", "40:ready", "50:name", "145:values"},
+		[]string{
+			"15:result",
+			"23:count",
+			"31:total",
+			"40:ready",
+			"50:name",
+			"150:result",
+			"160:result",
+			"168:result",
+			"181:start",
+			"210:values",
+		},
 	)
 	diagnostics := result.Files[0].Diagnostics
 	if diagnostics[0].Message !=

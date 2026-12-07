@@ -83,9 +83,7 @@ func (valueSignalChannelRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 					variable.Name(),
 					types.TypeString(
 						variable.Type(),
-						func(pkg *types.Package) string {
-							return pkg.Name()
-						},
+						types.RelativeTo(ctx.Package()),
 					),
 				),
 				Range: range_,

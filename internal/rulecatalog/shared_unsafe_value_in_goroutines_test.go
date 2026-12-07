@@ -73,6 +73,34 @@ func loopDelete(table map[int]bool, count int) {
 	}
 }
 
+func countedLoop(table map[int]bool, count int) {
+	for index := 0; index < count; index++ {
+		go func() {
+			table[index] = true
+		}()
+	}
+}
+
+func addressed(items []string) {
+	var builder strings.Builder
+	for _, item := range items {
+		go func() {
+			fmt.Fprint(&builder, item)
+		}()
+	}
+}
+
+func otherUses(source *rand.Rand, builder *strings.Builder, count int) {
+	for range count {
+		go func() {
+			write := builder.WriteString
+			_ = write
+			copied := source
+			_ = copied
+		}()
+	}
+}
+
 func locked(items []string) {
 	var builder strings.Builder
 	var mutex sync.Mutex
@@ -148,19 +176,20 @@ func TestSharedUnsafeValueInGoroutinesReportsConcurrentUse(t *testing.T) {
 	t.Parallel()
 
 	result := runOnePedanticRule(t, "shared-unsafe-value-in-goroutines", sharedUnsafeValueInput)
-	assertRuleRanges(
+	assertLineTexts(
 		t,
 		sharedUnsafeValueInput,
 		result,
 		"shared-unsafe-value-in-goroutines",
-		"shared-unsafe-value-in-goroutines",
 		[]string{
-			"builder.WriteString(item)",
-			`counts["a"]++`,
-			`counts["b"] = 1`,
-			"source.Intn(10)",
-			"fmt.Fprint(buffer, index)",
-			"delete(table, index)",
+			"18:builder.WriteString(item)",
+			`29:counts["a"]++`,
+			`33:counts["b"] = 1`,
+			"44:source.Intn(10)",
+			"54:fmt.Fprint(buffer, index)",
+			"63:delete(table, index)",
+			"71:table[index] = true",
+			"80:fmt.Fprint(&builder, item)",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics

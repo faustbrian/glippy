@@ -10,11 +10,14 @@ const closedChannelSpinInput = `package sample
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"os"
 )
 
 func handle(int) {}
+
+func check(bool) bool { return true }
 
 type server struct {
 	events chan int
@@ -202,6 +205,60 @@ func emptyBranch(values chan int) {
 	}
 }
 
+func variety(values chan int, other chan int) {
+	for {
+		select {
+		case _, _ = <-values:
+		case value, ok := <-other:
+			if value > 0 {
+			}
+			if x := value; !ok {
+				_ = x
+			}
+			if ok == false {
+				_ = fmt.Sprint(int64(value))
+				_ = func() {}
+				continue
+			}
+		}
+	}
+}
+
+func wholeBody(values chan int) {
+	for {
+		select {
+		case value, ok := <-values:
+			log.Println(value, ok)
+		}
+	}
+}
+
+func reversed(values chan int, other chan int, s *server) {
+	count := 0
+	_ = count
+	for {
+		select {
+		case _, ok := <-values:
+			if false == ok {
+				s.events = nil
+			}
+		case _, ok := <-s.events:
+			if ok {
+			} else {
+				count++
+			}
+		case value, ok := <-values:
+			if check(ok) {
+			}
+			_ = value
+		case _, ok := <-other:
+			if !ok {
+				<-values
+			}
+		}
+	}
+}
+
 func goroutine(values chan int) {
 	for {
 		select {
@@ -224,10 +281,12 @@ func TestClosedChannelSpinReportsReceivesThatKeepSelecting(t *testing.T) {
 		result,
 		"closed-channel-spin",
 		[]string{
-			"18:value, ok := <-values",
-			"33:value, ok := <-values",
-			"48:value, ok = <-s.events",
-			"190:_, ok := <-values",
+			"21:value, ok := <-values",
+			"36:value, ok := <-values",
+			"51:value, ok = <-s.events",
+			"193:_, ok := <-values",
+			"204:value, ok := <-other",
+			"222:value, ok := <-values",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics

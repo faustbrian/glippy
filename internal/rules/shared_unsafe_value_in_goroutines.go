@@ -284,10 +284,9 @@ func unsafeValueChange(
 	identifier *ast.Ident,
 	stack []ast.Node,
 ) (ast.Node, bool) {
+	// An identifier is never a direct child of the literal's body, so it
+	// always has at least two ancestors.
 	parent := func(depth int) ast.Node {
-		if len(stack) < depth + 1 {
-			return nil
-		}
 		return stack[len(stack) - 1 - depth]
 	}
 	child := ast.Node(identifier)
