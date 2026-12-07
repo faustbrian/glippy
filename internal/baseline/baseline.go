@@ -240,7 +240,7 @@ func Apply(
 		}
 		declarations := newDeclarationIndex(input.File)
 		for _, diagnostic := range input.Diagnostics {
-			key, point, err := diagnosticKeys(
+			key, earlier, err := diagnosticKeys(
 				document.SchemaVersion,
 				portable,
 				input.File,
@@ -250,13 +250,9 @@ func Apply(
 			if err != nil {
 				return ApplyResult{}, err
 			}
-			// A finding widened from its start to the code at fault was
-			// reported at the start alone before, so an entry generated
-			// then still owns it.
-			keys := []entryKey{key}
-			if point != key {
-				keys = append(keys, point)
-			}
+			// An entry generated when the finding had an earlier range,
+			// such as its start alone, still owns it.
+			keys := append([]entryKey{key}, earlier...)
 			baselined := false
 			for _, candidate := range keys {
 				observed[candidate]++
@@ -408,30 +404,32 @@ func portablePath(root string, file *source.File) (string, error) {
 }
 
 // diagnosticKeys returns the entry key that identifies a diagnostic, and the
-// key it had when it was reported at its start alone. The two are equal
-// unless the diagnostic was widened from a point, so a finding that always
-// had a span never matches an entry of a point finding.
+// keys of the earlier ranges older releases reported for the same finding:
+// its start alone, when the diagnostic was widened from a point, and a range
+// that ended short at a block comment holding carriage returns. A finding
+// that never had such an earlier range has no earlier keys, so it never
+// matches an entry of a different finding.
 func diagnosticKeys(
 	version int,
 	portable string,
 	file *source.File,
 	declarations *declarationIndex,
 	diagnostic rules.Diagnostic,
-) (entryKey, entryKey, error) {
+) (entryKey, []entryKey, error) {
 	if diagnostic.RuleID == "" || diagnostic.MessageKey == "" {
-		return entryKey{}, entryKey{}, fmt.Errorf(
+		return entryKey{}, nil, fmt.Errorf(
 			"baseline diagnostic has no rule ID or message key",
 		)
 	}
 	if diagnostic.Path != file.Path() || diagnostic.Digest != file.Digest() {
-		return entryKey{}, entryKey{}, fmt.Errorf(
+		return entryKey{}, nil, fmt.Errorf(
 			"baseline diagnostic source identity does not match %q",
 			file.Path(),
 		)
 	}
 	span, valid := file.Slice(diagnostic.Range)
 	if !valid {
-		return entryKey{}, entryKey{}, fmt.Errorf(
+		return entryKey{}, nil, fmt.Errorf(
 			"baseline diagnostic %q has invalid source range",
 			diagnostic.RuleID,
 		)
@@ -447,16 +445,55 @@ func diagnosticKeys(
 			span,
 		),
 	}
-	point := key
+	var earlier []entryKey
 	if diagnostic.WidenedFromPoint && span != "" {
+		point := key
 		point.SourceFingerprint = sourceFingerprint(
 			version,
 			declarations,
 			diagnostic.Range.Start,
 			"",
 		)
+		earlier = append(earlier, point)
 	}
-	return key, point, nil
+	if short, found := shortCommentSpan(file, diagnostic.Range, span); found {
+		shortened := key
+		shortened.SourceFingerprint = sourceFingerprint(
+			version,
+			declarations,
+			diagnostic.Range.Start,
+			short,
+		)
+		earlier = append(earlier, shortened)
+	}
+	return key, earlier, nil
+}
+
+// shortCommentSpan returns the span a range had in releases before
+// DEVELOP-6805 when it ends at a block comment holding carriage returns.
+// go/ast measures ast.Comment.End from the comment text, from which the
+// scanner strips every \r, so such a range ended one byte short per \r in
+// its last comment.
+func shortCommentSpan(file *source.File, range_ source.Range, span string) (string, bool) {
+	if range_.End == range_.Start {
+		return "", false
+	}
+	last, valid := file.TokensInRange(source.Range{Start: range_.End - 1, End: range_.End})
+	if !valid || len(last) != 1 {
+		return "", false
+	}
+	comment := last[0]
+	if comment.Kind != token.COMMENT ||
+		comment.Range.End != range_.End ||
+		comment.Range.Start < range_.Start ||
+		!strings.HasPrefix(comment.Raw, "/*") {
+		return "", false
+	}
+	carriageReturns := strings.Count(comment.Raw, "\r")
+	if carriageReturns == 0 {
+		return "", false
+	}
+	return span[:len(span) - carriageReturns], true
 }
 
 func sourceFingerprint(version int, declarations *declarationIndex, start int, span string) string {
