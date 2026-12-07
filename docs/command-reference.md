@@ -232,6 +232,15 @@ source-free location line plus notes, help, and fix names for log-oriented
 human use. JSON uses Glippy's schema-version-1 envelope; GitHub emits
 workflow-command annotations; SARIF emits SARIF 2.1.0. Machine reporters omit
 source snippets and replacement text.
+
+`--color=auto|always|never` controls colour in the text and short
+reporters, in the style of rustc: severities in red or yellow, bold rule
+IDs and messages, and a blue gutter. The default, `auto`, colours output
+only when standard output is a terminal; a non-empty `NO_COLOR` turns colour
+off, and a non-empty `CLICOLOR_FORCE` or `FORCE_COLOR` other than `0` turns it
+on. Glippy detects terminals only on Darwin and Linux, so elsewhere `auto`
+is plain unless forced. `always` and `never` override the environment. Machine reporters and
+`--diff` previews never contain colour codes.
 Combined `check --reporter=json` uses schema version 2; other diagnostic JSON
 uses schema version 1. See the [machine output reference](machine-output.md) for
 field, range, completeness, ordering, and fix-provenance semantics.
@@ -375,8 +384,9 @@ use distinct nonzero categories. Text output is buffered until the invocation
 has a complete result, while machine reporters preserve their documented
 completion or failure signal.
 
-`check` accepts `--config=<path>` and
-`--reporter=text|short|json|github|sarif` and defaults to the current directory.
+`check` accepts `--config=<path>`,
+`--reporter=text|short|json|github|sarif` and `--color=auto|always|never`, as
+`lint` does, and defaults to the current directory.
 It accepts the same ordered lint-level directives as `lint`; they affect only
 the lint half of the combined non-mutating result.
 
