@@ -258,6 +258,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewSingleCaseSelectRule(),
 		rules.NewBlankImportInLibraryRule(),
 		rules.NewEmbeddedMutexRule(),
+		rules.NewEncodingTagOptionRule(),
 		rules.NewRedundantAssertionNilCheckRule(),
 		rules.NewRedundantCanonicalHeaderKeyRule(),
 		rules.NewRedundantClosureRule(),
