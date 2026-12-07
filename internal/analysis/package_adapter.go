@@ -664,6 +664,9 @@ func (r *packageAnalyzerRule) runPackage(
 		if err != nil {
 			return nil, err
 		}
+		if widened {
+			finding.Range.End = widenedPhysicalEnd(file, finding.Range.End)
+		}
 		finding.WidenedFromPoint = widened
 		if owners[file.Path()] != pkg.ID {
 			continue

@@ -363,6 +363,32 @@ func (f *File) TokenRangeAtOffset(offset int) (Range, bool) {
 	return f.tokens[index].Range, true
 }
 
+// NodeEnd returns the physical end of a syntax node whose parsed end maps to
+// offset. go/scanner strips carriage returns from comment text, and
+// ast.Comment.End counts that stripped text, so a comment spanning CRLF line
+// endings parses as ending inside its own token. An offset strictly inside a
+// lexical token therefore moves to that token's physical end; any other
+// offset is returned unchanged.
+func (f *File) NodeEnd(offset int) int {
+	if f == nil {
+		return offset
+	}
+	index, _ := slices.BinarySearchFunc(
+		f.tokens,
+		offset,
+		func(item Token, target int) int {
+			return item.Range.Start - target
+		},
+	)
+	if index == 0 {
+		return offset
+	}
+	if containing := f.tokens[index - 1].Range; containing.End > offset {
+		return containing.End
+	}
+	return offset
+}
+
 // Pieces returns the ordered physical reconstruction ledger.
 func (f *File) Pieces() []Piece {
 	result := make([]Piece, len(f.pieces))

@@ -113,8 +113,21 @@ func (s pointSyntaxes) widen(file *source.File, sourceRange source.Range) (sourc
 		return sourceRange, false
 	}
 	position := parsed.tokenFile.Pos(sourceRange.Start)
-	sourceRange.End = parsed.tokenFile.Offset(pointNodeEnd(parsed.syntax, position))
+	sourceRange.End = widenedPhysicalEnd(
+		file,
+		parsed.tokenFile.Offset(pointNodeEnd(parsed.syntax, position)),
+	)
 	return sourceRange, sourceRange.End != sourceRange.Start
+}
+
+// widenedPhysicalEnd moves the end pointNodeEnd chose to the physical end
+// of the token it falls inside. ast.Comment.End counts the comment text,
+// from which the scanner strips carriage returns, so a widened point at a
+// block comment spanning CRLF line endings would otherwise end short. It
+// applies only to ends glippy widened itself, never to an analyzer's own
+// span, which may legitimately end inside a token.
+func widenedPhysicalEnd(file *source.File, end int) int {
+	return file.NodeEnd(end)
 }
 
 func pointWidenable(node ast.Node) bool {
