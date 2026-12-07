@@ -2214,10 +2214,11 @@ None.
   package can implement a narrower one that callers would satisfy, and context.Context is not
   reported, because callers always hold one.
 - Function literals are not checked, because the function type they are passed or assigned to
-  usually fixes their parameters. A function the package uses as a value, not only calls, is not
-  checked for the same reason, and neither is a method that implements a method of an interface
-  declared in its package or a directly imported one, such as ServeHTTP or Format; a function
-  another package uses as a value is still reported.
+  usually fixes their parameters. A function or method the package uses as a value, not only calls,
+  such as a handler registered as s.health, is not checked for the same reason, and neither is a
+  method that implements a method of an interface declared in its package or a directly imported
+  one, such as ServeHTTP or Format; a function or method another package uses as a value is still
+  reported.
 - Type parameters and unnamed interface types are not reported.
 - No fix is offered because the narrower interface may not exist yet and changing the signature
   affects every caller.
@@ -2227,18 +2228,20 @@ None.
 **Incorrect**
 
 ```go
-func count(source io.ReadCloser) int {
-	data, _ := io.ReadAll(source)
-	return len(data)
+func first(source io.ReadCloser) byte {
+	buffer := make([]byte, 1)
+	_, _ = source.Read(buffer)
+	return buffer[0]
 }
 ```
 
 **Correct**
 
 ```go
-func count(source io.Reader) int {
-	data, _ := io.ReadAll(source)
-	return len(data)
+func first(source io.Reader) byte {
+	buffer := make([]byte, 1)
+	_, _ = source.Read(buffer)
+	return buffer[0]
 }
 ```
 
@@ -20214,19 +20217,20 @@ size := binary.BigEndian.Uint64(header)
 
 detects structs that give some exported fields a json, xml, yaml, or toml tag and leave others untagged
 
-Why it matters: an untagged field among tagged ones takes its Go name in the encoded form, so
-renaming it changes the format.
+Why it matters: an untagged field among tagged ones gets a name derived from its Go name, so
+renaming the field changes the format.
 
 When some fields of a struct carry a json tag, the struct has an agreed encoded form, and an
-exported field without the tag silently takes its Go name in that form, so renaming it changes the
-format and its spelling differs from its tagged neighbours. Tagging every exported field, with
-`json:"-"` for one that must not be encoded, makes each field's encoded name a decision. This
-restriction rule reports each exported, non-embedded field that lacks a json, xml, yaml, or toml tag
-while another field of the same struct has one that names its field; a tag such as
-`json:",omitempty"` or `json:"-"` keeps or drops the Go name, so it does not show the struct has an
-agreed form, but it does count as a tag for its own field. untagged-marshaled-field requires tags on
-structs that reach a codec call; this rule needs no call and applies to every struct whose author
-started tagging it.
+exported field without the tag silently gets a name derived from its Go name, the name itself for
+json, xml and toml and its lowercase for yaml, so renaming it changes the format and its spelling
+differs from its tagged neighbours. Tagging every exported field, with `json:"-"` for one that must
+not be encoded, makes each field's encoded name a decision. This restriction rule reports each
+exported, non-embedded field that lacks a json, xml, yaml, or toml tag while another encoded field
+of the same struct has one that names its field; the tag of an unexported field does not count,
+because the codecs ignore that field, and a tag such as `json:",omitempty"` or `json:"-"` keeps or
+drops the Go name, so it does not show the struct has an agreed form, but it does count as a tag for
+its own field. untagged-marshaled-field requires tags on structs that reach a codec call; this rule
+needs no call and applies to every struct whose author started tagging it.
 
 - Default severity: `warn`
 - Presets: `restriction`

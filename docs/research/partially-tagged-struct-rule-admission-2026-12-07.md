@@ -63,8 +63,9 @@ A capped, read-only run over the golib `go-*` modules and applications A–D
 of the private application monorepo first reported 236 findings. Most came
 from structs that tag only some fields with `json:",omitempty"` to keep
 their Go names on purpose, and one from an `XMLName` field; both are now
-excluded, as above. The final run reports 13 findings, 10 in the
-applications and 3 in golib, 12 of them in tests: anonymous structs that
+excluded, as above, as are tags on unexported fields. The final run
+reports 13 findings, 10 in the applications and 3 in golib, 12 of them in
+tests: anonymous structs that
 decode a response by Go name, which `encoding/json` matches without regard
 to case, and fixtures that test untagged fields on purpose. The one
 production finding is a YAML manifest field that the decoder's default

@@ -76,9 +76,9 @@ of the private application monorepo first reported 1,434 findings. Most
 were functions whose signature something else fixes: HTTP handlers taking
 an `http.ResponseWriter` (356), `Format` methods taking an `fmt.State`
 (212) and directory-walk callbacks taking an `fs.DirEntry` (41). Those
-would report code that cannot be changed, so the skips above were added.
-The final run reports 404 findings, 263 in the applications and 141 in
-golib, 30 of them in tests. Most are `pgx.Tx` parameters (187) of
+would report code that cannot be changed, so the skips above were added,
+including methods registered as method values. The final run reports 403
+findings, 262 in the applications and 141 in golib, 30 of them in tests. Most are `pgx.Tx` parameters (187) of
 functions that call only `Exec`, `Query` or `QueryRow`, then `hash.Hash`
 (15), local transaction interfaces, `pgx.Rows` and cache clients. The
 read sample matches the contract: each function could accept a narrower
