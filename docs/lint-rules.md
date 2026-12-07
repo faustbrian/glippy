@@ -1678,7 +1678,7 @@ escape fix.
 - Node interests: `file`
 - Dependency syntax: not required
 - Effect facts: not required
-- Generated files: excluded
+- Generated files: included
 - Type-error packages: not applicable
 - Target matrix: union
 - Categories: `suspicious`, `safety`
@@ -1700,8 +1700,8 @@ None.
 - String literals are not reported, because invisible-character-literal in the style preset reports
   them; every built-in profile that enables suspicious also enables style. A configuration that
   selects suspicious without style does not see controls in string literals.
-- Generated files are skipped, as by every rule that does not opt in to generated code; bidichk
-  reports them.
+- Generated files are checked, as bidichk and gosec G116 check them, because a generator can copy a
+  control character from its input and a generated-code marker anywhere in a file must not hide one.
 - No fix is offered, because removing a character from a comment may break intended right-to-left
   text and a reviewer should see what the text was hiding.
 
@@ -1710,7 +1710,7 @@ None.
 **Incorrect**
 
 ```go
-/*‮ } ⁦if isAdmin⁩ ⁦ begin admins only */
+/*<RLO> } <LRI>if isAdmin<PDI> <LRI> begin admins only */ // <RLO>, <LRI>, and <PDI> stand for U+202E, U+2066, and U+2069
 ```
 
 **Correct**
@@ -10922,10 +10922,10 @@ None.
 - The upstream analyzer validates only the //go:debug contracts; other known directives are checked
   for their name and spacing, not their placement or arguments.
 - Known names are those the compiler, the go command, and go/build recognize in the Go 1.27 source,
-  the gocheckcompilerdirectives list plus registerparams, linknamestd, and binary-only-package; a
-  directive added by a later toolchain is reported as unknown until the list is updated. The name
-  runs to the first space or tab, and block comments are not checked, because the toolchain reads
-  directives only from line comments.
+  the gocheckcompilerdirectives list plus registerparams, linknamestd, and binary-only-package, less
+  notinheap, which the compiler no longer recognizes; a directive added by a later toolchain is
+  reported as unknown until the list is updated. The name runs to the first space or tab, and block
+  comments are not checked, because the toolchain reads directives only from line comments.
 - A spaced directive in the first column is recognized when a lowercase directive name ended by
   whitespace or the end of the comment follows, so block comments and prose such as // go: is fast
   or a wrapped line // go:generate. are not reported; Staticcheck reports the wrapped line. Prose
@@ -10935,8 +10935,11 @@ None.
   the comment has its line to itself, lies outside function bodies, where no directive applies, and
   names a known directive; Staticcheck does not report indented ones, and gocheckcompilerdirectives
   also reports trailing comments, comments in function bodies, and unknown names.
-- An indented //go:generate is reported by neither check, although go generate recognizes the
-  directive only in the first column.
+- An indented //go:generate is reported by neither check, with or without the space, although go
+  generate recognizes the directive only in the first column.
+- TinyGo directives such as //go:export, //go:extern, //go:wasm-module, and //go:inline are reported
+  as unknown, except in a file whose //go:build line holds only with the tinygo tag; a TinyGo file
+  selected by other tags or by its name is still reported.
 - Spaced directives in generated files are not reported, because the rule skips generated files;
   Staticcheck SA9009 reports them.
 - The syntax-tier adapter checks discovered Go files independently; directives in non-Go package
