@@ -194,7 +194,9 @@ func TestRunLintTargetMatrixIntersectsDeadCodeFindings(t *testing.T) {
 			":1:9: warn[unreachable-from-main]" +
 			all +
 			`: configured root "example.com/app/internal/helper.Missing" matches no function in this package` +
-			rootHelp,
+			rootHelp +
+			"\n" +
+			strings.TrimSuffix(whyLines(t, "unreachable-from-main", false, 0), "\n"),
 		helper +
 			":11:6: warn[unreachable-from-main]" +
 			all +
@@ -204,7 +206,9 @@ func TestRunLintTargetMatrixIntersectsDeadCodeFindings(t *testing.T) {
 			":19:6: warn[unused-identifier]" +
 			all +
 			": function deadHelper is unused" +
-			unusedHelp,
+			unusedHelp +
+			"\n" +
+			strings.TrimSuffix(whyLines(t, "unused-identifier", false, 0), "\n"),
 		windows +
 			":10:6: warn[unused-identifier][windows/amd64]: function windowsOnlyUnused is unused" +
 			unusedHelp,
@@ -526,6 +530,7 @@ func writeWindowsMainModule(t *testing.T) (string, string) {
 		":1:9: warn[unreachable-from-main][windows/amd64]: " +
 		`configured root "example.com/app/internal/helper.Missing" matches no function in this package` +
 		"\n  help: correct or remove the entry in the rule's roots option\n" +
+		whyLines(t, "unreachable-from-main", false, 0) +
 		helper +
 		":5:6: warn[unreachable-from-main][windows/amd64]: " +
 		"function Dead is not reachable from any main package" +

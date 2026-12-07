@@ -690,6 +690,7 @@ func runLintCheck(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
 		ruleLevels(invocation.configPath),
+		glippyreport.NewRuleNotes(registry),
 		"",
 		inputs,
 	)
@@ -1046,6 +1047,7 @@ func runLintPackageCheck(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
 		ruleLevels(invocation.configPath),
+		glippyreport.NewRuleNotes(registry),
 		"",
 		inputs,
 		result.LoadDiagnostics,
@@ -1993,6 +1995,7 @@ func runLintFix(
 				invocation.reporter,
 				false,
 				nil,
+				nil,
 				previewInputs,
 			)
 			if renderErr != nil {
@@ -2059,6 +2062,7 @@ func runLintFix(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
 		ruleLevels(invocation.configPath),
+		glippyreport.NewRuleNotes(registry),
 		inputs,
 	)
 	if err != nil {

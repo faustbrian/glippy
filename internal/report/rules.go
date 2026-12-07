@@ -26,6 +26,7 @@ type RuleExplanation struct {
 type RuleMetadata struct {
 	ID string `json:"id"`
 	Summary string `json:"summary"`
+	Why string `json:"why,omitempty"`
 	Documentation string `json:"documentation"`
 	DefaultSeverity string `json:"default_severity"`
 	Presets []string `json:"presets"`
@@ -165,6 +166,7 @@ func mapRuleMetadata(metadata rules.Metadata) RuleMetadata {
 	result := RuleMetadata{
 		ID: metadata.ID,
 		Summary: metadata.Summary,
+		Why: metadata.Why,
 		Documentation: metadata.Documentation,
 		DefaultSeverity: string(metadata.DefaultSeverity),
 		Presets: make([]string, len(metadata.Presets)),

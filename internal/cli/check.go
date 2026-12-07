@@ -477,6 +477,7 @@ func runCombinedCheck(
 	exitCode = ExitSuccess
 	color := stdoutColor(invocation.color, stdout)
 	levels := ruleLevels(invocation.configPath)
+	notes := glippyreport.NewRuleNotes(registry)
 	for _, execution := range executions {
 		if execution.formatChanged {
 			fmt.Fprintf(&output, "%s: format differs\n", execution.file.Path())
@@ -486,6 +487,7 @@ func runCombinedCheck(
 			invocation.reporter,
 			color,
 			levels,
+			notes,
 			checkFixCommand,
 			[]glippyreport.LintTextInput{
 				{File: execution.file, Result: execution.analysis},
@@ -827,6 +829,7 @@ func reportCombinedPackageCheck(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
 		ruleLevels(invocation.configPath),
+		glippyreport.NewRuleNotes(registry),
 		checkFixCommand,
 		inputs,
 		result.LoadDiagnostics,

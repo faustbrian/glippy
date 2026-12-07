@@ -7,11 +7,13 @@ warn[self-assignment]: self-assignment of value
  4 |         value = value
    |         ^^^^^^^^^^^^^
    |
-   = help: https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign
+   = help: for further information visit https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign
    = fix[suggestion]: remove-self-assignment (apply with --fix-suggestions)
    |
  4 -         value = value
    |
+   = note: assigning a value to itself has no effect and usually hides a typo
+   = help: for details run `glippy explain self-assignment`
    = note: `self-assignment` is set to warn by `[lint.rules]` in .glippy.toml
    = help: to allow it here, add `//glippy:ignore self-assignment -- <reason>` on the line before it, or set `self-assignment = "off"` under `[lint.rules]` in .glippy.toml
 
@@ -21,7 +23,7 @@ warn[self-assignment]: self-assignment of value
  4 |         value = value
    |         ^^^^^^^^^^^^^
    |
-   = help: https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign
+   = help: for further information visit https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign
    = fix[suggestion]: remove-self-assignment (apply with --fix-suggestions)
    |
  4 -         value = value
@@ -31,12 +33,14 @@ stderr:
 exit: 1
 stdout:
 <ROOT>/alpha.go:4:2: warn[self-assignment]: self-assignment of value
-  help: https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign
+  help: for further information visit https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign
   fix[suggestion]: remove-self-assignment (apply with --fix-suggestions)
+  note: assigning a value to itself has no effect and usually hides a typo
+  help: for details run `glippy explain self-assignment`
   note: `self-assignment` is set to warn by `[lint.rules]` in .glippy.toml
   help: to allow it here, add `//glippy:ignore self-assignment -- <reason>` on the line before it, or set `self-assignment = "off"` under `[lint.rules]` in .glippy.toml
 <ROOT>/source.go:4:2: warn[self-assignment]: self-assignment of value
-  help: https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign
+  help: for further information visit https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign
   fix[suggestion]: remove-self-assignment (apply with --fix-suggestions)
 stderr:
 ## github

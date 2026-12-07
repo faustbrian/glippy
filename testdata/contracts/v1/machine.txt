@@ -203,6 +203,7 @@ stdout:
   "rule": {
     "id": "self-assignment",
     "summary": "detects assignments that leave a value unchanged",
+    "why": "assigning a value to itself has no effect and usually hides a typo",
     "documentation": "A value assigned directly to itself has no effect and usually indicates a copied expression, a mistaken assignment target, or code left behind after a refactor. Glippy exposes the standard Go assign analyzer through its typed scheduler, deterministic diagnostics, suppressions, baselines, and fix-safety model.",
     "default_severity": "warn",
     "presets": [

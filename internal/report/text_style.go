@@ -21,6 +21,35 @@ type TextOptions struct {
 	// where the rule's level came from and how to allow the finding.
 	// Renderings that share it say so once per rule across them.
 	Levels *RuleLevels
+	// Notes, when set, says why each rule's findings matter under the
+	// rule's first finding of the run, with a pointer to glippy explain.
+	// Renderings that share it say so once per rule across them.
+	Notes *RuleNotes
+}
+
+// RuleNotes hands out each rule's why line once per run.
+type RuleNotes struct {
+	registry *rules.Registry
+	shown map[string]bool
+}
+
+// NewRuleNotes returns notes for the rules of registry.
+func NewRuleNotes(registry *rules.Registry) *RuleNotes {
+	return &RuleNotes{registry: registry, shown: map[string]bool{}}
+}
+
+// take returns the rule's why line the first time it is asked for a rule
+// that has one, and "" otherwise.
+func (n *RuleNotes) take(ruleID string) string {
+	if n == nil || n.shown[ruleID] {
+		return ""
+	}
+	metadata, found := n.registry.Metadata(ruleID)
+	if !found || metadata.Why == "" {
+		return ""
+	}
+	n.shown[ruleID] = true
+	return metadata.Why
 }
 
 // RuleLevels hands out each rule's level note once per run.
@@ -104,6 +133,7 @@ type textStyle struct {
 	color bool
 	fixCommand string
 	levels *RuleLevels
+	notes *RuleNotes
 }
 
 func newTextStyle(options TextOptions) textStyle {
@@ -111,6 +141,7 @@ func newTextStyle(options TextOptions) textStyle {
 		color: options.Color,
 		fixCommand: options.FixCommand,
 		levels: options.Levels,
+		notes: options.Notes,
 	}
 }
 
@@ -147,4 +178,15 @@ func severityCode(severity rules.Severity) string {
 func (s textStyle) marker(code, marker string) string {
 	carets := strings.TrimLeft(marker, " ")
 	return marker[:len(marker) - len(carets)] + s.paint(code, carets)
+}
+
+// helpText renders a help that is only a link as "for further information
+// visit <link>", as clippy does, and other help unchanged.
+func helpText(help string) string {
+	help = safeHumanText(help)
+	if !strings.ContainsAny(help, " \t") &&
+		(strings.HasPrefix(help, "https://") || strings.HasPrefix(help, "http://")) {
+		return "for further information visit " + help
+	}
+	return help
 }

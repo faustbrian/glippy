@@ -244,11 +244,14 @@ shows at most six lines. The snippet shows the fix's raw edits before
 formatting; `--fix` then formats the file, adds the imports the fix needs and
 removes imports it leaves unused, so the written file can differ in layout
 and imports. A withheld fix states why it is withheld. The first finding of each rule in a
-run also says where the rule's level came from, such as a profile and group,
-a `[lint.rules]` or `[[lint.overrides]]` entry, or a command-line lint level,
-and how to allow it: the `//glippy:ignore` directive for the line before the
-finding, and the `[lint.rules]` entry, command-line level or `--only` change
-that turns the rule off for that origin. `short` retains one
+run also says why the rule's findings matter, as a `note`, and points at
+`glippy explain <rule>` for details; a help that is only a link reads "for
+further information visit <link>". It also says where the rule's level came
+from, such as a profile and group, a `[lint.rules]` or `[[lint.overrides]]`
+entry, or a command-line lint level, and how to allow it: the
+`//glippy:ignore` directive for the line before the finding, and the
+`[lint.rules]` entry, command-line level or `--only` change that turns the
+rule off for that origin. `short` retains one
 source-free location line plus notes, help, and fix names with the flag that
 applies each, for log-oriented human use. In `check` output the flag is named
 with the command that applies it, as `glippy lint --fix`. JSON uses Glippy's schema-version-1 envelope; GitHub emits

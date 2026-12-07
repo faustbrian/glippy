@@ -115,6 +115,7 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 			gutterWidth := 1
 			selected := selectionFor(input.Result.Selection, diagnostic.RuleID)
 			levelNote := style.levels.take(selected)
+			why := style.notes.take(diagnostic.RuleID)
 			relatedPositions := make([]source.Position, len(diagnostic.Related))
 			for index, related := range diagnostic.Related {
 				relatedPosition, valid := physicalRangePosition(
@@ -216,6 +217,7 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 					}
 				}
 				if levelNote ||
+					why != "" ||
 					len(diagnostic.Notes) > 0 ||
 					diagnostic.Help != "" ||
 					len(diagnostic.Fixes) > 0 ||
@@ -257,7 +259,7 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 					"%s%s %s\n",
 					textLead(style, sourceFrames, gutterWidth),
 					style.paint(ansiCyan, "help:"),
-					safeHumanText(diagnostic.Help),
+					helpText(diagnostic.Help),
 				)
 			}
 			fixes := slices.Clone(diagnostic.Fixes)
@@ -303,6 +305,27 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 					),
 					safeHumanText(fix.Message),
 				)
+			}
+			if why != "" {
+				lead := textLead(style, sourceFrames, gutterWidth)
+				fmt.Fprintf(
+					&output,
+					"%s%s %s\n",
+					lead,
+					style.bold("note:"),
+					safeHumanText(why),
+				)
+				// A help that already points at glippy explain needs no
+				// second pointer.
+				if !strings.Contains(diagnostic.Help, "glippy explain") {
+					fmt.Fprintf(
+						&output,
+						"%s%s for details run `glippy explain %s`\n",
+						lead,
+						style.paint(ansiCyan, "help:"),
+						safeHumanText(diagnostic.RuleID),
+					)
+				}
 			}
 			if levelNote {
 				lead := textLead(style, sourceFrames, gutterWidth)

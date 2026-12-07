@@ -725,12 +725,13 @@ func TestRunCombinedCheckReportsFormatAndLintFindingsWithoutMutation(t *testing.
 	repeated := strings.LastIndex(string(input), "ready")
 	lineStart := strings.IndexByte(string(input), '\n') + 1
 	want := fmt.Sprintf(
-		"%s: format differs\n%s:2:%d: warn[duplicate-condition]: condition occurs more than once in this if/else-if chain\n  related %s:2:%d: first occurrence of this condition\n  help: change the repeated condition or remove the unreachable branch\n",
+		"%s: format differs\n%s:2:%d: warn[duplicate-condition]: condition occurs more than once in this if/else-if chain\n  related %s:2:%d: first occurrence of this condition\n  help: change the repeated condition or remove the unreachable branch\n%s",
 		path,
 		path,
 		repeated - lineStart + 1,
 		path,
 		first - lineStart + 1,
+		whyLines(t, "duplicate-condition", false, 0),
 	)
 	if stdout.String() != want {
 		t.Fatalf("Run(check) stdout = %q, want %q", stdout.String(), want)
@@ -795,7 +796,8 @@ func TestRunCombinedCheckReportsSSAFindingAndFormatDifferenceWithoutMutation(t *
 		": format differs\n" +
 		path +
 		":2:48: warn[nilness]: nil dereference in load\n" +
-		"  help: run `glippy explain nilness` for the rule contract and limitations\n"
+		"  help: run `glippy explain nilness` for the rule contract and limitations\n" +
+		whyNote(t, "nilness")
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"Run(check SSA) = exit %d, stdout %q, stderr %q",
