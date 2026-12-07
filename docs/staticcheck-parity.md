@@ -120,7 +120,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA1008 | Non-canonical key in http.Header map | `http-canonical-header-key` | covered |  |
 | SA1010 | (*regexp.Regexp).FindAll called with n == 0, which will always return zero results | `zero-regexp-match-limit` | covered |  |
 | SA1011 | Various methods in the 'strings' package expect valid UTF-8, but invalid input is provided | `invalid-utf8-cutset` | covered |  |
-| SA1012 | A nil context.Context is being passed to a function, consider using context.TODO instead | `nil-context` | covered | Also reports nil passed to a context parameter of a function value, such as a struct field or a parameter, and to a context parameter other than the first, which Staticcheck skips. Known gap: it skips a private same-package callee whose source checks for a nil context, which Staticcheck reports. The context package says never to pass nil even where a function permits it; the skip keeps deliberate invalid-input tests of such helpers quiet. |
+| SA1012 | A nil context.Context is being passed to a function, consider using context.TODO instead | `nil-context` | covered | Also reports nil passed to a context parameter of a function value, such as a struct field or a parameter, and to a context parameter other than the first, which Staticcheck skips. Intended: it skips a private same-package callee whose source proves the parameter accepts nil without using it as a context, which Staticcheck reports. Such a call cannot panic, and reporting it would force a suppression on every test of the helper's own nil guard, or removal of the guard. |
 | SA1013 | io.Seeker.Seek is being called with the whence constant as the first argument, but it should be the second | `swapped-seek-arguments` | covered |  |
 | SA1014 | Non-pointer value passed to Unmarshal or Decode | `invalid-unmarshal-target` | covered |  |
 | SA1015 | Using time.Tick in a way that will leak. Consider using time.NewTicker, and only use time.Tick in tests, commands and endless functions |  | out of scope | Since Go 1.23 an unstopped ticker is collected, and Staticcheck skips go1.23 and later; Glippy supports only newer toolchains. |
@@ -249,7 +249,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 | Check | Staticcheck | Glippy | Status | Note |
 | --- | --- | --- | --- | --- |
-| ST1000 | Incorrect or missing package comment | `package-comment` | partial | Generated files are never reported, for a missing or a malformed comment, though a package comment in one still counts for the package. |
+| ST1000 | Incorrect or missing package comment | `package-comment` | partial | Intended: generated files are never reported, for a missing or a malformed comment, because the fix belongs in the generator, though a package comment in one still counts for the package. Staticcheck reports both in generated files. |
 | ST1001 | Dot imports are discouraged | `dot-import` | covered |  |
 | ST1003 | Poorly chosen identifier | `identifier-naming` | covered |  |
 | ST1005 | Incorrectly formatted error string | `error-string-format` | covered | Glippy skips generated files, which Staticcheck checks, and reads only constant expressions, so a local variable holding a constant string, which Staticcheck follows, is not reported. |

@@ -402,7 +402,28 @@ func mergeTargetFileResults(left, right analysis.Result) (analysis.Result, error
 	)
 	left.Abstentions = mergeRuleAbstentions(left.Abstentions, right.Abstentions)
 	left.ImportNames = mergeImportNames(left.ImportNames, right.ImportNames)
+	left.DotImportExports = mergeDotImportExports(left.DotImportExports, right.DotImportExports)
 	return left, nil
+}
+
+// mergeDotImportExports unites the exported names targets recorded for each
+// dot-imported path, so a fix treats a name any target exports as a use. It
+// is nil when neither target recorded a dot import.
+func mergeDotImportExports(left, right map[string][]string) map[string][]string {
+	if left == nil && right == nil {
+		return nil
+	}
+	merged := make(map[string][]string, len(left) + len(right))
+	for _, exports := range []map[string][]string{left, right} {
+		for path, names := range exports {
+			merged[path] = append(merged[path], names...)
+		}
+	}
+	for path, names := range merged {
+		slices.Sort(names)
+		merged[path] = slices.Compact(names)
+	}
+	return merged
 }
 
 // mergeImportNames unites the package names targets recorded for each import

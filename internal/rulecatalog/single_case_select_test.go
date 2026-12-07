@@ -688,6 +688,8 @@ func applySelectFixes(t *testing.T, result analysis.PackageResult, fixName strin
 		selections,
 		fixengine.Options{
 			Format: glippyformat.Options{Width: 100, TabWidth: 8, FitBudget: 10_000},
+			PackageNames: result.Files[0].ImportNames,
+			DotImportExports: result.Files[0].DotImportExports,
 		},
 	)
 	if err != nil {
