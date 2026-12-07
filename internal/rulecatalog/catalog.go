@@ -326,6 +326,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewWrapperFunctionRule(),
 		rules.NewCapitalizedLocalNameRule(),
 		rules.NewCommentMissingSpaceRule(),
+		rules.NewBlockPaddingRule(),
 		rules.NewFlagDereferencedAtDefinitionRule(),
 		rules.NewVerboseAssignmentRule(),
 		rules.NewNestedElseIfRule(),

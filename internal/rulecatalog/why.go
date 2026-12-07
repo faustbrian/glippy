@@ -29,6 +29,7 @@ var ruleWhy = map[string]string{
 	"bidirectional-control-character": "hidden control characters make code display differently from how it compiles, as in Trojan Source attacks",
 	"blank-error-discard": "discarding an error into `_` silently drops a failure that the project requires to be handled",
 	"blank-import-in-library": "every program importing the library inherits its side-effect registrations whether it wants them or not",
+	"block-padding": "a blank line against a brace separates nothing and only spreads the code out",
 	"buffer-string-conversion": "converting one buffer accessor into the other adds an allocation the matching accessor avoids",
 	"bufio-reader-in-loop": "each new reader discards bytes the old one already buffered, so data is silently lost between iterations",
 	"busy-select-loop": "the loop never blocks and burns a whole CPU core while doing no work",
