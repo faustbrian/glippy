@@ -15,7 +15,9 @@ type Order struct {
 ```
 
 Once some fields of a struct carry a `json` tag, the struct has an agreed
-encoded form. An exported field without the tag takes its Go name, so it is
+encoded form. An exported field without the tag gets a name derived from
+its Go name (the name itself for `json`, `xml` and `toml`, its lowercase
+for `yaml`), so it is
 spelled differently from its neighbours and renaming it changes the format.
 
 ## Existing Coverage
@@ -39,7 +41,8 @@ first tagged field as a related location. A tag that does not name its field, su
 `json:"-"`, does not show that the struct has an agreed encoded form, so
 it never triggers a finding, but it counts as a tag for its own field.
 Embedded fields are neither reported nor needed, because the codecs inline
-an untagged embedded struct on purpose, and unexported fields are ignored.
+an untagged embedded struct on purpose. Unexported fields are ignored, and
+so are their tags, which never trigger a finding.
 An untagged `XMLName` field is not reported for `xml`, because
 `encoding/xml` names the element from its value or the type, not from the
 field name.
@@ -48,7 +51,8 @@ Positives with fixtures: a field after a tagged one, several names in one
 field, a field missing two keys, a field whose neighbour has only one of
 two keys, and an anonymous struct. Near misses: unexported and embedded
 fields, a `json:"-"` field, a struct with no tags, a struct whose only
-untagged field is unexported, a struct whose only tags are
+untagged field is unexported, a struct whose only named tag is on an
+unexported field, a struct whose only tags are
 `json:",omitempty"` and `json:"-"`, an untagged `XMLName` beside `xml`
 tags, and a struct tagged only for an unrelated
 key (`db`).

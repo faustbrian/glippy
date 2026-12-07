@@ -10,8 +10,9 @@ import (
 
 const partiallyTaggedStructID = "partially-tagged-struct"
 
-// partiallyTaggedCodecs are the struct tag keys whose encoders fall back to
-// the Go field name for an untagged field.
+// partiallyTaggedCodecs are the struct tag keys whose encoders derive the
+// encoded name of an untagged field from its Go name: json, xml and toml
+// write it as is, and yaml lowercases it.
 var partiallyTaggedCodecs = []string{"json", "xml", "yaml", "toml"}
 
 type partiallyTaggedStructRule struct{}
@@ -26,7 +27,7 @@ func (partiallyTaggedStructRule) Metadata() Metadata {
 	return Metadata{
 		ID: partiallyTaggedStructID,
 		Summary: "detects structs that give some exported fields a json, xml, yaml, or toml tag and leave others untagged",
-		Documentation: "When some fields of a struct carry a json tag, the struct has an agreed encoded form, and an exported field without the tag silently takes its Go name in that form, so renaming it changes the format and its spelling differs from its tagged neighbours. Tagging every exported field, with `json:\"-\"` for one that must not be encoded, makes each field's encoded name a decision. This restriction rule reports each exported, non-embedded field that lacks a json, xml, yaml, or toml tag while another field of the same struct has one that names its field; a tag such as `json:\",omitempty\"` or `json:\"-\"` keeps or drops the Go name, so it does not show the struct has an agreed form, but it does count as a tag for its own field. untagged-marshaled-field requires tags on structs that reach a codec call; this rule needs no call and applies to every struct whose author started tagging it.",
+		Documentation: "When some fields of a struct carry a json tag, the struct has an agreed encoded form, and an exported field without the tag silently gets a name derived from its Go name, the name itself for json, xml and toml and its lowercase for yaml, so renaming it changes the format and its spelling differs from its tagged neighbours. Tagging every exported field, with `json:\"-\"` for one that must not be encoded, makes each field's encoded name a decision. This restriction rule reports each exported, non-embedded field that lacks a json, xml, yaml, or toml tag while another encoded field of the same struct has one that names its field; the tag of an unexported field does not count, because the codecs ignore that field, and a tag such as `json:\",omitempty\"` or `json:\"-\"` keeps or drops the Go name, so it does not show the struct has an agreed form, but it does count as a tag for its own field. untagged-marshaled-field requires tags on structs that reach a codec call; this rule needs no call and applies to every struct whose author started tagging it.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -72,6 +73,12 @@ func (partiallyTaggedStructRule) RunSyntax(ctx *Context, node ast.Node) ([]Findi
 			unquoted, _ := strconv.Unquote(field.Tag.Value)
 			tag = reflect.StructTag(unquoted)
 		}
+		// Codecs ignore unexported fields, so only an encoded field's tag
+		// shows the struct has an agreed form.
+		encoded := len(field.Names) == 0 && embeddedFieldName(field.Type).IsExported()
+		for _, name := range field.Names {
+			encoded = encoded || name.IsExported()
+		}
 		missing := make([]string, 0)
 		for _, codec := range partiallyTaggedCodecs {
 			value, found := tag.Lookup(codec)
@@ -79,7 +86,7 @@ func (partiallyTaggedStructRule) RunSyntax(ctx *Context, node ast.Node) ([]Findi
 			switch {
 			case !found:
 				missing = append(missing, codec)
-			case firstTagged[codec] == nil && name != "" && name != "-":
+			case encoded && firstTagged[codec] == nil && name != "" && name != "-":
 				// Only a tag that names the field shows the struct has an
 				// agreed encoded form; `json:",omitempty"` keeps the Go name.
 				firstTagged[codec] = field.Tag

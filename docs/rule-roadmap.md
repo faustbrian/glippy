@@ -533,16 +533,12 @@ needs its own admission record before implementation.
 
 ## Survey Candidate Decisions
 
-The [survey candidate decisions](research/survey-candidate-decisions-2026-12-07.md)
-admit the survey candidates that were left undecided or rejected for noise,
-zero hits or cost. Each admitted rule has its own record.
-
-| Row | Rule | Group | Status |
+| Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
-| B21 | `pointer-to-reference-field-or-result` | restriction | admitted, see [record](research/pointer-to-reference-field-or-result-rule-admission-2026-12-07.md) |
-| B25 | `partially-tagged-struct` | restriction | admitted, see [record](research/partially-tagged-struct-rule-admission-2026-12-07.md) |
-| B43 | `broad-interface-parameter` | restriction | admitted, see [record](research/broad-interface-parameter-rule-admission-2026-12-07.md) |
-| B44 | `unnamed-same-type-results` | restriction | admitted, see [record](research/unnamed-same-type-results-rule-admission-2026-12-07.md) |
+| B21 | `pointer-to-reference-field-or-result` | restriction | [record](research/pointer-to-reference-field-or-result-rule-admission-2026-12-07.md) |
+| B25 | `partially-tagged-struct` | restriction | [record](research/partially-tagged-struct-rule-admission-2026-12-07.md) |
+| B43 | `broad-interface-parameter` | restriction | [record](research/broad-interface-parameter-rule-admission-2026-12-07.md) |
+| B44 | `unnamed-same-type-results` | restriction | [record](research/unnamed-same-type-results-rule-admission-2026-12-07.md) |
 
 ## Staticcheck Catch-Up Queue
 

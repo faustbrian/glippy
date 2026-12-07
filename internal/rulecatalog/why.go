@@ -308,7 +308,7 @@ var ruleWhy = map[string]string{
 	"parallel-test-mutates-process-state": "environment and working directory are process-wide, so parallel tests changing them interfere",
 	"parse-without-location": "`time.Parse` treats zone-less input as UTC, so local times shift by the offset and can land on the wrong day",
 	"partial-read": "`Read` may fill only part of the buffer, so using the whole buffer reads stale or zero bytes",
-	"partially-tagged-struct": "an untagged field among tagged ones takes its Go name in the encoded form, so renaming it changes the format",
+	"partially-tagged-struct": "an untagged field among tagged ones gets a name derived from its Go name, so renaming the field changes the format",
 	"partially-typed-const-group": "later constants with their own values stay untyped, so they silently lack the group's intended type",
 	"path-traversal": "unchecked request or archive paths can use `..` to read or write files outside the intended directory",
 	"path-traversal-flow": "unchecked request or archive paths can use `..` to read or write files outside the intended directory",

@@ -33,15 +33,15 @@ func (broadInterfaceParameterRule) Metadata() Metadata {
 			"A parameter that the function passes on, assigns, compares, converts, asserts, or uses as a method value is not reported, because those uses may need the whole interface.",
 			"An unused parameter is not reported; constant-or-unread-parameter owns that case.",
 			"Interfaces with an unexported method, such as testing.TB, are not reported, because no other package can implement a narrower one that callers would satisfy, and context.Context is not reported, because callers always hold one.",
-			"Function literals are not checked, because the function type they are passed or assigned to usually fixes their parameters. A function the package uses as a value, not only calls, is not checked for the same reason, and neither is a method that implements a method of an interface declared in its package or a directly imported one, such as ServeHTTP or Format; a function another package uses as a value is still reported.",
+			"Function literals are not checked, because the function type they are passed or assigned to usually fixes their parameters. A function or method the package uses as a value, not only calls, such as a handler registered as s.health, is not checked for the same reason, and neither is a method that implements a method of an interface declared in its package or a directly imported one, such as ServeHTTP or Format; a function or method another package uses as a value is still reported.",
 			"Type parameters and unnamed interface types are not reported.",
 			"No fix is offered because the narrower interface may not exist yet and changing the signature affects every caller.",
 		},
 		Examples: []Example{
 			{
 				Title: "Accept only what the function calls",
-				Incorrect: "func count(source io.ReadCloser) int {\n\tdata, _ := io.ReadAll(source)\n\treturn len(data)\n}",
-				Correct: "func count(source io.Reader) int {\n\tdata, _ := io.ReadAll(source)\n\treturn len(data)\n}",
+				Incorrect: "func first(source io.ReadCloser) byte {\n\tbuffer := make([]byte, 1)\n\t_, _ = source.Read(buffer)\n\treturn buffer[0]\n}",
+				Correct: "func first(source io.Reader) byte {\n\tbuffer := make([]byte, 1)\n\t_, _ = source.Read(buffer)\n\treturn buffer[0]\n}",
 			},
 		},
 	}
@@ -59,11 +59,17 @@ func (broadInterfaceParameterRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 		)
 	}
 	function, body := declaration.Type, declaration.Body
-	if body == nil || signatureFixedElsewhere(ctx, declaration) {
+	if body == nil {
 		return nil, nil
 	}
 	info := ctx.Info()
-	findings := make([]Finding, 0)
+	type candidate struct {
+		name *ast.Ident
+		named *types.Named
+		methods int
+		called []string
+	}
+	candidates := make([]candidate, 0)
 	for _, field := range function.Params.List {
 		for _, name := range field.Names {
 			object := info.Defs[name]
@@ -72,43 +78,54 @@ func (broadInterfaceParameterRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 				continue
 			}
 			called, only := methodCallsOnly(info, body, object)
-			if !only || len(called) == 0 || len(called) >= methods {
-				continue
+			if only && len(called) > 0 && len(called) < methods {
+				candidates = append(
+					candidates,
+					candidate{name, named, methods, called},
+				)
 			}
-			range_, err := ctx.Range(name)
-			if err != nil {
-				return nil, err
-			}
-			typeName := types.TypeString(
-				named,
-				func(package_ *types.Package) string {
-					if package_ == ctx.Package() {
-						return ""
-					}
-					return package_.Name()
-				},
-			)
-			article := "a"
-			if strings.ContainsRune("aeiouAEIOU", rune(typeName[0])) {
-				article = "an"
-			}
-			findings = append(
-				findings,
-				Finding{
-					MessageKey: broadInterfaceParameterID,
-					Message: fmt.Sprintf(
-						"parameter %s is %s %s, which has %d methods, but the function calls only %s",
-						name.Name,
-						article,
-						typeName,
-						methods,
-						joinWords(called),
-					),
-					Range: range_,
-					Help: "accept an interface with only the methods the function calls",
-				},
-			)
 		}
+	}
+	// The package-wide checks run only for a function with a candidate.
+	if len(candidates) == 0 || signatureFixedElsewhere(ctx, declaration) {
+		return nil, nil
+	}
+	findings := make([]Finding, 0, len(candidates))
+	for _, candidate := range candidates {
+		name := candidate.name
+		range_, err := ctx.Range(name)
+		if err != nil {
+			return nil, err
+		}
+		typeName := types.TypeString(
+			candidate.named,
+			func(package_ *types.Package) string {
+				if package_ == ctx.Package() {
+					return ""
+				}
+				return package_.Name()
+			},
+		)
+		article := "a"
+		if strings.ContainsRune("aeiouAEIOU", rune(typeName[0])) {
+			article = "an"
+		}
+		findings = append(
+			findings,
+			Finding{
+				MessageKey: broadInterfaceParameterID,
+				Message: fmt.Sprintf(
+					"parameter %s is %s %s, which has %d methods, but the function calls only %s",
+					name.Name,
+					article,
+					typeName,
+					candidate.methods,
+					joinWords(candidate.called),
+				),
+				Range: range_,
+				Help: "accept an interface with only the methods the function calls",
+			},
+		)
 	}
 	return findings, nil
 }
@@ -116,11 +133,12 @@ func (broadInterfaceParameterRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 // signatureFixedElsewhere reports whether a function's parameter types are
 // dictated by something other than the function: a method that implements
 // a method of an interface declared in its package or a direct import, or a
-// function the package uses as a value rather than only calling it.
+// function or method the package uses as a value rather than only calling
+// it, including a method value or method expression.
 func signatureFixedElsewhere(ctx *TypesContext, declaration *ast.FuncDecl) bool {
 	object := ctx.Info().Defs[declaration.Name].(*types.Func)
-	if declaration.Recv != nil {
-		return implementsKnownInterfaceMethod(ctx.Package(), object)
+	if declaration.Recv != nil && implementsKnownInterfaceMethod(ctx.Package(), object) {
+		return true
 	}
 	return functionValues(ctx)[object]
 }
@@ -157,8 +175,9 @@ func implementsKnownInterfaceMethod(package_ *types.Package, method *types.Func)
 	return false
 }
 
-// functionValues returns the package-level functions of the package that
-// some file of the package refers to other than as the function of a call.
+// functionValues returns the functions and methods that some file of the
+// package refers to other than as the function of a call, such as a
+// handler registered by name, a method value, or a method expression.
 func functionValues(ctx *TypesContext) map[*types.Func]bool {
 	info := ctx.Info()
 	build := func(files []*ast.File) map[*types.Func]bool {
@@ -181,8 +200,11 @@ func functionValues(ctx *TypesContext) map[*types.Func]bool {
 							}
 							break
 						}
-						if identifier, ok := function.(*ast.Ident); ok {
-							called[identifier] = true
+						switch callee := function.(type) {
+						case *ast.Ident:
+							called[callee] = true
+						case *ast.SelectorExpr:
+							called[callee.Sel] = true
 						}
 					}
 					return true

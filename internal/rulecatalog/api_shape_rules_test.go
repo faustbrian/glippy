@@ -187,6 +187,13 @@ type AllTagged struct {
 	b int
 }
 
+type Event struct {
+	id string ` +
+		"`json:\"id\"`" +
+		`
+	Name string
+}
+
 type Bare struct {
 	A string ` +
 		"`db:\"a\"`" +
@@ -283,7 +290,9 @@ func TestBroadInterfaceParameterReportsUnusedMethods(t *testing.T) {
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"net/http"
 	"testing"
 )
 
@@ -372,7 +381,25 @@ func one[T any](gone Store, value T) { gone.Delete("") }
 
 func two[T, U any](gtwo Store, first T, second U) { gtwo.Delete("") }
 
+type server struct{}
+
+func (s *server) health(writer http.ResponseWriter, _ *http.Request) {
+	writer.WriteHeader(http.StatusOK)
+}
+
+func (s *server) routes(mux *http.ServeMux) {
+	mux.HandleFunc("/health", s.health)
+	_ = (*server).expression
+}
+
+func (*server) expression(byExpression Store) { byExpression.Delete("") }
+
+type money struct{}
+
+func (money) Format(state fmt.State, verb rune) { _, _ = state.Write(nil) }
+
 func callers() {
+	(&fetcher{}).Other(nil)
 	one[int](nil, 0)
 	(two[int, int])(nil, 0, 0)
 }
