@@ -763,6 +763,25 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6710 | `errgroup-without-limit` (sync.WaitGroup.Go) | restriction | extended, see [record](research/errgroup-without-limit-rule-admission-2026-12-05.md#waitgroupgo-2026-12-06) |
 | DEVELOP-6710 | `fresh-error-comparison` | correctness | admitted, see [record](research/fresh-error-comparison-rule-admission-2026-12-06.md) |
 | DEVELOP-6710 | `month-as-minutes-layout` | suspicious | admitted, see [record](research/month-as-minutes-layout-rule-admission-2026-12-06.md) |
+| DEVELOP-6739 | `conflicting-framing-headers` | restriction | admitted, see [record](research/gosec-http-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `redirect-header-propagation` | suspicious | admitted, see [record](research/gosec-http-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `cross-origin-bypass-pattern` | suspicious | admitted, see [record](research/gosec-http-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `insecure-cookie` | restriction | admitted, see [record](research/gosec-http-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `listen-all-interfaces` | restriction | admitted, see [record](research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `http-dir-root` | restriction | admitted, see [record](research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `predictable-temp-file` | restriction | admitted, see [record](research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `walk-path-race` | restriction | admitted, see [record](research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `ssh-insecure-host-key` | suspicious | admitted, see [record](research/gosec-ssh-tls-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `ssh-stateful-public-key-callback` | suspicious | admitted, see [record](research/gosec-ssh-tls-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `tls-verify-peer-resumption` | suspicious | admitted, see [record](research/gosec-ssh-tls-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `weak-rsa-key` | suspicious | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `weak-cipher` | suspicious | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `weak-legacy-hash` | suspicious | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `tls-weak-version` | suspicious | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `tls-weak-cipher-suite` | suspicious | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `weak-crypto-import` | restriction | admitted, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | gosec G402 `PreferServerCipherSuites` | none | rejected, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | gosec G504 `net/http/cgi` import | none | rejected, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
 | DEVELOP-6740 | `callee-drops-context` | restriction | admitted, see [record](research/callee-drops-context-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `temporary-variable-swap` | style | admitted, see [record](research/temporary-variable-swap-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `regexp-compile-constant` | style | admitted, see [record](research/regexp-compile-constant-rule-admission-2026-12-07.md) |
@@ -791,6 +810,26 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6746 | `single-argument-path-join` | suspicious | admitted, see [record](research/single-argument-path-join-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `malformed-generated-header` | suspicious | admitted, see [record](research/malformed-generated-header-rule-admission-2026-12-07.md) |
 | DEVELOP-6744 | `unused-struct-write` | suspicious | admitted, see [record](research/unused-struct-write-rule-admission-2026-12-07.md) |
+| DEVELOP-6744 | `go-fix-inline` | migration | admitted, see [record](research/go-fix-inline-rule-admission-2026-12-07.md) |
+| DEVELOP-6744 | `deep-equal-errors` | correctness | admitted, see [record](research/govet-extras-rule-admission-2026-12-07.md) |
+| DEVELOP-6744 | `reflect-value-compare` | correctness | admitted, see [record](research/govet-extras-rule-admission-2026-12-07.md) |
+| DEVELOP-6744 | `sentinel-error-comparison` option `report-non-sentinel-comparisons` | restriction | admitted, see [record](research/non-sentinel-error-comparison-option-admission-2026-12-07.md) |
+
+## Linter Overlay Catch-Up Queue
+
+The golangci-lint overlays of the private application monorepo enable
+revive's default rule set, unparam, and copyloopvar. Each row closes one
+gap between those linters and Glippy.
+
+| Ticket | Linter check | Rule | Preset | State |
+| --- | --- | --- | --- | --- |
+| DEVELOP-6747 | revive `increment-decrement` | `increment-decrement` | style | admitted, see [record](research/increment-decrement-rule-admission-2026-12-07.md) |
+| DEVELOP-6747 | revive `unexported-return` | `unexported-return` | restriction | admitted, see [record](research/unexported-return-rule-admission-2026-12-07.md) |
+| DEVELOP-6747 | revive `exported` stutter check | `package-name-stutter` | restriction | admitted, see [record](research/package-name-stutter-rule-admission-2026-12-07.md) |
+| DEVELOP-6747 | revive `empty-block` | `empty-branch` | pedantic | extended, see [record](research/pedantic-control-rule-admission-2026-08-15.md#empty-loop-switch-and-plain-blocks-2026-12-07) |
+| DEVELOP-6747 | unparam methods, revive `unused-parameter` | `constant-or-unread-parameter` | restriction | extended, see [record](research/constant-or-unread-parameter-rule-admission-2026-12-04.md#methods-and-exported-functions-2026-12-07) |
+| DEVELOP-6747 | revive `var-declaration` zero value | `redundant-type-declaration` | pedantic | extended, see [record](research/pedantic-control-rule-admission-2026-08-15.md#zero-value-initializers-2026-12-07) |
+| DEVELOP-6747 | copyloopvar | `redundant-loop-variable-copy` | style | extended, see [record](research/redundant-loop-variable-copy-rule-admission-2026-12-04.md#copies-later-in-the-body-2026-12-07) |
 
 ## Admission Evidence
 

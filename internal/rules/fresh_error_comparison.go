@@ -82,12 +82,7 @@ func (freshErrorComparisonRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 			body := scope.body
 			fresh := freshErrorLocals(info, body)
 			isFresh := func(expression ast.Expr) bool {
-				expression = ast.Unparen(expression)
-				if call, ok := expression.(*ast.CallExpr); ok {
-					return freshErrorCall(info, call)
-				}
-				identifier, ok := expression.(*ast.Ident)
-				return ok && fresh[info.Uses[identifier]]
+				return freshErrorOperand(info, fresh, expression)
 			}
 			ast.Inspect(
 				body,

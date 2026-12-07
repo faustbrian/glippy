@@ -1,0 +1,123 @@
+package rulecatalog
+
+import (
+	"go/ast"
+	"go/types"
+	"strings"
+
+	goanalysis "golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/deepequalerrors"
+	"golang.org/x/tools/go/analysis/passes/reflectvaluecompare"
+
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+func deepEqualErrorsRule() (rules.Rule, error) {
+	return adaptStandardAnalyzer(
+		withTestFileErrorArguments(deepequalerrors.Analyzer),
+		rules.Metadata{
+			ID: "deep-equal-errors",
+			Summary: "detects reflect.DeepEqual comparisons of error values",
+			Documentation: "reflect.DeepEqual compares two errors by their dynamic type and every unexported field, so two errors that mean the same failure, such as a wrapped and an unwrapped one or two values carrying different context, compare unequal, and the result changes whenever the error's implementation does. Compare errors with errors.Is or errors.As instead. Glippy adapts the standard deepequalerrors analyzer, which golangci-lint's govet runs with enable-all.",
+			DefaultSeverity: rules.SeverityWarn,
+			Presets: []rules.Preset{rules.PresetCorrectness},
+			MinimumGoVersion: "1.25",
+			Requirement: rules.RequireTypes,
+			NodeInterests: []rules.NodeKind{rules.NodeFile},
+			Categories: []rules.Category{rules.CategoryCorrectness},
+			KnownLimitations: []string{
+				"In a test file only a call that passes an error directly, as in reflect.DeepEqual(err, test.wantErr), is reported; a test that compares a whole expected value with error fields inside does so on purpose and fails loudly when the error changes.",
+				"Both arguments must contain an error, directly or inside a pointer, slice, array, map, or struct field, as upstream; a comparison of an error with a value that cannot hold one is not reported.",
+				"A concrete type that implements error but has no error-typed field, such as type myError int, does not count as containing an error, as upstream.",
+			},
+			Examples: []rules.Example{
+				{
+					Title: "Compare errors with errors.Is",
+					Incorrect: "if reflect.DeepEqual(err, io.EOF) {\n\treturn nil\n}",
+					Correct: "if errors.Is(err, io.EOF) {\n\treturn nil\n}",
+				},
+			},
+		},
+		nil,
+	)
+}
+
+func reflectValueCompareRule() (rules.Rule, error) {
+	return adaptStandardAnalyzer(
+		reflectvaluecompare.Analyzer,
+		rules.Metadata{
+			ID: "reflect-value-compare",
+			Summary: "detects ==, != and reflect.DeepEqual comparisons of reflect.Value",
+			Documentation: "A reflect.Value holds a type, a pointer to the data and internal flags, so comparing two of them with ==, != or reflect.DeepEqual compares those internals rather than the values they hold: two Values of the same number can compare unequal. Compare the underlying values with Value.Equal or Value.Interface instead. Glippy adapts the standard reflectvaluecompare analyzer, which golangci-lint's govet runs with enable-all.",
+			DefaultSeverity: rules.SeverityWarn,
+			Presets: []rules.Preset{rules.PresetCorrectness},
+			MinimumGoVersion: "1.25",
+			Requirement: rules.RequireTypes,
+			NodeInterests: []rules.NodeKind{rules.NodeFile},
+			Categories: []rules.Category{rules.CategoryCorrectness},
+			KnownLimitations: []string{
+				"A comparison with the composite literal reflect.Value{} is allowed, as upstream, because it checks whether a Value is valid; a comparison with a variable that holds the zero Value is reported.",
+				"Only a reflect.Value compared directly is reported; a struct or array that contains one and is compared with == is not, as upstream.",
+			},
+			Examples: []rules.Example{
+				{
+					Title: "Compare the held values",
+					Incorrect: "if reflect.ValueOf(a) == reflect.ValueOf(b) {\n\treturn true\n}",
+					Correct: "if reflect.ValueOf(a).Equal(reflect.ValueOf(b)) {\n\treturn true\n}",
+				},
+			},
+		},
+		nil,
+	)
+}
+
+// withTestFileErrorArguments runs the deepequalerrors analyzer unchanged
+// but, in a _test.go file, keeps only a diagnostic whose call passes an error
+// directly as an argument. A test that compares a whole expected value, error
+// fields included, does so on purpose; one that compares two errors does not.
+func withTestFileErrorArguments(analyzer *goanalysis.Analyzer) *goanalysis.Analyzer {
+	wrapped := *analyzer
+	wrapped.Run = func(pass *goanalysis.Pass) (any, error) {
+		filtered := *pass
+		filtered.Report = func(diagnostic goanalysis.Diagnostic) {
+			position := pass.Fset.PositionFor(diagnostic.Pos, false)
+			if !strings.HasSuffix(position.Filename, "_test.go") ||
+				passesErrorArgument(pass, diagnostic) {
+				pass.Report(diagnostic)
+			}
+		}
+		return analyzer.Run(&filtered)
+	}
+	return &wrapped
+}
+
+// passesErrorArgument reports whether the call a diagnostic covers has an
+// argument whose static type implements error.
+func passesErrorArgument(pass *goanalysis.Pass, diagnostic goanalysis.Diagnostic) bool {
+	errorType := types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+	found := false
+	for _, file := range pass.Files {
+		if file.Pos() > diagnostic.Pos || file.End() < diagnostic.Pos {
+			continue
+		}
+		ast.Inspect(
+			file,
+			func(node ast.Node) bool {
+				call, ok := node.(*ast.CallExpr)
+				if !ok ||
+					call.Pos() != diagnostic.Pos ||
+					call.End() != diagnostic.End {
+					return !found
+				}
+				for _, argument := range call.Args {
+					if type_ := pass.TypesInfo.TypeOf(argument);
+						type_ != nil && types.Implements(type_, errorType) {
+						found = true
+					}
+				}
+				return false
+			},
+		)
+	}
+	return found
+}
