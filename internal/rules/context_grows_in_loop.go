@@ -23,7 +23,7 @@ func (contextGrowsInLoopRule) Metadata() Metadata {
 	return Metadata{
 		ID: "context-grows-in-loop",
 		Summary: "detects a context reassigned from itself inside a loop or a function literal",
-		Documentation: "ctx = context.WithValue(ctx, key, value) inside a loop wraps the context once more on every iteration. Each layer keeps the previous one alive, so memory grows with the iteration count, and every ctx.Value lookup walks the whole chain, so lookups slow down too. With WithCancel or WithTimeout, every iteration also adds a child that its parent tracks until it is canceled. Derive the context into a variable declared inside the loop, or derive it once before the loop. The rule reports an assignment, inside a for or range loop, of the result of a call that returns a context.Context to a variable declared outside the loop, when the call is passed that same variable. An assignment is not reported when, earlier or later in the same iteration, the variable is set from an expression that does not mention it, or when a later statement always leaves the loop, following the language's terminating statements: a return, a panic, os.Exit, log.Fatal, runtime.Goexit or a test's Fatal, FailNow or Skip method, a goto, break or continue to a label outside the loop body other than a continue to the loop's own label, an unlabeled break outside a switch or select, and an if, switch or select whose branches all leave. The same holds for a function literal that derives a context it captures from outside and stores it back: every call of the literal, such as a middleware or a callback, adds a layer. A literal passed to (*sync.Once).Do, sync.OnceFunc, OnceValue, OnceValues or a test's Cleanup runs at most once and is not reported; one called where it is written, including with go or defer, is reported only when a loop around it repeats the call. A context field reached through a variable, as in s.ctx = context.WithValue(s.ctx, key, value), counts like a variable; s.ctx = s.root resets it, and so does assigning the variable itself, as in n = n.next. The rule is modeled on golangci-lint's fatcontext; unlike fatcontext it reports any call that returns a context, such as a tracer's Start, and a context passed as a value argument, and it skips literals that run once.",
+		Documentation: "ctx = context.WithValue(ctx, key, value) inside a loop wraps the context once more on every iteration. Each layer keeps the previous one alive, so memory grows with the iteration count, and every ctx.Value lookup walks the whole chain, so lookups slow down too. With WithCancel or WithTimeout, every iteration also adds a child that its parent tracks until it is canceled. Derive the context into a variable declared inside the loop, or derive it once before the loop. The rule reports an assignment, inside a for or range loop, of the result of a call that returns a context.Context to a variable declared outside the loop, when the call is passed that same variable. An assignment is not reported when, earlier or later in the same iteration, the variable is set from an expression that does not mention it, or when a later statement always leaves the loop, following the language's terminating statements: a return, a panic, os.Exit, log.Fatal, runtime.Goexit or a test's Fatal, FailNow or Skip method, a goto, break or continue to a label outside the loop body other than a continue to the loop's own label, an unlabeled break outside a switch or select, and an if, switch or select whose branches all leave. The same holds for a function literal that derives a context it captures from outside and stores it back: every call of the literal, such as a middleware or a callback, adds a layer. A literal called where it is written, including with go or defer, or passed to (*sync.Once).Do, sync.OnceFunc, OnceValue, OnceValues or a test's Cleanup, runs at most once each time it is evaluated and is not reported. A context field reached through a variable, as in s.ctx = context.WithValue(s.ctx, key, value), counts like a variable; s.ctx = s.root resets it, and so does assigning the variable itself, as in n = n.next. The rule is modeled on golangci-lint's fatcontext; unlike fatcontext it reports any call that returns a context, such as a tracer's Start, and a context passed as a value argument, and it skips literals that run once.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -33,6 +33,8 @@ func (contextGrowsInLoopRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"A field counts only when reached through a variable, as in s.ctx; a field of a field or of a call result is not tracked, and a use of the variable other than to select another field, such as passing it to a call, counts as mentioning the field.",
 			"A function literal is reported wherever it is stored; one that is only ever called once, but not where it is written, is still reported.",
+			"A literal called where it is written inside a loop is not reported, although each iteration derives the captured context once more.",
+			"Rebinding a field's variable in a for statement's post statement or a range with = is not seen as resetting the field.",
 			"Some growing derivations are not reported: one followed by a conditional continue, or in a function literal a conditional return, before the statement that leaves or the later reset, and one followed by a break or labeled continue out of an inner loop when the context is declared outside an enclosing loop, which runs the inner loop again.",
 		},
 		Examples: []Example{
@@ -51,7 +53,6 @@ func (contextGrowsInLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 	}
 	var body *ast.BlockStmt
 	closure := false
-	literalCalls := false
 	switch scope := node.(type) {
 	case *ast.ForStmt:
 		body = scope.Body
@@ -60,21 +61,11 @@ func (contextGrowsInLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 	case *ast.FuncLit:
 		body = scope.Body
 		closure = true
-		literalCalls = true
-		// A literal passed to a run-once API does not grow a chain. One
-		// called where it is written runs once each time it is reached, so
-		// it grows one only per iteration of a loop around it.
-		invoked, runOnce := literalCall(ctx, scope)
-		if runOnce {
+		// A literal called where it is written, or passed to a run-once API,
+		// runs once each time it is evaluated, so it cannot grow a chain
+		// across calls.
+		if literalRunsOnce(ctx, scope) {
 			return nil, nil
-		}
-		if invoked {
-			loop := enclosingLoop(contextParents(ctx), scope)
-			if loop == nil {
-				return nil, nil
-			}
-			node = loop
-			literalCalls = false
 		}
 	default:
 		return nil, fmt.Errorf(
@@ -85,7 +76,6 @@ func (contextGrowsInLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		ctx: ctx,
 		loop: node,
 		closure: closure,
-		literalCalls: literalCalls,
 		innerLabels: loopBodyLabels(body),
 		ownLabel: loopLabel(ctx.Syntax(), node),
 	}
@@ -114,9 +104,6 @@ type contextGrowthWalker struct {
 	// closure marks a function literal body: each call continues from the
 	// previous call's context, so leaving the body does not stop growth.
 	closure bool
-	// literalCalls words reports as growth per call of a function literal
-	// rather than per loop iteration.
-	literalCalls bool
 	findings []Finding
 	err error
 }
@@ -171,7 +158,7 @@ func (w *contextGrowthWalker) statement(
 			w.err = appendContextGrowth(
 				w.ctx,
 				w.loop,
-				w.literalCalls,
+				w.closure,
 				statement,
 				skipped,
 				&w.findings,
@@ -521,6 +508,7 @@ var runOnceCallees = map[string]bool{
 	"sync.OnceValue": true,
 	"sync.OnceValues": true,
 	"(*testing.common).Cleanup": true,
+	"(testing.TB).Cleanup": true,
 }
 
 // contextParents maps each node of the file to its parent.
@@ -549,32 +537,28 @@ func contextParents(ctx *TypesContext) map[ast.Node]ast.Node {
 	).(map[ast.Node]ast.Node)
 }
 
-// literalCall reports how literal is called where it is written: invoked
-// says it is called there, including with go or defer, and runOnce says it
-// is passed straight to an API, such as (*sync.Once).Do, that calls it at
-// most once.
-func literalCall(ctx *TypesContext, literal *ast.FuncLit) (invoked, runOnce bool) {
-	call, ok := contextParents(ctx)[literal].(*ast.CallExpr)
-	if !ok {
-		return false, false
-	}
-	if ast.Unparen(call.Fun) == literal {
-		return true, false
-	}
-	callee, _ := typeutil.Callee(ctx.Info(), call).(*types.Func)
-	return false, callee != nil && runOnceCallees[callee.FullName()]
-}
-
-// enclosingLoop returns the nearest loop around node inside the same
-// function, or nil.
-func enclosingLoop(parents map[ast.Node]ast.Node, node ast.Node) ast.Node {
-	for current := parents[node]; current != nil; current = parents[current] {
-		switch current.(type) {
-		case *ast.ForStmt, *ast.RangeStmt:
-			return current
-		case *ast.FuncLit, *ast.FuncDecl:
-			return nil
+// literalRunsOnce reports whether literal runs once each time it is
+// evaluated: called where it is written, including with go or defer and
+// through parentheses, or passed straight to an API, such as
+// (*sync.Once).Do, that calls it at most once.
+func literalRunsOnce(ctx *TypesContext, literal *ast.FuncLit) bool {
+	parents := contextParents(ctx)
+	var callee ast.Node = literal
+	parent := parents[literal]
+	for {
+		paren, ok := parent.(*ast.ParenExpr)
+		if !ok {
+			break
 		}
+		callee, parent = paren, parents[paren]
 	}
-	return nil
+	call, ok := parent.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	if call.Fun == callee {
+		return true
+	}
+	function, _ := typeutil.Callee(ctx.Info(), call).(*types.Func)
+	return function != nil && runOnceCallees[function.FullName()]
 }

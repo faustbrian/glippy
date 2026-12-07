@@ -169,6 +169,11 @@ func run(ctx context.Context, base context.Context, items []string, h *holder, s
 		ctx = derive(base)
 	}
 	for range items {
+		go func() {
+			ctx = context.WithValue(ctx, key{}, 2)
+		}()
+	}
+	for range items {
 		ctx = context.WithValue(base, key{}, 1)
 		ctx = derive(base)
 		h.ctx = context.WithValue(g.ctx, key{}, 1)
@@ -420,6 +425,13 @@ func run(ctx context.Context, base context.Context, s *server, items []string, h
 		test.Cleanup(func() {
 			ctx = context.WithValue(ctx, key{}, 15)
 		})
+		var tb testing.TB = test
+		tb.Cleanup(func() {
+			ctx = context.WithValue(ctx, key{}, 20)
+		})
+		(func() {
+			ctx = context.WithValue(ctx, key{}, 21)
+		})()
 		func() {
 			ctx = context.WithValue(ctx, key{}, 16)
 		}()
@@ -459,14 +471,6 @@ func run(ctx context.Context, base context.Context, s *server, items []string, h
 		{
 			"s.ctx = context.WithValue(s.ctx, key{}, 18)",
 			"s.ctx is derived from itself on every iteration, so its chain grows with the loop",
-		},
-		{
-			"ctx = context.WithValue(ctx, key{}, 16)",
-			"ctx is derived from itself on every iteration, so its chain grows with the loop",
-		},
-		{
-			"inner = context.WithValue(inner, key{}, 17)",
-			"inner is derived from itself on every iteration, so its chain grows with the loop",
 		},
 		{
 			"ctx = context.WithValue(ctx, key{}, 10)",

@@ -124,35 +124,35 @@ DEVELOP-6743 brings the rule to fatcontext's coverage. A function literal
 that derives a context it captures from outside and stores it back grows
 the chain on every call, so its body is walked like a loop body, with the
 same resets but without the leaving statements, since returning from one
-call does not undo the assignment. A literal passed to `(*sync.Once).Do`,
-`sync.OnceFunc`, `OnceValue`, `OnceValues` or a test's `Cleanup` runs at
-most once and is skipped. A literal called where it is written, including
-with `go` or `defer`, runs once each time it is reached, so it is reported
-only when a loop around it, inside the same function, repeats the call and
-the context is declared outside that loop. A context field reached through
+call does not undo the assignment. A literal called where it is written,
+including with `go` or `defer` and through parentheses, or passed to
+`(*sync.Once).Do`, `sync.OnceFunc`, `OnceValue`, `OnceValues` or a test's
+`Cleanup`, runs at most once each time it is evaluated and is skipped. A
+literal called where it is written inside a loop does grow the captured
+context once per iteration; it is skipped all the same, a known limitation,
+because reporting it would need the loop's resets as well. A context field reached through
 a variable, as in `s.ctx = context.WithValue(s.ctx, ...)`, counts like a
 variable, in loops and literals. Selecting another field of the variable,
 as in `s.ctx = s.root`, does not mention `s.ctx`, so it resets it; any other
 use of the variable, such as passing it to a call, counts as a mention.
 Assigning the variable itself, as in `n = n.next`, resets every field
-reached through it. The parent of each node comes from one walk of the
+reached through it; a rebinding in a `for` statement's post statement or a
+range with `=` is not seen, a known limitation. The parent of each node comes from one walk of the
 file per run.
 
 Fixtures cover a field in a loop and in a
 literal, a captured variable in a stored literal, a loop inside a returned
-literal, a literal called where it is written inside a loop, also nested in
-another such literal, and a field whose variable is passed to a call before
-the derivation. Near misses cover a field reset from another field, a field
+literal, and a field whose variable is passed to a call before the
+derivation. Near misses cover a field reset from another field, a field
 reset by rebinding its variable, a field derived from another variable's
-field, immediately called, deferred and `go` literals outside loops, a
-package-level literal, literals passed to `(*sync.Once).Do`,
-`sync.OnceFunc` and `Cleanup` inside a loop, a reset inside a literal, and
-a literal deriving its own variable.
+field, immediately called, parenthesized, deferred and `go` literals, also
+inside loops, a package-level literal, literals passed to
+`(*sync.Once).Do`, `sync.OnceFunc` and `Cleanup` on `*testing.T` and
+`testing.TB` inside a loop, a reset inside a literal, and a literal deriving
+its own variable.
 
 A read-only run over the private application monorepo and the reusable
-`go-*` modules, made before literals called where they are written inside
-a loop were reported, found no field or function literal that grows a
-context;
+`go-*` modules found no field or function literal that grows a context;
 the two loop findings in go-fault-injection remain the only reports.
 
 ## Compatibility
