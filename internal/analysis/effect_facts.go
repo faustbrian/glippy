@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"go/types"
+	"slices"
 	"sort"
 	"strings"
 
@@ -15,7 +16,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 21
+const nativeEffectFactSchemaVersion = 22
 
 type returnStateKey struct {
 	value int
@@ -44,6 +45,7 @@ type nativeEffectFacts struct {
 	aliases map[string]map[returnAliasKey]struct{}
 	cleanupManaged map[string]map[int]struct{}
 	pure map[string]struct{}
+	typedness map[string]rules.TypednessSummary
 }
 
 func newNativeEffectFacts() *nativeEffectFacts {
@@ -62,6 +64,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		aliases: make(map[string]map[returnAliasKey]struct{}),
 		cleanupManaged: make(map[string]map[int]struct{}),
 		pure: make(map[string]struct{}),
+		typedness: make(map[string]rules.TypednessSummary),
 	}
 }
 
@@ -139,6 +142,10 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	}
 	for identity := range facts.pure {
 		result.pure[identity] = struct{}{}
+	}
+	for identity, summary := range facts.typedness {
+		summary.Results = slices.Clone(summary.Results)
+		result.typedness[identity] = summary
 	}
 	return result
 }
@@ -336,6 +343,24 @@ func (f *nativeEffectFacts) Pure(function *types.Func) bool {
 	}
 	_, found := f.pure[stableFunctionIdentity(function)]
 	return found
+}
+
+// Typedness implements rules.EffectFacts. A summary exists when the
+// function's own SSA analysis or the curated standard-library table proves
+// something about one of its pointer-like results.
+func (f *nativeEffectFacts) Typedness(function *types.Func) (rules.TypednessSummary, bool) {
+	if function == nil {
+		return rules.TypednessSummary{}, false
+	}
+	function = function.Origin()
+	if summary, found := standardLibraryTypedness(function); found {
+		return summary, true
+	}
+	if f == nil {
+		return rules.TypednessSummary{}, false
+	}
+	summary, found := f.typedness[stableFunctionIdentity(function)]
+	return summary, found
 }
 
 func (f *nativeEffectFacts) addContracts(resolved contracts.Resolved) {
@@ -1121,6 +1146,28 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		_, _ = digest.Write([]byte{18})
 		writeEffectIdentity(digest, version[:], identity)
 	}
+	typed := make([]string, 0)
+	if f != nil {
+		for identity := range f.typedness {
+			typed = append(typed, identity)
+		}
+	}
+	sort.Strings(typed)
+	for _, identity := range typed {
+		summary := f.typedness[identity]
+		_, _ = digest.Write([]byte{19})
+		writeEffectIdentity(digest, version[:], identity)
+		trivial := byte(0)
+		if summary.Trivial {
+			trivial = 1
+		}
+		_, _ = digest.Write([]byte{trivial})
+		binary.BigEndian.PutUint64(version[:], uint64(len(summary.Results)))
+		_, _ = digest.Write(version[:])
+		for _, result := range summary.Results {
+			_, _ = digest.Write([]byte{byte(result.Inner), byte(result.Outer)})
+		}
+	}
 	var result cache.Digest
 	copy(result[:], digest.Sum(nil))
 	return result
@@ -1277,7 +1324,7 @@ func loadNativeEffectFacts(
 		facts.addReturnStates(returnStates)
 		facts.addResultStates(returnStates)
 		if options.LoadPurityFacts {
-			if err := addPurityFacts(ctx, layers[index], facts); err != nil {
+			if err := addPurityFacts(ctx, layers[index], facts, true); err != nil {
 				return nil, err
 			}
 		}
