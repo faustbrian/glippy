@@ -45,6 +45,9 @@ type Options struct {
 	AllowSuggestion bool
 	AllowUnsafe bool
 	Format glippyformat.Options
+	// Formatter selects the post-fix formatter; Format applies only to
+	// FormatterGlippy.
+	Formatter Formatter
 	Validate func(*source.File) error
 	// PackageNames maps each import path of the file's package to the name
 	// of the package it imports, from the typed package. Without it, an
@@ -173,6 +176,7 @@ func Coordinate(file *source.File, selections []Selection, options Options) (Res
 		editedFile,
 		requiredImports,
 		newImportNames(options.PackageNames),
+		options.Formatter,
 	)
 	if err != nil {
 		return rejectedTransaction(
@@ -191,7 +195,7 @@ func Coordinate(file *source.File, selections []Selection, options Options) (Res
 			fmt.Sprintf("import-coordinated fixed source did not parse: %v", err),
 		), nil
 	}
-	formatted, err := glippyformat.File(editedFile, options.Format)
+	formatted, err := formatFixed(editedFile, options.Formatter, options.Format)
 	if err != nil {
 		return rejectedTransaction(
 			input,

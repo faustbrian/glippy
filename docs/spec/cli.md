@@ -26,6 +26,7 @@ glippy lint --fix [paths...]
 glippy lint --fix --diff [paths...]
 glippy lint --fix-suggestions --diff [paths...]
 glippy lint --fix-unsafe --diff [paths...]
+glippy lint --fix --fix-formatter=glippy|gofmt [paths...]
 glippy lint --only=<rules> [paths...]
 glippy lint --except=<rules> [paths...]
 glippy lint --new-from=<git-ref> [paths...]
@@ -365,7 +366,9 @@ writes only its explicitly named baseline document. Ordinary `--fix` applies saf
 fixes only, `--fix-suggestions` applies suggestion fixes only, and
 `--fix-unsafe` applies unsafe fixes only. The flags are independently
 composable; unsafe authorization MUST NOT implicitly authorize suggestions or
-safe fixes. For each diagnostic, the driver automatically selects only one
+safe fixes. `--fix-formatter=glippy|gofmt` selects the formatter applied after
+fixes for that run and overrides `lint.fix-formatter`; it requires at least
+one fix flag, and `--diff` previews use the same formatter as writes. For each diagnostic, the driver automatically selects only one
 enabled named fix. When a diagnostic offers multiple enabled alternatives, the
 driver selects none of them, reports each as rejected with the `ambiguous`
 reason, and fixes the rest of the run. A finding MUST offer at most one safe

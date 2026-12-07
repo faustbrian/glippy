@@ -212,6 +212,29 @@ ordinary exit categories.
 and cannot be combined with baseline generation. It never replaces source,
 changes permissions, or updates modification times.
 
+### Fix formatter
+
+After applying fixes, Glippy normalizes each changed file with the formatter
+that `lint.fix-formatter` selects, or `--fix-formatter=glippy|gofmt` for one
+run:
+
+| Value | Normalization after fixes |
+| --- | --- |
+| `glippy` (default) | `glippy fmt` over the whole file |
+| `gofmt` | `go/format`, with imports ordered the way `goimports` does |
+
+Use `gofmt` in a codebase that keeps gofmt or goimports formatting. A file
+that already matches gofmt then changes only on the fixed lines, plus any
+normalization gofmt itself applies to them. Imports a fix needs are added
+where goimports adds a missing import; no other import is added or removed.
+`--diff` previews use the same formatter, so a preview shows exactly what a
+write produces. Editor code actions from `glippy lsp` follow
+`lint.fix-formatter`.
+
+```sh
+glippy lint --fix --fix-formatter=gofmt ./...
+```
+
 The flags are independently composable. Enabling unsafe fixes does not enable
 safe or suggestion fixes. Glippy refuses ambiguous alternatives, stale source,
 overlapping edits, generated files, and symlink-traversing write targets.

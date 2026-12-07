@@ -22,6 +22,7 @@ import (
 	"github.com/faustbrian/glippy/internal/baseline"
 	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/filesystem"
+	fixengine "github.com/faustbrian/glippy/internal/fix"
 	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/tomlkeys"
@@ -200,6 +201,10 @@ type Lint struct {
 	// findings outcome: SeverityWarn (the default) or SeverityError. It only
 	// decides the outcome, so it is not part of the configuration identity.
 	FailOn Severity
+	// FixFormatter normalizes each file after fixes are applied:
+	// glippy fmt (the default) or gofmt. It only shapes fixed output, so it
+	// is not part of the configuration identity.
+	FixFormatter fixengine.Formatter
 	Rules map[string]Severity
 	RuleOptions map[string]rules.OptionSet
 	Overrides []LintOverride
@@ -305,6 +310,7 @@ type lintConfig struct {
 	Presets []string `toml:"presets"`
 	WarningsAsErrors *bool `toml:"warnings-as-errors"`
 	FailOn *string `toml:"fail-on"`
+	FixFormatter *string `toml:"fix-formatter"`
 	Rules map[string]string `toml:"rules"`
 	RuleOptions map[string]map[string]any `toml:"rule-options"`
 	Overrides []lintOverrideConfig `toml:"overrides"`
@@ -350,6 +356,7 @@ func Defaults() Config {
 			Rules: make(map[string]Severity),
 			RuleOptions: make(map[string]rules.OptionSet),
 			FailOn: SeverityWarn,
+			FixFormatter: fixengine.FormatterGlippy,
 			Baseline: Baseline{ReportStale: true},
 		},
 		Cache: Cache{MaxEntries: DefaultCacheMaxEntries, MaxBytes: DefaultCacheMaxBytes},
@@ -667,6 +674,19 @@ func Parse(path string, input []byte, options ParseOptions) (Config, error) {
 			)
 		}
 		result.Lint.FailOn = failOn
+	}
+	if decoded.Lint.FixFormatter != nil {
+		formatter, valid := fixengine.ParseFormatter(*decoded.Lint.FixFormatter)
+		if !valid {
+			return Config{}, semanticError(
+				path,
+				"lint.fix-formatter must be %q or %q, got %q",
+				fixengine.FormatterGlippy,
+				fixengine.FormatterGofmt,
+				*decoded.Lint.FixFormatter,
+			)
+		}
+		result.Lint.FixFormatter = formatter
 	}
 	if decoded.Lint.Baseline.Path != nil {
 		if !baseline.ValidPath(*decoded.Lint.Baseline.Path) {

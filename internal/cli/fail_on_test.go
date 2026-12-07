@@ -350,7 +350,7 @@ func TestConfigShowSummarizesPolicyAndPromotions(t *testing.T) {
 		stderr.Len() != 0 ||
 		!strings.Contains(
 			stdout.String(),
-			"\nfail-on: warn\nlint.policy: configured\npath overrides:",
+			"\nfail-on: warn\nfix-formatter: glippy\nlint.policy: configured\npath overrides:",
 		) {
 		t.Fatalf(
 			"config show = exit %d, stdout %q, stderr %q",

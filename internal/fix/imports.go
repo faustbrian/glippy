@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"fmt"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -16,6 +17,7 @@ import (
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 	"golang.org/x/mod/module"
+	"golang.org/x/tools/go/ast/astutil"
 )
 
 type importIdentity struct {
@@ -121,12 +123,19 @@ func coordinateImports(
 	edited *source.File,
 	requirements []rules.ImportRequirement,
 	names importNames,
+	formatter Formatter,
 ) ([]byte, []ImportChange, error) {
 	guesses, err := validateNewRequiredSelectorBindings(original, edited, requirements, names)
 	if err != nil {
 		return nil, nil, err
 	}
-	withImports, additions, err := addRequiredImports(edited, requirements, guesses, names)
+	withImports, additions, err := addRequiredImports(
+		edited,
+		requirements,
+		guesses,
+		names,
+		formatter,
+	)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -157,6 +166,7 @@ func addRequiredImports(
 	requirements []rules.ImportRequirement,
 	original guessedImports,
 	names importNames,
+	formatter Formatter,
 ) ([]byte, []ImportChange, error) {
 	if edited == nil {
 		return nil, nil, fmt.Errorf("required import coordination requires source")
@@ -174,6 +184,7 @@ func addRequiredImports(
 	missing := make([]rules.ImportRequirement, 0, len(requirements))
 	var insertion int
 	var grouped *ast.GenDecl
+	var placed bytes.Buffer
 	err := edited.ReadSyntaxView(
 		func(fileSet *token.FileSet, syntax *ast.File) error {
 			bindings, paths, guessed := importedBindings(syntax, names)
@@ -219,6 +230,15 @@ func addRequiredImports(
 			if len(missing) == 0 {
 				return nil
 			}
+			if formatter == FormatterGofmt {
+				return placeImportsLikeGoimports(
+					&placed,
+					fileSet,
+					syntax,
+					missing,
+					names,
+				)
+			}
 			imports := make([]*ast.GenDecl, 0)
 			for _, declaration := range syntax.Decls {
 				candidate, ok := declaration.(*ast.GenDecl)
@@ -250,6 +270,18 @@ func addRequiredImports(
 	if len(missing) == 0 {
 		return input, []ImportChange{}, nil
 	}
+	changes := make([]ImportChange, len(missing))
+	for index, requirement := range missing {
+		changes[index] = ImportChange{
+			Action: ImportAdd,
+			Path: requirement.Path,
+			Name: requirement.Name,
+		}
+	}
+	sortImportChanges(changes)
+	if formatter == FormatterGofmt {
+		return placed.Bytes(), changes, nil
+	}
 
 	var addition strings.Builder
 	if grouped != nil {
@@ -269,16 +301,28 @@ func addRequiredImports(
 	result = append(result, input[:insertion]...)
 	result = append(result, addition.String()...)
 	result = append(result, input[insertion:]...)
-	changes := make([]ImportChange, len(missing))
-	for index, requirement := range missing {
-		changes[index] = ImportChange{
-			Action: ImportAdd,
-			Path: requirement.Path,
-			Name: requirement.Name,
-		}
-	}
-	sortImportChanges(changes)
 	return result, changes, nil
+}
+
+// placeImportsLikeGoimports adds each missing import where goimports adds a
+// missing import: beside the existing import that shares the longest path
+// prefix, grouping a lone import declaration first. It prints the file with
+// gofmt, which the gofmt fix formatter applies afterwards anyway.
+func placeImportsLikeGoimports(
+	output *bytes.Buffer,
+	fileSet *token.FileSet,
+	syntax *ast.File,
+	missing []rules.ImportRequirement,
+	names importNames,
+) error {
+	for _, requirement := range missing {
+		name := requirement.Name
+		if bound, certain := names.name(requirement.Path); certain && bound == name {
+			name = ""
+		}
+		astutil.AddNamedImport(fileSet, syntax, name, requirement.Path)
+	}
+	return format.Node(output, fileSet, syntax)
 }
 
 // importedBindings returns the names a file's imports bind, the name each
