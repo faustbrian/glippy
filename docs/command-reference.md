@@ -246,7 +246,20 @@ removes imports it leaves unused, so the written file can differ in layout
 and imports. A withheld fix states why it is withheld. The first finding of each rule in a
 run also says why the rule's findings matter, as a `note`, and points at
 `glippy explain <rule>` for details; a help that is only a link reads "for
-further information visit <link>". `short` retains one
+further information visit <link>". The first finding of each rule and level
+origin also says where the level came from: a profile or `lint.preset(s)`
+group, a `[lint.rules]` or `[[lint.overrides]]` entry, each in the
+configuration file that was loaded, a command-line lint level or `--only`,
+and whether `lint.warnings-as-errors` raised it. Two help lines follow: the
+`//glippy:ignore` directive that allows the one finding, and the change that
+turns the rule off where its level was set. That change is the
+`[lint.rules]` or override entry, with the policy promotion record to remove
+for a promoted policy rule; `-A` after a command-line level, or
+`--except=<rule>` after `-F`; leaving the rule out of `--only`; or, when no
+configuration file was loaded, a new `.glippy.toml` beside `go.mod` (or the
+project root). The default profile that applies because the configuration
+chose none names no file.
+`short` retains one
 source-free location line plus notes, help, and fix names with the flag that
 applies each, for log-oriented human use. In `check` output the flag is named
 with the command that applies it, as `glippy lint --fix`. JSON uses Glippy's schema-version-1 envelope; GitHub emits

@@ -196,7 +196,16 @@ func TestRunLintTargetMatrixIntersectsDeadCodeFindings(t *testing.T) {
 			`: configured root "example.com/app/internal/helper.Missing" matches no function in this package` +
 			rootHelp +
 			"\n" +
-			strings.TrimSuffix(whyLines(t, "unreachable-from-main", false, 0), "\n"),
+			strings.TrimSuffix(
+				whyLines(t, "unreachable-from-main", false, 0) +
+					onlyLevelLines(
+						"unreachable-from-main",
+						"warn",
+						"`[lint.rules]`",
+						filepath.Join(root, ".glippy.toml"),
+					),
+				"\n",
+			),
 		helper +
 			":11:6: warn[unreachable-from-main]" +
 			all +
@@ -208,7 +217,16 @@ func TestRunLintTargetMatrixIntersectsDeadCodeFindings(t *testing.T) {
 			": function deadHelper is unused" +
 			unusedHelp +
 			"\n" +
-			strings.TrimSuffix(whyLines(t, "unused-identifier", false, 0), "\n"),
+			strings.TrimSuffix(
+				whyLines(t, "unused-identifier", false, 0) +
+					onlyLevelLines(
+						"unused-identifier",
+						"warn",
+						"`[lint.rules]`",
+						filepath.Join(root, ".glippy.toml"),
+					),
+				"\n",
+			),
 		windows +
 			":10:6: warn[unused-identifier][windows/amd64]: function windowsOnlyUnused is unused" +
 			unusedHelp,
@@ -531,6 +549,12 @@ func writeWindowsMainModule(t *testing.T) (string, string) {
 		`configured root "example.com/app/internal/helper.Missing" matches no function in this package` +
 		"\n  help: correct or remove the entry in the rule's roots option\n" +
 		whyLines(t, "unreachable-from-main", false, 0) +
+		onlyLevelLines(
+			"unreachable-from-main",
+			"warn",
+			"`[lint.rules]`",
+			filepath.Join(root, ".glippy.toml"),
+		) +
 		helper +
 		":5:6: warn[unreachable-from-main][windows/amd64]: " +
 		"function Dead is not reachable from any main package" +
@@ -571,6 +595,8 @@ func TestRunLintTargetMatrixKeepsAbstentionsOfFilesWithTheRuleOff(t *testing.T) 
 	t.Parallel()
 
 	root, want := writeWindowsMainModule(t)
+	// This run has no --only, so the rule-level help needs no --only change.
+	want = strings.ReplaceAll(want, " and leave it out of `--only`", "")
 	writeChangedCLIFile(
 		t,
 		filepath.Join(root, "internal", "helper", "other.go"),

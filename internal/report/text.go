@@ -113,6 +113,8 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 				)
 			}
 			gutterWidth := 1
+			selected := selectionFor(input.Result.Selection, diagnostic.RuleID)
+			levelDue := style.levels.take(selected)
 			why := style.notes.take(diagnostic.RuleID)
 			relatedPositions := make([]source.Position, len(diagnostic.Related))
 			for index, related := range diagnostic.Related {
@@ -214,7 +216,8 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 						)
 					}
 				}
-				if why != "" ||
+				if levelDue ||
+					why != "" ||
 					len(diagnostic.Notes) > 0 ||
 					diagnostic.Help != "" ||
 					len(diagnostic.Fixes) > 0 ||
@@ -321,6 +324,33 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 						lead,
 						style.paint(ansiCyan, "help:"),
 						safeHumanText(diagnostic.RuleID),
+					)
+				}
+			}
+			if levelDue {
+				lead := textLead(style, sourceFrames, gutterWidth)
+				fmt.Fprintf(
+					&output,
+					"%s%s %s\n",
+					lead,
+					style.bold("note:"),
+					levelNote(
+						diagnostic.RuleID,
+						string(diagnostic.Severity),
+						selected.Origin,
+					),
+				)
+				for _, help := range
+					[]string{
+						suppressHelp(diagnostic.RuleID),
+						allowHelp(selected),
+					} {
+					fmt.Fprintf(
+						&output,
+						"%s%s %s\n",
+						lead,
+						style.paint(ansiCyan, "help:"),
+						help,
 					)
 				}
 			}
@@ -1079,4 +1109,14 @@ func physicalRangeValid(file *source.File, sourceRange source.Range) bool {
 	_, startValid := file.Position(sourceRange.Start)
 	_, endValid := file.Position(sourceRange.End)
 	return startValid && endValid
+}
+
+// selectionFor returns the selection of ruleID, or a zero selection.
+func selectionFor(selection []rules.Selection, ruleID string) rules.Selection {
+	for _, selected := range selection {
+		if selected.ID == ruleID {
+			return selected
+		}
+	}
+	return rules.Selection{}
 }

@@ -476,6 +476,7 @@ func runCombinedCheck(
 	var output bytes.Buffer
 	exitCode = ExitSuccess
 	color := stdoutColor(invocation.color, stdout)
+	levels := glippyreport.NewRuleLevels()
 	notes := glippyreport.NewRuleNotes(registry)
 	for _, execution := range executions {
 		if execution.formatChanged {
@@ -485,6 +486,7 @@ func runCombinedCheck(
 		lintOutput, err := renderLintText(
 			invocation.reporter,
 			color,
+			levels,
 			notes,
 			checkFixCommand,
 			[]glippyreport.LintTextInput{
@@ -826,6 +828,7 @@ func reportCombinedPackageCheck(
 	lintOutput, err := renderPackageLintText(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
+		glippyreport.NewRuleLevels(),
 		glippyreport.NewRuleNotes(registry),
 		checkFixCommand,
 		inputs,

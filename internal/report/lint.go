@@ -122,6 +122,8 @@ type LintDiagnostic struct {
 	SourceDigest string `json:"source_digest"`
 	Range ByteRange `json:"range"`
 	Label string `json:"label,omitempty"`
+	// LevelSource says where the rule's level was set.
+	LevelSource *rules.LevelOrigin `json:"level_source,omitempty"`
 	Related []LintRelated `json:"related"`
 	Notes []string `json:"notes"`
 	Help string `json:"help"`
@@ -254,7 +256,12 @@ func NewLintResult(
 					err,
 				)
 			}
-			result.Diagnostics = append(result.Diagnostics, lintDiagnostic(diagnostic))
+			mapped := lintDiagnostic(diagnostic)
+			if origin := selectionFor(analyzed.Selection, diagnostic.RuleID).Origin;
+				origin.Kind != "" {
+				mapped.LevelSource = &origin
+			}
+			result.Diagnostics = append(result.Diagnostics, mapped)
 		}
 		for _, problem := range analyzed.SuppressionProblems {
 			result.SuppressionProblems = append(

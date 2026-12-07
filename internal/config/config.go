@@ -189,6 +189,12 @@ type Lint struct {
 	Profile Profile
 	ProfileRules map[string]Severity
 	Presets []Preset
+	// PresetKey is the key that chose Presets, lint.preset or lint.presets.
+	// It is empty when neither key was written.
+	PresetKey string
+	// ProfileKey is lint.profile when that key chose Profile, and empty when
+	// Profile is the implicit default.
+	ProfileKey string
 	WarningsAsErrors bool
 	// FailOn is the lowest visible diagnostic severity that produces the
 	// findings outcome: SeverityWarn (the default) or SeverityError. It only
@@ -580,6 +586,7 @@ func Parse(path string, input []byte, options ParseOptions) (Config, error) {
 			return Config{}, semanticError(path, "unknown lint profile %q", profile)
 		}
 		applyProfile(&result.Lint, profile)
+		result.Lint.ProfileKey = "lint.profile"
 	}
 	if decoded.Lint.Preset != nil {
 		clearProfile(&result.Lint)
@@ -588,8 +595,10 @@ func Parse(path string, input []byte, options ParseOptions) (Config, error) {
 			return Config{}, semanticError(path, "unknown lint preset %q", preset)
 		}
 		result.Lint.Presets = []Preset{preset}
+		result.Lint.PresetKey = "lint.preset"
 	}
 	if decoded.Lint.Presets != nil {
+		result.Lint.PresetKey = "lint.presets"
 		clearProfile(&result.Lint)
 		result.Lint.Presets = make([]Preset, 0, len(decoded.Lint.Presets))
 		seen := make(map[Preset]struct{}, len(decoded.Lint.Presets))

@@ -30,6 +30,7 @@ func humanReporterOptions(
 func renderLintText(
 	reporter glippyreport.Format,
 	color bool,
+	levels *glippyreport.RuleLevels,
 	notes *glippyreport.RuleNotes,
 	fixCommand string,
 	inputs []glippyreport.LintTextInput,
@@ -39,6 +40,7 @@ func renderLintText(
 		return nil, err
 	}
 	options.FixCommand = fixCommand
+	options.Levels = levels
 	options.Notes = notes
 	return glippyreport.RenderLintTextWith(inputs, options)
 }
@@ -46,6 +48,7 @@ func renderLintText(
 func renderPackageLintText(
 	reporter glippyreport.Format,
 	color bool,
+	levels *glippyreport.RuleLevels,
 	notes *glippyreport.RuleNotes,
 	fixCommand string,
 	inputs []glippyreport.LintTextInput,
@@ -57,6 +60,7 @@ func renderPackageLintText(
 		return nil, err
 	}
 	options.FixCommand = fixCommand
+	options.Levels = levels
 	options.Notes = notes
 	return glippyreport.RenderPackageLintTextWith(
 		inputs,
@@ -69,6 +73,7 @@ func renderPackageLintText(
 func renderLintFixText(
 	reporter glippyreport.Format,
 	color bool,
+	levels *glippyreport.RuleLevels,
 	notes *glippyreport.RuleNotes,
 	inputs []glippyreport.LintFixTextInput,
 ) ([]byte, error) {
@@ -76,6 +81,7 @@ func renderLintFixText(
 	if err != nil {
 		return nil, err
 	}
+	options.Levels = levels
 	options.Notes = notes
 	return glippyreport.RenderLintFixTextWith(inputs, options)
 }

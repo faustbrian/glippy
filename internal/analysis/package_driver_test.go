@@ -370,10 +370,26 @@ func target() {}
 			ID: "cfg-function",
 			Severity: rules.SeverityWarn,
 			Requirement: rules.RequireControlFlow,
+			Origin: correctnessPreset,
 		},
-		{ID: "ssa-function", Severity: rules.SeverityWarn, Requirement: rules.RequireSSA},
-		{ID: "syntax-call", Severity: rules.SeverityWarn, Requirement: rules.RequireSyntax},
-		{ID: "typed-call", Severity: rules.SeverityWarn, Requirement: rules.RequireTypes},
+		{
+			ID: "ssa-function",
+			Severity: rules.SeverityWarn,
+			Requirement: rules.RequireSSA,
+			Origin: correctnessPreset,
+		},
+		{
+			ID: "syntax-call",
+			Severity: rules.SeverityWarn,
+			Requirement: rules.RequireSyntax,
+			Origin: correctnessPreset,
+		},
+		{
+			ID: "typed-call",
+			Severity: rules.SeverityWarn,
+			Requirement: rules.RequireTypes,
+			Origin: correctnessPreset,
+		},
 	}
 	if result.Requirement != rules.RequireSSA ||
 		!reflect.DeepEqual(result.Selection, wantSelection) {

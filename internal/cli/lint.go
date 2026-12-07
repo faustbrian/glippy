@@ -689,6 +689,7 @@ func runLintCheck(
 	output, err := renderLintText(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
+		glippyreport.NewRuleLevels(),
 		glippyreport.NewRuleNotes(registry),
 		"",
 		inputs,
@@ -1045,6 +1046,7 @@ func runLintPackageCheck(
 	output, err := renderPackageLintText(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
+		glippyreport.NewRuleLevels(),
 		glippyreport.NewRuleNotes(registry),
 		"",
 		inputs,
@@ -1563,6 +1565,9 @@ func lintOptionsForSelection(
 	return lintTaskOptions{
 		analysis: analysis.RunOptions{
 			SourceGoVersion: sourceGoVersion,
+			ConfigPath: configDisplayPath(selection),
+			PresetKey: loaded.Lint.PresetKey,
+			ProfileKey: loaded.Lint.ProfileKey,
 			Profile: loaded.Lint.Profile,
 			ProfileRules: loaded.Lint.ProfileRules,
 			Presets: loaded.Lint.Presets,
@@ -1594,6 +1599,23 @@ func lintOptionsForSelection(
 		sourceGoVersion: sourceGoVersion,
 		baseline: loaded.Lint.Baseline,
 	}, ExitSuccess, nil
+}
+
+// configName names the selected configuration file for rule level origins,
+// or "" when no file was loaded.
+// configDisplayPath shows the loaded configuration file relative to the
+// working directory when it lies below it, and as loaded otherwise. It is empty
+// when no file was loaded.
+func configDisplayPath(selection config.Selection) string {
+	if selection.Path == "" {
+		return ""
+	}
+	workingDirectory, workingErr := os.Getwd()
+	relative, relativeErr := filepath.Rel(workingDirectory, selection.Path)
+	if workingErr != nil || relativeErr != nil || !filepath.IsLocal(relative) {
+		return selection.Path
+	}
+	return relative
 }
 
 // lintConfigurationDigest identifies the configuration a lint result depends
@@ -1983,6 +2005,7 @@ func runLintFix(
 				invocation.reporter,
 				false,
 				nil,
+				nil,
 				previewInputs,
 			)
 			if renderErr != nil {
@@ -2048,6 +2071,7 @@ func runLintFix(
 	output, err := renderLintFixText(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
+		glippyreport.NewRuleLevels(),
 		glippyreport.NewRuleNotes(registry),
 		inputs,
 	)

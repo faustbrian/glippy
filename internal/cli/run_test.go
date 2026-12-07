@@ -731,7 +731,8 @@ func TestRunCombinedCheckReportsFormatAndLintFindingsWithoutMutation(t *testing.
 		repeated - lineStart + 1,
 		path,
 		first - lineStart + 1,
-		whyLines(t, "duplicate-condition", false, 0),
+		whyLines(t, "duplicate-condition", false, 0) +
+			defaultLevelLines("duplicate-condition", ""),
 	)
 	if stdout.String() != want {
 		t.Fatalf("Run(check) stdout = %q, want %q", stdout.String(), want)
@@ -797,7 +798,13 @@ func TestRunCombinedCheckReportsSSAFindingAndFormatDifferenceWithoutMutation(t *
 		path +
 		":2:48: warn[nilness]: nil dereference in load\n" +
 		"  help: run `glippy explain nilness` for the rule contract and limitations\n" +
-		whyNote(t, "nilness")
+		whyNote(t, "nilness") +
+		levelLines(
+			"nilness",
+			"warn",
+			"`lint.preset` through group `suspicious`",
+			filepath.Join(root, ".glippy.toml"),
+		)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"Run(check SSA) = exit %d, stdout %q, stderr %q",

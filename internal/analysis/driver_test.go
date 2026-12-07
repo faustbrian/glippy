@@ -201,8 +201,18 @@ func visible() { target() }
 		t.Fatalf("Run() source identity = %q/%x", result.Path, result.Digest)
 	}
 	wantSelection := []rules.Selection{
-		{ID: "call-rule", Severity: rules.SeverityError, Requirement: rules.RequireSyntax},
-		{ID: "unused-rule", Severity: rules.SeverityWarn, Requirement: rules.RequireSyntax},
+		{
+			ID: "call-rule",
+			Severity: rules.SeverityError,
+			Requirement: rules.RequireSyntax,
+			Origin: rules.LevelOrigin{Kind: rules.OriginRules},
+		},
+		{
+			ID: "unused-rule",
+			Severity: rules.SeverityWarn,
+			Requirement: rules.RequireSyntax,
+			Origin: correctnessPreset,
+		},
 	}
 	if !reflect.DeepEqual(result.Selection, wantSelection) {
 		t.Fatalf("Run() selection = %#v, want %#v", result.Selection, wantSelection)

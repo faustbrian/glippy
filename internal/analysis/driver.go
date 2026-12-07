@@ -18,6 +18,15 @@ import (
 // RunOptions selects native rules and suppression policy for one source file.
 type RunOptions struct {
 	SourceGoVersion string
+	// ConfigPath is the loaded configuration file as it is shown in the
+	// origins of rule levels. It is empty when no file was loaded.
+	ConfigPath string
+	// PresetKey is the configuration key that chose Presets, lint.preset or
+	// lint.presets. It is empty when neither key was written.
+	PresetKey string
+	// ProfileKey is lint.profile when the configuration chose Profile, and
+	// empty when Profile is the implicit default.
+	ProfileKey string
 	Profile config.Profile
 	ProfileRules map[string]rules.Severity
 	Preset rules.Preset
@@ -191,11 +200,22 @@ func (options RunOptions) RuleResolutionForPath(sourcePath string) (rules.Resolv
 	if err != nil {
 		return rules.ResolveOptions{}, err
 	}
-	resolved, _, err := policy.LintForPath(relative)
+	resolved, matches, err := policy.LintForPath(relative)
 	if err != nil {
 		return rules.ResolveOptions{}, err
 	}
-	return options.ruleResolution(resolved), nil
+	resolution := options.ruleResolution(resolved)
+	for _, match := range matches {
+		override := policy.Lint.Overrides[match - 1]
+		for ruleID := range override.Rules {
+			resolution.Origins.Rules[ruleID] = rules.LevelOrigin{
+				Kind: rules.OriginOverride,
+				Paths: slices.Clone(override.Paths),
+				File: options.ConfigPath,
+			}
+		}
+	}
+	return resolution, nil
 }
 
 func (options RunOptions) lintPolicy() (config.Config, error) {
@@ -221,8 +241,46 @@ func (options RunOptions) lintPolicy() (config.Config, error) {
 	}, nil
 }
 
+// levelOrigins says where a policy's presets and rule severities came from.
+func (options RunOptions) levelOrigins(policy config.Lint) rules.LevelOrigins {
+	presetKey := options.PresetKey
+	if presetKey == "" {
+		presetKey = "lint.presets"
+	}
+	origins := rules.LevelOrigins{
+		Presets: rules.LevelOrigin{
+			Kind: rules.OriginPresets,
+			Detail: presetKey,
+			File: options.ConfigPath,
+		},
+		Rules: make(
+			map[string]rules.LevelOrigin,
+			len(policy.ProfileRules) + len(policy.Rules),
+		),
+	}
+	if policy.Profile != "" {
+		origins.Presets = rules.LevelOrigin{
+			Kind: rules.OriginProfile,
+			Detail: string(policy.Profile),
+			Implicit: options.ProfileKey == "",
+			File: options.ConfigPath,
+		}
+	}
+	for ruleID := range policy.ProfileRules {
+		origins.Rules[ruleID] = origins.Presets
+	}
+	for ruleID := range policy.Rules {
+		origins.Rules[ruleID] = rules.LevelOrigin{
+			Kind: rules.OriginRules,
+			File: options.ConfigPath,
+		}
+	}
+	return origins
+}
+
 func (options RunOptions) ruleResolution(policy config.Lint) rules.ResolveOptions {
 	return rules.ResolveOptions{
+		Origins: options.levelOrigins(policy),
 		Presets: slices.Clone(policy.Presets),
 		Overrides: cloneSeverityOverrides(policy.EffectiveRules()),
 		RuleOptions: cloneRuleOptions(policy.RuleOptions),
