@@ -117,7 +117,9 @@ checked against the Go 1.27 source: the compiler's pragmas, the cgo
 directives, `build`, `debug`, `embed`, `fix`, `generate`, `linkname`,
 `wasmimport`, and `wasmexport`, plus `registerparams` and `linknamestd`,
 which the compiler accepts, and `binary-only-package`, which `go/build`
-recognizes. gocheckcompilerdirectives checks a name only when a space follows
+recognizes. gocheckcompilerdirectives also lists `notinheap`, which the
+compiler no longer recognizes, so Glippy reports it as unknown; a fixture
+covers it. gocheckcompilerdirectives checks a name only when a space follows
 it, so it misses `//go:noinlin` on its own line; Glippy reports it. A name
 added by a later toolchain is reported until the list is updated.
 
@@ -128,12 +130,25 @@ block comment, which the toolchain never reads as a directive. The `//go:foobar`
 line in Staticcheck's SA9009 test data, which Staticcheck does not report,
 is now reported as unknown.
 
+TinyGo has directives of its own, such as `//go:export`, `//go:extern`,
+`//go:wasm-module`, and `//go:inline`. A file whose `//go:build` line holds
+only when the `tinygo` tag is set builds only with TinyGo, so unknown names
+there are not reported. The check tries every setting of the line's other
+tags with `tinygo` unset, so `//go:build tinygo && wasm` is skipped while
+`//go:build !tinygo`, `//go:build tinygo || linux`, and `//go:build
+!windows` are still checked. A TinyGo file selected by other tags, by its
+file name, or by a legacy `// +build` line alone is still reported, and the
+rule documents that limitation.
+
 ### Indented Spaced Directives
 
 A spaced directive in the first column is reported as before. An indented
 one, such as `\t// go:embed static` inside a `var` block, is now reported
 when three things hold: the comment has its line to itself, it lies outside
-every function body and function literal, and its name is a known directive.
+every function body and function literal, and its name is a known directive
+other than `generate`. `go generate` reads its directive only in the first
+column, so an indented `// go:generate` stays inert even without the space,
+and a message blaming the space would mislead; a fixture covers it.
 The toolchain requires a directive to be alone on its line, no directive
 applies inside a function body, and requiring a known name keeps indented
 prose such as `// go:embedded is prose` quiet. gocheckcompilerdirectives

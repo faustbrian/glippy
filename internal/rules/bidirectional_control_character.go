@@ -21,15 +21,15 @@ func NewBidirectionalControlCharacterRule() Rule {
 // bidirectionalControlNames holds the embedding, override, and isolate
 // controls that bidichk reports, by their Unicode names.
 var bidirectionalControlNames = map[rune]string{
-	'‪': "LEFT-TO-RIGHT EMBEDDING",
-	'‫': "RIGHT-TO-LEFT EMBEDDING",
-	'‬': "POP DIRECTIONAL FORMATTING",
-	'‭': "LEFT-TO-RIGHT OVERRIDE",
-	'‮': "RIGHT-TO-LEFT OVERRIDE",
-	'⁦': "LEFT-TO-RIGHT ISOLATE",
-	'⁧': "RIGHT-TO-LEFT ISOLATE",
-	'⁨': "FIRST STRONG ISOLATE",
-	'⁩': "POP DIRECTIONAL ISOLATE",
+	'\u202a': "LEFT-TO-RIGHT EMBEDDING",
+	'\u202b': "RIGHT-TO-LEFT EMBEDDING",
+	'\u202c': "POP DIRECTIONAL FORMATTING",
+	'\u202d': "LEFT-TO-RIGHT OVERRIDE",
+	'\u202e': "RIGHT-TO-LEFT OVERRIDE",
+	'\u2066': "LEFT-TO-RIGHT ISOLATE",
+	'\u2067': "RIGHT-TO-LEFT ISOLATE",
+	'\u2068': "FIRST STRONG ISOLATE",
+	'\u2069': "POP DIRECTIONAL ISOLATE",
 }
 
 func (bidirectionalControlCharacterRule) Metadata() Metadata {
@@ -39,6 +39,7 @@ func (bidirectionalControlCharacterRule) Metadata() Metadata {
 		Documentation: "A bidirectional embedding, override, or isolate character reorders the text around it when an editor or a review tool displays it, so code can read differently from how it compiles. The Trojan Source attack (CVE-2021-42574) uses one in a comment to make an active check look commented out. bidichk and gosec G116 report the same characters. Controls inside string literals are left to invisible-character-literal, which reports every invisible format character there and offers an escape fix.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
+		RunOnGenerated: true,
 		MinimumGoVersion: "1.25",
 		Requirement: RequireSyntax,
 		NodeInterests: []NodeKind{NodeFile},
@@ -46,13 +47,13 @@ func (bidirectionalControlCharacterRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"The rule reports U+202A to U+202E and U+2066 to U+2069, as bidichk does. The left-to-right, right-to-left, and Arabic letter marks U+200E, U+200F, and U+061C are not reported: they cannot override a strong letter's direction and appear in ordinary right-to-left text. gosec G116 also reports U+200E and U+200F.",
 			"String literals are not reported, because invisible-character-literal in the style preset reports them; every built-in profile that enables suspicious also enables style. A configuration that selects suspicious without style does not see controls in string literals.",
-			"Generated files are skipped, as by every rule that does not opt in to generated code; bidichk reports them.",
+			"Generated files are checked, as bidichk and gosec G116 check them, because a generator can copy a control character from its input and a generated-code marker anywhere in a file must not hide one.",
 			"No fix is offered, because removing a character from a comment may break intended right-to-left text and a reviewer should see what the text was hiding.",
 		},
 		Examples: []Example{
 			{
 				Title: "Keep direction overrides out of comments",
-				Incorrect: "/*‮ } ⁦if isAdmin⁩ ⁦ begin admins only */",
+				Incorrect: "/*<RLO> } <LRI>if isAdmin<PDI> <LRI> begin admins only */ // <RLO>, <LRI>, and <PDI> stand for U+202E, U+2066, and U+2069",
 				Correct: "if isAdmin { // admins only",
 			},
 		},

@@ -64,11 +64,11 @@ reported by `invisible-character-literal`.
 
 These do not report, and each has a fixture: controls in interpreted and raw
 string literals, which `invisible-character-literal` reports; the escape
-sequences `‮` and `'⁦'` written as text; Hebrew and Arabic letters
+sequences `\u202e` and `'\u2066'` written as text; Hebrew and Arabic letters
 in a comment and a rune literal; the marks U+200E, U+200F, and U+061C; other
 format characters such as U+200B, U+2060, and U+00AD; and the neighbouring
-code points U+2029, U+202F, U+2065, and U+206A. A generated file is skipped,
-and an ordinary suppression is honored.
+code points U+2029, U+202F, U+2065, and U+206A. An ordinary suppression is
+honored.
 
 ## Preset
 
@@ -81,10 +81,13 @@ stray control in a comment does not change what the program does.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
-The rule needs only syntax and visits each file once. It skips generated
-files, like every rule that does not opt in to generated code; bidichk
-reports them. It supports Go 1.25 and later and honors ordinary
-suppressions.
+The rule needs only syntax and visits each file once. It checks generated
+files, as bidichk and gosec G116 do: a generator can copy a control character
+from its input, and Glippy treats a file as generated when the marker
+`// Code generated ... DO NOT EDIT.` appears anywhere in it, so skipping them
+would let one marker comment hide the attack. Fixtures cover a marker in the
+header and one at the end of the file. The rule supports Go 1.25 and later
+and honors ordinary suppressions.
 
 ## Fix
 

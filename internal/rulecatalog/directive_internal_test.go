@@ -3,8 +3,10 @@ package rulecatalog
 import (
 	"errors"
 	"go/ast"
+	"go/build/constraint"
 	"go/parser"
 	"go/token"
+	"strconv"
 	"testing"
 
 	goanalysis "golang.org/x/tools/go/analysis"
@@ -55,4 +57,20 @@ func directiveTestPass(t *testing.T, input string) (*goanalysis.Pass, *[]goanaly
 			return []byte(input), nil
 		},
 	}, &reported
+}
+
+func TestOnlyWithTinyGoLeavesLargeExpressionsUndecided(t *testing.T) {
+	t.Parallel()
+
+	text := "//go:build tinygo"
+	for index := range 17 {
+		text += " && t" + strconv.Itoa(index)
+	}
+	expression, err := constraint.Parse(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if onlyWithTinyGo(expression) {
+		t.Fatalf("onlyWithTinyGo(%q) = true", text)
+	}
 }

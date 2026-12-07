@@ -30,11 +30,11 @@ func TestContainsBidirectionalControl(t *testing.T) {
 			"plain": false,
 			"\xe2": false,
 			"\xe2\x80": false,
-			"a  ⁥⁪‎": false,
-			"—‪": true,
-			"‮": true,
-			"⁦": true,
-			"⁩": true,
+			"a\u2029\u202f\u2065\u206a\u200e": false,
+			"—\u202a": true,
+			"\u202e": true,
+			"\u2066": true,
+			"\u2069": true,
 		} {
 		if got := containsBidirectionalControl([]byte(input)); got != want {
 			t.Fatalf("containsBidirectionalControl(%q) = %v, want %v", input, got, want)

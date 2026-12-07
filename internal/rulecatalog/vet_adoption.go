@@ -3,7 +3,9 @@ package rulecatalog
 import (
 	"fmt"
 	"go/ast"
+	"go/build/constraint"
 	"go/token"
+	"slices"
 	"strings"
 
 	goanalysis "golang.org/x/tools/go/analysis"
@@ -61,10 +63,11 @@ func invalidDirectiveRule() (rules.Rule, error) {
 			Categories: []rules.Category{rules.CategoryCorrectness},
 			KnownLimitations: []string{
 				"The upstream analyzer validates only the //go:debug contracts; other known directives are checked for their name and spacing, not their placement or arguments.",
-				"Known names are those the compiler, the go command, and go/build recognize in the Go 1.27 source, the gocheckcompilerdirectives list plus registerparams, linknamestd, and binary-only-package; a directive added by a later toolchain is reported as unknown until the list is updated. The name runs to the first space or tab, and block comments are not checked, because the toolchain reads directives only from line comments.",
+				"Known names are those the compiler, the go command, and go/build recognize in the Go 1.27 source, the gocheckcompilerdirectives list plus registerparams, linknamestd, and binary-only-package, less notinheap, which the compiler no longer recognizes; a directive added by a later toolchain is reported as unknown until the list is updated. The name runs to the first space or tab, and block comments are not checked, because the toolchain reads directives only from line comments.",
 				"A spaced directive in the first column is recognized when a lowercase directive name ended by whitespace or the end of the comment follows, so block comments and prose such as // go: is fast or a wrapped line // go:generate. are not reported; Staticcheck reports the wrapped line. Prose that wraps to start a line with a directive name and a space, such as // go:embed patterns, is reported.",
 				"An indented spaced directive, such as \t// go:embed static inside a var block, is reported only when the comment has its line to itself, lies outside function bodies, where no directive applies, and names a known directive; Staticcheck does not report indented ones, and gocheckcompilerdirectives also reports trailing comments, comments in function bodies, and unknown names.",
-				"An indented //go:generate is reported by neither check, although go generate recognizes the directive only in the first column.",
+				"An indented //go:generate is reported by neither check, with or without the space, although go generate recognizes the directive only in the first column.",
+				"TinyGo directives such as //go:export, //go:extern, //go:wasm-module, and //go:inline are reported as unknown, except in a file whose //go:build line holds only with the tinygo tag; a TinyGo file selected by other tags or by its name is still reported.",
 				"Spaced directives in generated files are not reported, because the rule skips generated files; Staticcheck SA9009 reports them.",
 				"The syntax-tier adapter checks discovered Go files independently; directives in non-Go package files are not yet inspected.",
 			},
@@ -213,7 +216,8 @@ func directiveAnalyzer() *goanalysis.Analyzer {
 // knownDirectives holds the //go: names that the compiler, the go command,
 // and go/build recognize: gocheckcompilerdirectives' list plus the
 // compiler's registerparams and linknamestd and go/build's
-// binary-only-package.
+// binary-only-package, less notinheap, which the compiler no longer
+// recognizes.
 var knownDirectives = map[string]bool{
 	"binary-only-package": true,
 	"build": true,
@@ -236,7 +240,6 @@ var knownDirectives = map[string]bool{
 	"nointerface": true,
 	"norace": true,
 	"nosplit": true,
-	"notinheap": true,
 	"nowritebarrier": true,
 	"nowritebarrierrec": true,
 	"registerparams": true,
@@ -257,9 +260,10 @@ func reportIgnoredDirectives(pass *goanalysis.Pass) error {
 			return err
 		}
 		bodies := functionBodies(file)
+		tinygo := requiresTinyGo(file)
 		for _, group := range file.Comments {
 			for _, comment := range group.List {
-				if name, ok := unknownDirective(comment.Text); ok {
+				if name, ok := unknownDirective(comment.Text); ok && !tinygo {
 					pass.Report(
 						goanalysis.Diagnostic{
 							Pos: comment.Pos(),
@@ -304,6 +308,58 @@ func unknownDirective(text string) (string, bool) {
 	}
 	name, _, _ := strings.Cut(strings.ReplaceAll(rest, "\t", " "), " ")
 	return name, name != "" && !knownDirectives[name]
+}
+
+// requiresTinyGo reports whether the file's //go:build line holds only when
+// the tinygo tag is set, so the file builds only with TinyGo, which has
+// directives of its own.
+func requiresTinyGo(file *ast.File) bool {
+	for _, group := range file.Comments {
+		if group.Pos() >= file.Package {
+			return false
+		}
+		for _, comment := range group.List {
+			expression, err := constraint.Parse(comment.Text)
+			if err != nil || !constraint.IsGoBuild(comment.Text) {
+				continue
+			}
+			return onlyWithTinyGo(expression)
+		}
+	}
+	return false
+}
+
+// onlyWithTinyGo reports whether expression is false for every setting of
+// its other tags while tinygo is unset. An expression with more than 16
+// other tags is not decided and counts as false.
+func onlyWithTinyGo(expression constraint.Expr) bool {
+	tags := make([]string, 0)
+	mentionsTinyGo := false
+	expression.Eval(
+		func(tag string) bool {
+			if tag == "tinygo" {
+				mentionsTinyGo = true
+			} else if !slices.Contains(tags, tag) {
+				tags = append(tags, tag)
+			}
+			return false
+		},
+	)
+	if !mentionsTinyGo || len(tags) > 16 {
+		return false
+	}
+	for setting := range 1 << len(tags) {
+		holds := expression.Eval(
+			func(tag string) bool {
+				index := slices.Index(tags, tag)
+				return index >= 0 && setting & (1 << index) != 0
+			},
+		)
+		if holds {
+			return false
+		}
+	}
+	return true
 }
 
 // functionBodies returns the source spans of the file's function bodies,
@@ -381,7 +437,10 @@ func spacedDirective(
 		name = rest[:end]
 	}
 	lineStart := position.Offset - (position.Column - 1)
+	// go generate reads a directive only in the first column, so an indented
+	// go:generate stays inert even without the space.
 	if !knownDirectives[name] ||
+		name == "generate" ||
 		position.Offset > len(content) ||
 		strings.TrimLeft(string(content[lineStart:position.Offset]), " \t") != "" {
 		return false
