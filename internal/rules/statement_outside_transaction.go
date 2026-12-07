@@ -31,6 +31,24 @@ var poolStatementMethods = map[string]map[string]map[string]bool{
 			"ExecContext": true,
 		},
 	},
+	sqlxPackagePath: {
+		"DB": {
+			"Get": true,
+			"GetContext": true,
+			"Select": true,
+			"SelectContext": true,
+			"Queryx": true,
+			"QueryxContext": true,
+			"QueryRowx": true,
+			"QueryRowxContext": true,
+			"NamedExec": true,
+			"NamedExecContext": true,
+			"NamedQuery": true,
+			"NamedQueryContext": true,
+			"MustExec": true,
+			"MustExecContext": true,
+		},
+	},
 }
 
 // NewStatementOutsideTransactionRule constructs the rule that reports pool
@@ -43,7 +61,7 @@ func (statementOutsideTransactionRule) Metadata() Metadata {
 	return Metadata{
 		ID: "statement-outside-transaction",
 		Summary: "detects pool statements issued while a transaction from the same pool is open",
-		Documentation: "A transaction begun on a *pgxpool.Pool or *sql.DB holds one pooled connection. A Query, QueryRow, Exec, SendBatch or CopyFrom call made on the same pool before that transaction commits or rolls back borrows a second connection, so it does not see the transaction's uncommitted writes, and its own writes are not rolled back with the transaction. Each request on this path needs two connections at once; when as many requests as the pool has connections each hold their transaction and wait for a second connection, none can proceed, and every one of them waits until its context expires, or indefinitely without a deadline. This rule follows each transaction from its acquisition guard through the shared control-flow graph and reports statement calls on the same pool expression until Commit, Rollback, or an ownership transfer ends the transaction. A deferred Rollback does not end it early.",
+		Documentation: "A transaction begun on a *pgxpool.Pool, *sql.DB or *sqlx.DB holds one pooled connection. A Query, QueryRow, Exec, SendBatch or CopyFrom call made on the same pool before that transaction commits or rolls back borrows a second connection, so it does not see the transaction's uncommitted writes, and its own writes are not rolled back with the transaction. Each request on this path needs two connections at once; when as many requests as the pool has connections each hold their transaction and wait for a second connection, none can proceed, and every one of them waits until its context expires, or indefinitely without a deadline. This rule follows each transaction from its acquisition guard through the shared control-flow graph and reports statement calls on the same pool expression until Commit, Rollback, or an ownership transfer ends the transaction. A deferred Rollback does not end it early.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -51,9 +69,9 @@ func (statementOutsideTransactionRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for network-call-in-transaction, are left alone on purpose: they are completed and handed on through the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does not follow.",
+			"On an *sqlx.DB, the statement methods are the promoted database/sql ones and sqlx Get, Select, Queryx, QueryRowx, NamedExec, NamedQuery and MustExec with their Context variants; package-level sqlx functions that receive the pool, such as sqlx.Get(db, &value, query), are not reported.",
 			"The pool is matched by the identifier or field-selector path used to begin the transaction, such as pool or s.pool; a copy of the pool in another variable, a pool passed to a helper, and wrappers around the pool are not followed.",
-			"Transactions are the ones sql-transaction-not-completed tracks: calls returning (pgx.Tx, error) and database/sql Begin methods, followed by a returning error guard; only a Begin made directly on a *pgxpool.Pool or *sql.DB names the pool to watch.",
+			"Transactions are the ones sql-transaction-not-completed tracks: calls returning (pgx.Tx, error), database/sql Begin methods and sqlx Beginx and BeginTxx, followed by a returning error guard, and sqlx MustBegin and MustBeginTx; only a Begin made directly on a *pgxpool.Pool, *sql.DB or *sqlx.DB names the pool to watch.",
 			"Statements inside function literals, goroutines and deferred calls are not reported.",
 			"Passing the transaction to a fmt function, or as an any-typed argument of a log or log/slog function or method, only formats it, so the transaction stays open and later pool statements are still reported.",
 			"Generated files and packages with type errors are excluded.",
@@ -120,7 +138,8 @@ func transactionPool(info *types.Info, call *ast.CallExpr) (string, types.Object
 	if selector == nil ||
 		!stableSelectorPath(selector.X) ||
 		!namedReceiver(info.TypeOf(selector.X), pgxpoolPackagePath, "Pool") &&
-			!namedReceiver(info.TypeOf(selector.X), databaseSQLPackagePath, "DB") {
+			!namedReceiver(info.TypeOf(selector.X), databaseSQLPackagePath, "DB") &&
+			!namedReceiver(info.TypeOf(selector.X), sqlxPackagePath, "DB") {
 		return "", nil, false
 	}
 	return types.ExprString(
