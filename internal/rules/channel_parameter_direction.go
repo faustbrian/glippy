@@ -76,11 +76,11 @@ func (channelParameterDirectionRule) RunTypes(ctx *TypesContext, node ast.Node) 
 			continue
 		}
 		for _, name := range field.Names {
-			object := info.Defs[name]
-			if object == nil {
-				continue
-			}
-			sends, receives := channelParameterUses(info, declaration.Body, object)
+			sends, receives := channelParameterUses(
+				info,
+				declaration.Body,
+				info.Defs[name],
+			)
 			if sends == receives {
 				continue
 			}

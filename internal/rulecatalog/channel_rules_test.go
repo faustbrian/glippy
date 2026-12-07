@@ -91,7 +91,7 @@ func both(in, out chan string, done chan struct{}) {
 }
 
 func measure(in chan int) int {
-	if in == nil {
+	if in == nil || nil == in {
 		return 0
 	}
 	_, ok := <-in
@@ -165,6 +165,15 @@ func generic[T any](ch chan T, value T) {
 	ch <- value
 }
 
+func pair[K, V any](ch chan K, key K, _ V) {
+	ch <- key
+}
+
+func instantiate(ch chan int, keys chan int) {
+	generic[int](ch, 1)
+	pair[int, string](keys, 1, "")
+}
+
 func captured(ch chan int) func() chan int {
 	return func() chan int { return ch }
 }
@@ -179,6 +188,7 @@ func captured(ch chan int) func() chan int {
 		"in chan int|parameter in is only received from, so declare it <-chan int|in <-chan int",
 		"out chan error|parameter out is only sent on, so declare it chan<- error|out chan<- error",
 		"ch chan T|parameter ch is only sent on, so declare it chan<- T|ch chan<- T",
+		"ch chan K|parameter ch is only sent on, so declare it chan<- K|ch chan<- K",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf(

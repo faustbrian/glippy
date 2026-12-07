@@ -86,11 +86,7 @@ func (reentrantLockRule) RunPackage(ctx *PackageContext) ([]PackageFinding, erro
 			func(node ast.Node) bool {
 				switch value := node.(type) {
 				case *ast.FuncDecl:
-					object := info.Defs[value.Name]
-					if object == nil || value.Body == nil {
-						return true
-					}
-					declarations[object] = value
+					declarations[info.Defs[value.Name]] = value
 					var receiver *types.Var
 					if value.Recv != nil && len(value.Recv.List[0].Names) == 1 {
 						receiver, _ = info.Defs[value.
@@ -133,9 +129,6 @@ func (reentrantLockRule) RunPackage(ctx *PackageContext) ([]PackageFinding, erro
 		acquired := make(map[string]reentrantHeldSite)
 		var failure error
 		report := func(finding Finding, node ast.Node, held heldLock) {
-			if failure != nil {
-				return
-			}
 			range_, err := function.file.Range(node)
 			if err != nil {
 				failure = err
@@ -485,9 +478,6 @@ func reentrantReleaseSpans(
 // as a package variable; a mutex reached through any other variable cannot
 // be matched in a caller and has no name.
 func reentrantRef(receiver *types.Var, lock heldLock) (reentrantLockRef, bool) {
-	if lock.root == nil {
-		return reentrantLockRef{}, false
-	}
 	if reentrantPackageVariable(lock.root) {
 		return reentrantLockRef{global: lock.root, key: lock.key}, true
 	}
@@ -514,7 +504,7 @@ func reentrantCallReceiver(info *types.Info, call *ast.CallExpr) (string, *types
 		return "", nil, false
 	}
 	chain, root, ok := lockFieldChain(info, selector.X)
-	if !ok || root == nil {
+	if !ok {
 		return "", nil, false
 	}
 	if len(chain) == 1 && chain[0] == types.Object(root) {
@@ -526,11 +516,8 @@ func reentrantCallReceiver(info *types.Info, call *ast.CallExpr) (string, *types
 		if pointer, ok := current.Underlying().(*types.Pointer); ok {
 			current = pointer.Elem()
 		}
-		structure, ok := current.Underlying().(*types.Struct)
-		if !ok || index >= structure.NumFields() {
-			return "", nil, false
-		}
-		field := structure.Field(index)
+		// A promoted method's selection path runs through embedded fields.
+		field := current.Underlying().(*types.Struct).Field(index)
 		chain = append(chain, fieldOrigin(field))
 		current = field.Type()
 	}

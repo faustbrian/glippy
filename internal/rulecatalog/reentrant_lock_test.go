@@ -1,7 +1,9 @@
 package rulecatalog_test
 
 import (
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/rulecatalog"
@@ -279,5 +281,173 @@ func TestLockingAndChannelRulesMetadata(t *testing.T) {
 			len(metadata.Examples) != 1 {
 			t.Fatalf("%s metadata = %#v", id, metadata)
 		}
+	}
+}
+
+func TestReentrantLockFollowsPromotedMethodsAndClauseReleases(t *testing.T) {
+	t.Parallel()
+
+	first := `package sample
+
+import "sync"
+
+type base struct{ mu sync.Mutex }
+
+func (b *base) bump() {
+	b.mu.Lock()
+	b.mu.Unlock()
+}
+
+type shared struct{ mu sync.Mutex }
+
+func (s *shared) touch() {
+	s.mu.Lock()
+	s.mu.Unlock()
+}
+
+type counter int
+
+func (n *counter) inc() { *n++ }
+
+type cache struct {
+	base
+	*shared
+	mu    sync.Mutex
+	state sync.RWMutex
+}
+
+func (c *cache) self() *cache { return c }
+
+func (c *cache) Len() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return 0
+}
+
+func (c *cache) Promoted() {
+	c.base.mu.Lock()
+	defer c.base.mu.Unlock()
+	c.bump() //@ diag promoted method
+}
+
+func (c *cache) PromotedPointer() {
+	c.shared.mu.Lock()
+	defer c.shared.mu.Unlock()
+	c.touch() //@ diag promoted through a pointer
+}
+
+func (c *cache) ReadAgain() {
+	c.state.RLock()
+	c.state.RLock() //@ diag recursive read lock in one function
+	c.state.RUnlock()
+	c.state.RUnlock()
+}
+
+// Near misses.
+
+func (c *cache) Expression() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return (*cache).Len(c)
+}
+
+func (c *cache) ThroughResult() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.self().Len()
+}
+
+func (c *cache) NonStruct(n *counter) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n.inc()
+}
+
+func (c *cache) switchRelease(fast bool) {
+	switch {
+	case fast:
+		c.mu.Unlock()
+		c.mu.Lock()
+	}
+}
+
+func (c *cache) selectRelease(done chan struct{}) {
+	select {
+	case <-done:
+		c.mu.Unlock()
+		c.mu.Lock()
+	}
+}
+
+func (c *cache) Handoffs(done chan struct{}) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.switchRelease(true)
+	c.selectRelease(done)
+}
+
+func (c *cache) labeledUnlock(again bool) {
+unlock:
+	c.mu.Unlock()
+	if again {
+		again = false
+		goto unlock
+	}
+	c.mu.Lock()
+}
+`
+	second := `package sample
+
+func (c *cache) Other() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.Len() //@ diag across files
+}
+`
+	got, want, messages := runAnnotatedRule(
+		t,
+		"reentrant-lock",
+		map[string]string{"a.go": first, "b.go": second},
+	)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("reentrant-lock lines = %v, want %v (%v)", got, want, messages)
+	}
+	if message := messages["a.go:52"];
+		message !=
+			"ReadAgain read-locks c.state again while holding it; a waiting writer makes a recursive read lock deadlock | c.state.RLock()" {
+		t.Fatalf("reentrant-lock read message = %q", message)
+	}
+	result := runRulesInDirectory(t, writeReentrantFixture(t, second, first), "reentrant-lock")
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			if strings.HasSuffix(file.Path, "b.go") && len(diagnostic.Related) != 1 {
+				t.Fatalf(
+					"reentrant-lock across files related = %#v",
+					diagnostic.Related,
+				)
+			}
+		}
+	}
+}
+
+func writeReentrantFixture(t *testing.T, second, first string) string {
+	t.Helper()
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/reentrant\n\ngo 1.25.0\n",
+	)
+	writeFixture(t, filepath.Join(root, "a.go"), first)
+	writeFixture(t, filepath.Join(root, "b.go"), second)
+	return root
+}
+
+func TestReentrantLockRejectsMissingContext(t *testing.T) {
+	t.Parallel()
+
+	rule := rules.NewReentrantLockRule().(rules.PackageRule)
+	if _, err := rule.RunPackage(nil); err == nil {
+		t.Fatal("reentrant-lock accepted a missing context")
 	}
 }
