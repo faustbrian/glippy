@@ -81,6 +81,11 @@ type Result struct {
 	// the package it imports, for fixes that add or remove imports. It is nil
 	// when the file was analyzed without types.
 	ImportNames map[string]string
+	// DotImportExports maps each import path the file's package dot-imports
+	// to the exported names of the imported package's scope, so fixes can
+	// tell whether a dot import is still used. It is nil when the file was
+	// analyzed without types or its package has no dot import.
+	DotImportExports map[string][]string
 	// Abstentions lists the selected rules that judged nothing in this file's
 	// package, with the targets that abstained once a target matrix tags it.
 	Abstentions []RuleAbstention

@@ -25529,8 +25529,6 @@ None.
   offered only when the call is an assigned or declared value, a return result, a send value, an
   argument to a function call other than a built-in or a conversion, or a composite literal element
   value; elsewhere the call is reported without a fix.
-- A call through a dot import of fmt is reported without a fix, because the fix coordinator does not
-  remove a dot import the fix could leave unused.
 - The fix is withheld when replacing the call would remove a comment.
 
 ### Example: Use the literal directly
@@ -25733,8 +25731,6 @@ None.
   something else instead of calling String.
 - The fix is a suggestion rather than a safe fix because fmt recovers a panic inside String and
   prints it, while a direct call lets the panic propagate.
-- A call through a dot import of fmt is reported without a fix, because the fix coordinator does not
-  remove a dot import the fix could leave unused.
 - The suggestion is withheld when replacing the call would remove a comment.
 
 ### Example: Call the String method
@@ -28302,8 +28298,7 @@ detects time.Now().Sub calls that can use time.Since
 Why it matters: `time.Since` states the elapsed-time intent more directly than `time.Now().Sub`.
 
 time.Since expresses elapsed time directly and has the same monotonic-clock behavior as
-time.Now().Sub for a time.Time argument. It covers Staticcheck's S1012, except that time.Now called
-through a dot import is not reported.
+time.Now().Sub for a time.Time argument. It covers Staticcheck's S1012.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -28351,8 +28346,7 @@ detects Time.Sub(time.Now()) calls that can use time.Until
 Why it matters: `time.Until` states the remaining-time intent more directly than `Sub(time.Now())`.
 
 time.Until expresses duration until a deadline directly and has the same monotonic-clock behavior as
-deadline.Sub(time.Now()). It covers Staticcheck's S1024, except that time.Now called through a dot
-import is not reported.
+deadline.Sub(time.Now()). It covers Staticcheck's S1024.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -30730,10 +30724,8 @@ None.
   value, an argument to a function call other than a built-in or a conversion, or a composite
   literal element value. Elsewhere, such as a switch case, a map key, an indexed operand, or an
   argument to len, the call is reported without a fix.
-- A call through a dot import of fmt is reported without a fix, because the fix coordinator does not
-  remove a dot import the fix could leave unused.
-- When the accepted fix makes its qualified fmt import unused, the fix coordinator removes only that
-  fix-owned import; unrelated import organization remains out of scope.
+- When the accepted fix makes its fmt import unused, including a dot import, the fix coordinator
+  removes only that fix-owned import; unrelated import organization remains out of scope.
 
 ### Example: Use a literal directly
 
