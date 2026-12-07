@@ -68,6 +68,7 @@ stdout:
         "start": 52,
         "end": 65
       },
+      "level_source": "`[lint.rules]` in .glippy.toml",
       "related": [],
       "notes": [],
       "help": "https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign",
@@ -89,6 +90,7 @@ stdout:
         "start": 47,
         "end": 60
       },
+      "level_source": "`[lint.rules]` in .glippy.toml",
       "related": [],
       "notes": [],
       "help": "https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign",
@@ -152,6 +154,7 @@ stdout:
         "start": 52,
         "end": 65
       },
+      "level_source": "`[lint.rules]` in .glippy.toml",
       "related": [],
       "notes": [],
       "help": "https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign",
@@ -173,6 +176,7 @@ stdout:
         "start": 47,
         "end": 60
       },
+      "level_source": "`[lint.rules]` in .glippy.toml",
       "related": [],
       "notes": [],
       "help": "https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign",

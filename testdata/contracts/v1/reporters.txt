@@ -12,6 +12,8 @@ warn[self-assignment]: self-assignment of value
    |
  4 -         value = value
    |
+   = note: `self-assignment` is set to warn by `[lint.rules]` in .glippy.toml
+   = help: to allow it here, add `//glippy:ignore self-assignment -- <reason>` on the line before it, or set `self-assignment = "off"` under `[lint.rules]` in .glippy.toml
 
 warn[self-assignment]: self-assignment of value
   --> <ROOT>/source.go:4:2
@@ -31,6 +33,8 @@ stdout:
 <ROOT>/alpha.go:4:2: warn[self-assignment]: self-assignment of value
   help: https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign
   fix[suggestion]: remove-self-assignment (apply with --fix-suggestions)
+  note: `self-assignment` is set to warn by `[lint.rules]` in .glippy.toml
+  help: to allow it here, add `//glippy:ignore self-assignment -- <reason>` on the line before it, or set `self-assignment = "off"` under `[lint.rules]` in .glippy.toml
 <ROOT>/source.go:4:2: warn[self-assignment]: self-assignment of value
   help: https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign
   fix[suggestion]: remove-self-assignment (apply with --fix-suggestions)

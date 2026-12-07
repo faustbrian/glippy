@@ -353,7 +353,10 @@ An ordinary diagnostic contains:
 
 `label`, on the diagnostic for its primary range and on each related entry,
 is a short phrase saying why that span matters; it is omitted when the rule
-sets none. `severity` is `warn` or `error` for an emitted diagnostic. Fix safety is
+sets none. `level_source`, when present, says where the rule's level was set, such as
+``profile `strict` through group `suspicious` `` or `` `-D suspicious` ``; it is
+omitted when the origin is unknown. `severity` is `warn` or `error` for an
+emitted diagnostic. Fix safety is
 `safe`, `suggestion`, or `unsafe`. The report intentionally omits source
 snippets, edit replacement text, and suppressed diagnostic bodies.
 `targets` is omitted for ordinary single-selection and syntax-only analysis.
