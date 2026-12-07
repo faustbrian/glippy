@@ -28717,7 +28717,8 @@ None.
 
 ### Configuration
 
-None.
+- `include-tests` (`boolean`; optional, default `false`): also check _test.go files, where a write
+  to a returned copy is often deliberate
 
 ### Known limitations
 
@@ -28729,8 +28730,10 @@ None.
 - A package that imports unsafe is skipped, as upstream, because pointer conversions can read a copy
   the analysis does not see.
 - For an array, a read of any element counts as reading the written one, as upstream.
-- Test files are not checked: tests often change a returned copy on purpose to prove that the
-  original is unaffected.
+- Test files are not checked unless include-tests is set: tests often change a returned copy on
+  purpose to prove that the original is unaffected.
+- A range value variable counts as owned by suspicious-range only in the := form; a dead write to a
+  variable reused by for k, v = range is reported here.
 
 ### Example: Update the element, not a copy
 
