@@ -121,31 +121,6 @@ func early(path string) (err error) {
 	return os.Remove(path)
 }
 
-func ranged(paths []string, errs []error) error {
-	_, err := os.Stat("root")
-	if err != nil {
-		return fmt.Errorf("stat: %w", err)
-	}
-	for _, err = range errs {
-	}
-	// ranged
-	return err
-}
-
-func captured(path string) error {
-	_, err := os.Stat(path)
-	if err != nil {
-		return fmt.Errorf("stat: %w", err)
-	}
-	reset := func(errs []error) {
-		for _, err = range errs {
-		}
-	}
-	reset(nil)
-	// captured
-	return err
-}
-
 func jumped(path string, again bool) error {
 	_, err := os.Stat(path)
 	if err != nil {
@@ -223,8 +198,6 @@ func recovered(path string) (err error) {
 		{"// else", "err", "os.Remove"},
 		{"// loop", "err", "os.Remove"},
 		{"// early", "os.Remove(path)", "os.Remove"},
-		{"// ranged", "err", "os.Stat"},
-		{"// captured", "err", "os.Stat"},
 		{"// jumped", "err", "os.Remove"},
 		{"// initialized", "err", "os.Remove"},
 		{"// switched", "err", "os.Remove"},
@@ -270,6 +243,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"sync"
 )
 
 var errLocal = errors.New("local")
@@ -388,6 +362,35 @@ func notVariable(path string) error {
 		return nil
 	}
 	return nil
+}
+
+func ranged(paths []string, errs []error) error {
+	_, err := os.Stat("root")
+	if err != nil {
+		return fmt.Errorf("stat: %w", err)
+	}
+	for _, err = range errs {
+	}
+	return err
+}
+
+func captured(path string) error {
+	_, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("stat: %w", err)
+	}
+	reset := func(errs []error) {
+		for _, err = range errs {
+		}
+	}
+	reset(nil)
+	return err
+}
+
+func once(guard *sync.Once, path string) error {
+	var err error
+	guard.Do(func() { err = os.Remove(path) })
+	return err
 }
 
 func checkedPanic(text string) (int, error) {

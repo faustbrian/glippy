@@ -84,14 +84,19 @@ such a call, including a bare return of a named error. Not reported:
 - calls listed in the `ignore-calls` option, each a full function name, a
   `path.Match` pattern over full names, or a package path. The default holds
   gRPC's `status.Error` and `status.Errorf`, connect's `NewError` and echo's
-  `NewHTTPError`; a code base adds its own error constructors;
+  `NewHTTPError`. A configured list replaces the default, so a code base
+  lists its own error constructors together with the defaults it keeps;
 - a return of a variable that control flow proves nil there: the rule runs
   on the shared control-flow graph, makes the variable nil on the false
   edge of `err != nil` and the true edge of `err == nil`, keeps that only
   while every path to the return agrees, and drops it at any write, an
-  assignment, a range with `=`, `&err` anywhere in the function, or an
-  assignment in a function literal. Calls that never return, such as
-  `os.Exit` and `log.Fatal`, end their paths;
+  assignment, a declaration or a range with `=`. Only conditions of `if`,
+  `for` and untagged `switch` statements refine, and only the function's
+  own variables are proven. Calls that never return, such as `os.Exit` and
+  `log.Fatal`, end their paths;
+- a return of a variable whose address is taken anywhere in the function or
+  that a function literal assigns: a pointer or a closure may write it, so,
+  like a parameter, it is not traced to an assignment;
 - a return after a deferred call that rewrites the named error from itself,
   as in `err = fmt.Errorf("...: %w", err)`, or passes `&err`, as the
   deferred-wrap idiom does. A deferred `Close` stored into `err` or a
@@ -115,9 +120,11 @@ something other than a variable, and `ignore-calls` entries given as a full
 name, a package path and a method pattern. Reported cases include a
 forwarded call, a bare return of a named error, a return before the
 deferred wrap, a deferred `Close` into `err`, a recover turned into an
-error, and a variable written after its nil check: in an `if` body, an
-`else`, an `if` init, a loop body, a `switch` case, a range with `=`, a
-closure, and a `goto` back to a label before the return.
+error, and a variable written by a call after its nil check: in an `if`
+body, an `else`, an `if` init, a loop body, a `switch` case, and a `goto`
+back to a label before the return. A variable last written by a range with
+`=`, or written in a closure such as a `sync.Once` callback, is a near miss:
+it is not traced.
 
 ### False-Positive Boundary
 
@@ -158,7 +165,8 @@ files skipped and the final contracts, reported:
   and an authentication test helper's `httptest.NewRequest`. None is a
   defect.
 - `unwrapped-external-error`: 12,521 production returns, 2,882 of them in
-  the monorepo. Most return a database or codec error unchanged, which is
+  the monorepo, in a run made before escaped variables stopped being
+  traced, a change that only removes reports. Most return a database or codec error unchanged, which is
   the style the monorepo uses; forwarded calls, bare returns and writes
   after a nil check, now reported, add more than the proven-nil and
   deferred-wrap skips remove. The

@@ -49,7 +49,7 @@ func (unwrappedExternalErrorRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unwrapped-external-error",
 		Summary: "detects errors from another package returned without added context",
-		Documentation: "return err, where err came straight from another package, hands the caller a message such as \"connection refused\" or \"EOF\" with no trace of which operation failed. Wrapping it, as in fmt.Errorf(\"load invoice %d: %w\", id, err), keeps the error for errors.Is and errors.As and says where it happened. The rule reports a return of an error whose value is a call to a function or method of another package, directly, through a forwarded call such as return strconv.Atoi(s), or through the variable's latest assignment before the return, including a bare return of a named error. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and errors.New, errors.Unwrap and errors.Join are not reported, and neither are ctx.Err() and context.Cause, whose cancellation errors callers compare rather than read. Other constructors of errors meant to be returned as they are, such as gRPC's status.Error, are listed in ignore-calls, whose default holds a few well-known ones. A return is not reported when control flow proves the returned variable nil there, because every path to it passes the false edge of err != nil or the true edge of err == nil with no write to err after; an assignment, a range with =, &err anywhere, or an assignment in a function literal ends that proof. Nor is a return after a deferred call that rewrites the named error from itself, as in err = wrap(err), or passes &err, as the deferred-wrap idiom does. The rule is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not report the context errors, skips the proven-nil and deferred-wrap returns, and skips test files unless include-tests is set.",
+		Documentation: "return err, where err came straight from another package, hands the caller a message such as \"connection refused\" or \"EOF\" with no trace of which operation failed. Wrapping it, as in fmt.Errorf(\"load invoice %d: %w\", id, err), keeps the error for errors.Is and errors.As and says where it happened. The rule reports a return of an error whose value is a call to a function or method of another package, directly, through a forwarded call such as return strconv.Atoi(s), or through the variable's latest assignment before the return, including a bare return of a named error. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and errors.New, errors.Unwrap and errors.Join are not reported, and neither are ctx.Err() and context.Cause, whose cancellation errors callers compare rather than read. Other constructors of errors meant to be returned as they are, such as gRPC's status.Error, are listed in ignore-calls, whose default holds a few well-known ones. A return is not reported when control flow proves the returned variable nil there, because every path to it passes the false edge of err != nil or the true edge of err == nil with no write to err after; an assignment, a declaration or a range with = ends that proof, and only if, for and untagged switch conditions refine it. A variable whose address is taken or that a function literal assigns is not traced at all. Nor is a return after a deferred call that rewrites the named error from itself, as in err = wrap(err), or passes &err, as the deferred-wrap idiom does. The rule is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not report the context errors, skips the proven-nil and deferred-wrap returns, and skips test files unless include-tests is set.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		Options: []OptionMetadata{
@@ -73,7 +73,7 @@ func (unwrappedExternalErrorRule) Metadata() Metadata {
 			"Test files are excluded by default; include-tests enables the rule for tests.",
 			"The latest assignment is found by source position, not by control flow, so an assignment in another branch can stand for the one that reaches the return.",
 			"Every other package counts as external, including packages of the same module.",
-			"Errors passed through a function's parameters are not traced.",
+			"Errors passed through a function's parameters, and error variables whose address is taken or that a function literal assigns, are not traced.",
 			"A configured ignore-calls list replaces the default list, so repeat the defaults to keep them.",
 		},
 		Examples: []Example{
@@ -133,7 +133,8 @@ func (unwrappedExternalErrorRule) RunControlFlow(ctx *ControlFlowContext) ([]Fin
 	errorResult := signature.Results().At(results - 1)
 	wrappedAfter := deferredWrapPosition(info, body, errorResult)
 	assignments := errorAssignments(info, body)
-	proofs := nilProofAtEntry(info, ctx.Graph(), escapedVariables(info, body))
+	escaped := escapedVariables(info, body)
+	proofs := nilProofAtEntry(info, ctx.Graph(), escaped, ctx.Function())
 	var findings []Finding
 	for _, block := range ctx.Graph().Blocks {
 		if !block.Live {
@@ -157,6 +158,7 @@ func (unwrappedExternalErrorRule) RunControlFlow(ctx *ControlFlowContext) ([]Fin
 				errorResult,
 				assignments,
 				proven,
+				escaped,
 				ignored,
 			)
 			if err != nil {
@@ -185,6 +187,7 @@ func unwrappedReturnFinding(
 	errorResult *types.Var,
 	assignments map[types.Object][]errorAssignment,
 	proven map[types.Object]bool,
+	escaped map[types.Object]bool,
 	ignored []string,
 ) (*Finding, error) {
 	info := ctx.Info()
@@ -206,7 +209,9 @@ func unwrappedReturnFinding(
 	}
 	source := value
 	if variable != nil {
-		if proven[variable] {
+		// A variable a pointer or a closure may write is not traced, like a
+		// parameter: its latest assignment need not be what reaches here.
+		if proven[variable] || escaped[variable] {
 			return nil, nil
 		}
 		source = latestAssignment(assignments[variable], returned.Pos())
@@ -349,6 +354,10 @@ func markAssignedVariables(info *types.Info, root ast.Node, marked map[types.Obj
 						marked[info.ObjectOf(identifier)] = true
 					}
 				}
+			case *ast.ValueSpec:
+				for _, name := range node.Names {
+					marked[info.ObjectOf(name)] = true
+				}
 			}
 			return true
 		},
@@ -387,6 +396,7 @@ func nilProofAtEntry(
 	info *types.Info,
 	graph *cfg.CFG,
 	escaped map[types.Object]bool,
+	function ast.Node,
 ) map[*cfg.Block]map[types.Object]bool {
 	// The builder always creates the entry block, even for an empty body.
 	entry := make(map[*cfg.Block]map[types.Object]bool, len(graph.Blocks))
@@ -402,8 +412,13 @@ func nilProofAtEntry(
 		}
 		for index, successor := range block.Succs {
 			edge := maps.Clone(out)
+			// Only the function's own variables are proven; a captured
+			// variable may change between calls.
 			if variable := nilOnEdge(info, block, index);
-				variable != nil && !escaped[variable] {
+				variable != nil &&
+					!escaped[variable] &&
+					variable.Pos() >= function.Pos() &&
+					variable.Pos() < function.End() {
 				edge[variable] = true
 			}
 			current, seen := entry[successor]
@@ -430,13 +445,18 @@ func nilProofAtEntry(
 // a comparison with nil, proves nil on its successor index: the false edge
 // of != and the true edge of ==.
 func nilOnEdge(info *types.Info, block *cfg.Block, successor int) types.Object {
-	if len(block.Succs) != 2 || len(block.Nodes) == 0 {
+	// Only the conditions of if, for and untagged switch statements branch
+	// on their value.
+	if len(block.Succs) != 2 ||
+		len(block.Nodes) == 0 ||
+		!slices.Contains(
+			[]cfg.BlockKind{cfg.KindIfThen, cfg.KindForBody, cfg.KindSwitchCaseBody},
+			block.Succs[0].Kind,
+		) {
 		return nil
 	}
-	condition, isExpression := block.Nodes[len(block.Nodes) - 1].(ast.Expr)
-	if !isExpression {
-		return nil
-	}
+	// The builder ends a branching block with its condition expression.
+	condition, _ := block.Nodes[len(block.Nodes) - 1].(ast.Expr)
 	comparison, ok := ast.Unparen(condition).(*ast.BinaryExpr)
 	if !ok {
 		return nil
@@ -503,6 +523,16 @@ func errorAssignments(info *types.Info, body *ast.BlockStmt) map[types.Object][]
 					targets[index] = name
 				}
 				record(targets, node.Values, node.Pos())
+			case *ast.RangeStmt:
+				if node.Tok == token.ASSIGN {
+					// Range writes the key and value on every iteration, from
+					// no call.
+					record(
+						[]ast.Expr{node.Key, node.Value},
+						nil,
+						node.Body.Pos(),
+					)
+				}
 			}
 		},
 	)
