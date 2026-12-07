@@ -79,7 +79,7 @@ func TestRunLintAndCheckShortReporterOmitSourceFrames(t *testing.T) {
 	want := path +
 		":5:2: warn[self-assignment]: self-assignment of value\n" +
 		"  help: https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign\n" +
-		"  fix[suggestion]: remove-self-assignment\n"
+		"  fix[suggestion]: remove-self-assignment (apply with --fix-suggestions)\n"
 	for _, command := range []string{"lint", "check"} {
 		var stdout, stderr bytes.Buffer
 		exitCode := RunContext(
