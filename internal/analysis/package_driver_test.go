@@ -370,10 +370,26 @@ func target() {}
 			ID: "cfg-function",
 			Severity: rules.SeverityWarn,
 			Requirement: rules.RequireControlFlow,
+			Origin: "`lint.presets` through group `correctness`",
 		},
-		{ID: "ssa-function", Severity: rules.SeverityWarn, Requirement: rules.RequireSSA},
-		{ID: "syntax-call", Severity: rules.SeverityWarn, Requirement: rules.RequireSyntax},
-		{ID: "typed-call", Severity: rules.SeverityWarn, Requirement: rules.RequireTypes},
+		{
+			ID: "ssa-function",
+			Severity: rules.SeverityWarn,
+			Requirement: rules.RequireSSA,
+			Origin: "`lint.presets` through group `correctness`",
+		},
+		{
+			ID: "syntax-call",
+			Severity: rules.SeverityWarn,
+			Requirement: rules.RequireSyntax,
+			Origin: "`lint.presets` through group `correctness`",
+		},
+		{
+			ID: "typed-call",
+			Severity: rules.SeverityWarn,
+			Requirement: rules.RequireTypes,
+			Origin: "`lint.presets` through group `correctness`",
+		},
 	}
 	if result.Requirement != rules.RequireSSA ||
 		!reflect.DeepEqual(result.Selection, wantSelection) {
