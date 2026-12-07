@@ -570,7 +570,7 @@ func (timeSinceRule) Metadata() Metadata {
 	return timeConvenienceMetadata(
 		"time-since",
 		"detects time.Now().Sub calls that can use time.Since",
-		"time.Since expresses elapsed time directly and has the same monotonic-clock behavior as time.Now().Sub for a time.Time argument. It covers Staticcheck's S1012, except that time.Now called through a dot import is not reported.",
+		"time.Since expresses elapsed time directly and has the same monotonic-clock behavior as time.Now().Sub for a time.Time argument. It covers Staticcheck's S1012.",
 		useTimeSinceFix,
 		"replace time.Now().Sub with time.Since",
 		"time.Now().Sub(start)",
@@ -582,7 +582,7 @@ func (timeUntilRule) Metadata() Metadata {
 	return timeConvenienceMetadata(
 		"time-until",
 		"detects Time.Sub(time.Now()) calls that can use time.Until",
-		"time.Until expresses duration until a deadline directly and has the same monotonic-clock behavior as deadline.Sub(time.Now()). It covers Staticcheck's S1024, except that time.Now called through a dot import is not reported.",
+		"time.Until expresses duration until a deadline directly and has the same monotonic-clock behavior as deadline.Sub(time.Now()). It covers Staticcheck's S1024.",
 		useTimeUntilFix,
 		"replace Time.Sub(time.Now()) with time.Until",
 		"deadline.Sub(time.Now())",
@@ -683,6 +683,8 @@ func isTimeMethod(info *types.Info, selector *ast.SelectorExpr, name string) boo
 		function.Name() == name
 }
 
+// timeNowQualifier reports whether call is a time.Now call and returns the
+// package name it is called through, or nil for a call through a dot import.
 func timeNowQualifier(info *types.Info, call *ast.CallExpr) (ast.Expr, bool) {
 	if call == nil ||
 		len(call.Args) != 0 ||
@@ -691,7 +693,7 @@ func timeNowQualifier(info *types.Info, call *ast.CallExpr) (ast.Expr, bool) {
 	}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if selector == nil {
-		return nil, false
+		return nil, true
 	}
 	return selector.X, true
 }
@@ -719,16 +721,32 @@ func timeConvenienceFinding(
 	if err != nil {
 		return nil, err
 	}
-	qualifierRange, err := ctx.Range(qualifier)
-	if err != nil {
-		return nil, err
+	retained := []source.Range{argumentRange}
+	qualifierSource := ""
+	if qualifier == nil {
+		// Through a dot import the helper is written unqualified, which
+		// compiles only where its name still means the time function.
+		scope := ctx.Package().Scope().Innermost(call.Pos())
+		_, object := scope.LookupParent(helper, call.Pos())
+		function, isFunction := object.(*types.Func)
+		if !isFunction || !isTimeFunction(function, helper) {
+			return []Finding{finding}, nil
+		}
+	} else {
+		qualifierRange, err := ctx.Range(qualifier)
+		if err != nil {
+			return nil, err
+		}
+		retained = append(retained, qualifierRange)
+		text, found := ctx.File().Slice(qualifierRange)
+		if !found {
+			return nil, fmt.Errorf(
+				"time convenience qualifier has an invalid source range",
+			)
+		}
+		qualifierSource = text + "."
 	}
-	if commentsOutsideRetainedRanges(
-		ctx.File().Comments(),
-		range_,
-		argumentRange,
-		qualifierRange,
-	) {
+	if commentsOutsideRetainedRanges(ctx.File().Comments(), range_, retained...) {
 		finding.WithheldFixes = commentWithheldFix(
 			fixName,
 			"rewriting this duration calculation would remove comments",
@@ -739,10 +757,6 @@ func timeConvenienceFinding(
 	if !found {
 		return nil, fmt.Errorf("time convenience argument has an invalid source range")
 	}
-	qualifierSource, found := ctx.File().Slice(qualifierRange)
-	if !found {
-		return nil, fmt.Errorf("time convenience qualifier has an invalid source range")
-	}
 	finding.Fixes = []Fix{
 		{
 			Name: fixName,
@@ -751,7 +765,6 @@ func timeConvenienceFinding(
 				{
 					Range: range_,
 					NewText: qualifierSource +
-						"." +
 						helper +
 						"(" +
 						argumentSource +
@@ -953,8 +966,7 @@ func (unnecessaryFormatRule) Metadata() Metadata {
 			"Calls with arguments, dynamic formats, and percent escapes are excluded.",
 			"The suggestion is withheld when replacing the call would remove a comment.",
 			"The format is a constant while the call is not, so the suggestion is offered only where a constant string behaves like the call's result: an assigned or declared value, a return result, a send value, an argument to a function call other than a built-in or a conversion, or a composite literal element value. Elsewhere, such as a switch case, a map key, an indexed operand, or an argument to len, the call is reported without a fix.",
-			"A call through a dot import of fmt is reported without a fix, because the fix coordinator does not remove a dot import the fix could leave unused.",
-			"When the accepted fix makes its qualified fmt import unused, the fix coordinator removes only that fix-owned import; unrelated import organization remains out of scope.",
+			"When the accepted fix makes its fmt import unused, including a dot import, the fix coordinator removes only that fix-owned import; unrelated import organization remains out of scope.",
 		},
 		Examples: []Example{
 			{
@@ -993,7 +1005,7 @@ func (unnecessaryFormatRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		Range: range_,
 		Help: "use the constant format operand directly",
 	}
-	if dotImportedCall(call.Fun) || !constantStringFixable(ctx, call) {
+	if !constantStringFixable(ctx, call) {
 		return []Finding{finding}, nil
 	}
 	operandRange, err := ctx.Range(call.Args[0])

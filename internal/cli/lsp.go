@@ -1255,6 +1255,7 @@ func (b *lspBackend) coordinateEditorFixes(
 		Format: state.task.options.format,
 		Formatter: state.task.options.fixFormatter,
 		PackageNames: state.result.ImportNames,
+		DotImportExports: state.result.DotImportExports,
 	}
 	options.Validate = func(formatted *source.File) error {
 		if state.packageTask != nil {
