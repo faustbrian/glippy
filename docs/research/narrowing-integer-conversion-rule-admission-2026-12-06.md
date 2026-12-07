@@ -142,22 +142,21 @@ line in this order:
 | Domain counters | 306 | counters, positions, versions, fencing tokens, limits and sizes between signed columns and unsigned domain types |
 | Other | 94 | everything else, such as HTTP status codes and decimal exponents |
 
-Six sites per group, 42 in all, were drawn at random (seed 6608) and
-checked by hand against their callers, and every one is safe: the value is
-bounded by validation the rule can't see, such as a check against a
-configured limit or inside a parsing helper, by the domain, as for HTTP
-status codes, or by deliberate truncation in an encoder. Separately, every
-site found by a search for `strconv` parses, flags, environment reads and
-JSON input within twelve lines before a conversion was checked, along with
-the rate application's money scale and currency exponent conversions. That
-search found the one real wrap: `track-rpc-benchmark` checks its
-connection-count flag only for being positive before converting it to
-`int32`, filed as DEVELOP-6656 under DEVELOP-4738. It affects only that
-developer command. The rate application's scale conversion is still
+Six sites per group, 42 in all, were drawn at random (seed 6608) and checked by
+hand against their callers, and every one is safe: the value is bounded by
+validation the rule can't see, such as a check against a configured limit or
+inside a parsing helper, by the domain, as for HTTP status codes, or by
+deliberate truncation in an encoder. Separately, every site found by a search
+for `strconv` parses, flags, environment reads and JSON input within twelve
+lines before a conversion was checked, along with application A's money scale
+and currency exponent conversions. That search found the one real wrap: an RPC
+benchmark command checks its connection-count flag only for being positive
+before converting it to `int32`, filed as DEVELOP-6656 under DEVELOP-4738. It
+affects only that developer command. Application A's scale conversion is still
 reported, because its bound comes from `len` minus an index, which the rule
-can't follow; its currency exponents are checked against constants and are
-no longer reported. The 42 sampled sites and the input-driven sites are the
-whole of the hand review; the other sites are classified only by group.
+can't follow; its currency exponents are checked against constants and are no
+longer reported. The 42 sampled sites and the input-driven sites are the whole
+of the hand review; the other sites are classified only by group.
 
 Each function's value ranges are computed once and reused, so the cost is
 linear in the function's size for the values the conversions depend on,

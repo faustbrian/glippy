@@ -99,15 +99,15 @@ decision, and a rune-boundary cut changes non-ASCII output.
 
 Over the private application monorepo's applications and the reusable `go-*`
 modules, the rule reports 11 production and 15 test sites. Of the production
-sites, two are true positives filed as defects: the ship application's GLS
-adapter cuts names, street lines, and cities to 40 bytes (DEVELOP-6511), and
-`go-http-middleware` cuts request-controlled observation values
-(DEVELOP-6512). One, a PostgreSQL identifier prefix in `go-tenancy`, is
-recorded as a suspicion on DEVELOP-6419. The other eight are safe: two dates,
-a routing code, a hexadecimal hash, two constant ASCII messages, and two time
-zone suffixes validated byte by byte right after the cut. The test sites
-truncate fixture output for failure messages. The compared-only, ASCII byte,
-and `utf8` exclusions came from this run and removed four false positives.
+sites, two are true positives filed as defects: a carrier adapter in an
+application cuts names, street lines, and cities to 40 bytes (DEVELOP-6511), and
+`go-http-middleware` cuts request-controlled observation values (DEVELOP-6512).
+One, a PostgreSQL identifier prefix in `go-tenancy`, is recorded as a suspicion
+on DEVELOP-6419. The other eight are safe: two dates, a routing code, a
+hexadecimal hash, two constant ASCII messages, and two time zone suffixes
+validated byte by byte right after the cut. The test sites truncate fixture
+output for failure messages. The compared-only, ASCII byte, and `utf8`
+exclusions came from this run and removed four false positives.
 
 Each `if` statement costs a pass over the statements it guards and over the
 statements after it, to look for repairs and repeated guards, so a statement

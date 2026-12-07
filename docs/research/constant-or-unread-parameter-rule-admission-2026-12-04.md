@@ -87,17 +87,17 @@ No fix is offered; changing a signature changes every call site.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run compared the rule with `unparam -tests` at its current
-version on the ten applications under the monorepo's `apps` directory and all
-139 `golib` modules. The rule reports 203 positions and `unparam` 239; 188 are
+A read-only run compared the rule with `unparam -tests` at its current version
+on the ten applications under the monorepo's `apps` directory and all 139
+`golib` modules. The rule reports 203 positions and `unparam` 239; 188 are
 shared. Of the 51 `unparam`-only reports, most concern methods, exported
-functions, and results that always return the same value, such as an error
-that is always nil, which this rule's contract leaves out. The 15 rule-only
-reports were sampled and are true: for example, `boolPointer` in ship's DHL
-Freight mapper always receives `true` at eight call sites, and
-`loadCommit` in postal's policy command has a first result that every caller
-discards. The applications account for 92 reports, led by postal with 30,
-track with 25, and ship with 23.
+functions, and results that always return the same value, such as an error that
+is always nil, which this rule's contract leaves out. The 15 rule-only reports
+were sampled and are true: for example, `boolPointer` in application A's carrier
+mapper always receives `true` at eight call sites, and `loadCommit` in
+application B's policy command has a first result that every caller discards.
+The applications account for 92 reports, led by application B with 30,
+application C with 25, and application A with 23.
 
 The hits are dead signature parts rather than defects, and none was filed;
 removing them is ordinary cleanup for each owner.

@@ -87,21 +87,21 @@ production code. Eight `go-*` modules did not load because their local checkouts
 packages missing from sibling checkouts; that is checkout drift, not a rule
 failure.
 
-- 21 are in the monorepo's `ship` carrier adapters and 12 in `location`
-  catalogue imports, most parsing `time.DateOnly` business dates such as
+- 21 are in the monorepo's application A carrier adapters and 12 in application
+  B catalogue imports, most parsing `time.DateOnly` business dates such as
   collection dates and catalogue validity ranges. Where the date is only
-  compared with other dates parsed the same way, UTC midnight is
-  consistent and the result is correct; where it meets an instant, the day
-  boundary is off by the Helsinki offset. Omniva pickup windows are parsed
-  with `2006-01-02T15:04:05`, which reads the carrier's local wall-clock
-  times as UTC; that is an unconfirmed suspicion that needs the carrier's
-  contract to settle.
+  compared with other dates parsed the same way, UTC midnight is consistent and
+  the result is correct; where it meets an instant, the day boundary is off by
+  the Helsinki offset. One carrier's pickup windows are parsed with
+  `2006-01-02T15:04:05`, which reads the carrier's local wall-clock times as
+  UTC; that is an unconfirmed suspicion that needs the carrier's contract to
+  settle.
 - 5 are in `go-*` modules: expiry and review dates in `go-analysis` and
   `go-library-tools` configuration, and date inputs in `go-opening-hours`
   and `go-prompts`. They are calendar dates whose zone is part of the
   library's contract.
-- The remaining monorepo reports, in `checkout`, `forex` and `mcp`, parse
-  dates the same way.
+- The remaining monorepo reports, in applications C, D and E, parse dates the
+  same way.
 
 The run also showed why two forms are exempt. Before the exemptions it
 reported 12 more calls in `go-identity` and `go-kafka` whose layout ends in

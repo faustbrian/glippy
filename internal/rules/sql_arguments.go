@@ -255,9 +255,9 @@ func scanSQLArguments(text string) (sqlArgumentCall, bool) {
 		case sqlscan.TokenString, sqlscan.TokenQuotedIdentifier:
 			markHidden(hidden, token)
 		case sqlscan.TokenDollarString:
-			// pgx v5 before v5.13, which mono pins, rewrites @names inside
-			// dollar quotes; the names there are not read, so a call with
-			// one is left alone.
+			// pgx v5 before v5.13, which the private application monorepo
+			// pins, rewrites @names inside dollar quotes; the names there
+			// are not read, so a call with one is left alone.
 			markHidden(hidden, token)
 			parsed.hiddenNames = parsed.hiddenNames || strings.Contains(token.Text, "@")
 		}

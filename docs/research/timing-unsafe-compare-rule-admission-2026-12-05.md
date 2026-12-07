@@ -78,7 +78,7 @@ golib modules, nested modules included:
   review fixes.
 - `timing-unsafe-secret-compare` reported 94 findings before normalization
   checks were excluded. About a third were `strings.TrimSpace(x) != x`
-  validation in Postal's legacy import and `go-search`'s cursor encoding
+  validation in an application's legacy import and `go-search`'s cursor encoding
   round trip; the remainder are configuration and state comparisons of
   fields named like `TokenEndpoint`, `OwnerToken`, and `TokenID`, and test
   helpers in `idempotencytest` and `kafkatest`. With the exclusion the rule

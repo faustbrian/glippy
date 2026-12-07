@@ -77,8 +77,8 @@ embedded and 2 / 0 pointer fields.
   DEVELOP-6507.
 - go-telemetry embeds `sync.Mutex` in an unexported package variable. A real
   instance with no exposure.
-- track's legacy migration planner holds `plannedMu` and `existingMu` as
-  `*sync.Mutex`, allocated in its constructor and reset together with the
+- application A's legacy migration planner holds `plannedMu` and `existingMu`
+  as `*sync.Mutex`, allocated in its constructor and reset together with the
   maps they guard. A real instance; no defect was traced.
 
 Each struct type costs one type lookup per field. The focused benchmark is
