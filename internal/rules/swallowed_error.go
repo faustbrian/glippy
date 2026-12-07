@@ -23,7 +23,7 @@ func (swallowedErrorRule) Metadata() Metadata {
 	return Metadata{
 		ID: "swallowed-error",
 		Summary: "detects returns of a nil error from the branch that found an error",
-		Documentation: "if err != nil { return nil } checks for a failure and then reports success: the caller never learns that the operation failed, and the error is gone; when that is a mistake, the branch meant to return err. The rule also reports the mirror image, return err in a branch where err == nil holds, which returns success while reading as if it returned the error. A branch that uses the checked error in any way, such as logging it, comparing it or wrapping it, is taken to have handled it and is not reported. Most branches that return nil do so on purpose: a parse failure that becomes a false result, a denied outcome or a context that ended. The rule is therefore opt-in, for code bases that want every such branch to say why with a suppression. The rule follows the shared control-flow graph, as golangci-lint's nilerr follows SSA: an error variable is known to be non-nil or nil on the edge where an if, for or untagged switch condition says so, also as one conjunct of &&, as in err != nil && retry, or, on an explicit else, one disjunct of ||, and stays so until the path mentions or writes it. A return of nil reached only while some error is known non-nil and unmentioned is reported, named after the latest such check; a return of the error itself where it is known nil is reported unless its address is taken or a function literal assigns it. Only the function's own variables are tracked.",
+		Documentation: "if err != nil { return nil } checks for a failure and then reports success: the caller never learns that the operation failed, and the error is gone; when that is a mistake, the branch meant to return err. The rule also reports the mirror image, return err in a branch where err == nil holds, which returns success while reading as if it returned the error. A path that mentions the error after the check, such as by logging it, comparing it or wrapping it, or a condition that examines it beside the nil check, as in err != nil && errors.Is(err, sql.ErrNoRows), is taken to have handled it and is not reported. Most branches that return nil do so on purpose: a parse failure that becomes a false result, a denied outcome or a context that ended. The rule is therefore opt-in, for code bases that want every such branch to say why with a suppression. The rule follows the shared control-flow graph, as golangci-lint's nilerr follows SSA: an error variable is known to be non-nil or nil on the edge where an if, for or untagged switch condition says so, also as one conjunct of &&, as in err != nil && retry, or, on an explicit else, one disjunct of ||, and stays so until the path mentions or writes it. A return of nil reached only while some error is known non-nil and unmentioned is reported, named after the latest such check; a return of the error itself where it is known nil is reported unless its address is taken or a function literal assigns it. Only the function's own variables are tracked.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -186,6 +186,20 @@ func errorFactsAtEntry(
 	function ast.Node,
 ) map[*cfg.Block]map[types.Object]errorFact {
 	// The builder always creates the entry block, even for an empty body.
+	taggedCases := make(map[ast.Expr]bool)
+	ast.Inspect(
+		function,
+		func(node ast.Node) bool {
+			if statement, ok := node.(*ast.SwitchStmt); ok && statement.Tag != nil {
+				for _, clause := range statement.Body.List {
+					for _, expression := range clause.(*ast.CaseClause).List {
+						taggedCases[expression] = true
+					}
+				}
+			}
+			return true
+		},
+	)
 	entry := map[*cfg.Block]map[types.Object]errorFact{graph.Blocks[0]: {}}
 	work := []*cfg.Block{graph.Blocks[0]}
 	for len(work) > 0 {
@@ -198,7 +212,8 @@ func errorFactsAtEntry(
 		}
 		for index, successor := range block.Succs {
 			edge := maps.Clone(out)
-			for object, nonNil := range errorFactsOnEdge(info, block, index) {
+			for object, nonNil := range
+				errorFactsOnEdge(info, block, index, taggedCases) {
 				if object.Pos() >= function.Pos() && object.Pos() < function.End() {
 					edge[object] = errorFact{
 						nonNil: nonNil,
@@ -248,7 +263,12 @@ func killRangeAssignments(info *types.Info, block *cfg.Block, state map[types.Ob
 // one successor: on the true edge every conjunct of an && chain holds, and on
 // an explicit else edge every disjunct of an || chain fails. Only the
 // conditions of if, for and untagged switch statements count.
-func errorFactsOnEdge(info *types.Info, block *cfg.Block, successor int) map[types.Object]bool {
+func errorFactsOnEdge(
+	info *types.Info,
+	block *cfg.Block,
+	successor int,
+	taggedCases map[ast.Expr]bool,
+) map[types.Object]bool {
 	if len(block.Succs) != 2 ||
 		len(block.Nodes) == 0 ||
 		!slices.Contains(
@@ -259,12 +279,17 @@ func errorFactsOnEdge(info *types.Info, block *cfg.Block, successor int) map[typ
 	}
 	// The builder ends a branching block with its condition expression.
 	condition, _ := block.Nodes[len(block.Nodes) - 1].(ast.Expr)
+	if taggedCases[condition] {
+		// A tagged switch compares the case with its tag, not with true.
+		return nil
+	}
 	chain := token.LAND
 	if successor == 1 {
 		chain = token.LOR
 	}
 	facts := make(map[types.Object]bool)
-	for _, operand := range chainOperands(condition, chain) {
+	operands := chainOperands(condition, chain)
+	for index, operand := range operands {
 		comparison, ok := ast.Unparen(operand).(*ast.BinaryExpr)
 		if !ok || (comparison.Op != token.NEQ && comparison.Op != token.EQL) {
 			continue
@@ -281,6 +306,16 @@ func errorFactsOnEdge(info *types.Info, block *cfg.Block, successor int) map[typ
 		}
 		variable, isVar := info.Uses[identifier].(*types.Var)
 		if !isVar || !isBuiltinErrorType(variable.Type()) {
+			continue
+		}
+		// Another operand that examines the error, as in
+		// err != nil && errors.Is(err, sql.ErrNoRows), handles it.
+		examined := false
+		for other, sibling := range operands {
+			examined = examined ||
+				(other != index && mentionsObject(info, sibling, variable))
+		}
+		if examined {
 			continue
 		}
 		// The comparison holds on the true edge and fails on the false one.
@@ -309,28 +344,31 @@ func chainOperands(expression ast.Expr, operator token.Token) []ast.Expr {
 // non-nil after a nil check.
 func swallowedEscapes(info *types.Info, body *ast.BlockStmt) map[types.Object]bool {
 	escaped := make(map[types.Object]bool)
+	mark := func(target ast.Expr) {
+		if identifier, isIdent := ast.Unparen(target).(*ast.Ident); isIdent {
+			escaped[info.Uses[identifier]] = true
+		}
+	}
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
 			switch node := node.(type) {
 			case *ast.UnaryExpr:
-				if identifier, isIdent := ast.Unparen(node.X).(*ast.Ident);
-					isIdent && node.Op == token.AND {
-					escaped[info.Uses[identifier]] = true
+				if node.Op == token.AND {
+					mark(node.X)
 				}
 			case *ast.FuncLit:
 				ast.Inspect(
 					node.Body,
 					func(inner ast.Node) bool {
-						if assignment, ok := inner.(*ast.AssignStmt); ok {
-							for _, target := range assignment.Lhs {
-								if identifier, isIdent := ast.Unparen(
-									target,
-								).(*ast.Ident);
-									isIdent {
-									escaped[info.Uses[identifier]] = true
-								}
+						switch inner := inner.(type) {
+						case *ast.AssignStmt:
+							for _, target := range inner.Lhs {
+								mark(target)
 							}
+						case *ast.RangeStmt:
+							mark(inner.Key)
+							mark(inner.Value)
 						}
 						return true
 					},

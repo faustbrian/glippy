@@ -23216,9 +23216,10 @@ detects returns of a nil error from the branch that found an error
 if err != nil { return nil } checks for a failure and then reports success: the caller never learns
 that the operation failed, and the error is gone; when that is a mistake, the branch meant to return
 err. The rule also reports the mirror image, return err in a branch where err == nil holds, which
-returns success while reading as if it returned the error. A branch that uses the checked error in
-any way, such as logging it, comparing it or wrapping it, is taken to have handled it and is not
-reported. Most branches that return nil do so on purpose: a parse failure that becomes a false
+returns success while reading as if it returned the error. A path that mentions the error after the
+check, such as by logging it, comparing it or wrapping it, or a condition that examines it beside
+the nil check, as in err != nil && errors.Is(err, sql.ErrNoRows), is taken to have handled it and is
+not reported. Most branches that return nil do so on purpose: a parse failure that becomes a false
 result, a denied outcome or a context that ended. The rule is therefore opt-in, for code bases that
 want every such branch to say why with a suppression. The rule follows the shared control-flow
 graph, as golangci-lint's nilerr follows SSA: an error variable is known to be non-nil or nil on the

@@ -316,6 +316,46 @@ func pointer() error {
 	return nil
 }
 
+var errMissingRow = errors.New("missing row")
+
+func examined(flag bool) (int, error) {
+	_, err := load()
+	if err != nil && errors.Is(err, errMissingRow) {
+		return 0, nil
+	}
+	if err != nil && err.Error() == "eof" {
+		return 0, nil
+	}
+	if err == nil || errors.Is(err, errMissingRow) {
+		return 1, nil
+	} else {
+		return 0, err
+	}
+}
+
+func tagged() error {
+	_, err := load()
+	flag := false
+	switch flag {
+	case err != nil:
+		return nil
+	}
+	return err
+}
+
+func rangedClosure() error {
+	_, err := load()
+	reset := func(errs []error) {
+		for _, err = range errs {
+		}
+	}
+	if err == nil {
+		reset(nil)
+		return err
+	}
+	return nil
+}
+
 func named() (err error) {
 	_, err = load()
 	if err != nil {
