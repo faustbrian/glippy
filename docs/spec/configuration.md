@@ -70,6 +70,7 @@ contract-files = [".glippy-contracts.toml"]
 profile = "strict"
 warnings-as-errors = false
 fail-on = "warn"
+fix-formatter = "glippy"
 
 [lint.suppressions]
 require-reason = false
@@ -159,6 +160,21 @@ source work rather than a diagnostic severity. Warning escalation and command-li
 again. Because the field decides only the outcome, it MUST NOT contribute to
 configuration or cache identity. It maps go-analysis advisory status onto
 `warn` and blocking status onto `error` (ADR 0023).
+
+`lint.fix-formatter` MUST be `glippy` or `gofmt` and MUST default to `glippy`.
+It selects how `lint --fix` and editor code actions normalize a file after
+applying fixes. `glippy` formats the complete file with `glippy fmt`, so a
+fixed file also receives glippy's formatting outside the fixed lines. `gofmt`
+formats the file with `go/format`, so a file that already matches gofmt
+changes only on the fixed lines and where gofmt itself normalizes them, and
+a file that does not is gofmt'd as a whole. The formatter adds or removes no
+import; an import a fix requires is added the way goimports adds a missing
+one, which may merge import declarations.
+`--fix-formatter=glippy|gofmt` on `lint` overrides the key for one run, and
+`--diff` previews use the same formatter as writes. Fix validation runs on
+the result either way. Because the field shapes only fixed output, it MUST NOT
+contribute to configuration or cache identity. `glippy config show` reports
+it as `fix-formatter`.
 
 Policy precedence is profile composition, explicit `lint.rules`, matching
 `lint.overrides` in declaration order, `--only` and `--except` filtering,

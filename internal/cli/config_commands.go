@@ -383,6 +383,7 @@ func renderEffectiveConfiguration(
 	fmt.Fprintf(&output, "presets: %s\n", strings.Join(presets, ","))
 	fmt.Fprintf(&output, "warnings-as-errors: %t\n", loaded.Lint.WarningsAsErrors)
 	fmt.Fprintf(&output, "fail-on: %s\n", loaded.Lint.FailOn)
+	fmt.Fprintf(&output, "fix-formatter: %s\n", loaded.Lint.FixFormatter)
 	writePolicySummary(&output, loaded.Lint.Policy)
 	fmt.Fprintf(
 		&output,

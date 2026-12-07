@@ -3,19 +3,24 @@ package fix
 import (
 	"bytes"
 	_ "embed"
+	"errors"
 	"fmt"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"go/types"
 	pathpkg "path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
+	"github.com/faustbrian/glippy/internal/suppressions"
 	"golang.org/x/mod/module"
+	"golang.org/x/tools/go/ast/astutil"
 )
 
 type importIdentity struct {
@@ -121,12 +126,19 @@ func coordinateImports(
 	edited *source.File,
 	requirements []rules.ImportRequirement,
 	names importNames,
+	formatter Formatter,
 ) ([]byte, []ImportChange, error) {
 	guesses, err := validateNewRequiredSelectorBindings(original, edited, requirements, names)
 	if err != nil {
 		return nil, nil, err
 	}
-	withImports, additions, err := addRequiredImports(edited, requirements, guesses, names)
+	withImports, additions, err := addRequiredImports(
+		edited,
+		requirements,
+		guesses,
+		names,
+		formatter,
+	)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -157,6 +169,7 @@ func addRequiredImports(
 	requirements []rules.ImportRequirement,
 	original guessedImports,
 	names importNames,
+	formatter Formatter,
 ) ([]byte, []ImportChange, error) {
 	if edited == nil {
 		return nil, nil, fmt.Errorf("required import coordination requires source")
@@ -174,6 +187,7 @@ func addRequiredImports(
 	missing := make([]rules.ImportRequirement, 0, len(requirements))
 	var insertion int
 	var grouped *ast.GenDecl
+	var placed bytes.Buffer
 	err := edited.ReadSyntaxView(
 		func(fileSet *token.FileSet, syntax *ast.File) error {
 			bindings, paths, guessed := importedBindings(syntax, names)
@@ -219,6 +233,15 @@ func addRequiredImports(
 			if len(missing) == 0 {
 				return nil
 			}
+			if formatter == FormatterGofmt {
+				return placeImportsLikeGoimports(
+					&placed,
+					fileSet,
+					syntax,
+					missing,
+					names,
+				)
+			}
 			imports := make([]*ast.GenDecl, 0)
 			for _, declaration := range syntax.Decls {
 				candidate, ok := declaration.(*ast.GenDecl)
@@ -250,6 +273,26 @@ func addRequiredImports(
 	if len(missing) == 0 {
 		return input, []ImportChange{}, nil
 	}
+	changes := make([]ImportChange, len(missing))
+	for index, requirement := range missing {
+		changes[index] = ImportChange{
+			Action: ImportAdd,
+			Path: requirement.Path,
+			Name: requirement.Name,
+		}
+	}
+	sortImportChanges(changes)
+	if formatter == FormatterGofmt {
+		withImports := restoreByteOrderMark(input, placed.Bytes())
+		placedFile, err := source.Load(edited.Path(), withImports)
+		if err != nil {
+			return nil, nil, fmt.Errorf("parse placed imports: %w", err)
+		}
+		if err := validatePlacedImports(edited, placedFile, missing); err != nil {
+			return nil, nil, err
+		}
+		return withImports, changes, nil
+	}
 
 	var addition strings.Builder
 	if grouped != nil {
@@ -269,16 +312,99 @@ func addRequiredImports(
 	result = append(result, input[:insertion]...)
 	result = append(result, addition.String()...)
 	result = append(result, input[insertion:]...)
-	changes := make([]ImportChange, len(missing))
-	for index, requirement := range missing {
-		changes[index] = ImportChange{
-			Action: ImportAdd,
-			Path: requirement.Path,
-			Name: requirement.Name,
-		}
-	}
-	sortImportChanges(changes)
 	return result, changes, nil
+}
+
+// validatePlacedImports rejects a goimports-style import placement that
+// changes a comment's text or order or the code a suppression owns, apart
+// from the specifications it added and the parentheses of import
+// declarations, which placement adds when it groups a lone import.
+func validatePlacedImports(
+	before *source.File,
+	after *source.File,
+	added []rules.ImportRequirement,
+) error {
+	if !slices.Equal(commentTexts(before), commentTexts(after)) {
+		return errors.New("gofmt changed comment text or order")
+	}
+	paths := make(map[string]bool, len(added))
+	for _, requirement := range added {
+		paths[requirement.Path] = true
+	}
+	if err := suppressions.ValidateOwnedTextIgnoring(
+		before,
+		importPlacementTokens(before, nil),
+		after,
+		importPlacementTokens(after, paths),
+	);
+		err != nil {
+		return fmt.Errorf("gofmt output failed suppression validation: %w", err)
+	}
+	return nil
+}
+
+// importPlacementTokens returns the ranges of the parentheses of every import
+// declaration and of each import specification whose path is in added. A
+// path a fix requires is never imported before placement, so the path alone
+// identifies the added specification.
+func importPlacementTokens(file *source.File, added map[string]bool) []source.Range {
+	var ranges []source.Range
+	_ = file.ReadSyntaxView(
+		func(fileSet *token.FileSet, syntax *ast.File) error {
+			physical := func(start, end token.Pos) source.Range {
+				return source.Range{
+					Start: fileSet.PositionFor(start, false).Offset,
+					End: fileSet.PositionFor(end, false).Offset,
+				}
+			}
+			for _, declaration := range syntax.Decls {
+				imports, ok := declaration.(*ast.GenDecl)
+				if !ok || imports.Tok != token.IMPORT {
+					continue
+				}
+				if imports.Lparen.IsValid() {
+					ranges = append(
+						ranges,
+						physical(imports.Lparen, imports.Lparen + 1),
+						physical(imports.Rparen, imports.Rparen + 1),
+					)
+				}
+				for _, specification := range imports.Specs {
+					spec := specification.(*ast.ImportSpec)
+					path, err := strconv.Unquote(spec.Path.Value)
+					if err == nil && added[path] {
+						ranges = append(
+							ranges,
+							physical(spec.Pos(), spec.End()),
+						)
+					}
+				}
+			}
+			return nil
+		},
+	)
+	return ranges
+}
+
+// placeImportsLikeGoimports adds each missing import where goimports adds a
+// missing import: beside the existing import that shares the longest path
+// prefix, grouping a lone import declaration first. It prints the file with
+// gofmt, which the gofmt fix formatter applies afterwards anyway.
+func placeImportsLikeGoimports(
+	output *bytes.Buffer,
+	fileSet *token.FileSet,
+	syntax *ast.File,
+	missing []rules.ImportRequirement,
+	names importNames,
+) error {
+	for _, requirement := range missing {
+		name := requirement.Name
+		if bound, certain := names.name(requirement.Path); certain && bound == name {
+			name = ""
+		}
+		astutil.AddNamedImport(fileSet, syntax, name, requirement.Path)
+	}
+	return format.Node(output, fileSet, syntax)
 }
 
 // importedBindings returns the names a file's imports bind, the name each

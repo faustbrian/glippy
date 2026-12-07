@@ -28,7 +28,7 @@ import (
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-const lintUsage = "glippy: expected 'lint [--fix] [--fix-suggestions] [--fix-unsafe] [--diff] [-A|--allow <rules-or-groups>] [-W|--warn <rules-or-groups>] [-D|--deny <rules-or-groups>] [-F|--forbid <rules-or-groups>] [--only=<rules>] [--except=<rules>] [--new-from=<git-ref>] [--generate-baseline=<path>] [--target=<goos>/<goarch>[+cgo][+tags=<tags>]...] [--reporter=text|short|json|github|sarif] [--color=auto|always|never] [--stats[=text|json]] [--config=<path>] [path...]'\n"
+const lintUsage = "glippy: expected 'lint [--fix] [--fix-suggestions] [--fix-unsafe] [--fix-formatter=glippy|gofmt] [--diff] [-A|--allow <rules-or-groups>] [-W|--warn <rules-or-groups>] [-D|--deny <rules-or-groups>] [-F|--forbid <rules-or-groups>] [--only=<rules>] [--except=<rules>] [--new-from=<git-ref>] [--generate-baseline=<path>] [--target=<goos>/<goarch>[+cgo][+tags=<tags>]...] [--reporter=text|short|json|github|sarif] [--color=auto|always|never] [--stats[=text|json]] [--config=<path>] [path...]'\n"
 
 type lintStatisticsFormat string
 
@@ -43,6 +43,8 @@ type lintInvocation struct {
 	fix bool
 	fixSuggestions bool
 	fixUnsafe bool
+	// fixFormatter overrides lint.fix-formatter when the flag is given.
+	fixFormatter *fixengine.Formatter
 	diff bool
 	generateBaseline string
 	newFrom string
@@ -60,6 +62,7 @@ type lintTaskOptions struct {
 	analysis analysis.RunOptions
 	buildSelection config.Analysis
 	format glippyformat.Options
+	fixFormatter fixengine.Formatter
 	cache config.Cache
 	configurationDigest cache.Digest
 	sourceGoVersion string
@@ -156,6 +159,24 @@ func parseLintInvocation(arguments []string) (lintInvocation, bool) {
 			result.fixSuggestions = true
 		case argument == "--fix-unsafe" && !result.fixUnsafe:
 			result.fixUnsafe = true
+		case strings.HasPrefix(argument, "--fix-formatter=") && result.fixFormatter == nil:
+			formatter, valid := fixengine.ParseFormatter(
+				strings.TrimPrefix(argument, "--fix-formatter="),
+			)
+			if !valid {
+				return lintInvocation{}, false
+			}
+			result.fixFormatter = &formatter
+		case argument == "--fix-formatter" &&
+			result.fixFormatter == nil &&
+			index + 1 < len(arguments) &&
+			!strings.HasPrefix(arguments[index + 1], "--"):
+			index++
+			formatter, valid := fixengine.ParseFormatter(arguments[index])
+			if !valid {
+				return lintInvocation{}, false
+			}
+			result.fixFormatter = &formatter
 		case argument == "--diff" && !result.diff:
 			result.diff = true
 		case argument == "--stats" && !statisticsSet:
@@ -309,6 +330,9 @@ func parseLintInvocation(arguments []string) (lintInvocation, bool) {
 		return lintInvocation{}, false
 	}
 	if len(result.targets) != 0 && result.fixEnabled() {
+		return lintInvocation{}, false
+	}
+	if result.fixFormatter != nil && !result.fixEnabled() {
 		return lintInvocation{}, false
 	}
 	if result.diff && (!result.fixEnabled() || result.reporter != glippyreport.Text) {
@@ -1594,6 +1618,7 @@ func lintOptionsForSelection(
 			TabWidth: loaded.Format.TabWidth,
 			FitBudget: defaultFormatOptions.FitBudget,
 		},
+		fixFormatter: loaded.Lint.FixFormatter,
 		cache: loaded.Cache,
 		configurationDigest: lintConfigurationDigest(loaded),
 		sourceGoVersion: sourceGoVersion,
@@ -1790,7 +1815,11 @@ func runLintFix(
 			AllowSuggestion: invocation.fixSuggestions,
 			AllowUnsafe: invocation.fixUnsafe,
 			Format: execution.task.options.format,
+			Formatter: execution.task.options.fixFormatter,
 			PackageNames: execution.result.ImportNames,
+		}
+		if invocation.fixFormatter != nil {
+			options.Formatter = *invocation.fixFormatter
 		}
 		options.Validate = func(formatted *source.File) error {
 			if changedScope != nil {

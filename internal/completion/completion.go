@@ -129,7 +129,7 @@ _glippy_completion() {
 			COMPREPLY+=( $(compgen -f -- "$current") )
 			;;
 		lint)
-			COMPREPLY=( $(compgen -W "-A -W -D -F --allow --warn --deny --forbid --fix --fix-suggestions --fix-unsafe --diff --only --except --new-from= --generate-baseline= --target= --reporter --reporter=text --reporter=short --reporter=json --reporter=github --reporter=sarif --color --color=auto --color=always --color=never --stats --stats=text --stats=json --config" -- "$current") )
+			COMPREPLY=( $(compgen -W "-A -W -D -F --allow --warn --deny --forbid --fix --fix-suggestions --fix-unsafe --fix-formatter=glippy --fix-formatter=gofmt --diff --only --except --new-from= --generate-baseline= --target= --reporter --reporter=text --reporter=short --reporter=json --reporter=github --reporter=sarif --color --color=auto --color=always --color=never --stats --stats=text --stats=json --config" -- "$current") )
 			COMPREPLY+=( $(compgen -f -- "$current") )
 			;;
 		check)
@@ -226,6 +226,7 @@ _glippy() {
 				'--fix[apply safe fixes]' \
 				'--fix-suggestions[apply suggestion fixes]' \
 				'--fix-unsafe[apply unsafe fixes]' \
+				'--fix-formatter=[select the post-fix formatter]:formatter:(glippy gofmt)' \
 				'--diff[preview validated fixes without writing]' \
 				'--only=[run only exact rule IDs]:rule IDs:('` +
 		strings.Join(ruleIDs, " ") +
@@ -377,6 +378,7 @@ complete -c glippy -n '__fish_seen_subcommand_from lint check' -s F -l forbid -r
 complete -c glippy -n '__fish_seen_subcommand_from lint' -l fix -d 'Apply safe fixes'
 complete -c glippy -n '__fish_seen_subcommand_from lint' -l fix-suggestions -d 'Apply suggestion fixes'
 complete -c glippy -n '__fish_seen_subcommand_from lint' -l fix-unsafe -d 'Apply unsafe fixes'
+complete -c glippy -n '__fish_seen_subcommand_from lint' -l fix-formatter -r -a 'glippy gofmt' -d 'Select the post-fix formatter'
 complete -c glippy -n '__fish_seen_subcommand_from lint' -l diff -d 'Preview validated fixes without writing'
 complete -c glippy -n '__fish_seen_subcommand_from lint' -l only -r -a '` +
 			strings.Join(ruleIDs, " ") +
