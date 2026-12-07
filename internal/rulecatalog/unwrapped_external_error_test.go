@@ -447,6 +447,22 @@ func declaredStat(path string, needStat bool) error {
 	return err
 }
 
+func statusChecked(request *http.Request, client *http.Client) (*http.Response, error) {
+	response, err := client.Do(request)
+	if err != nil || response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("do: %w", err)
+	}
+	return response, err
+}
+
+func conjunctionChecked(text string, ok bool) (int, error) {
+	value, err := strconv.Atoi(text)
+	if err == nil && ok {
+		return value, err
+	}
+	return 0, fmt.Errorf("parse: %w", err)
+}
+
 func retried(request *http.Request, client *http.Client) error {
 	var err error
 	attempt := func() error {
@@ -747,25 +763,42 @@ func errorLiveAtReturn(function ast.Node, returned *ast.ReturnStmt, variable, na
 }
 
 // provesNil reports an if or for condition that makes variable nil on the
-// successor edge.
+// successor edge: a disjunct variable != nil of an || chain on the false
+// edge, or a conjunct variable == nil of an && chain on the true edge.
 func provesNil(block *cfg.Block, successor int, variable string) bool {
 	if len(block.Succs) != 2 ||
 		(block.Succs[0].Kind != cfg.KindIfThen && block.Succs[0].Kind != cfg.KindForBody) {
 		return false
 	}
-	comparison, ok := block.Nodes[len(block.Nodes) - 1].(*ast.BinaryExpr)
-	if !ok {
-		return false
+	chain, nilWhen := token.LAND, token.EQL
+	if successor == 1 {
+		chain, nilWhen = token.LOR, token.NEQ
 	}
-	identifier, isIdent := comparison.X.(*ast.Ident)
-	if !isIdent || identifier.Name != variable {
-		identifier, isIdent = comparison.Y.(*ast.Ident)
-		if !isIdent || identifier.Name != variable {
-			return false
+	var operands []ast.Expr
+	var flatten func(ast.Expr)
+	flatten = func(expression ast.Expr) {
+		binary, ok := ast.Unparen(expression).(*ast.BinaryExpr)
+		if ok && binary.Op == chain {
+			flatten(binary.X)
+			flatten(binary.Y)
+			return
+		}
+		operands = append(operands, expression)
+	}
+	flatten(block.Nodes[len(block.Nodes) - 1].(ast.Expr))
+	for _, operand := range operands {
+		comparison, ok := ast.Unparen(operand).(*ast.BinaryExpr)
+		if !ok || comparison.Op != nilWhen {
+			continue
+		}
+		for _, side := range []ast.Expr{comparison.X, comparison.Y} {
+			if identifier, isIdent := side.(*ast.Ident);
+				isIdent && identifier.Name == variable {
+				return true
+			}
 		}
 	}
-	return (comparison.Op == token.NEQ && successor == 1) ||
-		(comparison.Op == token.EQL && successor == 0)
+	return false
 }
 
 func rangeWrites(block *cfg.Block, variable string) bool {

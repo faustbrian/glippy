@@ -26623,17 +26623,19 @@ method of another package: returned directly, forwarded as in return strconv.Ato
 variable, including a bare return of a named error, when a definition of that variable from such a
 call reaches the return. Reaching definitions are computed on the shared control-flow graph: a write
 replaces a variable's definitions, the edge on which an if, for or untagged switch condition proves
-the variable nil removes them, and joins take their union, so an error already returned or proven
-nil is never named. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and errors.New,
-errors.Unwrap and errors.Join are not reported, and neither are ctx.Err() and context.Cause, whose
-cancellation errors callers compare rather than read. Other constructors of errors meant to be
-returned as they are, such as gRPC's status.Error, are listed in ignore-calls, whose default holds a
-few well-known ones. A variable whose address is taken, that a function literal assigns, or that a
-function literal captures from outside is not traced at all, and case expressions of tagged switches
-do not refine. Nor is a return after a deferred call that rewrites the named error from itself, as
-in err = wrap(err), or passes &err, as the deferred-wrap idiom does. The rule is modeled on
-golangci-lint's wrapcheck; unlike wrapcheck it does not report the context errors, skips the
-proven-nil and deferred-wrap returns, and skips test files unless include-tests is set.
+the variable nil removes them, also through an err != nil disjunct of || on the false edge or an err
+== nil conjunct of && on the true edge, and joins take their union, so an error already returned or
+proven nil is never named. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and
+errors.New, errors.Unwrap and errors.Join are not reported, and neither are ctx.Err() and
+context.Cause, whose cancellation errors callers compare rather than read. Other constructors of
+errors meant to be returned as they are, such as gRPC's status.Error, are listed in ignore-calls,
+whose default holds a few well-known ones. A variable whose address is taken, that a function
+literal assigns, or that a function literal captures from outside is not traced at all, and case
+expressions of tagged switches do not refine. Nor is a return after a deferred call that rewrites
+the named error from itself, as in err = wrap(err), or passes &err, as the deferred-wrap idiom does.
+The rule is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not report the context
+errors, skips the proven-nil and deferred-wrap returns, and skips test files unless include-tests is
+set.
 
 - Default severity: `warn`
 - Presets: `restriction`

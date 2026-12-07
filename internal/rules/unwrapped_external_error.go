@@ -49,7 +49,7 @@ func (unwrappedExternalErrorRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unwrapped-external-error",
 		Summary: "detects errors from another package returned without added context",
-		Documentation: "return err, where err came straight from another package, hands the caller a message such as \"connection refused\" or \"EOF\" with no trace of which operation failed. Wrapping it, as in fmt.Errorf(\"load invoice %d: %w\", id, err), keeps the error for errors.Is and errors.As and says where it happened. The rule reports a return of an error that comes from a call to a function or method of another package: returned directly, forwarded as in return strconv.Atoi(s), or held in a variable, including a bare return of a named error, when a definition of that variable from such a call reaches the return. Reaching definitions are computed on the shared control-flow graph: a write replaces a variable's definitions, the edge on which an if, for or untagged switch condition proves the variable nil removes them, and joins take their union, so an error already returned or proven nil is never named. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and errors.New, errors.Unwrap and errors.Join are not reported, and neither are ctx.Err() and context.Cause, whose cancellation errors callers compare rather than read. Other constructors of errors meant to be returned as they are, such as gRPC's status.Error, are listed in ignore-calls, whose default holds a few well-known ones. A variable whose address is taken, that a function literal assigns, or that a function literal captures from outside is not traced at all, and case expressions of tagged switches do not refine. Nor is a return after a deferred call that rewrites the named error from itself, as in err = wrap(err), or passes &err, as the deferred-wrap idiom does. The rule is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not report the context errors, skips the proven-nil and deferred-wrap returns, and skips test files unless include-tests is set.",
+		Documentation: "return err, where err came straight from another package, hands the caller a message such as \"connection refused\" or \"EOF\" with no trace of which operation failed. Wrapping it, as in fmt.Errorf(\"load invoice %d: %w\", id, err), keeps the error for errors.Is and errors.As and says where it happened. The rule reports a return of an error that comes from a call to a function or method of another package: returned directly, forwarded as in return strconv.Atoi(s), or held in a variable, including a bare return of a named error, when a definition of that variable from such a call reaches the return. Reaching definitions are computed on the shared control-flow graph: a write replaces a variable's definitions, the edge on which an if, for or untagged switch condition proves the variable nil removes them, also through an err != nil disjunct of || on the false edge or an err == nil conjunct of && on the true edge, and joins take their union, so an error already returned or proven nil is never named. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and errors.New, errors.Unwrap and errors.Join are not reported, and neither are ctx.Err() and context.Cause, whose cancellation errors callers compare rather than read. Other constructors of errors meant to be returned as they are, such as gRPC's status.Error, are listed in ignore-calls, whose default holds a few well-known ones. A variable whose address is taken, that a function literal assigns, or that a function literal captures from outside is not traced at all, and case expressions of tagged switches do not refine. Nor is a return after a deferred call that rewrites the named error from itself, as in err = wrap(err), or passes &err, as the deferred-wrap idiom does. The rule is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not report the context errors, skips the proven-nil and deferred-wrap returns, and skips test files unless include-tests is set.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		Options: []OptionMetadata{
@@ -525,7 +525,7 @@ func reachingDefinitionsAtEntry(
 		}
 		for index, successor := range block.Succs {
 			edge := cloneDefinitions(out)
-			if variable := nilOnEdge(info, block, index, taggedCases); variable != nil {
+			for _, variable := range nilOnEdge(info, block, index, taggedCases) {
 				delete(edge, variable)
 			}
 			current, seen := entry[successor]
@@ -572,15 +572,16 @@ func taggedSwitchCases(root ast.Node) map[ast.Expr]bool {
 	return cases
 }
 
-// nilOnEdge returns the error variable that a conditional block's last node,
-// a comparison with nil, proves nil on its successor index: the false edge
-// of != and the true edge of ==.
+// nilOnEdge returns the error variables that a conditional block's last
+// node proves nil on its successor index: on the false edge every disjunct
+// of an || chain fails, so each err != nil there makes err nil, and on the
+// true edge every conjunct of an && chain holds, so each err == nil does.
 func nilOnEdge(
 	info *types.Info,
 	block *cfg.Block,
 	successor int,
 	taggedCases map[ast.Expr]bool,
-) types.Object {
+) []types.Object {
 	// Only the conditions of if, for and untagged switch statements branch
 	// on their value.
 	if len(block.Succs) != 2 ||
@@ -597,25 +598,39 @@ func nilOnEdge(
 		// A tagged switch compares the case with its tag, not with true.
 		return nil
 	}
-	comparison, ok := ast.Unparen(condition).(*ast.BinaryExpr)
-	if !ok {
-		return nil
+	chain, nilWhen := token.LAND, token.EQL
+	if successor == 1 {
+		chain, nilWhen = token.LOR, token.NEQ
 	}
-	operand := comparison.X
-	if info.Types[ast.Unparen(operand)].IsNil() {
-		operand = comparison.Y
-	} else if !info.Types[ast.Unparen(comparison.Y)].IsNil() {
-		return nil
+	var proven []types.Object
+	for _, operand := range flattenLogicalChain(condition, chain) {
+		comparison, ok := ast.Unparen(operand).(*ast.BinaryExpr)
+		if !ok || comparison.Op != nilWhen {
+			continue
+		}
+		compared := comparison.X
+		if info.Types[ast.Unparen(compared)].IsNil() {
+			compared = comparison.Y
+		} else if !info.Types[ast.Unparen(comparison.Y)].IsNil() {
+			continue
+		}
+		if identifier, isIdent := ast.Unparen(compared).(*ast.Ident); isIdent {
+			proven = append(proven, info.Uses[identifier])
+		}
 	}
-	identifier, isIdent := ast.Unparen(operand).(*ast.Ident)
-	if !isIdent {
-		return nil
+	return proven
+}
+
+// flattenLogicalChain flattens a chain of one logical operator.
+func flattenLogicalChain(expression ast.Expr, operator token.Token) []ast.Expr {
+	binary, ok := ast.Unparen(expression).(*ast.BinaryExpr)
+	if !ok || binary.Op != operator {
+		return []ast.Expr{expression}
 	}
-	if (comparison.Op == token.NEQ && successor == 1) ||
-		(comparison.Op == token.EQL && successor == 0) {
-		return info.Uses[identifier]
-	}
-	return nil
+	return append(
+		flattenLogicalChain(binary.X, operator),
+		flattenLogicalChain(binary.Y, operator)...,
+	)
 }
 
 // externalCallee returns the function that expression calls when it belongs

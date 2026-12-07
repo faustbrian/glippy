@@ -76,9 +76,10 @@ such a call reaches. Definitions are the assignments, declarations and
 range `=` writes of the function's own error variables. Reaching
 definitions are computed on the shared control-flow graph: a write
 replaces a variable's definitions, the edge on which an `if`, `for` or
-untagged `switch` condition proves the variable nil removes them (the false
-edge of `err != nil`, the true edge of `err == nil`, never a tagged
-switch's case), joins take the union, and calls that never return, such as
+untagged `switch` condition proves the variable nil removes them (on the
+false edge every `err != nil` disjunct of an `||` chain, as in
+`err != nil || resp.StatusCode != 200`, and on the true edge every
+`err == nil` conjunct of an `&&` chain, never a tagged switch's case), joins take the union, and calls that never return, such as
 `os.Exit` and `log.Fatal`, end their paths. When several such definitions
 reach a return, the first in the source is named. Not reported:
 
@@ -120,7 +121,8 @@ continues or panics before the return, also inside `case` and `select`
 clauses and before a nested `if` that returns the variable, a comparison of
 something other than a variable, an external call that a nil check handles
 inside a branch while an internal error or a `var err error` declaration
-reaches the return by the other path, and `ignore-calls` entries given as a
+reaches the return by the other path, a nil check combined with a status
+check by `||`, a `err == nil && ok` branch that returns `err`, and `ignore-calls` entries given as a
 full name, a package path and a method pattern. Reported cases include a
 forwarded call, a bare return of a named error, a return before the
 deferred wrap, a deferred `Close` into `err`, a recover turned into an
@@ -173,9 +175,9 @@ files skipped and the final contracts, reported:
   request only to validate its URL. In golib, a test proxy, a release gate
   and an authentication test helper's `httptest.NewRequest`. None is a
   defect.
-- `unwrapped-external-error`: 12,521 production returns, 2,882 of them in
-  the monorepo, in a run of the version that traced a variable to its latest
-  assignment; the reaching-definitions version is being re-run. Most return a database or codec error unchanged, which is
+- `unwrapped-external-error`: 12,228 production returns, 2,866 of them in
+  the monorepo, with reaching definitions; flattening `||` and `&&` chains
+  in nil checks, added after that run, only removes reports. Most return a database or codec error unchanged, which is
   the style the monorepo uses; forwarded calls, bare returns and writes
   after a nil check, now reported, add more than the proven-nil and
   deferred-wrap skips remove. The
