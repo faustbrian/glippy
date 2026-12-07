@@ -37,16 +37,19 @@ can be harmless leftover code.
 
 The fixture follows the upstream testdata: a dead field write on a local
 struct, a dead array element write, and a dead write to a value
-parameter are reported, as is a dead write next to a receiver write in
-one assignment, `t.x, local.y = 1, 2`. Not reported: the range-variable
-writes and the value-receiver write that the two existing rules own,
-including their `++` forms and a write inside a `for _, v = range` loop
-that reuses an outer `v`; a later write to that `v` after the loop,
-which upstream does not track; without `include-tests`, a dead write in
-a `_test.go` file, which a second run with the option reports, with a
-check that the test file was analyzed; a write followed by a read, a map
-update, an array write followed by a read of another element, pointer
-receivers and parameters, and a variable assigned on two paths.
+parameter are reported, as are a dead write next to a receiver write in
+one assignment, `t.x, local.y = 1, 2`, and a dead write after a `for _,
+v = range` loop that reuses an outer `v`, which pins that ownership
+stops at the loop body. Not reported: the range-variable writes and the
+value-receiver write that the two existing rules own, including their
+`++` forms and a write inside a `for _, v = range` loop; a later write
+to the same field of that `v`, because upstream counts any other access
+to the field anywhere in the function as a use, so the two writes keep
+each other alive; without `include-tests`, a dead write in a `_test.go`
+file, which a second run with the option reports, with a check that the
+test file was analyzed; a write followed by a read, a map update, an
+array write followed by a read of another element, pointer receivers and
+parameters, and a variable assigned on two paths.
 
 ## Frequency And Classification
 

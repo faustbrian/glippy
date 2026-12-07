@@ -72,9 +72,19 @@ func ReusedRangeVariable(s []T1) {
 		v.x = 3
 	}
 	v = T1{}
-	// Upstream does not track a variable that a range statement also
-	// assigns, so this dead write is not reported either.
+	// Upstream counts any other access to v.x in the function as a use, so
+	// this write and the one in the loop keep each other alive.
 	v.x = 4
+}
+
+func WriteAfterRange(s []T2) int {
+	n := 0
+	var v T2
+	for _, v = range s {
+		n++
+	}
+	v.x = 4
+	return n
 }
 
 func GoodWrites(m map[int]int) {
@@ -133,6 +143,7 @@ func TestUnusedStructWriteFollowsUpstream(t *testing.T) {
 		"s2[1] = 10: unused write to array index 1:int",
 		"v.y = 20: unused write to field y",
 		"t.x, local.y = 1, 2: unused write to field y",
+		"v.x = 4: unused write to field x",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("diagnostics = %q, want %q", got, want)
