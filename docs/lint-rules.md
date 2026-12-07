@@ -79,6 +79,7 @@ the documented compatibility policy.
 - [debug-endpoint-import](#debug-endpoint-import)
 - [decompressed-request-body-without-limit](#decompressed-request-body-without-limit)
 - [decompression-without-limit](#decompression-without-limit)
+- [deep-equal-errors](#deep-equal-errors)
 - [default-case-position](#default-case-position)
 - [defer-before-error-check](#defer-before-error-check)
 - [defer-before-parallel-subtests](#defer-before-parallel-subtests)
@@ -344,6 +345,7 @@ the documented compatibility policy.
 - [redundant-slice-length](#redundant-slice-length)
 - [redundant-type-assertion](#redundant-type-assertion)
 - [redundant-type-declaration](#redundant-type-declaration)
+- [reflect-value-compare](#reflect-value-compare)
 - [regexp-compile-constant](#regexp-compile-constant)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [relative-path-in-service](#relative-path-in-service)
@@ -4850,6 +4852,64 @@ _, err = io.Copy(file, reader)
 reader, err := gzip.NewReader(body)
 if err != nil { return err }
 _, err = io.Copy(file, io.LimitReader(reader, maxBytes))
+```
+
+## deep-equal-errors
+
+detects reflect.DeepEqual comparisons of error values
+
+reflect.DeepEqual compares two errors by their dynamic type and every unexported field, so two
+errors that mean the same failure, such as a wrapped and an unwrapped one or two values carrying
+different context, compare unequal, and the result changes whenever the error's implementation does.
+Compare errors with errors.Is or errors.As instead. Glippy adapts the standard deepequalerrors
+analyzer, which golangci-lint's govet runs with enable-all.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- In a test file only a call that passes an error directly, as in reflect.DeepEqual(err,
+  test.wantErr), is reported; a test that compares a whole expected value with error fields inside
+  does so on purpose and fails loudly when the error changes.
+- Both arguments must contain an error, directly or inside a pointer, slice, array, map, or struct
+  field, as upstream; a comparison of an error with a value that cannot hold one is not reported.
+- A concrete type that implements error but has no error-typed field, such as type myError int, does
+  not count as containing an error, as upstream.
+
+### Example: Compare errors with errors.Is
+
+**Incorrect**
+
+```go
+if reflect.DeepEqual(err, io.EOF) {
+	return nil
+}
+```
+
+**Correct**
+
+```go
+if errors.Is(err, io.EOF) {
+	return nil
+}
 ```
 
 ## default-case-position
@@ -21371,6 +21431,61 @@ var retries int = configuredRetries()
 var retries = configuredRetries()
 ```
 
+## reflect-value-compare
+
+detects ==, != and reflect.DeepEqual comparisons of reflect.Value
+
+A reflect.Value holds a type, a pointer to the data and internal flags, so comparing two of them
+with ==, != or reflect.DeepEqual compares those internals rather than the values they hold: two
+Values of the same number can compare unequal. Compare the underlying values with Value.Equal or
+Value.Interface instead. Glippy adapts the standard reflectvaluecompare analyzer, which
+golangci-lint's govet runs with enable-all.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A comparison with the composite literal reflect.Value{} is allowed, as upstream, because it checks
+  whether a Value is valid; a comparison with a variable that holds the zero Value is reported.
+- Only a reflect.Value compared directly is reported; a struct or array that contains one and is
+  compared with == is not, as upstream.
+
+### Example: Compare the held values
+
+**Incorrect**
+
+```go
+if reflect.ValueOf(a) == reflect.ValueOf(b) {
+	return true
+}
+```
+
+**Correct**
+
+```go
+if reflect.ValueOf(a).Equal(reflect.ValueOf(b)) {
+	return true
+}
+```
+
 ## regexp-compile-constant
 
 detects regexp.Compile of a constant pattern
@@ -22784,15 +22899,33 @@ Is method. This is the comparison check of go-errorlint.
 
 ### Configuration
 
-None.
+- `report-non-sentinel-comparisons` (`boolean`; optional, default `false`): also report the == and
+  != comparisons and switch cases on errors that go-errorlint reports and the sentinel check does
+  not, without a fix
 
 ### Known limitations
 
 - One operand must have the static type error and the other must name a package-level variable whose
-  type implements error. Comparisons with nil, between two package-level variables, and between two
-  other error values are not reported, unlike go-errorlint, which reports any comparison of two
-  error values. Neither is a local variable that can hold only package-level error variables, such
-  as the value of for _, known := range []error{ErrA, ErrB}.
+  type implements error. Comparisons with nil are never reported. Without
+  report-non-sentinel-comparisons, comparisons between two package-level variables and between two
+  other error values, such as err == lastErr, are not reported, nor is a comparison or switch whose
+  error operand is a local variable that can hold only package-level error variables, such as the
+  value of for _, known := range []error{ErrA, ErrB}.
+- With report-non-sentinel-comparisons, the rule also reports what go-errorlint's comparison check
+  reports beyond that: == and != where either operand has the static type error and neither is nil,
+  such as err == lastErr, err == value with value of type any, r == ErrAbort with r from recover(),
+  a comparison between two package-level variables and the range value above, and every switch case
+  on an error that is not nil. These findings get no fix, because which side is the target of
+  errors.Is is a decision the rule cannot make. The remaining differences from go-errorlint are that
+  test files and As methods are skipped as described below, that every offending switch case is
+  reported rather than the first, that a comparison or case whose operand is a call to fmt.Errorf,
+  errors.New or errors.Join, or a local variable declared from one, is left to
+  fresh-error-comparison, which reports it, that the list of sentinels returned unwrapped is the
+  extended one below, and that comparisons outside function bodies, such as in package-level
+  variable initializers, are not checked. The fresh-operand exclusion relies on
+  fresh-error-comparison being enabled: with it off, or with --only selecting this rule alone, a
+  comparison such as err == fmt.Errorf(...) is reported by neither rule. Like go-errorlint, it does
+  not report operands whose type is a type parameter constrained by error.
 - Test files are not checked: a test that compares an error with == fails loudly when wrapping is
   added, and many tests check on purpose that an error is returned unwrapped.
 - Comparisons inside an Is(error) bool or As(any) bool method, including function literals in it,

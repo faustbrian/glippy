@@ -477,6 +477,8 @@ func standardAnalyzerRules() ([]rules.Rule, error) {
 		invalidSlogArgumentsRule,
 		unusedResultRule,
 		unsafeHostPortRule,
+		deepEqualErrorsRule,
+		reflectValueCompareRule,
 		deferredTimeSinceRule,
 		selfAssignmentRule,
 		copiedLockRule,
