@@ -293,7 +293,10 @@ func TestMigrateConfigReportsSharedRulesAndSetsParityOptions(t *testing.T) {
 		got != `"nil-context" = "off"` ||
 			!strings.Contains(subdirectory.TOML, "paths = [\"svc/**\"]") ||
 			!strings.Contains(
-				subdirectory.TOML[strings.Index(subdirectory.TOML, "paths = [\"svc/**\"]"):],
+				subdirectory.TOML[strings.Index(
+					subdirectory.TOML,
+					"paths = [\"svc/**\"]",
+				):],
 				`"nil-context" = "warn"`,
 			) ||
 			!strings.Contains(
@@ -514,10 +517,13 @@ func TestMigrateConfigMapsInitialismsAndDotImports(t *testing.T) {
 	initialisms := tomlStrings(
 		distinctSorted(append(slices.Clone(defaultStaticcheckConfig.Initialisms), "GRPC")),
 	)
-	for _, want := range []string{
-		"[lint.rule-options.\"dot-import\"]\nallowed-imports = [\"example.com/dsl\"]\n",
-		"[lint.rule-options.\"identifier-naming\"]\ninitialisms = " + initialisms + "\n",
-	} {
+	for _, want := range
+		[]string{
+			"[lint.rule-options.\"dot-import\"]\nallowed-imports = [\"example.com/dsl\"]\n",
+			"[lint.rule-options.\"identifier-naming\"]\ninitialisms = " +
+				initialisms +
+				"\n",
+		} {
 		if !strings.Contains(migration.TOML, want) {
 			t.Fatalf("migration lacks %q:\n%s", want, migration.TOML)
 		}

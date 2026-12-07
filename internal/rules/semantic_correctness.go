@@ -7,6 +7,8 @@ import (
 	"go/token"
 	"go/types"
 	"sort"
+
+	"golang.org/x/tools/go/cfg"
 )
 
 type ignoredAppendResultRule struct{}
@@ -774,8 +776,8 @@ func objectReferenced(info *types.Info, node ast.Node, object types.Object) bool
 func (nanComparisonRule) Metadata() Metadata {
 	return semanticMetadata(
 		"nan-comparison",
-		"detects equality comparisons involving NaN",
-		"IEEE floating-point NaN is unequal to every value, including itself. Comparing against math.NaN() with == or != therefore produces a constant result instead of testing whether a value is NaN.",
+		"detects comparisons involving NaN",
+		"IEEE floating-point NaN is unequal to every value, including itself, and every ordered comparison with it is false. Comparing against math.NaN(), or a local variable initialized from it and never changed, therefore produces a constant result instead of testing whether a value is NaN. Staticcheck reports the same defect as SA4012.",
 		PresetCorrectness,
 		NodeBinaryExpr,
 		"value == math.NaN()",
@@ -790,9 +792,12 @@ func (nanComparisonRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, 
 			"nan-comparison requires a binary expression and type information",
 		)
 	}
-	if comparison.Op != token.EQL && comparison.Op != token.NEQ ||
-		(!isMathNaNCall(ctx.Info(), comparison.X) &&
-			!isMathNaNCall(ctx.Info(), comparison.Y)) {
+	switch comparison.Op {
+	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+	default:
+		return nil, nil
+	}
+	if !nanOperand(ctx, comparison.X) && !nanOperand(ctx, comparison.Y) {
 		return nil, nil
 	}
 	range_, err := ctx.Range(comparison)
@@ -807,6 +812,79 @@ func (nanComparisonRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, 
 			Help: "use math.IsNaN to test for NaN",
 		},
 	}, nil
+}
+
+// nanOperand reports whether expression is math.NaN() or a local variable
+// initialized from it that is never assigned again or has its address taken.
+func nanOperand(ctx *TypesContext, expression ast.Expr) bool {
+	info := ctx.Info()
+	if isMathNaNCall(info, expression) {
+		return true
+	}
+	identifier, _ := ast.Unparen(expression).(*ast.Ident)
+	if identifier == nil {
+		return false
+	}
+	variable, _ := info.Uses[identifier].(*types.Var)
+	if variable == nil ||
+		!isFloatType(variable.Type()) ||
+		variable.Pkg() != ctx.Package() ||
+		variable.Parent() == nil ||
+		variable.Parent() == ctx.Package().Scope() {
+		return false
+	}
+	return singleNaNDefinition(info, ctx.Syntax(), variable)
+}
+
+// singleNaNDefinition reports whether file defines variable once, with
+// math.NaN(), and never writes it or takes its address afterwards.
+func singleNaNDefinition(info *types.Info, file *ast.File, variable *types.Var) bool {
+	initialized := false
+	written := false
+	names := func(identifiers []*ast.Ident, values []ast.Expr, defining bool) {
+		for index, name := range identifiers {
+			if info.ObjectOf(name) != variable {
+				continue
+			}
+			if defining &&
+				len(values) == len(identifiers) &&
+				isMathNaNCall(info, values[index]) &&
+				!initialized {
+				initialized = true
+				continue
+			}
+			written = true
+		}
+	}
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.ValueSpec:
+				names(node.Names, node.Values, true)
+			case *ast.AssignStmt:
+				identifiers := make([]*ast.Ident, len(node.Lhs))
+				for index, target := range node.Lhs {
+					identifiers[index], _ = ast.Unparen(target).(*ast.Ident)
+				}
+				names(identifiers, node.Rhs, node.Tok == token.DEFINE)
+			case *ast.IncDecStmt:
+				target, _ := ast.Unparen(node.X).(*ast.Ident)
+				names([]*ast.Ident{target}, nil, false)
+			case *ast.RangeStmt:
+				key, _ := ast.Unparen(node.Key).(*ast.Ident)
+				value, _ := ast.Unparen(node.Value).(*ast.Ident)
+				names([]*ast.Ident{key, value}, nil, false)
+			case *ast.UnaryExpr:
+				if node.Op == token.AND {
+					target, _ := ast.Unparen(node.X).(*ast.Ident)
+					names([]*ast.Ident{target}, nil, false)
+				}
+			}
+			return !written
+		},
+	)
+	return initialized && !written
 }
 
 func isMathNaNCall(info *types.Info, expression ast.Expr) bool {
@@ -1300,29 +1378,43 @@ func deferredCloseReceiverObject(info *types.Info, call *ast.CallExpr) types.Obj
 }
 
 func (infiniteRecursionRule) Metadata() Metadata {
-	return semanticMetadata(
-		"infinite-recursion",
-		"detects functions whose only statement directly calls themselves",
-		"A function whose complete body directly returns or invokes the same function has no terminating path. Every invocation recurses until stack exhaustion without producing a result.",
-		PresetCorrectness,
-		NodeFuncDecl,
-		"func recurse(value int) int { return recurse(value) }",
-		"func recurse(value int) int { if value == 0 { return 0 }; return recurse(value - 1) }",
-	)
+	return Metadata{
+		ID: "infinite-recursion",
+		Summary: "detects functions that call themselves before any way out",
+		Documentation: "A function that calls itself on every path before it can return, branch, loop or stop has no terminating path. Every invocation recurses until stack exhaustion without producing a result. This rule reports such a self-call in a top-level statement of a function declaration, including one inside an expression such as return \"{\" + s.String() + \"}\". Staticcheck reports the same defect as SA5007.",
+		DefaultSeverity: SeverityWarn,
+		Presets: []Preset{PresetCorrectness},
+		MinimumGoVersion: "1.25",
+		Requirement: RequireControlFlow,
+		Categories: []Category{CategoryCorrectness},
+		KnownLimitations: []string{
+			"The self-call must be evaluated unconditionally by a top-level statement of a function declaration: in an expression, an assignment, a declaration, a return value, a deferred call, or the init, condition or tag of an if, switch or for statement. A self-call in a branch, loop or select body, after && or ||, in a go statement, in a function literal, or through an interface method is not reported.",
+			"An earlier return or goto, anywhere in the statement or in an earlier one, ends the search, as does any call proven never to return, such as panic, os.Exit or a helper the shared no-return analysis proves always exits, even inside a branch or loop. Unknown and dynamic calls are assumed to return. A loop that may never end does not end the search: a function stuck in it does not terminate either.",
+			"A deferred self-call is reported only when the function can reach a normal return, because a deferred call runs only then. A function whose every return is preceded by a conditional os.Exit, or that reaches a return only on some paths, is still reported when any normal return is reachable.",
+			"Generated files and packages with type errors are excluded.",
+		},
+		Examples: []Example{
+			{
+				Title: "Preserve the intended behavior",
+				Incorrect: "func recurse(value int) int { return recurse(value) }",
+				Correct: "func recurse(value int) int { if value == 0 { return 0 }; return recurse(value - 1) }",
+			},
+		},
+	}
 }
 
-func (infiniteRecursionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
-	function, ok := node.(*ast.FuncDecl)
-	if !ok || ctx == nil || ctx.Info() == nil {
+func (infiniteRecursionRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding, error) {
+	if ctx == nil || ctx.Body() == nil || ctx.Info() == nil {
 		return nil, fmt.Errorf(
-			"infinite-recursion requires a function and type information",
+			"infinite-recursion requires a complete control-flow context",
 		)
 	}
-	if function.Body == nil || len(function.Body.List) != 1 {
+	function, declared := ctx.Function().(*ast.FuncDecl)
+	if !declared {
 		return nil, nil
 	}
-	call := soleRecursiveCall(function.Body.List[0])
-	if call == nil || calledFunctionObject(ctx.Info(), call) != ctx.Info().Defs[function.Name] {
+	call, deferred := unconditionalRecursiveCall(ctx, function)
+	if call == nil || deferred && !normalReturnReachable(ctx.Graph()) {
 		return nil, nil
 	}
 	range_, err := ctx.Range(call)
@@ -1339,20 +1431,127 @@ func (infiniteRecursionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	}, nil
 }
 
-func soleRecursiveCall(statement ast.Stmt) *ast.CallExpr {
-	switch statement := statement.(type) {
-	case *ast.ReturnStmt:
-		if len(statement.Results) != 1 {
-			return nil
+// unconditionalRecursiveCall returns the first self-call that a top-level
+// statement of function evaluates unconditionally, when nothing before it
+// can leave the function or stop the program.
+func unconditionalRecursiveCall(
+	ctx *ControlFlowContext,
+	function *ast.FuncDecl,
+) (*ast.CallExpr, bool) {
+	search := recursionSearch{ctx: ctx, self: ctx.Info().Defs[function.Name]}
+	for _, statement := range ctx.Body().List {
+		search.visit(statement, false)
+		if search.found != nil || search.leaves {
+			deferStatement, _ := statement.(*ast.DeferStmt)
+			return search.found, deferStatement != nil &&
+				deferStatement.Call == search.found
 		}
-		call, _ := ast.Unparen(statement.Results[0]).(*ast.CallExpr)
-		return call
-	case *ast.ExprStmt:
-		call, _ := ast.Unparen(statement.X).(*ast.CallExpr)
-		return call
-	default:
-		return nil
 	}
+	return nil, false
+}
+
+// normalReturnReachable reports whether some live block of graph returns
+// normally. A deferred call runs only when the function returns, so a
+// deferred self-call recurses only when a normal return is reachable.
+func normalReturnReachable(graph *cfg.CFG) bool {
+	if graph == nil {
+		return false
+	}
+	for _, block := range graph.Blocks {
+		if block.Live && block.Return() != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// recursionSearch walks statements in evaluation order. conditional marks
+// code that may not run, such as a branch body: a self-call there does not
+// count, but a way out there still ends the search.
+type recursionSearch struct {
+	ctx *ControlFlowContext
+	self types.Object
+	found *ast.CallExpr
+	leaves bool
+}
+
+func (search *recursionSearch) visit(node ast.Node, conditional bool) {
+	if node == nil || search.found != nil || search.leaves {
+		return
+	}
+	switch node := node.(type) {
+	case *ast.FuncLit, *ast.GoStmt:
+		return
+	case *ast.ReturnStmt:
+		for _, result := range node.Results {
+			search.visit(result, conditional)
+		}
+		search.leaves = search.found == nil
+		return
+	case *ast.BranchStmt:
+		// break, continue and fallthrough stay inside the top-level
+		// statement that holds them; only goto can jump past the self-call.
+		search.leaves = node.Tok == token.GOTO
+		return
+	case *ast.ForStmt:
+		search.visit(node.Init, conditional)
+		search.visit(node.Cond, conditional)
+		search.visit(node.Body, true)
+		search.visit(node.Post, true)
+		return
+	case *ast.RangeStmt:
+		search.visit(node.X, conditional)
+		search.visit(node.Body, true)
+		return
+	case *ast.SelectStmt:
+		search.visit(node.Body, true)
+		return
+	case *ast.IfStmt:
+		search.visit(node.Init, conditional)
+		search.visit(node.Cond, conditional)
+		search.visit(node.Body, true)
+		search.visit(node.Else, true)
+		return
+	case *ast.SwitchStmt:
+		search.visit(node.Init, conditional)
+		search.visit(node.Tag, conditional)
+		search.visit(node.Body, true)
+		return
+	case *ast.TypeSwitchStmt:
+		search.visit(node.Init, conditional)
+		search.visit(node.Assign, conditional)
+		search.visit(node.Body, true)
+		return
+	case *ast.BinaryExpr:
+		search.visit(node.X, conditional)
+		search.visit(node.Y, conditional || node.Op == token.LAND || node.Op == token.LOR)
+		return
+	case *ast.CallExpr:
+		search.visit(node.Fun, conditional)
+		for _, argument := range node.Args {
+			search.visit(argument, conditional)
+		}
+		if search.found != nil || search.leaves {
+			return
+		}
+		switch {
+		case !conditional && calledFunctionObject(search.ctx.Info(), node) == search.self:
+			search.found = node
+		case terminatingCall(search.ctx.Info(), node) || !search.ctx.CallMayReturn(node):
+			search.leaves = true
+		}
+		return
+	}
+	ast.Inspect(
+		node,
+		func(child ast.Node) bool {
+			if child == node {
+				return true
+			}
+			search.visit(child, conditional)
+			return false
+		},
+	)
 }
 
 func calledFunctionObject(info *types.Info, call *ast.CallExpr) types.Object {

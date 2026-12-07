@@ -161,7 +161,7 @@ ineffective-url-query-mutation	default=warn	presets=correctness	tier=types	fixes
 ineffective-value-receiver-assignment	default=warn	presets=suspicious	tier=types	fixes=none
 inefficient-io-string-write	default=warn	presets=performance	tier=types	fixes=none
 inefficient-string-comparison	default=warn	presets=pedantic	tier=types	fixes=none
-infinite-recursion	default=warn	presets=correctness	tier=types	fixes=none
+infinite-recursion	default=warn	presets=correctness	tier=control-flow	fixes=none
 integer-division-before-conversion	default=warn	presets=suspicious	tier=types	fixes=none
 interrupt-without-sigterm	default=warn	presets=restriction	tier=types	fixes=none
 invalid-binary-write	default=warn	presets=correctness	tier=types	fixes=none

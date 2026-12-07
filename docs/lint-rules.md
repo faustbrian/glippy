@@ -9430,7 +9430,14 @@ None.
 
 - Constants whose package syntax depends on architecture-sized int, uint, or uintptr values are
   excluded because source selection may target an architecture different from the running Glippy
-  binary; constants without available defining syntax remain conservative.
+  binary; constants without available defining syntax remain conservative, except package math's
+  sized limits from MaxInt8 to MaxUint64, which have one value on every target, and math.MaxInt,
+  math.MinInt and math.MaxUint compared with an int or a uint, which are that type's limit on every
+  target.
+- int, uint and uintptr use their 64-bit extremes: on a 32-bit target a comparison with a 64-bit
+  bound does not compile, so wherever it compiles the result is the same.
+- For a type parameter the extremes span every term its constraint names, which can only widen the
+  real type set; a term that is not an integer leaves the comparison unreported.
 - Architecture-sensitive type provenance uses a fixed per-comparison work budget; comparisons whose
   proof exceeds it are conservatively left unreported.
 - The rule reports only comparisons with a compile-time integer constant and does not infer ranges
@@ -10388,16 +10395,19 @@ strings.EqualFold(left, right)
 
 ## infinite-recursion
 
-detects functions whose only statement directly calls themselves
+detects functions that call themselves before any way out
 
-A function whose complete body directly returns or invokes the same function has no terminating
-path. Every invocation recurses until stack exhaustion without producing a result.
+A function that calls itself on every path before it can return, branch, loop or stop has no
+terminating path. Every invocation recurses until stack exhaustion without producing a result. This
+rule reports such a self-call in a top-level statement of a function declaration, including one
+inside an expression such as return "{" + s.String() + "}". Staticcheck reports the same defect as
+SA5007.
 
 - Default severity: `warn`
 - Presets: `correctness`
 - Minimum Go: `1.25`
-- Analysis tier: types
-- Node interests: `func-decl`
+- Analysis tier: control flow
+- Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -10415,7 +10425,20 @@ None.
 
 ### Known limitations
 
-- The rule reports only the directly proven syntax and type pattern documented above.
+- The self-call must be evaluated unconditionally by a top-level statement of a function
+  declaration: in an expression, an assignment, a declaration, a return value, a deferred call, or
+  the init, condition or tag of an if, switch or for statement. A self-call in a branch, loop or
+  select body, after && or ||, in a go statement, in a function literal, or through an interface
+  method is not reported.
+- An earlier return or goto, anywhere in the statement or in an earlier one, ends the search, as
+  does any call proven never to return, such as panic, os.Exit or a helper the shared no-return
+  analysis proves always exits, even inside a branch or loop. Unknown and dynamic calls are assumed
+  to return. A loop that may never end does not end the search: a function stuck in it does not
+  terminate either.
+- A deferred self-call is reported only when the function can reach a normal return, because a
+  deferred call runs only then. A function whose every return is preceded by a conditional os.Exit,
+  or that reaches a return only on some paths, is still reported when any normal return is
+  reachable.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Preserve the intended behavior
@@ -14774,10 +14797,12 @@ func parse(input string) (value int, err error) { /* 40 lines */ return value, e
 
 ## nan-comparison
 
-detects equality comparisons involving NaN
+detects comparisons involving NaN
 
-IEEE floating-point NaN is unequal to every value, including itself. Comparing against math.NaN()
-with == or != therefore produces a constant result instead of testing whether a value is NaN.
+IEEE floating-point NaN is unequal to every value, including itself, and every ordered comparison
+with it is false. Comparing against math.NaN(), or a local variable initialized from it and never
+changed, therefore produces a constant result instead of testing whether a value is NaN. Staticcheck
+reports the same defect as SA4012.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -22365,9 +22390,11 @@ detects rune-slice conversions used only to range over a string
 
 Ranging directly over a string produces the same decoded rune values as ranging over []rune(string)
 without allocating a rune slice. The byte index differs from the rune-slice index, so the conversion
-is reported only when the index is absent or discarded. It covers Staticcheck's S1029 when the
-conversion is written in the range clause; Staticcheck also follows a conversion stored in a
-variable.
+is reported only when the index is absent or discarded. It covers Staticcheck's S1029 and SA6003:
+the conversion may be written in the range clause, from a value whose type parameter allows only
+strings, or stored by := or var in a local variable that nothing else reads or writes. A range with
+neither key nor value over the converted slice is reported too, since it iterates once per rune just
+like the string.
 
 - Default severity: `warn`
 - Presets: `performance`
@@ -22391,8 +22418,11 @@ None.
 
 ### Known limitations
 
-- The rule requires a direct conversion from a string-like value to a rune slice in a range
-  statement.
+- The rule requires a conversion from a string-like value to a rune slice in the range clause, or in
+  the := or var definition of a local variable whose only other use is that range clause; a
+  package-level variable is not followed.
+- For a type parameter, every term its constraint names must be a string type, or a rune slice type
+  for the conversion target.
 - Ranges using a nonblank index are excluded because direct string iteration reports byte offsets
   instead of rune indexes.
 - No automatic fix is offered until delimiter-comment ownership is proven for this transformation.
@@ -22973,7 +23003,8 @@ None.
 - Comparisons decided by the operand's own integer type, such as an unsigned value below zero, are
   left to impossible-comparison; constants whose defining syntax depends on the target architecture,
   such as math.MaxInt, are not reported, and constants without available defining syntax, such as
-  imported constants, are treated conservatively.
+  imported constants, are treated conservatively, except package math's sized limits from MaxInt8 to
+  MaxUint64, which have one value on every target.
 - No fix is offered because the intended bound is a program decision.
 
 ### Example: Compare a length with a reachable bound

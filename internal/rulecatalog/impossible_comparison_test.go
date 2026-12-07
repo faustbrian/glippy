@@ -698,3 +698,163 @@ func BenchmarkImpossibleComparisonArchitectureTypeDAG(b *testing.B) {
 		0,
 	)
 }
+
+func impossibleComparisonTexts(t *testing.T, input string) []string {
+	t.Helper()
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/impossiblecomparisonwide\n\ngo 1.25.0\n",
+	)
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"impossible-comparison": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := make([]string, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			texts = append(texts, input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+	}
+	return texts
+}
+
+func TestImpossibleComparisonReportsSizedMathLimits(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"math"
+	"strconv"
+)
+
+func limits(u8 uint8, u16 uint16, i8 int8, i16 int16, i int, u uint, p uintptr) []bool {
+	return []bool{
+		u8 > math.MaxUint8,
+		u8 <= math.MaxUint8,
+		u16 > math.MaxUint16,
+		i8 > math.MaxInt8,
+		i16 > math.MaxInt16,
+		i8 < math.MinInt8,
+		i8 >= math.MinInt8,
+		u16 > math.MaxUint8,
+		u8 >= math.MaxUint8,
+		i8 <= math.MinInt8,
+		i > math.MaxInt32,
+		i > math.MaxInt,
+		u > math.MaxUint,
+		i <= math.MaxInt,
+		i < math.MinInt,
+		i > math.MaxInt64,
+		u > math.MaxUint64,
+		p > math.MaxUint,
+		i >= math.MaxInt,
+		i > strconv.IntSize,
+	}
+}
+`
+	want := []string{
+		"u8 > math.MaxUint8",
+		"u8 <= math.MaxUint8",
+		"u16 > math.MaxUint16",
+		"i8 > math.MaxInt8",
+		"i16 > math.MaxInt16",
+		"i8 < math.MinInt8",
+		"i8 >= math.MinInt8",
+		"i > math.MaxInt",
+		"u > math.MaxUint",
+		"i <= math.MaxInt",
+		"i < math.MinInt",
+		"i > math.MaxInt64",
+		"u > math.MaxUint64",
+	}
+	if got := impossibleComparisonTexts(t, input); !reflect.DeepEqual(got, want) {
+		t.Fatalf("sized math limits = %q, want %q", got, want)
+	}
+}
+
+func TestImpossibleComparisonReportsTypeParameterExtremes(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "math"
+
+type (
+	U1 uint8
+	U2 uint8
+)
+
+func sizes[T uint8 | uint16](x T) []bool {
+	return []bool{x >= 0, x < 0, x > math.MaxUint8}
+}
+
+func mixed[T uint8 | int8](x T) []bool {
+	return []bool{x >= 0, x < 0}
+}
+
+func single[T ~uint8](x T) []bool {
+	return []bool{x >= 0, x < 0, x > math.MaxUint8}
+}
+
+func named[T U1 | U2](x T) bool {
+	return x > math.MaxUint8
+}
+
+func wide[T uint8 | uint](x T) []bool {
+	return []bool{x < 0, x > math.MaxUint8}
+}
+
+func nested[T interface{ ~uint16 }](x T) bool {
+	return x > math.MaxUint16
+}
+
+func floating[T uint8 | float64](x T) bool {
+	return x < 0
+}
+
+type S[T uint8 | uint16] struct {
+	f T
+}
+
+func (s S[T]) field() []bool {
+	return []bool{s.f < 0, s.f > math.MaxUint8}
+}
+`
+	want := []string{
+		"x >= 0",
+		"x < 0",
+		"x >= 0",
+		"x < 0",
+		"x > math.MaxUint8",
+		"x > math.MaxUint8",
+		"x < 0",
+		"x > math.MaxUint16",
+		"s.f < 0",
+	}
+	if got := impossibleComparisonTexts(t, input); !reflect.DeepEqual(got, want) {
+		t.Fatalf("type parameter extremes = %q, want %q", got, want)
+	}
+}
