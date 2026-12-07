@@ -23,10 +23,11 @@ another package, through its package name (`io.EOF`) or a dot import
 (`EOF`), when the variable's name or its import path and name joined
 with a dot matches the `pattern` option. The default pattern is the
 reassign linter's, `^(Err.*|EOF)$`, so it covers sentinel errors and
-`io.EOF`. With the default pattern only variables whose type implements
+`io.EOF`. While the pattern is the default pattern text, only variables
+whose type implements
 error are reported, so a logger setting such as zerolog's
 `ErrorFieldName` string or `ErrorStackMarshaler` function, which is
-documented as meant to be set, is left alone. A configured pattern
+documented as meant to be set, is left alone. Any other pattern
 applies to variables of any type. A pattern that does not compile fails the run with the
 pattern in the error, as reassign does. Test files are not checked:
 the hit run below found tests that replace a sentinel on purpose to

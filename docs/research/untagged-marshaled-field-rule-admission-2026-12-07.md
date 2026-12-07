@@ -34,8 +34,13 @@ slices and map values into structs. An anonymous struct is always
 inspected; a named struct only when it is declared in the module being
 checked, because tags on other modules' types cannot be changed there.
 Every exported field must have the codec's tag. An embedded field needs
-no tag, but the struct it embeds is inspected, also an unexported struct
-embedded by value, whose exported fields encoding/json promotes; a field
+no tag, but the struct it embeds is inspected. For json, xml, toml and
+db that includes an unexported struct embedded by value, whose exported
+fields those codecs promote; mapstructure needs `,squash` and yaml.v3
+`,inline` to do that, so there it is left alone. An unexported struct
+embedded through a pointer is skipped, although encoding/json encodes
+its fields, because decoding into it fails and the rule does not tell
+encoding from decoding apart; a field
 tagged `"-"` is skipped together with its type. Type aliases are
 resolved first. A type whose value or pointer method set
 has the codec's own method, MarshalJSON or UnmarshalJSON for json, the
@@ -56,7 +61,8 @@ cases cover a tagged struct with `-`, unexported and embedded fields, a
 struct from another module, a slice of one, a struct from another
 package of the same module, an embedded untagged struct, a method
 expression, an alias of a struct and of an anonymous struct, an
-unexported struct embedded by value, by pointer and with `"-"`, an
+unexported struct embedded by value, by pointer and with `"-"`, the
+same struct decoded by mapstructure with and without `,squash`, an
 interface argument and an explicit `any` conversion, a
 type that only decodes itself, a map key, and a function value.
 
@@ -68,9 +74,9 @@ type that only decodes itself, a map key, and a function value.
 - A method expression such as `(*json.Encoder).Encode(encoder, value)`
   is read past its receiver argument; musttag reads the receiver and
   misses the value.
-- The exported fields of an unexported struct embedded by value are
-  inspected, because encoding/json encodes them; musttag skips every
-  unexported field.
+- For json, xml, toml and db, the exported fields of an unexported
+  struct embedded by value are inspected, because those codecs encode
+  them; musttag skips every unexported field.
 - Self-encoding types are recognised by method name, as glippy's other
   codec rules do, rather than by interface satisfaction; go vet checks
   the signatures.

@@ -27,7 +27,7 @@ func (foreignPackageVariableAssignmentRule) Metadata() Metadata {
 	return Metadata{
 		ID: "foreign-package-variable-assignment",
 		Summary: "detects assignments to another package's sentinel variables, such as io.EOF = nil",
-		Documentation: "A package-level variable such as io.EOF or a sentinel error is shared by every package in the program. Assigning to it from another package changes what every caller compares against: errors.Is(err, io.EOF) stops matching the error io.Reader implementations return, and a sentinel set to nil makes failures look like success. This rule reports an assignment whose target is another package's variable, reached through its package name or a dot import, when the variable's name or its package-qualified name matches pattern. The default pattern, ^(Err.*|EOF)$, is the reassign linter's default; with it, only variables whose type implements error are reported, so logger settings such as an ErrorFieldName string are left alone. A configured pattern applies to variables of any type.",
+		Documentation: "A package-level variable such as io.EOF or a sentinel error is shared by every package in the program. Assigning to it from another package changes what every caller compares against: errors.Is(err, io.EOF) stops matching the error io.Reader implementations return, and a sentinel set to nil makes failures look like success. This rule reports an assignment whose target is another package's variable, reached through its package name or a dot import, when the variable's name or its package-qualified name matches pattern. The default pattern, ^(Err.*|EOF)$, is the reassign linter's default; while pattern is the default pattern text, only variables whose type implements error are reported, so logger settings such as an ErrorFieldName string are left alone. Any other pattern applies to variables of any type.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -119,8 +119,9 @@ func (foreignPackageVariableAssignmentRule) RunTypes(
 var foreignErrorInterface = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
 
 // foreignVariablePattern compiles the configured pattern once per context
-// and reports whether it is the default, which only applies to variables
-// whose type implements error.
+// and reports whether it is the default pattern text, which only applies to
+// variables whose type implements error. The engine fills in the declared
+// default, so an unset option and the default text cannot be told apart.
 func foreignVariablePattern(ctx *TypesContext) (*regexp.Regexp, bool, error) {
 	type compiled struct {
 		pattern *regexp.Regexp

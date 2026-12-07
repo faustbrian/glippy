@@ -7928,9 +7928,9 @@ errors.Is(err, io.EOF) stops matching the error io.Reader implementations return
 to nil makes failures look like success. This rule reports an assignment whose target is another
 package's variable, reached through its package name or a dot import, when the variable's name or
 its package-qualified name matches pattern. The default pattern, ^(Err.*|EOF)$, is the reassign
-linter's default; with it, only variables whose type implements error are reported, so logger
-settings such as an ErrorFieldName string are left alone. A configured pattern applies to variables
-of any type.
+linter's default; while pattern is the default pattern text, only variables whose type implements
+error are reported, so logger settings such as an ErrorFieldName string are left alone. Any other
+pattern applies to variables of any type.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -26909,11 +26909,13 @@ None.
   UnmarshalText, is skipped by method name, as musttag skips implementers of those interfaces; go
   vet checks the signatures.
 - An embedded field needs no tag, but the struct it embeds is inspected, also when an unexported
-  struct is embedded by value; a field tagged with "-" is skipped together with its type.
+  struct is embedded by value for a json, xml, toml or db codec; a field tagged with "-" is skipped
+  together with its type.
 - Unlike musttag, a package-level variable declared in another file is checked, a method expression
-  such as (*json.Encoder).Encode(encoder, value) is read past its receiver argument, and the
-  exported fields of an unexported struct embedded by value, which encoding/json promotes, are
-  inspected.
+  such as (*json.Encoder).Encode(encoder, value) is read past its receiver argument, and for json,
+  xml, toml and db the exported fields of an unexported struct embedded by value, which those codecs
+  promote, are inspected. An unexported struct embedded through a pointer is skipped, although
+  encoding/json encodes its fields.
 
 ### Example: Name every encoded field
 

@@ -33,8 +33,8 @@ func (untaggedMarshaledFieldRule) Metadata() Metadata {
 			"Only direct calls to the encoding/json, encoding/xml, gopkg.in/yaml.v3, github.com/BurntSushi/toml, github.com/mitchellh/mapstructure and github.com/jmoiron/sqlx functions and methods that musttag lists are checked, on the static type of the argument; a call through a function value or a wrapper is not.",
 			"Named struct types declared outside the module being checked are not inspected, because their tags cannot be changed there; an anonymous struct is always inspected.",
 			"A type whose value or pointer method set has the codec's marshaling method, or MarshalText or UnmarshalText, is skipped by method name, as musttag skips implementers of those interfaces; go vet checks the signatures.",
-			"An embedded field needs no tag, but the struct it embeds is inspected, also when an unexported struct is embedded by value; a field tagged with \"-\" is skipped together with its type.",
-			"Unlike musttag, a package-level variable declared in another file is checked, a method expression such as (*json.Encoder).Encode(encoder, value) is read past its receiver argument, and the exported fields of an unexported struct embedded by value, which encoding/json promotes, are inspected.",
+			"An embedded field needs no tag, but the struct it embeds is inspected, also when an unexported struct is embedded by value for a json, xml, toml or db codec; a field tagged with \"-\" is skipped together with its type.",
+			"Unlike musttag, a package-level variable declared in another file is checked, a method expression such as (*json.Encoder).Encode(encoder, value) is read past its receiver argument, and for json, xml, toml and db the exported fields of an unexported struct embedded by value, which those codecs promote, are inspected. An unexported struct embedded through a pointer is skipped, although encoding/json encodes its fields.",
 		},
 		Examples: []Example{
 			{
@@ -187,6 +187,12 @@ var taggedCodecMethods = map[string][2][]string{
 	"db": {nil, {"Scan"}},
 }
 
+// taggedCodecPromotes lists the tags whose codecs encode the exported
+// fields of an unexported embedded struct as if they were the outer
+// struct's own; mapstructure needs a squash option and yaml.v3 an inline
+// one, so their embedded unexported structs are left alone.
+var taggedCodecPromotes = map[string]bool{"json": true, "xml": true, "toml": true, "db": true}
+
 // taggedCodecCall identifies a call to one of the codec functions and the
 // argument whose struct it reads or fills.
 func taggedCodecCall(info *types.Info, call *ast.CallExpr) (taggedCodec, bool) {
@@ -294,12 +300,16 @@ func (c untaggedFieldChecker) fields(
 	for index := range structure.NumFields() {
 		field := structure.Field(index)
 		value, tagged := reflect.StructTag(structure.Tag(index)).Lookup(c.tag)
-		// encoding/json promotes the exported fields of an embedded struct
-		// even when the embedded type is unexported, unless it is embedded
-		// through a pointer.
+		// json, xml, toml and sqlx promote the exported fields of an embedded
+		// struct even when the embedded type is unexported. Embedding through
+		// a pointer is skipped: encoding/json encodes those fields but cannot
+		// decode into them, and the rule does not tell the two apart.
 		if !field.Exported() {
 			if _, pointer := types.Unalias(field.Type()).(*types.Pointer);
-				!field.Embedded() || pointer || value == "-" {
+				!field.Embedded() ||
+					pointer ||
+					value == "-" ||
+					!taggedCodecPromotes[c.tag] {
 				continue
 			}
 			if name, declaring, found := c.untagged(field.Type()); found {
