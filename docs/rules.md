@@ -389,7 +389,7 @@ rule by its ID in `[lint.rules]`.
 | [`direct-panic`](lint-rules.md#direct-panic) | none | none | forbids direct calls to the predeclared panic function |
 | [`dropped-context-cancellation`](lint-rules.md#dropped-context-cancellation) | none | none | detects new errors returned where the context is known to be done, dropping ctx.Err() |
 | [`embed-drops-dotfiles`](lint-rules.md#embed-drops-dotfiles) | none | none | detects //go:embed directory patterns that leave out files whose names begin with . or _ |
-| [`errgroup-without-limit`](lint-rules.md#errgroup-without-limit) | none | none | detects errgroup groups that start a goroutine per loop iteration without SetLimit |
+| [`errgroup-without-limit`](lint-rules.md#errgroup-without-limit) | none | none | detects errgroup groups without SetLimit and WaitGroups that start a goroutine per loop iteration |
 | [`error-type-assertion`](lint-rules.md#error-type-assertion) | none | none | detects type assertions and type switches on an error instead of errors.As |
 | [`exec-env-replaced`](lint-rules.md#exec-env-replaced) | none | none | detects Cmd.Env set to a slice not built from the current environment |
 | [`exec-start-not-waited`](lint-rules.md#exec-start-not-waited) | none | none | detects os/exec commands started but not waited for |

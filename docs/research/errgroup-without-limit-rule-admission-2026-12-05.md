@@ -44,8 +44,9 @@ never calls `SetLimit` on the group.
 - A group declared inside the loop is a group per item: its goroutines are
   bounded by what one iteration starts, so it is reported only when a deeper
   loop launches into it.
-- `sync.WaitGroup.Go`, added in Go 1.25, also starts a goroutine per call and
-  is not covered; a candidate comment on DEVELOP-6601 records it.
+- `sync.WaitGroup.Go`, added in Go 1.25, also starts a goroutine per call.
+  It was left out at first and is covered since 2026-12-06; see the
+  WaitGroup section below.
 - `Go` calls inside nested function literals are not attributed to an outer
   loop.
 - Test files are excluded.
@@ -110,3 +111,50 @@ type errors, supports Go 1.25 and later, and honors ordinary suppressions.
 
 This is a new rule in the `restriction` preset. No profile enables it, so it
 is a minor change.
+
+## WaitGroup.Go, 2026-12-06
+
+DEVELOP-6710 extends the rule to `sync.WaitGroup.Go`, added in Go 1.25,
+which starts a goroutine per call like `errgroup.Group.Go` but has no limit
+at all.
+
+Ownership: this rule owns it rather than `lifecycle/unbounded-goroutine-fanout`.
+Both report loops that start goroutines, but `wg.Go(func)` has the call
+shape, the per-function declaration tracking and the loop classification
+this rule already has for `group.Go(func)`, while the fan-out policy
+analyzer is configured per package and reads the `go` statement. Keeping
+`Go` methods together means one rule decides when a method-started
+goroutine is bounded.
+
+Contract: a `Go` call on a `sync.WaitGroup` declared in the function
+without a value, as a literal or its address, or as `new(sync.WaitGroup)`,
+inside a runtime-sized loop that encloses the declaration, is reported
+unless the innermost loop body, outside function literals, sends on a
+channel or calls a method named `Acquire`, the shapes of a counting
+semaphore. A range over an integer capped by a constant, `min(limit, n)`
+with a constant argument directly or through a local defined once from it
+and never changed, is bounded for both `Go` methods: it is the shape of a
+fixed worker pool.
+
+Fixture positives: `Go` over a slice on a `var` WaitGroup, over a channel
+on a literal's address, in a counting loop on `new(sync.WaitGroup)`, over
+a count capped by a parameter, over a capped count changed by `++` or
+through a pointer, and over a call of a local function named `min`.
+Near misses: a range over an array literal, a channel permit taken in the
+loop, a semaphore `Acquire` in the loop, a WaitGroup received as a
+parameter, one declared per item, `Go` in a function literal, the classic
+`Add` and `go` pattern, and worker pools over a constant-capped count and
+over `min(len(ids), 4)` directly.
+
+A read-only run on 2026-12-06 over every module in the private application
+monorepo and golib, 268 modules including Glippy, first reported five
+`WaitGroup.Go` sites in one application, all fixed worker pools: a loop
+`for range workers` where `workers := min(limit, len(items))` and each
+worker takes items from a shared counter. Four cap the count with a
+constant, which the contract above now accepts. The fifth caps it with a
+concurrency value the caller passes in; it is correct, and it stays
+reported, because the rule cannot see the caller's value. No `errgroup`
+site was reported.
+
+The extension stays in the opt-in `restriction` preset with the rule: a
+loop over a small runtime-sized collection is often fine.
