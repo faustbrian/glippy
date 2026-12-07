@@ -50,6 +50,7 @@ the documented compatibility policy.
 - [comment-missing-space](#comment-missing-space)
 - [commented-out-code](#commented-out-code)
 - [compare-for-equal](#compare-for-equal)
+- [conflicting-framing-headers](#conflicting-framing-headers)
 - [constant-negative-zero](#constant-negative-zero)
 - [constant-or-unread-parameter](#constant-or-unread-parameter)
 - [context-background](#context-background)
@@ -65,6 +66,7 @@ the documented compatibility policy.
 - [copied-buffer](#copied-buffer)
 - [copied-lock](#copied-lock)
 - [copy-into-empty-slice](#copy-into-empty-slice)
+- [cross-origin-bypass-pattern](#cross-origin-bypass-pattern)
 - [csv-formula-injection](#csv-formula-injection)
 - [dangerous-remove-all](#dangerous-remove-all)
 - [database-call-without-context](#database-call-without-context)
@@ -189,6 +191,7 @@ the documented compatibility policy.
 - [inefficient-io-string-write](#inefficient-io-string-write)
 - [inefficient-string-comparison](#inefficient-string-comparison)
 - [infinite-recursion](#infinite-recursion)
+- [insecure-cookie](#insecure-cookie)
 - [integer-division-before-conversion](#integer-division-before-conversion)
 - [interrupt-without-sigterm](#interrupt-without-sigterm)
 - [invalid-binary-write](#invalid-binary-write)
@@ -321,6 +324,7 @@ the documented compatibility policy.
 - [query-in-loop](#query-in-loop)
 - [read-before-finalize](#read-before-finalize)
 - [read-error-before-data](#read-error-before-data)
+- [redirect-header-propagation](#redirect-header-propagation)
 - [redundant-assertion-nil-check](#redundant-assertion-nil-check)
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-canonical-header-key](#redundant-canonical-header-key)
@@ -3040,6 +3044,59 @@ if !bytes.Equal(got, want) {
 }
 ```
 
+## conflicting-framing-headers
+
+detects handlers that set both Transfer-Encoding and Content-Length on one response
+
+A message with both Transfer-Encoding and Content-Length has two lengths, and a proxy and a server
+that pick different ones split the stream differently, which is how request smuggling works (RFC
+9112 section 6.3). net/http removes Content-Length from such a response and logs "WriteHeader called
+with both Transfer-Encoding and a Content-Length", so the header the handler meant to send is
+dropped. This restriction rule reports the second of the two Header().Set or Header().Add calls with
+those constant keys on the same ResponseWriter in one function, as gosec does with G113.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only Set and Add calls with constant keys on writer.Header() for the same ResponseWriter variable
+  in one function body are compared; headers set through a stored http.Header or a helper are not.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Send one framing header
+
+**Incorrect**
+
+```go
+w.Header().Set("Transfer-Encoding", "chunked")
+w.Header().Set("Content-Length", size)
+```
+
+**Correct**
+
+```go
+w.Header().Set("Content-Length", size)
+```
+
 ## constant-negative-zero
 
 detects constants such as -0.0 that try to express negative zero
@@ -3910,6 +3967,60 @@ copy(dst, src)
 ```go
 dst := make([]byte, len(src))
 copy(dst, src)
+```
+
+## cross-origin-bypass-pattern
+
+detects cross-origin protection bypass patterns that cover every path or come from a request
+
+http.CrossOriginProtection rejects cross-origin state-changing requests, and
+AddInsecureBypassPattern exempts the paths a ServeMux pattern matches. A pattern such as "/" matches
+every path and turns the protection off, and a pattern taken from a request lets the client choose
+what to exempt. This rule reports AddInsecureBypassPattern called with a constant pattern whose
+path, after an optional method and host, is "/" or a lone remainder wildcard such as "/{path...}",
+or, in a function with an *http.Request parameter, with an argument that uses that parameter, as
+gosec does with G121. gosec treats "/*", "/**", and "/.*" as matching every path, but ServeMux has
+no globs, so they exempt only the literal path; this rule reports them as that mistake instead.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A request-derived argument is recognized only when the argument expression itself uses the
+  function's *http.Request parameter; a value first stored in a variable is not followed.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Exempt only the paths that need it
+
+**Incorrect**
+
+```go
+protection.AddInsecureBypassPattern("/")
+```
+
+**Correct**
+
+```go
+protection.AddInsecureBypassPattern("POST /webhooks/payments")
 ```
 
 ## csv-formula-injection
@@ -11568,6 +11679,65 @@ func recurse(value int) int { return recurse(value) }
 
 ```go
 func recurse(value int) int { if value == 0 { return 0 }; return recurse(value - 1) }
+```
+
+## insecure-cookie
+
+detects http.Cookie values without Secure, HttpOnly, and a Lax or Strict SameSite
+
+A cookie without Secure is sent over plain HTTP, where anyone on the path reads it; without
+HttpOnly, any script injected into the page reads it; and without SameSite Lax or Strict, other
+sites' requests carry it, which enables cross-site request forgery. Session and authentication
+cookies need all three. This restriction rule reports an http.Cookie composite literal unless, by
+the end of the block that declares it, Secure and HttpOnly are the constant true and SameSite is
+http.SameSiteLaxMode or http.SameSiteStrictMode, set in the literal or by assignments to the
+variable that holds it, as gosec does with G124.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant values count; Secure set from a condition, such as whether the request used TLS, is
+  reported, as gosec does.
+- An empty http.Cookie{} literal that no later assignment fills is the zero value, used as a
+  sentinel or comparison operand, and is not reported; gosec reports it.
+- Fields set through a pointer passed to a helper, or outside the block that declares the variable,
+  are not seen.
+- Cookies that must reach scripts or cross-site requests, such as a CSRF token read by JavaScript,
+  are reported; suppress them with the reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Set every protection
+
+**Incorrect**
+
+```go
+http.SetCookie(w, &http.Cookie{Name: "session", Value: token})
+```
+
+**Correct**
+
+```go
+http.SetCookie(w, &http.Cookie{Name: "session", Value: token, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 ```
 
 ## integer-division-before-conversion
@@ -19997,6 +20167,71 @@ n, err := r.Read(buf)
 out.Write(buf[:n])
 if err != nil {
 	return err
+}
+```
+
+## redirect-header-propagation
+
+detects redirect policies that copy credentials onto the redirected request
+
+When a redirect leads to another domain, http.Client drops Authorization, Cookie, and the other
+credential headers from the new request, because the new host must not receive them. A CheckRedirect
+function that copies the original request's Header onto the new one, or sets one of those headers
+again, sends the credentials to whatever host the redirect names, which an attacker who controls a
+redirect chooses. This rule reports, in a function that takes an *http.Request and a []*http.Request
+as CheckRedirect does, an assignment to the request's Header field, other than nil, an empty
+http.Header, or make(http.Header), which strip the headers, and a Header Set or Add of
+Authorization, Proxy-Authorization, Cookie, Cookie2, WWW-Authenticate, or Proxy-Authenticate with a
+constant key, as gosec does with G119.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the first *http.Request parameter of a function that also takes a []*http.Request is checked,
+  and only direct assignments and Set or Add calls on its Header with a constant key.
+- A policy that checks the new host before copying the headers is still reported; suppress with that
+  reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Leave the credential headers to net/http
+
+**Incorrect**
+
+```go
+client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+	req.Header = via[0].Header.Clone()
+	return nil
+}
+```
+
+**Correct**
+
+```go
+client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("too many redirects")
+	}
+	return nil
 }
 ```
 

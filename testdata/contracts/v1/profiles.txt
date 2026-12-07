@@ -256,6 +256,7 @@ rule contradictory-condition: warn (profile strict)
 rule copied-buffer: warn (profile strict)
 rule copied-lock: warn (profile strict)
 rule copy-into-empty-slice: warn (profile strict)
+rule cross-origin-bypass-pattern: warn (profile strict)
 rule dangerous-remove-all: warn (profile strict)
 rule database-call-without-context: warn (profile strict)
 rule database-pool-per-request: warn (profile strict)
@@ -426,6 +427,7 @@ rule printf-arguments: warn (profile strict)
 rule promoted-json-marshaler: warn (profile strict)
 rule read-before-finalize: warn (profile strict)
 rule read-error-before-data: warn (profile strict)
+rule redirect-header-propagation: warn (profile strict)
 rule redundant-assertion-nil-check: warn (profile strict)
 rule redundant-bool-comparison: warn (profile strict)
 rule redundant-canonical-header-key: warn (profile strict)
@@ -543,8 +545,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/298
-type errors: enabled rules eligible=5/298
+generated files: readable; writes refused; enabled rules eligible=6/300
+type errors: enabled rules eligible=5/300
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -597,6 +599,7 @@ rule contradictory-condition: warn (profile pedantic)
 rule copied-buffer: warn (profile pedantic)
 rule copied-lock: warn (profile pedantic)
 rule copy-into-empty-slice: warn (profile pedantic)
+rule cross-origin-bypass-pattern: warn (profile pedantic)
 rule dangerous-remove-all: warn (profile pedantic)
 rule database-call-without-context: warn (profile pedantic)
 rule database-pool-per-request: warn (profile pedantic)
@@ -780,6 +783,7 @@ rule printf-arguments: warn (profile pedantic)
 rule promoted-json-marshaler: warn (profile pedantic)
 rule read-before-finalize: warn (profile pedantic)
 rule read-error-before-data: warn (profile pedantic)
+rule redirect-header-propagation: warn (profile pedantic)
 rule redundant-assertion-nil-check: warn (profile pedantic)
 rule redundant-bool-comparison: warn (profile pedantic)
 rule redundant-canonical-header-key: warn (profile pedantic)
@@ -911,8 +915,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/327
-type errors: enabled rules eligible=5/327
+generated files: readable; writes refused; enabled rules eligible=6/329
+type errors: enabled rules eligible=5/329
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
