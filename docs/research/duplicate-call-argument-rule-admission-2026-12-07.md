@@ -31,10 +31,10 @@ receiver.
 
 Functions are matched by package path and name through type information, so
 import aliases are followed and same-named local functions are not reported.
-Arguments are compared by their printed form and must contain no call other
-than a conversion or a pure builtin, no channel receive, and no composite or
-function literal, whose printed form is shortened. Calls that spread a slice
-are skipped.
+Arguments are compared by their full gofmt rendering, so composite literals
+are compared element by element, and must contain no call other than a
+conversion or a pure builtin, and no channel receive. Calls that spread a
+slice are skipped.
 
 ## Divergence
 
@@ -50,9 +50,10 @@ are skipped.
 ## Fixture
 
 `internal/rulecatalog/gocritic_defects_test.go` follows gocritic's `dupArg`
-testdata: positives for each function family and a receiver method, near
-misses for different arguments, a call in the argument, composite literal
-arguments, a method that is not a comparison, a spread, a function value and
+testdata: positives for each function family, equal composite literals and a
+receiver method, near
+misses for different arguments, a call in the argument, different composite
+literal arguments, a method that is not a comparison, a spread, a function value and
 an in-place `draw.Draw`, and a test file where the receiver form is skipped
 and the function forms are reported.
 
@@ -62,7 +63,8 @@ One capped, sequential run over the applications of the private application
 monorepo and 253 golib module directories found 30 reports, all in test
 files. 27 are deliberate reflexivity checks in the receiver form, no longer
 reported. One compared two different composite literals whose shortened
-printed forms matched, a false positive now fixed. Two remain: a
+printed forms matched, a false positive fixed by comparing the full
+rendering. Two remain: a
 `strings.Contains` of two equal constants used on purpose as an unreachable
 guard, and a `strings.Replace` whose old and new strings are equal in a test
 table of an application that is being reworked, so it is classified only.

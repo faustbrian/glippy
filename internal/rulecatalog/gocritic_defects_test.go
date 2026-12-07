@@ -19,13 +19,16 @@ func TestIndexAtLengthReportsLengthIndex(t *testing.T) {
 
 type holder struct{ items []int }
 
+type cell struct{ x, y int }
+
 func makeSlice() []int { return nil }
 
-func bad(xs []int, ys []string, s string, h holder) {
+func bad(xs []int, ys []string, s string, h holder, grid map[cell][]int) {
 	_ = xs[len(xs)]
 	_ = ys[len((ys))]
 	_ = s[len(s)]
 	_ = h.items[len(h.items)]
+	_ = grid[cell{1, 2}][len(grid[cell{1, 2}])]
 	xs[len(xs)] = 1
 }
 
@@ -53,6 +56,7 @@ func generic[S ~[]int](values S) int { return values[len(values)] }
 			"ys[len((ys))]",
 			"s[len(s)]",
 			"h.items[len(h.items)]",
+			"grid[cell{1, 2}][len(grid[cell{1, 2}])]",
 			"xs[len(xs)]",
 		},
 	)
@@ -99,6 +103,7 @@ func bad(a, b []byte, s, t string, x, y int, m map[string]int, v value, ty types
 	_ = types.Identical(ty, ty)
 	_ = v.Equal(v)
 	_ = at.Compare(at)
+	_ = slices.Equal([]int{1}, []int{1})
 }
 
 func good(a, b []byte, s, t string, x, y int, v, w value) {
@@ -116,7 +121,6 @@ func good(a, b []byte, s, t string, x, y int, v, w value) {
 
 func literals() {
 	_ = maps.Equal(map[string]int{"a": 1}, map[string]int{"b": 2})
-	_ = slices.Equal([]int{1}, []int{1})
 }
 
 func scroll(img draw.Image, r image.Rectangle) {
@@ -145,6 +149,7 @@ func scroll(img draw.Image, r image.Rectangle) {
 			"types.Identical(ty, ty)",
 			"v.Equal(v)",
 			"at.Compare(at)",
+			"slices.Equal([]int{1}, []int{1})",
 		},
 	)
 	if !strings.Contains(result.Files[0].Diagnostics[0].Message, "copy") ||

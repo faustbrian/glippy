@@ -94,31 +94,19 @@ func sliceOrString(value types.Type) bool {
 	return false
 }
 
-// sameExpressionText reports whether two expressions print the same.
-// types.ExprString shortens composite and function literals to T{…} and
-// func(){…}, so expressions that contain one are never treated as equal.
+// sameExpressionText reports whether two expressions print the same in
+// full, as gofmt prints them.
 func sameExpressionText(left, right ast.Expr) bool {
-	if containsShortenedLiteral(left) || containsShortenedLiteral(right) {
-		return false
-	}
-	return types.ExprString(ast.Unparen(left)) == types.ExprString(ast.Unparen(right))
+	return expressionFingerprint(left) == expressionFingerprint(right)
 }
 
-// containsShortenedLiteral reports whether expression contains a composite
-// or function literal.
-func containsShortenedLiteral(expression ast.Expr) bool {
-	found := false
-	ast.Inspect(
-		expression,
-		func(node ast.Node) bool {
-			switch node.(type) {
-			case *ast.CompositeLit, *ast.FuncLit:
-				found = true
-			}
-			return !found
-		},
-	)
-	return found
+// expressionFingerprint returns the full gofmt rendering of expression.
+// Unlike types.ExprString it does not shorten composite or function
+// literals. Rendering a valid expression into a memory buffer cannot fail,
+// so the error is not checked.
+func expressionFingerprint(expression ast.Expr) string {
+	text, _ := conditionFingerprint(ast.Unparen(expression))
+	return text
 }
 
 type duplicateCallArgumentRule struct{}
@@ -357,10 +345,7 @@ func (suspiciousMapLiteralKeyRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 			isLiteral || !operandIsRepeatable(info, key) {
 			continue
 		}
-		if containsShortenedLiteral(key) {
-			continue
-		}
-		text := types.ExprString(key)
+		text := expressionFingerprint(key)
 		if !seen[text] {
 			seen[text] = true
 			continue

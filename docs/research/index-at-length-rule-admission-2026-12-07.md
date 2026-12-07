@@ -39,7 +39,8 @@ covered by `negative-search-bound` (suspicious) and `unchecked-index-bound`
 
 `internal/rulecatalog/gocritic_defects_test.go` follows gocritic's
 `offBy1` testdata. Positives: a slice parameter, a parenthesized `len`
-argument, a string, a field path, and an assignment target. Near misses:
+argument, a string, a field path, a map element
+keyed by a composite literal, and an assignment target. Near misses:
 `len(x)-1`, a call in the indexed expression, a map, an array, a different
 slice in `len`, `cap`, and a type parameter.
 
