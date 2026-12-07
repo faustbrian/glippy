@@ -477,6 +477,7 @@ the documented compatibility policy.
 - [unused-identifier](#unused-identifier)
 - [unused-interface-or-generic](#unused-interface-or-generic)
 - [unused-result](#unused-result)
+- [unused-struct-write](#unused-struct-write)
 - [unwrapped-error-cause](#unwrapped-error-cause)
 - [unwrapped-error-format](#unwrapped-error-format)
 - [unwrapped-external-error](#unwrapped-external-error)
@@ -29923,6 +29924,70 @@ fmt.Sprintf("%s", value)
 
 ```go
 text := fmt.Sprintf("%s", value)
+```
+
+## unused-struct-write
+
+detects writes to a field or element of a local struct or array copy that nothing reads
+
+Assigning a field of a struct value, or an element of an array value, changes only that copy. When
+nothing reads the copy afterwards, the write has no effect, which usually means the code meant to
+update a pointer, a slice element or a map entry instead. Glippy adapts the upstream
+golang.org/x/tools unusedwrite analyzer, which golangci-lint's govet runs with enable-all, and
+leaves writes through a value receiver or a range value variable to
+ineffective-value-receiver-assignment and suspicious-range.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): also check _test.go files, where a write
+  to a returned copy is often deliberate
+
+### Known limitations
+
+- A write through a value receiver or a range value variable is not reported here, because
+  ineffective-value-receiver-assignment and suspicious-range own those cases; their narrower scopes
+  decide what is reported.
+- The analysis follows simple control flow only, as upstream: a variable assigned on more than one
+  path is not tracked.
+- A package that imports unsafe is skipped, as upstream, because pointer conversions can read a copy
+  the analysis does not see.
+- For an array, a read of any element counts as reading the written one, as upstream.
+- Test files are not checked unless include-tests is set: tests often change a returned copy on
+  purpose to prove that the original is unaffected.
+- A write to a range value variable inside the loop body is left to suspicious-range, in both the :=
+  and the = form.
+- As upstream, any other read or write of the same field anywhere in the function counts as a use,
+  so two dead writes to one field hide each other.
+
+### Example: Update the element, not a copy
+
+**Incorrect**
+
+```go
+item := items[0]
+item.Count = 0
+```
+
+**Correct**
+
+```go
+items[0].Count = 0
 ```
 
 ## unwrapped-error-cause

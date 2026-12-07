@@ -466,6 +466,7 @@ untagged-marshaled-field	default=warn	presets=restriction	tier=types	fixes=none
 unused-identifier	default=warn	presets=restriction	tier=types	fixes=none
 unused-interface-or-generic	default=warn	presets=restriction	tier=types	fixes=none
 unused-result	default=warn	presets=correctness	tier=types	fixes=none
+unused-struct-write	default=warn	presets=suspicious	tier=types	fixes=none
 unwrapped-error-cause	default=warn	presets=restriction	tier=types	fixes=unsafe
 unwrapped-error-format	default=warn	presets=restriction	tier=types	fixes=unsafe
 unwrapped-external-error	default=warn	presets=restriction	tier=control-flow	fixes=none
