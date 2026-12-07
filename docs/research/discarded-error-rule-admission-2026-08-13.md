@@ -90,3 +90,11 @@ Fixtures cover deferred and spawned functions and methods, every default
 exclusion, a replaced and an empty list, both switches turned off, the
 selector and full-name fallbacks, function-valued fields, literal bodies,
 and empty or invalid patterns.
+
+A read-only run with the default options covered 92 public `go-*` modules
+and eight applications in a private application monorepo. It found 31
+findings, all of them bare call statements that the rule already reported
+before this change: 21 in four `go-*` modules and 10 in two applications.
+No call in a `defer` or `go` statement was reported, because every deferred
+or spawned call that discards an error in that corpus matches the default
+`exclude-calls` list.
