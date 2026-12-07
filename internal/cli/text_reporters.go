@@ -2,8 +2,10 @@ package cli
 
 import (
 	"fmt"
+	"path/filepath"
 
 	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/config"
 	glippyreport "github.com/faustbrian/glippy/internal/report"
 )
 
@@ -30,6 +32,7 @@ func humanReporterOptions(
 func renderLintText(
 	reporter glippyreport.Format,
 	color bool,
+	levels *glippyreport.RuleLevels,
 	fixCommand string,
 	inputs []glippyreport.LintTextInput,
 ) ([]byte, error) {
@@ -38,12 +41,14 @@ func renderLintText(
 		return nil, err
 	}
 	options.FixCommand = fixCommand
+	options.Levels = levels
 	return glippyreport.RenderLintTextWith(inputs, options)
 }
 
 func renderPackageLintText(
 	reporter glippyreport.Format,
 	color bool,
+	levels *glippyreport.RuleLevels,
 	fixCommand string,
 	inputs []glippyreport.LintTextInput,
 	packageDiagnostics []analysis.PackageDiagnostic,
@@ -54,6 +59,7 @@ func renderPackageLintText(
 		return nil, err
 	}
 	options.FixCommand = fixCommand
+	options.Levels = levels
 	return glippyreport.RenderPackageLintTextWith(
 		inputs,
 		packageDiagnostics,
@@ -65,11 +71,23 @@ func renderPackageLintText(
 func renderLintFixText(
 	reporter glippyreport.Format,
 	color bool,
+	levels *glippyreport.RuleLevels,
 	inputs []glippyreport.LintFixTextInput,
 ) ([]byte, error) {
 	options, err := humanReporterOptions(reporter, color)
 	if err != nil {
 		return nil, err
 	}
+	options.Levels = levels
 	return glippyreport.RenderLintFixTextWith(inputs, options)
+}
+
+// ruleLevels returns level notes naming the configuration file a command
+// reads: the explicit one, or the file name discovery looks for.
+func ruleLevels(configPath string) *glippyreport.RuleLevels {
+	name := config.Filename
+	if configPath != "" {
+		name = filepath.Base(configPath)
+	}
+	return glippyreport.NewRuleLevels(name)
 }

@@ -689,6 +689,7 @@ func runLintCheck(
 	output, err := renderLintText(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
+		ruleLevels(invocation.configPath),
 		"",
 		inputs,
 	)
@@ -1044,6 +1045,7 @@ func runLintPackageCheck(
 	output, err := renderPackageLintText(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
+		ruleLevels(invocation.configPath),
 		"",
 		inputs,
 		result.LoadDiagnostics,
@@ -1561,6 +1563,7 @@ func lintOptionsForSelection(
 	return lintTaskOptions{
 		analysis: analysis.RunOptions{
 			SourceGoVersion: sourceGoVersion,
+			ConfigName: configName(selection),
 			Profile: loaded.Lint.Profile,
 			ProfileRules: loaded.Lint.ProfileRules,
 			Presets: loaded.Lint.Presets,
@@ -1592,6 +1595,15 @@ func lintOptionsForSelection(
 		sourceGoVersion: sourceGoVersion,
 		baseline: loaded.Lint.Baseline,
 	}, ExitSuccess, nil
+}
+
+// configName names the selected configuration file for rule level origins,
+// or "" when no file was loaded.
+func configName(selection config.Selection) string {
+	if selection.Path == "" {
+		return ""
+	}
+	return filepath.Base(selection.Path)
 }
 
 // lintConfigurationDigest identifies the configuration a lint result depends
@@ -1980,6 +1992,7 @@ func runLintFix(
 			rejectedOutput, renderErr := renderLintFixText(
 				invocation.reporter,
 				false,
+				nil,
 				previewInputs,
 			)
 			if renderErr != nil {
@@ -2045,6 +2058,7 @@ func runLintFix(
 	output, err := renderLintFixText(
 		invocation.reporter,
 		stdoutColor(invocation.color, stdout),
+		ruleLevels(invocation.configPath),
 		inputs,
 	)
 	if err != nil {

@@ -18,6 +18,9 @@ import (
 // RunOptions selects native rules and suppression policy for one source file.
 type RunOptions struct {
 	SourceGoVersion string
+	// ConfigName names the configuration file, such as .glippy.toml, in the
+	// origins of rule levels. It is empty when no file was loaded.
+	ConfigName string
 	Profile config.Profile
 	ProfileRules map[string]rules.Severity
 	Preset rules.Preset
@@ -191,11 +194,22 @@ func (options RunOptions) RuleResolutionForPath(sourcePath string) (rules.Resolv
 	if err != nil {
 		return rules.ResolveOptions{}, err
 	}
-	resolved, _, err := policy.LintForPath(relative)
+	resolved, matches, err := policy.LintForPath(relative)
 	if err != nil {
 		return rules.ResolveOptions{}, err
 	}
-	return options.ruleResolution(resolved), nil
+	resolution := options.ruleResolution(resolved)
+	for _, match := range matches {
+		override := policy.Lint.Overrides[match - 1]
+		for ruleID := range override.Rules {
+			resolution.Origins.Rules[ruleID] = options.inConfig(
+				"`[[lint.overrides]]` for `" +
+					strings.Join(override.Paths, ", ") +
+					"`",
+			)
+		}
+	}
+	return resolution, nil
 }
 
 func (options RunOptions) lintPolicy() (config.Config, error) {
@@ -221,8 +235,36 @@ func (options RunOptions) lintPolicy() (config.Config, error) {
 	}, nil
 }
 
+// inConfig names a configuration key in the configuration file, when one was
+// loaded.
+func (options RunOptions) inConfig(key string) string {
+	if options.ConfigName == "" {
+		return key
+	}
+	return key + " in " + options.ConfigName
+}
+
+// levelOrigins names where a policy's presets and rule severities came from.
+func (options RunOptions) levelOrigins(policy config.Lint) rules.LevelOrigins {
+	origins := rules.LevelOrigins{
+		Presets: options.inConfig("`lint.presets`"),
+		Rules: make(map[string]string, len(policy.ProfileRules) + len(policy.Rules)),
+	}
+	if policy.Profile != "" {
+		origins.Presets = "profile `" + string(policy.Profile) + "`"
+	}
+	for ruleID := range policy.ProfileRules {
+		origins.Rules[ruleID] = origins.Presets
+	}
+	for ruleID := range policy.Rules {
+		origins.Rules[ruleID] = options.inConfig("`[lint.rules]`")
+	}
+	return origins
+}
+
 func (options RunOptions) ruleResolution(policy config.Lint) rules.ResolveOptions {
 	return rules.ResolveOptions{
+		Origins: options.levelOrigins(policy),
 		Presets: slices.Clone(policy.Presets),
 		Overrides: cloneSeverityOverrides(policy.EffectiveRules()),
 		RuleOptions: cloneRuleOptions(policy.RuleOptions),

@@ -17,6 +17,77 @@ type TextOptions struct {
 	// FixCommand, when set, names the command that applies fixes, such as
 	// "glippy lint", in output of a command that cannot apply them.
 	FixCommand string
+	// Levels, when set, says under each rule's first finding of the run
+	// where the rule's level came from and how to allow the finding.
+	// Renderings that share it say so once per rule across them.
+	Levels *RuleLevels
+}
+
+// RuleLevels hands out each rule's level note once per run.
+type RuleLevels struct {
+	configName string
+	shown map[string]bool
+}
+
+// NewRuleLevels returns level notes that name configName, such as
+// .glippy.toml, as the file to set a rule's level in.
+func NewRuleLevels(configName string) *RuleLevels {
+	return &RuleLevels{configName: configName, shown: map[string]bool{}}
+}
+
+// take reports whether the selection's level note is due: the first time a
+// rule with a known origin is asked for.
+func (l *RuleLevels) take(selection rules.Selection) bool {
+	if l == nil || selection.Origin == "" || l.shown[selection.ID] {
+		return false
+	}
+	l.shown[selection.ID] = true
+	return true
+}
+
+// allowHelp says how to allow a finding of the selected rule: a suppression
+// directive, and the configuration or command line that allows the rule.
+func (l *RuleLevels) allowHelp(selection rules.Selection) string {
+	ruleID := safeHumanText(selection.ID)
+	directive := "add `//glippy:ignore " + ruleID + " -- <reason>` on the line before it"
+	origin := selection.Origin
+	switch {
+	case origin == "`--only`":
+		return "to allow it here, " + directive + ", or leave it out of `--only`"
+	case strings.HasPrefix(origin, "`-F "):
+		return "to allow it here, " +
+			directive +
+			"; `-F` keeps the command line from allowing it"
+	case strings.HasPrefix(origin, "`-"):
+		return "to allow it here, " +
+			directive +
+			", or pass `-A " +
+			ruleID +
+			"` after " +
+			safeHumanText(origin)
+	case strings.HasPrefix(origin, "`[[lint.overrides]]`"):
+		return "to allow it here, " +
+			directive +
+			", or set " +
+			allowConfigLine(selection.ID) +
+			" in the `[lint.overrides.rules]` of that entry"
+	}
+	return "to allow it here, " +
+		directive +
+		", or set " +
+		allowConfigLine(selection.ID) +
+		" under `[lint.rules]` in " +
+		safeHumanText(l.configName)
+}
+
+// allowConfigLine renders the [lint.rules] entry that turns a rule off,
+// quoting a rule ID that is not a bare TOML key.
+func allowConfigLine(ruleID string) string {
+	key := safeHumanText(ruleID)
+	if strings.Contains(ruleID, "/") {
+		key = "\"" + key + "\""
+	}
+	return "`" + key + " = \"off\"`"
 }
 
 const (
@@ -32,10 +103,15 @@ const (
 type textStyle struct {
 	color bool
 	fixCommand string
+	levels *RuleLevels
 }
 
 func newTextStyle(options TextOptions) textStyle {
-	return textStyle{color: options.Color, fixCommand: options.FixCommand}
+	return textStyle{
+		color: options.Color,
+		fixCommand: options.FixCommand,
+		levels: options.Levels,
+	}
 }
 
 func (s textStyle) paint(code, text string) string {

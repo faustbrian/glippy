@@ -1989,6 +1989,9 @@ type Selection struct {
 	Severity Severity
 	Requirement Requirement
 	Options OptionSet
+	// Origin says where the rule's level was set, such as "profile
+	// `strict` through group `suspicious`" or "`-D suspicious`".
+	Origin string
 }
 
 // File returns the exact immutable source version for the syntax rule.
