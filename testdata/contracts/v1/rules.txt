@@ -20,6 +20,7 @@ architecture/package-layout	default=warn	presets=policy	tier=types	fixes=none
 atomic-update-assignment	default=warn	presets=correctness	tier=types	fixes=none
 bad-bit-mask	default=warn	presets=correctness	tier=types	fixes=none
 benchmark-n-assignment	default=warn	presets=suspicious	tier=types	fixes=none
+benchmark-n-in-loop	default=warn	presets=suspicious	tier=types	fixes=none
 bidirectional-control-character	default=warn	presets=suspicious	tier=syntax	fixes=none
 blank-error-discard	default=warn	presets=restriction	tier=types	fixes=none
 blank-import-in-library	default=warn	presets=restriction	tier=syntax	fixes=none
@@ -141,11 +142,13 @@ finalizer-captures-object	default=warn	presets=correctness	tier=ssa	fixes=none
 fixed-aead-nonce	default=warn	presets=suspicious	tier=types	fixes=none
 fixed-aead-nonce-local	default=warn	presets=restriction	tier=types	fixes=none
 flag-dereferenced-at-definition	default=warn	presets=suspicious	tier=types	fixes=none
+flag-outside-main	default=warn	presets=restriction	tier=types	fixes=none
 for-true-loop	default=warn	presets=style	tier=types	fixes=safe
 foreign-package-variable-assignment	default=warn	presets=suspicious	tier=types	fixes=none
 forwarded-for-trusted	default=warn	presets=restriction	tier=types	fixes=none
 fresh-error-comparison	default=warn	presets=correctness	tier=types	fixes=none
 generic-receiver-name	default=warn	presets=restriction	tier=types	fixes=safe
+global-logger-in-library	default=warn	presets=restriction	tier=types	fixes=none
 go-fix-inline	default=warn	presets=migration	tier=types	fixes=suggestion
 goroutine-test-termination	default=warn	presets=suspicious	tier=ssa	fixes=none
 goroutine-without-recover	default=warn	presets=restriction	tier=types	fixes=none
@@ -252,6 +255,7 @@ map-order-output	default=warn	presets=restriction	tier=types	fixes=none
 marshal-without-exported-fields	default=warn	presets=suspicious	tier=types	fixes=none
 math-rand-token	default=warn	presets=suspicious	tier=types	fixes=none
 math-rand-use	default=warn	presets=restriction	tier=types	fixes=none
+math-rand-v1-import	default=warn	presets=restriction	tier=syntax	fixes=none
 messaging/outbox-only	default=warn	presets=policy	tier=types	fixes=none
 method-only-type-parameter	default=warn	presets=restriction	tier=types	fixes=none
 misaligned-atomic-field	default=warn	presets=correctness	tier=types	fixes=none
@@ -260,6 +264,7 @@ missing-enum-map-key	default=warn	presets=restriction	tier=types	fixes=none
 missing-enum-switch-case	default=warn	presets=restriction	tier=types	fixes=none
 missing-root-cas	default=warn	presets=restriction	tier=types	fixes=none
 missing-sum-type-case	default=warn	presets=restriction	tier=types	fixes=none
+missing-test-helper-call	default=warn	presets=restriction	tier=types	fixes=suggestion
 missing-tzdata	default=warn	presets=restriction	tier=types	fixes=none
 misspelled-word	default=warn	presets=pedantic	tier=syntax	fixes=safe,suggestion
 mixed-atomic-access	default=warn	presets=suspicious	tier=types	fixes=none
@@ -298,11 +303,13 @@ offset-paging	default=warn	presets=restriction	tier=types	fixes=none
 once-cached-context-error	default=warn	presets=suspicious	tier=types	fixes=none
 once-cached-error	default=warn	presets=restriction	tier=types	fixes=none
 open-redirect	default=warn	presets=suspicious	tier=types	fixes=none
+os-filesystem-in-test	default=warn	presets=restriction	tier=types	fixes=none
 overlapping-encoder-slices	default=warn	presets=correctness	tier=ssa	fixes=none
 oversized-shift	default=warn	presets=correctness	tier=types	fixes=none
 overwritten-error	default=warn	presets=suspicious	tier=ssa	fixes=none
 overwritten-parameter	default=warn	presets=suspicious	tier=ssa	fixes=none
 package-comment	default=warn	presets=restriction	tier=types	fixes=none
+package-level-cobra-command	default=warn	presets=restriction	tier=types	fixes=none
 package-name-stutter	default=warn	presets=restriction	tier=syntax	fixes=none
 paging-order-without-tiebreaker	default=warn	presets=restriction	tier=types	fixes=none
 panicking-sync-once	default=warn	presets=restriction	tier=types	fixes=none
@@ -428,6 +435,7 @@ tautological-comparison	default=warn	presets=suspicious	tier=types	fixes=none
 temporary-variable-swap	default=warn	presets=style	tier=types	fixes=safe
 test-context-not-t-context	default=warn	presets=pedantic	tier=types	fixes=none
 test-failure-omits-value	default=warn	presets=pedantic	tier=types	fixes=none
+test-os-call-not-t-method	default=warn	presets=restriction	tier=types	fixes=none
 test-pairing	default=warn	presets=restriction	tier=types	fixes=none
 testing-goroutine-call	default=warn	presets=correctness	tier=types	fixes=none
 text-template-response	default=warn	presets=suspicious	tier=types	fixes=none
@@ -498,6 +506,7 @@ unwrapped-external-error	default=warn	presets=restriction	tier=control-flow	fixe
 value-signal-channel	default=warn	presets=restriction	tier=types	fixes=none
 variadic-any-slice-not-spread	default=warn	presets=suspicious	tier=types	fixes=none
 verbose-assignment	default=warn	presets=style	tier=types	fixes=safe
+viper-global-instance	default=warn	presets=restriction	tier=types	fixes=none
 waitgroup-misuse	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-negative-counter	default=warn	presets=correctness	tier=control-flow	fixes=none
 walk-path-race	default=warn	presets=restriction	tier=types	fixes=none

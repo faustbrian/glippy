@@ -539,6 +539,17 @@ needs its own admission record before implementation.
 
 | Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
+| B28 | `flag-outside-main` | restriction | [record](research/flag-outside-main-rule-admission-2026-12-07.md) |
+| B28 | `global-logger-in-library` | restriction | [record](research/global-logger-in-library-rule-admission-2026-12-07.md) |
+| B28 | none: cgo build constraint covered by the implicit `cgo` constraint | covered | [note](research/test-tooling-survey-coverage-2026-12-07.md) |
+| B35 | `missing-test-helper-call` | restriction | [record](research/missing-test-helper-call-rule-admission-2026-12-07.md) |
+| B37 | `math-rand-v1-import` | restriction | [record](research/math-rand-v1-import-rule-admission-2026-12-07.md) |
+| B38 | `test-os-call-not-t-method` | restriction | [record](research/test-os-call-not-t-method-rule-admission-2026-12-07.md) |
+| B39 | `benchmark-n-in-loop` | suspicious | [record](research/benchmark-n-in-loop-rule-admission-2026-12-07.md) |
+| B40 | none: `tools.go` blank imports covered by `blank-import-in-library` | covered | [note](research/test-tooling-survey-coverage-2026-12-07.md) |
+| B40 | `os-filesystem-in-test` | restriction | [record](research/os-filesystem-in-test-rule-admission-2026-12-07.md) |
+| B40 | `package-level-cobra-command` | restriction | [record](research/package-level-cobra-command-rule-admission-2026-12-07.md) |
+| B40 | `viper-global-instance` | restriction | [record](research/viper-global-instance-rule-admission-2026-12-07.md) |
 | B2 | `exposed-internal-collection` | restriction | [record](research/exposed-internal-collection-rule-admission-2026-12-07.md) |
 | B19 | `string-pointer-parameter` | restriction | [record](research/string-pointer-parameter-rule-admission-2026-12-07.md) |
 | B20 | `pointer-receiver-on-reference-type` | restriction | [record](research/pointer-receiver-on-reference-type-rule-admission-2026-12-07.md) |
