@@ -78,6 +78,27 @@ runs.
 The rule walks each file twice. The focused benchmark is
 `BenchmarkUncheckedTypeAssertionPackageAnalysis`.
 
+## Strict Option, 2026-12-07
+
+DEVELOP-6743 adds `strict`, default `false`. With it the rule reports every
+single-result type assertion outside a type switch and the comma-ok forms,
+except an assertion to `any` or `interface{}`, as golangci-lint's
+forcetypeassert does, so a code base can drop that
+linter. An assertion on a dynamic container keeps its specific message;
+any other says the assertion panics when the value is nil or holds another
+type.
+Fixtures cover a plain `any` variable, an interface conversion, a dynamic
+element, an assertion whose result is a call's receiver, and the comma-ok,
+type-switch, `any` and `interface{}` near misses, with the option on and
+off.
+
+A read-only run with `strict = true` over the private application monorepo
+and the reusable `go-*` modules reported 597 production assertions, 144 of
+them in the monorepo, and 2843 in tests: the 365 data assertions found
+before, and 232 others, mostly on values whose type the code fixed itself,
+such as an analyzer's prerequisite result. The option stays off by default
+for that reason.
+
 ## Compatibility
 
 `restriction` is opt-in, so the rule changes no default output. It is a
