@@ -481,7 +481,12 @@ func TestStaticcheckStyleRulesMetadata(t *testing.T) {
 		},
 		"http-status-literal": {
 			rules.RequireTypes,
-			[]rules.NodeKind{rules.NodeCallExpr},
+			[]rules.NodeKind{
+				rules.NodeCallExpr,
+				rules.NodeCompositeLit,
+				rules.NodeBinaryExpr,
+				rules.NodeSwitchStmt,
+			},
 			[]string{"use-http-status-constant"},
 		},
 		"invisible-character-literal": {
@@ -549,6 +554,7 @@ func TestStaticcheckStyleRulesRejectUnexpectedInput(t *testing.T) {
 			rules.NewErrorNotLastResultRule().(rules.TypesRule),
 			rules.NewDurationUnitSuffixRule().(rules.TypesRule),
 			rules.NewHTTPStatusLiteralRule().(rules.TypesRule),
+			rules.NewHTTPMethodLiteralRule().(rules.TypesRule),
 		} {
 		if findings, err := rule.RunTypes(nil, nil); err == nil || findings != nil {
 			t.Fatalf("%T RunTypes(nil, nil) = %#v, %v", rule, findings, err)
@@ -569,6 +575,8 @@ func TestStaticcheckStyleRulesRejectUnexpectedInput(t *testing.T) {
 		[]rules.TypesRule{
 			rules.NewErrorNotLastResultRule().(rules.TypesRule),
 			rules.NewDurationUnitSuffixRule().(rules.TypesRule),
+			rules.NewHTTPStatusLiteralRule().(rules.TypesRule),
+			rules.NewHTTPMethodLiteralRule().(rules.TypesRule),
 		} {
 		if findings, err := rule.RunTypes(typed, &ast.Ident{});
 			err == nil || findings != nil {

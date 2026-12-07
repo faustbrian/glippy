@@ -320,6 +320,7 @@ rule fresh-error-comparison: warn (profile strict)
 rule goroutine-test-termination: warn (profile strict)
 rule http-canonical-header-key: warn (profile strict)
 rule http-error-without-return: warn (profile strict)
+rule http-method-literal: warn (profile strict)
 rule http-response-before-error: warn (profile strict)
 rule http-response-body-not-closed: warn (profile strict)
 rule http-response-body-used-after-close: warn (profile strict)
@@ -471,6 +472,7 @@ rule slog-mixed-arguments: warn (profile strict)
 rule sort-wrapper-call: warn (profile strict)
 rule split-declaration-assignment: warn (profile strict)
 rule sprint-of-literal: warn (profile strict)
+rule sprintf-for-conversion: warn (profile strict)
 rule sprintf-of-stringer: warn (profile strict)
 rule sql-multi-statement-arguments: warn (profile strict)
 rule sql-placeholder-mismatch: warn (profile strict)
@@ -482,6 +484,7 @@ rule ssh-insecure-host-key: warn (profile strict)
 rule ssh-stateful-public-key-callback: warn (profile strict)
 rule standard-library-version: warn (profile strict)
 rule statement-outside-transaction: warn (profile strict)
+rule string-concat-in-loop: warn (profile strict)
 rule string-range-rune-conversion: warn (profile strict)
 rule struct-literal-conversion: warn (profile strict)
 rule subsumed-condition: warn (profile strict)
@@ -555,8 +558,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/305
-type errors: enabled rules eligible=5/305
+generated files: readable; writes refused; enabled rules eligible=6/308
+type errors: enabled rules eligible=5/308
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -674,6 +677,7 @@ rule fresh-error-comparison: warn (profile pedantic)
 rule goroutine-test-termination: warn (profile pedantic)
 rule http-canonical-header-key: warn (profile pedantic)
 rule http-error-without-return: warn (profile pedantic)
+rule http-method-literal: warn (profile pedantic)
 rule http-response-before-error: warn (profile pedantic)
 rule http-response-body-not-closed: warn (profile pedantic)
 rule http-response-body-used-after-close: warn (profile pedantic)
@@ -839,6 +843,7 @@ rule slog-mixed-arguments: warn (profile pedantic)
 rule sort-wrapper-call: warn (profile pedantic)
 rule split-declaration-assignment: warn (profile pedantic)
 rule sprint-of-literal: warn (profile pedantic)
+rule sprintf-for-conversion: warn (profile pedantic)
 rule sprintf-of-stringer: warn (profile pedantic)
 rule sql-multi-statement-arguments: warn (profile pedantic)
 rule sql-placeholder-mismatch: warn (profile pedantic)
@@ -851,6 +856,7 @@ rule ssh-stateful-public-key-callback: warn (profile pedantic)
 rule standard-library-version: warn (profile pedantic)
 rule standard-method-signature: warn (profile pedantic)
 rule statement-outside-transaction: warn (profile pedantic)
+rule string-concat-in-loop: warn (profile pedantic)
 rule string-range-rune-conversion: warn (profile pedantic)
 rule struct-literal-conversion: warn (profile pedantic)
 rule subsumed-condition: warn (profile pedantic)
@@ -931,8 +937,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/334
-type errors: enabled rules eligible=5/334
+generated files: readable; writes refused; enabled rules eligible=6/337
+type errors: enabled rules eligible=5/337
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
