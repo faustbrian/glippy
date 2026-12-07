@@ -516,6 +516,21 @@ func (f *File) PhysicalOffset(position token.Pos) (int, bool) {
 	return offset, offset >= 0 && offset <= len(f.bytes)
 }
 
+// OffsetAt maps a physical line and byte column, both starting at 1, to a
+// byte offset. The column may name the line's end but not go past it.
+func (f *File) OffsetAt(line, column int) (int, bool) {
+	if f == nil || line < 1 || line > len(f.lineStarts) || column < 1 {
+		return 0, false
+	}
+	start := f.lineStarts[line - 1]
+	end := len(f.bytes)
+	if line < len(f.lineStarts) {
+		end = f.lineStarts[line] - 1
+	}
+	offset := start + column - 1
+	return offset, offset <= end
+}
+
 // Position maps a UTF-8 byte boundary to a physical line and byte column.
 func (f *File) Position(offset int) (Position, bool) {
 	if f == nil ||

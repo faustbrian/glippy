@@ -1,8 +1,10 @@
 package policyrules_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -1046,7 +1048,10 @@ func TestTransitiveDeniedModulesSeeBodyOnlyImports(t *testing.T) {
 // TestPolicyRulesAnalyzeCgoPackages covers a package with a cgo file. The
 // policy analyzers that build SSA from their pass need every compiled file, or
 // the package's cgo variables have no SSA member and the analyzer panics.
-// Findings positioned in cgo output are not reported.
+// Findings in a file that imports C are reported at their positions in that
+// file, also after a rewritten C reference on the same line, while findings
+// in cgo's own generated code, such as the float Amount field of the Go type
+// cgo generates for struct ledger, are not.
 func TestPolicyRulesAnalyzeCgoPackages(t *testing.T) {
 	t.Parallel()
 
@@ -1069,10 +1074,11 @@ func TestPolicyRulesAnalyzeCgoPackages(t *testing.T) {
 				"type Invoice struct{ Amount float64 }\n\n" +
 				"func Fetch() error { _, err := money.Parse(\"1\"); return err }\n\n" +
 				"func Load() error { return Fetch() }\n",
-			"svc/c.go": "package svc\n\n/*\nstatic int one(void) { return 1; }\n*/\n" +
-				"import \"C\"\n\nvar Y = C.one()\n\n" +
+			"svc/c.go": "package svc\n\n/*\nstatic int one(void) { return 1; }\n" +
+				"struct ledger { double Amount; };\n*/\n" +
+				"import \"C\"\n\nvar Y = C.one()\n\nvar Ledger C.struct_ledger\n\n" +
 				"type Refund struct{ Amount float64 }\n\n" +
-				"func LoadC() error { return Fetch() }\n",
+				"func LoadC() error { _ = C.one(); return Fetch() }\n",
 		} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o700); err != nil {
 			t.Fatal(err)
@@ -1110,14 +1116,30 @@ func TestPolicyRulesAnalyzeCgoPackages(t *testing.T) {
 	}
 	var reported []string
 	for _, file := range result.Files {
+		contents, err := os.ReadFile(file.Path)
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, diagnostic := range file.Diagnostics {
+			line := 1 + bytes.Count(contents[:diagnostic.Range.Start], []byte("\n"))
 			reported = append(
 				reported,
-				filepath.Base(file.Path) + ": " + diagnostic.RuleID,
+				fmt.Sprintf(
+					"%s:%d %s %q",
+					filepath.Base(file.Path),
+					line,
+					diagnostic.RuleID,
+					contents[diagnostic.Range.Start:diagnostic.Range.End],
+				),
 			)
 		}
 	}
-	want := []string{"a.go: money/no-float-amount", "a.go: api/backend-error-boundary"}
+	want := []string{
+		`a.go:5 money/no-float-amount "Amount"`,
+		`a.go:9 api/backend-error-boundary "return Fetch()"`,
+		`c.go:13 money/no-float-amount "Amount"`,
+		`c.go:15 api/backend-error-boundary "return Fetch()"`,
+	}
 	if !slices.Equal(reported, want) {
 		t.Fatalf("cgo package findings = %q, want %q", reported, want)
 	}

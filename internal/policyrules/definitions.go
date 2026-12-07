@@ -90,8 +90,8 @@ var definitions = []definition{
 			"Tracing visits at most 256 values per returned error and stops silently beyond that.",
 			"Exported functions containing a defer statement, and errors read back through " +
 				"pointers, closures, or address-taken locals, are not traced.",
-			"With cgo enabled, code in files that import C is analyzed, but findings in those " +
-				"files are not reported.",
+			"With cgo enabled, findings in files that import C are reported where the line " +
+				"directives cgo writes place them; findings in cgo's own generated code are not.",
 		},
 	},
 	{
@@ -972,8 +972,8 @@ var definitions = []definition{
 			"Local variables, unnamed parameters and results, maps, embedded fields, names ending in a " +
 				"currency code such as PriceUSD, integer amounts, and floats that never reach go-money are " +
 				"not reported.",
-			"With cgo enabled, code in files that import C is analyzed, but findings in those " +
-				"files are not reported.",
+			"With cgo enabled, findings in files that import C are reported where the line " +
+				"directives cgo writes place them; findings in cgo's own generated code are not.",
 		},
 	},
 	{
