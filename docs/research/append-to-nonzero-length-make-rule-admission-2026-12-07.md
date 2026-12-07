@@ -28,8 +28,15 @@ from `make` with exactly two arguments, a slice type (named or not) and a
 length that is not the constant zero. A non-constant length is followed,
 because the slice is wrong whenever the length is positive.
 
-Every use of the variable in the function, function literals included, is
-classified:
+A use is only classified when it can see a slice one of those `make`
+calls created: it comes after the `make` in the source, or it sits in the
+body of a `for` or `range` loop that also contains the `make`, so a later
+iteration runs it after the `make`. Appends and reads of an earlier value,
+such as `x = append(x, 1)` before `if clear { x = make([]int, n) }`, are
+ignored.
+
+Every remaining use of the variable in the function, function literals
+included, is classified:
 
 - the first argument of `append` is recorded as a report site;
 - `len`, `cap`, a conversion, a range expression, a return, the right-hand
@@ -63,8 +70,11 @@ buffer, `copy`, taking the address, reassignment from another slice or a
 tuple-valued call, a short redeclaration from a literal, constant-zero
 lengths (literal and named), a `make` with capacity, a map, a type
 parameter, a method call on the slice, a write inside a closure, and a
-package variable, and a slice stored in a struct before an append
-extends it. `internal/rules/slice_slog_rules_test.go` covers context
+package variable, a slice stored in a struct before an append
+extends it, and appends to a local or a parameter before an `if` that
+replaces it with `make`. An append that comes first in a loop body that
+later assigns the `make` is reported, because the next iteration appends
+to the made slice. `internal/rules/slice_slog_rules_test.go` covers context
 errors, a function without a body and the wrong node.
 
 ## False-Positive Boundary

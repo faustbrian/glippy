@@ -1089,6 +1089,9 @@ None.
 - A variable that is indexed, sliced, has its address taken, is passed to any call other than
   append, len or cap, or is reassigned from anything other than make or an append to itself, is
   skipped, because the zero values may be filled before the append.
+- Only uses that can see the made slice are considered: those after the make in the source, or in a
+  for or range body that also contains it; an append to an earlier value, before a make that
+  replaces it, is not reported.
 - A slice read before its first append, for example stored in a struct or returned, is skipped,
   because its zero values were used as they are, for example for its length.
 - A length that is a constant zero, whether a literal or a named constant, is accepted; makezero
@@ -27255,9 +27258,10 @@ A []any passed to a ...any parameter without ... becomes a single argument, so t
 a one-element slice holding the whole slice. When the function forwards its arguments with args...
 to another call, that call sees one value instead of the elements the caller collected, which is
 almost never intended. This rule reports such a call when the callee is declared in the same package
-and spreads its variadic parameter into a call that is not a print, format or logging function,
-directly or through another such function in the package. The argument must have exactly type []any
-and be the only variadic argument, as in asasalint.
+and spreads its variadic parameter into a call that is not a print, format or logging function, or
+into a log/slog function or method that reads key-value pairs, directly or through another such
+function in the package. The argument must have exactly type []any and be the only variadic
+argument, as in asasalint.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -27284,10 +27288,14 @@ None.
 - Only callees declared in the analysed package are followed, because their bodies show whether the
   arguments are forwarded; asasalint also reports callees in other packages, whose use of a single
   []any value may be intended.
-- A forward into fmt, log, log/slog or testing, or into any function or method named like Print,
-  Printf, Println, Sprint, Fatal, Panic, Error, Warn, Warning, Info, Debug or Log with an f or ln
-  suffix, is not counted, because printing the slice as one value may be intended; printf and
-  invalid-slog-arguments check those calls.
+- A forward into fmt, log or testing, into any function or method named like Print, Printf, Println,
+  Sprint, Fatal, Panic, Error, Warn, Warning, Info, Debug or Log with an f or ln suffix, or into a
+  function whose name ends in f and whose parameter before the variadic one is a string, is not
+  counted, because printing the slice as one value may be intended; printf-arguments checks
+  formatted calls.
+- A forward into a log/slog function or method that reads key-value pairs, such as slog.Info or
+  Logger.With, counts even though its name looks like a logging function, because slog logs a nested
+  slice in key position as !BADKEY.
 - A forward through a function value or an interface method with another name counts; a forward that
   only stores or indexes the arguments does not.
 - A named slice type, or an argument whose type is only assignable to []any, is not reported, as in

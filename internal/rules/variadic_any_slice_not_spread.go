@@ -39,7 +39,7 @@ func (variadicAnySliceNotSpreadRule) Metadata() Metadata {
 	return Metadata{
 		ID: variadicAnySliceNotSpreadID,
 		Summary: "detects a []any passed without ... to a ...any parameter that is forwarded",
-		Documentation: "A []any passed to a ...any parameter without ... becomes a single argument, so the function receives a one-element slice holding the whole slice. When the function forwards its arguments with args... to another call, that call sees one value instead of the elements the caller collected, which is almost never intended. This rule reports such a call when the callee is declared in the same package and spreads its variadic parameter into a call that is not a print, format or logging function, directly or through another such function in the package. The argument must have exactly type []any and be the only variadic argument, as in asasalint.",
+		Documentation: "A []any passed to a ...any parameter without ... becomes a single argument, so the function receives a one-element slice holding the whole slice. When the function forwards its arguments with args... to another call, that call sees one value instead of the elements the caller collected, which is almost never intended. This rule reports such a call when the callee is declared in the same package and spreads its variadic parameter into a call that is not a print, format or logging function, or into a log/slog function or method that reads key-value pairs, directly or through another such function in the package. The argument must have exactly type []any and be the only variadic argument, as in asasalint.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -48,7 +48,8 @@ func (variadicAnySliceNotSpreadRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only callees declared in the analysed package are followed, because their bodies show whether the arguments are forwarded; asasalint also reports callees in other packages, whose use of a single []any value may be intended.",
-			"A forward into fmt, log, log/slog or testing, or into any function or method named like Print, Printf, Println, Sprint, Fatal, Panic, Error, Warn, Warning, Info, Debug or Log with an f or ln suffix, is not counted, because printing the slice as one value may be intended; printf and invalid-slog-arguments check those calls.",
+			"A forward into fmt, log or testing, into any function or method named like Print, Printf, Println, Sprint, Fatal, Panic, Error, Warn, Warning, Info, Debug or Log with an f or ln suffix, or into a function whose name ends in f and whose parameter before the variadic one is a string, is not counted, because printing the slice as one value may be intended; printf-arguments checks formatted calls.",
+			"A forward into a log/slog function or method that reads key-value pairs, such as slog.Info or Logger.With, counts even though its name looks like a logging function, because slog logs a nested slice in key position as !BADKEY.",
 			"A forward through a function value or an interface method with another name counts; a forward that only stores or indexes the arguments does not.",
 			"A named slice type, or an argument whose type is only assignable to []any, is not reported, as in asasalint.",
 			"No fix is offered, because adding ... changes the call's meaning.",
@@ -170,6 +171,23 @@ func forwardsVariadic(
 	return forwarded
 }
 
+// formatStringFunction reports whether function looks like a printf
+// wrapper: its name ends in f and its parameter before the variadic one is
+// a string, such as Wrapf(err error, format string, args ...any).
+func formatStringFunction(function *types.Func) bool {
+	signature, _ := function.Type().(*types.Signature)
+	name := function.Name()
+	if signature == nil ||
+		!signature.Variadic() ||
+		signature.Params().Len() < 2 ||
+		name[len(name) - 1] != 'f' {
+		return false
+	}
+	format := signature.Params().At(signature.Params().Len() - 2).Type()
+	basic, _ := format.Underlying().(*types.Basic)
+	return basic != nil && basic.Kind() == types.String
+}
+
 // forwardTargetCounts reports whether a call that spreads a forwarded
 // variadic parameter passes it on to something other than a formatting
 // function.
@@ -186,8 +204,14 @@ func forwardTargetCounts(
 	if target == nil {
 		return true
 	}
+	if _, keyValues := slogArgumentStart[target.Origin().FullName()]; keyValues {
+		// slog reads its variadic arguments as key-value pairs, so a nested
+		// slice in key position is logged as !BADKEY.
+		return true
+	}
 	if target.Pkg() != nil && formattingPackages[target.Pkg().Path()] ||
-		formattingFunctionName.MatchString(target.Name()) {
+		formattingFunctionName.MatchString(target.Name()) ||
+		formatStringFunction(target) {
 		return false
 	}
 	if functionDeclaration(info, files, target.Origin()) != nil {

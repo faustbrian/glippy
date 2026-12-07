@@ -163,6 +163,41 @@ func badRedeclare() ([]int, error) {
 	return append(x, 1), err
 }
 
+func appendBeforeMake(n int, clear bool) []int {
+	var x []int
+	x = append(x, 1)
+	if clear {
+		x = make([]int, n)
+	}
+	return x
+}
+
+func parameterBeforeMake(x []int, n int, clear bool) []int {
+	x = append(x, 1)
+	if clear {
+		x = make([]int, n)
+	}
+	return x
+}
+
+func loopMake(rounds int) []int {
+	var x []int
+	for range rounds {
+		x = append(x, 7)
+		x = make([]int, 2)
+	}
+	return x
+}
+
+func forMake(rounds int) []int {
+	var x []int
+	for index := 0; index < rounds; index++ {
+		x = append(x, 8)
+		x = make([]int, 2)
+	}
+	return x
+}
+
 type options struct{ items []any }
 
 func readFirst() (options, options) {
@@ -193,6 +228,8 @@ func compound() []int {
 			"append((x), 1)",
 			"append(b, 'a')",
 			"append(x, 1)",
+			"append(x, 7)",
+			"append(x, 8)",
 			"append(x, y)",
 		},
 	)
@@ -290,6 +327,8 @@ type store struct {
 	sink   func(...any)
 	logger interface{ Infof(string, ...any) }
 	runner interface{ Run(...any) }
+	errs   interface{ Wrapf(error, string, ...any) error }
+	keyed  interface{ Tagf(int, ...any) }
 }
 
 type named []any
@@ -314,6 +353,10 @@ func printed(args ...any) string { return fmt.Sprint(args...) }
 func logged(args ...any) { slog.Info("msg", args...) }
 
 func viaPrinted(args ...any) string { return printed(args...) }
+
+func (s store) wrap(args ...any) error { return s.errs.Wrapf(nil, "x", args...) }
+
+func (s store) tag(args ...any) { s.keyed.Tagf(1, args...) }
 
 func stored(args ...any) []any { return args }
 
@@ -344,6 +387,8 @@ func calls(s store, n named, single any) {
 	s.run(xs)
 	_ = generic(1, xs)
 	mixed(xs)
+	logged(xs)
+	s.tag(xs)
 	_ = s.exec("q", xs...)
 	_ = s.exec("q", xs, xs)
 	_ = s.exec("q", n)
@@ -351,7 +396,7 @@ func calls(s store, n named, single any) {
 	_ = s.exec("q")
 	s.infof("%v", xs)
 	_ = printed(xs)
-	logged(xs)
+	_ = s.wrap(xs)
 	_ = viaPrinted(xs)
 	_ = stored(xs)
 	_ = first(xs)
@@ -373,7 +418,7 @@ var xs []any
 		result,
 		"variadic-any-slice-not-spread",
 		"variadic-any-slice-not-spread",
-		[]string{"xs", "xs", "xs", "xs", "xs", "xs", "xs"},
+		[]string{"xs", "xs", "xs", "xs", "xs", "xs", "xs", "xs", "xs"},
 	)
 	diagnostic := result.Files[0].Diagnostics[0]
 	if diagnostic.Message !=

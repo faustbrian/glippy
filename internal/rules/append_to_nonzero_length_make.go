@@ -33,6 +33,7 @@ func (appendToNonzeroLengthMakeRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only local variables assigned with := , = or var from make([]T, n) are followed, in function declarations; slices held in fields, package variables, or created in package-level function literals are not.",
 			"A variable that is indexed, sliced, has its address taken, is passed to any call other than append, len or cap, or is reassigned from anything other than make or an append to itself, is skipped, because the zero values may be filled before the append.",
+			"Only uses that can see the made slice are considered: those after the make in the source, or in a for or range body that also contains it; an append to an earlier value, before a make that replaces it, is not reported.",
 			"A slice read before its first append, for example stored in a struct or returned, is skipped, because its zero values were used as they are, for example for its length.",
 			"A length that is a constant zero, whether a literal or a named constant, is accepted; makezero accepts only the literal 0.",
 			"make with a capacity argument, and make of a type parameter, are not followed, as in makezero for the former.",
@@ -79,7 +80,9 @@ func (appendToNonzeroLengthMakeRule) RunTypes(ctx *TypesContext, node ast.Node) 
 				return true
 			}
 			variable, _ := info.Uses[identifier].(*types.Var)
-			if variable == nil || !candidates[variable] || rejected[variable] {
+			if variable == nil ||
+				rejected[variable] ||
+				!followsNonzeroLengthMake(candidates[variable], identifier.Pos()) {
 				return true
 			}
 			call, kept, read := classifyNonzeroSliceUse(
@@ -151,12 +154,37 @@ func (appendToNonzeroLengthMakeRule) RunTypes(ctx *TypesContext, node ast.Node) 
 	return findings, nil
 }
 
+// nonzeroLengthMake is one make([]T, n) that sets a candidate variable,
+// with the bodies of the for and range loops that enclose it.
+type nonzeroLengthMake struct {
+	position token.Pos
+	loops []*ast.BlockStmt
+}
+
+// follows reports whether a use at position can see the slice this make
+// created: it comes after the make, or shares a loop body with it, so it
+// runs after the make in a later iteration.
+func (site nonzeroLengthMake) follows(position token.Pos) bool {
+	if site.position < position {
+		return true
+	}
+	for _, loop := range site.loops {
+		if loop.Pos() <= position && position < loop.End() {
+			return true
+		}
+	}
+	return false
+}
+
 // nonzeroLengthMakeVariables returns the local variables that some
 // assignment or declaration in body sets from make([]T, n) with a length
-// that is not the constant zero.
-func nonzeroLengthMakeVariables(info *types.Info, body *ast.BlockStmt) map[*types.Var]bool {
-	candidates := make(map[*types.Var]bool)
-	record := func(name ast.Expr, value ast.Expr) {
+// that is not the constant zero, with each such make.
+func nonzeroLengthMakeVariables(
+	info *types.Info,
+	body *ast.BlockStmt,
+) map[*types.Var][]nonzeroLengthMake {
+	candidates := make(map[*types.Var][]nonzeroLengthMake)
+	record := func(name ast.Expr, value ast.Expr, stack []ast.Node) {
 		identifier, _ := ast.Unparen(name).(*ast.Ident)
 		if identifier == nil || !nonzeroLengthSliceMake(info, value) {
 			return
@@ -167,22 +195,32 @@ func nonzeroLengthMakeVariables(info *types.Info, body *ast.BlockStmt) map[*type
 			variable.Parent() == variable.Pkg().Scope() {
 			return
 		}
-		candidates[variable] = true
+		site := nonzeroLengthMake{position: value.Pos()}
+		for _, ancestor := range stack {
+			switch loop := ancestor.(type) {
+			case *ast.ForStmt:
+				site.loops = append(site.loops, loop.Body)
+			case *ast.RangeStmt:
+				site.loops = append(site.loops, loop.Body)
+			}
+		}
+		candidates[variable] = append(candidates[variable], site)
 	}
-	ast.Inspect(
+	ast.PreorderStack(
 		body,
-		func(current ast.Node) bool {
+		nil,
+		func(current ast.Node, stack []ast.Node) bool {
 			switch statement := current.(type) {
 			case *ast.AssignStmt:
 				if len(statement.Lhs) == len(statement.Rhs) {
 					for index, value := range statement.Rhs {
-						record(statement.Lhs[index], value)
+						record(statement.Lhs[index], value, stack)
 					}
 				}
 			case *ast.ValueSpec:
 				if len(statement.Names) == len(statement.Values) {
 					for index, value := range statement.Values {
-						record(statement.Names[index], value)
+						record(statement.Names[index], value, stack)
 					}
 				}
 			}
@@ -190,6 +228,18 @@ func nonzeroLengthMakeVariables(info *types.Info, body *ast.BlockStmt) map[*type
 		},
 	)
 	return candidates
+}
+
+// followsNonzeroLengthMake reports whether a use at position can see a
+// slice that one of sites created; uses that only see an earlier value of
+// the variable are ignored.
+func followsNonzeroLengthMake(sites []nonzeroLengthMake, position token.Pos) bool {
+	for _, site := range sites {
+		if site.follows(position) {
+			return true
+		}
+	}
+	return false
 }
 
 // nonzeroLengthSliceMake reports whether expression is a call of the make
