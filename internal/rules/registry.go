@@ -352,13 +352,19 @@ func (r *Registry) ResolveOptions(options ResolveOptions) ([]Selection, error) {
 				resolvedValues[option.Name] = value
 			}
 		}
+		resolved := NewOptionSet(resolvedValues)
+		if validator, found := r.entries[id].rule.(OptionValidator); found {
+			if err := validator.ValidateOptions(resolved); err != nil {
+				return nil, fmt.Errorf("rule %q options: %w", id, err)
+			}
+		}
 		selection = append(
 			selection,
 			Selection{
 				ID: id,
 				Severity: severity,
 				Requirement: metadata.Requirement,
-				Options: NewOptionSet(resolvedValues),
+				Options: resolved,
 			},
 		)
 	}
@@ -701,6 +707,32 @@ func validateMetadata(metadata Metadata, packageWide bool) error {
 				*option.Minimum,
 				*option.Maximum,
 			)
+		}
+		if len(option.Choices) != 0 && option.Kind != OptionStrings {
+			return fmt.Errorf(
+				"%s: option %q choices require string-list kind",
+				metadata.ID,
+				option.Name,
+			)
+		}
+		choices := make(map[string]struct{}, len(option.Choices))
+		for _, choice := range option.Choices {
+			if strings.TrimSpace(choice) == "" {
+				return fmt.Errorf(
+					"%s: option %q choices must not be empty",
+					metadata.ID,
+					option.Name,
+				)
+			}
+			if _, duplicate := choices[choice]; duplicate {
+				return fmt.Errorf(
+					"%s: option %q has duplicate choice %q",
+					metadata.ID,
+					option.Name,
+					choice,
+				)
+			}
+			choices[choice] = struct{}{}
 		}
 		if option.Default != nil {
 			if err := ValidateOptionValue(option, *option.Default); err != nil {

@@ -58,6 +58,22 @@ func ValidateOptionValue(metadata OptionMetadata, value OptionValue) error {
 	if value.kind != metadata.Kind {
 		return fmt.Errorf("has kind %q; want %q", value.kind, metadata.Kind)
 	}
+	if metadata.Kind == OptionStrings && len(metadata.Choices) != 0 {
+		seen := make(map[string]struct{}, len(value.strings_))
+		for _, item := range value.strings_ {
+			if _, duplicate := seen[item]; duplicate {
+				return fmt.Errorf("has duplicate value %q", item)
+			}
+			seen[item] = struct{}{}
+			if !slices.Contains(metadata.Choices, item) {
+				return fmt.Errorf(
+					"has unknown value %q; want one of %s",
+					item,
+					strings.Join(metadata.Choices, ", "),
+				)
+			}
+		}
+	}
 	if metadata.Kind != OptionInteger {
 		return nil
 	}
@@ -173,6 +189,7 @@ func cloneOptionMetadata(options []OptionMetadata) []OptionMetadata {
 	result := make([]OptionMetadata, len(options))
 	for index, option := range options {
 		result[index] = option
+		result[index].Choices = slices.Clone(option.Choices)
 		if option.Default != nil {
 			value := cloneOptionValue(*option.Default)
 			result[index].Default = &value

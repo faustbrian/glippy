@@ -14513,7 +14513,10 @@ that the file's Go version supports, and its name is the diagnostic's message ke
 embedlit, errorsastype, forvar, importcomment, mapsloop, minmax, newexpr, omitzero, plusbuild,
 rangeint, reflecttypeassert, reflecttypefor, slicesbackward, slicesclip, slicescontains, slicessort,
 stditerators, stringscut, stringscutprefix, stringsseq, stringsbuilder, testingcontext, unsafefuncs,
-waitgroupgo.
+waitgroupgo. The analyzers option lists the analyzers to run and exclude-analyzers lists analyzers
+to leave out of that list, so analyzers = ["omitzero"] under [lint.rule-options."modernize"] runs
+omitzero alone. Both accept only the analyzer names above, each at most once, and configuration
+whose selection leaves no analyzer to run is rejected.
 
 - Default severity: `warn`
 - Presets: `migration`
@@ -14558,7 +14561,10 @@ waitgroupgo.
 
 ### Configuration
 
-None.
+- `analyzers` (`strings`; optional, default `["any", "atomictypes", "embedlit", "errorsastype", "forvar", "importcomment", "mapsloop", "minmax", "newexpr", "omitzero", "plusbuild", "rangeint", "reflecttypeassert", "reflecttypefor", "slicesbackward", "slicesclip", "slicescontains", "slicessort", "stditerators", "stringscut", "stringscutprefix", "stringsseq", "stringsbuilder", "testingcontext", "unsafefuncs", "waitgroupgo"]`, one of `any`, `atomictypes`, `embedlit`, `errorsastype`, `forvar`, `importcomment`, `mapsloop`, `minmax`, `newexpr`, `omitzero`, `plusbuild`, `rangeint`, `reflecttypeassert`, `reflecttypefor`, `slicesbackward`, `slicesclip`, `slicescontains`, `slicessort`, `stditerators`, `stringscut`, `stringscutprefix`, `stringsseq`, `stringsbuilder`, `testingcontext`, `unsafefuncs`, `waitgroupgo`): suite
+  analyzers to run, by name; the default is every analyzer
+- `exclude-analyzers` (`strings`; optional, default `[]`, one of `any`, `atomictypes`, `embedlit`, `errorsastype`, `forvar`, `importcomment`, `mapsloop`, `minmax`, `newexpr`, `omitzero`, `plusbuild`, `rangeint`, `reflecttypeassert`, `reflecttypefor`, `slicesbackward`, `slicesclip`, `slicescontains`, `slicessort`, `stditerators`, `stringscut`, `stringscutprefix`, `stringsseq`, `stringsbuilder`, `testingcontext`, `unsafefuncs`, `waitgroupgo`): suite
+  analyzers to leave out of the analyzers list
 
 ### Known limitations
 
@@ -14577,6 +14583,9 @@ None.
   import insert at the same offset and conflict, so neither applies until one is applied by hand.
 - Dependency packages run the suite only when their source may declare a new-like function, the one
   shape whose facts the newexpr analyzer exports.
+- An analyzer left out by the analyzers or exclude-analyzers option still runs when it exports
+  facts, as newexpr does, so dependency facts do not depend on the selection; only its findings are
+  dropped.
 
 ### Example: Range over an integer
 
