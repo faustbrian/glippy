@@ -189,7 +189,7 @@ func (l *loadedNamedTypes) onlyImplementer(
 }
 
 // implementsByName reports whether a type or a pointer to it has every method
-// of the interface with the same printed signature. A test variant type-checks
+// of the interface with the same printed parameter and result types. A test variant type-checks
 // its package again, so a fake declared in a test file refers to copies of the
 // package's types that types.Implements would not accept.
 func implementsByName(type_ types.Type, interface_ *types.Interface) bool {
@@ -197,10 +197,28 @@ func implementsByName(type_ types.Type, interface_ *types.Interface) bool {
 		want := interface_.Method(index)
 		object, _, _ := types.LookupFieldOrMethod(type_, true, want.Pkg(), want.Name())
 		method, ok := object.(*types.Func)
-		if !ok ||
-			types.TypeString(method.Type(), nil) != types.TypeString(want.Type(), nil) {
+		if !ok || signatureShape(method.Type()) != signatureShape(want.Type()) {
 			return false
 		}
 	}
 	return true
+}
+
+// signatureShape prints a method signature's parameter and result types
+// without their names, which an implementation may choose freely.
+func signatureShape(type_ types.Type) string {
+	signature := type_.(*types.Signature)
+	shape := func(tuple *types.Tuple) string {
+		parts := make([]string, 0, tuple.Len())
+		for index := range tuple.Len() {
+			parts = append(parts, types.TypeString(tuple.At(index).Type(), nil))
+		}
+		return strings.Join(parts, ", ")
+	}
+	return fmt.Sprintf(
+		"(%s) %t (%s)",
+		shape(signature.Params()),
+		signature.Variadic(),
+		shape(signature.Results()),
+	)
 }

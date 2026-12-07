@@ -533,16 +533,12 @@ needs its own admission record before implementation.
 
 ## Survey Candidate Decisions
 
-The [survey candidate decisions](research/survey-candidate-decisions-2026-12-07.md)
-admit the candidates the strict rules survey, the expert guidance survey and
-the pedantic catalog audit left without a decision.
-
-| Row | Rule | Group | Status |
+| Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
-| B23 | `single-instantiation-generic` | restriction | admitted, see [record](research/single-instantiation-generic-rule-admission-2026-12-07.md) |
-| B26 | `exported-function-panics` | restriction | admitted, see [record](research/exported-function-panics-rule-admission-2026-12-07.md) |
-| B41 | `single-implementation-interface` | restriction | admitted, see [record](research/single-implementation-interface-rule-admission-2026-12-07.md) |
-| B41 | `single-product-factory` | restriction | admitted, see [record](research/single-product-factory-rule-admission-2026-12-07.md) |
+| B23 | `single-instantiation-generic` | restriction | [record](research/single-instantiation-generic-rule-admission-2026-12-07.md) |
+| B26 | `exported-function-panics` | restriction | [record](research/exported-function-panics-rule-admission-2026-12-07.md) |
+| B41 | `single-implementation-interface` | restriction | [record](research/single-implementation-interface-rule-admission-2026-12-07.md) |
+| B41 | `single-product-factory` | restriction | [record](research/single-product-factory-rule-admission-2026-12-07.md) |
 
 ## Staticcheck Catch-Up Queue
 

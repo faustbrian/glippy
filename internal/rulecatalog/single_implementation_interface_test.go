@@ -40,6 +40,8 @@ type Order struct{}
 type Repo interface{ Find() Order }
 
 type Field struct{ Get int }
+
+type Putter interface{ Put(key string, values ...int) error }
 `
 
 func TestSingleImplementationInterfaceReportsOneImplementer(t *testing.T) {
@@ -74,6 +76,14 @@ func (Real) Get() {}
 type Finder struct{}
 
 func (Finder) Find() kit.Order { return kit.Order{} }
+
+type KeyPutter struct{}
+
+func (KeyPutter) Put(key string, values ...int) error { return nil }
+
+type NamePutter struct{}
+
+func (NamePutter) Put(name string, rest ...int) error { return nil }
 
 type Holder[T any] struct{}
 
