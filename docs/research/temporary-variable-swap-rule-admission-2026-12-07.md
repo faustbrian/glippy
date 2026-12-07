@@ -30,15 +30,26 @@ the sequential form writes the second location through the new value of
 the first, while a tuple assignment evaluates both locations before it
 assigns either, so the two are not equivalent and the sequence is not
 reported. The report covers the three statements. The safe fix
-`use-tuple-assignment` replaces them with a tuple assignment and is
-offered only when the temporary is not used anywhere else and no comment
-sits inside the statements.
+`use-tuple-assignment` replaces them with a tuple assignment. It is
+offered only when neither operand's address is computed through a
+pointer: no dereference, no field or index reached through a pointer, and
+no index into a slice that is not held in a variable. Through a pointer,
+aliasing can move one location when the other is written, as in
+`tmp := a.next; a.next = b.next.v; b.next.v = tmp` with `a == b`, and the
+tuple assignment would then write a different location. The fix also
+needs the temporary to be unused elsewhere and no comment inside the
+statements.
 
 ## Fixture
 
 `internal/rulecatalog/gocritic_style_b_test.go` covers gocritic's field,
 variable and pointer swaps, an index swap, swaps inside a switch case and
-a select case, and checks the fixed source. A temporary read again after
+a select case, and checks the fixed source for variables, slice elements held in a
+variable, value struct fields and map entries. Swaps through a pointer,
+gocritic's own field swap through `*pair` and its pointer swaps among
+them, an aliasing chain through `b.next.v`, an element of a slice of
+slices and an index through `*[2]int`, are reported without a fix. A
+temporary read again after
 the swap is reported without a fix, and a comment inside the statements
 withholds it. Near misses are gocritic's tuple swaps and its broken
 `tmp := x; y = x; y = tmp`, a linked-list step through `n.next`, an

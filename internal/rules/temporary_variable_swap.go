@@ -41,7 +41,7 @@ func (temporaryVariableSwapRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only three adjacent statements of exactly the form tmp := y; y = x; x = tmp are reported, where x and y are identifiers, field selectors, dereferences, or index expressions whose operands are identifiers or constants; operands containing calls or other expressions that could have side effects are not reported, which is narrower than gocritic.",
 			"A swap whose second location is reached through the first, as in tmp := n; n = n.next; n.next = tmp or tmp := i; i = a[i]; a[i] = tmp, is not reported: the sequential form writes the second location through the new value of the first, which a tuple assignment does not.",
-			"The fix is offered only when the temporary is not used outside the three statements and no comment sits inside them.",
+			"The fix is offered only when neither operand is reached through a pointer, because pointer aliasing can make one write move the other location; it is also offered only when the temporary is not used outside the three statements and no comment sits inside them.",
 		},
 		Examples: []Example{
 			{
@@ -215,7 +215,9 @@ func temporarySwapFinding(
 		)
 		return finding, nil
 	}
-	if temporaryUsedElsewhere(ctx, swap.temporary, statements[2]) {
+	if temporaryUsedElsewhere(ctx, swap.temporary, statements[2]) ||
+		!directSwapOperand(ctx.Info(), swap.first) ||
+		!directSwapOperand(ctx.Info(), swap.second) {
 		return finding, nil
 	}
 	finding.Fixes = []Fix{
@@ -226,6 +228,31 @@ func temporarySwapFinding(
 		},
 	}
 	return finding, nil
+}
+
+// directSwapOperand reports whether the address of operand is computed
+// without going through a pointer: no dereference, no field or index
+// reached through a pointer, and no index into a slice held anywhere but a
+// variable. Through a pointer, writing one operand can change where the
+// other one is, as in tmp := a.next; a.next = b.next.v; b.next.v = tmp
+// with a == b, and then the tuple assignment is not equivalent.
+func directSwapOperand(info *types.Info, operand ast.Expr) bool {
+	switch node := ast.Unparen(operand).(type) {
+	case *ast.Ident:
+		return true
+	case *ast.SelectorExpr:
+		return !info.Selections[node].Indirect() && directSwapOperand(info, node.X)
+	case *ast.IndexExpr:
+		switch info.TypeOf(node.X).Underlying().(type) {
+		case *types.Pointer:
+			return false
+		case *types.Slice:
+			_, isVariable := ast.Unparen(node.X).(*ast.Ident)
+			return isVariable
+		}
+		return directSwapOperand(info, node.X)
+	}
+	return false
 }
 
 // temporaryUsedElsewhere reports whether the temporary is read anywhere

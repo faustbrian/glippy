@@ -126,6 +126,32 @@ func constantIndexes(values []int) {
 	values[0] = values[0]
 	values[0] = tmp
 }
+
+type link struct{ next *cell }
+
+type cell struct{ v *cell }
+
+func aliased(a, b *link) {
+	tmp := a.next
+	a.next = b.next.v
+	b.next.v = tmp
+}
+
+func valueFields(q pair, grid [][]int, arrays *[2]int, m map[string]int) {
+	tmp := q.first
+	q.first = q.second
+	q.second = tmp
+	tmp2 := grid[0][1]
+	grid[0][1] = grid[1][0]
+	grid[1][0] = tmp2
+	tmp3 := arrays[0]
+	arrays[0] = arrays[1]
+	arrays[1] = tmp3
+	tmp4 := m["a"]
+	m["a"] = m["b"]
+	m["b"] = tmp4
+	_ = q
+}
 `
 	result := runOnePedanticRule(t, "temporary-variable-swap", input)
 	assertRuleRanges(
@@ -143,6 +169,11 @@ func constantIndexes(values []int) {
 			"tmp := x\n\t\tx = y\n\t\ty = tmp",
 			"tmp := x\n\tx = y\n\ty = tmp",
 			"tmp := x\n\tx = y // swap\n\ty = tmp",
+			"tmp := a.next\n\ta.next = b.next.v\n\tb.next.v = tmp",
+			"tmp := q.first\n\tq.first = q.second\n\tq.second = tmp",
+			"tmp2 := grid[0][1]\n\tgrid[0][1] = grid[1][0]\n\tgrid[1][0] = tmp2",
+			"tmp3 := arrays[0]\n\tarrays[0] = arrays[1]\n\tarrays[1] = tmp3",
+			"tmp4 := m[\"a\"]\n\tm[\"a\"] = m[\"b\"]\n\tm[\"b\"] = tmp4",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics
@@ -160,7 +191,28 @@ func constantIndexes(values []int) {
 		diagnostics[7].WithheldFixes[0].Name != "use-tuple-assignment" {
 		t.Fatalf("commented swap fix = %#v", diagnostics[7])
 	}
-	fixable := diagnostics[:6]
+	// Swaps reached through a pointer (p.first on *pair, *x, a.next and
+	// b.next.v, a slice element of a slice, an index through *[2]int)
+	// are reported without a fix, because aliasing can move one location
+	// when the other is written.
+	for _, index := range []int{0, 2, 8, 10, 11} {
+		if len(diagnostics[index].Fixes) != 0 ||
+			len(diagnostics[index].WithheldFixes) != 0 {
+			t.Fatalf(
+				"temporary-variable-swap pointer fix[%d] = %#v",
+				index,
+				diagnostics[index],
+			)
+		}
+	}
+	fixable := []rules.Diagnostic{
+		diagnostics[1],
+		diagnostics[3],
+		diagnostics[4],
+		diagnostics[5],
+		diagnostics[9],
+		diagnostics[12],
+	}
 	for index, diagnostic := range fixable {
 		if len(diagnostic.Fixes) != 1 || diagnostic.Fixes[0].Safety != rules.FixSafe {
 			t.Fatalf("temporary-variable-swap fix[%d] = %#v", index, diagnostic)
@@ -169,10 +221,10 @@ func constantIndexes(values []int) {
 	fixed := applyFirstFixes(t, input, fixable)
 	for _, expected := range
 		[]string{
-			"p.first, p.second = p.second, p.first\n}",
 			"x, y = y, x\n\t_, _ = x, y",
-			"*x, *y = *y, *x\n}",
 			"values[i], values[j] = values[j], values[i]\n}",
+			"q.first, q.second = q.second, q.first\n",
+			"m[\"a\"], m[\"b\"] = m[\"b\"], m[\"a\"]\n",
 			"\t\tx, y = y, x\n\t}\n\t_, _ = x, y\n}\n\nfunc selectSwap",
 			"case <-ch:\n\t\tx, y = y, x\n\t}",
 		} {
