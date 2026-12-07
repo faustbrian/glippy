@@ -152,6 +152,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewUnsupportedMarshalRule(),
 		rules.NewMarshalWithoutExportedFieldsRule(),
 		rules.NewOddPairArgumentRule(),
+		rules.NewCalleeDropsContextRule(),
 		rules.NewWriterModifiesBufferRule(),
 		rules.NewTimerResetResultRule(),
 		rules.NewDurationTimesDurationRule(),
