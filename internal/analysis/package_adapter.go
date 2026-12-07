@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -511,6 +512,18 @@ func (r *packageAnalyzerRule) runPackage(
 	// original file that cgo processed.
 	compiledOnly := make(map[string]struct{})
 	originals := make(map[string]*source.File)
+	compiledFiles := make(map[string][]byte)
+	readCompiled := func(path string) ([]byte, error) {
+		if text, found := compiledFiles[path]; found {
+			return text, nil
+		}
+		text, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		compiledFiles[path] = text
+		return text, nil
+	}
 	if r.compiledSyntax {
 		syntax = slices.Clone(pkg.Syntax)
 		for _, file := range pkg.Syntax {
@@ -688,6 +701,7 @@ func (r *packageAnalyzerRule) runPackage(
 			file, finding, original, err = r.compiledFinding(
 				pkg.Fset,
 				originals,
+				readCompiled,
 				diagnostic,
 			)
 			if err == nil && !original {
@@ -808,29 +822,42 @@ func (r *packageAnalyzerRule) packageFinding(
 	}, nil
 }
 
+// compiledText reads the bytes of a compiled file that cgo wrote.
+type compiledText func(path string) ([]byte, error)
+
 // compiledFinding maps a diagnostic in a cgo-processed compiled file back
 // to the original Go file through the line directives cgo writes, and
 // reports it there. It reports false for a diagnostic whose start does not
-// map to the start of a token in an original file, which is cgo's own
-// generated code. A range whose end does not map exactly becomes a point at
-// its start. Related ranges must map exactly, or the diagnostic fails, and
-// a fix is offered only when every edit maps exactly.
+// map to a token in an original file with the same text, which includes
+// cgo's own generated code. A range that does not map exactly becomes a
+// point at its start. Related ranges must map exactly, or the diagnostic
+// fails. Fixes are never offered: no analyzer that sees compiled syntax
+// suggests one today, and an edit to cgo output cannot be proven to be the
+// same edit to the original file.
 func (r *packageAnalyzerRule) compiledFinding(
 	fileSet *token.FileSet,
 	originals map[string]*source.File,
+	compiled compiledText,
 	diagnostic goanalysis.Diagnostic,
 ) (*source.File, rules.Finding, bool, error) {
-	file, primary, exact := compiledRange(fileSet, originals, diagnostic.Pos, diagnostic.End)
-	if !exact {
-		file, primary, exact = compiledRange(
+	file, primary, exact, err := compiledRange(
+		fileSet,
+		originals,
+		compiled,
+		diagnostic.Pos,
+		diagnostic.End,
+	)
+	if err == nil && !exact {
+		file, primary, exact, err = compiledRange(
 			fileSet,
 			originals,
+			compiled,
 			diagnostic.Pos,
 			diagnostic.Pos,
 		)
-		if !exact {
-			return nil, rules.Finding{}, false, nil
-		}
+	}
+	if err != nil || !exact {
+		return nil, rules.Finding{}, false, err
 	}
 	messageKey := diagnostic.Category
 	if messageKey == "" {
@@ -846,15 +873,19 @@ func (r *packageAnalyzerRule) compiledFinding(
 		Range: primary,
 		Related: make([]rules.Related, len(diagnostic.Related)),
 		Help: help,
-		Fixes: make([]rules.Fix, 0, len(diagnostic.SuggestedFixes)),
+		Fixes: []rules.Fix{},
 	}
 	for index, item := range diagnostic.Related {
-		relatedFile, sourceRange, exact := compiledRange(
+		relatedFile, sourceRange, exact, err := compiledRange(
 			fileSet,
 			originals,
+			compiled,
 			item.Pos,
 			item.End,
 		)
+		if err != nil {
+			return nil, rules.Finding{}, false, err
+		}
 		if !exact || relatedFile != file {
 			return nil, rules.Finding{}, false, fmt.Errorf(
 				"related range %d in cgo output does not map to its original file",
@@ -863,84 +894,61 @@ func (r *packageAnalyzerRule) compiledFinding(
 		}
 		finding.Related[index] = rules.Related{Range: sourceRange, Message: item.Message}
 	}
-	for _, suggested := range diagnostic.SuggestedFixes {
-		fix, err := r.compiledFix(fileSet, originals, file, suggested)
-		if err != nil {
-			return nil, rules.Finding{}, false, err
-		}
-		if fix != nil {
-			finding.Fixes = append(finding.Fixes, *fix)
-		}
-	}
 	return file, finding, true, nil
-}
-
-// compiledFix maps a suggested fix in cgo output back to the original file,
-// or returns nil when one of its edits does not map exactly.
-func (r *packageAnalyzerRule) compiledFix(
-	fileSet *token.FileSet,
-	originals map[string]*source.File,
-	file *source.File,
-	suggested goanalysis.SuggestedFix,
-) (*rules.Fix, error) {
-	declared, found := r.fixes[suggested.Message]
-	if !found {
-		return nil, fmt.Errorf("undeclared suggested fix %q", suggested.Message)
-	}
-	edits := make([]rules.Edit, len(suggested.TextEdits))
-	for index, edit := range suggested.TextEdits {
-		editFile, sourceRange, exact := compiledRange(
-			fileSet,
-			originals,
-			edit.Pos,
-			edit.End,
-		)
-		if !exact || editFile != file {
-			return nil, nil
-		}
-		edits[index] = rules.Edit{Range: sourceRange, NewText: string(edit.NewText)}
-	}
-	return &rules.Fix{
-		Name: declared.name,
-		Safety: declared.safety,
-		Edits: edits,
-		RequiredImports: slices.Clone(declared.requiredImports),
-	}, nil
 }
 
 // compiledRange maps a range in cgo output to the original file its line
 // directives name. It is exact only when both ends land in the same
-// original file, the range starts at a token and ends at a token's end.
+// original file, the range covers whole tokens there, and its text is the
+// compiled text byte for byte: cgo's /*line :L:C*/ comments can place
+// generated text on unrelated original columns. A point is exact when the
+// original token it starts has the compiled text at that position.
 func compiledRange(
 	fileSet *token.FileSet,
 	originals map[string]*source.File,
+	compiled compiledText,
 	start token.Pos,
 	end token.Pos,
-) (*source.File, source.Range, bool) {
+) (*source.File, source.Range, bool, error) {
 	if !end.IsValid() {
 		end = start
 	}
 	file, startOffset, found := compiledOffset(fileSet, originals, start)
 	if !found {
-		return nil, source.Range{}, false
+		return nil, source.Range{}, false, nil
 	}
 	endFile, endOffset, found := compiledOffset(fileSet, originals, end)
 	if !found || endFile != file || endOffset < startOffset {
-		return nil, source.Range{}, false
+		return nil, source.Range{}, false, nil
 	}
 	range_ := source.Range{Start: startOffset, End: endOffset}
-	if _, starts := file.TokenRangeAtOffset(startOffset); !starts {
-		return nil, source.Range{}, false
+	compare, starts := file.TokenRangeAtOffset(startOffset)
+	if !starts {
+		return nil, source.Range{}, false, nil
 	}
 	if endOffset != startOffset {
 		tokens, _ := file.TokensInRange(range_)
 		if tokens[len(tokens) - 1].Range.End != endOffset {
-			return nil, source.Range{}, false
+			return nil, source.Range{}, false, nil
 		}
+		compare = range_
 	}
-	return file, range_, true
+	original, _ := file.Slice(compare)
+	physical := fileSet.PositionFor(start, false)
+	text, err := compiled(physical.Filename)
+	if err != nil {
+		return nil, source.Range{}, false, fmt.Errorf("read cgo output: %w", err)
+	}
+	compiledEnd := physical.Offset + compare.End - compare.Start
+	if compiledEnd > len(text) || string(text[physical.Offset:compiledEnd]) != original {
+		return nil, source.Range{}, false, nil
+	}
+	return file, range_, true, nil
 }
 
+// compiledOffset maps a position in cgo output to an offset in the original
+// file its line directive names. A columnless //line f:N directive gives no
+// column, so a position under one does not map and its finding is dropped.
 func compiledOffset(
 	fileSet *token.FileSet,
 	originals map[string]*source.File,

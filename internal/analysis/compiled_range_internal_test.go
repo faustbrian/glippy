@@ -1,19 +1,21 @@
 package analysis
 
 import (
+	"errors"
 	"go/parser"
 	"go/token"
 	"strings"
 	"testing"
 
-	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
+	"github.com/faustbrian/glippy/internal/rules"
 	goanalysis "golang.org/x/tools/go/analysis"
 )
 
 // compiledRangeOriginal is the file cgo processed; compiledRangeOutput is
 // its compiled form, whose line directives map back to it and, last, to
-// another original file.
+// another original file. The directive before Cents2 places it on the
+// original Amount, a token of the same length with other text.
 const compiledRangeOriginal = `package p
 
 var Amount float64
@@ -29,9 +31,13 @@ var Amount float64
 func f() error { return nil } // a longer compiled line
 //line /src/c.go:3:1
 var Amount float64
+//line /src/c.go:3:1
+var Cents2 float64
 //line /src/d.go:2:1
 var Other float64
 `
+
+const compiledRangePath = "/build/c.cgo1.go"
 
 type compiledFixture struct {
 	fileSet *token.FileSet
@@ -44,7 +50,7 @@ func newCompiledFixture(t *testing.T) compiledFixture {
 	fileSet := token.NewFileSet()
 	syntax, err := parser.ParseFile(
 		fileSet,
-		"/build/c.cgo1.go",
+		compiledRangePath,
 		compiledRangeOutput,
 		parser.ParseComments,
 	)
@@ -66,6 +72,17 @@ func newCompiledFixture(t *testing.T) compiledFixture {
 	}
 }
 
+func readCompiledFixture(path string) ([]byte, error) {
+	if path != compiledRangePath {
+		return nil, errors.New("not cgo output")
+	}
+	return []byte(compiledRangeOutput), nil
+}
+
+func failCompiledRead(string) ([]byte, error) {
+	return nil, errors.New("cgo output is gone")
+}
+
 // pos returns the position of the occurrence-th match of text in the
 // compiled output, shifted by delta bytes.
 func (f compiledFixture) pos(t *testing.T, text string, occurrence, delta int) token.Pos {
@@ -81,11 +98,12 @@ func (f compiledFixture) pos(t *testing.T, text string, occurrence, delta int) t
 	return f.file.Pos(offset + delta)
 }
 
-func TestCompiledRangeMapsWholeTokensToTheirOriginalFile(t *testing.T) {
+func TestCompiledRangeMapsIdenticalTokensToTheirOriginalFile(t *testing.T) {
 	t.Parallel()
 
 	fixture := newCompiledFixture(t)
 	start := fixture.pos(t, "Amount", 0, 0)
+	cents := fixture.pos(t, "Cents2", 0, 0)
 	amount := strings.Index(compiledRangeOriginal, "Amount")
 	tests := []struct {
 		name string
@@ -126,19 +144,40 @@ func TestCompiledRangeMapsWholeTokensToTheirOriginalFile(t *testing.T) {
 			source.Range{},
 			false,
 		},
+		{"other text on the same token", cents, cents + 6, source.Range{}, false},
+		{"other text at a point", cents, token.NoPos, source.Range{}, false},
 	}
 	for _, test := range tests {
-		file, got, exact := compiledRange(
+		file, got, exact, err := compiledRange(
 			fixture.fileSet,
 			fixture.originals,
+			readCompiledFixture,
 			test.start,
 			test.end,
 		)
-		if exact != test.exact ||
+		if err != nil ||
+			exact != test.exact ||
 			got != test.want ||
 			(exact && file != fixture.originals["/src/c.go"]) {
-			t.Fatalf("%s: compiledRange() = %v, %v, %v", test.name, file, got, exact)
+			t.Fatalf(
+				"%s: compiledRange() = %v, %v, %v, %v",
+				test.name,
+				file,
+				got,
+				exact,
+				err,
+			)
 		}
+	}
+	if _, _, _, err := compiledRange(
+		fixture.fileSet,
+		fixture.originals,
+		failCompiledRead,
+		start,
+		start + 6,
+	);
+		err == nil || !strings.Contains(err.Error(), "read cgo output") {
+		t.Fatalf("compiledRange() unreadable error = %v", err)
 	}
 }
 
@@ -148,22 +187,19 @@ func compiledRule() *packageAnalyzerRule {
 			Name: "compiled",
 			URL: "https://example.com/compiled",
 		},
-		fixes: map[string]analyzerFix{
-			"rename": {name: "rename-amount", safety: rules.FixSafe},
-		},
 	}
 }
 
-func TestCompiledFindingReportsAtTheOriginalPosition(t *testing.T) {
+func TestCompiledFindingReportsAtTheOriginalPositionWithoutFixes(t *testing.T) {
 	t.Parallel()
 
 	fixture := newCompiledFixture(t)
 	start := fixture.pos(t, "Amount", 0, 0)
 	amount := strings.Index(compiledRangeOriginal, "Amount")
-	exactEdit := goanalysis.TextEdit{Pos: start, End: start + 6, NewText: []byte("Cents")}
 	file, finding, original, err := compiledRule().compiledFinding(
 		fixture.fileSet,
 		fixture.originals,
+		readCompiledFixture,
 		goanalysis.Diagnostic{
 			Pos: start,
 			End: start + 3,
@@ -173,15 +209,13 @@ func TestCompiledFindingReportsAtTheOriginalPosition(t *testing.T) {
 				{Pos: start, End: start + 6, Message: "declared here"},
 			},
 			SuggestedFixes: []goanalysis.SuggestedFix{
-				{Message: "rename", TextEdits: []goanalysis.TextEdit{exactEdit}},
 				{
 					Message: "rename",
 					TextEdits: []goanalysis.TextEdit{
-						exactEdit,
 						{
-							Pos: start + 1,
+							Pos: start,
 							End: start + 6,
-							NewText: []byte("x"),
+							NewText: []byte("Cents"),
 						},
 					},
 				},
@@ -199,25 +233,46 @@ func TestCompiledFindingReportsAtTheOriginalPosition(t *testing.T) {
 		finding.Help != "https://example.com/compiled#float" ||
 		len(finding.Related) != 1 ||
 		finding.Related[0] != (rules.Related{Range: token, Message: "declared here"}) ||
-		len(finding.Fixes) != 1 ||
-		finding.Fixes[0].Name != "rename-amount" ||
-		len(finding.Fixes[0].Edits) != 1 ||
-		finding.Fixes[0].Edits[0] != (rules.Edit{Range: token, NewText: "Cents"}) {
+		len(finding.Fixes) != 0 {
 		t.Fatalf("compiledFinding() = %v, %#v, %v, %v", file, finding, original, err)
+	}
+	_, finding, _, err = compiledRule().compiledFinding(
+		fixture.fileSet,
+		fixture.originals,
+		readCompiledFixture,
+		goanalysis.Diagnostic{Pos: start, Message: "float amount"},
+	)
+	if err != nil ||
+		finding.MessageKey != "compiled" ||
+		finding.Help != "https://example.com/compiled" {
+		t.Fatalf("compiledFinding() uncategorized = %#v, %v", finding, err)
 	}
 }
 
-func TestCompiledFindingSkipsCgoGeneratedCode(t *testing.T) {
+func TestCompiledFindingSkipsCgoGeneratedCodeAndOtherText(t *testing.T) {
 	t.Parallel()
 
 	fixture := newCompiledFixture(t)
-	_, finding, original, err := compiledRule().compiledFinding(
-		fixture.fileSet,
-		fixture.originals,
-		goanalysis.Diagnostic{Pos: fixture.pos(t, "package", 0, 0), Message: "generated"},
-	)
-	if err != nil || original || finding.Message != "" {
-		t.Fatalf("compiledFinding() = %#v, %v, %v", finding, original, err)
+	for name, position := range
+		map[string]token.Pos{
+			"generated": fixture.pos(t, "package", 0, 0),
+			"other text": fixture.pos(t, "Cents2", 0, 0),
+		} {
+		_, finding, original, err := compiledRule().compiledFinding(
+			fixture.fileSet,
+			fixture.originals,
+			readCompiledFixture,
+			goanalysis.Diagnostic{Pos: position, End: position + 6, Message: name},
+		)
+		if err != nil || original || finding.Message != "" {
+			t.Fatalf(
+				"%s: compiledFinding() = %#v, %v, %v",
+				name,
+				finding,
+				original,
+				err,
+			)
+		}
 	}
 }
 
@@ -227,10 +282,12 @@ func TestCompiledFindingRejectsWhatItCannotMap(t *testing.T) {
 	fixture := newCompiledFixture(t)
 	start := fixture.pos(t, "Amount", 0, 0)
 	tests := map[string]struct {
+		read compiledText
 		diagnostic goanalysis.Diagnostic
 		message string
 	}{
 		"related range": {
+			readCompiledFixture,
 			goanalysis.Diagnostic{
 				Pos: start,
 				Related: []goanalysis.RelatedInformation{{Pos: start + 1}},
@@ -238,6 +295,7 @@ func TestCompiledFindingRejectsWhatItCannotMap(t *testing.T) {
 			"related range 0 in cgo output does not map",
 		},
 		"related range in another file": {
+			readCompiledFixture,
 			goanalysis.Diagnostic{
 				Pos: start,
 				Related: []goanalysis.RelatedInformation{
@@ -246,49 +304,26 @@ func TestCompiledFindingRejectsWhatItCannotMap(t *testing.T) {
 			},
 			"related range 0 in cgo output does not map",
 		},
-		"undeclared fix": {
-			goanalysis.Diagnostic{
-				Pos: start,
-				SuggestedFixes: []goanalysis.SuggestedFix{{Message: "unknown"}},
-			},
-			`undeclared suggested fix "unknown"`,
-		},
 		"diagnostic URL": {
+			readCompiledFixture,
 			goanalysis.Diagnostic{Pos: start, URL: "%zz"},
 			"invalid diagnostic URL",
+		},
+		"unreadable output": {
+			failCompiledRead,
+			goanalysis.Diagnostic{Pos: start},
+			"read cgo output",
 		},
 	}
 	for name, test := range tests {
 		_, _, _, err := compiledRule().compiledFinding(
 			fixture.fileSet,
 			fixture.originals,
+			test.read,
 			test.diagnostic,
 		)
 		if err == nil || !strings.Contains(err.Error(), test.message) {
 			t.Fatalf("%s: compiledFinding() error = %v", name, err)
 		}
-	}
-}
-
-func TestCompiledFixDropsAnEditInAnotherFile(t *testing.T) {
-	t.Parallel()
-
-	fixture := newCompiledFixture(t)
-	fix, err := compiledRule().compiledFix(
-		fixture.fileSet,
-		fixture.originals,
-		fixture.originals["/src/c.go"],
-		goanalysis.SuggestedFix{
-			Message: "rename",
-			TextEdits: []goanalysis.TextEdit{
-				{
-					Pos: fixture.pos(t, "Other", 0, 0),
-					End: fixture.pos(t, "Other", 0, 5),
-				},
-			},
-		},
-	)
-	if err != nil || fix != nil {
-		t.Fatalf("compiledFix() = %#v, %v", fix, err)
 	}
 }
