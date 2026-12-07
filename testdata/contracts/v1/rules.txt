@@ -18,6 +18,7 @@ architecture/package-layout	default=warn	presets=policy	tier=types	fixes=none
 atomic-update-assignment	default=warn	presets=correctness	tier=types	fixes=none
 bad-bit-mask	default=warn	presets=correctness	tier=types	fixes=none
 benchmark-n-assignment	default=warn	presets=suspicious	tier=types	fixes=none
+bidirectional-control-character	default=warn	presets=suspicious	tier=syntax	fixes=none
 blank-error-discard	default=warn	presets=restriction	tier=types	fixes=none
 blank-import-in-library	default=warn	presets=restriction	tier=syntax	fixes=none
 buffer-string-conversion	default=warn	presets=pedantic	tier=types	fixes=none
