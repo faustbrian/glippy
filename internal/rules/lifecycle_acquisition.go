@@ -60,3 +60,30 @@ func localCallAcquisitionAtNode(node ast.Node) (localCallAcquisition, bool) {
 	}
 	return localCallAcquisition{node: node, call: call, identifiers: identifiers}, true
 }
+
+// localCallAcquisitionsAtStatement returns every single-call acquisition a
+// statement makes: an assignment, or each specification of a var
+// declaration, including declarations with several specifications.
+func localCallAcquisitionsAtStatement(statement ast.Stmt) []localCallAcquisition {
+	if assignment, ok := statement.(*ast.AssignStmt); ok {
+		if acquisition, found := localCallAcquisitionAtNode(assignment); found {
+			return []localCallAcquisition{acquisition}
+		}
+		return nil
+	}
+	declaration, _ := statement.(*ast.DeclStmt)
+	if declaration == nil {
+		return nil
+	}
+	general, _ := declaration.Decl.(*ast.GenDecl)
+	if general == nil || general.Tok != token.VAR {
+		return nil
+	}
+	result := make([]localCallAcquisition, 0, len(general.Specs))
+	for _, specification := range general.Specs {
+		if acquisition, found := localCallAcquisitionAtNode(specification); found {
+			result = append(result, acquisition)
+		}
+	}
+	return result
+}

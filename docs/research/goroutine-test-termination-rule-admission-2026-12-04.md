@@ -118,13 +118,13 @@ channel or a wait group that only the author can place.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's Go modules at
-`ae64a43e27`, every module under the local `go-*` checkouts, and Glippy itself,
-with this rule and `testing-goroutine-call` both enabled, reported nothing.
-Six `go-*` modules did not load because their local dependencies are out of
-step (`go-identity/oauth`, `go-identity/reference`, `go-passkey`, and the
-three `go-scim` modules), so they were not checked. The rule guards against
-a known misuse rather than an existing backlog.
+A read-only run over the private application monorepo's Go modules, every
+module under the local `go-*` checkouts, and Glippy itself, with this rule
+and `testing-goroutine-call` both enabled, reported nothing. Six `go-*`
+modules did not load because their local dependencies are out of step
+(`go-identity/oauth`, `go-identity/reference`, `go-passkey`, and the three
+`go-scim` modules), so they were not checked. The rule guards against a
+known misuse rather than an existing backlog.
 
 Each function costs one pass over its SSA instructions, plus one pass over
 the started function for each `go` statement. The focused benchmark is

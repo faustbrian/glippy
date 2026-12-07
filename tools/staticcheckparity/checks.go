@@ -261,9 +261,9 @@ var checks = []Check{
 	},
 	{
 		ID: "SA4023",
-		Status: Partial,
+		Status: Covered,
 		Rules: []string{"impossible-interface-nil-comparison"},
-		Note: "Reports only an interface conversion compared with nil directly. Following typed nil values returned through functions needs a cross-function summary of returned interface values, which glippy does not have yet.",
+		Note: "Reports all 24 of Staticcheck's test cases. Glippy also reports nil written on the left of the comparison, and treats a function whose deferred call may recover as able to return a nil interface.",
 	},
 	{ID: "SA4024", Status: Covered, Rules: []string{"tautological-comparison"}},
 	{
@@ -325,9 +325,9 @@ var checks = []Check{
 	},
 	{
 		ID: "SA5008",
-		Status: Partial,
-		Rules: []string{"invalid-struct-tag"},
-		Note: "Reports the go vet structtag checks only. Staticcheck's checks of encoding/json and encoding/xml tag options, such as duplicate or unknown options, are not implemented yet.",
+		Status: Covered,
+		Rules: []string{"invalid-struct-tag", "encoding-tag-option"},
+		Note: "invalid-struct-tag reports tag syntax and json or xml tags on unexported fields, and encoding-tag-option reports json and xml tag options and repeated tag keys.",
 	},
 	{ID: "SA5009", Status: Covered, Rules: []string{"printf-arguments"}},
 	{ID: "SA5010", Status: Covered, Rules: []string{"impossible-type-assertion"}},

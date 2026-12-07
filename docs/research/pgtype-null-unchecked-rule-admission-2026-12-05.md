@@ -58,17 +58,17 @@ a closure does not cover a read inside it.
 
 ## Hit Run
 
-A read-only run covered every module in the private application monorepo at
-`ae64a43e27` and every `~/Developer/golib` `go-*` module, with six modules
-unloadable as in earlier runs. The first run reported 54 findings. Eleven of
-them read a value only after passing it to a validation helper such as
-`validTerminalTimestamp`, `validBackfillLifecycleTimestamp` or
-`validConvergenceTimestamp`, which checks `Valid`; an earlier call that receives
-the whole value now counts as a check. That run reported 43 findings. A rerun on
-2026-12-06, with the monorepo still at `ae64a43e27`, current golib modules and
-only `go-passkey` unloadable, reports 37 findings, 18 of them in tests. The six
-go-identity findings no longer appear on its current code, where two of the
-three files that held them are gone. None of the 37 is a defect:
+A read-only run covered every module in the private application monorepo and
+every `~/Developer/golib` `go-*` module, with six modules unloadable as in
+earlier runs. The first run reported 54 findings. Eleven of them read a value
+only after passing it to a validation helper such as `validTerminalTimestamp`,
+`validBackfillLifecycleTimestamp` or `validConvergenceTimestamp`, which checks
+`Valid`; an earlier call that receives the whole value now counts as a check.
+That run reported 43 findings. A rerun on 2026-12-06, with the monorepo, current
+golib modules and only `go-passkey` unloadable, reports 37 findings, 18 of them
+in tests. The six go-identity findings no longer appear on its current code,
+where two of the three files that held them are gone. None of the 37 is a
+defect:
 
 | Location | Classification |
 | --- | --- |

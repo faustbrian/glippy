@@ -102,7 +102,10 @@ func TestDiscardedErrorMetadata(t *testing.T) {
 		metadata.DefaultSeverity != rules.SeverityWarn ||
 		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetSuspicious}) ||
 		metadata.Requirement != rules.RequireTypes ||
-		!reflect.DeepEqual(metadata.NodeInterests, []rules.NodeKind{rules.NodeExprStmt}) ||
+		!reflect.DeepEqual(
+			metadata.NodeInterests,
+			[]rules.NodeKind{rules.NodeExprStmt, rules.NodeDeferStmt, rules.NodeGoStmt},
+		) ||
 		len(metadata.Fixes) != 0 {
 		t.Fatalf("discarded-error metadata = %#v, found = %v", metadata, found)
 	}

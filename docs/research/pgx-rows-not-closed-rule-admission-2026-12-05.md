@@ -135,7 +135,7 @@ the helper, and the caller is not reported.
 ## Hit Run
 
 A read-only run with this rule and `pgx-conn-not-released` enabled covered every
-module under the private application monorepo at `ae64a43e27` and every
+module under the private application monorepo and every
 `~/Developer/golib` `go-*` module. Six modules in `go-scim`, `go-passkey` and
 `go-identity` fail to load for unrelated dependency reasons and were not
 analyzed.

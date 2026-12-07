@@ -84,7 +84,7 @@ func RunSSA(
 				return active.metadata.RequiresPurityFacts
 			},
 		) {
-			if err := addPurityFacts(ctx, ssaInputs, effects); err != nil {
+			if err := addPurityFacts(ctx, ssaInputs, effects, true); err != nil {
 				return nil, err
 			}
 		}

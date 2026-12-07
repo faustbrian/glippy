@@ -167,7 +167,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4020 | Unreachable case clause in a type switch | `unreachable-type-case` | covered |  |
 | SA4021 | 'x = append(y)' is equivalent to 'x = y' | `append-no-values` | covered |  |
 | SA4022 | Comparing the address of a variable against nil | `nilness` | partial | Intended: nilness reports only comparisons that decide a branch. An unused comparison such as _ = &x == nil decides no branch, so nilness does not report it. |
-| SA4023 | Impossible comparison of interface value with untyped nil | `impossible-interface-nil-comparison` | partial | Reports only an interface conversion compared with nil directly. Following typed nil values returned through functions needs a cross-function summary of returned interface values, which glippy does not have yet. |
+| SA4023 | Impossible comparison of interface value with untyped nil | `impossible-interface-nil-comparison` | covered | Reports all 24 of Staticcheck's test cases. Glippy also reports nil written on the left of the comparison, and treats a function whose deferred call may recover as able to return a nil interface. |
 | SA4024 | Checking for impossible return value from a builtin function | `tautological-comparison` | covered |  |
 | SA4025 | Integer division of literals that results in zero | `literal-division-truncates-to-zero`, `integer-division-before-conversion` | covered | integer-division-before-conversion also reports a non-constant integer division converted to a floating-point type, such as float64(index/2); Staticcheck reports only constant divisions that truncate. |
 | SA4026 | Go constants cannot express negative zero | `constant-negative-zero` | partial | Reports all of Staticcheck's test cases. Intended: a conversion to a local type that shadows float64 is not followed, because the conversion is not to the builtin type. |
@@ -184,7 +184,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA5004 | 'for { select { ...' with an empty default branch spins | `busy-select-loop` | covered |  |
 | SA5005 | The finalizer references the finalized object, preventing garbage collection | `finalizer-captures-object` | covered |  |
 | SA5007 | Infinite recursive call | `infinite-recursion` | covered | Also reports a self-call in a function that contains a defer statement, including a deferred self-call when the function can return normally. Staticcheck v0.8.2 reports no self-call in such a function, because the recover block it adds for a defer counts as an exit. |
-| SA5008 | Invalid struct tag | `invalid-struct-tag` | partial | Reports the go vet structtag checks only. Staticcheck's checks of encoding/json and encoding/xml tag options, such as duplicate or unknown options, are not implemented yet. |
+| SA5008 | Invalid struct tag | `invalid-struct-tag`, `encoding-tag-option` | covered | invalid-struct-tag reports tag syntax and json or xml tags on unexported fields, and encoding-tag-option reports json and xml tag options and repeated tag keys. |
 | SA5009 | Invalid Printf call | `printf-arguments` | covered |  |
 | SA5010 | Impossible type assertion | `impossible-type-assertion` | covered |  |
 | SA5012 | Passing odd-sized slice to function expecting even size | `odd-pair-argument` | partial | Reports all of Staticcheck's test cases. Intended: length checks are matched on the syntax tree, so a check Staticcheck learns from a dominating block elsewhere is not seen and the call is left out rather than reported unsoundly. |
@@ -293,4 +293,4 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 ## Summary
 
-Of 161 checks, 118 are covered, 29 partially covered, 0 gaps and 14 out of scope.
+Of 161 checks, 120 are covered, 27 partially covered, 0 gaps and 14 out of scope.

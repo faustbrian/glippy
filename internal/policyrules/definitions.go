@@ -669,8 +669,9 @@ var definitions = []definition{
 		},
 		policyKeys: []string{"resource-constructors"},
 		owner: "platform-runtime",
-		overlaps: "golangci-lint bodyclose remains authoritative for HTTP response bodies and " +
-			"sqlclosecheck for database/sql resources; do not configure those contracts here.",
+		overlaps: "http-response-body-not-closed owns HTTP response bodies and golangci-lint " +
+			"sqlclosecheck remains authoritative for database/sql resources; do not configure " +
+			"those contracts here.",
 		documentation: "Calls to the exact package functions or Type.Method symbols listed in " +
 			"resource-constructors are reported when their zero-based cleanup-result position is " +
 			"blank or all results are discarded, outside the reviewed allowed-packages. Messages " +

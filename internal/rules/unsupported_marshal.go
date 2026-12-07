@@ -501,30 +501,9 @@ type xmlModel struct {
 	seen seenTypes
 }
 
-const (
-	xmlElement = 1 << iota
-	xmlAttribute
-	xmlCDATA
-	xmlCharData
-	xmlInnerXML
-	xmlComment
-	xmlAny
-	xmlOmitEmpty
-	xmlMode = xmlElement |
-		xmlAttribute |
-		xmlCDATA |
-		xmlCharData |
-		xmlInnerXML |
-		xmlComment |
-		xmlAny
-)
-
 type xmlField struct {
+	xmlTagField
 	index []int
-	name string
-	namespace string
-	flags int
-	parents []string
 }
 
 var errXMLTag = errors.New("xml tag error")
@@ -681,15 +660,16 @@ func xmlFieldsVisiting(t marshalType, visiting map[types.Type]bool) ([]xmlField,
 	fields := make([]xmlField, 0)
 	for index := range t.underlying().(*types.Struct).NumFields() {
 		field, tag, fieldType := t.field(index)
-		xmlTag := reflect.StructTag(tag).Get("xml")
-		if !field.Exported() && !field.Anonymous() || xmlTag == "-" {
+		xmlTag := unsupportedXMLTagLookup(tag)
+		role := xmlFieldRoleOf(field, xmlTag)
+		if role == xmlFieldSkipped {
 			continue
 		}
-		embedded := fieldType
-		if embedded.isPointer() {
-			embedded = embedded.elem()
-		}
-		if field.Anonymous() && embedded.isStruct() {
+		if role == xmlFieldFlattened {
+			embedded := fieldType
+			if embedded.isPointer() {
+				embedded = embedded.elem()
+			}
 			inner, err := xmlFieldsVisiting(embedded, visiting)
 			if err != nil {
 				return nil, err
@@ -702,10 +682,17 @@ func xmlFieldsVisiting(t marshalType, visiting map[types.Type]bool) ([]xmlField,
 			}
 			continue
 		}
-		parsed, err := parseXMLField(field, xmlTag, index)
+		parsedTag, err := parseXMLTag(
+			field.Name(),
+			field.Type(),
+			xmlTag,
+			unsupportedXMLTagLookup,
+			nil,
+		)
 		if err != nil {
-			return nil, err
+			return nil, errXMLTag
 		}
+		parsed := xmlField{xmlTagField: parsedTag, index: []int{index}}
 		if field.Name() == "XMLName" {
 			continue
 		}
@@ -716,109 +703,10 @@ func xmlFieldsVisiting(t marshalType, visiting map[types.Type]bool) ([]xmlField,
 	return fields, nil
 }
 
-func parseXMLField(field *types.Var, tag string, index int) (xmlField, error) {
-	parsed := xmlField{index: []int{index}}
-	if space := strings.Index(tag, " "); space >= 0 {
-		parsed.namespace, tag = tag[:space], tag[space + 1:]
-	}
-	tokens := strings.Split(tag, ",")
-	tag = tokens[0]
-	if len(tokens) == 1 {
-		parsed.flags = xmlElement
-	} else {
-		options := map[string]int{
-			"attr": xmlAttribute,
-			"cdata": xmlCDATA,
-			"chardata": xmlCharData,
-			"innerxml": xmlInnerXML,
-			"comment": xmlComment,
-			"any": xmlAny,
-			"omitempty": xmlOmitEmpty,
-		}
-		for _, option := range tokens[1:] {
-			parsed.flags |= options[option]
-		}
-		switch mode := parsed.flags & xmlMode; mode {
-		case 0:
-			parsed.flags |= xmlElement
-		case xmlAttribute,
-			xmlCDATA,
-			xmlCharData,
-			xmlInnerXML,
-			xmlComment,
-			xmlAny,
-			xmlAny | xmlAttribute:
-			if field.Name() == "XMLName" || tag != "" && mode != xmlAttribute {
-				return xmlField{}, errXMLTag
-			}
-		default:
-			return xmlField{}, errXMLTag
-		}
-		if parsed.flags & xmlMode == xmlAny {
-			parsed.flags |= xmlElement
-		}
-		if parsed.flags & xmlOmitEmpty != 0 &&
-			parsed.flags & (xmlElement | xmlAttribute) == 0 {
-			return xmlField{}, errXMLTag
-		}
-	}
-	if parsed.namespace != "" && tag == "" {
-		return xmlField{}, errXMLTag
-	}
-	if field.Name() == "XMLName" {
-		parsed.name = tag
-		return parsed, nil
-	}
-	fieldType := marshalType{typ: field.Type()}
-	if tag == "" {
-		parsed.name = field.Name()
-		if name, namespace := xmlTypeName(fieldType); name != "" {
-			parsed.name, parsed.namespace = name, namespace
-		}
-		return parsed, nil
-	}
-	parents := strings.Split(tag, ">")
-	if parents[0] == "" {
-		parents[0] = field.Name()
-	}
-	if parents[len(parents) - 1] == "" || len(parents) > 1 && parsed.flags & xmlElement == 0 {
-		return xmlField{}, errXMLTag
-	}
-	parsed.name = parents[len(parents) - 1]
-	parsed.parents = parents[:len(parents) - 1]
-	if name, _ := xmlTypeName(fieldType);
-		parsed.flags & xmlElement != 0 && name != "" && name != parsed.name {
-		return xmlField{}, errXMLTag
-	}
-	return parsed, nil
-}
-
-// xmlTypeName returns the element name and namespace a struct type declares
-// through its XMLName field's tag, or "" when it declares none.
-func xmlTypeName(t marshalType) (string, string) {
-	seen := map[types.Type]bool{}
-	for t.isPointer() {
-		t = t.elem()
-		if seen[t.typ] {
-			return "", ""
-		}
-		seen[t.typ] = true
-	}
-	if !t.isStruct() {
-		return "", ""
-	}
-	for index := range t.underlying().(*types.Struct).NumFields() {
-		field, tag, _ := t.field(index)
-		if field.Name() != "XMLName" {
-			continue
-		}
-		parsed, err := parseXMLField(field, reflect.StructTag(tag).Get("xml"), index)
-		if err != nil {
-			return "", ""
-		}
-		return parsed.name, parsed.namespace
-	}
-	return "", ""
+// unsupportedXMLTagLookup reads a raw struct tag's xml value the way
+// encoding/xml does.
+func unsupportedXMLTagLookup(structTag string) string {
+	return reflect.StructTag(structTag).Get("xml")
 }
 
 // addXMLField adds a field unless a shallower field with a conflicting name

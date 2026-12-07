@@ -117,6 +117,9 @@ func writeRuleMarkdown(output *strings.Builder, metadata rules.Metadata) {
 		if option.Minimum != nil || option.Maximum != nil {
 			requirement += ", range `" + optionRange(option) + "`"
 		}
+		if len(option.Choices) != 0 {
+			requirement += ", one of `" + strings.Join(option.Choices, "`, `") + "`"
+		}
 		writeWrappedMarkdown(
 			output,
 			fmt.Sprintf("- `%s` (`%s`; %s): ", option.Name, option.Kind, requirement),

@@ -11,7 +11,8 @@ This distribution includes software from the following projects:
   normalization, ported into internal/typeset
 * honnef.co/go/tools v0.8.2 (Staticcheck), for the deprecated-identifier-use
   rule ported from SA1019: its logic, messages, standard-library deprecation
-  table, and test fixture
+  table, and test fixture; and for the encoding-tag-option rule ported from
+  SA5008: its json and xml tag checks, messages and test fixtures
 * The Go toolchain and standard library
 
 go-toml
