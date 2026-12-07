@@ -1,6 +1,7 @@
 package rulecatalog_test
 
 import (
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -42,6 +43,10 @@ type Repo interface{ Find() Order }
 type Field struct{ Get int }
 
 type Putter interface{ Put(key string, values ...int) error }
+
+type Request struct{}
+
+type Saver interface{ Save(Request) }
 `
 
 func TestSingleImplementationInterfaceReportsOneImplementer(t *testing.T) {
@@ -84,6 +89,16 @@ func (KeyPutter) Put(key string, values ...int) error { return nil }
 type NamePutter struct{}
 
 func (NamePutter) Put(name string, rest ...int) error { return nil }
+
+type Req = kit.Request
+
+type SaverA struct{}
+
+func (SaverA) Save(Req) {}
+
+type SaverB struct{}
+
+func (SaverB) Save(kit.Request) {}
 
 type Holder[T any] struct{}
 
@@ -129,6 +144,50 @@ func (Holder[T]) Put(T) {}
 					)
 				}
 			}
+		}
+	}
+}
+
+func TestSingleImplementationInterfaceCountsDependencyTypes(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.work"), "go 1.25.0\n\nuse (\n\t./app\n\t./lib\n)\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "lib", "go.mod"),
+		"module example.com/lib\n\ngo 1.25.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "lib", "runner", "runner.go"),
+		"package runner\n\ntype Runner struct{}\n\nfunc (*Runner) Run() error { return nil }\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "app", "go.mod"),
+		"module example.com/app\n\ngo 1.25.0\n\nrequire example.com/lib v0.0.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "app", "internal", "migrate", "migrate.go"),
+		"package migrate\n\nimport \"example.com/lib/runner\"\n\ntype Runner interface{ Run() error }\n\nfunc New() *runner.Runner { return &runner.Runner{} }\n\nfunc Apply(value Runner) error { return value.Run() }\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "app", "internal", "migrate", "migrate_test.go"),
+		"package migrate\n\ntype runnerStub struct{}\n\nfunc (runnerStub) Run() error { return nil }\n",
+	)
+	result := runModuleRuleIn(
+		t,
+		"single-implementation-interface",
+		filepath.Join(root, "app"),
+		[]string{"./..."},
+		true,
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("single-implementation-interface dependency result = %#v", file)
 		}
 	}
 }
