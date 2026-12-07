@@ -19361,8 +19361,9 @@ detects x := x copies of loop variables that are already per-iteration since Go 
 Before Go 1.22 every iteration of a loop shared one variable, so code that captured it in a closure
 or goroutine copied it first with x := x, as the Go wiki's common mistakes page advised. Since Go
 1.22 each iteration declares its own variables, so the copy does nothing except add noise and
-suggest a hazard that no longer exists. The rule reports a copy that is the first statement of a
-loop body in a file whose language version is Go 1.22 or later.
+suggest a hazard that no longer exists. The rule reports a copy that is a statement of the loop
+body, wherever it sits in the body, in a file whose language version is Go 1.22 or later, as
+copyloopvar does.
 
 - Default severity: `warn`
 - Presets: `style`
@@ -19386,8 +19387,12 @@ None.
 
 ### Known limitations
 
-- Only a copy that is the first statement of the loop body, and copies every name to itself, is
-  reported; a copy later in the body or inside a closure is not.
+- Only a copy that is a statement of the loop body itself, and copies every name to itself, is
+  reported; a copy inside a nested block or closure, or a statement such as item, extra := item, 1
+  that also declares other names, is not, though copyloopvar reports the latter.
+- A copy after other statements is not reported when one of them takes a loop variable's address,
+  slices it, uses it as a selector base, or contains a function literal, because that alias would
+  then share the variable the copy keeps apart.
 - A copy that a later short variable declaration in the body block reuses, as in v, err := f(v), is
   not reported, because removing the copy would turn that assignment into a new declaration.
 - In a three-clause for loop the copy is reported only when the body never writes to it, takes its
