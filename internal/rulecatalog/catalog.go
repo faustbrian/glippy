@@ -40,6 +40,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewChannelUsedAfterCloseRule(),
 		rules.NewInclusiveLengthLoopRule(),
 		rules.NewDivisionByLengthRule(),
+		rules.NewStaleElementPointerRule(),
 		rules.NewCommentedOutCodeRule(),
 		rules.NewCompareForEqualRule(),
 		rules.NewConstantOrUnreadParameterRule(),

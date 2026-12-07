@@ -59,18 +59,15 @@ func (divisionByLengthRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 			divisionByLengthID,
 		)
 	}
-	if function.Body == nil {
-		return nil, nil
-	}
 	info := ctx.Info()
-	divisions, divisors := collectLengthDivisions(info, function.Body)
+	divisions, divisors := collectLengthDivisions(info, function)
 	if len(divisions) == 0 {
 		return nil, nil
 	}
 	checks := make(map[string][]token.Pos)
 	var ranges []*ast.RangeStmt
 	ast.Inspect(
-		function.Body,
+		function,
 		func(node ast.Node) bool {
 			switch typed := node.(type) {
 			case *ast.RangeStmt:
@@ -123,7 +120,7 @@ func (divisionByLengthRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 // a slice, map, or string variable, and the len calls used as divisors.
 func collectLengthDivisions(
 	info *types.Info,
-	body *ast.BlockStmt,
+	function *ast.FuncDecl,
 ) ([]lengthDivision, map[*ast.CallExpr]bool) {
 	var divisions []lengthDivision
 	divisors := make(map[*ast.CallExpr]bool)
@@ -141,7 +138,7 @@ func collectLengthDivisions(
 		)
 	}
 	ast.Inspect(
-		body,
+		function,
 		func(node ast.Node) bool {
 			switch typed := node.(type) {
 			case *ast.BinaryExpr:

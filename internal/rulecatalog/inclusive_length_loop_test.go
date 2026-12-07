@@ -166,6 +166,50 @@ func called(next func() []int) {
 		_ = next()[i]
 	}
 }
+
+func shapes(values []int, ok bool, grid [][]int) {
+	var i int
+	for ; i <= len(values); i++ {
+		_ = values[i]
+	}
+	for grid[0][0] = 0; grid[0][0] <= len(values); grid[0][0]++ {
+	}
+	for f := 0.0; f <= 1; f++ {
+	}
+	for i := 0; ok; i++ {
+		_ = values[i]
+	}
+	for i := 0; i <= len(values); i++ {
+		pointer := &i
+		_ = pointer
+		_ = values[i]
+	}
+	for i := 0; i <= len(values); i++ {
+		for i = range values {
+		}
+		_ = values[i]
+	}
+}
+
+func headers(rows, other []int) {
+	for i := 0; i <= len(rows); i++ {
+		for j := 0; j < 1; j++ {
+		}
+		for range other {
+		}
+		switch {
+		}
+		switch any(other).(type) {
+		}
+		select {
+		default:
+		}
+	loop:
+		for k := rows[i]; k < 0; k++ {
+			break loop
+		}
+	}
+}
 `
 
 func TestInclusiveLengthLoopReportsFinalIterationIndex(t *testing.T) {
@@ -178,7 +222,7 @@ func TestInclusiveLengthLoopReportsFinalIterationIndex(t *testing.T) {
 		result,
 		"inclusive-length-loop",
 		"inclusive-length-loop",
-		[]string{"values[i]", "values[i]", "word[i]", "h.items[i]", "values[i]"},
+		[]string{"values[i]", "values[i]", "word[i]", "h.items[i]", "values[i]", "rows[i]"},
 	)
 	for _, diagnostic := range result.Files[0].Diagnostics {
 		if len(diagnostic.Related) != 1 ||

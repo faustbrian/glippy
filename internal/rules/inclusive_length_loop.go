@@ -134,11 +134,7 @@ func inclusiveLoopCounter(info *types.Info, loop *ast.ForStmt) *types.Var {
 		return nil
 	}
 	counter, _ := info.ObjectOf(name).(*types.Var)
-	if counter == nil {
-		return nil
-	}
-	if basic, integer := counter.Type().Underlying().(*types.Basic);
-		!integer || basic.Info() & types.IsInteger == 0 {
+	if counter == nil || !integerType(counter.Type()) {
 		return nil
 	}
 	switch post := loop.Post.(type) {

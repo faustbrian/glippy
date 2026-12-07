@@ -9,6 +9,11 @@ import (
 
 const divisionByLengthInput = `package sample
 
+import (
+	"os"
+	"strings"
+)
+
 type ring struct{ slots []int }
 
 var shared []int
@@ -94,6 +99,14 @@ func other(values, others []int, n int) int {
 func multiply(values []int, n int) int {
 	return n * len(values)
 }
+
+func plain(n, count int) int {
+	return n / count
+}
+
+func qualified(n int, builder *strings.Builder) int {
+	return n / len(os.Args) + n / builder.Len()
+}
 `
 
 func TestDivisionByLengthReportsUncheckedDivisors(t *testing.T) {
@@ -114,6 +127,7 @@ func TestDivisionByLengthReportsUncheckedDivisors(t *testing.T) {
 			"n % (len(shared))",
 			"n / len(values)",
 			"n / len(values)",
+			"n / len(os.Args)",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics

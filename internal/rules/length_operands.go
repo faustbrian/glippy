@@ -10,14 +10,12 @@ import (
 // one, so that evaluating it twice yields the same value.
 func builtinLengthOperand(info *types.Info, expression ast.Expr) (ast.Expr, bool) {
 	call, ok := ast.Unparen(expression).(*ast.CallExpr)
-	if !ok || len(call.Args) != 1 || call.Ellipsis.IsValid() {
+	if !ok || len(call.Args) != 1 {
 		return nil, false
 	}
-	name, ok := ast.Unparen(call.Fun).(*ast.Ident)
-	if !ok {
-		return nil, false
-	}
-	if _, builtin := info.Uses[name].(*types.Builtin); !builtin || name.Name != "len" {
+	name, isName := ast.Unparen(call.Fun).(*ast.Ident)
+	if _, builtin := info.Uses[name].(*types.Builtin);
+		!isName || !builtin || name.Name != "len" {
 		return nil, false
 	}
 	operand := ast.Unparen(call.Args[0])
@@ -35,14 +33,13 @@ func plainVariableRoot(info *types.Info, expression ast.Expr) *types.Var {
 		variable, _ := info.Uses[typed].(*types.Var)
 		return variable
 	case *ast.SelectorExpr:
-		selection := info.Selections[typed]
-		if selection == nil {
+		if info.Selections[typed] == nil {
 			variable, _ := info.Uses[typed.Sel].(*types.Var)
 			return variable
 		}
-		if selection.Kind() == types.FieldVal {
-			return plainVariableRoot(info, typed.X)
-		}
+		// Neither len nor an assignment accepts a method value, so a
+		// selection here is a field.
+		return plainVariableRoot(info, typed.X)
 	}
 	return nil
 }
