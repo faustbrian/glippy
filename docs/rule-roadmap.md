@@ -461,7 +461,7 @@ application monorepo and the reusable `go-*` modules.
 | 10 | `unchecked-split-index` | Numeric safety | 7 prod measured, none unvalidated; admitted to nursery, see [record](research/unchecked-split-index-rule-admission-2026-12-04.md) |
 | 11 | `string-rune-truncation` | Numeric safety | 11 prod measured; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |
 | 12 | `query-in-loop` | Resource lifetimes | 20 prod measured; admitted to nursery, see [record](research/query-in-loop-rule-admission-2026-12-04.md) |
-| 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 121, lower bound |
+| 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 365 prod measured, none unvalidated; admitted to restriction, see [record](research/unchecked-type-assertion-rule-admission-2026-12-06.md) |
 | 14 | `sleep-in-test` | Code smell | 30 tests measured; admitted to pedantic, see [record](research/sleep-in-test-rule-admission-2026-12-04.md) |
 | 15 | `goroutine-without-recover` | Concurrency | 143 prod measured; admitted to restriction, see [record](research/goroutine-without-recover-rule-admission-2026-12-04.md) |
 
@@ -727,6 +727,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6624 | `resilience/idempotent-consumer` | policy | admitted, see [record](research/idempotent-consumer-rule-admission-2026-12-06.md) |
 | DEVELOP-6367 | `resilience/classified-adapter-error` | policy | admitted, see [record](research/classified-adapter-error-rule-admission-2026-12-06.md) |
 | DEVELOP-6711 | `unused-identifier` option `report-type-parameters` | restriction | admitted, see [record](research/unused-type-parameters-option-admission-2026-12-06.md) |
+| DEVELOP-6365 | `domain/constructor-only` | policy | admitted, see [record](research/constructor-only-rule-admission-2026-12-06.md) |
 | DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
 | DEVELOP-6605 | `unbounded-retry` | restriction | admitted, see [record](research/unbounded-retry-rule-admission-2026-12-06.md) |
 | DEVELOP-6605 | `retry-without-backoff` | restriction | admitted, see [record](research/retry-without-backoff-rule-admission-2026-12-06.md) |
@@ -757,6 +758,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6625 | `parallel-test-assigns-package-variable` | restriction | admitted, see [record](research/parallel-test-mutates-process-state-rule-admission-2026-12-06.md) |
 | DEVELOP-6627 | `embed-drops-dotfiles` | restriction | admitted, see [record](research/embed-drops-dotfiles-rule-admission-2026-12-06.md) |
 | DEVELOP-6627 | `local-module-replace` | restriction | admitted, see [record](research/local-module-replace-rule-admission-2026-12-06.md) |
+| DEVELOP-6710 | `errgroup-without-limit` (sync.WaitGroup.Go) | restriction | extended, see [record](research/errgroup-without-limit-rule-admission-2026-12-05.md#waitgroupgo-2026-12-06) |
 | DEVELOP-6710 | `fresh-error-comparison` | correctness | admitted, see [record](research/fresh-error-comparison-rule-admission-2026-12-06.md) |
 | DEVELOP-6710 | `month-as-minutes-layout` | suspicious | admitted, see [record](research/month-as-minutes-layout-rule-admission-2026-12-06.md) |
 
