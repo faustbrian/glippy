@@ -93,8 +93,7 @@ None, as above.
 ## Frequency, Cost, And Dogfood
 
 A read-only run with `--only=time-key-or-struct-equality` over the same
-modules as `time-equality` (the private application monorepo at
-`ae64a43e27` and every local `go-*` module) reported 1,207 expressions:
+modules as `time-equality` (the private application monorepo and every local `go-*` module) reported 1,207 expressions:
 261 in production code and 946 in tests.
 
 - No map anywhere is keyed by a bare `time.Time`.

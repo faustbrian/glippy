@@ -54,8 +54,7 @@ No fix is offered: reordering results changes every caller.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's Go modules at
-`ae64a43e27`, every module under the local `go-*` checkouts, and Glippy itself
+A read-only run over the private application monorepo's Go modules, every module under the local `go-*` checkouts, and Glippy itself
 reported one function: `(*Runner).handle` in `go-state-machine/runner/runner.go`
 returns `(handlerErr error, panicked bool, attempted bool)`. It is a real
 instance of the convention, not a defect, so it is not filed. Six `go-*` modules did not load because their local dependencies are out of

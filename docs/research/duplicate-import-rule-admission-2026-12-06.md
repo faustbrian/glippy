@@ -65,7 +65,7 @@ None. Removing one import means renaming every use of its name.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 10 private applications (at ae64a43e27) and the 93
+A read-only run over the 10 private applications and the 93
 golib `go-*` modules found no reports, so the rule is preventive. Each file
 costs one pass over its imports.
 

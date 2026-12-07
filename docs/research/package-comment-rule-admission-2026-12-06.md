@@ -75,7 +75,7 @@ None. The comment's wording has to come from the author.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 10 private applications (at ae64a43e27) and the 93
+A read-only run over the 10 private applications and the 93
 golib `go-*` modules reports 747 findings:
 
 - 746 files in 133 packages without a package comment: 115 packages in the
