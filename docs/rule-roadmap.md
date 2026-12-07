@@ -531,16 +531,9 @@ DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
 measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
-## Restriction Admissions From The Surveys
+## Survey Candidate Decisions
 
-DEVELOP-6714 admits the candidates the
-[strict rules survey](research/strict-rules-survey-2026-12-03.md) and the
-[expert guidance survey](research/go-expert-guidance-2026-12-04.md) dropped
-for noise, zero hits, low value, legitimate uses or conflicting sources.
-Each is an opt-in rule with its own admission record. Rows are the audit's
-B numbers.
-
-| Row | Rule | Group | Record |
+| Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
 | B1 | `nil-nil-return` | restriction | [record](research/nil-nil-return-rule-admission-2026-12-07.md) |
 | B15 | `wrap-verb-position` | restriction | [record](research/wrap-verb-position-rule-admission-2026-12-07.md) |

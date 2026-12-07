@@ -30,7 +30,14 @@ flag or an argument index, a non-constant format, an unparsable format, and
 
 ## Frequency And Classification
 
-FREQUENCY
+A capped, read-only run over 92 golib modules and the eight application
+modules of the private application monorepo that the run covers reports
+52 findings, all in golib, 2 in tests. Nearly all put a sentinel after a
+context prefix and a detail after it, as in
+`fmt.Errorf("file resolver: %w: no allowed roots", ErrResourceDenied)`;
+three put a cause before a subprocess's output. All match the contract;
+none is a defect, since `errors.Is` still finds the wrapped error. One
+golib module did not load because of a type error in its tests.
 
 ## Presets
 

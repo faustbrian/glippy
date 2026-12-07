@@ -34,7 +34,17 @@ signature, and a forwarded call.
 
 ## Frequency And Classification
 
-FREQUENCY
+A capped, read-only run over 92 golib modules and the eight application
+modules of the private application monorepo that the run covers reports
+366 findings: 174 in applications A–D (72 production) and 192 in golib (35
+production). A first run, before the empty interface was left out,
+reported 466; the extra 100 were mostly analyzer `Run` functions returning
+`(any, error)`, whose nil result the analysis framework expects. Sampled
+production findings are deliberate optional values: a decoder returning
+nil for an absent or null field, a lookup with nothing to find, a
+timestamp that is not set. They match the contract and none is a defect;
+test findings are mostly fakes. One golib module did not load because of a
+type error in its tests.
 
 ## Presets
 
