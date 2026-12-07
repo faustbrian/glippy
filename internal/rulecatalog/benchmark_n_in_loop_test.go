@@ -47,6 +47,34 @@ func BenchmarkCondition(b *testing.B) {
 	}
 }
 
+func keep(int) bool { return false }
+
+func done() bool { return true }
+
+type looper struct{}
+
+func (looper) Loop() bool { return false }
+
+func BenchmarkOtherConditions(b *testing.B) {
+	for keep(b.N) {
+		work(b.N)
+	}
+	for done() {
+		work(b.N)
+	}
+	for {
+		work(b.N)
+		break
+	}
+	var other looper
+	for other.Loop() {
+		work(b.N)
+	}
+	for (looper{}).Loop() {
+		work(b.N)
+	}
+}
+
 func BenchmarkBefore(b *testing.B) {
 	work(b.N)
 	for range 3 {

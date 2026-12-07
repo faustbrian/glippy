@@ -33,6 +33,7 @@ func Save() {
 	handler.Info("saving", slog.String("key", "value"), slog.Int("count", 1))
 	_ = slog.LevelInfo
 	logger.Info("saving")
+	_ = os.Getenv("LOG_LEVEL")
 }
 `,
 			"store/store_test.go": `package store

@@ -123,6 +123,23 @@ func Load() string {
 	)
 }
 
+func TestViperGlobalInstanceNeedsTheViperType(t *testing.T) {
+	t.Parallel()
+
+	runToolingFixture(
+		t,
+		"viper-global-instance",
+		map[string]string{
+			"go.mod": cobraViperFixtureModule,
+			"cobra/go.mod": "module github.com/spf13/cobra\n\ngo 1.25.0\n",
+			"cobra/cobra.go": "package cobra\n",
+			"viper/go.mod": "module github.com/spf13/viper\n\ngo 1.25.0\n",
+			"viper/viper.go": "package viper\n\nfunc GetString(key string) string { return key }\n",
+			"config/config.go": "package config\n\nimport \"github.com/spf13/viper\"\n\nvar _ = viper.GetString(\"a\")\n",
+		},
+	)
+}
+
 func TestCobraViperRulesRejectUnexpectedInput(t *testing.T) {
 	t.Parallel()
 

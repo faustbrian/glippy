@@ -90,9 +90,6 @@ func (missingTestHelperCallRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 		}
 		for _, name := range field.Names {
 			parameter := info.Defs[name]
-			if parameter == nil {
-				continue
-			}
 			reports, helped := testingParameterUse(info, declaration.Body, parameter)
 			if !reports || helped {
 				continue

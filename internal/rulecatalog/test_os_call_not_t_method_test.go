@@ -38,6 +38,7 @@ func TestEnvironment(t *testing.T) {
 	legacy, _ := ioutil.TempDir("", "case") //@ diag
 	_, _ = os.MkdirTemp("/var/data", "case")
 	_, _ = dir, legacy
+	_ = len(dir)
 	t.Run("sub", func(t *testing.T) {
 		_ = os.Setenv("B", "2") //@ diag
 	})
@@ -95,7 +96,7 @@ func blankTesting(_ *testing.T) { _ = os.Setenv("A", "1") }
 	requireToolingFinding(
 		t,
 		findings,
-		"sample/env_test.go:35",
+		"sample/env_test.go:36",
 		"os.Chdir changes the working directory for the rest of the process; tb.Chdir restores it when the test ends",
 		`os.Chdir("/")`,
 	)
