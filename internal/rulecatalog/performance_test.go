@@ -734,3 +734,125 @@ func runPerformanceRules(
 	}
 	return result
 }
+
+func TestStringRangeRuneConversionFollowsRangeOnlyVariablesAndTypeParameters(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+type String string
+
+func built(s string) {
+	x := []rune(s)
+	for _, r := range x {
+		println(r)
+	}
+}
+
+func reused(s string) {
+	y := []rune(s)
+	for _, r := range y {
+		println(r)
+	}
+	println(y[0])
+}
+
+func reassigned(s string) {
+	z := []rune(s)
+	z = []rune("other")
+	for _, r := range z {
+		println(r)
+	}
+}
+
+func pair(s string) {
+	a, b := []rune(s), 1
+	for _, r := range a {
+		println(r, b)
+	}
+}
+
+func fromBytes(data []byte) {
+	c := []rune(string(data))
+	for _, r := range c {
+		println(r)
+	}
+}
+
+func notRunes(s string) {
+	d := []byte(s)
+	for _, r := range d {
+		println(r)
+	}
+}
+
+func declared(s string) {
+	var e = []rune(s)
+	for _, r := range e {
+		println(r)
+	}
+}
+
+func parameter(f []rune) {
+	for _, r := range f {
+		println(r)
+	}
+}
+
+func named(s String) {
+	for _, r := range []rune(s) {
+		println(r)
+	}
+}
+
+func generic[T string](x T) {
+	for _, c := range []rune(x) {
+		println(c)
+	}
+}
+
+func genericTarget[T1 string, T2 []rune](x T1) {
+	for _, c := range T2(x) {
+		println(c)
+	}
+}
+
+func mixed[T ~string | ~[]rune](x T) {
+	for _, c := range []rune(x) {
+		println(c)
+	}
+}
+
+func tupled(s string) {
+	h, _ := runesAndCount(s)
+	for _, r := range h {
+		println(r)
+	}
+}
+
+func runesAndCount(s string) ([]rune, int) { return []rune(s), len(s) }
+
+var global = []rune("g")
+
+func packageLevel() {
+	for _, r := range global {
+		println(r)
+	}
+}
+`
+	result := runPerformanceRules(
+		t,
+		input,
+		map[string]rules.Severity{"string-range-rune-conversion": rules.SeverityWarn},
+	)
+	want := []string{"x", "a", "c", "e", "[]rune(s)", "[]rune(x)", "T2(x)"}
+	got := make([]string, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			got = append(got, input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("string range rune conversion = %q, want %q", got, want)
+	}
+}

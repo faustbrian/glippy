@@ -3,6 +3,7 @@ package rulecatalog_test
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -795,4 +796,371 @@ func runSemanticCorrectnessRules(
 		t.Fatal(err)
 	}
 	return result
+}
+
+func TestInfiniteRecursionReportsSelfCallBeforeAnyExit(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "os"
+
+type T struct{ n int }
+
+func logged(x int) bool {
+	println(x)
+	return logged(x + 1)
+	return true
+}
+
+func corrupted(p *int, n int) {
+	x := 0
+	corrupted(&x, n-1)
+	if x != n {
+		panic("stack is corrupted")
+	}
+}
+
+func assigned(x int) int {
+	if x > 0 {
+		println(x)
+	}
+	y := assigned(x)
+	return y
+}
+
+func (t T) Value() { t.Value() }
+
+func (t T) Fresh() {
+	x := T{}
+	x.Fresh()
+}
+
+func guarded(x int) bool {
+	println(x)
+	if x > 10 {
+		return true
+	}
+	return guarded(x + 1)
+}
+
+func jumped(x int) bool {
+	if x > 10 {
+		goto done
+	}
+	return jumped(x + 1)
+done:
+	return true
+}
+
+func looped(n int) {
+	for range n {
+		println(n)
+	}
+	looped(n)
+}
+
+func selected(c chan int) {
+	select {
+	case <-c:
+	}
+	selected(c)
+}
+
+func exits(code int) {
+	os.Exit(code)
+	exits(code)
+}
+
+func panics() {
+	if true {
+		panic("stop")
+	}
+	panics()
+}
+
+func nested(x int) {
+	if x < 10 {
+		nested(x + 1)
+	} else {
+		panic("bailout")
+	}
+}
+
+func literal() {
+	run := func() bool { return true }
+	run()
+	literal()
+}
+
+func goroutine() { go goroutine() }
+
+func pair() (int, int) {
+	a, b := 1, pair2()
+	return a, b
+}
+
+func pair2() int { return 0 }
+
+func (t T) Other() {
+	if t.n == 0 {
+		return
+	}
+	t.Value()
+}
+
+func (t T) String() string {
+	return "{" + t.String() + "}"
+}
+
+func conditioned(x int) int {
+	if conditioned(x) > 0 {
+		println(x)
+	}
+	return 0
+}
+
+func fatalf(format string) {
+	println(format)
+	os.Exit(1)
+}
+
+func retry(n int) {
+	if n > 5 {
+		fatalf("gave up")
+	}
+	println(n)
+	retry(n + 1)
+}
+
+func shortCircuit(x int) bool {
+	return x > 10 && shortCircuit(x+1)
+}
+
+func deferred() {
+	defer deferred()
+}
+
+func branchOnly(x int) int {
+	if x > 0 {
+		return branchOnly(x - 1)
+	}
+	return 0
+}
+
+func switched(x int) int {
+	switch x {
+	case 0:
+		return 0
+	}
+	return switched(x - 1)
+}
+
+func loopReturn(values []int) int {
+	for _, value := range values {
+		if value > 0 {
+			return value
+		}
+	}
+	return loopReturn(values)
+}
+
+func loopBreak(values []int) int {
+	for _, value := range values {
+		if value > 0 {
+			break
+		}
+	}
+	return loopBreak(values)
+}
+
+func counted(n int) {
+	for i := 0; i < n; i++ {
+		println(i)
+	}
+	counted(n)
+}
+
+func typed(v any) {
+	switch v.(type) {
+	case int:
+		return
+	}
+	typed(v)
+}
+
+func argument(x int) int {
+	return add(argument(x), 1)
+}
+
+func add(a, b int) int { return a + b }
+
+type S struct{ jobs chan int }
+
+func (s *S) handle(int) {}
+
+func (s *S) worker() {
+	defer s.worker()
+	for {
+		s.handle(<-s.jobs)
+	}
+}
+
+func exiting(code int) {
+	defer exiting(code)
+	println(code)
+	os.Exit(code)
+}
+
+func deferredArgument(x int) int {
+	defer println(deferredArgument(x))
+	return 0
+}
+`
+	result := runSemanticCorrectnessRules(t, input, []string{"infinite-recursion"})
+	want := []string{
+		"logged(x + 1)",
+		"corrupted(&x, n-1)",
+		"assigned(x)",
+		"t.Value()",
+		"x.Fresh()",
+		"looped(n)",
+		"selected(c)",
+		"literal()",
+		"t.String()",
+		"conditioned(x)",
+		"deferred()",
+		"loopBreak(values)",
+		"counted(n)",
+		"argument(x)",
+		"deferredArgument(x)",
+	}
+	got := make([]string, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			got = append(got, input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("infinite recursion = %q, want %q", got, want)
+	}
+}
+
+func TestNaNComparisonReportsOrderedAndHeldNaN(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "math"
+
+var global = math.NaN()
+
+func direct(f float64) []bool {
+	return []bool{f == math.NaN(), f > math.NaN(), math.NaN() <= f, f != math.NaN()}
+}
+
+func held(f float64) bool {
+	x := math.NaN()
+	if true {
+		if f == x {
+			return true
+		}
+	}
+	return false
+}
+
+func declared(f float64) bool {
+	var x = math.NaN()
+	return x >= f
+}
+
+func reassigned(f float64) bool {
+	x := math.NaN()
+	x = f
+	return f == x
+}
+
+func addressed(f float64) bool {
+	x := math.NaN()
+	keep(&x)
+	return f == x
+}
+
+func incremented(f float64) bool {
+	x := math.NaN()
+	x++
+	return f == x
+}
+
+func ranged(f float64, values []float64) bool {
+	x := math.NaN()
+	for _, x = range values {
+	}
+	return f == x
+}
+
+func captured(f float64) bool {
+	x := math.NaN()
+	func() { x = 0 }()
+	return f == x
+}
+
+func later(f float64) bool {
+	var x float64
+	x = math.NaN()
+	return f == x
+}
+
+func split(f float64) bool {
+	x, y := math.NaN(), 1.0
+	return f == x && f == y
+}
+
+func pair(f float64) bool {
+	x, err := values()
+	_ = err
+	return f == x
+}
+
+func parameter(f, x float64) bool {
+	return f == x
+}
+
+func packageLevel(f float64) bool {
+	return f == global
+}
+
+func plus(f float64) bool {
+	return f+1 == f
+}
+
+func keep(*float64) {}
+
+func values() (float64, error) { return math.NaN(), nil }
+
+func called(f float64) bool {
+	return f == zero()
+}
+
+func zero() float64 { return 0 }
+`
+	result := runSemanticCorrectnessRules(t, input, []string{"nan-comparison"})
+	want := []string{
+		"f == math.NaN()",
+		"f > math.NaN()",
+		"math.NaN() <= f",
+		"f != math.NaN()",
+		"f == x",
+		"x >= f",
+		"f == x",
+	}
+	got := make([]string, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			got = append(got, input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("nan comparison = %q, want %q", got, want)
+	}
 }

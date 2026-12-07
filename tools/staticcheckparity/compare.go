@@ -231,7 +231,10 @@ func withoutPartialMatches(onlyGlippy, reported []Finding, partial map[string][]
 				func(want Finding) bool {
 					return want.Path == have.Path &&
 						want.Line == have.Line &&
-						slices.Contains(partial[have.Source], want.Checks[0])
+						slices.Contains(
+							partial[have.Source],
+							want.Checks[0],
+						)
 				},
 			)
 		},
