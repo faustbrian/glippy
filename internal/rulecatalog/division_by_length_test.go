@@ -107,6 +107,24 @@ func plain(n, count int) int {
 func qualified(n int, builder *strings.Builder) int {
 	return n / len(os.Args) + n / builder.Len()
 }
+
+func literal(n int) int {
+	modes := []string{"a", "b"}
+	var sizes = map[string]int{"a": 1}
+	return n % len(modes) + n % len(sizes)
+}
+
+func emptied(n int, more []string) int {
+	kinds := []string{"a"}
+	kinds = more
+	empty := []string{}
+	taken := []string{"a"}
+	_ = &taken
+	listed := []string{"a"}
+	for _, listed = range [][]string{} {
+	}
+	return n % len(kinds) + n % len(empty) + n % len(taken) + n % len(listed)
+}
 `
 
 func TestDivisionByLengthReportsUncheckedDivisors(t *testing.T) {
@@ -128,6 +146,10 @@ func TestDivisionByLengthReportsUncheckedDivisors(t *testing.T) {
 			"n / len(values)",
 			"n / len(values)",
 			"n / len(os.Args)",
+			"n % len(kinds)",
+			"n % len(empty)",
+			"n % len(taken)",
+			"n % len(listed)",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics

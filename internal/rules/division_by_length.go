@@ -21,7 +21,7 @@ func (divisionByLengthRule) Metadata() Metadata {
 	return Metadata{
 		ID: divisionByLengthID,
 		Summary: "detects integer division or modulo by len(s) with no earlier length check",
-		Documentation: "Integer division and modulo by zero panic, and len(s) is zero for an empty slice, map, or string, so total / len(values) and n % len(slots) panic on empty input. The rule reports /, %, /= and %= whose divisor is len(s) of a variable or field selection with a slice, map, or string type, when the function mentions len(s) nowhere before the division and the division is not inside a range loop over s. It is a restriction rule: a ring buffer or a value whose length a constructor fixes is never empty, which the rule cannot see, and the strict rules survey found mostly such code.",
+		Documentation: "Integer division and modulo by zero panic, and len(s) is zero for an empty slice, map, or string, so total / len(values) and n % len(slots) panic on empty input. The rule reports /, %, /= and %= whose divisor is len(s) of a variable or field selection with a slice, map, or string type, when the function mentions len(s) nowhere before the division, the division is not inside a range loop over s, and s is not a local variable defined from a composite literal with at least one element and never assigned or addressed again. It is a restriction rule: a ring buffer or a value whose length a constructor fixes is never empty, which the rule cannot see, and the strict rules survey found mostly such code.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -49,6 +49,8 @@ func (divisionByLengthRule) Metadata() Metadata {
 type lengthDivision struct {
 	node ast.Node
 	key string
+	// variable is set when the operand is a plain identifier.
+	variable *types.Var
 }
 
 func (divisionByLengthRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
@@ -85,11 +87,13 @@ func (divisionByLengthRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 			return true
 		},
 	)
+	filled := filledLiteralVariables(info, function)
 	text := ctx.File().Bytes()
 	var findings []Finding
 	for _, division := range divisions {
 		if lengthCheckedBefore(checks[division.key], division.node.Pos()) ||
-			insideRangeOver(ranges, division) {
+			insideRangeOver(ranges, division) ||
+			filled[division.variable] {
 			continue
 		}
 		range_, err := ctx.Range(division.node)
@@ -134,7 +138,11 @@ func collectLengthDivisions(
 		divisors[ast.Unparen(divisor).(*ast.CallExpr)] = true
 		divisions = append(
 			divisions,
-			lengthDivision{node: node, key: types.ExprString(operand)},
+			lengthDivision{
+				node: node,
+				key: types.ExprString(operand),
+				variable: identifierVariable(info, operand),
+			},
 		)
 	}
 	ast.Inspect(
@@ -186,4 +194,72 @@ func insideRangeOver(ranges []*ast.RangeStmt, division lengthDivision) bool {
 		}
 	}
 	return false
+}
+
+func identifierVariable(info *types.Info, expression ast.Expr) *types.Var {
+	name, ok := expression.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	variable, _ := info.Uses[name].(*types.Var)
+	return variable
+}
+
+// filledLiteralVariables returns the local variables a function defines
+// from a composite literal with at least one element and never assigns or
+// takes the address of again, so their length is never zero.
+func filledLiteralVariables(info *types.Info, function *ast.FuncDecl) map[*types.Var]bool {
+	filled := make(map[*types.Var]bool)
+	written := make(map[*types.Var]int)
+	define := func(name *ast.Ident, value ast.Expr) {
+		variable, _ := info.Defs[name].(*types.Var)
+		literal, ok := ast.Unparen(value).(*ast.CompositeLit)
+		if variable != nil && ok && len(literal.Elts) > 0 {
+			filled[variable] = true
+			written[variable]--
+		}
+	}
+	write := func(expression ast.Expr) {
+		if name, ok := ast.Unparen(expression).(*ast.Ident); ok {
+			if variable, _ := info.ObjectOf(name).(*types.Var); variable != nil {
+				written[variable]++
+			}
+		}
+	}
+	ast.Inspect(
+		function,
+		func(node ast.Node) bool {
+			switch typed := node.(type) {
+			case *ast.AssignStmt:
+				for index, target := range typed.Lhs {
+					write(target)
+					if name, ok := target.(*ast.Ident);
+						ok && len(typed.Lhs) == len(typed.Rhs) {
+						define(name, typed.Rhs[index])
+					}
+				}
+			case *ast.ValueSpec:
+				for index, name := range typed.Names {
+					write(name)
+					if len(typed.Names) == len(typed.Values) {
+						define(name, typed.Values[index])
+					}
+				}
+			case *ast.UnaryExpr:
+				if typed.Op == token.AND {
+					write(typed.X)
+				}
+			case *ast.RangeStmt:
+				if typed.Tok == token.ASSIGN {
+					write(typed.Key)
+					write(typed.Value)
+				}
+			}
+			return true
+		},
+	)
+	for variable := range filled {
+		filled[variable] = written[variable] == 0
+	}
+	return filled
 }

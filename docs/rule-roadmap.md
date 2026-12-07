@@ -531,6 +531,18 @@ DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
 measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
+## Survey Candidate Decisions Queue
+
+The [survey candidate decisions](research/survey-candidate-decisions-2026-12-07.md)
+decide the candidates the surveys left undecided or rejected for noise,
+zero hits, or cost.
+
+| Row | Rule | Group | Status |
+| --- | --- | --- | --- |
+| B6 | `stale-element-pointer` | suspicious | admitted, see [record](research/stale-element-pointer-rule-admission-2026-12-07.md) |
+| B9 | `division-by-length` | restriction | admitted, see [record](research/division-by-length-rule-admission-2026-12-07.md) |
+| B10 | `inclusive-length-loop` | suspicious | admitted, see [record](research/inclusive-length-loop-rule-admission-2026-12-07.md) |
+
 ## Staticcheck Catch-Up Queue
 
 DEVELOP-6521 compared `staticcheck -list-checks` against the Staticcheck
