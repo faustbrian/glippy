@@ -531,6 +531,17 @@ DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
 measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
+## Survey Candidate Decisions
+
+The [survey candidate decisions](research/survey-candidate-decisions-2026-12-07.md)
+admit the survey candidates that were left undecided or rejected for noise,
+zero hits or cost. Each admitted rule has its own record.
+
+| Row | Rule | Group | Status |
+| --- | --- | --- | --- |
+| B16 | `assertion-library-import` | restriction | admitted, see [record](research/assertion-library-import-rule-admission-2026-12-07.md) |
+| B16 | `reflect-deep-equal-in-test` | restriction | admitted, see [record](research/reflect-deep-equal-in-test-rule-admission-2026-12-07.md) |
+
 ## Staticcheck Catch-Up Queue
 
 DEVELOP-6521 compared `staticcheck -list-checks` against the Staticcheck
