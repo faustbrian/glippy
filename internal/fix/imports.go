@@ -3,6 +3,7 @@ package fix
 import (
 	"bytes"
 	_ "embed"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/format"
@@ -10,12 +11,14 @@ import (
 	"go/token"
 	"go/types"
 	pathpkg "path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
+	"github.com/faustbrian/glippy/internal/suppressions"
 	"golang.org/x/mod/module"
 	"golang.org/x/tools/go/ast/astutil"
 )
@@ -285,7 +288,7 @@ func addRequiredImports(
 		if err != nil {
 			return nil, nil, fmt.Errorf("parse placed imports: %w", err)
 		}
-		if err := validateGofmtComments(edited, placedFile); err != nil {
+		if err := validatePlacedImports(edited, placedFile, missing); err != nil {
 			return nil, nil, err
 		}
 		return withImports, changes, nil
@@ -310,6 +313,77 @@ func addRequiredImports(
 	result = append(result, addition.String()...)
 	result = append(result, input[insertion:]...)
 	return result, changes, nil
+}
+
+// validatePlacedImports rejects a goimports-style import placement that
+// changes a comment's text or order or the code a suppression owns, apart
+// from the specifications it added and the parentheses of import
+// declarations, which placement adds when it groups a lone import.
+func validatePlacedImports(
+	before *source.File,
+	after *source.File,
+	added []rules.ImportRequirement,
+) error {
+	if !slices.Equal(commentTexts(before), commentTexts(after)) {
+		return errors.New("gofmt changed comment text or order")
+	}
+	paths := make(map[string]bool, len(added))
+	for _, requirement := range added {
+		paths[requirement.Path] = true
+	}
+	if err := suppressions.ValidateOwnedTextIgnoring(
+		before,
+		importPlacementTokens(before, nil),
+		after,
+		importPlacementTokens(after, paths),
+	);
+		err != nil {
+		return fmt.Errorf("gofmt output failed suppression validation: %w", err)
+	}
+	return nil
+}
+
+// importPlacementTokens returns the ranges of the parentheses of every import
+// declaration and of each import specification whose path is in added. A
+// path a fix requires is never imported before placement, so the path alone
+// identifies the added specification.
+func importPlacementTokens(file *source.File, added map[string]bool) []source.Range {
+	var ranges []source.Range
+	_ = file.ReadSyntaxView(
+		func(fileSet *token.FileSet, syntax *ast.File) error {
+			physical := func(start, end token.Pos) source.Range {
+				return source.Range{
+					Start: fileSet.PositionFor(start, false).Offset,
+					End: fileSet.PositionFor(end, false).Offset,
+				}
+			}
+			for _, declaration := range syntax.Decls {
+				imports, ok := declaration.(*ast.GenDecl)
+				if !ok || imports.Tok != token.IMPORT {
+					continue
+				}
+				if imports.Lparen.IsValid() {
+					ranges = append(
+						ranges,
+						physical(imports.Lparen, imports.Lparen + 1),
+						physical(imports.Rparen, imports.Rparen + 1),
+					)
+				}
+				for _, specification := range imports.Specs {
+					spec := specification.(*ast.ImportSpec)
+					path, err := strconv.Unquote(spec.Path.Value)
+					if err == nil && added[path] {
+						ranges = append(
+							ranges,
+							physical(spec.Pos(), spec.End()),
+						)
+					}
+				}
+			}
+			return nil
+		},
+	)
+	return ranges
 }
 
 // placeImportsLikeGoimports adds each missing import where goimports adds a

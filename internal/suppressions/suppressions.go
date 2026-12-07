@@ -583,10 +583,25 @@ func validateDirectiveSyntax(
 // different code under a directive, such as gofmt sorting import
 // specifications.
 func ValidateOwnedText(before, after physicalSource) error {
+	return ValidateOwnedTextIgnoring(before, nil, after, nil)
+}
+
+// ValidateOwnedTextIgnoring is ValidateOwnedText with the tokens that start
+// inside the given ranges of each unit left out, such as an import
+// specification a transformation added.
+func ValidateOwnedTextIgnoring(
+	before physicalSource,
+	ignoreBefore []source.Range,
+	after physicalSource,
+	ignoreAfter []source.Range,
+) error {
 	if before == nil || after == nil {
 		return errors.New("suppression ownership requires two source units")
 	}
-	if !slices.Equal(ownedTokenTexts(before), ownedTokenTexts(after)) {
+	if !slices.Equal(
+		ownedTokenTexts(before, ignoreBefore),
+		ownedTokenTexts(after, ignoreAfter),
+	) {
 		return errors.New("suppression owned text changed")
 	}
 	return nil
@@ -612,24 +627,40 @@ func suppressionOwnership(unit physicalSource) []ownershipFingerprint {
 }
 
 // ownedTokenTexts returns, for each suppression in directive order, the text
-// of the normalized tokens its target holds.
-func ownedTokenTexts(unit physicalSource) []string {
+// of the normalized tokens its target holds, leaving out tokens that start in
+// an ignored range.
+func ownedTokenTexts(unit physicalSource, ignored []source.Range) []string {
 	tokens := unit.Tokens()
 	targets := suppressionTargets(unit)
 	result := make([]string, len(targets))
 	for index, owned := range targets {
 		var text strings.Builder
 		fmt.Fprintf(&text, "%d", owned.directive)
-		for _, item := range tokens {
+		first := sort.Search(
+			len(tokens),
+			func(position int) bool {
+				return tokens[position].Range.Start >= owned.target.Start
+			},
+		)
+		for _, item := range tokens[first:] {
+			if item.Range.Start >= owned.target.End {
+				break
+			}
 			switch item.Kind {
 			case token.COMMENT, token.SEMICOLON, token.COMMA:
 				continue
 			}
-			if item.Range.Start >= owned.target.Start &&
-				item.Range.Start < owned.target.End {
-				text.WriteByte(0)
-				text.WriteString(item.Raw)
+			if slices.ContainsFunc(
+				ignored,
+				func(skip source.Range) bool {
+					return item.Range.Start >= skip.Start &&
+						item.Range.Start < skip.End
+				},
+			) {
+				continue
 			}
+			text.WriteByte(0)
+			text.WriteString(item.Raw)
 		}
 		result[index] = text.String()
 	}

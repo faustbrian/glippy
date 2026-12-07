@@ -575,3 +575,51 @@ func TestCoordinateGofmtFormatterKeepsAByteOrderMarkWhenAddingAnImport(t *testin
 		t.Fatalf("Coordinate() = %#v, bytes %q", result, result.Bytes)
 	}
 }
+
+func TestCoordinateGofmtFormatterAddsAnImportUnderAFileOrRangeSuppression(t *testing.T) {
+	t.Parallel()
+
+	for name, test := range
+		map[string]struct {
+			input string
+			want string
+		}{
+			"file suppression with a lone import": {
+				input: "//glippy:ignore-file unused -- generated\n\npackage sample\n\n" +
+					"import \"strings\"\n\n" +
+					"func run(text string) { _ = strings.TrimSpace(text); _ = 0 }\n",
+				want: "//glippy:ignore-file unused -- generated\n\npackage sample\n\n" +
+					"import (\n\t\"net\"\n\t\"strings\"\n)\n\n" +
+					"func run(text string) { _ = strings.TrimSpace(text); _ = net.IPv4len }\n",
+			},
+			"range suppression around grouped imports": {
+				input: "package sample\n\n" +
+					"//glippy:ignore-start unused -- generated\n" +
+					"import (\n\t\"strings\"\n)\n\n" +
+					"//glippy:ignore-end unused\n\n" +
+					"func run(text string) { _ = strings.TrimSpace(text); _ = 0 }\n",
+				want: "package sample\n\n" +
+					"//glippy:ignore-start unused -- generated\n" +
+					"import (\n\t\"net\"\n\t\"strings\"\n)\n\n" +
+					"//glippy:ignore-end unused\n\n" +
+					"func run(text string) { _ = strings.TrimSpace(text); _ = net.IPv4len }\n",
+			},
+		} {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				result := coordinateGofmtImport(t, test.input)
+				if len(result.Applied) != 1 || string(result.Bytes) != test.want {
+					t.Fatalf(
+						"Coordinate() = %#v, bytes %q, want %q",
+						result,
+						result.Bytes,
+						test.want,
+					)
+				}
+			},
+		)
+	}
+}
