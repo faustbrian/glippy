@@ -17,16 +17,21 @@ Nothing reports `Get` getters.
 ## Contract
 
 The rule reports a method, with a receiver, whose name is `Get` followed
-by an upper-case letter, that has no parameters and exactly one result.
+by an upper-case letter, that has no parameters and exactly one result,
+unless an interface requires the name: a package-level interface of the
+package or of a package it imports directly that declares a method of
+that name and that the receiver type, or a pointer to it, implements.
 Package-level functions, methods named `Get` alone, `Getaway`-style words,
 methods with parameters, with no result or with two results, and
 unexported methods are not reported. Generated files, such as protobuf
 code with its `GetX` accessors, are excluded like every generated file.
 
-Positives with fixtures: a value receiver getter and a pointer receiver
-getter with a named result. Near misses with fixtures: `Get`, a getter
+Positives with fixtures: a value receiver getter, a pointer receiver
+getter with a named result, and a getter of a type whose other getter an
+interface requires. Near misses with fixtures: `Get`, a getter
 with a parameter, `Getaway`, two results, no result, an unexported
-`getName`, a package-level `GetDefault` and `Get_Raw`.
+`getName`, a package-level `GetDefault`, `Get_Raw`, and getters required
+by a local interface and by an interface of an imported package.
 
 ## Fix
 
@@ -44,7 +49,8 @@ often fix `Get` names.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
-Syntax tier on function declarations. It skips generated files, supports
+Types tier on function declarations, to see which interfaces a receiver
+implements. It skips generated files, supports
 Go 1.25 and later, and honours ordinary suppressions.
 
 ## Compatibility

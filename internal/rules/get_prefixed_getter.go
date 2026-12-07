@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/types"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -22,16 +23,16 @@ func (getPrefixedGetterRule) Metadata() Metadata {
 	return Metadata{
 		ID: getPrefixedGetterID,
 		Summary: "detects exported getter methods named GetX instead of X",
-		Documentation: "Effective Go says it is neither idiomatic nor necessary to put Get into a getter's name: a getter for an owner field is called Owner, not GetOwner, and the Google style guide agrees. This restriction rule reports an exported method with no parameters and exactly one result whose name is Get followed by an upper-case letter. Names that Get starts as an ordinary word, such as Getaway, and methods named Get alone are not reported. It is opt-in because generated clients, such as protobuf code, and interfaces from other projects often fix such names.",
+		Documentation: "Effective Go says it is neither idiomatic nor necessary to put Get into a getter's name: a getter for an owner field is called Owner, not GetOwner, and the Google style guide agrees. This restriction rule reports an exported method with no parameters and exactly one result whose name is Get followed by an upper-case letter. Names that Get starts as an ordinary word, such as Getaway, and methods named Get alone are not reported, nor is a method whose name an interface requires: one declared in the package or a package it imports, which the receiver type implements. It is opt-in because generated clients, such as protobuf code, and interfaces from other projects often fix such names.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
-		Requirement: RequireSyntax,
+		Requirement: RequireTypes,
 		NodeInterests: []NodeKind{NodeFuncDecl},
 		Categories: []Category{CategoryStyle},
 		KnownLimitations: []string{
 			"Only methods are reported; package-level functions named GetX usually fetch something rather than read a field.",
-			"A method that implements an interface declared elsewhere is reported too, because the syntax does not show it.",
+			"Only interfaces declared at package level in the package or a package it imports directly are consulted; a method that satisfies an interface further away is reported.",
 			"Generated files, such as protobuf code with GetX accessors, are excluded.",
 			"No fix is offered because renaming an exported method breaks its callers.",
 		},
@@ -45,11 +46,11 @@ func (getPrefixedGetterRule) Metadata() Metadata {
 	}
 }
 
-func (getPrefixedGetterRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, error) {
+func (getPrefixedGetterRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	declaration, ok := node.(*ast.FuncDecl)
-	if !ok || ctx == nil || ctx.File() == nil {
+	if !ok || ctx == nil || ctx.Info() == nil || ctx.Package() == nil {
 		return nil, fmt.Errorf(
-			"%s requires a function declaration and source context",
+			"%s requires a function declaration and type information",
 			getPrefixedGetterID,
 		)
 	}
@@ -59,7 +60,8 @@ func (getPrefixedGetterRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, 
 		!prefixed ||
 		!unicode.IsUpper(next) ||
 		declaration.Type.Params.NumFields() != 0 ||
-		declaration.Type.Results.NumFields() != 1 {
+		declaration.Type.Results.NumFields() != 1 ||
+		interfaceRequiresMethod(ctx, declaration) {
 		return nil, nil
 	}
 	range_, err := ctx.Range(declaration.Name)
@@ -78,4 +80,40 @@ func (getPrefixedGetterRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, 
 			Help: fmt.Sprintf("rename %s to %s", declaration.Name.Name, rest),
 		},
 	}, nil
+}
+
+// interfaceRequiresMethod reports whether the receiver type of method, or a
+// pointer to it, implements a package-level interface of the package or of
+// a package it imports that declares a method of the same name.
+func interfaceRequiresMethod(ctx *TypesContext, method *ast.FuncDecl) bool {
+	receiver := ctx.Info().Defs[method.Name].(*types.Func).Signature().Recv().Type()
+	pointer, isPointer := receiver.(*types.Pointer)
+	if !isPointer {
+		pointer = types.NewPointer(receiver)
+	}
+	scopes := []*types.Scope{ctx.Package().Scope()}
+	for _, imported := range ctx.Package().Imports() {
+		scopes = append(scopes, imported.Scope())
+	}
+	for _, scope := range scopes {
+		for _, name := range scope.Names() {
+			typeName, ok := scope.Lookup(name).(*types.TypeName)
+			if !ok {
+				continue
+			}
+			candidate, ok := typeName.Type().Underlying().(*types.Interface)
+			if !ok || candidate.NumMethods() == 0 {
+				continue
+			}
+			declares := false
+			for index := range candidate.NumMethods() {
+				declares = declares ||
+					candidate.Method(index).Name() == method.Name.Name
+			}
+			if declares && types.Implements(pointer, candidate) {
+				return true
+			}
+		}
+	}
+	return false
 }

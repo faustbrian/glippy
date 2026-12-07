@@ -50,7 +50,7 @@ func (structAllocationFormRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"Only struct types, including named types, aliases and struct literals, are reported; arrays, which also accept &T{}, are left alone, as are type parameters.",
+			"Only struct types, including named types, aliases and struct literals, are reported, and new with a value argument, as in new(f()), is not; arrays, which also accept &T{}, are left alone, as are type parameters.",
 			"A composite literal with any element is not an allocation of the zero value and is never reported.",
 			"No fix is offered when the expression contains a comment. In the header of an if, for or switch statement, the fix to &T{} is parenthesized, which the parser needs.",
 		},
@@ -80,7 +80,9 @@ func (structAllocationFormRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	var typeExpression ast.Expr
 	var whole ast.Expr
 	if isCall {
-		if preferNew || !builtinNewCall(ctx.Info(), call) {
+		if preferNew ||
+			!builtinNewCall(ctx.Info(), call) ||
+			!ctx.Info().Types[call.Args[0]].IsType() {
 			return nil, nil
 		}
 		typeExpression, whole = ast.Unparen(call.Args[0]), call

@@ -2,6 +2,7 @@ package rulecatalog_test
 
 import (
 	"go/ast"
+	"path/filepath"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/rules"
@@ -174,6 +175,22 @@ func generic[T any]() *T {
 	return new(T)
 }
 `
+
+func TestStructAllocationFormIgnoresNewOfValue(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/rules\n\ngo 1.26.0\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "sample.go"),
+		"package sample\n\ntype point struct {\n\tx int\n}\n\nvar origin = new(point{x: 1})\n",
+	)
+	result := runRulesInDirectory(t, root, "struct-allocation-form")
+	if len(result.LoadDiagnostics) != 0 || len(diagnosticsOf(result)) != 0 {
+		t.Fatalf("struct-allocation-form result = %#v", result)
+	}
+}
 
 func TestStructAllocationFormRejectsUnexpectedInput(t *testing.T) {
 	t.Parallel()
