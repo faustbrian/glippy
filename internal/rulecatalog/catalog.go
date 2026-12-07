@@ -494,6 +494,7 @@ func standardAnalyzerRules() ([]rules.Rule, error) {
 		unbufferedSignalChannelRule,
 		standardLibraryVersionRule,
 		modernizeRule,
+		goFixInlineRule,
 		missingSumTypeCaseRule,
 	}
 	result := make([]rules.Rule, 0, len(constructors))

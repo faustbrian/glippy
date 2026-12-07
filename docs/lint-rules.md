@@ -148,6 +148,7 @@ the documented compatibility policy.
 - [forwarded-for-trusted](#forwarded-for-trusted)
 - [fresh-error-comparison](#fresh-error-comparison)
 - [generic-receiver-name](#generic-receiver-name)
+- [go-fix-inline](#go-fix-inline)
 - [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
 - [grow-only-package-state](#grow-only-package-state)
@@ -9079,6 +9080,69 @@ func (self *Client) Close() error { return self.conn.Close() }
 
 ```go
 func (c *Client) Close() error { return c.conn.Close() }
+```
+
+## go-fix-inline
+
+suggests inlining calls, constants and aliases marked //go:fix inline
+
+A //go:fix inline directive on a function, constant or type alias asks callers to replace each use
+with its body or value, usually because the symbol is deprecated in favor of the one it forwards to.
+Glippy adapts the upstream golang.org/x/tools inline analyzer as a migration rule: it reports each
+use of a marked symbol, in the current package or any dependency, and offers the inlining as a
+suggested fix. golangci-lint's govet runs the same analyzer.
+
+- Default severity: `warn`
+- Presets: `migration`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `migration`
+
+### Fixes
+
+- `go-fix-inline` (`suggestion`): inline the use marked //go:fix inline
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rule runs the upstream inline analyzer pinned by Glippy's golang.org/x/tools version, with its
+  default of refusing inlinings that need a var declaration for the arguments.
+- A fix whose edits reach another file is dropped and the diagnostic is kept, because Glippy fixes
+  edit one file.
+- Dependency packages run the analyzer only when their source contains //go:fix inline, the
+  directive whose facts it exports.
+- A use inside the marked symbol's own test function is not reported, as upstream, nor is any use in
+  x_test.go of a symbol declared in x.go.
+- When two fixes in one file each add an import at the same offset, their edits can conflict, and
+  applying both at once may fail.
+
+### Example: Inline a forwarding function
+
+**Incorrect**
+
+```go
+//go:fix inline
+func Old(x int) int { return New(x) }
+
+_ = Old(1)
+```
+
+**Correct**
+
+```go
+//go:fix inline
+func Old(x int) int { return New(x) }
+
+_ = New(1)
 ```
 
 ## goroutine-test-termination
