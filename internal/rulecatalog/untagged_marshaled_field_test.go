@@ -36,6 +36,7 @@ func TestUntaggedMarshaledFieldMatchesMusttagFixture(t *testing.T) {
 	for key, message := range
 		map[string]string{
 			"builtins.go:36": "exported field NoTag of Struct has no json tag, so json.Marshal uses the Go field name | st",
+			"tests.go:20": "exported field NoTag of an anonymous struct has no json tag, so json.Marshal uses the Go field name | foo",
 			"tests.go:34": "exported field NoTag of Bar has no json tag, so json.Marshal uses the Go field name | foo",
 			"more.go:34": "exported field ID of models.Order has no json tag, so json.Marshal uses the Go field name | models.Order{}",
 			"more.go:36": "exported field NoTag of Struct has no json tag, so json.Encoder.Encode uses the Go field name | Struct{}",

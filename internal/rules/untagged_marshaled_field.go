@@ -77,21 +77,25 @@ func (untaggedMarshaledFieldRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 	if err != nil {
 		return nil, err
 	}
+	owner := "an anonymous struct"
+	if named, ok := structure.(*types.Named); ok {
+		owner = types.TypeString(
+			named,
+			func(pkg *types.Package) string {
+				if pkg == ctx.Package() {
+					return ""
+				}
+				return pkg.Name()
+			},
+		)
+	}
 	return []Finding{
 		{
 			MessageKey: "untagged-marshaled-field",
 			Message: fmt.Sprintf(
 				"exported field %s of %s has no %s tag, so %s uses the Go field name",
 				field,
-				types.TypeString(
-					structure,
-					func(pkg *types.Package) string {
-						if pkg == ctx.Package() {
-							return ""
-						}
-						return pkg.Name()
-					},
-				),
+				owner,
 				codec.tag,
 				codec.name,
 			),
