@@ -90,8 +90,8 @@ func TestRenderLintTextUsesPhysicalLocationsAndSourceFrames(t *testing.T) {
 		"   = related: /project/source.go:2:1: owning function\n" +
 		"   = note: review the result\n" +
 		"   = help: replace the target\n" +
-		"   = fix[safe]: rewrite\n" +
-		"   = fix[rewrite-with-comments] withheld[comments]: rewriting this call would remove comments\n" +
+		"   = fix[safe]: rewrite (apply with --fix)\n" +
+		"   = fix[rewrite-with-comments] withheld: rewriting this call would remove comments\n" +
 		"\n" +
 		"suppression[malformed]: malformed suppression\n" +
 		"  --> /project/source.go:1:1\n" +
@@ -308,7 +308,7 @@ func TestRenderLintShortTextKeepsSourceFreeLocationOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "/project/source.go:2:14: warn[call-rule]: call requires review\n" +
-		"  fix[rewrite] withheld[comments]: rewriting this call would remove comments\n"
+		"  fix[rewrite] withheld: rewriting this call would remove comments\n"
 	if string(got) != want {
 		t.Fatalf("RenderLintShortText() = %q, want %q", got, want)
 	}

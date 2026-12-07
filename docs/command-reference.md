@@ -227,9 +227,12 @@ failures remain fix-wide prerequisites.
 
 Lint accepts `--config=<path>` and
 `--reporter=text|short|json|github|sarif`. Text is the default and renders
-bounded physical-source frames with primary underlines. `short` retains one
-source-free location line plus notes, help, and fix names for log-oriented
-human use. JSON uses Glippy's schema-version-1 envelope; GitHub emits
+bounded physical-source frames with primary underlines. Under each finding it
+names every fix with its safety and the flag that applies it, then shows the
+lines the fix changes: removed lines marked `-`, added lines marked `+`, and
+text inserted inside one line underlined with `~`, at most six lines per fix.
+A withheld fix states why it is withheld. `short` retains one source-free
+location line plus notes, help, and fix names for log-oriented human use. JSON uses Glippy's schema-version-1 envelope; GitHub emits
 workflow-command annotations; SARIF emits SARIF 2.1.0. Machine reporters omit
 source snippets and replacement text.
 

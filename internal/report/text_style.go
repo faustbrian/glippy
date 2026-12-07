@@ -22,6 +22,7 @@ const (
 	ansiYellow = "1;33"
 	ansiBlue = "1;34"
 	ansiCyan = "1;36"
+	ansiGreen = "1;32"
 )
 
 // textStyle paints human output. The zero value paints nothing.

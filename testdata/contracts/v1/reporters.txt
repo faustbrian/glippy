@@ -8,7 +8,10 @@ warn[self-assignment]: self-assignment of value
    |         ^^^^^^^^^^^^^
    |
    = help: https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign
-   = fix[suggestion]: remove-self-assignment
+   = fix[suggestion]: remove-self-assignment (apply with --fix-suggestions)
+   |
+ 4 -         value = value
+   |
 
 warn[self-assignment]: self-assignment of value
   --> <ROOT>/source.go:4:2
@@ -17,17 +20,20 @@ warn[self-assignment]: self-assignment of value
    |         ^^^^^^^^^^^^^
    |
    = help: https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign
-   = fix[suggestion]: remove-self-assignment
+   = fix[suggestion]: remove-self-assignment (apply with --fix-suggestions)
+   |
+ 4 -         value = value
+   |
 stderr:
 ## short
 exit: 1
 stdout:
 <ROOT>/alpha.go:4:2: warn[self-assignment]: self-assignment of value
   help: https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign
-  fix[suggestion]: remove-self-assignment
+  fix[suggestion]: remove-self-assignment (apply with --fix-suggestions)
 <ROOT>/source.go:4:2: warn[self-assignment]: self-assignment of value
   help: https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign
-  fix[suggestion]: remove-self-assignment
+  fix[suggestion]: remove-self-assignment (apply with --fix-suggestions)
 stderr:
 ## github
 exit: 1
