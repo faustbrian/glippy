@@ -95,6 +95,7 @@ func (abandonedUnbufferedSendRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 					object.Name(),
 				),
 				Range: range_,
+				Label: "unbuffered channel made here",
 				Related: []Related{
 					{
 						Range: sendRange,

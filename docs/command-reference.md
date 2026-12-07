@@ -230,7 +230,8 @@ Lint accepts `--config=<path>` and
 bounded physical-source frames with primary underlines. A rule may label a
 span with why it matters; the label follows the span's carets, and a related
 span with a label on a line of the frame is drawn there with `-` markers
-instead of being listed as a related location. Under each finding it
+instead of being listed as a related location, unless the line is longer than
+160 bytes. Under each finding it
 names every fix with its safety, the flag that applies it and any import it
 needs, then shows the lines the fix changes: removed lines marked `-`, added
 lines marked `+`, and text inserted inside one line underlined with `~`. Each

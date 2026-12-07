@@ -156,6 +156,7 @@ func reused() ([]byte, error) {
 			len(diagnostic.Related) != 1 ||
 			diagnostic.Related[0].Message != "writer finalized here, after the read" ||
 			diagnostic.Related[0].Label != "finalized here, after the read" ||
+			diagnostic.Label != "read here, before the writer finishes" ||
 			diagnostic.Related[0].Range.Start != relatedStart ||
 			diagnostic.Related[0].Range.End != relatedStart + len(related[index]) ||
 			len(diagnostic.Fixes) != 0 {

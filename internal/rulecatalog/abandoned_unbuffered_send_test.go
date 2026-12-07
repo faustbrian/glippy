@@ -182,6 +182,7 @@ func shadowed(ctx context.Context, wait bool) int {
 			len(diagnostic.Related) != 1 ||
 			diagnostic.Related[0].Message != "goroutine sends here" ||
 			diagnostic.Related[0].Label != "goroutine sends here" ||
+			diagnostic.Label != "unbuffered channel made here" ||
 			diagnostic.Related[0].Range.Start != relatedStart ||
 			diagnostic.Related[0].Range.End != relatedStart + len(related[index]) ||
 			len(diagnostic.Fixes) != 0 {

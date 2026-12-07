@@ -216,6 +216,7 @@ func immediate() int {
 			len(diagnostic.Related) != 1 ||
 			diagnostic.Related[0].Message != "value returned to the pool here" ||
 			diagnostic.Related[0].Label != "returned to the pool here" ||
+			diagnostic.Label != "used after it went back to the pool" ||
 			diagnostic.Related[0].Range.Start != want[index].relatedStart ||
 			diagnostic.Related[0].Range.End != want[index].relatedEnd ||
 			len(diagnostic.Fixes) != 0 {

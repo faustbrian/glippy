@@ -26,9 +26,10 @@ type frameSpan struct {
 }
 
 // spanLabel is one label of a marker line, at the display column of its
-// span's first marker.
+// span's first marker; end is the column after its span's last marker.
 type spanLabel struct {
 	column int
+	end int
 	text string
 	code string
 }
@@ -63,6 +64,7 @@ func writeFrameMarkers(
 			labels,
 			spanLabel{
 				column: column,
+				end: len(marker),
 				text: safeHumanText(primaryLabel),
 				code: markerCode,
 			},
@@ -94,7 +96,12 @@ func writeFrameMarkers(
 		drawn[index] = true
 		labels = append(
 			labels,
-			spanLabel{column: column, text: safeHumanText(span.label), code: ansiBlue},
+			spanLabel{
+				column: column,
+				end: len(spanMarker),
+				text: safeHumanText(span.label),
+				code: ansiBlue,
+			},
 		)
 	}
 	if len(labels) == 0 {
@@ -103,10 +110,13 @@ func writeFrameMarkers(
 	}
 	painted := paintCells(style, cells, codes)
 	sortSpanLabels(labels)
+	// The last label follows the markers only when its span owns the
+	// line's last marker cell; otherwise it could sit beside another span.
 	last := labels[len(labels) - 1]
 	below := labels[:len(labels) - 1]
-	if len(strings.TrimRight(string(cells), " ")) + 1 + utf8.RuneCountInString(last.text) <=
-		textLabelWidth {
+	markerEnd := len(strings.TrimRight(string(cells), " "))
+	if last.end == markerEnd &&
+		markerEnd + 1 + utf8.RuneCountInString(last.text) <= textLabelWidth {
 		output.WriteString(
 			bar + " " + painted + " " + style.paint(last.code, last.text) + "\n",
 		)
@@ -114,8 +124,13 @@ func writeFrameMarkers(
 		output.WriteString(bar + " " + painted + "\n")
 		below = labels
 	}
+	if len(below) == 0 {
+		return
+	}
+	// One connector row joins every label below to its span, then each
+	// label takes a row, rightmost first, under the connectors to its left.
+	output.WriteString(bar + " " + connectorLine(style, below) + "\n")
 	for index := len(below) - 1; index >= 0; index-- {
-		output.WriteString(bar + " " + connectorLine(style, below[:index + 1]) + "\n")
 		output.WriteString(
 			bar +
 				" " +

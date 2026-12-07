@@ -104,6 +104,7 @@ func (pooledValueEscapeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 				MessageKey: "pooled-value-escape",
 				Message: message,
 				Range: range_,
+				Label: "used after it went back to the pool",
 				Related: []Related{
 					{
 						Range: putRange,

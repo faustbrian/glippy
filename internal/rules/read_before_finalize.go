@@ -125,6 +125,7 @@ func (readBeforeFinalizeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 							pair.writer.Name(),
 						),
 						Range: range_,
+						Label: "read here, before the writer finishes",
 						Related: []Related{
 							{
 								Range: finalizeRange,

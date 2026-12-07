@@ -144,7 +144,6 @@ func TestRenderLintTextLabelsThreeSpansAndListsTheOthers(t *testing.T) {
 		"   |         ^^^ -- ---- third\n" +
 		"   |         |   |\n" +
 		"   |         |   second\n" +
-		"   |         |\n" +
 		"   |         first\n" +
 		"   |\n" +
 		"   = related: /project/source.go:5:2: the use\n" +
@@ -239,10 +238,10 @@ func TestRenderLintTextOrdersLabelsLeftOfThePrimarySpan(t *testing.T) {
 		relatedAt(input, "load", "same column", "callee"),
 	)
 	want := " 4 |         val := load()\n" +
-		"   |         ---    ^^^^^^ same column\n" +
+		"   |         ---    ^^^^^^\n" +
 		"   |         |      |\n" +
+		"   |         |      | same column\n" +
 		"   |         |      call\n" +
-		"   |         |\n" +
 		"   |         declared\n"
 	if !strings.HasSuffix(got, want) {
 		t.Fatalf("left labels =\n%q\nwant suffix:\n%q", got, want)
@@ -268,7 +267,6 @@ func TestRenderLintTextStacksLabelsThatShareAColumn(t *testing.T) {
 		"   |                | " +
 		long +
 		"\n" +
-		"   |                |\n" +
 		"   |                call\n"
 	if !strings.HasSuffix(got, want) {
 		t.Fatalf("shared column labels =\n%q\nwant suffix:\n%q", got, want)
