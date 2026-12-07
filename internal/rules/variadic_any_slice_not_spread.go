@@ -210,12 +210,11 @@ func forwardTargetCounts(
 		return true
 	}
 	if target.Pkg() != nil && formattingPackages[target.Pkg().Path()] ||
-		formattingFunctionName.MatchString(target.Name()) ||
-		formatStringFunction(target) {
+		formattingFunctionName.MatchString(target.Name()) {
 		return false
 	}
 	if functionDeclaration(info, files, target.Origin()) != nil {
 		return forwardsVariadic(info, files, target.Origin(), visited)
 	}
-	return true
+	return !formatStringFunction(target)
 }

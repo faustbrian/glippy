@@ -198,6 +198,31 @@ func forMake(rounds int) []int {
 	return x
 }
 
+func closureFill() []byte {
+	var buf []byte
+	put := func(i int, b byte) { buf[i] = b }
+	buf = make([]byte, 4)
+	put(0, 'a')
+	return append(buf, 'z')
+}
+
+func freshRange(rows [][]int) {
+	for _, row := range rows {
+		row = append(row, 1)
+		row = make([]int, 2)
+		_ = len(row)
+	}
+}
+
+func freshVar(rounds int) {
+	for range rounds {
+		var x []int
+		x = append(x, 1)
+		x = make([]int, 2)
+		_ = len(x)
+	}
+}
+
 type options struct{ items []any }
 
 func readFirst() (options, options) {
@@ -358,6 +383,10 @@ func (s store) wrap(args ...any) error { return s.errs.Wrapf(nil, "x", args...) 
 
 func (s store) tag(args ...any) { s.keyed.Tagf(1, args...) }
 
+func (s store) notef(note string, args ...any) []any { return append([]any{note}, args...) }
+
+func (s store) note(args ...any) []any { return s.notef("n", args...) }
+
 func stored(args ...any) []any { return args }
 
 func first(args ...any) any { return args[0] }
@@ -389,6 +418,7 @@ func calls(s store, n named, single any) {
 	mixed(xs)
 	logged(xs)
 	s.tag(xs)
+	_ = s.note(xs)
 	_ = s.exec("q", xs...)
 	_ = s.exec("q", xs, xs)
 	_ = s.exec("q", n)
@@ -418,7 +448,7 @@ var xs []any
 		result,
 		"variadic-any-slice-not-spread",
 		"variadic-any-slice-not-spread",
-		[]string{"xs", "xs", "xs", "xs", "xs", "xs", "xs", "xs", "xs"},
+		[]string{"xs", "xs", "xs", "xs", "xs", "xs", "xs", "xs", "xs", "xs"},
 	)
 	diagnostic := result.Files[0].Diagnostics[0]
 	if diagnostic.Message !=

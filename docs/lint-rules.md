@@ -1090,8 +1090,11 @@ None.
   append, len or cap, or is reassigned from anything other than make or an append to itself, is
   skipped, because the zero values may be filled before the append.
 - Only uses that can see the made slice are considered: those after the make in the source, or in a
-  for or range body that also contains it; an append to an earlier value, before a make that
-  replaces it, is not reported.
+  for or range loop that contains it and was entered with the variable already declared; an append
+  to an earlier value, before a make that replaces it, is not reported.
+- The loop rule is positional, not flow-sensitive: an append earlier in a loop that keeps the
+  variable and later assigns the make is reported even when the loop always exits after the make,
+  for example with break.
 - A slice read before its first append, for example stored in a struct or returned, is skipped,
   because its zero values were used as they are, for example for its length.
 - A length that is a constant zero, whether a literal or a named constant, is accepted; makezero

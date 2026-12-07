@@ -28,15 +28,19 @@ from `make` with exactly two arguments, a slice type (named or not) and a
 length that is not the constant zero. A non-constant length is followed,
 because the slice is wrong whenever the length is positive.
 
-A use is only classified when it can see a slice one of those `make`
-calls created: it comes after the `make` in the source, or it sits in the
-body of a `for` or `range` loop that also contains the `make`, so a later
-iteration runs it after the `make`. Appends and reads of an earlier value,
-such as `x = append(x, 1)` before `if clear { x = make([]int, n) }`, are
-ignored.
+Every use of the variable in the function, function literals included, is
+classified, and a use that could fill the zero values drops the candidate
+wherever it is written, because a closure defined above the `make` can run
+after it. Report sites and reads, though, count only when they can see a
+slice one of those `make` calls created: they come after the `make` in
+the source, or they sit in a `for` or `range` loop that encloses the
+`make` and that was entered with the variable already declared, so a later
+iteration runs them after the `make`. Appends and reads of an earlier
+value, such as `x = append(x, 1)` before `if clear { x = make([]int, n) }`,
+are ignored, and a loop whose range variable or body declares the slice
+does not count, because each iteration starts with a fresh variable.
 
-Every remaining use of the variable in the function, function literals
-included, is classified:
+The classification is:
 
 - the first argument of `append` is recorded as a report site;
 - `len`, `cap`, a conversion, a range expression, a return, the right-hand
@@ -74,7 +78,9 @@ package variable, a slice stored in a struct before an append
 extends it, and appends to a local or a parameter before an `if` that
 replaces it with `make`. An append that comes first in a loop body that
 later assigns the `make` is reported, because the next iteration appends
-to the made slice. `internal/rules/slice_slog_rules_test.go` covers context
+to the made slice. A fill inside a closure written above the `make`, a
+range variable that is appended to before being replaced by `make`, and a
+slice declared inside the loop body are near misses. `internal/rules/slice_slog_rules_test.go` covers context
 errors, a function without a body and the wrong node.
 
 ## False-Positive Boundary
@@ -86,6 +92,14 @@ only if it wanted `n` zeros followed by data; that shape is rare and is
 better written with an explicit loop or `slices.Repeat`. The guard that
 drops any filling use errs toward missing a defect: a slice filled in one
 branch and only appended in another is not reported.
+
+The loop rule is positional rather than flow-sensitive: an append earlier
+in a loop that keeps the variable and later assigns the `make` is
+reported even when the loop always exits right after the `make`, for
+example with `break`. The rule stays on the types tier, without a control-flow graph, because the
+fills it must see, through closures and aliases, are not ordered by the
+control-flow graph either, so reaching definitions would refine only that
+loop case.
 
 ## Hit Run
 

@@ -51,7 +51,9 @@ The callee must spread its variadic parameter, as the final argument with
   not count, because printing the slice as one value may be intended, and
   `printf-arguments` checks formatted calls;
 - another function declared in the package counts when it forwards in turn,
-  checked recursively with a visited set, so a cycle does not count;
+  checked recursively with a visited set, so a cycle does not count; the
+  printf-wrapper name test applies only to functions outside the package,
+  whose bodies are not visible;
 - any other function counts.
 
 ## Fixture
@@ -61,7 +63,8 @@ The callee must spread its variadic parameter, as the final argument with
 `append`, through a function-valued field, through an interface method,
 from a generic function, from a function that also prints, into
 `slog.Info`, and into an interface method whose name ends in `f` but whose
-parameter before the variadic one is an int. Near misses
+parameter before the variadic one is an int, and through a same-package
+`notef(note string, args ...any)` that appends its arguments. Near misses
 cover a spread call, an extra argument, a named slice type, an `any`
 value, a call with no variadic argument, forwards into an interface
 `Infof`, an interface `Wrapf` that takes a format string, `fmt.Sprint`

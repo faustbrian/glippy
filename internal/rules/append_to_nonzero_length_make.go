@@ -33,7 +33,8 @@ func (appendToNonzeroLengthMakeRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only local variables assigned with := , = or var from make([]T, n) are followed, in function declarations; slices held in fields, package variables, or created in package-level function literals are not.",
 			"A variable that is indexed, sliced, has its address taken, is passed to any call other than append, len or cap, or is reassigned from anything other than make or an append to itself, is skipped, because the zero values may be filled before the append.",
-			"Only uses that can see the made slice are considered: those after the make in the source, or in a for or range body that also contains it; an append to an earlier value, before a make that replaces it, is not reported.",
+			"Only uses that can see the made slice are considered: those after the make in the source, or in a for or range loop that contains it and was entered with the variable already declared; an append to an earlier value, before a make that replaces it, is not reported.",
+			"The loop rule is positional, not flow-sensitive: an append earlier in a loop that keeps the variable and later assigns the make is reported even when the loop always exits after the make, for example with break.",
 			"A slice read before its first append, for example stored in a struct or returned, is skipped, because its zero values were used as they are, for example for its length.",
 			"A length that is a constant zero, whether a literal or a named constant, is accepted; makezero accepts only the literal 0.",
 			"make with a capacity argument, and make of a type parameter, are not followed, as in makezero for the former.",
@@ -80,9 +81,8 @@ func (appendToNonzeroLengthMakeRule) RunTypes(ctx *TypesContext, node ast.Node) 
 				return true
 			}
 			variable, _ := info.Uses[identifier].(*types.Var)
-			if variable == nil ||
-				rejected[variable] ||
-				!followsNonzeroLengthMake(candidates[variable], identifier.Pos()) {
+			sites := candidates[variable]
+			if len(sites) == 0 || rejected[variable] {
 				return true
 			}
 			call, kept, read := classifyNonzeroSliceUse(
@@ -91,9 +91,16 @@ func (appendToNonzeroLengthMakeRule) RunTypes(ctx *TypesContext, node ast.Node) 
 				variable,
 				stack,
 			)
-			switch {
-			case !kept:
+			// A fill rejects the slice wherever it is written, because a
+			// closure defined before the make can run after it.
+			if !kept {
 				rejected[variable] = true
+				return true
+			}
+			if !followsNonzeroLengthMake(sites, identifier.Pos()) {
+				return true
+			}
+			switch {
 			case call != nil:
 				appends[variable] = append(appends[variable], call)
 			case read && !firstRead[variable].IsValid():
@@ -158,12 +165,13 @@ func (appendToNonzeroLengthMakeRule) RunTypes(ctx *TypesContext, node ast.Node) 
 // with the bodies of the for and range loops that enclose it.
 type nonzeroLengthMake struct {
 	position token.Pos
-	loops []*ast.BlockStmt
+	loops []ast.Stmt
 }
 
 // follows reports whether a use at position can see the slice this make
-// created: it comes after the make, or shares a loop body with it, so it
-// runs after the make in a later iteration.
+// created: it comes after the make, or sits in a loop that encloses the
+// make and keeps the variable across iterations, so it runs after the make
+// in a later iteration.
 func (site nonzeroLengthMake) follows(position token.Pos) bool {
 	if site.position < position {
 		return true
@@ -197,11 +205,13 @@ func nonzeroLengthMakeVariables(
 		}
 		site := nonzeroLengthMake{position: value.Pos()}
 		for _, ancestor := range stack {
-			switch loop := ancestor.(type) {
-			case *ast.ForStmt:
-				site.loops = append(site.loops, loop.Body)
-			case *ast.RangeStmt:
-				site.loops = append(site.loops, loop.Body)
+			switch ancestor.(type) {
+			case *ast.ForStmt, *ast.RangeStmt:
+				// A variable declared in the loop is fresh in each
+				// iteration, so an earlier use never sees this make.
+				if variable.Pos() < ancestor.Pos() {
+					site.loops = append(site.loops, ancestor.(ast.Stmt))
+				}
 			}
 		}
 		candidates[variable] = append(candidates[variable], site)
