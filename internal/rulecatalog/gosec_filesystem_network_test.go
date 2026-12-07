@@ -49,6 +49,8 @@ func listen(config *tls.Config, address string, handler http.Handler) {
 	_ = &http.Server{Addr: "[0:0:0:0:0:0:0:0]:8082", Handler: handler}
 	_ = &http.Server{Addr: "127.0.0.1:8083"}
 	_ = http.Server{Handler: handler}
+	_ = http.ListenAndServe("", handler)
+	_ = &http.Server{Addr: ""}
 	_ = http.ListenAndServe("10.0.0.1:80", handler)
 	_ = http.StatusText(200)
 	_ = []string{"0.0.0.0:1"}
@@ -68,6 +70,8 @@ func listen(config *tls.Config, address string, handler http.Handler) {
 			`":8081"`,
 			`"[::0]:8444"`,
 			`"[0:0:0:0:0:0:0:0]:8082"`,
+			`""`,
+			`""`,
 		},
 	)
 	if message := result.Files[0].Diagnostics[1].Message;

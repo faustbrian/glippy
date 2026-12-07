@@ -50,7 +50,7 @@ func (listenAllInterfacesRule) Metadata() Metadata {
 		[]string{
 			"Only a constant address, including a named constant, is checked; an address built at run time or read from configuration is not.",
 			"gosec G102 checks only net.Listen and tls.Listen and matches the address text against ^(0.0.0.0|:), which also reports hosts such as 0a0b0c0d; this rule parses the host, so it also reports [::] and other spellings of the unspecified addresses, and adds the net/http listeners.",
-			"An http.Server without an Addr listens on \":http\", every interface, but the rule reports only an Addr that the literal sets.",
+			"An empty address listens on every interface and is reported. An http.Server without an Addr also listens on \":http\", every interface, but the rule reports only an Addr that the literal sets.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -117,9 +117,13 @@ func (listenAllInterfacesRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 	}, nil
 }
 
-// listensOnAllInterfaces reports whether a host:port address has an empty
-// host or an unspecified IP address, such as 0.0.0.0, ::, or [::0].
+// listensOnAllInterfaces reports whether an address is empty, which the
+// listeners treat as every interface, or has an empty host or an
+// unspecified IP address, such as 0.0.0.0, ::, or [::0].
 func listensOnAllInterfaces(address string) bool {
+	if address == "" {
+		return true
+	}
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return false

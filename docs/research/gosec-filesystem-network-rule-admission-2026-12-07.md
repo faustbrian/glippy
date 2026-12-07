@@ -34,7 +34,8 @@ constant address, including a named constant, passed to `net.Listen`,
 the `Addr` of an `http.Server` literal, whose host, parsed with
 `net.SplitHostPort`, is empty or an unspecified IP address according to
 `net.ParseIP` and `IsUnspecified`, such as `0.0.0.0`, `::`, `[::0]`, or the
-full-zero IPv6 form. gosec checks only `net.Listen` and `tls.Listen` and
+full-zero IPv6 form. An empty address, which the listeners treat as every
+interface, is reported too. gosec checks only `net.Listen` and `tls.Listen` and
 matches the text against `^(0.0.0.0|:)`, whose unescaped dots also match
 hosts such as `0a0b0c0d`, and which misses the bracketed IPv6 forms; the
 rule parses the host instead and adds the `net/http` listeners. An
