@@ -87,8 +87,10 @@ One capped, sequential run on 2026-12-07 covered the 10 Go modules of the
 private application monorepo and the 253 golib module directories, and
 every module loaded. The rule reports nothing. A probe module with a
 same-package query helper that forwards to `append`, called with a
-`[]any`, is reported through the CLI, so the empty result is real. No
-defect is filed.
+`[]any`, is reported through the CLI, so the empty result is real. A
+second capped run over the same 263 modules, after slog key-value
+forwards were counted and printf-style wrappers excluded, also reports
+nothing. No defect is filed.
 
 ## Preset
 
