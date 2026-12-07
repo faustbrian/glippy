@@ -24,13 +24,13 @@ Glippy runs on macOS and Linux (amd64 and arm64) and checks Go 1.25 through
 ## Install
 
 ```sh
-go install github.com/faustbrian/glippy/cmd/glippy@v1.5.0
+go install github.com/faustbrian/glippy/cmd/glippy@v1.6.0
 glippy version
 ```
 
 Installing from source needs Go 1.27. Prebuilt archives with checksums and
 provenance attestations are on the
-[GitHub release](https://github.com/faustbrian/glippy/releases/tag/v1.5.0).
+[GitHub release](https://github.com/faustbrian/glippy/releases/tag/v1.6.0).
 Pin the same version for every developer and CI job.
 
 ## Quickstart
@@ -93,7 +93,7 @@ Run `glippy config show` to see the resolved rule set, and
 - uses: actions/setup-go@v5
   with:
     go-version: "1.27"
-- run: go install github.com/faustbrian/glippy/cmd/glippy@v1.5.0
+- run: go install github.com/faustbrian/glippy/cmd/glippy@v1.6.0
 - run: go mod download
 - run: glippy check ./...
 ```
