@@ -140,14 +140,15 @@ func (c encodingTagChecker) check(field *ast.Field, variable *types.Var, tag str
 				c.checkJSON(field, value[0])
 			}
 		case "xml":
-			if !xmlParsesField(variable, value[0]) {
+			if xmlFieldRoleOf(variable, value[0]) != xmlFieldOwn {
 				continue
 			}
-			if err := xmlFieldTagError(
+			if _, err := parseXMLTag(
 				variable.Name(),
 				variable.Type(),
 				value[0],
-				c.pkg,
+				encodingXMLTagLookup,
+				types.RelativeTo(c.pkg),
 			);
 				err != nil {
 				c.report("invalid XML tag: %s", err)
@@ -156,24 +157,6 @@ func (c encodingTagChecker) check(field *ast.Field, variable *types.Var, tag str
 		}
 	}
 	return c.messages
-}
-
-// xmlParsesField reports whether encoding/xml reads the field's own xml
-// tag: it skips "-" tags and unexported fields that are not embedded, and
-// flattens embedded structs and pointers to structs into their fields.
-func xmlParsesField(variable *types.Var, tag string) bool {
-	if tag == "-" || !variable.Exported() && !variable.Anonymous() {
-		return false
-	}
-	if !variable.Anonymous() {
-		return true
-	}
-	embedded := types.Unalias(variable.Type())
-	if pointer, ok := embedded.Underlying().(*types.Pointer); ok {
-		embedded = pointer.Elem()
-	}
-	_, isStruct := embedded.Underlying().(*types.Struct)
-	return !isStruct
 }
 
 func encodingJSONPackage(path string) bool {
@@ -523,174 +506,11 @@ func isJSONLetterOrDigit(r rune) bool {
 	return r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r)
 }
 
-type xmlTagFlags int
-
-const (
-	xmlTagElement xmlTagFlags = 1 << iota
-	xmlTagAttr
-	xmlTagCDATA
-	xmlTagCharData
-	xmlTagInnerXML
-	xmlTagComment
-	xmlTagAny
-	xmlTagOmitEmpty
-	xmlTagMode = xmlTagElement |
-		xmlTagAttr |
-		xmlTagCDATA |
-		xmlTagCharData |
-		xmlTagInnerXML |
-		xmlTagComment |
-		xmlTagAny
-)
-
-// xmlTagModeNames spells each single xml mode, and any with attr, as the
-// option text encoding/xml reports.
-var xmlTagModeNames = map[xmlTagFlags]string{
-	xmlTagAttr: "attr",
-	xmlTagCDATA: "cdata",
-	xmlTagCharData: "chardata",
-	xmlTagInnerXML: "innerxml",
-	xmlTagComment: "comment",
-	xmlTagAny: "any",
-	xmlTagAny | xmlTagAttr: "any,attr",
-}
-
-// xmlFieldTagError returns the error encoding/xml reports for a field with
-// the given name, type and xml tag value, or nil.
-func xmlFieldTagError(name string, type_ types.Type, tag string, pkg *types.Package) error {
-	_, err := xmlTagFieldName(name, type_, tag, pkg)
-	return err
-}
-
-// xmlTagFieldName parses an xml tag the way encoding/xml's structFieldInfo
-// does and returns the element name it gives the field.
-func xmlTagFieldName(
-	name string,
-	type_ types.Type,
-	tag string,
-	pkg *types.Package,
-) (string, error) {
-	original := tag
-	namespace := ""
-	if space := strings.Index(tag, " "); space >= 0 {
-		namespace, tag = tag[:space], tag[space + 1:]
-	}
-	tokens := strings.Split(tag, ",")
-	flags := xmlTagFlags(0)
-	if len(tokens) == 1 {
-		flags = xmlTagElement
-	} else {
-		tag = tokens[0]
-		for _, option := range tokens[1:] {
-			switch option {
-			case "attr":
-				flags |= xmlTagAttr
-			case "cdata":
-				flags |= xmlTagCDATA
-			case "chardata":
-				flags |= xmlTagCharData
-			case "innerxml":
-				flags |= xmlTagInnerXML
-			case "comment":
-				flags |= xmlTagComment
-			case "any":
-				flags |= xmlTagAny
-			case "omitempty":
-				flags |= xmlTagOmitEmpty
-			}
-		}
-		switch mode := flags & xmlTagMode; mode {
-		case 0:
-			flags |= xmlTagElement
-		case xmlTagAttr,
-			xmlTagCDATA,
-			xmlTagCharData,
-			xmlTagInnerXML,
-			xmlTagComment,
-			xmlTagAny,
-			xmlTagAny | xmlTagAttr:
-			if name == "XMLName" {
-				return "", fmt.Errorf(
-					"cannot use option %s on XMLName field",
-					xmlTagModeNames[mode],
-				)
-			}
-			if tag != "" && mode != xmlTagAttr {
-				return "", fmt.Errorf(
-					"cannot specify name together with option ,%s",
-					xmlTagModeNames[mode],
-				)
-			}
-		default:
-			return "", fmt.Errorf("invalid combination of options: %q", original)
-		}
-		if flags & xmlTagMode == xmlTagAny {
-			flags |= xmlTagElement
-		}
-		if flags & xmlTagOmitEmpty != 0 && flags & (xmlTagElement | xmlTagAttr) == 0 {
-			return "", fmt.Errorf("can only use omitempty on elements and attributes")
-		}
-	}
-	if namespace != "" && tag == "" {
-		return "", fmt.Errorf("namespace without name: %q", original)
-	}
-	if name == "XMLName" || tag == "" {
-		return tag, nil
-	}
-	parents := strings.Split(tag, ">")
-	last := parents[len(parents) - 1]
-	if last == "" {
-		return "", fmt.Errorf("trailing '>'")
-	}
-	if len(parents) > 1 && flags & xmlTagElement == 0 {
-		return "", fmt.Errorf(
-			"%s chain not valid with %s flag",
-			tag,
-			strings.Join(tokens[1:], ","),
-		)
-	}
-	if flags & xmlTagElement != 0 {
-		if declared := xmlTagTypeName(type_, pkg); declared != "" && declared != last {
-			return "", fmt.Errorf(
-				"name %q conflicts with name %q in %s.XMLName",
-				last,
-				declared,
-				types.TypeString(type_, types.RelativeTo(pkg)),
-			)
-		}
-	}
-	return last, nil
-}
-
-// xmlTagTypeName returns the element name a struct type, or a pointer to one,
-// declares in a valid XMLName field tag, or "".
-func xmlTagTypeName(type_ types.Type, pkg *types.Package) string {
-	seen := make(map[types.Type]bool)
-	for {
-		pointer, ok := types.Unalias(type_).Underlying().(*types.Pointer)
-		if !ok || seen[type_] {
-			break
-		}
-		seen[type_] = true
-		type_ = pointer.Elem()
-	}
-	structure, ok := types.Unalias(type_).Underlying().(*types.Struct)
-	if !ok {
-		return ""
-	}
-	for index := range structure.NumFields() {
-		field := structure.Field(index)
-		if field.Name() != "XMLName" {
-			continue
-		}
-		tag, _ := lookupStructTag(structure.Tag(index), "xml")
-		name, err := xmlTagFieldName(field.Name(), field.Type(), tag, pkg)
-		if err != nil {
-			return ""
-		}
-		return name
-	}
-	return ""
+// encodingXMLTagLookup reads a raw struct tag's xml value with this rule's
+// tag parser, so a malformed tag yields no value.
+func encodingXMLTagLookup(structTag string) string {
+	value, _ := lookupStructTag(structTag, "xml")
+	return value
 }
 
 // lookupStructTag returns the first value of key in a struct tag.
