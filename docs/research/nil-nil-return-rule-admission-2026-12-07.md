@@ -45,15 +45,15 @@ value, a method expression, and an instantiated generic function value.
 
 A capped, read-only run over 92 golib modules and the eight application
 modules of the private application monorepo that the run covers reports
-366 findings: 174 in applications A–D (72 production) and 192 in golib (35
-production). A first run, before the empty interface was left out,
-reported 466; the extra 100 were mostly analyzer `Run` functions returning
-`(any, error)`, whose nil result the analysis framework expects. Sampled
-production findings are deliberate optional values: a decoder returning
-nil for an absent or null field, a lookup with nothing to find, a
-timestamp that is not set. They match the contract and none is a defect;
-test findings are mostly fakes. One golib module did not load because of a
-type error in its tests.
+199 findings: 109 in applications A–D (80 production) and 90 in golib (64
+production). An earlier run that also checked function literals and
+functions used as values reported 466, mostly analyzer `Run` functions and
+test fakes whose function type fixes their results. The production
+findings are deliberate optional values: decoders returning nil for an
+absent or null JSON value (`any`, `json.RawMessage` maps, `*string`,
+`*time.Time`), `driver.Valuer` methods returning a SQL NULL, and lookups
+with nothing to find. They match the contract and none is a defect. One
+golib module did not load because of a type error in its tests.
 
 ## Presets
 

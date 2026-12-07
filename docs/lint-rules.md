@@ -10076,8 +10076,10 @@ None.
   arguments. fmt.Sprintf, Printf, Fprintf and Appendf are not, because their output is often SQL,
   YAML, shell or an HTTP header, and other printf wrappers are not.
 - Only a %s without flags, width, precision or argument index, with the same quote character, a
-  double or single quote, right before and right after it, is reported, and only when the value is a
-  string or byte slice without a Format method, whose %q output is the quoted text.
+  double or single quote, right before and right after it, is reported, unless that opening quote is
+  escaped with a backslash in the value, as in text that itself shows Go or JSON source, and only
+  when the value is a string or byte slice without a Format method, whose %q output is the quoted
+  text.
 - No fix is offered because %q escapes characters the hand-quoted form prints as they are.
 
 ### Example: Quote with %q
@@ -18510,14 +18512,16 @@ A function that returns a pointer, interface, map, channel or function together 
 usually promises that a nil error means a usable value. return nil, nil breaks that promise: the
 caller checks the error, finds nil, and dereferences or calls a nil value. When absence is a normal
 outcome, a sentinel error such as ErrNotFound or an extra found result says so in the signature.
-Many code bases use nil, nil deliberately for optional values, so this rule is opt-in. It follows
+Many code bases use nil, nil deliberately for optional values, so this rule is opt-in. A function
+the package stores or passes as a value, such as an analyzer's Run function, gets its results from
+that function type, whose contract may allow nil, nil, so it is not checked. It follows
 golangci-lint's nilnil linter with its default checked types.
 
 - Default severity: `warn`
 - Presets: `restriction`
 - Minimum Go: `1.25`
 - Analysis tier: types
-- Node interests: `func-decl`, `func-lit`
+- Node interests: `func-decl`
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -18538,11 +18542,13 @@ None.
 - Only functions with exactly two results, the second of the predeclared error type, are checked,
   and only return statements whose two operands are the untyped nil, with or without parentheses. A
   bare return of nil named results and a converted nil such as (*T)(nil) are not reported.
-- The first result must be a pointer, an interface with methods, a map, channel, function or
-  unsafe.Pointer, as in nilnil's defaults. Slices are not reported because a nil slice is a usable
-  empty value, the empty interface any because nil is an ordinary value of it with no method to
-  call, as in an analyzer's Run result or a decoded JSON null, and type parameters because their
-  zero value need not be nil.
+- The first result must be a pointer, interface, map, channel, function or unsafe.Pointer, as in
+  nilnil's defaults. Slices are not reported because a nil slice is a usable empty value, and type
+  parameters because their zero value need not be nil.
+- Function literals, and functions and methods the package uses as values rather than only calling
+  them, such as an analyzer's Run function or a method value, are not checked, because the function
+  type they are assigned to fixes their results and its contract may allow nil, nil. Uses in other
+  packages are not seen.
 
 ### Example: Report absence with an error
 
