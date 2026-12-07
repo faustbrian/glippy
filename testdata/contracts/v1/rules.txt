@@ -168,6 +168,7 @@ impossible-platform-comparison	default=warn	presets=suspicious	tier=types	fixes=
 impossible-type-assertion	default=warn	presets=correctness	tier=types	fixes=none
 in-place-file-rewrite	default=warn	presets=restriction	tier=types	fixes=none
 inconsistent-receiver-name	default=warn	presets=pedantic	tier=types	fixes=none
+increment-decrement	default=warn	presets=style	tier=syntax	fixes=safe
 index-at-length	default=warn	presets=suspicious	tier=types	fixes=none
 index-for-contains	default=warn	presets=style	tier=types	fixes=safe
 ineffective-array-omitempty	default=warn	presets=suspicious	tier=types	fixes=none
@@ -287,6 +288,7 @@ oversized-shift	default=warn	presets=correctness	tier=types	fixes=none
 overwritten-error	default=warn	presets=suspicious	tier=ssa	fixes=none
 overwritten-parameter	default=warn	presets=suspicious	tier=ssa	fixes=none
 package-comment	default=warn	presets=restriction	tier=types	fixes=none
+package-name-stutter	default=warn	presets=restriction	tier=syntax	fixes=none
 paging-order-without-tiebreaker	default=warn	presets=restriction	tier=types	fixes=none
 panicking-sync-once	default=warn	presets=restriction	tier=types	fixes=none
 parallel-test-assigns-package-variable	default=warn	presets=restriction	tier=types	fixes=none
@@ -441,6 +443,7 @@ unconditional-message-ack	default=warn	presets=restriction	tier=types	fixes=none
 undocumented-must-call	default=warn	presets=restriction	tier=types	fixes=none
 unescaped-like-pattern	default=warn	presets=suspicious	tier=types	fixes=none
 unescaped-url-segment	default=warn	presets=restriction	tier=types	fixes=none
+unexported-return	default=warn	presets=restriction	tier=types	fixes=none
 unix-time-unit-mismatch	default=warn	presets=suspicious	tier=types	fixes=suggestion
 unlock-without-lock	default=warn	presets=correctness	tier=control-flow	fixes=none
 unnecessary-conversion	default=warn	presets=pedantic	tier=types	fixes=suggestion

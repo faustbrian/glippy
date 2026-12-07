@@ -77,7 +77,7 @@ func run(text string) string {
 		return text
 	}
 	//glippy:ignore needless-blank-identifier -- explicit values document the range arity
-	for _, _ = range values {}
+	for _, _ = range values { /* drained */ }
 	//glippy:ignore redundant-closure -- wrapper preserves terminology in the example
 	_ = func(value string) string { return strings.TrimSpace(value) }
 	//glippy:ignore redundant-nil-check -- nil is documented separately in this example
@@ -120,7 +120,7 @@ func generated(text string) string {
 	_ = string(text)
 	_ = fmt.Sprintf("%s", text)
 	if text == "" { return "" } else { return text }
-	for _, _ = range values {}
+	for _, _ = range values { /* drained */ }
 	_ = func(value string) string { return strings.TrimSpace(value) }
 	if values != nil && len(values) > 0 { /* condition example */ }
 	_ = time.Now().Sub(time.Time{})
@@ -154,7 +154,7 @@ func invalid(text string) string {
 	_ = string(text)
 	_ = fmt.Sprintf("%s", text)
 	if text == "" { return "" } else { return text }
-	for _, _ = range values {}
+	for _, _ = range values { /* drained */ }
 	_ = func(value string) string { return strings.TrimSpace(value) }
 	if values != nil && len(values) > 0 {}
 	_ = time.Now().Sub(time.Time{})

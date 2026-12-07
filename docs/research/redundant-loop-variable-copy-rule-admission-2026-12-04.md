@@ -27,6 +27,9 @@ runs only in four applications. No Glippy rule covers it.
 
 ## Contract
 
+Since 2026-12-07 the rule also reports copies later in the body; see the
+section on them below.
+
 The rule reports the first statement of a `for` or `range` body, at its
 source range, when it is a short variable declaration `x := x` or
 `a, b := a, b` whose every right-hand side is a variable that the loop
@@ -67,8 +70,8 @@ whose `//go:build go1.21` constraint lowers its language version.
 Within the contract a report is a copy whose removal cannot change behavior.
 The exclusions are conservative: a selector on a three-clause copy may be a
 harmless field read, and a function literal in the post statement may not
-touch the variable, but both are left alone. Copies later in the body or
-inside closures are not reported. A review round found the redeclaration,
+touch the variable, but both are left alone. Copies inside closures are
+not reported; copies later in the body are reported since 2026-12-07. A review round found the redeclaration,
 header-alias, and array-slice cases that the first version missed.
 
 ## Preset
@@ -112,3 +115,53 @@ three-clause loop. The focused benchmark is
 This is a new rule in the style preset and does not change the default
 preset or any existing rule, so it is a minor change. The curated strict and
 pedantic profiles, which enable `style`, now include it.
+
+## Copies Later In The Body, 2026-12-07
+
+DEVELOP-6747 closes the copyloopvar gap. copyloopvar v1.2.2 reports an
+`x := x` copy of a loop variable in any statement of the loop body
+itself, not only the first. The rule now does too: each statement of the
+body is checked with the contract above, and every copy is reported, so
+`topic := topic` followed by `usage := usage` gives two reports.
+
+A copy after other statements needs one more condition, because those
+statements see the loop variable itself. When one of them takes a loop
+variable's address, slices it, uses a method value or calls a method on
+it, which may take its address, or contains a function literal, an alias
+could observe writes that the copy keeps apart:
+
+```go
+pointer := &item
+item := item
+*pointer = "changed" // with the copy, item keeps its value
+```
+
+Such a copy is not reported. Reading a field, as in `handle(current.name)`,
+is a read by value and does not block the report. A copy after a labeled
+statement is not reported either: a backward `goto` to that label runs the
+copy again in the same iteration, where it copies the loop variable's
+current value, so after a write to the copy the second pass would see the
+written value once the copy is gone. The redeclaration
+check now looks only at statements after the copy.
+
+Deliberate differences from copyloopvar, which matches names without
+types: a statement that also declares other names, such as
+`item, extra := item, 1`, is still not reported, and copyloopvar's alias
+mode is not offered.
+
+The fixture in `redundant_loop_variable_copy_later_test.go` reports
+copies after a call with a package selector, after a field read, after a
+statement in a three-clause loop, and after an `if` statement, and leaves
+alone copies after a closure, a method value, a slice expression, and a
+label that a backward `goto` returns to, and before a redeclaration. The earlier near miss for a copy that is not the
+first statement now uses an address taken before the copy.
+
+A read-only run of all seven new and changed rules together, one module at a
+time, over the Go modules of the private application monorepo, apart from two
+applications under rework, and all 256 golib modules reports 48 copies
+later in the body, all in tests: 7 in golib and 41 in the private
+applications, none in production code. Sampled reports are the second of
+two copies in a row, such as `usage := usage` after `topic := topic`, or a
+copy after a subtest name is computed from the loop variable. Every
+report is a real redundant copy. Seven golib modules, six in go-identity and go-passkey, reported load errors
+from in-progress work and were not fully analyzed.
