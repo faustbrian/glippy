@@ -96,8 +96,9 @@ it changes. In a rune literal, the help suggests the escape sequence.
 
 A read-only run of this rule and the extended `invalid-directive` over the
 private application monorepo's Go modules, without its two applications
-under heavy rework, and every module under `golib` reported no bidirectional
-control character. A text scan of the same trees for the nine characters
+under heavy rework, and every module under `golib`, 266 modules in all,
+reported no bidirectional control character; a sample file with one confirmed
+that the same command reports it. A text scan of the same trees for the nine characters
 found none either. The focused benchmark is
 `BenchmarkBidirectionalControlCharacterSyntax`.
 

@@ -151,8 +151,8 @@ reports it. Placement and arguments of known directives other than
 ### Dogfood
 
 A read-only run over the private application monorepo's Go modules, without
-its two applications under heavy rework, and every module under `golib`
-found no unknown or spaced directive. A text scan of the same trees found
+its two applications under heavy rework, and every module under `golib`,
+266 modules in all, found no unknown or spaced directive. A text scan of the same trees found
 only `build`, `embed`, `generate`, `linkname`, `noinline`, and `nosplit`,
 all known, and one first-column `// go:generate.` in Glippy's own wrapped
 prose, which the rule leaves alone.
