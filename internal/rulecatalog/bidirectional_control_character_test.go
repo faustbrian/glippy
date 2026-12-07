@@ -121,7 +121,7 @@ func TestBidirectionalControlCharacterAndInvisibleCharacterLiteralSplitTheWork(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.Run(
+	result, err := runFixtureFile(
 		context.Background(),
 		file,
 		registry,
@@ -239,7 +239,7 @@ func BenchmarkBidirectionalControlCharacterSyntax(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		result, runErr := analysis.Run(
+		result, runErr := runFixtureFile(
 			context.Background(),
 			file,
 			registry,
@@ -270,7 +270,7 @@ func runBidirectionalControlCharacter(t testing.TB, path string, input string) a
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.Run(
+	result, err := runFixtureFile(
 		context.Background(),
 		file,
 		registry,

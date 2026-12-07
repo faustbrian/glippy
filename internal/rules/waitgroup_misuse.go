@@ -150,7 +150,7 @@ func (waitGroupMisuseRule) RunPackage(ctx *PackageContext) ([]PackageFinding, er
 		if !ctx.OwnsTarget(site.file) {
 			continue
 		}
-		range_, err := site.file.PositionRange(site.call.Lparen, site.call.Lparen)
+		range_, err := site.file.PositionRange(site.call.Lparen, site.call.Rparen + 1)
 		if err != nil {
 			return nil, err
 		}

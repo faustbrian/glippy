@@ -303,7 +303,7 @@ func runSumTypeRuleIn(
 		loadOptions.GOOS = runtime.GOOS
 		loadOptions.GOARCH = runtime.GOARCH
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

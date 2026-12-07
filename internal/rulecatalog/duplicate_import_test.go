@@ -132,7 +132,7 @@ func runDuplicateImport(t *testing.T, input string) analysis.Result {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.Run(
+	result, err := runFixtureFile(
 		context.Background(),
 		file,
 		registry,

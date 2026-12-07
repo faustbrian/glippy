@@ -12,6 +12,7 @@ import (
 
 const pointRangeInput = `package sample
 
+//go:noinline
 func run(value int, items []int) {
 	value = value
 	println(value)
@@ -26,7 +27,7 @@ func TestPointNodeEndWidensToTheOutermostExpressionOrStatement(t *testing.T) {
 	t.Parallel()
 
 	fileSet := token.NewFileSet()
-	syntax, err := parser.ParseFile(fileSet, "sample.go", pointRangeInput, 0)
+	syntax, err := parser.ParseFile(fileSet, "sample.go", pointRangeInput, parser.ParseComments)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,6 +46,10 @@ func TestPointNodeEndWidensToTheOutermostExpressionOrStatement(t *testing.T) {
 		{name: "declaration", start: "func run", want: "func run(value int, items []int)"},
 		{name: "package clause", start: "package", want: ""},
 		{name: "end of file", start: "", want: ""},
+		{name: "comment", start: "//go:noinline", want: "//go:noinline"},
+		{name: "call parenthesis", start: "(value)", want: "(value)"},
+		{name: "operator", start: "> 0", want: "> 0"},
+		{name: "assignment operator", start: "= value", want: ""},
 	}
 	for _, test := range tests {
 		offset := strings.Index(pointRangeInput, test.start)

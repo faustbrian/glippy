@@ -84,6 +84,7 @@ func failFromWorker(t *testing.T) {
 		"invalid-unmarshal-target": {
 			start: strings.Index(input, "json.Unmarshal(data, value)") +
 				len("json.Unmarshal"),
+			text: "(data, value)",
 		},
 		"printf-arguments": {start: strings.Index(input, "%d"), text: "%d"},
 		"standard-method-signature": {
@@ -96,6 +97,7 @@ func failFromWorker(t *testing.T) {
 		},
 		"waitgroup-misuse": {
 			start: strings.Index(input, "group.Add(1)") + len("group.Add"),
+			text: "(1)",
 		},
 	}
 	got := make(map[string]struct{}, len(result.Files[0].Diagnostics))
@@ -278,7 +280,7 @@ func launch() {
 	wantStart := strings.Index(input, "group.Add(1)") + len("group.Add")
 	if diagnostic.RuleID != "waitgroup-misuse" ||
 		diagnostic.Range.Start != wantStart ||
-		diagnostic.Range.End != wantStart {
+		diagnostic.Range.End != wantStart + len("(1)") {
 		t.Fatalf("indirect WaitGroup diagnostic = %#v", diagnostic)
 	}
 }
@@ -800,7 +802,7 @@ func TestPrintfArgumentsUsesDependencyWrapperFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -882,7 +884,7 @@ func skipped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -984,7 +986,7 @@ func panicIsNotATestingFailureShim() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -1106,7 +1108,7 @@ func shim() {
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, err := analysis.RunPackages(
+		result, err := runFixturePackages(
 			context.Background(),
 			registry,
 			analysis.RunOptions{
@@ -2304,7 +2306,7 @@ func runVetCompatibilityRulesForVersion(
 	for _, ruleID := range ruleIDs {
 		overrides[ruleID] = rules.SeverityWarn
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -2352,7 +2354,7 @@ func runVetCompatibilityPolicy(
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

@@ -624,7 +624,7 @@ func TestWriteOnlyStateAndConstantParametersSkipCgoPackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -678,7 +678,7 @@ func TestWriteOnlyStateSkipsIllTypedTestVariants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -814,7 +814,7 @@ func runWriteOnlyState(t *testing.T, root string, tests bool) analysis.PackageRe
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

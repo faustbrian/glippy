@@ -269,7 +269,7 @@ func BenchmarkApproximateMathConstantPackageAnalysis(b *testing.B) {
 	}
 	b.ResetTimer()
 	for range b.N {
-		result, runErr := analysis.Run(context.Background(), file, registry, options)
+		result, runErr := runFixtureFile(context.Background(), file, registry, options)
 		if runErr != nil || len(result.Diagnostics) != 1 {
 			b.Fatalf("benchmark result = %#v, error = %v", result, runErr)
 		}

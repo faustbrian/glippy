@@ -42,7 +42,7 @@ func (stable *Stable) Second() {}
 	}
 	run := func(ruleID string) analysis.PackageResult {
 		t.Helper()
-		result, runErr := analysis.RunPackages(
+		result, runErr := runFixturePackages(
 			context.Background(),
 			registry,
 			analysis.RunOptions{
@@ -110,7 +110,7 @@ func TestReceiverConsistencyOmitsCrossFileRelatedRanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, ruleID := range []string{"inconsistent-receiver-name", "mixed-receiver-type"} {
-		result, runErr := analysis.RunPackages(
+		result, runErr := runFixturePackages(
 			context.Background(),
 			registry,
 			analysis.RunOptions{

@@ -193,7 +193,7 @@ func BenchmarkLegacyOctalLiteralFileAnalysis(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := analysis.Run(context.Background(), file, registry, options);
+		if _, err := runFixtureFile(context.Background(), file, registry, options);
 			err != nil {
 			b.Fatal(err)
 		}
@@ -215,7 +215,7 @@ func runLegacyOctalLiteral(
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.Run(
+	result, err := runFixtureFile(
 		context.Background(),
 		file,
 		registry,

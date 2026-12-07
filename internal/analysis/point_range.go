@@ -7,18 +7,21 @@ import (
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-// pointNodeEnd returns the end of the outermost expression or statement that
-// starts at position in file, so a diagnostic an upstream analyzer reported
-// at a position alone underlines the code at fault. Blocks, statements with
-// a body and declarations are never chosen, because they reach far beyond the
-// reported construct; a position that starts no other expression or
-// statement keeps its point. The start never moves, so suppressions and
-// baseline fingerprints that read it keep matching.
+// pointNodeEnd returns the end of the code an upstream analyzer meant when it
+// reported a diagnostic at position alone, so the diagnostic underlines the
+// code at fault: the outermost expression or statement that starts there, or
+// the comment that starts there. Blocks, statements with a body and
+// declarations are never chosen, because they reach far beyond the reported
+// construct. A position inside an expression that starts no node, such as a
+// call's opening parenthesis or a binary operator, extends to the end of that
+// expression. Any other position keeps its point. The start never moves, so
+// suppressions and baseline fingerprints that read it keep matching.
 func pointNodeEnd(file *ast.File, position token.Pos) token.Pos {
-	end := position
 	if file == nil || position < file.FileStart || position > file.FileEnd {
-		return end
+		return position
 	}
+	end := position
+	var innermost ast.Node
 	ast.Inspect(
 		file,
 		func(node ast.Node) bool {
@@ -32,10 +35,24 @@ func pointNodeEnd(file *ast.File, position token.Pos) token.Pos {
 				end = node.End()
 				return false
 			}
+			innermost = node
 			return true
 		},
 	)
-	return end
+	if end != position {
+		return end
+	}
+	for _, group := range file.Comments {
+		for _, comment := range group.List {
+			if comment.Pos() == position {
+				return comment.End()
+			}
+		}
+	}
+	if _, expression := innermost.(ast.Expr); expression {
+		return innermost.End()
+	}
+	return position
 }
 
 // pointNodeEndInFiles applies pointNodeEnd to the file that holds position.

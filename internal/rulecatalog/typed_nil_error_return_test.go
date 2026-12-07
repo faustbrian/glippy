@@ -217,7 +217,7 @@ func invalid() error {
 }
 `,
 	)
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -292,7 +292,7 @@ func runTypedNilErrorReturn(
 	if overrides == nil {
 		overrides = map[string]rules.Severity{"typed-nil-error-return": rules.SeverityWarn}
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

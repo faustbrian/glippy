@@ -542,7 +542,7 @@ func TestPerformanceRulesHonorSharedPoliciesAndSourceVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -643,7 +643,7 @@ func BenchmarkPerformanceRulesPackageAnalysis(b *testing.B) {
 					}
 					b.ResetTimer()
 					for range b.N {
-						result, runErr := analysis.Run(
+						result, runErr := runFixtureFile(
 							context.Background(),
 							file,
 							registry,
@@ -715,7 +715,7 @@ func runPerformanceRules(
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

@@ -46,7 +46,7 @@ func possible(value int8) (bool, bool, bool, bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -249,7 +249,7 @@ func fixedUnsafeOffset(value int8) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -335,7 +335,7 @@ func selected(value uint8) bool { return value < selectorLength }
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -386,7 +386,7 @@ func portable(value uint8) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -439,7 +439,7 @@ func portable(candidate uint8, layout box[[width]byte]) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -493,7 +493,7 @@ func bounded(value uint8) bool { return value > uint8(long5000) }
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -556,7 +556,7 @@ func TestImpossibleComparisonArchitectureBudgetDoesNotPoisonTypeCache(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, err := analysis.RunPackages(
+		result, err := runFixturePackages(
 			context.Background(),
 			registry,
 			analysis.RunOptions{
@@ -712,7 +712,7 @@ func impossibleComparisonTexts(t *testing.T, input string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

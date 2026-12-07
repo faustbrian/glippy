@@ -149,8 +149,8 @@ func localDefinitions(pass *analysis.Pass) []definition {
 					}
 				}
 				if spec == nil {
-					pass.Reportf(
-						declaration.Pos(),
+					pass.ReportRangef(
+						declaration,
 						"%s must precede a type declaration",
 						Directive,
 					)

@@ -33,7 +33,7 @@ func runBodyNotDrained(
 		t.Fatal(err)
 	}
 	version := "go" + goDirective[len("go "):len(goDirective) - len(".0")]
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

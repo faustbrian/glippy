@@ -214,6 +214,10 @@ type Metadata struct {
 	Deprecation *Deprecation
 	KnownLimitations []string
 	Examples []Example
+	// PointPositions, when set, says why the rule reports findings at a
+	// position with no span, such as the end of a file, instead of
+	// underlining the code at fault. Rules without it must report spans.
+	PointPositions string
 }
 
 // Rule is the common metadata boundary implemented by every native rule.

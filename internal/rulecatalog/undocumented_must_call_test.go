@@ -271,7 +271,7 @@ func invalid(pattern string) *regexp.Regexp {
 		t.Fatal(err)
 	}
 	run := func(includeTests bool) analysis.PackageResult {
-		result, runErr := analysis.RunPackages(
+		result, runErr := runFixturePackages(
 			context.Background(),
 			registry,
 			analysis.RunOptions{

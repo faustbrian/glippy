@@ -64,7 +64,7 @@ func good(ctx context.Context, err error) {
 		"time-duration-unit": rules.SeverityWarn,
 		"time-layout": rules.SeverityWarn,
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -169,7 +169,7 @@ func migrateDot(path string) ([]byte, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -343,7 +343,7 @@ func TestNilContextCanIncludeTestFiles(t *testing.T) {
 	}
 	run := func(includeTests bool) analysis.PackageResult {
 		t.Helper()
-		result, runErr := analysis.RunPackages(
+		result, runErr := runFixturePackages(
 			context.Background(),
 			registry,
 			analysis.RunOptions{
@@ -474,7 +474,7 @@ func run() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -591,7 +591,7 @@ func run(value string) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				result, err := analysis.RunPackages(
+				result, err := runFixturePackages(
 					context.Background(),
 					registry,
 					analysis.RunOptions{
@@ -745,7 +745,7 @@ func invalid(err error, header http.Header) {
 		"time-duration-unit": rules.SeverityWarn,
 		"time-layout": rules.SeverityWarn,
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

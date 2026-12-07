@@ -406,7 +406,7 @@ func TestStaticcheckStyleRulesHonorSuppressionsGeneratedFilesAndTypeErrors(t *te
 	for _, ruleID := range staticcheckStyleRuleIDs {
 		overrides[ruleID] = rules.SeverityError
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -610,12 +610,7 @@ func BenchmarkStaticcheckStyleRulesPackageAnalysis(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		result, runErr := analysis.RunPackages(
-			context.Background(),
-			registry,
-			options,
-			load,
-		)
+		result, runErr := runFixturePackages(context.Background(), registry, options, load)
 		if runErr != nil ||
 			len(result.Files) != 1 ||
 			len(result.Files[0].Diagnostics) != 1 {
@@ -639,7 +634,7 @@ func TestHTTPStatusLiteralHonorsAllowedCodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := func(allowed []string) (analysis.PackageResult, error) {
-		return analysis.RunPackages(
+		return runFixturePackages(
 			context.Background(),
 			registry,
 			analysis.RunOptions{

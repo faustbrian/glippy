@@ -376,7 +376,7 @@ func runOneRulePackages(t *testing.T, root, ruleID string) analysis.PackageResul
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		t.Context(),
 		registry,
 		analysis.RunOptions{

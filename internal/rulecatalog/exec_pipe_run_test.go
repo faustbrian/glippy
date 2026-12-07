@@ -128,7 +128,7 @@ func run() error {
 	}
 	b.ResetTimer()
 	for b.Loop() {
-		result, err := analysis.RunPackages(context.Background(), registry, options, load)
+		result, err := runFixturePackages(context.Background(), registry, options, load)
 		if err != nil {
 			b.Fatal(err)
 		}

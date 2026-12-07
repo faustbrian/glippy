@@ -574,7 +574,7 @@ func calls(ok bool, v any) {
 	for _, ruleID := range loopTypeCaseRuleIDs {
 		overrides[ruleID] = rules.SeverityError
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

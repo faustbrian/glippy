@@ -86,7 +86,7 @@ func nestedFunction() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -301,7 +301,7 @@ func invalid() {
 `,
 	)
 	overrides := map[string]rules.Severity{"overwritten-error": rules.SeverityError}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -373,7 +373,7 @@ func runOverwrittenError(
 	if overrides == nil {
 		overrides = map[string]rules.Severity{"overwritten-error": rules.SeverityWarn}
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

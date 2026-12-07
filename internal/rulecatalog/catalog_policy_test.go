@@ -79,7 +79,7 @@ func captured(values []int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{Preset: rules.PresetCorrectness, SourceGoVersion: "go1.26"},
@@ -185,7 +185,7 @@ func captured(values []int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{Preset: rules.PresetCorrectness, SourceGoVersion: "go1.26"},
