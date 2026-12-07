@@ -20864,18 +20864,30 @@ Is method. This is the comparison check of go-errorlint.
 
 ### Configuration
 
-- `report-non-sentinel-comparisons` (`boolean`; optional, default `false`): also report == and !=
-  between two error values when neither is a package-level sentinel, as go-errorlint does
+- `report-non-sentinel-comparisons` (`boolean`; optional, default `false`): also report the == and
+  != comparisons and switch cases on errors that go-errorlint reports and the sentinel check does
+  not, without a fix
 
 ### Known limitations
 
 - One operand must have the static type error and the other must name a package-level variable whose
-  type implements error. Comparisons with nil and between two package-level variables are not
-  reported. Comparisons between two other error values, such as err == lastErr, are reported only
-  with report-non-sentinel-comparisons, which follows go-errorlint's comparison check; they get no
-  fix, because which side is the target of errors.Is is a decision the rule cannot make. Neither is
-  a local variable that can hold only package-level error variables, such as the value of for _,
-  known := range []error{ErrA, ErrB}.
+  type implements error. Comparisons with nil are never reported. Without
+  report-non-sentinel-comparisons, comparisons between two package-level variables and between two
+  other error values, such as err == lastErr, are not reported, nor is a comparison or switch whose
+  error operand is a local variable that can hold only package-level error variables, such as the
+  value of for _, known := range []error{ErrA, ErrB}.
+- With report-non-sentinel-comparisons, the rule also reports what go-errorlint's comparison check
+  reports beyond that: == and != where either operand has the static type error and neither is nil,
+  such as err == lastErr, err == value with value of type any, r == ErrAbort with r from recover(),
+  a comparison between two package-level variables and the range value above, and every switch case
+  on an error that is not nil. These findings get no fix, because which side is the target of
+  errors.Is is a decision the rule cannot make. The remaining differences from go-errorlint are that
+  test files and As methods are skipped as described below, that every offending switch case is
+  reported rather than the first, that a comparison or case whose operand is a call to fmt.Errorf,
+  errors.New or errors.Join, or a local variable declared from one, is left to
+  fresh-error-comparison, which reports it, and that the list of sentinels returned unwrapped is the
+  extended one below. Like go-errorlint, it does not report operands whose type is a type parameter
+  constrained by error.
 - Test files are not checked: a test that compares an error with == fails loudly when wrapping is
   added, and many tests check on purpose that an error is returned unwrapped.
 - Comparisons inside an Is(error) bool or As(any) bool method, including function literals in it,

@@ -491,6 +491,8 @@ const nonSentinelComparisonFixture = `package sample
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"os"
 )
 
@@ -502,15 +504,91 @@ type codeError struct{}
 
 func (*codeError) Error() string { return "code" }
 
-func compare(err error, last error, path *os.PathError, code *codeError) bool {
+type result struct{ err error }
+
+func compare(err error, last error, value any, path *os.PathError, code *codeError, out result) bool {
 	same := err == last
 	different := last != err
+	anyValue := err == value
 	concrete := err == path
 	typed := code == err
 	nilled := err == nil
 	sentinels := ErrA == ErrB
 	sentinel := err == ErrA
-	return same || different || concrete || typed || nilled || sentinels || sentinel
+	concreteSentinel := path == ErrA
+	field := out.err == last
+	fieldSentinel := out.err == ErrB
+	return same || different || anyValue || concrete || typed || nilled ||
+		sentinels || sentinel || concreteSentinel || field || fieldSentinel
+}
+
+func walk(visit func(func() error) error) error {
+	errStop := errors.New("stop")
+	err := visit(func() error { return errStop })
+	if err == errStop {
+		return nil
+	}
+	return err
+}
+
+func fresh(err error) bool {
+	return err == fmt.Errorf("wrap: %w", ErrA)
+}
+
+func protect(run func()) (aborted bool) {
+	defer func() {
+		r := recover()
+		aborted = r == ErrA
+	}()
+	run()
+	return false
+}
+
+func eq[E interface {
+	error
+	comparable
+}](a, b E) bool {
+	return a == b
+}
+
+func known(err error) bool {
+	for _, target := range []error{ErrA, ErrB} {
+		if err == target || target == ErrA {
+			return true
+		}
+	}
+	return false
+}
+
+func read(reader io.Reader, buffer []byte) bool {
+	var value any
+	_, err := reader.Read(buffer)
+	_, value = reader.Read(buffer)
+	return err == io.EOF || value == io.EOF
+}
+
+func classify(err error, last error) int {
+	switch err {
+	case nil:
+		return 0
+	case ErrA:
+		return 1
+	case last:
+		return 2
+	case fmt.Errorf("x"):
+		return 3
+	}
+	switch len(last.Error()) {
+	case 0:
+		return 6
+	}
+	for _, target := range []error{ErrA, ErrB} {
+		switch target {
+		case ErrB:
+			return 4
+		}
+	}
+	return 5
 }
 
 func (*codeError) Is(target error) bool { return target == ErrA }
@@ -521,7 +599,11 @@ func TestSentinelErrorComparisonReportsNonSentinelComparisonsWhenEnabled(t *test
 
 	for _, enabled := range []bool{false, true} {
 		root := t.TempDir()
-		writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/compare\n\ngo 1.25.0\n")
+		writeFixture(
+			t,
+			filepath.Join(root, "go.mod"),
+			"module example.com/compare\n\ngo 1.25.0\n",
+		)
 		writeFixture(t, filepath.Join(root, "sample.go"), nonSentinelComparisonFixture)
 		registry, err := rulecatalog.NewRegistry()
 		if err != nil {
@@ -532,11 +614,16 @@ func TestSentinelErrorComparisonReportsNonSentinelComparisonsWhenEnabled(t *test
 			registry,
 			analysis.RunOptions{
 				Presets: []rules.Preset{},
-				Overrides: map[string]rules.Severity{"sentinel-error-comparison": rules.SeverityWarn},
+				Overrides: map[string]rules.Severity{
+					"sentinel-error-comparison": rules.SeverityWarn,
+					"fresh-error-comparison": rules.SeverityWarn,
+				},
 				RuleOptions: map[string]rules.OptionSet{
 					"sentinel-error-comparison": rules.NewOptionSet(
 						map[string]rules.OptionValue{
-							"report-non-sentinel-comparisons": rules.BooleanOption(enabled),
+							"report-non-sentinel-comparisons": rules.BooleanOption(
+								enabled,
+							),
 						},
 					),
 				},
@@ -553,24 +640,48 @@ func TestSentinelErrorComparisonReportsNonSentinelComparisonsWhenEnabled(t *test
 		}
 		var got []string
 		for _, diagnostic := range result.Files[0].Diagnostics {
-			text := nonSentinelComparisonFixture[diagnostic.Range.Start:diagnostic.Range.End]
-			got = append(got, diagnostic.MessageKey + ": " + text + ": " + diagnostic.Message)
+			text := nonSentinelComparisonFixture[diagnostic.
+				Range.
+				Start:diagnostic.Range.End]
+			got = append(got, diagnostic.MessageKey + ": " + text)
 			if diagnostic.MessageKey == "error-comparison" &&
 				(len(diagnostic.Fixes) != 0 ||
-					diagnostic.Help != "use errors.Is with the error you expect as its target") {
+					diagnostic.Help !=
+						"use errors.Is with the error you expect as its target") {
 				t.Fatalf("error-comparison diagnostic = %#v", diagnostic)
 			}
 		}
 		want := []string{
-			"sentinel-comparison: err == ErrA: comparing an error with ErrA by == misses wrapped errors",
+			"sentinel-comparison: err == ErrA",
+			"sentinel-comparison: out.err == ErrB",
+			"fresh-error-comparison: err == fmt.Errorf(\"wrap: %w\", ErrA)",
+			"sentinel-switch-case: ErrA",
+			"fresh-error-comparison: fmt.Errorf(\"x\")",
 		}
 		if enabled {
+			// The generic eq, err == io.EOF and value == io.EOF after Read,
+			// the nil comparisons and the Is method stay unreported, as in
+			// go-errorlint.
 			want = []string{
-				"error-comparison: err == last: comparing two error values by == misses wrapped errors",
-				"error-comparison: last != err: comparing two error values by != misses wrapped errors",
-				"error-comparison: err == path: comparing two error values by == misses wrapped errors",
-				"error-comparison: code == err: comparing two error values by == misses wrapped errors",
-				want[0],
+				"error-comparison: err == last",
+				"error-comparison: last != err",
+				"error-comparison: err == value",
+				"error-comparison: err == path",
+				"error-comparison: code == err",
+				"error-comparison: ErrA == ErrB",
+				"sentinel-comparison: err == ErrA",
+				"error-comparison: path == ErrA",
+				"error-comparison: out.err == last",
+				"sentinel-comparison: out.err == ErrB",
+				"error-comparison: err == errStop",
+				"fresh-error-comparison: err == fmt.Errorf(\"wrap: %w\", ErrA)",
+				"error-comparison: r == ErrA",
+				"error-comparison: err == target",
+				"error-comparison: target == ErrA",
+				"sentinel-switch-case: ErrA",
+				"error-switch-case: last",
+				"fresh-error-comparison: fmt.Errorf(\"x\")",
+				"error-switch-case: ErrB",
 			}
 		}
 		if !reflect.DeepEqual(got, want) {
