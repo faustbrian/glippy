@@ -531,6 +531,19 @@ DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
 measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
+## Survey Candidate Decisions
+
+The [survey candidate decisions](research/survey-candidate-decisions-2026-12-07.md)
+admit the candidates the strict rules survey, the expert guidance survey and
+the pedantic catalog audit left undecided.
+
+| Row | Rule | Preset | Status |
+| --- | --- | --- | --- |
+| B7 | `shared-unsafe-value-in-goroutines` | restriction | admitted, see [record](research/shared-unsafe-value-in-goroutines-rule-admission-2026-12-07.md) |
+| B11 | `unsynchronized-goroutine-read` | suspicious | admitted, see [record](research/unsynchronized-goroutine-read-rule-admission-2026-12-07.md) |
+| B18 | `closed-channel-spin` | suspicious | admitted, see [record](research/closed-channel-spin-rule-admission-2026-12-07.md) |
+| B18 | `value-signal-channel` | restriction | admitted, see [record](research/value-signal-channel-rule-admission-2026-12-07.md) |
+
 ## Staticcheck Catch-Up Queue
 
 DEVELOP-6521 compared `staticcheck -list-checks` against the Staticcheck
