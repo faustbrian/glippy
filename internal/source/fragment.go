@@ -120,7 +120,7 @@ func LoadFragment(path string, kind FragmentKind, input []byte) (*Fragment, erro
 	trivia := buildTrivia(physical, tokens)
 	comments := buildComments(tokens)
 	directives := classifyFragmentDirectives(tokens, parsed, tokenFile, len(wrapper.prefix))
-	metadata := inspectMetadata(physical, directives)
+	metadata := inspectMetadata(physical, tokens, directives)
 	directiveErr := errors.Join(
 		validateDirectives(directives),
 		validateFragmentDirectives(cleanPath, physical, directives),
