@@ -202,7 +202,9 @@ types rule. A broad adaptation of x/tools `shadow` was rejected after it
 reported ordinary local error handling during dogfood. The admitted contract
 is limited to two stale flows: breaking from a loop on an inner error before
 observing the unchanged outer error, and deferred assignment to an inner error
-that hides a named result. General lexical shadowing remains out of scope.
+that hides a named result. General lexical shadowing of a function's own
+variables, other than errors, is the opt-in restriction rule
+`shadowed-variable`, see [record](research/shadowed-variable-rule-admission-2026-12-07.md).
 
 The `nil-error-wrap` SSA rule now also consumes the shared return-state facts
 used by `nilness`. For one direct tuple call, a sibling result's exact nil or
@@ -539,6 +541,14 @@ needs its own admission record before implementation.
 
 | Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
+| B3 | `shadowed-variable` | restriction | [record](research/shadowed-variable-rule-admission-2026-12-07.md) |
+| B14 | `struct-allocation-form` | restriction | [record](research/struct-allocation-form-rule-admission-2026-12-07.md) |
+| B14 | `import-grouping` | restriction | [record](research/import-grouping-rule-admission-2026-12-07.md) |
+| B14 | `unprefixed-unexported-global` | restriction | [record](research/unprefixed-unexported-global-rule-admission-2026-12-07.md) |
+| B28 | `get-prefixed-getter` | restriction | [record](research/get-prefixed-getter-rule-admission-2026-12-07.md) |
+| B29 | `generic-package-name` | restriction | [record](research/generic-package-name-rule-admission-2026-12-07.md) |
+| B30 | `package-name-stutter`, covered; `constructors` option adds `widget.NewWidget` | restriction | [record](research/package-name-stutter-rule-admission-2026-12-07.md) |
+| B34 | `context-parameter-name` | restriction | [record](research/context-parameter-name-rule-admission-2026-12-07.md) |
 | B5 | `reentrant-lock` | suspicious | [record](research/reentrant-lock-rule-admission-2026-12-07.md) |
 | B12 | `channel-buffer-size` | restriction | [record](research/channel-buffer-size-rule-admission-2026-12-07.md) |
 | B17 | `channel-parameter-direction` | restriction | [record](research/channel-parameter-direction-rule-admission-2026-12-07.md) |
