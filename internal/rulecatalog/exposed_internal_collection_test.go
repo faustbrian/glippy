@@ -68,6 +68,18 @@ func (r *Registry) Namer() func() []string {
 	return r.Copy
 }
 
+type Joined struct{ errs []error }
+
+func (j *Joined) Error() string { return "joined" }
+
+func (j *Joined) Unwrap() []error {
+	return j.errs
+}
+
+func (j *Joined) Errors(limit int) []error {
+	return (j.errs)
+}
+
 func (*Registry) Anonymous() []string {
 	return nil
 }
@@ -99,7 +111,7 @@ func TestExposedInternalCollectionReportsReturnedFields(t *testing.T) {
 		result,
 		"exposed-internal-collection",
 		"exposed-internal-collection",
-		[]string{"r.names", "(r.index)", "r.labels"},
+		[]string{"r.names", "(r.index)", "r.labels", "(j.errs)"},
 	)
 	diagnostics := result.Files[0].Diagnostics
 	if diagnostics[0].Message !=

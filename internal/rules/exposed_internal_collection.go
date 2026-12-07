@@ -30,7 +30,7 @@ func (exposedInternalCollectionRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only a field selected directly from the receiver, such as r.items, is reported; a field of a nested struct, a slice expression such as r.items[1:], a local copy of the field and a return inside a function literal are not.",
 			"Returning the storage on purpose, for a zero-copy read-only view, needs a reasoned suppression.",
-			"Methods in _test.go files and unexported methods are not reported.",
+			"Methods in _test.go files, unexported methods, and Unwrap methods without parameters are not reported; the errors package defines Unwrap() []error and errors.Join returns its own slice from it.",
 			"No fix is offered because a copy changes the method's cost and what callers observe.",
 		},
 		Examples: []Example{
@@ -51,13 +51,16 @@ func (exposedInternalCollectionRule) RunTypes(ctx *TypesContext, node ast.Node) 
 			exposedInternalCollectionID,
 		)
 	}
+	// The errors package defines Unwrap() []error, whose callers must not
+	// change the result, and errors.Join returns its own slice the same way.
 	if declaration.Recv == nil ||
+		len(declaration.Recv.List) != 1 ||
+		len(declaration.Recv.List[0].Names) != 1 ||
 		declaration.Body == nil ||
 		!declaration.Name.IsExported() ||
+		declaration.Name.Name == "Unwrap" && declaration.Type.Params.NumFields() == 0 ||
 		!ast.IsExported(receiverBaseName(declaration.Recv.List[0].Type)) ||
-		isTestFilePath(ctx.File().Path()) ||
-		len(declaration.Recv.List) != 1 ||
-		len(declaration.Recv.List[0].Names) != 1 {
+		isTestFilePath(ctx.File().Path()) {
 		return nil, nil
 	}
 	receiver := ctx.Info().Defs[declaration.Recv.List[0].Names[0]]
