@@ -49,6 +49,7 @@ the documented compatibility policy.
 - [client-ip-header](#client-ip-header)
 - [command-injection](#command-injection)
 - [comment-missing-space](#comment-missing-space)
+- [comment-sentence-end](#comment-sentence-end)
 - [commented-out-code](#commented-out-code)
 - [compare-for-equal](#compare-for-equal)
 - [conflicting-framing-headers](#conflicting-framing-headers)
@@ -262,6 +263,7 @@ the documented compatibility policy.
 - [missing-root-cas](#missing-root-cas)
 - [missing-sum-type-case](#missing-sum-type-case)
 - [missing-tzdata](#missing-tzdata)
+- [misspelled-word](#misspelled-word)
 - [mixed-atomic-access](#mixed-atomic-access)
 - [mixed-receiver-type](#mixed-receiver-type)
 - [modernize](#modernize)
@@ -3113,6 +3115,68 @@ func (b *Buffer) Reset()
 ```go
 // Reset clears the buffer.
 func (b *Buffer) Reset()
+```
+
+## comment-sentence-end
+
+detects declaration comments whose last sentence does not end with a period
+
+Why it matters: doc comments are sentences that go doc renders as prose, so a missing period reads
+as a cut-off thought.
+
+Go's code review comments ask for doc comments that are full sentences ending in a period, and go
+doc renders them as prose. The rule reports the doc comment of a top-level declaration, and a
+comment at the top level of a parenthesized const, var, type or import block, whose last line of
+text does not end with ., ?, !, one of those followed by ), or their full-width forms. It follows
+godot v1.5.6 with its default declarations scope and its period check: a comment without letters is
+skipped, and a last line that is indented, as code examples are, ends with a URL, or starts with a
+tag such as nolint: or go:generate, a hashtag such as #nosec, //export or +build counts as a valid
+end. cgo preambles, including the doc of import "C" in any comment style, and Output: blocks of
+examples are skipped, and a go/ast directive such as //line or //extern as the last line counts as a
+valid end.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `add-period` (`safe`): append a period to the last line of text
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only top-level declaration comments and comments that start in the second column of a top-level
+  parenthesized block are checked, as in godot's default scope; comments inside functions, struct
+  fields and inline comments are not.
+- A sentence that ends with a closing quotation mark, such as "done.", is reported, as in godot.
+- godot's optional capital-letter check and its exclude patterns are not ported.
+
+### Example: End the doc comment with a period
+
+**Incorrect**
+
+```go
+// Sum adds two integers
+func Sum(a, b int) int
+```
+
+**Correct**
+
+```go
+// Sum adds two integers.
+func Sum(a, b int) int
 ```
 
 ## commented-out-code
@@ -16783,6 +16847,73 @@ func main() {
 	helsinki, err := time.LoadLocation("Europe/Helsinki")
 	...
 }
+```
+
+## misspelled-word
+
+detects commonly misspelled English words in comments and string literals
+
+Why it matters: misspellings in docs and messages reach readers and users and make searching for the
+text fail.
+
+A misspelled word in a doc comment shows up in go doc and in every editor tooltip, and one in a
+message or a log line reaches users and makes searching for the text fail. The rule reports words in
+comments and string literals that appear in the main word list of misspell v0.8.0, the list
+golangci-lint's misspell linter uses by default, and suggests the correction in the word's case.
+Like misspell it looks at whole words, skips words in mixed case such as identifiers written in
+prose, and blanks out URLs, e-mail addresses, file paths, lower-case host names and backslash
+escapes before splitting the text into words.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `correct-spelling` (`safe`): replace the word in a comment with its correction
+- `correct-string-spelling` (`suggestion`): replace the word in a string literal with its correction
+
+### Configuration
+
+- `identifiers` (`boolean`; optional, default `false`): also report misspelled words in identifiers,
+  without a fix, as golangci-lint's default mode does
+
+### Known limitations
+
+- Only misspell's main list is used; its American and British locale lists, extra words and ignore
+  rules are not ported.
+- Identifiers are checked only with the identifiers option, which matches golangci-lint's default
+  mode of scanning the whole file as text. Their findings carry no fix, because renaming an
+  identifier is a refactoring its references in other files must follow; each occurrence is reported
+  except a selector on an imported package, recognized by the import's name or its last path
+  element, and mixed-case names such as camelCase ones are skipped, as in misspell.
+- Text that tools read as data is skipped: an example's Output: and Unordered output: comments, the
+  cgo preamble in the doc of import "C", directives such as //line, //export, //extern and
+  //go:embed, import paths and struct tags. Code spans in backquotes and [doc links] in comments
+  name identifiers and are skipped too.
+- The fix in a string literal, correct-string-spelling, is a suggestion, because the string may be
+  data, such as a stored key or a protocol value, that other code matches exactly.
+
+### Example: Correct the spelling
+
+**Incorrect**
+
+```go
+// Recieve reads the next message.
+```
+
+**Correct**
+
+```go
+// Receive reads the next message.
 ```
 
 ## mixed-atomic-access
