@@ -17,12 +17,11 @@ the S1 simplification port tracked in DEVELOP-6524.
 
 ## Existing Coverage
 
-The compiler and `go vet` accept the loop. gofmt's `-s` simplification and
-the modernize adapter do not rewrite it. Staticcheck S1006 reports it, and
-Staticcheck runs through golangci-lint in the checkout, document, forex,
-identity, postal, rate and ship applications. The other applications, the
-reusable modules and Glippy users have no such check, and no Glippy rule
-covers it.
+The compiler and `go vet` accept the loop. gofmt's `-s` simplification and the
+modernize adapter do not rewrite it. Staticcheck S1006 reports it, and
+Staticcheck runs through golangci-lint in applications A, B, C, D, E, F and G.
+The other applications, the reusable modules and Glippy users have no such
+check, and no Glippy rule covers it.
 
 ## Contract
 
@@ -80,7 +79,7 @@ Glippy skips generated files entirely, as it does for every rule.
 ## Frequency, Cost, And Dogfood
 
 A read-only run of the three S1 rules over the 261 modules under the private
-application monorepo at `ae64a43e27` and the reusable `go-*` modules, with
+application monorepo and the reusable `go-*` modules, with
 packages that did not load skipped, reported no `for true` loop. The rule is
 preventive; Staticcheck already enforces S1006 in seven of the applications.
 

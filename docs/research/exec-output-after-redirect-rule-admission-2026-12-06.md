@@ -107,11 +107,11 @@ are not followed, so those defects are missed.
 
 ## Hit Run
 
-The read-only run on 2026-12-06 covered the 10 Go modules under
-`~/Developer/mono/apps` (mono at `ae64a43e27`) and all 93
-`~/Developer/golib/go-*` modules, with every module loading. It reports
-nothing: the corpus calls `Output` and `CombinedOutput` only on commands
-whose output fields are left unset.
+The read-only run on 2026-12-06 covered the 10 Go modules under the private
+application monorepo and all 93 `~/Developer/golib/go-*`
+modules, with every module loading. It reports nothing: the corpus calls
+`Output` and `CombinedOutput` only on commands whose output fields are left
+unset.
 
 ## Preset
 

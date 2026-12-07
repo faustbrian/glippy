@@ -87,6 +87,9 @@ func RenderRuleText(registry *rules.Registry, ruleID string) ([]byte, bool) {
 		if option.Minimum != nil || option.Maximum != nil {
 			requirement += ", range " + optionRange(option)
 		}
+		if len(option.Choices) != 0 {
+			requirement += ", one of " + strings.Join(option.Choices, ", ")
+		}
 		fmt.Fprintf(
 			&output,
 			"  %s (%s, %s): %s\n",

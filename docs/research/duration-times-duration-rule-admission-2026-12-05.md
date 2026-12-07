@@ -114,7 +114,7 @@ was meant to be applied.
 ## Frequency, Cost, And Dogfood
 
 A read-only run with `--only=duration-times-duration` over every Go module
-in the private application monorepo at `ae64a43e27` (12 modules) and every
+in the private application monorepo (12 modules) and every
 module under the local `go-*` checkouts (253 modules) reports nothing, and
 so does a run over Glippy itself. Eight `go-*` modules did not load because
 their local checkouts reference packages missing from sibling checkouts;

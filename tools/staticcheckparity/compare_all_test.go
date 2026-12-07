@@ -30,7 +30,8 @@ func TestCompareAllRejectsAppRootOutsideGit(t *testing.T) {
 	t.Parallel()
 
 	apps := t.TempDir()
-	if err := os.WriteFile(filepath.Join(apps, "go.mod"), []byte("module m\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(apps, "go.mod"), []byte("module m\n"), 0o600);
+		err != nil {
 		t.Fatal(err)
 	}
 	code, output := runCompareAll(t, apps, t.TempDir())
@@ -52,7 +53,8 @@ func TestCompareAllRejectsEmptyRoots(t *testing.T) {
 	t.Parallel()
 
 	apps := t.TempDir()
-	if output, err := exec.Command("git", "-C", apps, "init", "-q").CombinedOutput(); err != nil {
+	if output, err := exec.Command("git", "-C", apps, "init", "-q").CombinedOutput();
+		err != nil {
 		t.Fatalf("git init: %v: %s", err, output)
 	}
 	code, output := runCompareAll(t, apps, t.TempDir())

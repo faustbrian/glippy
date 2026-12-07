@@ -78,7 +78,7 @@ is the author's decision.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over the 12 Go modules of the private application
-monorepo at `ae64a43e27`, the 139 modules under the local `go-*`
+monorepo, the 139 modules under the local `go-*`
 checkouts, and Glippy itself reported nothing. Three `go-*` modules did
 not load because their local dependencies are out of step
 (`go-identity/oauth`, `go-identity/reference`, and `go-passkey`), so they

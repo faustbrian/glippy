@@ -115,12 +115,11 @@ constructors reached through helpers, are false negatives.
 
 ## Hit Run
 
-A read-only run with this rule and `database-pool-per-call` enabled
-covered every module under `~/Developer/mono/apps` at `ae64a43e27` and
-every `~/Developer/golib` `go-*` module, with six modules unloadable as
-in earlier runs. This rule reported no findings, and a rerun after the
-escape, lazy-initialization and varying-argument changes still reports
-none.
+A read-only run with this rule and `database-pool-per-call` enabled covered
+every module in the private application monorepo and every
+`~/Developer/golib` `go-*` module, with six modules unloadable as in earlier
+runs. This rule reported no findings, and a rerun after the escape,
+lazy-initialization and varying-argument changes still reports none.
 
 ## Preset
 

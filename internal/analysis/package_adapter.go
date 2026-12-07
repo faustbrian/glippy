@@ -368,10 +368,31 @@ func preparePackageAnalyzers(
 	return result, nil
 }
 
+// ValidateOptions rejects a resolved option set that the rule's run
+// binding cannot build, so configuration checks catch it before analysis.
+func (r *packageAnalyzerRule) ValidateOptions(options rules.OptionSet) error {
+	if r.runBinding == nil {
+		return nil
+	}
+	_, err := r.runBinding.Build(options)
+	return err
+}
+
 func (r *packageAnalyzerRule) forRun(
 	options rules.OptionSet,
 	configured policy.Policy,
 ) (*packageAnalyzerRule, error) {
+	if r.runBinding != nil {
+		run, err := r.runBinding.Build(options)
+		if err != nil {
+			return nil, fmt.Errorf("adapt go/analysis %q: %w", r.analyzer.Name, err)
+		}
+		runtime := *r
+		runtime.analyzer.Run = run
+		runtime.steps = slices.Clone(r.steps)
+		runtime.steps[len(runtime.steps) - 1].analyzer.Run = run
+		return &runtime, nil
+	}
 	if r.factory == nil {
 		return r, nil
 	}

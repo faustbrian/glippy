@@ -283,7 +283,7 @@ need their own waivers.
 | SA5004 | [`busy-select-loop`](lint-rules.md#busy-select-loop) |
 | SA5005 | [`finalizer-captures-object`](lint-rules.md#finalizer-captures-object) |
 | SA5007 | [`infinite-recursion`](lint-rules.md#infinite-recursion) |
-| SA5008 | [`invalid-struct-tag`](lint-rules.md#invalid-struct-tag) |
+| SA5008 | [`invalid-struct-tag`](lint-rules.md#invalid-struct-tag), [`encoding-tag-option`](lint-rules.md#encoding-tag-option) |
 | SA5009 | [`printf-arguments`](lint-rules.md#printf-arguments) |
 | SA5010 | [`impossible-type-assertion`](lint-rules.md#impossible-type-assertion) |
 | SA5012 | [`odd-pair-argument`](lint-rules.md#odd-pair-argument) |

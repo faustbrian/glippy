@@ -75,20 +75,17 @@ None. The comment's wording has to come from the author.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 10 mono applications (mono at ae64a43e27) and the
-93 golib `go-*` modules reports 747 findings:
+A read-only run over the 10 private applications and the 93
+golib `go-*` modules reports 747 findings:
 
-- 746 files in 133 packages without a package comment: 115 packages in
-  mono (64 location, 34 track, 13 postal, 4 ship) and 18 in golib (7
-  go-queue, 2 go-idempotency, 2 go-authorization, and one each in go-wire,
-  go-verkle-tree, go-search, go-openrpc, go-merkle-patricia-trie, go-math
-  and go-jsonrpc). Each is a correct report of a missing package comment.
-- 1 malformed comment, in ship's
-  `booking/adapter/gls/combined_nomenclature.go`. Its generator header is
-  split over two lines, so Go does not recognise the file as generated and
-  reads the header as the package comment. The report is correct, because
-  the generated marker is split over two lines. Ship is being reworked, so
-  nothing is filed for it.
+- 746 files in 133 packages without a package comment: 115 packages in the
+  private applications and 18 in golib (7 go-queue, 2 go-idempotency, 2
+  go-authorization, and one each in go-wire, go-verkle-tree, go-search,
+  go-openrpc, go-merkle-patricia-trie, go-math and go-jsonrpc). Each is a
+  correct report of a missing package comment.
+- 1 malformed comment, in one generated file in a private application whose
+  generated marker is split over two lines, so Go does not recognise the file as
+  generated and reads the header as the package comment. The report is correct.
 
 None is a defect in program behaviour, which is why the rule is opt-in.
 The cost is one pass over the package's file comments per package, cached

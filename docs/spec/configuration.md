@@ -179,6 +179,14 @@ Integer options MAY declare inclusive minimum and maximum bounds. Bounds MUST
 apply only to integer options, the minimum MUST NOT exceed the maximum, and any
 default or configured value outside the declared range MUST fail before source
 discovery. The bounds MUST appear in human and machine rule documentation.
+A string-list option MAY declare choices, the only values its items may take.
+Choices MUST apply only to string-list options and MUST be non-empty and
+unique. A default or configured list naming a value outside the choices, or
+naming one value twice, MUST fail before source discovery. The choices MUST
+appear in human and machine rule documentation. A rule MAY also validate its
+whole resolved option set, defaults included, when it is enabled; a rejected
+combination MUST fail rule resolution, so `glippy config check` and `glippy
+lint` refuse it as invalid configuration before analysis starts.
 Options for disabled rules MAY remain in configuration so preset changes do not
 require destructive edits. Each run MUST bind one immutable option snapshot,
 including resolved defaults, to every callback for that rule across syntax,
@@ -364,6 +372,9 @@ rules are still selected by exact ID in `lint.rules`.
 | `outbox-relay-packages` | `outbox_relay_packages` | package list |
 | `typed-identifier-packages` | `typed_identifier_packages` | package list |
 | `typed-identifier-allowed-packages` | `typed_identifier_allowed_packages` | package list |
+| `constructor-only-types` | none (native) | type list, each `import/path.Name` |
+| `constructor-only-packages` | none (native) | package list |
+| `constructor-only-allowed-packages` | none (native) | package list |
 | `backend-error-boundaries` | `backend_error_boundaries` | package list |
 | `[[packages]]` | `packages` | `pattern`, `layer`, `context`, `allow-imports`, `deny-imports`, `blocking-functions` |
 | `[[layers]]`, `[[contexts]]` | `layers`, `contexts` | `name`, `may-import` |
@@ -386,6 +397,20 @@ rules are still selected by exact ID in `lint.rules`.
 | `[[denied-modules]]` | none (native) | `module`, `reason`, `transitive` |
 | `[[required-modules]]` | none (native) | `module`, `reason` |
 | `[[package-layouts]]` | none (native) | `pattern`, `required-files`, `optional-files`, `required-subpackages`, `subpackages`, `closed`, `[[contents]]` with `files`, `require`, `deny` |
+
+`constructor-only-packages` governs every exported non-interface type of a
+package, including its configuration, command and result structs, which
+callers build as literals on purpose. List the invariant types explicitly
+instead wherever a package holds anything else:
+
+```toml
+[lint.policy]
+constructor-only-types = [
+  "example.com/service/internal/money.Amount",
+  "example.com/service/internal/shipment.ShipmentID",
+]
+constructor-only-allowed-packages = ["example.com/service/internal/adapter/wire/..."]
+```
 
 Unknown keys MUST fail. The reserved `adapter-roots` key MUST fail with a
 pointer to `backend-clients`. A `[[packages]]` entry MUST fail when it allows

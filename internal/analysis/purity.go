@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/faustbrian/glippy/internal/rules"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
 )
@@ -30,21 +31,32 @@ type purityAnalysis struct {
 }
 
 // addPurityFacts analyzes packages_ in dependency order through SSA programs
-// bounded like the SSA rule tier, exporting each wave's facts before the next.
+// bounded like the SSA rule tier, exporting each wave's purity facts, and its
+// interface-result typedness facts when typedness is set, before the next.
 func addPurityFacts(
 	ctx context.Context,
 	packages_ []*packages.Package,
 	facts *nativeEffectFacts,
+	typedness bool,
 ) error {
 	impure := make(map[string]struct{})
+	typed := make(map[string]rules.TypednessSummary)
 	for _, wave := range purityWaves(packages_) {
 		analysis := newPurityAnalysis(ctx, wave, facts)
 		analysis.buildAll()
+		var typednessAnalysis *typednessAnalysis
+		if typedness {
+			typednessAnalysis = newTypednessAnalysis(analysis, wave)
+			typednessAnalysis.buildAll()
+		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		for _, identity := range facts.addPurity(analysis) {
 			impure[identity] = struct{}{}
+		}
+		if typednessAnalysis != nil {
+			typednessAnalysis.export(typed)
 		}
 	}
 	// Package variants can land in different waves, so a fact survives only

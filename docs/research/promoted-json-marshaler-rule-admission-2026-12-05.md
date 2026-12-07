@@ -72,19 +72,18 @@ computed, or an error variable that may be `nil`, is not a guard: the
 `Money`, `Invoice` and `Maybe` fixtures show these still reported. Methods
 of generic types are matched through their origin.
 
-The second run reported four structs in
-`mono/apps/rate/internal/rate/request`, in `account.go` and `snapshot.go`,
-that embed `redactedDiagnostics`. That type declares `String`, `GoString`,
-`Format`, `LogValue` and `MarshalJSON`, each producing a fixed redaction
-marker, so the outer credential types never print, log or encode their
-fields; hiding them is the purpose. A value-independent marshaler alone is
-not evidence of that intent, because it is also exactly the defect: an
-embedded `kindTag` that encodes `{"kind":"order"}` drops `Order.ID`. The
-rule therefore exempts a promoted method only when the type that declares
-it also implements `fmt.Formatter` and `slog.LogValuer`, the shape of a
-mixin that redacts a value on every channel. The `kindTag`, `version`,
-`zeroMoney` and a type with `LogValue` but no `Format` are still reported;
-the `Credentials` fixture, with the full mixin, is not.
+The second run reported four structs in application A's `internal/.../request`,
+in `account.go` and `snapshot.go`, that embed `redactedDiagnostics`. That type
+declares `String`, `GoString`, `Format`, `LogValue` and `MarshalJSON`, each
+producing a fixed redaction marker, so the outer credential types never print,
+log or encode their fields; hiding them is the purpose. A value-independent
+marshaler alone is not evidence of that intent, because it is also exactly the
+defect: an embedded `kindTag` that encodes `{"kind":"order"}` drops `Order.ID`.
+The rule therefore exempts a promoted method only when the type that declares it
+also implements `fmt.Formatter` and `slog.LogValuer`, the shape of a mixin that
+redacts a value on every channel. The `kindTag`, `version`, `zeroMoney` and a
+type with `LogValue` but no `Format` are still reported; the `Credentials`
+fixture, with the full mixin, is not.
 
 ## False-Positive Boundary
 
@@ -95,15 +94,15 @@ guard nor a redaction mixin is rare enough to suppress with a reason.
 
 ## Frequency And Dogfood
 
-A read-only run over the 12 application monorepo modules, the 139 golib
-modules and Glippy found three reports with the first contract, all the
-`go-passkey` guards, and four with the second, all the `rate` redactions
-above. With the final contract, which exempts both through the guard and
-mixin rules, it found none, so the rule is preventive.
-`go-identity/oauth`, `go-identity/reference` and `go-passkey` did not load
-in the final run because of in-progress cross-module changes; the
-`go-passkey` guards were classified from the first run, and
-`ErrPrivateValue` is declared with `errors.New`, so they stay exempt.
+A read-only run over the 12 application monorepo modules, the 139 golib modules
+and Glippy found three reports with the first contract, all the `go-passkey`
+guards, and four with the second, all the application A redactions above. With
+the final contract, which exempts both through the guard and mixin rules, it
+found none, so the rule is preventive. `go-identity/oauth`,
+`go-identity/reference` and `go-passkey` did not load in the final run because
+of in-progress cross-module changes; the `go-passkey` guards were classified
+from the first run, and `ErrPrivateValue` is declared with `errors.New`, so they
+stay exempt.
 
 ## Preset
 

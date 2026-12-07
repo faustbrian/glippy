@@ -100,11 +100,11 @@ A read-only run over the 266 modules under the application monorepo's
   and session stores, which return `ErrUnavailable`, `ErrRateUnavailable`,
   `ErrEvidenceUnavailable` or `ErrBrowserDeviceDenied` by design, so that
   no backend cause reaches a client;
-- 2 are the mcp app's gateway, which records the cancellation for its own
-  telemetry before returning an opaque rejection, and its serve command,
-  which reports any startup failure as `ErrConfiguration`;
-- 1 is the track app's carrier event index failure policy, which answers
-  that it cannot classify a cancelled cause;
+- 2 are application A's gateway, which records the cancellation for its own
+  telemetry before returning an opaque rejection, and its serve command, which
+  reports any startup failure as `ErrConfiguration`;
+- 1 is application B's carrier event index failure policy, which answers that it
+  cannot classify a cancelled cause;
 - 1 is go-workflow's worker, which, after cancellation, reports a
   processed result with an invalid decision as `ErrInvalidWorker`, a
   different failure.

@@ -123,8 +123,8 @@ flushed.
 
 ## Frequency And Dogfood
 
-A read-only run on 2026-12-06 over every module in the monorepo and golib at
-any depth, 268 modules including Glippy, finds no reports outside test
+A read-only run on 2026-12-06 over the private application modules and
+golib at any depth, 268 modules including Glippy, finds no reports outside test
 files, so the rule is preventive. The first form of the rule reported three
 sites, none a defect, and the contract above was narrowed to drop them:
 
@@ -133,9 +133,8 @@ sites, none a defect, and the contract above was narrowed to drop them:
   the error branch after a failed write that returns that error, now
   accepted as a failing path, and passed to a helper that also closes it,
   now an escape;
-- a deferred `Close` of `/dev/stderr` reopened in
-  `mono/apps/postal/cmd/postal-legacy-migrate/progress.go`, where a device
-  buffers nothing, now not followed.
+- a deferred `Close` in a migration tool's progress output reopening
+  `/dev/stderr`, where a device buffers nothing, now not followed.
 
 ## Preset
 

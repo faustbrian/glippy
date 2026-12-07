@@ -12,8 +12,8 @@ type slot struct {
 	At      time.Time
 }
 
-seen := map[slot]bool{{Carrier: "posti", At: time.Now()}: true}
-_ = seen[slot{Carrier: "posti", At: storedAt}] // false for the same instant
+seen := map[slot]bool{{Carrier: "carrier-a", At: time.Now()}: true}
+_ = seen[slot{Carrier: "carrier-a", At: storedAt}] // false for the same instant
 ```
 
 The [time package documentation](https://pkg.go.dev/time#Time) warns that
@@ -93,24 +93,23 @@ None, as above.
 ## Frequency, Cost, And Dogfood
 
 A read-only run with `--only=time-key-or-struct-equality` over the same
-modules as `time-equality` (the private application monorepo at
-`ae64a43e27` and every local `go-*` module) reported 1,207 expressions:
-261 in production code and 946 in tests.
+modules as `time-equality` (the private application monorepo and every
+local `go-*` module) reported 1,207 expressions: 261 in production code
+and 946 in tests.
 
 - No map anywhere is keyed by a bare `time.Time`.
-- 10 map types are keyed by a struct that holds a `time.Time`, 7 of them
-  in production: the monorepo's `track` legacy migration keys maps by
-  `TrackingIdentifierQuery` and a local `identifierScope`, both of which
-  hold a validity time read from the legacy database. They are correct
-  while every key comes from the same reader with the same location; that
-  is not proved here, so they are recorded as unconfirmed suspicions, not
-  defects.
-- 254 production reports compare whole structs with `==` or `!=`, almost
-  all in `go-identity`, `go-sso`, `go-scim`, `go-organization` and
-  `go-rate-limit` replay and idempotency checks that compare a decoded plan,
-  proof or record with the stored one. Both sides are canonical by
-  construction, so these are correct uses; the monorepo's 29 are the
-  same kind in `track` and `postal` migration code.
+- 10 map types are keyed by a struct that holds a `time.Time`, 7 of them in
+  production: the monorepo's application A legacy migration keys maps by
+  `TrackingIdentifierQuery` and a local `identifierScope`, both of which hold a
+  validity time read from the legacy database. They are correct while every key
+  comes from the same reader with the same location; that is not proved here, so
+  they are recorded as unconfirmed suspicions, not defects.
+- 254 production reports compare whole structs with `==` or `!=`, almost all in
+  `go-identity`, `go-sso`, `go-scim`, `go-organization` and `go-rate-limit`
+  replay and idempotency checks that compare a decoded plan, proof or record
+  with the stored one. Both sides are canonical by construction, so these are
+  correct uses; the monorepo's 29 are the same kind in application A and
+  application B migration code.
 - The 946 test reports are struct assertions such as `if got != want`.
 
 The volume of deliberate, correct comparisons is why the rule is opt-in.

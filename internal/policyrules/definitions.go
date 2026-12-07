@@ -5,6 +5,7 @@ import (
 
 	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/classifiedadaptererror"
+	"github.com/faustbrian/glippy/internal/policy/analyzers/constructoronly"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/deniedmodule"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/forbiddentype"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/idempotentconsumer"
@@ -503,6 +504,87 @@ var definitions = []definition{
 		},
 	},
 	{
+		rule: constructoronly.Rule,
+		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
+			return constructoronly.New(
+				constructoronly.Options{
+					Types: configured.ConstructorOnlyTypes,
+					Packages: configured.ConstructorOnlyPackages,
+					AllowedPackages: configured.ConstructorOnlyAllowedPackages,
+				},
+			)
+		},
+		policyKeys: []string{
+			"constructor-only-types",
+			"constructor-only-packages",
+			"constructor-only-allowed-packages",
+		},
+		owner: "platform-architecture",
+		overlaps: "domain/typed-identifier asks for named identifier types; this rule keeps " +
+			"values of governed named types from being built without their constructor.",
+		documentation: "Inactive until constructor-only-types lists governed types as " +
+			"import/path.Name or constructor-only-packages lists packages or /... trees, each " +
+			"meaning every exported non-interface named type the package declares. Prefer an " +
+			"explicit type list: a package entry also governs the package's configuration, " +
+			"command and result structs, which callers build as literals on purpose. " +
+			"constructor-only-allowed-packages exempts packages or trees that may build the " +
+			"values directly, such as generated code and wire mappers. A listed type must be " +
+			"exported and appear once and outside every listed package, and overlapping " +
+			"package entries in either list are invalid. A listed type that its package does " +
+			"not declare, or that is an alias, an interface or not a type, governs nothing, " +
+			"so it is reported once per importing package at the import. Outside the type's " +
+			"own package the rule reports a composite literal of a governed type, including " +
+			"&T{}, a literal whose type is elided inside another literal, also where the " +
+			"element type is *T, and an instantiation of a generic type; a conversion T(x) " +
+			"from any other type, including another governed type; a var declaration of a " +
+			"governed type without an initializer, other than the blank identifier; new(T); " +
+			"and an untyped constant or the untyped nil that becomes a governed value in a " +
+			"declaration, an assignment, a composite literal, a call argument, a return or a " +
+			"send. The exact zero value returned on a failure path is not reported, because " +
+			"callers discard it: an empty literal T{}, or a local variable declared without an " +
+			"initializer and read only in such returns. A return is a failure path when its " +
+			"last result is the constant false, a call returning an error, a package-level " +
+			"error variable such as a sentinel, a literal of an error type or its address, " +
+			"or an error variable that an enclosing " +
+			"if <variable> != nil holds the return in its body. A " +
+			"zero constant such as \"\" or nil is still reported. Calls, including " +
+			"constructors, method calls, type assertions, struct fields of a governed type, " +
+			"comparisons and switch cases with constants, and arithmetic are not reported. An " +
+			"alias names the type it aliases. Mark a reviewed site with " +
+			"//analysis:constructor-bypass and a reason on its own line directly above it; a " +
+			"marker without a reason is reported wherever it stands, including after code.",
+		example: rules.Example{
+			Title: "Build the value with its constructor",
+			Incorrect: "total := money.Amount{}",
+			Correct: "total, err := money.ParseAmount(\"0.00\")",
+		},
+		limitations: []string{
+			"Zero values that arrive without a literal or declaration are not reported: " +
+				"make([]T, n), a missed map lookup, a named result, an array or struct that " +
+				"contains a governed value, and a type parameter instantiated with a governed " +
+				"type, as in var t T inside a generic function.",
+			"A value of an unnamed type assigned where a governed type with the same " +
+				"underlying type is expected, such as a []byte passed to a governed byte-slice " +
+				"parameter, is not reported; only untyped constants are followed.",
+			"Values built through reflection, unsafe, encoding/json or database scanning are " +
+				"not reported.",
+			"An empty literal, or a zero variable read only in failure returns, is treated as " +
+				"discarded, so a caller that reads it anyway is not caught. A failure path is " +
+				"recognized only by a final false, a final call returning an error, a final " +
+				"package-level error variable, a final literal of an error type or its address, " +
+				"or a final error variable checked by an enclosing " +
+				"if <variable> != nil: a field, an index expression, or a variable checked any " +
+				"other way, including inside a longer && condition or by an early return, does " +
+				"not count, so its empty literal is reported. A call that returns a nil error, a " +
+				"package-level error variable that is nil, and an error variable reassigned to " +
+				"nil inside the checked branch are still treated as failures; sentinels are " +
+				"trusted never to be nil.",
+			"A constant group that repeats a governed type, as in const ( A Kind = iota; B ), " +
+				"is reported once, at its first value.",
+		},
+		native: true,
+	},
+	{
 		rule: httpclienttimeout.Rule,
 		construct: func(configured policy.Policy) (*goanalysis.Analyzer, error) {
 			return httpclienttimeout.New(
@@ -588,8 +670,9 @@ var definitions = []definition{
 		},
 		policyKeys: []string{"resource-constructors"},
 		owner: "platform-runtime",
-		overlaps: "golangci-lint bodyclose remains authoritative for HTTP response bodies and " +
-			"sqlclosecheck for database/sql resources; do not configure those contracts here.",
+		overlaps: "http-response-body-not-closed owns HTTP response bodies and golangci-lint " +
+			"sqlclosecheck remains authoritative for database/sql resources; do not configure " +
+			"those contracts here.",
 		documentation: "Calls to the exact package functions or Type.Method symbols listed in " +
 			"resource-constructors are reported when their zero-based cleanup-result position is " +
 			"blank or all results are discarded, outside the reviewed allowed-packages. Messages " +
@@ -748,7 +831,13 @@ var definitions = []definition{
 		documentation: "After a call to a constructor listed in transactions, the zero-based result " +
 			"must have its rollback-method deferred immediately, either right after the call or after " +
 			"one err != nil (or nil != err) guard whose last statement is return, break, continue, or " +
-			"goto. Returning the transaction at once " +
+			"goto. A deferred function literal with no arguments counts when one of its " +
+			"top-level statements calls rollback-method on the transaction unconditionally " +
+			"before any return, goto, panic, or runtime.Goexit, as in " +
+			"defer func() { _ = tx.Rollback(ctx) }(), and the constructor's := declared the " +
+			"transaction variable and nothing in the function assigns it again, ranges into it, " +
+			"increments it, or takes its address. " +
+			"Returning the transaction at once " +
 			"transfers ownership to the caller.",
 		example: rules.Example{
 			Title: "Defer rollback before transactional work",
@@ -757,7 +846,14 @@ var definitions = []definition{
 		},
 		limitations: []string{
 			"The contract is structural: conditional defers, helper defers, work before the defer, " +
-				"and rollback inside a deferred function literal are reported.",
+				"and a deferred function literal that rolls back only on some paths, such as " +
+				"under if, switch, a loop, or after an early return, are reported.",
+			"In a deferred function literal, only these statement forms count: an expression " +
+				"statement, an assignment, and an if statement's init or condition. Within them the " +
+				"call counts as a call argument, the operand of a unary operator, either operand of " +
+				"a binary operator other than && and ||, or the left operand of && and ||, and never " +
+				"in a constant expression. A rollback in a switch or select init, a var declaration, " +
+				"a labelled statement, or any other form is reported.",
 			"It does not prove that the rollback runs or succeeds.",
 			"Only assignment statements directly inside a {} block are checked; calls in case bodies, " +
 				"init statements, var declarations, bare calls, field or index targets, function " +

@@ -70,13 +70,12 @@ they never call these functions on the original path and are not reported.
 
 ## Frequency And Dogfood
 
-A read-only run on 2026-12-06 over every module in the monorepo and golib at
-any depth, 268 modules including Glippy, finds no reports outside test
-files. The first form of the rule reported one site, the `writeJSON` helper
-in `mono/apps/track/cmd/track-rpc-benchmark/main.go`, because its own
-truncating `os.OpenFile` counted as a read of the same parameter. Reads now
-exclude write-only and truncating opens, which removed it. The rule is
-preventive.
+A read-only run on 2026-12-06 over the private application modules and
+golib at any depth, 268 modules including Glippy, finds no reports outside
+test files. The first form of the rule reported one site, a benchmark
+command's JSON writer, because its own truncating `os.OpenFile` counted as
+a read of the same parameter. Reads now exclude
+write-only and truncating opens, which removed it. The rule is preventive.
 
 ## Preset
 

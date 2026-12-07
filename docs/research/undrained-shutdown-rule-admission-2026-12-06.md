@@ -37,15 +37,14 @@ handle work that must drain, and whether the shutdown path stops and waits
 for each. In the corpus, none of them is visible where the signal is
 handled:
 
-- `track`'s `main` creates the signal context and passes it to
-  `bootstrap.RunProcess`, which starts the selected roles in another
-  package. `rate`, `ship` and `forex` start their processes through
-  `go-service`'s platform, which owns signal handling, startup order and
-  shutdown for every component registered with it.
-- `document` drains through its lifecycle coordinator
-  (`internal/platform/lifecycle`), `identity` through its bootstrap
-  runtime, and `location` through a runtime interface whose `Run` owns its
-  workers.
+- Application A's `main` creates the signal context and passes it to
+  `bootstrap.RunProcess`, which starts the selected roles in another package.
+  Applications B, C and D start their processes through `go-service`'s platform,
+  which owns signal handling, startup order and shutdown for every component
+  registered with it.
+- Application E drains through its lifecycle coordinator
+  (`internal/platform/lifecycle`), application F through its bootstrap runtime,
+  and application G through a runtime interface whose `Run` owns its workers.
 - The consumers, relays and worker pools are started inside those
   runtimes, and how each one stops differs: a context, a `Close` that
   waits, a `Stop` that does not, or a group's `Wait`.
@@ -62,11 +61,11 @@ read-only search of the 10 application modules under the monorepo's `apps`
 and the 92 golib `go-*` modules finds four such functions, and each one
 joins its goroutines through a result channel instead of a `Wait`:
 
-- `track-rpc-benchmark`'s `main` starts the server, a token-use worker and
+- Application A's RPC benchmark `main` starts the server, a token-use worker and
   a resource monitor, then receives from all three result channels after
   `Shutdown`;
-- `document`'s `application.go` serves in a goroutine and receives its
-  result after the lifecycle coordinator has drained the process; and
+- Application E's `application.go` serves in a goroutine and receives its result
+  after the lifecycle coordinator has drained the process; and
 - the `go-postgres` and `go-telemetry` service examples shut the server
   down from a goroutine, and `main` returns only when `ListenAndServe`
   does.

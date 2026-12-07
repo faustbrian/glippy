@@ -35,6 +35,8 @@ import "context"
 
 type Tx interface {
 	Exec(context.Context, string, ...any) (int64, error)
+	CopyFrom(context.Context, []string, [][]any) (int64, error)
+	SendBatch(context.Context, *Batch) BatchResults
 	Commit(context.Context) error
 	Rollback(context.Context) error
 }
@@ -44,6 +46,16 @@ type Conn struct{}
 func (*Conn) Begin(context.Context) (Tx, error) { return nil, nil }
 
 func BeginFunc(context.Context, *Conn, func(Tx) error) error { return nil }
+
+type TxOptions struct{}
+
+type Batch struct{}
+
+type BatchResults interface {
+	Close() error
+}
+
+func BeginTxFunc(context.Context, *Conn, TxOptions, func(Tx) error) error { return nil }
 `,
 	)
 	writeFixture(
@@ -92,6 +104,27 @@ func (*DB) BeginTxx(context.Context, *sql.TxOptions) (*Tx, error) { return nil, 
 func (*Conn) BeginTxx(context.Context, *sql.TxOptions) (*Tx, error) { return nil, nil }
 
 func (tx *Tx) Unsafe() *Tx { return tx }
+
+func (*DB) MustBegin() *Tx { return nil }
+
+func (*DB) MustBeginTx(context.Context, *sql.TxOptions) *Tx { return nil }
+
+func (*DB) Get(any, string, ...any) error { return nil }
+
+func (*Tx) Get(any, string, ...any) error { return nil }
+
+func (*Tx) Select(any, string, ...any) error { return nil }
+
+func (*Tx) Rebind(query string) string { return query }
+
+// Queryer is implemented by *sqlx.DB, *sqlx.Tx and *sql.Tx.
+type Queryer interface {
+	Query(string, ...any) (*sql.Rows, error)
+}
+
+func Get(Queryer, any, string, ...any) error { return nil }
+
+func Rebind(int, string) string { return "" }
 `,
 	)
 	writeFixture(
@@ -686,8 +719,7 @@ func sqlWrapper(db *sql.DB) error {
 		}
 		return names
 	}
-	// Both rules share databaseBeginCall; the lifecycle rules then leave
-	// sqlx transactions alone, because they are completed through tx.Tx.
+	// Both rules share databaseBeginCall, so both track sqlx transactions.
 	for ruleID, want := range
 		map[string][]string{
 			"network-call-in-transaction": {
@@ -697,7 +729,13 @@ func sqlWrapper(db *sql.DB) error {
 				"sqlxDB",
 				"sqlxConn",
 			},
-			"sql-transaction-not-completed": {"pgxPool", "pgxWrapper", "databaseSQL"},
+			"sql-transaction-not-completed": {
+				"pgxPool",
+				"pgxWrapper",
+				"databaseSQL",
+				"sqlxDB",
+				"sqlxConn",
+			},
 		} {
 		if got := functions(ruleID); strings.Join(got, ",") != strings.Join(want, ",") {
 			t.Fatalf("%s transactions = %v, want %v", ruleID, got, want)
@@ -706,10 +744,9 @@ func sqlWrapper(db *sql.DB) error {
 }
 
 // TestSQLXTransactionsCompleteThroughTheirEmbeddedTx pins how sqlx
-// transactions are completed: network-call-in-transaction sees Commit and
-// Rollback directly and through tx.Tx, and the transaction lifecycle rules
-// leave sqlx transactions alone, including those completed or handed on
-// through tx.Tx or Unsafe.
+// transactions are completed: every transaction rule sees Commit and
+// Rollback directly and through tx.Tx, and a transaction handed on through
+// tx.Tx or Unsafe is no longer the function's to complete.
 func TestSQLXTransactionsCompleteThroughTheirEmbeddedTx(t *testing.T) {
 	t.Parallel()
 
@@ -807,12 +844,12 @@ func open(db *sqlx.DB, h holder) error {
 }
 `
 	root := networkTransactionModule(t, input)
+	if got := diagnosticFunctions(t, input, root, "sql-transaction-not-completed");
+		strings.Join(got, ",") != "open" {
+		t.Fatalf("sql-transaction-not-completed functions = %v, want [open]", got)
+	}
 	for _, ruleID := range
-		[]string{
-			"sql-transaction-not-completed",
-			"statement-outside-transaction",
-			"sql-transaction-used-after-completion",
-		} {
+		[]string{"statement-outside-transaction", "sql-transaction-used-after-completion"} {
 		result := runTransactionRule(t, root, ruleID)
 		for _, file := range result.Files {
 			if len(file.Diagnostics) != 0 {

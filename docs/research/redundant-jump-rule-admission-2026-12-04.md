@@ -25,14 +25,13 @@ lists the Google style rule against a trailing `break` as covered by S1023.
 
 ## Existing Coverage
 
-The compiler and `go vet` accept both statements. gofmt's `-s`
-simplification and the modernize adapter do not remove them. Staticcheck
-S1023 reports both, and Staticcheck runs through golangci-lint in the
-checkout, document, forex, identity, postal, rate and ship applications.
-Glippy's `ineffective-break`, in the correctness preset, reports a final
-unlabeled break in a case of an expression switch or select written directly
-in a loop body, because that break more likely means to leave the loop. No
-Glippy rule reports the other trailing breaks or trailing returns.
+The compiler and `go vet` accept both statements. gofmt's `-s` simplification
+and the modernize adapter do not remove them. Staticcheck S1023 reports both,
+and Staticcheck runs through golangci-lint in applications A, B, C, D, E, F and
+G. Glippy's `ineffective-break`, in the correctness preset, reports a final
+unlabeled break in a case of an expression switch or select written directly in
+a loop body, because that break more likely means to leave the loop. No Glippy
+rule reports the other trailing breaks or trailing returns.
 
 ## Contract
 
@@ -99,7 +98,7 @@ only `ineffective-break`.
 ## Frequency, Cost, And Dogfood
 
 A read-only run of the three S1 rules over the 261 modules under the private
-application monorepo at `ae64a43e27` and the reusable `go-*` modules, with
+application monorepo and the reusable `go-*` modules, with
 packages that did not load skipped, reported one trailing return, in the
 `Reset` method of `go-barcode`'s PDF417 reader. It is a real instance that
 the author keeps on purpose so the empty method has a statement to cover,

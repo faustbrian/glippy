@@ -18,15 +18,14 @@ S1008, part of the S1 simplification port tracked in DEVELOP-6524.
 
 ## Existing Coverage
 
-The compiler and `go vet` accept the form. gofmt's `-s` simplification and
-the modernize adapter do not rewrite it. Staticcheck S1008 reports it, and
-Staticcheck runs through golangci-lint in the checkout, document, forex,
-identity, postal, rate and ship applications. Glippy's
-`if-as-logical-operator`, in the pedantic preset, reports the neighbouring
-shapes: a branch that returns a non-literal boolean next to `false`, results
-with more than one value, and else branches. It deliberately leaves the
-single-result `true` and `false` form to S1008, and its findings do not
-change; a fixture runs both rules on the same input and checks that each
+The compiler and `go vet` accept the form. gofmt's `-s` simplification and the
+modernize adapter do not rewrite it. Staticcheck S1008 reports it, and
+Staticcheck runs through golangci-lint in applications A, B, C, D, E, F and G.
+Glippy's `if-as-logical-operator`, in the pedantic preset, reports the
+neighbouring shapes: a branch that returns a non-literal boolean next to
+`false`, results with more than one value, and else branches. It deliberately
+leaves the single-result `true` and `false` form to S1008, and its findings do
+not change; a fixture runs both rules on the same input and checks that each
 reports only its own shape.
 
 ## Contract
@@ -116,7 +115,7 @@ a one-line form with a comment inside the condition also match.
 ## Frequency, Cost, And Dogfood
 
 A read-only run of the three S1 rules over the 261 modules under the private
-application monorepo at `ae64a43e27` and the reusable `go-*` modules, with
+application monorepo and the reusable `go-*` modules, with
 packages that did not load skipped, reported no instance of the form. The rule
 is preventive; Staticcheck already enforces S1008 in seven of the
 applications.

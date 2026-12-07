@@ -75,15 +75,14 @@ path that already returns an error.
 ## Hit Run
 
 A read-only run with this rule and `pgx-batch-not-closed` enabled, on an
-otherwise empty preset set, covered all 10 modules under
-`~/Developer/mono/apps` at `ae64a43e27` and all 92 `~/Developer/golib`
-`go-*` modules. Every module loaded, and the run reported no findings.
-The only `SendBatch` callers are nine non-test files in mono's location
-and track. Most of their batches are built in loops, which the rule
-skips. By inspection, track's fixed-size snapshot batches, such as the
-insert batch in `canonical_tracking_event_snapshot.go`, queue one
-statement, compare the results with nil and read one result, so they
-are counted and match.
+otherwise empty preset set, covered all 10 modules under the private application
+monorepo and all 92 `~/Developer/golib` `go-*` modules. Every
+module loaded, and the run reported no findings. The only `SendBatch` callers
+are nine non-test files in the private application monorepo's applications A and
+B. Most of their batches are built in loops, which the rule skips. By
+inspection, application B's fixed-size snapshot batches, such as the insert
+batch in `canonical_tracking_event_snapshot.go`, queue one statement, compare
+the results with nil and read one result, so they are counted and match.
 
 ## Preset
 

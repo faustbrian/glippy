@@ -451,17 +451,17 @@ application monorepo and the reusable `go-*` modules.
 | ---: | --- | --- | --- |
 | 1 | `pooled-value-escape` | Memory and aliasing | 1, confirmed; admitted to suspicious, see [record](research/pooled-value-escape-rule-admission-2026-12-04.md) |
 | 2 | `ineffective-omitempty` | API misuse | 10, lower bound |
-| 3 | `swallowed-error` | Error handling | 7, 1 to 2 likely real |
+| 3 | `swallowed-error` | Error handling | 17 prod measured in the private application monorepo, none a defect; admitted to restriction, see [record](research/swallowed-error-rule-admission-2026-12-06.md) |
 | 4 | `read-before-finalize` | Resource lifetimes | 0; admitted to suspicious, see [record](research/read-before-finalize-rule-admission-2026-12-04.md) |
 | 5 | `mixed-atomic-access` | Concurrency | 0; admitted to suspicious, see [record](research/mixed-atomic-access-rule-admission-2026-12-04.md) |
 | 6 | `abandoned-unbuffered-send` | Concurrency | 0; admitted to suspicious, see [record](research/abandoned-unbuffered-send-rule-admission-2026-12-04.md) |
 | 7 | `non-strict-sort-comparator` | Closed sets and ordering | 0; admitted to suspicious, see [record](research/non-strict-sort-comparator-rule-admission-2026-12-04.md) |
 | 8 | `http-error-without-return` | API misuse | 0; admitted to suspicious, see [record](research/http-error-without-return-rule-admission-2026-12-04.md) |
-| 9 | `context-grows-in-loop` | Concurrency | 0 |
+| 9 | `context-grows-in-loop` | Performance | 0 in the private application monorepo, 2 in golib; admitted to suspicious, see [record](research/context-grows-in-loop-rule-admission-2026-12-06.md) |
 | 10 | `unchecked-split-index` | Numeric safety | 7 prod measured, none unvalidated; admitted to nursery, see [record](research/unchecked-split-index-rule-admission-2026-12-04.md) |
 | 11 | `string-rune-truncation` | Numeric safety | 11 prod measured; admitted to nursery, see [record](research/string-rune-truncation-rule-admission-2026-12-04.md) |
 | 12 | `query-in-loop` | Resource lifetimes | 20 prod measured; admitted to nursery, see [record](research/query-in-loop-rule-admission-2026-12-04.md) |
-| 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 121, lower bound |
+| 13 | `unchecked-type-assertion` on untrusted data | Closed sets | 365 prod measured, none unvalidated; admitted to restriction, see [record](research/unchecked-type-assertion-rule-admission-2026-12-06.md) |
 | 14 | `sleep-in-test` | Code smell | 30 tests measured; admitted to pedantic, see [record](research/sleep-in-test-rule-admission-2026-12-04.md) |
 | 15 | `goroutine-without-recover` | Concurrency | 143 prod measured; admitted to restriction, see [record](research/goroutine-without-recover-rule-admission-2026-12-04.md) |
 
@@ -593,6 +593,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | SA4020 | `unreachable-type-case` | suspicious | admitted, see [record](research/unreachable-type-case-rule-admission-2026-12-05.md) |
 | SA2001 | `empty-critical-section` | suspicious | admitted, see [record](research/empty-critical-section-rule-admission-2026-12-05.md) |
 | SA5002 | `empty-spin-loop` | suspicious | admitted, see [record](research/empty-spin-loop-rule-admission-2026-12-05.md) |
+| SA5008 | `encoding-tag-option` | correctness | admitted, see [record](research/encoding-tag-option-rule-admission-2026-12-07.md) |
 | SA4029 | `ineffective-sort-conversion` | suspicious | admitted, see [record](research/ineffective-sort-conversion-rule-admission-2026-12-05.md) |
 | SA4016 | `ineffective-bitwise-operation` | suspicious | admitted, see [record](research/ineffective-bitwise-operation-rule-admission-2026-12-05.md) |
 | SA4025 | `literal-division-truncates-to-zero` | suspicious | admitted, see [record](research/literal-division-truncates-to-zero-rule-admission-2026-12-05.md) |
@@ -726,6 +727,9 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6624 | `unbounded-message-requeue` | none | rejected, see [record](research/unbounded-message-requeue-rule-admission-2026-12-06.md) |
 | DEVELOP-6624 | `resilience/idempotent-consumer` | policy | admitted, see [record](research/idempotent-consumer-rule-admission-2026-12-06.md) |
 | DEVELOP-6367 | `resilience/classified-adapter-error` | policy | admitted, see [record](research/classified-adapter-error-rule-admission-2026-12-06.md) |
+| DEVELOP-6711 | `missing-enum-switch-case` options `explicit-exhaustive-switch`, `default-case-required` and `package-scope-only` | restriction | admitted, see [record](research/exhaustive-switch-modes-admission-2026-12-06.md) |
+| DEVELOP-6711 | `unused-identifier` option `report-type-parameters` | restriction | admitted, see [record](research/unused-type-parameters-option-admission-2026-12-06.md) |
+| DEVELOP-6365 | `domain/constructor-only` | policy | admitted, see [record](research/constructor-only-rule-admission-2026-12-06.md) |
 | DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
 | DEVELOP-6605 | `unbounded-retry` | restriction | admitted, see [record](research/unbounded-retry-rule-admission-2026-12-06.md) |
 | DEVELOP-6605 | `retry-without-backoff` | restriction | admitted, see [record](research/retry-without-backoff-rule-admission-2026-12-06.md) |
@@ -756,8 +760,35 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6625 | `parallel-test-assigns-package-variable` | restriction | admitted, see [record](research/parallel-test-mutates-process-state-rule-admission-2026-12-06.md) |
 | DEVELOP-6627 | `embed-drops-dotfiles` | restriction | admitted, see [record](research/embed-drops-dotfiles-rule-admission-2026-12-06.md) |
 | DEVELOP-6627 | `local-module-replace` | restriction | admitted, see [record](research/local-module-replace-rule-admission-2026-12-06.md) |
+| DEVELOP-6710 | `errgroup-without-limit` (sync.WaitGroup.Go) | restriction | extended, see [record](research/errgroup-without-limit-rule-admission-2026-12-05.md#waitgroupgo-2026-12-06) |
 | DEVELOP-6710 | `fresh-error-comparison` | correctness | admitted, see [record](research/fresh-error-comparison-rule-admission-2026-12-06.md) |
 | DEVELOP-6710 | `month-as-minutes-layout` | suspicious | admitted, see [record](research/month-as-minutes-layout-rule-admission-2026-12-06.md) |
+| DEVELOP-6746 | `temporary-variable-swap` | style | admitted, see [record](research/temporary-variable-swap-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `regexp-compile-constant` | style | admitted, see [record](research/regexp-compile-constant-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `wrapper-function` | style | admitted, see [record](research/wrapper-function-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `capitalized-local-name` | style | admitted, see [record](research/capitalized-local-name-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `comment-missing-space` | style | admitted, see [record](research/comment-missing-space-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `flag-dereferenced-at-definition` | suspicious | admitted, see [record](research/flag-dereferenced-at-definition-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `append-to-nonzero-length-make` | suspicious | admitted, see [record](research/append-to-nonzero-length-make-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `variadic-any-slice-not-spread` | suspicious | admitted, see [record](research/variadic-any-slice-not-spread-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `slog-mixed-arguments` | style | admitted, see [record](research/slog-mixed-arguments-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `index-at-length` | suspicious | admitted, see [record](research/index-at-length-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `duplicate-call-argument` | suspicious | admitted, see [record](research/duplicate-call-argument-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `suspicious-map-literal-key` | suspicious | admitted, see [record](research/suspicious-map-literal-key-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `invalid-flag-name` | suspicious | admitted, see [record](research/invalid-flag-name-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `verbose-assignment` (gocritic assignOp) | style | admitted, see [record](research/verbose-assignment-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `nested-else-if` (gocritic elseif) | style | admitted, see [record](research/nested-else-if-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `if-else-chain` (gocritic ifElseChain) | pedantic | admitted, see [record](research/if-else-chain-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `single-case-switch` (gocritic singleCaseSwitch) | style | admitted, see [record](research/single-case-switch-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `switch-true` (gocritic switchTrue) | style | admitted, see [record](research/switch-true-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `dereferenced-new` (gocritic newDeref) | style | admitted, see [record](research/dereferenced-new-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `redundant-dereference` (gocritic underef) | style | admitted, see [record](research/redundant-dereference-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `untagged-marshaled-field` | restriction | admitted, see [record](research/untagged-marshaled-field-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `foreign-package-variable-assignment` | suspicious | admitted, see [record](research/foreign-package-variable-assignment-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `reversed-search-arguments` | restriction | admitted, see [record](research/reversed-search-arguments-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `append-result-to-other-slice` | restriction | admitted, see [record](research/append-result-to-other-slice-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `single-argument-path-join` | suspicious | admitted, see [record](research/single-argument-path-join-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `malformed-generated-header` | suspicious | admitted, see [record](research/malformed-generated-header-rule-admission-2026-12-07.md) |
 
 ## Admission Evidence
 

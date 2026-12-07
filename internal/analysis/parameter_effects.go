@@ -424,7 +424,7 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					}
 				}
 				for index, argument := range current.Args {
-					if directEffectObject(info, argument) != parameter {
+					if ownedEffectObject(info, argument) != parameter {
 						continue
 					}
 					if receiverObject == parameter &&
@@ -464,14 +464,14 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 				}
 			case *ast.ReturnStmt:
 				for _, expression := range current.Results {
-					if directEffectObject(info, expression) == parameter {
+					if ownedEffectObject(info, expression) == parameter {
 						effect = rules.ParameterEffectTransfer
 						guaranteed = effect
 						return false
 					}
 				}
 			case *ast.SendStmt:
-				if directEffectObject(info, current.Value) == parameter {
+				if ownedEffectObject(info, current.Value) == parameter {
 					effect = rules.ParameterEffectTransfer
 					guaranteed = effect
 					return false
@@ -486,7 +486,7 @@ func (a *parameterEffectAnalysis) parameterNodeEffect(
 					}
 				}
 				for index, expression := range current.Rhs {
-					if directEffectObject(info, expression) != parameter {
+					if ownedEffectObject(info, expression) != parameter {
 						continue
 					}
 					if len(current.Rhs) != len(current.Lhs) {
@@ -572,10 +572,10 @@ func staticCallReceiverArgument(info *types.Info, call *ast.CallExpr) (types.Obj
 	}
 	switch selection.Kind() {
 	case types.MethodVal:
-		return directEffectObject(info, selector.X), -1
+		return ownedEffectObject(info, selector.X), -1
 	case types.MethodExpr:
 		if len(call.Args) != 0 {
-			return directEffectObject(info, call.Args[0]), 0
+			return ownedEffectObject(info, call.Args[0]), 0
 		}
 	}
 	return nil, -1
@@ -590,7 +590,7 @@ func directParameterCompletion(
 		return 0
 	}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if selector == nil || directEffectObject(info, selector.X) != parameter {
+	if selector == nil || ownedEffectObject(info, selector.X) != parameter {
 		return 0
 	}
 	selection := info.Selections[selector]
@@ -653,6 +653,18 @@ func hasCloseMethod(type_ types.Type) bool {
 
 func pgxConnPointer(type_ types.Type) bool {
 	return types.TypeString(type_, nil) == "*github.com/jackc/pgx/v5.Conn"
+}
+
+// ownedEffectObject returns the value an expression refers to for
+// ownership: the identifier's object, or, for the embedded *sql.Tx of an
+// *sqlx.Tx (tx.Tx) and the copy tx.Unsafe() returns, the object of tx,
+// since both are the same transaction. Other expressions resolve as
+// directEffectObject does.
+func ownedEffectObject(info *types.Info, expression ast.Expr) types.Object {
+	if object := rules.OwnedValueObject(info, expression); object != nil {
+		return object
+	}
+	return directEffectObject(info, expression)
 }
 
 func directEffectObject(info *types.Info, expression ast.Expr) types.Object {

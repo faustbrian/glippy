@@ -114,8 +114,8 @@ golib modules, at any depth, found four reports:
 
 | Location | Class |
 | --- | --- |
-| `mono/apps/mcp/internal/shipit/client.go:252` | false positive: `path` is built by its callers from constants, with `url.PathEscape` and `url.Values` for the variable parts |
-| `mono/apps/track/cmd/track-rpc-benchmark/main.go:858` | false positive: a benchmark tool's `path` parameter that its callers pass as constants |
+| application A, file 1 | false positive: `path` is built by its callers from constants, with `url.PathEscape` and `url.Values` for the variable parts |
+| application B, file 1 | false positive: a benchmark tool's `path` parameter that its callers pass as constants |
 | `golib/go-identity/risk/hibp/checker.go:448` | false positive: `string(prefix[:])` converts a hash prefix whose bytes are hexadecimal digits |
 | `golib/go-identity/reference/cmd/identity-baseline/exercise.go:57` | false positive: a baseline exercise tool's `path` parameter, found with `GOWORK=off` |
 

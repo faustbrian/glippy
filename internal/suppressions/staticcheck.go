@@ -123,7 +123,7 @@ var staticcheckRules = map[string][]string{
 	"SA5004": {"busy-select-loop"},
 	"SA5005": {"finalizer-captures-object"},
 	"SA5007": {"infinite-recursion"},
-	"SA5008": {"invalid-struct-tag"},
+	"SA5008": {"invalid-struct-tag", "encoding-tag-option"},
 	"SA5009": {"printf-arguments"},
 	"SA5010": {"impossible-type-assertion"},
 	"SA5012": {"odd-pair-argument"},

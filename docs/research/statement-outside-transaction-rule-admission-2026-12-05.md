@@ -82,12 +82,12 @@ wrapper around the pool, so those shapes are false negatives.
 
 ## Hit Run
 
-A read-only run with only this rule enabled covered every module under
-`~/Developer/mono/apps` at `ae64a43e27` and every `~/Developer/golib`
-`go-*` module. Six modules in `go-scim`, `go-passkey` and `go-identity`
-fail to load for unrelated dependency reasons and were not analyzed.
-The run reported no findings: our code consistently issues statements
-on the transaction while it is open.
+A read-only run with only this rule enabled covered every module under the
+private application monorepo and every `~/Developer/golib`
+`go-*` module. Six modules in `go-scim`, `go-passkey` and `go-identity` fail to
+load for unrelated dependency reasons and were not analyzed. The run reported no
+findings: our code consistently issues statements on the transaction while it is
+open.
 
 ## Preset
 

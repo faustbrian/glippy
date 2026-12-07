@@ -79,16 +79,14 @@ so those replacements are missed.
 
 ## Hit Run
 
-The read-only run on 2026-12-06 covered the 10 Go modules under
-`~/Developer/mono/apps` (mono at `ae64a43e27`) and all 93
-`~/Developer/golib/go-*` modules, with every module loading. It reports
-one site, which is intended:
+The read-only run on 2026-12-06 covered the 10 Go modules in the private
+application monorepo and all 93 `~/Developer/golib/go-*`
+modules, with every module loading. It reports one site, which is intended:
 
-- `apps/document/internal/adapter/pdf/processor.go:228` runs a PDF
-  helper bound to an absolute path and a pinned SHA-256 with
-  `LANG=C`, `LC_ALL=C` and `TZ=UTC` only. The hermetic environment is
-  deliberate, and the site is the kind of deliberate minimal
-  environment the suppression directive is for.
+- `internal/adapter/pdf/processor.go:228` in application A runs a PDF helper
+  bound to an absolute path and a pinned SHA-256 with `LANG=C`, `LC_ALL=C` and
+  `TZ=UTC` only. The hermetic environment is deliberate, and the site is the
+  kind of deliberate minimal environment the suppression directive is for.
 
 Every other `Cmd.Env` in the corpus is built from `os.Environ()` or
 `Cmd.Environ()`. No defect is filed.

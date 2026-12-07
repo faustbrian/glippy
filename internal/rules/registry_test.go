@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -144,6 +145,22 @@ func TestRegistryValidatesAndOrdersNativeRuleMetadata(t *testing.T) {
 			"Metadata() returned mutable known limitations: %#v",
 			metadata.KnownLimitations,
 		)
+	}
+
+	listed := validMetadata("listed-options")
+	listed.Options[0].Kind = rules.OptionStrings
+	listed.Options[0].Default = optionValue(rules.StringsOption([]string{"first"}))
+	listed.Options[0].Choices = []string{"first", "second"}
+	choices, err := rules.NewRegistry(metadataRule{metadata: listed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed.Options[0].Choices[0] = "mutated caller choice"
+	metadata, _ = choices.Metadata("listed-options")
+	metadata.Options[0].Choices[1] = "mutated result choice"
+	metadata, _ = choices.Metadata("listed-options")
+	if !reflect.DeepEqual(metadata.Options[0].Choices, []string{"first", "second"}) {
+		t.Fatalf("Metadata() option choices = %#v", metadata.Options[0].Choices)
 	}
 
 	duplicate := metadataRule{metadata: validMetadata("a-first")}
@@ -314,6 +331,42 @@ func TestRegistryRejectsIncompleteOrInconsistentMetadata(t *testing.T) {
 				metadata.Options[0].Maximum = int64Pointer(5)
 			},
 			wantError: "option \"allow-comment\" default 6 must be at most 5",
+		},
+		{
+			name: "choices on a non-list option",
+			mutate: func(metadata *rules.Metadata) {
+				metadata.Options[0].Choices = []string{"first"}
+			},
+			wantError: "option \"allow-comment\" choices require string-list kind",
+		},
+		{
+			name: "empty choice",
+			mutate: func(metadata *rules.Metadata) {
+				metadata.Options[0].Kind = rules.OptionStrings
+				metadata.Options[0].Default = optionValue(rules.StringsOption(nil))
+				metadata.Options[0].Choices = []string{"first", " "}
+			},
+			wantError: "option \"allow-comment\" choices must not be empty",
+		},
+		{
+			name: "duplicate choice",
+			mutate: func(metadata *rules.Metadata) {
+				metadata.Options[0].Kind = rules.OptionStrings
+				metadata.Options[0].Default = optionValue(rules.StringsOption(nil))
+				metadata.Options[0].Choices = []string{"first", "first"}
+			},
+			wantError: "option \"allow-comment\" has duplicate choice \"first\"",
+		},
+		{
+			name: "default outside the choices",
+			mutate: func(metadata *rules.Metadata) {
+				metadata.Options[0].Kind = rules.OptionStrings
+				metadata.Options[0].Default = optionValue(
+					rules.StringsOption([]string{"third"}),
+				)
+				metadata.Options[0].Choices = []string{"first", "second"}
+			},
+			wantError: "option \"allow-comment\" default [\"third\"] has unknown value \"third\"; want one of first, second",
 		},
 		{
 			name: "empty known limitation",
@@ -964,5 +1017,53 @@ func TestRegistryValidatesTargetMatrixMerge(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf("NewRegistry(%+v) error = %v, want %q", test.merge, err, test.want)
 		}
+	}
+}
+
+// validatingRule rejects a resolved option set that turns allow-comment on.
+type validatingRule struct {
+	metadataRule
+}
+
+func (validatingRule) ValidateOptions(options rules.OptionSet) error {
+	if allow, _ := options.Boolean("allow-comment"); allow {
+		return errors.New("allow-comment cannot be enabled here")
+	}
+	return nil
+}
+
+func TestRegistryValidatesResolvedOptionSetsOfEnabledRules(t *testing.T) {
+	t.Parallel()
+
+	registry, err := rules.NewRegistry(
+		validatingRule{metadataRule{metadata: validMetadata("validated-rule")}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolve := func(allow bool) ([]rules.Selection, error) {
+		return registry.ResolveOptions(
+			rules.ResolveOptions{
+				Overrides: map[string]rules.Severity{
+					"validated-rule": rules.SeverityWarn,
+				},
+				RuleOptions: map[string]rules.OptionSet{
+					"validated-rule": rules.NewOptionSet(
+						map[string]rules.OptionValue{
+							"allow-comment": rules.BooleanOption(allow),
+						},
+					),
+				},
+			},
+		)
+	}
+	if selection, err := resolve(false); err != nil || len(selection) != 1 {
+		t.Fatalf("ResolveOptions() valid options = %#v, %v", selection, err)
+	}
+	_, err = resolve(true)
+	if err == nil ||
+		err.Error() !=
+			`rule "validated-rule" options: allow-comment cannot be enabled here` {
+		t.Fatalf("ResolveOptions() invalid option set error = %v", err)
 	}
 }

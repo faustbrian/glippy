@@ -76,13 +76,12 @@ users.
 
 ## Hit Run
 
-A read-only run with only this rule enabled covered every module under
-`~/Developer/mono/apps` at `ae64a43e27` and every `~/Developer/golib`
-`go-*` module, with six modules unloadable as in earlier runs. Before
-test files were excluded the run reported 124 findings, 116 of them in
-tests that open a short-lived pool per test. Excluding test files left
-eight, and adding pgx's `stdlib.OpenDB` to the constructor table added
-two more, for ten:
+A read-only run with only this rule enabled covered every module in the private
+application monorepo and every `~/Developer/golib` `go-*`
+module, with six modules unloadable as in earlier runs. Before test files were
+excluded the run reported 124 findings, 116 of them in tests that open a
+short-lived pool per test. Excluding test files left eight, and adding pgx's
+`stdlib.OpenDB` to the constructor table added two more, for ten:
 
 | Location | Classification |
 | --- | --- |
@@ -90,10 +89,10 @@ two more, for ten:
 | `go-lease/examples/postgres/main.go:17` | Intended. Example program with a single client. |
 | `go-migrations/examples/job/main.go:34` | Intended. Example migration job. |
 | `go-scheduler/examples/distributed-singleton/main.go:185` | Intended. Example program. |
-| `location/cmd/location-migrate/main.go:90` | Intended. One-shot migration command with a single sequential user. |
-| `location/scripts/rolling-probe/main.go:110`, `:275`, `:409` | Intended. Short-lived probe script. |
-| `postal/cmd/postal-legacy-migrate/main.go:655` | Intended. One-shot migration command opening its target with `stdlib.OpenDB`. |
-| `postal/internal/bootstrap/migrate_command.go:291` | Intended. Migration command composition opening one `*sql.DB` per run. |
+| application A, file 1 | Intended. One-shot migration command with a single sequential user. |
+| application A, file 2, three calls | Intended. Short-lived probe script. |
+| application B, file 1 | Intended. One-shot migration command opening its target with `stdlib.OpenDB`. |
+| application B, file 2 | Intended. Migration command composition opening one `*sql.DB` per run. |
 
 A rerun after `sqlx.NewDb` was excluded reports the same ten; none of
 them goes through `NewDb`.

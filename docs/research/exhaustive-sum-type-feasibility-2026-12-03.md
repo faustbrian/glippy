@@ -244,9 +244,11 @@ only for kind at configuration load, so an invalid pattern fails the
 analysis run with an error naming the rule and option rather than being
 ignored. The
 `explicit-exhaustive-*`, `default-case-required`, and `package-scope-only`
-modes are not ported: no consumer uses them, and each can be added later as
-a backward-compatible option. Enum discovery always covers every scope, as
-upstream does by default. Generated files follow Glippy's native policy,
+modes were not ported at the time: no consumer used them, and each could be
+added later as a backward-compatible option. The three switch modes were
+added on 2026-12-06; see the
+[exhaustive switch modes record](exhaustive-switch-modes-admission-2026-12-06.md).
+Enum discovery always covers every scope, as upstream does by default. Generated files follow Glippy's native policy,
 which excludes files with the standard `// Code generated ... DO NOT EDIT.`
 marker. golangci-lint's `lax` exclusion also matches looser markers, so the
 parity run measures that difference.
@@ -271,12 +273,12 @@ parity run measures that difference.
   interface, not sealed, not declared at package scope, or has no type spec
   is reported as a finding of `missing-sum-type-case` instead of failing the
   run.
-- golangci-lint's `//nolint:exhaustive` is not read. The monorepo has 65 in
-  32 files at `69c60b8`, six of them in non-test files. Sixty-four trail a
-  map literal line, including named map types, and become
-  `//glippy:ignore-line missing-enum-map-key -- <reason>`. One sits on its
-  own line before a switch in `apps/rate/internal/bootstrap` and becomes
-  `//glippy:ignore missing-enum-switch-case -- <reason>`.
+- golangci-lint's `//nolint:exhaustive` is not read. The monorepo has 65 in 32
+  files at `69c60b8`, six of them in non-test files. Sixty-four trail a map
+  literal line, including named map types, and become `//glippy:ignore-line
+  missing-enum-map-key -- <reason>`. One sits on its own line before a switch in
+  application H's `internal/bootstrap` and becomes `//glippy:ignore
+  missing-enum-switch-case -- <reason>`.
 
 ## Diagnostics
 
@@ -299,30 +301,29 @@ the result and every justified difference in this note.
 
 ## Parity Result, 2026-12-04
 
-The run used monorepo `origin/main` at `69c60b8` for all ten applications
-(checkout, document, forex, identity, location, mcp, postal, rate, ship,
-track). golangci-lint v2.14.0 ran with `uniq-by-line = false` and no issue
-caps, so it reported every raw finding. Glippy ran the three rules from
-pull requests #20, #21, and the map-key slice, built together.
+The run used monorepo `origin/main` at `69c60b8` for all ten applications (A to
+J). golangci-lint v2.14.0 ran with `uniq-by-line = false` and no issue caps, so
+it reported every raw finding. Glippy ran the three rules from pull requests
+#20, #21, and the map-key slice, built together.
 
 | Application | Both | golangci-lint only | Glippy only |
 | --- | --- | --- | --- |
-| forex | 0 | 0 | 1 |
-| location | 0 | 0 | 5 |
-| postal | 0 | 0 | 34 |
-| rate | 76 | 0 | 1 |
-| ship | 56 | 0 | 0 |
-| track | 0 | 0 | 24 |
-| checkout, document, identity, mcp | 0 | 0 | 0 |
+| C | 0 | 0 | 1 |
+| E | 0 | 0 | 5 |
+| G | 0 | 0 | 34 |
+| H | 76 | 0 | 1 |
+| I | 56 | 0 | 0 |
+| J | 0 | 0 | 24 |
+| A, B, D, F | 0 | 0 | 0 |
 
-Every one of the 132 golangci-lint findings matched a Glippy finding by
-path, line, check, and missing-name set. All 65 Glippy-only findings are
-the 65 sites that golangci-lint hides with `//nolint:exhaustive`, which
-Glippy does not read; the monorepo switch converts them as the Directives
-section describes. Neither tool reported a sum-type finding, because both
-`//sumtype:decl` interfaces are switched exhaustively. The rate and ship
-findings are real under the floor settings: those applications do not run
-the shared floor today, so the monorepo switch must fix or suppress them.
+Every one of the 132 golangci-lint findings matched a Glippy finding by path,
+line, check, and missing-name set. All 65 Glippy-only findings are the 65 sites
+that golangci-lint hides with `//nolint:exhaustive`, which Glippy does not read;
+the monorepo switch converts them as the Directives section describes. Neither
+tool reported a sum-type finding, because both `//sumtype:decl` interfaces are
+switched exhaustively. The application H and I findings are real under the floor
+settings: those applications do not run the shared floor today, so the monorepo
+switch must fix or suppress them.
 
 ## Slice Plan
 

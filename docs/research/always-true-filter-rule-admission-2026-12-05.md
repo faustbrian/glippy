@@ -109,12 +109,12 @@ leftover; a placeholder may need the intended condition instead.
 
 ## Frequency, Cost, And Dogfood
 
-The read-only hit run covered the ten Go modules in `~/Developer/mono/apps`
-and the 138 `~/Developer/golib` go-* modules, including the 172 sqlc
-constants, test files included. It reported nothing: none of the 1,807
-constant SQL texts outside tests, or the test texts, has an always-true
-WHERE clause. Dynamic builders in these trees append conditions at run time,
-which the rule does not read. The rule is preventive.
+The read-only hit run covered the ten Go modules in the private application
+monorepo and the 138 `~/Developer/golib` go-* modules, including the 172 sqlc
+constants, test files included. It reported nothing: none of the 1,807 constant
+SQL texts outside tests, or the test texts, has an always-true WHERE clause.
+Dynamic builders in these trees append conditions at run time, which the rule
+does not read. The rule is preventive.
 
 Each WHERE clause costs a linear pass per nesting level of its condition.
 
