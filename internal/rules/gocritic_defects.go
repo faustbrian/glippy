@@ -111,7 +111,7 @@ func (duplicateCallArgumentRule) Metadata() Metadata {
 	return Metadata{
 		ID: "duplicate-call-argument",
 		Summary: "detects the same expression passed twice to a comparison, copy, search or replace call",
-		Documentation: "Comparing a value with itself, copying a slice onto itself, searching a string for itself or replacing a substring with itself gives a fixed result, such as true for strings.HasPrefix(s, s) or a no-op for copy(a, a). Passing the same expression twice usually means one argument was copied and not updated. The rule reports copy, cmp.Compare, maps.Equal, slices.Compare, slices.Equal, math.Dim, math.Max, math.Min, reflect.Copy, reflect.DeepEqual, the strings and bytes Contains, Compare, Equal, EqualFold, HasPrefix, HasSuffix, Index, LastIndex, Split, SplitAfter, SplitN, SplitAfterN, Replace and ReplaceAll functions, go/types Identical and IdenticalIgnoreTags, and image/draw Draw when the compared arguments are the same side-effect-free expression, and an Equal, Equals, Compare or Cmp method called with its own receiver. gocritic reports the same mistake as dupArg.",
+		Documentation: "Comparing a value with itself, copying a slice onto itself, searching a string for itself or replacing a substring with itself gives a fixed result, such as true for strings.HasPrefix(s, s) or a no-op for copy(a, a). Passing the same expression twice usually means one argument was copied and not updated. The rule reports copy, cmp.Compare, maps.Equal, slices.Compare, slices.Equal, math.Dim, math.Max, math.Min, reflect.Copy, reflect.DeepEqual, the strings and bytes Contains, Compare, Equal, EqualFold, HasPrefix, HasSuffix, Index, LastIndex, Split, SplitAfter, SplitN, SplitAfterN, Replace and ReplaceAll functions, go/types Identical and IdenticalIgnoreTags, and image/draw Draw when the compared arguments are the same side-effect-free expression, and an Equal, Equals, Compare or Cmp method called with its own receiver. Test files are not checked, because tests call x.Equal(x) and x.Compare(x) on purpose to check reflexivity. gocritic reports the same mistake as dupArg.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -122,6 +122,7 @@ func (duplicateCallArgumentRule) Metadata() Metadata {
 			"Arguments are compared by their printed form, so syntactically different spellings of the same value are not reported.",
 			"Arguments that contain a function call other than a type conversion or a pure builtin, or a channel receive, are not reported, because two evaluations can differ.",
 			"Only the listed functions are recognized, by package path and name; function values and wrappers are not followed.",
+			"Test files are not checked.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -195,7 +196,7 @@ func (duplicateCallArgumentRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 		)
 	}
 	info := ctx.Info()
-	if call.Ellipsis != token.NoPos {
+	if call.Ellipsis != token.NoPos || isTestFilePath(ctx.File().Path()) {
 		return nil, nil
 	}
 	first, second, name := duplicateArgumentCandidates(info, call)
@@ -266,7 +267,7 @@ func (suspiciousMapLiteralKeyRule) Metadata() Metadata {
 	return Metadata{
 		ID: "suspicious-map-literal-key",
 		Summary: "detects a string map literal whose key has a stray space or repeats an earlier non-constant key",
-		Documentation: "In a map literal with string keys, one key with a single leading or trailing space, such as \"bar \" among \"foo\" and \"baz\", is a typo: the lookup with \"bar\" misses it. A key expression that repeats an earlier one, such as two entries keyed by the same field, makes the earlier entry unreachable, because the later value overwrites it; the compiler rejects repeated constant keys but not repeated variables or fields. The rule reports the only key in a literal of at least two entries that has exactly one leading or trailing space, unless a key is a single space, and a side-effect-free non-literal key that prints the same as an earlier key. gocritic reports the same mistakes as mapKey.",
+		Documentation: "In a map literal with string keys, one key with a single leading or trailing space, such as \"bar \" among \"foo\" and \"baz\", is a typo: the lookup with \"bar\" misses it. A key expression that repeats an earlier one, such as two entries keyed by the same field, makes the earlier entry unreachable, because the later value overwrites it; the compiler rejects repeated constant keys but not repeated variables or fields. The rule reports the only key in a literal of at least two entries that has a single space at exactly one end, unless a key is a single space, and a side-effect-free non-literal key that prints the same as an earlier key. A key padded on both ends, such as \" 21 \", looks like deliberate input for trimming and is not reported, and test files, whose tables often hold such inputs on purpose, are not checked. gocritic reports the same mistakes as mapKey, including keys padded on both ends and keys in tests.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -275,7 +276,8 @@ func (suspiciousMapLiteralKeyRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
 			"Only maps whose key type is a string kind are checked; type-parameter keys are not.",
-			"A literal with more than one key containing a space is not reported, because the spaces are then likely part of the keys.",
+			"A literal with more than one key containing a space is not reported, because the spaces are then likely part of the keys, and neither is a key padded on both ends.",
+			"Test files are not checked.",
 			"Repeated keys are compared by their printed form and must be free of calls other than conversions and pure builtins, and of channel receives.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -297,7 +299,9 @@ func (suspiciousMapLiteralKeyRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 		)
 	}
 	info := ctx.Info()
-	if len(literal.Elts) < 2 || !stringKeyedMap(info.TypeOf(literal)) {
+	if len(literal.Elts) < 2 ||
+		isTestFilePath(ctx.File().Path()) ||
+		!stringKeyedMap(info.TypeOf(literal)) {
 		return nil, nil
 	}
 	findings := make([]Finding, 0)
@@ -385,8 +389,11 @@ func strayWhitespaceKey(literal *ast.CompositeLit) *ast.BasicLit {
 		if found != nil || text == " " {
 			return nil
 		}
-		stray := strings.HasPrefix(text, " ") && !strings.HasPrefix(text, "  ") ||
-			strings.HasSuffix(text, " ") && !strings.HasSuffix(text, "  ")
+		leading := strings.HasPrefix(text, " ")
+		trailing := strings.HasSuffix(text, " ")
+		stray := leading != trailing &&
+			!strings.HasPrefix(text, "  ") &&
+			!strings.HasSuffix(text, "  ")
 		if !stray {
 			return nil
 		}

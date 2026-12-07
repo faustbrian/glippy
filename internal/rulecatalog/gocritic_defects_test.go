@@ -1,6 +1,7 @@
 package rulecatalog_test
 
 import (
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -170,6 +171,7 @@ func good(e entry, k string) {
 		"`y `" +
 		`: 2, "z ": 3}
 	_ = []string{"a ", "b"}
+	_ = map[string]int{" both ": 1, "x": 2}
 }
 
 func generic[K ~string]() { _ = map[K]int{"a ": 1, "b": 2} }
@@ -269,6 +271,39 @@ func good(set *flag.FlagSet, target *string, name string, o other) {
 				index,
 				result.Files[0].Diagnostics[index].Message,
 			)
+		}
+	}
+}
+
+func TestGocriticDefectRulesSkipTestFiles(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/rules\n\ngo 1.25.0\n")
+	writeFixture(t, filepath.Join(root, "sample.go"), "package sample\n")
+	writeFixture(
+		t,
+		filepath.Join(root, "sample_test.go"),
+		`package sample
+
+import "strings"
+
+func reflexive(s string, a []byte) bool {
+	copy(a, a)
+	_ = map[string]int{"trim ": 1, "x": 2}
+	return strings.EqualFold(s, s)
+}
+`,
+	)
+	result := runRulesInDirectory(
+		t,
+		root,
+		"duplicate-call-argument",
+		"suspicious-map-literal-key",
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("test file diagnostics = %#v", file.Diagnostics)
 		}
 	}
 }

@@ -90,6 +90,7 @@ the documented compatibility policy.
 - [double-negation](#double-negation)
 - [dropped-context-cancellation](#dropped-context-cancellation)
 - [duplicate-build-constraint](#duplicate-build-constraint)
+- [duplicate-call-argument](#duplicate-call-argument)
 - [duplicate-condition](#duplicate-condition)
 - [duplicate-cutset-character](#duplicate-cutset-character)
 - [duplicate-import](#duplicate-import)
@@ -162,6 +163,7 @@ the documented compatibility policy.
 - [impossible-type-assertion](#impossible-type-assertion)
 - [in-place-file-rewrite](#in-place-file-rewrite)
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
+- [index-at-length](#index-at-length)
 - [index-for-contains](#index-for-contains)
 - [ineffective-array-omitempty](#ineffective-array-omitempty)
 - [ineffective-assignment](#ineffective-assignment)
@@ -180,6 +182,7 @@ the documented compatibility policy.
 - [invalid-binary-write](#invalid-binary-write)
 - [invalid-build-constraint](#invalid-build-constraint)
 - [invalid-directive](#invalid-directive)
+- [invalid-flag-name](#invalid-flag-name)
 - [invalid-listen-address](#invalid-listen-address)
 - [invalid-random-bound](#invalid-random-bound)
 - [invalid-regexp](#invalid-regexp)
@@ -367,6 +370,7 @@ the documented compatibility policy.
 - [subsumed-condition](#subsumed-condition)
 - [subtest-stops-parent](#subtest-stops-parent)
 - [subtest-uses-parent-test](#subtest-uses-parent-test)
+- [suspicious-map-literal-key](#suspicious-map-literal-key)
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [swallowed-error](#swallowed-error)
@@ -5451,6 +5455,66 @@ package sample
 package sample
 ```
 
+## duplicate-call-argument
+
+detects the same expression passed twice to a comparison, copy, search or replace call
+
+Comparing a value with itself, copying a slice onto itself, searching a string for itself or
+replacing a substring with itself gives a fixed result, such as true for strings.HasPrefix(s, s) or
+a no-op for copy(a, a). Passing the same expression twice usually means one argument was copied and
+not updated. The rule reports copy, cmp.Compare, maps.Equal, slices.Compare, slices.Equal, math.Dim,
+math.Max, math.Min, reflect.Copy, reflect.DeepEqual, the strings and bytes Contains, Compare, Equal,
+EqualFold, HasPrefix, HasSuffix, Index, LastIndex, Split, SplitAfter, SplitN, SplitAfterN, Replace
+and ReplaceAll functions, go/types Identical and IdenticalIgnoreTags, and image/draw Draw when the
+compared arguments are the same side-effect-free expression, and an Equal, Equals, Compare or Cmp
+method called with its own receiver. Test files are not checked, because tests call x.Equal(x) and
+x.Compare(x) on purpose to check reflexivity. gocritic reports the same mistake as dupArg.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Arguments are compared by their printed form, so syntactically different spellings of the same
+  value are not reported.
+- Arguments that contain a function call other than a type conversion or a pure builtin, or a
+  channel receive, are not reported, because two evaluations can differ.
+- Only the listed functions are recognized, by package path and name; function values and wrappers
+  are not followed.
+- Test files are not checked.
+- Generated files and packages with type errors are excluded.
+
+### Example: Compare against the intended value
+
+**Incorrect**
+
+```go
+if strings.HasPrefix(name, name) {
+```
+
+**Correct**
+
+```go
+if strings.HasPrefix(name, prefix) {
+```
+
 ## duplicate-condition
 
 detects repeated conditions in an if/else-if chain
@@ -9917,6 +9981,61 @@ func (c *Client) Open() {}
 func (c *Client) Close() {}
 ```
 
+## index-at-length
+
+detects x[len(x)] on a slice or string, which always panics
+
+The valid indexes of a slice or string run from 0 to len(x)-1, so x[len(x)] is out of range for
+every value of x and panics whenever it runs. It is almost always an off-by-one for the last
+element, x[len(x)-1]. The rule reports an index expression whose index is len applied to the indexed
+expression itself, when that expression is a slice or a string and evaluating it has no side
+effects. gocritic reports the same mistake as offBy1.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `index-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The indexed expression and the len argument are compared by their printed form, so a copy of the
+  slice held in another variable is not reported.
+- Expressions that contain a function call other than a type conversion or a pure builtin, or a
+  channel receive, are not reported, because two evaluations can differ.
+- Arrays are left to the compiler, which rejects a constant out-of-range index, and type parameters
+  are not reported.
+- No fix is offered: the intended index is usually len(x)-1, which still panics on an empty x.
+- Generated files and packages with type errors are excluded.
+
+### Example: Index the last element
+
+**Incorrect**
+
+```go
+last := items[len(items)]
+```
+
+**Correct**
+
+```go
+last := items[len(items)-1]
+```
+
 ## index-for-contains
 
 detects Index, IndexAny, and IndexRune results compared only to test for a match
@@ -10919,6 +11038,58 @@ func slow() {}
 ```go
 //go:noinline
 func slow() {}
+```
+
+## invalid-flag-name
+
+detects flag definitions whose name is empty, starts with a hyphen, or contains = or a space
+
+The flag package panics when a flag is defined with a name that starts with a hyphen or contains =,
+so flag.Bool("-verbose", ...) crashes the program at start-up. An empty name or one with a space
+defines a flag that no command line can set. The rule reports a constant name passed to a flag
+definition function of the flag package or a flag.FlagSet method: Bool, Duration, Float64, Int,
+Int64, String, Uint, Uint64, Func and BoolFunc take the name first, and their Var forms, Var and
+TextVar take it second. gocritic reports the same mistake as flagName.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant names are checked; a name computed at run time is not.
+- Only the flag package's definition functions and flag.FlagSet methods are recognized, not wrappers
+  around them.
+- Generated files and packages with type errors are excluded.
+
+### Example: Name the flag without the hyphen
+
+**Incorrect**
+
+```go
+verbose := flag.Bool("-verbose", false, "log more")
+```
+
+**Correct**
+
+```go
+verbose := flag.Bool("verbose", false, "log more")
 ```
 
 ## invalid-listen-address
@@ -23077,6 +23248,65 @@ t.Run(name, func(st *testing.T) {
 t.Run(name, func(st *testing.T) {
 	st.Errorf("got %v", got)
 })
+```
+
+## suspicious-map-literal-key
+
+detects a string map literal whose key has a stray space or repeats an earlier non-constant key
+
+In a map literal with string keys, one key with a single leading or trailing space, such as "bar "
+among "foo" and "baz", is a typo: the lookup with "bar" misses it. A key expression that repeats an
+earlier one, such as two entries keyed by the same field, makes the earlier entry unreachable,
+because the later value overwrites it; the compiler rejects repeated constant keys but not repeated
+variables or fields. The rule reports the only key in a literal of at least two entries that has a
+single space at exactly one end, unless a key is a single space, and a side-effect-free non-literal
+key that prints the same as an earlier key. A key padded on both ends, such as " 21 ", looks like
+deliberate input for trimming and is not reported, and test files, whose tables often hold such
+inputs on purpose, are not checked. gocritic reports the same mistakes as mapKey, including keys
+padded on both ends and keys in tests.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only maps whose key type is a string kind are checked; type-parameter keys are not.
+- A literal with more than one key containing a space is not reported, because the spaces are then
+  likely part of the keys, and neither is a key padded on both ends.
+- Test files are not checked.
+- Repeated keys are compared by their printed form and must be free of calls other than conversions
+  and pure builtins, and of channel receives.
+- Generated files and packages with type errors are excluded.
+
+### Example: Remove the stray space
+
+**Incorrect**
+
+```go
+limits := map[string]int{"read": 10, "write ": 5}
+```
+
+**Correct**
+
+```go
+limits := map[string]int{"read": 10, "write": 5}
 ```
 
 ## suspicious-range
