@@ -59,7 +59,10 @@ func (broadInterfaceParameterRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 	case *ast.FuncLit:
 		function, body = value.Type, value.Body
 	default:
-		return nil, fmt.Errorf("%s requires a function declaration or literal", broadInterfaceParameterID)
+		return nil, fmt.Errorf(
+			"%s requires a function declaration or literal",
+			broadInterfaceParameterID,
+		)
 	}
 	if body == nil {
 		return nil, nil
@@ -179,5 +182,5 @@ func joinWords(words []string) string {
 	if len(words) == 1 {
 		return words[0]
 	}
-	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
+	return strings.Join(words[:len(words) - 1], ", ") + " and " + words[len(words) - 1]
 }

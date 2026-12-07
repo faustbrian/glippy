@@ -47,7 +47,10 @@ func (unnamedSameTypeResultsRule) Metadata() Metadata {
 func (unnamedSameTypeResultsRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	signature, ok := node.(*ast.FuncType)
 	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("%s requires a function type and type information", unnamedSameTypeResultsID)
+		return nil, fmt.Errorf(
+			"%s requires a function type and type information",
+			unnamedSameTypeResultsID,
+		)
 	}
 	if signature.Results == nil ||
 		len(signature.Results.List) < 2 ||
@@ -81,7 +84,11 @@ func (unnamedSameTypeResultsRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 			}
 			ranges = append(
 				ranges,
-				Related{Range: range_, Message: "same type here", Label: "same type here"},
+				Related{
+					Range: range_,
+					Message: "same type here",
+					Label: "same type here",
+				},
 			)
 			positions = append(positions, strconv.Itoa(index + 1))
 		}

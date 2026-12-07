@@ -44,9 +44,15 @@ func (pointerToReferenceFieldOrResultRule) Metadata() Metadata {
 	}
 }
 
-func (pointerToReferenceFieldOrResultRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
+func (pointerToReferenceFieldOrResultRule) RunTypes(
+	ctx *TypesContext,
+	node ast.Node,
+) ([]Finding, error) {
 	if ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("%s requires type information", pointerToReferenceFieldOrResultID)
+		return nil, fmt.Errorf(
+			"%s requires type information",
+			pointerToReferenceFieldOrResultID,
+		)
 	}
 	var fields *ast.FieldList
 	var noun, verb string
@@ -85,7 +91,7 @@ func (pointerToReferenceFieldOrResultRule) RunTypes(ctx *TypesContext, node ast.
 		}
 		if len(names) == 0 && noun == "field" {
 			// An embedded field is named after its type.
-			names = append(names, embeddedFieldName(star.X))
+			names = append(names, embeddedFieldName(star.X).Name)
 		}
 		verbForm := "is"
 		switch {
@@ -111,18 +117,4 @@ func (pointerToReferenceFieldOrResultRule) RunTypes(ctx *TypesContext, node ast.
 		)
 	}
 	return findings, nil
-}
-
-// embeddedFieldName returns the name an embedded field takes from its type.
-func embeddedFieldName(expression ast.Expr) string {
-	switch value := expression.(type) {
-	case *ast.SelectorExpr:
-		return value.Sel.Name
-	case *ast.IndexExpr:
-		return embeddedFieldName(value.X)
-	case *ast.IndexListExpr:
-		return embeddedFieldName(value.X)
-	default:
-		return expression.(*ast.Ident).Name
-	}
 }

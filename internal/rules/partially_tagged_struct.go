@@ -52,7 +52,10 @@ func (partiallyTaggedStructRule) Metadata() Metadata {
 func (partiallyTaggedStructRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, error) {
 	structType, ok := node.(*ast.StructType)
 	if !ok || ctx == nil || ctx.File() == nil {
-		return nil, fmt.Errorf("%s requires a struct type and source context", partiallyTaggedStructID)
+		return nil, fmt.Errorf(
+			"%s requires a struct type and source context",
+			partiallyTaggedStructID,
+		)
 	}
 	// firstTagged holds, per codec, the tag literal of the first field that
 	// has that codec's key.
@@ -79,7 +82,10 @@ func (partiallyTaggedStructRule) RunSyntax(ctx *Context, node ast.Node) ([]Findi
 		}
 		for _, name := range field.Names {
 			if name.IsExported() {
-				candidates = append(candidates, candidate{name: name, missing: missing})
+				candidates = append(
+					candidates,
+					candidate{name: name, missing: missing},
+				)
 			}
 		}
 	}

@@ -35,6 +35,7 @@ the documented compatibility policy.
 - [blank-error-discard](#blank-error-discard)
 - [blank-import-in-library](#blank-import-in-library)
 - [block-padding](#block-padding)
+- [broad-interface-parameter](#broad-interface-parameter)
 - [buffer-string-conversion](#buffer-string-conversion)
 - [bufio-reader-in-loop](#bufio-reader-in-loop)
 - [busy-select-loop](#busy-select-loop)
@@ -312,6 +313,7 @@ the documented compatibility policy.
 - [parallel-test-mutates-process-state](#parallel-test-mutates-process-state)
 - [parse-without-location](#parse-without-location)
 - [partial-read](#partial-read)
+- [partially-tagged-struct](#partially-tagged-struct)
 - [partially-typed-const-group](#partially-typed-const-group)
 - [path-traversal](#path-traversal)
 - [path-traversal-flow](#path-traversal-flow)
@@ -323,6 +325,7 @@ the documented compatibility policy.
 - [pgx-conn-not-released](#pgx-conn-not-released)
 - [pgx-listen-on-pool](#pgx-listen-on-pool)
 - [pgx-rows-not-closed](#pgx-rows-not-closed)
+- [pointer-to-reference-field-or-result](#pointer-to-reference-field-or-result)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
 - [pooled-value-escape](#pooled-value-escape)
@@ -468,6 +471,7 @@ the documented compatibility policy.
 - [unexported-return](#unexported-return)
 - [unix-time-unit-mismatch](#unix-time-unit-mismatch)
 - [unlock-without-lock](#unlock-without-lock)
+- [unnamed-same-type-results](#unnamed-same-type-results)
 - [unnecessary-conversion](#unnecessary-conversion)
 - [unnecessary-format](#unnecessary-format)
 - [unnecessary-sprintf](#unnecessary-sprintf)
@@ -2162,6 +2166,76 @@ func run() {
 ```go
 func run() {
 	start()
+}
+```
+
+## broad-interface-parameter
+
+detects interface parameters whose function calls only some of the interface's methods
+
+Why it matters: asking for methods the function never calls shuts out callers and fakes that
+implement only what it needs.
+
+The bigger the interface, the weaker the abstraction, says the Go Proverbs, and Code Review Comments
+asks consumers to define the small interface they need. A function that takes an io.ReadCloser and
+only calls Read asks every caller for a Close it never uses, so a caller holding only an io.Reader
+cannot pass it, and a test fake must implement methods nothing calls. This restriction rule reports
+a parameter of a named interface type with at least two methods when the function uses the parameter
+only to call its methods and calls fewer of them than the interface declares. Narrowing by usage
+alone can be the wrong call when the wider interface is part of a stable contract, which is why the
+rule is opt-in.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A parameter that the function passes on, assigns, compares, converts, asserts, or uses as a method
+  value is not reported, because those uses may need the whole interface.
+- An unused parameter is not reported; constant-or-unread-parameter owns that case.
+- Interfaces with an unexported method, such as testing.TB, are not reported, because no other
+  package can implement a narrower one that callers would satisfy, and context.Context is not
+  reported, because callers always hold one.
+- A method whose signature an interface fixes, and a function literal that must match a function
+  type, are reported like any other function.
+- Type parameters and unnamed interface types are not reported.
+- No fix is offered because the narrower interface may not exist yet and changing the signature
+  affects every caller.
+
+### Example: Accept only what the function calls
+
+**Incorrect**
+
+```go
+func count(source io.ReadCloser) int {
+	data, _ := io.ReadAll(source)
+	return len(data)
+}
+```
+
+**Correct**
+
+```go
+func count(source io.Reader) int {
+	data, _ := io.ReadAll(source)
+	return len(data)
 }
 ```
 
@@ -20133,6 +20207,70 @@ if _, err := io.ReadFull(conn, header); err != nil {
 size := binary.BigEndian.Uint64(header)
 ```
 
+## partially-tagged-struct
+
+detects structs that give some exported fields a json, xml, yaml, or toml tag and leave others untagged
+
+Why it matters: an untagged field among tagged ones takes its Go name in the encoded form, so
+renaming it changes the format.
+
+When some fields of a struct carry a json tag, the struct has an agreed encoded form, and an
+exported field without the tag silently takes its Go name in that form, so renaming it changes the
+format and its spelling differs from its tagged neighbours. Tagging every exported field, with
+`json:"-"` for one that must not be encoded, makes each field's encoded name a decision. This
+restriction rule reports each exported, non-embedded field that lacks a json, xml, yaml, or toml tag
+while another field of the same struct has one. untagged-marshaled-field requires tags on structs
+that reach a codec call; this rule needs no call and applies to every struct whose author started
+tagging it.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `struct-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `maintainability`, `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Embedded fields are not reported, because encoding/json and the other codecs inline an untagged
+  embedded struct on purpose.
+- Unexported fields are neither counted nor reported, because the codecs ignore them.
+- A struct that is never encoded, but tags some fields for one codec, is reported like any other.
+- No fix is offered because the encoded name of the field is a format decision.
+
+### Example: Tag every exported field
+
+**Incorrect**
+
+```go
+type Order struct {
+	ID    string `json:"id"`
+	Total int
+}
+```
+
+**Correct**
+
+```go
+type Order struct {
+	ID    string `json:"id"`
+	Total int    `json:"total"`
+}
+```
+
 ## partially-typed-const-group
 
 detects constant groups in which only the first constant has an explicit type
@@ -20984,6 +21122,65 @@ for rows.Next() {
 	if id < 0 { return errNegative }
 }
 return rows.Err()
+```
+
+## pointer-to-reference-field-or-result
+
+detects struct fields and function results that point to an interface, map, channel, or function
+
+Why it matters: a pointer to a map, interface, channel or function adds an indirection and a nil
+risk the value never needed.
+
+Interface, map, channel, and function values already refer to their underlying data, so a pointer to
+one adds an indirection and a possible nil dereference. The Uber style guide says a pointer to an
+interface is almost never needed, and Code Review Comments recommends holding and returning these
+types by value. pointer-to-reference-type reports such parameters, where an out-parameter is a
+legitimate reason for the pointer; this restriction rule reports the same types as struct fields and
+function results, where a pointer is needed only to share one replaceable value between holders,
+which is rare enough to justify a reviewed suppression.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `struct-type`, `func-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Every struct type and every function signature is checked, including interface methods, function
+  types and function literals, because a field or result type is chosen where it is declared.
+- A field that holders share on purpose, so that replacing the map or interface through one is seen
+  by all of them, is reported; suppress it with a reason.
+- Pointers to type parameters are not reported, even when every type in the constraint is a
+  reference type.
+- No fix is offered because removing the pointer changes every use of the field or result.
+
+### Example: Hold the map by value
+
+**Incorrect**
+
+```go
+type Cache struct { entries *map[string]int }
+```
+
+**Correct**
+
+```go
+type Cache struct { entries map[string]int }
 ```
 
 ## pointer-to-reference-type
@@ -30626,6 +30823,62 @@ return
 mu.RLock()
 defer mu.RUnlock()
 return
+```
+
+## unnamed-same-type-results
+
+detects function signatures with two or more unnamed results of the same type
+
+Why it matters: unnamed results of the same type do not say which is which, so callers can swap them
+and still compile.
+
+A signature such as func bounds() (int, int) does not say which result is which, so a caller has to
+read the body or the documentation, and swapping them compiles. Code Review Comments recommends
+naming results when a function returns two or more parameters of the same type, and gocritic's
+unnamedResult reports the same shape. This restriction rule reports a signature whose results are
+unnamed when two or more of them have identical types, once for each such type, with the other
+results of that type as related locations.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Every signature is checked, including interface methods, function types and function literals.
+- Results of the same type are reported even when their order is a well-known convention, such as a
+  pair of byte slices from a split.
+- An alias counts as the type it denotes.
+- No fix is offered because the names are the author's choice.
+
+### Example: Name results of the same type
+
+**Incorrect**
+
+```go
+func bounds() (int, int)
+```
+
+**Correct**
+
+```go
+func bounds() (low, high int)
 ```
 
 ## unnecessary-conversion
