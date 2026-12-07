@@ -162,6 +162,7 @@ the documented compatibility policy.
 - [impossible-type-assertion](#impossible-type-assertion)
 - [in-place-file-rewrite](#in-place-file-rewrite)
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
+- [increment-decrement](#increment-decrement)
 - [index-for-contains](#index-for-contains)
 - [ineffective-array-omitempty](#ineffective-array-omitempty)
 - [ineffective-assignment](#ineffective-assignment)
@@ -9915,6 +9916,55 @@ func (c *Client) Close() {}
 ```go
 func (c *Client) Open() {}
 func (c *Client) Close() {}
+```
+
+## increment-decrement
+
+detects x += 1 and x -= 1 statements that can be written x++ and x--
+
+Go has increment and decrement statements, and the Go specification defines x++ as x += 1 and x-- as
+x -= 1. Code Review Comments and revive's increment-decrement rule ask for the shorter form, which
+readers recognise at a glance. The rule reports an assignment of the literal 1 with += or -= to a
+single operand.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-increment-decrement` (`safe`): replace the assignment with an increment or decrement
+  statement
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the decimal literal 1 is reported, as in revive; 0x1, 1.0 and a constant equal to 1 are not.
+- The fix is withheld when a comment sits inside the statement.
+
+### Example: Increment with ++
+
+**Incorrect**
+
+```go
+count += 1
+```
+
+**Correct**
+
+```go
+count++
 ```
 
 ## index-for-contains

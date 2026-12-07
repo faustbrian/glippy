@@ -317,6 +317,7 @@ rule impossible-comparison: warn (profile strict)
 rule impossible-interface-nil-comparison: warn (profile strict)
 rule impossible-platform-comparison: warn (profile strict)
 rule impossible-type-assertion: warn (profile strict)
+rule increment-decrement: warn (profile strict)
 rule index-for-contains: warn (profile strict)
 rule ineffective-array-omitempty: warn (profile strict)
 rule ineffective-bitwise-operation: warn (profile strict)
@@ -507,8 +508,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/267
-type errors: enabled rules eligible=5/267
+generated files: readable; writes refused; enabled rules eligible=5/268
+type errors: enabled rules eligible=5/268
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -629,6 +630,7 @@ rule impossible-interface-nil-comparison: warn (profile pedantic)
 rule impossible-platform-comparison: warn (profile pedantic)
 rule impossible-type-assertion: warn (profile pedantic)
 rule inconsistent-receiver-name: warn (profile pedantic)
+rule increment-decrement: warn (profile pedantic)
 rule index-for-contains: warn (profile pedantic)
 rule ineffective-array-omitempty: warn (profile pedantic)
 rule ineffective-bitwise-operation: warn (profile pedantic)
@@ -838,8 +840,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/295
-type errors: enabled rules eligible=5/295
+generated files: readable; writes refused; enabled rules eligible=5/296
+type errors: enabled rules eligible=5/296
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

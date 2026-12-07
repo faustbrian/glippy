@@ -764,6 +764,16 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6710 | `fresh-error-comparison` | correctness | admitted, see [record](research/fresh-error-comparison-rule-admission-2026-12-06.md) |
 | DEVELOP-6710 | `month-as-minutes-layout` | suspicious | admitted, see [record](research/month-as-minutes-layout-rule-admission-2026-12-06.md) |
 
+## Linter Overlay Catch-Up Queue
+
+The golangci-lint overlays of the private application monorepo enable
+revive's default rule set, unparam, and copyloopvar. Each row closes one
+gap between those linters and Glippy.
+
+| Ticket | Linter check | Rule | Preset | State |
+| --- | --- | --- | --- | --- |
+| DEVELOP-6747 | revive `increment-decrement` | `increment-decrement` | style | admitted, see [record](research/increment-decrement-rule-admission-2026-12-07.md) |
+
 ## Admission Evidence
 
 Before implementation, each candidate receives its own record under

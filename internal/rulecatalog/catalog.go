@@ -96,6 +96,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewHTTPResponseBodyNotClosedRule(),
 		rules.NewHTTPResponseBodyUsedAfterCloseRule(),
 		rules.NewIdentifierNamingRule(),
+		rules.NewIncrementDecrementRule(),
 		rules.NewIneffectiveCopyRule(),
 		rules.NewSingleIterationLoopRule(),
 		rules.NewUnwrappedErrorCauseRule(),
