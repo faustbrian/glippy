@@ -430,7 +430,7 @@ func diagnosticKey(
 		_, _ = hash.Write([]byte(declarations.name(diagnostic.Range.Start)))
 		if span == "" {
 			_, _ = hash.Write([]byte("\x00token\x00"))
-			_, _ = hash.Write([]byte(tokenAt(file.Bytes(), diagnostic.Range.Start)))
+			_, _ = hash.Write([]byte(declarations.tokenAt(diagnostic.Range.Start)))
 		} else {
 			_, _ = hash.Write([]byte("\x00span\x00"))
 			_, _ = hash.Write([]byte(span))
@@ -446,9 +446,12 @@ func diagnosticKey(
 
 // tokenAt returns the spelling of the Go token that starts at offset, such as
 // an identifier, keyword, operator, literal or comment, or "" at the end of
-// the file.
-func tokenAt(input []byte, offset int) string {
-	rest := input[offset:]
+// the file. The file's bytes are copied once, on first use.
+func (index *declarationIndex) tokenAt(offset int) string {
+	if index.bytes == nil {
+		index.bytes = index.file.Bytes()
+	}
+	rest := index.bytes[offset:]
 	fileSet := token.NewFileSet()
 	var tokens scanner.Scanner
 	tokens.Init(fileSet.AddFile("", -1, len(rest)), rest, nil, scanner.ScanComments)
@@ -469,6 +472,7 @@ type declarationIndex struct {
 	file *source.File
 	read bool
 	spans []declarationSpan
+	bytes []byte
 }
 
 // declarationSpan covers a declaration or specification from the start of its

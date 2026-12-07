@@ -2,6 +2,8 @@ package baseline_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -595,35 +597,57 @@ func TestApplyReportsZeroWidthFindingInAnotherDeclaration(t *testing.T) {
 func TestGenerateNamesZeroWidthDeclarationKinds(t *testing.T) {
 	t.Parallel()
 
-	const input = "package sample\n\n" +
-		"import \"context\"\n\n" +
-		"type (\n\tA struct{}\n\tB struct{}\n)\n\n" +
-		"type C struct{}\n\n" +
-		"var x, y = context.TODO(), 1\n\n" +
-		"func (A) Run() {}\n\n" +
-		"func (C) Run() {}\n\n" +
-		"func () Run() {}\n\n" +
-		"func Run() {}\n"
-	markers := []string{
-		"package",
-		"\"context\"",
-		"A struct",
-		"B struct",
-		"C struct",
-		"x, y",
-		"(A) Run",
-		"(C) Run",
-		"() Run",
+	// Every finding is at the same token, so only the declaration name
+	// separates the fingerprints, and each must match its pinned name.
+	const input = "package target\n\n" +
+		"import target \"context\"\n\n" +
+		"type (\n\tA target\n\tB target\n)\n\n" +
+		"type C target\n\n" +
+		"var x, y = target, 1\n\n" +
+		"func (A) Run() { target() }\n\n" +
+		"func (*C) Run() { target() }\n\n" +
+		"func () Run() { target() }\n\n" +
+		"func Run() { target() }\n"
+	names := []string{
+		"file",
+		"import \"context\"",
+		"type A",
+		"type B",
+		"type C",
+		"var x,y",
+		"func (A).Run",
+		"func (*C).Run",
+		"func ().Run",
 		"func Run",
 	}
-	offsets := make([]int, 0, len(markers))
-	for _, marker := range markers {
-		offsets = append(offsets, strings.Index(input, marker))
+	var offsets []int
+	for rest, base := input, 0; ; {
+		index := strings.Index(rest, "target")
+		if index < 0 {
+			break
+		}
+		offsets = append(offsets, base + index)
+		base += index + len("target")
+		rest = rest[index + len("target"):]
 	}
 	entries := zeroWidthEntries(t, input, offsets...)
-	// Each specification of a grouped declaration has its own identity.
-	if len(entries) != 10 {
-		t.Fatalf("entries = %#v", entries)
+	want := make([]string, 0, len(names))
+	for _, name := range names {
+		hash := sha256.Sum256(
+			[]byte("glippy-baseline-source-v2\x00" + name + "\x00token\x00target"),
+		)
+		want = append(want, hex.EncodeToString(hash[:]))
+	}
+	got := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.Count != 1 {
+			t.Fatalf("entry = %#v", entry)
+		}
+		got = append(got, entry.SourceFingerprint)
+	}
+	slices.Sort(want)
+	if len(offsets) != len(names) || !slices.Equal(got, want) {
+		t.Fatalf("fingerprints = %v, want %v", got, want)
 	}
 }
 

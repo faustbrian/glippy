@@ -59,3 +59,30 @@ produces a stale count instead of depending on unstable offsets.
 Revisit if multi-root generation, editor-managed baseline actions, or evidence
 for a stronger semantic fingerprint is required without sacrificing
 determinism or source privacy.
+
+## Amendment: Schema Version 2
+
+- Status: accepted
+- Date: 2026-12-07
+
+The revisit trigger fired. Findings reported at a position with no span, as
+policy analyzers report them, all hashed the empty span, and repeated span
+text in one file, such as two calls to the same function, also shared an
+entry. A new finding anywhere in the file could then take the place of a fixed
+one without failing the check.
+
+Baseline schema version 2 binds an entry to the finding's enclosing
+declaration and its exact source span. A finding without a span uses the
+source token that starts at its position. The declaration is a top-level
+function, or the type, variable, constant or import specification that holds
+the finding, including its doc comment; a position in a grouped declaration
+but in no specification belongs to the group. Identical spans now aggregate by
+count only within one declaration, and declarations that share a name, such
+as several `func init`, share an identity. Message text stays out of the
+identity, as the alternatives above require. Movement and edits to other
+declarations keep entries, so the identity is still free of offsets.
+
+Glippy keeps applying schema-version-1 documents with their original span
+fingerprints, so upgrading changes no result, and generation writes version 2.
+Version 1 is deprecated; the compatibility policy's Lint Baselines section
+states the terms for this and later schema changes.
