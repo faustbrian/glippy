@@ -170,7 +170,6 @@ invalid-binary-write	default=warn	presets=correctness	tier=types	fixes=none
 invalid-build-constraint	default=warn	presets=correctness	tier=syntax	fixes=none
 invalid-directive	default=warn	presets=correctness	tier=syntax	fixes=none
 invalid-listen-address	default=warn	presets=suspicious	tier=types	fixes=none
-invalid-mux-pattern	default=warn	presets=suspicious	tier=types	fixes=none
 invalid-random-bound	default=warn	presets=correctness	tier=types	fixes=none
 invalid-regexp	default=warn	presets=correctness	tier=types	fixes=none
 invalid-slog-arguments	default=warn	presets=correctness	tier=types	fixes=none

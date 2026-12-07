@@ -79,10 +79,14 @@ func notHasError() {
 	assertVetExtra(t, input, result, want, "avoid using reflect.DeepEqual with errors")
 }
 
-func TestDeepEqualErrorsSkipsTestFiles(t *testing.T) {
+func TestDeepEqualErrorsReportsOnlyErrorArgumentsInTestFiles(t *testing.T) {
 	t.Parallel()
 
-	input := "package sample\n\nimport (\n\t\"io\"\n\t\"reflect\"\n)\n\nfunc same(err error) bool { return reflect.DeepEqual(err, io.EOF) }\n"
+	input := "package sample\n\nimport (\n\t\"io\"\n\t\"os\"\n\t\"reflect\"\n)\n\n" +
+		"type result struct {\n\tvalue int\n\terr error\n}\n\n" +
+		"func same(err error) bool { return reflect.DeepEqual(err, io.EOF) }\n\n" +
+		"func whole(got result) bool { return reflect.DeepEqual(got, result{err: io.EOF}) }\n\n" +
+		"func path(got *os.PathError) bool { return reflect.DeepEqual(got, &os.PathError{}) }\n"
 	root := t.TempDir()
 	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/sample\n\ngo 1.25\n")
 	writeFixture(t, filepath.Join(root, "sample.go"), "package sample\n")
@@ -111,10 +115,28 @@ func TestDeepEqualErrorsSkipsTestFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var got []string
+	analyzed := false
 	for _, file := range result.Files {
-		if len(file.Diagnostics) != 0 {
-			t.Fatalf("%s diagnostics = %#v", filepath.Base(file.Path), file.Diagnostics)
+		if filepath.Base(file.Path) != "sample_test.go" {
+			continue
 		}
+		analyzed = true
+		for _, diagnostic := range file.Diagnostics {
+			got = append(got, input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+	}
+	want := []string{
+		"reflect.DeepEqual(err, io.EOF)",
+		"reflect.DeepEqual(got, &os.PathError{})",
+	}
+	if !analyzed || !reflect.DeepEqual(got, want) {
+		t.Fatalf(
+			"sample_test.go analyzed = %v, diagnostics = %q, want %q",
+			analyzed,
+			got,
+			want,
+		)
 	}
 }
 
@@ -178,59 +200,6 @@ func deep() {
 	}
 }
 
-func TestInvalidMuxPatternFollowsUpstreamBeforeGo122(t *testing.T) {
-	t.Parallel()
-
-	input := `package sample
-
-import "net/http"
-
-func routes() {
-	http.HandleFunc("GET /x", nil)
-	http.HandleFunc("/{a}/b/", nil)
-	mux := http.NewServeMux()
-	mux.Handle("example.com/c/{d}", nil)
-	mux.HandleFunc("/{x...}", nil)
-
-	http.Handle("/", nil)
-	http.HandleFunc("/{/a/}", nil)
-	mux.Handle("/{1}", nil)
-	mux.Handle("/x{a}", nil)
-	http.ParseTime("GET /")
-	Handle("GET /", nil)
-	HandleFunc("GET /", nil)
-	var sm ServeMux
-	sm.Handle("example.com/c/{d}", nil)
-	sm.HandleFunc("method /{x...}", nil)
-}
-
-func Handle(pat string, x any) {}
-
-func HandleFunc(pat string, x any) {}
-
-type ServeMux struct{}
-
-func (*ServeMux) Handle(pat string, x any) {}
-
-func (*ServeMux) HandleFunc(pat string, x any) {}
-`
-	result := runVetExtra(t, "invalid-mux-pattern", "1.21", input)
-	want := []string{`"GET /x"`, `"/{a}/b/"`, `"example.com/c/{d}"`, `"/{x...}"`}
-	assertVetExtra(
-		t,
-		input,
-		result,
-		want,
-		"possible enhanced ServeMux pattern used with Go version before 1.22 (update go.mod file?)",
-	)
-	// The engine needs one active types rule, so a companion rule runs while
-	// invalid-mux-pattern is skipped for a module on Go 1.22 or later.
-	newer := runVetExtra(t, "invalid-mux-pattern", "1.25", input, "deep-equal-errors")
-	if len(newer.Files[0].Diagnostics) != 0 {
-		t.Fatalf("go 1.25 diagnostics = %#v", newer.Files[0].Diagnostics)
-	}
-}
-
 func TestVetExtraRuleMetadata(t *testing.T) {
 	t.Parallel()
 
@@ -246,7 +215,6 @@ func TestVetExtraRuleMetadata(t *testing.T) {
 		}{
 			{"deep-equal-errors", rules.PresetCorrectness, ""},
 			{"reflect-value-compare", rules.PresetCorrectness, ""},
-			{"invalid-mux-pattern", rules.PresetSuspicious, "1.22"},
 		} {
 		metadata, found := registry.Metadata(test.id)
 		if !found ||
@@ -263,7 +231,6 @@ func runVetExtra(
 	ruleID string,
 	goVersion string,
 	input string,
-	companions ...string,
 ) analysis.PackageResult {
 	t.Helper()
 	root := t.TempDir()
@@ -278,9 +245,6 @@ func runVetExtra(
 		t.Fatal(err)
 	}
 	overrides := map[string]rules.Severity{ruleID: rules.SeverityWarn}
-	for _, companion := range companions {
-		overrides[companion] = rules.SeverityWarn
-	}
 	result, err := analysis.RunPackages(
 		context.Background(),
 		registry,

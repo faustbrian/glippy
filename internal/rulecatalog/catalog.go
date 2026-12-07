@@ -428,7 +428,6 @@ func standardAnalyzerRules() ([]rules.Rule, error) {
 		unsafeHostPortRule,
 		deepEqualErrorsRule,
 		reflectValueCompareRule,
-		invalidMuxPatternRule,
 		deferredTimeSinceRule,
 		selfAssignmentRule,
 		copiedLockRule,

@@ -1,11 +1,12 @@
 package rulecatalog
 
 import (
+	"go/ast"
+	"go/types"
 	"strings"
 
 	goanalysis "golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/deepequalerrors"
-	"golang.org/x/tools/go/analysis/passes/httpmux"
 	"golang.org/x/tools/go/analysis/passes/reflectvaluecompare"
 
 	"github.com/faustbrian/glippy/internal/rules"
@@ -13,7 +14,7 @@ import (
 
 func deepEqualErrorsRule() (rules.Rule, error) {
 	return adaptStandardAnalyzer(
-		withoutTestFileDiagnostics(deepequalerrors.Analyzer),
+		withTestFileErrorArguments(deepequalerrors.Analyzer),
 		rules.Metadata{
 			ID: "deep-equal-errors",
 			Summary: "detects reflect.DeepEqual comparisons of error values",
@@ -25,7 +26,7 @@ func deepEqualErrorsRule() (rules.Rule, error) {
 			NodeInterests: []rules.NodeKind{rules.NodeFile},
 			Categories: []rules.Category{rules.CategoryCorrectness},
 			KnownLimitations: []string{
-				"Test files are not checked: a test that compares a whole expected value, error fields included, with reflect.DeepEqual does so on purpose and fails loudly when the error changes.",
+				"In a test file only a call that passes an error directly, as in reflect.DeepEqual(err, test.wantErr), is reported; a test that compares a whole expected value with error fields inside does so on purpose and fails loudly when the error changes.",
 				"Both arguments must contain an error, directly or inside a pointer, slice, array, map, or struct field, as upstream; a comparison of an error with a value that cannot hold one is not reported.",
 				"A concrete type that implements error but has no error-typed field, such as type myError int, does not count as containing an error, as upstream.",
 			},
@@ -46,7 +47,7 @@ func reflectValueCompareRule() (rules.Rule, error) {
 		reflectvaluecompare.Analyzer,
 		rules.Metadata{
 			ID: "reflect-value-compare",
-			Summary: "detects == and reflect.DeepEqual comparisons of reflect.Value",
+			Summary: "detects ==, != and reflect.DeepEqual comparisons of reflect.Value",
 			Documentation: "A reflect.Value holds a type, a pointer to the data and internal flags, so comparing two of them with ==, != or reflect.DeepEqual compares those internals rather than the values they hold: two Values of the same number can compare unequal. Compare the underlying values with Value.Equal or Value.Interface instead. Glippy adapts the standard reflectvaluecompare analyzer, which golangci-lint's govet runs with enable-all.",
 			DefaultSeverity: rules.SeverityWarn,
 			Presets: []rules.Preset{rules.PresetCorrectness},
@@ -55,7 +56,7 @@ func reflectValueCompareRule() (rules.Rule, error) {
 			NodeInterests: []rules.NodeKind{rules.NodeFile},
 			Categories: []rules.Category{rules.CategoryCorrectness},
 			KnownLimitations: []string{
-				"A comparison with the zero reflect.Value{} is allowed, as upstream, because it checks whether a Value is valid.",
+				"A comparison with the composite literal reflect.Value{} is allowed, as upstream, because it checks whether a Value is valid; a comparison with a variable that holds the zero Value is reported.",
 				"Only a reflect.Value compared directly is reported; a struct or array that contains one and is compared with == is not, as upstream.",
 			},
 			Examples: []rules.Example{
@@ -70,53 +71,53 @@ func reflectValueCompareRule() (rules.Rule, error) {
 	)
 }
 
-func invalidMuxPatternRule() (rules.Rule, error) {
-	return adaptStandardAnalyzer(
-		httpmux.Analyzer,
-		rules.Metadata{
-			ID: "invalid-mux-pattern",
-			Summary: "detects Go 1.22 ServeMux patterns in modules that target an earlier Go version",
-			Documentation: "Go 1.22 added HTTP methods, host names and wildcards such as {id} and {path...} to net/http.ServeMux patterns. A module whose go directive is older still compiles such a pattern, but the mux matches it literally, so GET /orders/{id} only matches a path that contains those exact characters and the route never serves its requests. Raise the module's go directive to 1.22 or later, or write the pattern in the old syntax. Glippy adapts the standard httpmux analyzer, which golangci-lint's govet runs with enable-all.",
-			DefaultSeverity: rules.SeverityWarn,
-			Presets: []rules.Preset{rules.PresetSuspicious},
-			MinimumGoVersion: "1.18",
-			MaximumGoVersion: "1.22",
-			Requirement: rules.RequireTypes,
-			NodeInterests: []rules.NodeKind{rules.NodeFile},
-			Categories: []rules.Category{rules.CategoryCorrectness},
-			KnownLimitations: []string{
-				"The rule runs only for modules whose go directive is older than 1.22, where enhanced patterns are matched literally; it reports nothing for newer modules, as upstream.",
-				"Only constant patterns passed to http.Handle, http.HandleFunc and the Handle and HandleFunc methods of *http.ServeMux are checked, as upstream.",
-				"A pattern that is invalid in Go 1.22 syntax, such as /{1}, is not reported, as upstream.",
-			},
-			Examples: []rules.Example{
-				{
-					Title: "Raise the go directive for enhanced patterns",
-					Incorrect: "// go.mod: go 1.21\nmux.HandleFunc(\"GET /orders/{id}\", show)",
-					Correct: "// go.mod: go 1.22\nmux.HandleFunc(\"GET /orders/{id}\", show)",
-				},
-			},
-		},
-		nil,
-	)
-}
-
-// withoutTestFileDiagnostics runs analyzer unchanged but drops diagnostics
-// whose position is in a _test.go file.
-func withoutTestFileDiagnostics(analyzer *goanalysis.Analyzer) *goanalysis.Analyzer {
+// withTestFileErrorArguments runs the deepequalerrors analyzer unchanged
+// but, in a _test.go file, keeps only a diagnostic whose call passes an error
+// directly as an argument. A test that compares a whole expected value, error
+// fields included, does so on purpose; one that compares two errors does not.
+func withTestFileErrorArguments(analyzer *goanalysis.Analyzer) *goanalysis.Analyzer {
 	wrapped := *analyzer
 	wrapped.Run = func(pass *goanalysis.Pass) (any, error) {
-		report := pass.Report
 		filtered := *pass
 		filtered.Report = func(diagnostic goanalysis.Diagnostic) {
-			if !strings.HasSuffix(
-				pass.Fset.Position(diagnostic.Pos).Filename,
-				"_test.go",
-			) {
-				report(diagnostic)
+			position := pass.Fset.PositionFor(diagnostic.Pos, false)
+			if !strings.HasSuffix(position.Filename, "_test.go") ||
+				passesErrorArgument(pass, diagnostic) {
+				pass.Report(diagnostic)
 			}
 		}
 		return analyzer.Run(&filtered)
 	}
 	return &wrapped
+}
+
+// passesErrorArgument reports whether the call a diagnostic covers has an
+// argument whose static type implements error.
+func passesErrorArgument(pass *goanalysis.Pass, diagnostic goanalysis.Diagnostic) bool {
+	errorType := types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+	found := false
+	for _, file := range pass.Files {
+		if file.Pos() > diagnostic.Pos || file.End() < diagnostic.Pos {
+			continue
+		}
+		ast.Inspect(
+			file,
+			func(node ast.Node) bool {
+				call, ok := node.(*ast.CallExpr)
+				if !ok ||
+					call.Pos() != diagnostic.Pos ||
+					call.End() != diagnostic.End {
+					return !found
+				}
+				for _, argument := range call.Args {
+					if type_ := pass.TypesInfo.TypeOf(argument);
+						type_ != nil && types.Implements(type_, errorType) {
+						found = true
+					}
+				}
+				return false
+			},
+		)
+	}
+	return found
 }

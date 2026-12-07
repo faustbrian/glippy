@@ -181,7 +181,6 @@ the documented compatibility policy.
 - [invalid-build-constraint](#invalid-build-constraint)
 - [invalid-directive](#invalid-directive)
 - [invalid-listen-address](#invalid-listen-address)
-- [invalid-mux-pattern](#invalid-mux-pattern)
 - [invalid-random-bound](#invalid-random-bound)
 - [invalid-regexp](#invalid-regexp)
 - [invalid-slog-arguments](#invalid-slog-arguments)
@@ -4256,8 +4255,9 @@ None.
 
 ### Known limitations
 
-- Test files are not checked: a test that compares a whole expected value, error fields included,
-  with reflect.DeepEqual does so on purpose and fails loudly when the error changes.
+- In a test file only a call that passes an error directly, as in reflect.DeepEqual(err,
+  test.wantErr), is reported; a test that compares a whole expected value with error fields inside
+  does so on purpose and fails loudly when the error changes.
 - Both arguments must contain an error, directly or inside a pointer, slice, array, map, or struct
   field, as upstream; a comparison of an error with a value that cannot hold one is not reported.
 - A concrete type that implements error but has no error-typed field, such as type myError int, does
@@ -10922,62 +10922,6 @@ http.ListenAndServe("localhost", handler)
 
 ```go
 http.ListenAndServe("localhost:8080", handler)
-```
-
-## invalid-mux-pattern
-
-detects Go 1.22 ServeMux patterns in modules that target an earlier Go version
-
-Go 1.22 added HTTP methods, host names and wildcards such as {id} and {path...} to net/http.ServeMux
-patterns. A module whose go directive is older still compiles such a pattern, but the mux matches it
-literally, so GET /orders/{id} only matches a path that contains those exact characters and the
-route never serves its requests. Raise the module's go directive to 1.22 or later, or write the
-pattern in the old syntax. Glippy adapts the standard httpmux analyzer, which golangci-lint's govet
-runs with enable-all.
-
-- Default severity: `warn`
-- Presets: `suspicious`
-- Minimum Go: `1.18`
-- Before Go: `1.22`
-- Analysis tier: types
-- Node interests: `file`
-- Dependency syntax: not required
-- Effect facts: not required
-- Generated files: excluded
-- Type-error packages: excluded
-- Target matrix: union
-- Categories: `correctness`
-
-### Fixes
-
-None.
-
-### Configuration
-
-None.
-
-### Known limitations
-
-- The rule runs only for modules whose go directive is older than 1.22, where enhanced patterns are
-  matched literally; it reports nothing for newer modules, as upstream.
-- Only constant patterns passed to http.Handle, http.HandleFunc and the Handle and HandleFunc
-  methods of *http.ServeMux are checked, as upstream.
-- A pattern that is invalid in Go 1.22 syntax, such as /{1}, is not reported, as upstream.
-
-### Example: Raise the go directive for enhanced patterns
-
-**Incorrect**
-
-```go
-// go.mod: go 1.21
-mux.HandleFunc("GET /orders/{id}", show)
-```
-
-**Correct**
-
-```go
-// go.mod: go 1.22
-mux.HandleFunc("GET /orders/{id}", show)
 ```
 
 ## invalid-random-bound
@@ -19679,7 +19623,7 @@ var retries = configuredRetries()
 
 ## reflect-value-compare
 
-detects == and reflect.DeepEqual comparisons of reflect.Value
+detects ==, != and reflect.DeepEqual comparisons of reflect.Value
 
 A reflect.Value holds a type, a pointer to the data and internal flags, so comparing two of them
 with ==, != or reflect.DeepEqual compares those internals rather than the values they hold: two
@@ -19709,8 +19653,8 @@ None.
 
 ### Known limitations
 
-- A comparison with the zero reflect.Value{} is allowed, as upstream, because it checks whether a
-  Value is valid.
+- A comparison with the composite literal reflect.Value{} is allowed, as upstream, because it checks
+  whether a Value is valid; a comparison with a variable that holds the zero Value is reported.
 - Only a reflect.Value compared directly is reported; a struct or array that contains one and is
   compared with == is not, as upstream.
 
