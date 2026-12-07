@@ -59,7 +59,10 @@ func (doubleComparisonRule) Metadata() Metadata {
 func (doubleComparisonRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	expression, ok := node.(*ast.BinaryExpr)
 	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("%s requires a binary expression and type information", doubleComparisonID)
+		return nil, fmt.Errorf(
+			"%s requires a binary expression and type information",
+			doubleComparisonID,
+		)
 	}
 	merged := mergeComparisons(ctx.Info(), expression)
 	if merged == nil {
@@ -79,14 +82,18 @@ func (doubleComparisonRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 	}
 	finding := Finding{
 		MessageKey: doubleComparisonID,
-		Message: "these two comparisons are one " + merged.operator.String() + " comparison",
+		Message: "these two comparisons are one " +
+			merged.operator.String() +
+			" comparison",
 		Range: whole,
 		Help: "use the single comparison",
 	}
 	if !rangeContainsComment(ctx.File().Comments(), whole) {
 		text := ctx.File().Bytes()
 		replacement := string(text[left.Start:left.End]) +
-			" " + merged.operator.String() + " " +
+			" " +
+			merged.operator.String() +
+			" " +
 			string(text[right.Start:right.End])
 		finding.Fixes = []Fix{
 			{
@@ -140,13 +147,15 @@ func mergeComparisons(info *types.Info, expression *ast.BinaryExpr) *mergedCompa
 		ordering = second
 	}
 	switch {
-	case expression.Op == token.LOR && (pair(token.EQL, token.LSS) || pair(token.EQL, token.GTR)):
+	case expression.Op == token.LOR &&
+		(pair(token.EQL, token.LSS) || pair(token.EQL, token.GTR)):
 		operator := token.LEQ
 		if ordering.Op == token.GTR {
 			operator = token.GEQ
 		}
 		return &mergedComparison{left: ordering.X, right: ordering.Y, operator: operator}
-	case expression.Op == token.LOR && pair(token.LSS, token.GTR) &&
+	case expression.Op == token.LOR &&
+		pair(token.LSS, token.GTR) &&
 		!typeMayHoldFloat(info.TypeOf(first.X), map[*types.TypeParam]bool{}):
 		return &mergedComparison{left: first.X, right: first.Y, operator: token.NEQ}
 	case expression.Op == token.LAND && pair(token.LEQ, token.GEQ):

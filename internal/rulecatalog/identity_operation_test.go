@@ -54,6 +54,10 @@ func fn(x int, y uint8, f float64, c celsius, s string, values []int) []int {
 	_ = x % 1
 	return values
 }
+
+func generic[T ~int](value T) T {
+	return value + 0
+}
 `
 
 const identityOperationFixed = `package sample
@@ -99,6 +103,10 @@ func fn(x int, y uint8, f float64, c celsius, s string, values []int) []int {
 	_ = s + ""
 	_ = x % 1
 	return values
+}
+
+func generic[T ~int](value T) T {
+	return value + 0
 }
 `
 

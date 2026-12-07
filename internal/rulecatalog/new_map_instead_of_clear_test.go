@@ -28,6 +28,9 @@ func words(lines [][]string) int {
 	seen := make(map[string]bool)
 	total := 0
 	for _, line := range lines {
+		if seen == nil || nil != seen {
+			total--
+		}
 		seen = make(map[string]bool)
 		for _, word := range line {
 			if !seen[word] {
@@ -147,6 +150,25 @@ func fromCall() int {
 
 func buildMap() map[int]int { return map[int]int{} }
 
+func slice() int {
+	values := make([]int, 0)
+	values = make([]int, 0)
+	return len(values)
+}
+
+func namedType() int {
+	m := set{}
+	m = map[string]bool{}
+	return len(m)
+}
+
+func otherMap(other map[int]int) int {
+	m := map[int]int{}
+	m = other
+	m = map[int]int{}
+	return len(m)
+}
+
 func nonEmpty() int {
 	m := map[int]int{}
 	m = map[int]int{1: 1}
@@ -200,7 +222,8 @@ func TestNewMapInsteadOfClearReportsUnsharedLocalMaps(t *testing.T) {
 	)
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		shadowed := index == 3
-		if diagnostic.Message != "this replaces a map that nothing else shares with a new empty one" ||
+		if diagnostic.Message !=
+			"this replaces a map that nothing else shares with a new empty one" ||
 			len(diagnostic.Fixes) == 1 == shadowed ||
 			!shadowed &&
 				(diagnostic.Fixes[0].Name != "use-clear" ||
@@ -209,12 +232,13 @@ func TestNewMapInsteadOfClearReportsUnsharedLocalMaps(t *testing.T) {
 		}
 	}
 	applied := applyAllSafeFixes(t, result)
-	for _, want := range []string{
-		"\t\tclear(seen)\n",
-		"\t\tclear(counts)\n",
-		"\tclear(m)\n\treturn len(m)\n}\n\nfunc shadowedClear",
-		"\tm[1] = clear\n\tm = map[int]int{}\n",
-	} {
+	for _, want := range
+		[]string{
+			"\t\tclear(seen)\n",
+			"\t\tclear(counts)\n",
+			"\tclear(m)\n\treturn len(m)\n}\n\nfunc shadowedClear",
+			"\tm[1] = clear\n\tm = map[int]int{}\n",
+		} {
 		if !strings.Contains(applied, want) {
 			t.Fatalf("fixed source lacks %q:\n%s", want, applied)
 		}

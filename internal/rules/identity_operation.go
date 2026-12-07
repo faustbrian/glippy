@@ -60,7 +60,10 @@ func (identityOperationRule) Metadata() Metadata {
 func (identityOperationRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	operation, ok := node.(*ast.BinaryExpr)
 	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("%s requires a binary expression and type information", identityOperationID)
+		return nil, fmt.Errorf(
+			"%s requires a binary expression and type information",
+			identityOperationID,
+		)
 	}
 	kept := identityOperand(ctx, operation)
 	if kept == nil {
@@ -86,7 +89,12 @@ func (identityOperationRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 			{
 				Name: removeIdentityOperationFix,
 				Safety: FixSafe,
-				Edits: []Edit{{Range: whole, NewText: string(text[operand.Start:operand.End])}},
+				Edits: []Edit{
+					{
+						Range: whole,
+						NewText: string(text[operand.Start:operand.End]),
+					},
+				},
 			},
 		}
 	}
@@ -104,8 +112,8 @@ func identityOperand(ctx *TypesContext, operation *ast.BinaryExpr) ast.Expr {
 	if !ok {
 		return nil
 	}
-	integer := basic.Info()&types.IsInteger != 0
-	float := basic.Info()&types.IsFloat != 0
+	integer := basic.Info() & types.IsInteger != 0
+	float := basic.Info() & types.IsFloat != 0
 	right := identityValue(ctx, operation.Y)
 	left := identityValue(ctx, operation.X)
 	switch operation.Op {
@@ -180,7 +188,7 @@ func (operand identityConstant) one() bool {
 // allOnes reports whether the operand has every bit of the integer type set:
 // -1 for a signed type, and the maximum value for a sized unsigned type.
 func (operand identityConstant) allOnes(basic *types.Basic) bool {
-	if basic.Info()&types.IsUnsigned == 0 {
+	if basic.Info() & types.IsUnsigned == 0 {
 		return operand.equals(-1)
 	}
 	bits := map[types.BasicKind]uint{

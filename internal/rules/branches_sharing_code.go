@@ -51,7 +51,10 @@ func (branchesSharingCodeRule) Metadata() Metadata {
 func (branchesSharingCodeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	statement, ok := node.(*ast.IfStmt)
 	if !ok || ctx == nil || ctx.Info() == nil || ctx.File() == nil {
-		return nil, fmt.Errorf("%s requires an if statement and type information", branchesSharingCodeID)
+		return nil, fmt.Errorf(
+			"%s requires an if statement and type information",
+			branchesSharingCodeID,
+		)
 	}
 	alternative, ok := statement.Else.(*ast.BlockStmt)
 	if !ok || len(statement.Body.List) == 0 || len(alternative.List) == 0 {
@@ -176,9 +179,6 @@ func hoistableCondition(ctx *TypesContext, statement *ast.IfStmt) bool {
 		return false
 	}
 	function := enclosingFunction(ctx.Syntax(), statement)
-	if function == nil {
-		return false
-	}
 	info := ctx.Info()
 	hoistable := true
 	ast.Inspect(
@@ -191,7 +191,8 @@ func hoistableCondition(ctx *TypesContext, statement *ast.IfStmt) bool {
 			case *ast.Ident:
 				hoistable = stableLocalOrConstant(info, function, current)
 			case *ast.CallExpr:
-				hoistable = info.Types[current.Fun].IsType() || pureBuiltinCall(info, current)
+				hoistable = info.Types[current.Fun].IsType() ||
+					pureBuiltinCall(info, current)
 			case *ast.BinaryExpr, *ast.ParenExpr, *ast.BasicLit:
 			case *ast.UnaryExpr:
 				hoistable = current.Op != token.ARROW && current.Op != token.AND
@@ -212,9 +213,8 @@ func stableLocalOrConstant(info *types.Info, function ast.Node, identifier *ast.
 	case *types.Const, *types.Nil, *types.TypeName, *types.Builtin:
 		return true
 	case *types.Var:
-		if _, basic := object.Type().Underlying().(*types.Basic); !basic ||
-			object.Pos() < function.Pos() ||
-			object.Pos() >= function.End() {
+		if _, basic := object.Type().Underlying().(*types.Basic);
+			!basic || object.Pos() < function.Pos() || object.Pos() >= function.End() {
 			return false
 		}
 		return !variableEscapes(info, function, object)
@@ -235,7 +235,8 @@ func variableEscapes(info *types.Info, function ast.Node, variable *types.Var) b
 					escapes = true
 				}
 			case *ast.UnaryExpr:
-				if current.Op == token.AND && mentionsObject(info, current.X, variable) {
+				if current.Op == token.AND &&
+					mentionsObject(info, current.X, variable) {
 					escapes = true
 				}
 			}
@@ -272,7 +273,8 @@ func hoistableStatement(ctx *TypesContext, statement *ast.IfStmt, shared ast.Stm
 	)
 	writes := false
 	written := func(expression ast.Expr) {
-		if identifier, ok := ast.Unparen(expression).(*ast.Ident); ok && read[info.Uses[identifier]] {
+		if identifier, ok := ast.Unparen(expression).(*ast.Ident);
+			ok && read[info.Uses[identifier]] {
 			writes = true
 		}
 	}
@@ -303,16 +305,15 @@ func hoistableStatement(ctx *TypesContext, statement *ast.IfStmt, shared ast.Stm
 }
 
 // sinkableStatement reports whether a shared trailing statement can move
-// after the if: it is not labeled, declares nothing, and uses nothing
-// declared inside either branch.
+// after the if: it declares nothing and uses nothing declared inside either
+// branch.
 func sinkableStatement(ctx *TypesContext, statement *ast.IfStmt, shared ast.Stmt) bool {
-	switch current := shared.(type) {
-	case *ast.DeclStmt, *ast.LabeledStmt:
+	// A shared trailing declaration or label is not reachable here: a later
+	// shared statement that uses the name stops the run first, and a name
+	// nothing uses, or a label repeated in one function, does not compile.
+	// Only a declaration of the blank identifier or of a type remains.
+	if _, declaration := shared.(*ast.DeclStmt); declaration {
 		return false
-	case *ast.AssignStmt:
-		if current.Tok == token.DEFINE {
-			return false
-		}
 	}
 	info := ctx.Info()
 	local := false
@@ -324,7 +325,8 @@ func sinkableStatement(ctx *TypesContext, statement *ast.IfStmt, shared ast.Stmt
 				local = object != nil &&
 					object.Pos() > statement.Body.Lbrace &&
 					object.Pos() < statement.Else.End() &&
-					(object.Pos() < shared.Pos() || object.Pos() >= shared.End())
+					(object.Pos() < shared.Pos() ||
+						object.Pos() >= shared.End())
 			}
 			return !local
 		},

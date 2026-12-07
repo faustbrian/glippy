@@ -205,6 +205,118 @@ func leadingReturn(ok bool) int {
 	}
 	return 0
 }
+
+func notCondition(ok bool) {
+	if !ok {
+		log("x")
+		a()
+	} else {
+		log("x")
+		b()
+	}
+}
+
+const limit = 1.5
+
+func constantCondition(n int, name string) {
+	if float64(n) > limit && len(name) > 0 && true {
+		log("x")
+		a()
+	} else {
+		log("x")
+		b()
+	}
+}
+
+func leadingWrites(ok bool, items []int, s *state) int {
+	total := 0
+	if ok {
+		total = 1
+		for index, item := range items {
+			use(index + item)
+		}
+		s.ready = true
+		a()
+	} else {
+		total = 1
+		for index, item := range items {
+			use(index + item)
+		}
+		s.ready = true
+		b()
+	}
+	return total
+}
+
+func pointerCondition(p *int) {
+	if p != nil {
+		log("x")
+		a()
+	} else {
+		log("x")
+		b()
+	}
+}
+
+var enabled bool
+
+func packageCondition() {
+	if enabled {
+		log("x")
+		a()
+	} else {
+		log("x")
+		b()
+	}
+}
+
+func functionCondition() {
+	if ready != nil {
+		log("x")
+		a()
+	} else {
+		log("x")
+		b()
+	}
+}
+
+func addressCondition(n int) {
+	p := &n
+	use(*p)
+	if n > 0 {
+		log("x")
+		a()
+	} else {
+		log("x")
+		b()
+	}
+}
+
+type counter int
+
+func (c *counter) inc() {
+	*c++
+}
+
+func methodCondition(c counter) {
+	if c > 0 {
+		c.inc()
+		a()
+	} else {
+		c.inc()
+		b()
+	}
+}
+
+func trailingDeclaration(ok bool) {
+	if ok {
+		a()
+		var _ = load()
+	} else {
+		b()
+		var _ = load()
+	}
+}
 `
 
 func TestBranchesSharingCodeReportsSharedStatements(t *testing.T) {
@@ -223,6 +335,12 @@ func TestBranchesSharingCodeReportsSharedStatements(t *testing.T) {
 		{"branches-share-leading-code", "log(\"start\")"},
 		{"branches-share-trailing-code", "log(\"done\")"},
 		{"branches-share-trailing-code", "log(\"done\")"},
+		{"branches-share-leading-code", "log(\"x\")"},
+		{"branches-share-leading-code", "log(\"x\")"},
+		{
+			"branches-share-leading-code",
+			"total = 1\n\t\tfor index, item := range items {\n\t\t\tuse(index + item)\n\t\t}\n\t\ts.ready = true",
+		},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -237,7 +355,12 @@ func TestBranchesSharingCodeReportsSharedStatements(t *testing.T) {
 			reported != want[index].primary ||
 			len(diagnostic.Related) != 1 ||
 			len(diagnostic.Fixes) != 0 {
-			t.Fatalf("branches-sharing-code diagnostic[%d] = %q %#v", index, reported, diagnostic)
+			t.Fatalf(
+				"branches-sharing-code diagnostic[%d] = %q %#v",
+				index,
+				reported,
+				diagnostic,
+			)
 		}
 		related := diagnostic.Related[0]
 		if branchesSharingCodeInput[related.Range.Start:related.Range.End] != reported ||
@@ -249,8 +372,9 @@ func TestBranchesSharingCodeReportsSharedStatements(t *testing.T) {
 		if strings.HasSuffix(diagnostic.MessageKey, "trailing-code") {
 			place = "end"
 		}
-		if diagnostic.Message != "both branches of this if "+place+" with the same code" ||
-			diagnostic.Label != "also at the "+place+" of the else branch" {
+		if diagnostic.Message !=
+			"both branches of this if " + place + " with the same code" ||
+			diagnostic.Label != "also at the " + place + " of the else branch" {
 			t.Fatalf("branches-sharing-code message[%d] = %#v", index, diagnostic)
 		}
 		searchFrom = diagnostic.Range.Start

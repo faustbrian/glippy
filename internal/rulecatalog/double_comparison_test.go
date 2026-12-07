@@ -15,7 +15,7 @@ func next() int {
 	return 0
 }
 
-func fn(a, b int, s, t string, f, g float64, values []int) {
+func fn(ok bool, a, b int, s, t string, f, g float64, values []int) {
 	_ = a == b || a < b
 	_ = a < b || a == b
 	_ = a == b || a > b
@@ -29,6 +29,8 @@ func fn(a, b int, s, t string, f, g float64, values []int) {
 	_ = f == g || f < g
 	_ = f <= g && f >= g
 	_ = values[0] == b || values[0] < b
+	_ = a <= b && b <= a
+	_ = a >= b && b >= a
 	_ = a == b || /* or less */ a < b
 
 	_ = f < g || f > g
@@ -38,6 +40,9 @@ func fn(a, b int, s, t string, f, g float64, values []int) {
 	_ = a == b || a < 1
 	_ = next() == b || next() < b
 	_ = a != b || a < b
+	_ = ok || a < b
+	_ = a < b || ok
+	_ = a == b || b == a
 }
 `
 
@@ -47,7 +52,7 @@ func next() int {
 	return 0
 }
 
-func fn(a, b int, s, t string, f, g float64, values []int) {
+func fn(ok bool, a, b int, s, t string, f, g float64, values []int) {
 	_ = a <= b
 	_ = a <= b
 	_ = a >= b
@@ -61,6 +66,8 @@ func fn(a, b int, s, t string, f, g float64, values []int) {
 	_ = f <= g
 	_ = f == g
 	_ = values[0] <= b
+	_ = a == b
+	_ = a == b
 	_ = a == b || /* or less */ a < b
 
 	_ = f < g || f > g
@@ -70,6 +77,9 @@ func fn(a, b int, s, t string, f, g float64, values []int) {
 	_ = a == b || a < 1
 	_ = next() == b || next() < b
 	_ = a != b || a < b
+	_ = ok || a < b
+	_ = a < b || ok
+	_ = a == b || b == a
 }
 `
 
@@ -91,6 +101,8 @@ func TestDoubleComparisonReportsMergeableComparisons(t *testing.T) {
 		"f == g || f < g",
 		"f <= g && f >= g",
 		"values[0] == b || values[0] < b",
+		"a <= b && b <= a",
+		"a >= b && b >= a",
 		"a == b || /* or less */ a < b",
 	}
 	assertRuleRanges(
@@ -102,11 +114,27 @@ func TestDoubleComparisonReportsMergeableComparisons(t *testing.T) {
 		want,
 	)
 	merged := []string{
-		"<=", "<=", ">=", ">=", "==", "==", "!=", ">=", "<=", "<=", "<=", "==", "<=", "<=",
+		"<=",
+		"<=",
+		">=",
+		">=",
+		"==",
+		"==",
+		"!=",
+		">=",
+		"<=",
+		"<=",
+		"<=",
+		"==",
+		"<=",
+		"==",
+		"==",
+		"<=",
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		commented := index == len(want) - 1
-		if diagnostic.Message != "these two comparisons are one "+merged[index]+" comparison" ||
+		if diagnostic.Message !=
+			"these two comparisons are one " + merged[index] + " comparison" ||
 			len(diagnostic.Fixes) == 1 == commented ||
 			!commented &&
 				(diagnostic.Fixes[0].Name != "merge-comparisons" ||
