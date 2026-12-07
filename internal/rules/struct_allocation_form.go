@@ -52,7 +52,7 @@ func (structAllocationFormRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only struct types, including named types, aliases and struct literals, are reported, and new with a value argument, as in new(f()), is not; arrays, which also accept &T{}, are left alone, as are type parameters.",
 			"A composite literal with any element is not an allocation of the zero value and is never reported.",
-			"No fix is offered when the expression contains a comment. In the header of an if, for or switch statement, the fix to &T{} is parenthesized, which the parser needs.",
+			"No fix is offered inside the argument of len or cap, where one spelling can make the result a constant and the other not, when the prefer-new fix would write new where the name means something else, or when the expression contains a comment. In the header of an if, for or switch statement, the fix to &T{} is parenthesized, which the parser needs.",
 		},
 		Examples: []Example{
 			{
@@ -73,7 +73,7 @@ func (structAllocationFormRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 			structAllocationFormID,
 		)
 	}
-	if ctx == nil || ctx.Info() == nil {
+	if ctx == nil || ctx.Info() == nil || ctx.Package() == nil {
 		return nil, fmt.Errorf("%s requires type information", structAllocationFormID)
 	}
 	preferNew, _ := ctx.BooleanOption("prefer-new")
@@ -111,14 +111,12 @@ func (structAllocationFormRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	text := ctx.File().Bytes()
 	typeText := string(text[ranges[0].Start:ranges[0].End])
 	original := string(text[ranges[1].Start:ranges[1].End])
+	path, _ := astutil.PathEnclosingInterval(ctx.Syntax(), whole.Pos(), whole.End())
 	replacement := "&" + typeText + "{}"
 	if preferNew {
 		replacement = "new(" + typeText + ")"
-	} else {
-		path, _ := astutil.PathEnclosingInterval(ctx.Syntax(), whole.Pos(), whole.End())
-		if inControlClauseHeader(path) {
-			replacement = "(" + replacement + ")"
-		}
+	} else if inControlClauseHeader(path) {
+		replacement = "(" + replacement + ")"
 	}
 	finding := Finding{
 		MessageKey: structAllocationFormID,
@@ -129,6 +127,12 @@ func (structAllocationFormRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 		),
 		Range: ranges[1],
 		Help: "use the allocation spelling the project prefers",
+	}
+	// The rewrite is withheld where it changes meaning: inside len or cap,
+	// where one spelling can make the result a constant and the other not,
+	// and where the name new does not mean the predeclared function.
+	if insideLengthCall(ctx.Info(), path) || preferNew && !newIsPredeclared(ctx, whole) {
+		return []Finding{finding}, nil
 	}
 	if rangeContainsComment(ctx.File().Comments(), ranges[1]) {
 		finding.WithheldFixes = commentWithheldFix(
@@ -165,4 +169,12 @@ func builtinNewCall(info *types.Info, call *ast.CallExpr) bool {
 	}
 	builtin, ok := info.Uses[function].(*types.Builtin)
 	return ok && builtin.Name() == "new"
+}
+
+// newIsPredeclared reports whether the name new, written at the position of
+// expression, resolves to the predeclared function.
+func newIsPredeclared(ctx *TypesContext, expression ast.Expr) bool {
+	scope := ctx.Package().Scope().Innermost(expression.Pos())
+	_, object := scope.LookupParent("new", expression.Pos())
+	return object == types.Universe.Lookup("new")
 }

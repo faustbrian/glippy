@@ -42,7 +42,8 @@ Positives with fixtures: a standard-library group with a module import in
 it, a standard-library group after a module group, a standard-library
 import declaration after a module group, and with `local-prefixes` a
 third-party group after a local group and a group mixing local and
-third-party imports. Near misses with fixtures: separate groups in order,
+third-party imports. An empty `import ()` declaration is skipped, with a
+fixture. Near misses with fixtures: separate groups in order,
 with an alias, a blank import and a comment line inside a group.
 
 ## Fix

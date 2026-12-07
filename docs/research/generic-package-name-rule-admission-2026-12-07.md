@@ -19,14 +19,16 @@ Nothing reports the names themselves.
 ## Contract
 
 The rule reports the package clause of a package whose name is in
-`names`, once per package, in its first non-test file in the package's
-file order. The default list is `base`, `common`, `helper`, `helpers`,
+`names`, once per package, in its first file in the package's file order
+that is neither a test nor generated, so a package whose first file is
+generated is still reported. The default list is `base`, `common`, `helper`, `helpers`,
 `lib`, `misc`, `shared`, `util`, `utilities`, `utility` and `utils`.
 Only exact names match, so `httputil` and `commonpb` are not reported, and
 a package of test files only is not reported.
 
 Positives with fixtures: a two-file `util` package reported once, `common`,
-`utilities`, and a configured name. Near misses with fixtures: `httputil`,
+`utilities`, a `shared` package whose first file is generated, and a
+configured name. Near misses with fixtures: `httputil`,
 package main and the test file of a reported package.
 
 ## Fix

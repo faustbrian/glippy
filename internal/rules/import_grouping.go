@@ -79,7 +79,7 @@ func (importGroupingRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, err
 	groups := [][]*ast.ImportSpec{}
 	for _, declaration := range file.Decls {
 		general, ok := declaration.(*ast.GenDecl)
-		if !ok || general.Tok != token.IMPORT {
+		if !ok || general.Tok != token.IMPORT || len(general.Specs) == 0 {
 			continue
 		}
 		groups = append(groups, nil)

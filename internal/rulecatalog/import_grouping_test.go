@@ -64,6 +64,19 @@ import (
 var _ = fmt.Sprint(local.Value, sub.Value, inner.Value, deeper.Value)
 `
 
+const importGroupingEmptyInput = `package sample
+
+import ()
+
+import "example.com/project/sub"
+
+import ()
+
+import "fmt"
+
+var _ = fmt.Sprint(sub.Value)
+`
+
 func TestImportGroupingReportsMixedAndMisorderedGroups(t *testing.T) {
 	t.Parallel()
 
@@ -84,6 +97,11 @@ func TestImportGroupingReportsMixedAndMisorderedGroups(t *testing.T) {
 				[]string{"import-group-order", "import-group-order"},
 			},
 			{importGroupingCleanInput, nil, nil},
+			{
+				importGroupingEmptyInput,
+				[]string{`"fmt"`},
+				[]string{"import-group-order"},
+			},
 		} {
 		result := runSyntaxFixtureWithOptions(
 			t,

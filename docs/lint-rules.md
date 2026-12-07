@@ -9700,8 +9700,8 @@ that parse or a package named for its subject would not. Code Review Comments, t
 and the Google style guide ask for package names that describe what the package provides, and name
 util, common, shared, helper and lib as names to avoid; such packages also tend to collect unrelated
 code and many importers. This restriction rule reports the package clause of a package whose name is
-one of names, once per package, in its first non-test file. Names that only contain such a word,
-such as httputil, are not reported.
+one of names, once per package, in its first file that is neither a test nor generated. Names that
+only contain such a word, such as httputil, are not reported.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -27318,8 +27318,10 @@ Non-struct types are not reported, because &T{} does not exist for them.
   a value argument, as in new(f()), is not; arrays, which also accept &T{}, are left alone, as are
   type parameters.
 - A composite literal with any element is not an allocation of the zero value and is never reported.
-- No fix is offered when the expression contains a comment. In the header of an if, for or switch
-  statement, the fix to &T{} is parenthesized, which the parser needs.
+- No fix is offered inside the argument of len or cap, where one spelling can make the result a
+  constant and the other not, when the prefer-new fix would write new where the name means something
+  else, or when the expression contains a comment. In the header of an if, for or switch statement,
+  the fix to &T{} is parenthesized, which the parser needs.
 
 ### Example: Allocate the zero struct with a composite literal
 

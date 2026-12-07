@@ -54,13 +54,7 @@ func (shadowedVariableRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 			shadowedVariableID,
 		)
 	}
-	info := ctx.Info()
-	lastUse := map[types.Object]token.Pos{}
-	for identifier, object := range info.Uses {
-		if identifier.Pos() > lastUse[object] {
-			lastUse[object] = identifier.Pos()
-		}
-	}
+	lastUse := shadowedVariableLastUses(ctx)
 	findings := []Finding{}
 	var failure error
 	check := func(identifier *ast.Ident, value ast.Expr) {
@@ -116,7 +110,10 @@ func (shadowedVariableRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 			return true
 		},
 	)
-	return findings, failure
+	if failure != nil {
+		return nil, failure
+	}
+	return findings, nil
 }
 
 // pairedValue returns the right-hand expression assigned to the index-th
@@ -199,4 +196,26 @@ func shadowedVariableFinding(
 		},
 		Help: "rename the inner variable, or assign to the outer one instead of declaring a new one",
 	}, nil
+}
+
+// shadowedVariableLastUses maps every used object of the package to the
+// position of its last use, computed once per package rather than once per
+// file.
+func shadowedVariableLastUses(ctx *TypesContext) map[types.Object]token.Pos {
+	build := func() any {
+		lastUse := map[types.Object]token.Pos{}
+		for identifier, object := range ctx.Info().Uses {
+			if identifier.Pos() > lastUse[object] {
+				lastUse[object] = identifier.Pos()
+			}
+		}
+		return lastUse
+	}
+	if syntax := ctx.PackageSyntax(); syntax != nil {
+		// The key names the type information, so package variants that share
+		// syntax never share each other's objects.
+		key := fmt.Sprintf("%s-last-use-%p", shadowedVariableID, ctx.Info())
+		return syntax.memoized(key, build).(map[types.Object]token.Pos)
+	}
+	return build().(map[types.Object]token.Pos)
 }

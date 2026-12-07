@@ -34,7 +34,11 @@ and a type parameter.
 and return its address, and neither evaluates anything else. The fix to
 `&T{}` is parenthesized in the header of an `if`, `for` or `switch`,
 where the parser needs it, and is withheld when the expression contains a
-comment.
+comment. No fix is offered inside the argument of `len` or `cap`, where
+`len((&T{}).arr)` is a constant and `len(new(T).arr)` is not, so either
+rewrite changes constness, nor for `prefer-new` where the name `new` does
+not resolve to the predeclared function, as in a function with a
+parameter named `new`. Fixtures cover both.
 
 ## Frequency And Classification
 

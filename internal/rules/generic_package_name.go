@@ -37,7 +37,7 @@ func (genericPackageNameRule) Metadata() Metadata {
 	return Metadata{
 		ID: genericPackageNameID,
 		Summary: "detects packages with names such as util, common or helpers that say nothing about their contents",
-		Documentation: "A package name is part of every use of its exported names, so util.Parse tells the reader nothing that parse or a package named for its subject would not. Code Review Comments, the Uber style guide and the Google style guide ask for package names that describe what the package provides, and name util, common, shared, helper and lib as names to avoid; such packages also tend to collect unrelated code and many importers. This restriction rule reports the package clause of a package whose name is one of names, once per package, in its first non-test file. Names that only contain such a word, such as httputil, are not reported.",
+		Documentation: "A package name is part of every use of its exported names, so util.Parse tells the reader nothing that parse or a package named for its subject would not. Code Review Comments, the Uber style guide and the Google style guide ask for package names that describe what the package provides, and name util, common, shared, helper and lib as names to avoid; such packages also tend to collect unrelated code and many importers. This restriction rule reports the package clause of a package whose name is one of names, once per package, in its first file that is neither a test nor generated. Names that only contain such a word, such as httputil, are not reported.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -82,7 +82,7 @@ func (genericPackageNameRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 	if syntax := ctx.PackageSyntax(); syntax.Len() > 0 {
 		for index := range syntax.Len() {
 			candidate := syntax.At(index)
-			if !ctx.fileIsTest(candidate) {
+			if !ctx.fileIsTest(candidate) && !ast.IsGenerated(candidate) {
 				if candidate != file {
 					return nil, nil
 				}

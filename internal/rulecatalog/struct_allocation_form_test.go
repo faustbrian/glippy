@@ -192,6 +192,57 @@ func TestStructAllocationFormIgnoresNewOfValue(t *testing.T) {
 	}
 }
 
+const structAllocationFormUnsafeInput = `package sample
+
+type point struct {
+	x, y int
+}
+
+type grid struct {
+	cells [3]int
+}
+
+var cellCount = len(new(grid).cells)
+
+var literalCount = len((&grid{}).cells)
+
+func replace(old, new string) *point {
+	return &point{}
+}
+`
+
+func TestStructAllocationFormWithholdsUnsafeFixes(t *testing.T) {
+	t.Parallel()
+
+	defaults := runOnePedanticRule(t, "struct-allocation-form", structAllocationFormUnsafeInput)
+	assertDiagnosticTexts(
+		t,
+		structAllocationFormUnsafeInput,
+		defaults,
+		"struct-allocation-form",
+		"new(grid)",
+	)
+	preferNew := runRuleWithOptions(
+		t,
+		"struct-allocation-form",
+		map[string]string{"sample.go": structAllocationFormUnsafeInput},
+		map[string]rules.OptionValue{"prefer-new": rules.BooleanOption(true)},
+	)
+	assertDiagnosticTexts(
+		t,
+		structAllocationFormUnsafeInput,
+		preferNew,
+		"struct-allocation-form",
+		"&grid{}",
+		"&point{}",
+	)
+	for _, diagnostic := range append(diagnosticsOf(defaults), diagnosticsOf(preferNew)...) {
+		if len(diagnostic.Fixes) != 0 {
+			t.Fatalf("struct-allocation-form offered an unsafe fix: %#v", diagnostic)
+		}
+	}
+}
+
 func TestStructAllocationFormRejectsUnexpectedInput(t *testing.T) {
 	t.Parallel()
 

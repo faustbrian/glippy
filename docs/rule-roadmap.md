@@ -533,24 +533,18 @@ DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
 measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
-## Restriction Admissions From The Surveys
+## Survey Candidate Decisions
 
-DEVELOP-6714 admits the candidates the [strict rules
-survey](research/strict-rules-survey-2026-12-03.md) and the [expert guidance
-survey](research/go-expert-guidance-2026-12-04.md) dropped for noise, zero
-hits, legitimate uses or conflicting sources. Each is an opt-in restriction
-rule, or is recorded as covered.
-
-| Row | Candidate | Rule | Decision |
+| Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
-| B3 | General lexical shadowing | `shadowed-variable` | admitted to restriction, see [record](research/shadowed-variable-rule-admission-2026-12-07.md) |
-| B14 | `new(T)` against `&T{}` | `struct-allocation-form` | admitted to restriction with a `prefer-new` option, see [record](research/struct-allocation-form-rule-admission-2026-12-07.md) |
-| B14 | Import grouping | `import-grouping` | admitted to restriction with a `local-prefixes` option, see [record](research/import-grouping-rule-admission-2026-12-07.md) |
-| B14 | `_`-prefixed unexported globals | `unprefixed-unexported-global` | admitted to restriction, see [record](research/unprefixed-unexported-global-rule-admission-2026-12-07.md) |
-| B28 | No `Get` prefix on getters | `get-prefixed-getter` | admitted to restriction, see [record](research/get-prefixed-getter-rule-admission-2026-12-07.md) |
-| B29 | Generic package names | `generic-package-name` | admitted to restriction, see [record](research/generic-package-name-rule-admission-2026-12-07.md) |
-| B30 | Package-name stutter | `package-name-stutter` | covered by the existing restriction rule; its new `constructors` option adds `widget.NewWidget`, see [record](research/package-name-stutter-rule-admission-2026-12-07.md) |
-| B34 | Context parameter named `context` | `context-parameter-name` | admitted to restriction with a safe fix, see [record](research/context-parameter-name-rule-admission-2026-12-07.md) |
+| B3 | `shadowed-variable` | restriction | [record](research/shadowed-variable-rule-admission-2026-12-07.md) |
+| B14 | `struct-allocation-form` | restriction | [record](research/struct-allocation-form-rule-admission-2026-12-07.md) |
+| B14 | `import-grouping` | restriction | [record](research/import-grouping-rule-admission-2026-12-07.md) |
+| B14 | `unprefixed-unexported-global` | restriction | [record](research/unprefixed-unexported-global-rule-admission-2026-12-07.md) |
+| B28 | `get-prefixed-getter` | restriction | [record](research/get-prefixed-getter-rule-admission-2026-12-07.md) |
+| B29 | `generic-package-name` | restriction | [record](research/generic-package-name-rule-admission-2026-12-07.md) |
+| B30 | `package-name-stutter`, covered; `constructors` option adds `widget.NewWidget` | restriction | [record](research/package-name-stutter-rule-admission-2026-12-07.md) |
+| B34 | `context-parameter-name` | restriction | [record](research/context-parameter-name-rule-admission-2026-12-07.md) |
 
 ## Staticcheck Catch-Up Queue
 
