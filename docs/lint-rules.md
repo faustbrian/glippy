@@ -19,6 +19,7 @@ the documented compatibility policy.
 - [api/interface-naming](#apiinterface-naming)
 - [api/interface-placement](#apiinterface-placement)
 - [append-no-values](#append-no-values)
+- [append-result-to-other-slice](#append-result-to-other-slice)
 - [approximate-math-constant](#approximate-math-constant)
 - [architecture/forbidden-type-in-package](#architectureforbidden-type-in-package)
 - [architecture/import-boundary](#architectureimport-boundary)
@@ -132,6 +133,7 @@ the documented compatibility policy.
 - [fixed-aead-nonce](#fixed-aead-nonce)
 - [fixed-aead-nonce-local](#fixed-aead-nonce-local)
 - [for-true-loop](#for-true-loop)
+- [foreign-package-variable-assignment](#foreign-package-variable-assignment)
 - [forwarded-for-trusted](#forwarded-for-trusted)
 - [fresh-error-comparison](#fresh-error-comparison)
 - [generic-receiver-name](#generic-receiver-name)
@@ -216,6 +218,7 @@ the documented compatibility policy.
 - [loop-condition-unchanged](#loop-condition-unchanged)
 - [loopback-listen-address](#loopback-listen-address)
 - [lost-map-value-update](#lost-map-value-update)
+- [malformed-generated-header](#malformed-generated-header)
 - [manual-append-loop](#manual-append-loop)
 - [manual-bit-length](#manual-bit-length)
 - [manual-copy-loop](#manual-copy-loop)
@@ -335,6 +338,7 @@ the documented compatibility policy.
 - [retried-request-body-reused](#retried-request-body-reused)
 - [retry-on-client-error](#retry-on-client-error)
 - [retry-without-backoff](#retry-without-backoff)
+- [reversed-search-arguments](#reversed-search-arguments)
 - [safety/no-mutable-global](#safetyno-mutable-global)
 - [security/no-unsafe](#securityno-unsafe)
 - [security/sensitive-sink](#securitysensitive-sink)
@@ -347,6 +351,7 @@ the documented compatibility policy.
 - [shared-append-base](#shared-append-base)
 - [short-result-last-index](#short-result-last-index)
 - [shutdown-with-done-context](#shutdown-with-done-context)
+- [single-argument-path-join](#single-argument-path-join)
 - [single-case-select](#single-case-select)
 - [single-case-switch](#single-case-switch)
 - [single-iteration-loop](#single-iteration-loop)
@@ -434,6 +439,7 @@ the documented compatibility policy.
 - [unsafe-template-conversion](#unsafe-template-conversion)
 - [unscoped-delete-update](#unscoped-delete-update)
 - [unsupported-marshal](#unsupported-marshal)
+- [untagged-marshaled-field](#untagged-marshaled-field)
 - [unused-identifier](#unused-identifier)
 - [unused-interface-or-generic](#unused-interface-or-generic)
 - [unused-result](#unused-result)
@@ -1050,6 +1056,62 @@ items = append(items)
 
 ```go
 items = append(items, item)
+```
+
+## append-result-to-other-slice
+
+detects x = append(y, ...) where the result goes to a different slice than y
+
+x = append(x, v) is the usual way to grow x. x = append(y, v) instead builds on y and may write into
+y's backing array, so a typo such as p.positives = append(p.negatives, v) both loses x's elements
+and can change y. The rule reports an assignment whose right side is append on a slice variable,
+field or index expression that differs from the left side, unless the left side is the blank
+identifier, the appended values include the left side spread with ..., or the base is a slice of an
+array. A map or slice element assigned from append on a plain variable, as in m[k] = append(xs, v)
+after xs := m[k], is not reported, and neither is a declaration such as all := append(base, extra),
+which always builds a new slice on purpose. gocritic reports the same pattern as appendAssign,
+including declarations.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Building a new slice from another on purpose with plain assignment, as in all = append(base,
+  extra), is reported too, which is why the rule is opt-in.
+- Slices are compared by their printed form, so an alias of the same slice in another variable is
+  reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Append to the slice being assigned
+
+**Incorrect**
+
+```go
+p.positives = append(p.negatives, x)
+```
+
+**Correct**
+
+```go
+p.positives = append(p.positives, x)
 ```
 
 ## approximate-math-constant
@@ -4910,17 +4972,24 @@ return fmt.Errorf("load configuration: %w", err)
 
 ## discarded-error
 
-detects call statements that discard an error result
+detects call, defer and go statements that discard an error result
 
-A call used as a statement discards every returned value. When one result implements error, that can
-silently hide a failed operation. The rule intentionally remains opt-in because explicitly
-best-effort operations may need a narrow suppression.
+A call used as a statement discards every returned value, and so does a call in a defer or go
+statement. When one result implements error, that can silently hide a failed operation. Like
+errcheck, the rule checks all three forms. Calls in defer and go statements whose selector text
+matches an exclude-calls pattern are not reported; the default list is based on golangci-lint's
+std-error-handling exclusion preset (v2.14.0) and tightened, not identical to it: each pattern must
+match the whole name and print-style calls must end in a print, printf or println segment,
+optionally prefixed with e or f, so a deferred Close, Flush, os.Remove, os.Setenv or print call is
+accepted by default. Bare call statements are stricter than that preset: exclude-calls does not
+apply to them, so a bare c.Close() statement is still reported. The rule intentionally remains
+opt-in because explicitly best-effort operations may need a narrow suppression.
 
 - Default severity: `warn`
 - Presets: `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
-- Node interests: `expr-stmt`
+- Node interests: `expr-stmt`, `defer-stmt`, `go-stmt`
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -4936,11 +5005,27 @@ None.
 
 - `include-tests` (`boolean`; optional, default `false`): report discarded errors in files whose
   base name ends in _test.go
+- `include-defer` (`boolean`; optional, default `true`): report discarded errors of calls in defer
+  statements
+- `include-go` (`boolean`; optional, default `true`): report discarded errors of calls in go
+  statements
+- `exclude-calls` (`strings`; optional, default `["(os\\.)?std(out|err)\\..*", ".*Close", ".*Flush", "os\\.Remove(All)?", "(.*\\.)?[ef]?print(f|ln)?", "os\\.(Un)?Setenv"]`): Go
+  regular expressions, matched case-insensitively against the whole selector text of a call in a
+  defer or go statement, such as resp.Body.Close, or its full function name when the call has no
+  plain selector; a matching call is not reported, and the default is based on golangci-lint's
+  std-error-handling list, tightened to whole-name matches and whole print-style name segments
 
 ### Known limitations
 
-- The rule covers direct call statements; errors explicitly assigned to a blank identifier remain
-  outside this rule.
+- The rule covers call statements and calls in defer and go statements; errors explicitly assigned
+  to a blank identifier remain outside this rule.
+- exclude-calls applies only to calls in defer and go statements, so a bare c.Close() statement is
+  still reported with the default list.
+- Only a call of a declared function or method can be excluded: a call through a function value,
+  such as a func-typed field or variable, is always reported, and so is a call to an unqualified
+  local function, which has no selector to match.
+- With exclude-calls emptied, a deferred Close of a written *os.File can also be reported by
+  unchecked-file-close.
 - Known in-memory writers whose error result is documented as always nil are excluded.
 - Exact standard-library buffered-writer Flush and Close calls are owned by the default correctness
   rule unchecked-writer-error to avoid duplicate diagnostics.
@@ -7982,6 +8067,66 @@ for true {
 for {
 	serve()
 }
+```
+
+## foreign-package-variable-assignment
+
+detects assignments to another package's sentinel variables, such as io.EOF = nil
+
+A package-level variable such as io.EOF or a sentinel error is shared by every package in the
+program. Assigning to it from another package changes what every caller compares against:
+errors.Is(err, io.EOF) stops matching the error io.Reader implementations return, and a sentinel set
+to nil makes failures look like success. This rule reports an assignment whose target is another
+package's variable, reached through its package name or a dot import, when the variable's name or
+its package-qualified name matches pattern. The default pattern, ^(Err.*|EOF)$, is the reassign
+linter's default; while pattern is the default pattern text, only variables whose type implements
+error are reported, so logger settings such as an ErrorFieldName string are left alone. Any other
+pattern applies to variables of any type.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `pattern` (`string`; optional, default `"^(Err.*|EOF)$"`): regular expression matched against the
+  variable's name and against its import path and name joined with a dot, such as
+  net/http.DefaultClient
+
+### Known limitations
+
+- Only plain and compound assignments are checked; ++ and --, taking the variable's address, and
+  writes to its fields or elements, such as pkg.Config.Timeout = 0, are not reported.
+- A variable reached through a local alias or a pointer is not followed.
+- A variable reached through a dot import is matched by its name and by its import path and name, as
+  through its package name; the reassign linter matches only the name there.
+- Test files are not checked: a test may replace another package's sentinel on purpose to exercise a
+  documented replacement contract and restore it afterwards. The reassign linter checks them.
+
+### Example: Wrap the sentinel instead of replacing it
+
+**Incorrect**
+
+```go
+io.EOF = errors.New("stream ended")
+```
+
+**Correct**
+
+```go
+var errStreamEnded = fmt.Errorf("stream ended: %w", io.EOF)
 ```
 
 ## forwarded-for-trusted
@@ -13009,6 +13154,59 @@ order.Status = "sent"
 order := orders[id]
 order.Status = "sent"
 orders[id] = order
+```
+
+## malformed-generated-header
+
+detects a package comment that says the file is generated without the standard Code generated ... DO NOT EDIT. line
+
+Go tools, editors and linters recognize a generated file only by a line matching ^// Code generated
+.* DO NOT EDIT\.$ before the package clause. A file that says "This file was automatically generated
+by foogen" instead is treated as hand-written, so it is linted, offered for refactoring and edited
+by hand. The rule reports the first comment of the package documentation comment that says the file
+or its code was generated in one of gocritic's recognized wordings. gocritic reports the same
+mistake as codegenComment.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the comment attached to the package clause is read, and only the wordings gocritic
+  recognizes; other phrasings are not reported.
+- Files already recognized as generated are excluded.
+
+### Example: Use the standard generated-file line
+
+**Incorrect**
+
+```go
+// This file was automatically generated by foogen.
+package api
+```
+
+**Correct**
+
+```go
+// Code generated by foogen. DO NOT EDIT.
+package api
 ```
 
 ## manual-append-loop
@@ -20904,6 +21102,62 @@ for attempt := 0; attempt < 5; attempt++ {
 }
 ```
 
+## reversed-search-arguments
+
+detects strings and bytes search calls whose literal and variable arguments look swapped
+
+strings.HasPrefix(s, prefix) asks whether s starts with prefix. Writing
+strings.HasPrefix("https://", url) instead asks whether the literal starts with the variable, which
+is false for almost every url. The rule reports HasPrefix, HasSuffix, Contains, TrimPrefix,
+TrimSuffix and Split from strings and bytes when the first argument is a constant written in place,
+such as a string literal or []byte("..."), and the second is not constant. A named constant in the
+first position, unqualified or qualified by its package such as http.MethodGet, is not reported. A
+literal character set searched for one character, as in strings.Contains("0123456789", digit), is
+correct code that reads the same as the swapped form, and it is the common case, so the rule is
+opt-in. gocritic reports the same pattern as argOrder.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A literal set of characters searched for one character, as in strings.Contains("+-*/", op), is
+  reported, because it reads the same as the swapped form; that correct idiom is why the rule is
+  opt-in.
+- Only direct calls to the listed strings and bytes functions are recognized.
+- Generated files and packages with type errors are excluded.
+
+### Example: Pass the searched value first
+
+**Incorrect**
+
+```go
+if strings.HasPrefix("https://", url) {
+```
+
+**Correct**
+
+```go
+if strings.HasPrefix(url, "https://") {
+```
+
 ## safety/no-mutable-global
 
 Composite package variables hide shared ownership and mutable process state.
@@ -21657,6 +21911,55 @@ return server.Shutdown(ctx)
 shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 defer cancel()
 return server.Shutdown(shutdownCtx)
+```
+
+## single-argument-path-join
+
+detects filepath.Join and path.Join called with a single argument
+
+filepath.Join(dir) joins nothing: with one argument it only cleans the path, so a call written to
+build dir/name has lost the name, usually because the other elements were forgotten or passed to
+another call. The rule reports a call to filepath.Join or path.Join with exactly one argument that
+is not spread with .... Use filepath.Clean or path.Clean when cleaning is the intent. gocritic
+reports filepath.Join with one argument as part of badCall.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A call that spreads a slice, filepath.Join(parts...), is not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Join every element
+
+**Incorrect**
+
+```go
+config := filepath.Join(dir)
+```
+
+**Correct**
+
+```go
+config := filepath.Join(dir, "config.toml")
 ```
 
 ## single-case-select
@@ -23492,21 +23795,25 @@ detects returns of a nil error from the branch that found an error
 if err != nil { return nil } checks for a failure and then reports success: the caller never learns
 that the operation failed, and the error is gone; when that is a mistake, the branch meant to return
 err. The rule also reports the mirror image, return err in a branch where err == nil holds, which
-returns success while reading as if it returned the error. A branch that uses the checked error in
-any way, such as logging it, comparing it or wrapping it, is taken to have handled it and is not
-reported. Most branches that return nil do so on purpose: a parse failure that becomes a false
+returns success while reading as if it returned the error. A path that mentions the error after the
+check, such as by logging it, comparing it or wrapping it, or a condition that examines it beside
+the nil check, as in err != nil && errors.Is(err, sql.ErrNoRows), is taken to have handled it and is
+not reported. Most branches that return nil do so on purpose: a parse failure that becomes a false
 result, a denied outcome or a context that ended. The rule is therefore opt-in, for code bases that
-want every such branch to say why with a suppression. The rule is modeled on golangci-lint's nilerr;
-unlike nilerr it works on syntax rather than SSA, so it needs the comparison as the whole if
-condition, treats any mention of the error in the branch as handling it, attributes a return to the
-innermost branch that qualifies, and skips the nil-branch check when a closure or a pointer may
-change the error.
+want every such branch to say why with a suppression. The rule follows the shared control-flow
+graph, as golangci-lint's nilerr follows SSA: an error variable is known to be non-nil or nil on the
+edge where an if, for or untagged switch condition says so, also as one conjunct of &&, as in err !=
+nil && retry, or, on an explicit else, one disjunct of ||, and stays so until the path mentions or
+writes it. A return of nil reached only while some error is known non-nil and unmentioned is
+reported, named after the latest such check; a return of the error itself where it is known nil is
+reported unless its address is taken or a function literal assigns it. Only the function's own
+variables are tracked.
 
 - Default severity: `warn`
 - Presets: `restriction`
 - Minimum Go: `1.25`
-- Analysis tier: types
-- Node interests: `func-decl`, `func-lit`
+- Analysis tier: control flow
+- Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -23524,13 +23831,10 @@ None.
 
 ### Known limitations
 
-- Only a comparison of a variable of type error with nil, alone in the if condition, is recognized;
-  err != nil && retry, errors.Is checks and switch statements are not.
+- errors.Is checks and tagged switch statements do not establish that an error is non-nil.
 - Only returns whose error result is written out are checked; a bare return of named results is not.
-- The branch counts as handling the error when it mentions the variable anywhere, even in a call
-  that ignores it.
-- Inside a function literal, a closure or address-taking in the enclosing function that may change
-  the error is not seen.
+- A path counts as handling the error when it mentions the variable anywhere, even in a call that
+  ignores it.
 
 ### Example: Return the error the branch found
 
@@ -25789,8 +26093,10 @@ or slice whose element type is any usually come from decoded JSON, YAML or anoth
 so their types are whatever the input says, and a malformed request crashes the handler instead of
 being rejected. The comma-ok form, total, ok := doc["total"].(float64), or a type switch, lets the
 code reject the input. The rule reports a type assertion with one result whose operand is an index
-into a map, slice, array or pointer to an array with an empty-interface element type. This is
-golangci-lint's forcetypeassert, limited to values whose type comes from data.
+into a map, slice, array or pointer to an array with an empty-interface element type. With the
+strict option, the rule reports every single-result type assertion outside a type switch, except one
+to any or interface{}, as golangci-lint's forcetypeassert does; by default it is forcetypeassert
+limited to values whose type comes from data.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -25810,12 +26116,14 @@ None.
 
 ### Configuration
 
-None.
+- `strict` (`boolean`; optional, default `false`): report every single-result type assertion outside
+  a type switch, not only those on elements of empty-interface containers
 
 ### Known limitations
 
-- Only a direct index into a map, slice or array of an empty interface is checked; an element first
-  stored in a variable, a field of type any, or a parameter of an interface type is not.
+- Without strict, only a direct index into a map, slice or array of an empty interface is checked;
+  an element first stored in a variable, a field of type any, or a parameter of an interface type is
+  not.
 - An assertion that schema validation has already made safe is still reported.
 - A container whose type is a type parameter, such as M with M ~map[string]any, is skipped.
 
@@ -27202,6 +27510,78 @@ type Job struct {
 	Done chan struct{} `json:"-"`
 }
 json.Marshal(job)
+```
+
+## untagged-marshaled-field
+
+detects structs passed to a json, xml, yaml, toml, mapstructure or sqlx call that have an exported field without that codec's tag
+
+encoding/json, encoding/xml and the other codecs fall back to the Go field name when a field has no
+tag, so renaming a Go field silently changes the wire or storage name, and the encoded names depend
+on Go naming rather than an agreed format. This restriction rule requires every exported field of a
+struct handed to one of these codecs, and of every struct reached through its fields, to carry that
+codec's tag; `json:"-"` and its equivalents count as a tag. It follows the musttag linter: the same
+codec functions and argument positions, the same skip for types that encode themselves, and only
+struct types declared in the module being checked.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`, `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct calls to the encoding/json, encoding/xml, gopkg.in/yaml.v3,
+  github.com/BurntSushi/toml, github.com/mitchellh/mapstructure and github.com/jmoiron/sqlx
+  functions and methods that musttag lists are checked, on the static type of the argument; a call
+  through a function value or a wrapper is not.
+- Named struct types declared outside the module being checked are not inspected, because their tags
+  cannot be changed there; an anonymous struct is always inspected.
+- A type whose value or pointer method set has the codec's marshaling method, or MarshalText or
+  UnmarshalText, is skipped by method name, as musttag skips implementers of those interfaces; go
+  vet checks the signatures.
+- An embedded field needs no tag, but the struct it embeds is inspected, also when an unexported
+  struct is embedded by value for a json, xml, toml or db codec; a field tagged with "-" is skipped
+  together with its type.
+- Unlike musttag, a package-level variable declared in another file is checked, a method expression
+  such as (*json.Encoder).Encode(encoder, value) is read past its receiver argument, and for json,
+  xml, toml and db the exported fields of an unexported struct embedded by value, which those codecs
+  promote, are inspected. An unexported struct embedded through a pointer is skipped, although
+  encoding/json encodes its fields.
+
+### Example: Name every encoded field
+
+**Incorrect**
+
+```go
+type Order struct {
+	ID string
+}
+json.Marshal(Order{ID: "1"})
+```
+
+**Correct**
+
+```go
+type Order struct {
+	ID string `json:"id"`
+}
+json.Marshal(Order{ID: "1"})
 ```
 
 ## unused-identifier

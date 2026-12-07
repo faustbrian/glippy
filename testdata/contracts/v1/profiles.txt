@@ -267,6 +267,9 @@ rule deferred-time-since: warn (profile strict)
 rule dereferenced-new: warn (profile strict)
 rule discarded-error: warn (profile strict)
   option include-tests=false
+  option include-defer=true
+  option include-go=true
+  option exclude-calls=["(os\\.)?std(out|err)\\..*", ".*Close", ".*Flush", "os\\.Remove(All)?", "(.*\\.)?[ef]?print(f|ln)?", "os\\.(Un)?Setenv"]
 rule discarded-pure-result: warn (profile strict)
 rule distinct-on-without-order-by: warn (profile strict)
 rule double-negation: warn (profile strict)
@@ -298,6 +301,8 @@ rule failed-type-assertion-value: warn (profile strict)
 rule finalizer-captures-object: warn (profile strict)
 rule fixed-aead-nonce: warn (profile strict)
 rule for-true-loop: warn (profile strict)
+rule foreign-package-variable-assignment: warn (profile strict)
+  option pattern="^(Err.*|EOF)$"
 rule fresh-error-comparison: warn (profile strict)
 rule goroutine-test-termination: warn (profile strict)
 rule http-canonical-header-key: warn (profile strict)
@@ -355,6 +360,7 @@ rule log-and-return-error: warn (profile strict)
 rule loop-capture: warn (profile strict)
 rule loop-condition-unchanged: warn (profile strict)
 rule lost-map-value-update: warn (profile strict)
+rule malformed-generated-header: warn (profile strict)
 rule manual-append-loop: warn (profile strict)
 rule manual-bit-length: warn (profile strict)
 rule manual-copy-loop: warn (profile strict)
@@ -437,6 +443,7 @@ rule shadowed-error: warn (profile strict)
 rule shared-append-base: warn (profile strict)
 rule short-result-last-index: warn (profile strict)
 rule shutdown-with-done-context: warn (profile strict)
+rule single-argument-path-join: warn (profile strict)
 rule single-case-select: warn (profile strict)
 rule single-case-switch: warn (profile strict)
 rule single-iteration-loop: warn (profile strict)
@@ -513,8 +520,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/273
-type errors: enabled rules eligible=5/273
+generated files: readable; writes refused; enabled rules eligible=5/276
+type errors: enabled rules eligible=5/276
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -578,6 +585,9 @@ rule deferred-time-since: warn (profile pedantic)
 rule dereferenced-new: warn (profile pedantic)
 rule discarded-error: warn (profile pedantic)
   option include-tests=false
+  option include-defer=true
+  option include-go=true
+  option exclude-calls=["(os\\.)?std(out|err)\\..*", ".*Close", ".*Flush", "os\\.Remove(All)?", "(.*\\.)?[ef]?print(f|ln)?", "os\\.(Un)?Setenv"]
 rule discarded-pure-result: warn (profile pedantic)
 rule distinct-on-without-order-by: warn (profile pedantic)
 rule double-negation: warn (profile pedantic)
@@ -614,6 +624,8 @@ rule failed-type-assertion-value: warn (profile pedantic)
 rule finalizer-captures-object: warn (profile pedantic)
 rule fixed-aead-nonce: warn (profile pedantic)
 rule for-true-loop: warn (profile pedantic)
+rule foreign-package-variable-assignment: warn (profile pedantic)
+  option pattern="^(Err.*|EOF)$"
 rule fresh-error-comparison: warn (profile pedantic)
 rule goroutine-test-termination: warn (profile pedantic)
 rule http-canonical-header-key: warn (profile pedantic)
@@ -675,6 +687,7 @@ rule log-and-return-error: warn (profile pedantic)
 rule loop-capture: warn (profile pedantic)
 rule loop-condition-unchanged: warn (profile pedantic)
 rule lost-map-value-update: warn (profile pedantic)
+rule malformed-generated-header: warn (profile pedantic)
 rule manual-append-loop: warn (profile pedantic)
 rule manual-bit-length: warn (profile pedantic)
 rule manual-copy-loop: warn (profile pedantic)
@@ -766,6 +779,7 @@ rule shadowed-predeclared: warn (profile pedantic)
 rule shared-append-base: warn (profile pedantic)
 rule short-result-last-index: warn (profile pedantic)
 rule shutdown-with-done-context: warn (profile pedantic)
+rule single-argument-path-join: warn (profile pedantic)
 rule single-case-select: warn (profile pedantic)
 rule single-case-switch: warn (profile pedantic)
 rule single-iteration-loop: warn (profile pedantic)
@@ -851,8 +865,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/302
-type errors: enabled rules eligible=5/302
+generated files: readable; writes refused; enabled rules eligible=5/305
+type errors: enabled rules eligible=5/305
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

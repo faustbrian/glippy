@@ -130,9 +130,11 @@ A new rule in the default preset, shipped in a minor release. Projects that
 waived SA5008 with `//lint:ignore SA5008` keep the waiver, because the
 suppression mapping now maps SA5008 to both rules.
 
-The rule parses xml tags with its own copy of encoding/xml's
-`structFieldInfo`, because `unsupported-marshal`'s parser returns no
-message. Merging the two parsers is deferred to DEVELOP-6753.
+The rule and `unsupported-marshal` share one port of encoding/xml's
+`structFieldInfo` in `internal/rules/xml_tag.go`. It returns encoding/xml's
+error messages, which this rule reports and `unsupported-marshal` treats
+only as a tag error. The rules read the XMLName tag of a field's type with
+their own tag lookups, so a malformed tag there behaves as before for each.
 
 ## Cost
 
