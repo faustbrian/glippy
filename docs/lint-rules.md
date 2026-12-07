@@ -417,6 +417,8 @@ the documented compatibility policy.
 - [timing-unsafe-secret-compare](#timing-unsafe-secret-compare)
 - [tls-insecure-skip-verify](#tls-insecure-skip-verify)
 - [tls-verify-peer-resumption](#tls-verify-peer-resumption)
+- [tls-weak-cipher-suite](#tls-weak-cipher-suite)
+- [tls-weak-version](#tls-weak-version)
 - [too-many-lines](#too-many-lines)
 - [too-many-parameters](#too-many-parameters)
 - [too-many-results](#too-many-results)
@@ -467,8 +469,12 @@ the documented compatibility policy.
 - [verbose-assignment](#verbose-assignment)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
+- [weak-cipher](#weak-cipher)
+- [weak-crypto-import](#weak-crypto-import)
 - [weak-hash](#weak-hash)
 - [weak-hmac](#weak-hmac)
+- [weak-legacy-hash](#weak-legacy-hash)
+- [weak-rsa-key](#weak-rsa-key)
 - [weak-signature-hash](#weak-signature-hash)
 - [window-without-order](#window-without-order)
 - [wire-contract-out-of-date](#wire-contract-out-of-date)
@@ -26072,6 +26078,112 @@ config := &tls.Config{VerifyPeerCertificate: checkPeer}
 config := &tls.Config{VerifyConnection: checkConnection}
 ```
 
+## tls-weak-cipher-suite
+
+detects tls.Config cipher suite lists with suites outside Mozilla's intermediate configuration
+
+Go's default TLS 1.2 cipher suites are already safe, so a CipherSuites list only adds risk when it
+names a suite without forward secrecy, such as RSA key exchange, or a CBC, RC4, or Triple DES suite,
+which padding-oracle, bias, and Sweet32 attacks target. This rule reports each constant cipher suite
+ID in a CipherSuites composite literal of a tls.Config literal or field assignment that is not in
+Mozilla's intermediate configuration: the ECDHE and DHE suites with AES-GCM or ChaCha20-Poly1305,
+and the TLS 1.3 suites. gosec reports the same list as G402.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant elements, such as crypto/tls constants, named constants, and integer literals, of a
+  composite literal assigned to CipherSuites are checked; a list built elsewhere, held in a
+  variable, or returned by a function is not, nor is an ID crypto/tls does not know.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Keep forward-secret AEAD suites
+
+**Incorrect**
+
+```go
+config := &tls.Config{CipherSuites: []uint16{tls.TLS_RSA_WITH_AES_128_CBC_SHA}}
+```
+
+**Correct**
+
+```go
+config := &tls.Config{CipherSuites: []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256}}
+```
+
+## tls-weak-version
+
+detects tls.Config values that allow TLS versions older than 1.2
+
+RFC 8996 deprecates TLS 1.0 and 1.1, and NIST SP 800-52 Rev. 2 requires TLS 1.2 or later. Since Go
+1.22 a tls.Config without MinVersion negotiates TLS 1.2 or later on both sides, so the old versions
+come back only when MinVersion is set below TLS 1.2, or when MaxVersion caps the connection below
+it. This rule reports a constant MinVersion or MaxVersion below tls.VersionTLS12 in a tls.Config
+literal or a field assignment, as gosec does with G402.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a constant version is checked, including a named constant; a version held in a variable or
+  chosen at run time is not, while gosec G402 also follows a variable's initializer.
+- A zero version is not reported, because it selects Go's defaults. gosec G402 also reports a
+  MaxVersion of TLS 1.2, which disables TLS 1.3 but is not a weakness; this rule does not.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Leave the minimum at TLS 1.2
+
+**Incorrect**
+
+```go
+config := &tls.Config{MinVersion: tls.VersionTLS10}
+```
+
+**Correct**
+
+```go
+config := &tls.Config{MinVersion: tls.VersionTLS12}
+```
+
 ## too-many-lines
 
 detects functions with too many logical source lines
@@ -29333,6 +29445,114 @@ group.Add(1)
 group.Done()
 ```
 
+## weak-cipher
+
+detects uses of the DES, Triple DES and RC4 ciphers
+
+DES has a 56-bit key that can be searched exhaustively, Triple DES has a 64-bit block that Sweet32
+attacks exploit after a few dozen gigabytes, and NIST SP 800-131A Rev. 2 disallowed it for
+encryption after 2023, and RC4's keystream is biased enough that RFC 7465 prohibits it in TLS. This
+rule reports every package-qualified reference to des.NewCipher, des.NewTripleDESCipher, and
+rc4.NewCipher, called or used as a value, as gosec does with G405. Encrypt with AES-GCM or
+ChaCha20-Poly1305; where a legacy protocol fixes one of these ciphers, suppress with the protocol's
+name.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `selector-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only package-qualified references are reported; a dot import of crypto/des or crypto/rc4 is not,
+  nor is an import with no reference. The restriction rule weak-crypto-import reports the import
+  itself, as gosec G502 and G503 do.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Encrypt with AES-GCM
+
+**Incorrect**
+
+```go
+block, err := des.NewTripleDESCipher(key)
+```
+
+**Correct**
+
+```go
+block, err := aes.NewCipher(key)
+```
+
+## weak-crypto-import
+
+detects imports of the DES, RC4, MD4 and RIPEMD-160 packages
+
+crypto/des, crypto/rc4, golang.org/x/crypto/md4, and golang.org/x/crypto/ripemd160 provide only
+broken primitives. This restriction rule reports every import of them, including blank and dot
+imports, so that a codebase can keep the remaining legacy uses in reviewed, suppressed places, as
+gosec does with G502, G503, G506, and G507. The suspicious rules weak-cipher and weak-legacy-hash
+report the references themselves.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- gosec G504 also blocks net/http/cgi, for the httpoxy flaw (CVE-2016-5386) of Go before 1.6.3; Go
+  has ignored the Proxy request header since then and Glippy supports only Go 1.25 and later, so
+  that import is not reported.
+- deprecated-identifier-use also reports imports of the deprecated golang.org/x/crypto md4 and
+  ripemd160 packages, so a codebase that enables both rules sees those imports twice.
+- Test files are not reported.
+- Generated files are excluded.
+
+### Example: Import a current primitive
+
+**Incorrect**
+
+```go
+import "crypto/des"
+```
+
+**Correct**
+
+```go
+import "crypto/aes"
+```
+
 ## weak-hash
 
 detects uses of the MD5 and SHA-1 hash functions
@@ -29446,6 +29666,113 @@ mac := hmac.New(sha1.New, key)
 
 ```go
 mac := hmac.New(sha256.New, key)
+```
+
+## weak-legacy-hash
+
+detects uses of the MD4 and RIPEMD-160 hash functions
+
+MD4 is broken for collision and preimage resistance, and RIPEMD-160, though not broken, has only an
+80-bit collision bound; golang.org/x/crypto deprecates both packages and says they are kept only for
+compatibility with legacy systems. This rule reports every package-qualified reference to md4.New
+and ripemd160.New from golang.org/x/crypto, called or used as a value, as gosec does with G406, and
+to the crypto.MD4 and crypto.RIPEMD160 hash identifiers used to hash: as the receiver of New or
+HashFunc, or as a crypto.Hash argument. Hash with SHA-256 or stronger; where a legacy format fixes
+one of these hashes, such as NTLM or Bitcoin addresses, suppress with the format's name.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `selector-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only package-qualified references are reported; a dot import is not, nor is an import with no
+  reference. The restriction rule weak-crypto-import reports the import itself, as gosec G506 and
+  G507 do.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Hash with SHA-256
+
+**Incorrect**
+
+```go
+digest := md4.New()
+```
+
+**Correct**
+
+```go
+digest := sha256.New()
+```
+
+## weak-rsa-key
+
+detects RSA keys generated with fewer than 2048 bits
+
+NIST SP 800-131A Rev. 2 disallows RSA keys shorter than 2048 bits for generating signatures and for
+key establishment, because moduli of 1024 bits are within reach of a well-funded attacker. Go 1.24
+refuses keys below 1024 bits unless GODEBUG rsa1024min=0 is set, but still generates 1024-bit keys.
+This rule reports rsa.GenerateKey and rsa.GenerateMultiPrimeKey called with a constant size below
+2048 bits, as gosec does with G403.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a constant size is checked, including a named constant; a size held in a variable or read
+  from configuration is not.
+- gosec G403 checks rsa.GenerateKey with an integer literal; this rule also checks named constants
+  and rsa.GenerateMultiPrimeKey.
+- Test files are not reported, because tests often generate small keys for speed.
+- Generated files and packages with type errors are excluded.
+
+### Example: Generate a 2048-bit key
+
+**Incorrect**
+
+```go
+key, err := rsa.GenerateKey(rand.Reader, 1024)
+```
+
+**Correct**
+
+```go
+key, err := rsa.GenerateKey(rand.Reader, 2048)
 ```
 
 ## weak-signature-hash
