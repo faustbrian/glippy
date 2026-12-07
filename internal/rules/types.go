@@ -132,6 +132,14 @@ const (
 	OptionStrings OptionKind = "strings"
 )
 
+// OptionValidator is implemented by a rule whose options constrain one
+// another. Resolution calls it with each enabled rule's resolved option set,
+// defaults included, so invalid combinations fail configuration checks
+// before analysis starts.
+type OptionValidator interface {
+	ValidateOptions(OptionSet) error
+}
+
 // OptionMetadata is one typed configuration field owned by a rule.
 type OptionMetadata struct {
 	Name string
@@ -141,6 +149,9 @@ type OptionMetadata struct {
 	Default *OptionValue
 	Minimum *int64
 	Maximum *int64
+	// Choices, when set on a string-list option, lists every value its
+	// items may take; configuration naming any other value is rejected.
+	Choices []string
 }
 
 // Deprecation records a rule replacement without silently changing its ID.

@@ -143,6 +143,24 @@ func TestModernizeFollowsTheSourceGoVersion(t *testing.T) {
 
 func runModernizeFiles(t *testing.T, files map[string]string) analysis.PackageResult {
 	t.Helper()
+	result, err := runModernizeFilesWithOptions(t, files, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.LoadDiagnostics) != 0 {
+		t.Fatalf("modernize files load = %#v", result.LoadDiagnostics)
+	}
+	return result
+}
+
+// runModernizeFilesWithOptions runs modernize alone with the given rule
+// options; nil keeps the defaults.
+func runModernizeFilesWithOptions(
+	t *testing.T,
+	files map[string]string,
+	options map[string]rules.OptionValue,
+) (analysis.PackageResult, error) {
+	t.Helper()
 	root := t.TempDir()
 	writeFixture(
 		t,
@@ -156,12 +174,17 @@ func runModernizeFiles(t *testing.T, files map[string]string) analysis.PackageRe
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	ruleOptions := map[string]rules.OptionSet{}
+	if options != nil {
+		ruleOptions["modernize"] = rules.NewOptionSet(options)
+	}
+	return analysis.RunPackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
 			Presets: []rules.Preset{},
 			Overrides: map[string]rules.Severity{"modernize": rules.SeverityWarn},
+			RuleOptions: ruleOptions,
 			SourceGoVersion: "go1.26",
 		},
 		analysis.PackageLoadOptions{
@@ -170,13 +193,6 @@ func runModernizeFiles(t *testing.T, files map[string]string) analysis.PackageRe
 			ModuleMode: analysis.ModuleReadonly,
 		},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(result.LoadDiagnostics) != 0 {
-		t.Fatalf("modernize files load = %#v", result.LoadDiagnostics)
-	}
-	return result
 }
 
 func modernizeDiagnostics(result analysis.PackageResult, base string) []rules.Diagnostic {
@@ -472,5 +488,185 @@ func TestModernizeMetadata(t *testing.T) {
 		metadata.Fixes[0].Name != "modernize-any" ||
 		metadata.Fixes[0].Safety != rules.FixSuggestion {
 		t.Fatalf("modernize metadata = %#v, found = %v", metadata, found)
+	}
+	names := make([]string, len(metadata.Fixes))
+	for index, fix := range metadata.Fixes {
+		names[index] = strings.TrimPrefix(fix.Name, "modernize-")
+	}
+	if len(metadata.Options) != 2 {
+		t.Fatalf("modernize options = %#v", metadata.Options)
+	}
+	analyzers, excluded := metadata.Options[0], metadata.Options[1]
+	if analyzers.Name != "analyzers" ||
+		analyzers.Kind != rules.OptionStrings ||
+		analyzers.Default == nil ||
+		analyzers.Default.String() != rules.StringsOption(names).String() ||
+		!reflect.DeepEqual(analyzers.Choices, names) ||
+		excluded.Name != "exclude-analyzers" ||
+		excluded.Kind != rules.OptionStrings ||
+		excluded.Default == nil ||
+		excluded.Default.String() != "[]" ||
+		!reflect.DeepEqual(excluded.Choices, names) {
+		t.Fatalf("modernize options = %#v", metadata.Options)
+	}
+}
+
+// modernizeSelectionInput has one omitzero, one rangeint, and one any
+// finding.
+const modernizeSelectionInput = "package sample\n\ntype Inner struct{ Value int }\n\ntype Outer struct {\n\tInner Inner `json:\"inner,omitempty\"`\n}\n\nfunc count(n int) (total int) {\n\tfor i := 0; i < n; i++ {\n\t\ttotal += i\n\t}\n\treturn total\n}\n\nvar value interface{} = 1\n"
+
+func modernizeKeys(diagnostics []rules.Diagnostic) []string {
+	keys := make([]string, len(diagnostics))
+	for index, diagnostic := range diagnostics {
+		keys[index] = diagnostic.MessageKey
+	}
+	return keys
+}
+
+func TestModernizeAnalyzersOptionRunsOmitzeroAlone(t *testing.T) {
+	t.Parallel()
+
+	all := runModernizeFiles(t, map[string]string{"sample.go": modernizeSelectionInput})
+	if got := modernizeKeys(modernizeDiagnostics(all, "sample.go"));
+		!reflect.DeepEqual(got, []string{"omitzero", "rangeint", "any"}) {
+		t.Fatalf("default modernize keys = %#v", got)
+	}
+	result, err := runModernizeFilesWithOptions(
+		t,
+		map[string]string{"sample.go": modernizeSelectionInput},
+		map[string]rules.OptionValue{
+			"analyzers": rules.StringsOption([]string{"omitzero"}),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagnostics := modernizeDiagnostics(result, "sample.go")
+	if !reflect.DeepEqual(modernizeKeys(diagnostics), []string{"omitzero"}) ||
+		len(diagnostics[0].Fixes) != 1 ||
+		diagnostics[0].Fixes[0].Name != "modernize-omitzero" {
+		t.Fatalf("omitzero-only diagnostics = %#v", diagnostics)
+	}
+	fixed := applyAllSuggestedFixes(t, result)
+	if strings.Contains(fixed, "omitempty") ||
+		!strings.Contains(fixed, "for i := 0; i < n; i++") ||
+		!strings.Contains(fixed, "interface{}") {
+		t.Fatalf("omitzero-only fixed source = %q", fixed)
+	}
+}
+
+func TestModernizeExcludeAnalyzersOptionDropsTheNamedAnalyzers(t *testing.T) {
+	t.Parallel()
+
+	result, err := runModernizeFilesWithOptions(
+		t,
+		map[string]string{"sample.go": modernizeSelectionInput},
+		map[string]rules.OptionValue{
+			"exclude-analyzers": rules.StringsOption([]string{"rangeint", "any"}),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := modernizeKeys(modernizeDiagnostics(result, "sample.go"));
+		!reflect.DeepEqual(got, []string{"omitzero"}) {
+		t.Fatalf("excluded modernize keys = %#v", got)
+	}
+}
+
+func TestModernizeExcludedNewexprReportsNothing(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{
+		"pointer/pointer.go": "package pointer\n\n//go:fix inline\nfunc To(value int) *int { return new(value) }\n\nfunc From(value int) *int { return &value }\n",
+		"sample.go": "package sample\n\nimport \"example.com/modernizefiles/pointer\"\n\nvar answer = pointer.From(42)\n",
+	}
+	excluded, err := runModernizeFilesWithOptions(
+		t,
+		files,
+		map[string]rules.OptionValue{
+			"exclude-analyzers": rules.StringsOption([]string{"newexpr"}),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diagnostics := modernizeDiagnostics(excluded, "sample.go"); len(diagnostics) != 0 {
+		t.Fatalf("excluded newexpr diagnostics = %#v", diagnostics)
+	}
+	selected, err := runModernizeFilesWithOptions(
+		t,
+		files,
+		map[string]rules.OptionValue{"analyzers": rules.StringsOption([]string{"newexpr"})},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := modernizeKeys(modernizeDiagnostics(selected, "sample.go"));
+		!reflect.DeepEqual(got, []string{"newexpr"}) {
+		t.Fatalf("selected newexpr keys = %#v", got)
+	}
+}
+
+func TestModernizeRejectsUnknownAndEmptyAnalyzerSelections(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{"sample.go": modernizeSelectionInput}
+	_, err := runModernizeFilesWithOptions(
+		t,
+		files,
+		map[string]rules.OptionValue{"analyzers": rules.StringsOption([]string{"omitzer"})},
+	)
+	if err == nil ||
+		!strings.Contains(
+			err.Error(),
+			`rule "modernize" option "analyzers" has unknown value "omitzer"; want one of any, `,
+		) {
+		t.Fatalf("unknown analyzer error = %v", err)
+	}
+	_, err = runModernizeFilesWithOptions(
+		t,
+		files,
+		map[string]rules.OptionValue{
+			"exclude-analyzers": rules.StringsOption([]string{"omitzero", "bogus"}),
+		},
+	)
+	if err == nil ||
+		!strings.Contains(
+			err.Error(),
+			`option "exclude-analyzers" has unknown value "bogus"`,
+		) {
+		t.Fatalf("unknown excluded analyzer error = %v", err)
+	}
+	for _, options := range
+		[]map[string]rules.OptionValue{
+			{"analyzers": rules.StringsOption([]string{})},
+			{
+				"analyzers": rules.StringsOption([]string{"omitzero"}),
+				"exclude-analyzers": rules.StringsOption([]string{"omitzero"}),
+			},
+		} {
+		_, err = runModernizeFilesWithOptions(t, files, options)
+		if err == nil ||
+			!strings.Contains(
+				err.Error(),
+				`rule "modernize" options: modernize analyzers and exclude-analyzers leave no analyzer to run`,
+			) {
+			t.Fatalf("empty selection %#v error = %v", options, err)
+		}
+	}
+	_, err = runModernizeFilesWithOptions(
+		t,
+		files,
+		map[string]rules.OptionValue{
+			"analyzers": rules.StringsOption([]string{"omitzero", "omitzero"}),
+		},
+	)
+	if err == nil ||
+		!strings.Contains(
+			err.Error(),
+			`option "analyzers" has duplicate value "omitzero"`,
+		) {
+		t.Fatalf("duplicate analyzer error = %v", err)
 	}
 }
