@@ -142,3 +142,19 @@ func TestPointSyntaxesWidenZeroWidthRangesParsingEachFileOnce(t *testing.T) {
 		t.Fatalf("widen(unparsable) again = %#v, %d files", got, len(syntaxes))
 	}
 }
+
+func TestPointSyntaxesWidenAPointAtACRLFBlockCommentToItsPhysicalEnd(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\r\n\r\n/* first\r\n   second */\r\nfunc run() {}\r\n"
+	file, err := source.Load("/project/sample.go", []byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	comment := "/* first\r\n   second */"
+	start := strings.Index(input, comment)
+	widened, changed := pointSyntaxes{}.widen(file, source.Range{Start: start, End: start})
+	if !changed || widened != (source.Range{Start: start, End: start + len(comment)}) {
+		t.Fatalf("widen(comment) = %#v, %v", widened, changed)
+	}
+}

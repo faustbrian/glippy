@@ -102,3 +102,17 @@ func TestMalformedGeneratedHeaderRangeCoversACRLFBlockComment(t *testing.T) {
 		[]string{"/* This file was automatically generated\r\n   by foogen. */"},
 	)
 }
+
+func TestCommentMissingSpaceRangeCoversALoneCarriageReturn(t *testing.T) {
+	t.Parallel()
+
+	// go/scanner strips a lone \r inside a line comment from its text; the
+	// range still covers the whole physical comment.
+	input := "package sample\n\n//one\rtwo\nvar value = 1\n"
+	diagnostics := runCommentMissingSpace(t, input)
+	ranges := make([]source.Range, len(diagnostics))
+	for index, diagnostic := range diagnostics {
+		ranges[index] = diagnostic.Range
+	}
+	assertDiagnosticRanges(t, "comment-missing-space", input, ranges, []string{"//one\rtwo"})
+}

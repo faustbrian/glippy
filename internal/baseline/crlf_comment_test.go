@@ -170,3 +170,51 @@ func TestApplyMatchesARangeEndingInWhitespaceWithoutAnEarlierKey(t *testing.T) {
 		t.Fatalf("Apply() = %#v", result)
 	}
 }
+
+func TestApplyCountsOnlyTheCarriageReturnsTheScannerStrips(t *testing.T) {
+	t.Parallel()
+
+	// go/scanner keeps the \r of "*\r/" inside a block comment, because
+	// dropping it would close the comment early, so the earlier range was
+	// short by one byte here, not two.
+	comment := "/* a *\r/ b\r\n */"
+	input := "package sample\r\n\r\n" + comment + "\r\nfunc first() {}\r\n"
+	root := t.TempDir()
+	file := loadBaselineFileWithSource(t, filepath.Join(root, "file.go"), input)
+	start := strings.Index(input, comment)
+	diagnostic := func(end int) rules.Diagnostic {
+		return baselineDiagnostic(
+			file,
+			"malformed-generated-header",
+			"malformed-generated-header",
+			source.Range{Start: start, End: end},
+		)
+	}
+	full := diagnostic(start + len(comment))
+	document, err := baseline.Generate(
+		root,
+		[]baseline.InputFile{
+			{
+				File: file,
+				Diagnostics: []rules.Diagnostic{
+					diagnostic(start + len(comment) - 1),
+				},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := baseline.Apply(
+		root,
+		document,
+		[]baseline.InputFile{{File: file, Diagnostics: []rules.Diagnostic{full}}},
+		baseline.ApplyOptions{},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files[0].Baselined) != 1 {
+		t.Fatalf("Apply() = %#v", result)
+	}
+}

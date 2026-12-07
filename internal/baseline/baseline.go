@@ -469,6 +469,26 @@ func diagnosticKeys(
 	return key, earlier, nil
 }
 
+// strippedCarriageReturns counts the carriage returns go/scanner strips from
+// a block comment's text. Like the scanner's stripCR it keeps a \r that
+// follows a * and precedes a /, other than straight after the opening /*,
+// because dropping it would close the comment early.
+func strippedCarriageReturns(raw string) int {
+	kept := make([]byte, 0, len(raw))
+	for index := 0; index < len(raw); index++ {
+		character := raw[index]
+		if character == '\r' &&
+			!(len(kept) > len("/*") &&
+				kept[len(kept) - 1] == '*' &&
+				index + 1 < len(raw) &&
+				raw[index + 1] == '/') {
+			continue
+		}
+		kept = append(kept, character)
+	}
+	return len(raw) - len(kept)
+}
+
 // shortCommentSpan returns the span a range had in releases before
 // DEVELOP-6805 when it ends at a block comment holding carriage returns.
 // go/ast measures ast.Comment.End from the comment text, from which the
@@ -489,7 +509,7 @@ func shortCommentSpan(file *source.File, range_ source.Range, span string) (stri
 		!strings.HasPrefix(comment.Raw, "/*") {
 		return "", false
 	}
-	carriageReturns := strings.Count(comment.Raw, "\r")
+	carriageReturns := strippedCarriageReturns(comment.Raw)
 	if carriageReturns == 0 {
 		return "", false
 	}

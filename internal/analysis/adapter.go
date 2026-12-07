@@ -1256,6 +1256,12 @@ func (r *analyzerRule) RunSyntaxFile(ctx *rules.Context) ([]rules.Finding, error
 				if err != nil {
 					return err
 				}
+				if widened {
+					finding.Range.End = widenedPhysicalEnd(
+						file,
+						finding.Range.End,
+					)
+				}
 				finding.WidenedFromPoint = widened
 				findings = append(findings, finding)
 			}
