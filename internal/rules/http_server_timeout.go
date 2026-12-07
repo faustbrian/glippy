@@ -57,8 +57,8 @@ func (httpServerTimeoutRule) Metadata() Metadata {
 func (errgroupWithoutLimitRule) Metadata() Metadata {
 	return Metadata{
 		ID: "errgroup-without-limit",
-		Summary: "detects errgroup groups that start a goroutine per loop iteration without SetLimit",
-		Documentation: "errgroup.Group.Go starts a new goroutine for every call unless the group has a limit. Called once per item of a runtime-sized slice, map, channel or other loop, it starts as many goroutines as there are items, so the number of concurrent requests, connections and allocations follows the input size. Call SetLimit on the group before the loop. lifecycle/unbounded-goroutine-fanout reports loops that launch goroutines with the go statement and does not recognize errgroup, so the two rules report different call sites.",
+		Summary: "detects errgroup groups without SetLimit and WaitGroups that start a goroutine per loop iteration",
+		Documentation: "errgroup.Group.Go starts a new goroutine for every call unless the group has a limit. Called once per item of a runtime-sized slice, map, channel or other loop, it starts as many goroutines as there are items, so the number of concurrent requests, connections and allocations follows the input size. Call SetLimit on the group before the loop. sync.WaitGroup.Go, added in Go 1.25, starts a goroutine per call the same way but has no limit at all, so the rule also reports it in such a loop unless the innermost runtime-sized loop takes a permit from a counting semaphore by sending on a channel or calling Acquire. lifecycle/unbounded-goroutine-fanout reports loops that launch goroutines with the go statement and does not recognize errgroup or WaitGroup.Go, so the two rules report different call sites.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -67,9 +67,9 @@ func (errgroupWithoutLimitRule) Metadata() Metadata {
 		Categories: []Category{CategorySafety, CategoryPerformance},
 		KnownLimitations: []string{
 			"Only groups declared in the function without a value and not as a pointer, or as new(errgroup.Group), an errgroup.Group literal or its address, or errgroup.WithContext, are checked; a group received as a parameter, copied from a field or returned by a helper may have its limit set elsewhere. A group declared inside the loop is a group per item and is reported only for a deeper loop.",
-			"sync.WaitGroup.Go, added in Go 1.25, also starts a goroutine per call and is not covered.",
+			"sync.WaitGroup.Go, added in Go 1.25, starts a goroutine per call and has no limit, so a local WaitGroup declared without a value or as a literal, its address or new(sync.WaitGroup) is reported the same way, unless the body of the innermost runtime-sized loop, outside function literals, sends on a channel or calls a function or method named Acquire, the shapes of a counting semaphore; any such send or Acquire counts, whatever the channel or semaphore. Other bounds are still reported: a semaphore that hands out permits by receiving from a pre-filled channel, TryAcquire, and a worker count capped by runtime.GOMAXPROCS or runtime.NumCPU rather than a constant.",
 			"Any SetLimit call on the group in the function counts, whatever its argument and position.",
-			"A loop over a constant integer range, a constant string or an array, slice or map literal is treated as bounded; every other loop, including a three-clause for loop, is treated as runtime-sized.",
+			"A loop over a constant integer range, a constant string or an array, slice or map literal, or a range over an integer capped by a constant, min(limit, n) of integer type with a constant argument directly or through a local defined once from it, as in a fixed worker pool, is treated as bounded; every other loop, including a three-clause for loop, is treated as runtime-sized.",
 			"Go and TryGo calls in nested function literals are not attributed to an outer loop.",
 			"It is a restriction rule because a loop over a small runtime-sized collection is often fine.",
 			"Test files, generated files and packages with type errors are excluded.",
@@ -527,18 +527,21 @@ func (errgroupWithoutLimitRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 					return false
 				}
 				selector := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-				findings = append(
-					findings,
-					Finding{
-						MessageKey: "errgroup-without-limit",
-						Message: fmt.Sprintf(
-							"errgroup.Group.%s starts a goroutine per loop iteration and the group has no limit",
-							selector.Sel.Name,
-						),
-						Range: range_,
-						Help: "call SetLimit on the group before the loop",
-					},
-				)
+				finding := Finding{
+					MessageKey: "errgroup-without-limit",
+					Message: fmt.Sprintf(
+						"errgroup.Group.%s starts a goroutine per loop iteration and the group has no limit",
+						selector.Sel.Name,
+					),
+					Range: range_,
+					Help: "call SetLimit on the group before the loop",
+				}
+				if method, _ := info.ObjectOf(selector.Sel).(*types.Func);
+					waitGroupGo(method) {
+					finding.Message = "sync.WaitGroup.Go starts a goroutine per loop iteration and nothing limits how many run at once"
+					finding.Help = "send on a buffered channel or call Acquire in the loop before Go, or range over min(constant, n) workers, or use an errgroup with SetLimit"
+				}
+				findings = append(findings, finding)
 			}
 			return true
 		},
@@ -549,8 +552,12 @@ func (errgroupWithoutLimitRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	return findings, nil
 }
 
-// unlimitedGroupLaunches returns Go and TryGo calls inside runtime-sized
-// loops of the body on local errgroup groups that the body never limits.
+// unlimitedGroupLaunches returns the calls inside runtime-sized loops of
+// the body that start a goroutine per iteration: Go and TryGo on local
+// errgroup groups that the body never limits, and Go on local
+// sync.WaitGroups unless the innermost runtime-sized loop takes a permit.
+// A call is reported only when such a loop encloses the call but not the
+// declaration.
 func unlimitedGroupLaunches(info *types.Info, body *ast.BlockStmt) []*ast.CallExpr {
 	declaredDepth := make(map[types.Object]int)
 	limited := make(map[types.Object]bool)
@@ -559,6 +566,7 @@ func unlimitedGroupLaunches(info *types.Info, body *ast.BlockStmt) []*ast.CallEx
 		depth int
 	}
 	launches := make([]launch, 0)
+	capped := cappedCounts(info, body)
 	var loops []ast.Node
 	declare := func(target ast.Expr, value ast.Expr, hasValue bool) {
 		identifier, _ := target.(*ast.Ident)
@@ -566,10 +574,10 @@ func unlimitedGroupLaunches(info *types.Info, body *ast.BlockStmt) []*ast.CallEx
 			return
 		}
 		object := info.Defs[identifier]
-		if object == nil || !errgroupType(object.Type()) {
+		if object == nil || !errgroupType(object.Type()) && !waitGroupType(object.Type()) {
 			return
 		}
-		if hasValue && !freshErrgroup(info, value) {
+		if hasValue && !freshErrgroup(info, value) && !freshWaitGroup(info, value) {
 			return
 		}
 		if !hasValue && pointerType(object.Type()) {
@@ -608,7 +616,8 @@ func unlimitedGroupLaunches(info *types.Info, body *ast.BlockStmt) []*ast.CallEx
 		case *ast.ForStmt, *ast.RangeStmt:
 			bounded := false
 			if loop, ok := value.(*ast.RangeStmt); ok {
-				bounded = staticRangeOperand(info, loop.X)
+				bounded = staticRangeOperand(info, loop.X) ||
+					cappedCount(info, loop.X, capped)
 			}
 			if !bounded {
 				loops = append(loops, value)
@@ -622,12 +631,26 @@ func unlimitedGroupLaunches(info *types.Info, body *ast.BlockStmt) []*ast.CallEx
 				return true
 			}
 			method, _ := info.ObjectOf(selector.Sel).(*types.Func)
+			object := directObject(info, selector.X)
+			if waitGroupGo(method) {
+				// A WaitGroup has no limit; a permit taken in the innermost
+				// runtime-sized loop, a channel send or an Acquire call,
+				// bounds it instead.
+				if object != nil &&
+					len(loops) > 0 &&
+					!loopTakesPermit(info, loops[len(loops) - 1]) {
+					launches = append(
+						launches,
+						launch{call: value, depth: len(loops)},
+					)
+				}
+				return true
+			}
 			if method == nil ||
 				method.Pkg() == nil ||
 				method.Pkg().Path() != errgroupPackagePath {
 				return true
 			}
-			object := directObject(info, selector.X)
 			switch method.Name() {
 			case "SetLimit":
 				if object != nil {
@@ -654,6 +677,163 @@ func unlimitedGroupLaunches(info *types.Info, body *ast.BlockStmt) []*ast.CallEx
 		}
 	}
 	return result
+}
+
+// cappedCounts returns the local variables in body defined once by :=
+// from a min call with a constant argument, such as
+// workers := min(maxWorkers, len(items)), and never assigned again.
+func cappedCounts(info *types.Info, body *ast.BlockStmt) map[types.Object]bool {
+	defined := make(map[types.Object]bool)
+	changed := make(map[types.Object]bool)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				for index, target := range node.Lhs {
+					identifier, ok := target.(*ast.Ident)
+					if !ok {
+						continue
+					}
+					if object := info.Defs[identifier]; object != nil {
+						if len(node.Rhs) == len(node.Lhs) &&
+							cappedCount(info, node.Rhs[index], nil) {
+							defined[object] = true
+						}
+						continue
+					}
+					changed[info.Uses[identifier]] = true
+				}
+			case *ast.RangeStmt:
+				if node.Tok == token.ASSIGN {
+					for _, target := range []ast.Expr{node.Key, node.Value} {
+						if identifier, ok := target.(*ast.Ident); ok {
+							changed[info.Uses[identifier]] = true
+						}
+					}
+				}
+			case *ast.IncDecStmt:
+				if identifier, ok := node.X.(*ast.Ident); ok {
+					changed[info.Uses[identifier]] = true
+				}
+			case *ast.UnaryExpr:
+				if identifier, ok := node.X.(*ast.Ident);
+					ok && node.Op == token.AND {
+					changed[info.Uses[identifier]] = true
+				}
+			}
+			return true
+		},
+	)
+	for object := range changed {
+		delete(defined, object)
+	}
+	return defined
+}
+
+// cappedCount reports whether a range operand is an integer bounded by a
+// constant: a call of the builtin min with a constant argument, or a local
+// variable in capped.
+func cappedCount(info *types.Info, operand ast.Expr, capped map[types.Object]bool) bool {
+	operand = ast.Unparen(operand)
+	type_ := info.TypeOf(operand)
+	if type_ == nil {
+		return false
+	}
+	basic, ok := type_.Underlying().(*types.Basic)
+	if !ok || basic.Info()&types.IsInteger == 0 {
+		return false
+	}
+	if identifier, ok := operand.(*ast.Ident); ok {
+		return capped[info.Uses[identifier]]
+	}
+	call, ok := operand.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	function, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	if !ok || function.Name != "min" {
+		return false
+	}
+	if _, builtin := info.Uses[function].(*types.Builtin); !builtin {
+		return false
+	}
+	for _, argument := range call.Args {
+		if info.Types[argument].Value != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// waitGroupType reports whether type_ is sync.WaitGroup or a pointer to it.
+func waitGroupType(type_ types.Type) bool {
+	return namedReceiver(type_, "sync", "WaitGroup")
+}
+
+// waitGroupGo reports whether method is sync.WaitGroup.Go, added in Go
+// 1.25.
+func waitGroupGo(method *types.Func) bool {
+	if method == nil || method.Name() != "Go" {
+		return false
+	}
+	receiver := method.Signature().Recv()
+	return receiver != nil && waitGroupType(receiver.Type())
+}
+
+// freshWaitGroup reports whether a value creates a new WaitGroup: a
+// sync.WaitGroup literal or its address, or new(sync.WaitGroup).
+func freshWaitGroup(info *types.Info, value ast.Expr) bool {
+	expression := ast.Unparen(value)
+	if unary, ok := expression.(*ast.UnaryExpr); ok && unary.Op == token.AND {
+		expression = ast.Unparen(unary.X)
+	}
+	switch fresh := expression.(type) {
+	case *ast.CompositeLit:
+		return waitGroupType(info.TypeOf(fresh))
+	case *ast.CallExpr:
+		builtin, ok := ast.Unparen(fresh.Fun).(*ast.Ident)
+		if !ok || builtin.Name != "new" || len(fresh.Args) != 1 {
+			return false
+		}
+		_, isBuiltin := info.Uses[builtin].(*types.Builtin)
+		return isBuiltin && waitGroupType(info.TypeOf(fresh.Args[0]))
+	}
+	return false
+}
+
+// loopTakesPermit reports whether the body of loop, outside function
+// literals, sends on a channel or calls a function or method named
+// Acquire, the shapes of a counting semaphore that bounds the goroutines
+// the loop starts.
+func loopTakesPermit(info *types.Info, loop ast.Node) bool {
+	var body *ast.BlockStmt
+	switch loop := loop.(type) {
+	case *ast.ForStmt:
+		body = loop.Body
+	case *ast.RangeStmt:
+		body = loop.Body
+	}
+	permit := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.SendStmt:
+				permit = true
+			case *ast.CallExpr:
+				if selector, ok := ast.Unparen(node.Fun).(*ast.SelectorExpr);
+					ok && selector.Sel.Name == "Acquire" {
+					_, method := info.Uses[selector.Sel].(*types.Func)
+					permit = permit || method
+				}
+			}
+			return !permit
+		},
+	)
+	return permit
 }
 
 // freshErrgroup reports whether a value creates a new group:

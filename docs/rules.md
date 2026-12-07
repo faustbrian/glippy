@@ -396,7 +396,7 @@ rule by its ID in `[lint.rules]`.
 | [`dropped-context-cancellation`](lint-rules.md#dropped-context-cancellation) | none | none | detects new errors returned where the context is known to be done, dropping ctx.Err() |
 | [`duplicate-import`](lint-rules.md#duplicate-import) | none | none | detects a package imported more than once in one file |
 | [`embed-drops-dotfiles`](lint-rules.md#embed-drops-dotfiles) | none | none | detects //go:embed directory patterns that leave out files whose names begin with . or _ |
-| [`errgroup-without-limit`](lint-rules.md#errgroup-without-limit) | none | none | detects errgroup groups that start a goroutine per loop iteration without SetLimit |
+| [`errgroup-without-limit`](lint-rules.md#errgroup-without-limit) | none | none | detects errgroup groups without SetLimit and WaitGroups that start a goroutine per loop iteration |
 | [`error-string-format`](lint-rules.md#error-string-format) | none | none | detects error strings that are capitalized or end with punctuation |
 | [`error-type-assertion`](lint-rules.md#error-type-assertion) | none | none | detects type assertions and type switches on an error instead of errors.As |
 | [`error-variable-prefix`](lint-rules.md#error-variable-prefix) | none | none | detects package-level error variables not named errFoo or ErrFoo |
