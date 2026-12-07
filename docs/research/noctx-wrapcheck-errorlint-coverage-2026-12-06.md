@@ -60,19 +60,27 @@ is set.
 ## unwrapped-external-error
 
 The rule is modeled on wrapcheck. Unlike wrapcheck, it does not report the
-context errors, it skips a return that an earlier nil check or a deferred
-wrap makes harmless, its default ignore list adds a few well-known protocol
-error constructors, and it skips test files unless `include-tests` is set.
-Like wrapcheck, it traces a variable to its latest assignment before the
-return.
+context errors, it follows reaching definitions on the control-flow graph
+rather than a variable's latest assignment, so an error a nil check has
+already handled is never named, it skips returns after a deferred wrap, its
+default ignore list adds a few well-known protocol error constructors, and
+it skips test files unless `include-tests` is set.
 
 ### Contract
 
 In a function or function literal whose last result is `error`, the rule
 reports a `return` whose error result is a call to a function or method of
 another package, a forwarded call such as `return strconv.Atoi(s)`, or a
-variable whose latest assignment before the return, by source position, was
-such a call, including a bare return of a named error. Not reported:
+variable, including a bare return of a named error, that a definition from
+such a call reaches. Definitions are the assignments, declarations and
+range `=` writes of the function's own error variables. Reaching
+definitions are computed on the shared control-flow graph: a write
+replaces a variable's definitions, the edge on which an `if`, `for` or
+untagged `switch` condition proves the variable nil removes them (the false
+edge of `err != nil`, the true edge of `err == nil`, never a tagged
+switch's case), joins take the union, and calls that never return, such as
+`os.Exit` and `log.Fatal`, end their paths. When several such definitions
+reach a return, the first in the source is named. Not reported:
 
 - calls named `Errorf`, `Wrap`, `Wrapf`, `WithMessage`, `WithMessagef` and
   `WithStack` in any package, and `errors.New`, `errors.Unwrap` and
@@ -86,19 +94,11 @@ such a call, including a bare return of a named error. Not reported:
   gRPC's `status.Error` and `status.Errorf`, connect's `NewError` and echo's
   `NewHTTPError`. A configured list replaces the default, so a code base
   lists its own error constructors together with the defaults it keeps;
-- a return of a variable that control flow proves nil there: the rule runs
-  on the shared control-flow graph, makes the variable nil on the false
-  edge of `err != nil` and the true edge of `err == nil`, keeps that only
-  while every path to the return agrees, and drops it at any write, an
-  assignment, a declaration or a range with `=`. Only conditions of `if`,
-  `for` and untagged `switch` statements refine, never the case expressions
-of tagged switches, and only the function's
-  own variables are proven. Calls that never return, such as `os.Exit` and
-  `log.Fatal`, end their paths;
 - a return of a variable whose address is taken anywhere in the function,
   that a function literal assigns, or that a function literal captures from
   outside: a pointer, a closure or another call of the literal may write
-  it, so, like a parameter, it is not traced to an assignment;
+  it, so it is not traced, and a parameter never written in the function
+  has no definition;
 - a return after a deferred call that rewrites the named error from itself,
   as in `err = fmt.Errorf("...: %w", err)`, or passes `&err`, as the
   deferred-wrap idiom does. A deferred `Close` stored into `err` or a
@@ -118,13 +118,16 @@ nested function literal, a field assignment, a local value, a conversion of
 nil, a deferred wrap through a closure or `&err`, a nil check that returns,
 continues or panics before the return, also inside `case` and `select`
 clauses and before a nested `if` that returns the variable, a comparison of
-something other than a variable, and `ignore-calls` entries given as a full
-name, a package path and a method pattern. Reported cases include a
+something other than a variable, an external call that a nil check handles
+inside a branch while an internal error or a `var err error` declaration
+reaches the return by the other path, and `ignore-calls` entries given as a
+full name, a package path and a method pattern. Reported cases include a
 forwarded call, a bare return of a named error, a return before the
 deferred wrap, a deferred `Close` into `err`, a recover turned into an
 error, and a variable written by a call after its nil check: in an `if`
 body, an `else`, an `if` init, a loop body, a `switch` case, and a `goto`
-back to a label before the return. A variable last written by a range with
+back to a label before the return, and two external calls in the two
+branches of an `if`, where the first is named. A variable last written by a range with
 `=`, or written in a closure such as a `sync.Once` callback, is a near miss:
 it is not traced, and so is a retry closure that returns a captured error
 after its nil check. A guard test checks every reported fixture
@@ -171,8 +174,8 @@ files skipped and the final contracts, reported:
   and an authentication test helper's `httptest.NewRequest`. None is a
   defect.
 - `unwrapped-external-error`: 12,521 production returns, 2,882 of them in
-  the monorepo, in a run made before escaped variables stopped being
-  traced, a change that only removes reports. Most return a database or codec error unchanged, which is
+  the monorepo, in a run of the version that traced a variable to its latest
+  assignment; the reaching-definitions version is being re-run. Most return a database or codec error unchanged, which is
   the style the monorepo uses; forwarded calls, bare returns and writes
   after a nil check, now reported, add more than the proven-nil and
   deferred-wrap skips remove. The

@@ -49,7 +49,7 @@ func (unwrappedExternalErrorRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unwrapped-external-error",
 		Summary: "detects errors from another package returned without added context",
-		Documentation: "return err, where err came straight from another package, hands the caller a message such as \"connection refused\" or \"EOF\" with no trace of which operation failed. Wrapping it, as in fmt.Errorf(\"load invoice %d: %w\", id, err), keeps the error for errors.Is and errors.As and says where it happened. The rule reports a return of an error whose value is a call to a function or method of another package, directly, through a forwarded call such as return strconv.Atoi(s), or through the variable's latest assignment before the return, including a bare return of a named error. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and errors.New, errors.Unwrap and errors.Join are not reported, and neither are ctx.Err() and context.Cause, whose cancellation errors callers compare rather than read. Other constructors of errors meant to be returned as they are, such as gRPC's status.Error, are listed in ignore-calls, whose default holds a few well-known ones. A return is not reported when control flow proves the returned variable nil there, because every path to it passes the false edge of err != nil or the true edge of err == nil with no write to err after; an assignment, a declaration or a range with = ends that proof, and only if, for and untagged switch conditions refine it. A variable whose address is taken, that a function literal assigns, or that a function literal captures from outside is not traced at all, and case expressions of tagged switches do not refine. Nor is a return after a deferred call that rewrites the named error from itself, as in err = wrap(err), or passes &err, as the deferred-wrap idiom does. The rule is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not report the context errors, skips the proven-nil and deferred-wrap returns, and skips test files unless include-tests is set.",
+		Documentation: "return err, where err came straight from another package, hands the caller a message such as \"connection refused\" or \"EOF\" with no trace of which operation failed. Wrapping it, as in fmt.Errorf(\"load invoice %d: %w\", id, err), keeps the error for errors.Is and errors.As and says where it happened. The rule reports a return of an error that comes from a call to a function or method of another package: returned directly, forwarded as in return strconv.Atoi(s), or held in a variable, including a bare return of a named error, when a definition of that variable from such a call reaches the return. Reaching definitions are computed on the shared control-flow graph: a write replaces a variable's definitions, the edge on which an if, for or untagged switch condition proves the variable nil removes them, and joins take their union, so an error already returned or proven nil is never named. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and errors.New, errors.Unwrap and errors.Join are not reported, and neither are ctx.Err() and context.Cause, whose cancellation errors callers compare rather than read. Other constructors of errors meant to be returned as they are, such as gRPC's status.Error, are listed in ignore-calls, whose default holds a few well-known ones. A variable whose address is taken, that a function literal assigns, or that a function literal captures from outside is not traced at all, and case expressions of tagged switches do not refine. Nor is a return after a deferred call that rewrites the named error from itself, as in err = wrap(err), or passes &err, as the deferred-wrap idiom does. The rule is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not report the context errors, skips the proven-nil and deferred-wrap returns, and skips test files unless include-tests is set.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		Options: []OptionMetadata{
@@ -71,7 +71,6 @@ func (unwrappedExternalErrorRule) Metadata() Metadata {
 		Categories: []Category{CategoryMaintainability},
 		KnownLimitations: []string{
 			"Test files are excluded by default; include-tests enables the rule for tests.",
-			"The latest assignment is found by source position, not by control flow, so an assignment in another branch can stand for the one that reaches the return.",
 			"Every other package counts as external, including packages of the same module.",
 			"Errors passed through a function's parameters, error variables whose address is taken or that a function literal assigns, and variables a function literal captures from outside are not traced.",
 			"A configured ignore-calls list replaces the default list, so repeat the defaults to keep them.",
@@ -132,20 +131,26 @@ func (unwrappedExternalErrorRule) RunControlFlow(ctx *ControlFlowContext) ([]Fin
 	results := signature.Results().Len()
 	errorResult := signature.Results().At(results - 1)
 	wrappedAfter := deferredWrapPosition(info, body, errorResult)
-	assignments := errorAssignments(info, body)
-	escaped := escapedVariables(info, body)
-	proofs := nilProofAtEntry(info, ctx.Graph(), escaped, ctx.Function())
+	traced := tracedErrorVariables(info, body, ctx.Function())
+	definitions := definitionsByNode{}
+	reaching := reachingDefinitionsAtEntry(
+		info,
+		ctx.Graph(),
+		ctx.Function(),
+		traced,
+		definitions,
+	)
 	var findings []Finding
 	for _, block := range ctx.Graph().Blocks {
 		if !block.Live {
 			continue
 		}
-		proven := maps.Clone(proofs[block])
-		killRangeWrites(info, block, proven)
+		state := cloneDefinitions(reaching[block])
+		defineRangeTargets(info, block, traced, definitions, state)
 		for _, node := range block.Nodes {
 			returned, ok := node.(*ast.ReturnStmt)
 			if !ok {
-				killWrittenVariables(info, node, proven)
+				defineWrites(info, node, traced, definitions, state)
 				continue
 			}
 			if wrappedAfter.IsValid() && returned.Pos() > wrappedAfter {
@@ -156,9 +161,7 @@ func (unwrappedExternalErrorRule) RunControlFlow(ctx *ControlFlowContext) ([]Fin
 				returned,
 				results,
 				errorResult,
-				assignments,
-				proven,
-				escaped,
+				state,
 				ignored,
 			)
 			if err != nil {
@@ -185,9 +188,7 @@ func unwrappedReturnFinding(
 	returned *ast.ReturnStmt,
 	results int,
 	errorResult *types.Var,
-	assignments map[types.Object][]errorAssignment,
-	proven map[types.Object]bool,
-	escaped map[types.Object]bool,
+	state map[types.Object]map[*errorDefinition]bool,
 	ignored []string,
 ) (*Finding, error) {
 	info := ctx.Info()
@@ -207,23 +208,25 @@ func unwrappedReturnFinding(
 		// count.
 		variable = errorResult
 	}
-	source := value
-	if variable != nil {
-		// A variable a pointer or a closure may write is not traced, like a
-		// parameter: its latest assignment need not be what reaches here.
-		// A variable declared outside the analysed function, captured by a
-		// function literal, is not traced either: other calls of the
-		// literal or its enclosing function may set it.
-		function := ctx.Function()
-		if proven[variable] ||
-			escaped[variable] ||
-			variable.Pos() < function.Pos() ||
-			variable.Pos() >= function.End() {
-			return nil, nil
+	var callee *types.Func
+	if variable == nil {
+		callee = externalCallee(info, ctx.Package(), value, ignored)
+	} else {
+		// Only definitions that reach the return count; an untraced
+		// variable has none.
+		definitions := slices.SortedFunc(
+			maps.Keys(state[variable]),
+			func(left, right *errorDefinition) int {
+				return int(left.position - right.position)
+			},
+		)
+		for _, definition := range definitions {
+			if callee = externalCallee(info, ctx.Package(), definition.value, ignored);
+				callee != nil {
+				break
+			}
 		}
-		source = latestAssignment(assignments[variable], returned.Pos())
 	}
-	callee := externalCallee(info, ctx.Package(), source, ignored)
 	if callee == nil {
 		return nil, nil
 	}
@@ -371,76 +374,176 @@ func markAssignedVariables(info *types.Info, root ast.Node, marked map[types.Obj
 	)
 }
 
-// killWrittenVariables removes from proven every variable that one graph
-// node writes.
-func killWrittenVariables(info *types.Info, node ast.Node, proven map[types.Object]bool) {
-	written := make(map[types.Object]bool)
-	markAssignedVariables(info, node, written)
-	for object := range written {
-		delete(proven, object)
+// errorDefinition is one write of a traced variable: value is the call
+// whose error the variable receives, or nil when it is not a call.
+type errorDefinition struct {
+	position token.Pos
+	value ast.Expr
+}
+
+// tracedErrorVariables lists the function's own error variables, including
+// named results, that no pointer or function literal may write.
+func tracedErrorVariables(
+	info *types.Info,
+	body *ast.BlockStmt,
+	function ast.Node,
+) map[types.Object]bool {
+	escaped := escapedVariables(info, body)
+	traced := make(map[types.Object]bool)
+	ast.Inspect(
+		function,
+		func(node ast.Node) bool {
+			identifier, ok := node.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			variable, isVar := info.Defs[identifier].(*types.Var)
+			if isVar && isBuiltinErrorType(variable.Type()) && !escaped[variable] {
+				traced[variable] = true
+			}
+			return true
+		},
+	)
+	return traced
+}
+
+func cloneDefinitions(
+	state map[types.Object]map[*errorDefinition]bool,
+) map[types.Object]map[*errorDefinition]bool {
+	clone := make(map[types.Object]map[*errorDefinition]bool, len(state))
+	for variable, definitions := range state {
+		clone[variable] = maps.Clone(definitions)
+	}
+	return clone
+}
+
+// definitionsByNode memoizes one definition per write, so the fixed point
+// compares the same pointers on every visit.
+type definitionsByNode map[ast.Node]map[types.Object]*errorDefinition
+
+func (d definitionsByNode) definition(
+	node ast.Node,
+	variable types.Object,
+	value ast.Expr,
+) *errorDefinition {
+	if d[node] == nil {
+		d[node] = make(map[types.Object]*errorDefinition)
+	}
+	if d[node][variable] == nil {
+		d[node][variable] = &errorDefinition{position: node.Pos(), value: value}
+	}
+	return d[node][variable]
+}
+
+// defineWrites applies one graph node: each traced variable it writes gets
+// the node's write as its only definition.
+func defineWrites(
+	info *types.Info,
+	node ast.Node,
+	traced map[types.Object]bool,
+	definitions definitionsByNode,
+	state map[types.Object]map[*errorDefinition]bool,
+) {
+	define := func(owner ast.Node, targets []ast.Expr, values []ast.Expr) {
+		for index, target := range targets {
+			identifier, isIdent := ast.Unparen(target).(*ast.Ident)
+			if !isIdent {
+				continue
+			}
+			variable := info.ObjectOf(identifier)
+			if !traced[variable] {
+				continue
+			}
+			var value ast.Expr
+			if len(values) == len(targets) {
+				value = values[index]
+			} else if len(values) == 1 {
+				value = values[0]
+			}
+			state[variable] = map[*errorDefinition]bool{
+				definitions.definition(owner, variable, value): true,
+			}
+		}
+	}
+	switch node := node.(type) {
+	case *ast.AssignStmt:
+		define(node, node.Lhs, node.Rhs)
+	case *ast.ValueSpec:
+		targets := make([]ast.Expr, len(node.Names))
+		for index, name := range node.Names {
+			targets[index] = name
+		}
+		define(node, targets, node.Values)
 	}
 }
 
-// killRangeWrites removes the key and value that a range loop assigns with =
-// on entry to its body block, where the builder leaves no node for them.
-func killRangeWrites(info *types.Info, block *cfg.Block, proven map[types.Object]bool) {
+// defineRangeTargets applies a range loop's = assignment of its key and
+// value on entry to its body block, where the builder leaves no node.
+func defineRangeTargets(
+	info *types.Info,
+	block *cfg.Block,
+	traced map[types.Object]bool,
+	definitions definitionsByNode,
+	state map[types.Object]map[*errorDefinition]bool,
+) {
 	loop, ok := block.Stmt.(*ast.RangeStmt)
 	if !ok || block.Kind != cfg.KindRangeBody || loop.Tok != token.ASSIGN {
 		return
 	}
 	for _, target := range []ast.Expr{loop.Key, loop.Value} {
-		if identifier, isIdent := ast.Unparen(target).(*ast.Ident); isIdent {
-			delete(proven, info.Uses[identifier])
+		identifier, isIdent := ast.Unparen(target).(*ast.Ident)
+		if isIdent && traced[info.Uses[identifier]] {
+			state[info.Uses[identifier]] = map[*errorDefinition]bool{
+				definitions.definition(loop, info.Uses[identifier], nil): true,
+			}
 		}
 	}
 }
 
-// nilProofAtEntry computes, for each block, the error variables proven nil
-// on every path into it: a variable becomes nil on the edge where a
-// comparison of it with nil, as the block's condition, says so, and stops
-// being proven at any write.
-func nilProofAtEntry(
+// reachingDefinitionsAtEntry computes, for each block, the definitions of
+// traced variables that reach it. Writes replace a variable's definitions,
+// the edge on which a nil check proves a variable nil removes them, and
+// joins take the union.
+func reachingDefinitionsAtEntry(
 	info *types.Info,
 	graph *cfg.CFG,
-	escaped map[types.Object]bool,
 	function ast.Node,
-) map[*cfg.Block]map[types.Object]bool {
+	traced map[types.Object]bool,
+	definitions definitionsByNode,
+) map[*cfg.Block]map[types.Object]map[*errorDefinition]bool {
 	taggedCases := taggedSwitchCases(function)
 	// The builder always creates the entry block, even for an empty body.
-	entry := make(map[*cfg.Block]map[types.Object]bool, len(graph.Blocks))
-	entry[graph.Blocks[0]] = map[types.Object]bool{}
+	entry := map[*cfg.Block]map[types.Object]map[*errorDefinition]bool{graph.Blocks[0]: {}}
 	work := []*cfg.Block{graph.Blocks[0]}
 	for len(work) > 0 {
 		block := work[len(work) - 1]
 		work = work[:len(work) - 1]
-		out := maps.Clone(entry[block])
-		killRangeWrites(info, block, out)
+		out := cloneDefinitions(entry[block])
+		defineRangeTargets(info, block, traced, definitions, out)
 		for _, node := range block.Nodes {
-			killWrittenVariables(info, node, out)
+			defineWrites(info, node, traced, definitions, out)
 		}
 		for index, successor := range block.Succs {
-			edge := maps.Clone(out)
-			// Only the function's own variables are proven; a captured
-			// variable may change between calls.
-			if variable := nilOnEdge(info, block, index, taggedCases);
-				variable != nil &&
-					!escaped[variable] &&
-					variable.Pos() >= function.Pos() &&
-					variable.Pos() < function.End() {
-				edge[variable] = true
+			edge := cloneDefinitions(out)
+			if variable := nilOnEdge(info, block, index, taggedCases); variable != nil {
+				delete(edge, variable)
 			}
 			current, seen := entry[successor]
-			merged := edge
-			if seen {
-				merged = make(map[types.Object]bool)
-				for object := range current {
-					if edge[object] {
-						merged[object] = true
+			merged := cloneDefinitions(current)
+			changed := !seen
+			for variable, definitions := range edge {
+				if merged[variable] == nil {
+					merged[variable] = make(map[*errorDefinition]bool)
+				}
+				for definition := range definitions {
+					if !merged[variable][definition] {
+						merged[variable][definition] = true
+						changed = true
 					}
 				}
-				if len(merged) == len(current) {
-					continue
-				}
+			}
+			if !changed {
+				continue
 			}
 			entry[successor] = merged
 			work = append(work, successor)
@@ -515,78 +618,6 @@ func nilOnEdge(
 	return nil
 }
 
-// errorAssignment is one call whose error result a variable receives.
-type errorAssignment struct {
-	position token.Pos
-	call ast.Expr
-}
-
-// errorAssignments lists, for each variable, the calls it is assigned from in
-// a function body, outside nested function literals. A value that is not a
-// call is recorded with a nil call.
-func errorAssignments(info *types.Info, body *ast.BlockStmt) map[types.Object][]errorAssignment {
-	assignments := make(map[types.Object][]errorAssignment)
-	record := func(targets []ast.Expr, values []ast.Expr, position token.Pos) {
-		for index, target := range targets {
-			identifier, ok := ast.Unparen(target).(*ast.Ident)
-			if !ok {
-				continue
-			}
-			object := info.ObjectOf(identifier)
-			if object == nil {
-				continue
-			}
-			var value ast.Expr
-			if len(values) == len(targets) {
-				value = values[index]
-			} else if len(values) == 1 {
-				value = values[0]
-			}
-			assignments[object] = append(
-				assignments[object],
-				errorAssignment{position: position, call: value},
-			)
-		}
-	}
-	walkFunctionBody(
-		body,
-		func(node ast.Node) {
-			switch node := node.(type) {
-			case *ast.AssignStmt:
-				record(node.Lhs, node.Rhs, node.Pos())
-			case *ast.ValueSpec:
-				targets := make([]ast.Expr, len(node.Names))
-				for index, name := range node.Names {
-					targets[index] = name
-				}
-				record(targets, node.Values, node.Pos())
-			case *ast.RangeStmt:
-				if node.Tok == token.ASSIGN {
-					// Range writes the key and value on every iteration, from
-					// no call.
-					record(
-						[]ast.Expr{node.Key, node.Value},
-						nil,
-						node.Body.Pos(),
-					)
-				}
-			}
-		},
-	)
-	return assignments
-}
-
-// latestAssignment returns the value of the last assignment before position.
-func latestAssignment(assignments []errorAssignment, position token.Pos) ast.Expr {
-	var latest ast.Expr
-	for _, assignment := range assignments {
-		if assignment.position < position {
-			latest = assignment.call
-		}
-	}
-	return latest
-}
-
 // externalCallee returns the function that expression calls when it belongs
 // to another package, does not wrap or build an error, and is not ignored.
 func externalCallee(
@@ -627,21 +658,4 @@ func ignoredErrorCall(callee *types.Func, ignored []string) bool {
 		}
 	}
 	return false
-}
-
-// walkFunctionBody visits every node of a function body except those of
-// nested function literals.
-func walkFunctionBody(body *ast.BlockStmt, visit func(ast.Node)) {
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			if _, nested := node.(*ast.FuncLit); nested {
-				return false
-			}
-			if node != nil {
-				visit(node)
-			}
-			return node != nil
-		},
-	)
 }

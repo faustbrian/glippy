@@ -174,6 +174,17 @@ func taggedSwitch(path string, flag bool) error {
 	return err
 }
 
+func twoSources(path string, flag bool) error {
+	var err error
+	if flag {
+		err = os.Remove(path)
+	} else {
+		err = os.Chmod(path, 0)
+	}
+	// two
+	return err
+}
+
 func closeInto(file *os.File) (err error) {
 	defer func() {
 		err = file.Close()
@@ -220,6 +231,7 @@ func TestUnwrappedExternalErrorReportsBareExternalErrors(t *testing.T) {
 		{"// initialized", "err", "os.Remove"},
 		{"// switched", "err", "os.Remove"},
 		{"// tagged", "err", "os.Stat"},
+		{"// two", "err", "os.Remove"},
 		{"// close", "file.Sync()", "os.Sync"},
 		{"// recover", "os.Remove(path)", "os.Remove"},
 	}
@@ -404,6 +416,34 @@ func captured(path string) error {
 		}
 	}
 	reset(nil)
+	return err
+}
+
+func validate() error { return nil }
+
+func validatedStat(path string, needStat bool) error {
+	err := validate()
+	if err == nil && needStat {
+		_, err = os.Stat(path)
+		if err != nil {
+			return fmt.Errorf("stat: %w", err)
+		}
+	}
+	return err
+}
+
+func declaredStat(path string, needStat bool) error {
+	func() {
+		var unrelated error
+		_ = unrelated
+	}()
+	var err error
+	if needStat {
+		_, err = os.Stat(path)
+		if err != nil {
+			return fmt.Errorf("stat: %w", err)
+		}
+	}
 	return err
 }
 

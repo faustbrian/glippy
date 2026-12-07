@@ -26618,22 +26618,22 @@ detects errors from another package returned without added context
 return err, where err came straight from another package, hands the caller a message such as
 "connection refused" or "EOF" with no trace of which operation failed. Wrapping it, as in
 fmt.Errorf("load invoice %d: %w", id, err), keeps the error for errors.Is and errors.As and says
-where it happened. The rule reports a return of an error whose value is a call to a function or
-method of another package, directly, through a forwarded call such as return strconv.Atoi(s), or
-through the variable's latest assignment before the return, including a bare return of a named
-error. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and errors.New, errors.Unwrap
-and errors.Join are not reported, and neither are ctx.Err() and context.Cause, whose cancellation
-errors callers compare rather than read. Other constructors of errors meant to be returned as they
-are, such as gRPC's status.Error, are listed in ignore-calls, whose default holds a few well-known
-ones. A return is not reported when control flow proves the returned variable nil there, because
-every path to it passes the false edge of err != nil or the true edge of err == nil with no write to
-err after; an assignment, a declaration or a range with = ends that proof, and only if, for and
-untagged switch conditions refine it. A variable whose address is taken, that a function literal
-assigns, or that a function literal captures from outside is not traced at all, and case expressions
-of tagged switches do not refine. Nor is a return after a deferred call that rewrites the named
-error from itself, as in err = wrap(err), or passes &err, as the deferred-wrap idiom does. The rule
-is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not report the context errors,
-skips the proven-nil and deferred-wrap returns, and skips test files unless include-tests is set.
+where it happened. The rule reports a return of an error that comes from a call to a function or
+method of another package: returned directly, forwarded as in return strconv.Atoi(s), or held in a
+variable, including a bare return of a named error, when a definition of that variable from such a
+call reaches the return. Reaching definitions are computed on the shared control-flow graph: a write
+replaces a variable's definitions, the edge on which an if, for or untagged switch condition proves
+the variable nil removes them, and joins take their union, so an error already returned or proven
+nil is never named. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and errors.New,
+errors.Unwrap and errors.Join are not reported, and neither are ctx.Err() and context.Cause, whose
+cancellation errors callers compare rather than read. Other constructors of errors meant to be
+returned as they are, such as gRPC's status.Error, are listed in ignore-calls, whose default holds a
+few well-known ones. A variable whose address is taken, that a function literal assigns, or that a
+function literal captures from outside is not traced at all, and case expressions of tagged switches
+do not refine. Nor is a return after a deferred call that rewrites the named error from itself, as
+in err = wrap(err), or passes &err, as the deferred-wrap idiom does. The rule is modeled on
+golangci-lint's wrapcheck; unlike wrapcheck it does not report the context errors, skips the
+proven-nil and deferred-wrap returns, and skips test files unless include-tests is set.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -26662,8 +26662,6 @@ None.
 ### Known limitations
 
 - Test files are excluded by default; include-tests enables the rule for tests.
-- The latest assignment is found by source position, not by control flow, so an assignment in
-  another branch can stand for the one that reaches the return.
 - Every other package counts as external, including packages of the same module.
 - Errors passed through a function's parameters, error variables whose address is taken or that a
   function literal assigns, and variables a function literal captures from outside are not traced.
