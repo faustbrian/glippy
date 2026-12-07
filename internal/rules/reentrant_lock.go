@@ -23,7 +23,7 @@ func (reentrantLockRule) Metadata() Metadata {
 	return Metadata{
 		ID: reentrantLockID,
 		Summary: "detects a mutex locked again, directly or through a call, while it is already held",
-		Documentation: "sync.Mutex and sync.RWMutex are not re-entrant: a goroutine that locks a mutex it already holds waits for itself forever. The usual shape is an exported method that takes the lock and calls another exported method that takes it too, which works until someone calls them in that order. Read locks deadlock as well: the sync documentation prohibits recursive read locking, because a writer waiting between the two RLock calls blocks the second one. The rule follows which mutexes a function holds, as lock-order-inversion does: Lock and RLock hold a mutex, a call to Unlock or RUnlock that is not deferred releases it, and branches that return or break restore the set held before them. While a mutex is held it reports a second Lock or RLock of the same mutex on the same value, and a direct call of a function or method of the package that locks it, itself or through further calls of the package, on the same receiver or, for a package variable, anywhere. Split each locking method into a public wrapper and an unexported method that expects the lock held.",
+		Documentation: "sync.Mutex and sync.RWMutex are not re-entrant: a goroutine that locks a mutex it already holds waits for itself forever. The usual shape is an exported method that takes the lock and calls another exported method that takes it too, which works until someone calls them in that order. Read locks deadlock as well: the sync documentation prohibits recursive read locking, because a writer waiting between the two RLock calls blocks the second one. The rule follows which mutexes a function holds, as lock-order-inversion does: Lock and RLock hold a mutex, a call to Unlock or RUnlock that is not deferred releases it, and branches that return or break restore the set held before them, and after an if statement only mutexes held on every branch stay held. While a mutex is held it reports a second Lock or RLock of the same mutex on the same value, and a direct call of a function or method of the package that locks it, itself or through further calls of the package, on the same receiver or, for a package variable, anywhere. Split each locking method into a public wrapper and an unexported method that expects the lock held.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -34,6 +34,7 @@ func (reentrantLockRule) Metadata() Metadata {
 			"Calls are followed only when they are direct calls of functions and methods declared in the package; calls through function values, interfaces, or other packages, deferred calls, and calls started by a go statement are not followed.",
 			"A callee that unlocks the caller's mutex in a statement of its own before taking it again, as in an unlock-and-relock helper, is not reported, nor is a lock taken only in a function literal of the callee.",
 			"The lock is reported even when the callee takes it only on some paths, because each such path deadlocks.",
+			"A mutex counts as held after an if statement only when every branch that falls out of it holds it, so a lock taken in one branch, often with a deferred unlock, and again in a later branch is not reported; such branches are usually exclusive.",
 			"TryLock and sync.Locker values are not tracked.",
 		},
 		Examples: []Example{
@@ -158,6 +159,7 @@ func (reentrantLockRule) RunPackage(ctx *PackageContext) ([]PackageFinding, erro
 		}
 		lockWalker{
 			info: info,
+			mustHold: true,
 			acquire: func(lock heldLock, call *ast.CallExpr, held []heldLock) {
 				read := reentrantReadLock(call)
 				for _, outer := range held {
@@ -314,6 +316,7 @@ func reentrantSummaries(
 		releasedAt := reentrantReleaseSpans(info, function)
 		lockWalker{
 			info: info,
+			mustHold: true,
 			acquire: func(lock heldLock, call *ast.CallExpr, _ []heldLock) {
 				ref, ok := reentrantRef(function.receiver, lock)
 				if !ok {

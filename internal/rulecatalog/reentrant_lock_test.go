@@ -183,6 +183,17 @@ func (c *cache) TwoInstances(a, b *cache) {
 	a.mu.Unlock()
 }
 
+func (c *cache) Exclusive(path string) {
+	if path == "a" {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+	}
+	if path == "b" {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+	}
+}
+
 func (c *cache) recurse(depth int) int {
 	if depth == 0 {
 		return c.Len()

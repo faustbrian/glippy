@@ -531,6 +531,20 @@ DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
 measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
+## Restriction Admissions From The Surveys
+
+DEVELOP-6714 admits the candidates that the
+[strict rules survey](research/strict-rules-survey-2026-12-03.md) and the
+[expert guidance survey](research/go-expert-guidance-2026-12-04.md) dropped
+for noise, zero hits, low value, legitimate uses or conflicting sources.
+Rows are the audit's numbers.
+
+| Row | Rule | Preset | Record |
+| --- | --- | --- | --- |
+| B5 | `reentrant-lock` | suspicious | [record](research/reentrant-lock-rule-admission-2026-12-07.md) |
+| B12 | `channel-buffer-size` | restriction | [record](research/channel-buffer-size-rule-admission-2026-12-07.md) |
+| B17 | `channel-parameter-direction` | restriction | [record](research/channel-parameter-direction-rule-admission-2026-12-07.md) |
+
 ## Staticcheck Catch-Up Queue
 
 DEVELOP-6521 compared `staticcheck -list-checks` against the Staticcheck

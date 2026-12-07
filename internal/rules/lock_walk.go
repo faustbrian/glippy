@@ -35,6 +35,9 @@ type lockWalker struct {
 	release func(lock heldLock, call *ast.CallExpr, held []heldLock)
 	// breaks holds the break targets the walk is inside, innermost last.
 	breaks *[]lockBreakTarget
+	// mustHold keeps after an if statement only the mutexes held on every
+	// branch that falls out of it, instead of those of the branch taken.
+	mustHold bool
 }
 
 // lockBreakTarget is a for, range, switch, type switch or select statement a
@@ -122,7 +125,11 @@ func (w lockWalker) labeled(statement ast.Stmt, held []heldLock, label string) (
 			return saved, true
 		case thenTerminated:
 			return otherwise, false
-		case elseTerminated || value.Else == nil:
+		case elseTerminated:
+			return then, false
+		case w.mustHold:
+			return intersectHeld([][]heldLock{then, otherwise}), false
+		case value.Else == nil:
 			return then, false
 		}
 		return otherwise, false

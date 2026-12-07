@@ -24,7 +24,7 @@ func (channelParameterDirectionRule) Metadata() Metadata {
 	return Metadata{
 		ID: channelParameterDirectionID,
 		Summary: "detects bidirectional channel parameters that the function only sends on or only receives from",
-		Documentation: "A channel parameter declared chan<- T or <-chan T tells the reader which side of the conversation the function is on, and the compiler then rejects a receive in a producer or a send or close in a consumer. Effective Go, the Google style guide and 100 Go Mistakes recommend declaring the direction; a bidirectional parameter compiles either way, which is why this is an opt-in restriction rule. It reports a parameter of an unnamed chan T type of a function declaration, not a method, when every use in the body, including in function literals, either sends on it or closes it, or receives from it or ranges over it, apart from len, cap and comparisons with nil, and the function is only ever called by name.",
+		Documentation: "A channel parameter declared chan<- T or <-chan T tells the reader which side of the conversation the function is on, and the compiler then rejects a receive in a producer or a send or close in a consumer. The Google style guide recommends declaring the direction; a bidirectional parameter compiles either way, which is why this is an opt-in restriction rule. It reports a parameter of an unnamed chan T type of a function declaration, not a method, when every use in the body, including in function literals, either sends on it or closes it, or receives from it or ranges over it, apart from len, cap and comparisons with nil, and the function is only ever called by name.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
