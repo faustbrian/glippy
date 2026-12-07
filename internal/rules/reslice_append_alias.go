@@ -31,7 +31,7 @@ func (resliceAppendAliasRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only a base that is a local variable or parameter named directly is followed; a field, an index expression or a call result is not.",
-			"The search follows statements after the append in its block, then after each enclosing if, switch, select, block or loop that falls through, to the end of the function or function literal; it stops at a return, branch or panic, at a loop without a condition, and at an assignment that replaces the base. A replacement inside a compound statement before its first use also ends the search, even on another branch.",
+			"The search follows statements after the append in its block, then after each enclosing if, switch, select, block or loop that falls through, to the end of the function or function literal; it stops at a return, a branch, or a call that ends the goroutine or the process (panic, os.Exit, runtime.Goexit, and the Fatal, Panic, FailNow and Skip families, matched by name), at a loop without a condition, and at an assignment that replaces the base. A replacement inside a compound statement before its first use also ends the search, even on another branch.",
 			"A use reached only on a later iteration of a loop around the append is not reported, because it may read only indexes below the slice bound.",
 			"The capacity of the base and the indexes of the later use are not checked, so a base with no room left past the bound, or a use of indexes below it, is reported too: the rule is preventive.",
 			"len and cap of the base are not uses, because neither sees the shared elements; an element assignment such as a[j] = v is a use, because it overwrites the shared array.",
@@ -316,14 +316,42 @@ func statementUse(info *types.Info, statement ast.Stmt, object *types.Var) (*ast
 }
 
 // terminatingStatement reports whether control never continues to the next
-// statement: a return, a branch, or a call to panic.
+// statement: a return, a branch, or a call that ends the goroutine or the
+// process.
 func terminatingStatement(info *types.Info, statement ast.Stmt) bool {
 	switch typed := statement.(type) {
 	case *ast.ReturnStmt, *ast.BranchStmt:
 		return true
 	case *ast.ExprStmt:
 		call, ok := ast.Unparen(typed.X).(*ast.CallExpr)
-		return ok && isBuiltinCall(info, call, "panic")
+		return ok && callEndsControl(info, call)
+	}
+	return false
+}
+
+// callEndsControl reports whether a call never returns to its caller:
+// panic, and the Exit, Fatal, Panic, FailNow, Skip and Goexit families of
+// os, log, testing and runtime, matched by method or function name.
+func callEndsControl(info *types.Info, call *ast.CallExpr) bool {
+	switch function := ast.Unparen(call.Fun).(type) {
+	case *ast.Ident:
+		return isBuiltinCall(info, call, "panic")
+	case *ast.SelectorExpr:
+		switch function.Sel.Name {
+		case "Exit",
+			"Fatal",
+			"Fatalf",
+			"Fatalln",
+			"Panic",
+			"Panicf",
+			"Panicln",
+			"FailNow",
+			"SkipNow",
+			"Skip",
+			"Skipf",
+			"Goexit":
+			return true
+		}
 	}
 	return false
 }

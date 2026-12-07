@@ -23700,9 +23700,10 @@ None.
   expression or a call result is not.
 - The search follows statements after the append in its block, then after each enclosing if, switch,
   select, block or loop that falls through, to the end of the function or function literal; it stops
-  at a return, branch or panic, at a loop without a condition, and at an assignment that replaces
-  the base. A replacement inside a compound statement before its first use also ends the search,
-  even on another branch.
+  at a return, a branch, or a call that ends the goroutine or the process (panic, os.Exit,
+  runtime.Goexit, and the Fatal, Panic, FailNow and Skip families, matched by name), at a loop
+  without a condition, and at an assignment that replaces the base. A replacement inside a compound
+  statement before its first use also ends the search, even on another branch.
 - A use reached only on a later iteration of a loop around the append is not reported, because it
   may read only indexes below the slice bound.
 - The capacity of the base and the indexes of the later use are not checked, so a base with no room

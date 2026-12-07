@@ -45,8 +45,10 @@ value is `append` with at least one appended value, when:
   search reads the statements after it in its block; when the block falls
   through, it continues after the enclosing `if`, `switch`, `select`, plain
   block or loop, up to the end of the function or function literal. It
-  stops at a `return`, `break`, `continue`, `goto` or `panic` call, at the
-  end of a loop without a condition, and at an assignment that replaces
+  stops at a `return`, `break`, `continue` or `goto`, at a call that
+  ends the goroutine or the process (`panic`, `os.Exit`, `runtime.Goexit`,
+  and the `Fatal`, `Panic`, `FailNow` and `Skip` families of `log` and
+  `testing`), at the end of a loop without a condition, and at an assignment that replaces
   the variable, after counting a read on that assignment's right side.
   Inside a compound statement, a replacement written before the first use
   also ends the search. `len` and `cap` of the variable are not uses,
@@ -75,6 +77,7 @@ chain, the `switch` case, the `select` case and the plain block that hold
 the append. Near misses with fixtures: only `len` and `cap` of the
 base after the append, a use earlier in the enclosing loop, a branch that
 returns after the append while the base is returned on the other path, a
+base used only after a `log.Fatal` branch that holds the append, a
 base replaced by an assignment or a `:=` redeclaration before its next
 read, a replacement inside an `if` before a read there, code after a loop
 without a condition, an append in an `if` statement's init, the same
@@ -104,10 +107,11 @@ the two rules do not overlap on this corpus.
 ## Presets
 
 Every shape the rule reports writes into an array that code on a
-following path still reads or writes, so it is wrong whenever the base
-has room past the slice bound and the later use reaches an index at or
-above it, which the rule does not prove: it is soundly preventive, not
-proof of a defect. The run found no correct code that matches. The rule goes to the
+following path still reads or writes, so it is wrong whenever the bound
+is below len(a) at run time, which always overwrites a's visible
+elements, and the later use reads an index at or above the bound. The
+rule proves neither, so it is soundly preventive, not proof of a defect.
+The run found no correct code that matches. The rule goes to the
 suspicious preset rather than restriction, which the audit row expected,
 because its hits are not legitimate uses of the pattern. A base known to
 have no spare capacity is the one false-positive boundary, listed in the

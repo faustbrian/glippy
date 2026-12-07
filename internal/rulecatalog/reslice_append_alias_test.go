@@ -10,7 +10,10 @@ import (
 
 const resliceAppendAliasInput = `package sample
 
-import _ "unsafe"
+import (
+	"log"
+	_ "unsafe"
+)
 
 var global []int
 
@@ -123,6 +126,13 @@ func afterBlock(a []int, i int) ([]int, int) {
 	return b, a[8]
 }
 
+func afterOrdinaryCalls(a []int, i int) ([]int, int) {
+	b := append(a[:i], 10)
+	func() {}()
+	log.Print("kept")
+	return b, a[10]
+}
+
 func ifInit(a []int, i int) int {
 	type local int
 	if b := append(a[:i], 6); len(b) > 0 {
@@ -130,6 +140,16 @@ func ifInit(a []int, i int) int {
 	}
 	return a[6]
 }
+
+func fatalExit(args []string, err error) {
+	if err != nil {
+		msg := append(args[:1], err.Error())
+		log.Fatal(msg)
+	}
+	useStrings(args...)
+}
+
+func useStrings(...string) {}
 
 func guardedRemoval(items []int, idx int) []int {
 	if idx >= 0 {
@@ -271,6 +291,7 @@ func TestResliceAppendAliasReportsLaterReadsOfTheBase(t *testing.T) {
 			"append(a[:j], 4)",
 			"append(a[:i], 5)",
 			"append(a[:i], 8)",
+			"append(a[:i], 10)",
 		},
 	)
 	related := []string{
@@ -286,6 +307,7 @@ func TestResliceAppendAliasReportsLaterReadsOfTheBase(t *testing.T) {
 		"a[4]\n}",
 		"a[5]\n}",
 		"a[8]\n}",
+		"a[10]\n}",
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		name := "a"
