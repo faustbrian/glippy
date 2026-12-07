@@ -117,7 +117,15 @@ func (commentMissingSpaceRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding
 			continue
 		}
 		start := offset(offending[0])
-		range_ := source.Range{Start: start, End: start + len(offending[0].Text)}
+		range_ := source.Range{
+			Start: start,
+			End: lineCommentOffset(
+				ctx.File().Bytes(),
+				start,
+				len(offending[0].Text),
+				false,
+			),
+		}
 		edits := make([]Edit, 0, len(offending))
 		for _, comment := range offending {
 			insertion := offset(comment) + len("//")

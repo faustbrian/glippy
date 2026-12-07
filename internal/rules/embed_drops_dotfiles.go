@@ -3,11 +3,12 @@ package rules
 import (
 	"fmt"
 	"go/ast"
-	"go/token"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/faustbrian/glippy/internal/source"
 )
 
 const embedDropsDotfilesID = "embed-drops-dotfiles"
@@ -78,12 +79,27 @@ func (embedDropsDotfilesRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 					if len(paths) == 0 {
 						continue
 					}
-					range_, err := file.PositionRange(
-						pattern.start,
-						pattern.end,
+					commentRange, err := file.PositionRange(
+						comment.Slash,
+						comment.Slash,
 					)
 					if err != nil {
 						return nil, err
+					}
+					input := file.Source().Bytes()
+					range_ := source.Range{
+						Start: lineCommentOffset(
+							input,
+							commentRange.Start,
+							pattern.start,
+							true,
+						),
+						End: lineCommentOffset(
+							input,
+							commentRange.Start,
+							pattern.end,
+							false,
+						),
 					}
 					findings = append(
 						findings,
@@ -117,8 +133,9 @@ func embedDroppedMessage(pattern string, paths []string) string {
 
 type embedPattern struct {
 	text string
-	start token.Pos
-	end token.Pos
+	// start and end are byte offsets in the comment's text.
+	start int
+	end int
 }
 
 // embedPatterns splits a //go:embed directive into its patterns, unquoting
@@ -158,14 +175,7 @@ func embedPatterns(comment *ast.Comment) []embedPattern {
 			}
 			text = comment.Text[offset:end]
 		}
-		patterns = append(
-			patterns,
-			embedPattern{
-				text: text,
-				start: comment.Slash + token.Pos(offset),
-				end: comment.Slash + token.Pos(end),
-			},
-		)
+		patterns = append(patterns, embedPattern{text: text, start: offset, end: end})
 		offset = end
 	}
 	return patterns

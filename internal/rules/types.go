@@ -559,7 +559,12 @@ func (f PackageFile) Range(node ast.Node) (source.Range, error) {
 	if node == nil {
 		return source.Range{}, fmt.Errorf("package range requires a syntax node")
 	}
-	return f.PositionRange(node.Pos(), node.End())
+	range_, err := f.PositionRange(node.Pos(), node.End())
+	if err != nil {
+		return source.Range{}, err
+	}
+	range_.End = f.file.NodeEnd(range_.End)
+	return range_, nil
 }
 
 // PositionRange maps package positions to this exact physical source.
@@ -1817,7 +1822,12 @@ func (c *TypesContext) Range(node ast.Node) (source.Range, error) {
 	if node == nil {
 		return source.Range{}, fmt.Errorf("typed range requires a syntax node")
 	}
-	return c.PositionRange(node.Pos(), node.End())
+	range_, err := c.PositionRange(node.Pos(), node.End())
+	if err != nil {
+		return source.Range{}, err
+	}
+	range_.End = c.file.NodeEnd(range_.End)
+	return range_, nil
 }
 
 // PositionRange maps package positions to the exact current physical source.
@@ -1875,7 +1885,7 @@ func (c *Context) Range(node ast.Node) (source.Range, error) {
 	}
 	start, startFound := c.file.PhysicalOffset(node.Pos())
 	end, endFound := c.file.PhysicalOffset(node.End())
-	result := source.Range{Start: start, End: end}
+	result := source.Range{Start: start, End: c.file.NodeEnd(end)}
 	if !startFound || !endFound {
 		return source.Range{}, fmt.Errorf(
 			"syntax node positions do not map to physical source",
