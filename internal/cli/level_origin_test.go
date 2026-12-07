@@ -150,3 +150,22 @@ func TestRunLintNamesConfigurationAndCommandLineOrigins(t *testing.T) {
 		}
 	}
 }
+
+// levelLines returns the short note and help a rule's first finding gets
+// when its level comes from origin, which the configuration can turn off.
+func levelLines(ruleID, severity, origin string) string {
+	return "  note: `" +
+		ruleID +
+		"` is set to " +
+		severity +
+		" by " +
+		origin +
+		"\n" +
+		"  help: to allow it here, add `//glippy:ignore " +
+		ruleID +
+		" -- <reason>` on the line before it, or set `" +
+		ruleID +
+		" = \"off\"` under `[lint.rules]` in .glippy.toml\n"
+}
+
+const defaultProfileOrigin = "profile `default` through group `correctness`"

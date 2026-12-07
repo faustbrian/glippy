@@ -162,7 +162,12 @@ func inspect(pointer *int) {
 	want := path +
 		":4:7: warn[nilness]: nil dereference in load\n" +
 		"  help: run `glippy explain nilness` for the rule contract and limitations\n" +
-		whyNote(t, "nilness")
+		whyNote(t, "nilness") +
+		levelLines(
+			"nilness",
+			"warn",
+			"`lint.presets` in .glippy.toml through group `suspicious`",
+		)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"Run(lint nilness) = exit %d, stdout %q, stderr %q",
@@ -247,7 +252,12 @@ func attach(ctx context.Context) context.Context {
 	want := path +
 		":4:32: warn[context-key]: context.WithValue key has built-in type string and may collide across packages\n" +
 		"  help: use a comparable package-specific defined key type\n" +
-		whyLines(t, "context-key", false, 0)
+		whyLines(t, "context-key", false, 0) +
+		levelLines(
+			"context-key",
+			"warn",
+			"`lint.presets` in .glippy.toml through group `suspicious`",
+		)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"Run(lint context-key) = exit %d, stdout %q, stderr %q",
@@ -339,7 +349,12 @@ func match(err error) bool {
 	want := path +
 		":9:19: warn[errors-is-arguments]: errors.Is arguments appear to be reversed\n" +
 		"  help: pass the error value first and the package sentinel second\n" +
-		whyLines(t, "errors-is-arguments", false, 0)
+		whyLines(t, "errors-is-arguments", false, 0) +
+		levelLines(
+			"errors-is-arguments",
+			"warn",
+			"`lint.presets` in .glippy.toml through group `suspicious`",
+		)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"Run(lint errors-is-arguments) = exit %d, stdout %q, stderr %q",
@@ -437,7 +452,12 @@ func run() {
 	want := path +
 		":5:3: warn[defer-in-infinite-loop]: defer in this infinite loop cannot reach function exit and will never run\n" +
 		"  help: invoke the cleanup explicitly in each iteration or make a function exit reachable\n" +
-		whyLines(t, "defer-in-infinite-loop", false, 0)
+		whyLines(t, "defer-in-infinite-loop", false, 0) +
+		levelLines(
+			"defer-in-infinite-loop",
+			"warn",
+			"`lint.presets` in .glippy.toml through group `suspicious`",
+		)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"Run(lint defer-in-infinite-loop) = exit %d, stdout %q, stderr %q",
@@ -1177,7 +1197,9 @@ func TestRunLintCheckAnalyzesConfiguredSyntaxRulesWithoutMutation(t *testing.T) 
 			stderr.String(),
 		)
 	}
-	want := path + ":2:12: error[call-rule]: call requires review\n"
+	want := path +
+		":2:12: error[call-rule]: call requires review\n" +
+		levelLines("call-rule", "error", "`[lint.rules]` in .glippy.toml")
 	if stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck() stdout = %q, stderr = %q",
@@ -1693,7 +1715,9 @@ func TestRunLintCheckUsesOneConfigurationSnapshotForTierAndExecution(t *testing.
 		newCLISyntaxRegistry(t),
 	)
 
-	want := path + ":2:12: error[call-rule]: call requires review\n"
+	want := path +
+		":2:12: error[call-rule]: call requires review\n" +
+		levelLines("call-rule", "error", "`[lint.rules]` in .glippy.toml")
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(config snapshot) = exit %d, stdout %q, stderr %q",
@@ -1941,7 +1965,9 @@ func TestRunLintCheckRoutesTypedPackagePatternsToPackageAnalysis(t *testing.T) {
 	if err := os.WriteFile(path, input, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	want := path + ":2:14: warn[typed-call]: typed call requires review\n"
+	want := path +
+		":2:14: warn[typed-call]: typed call requires review\n" +
+		levelLines("typed-call", "warn", defaultProfileOrigin)
 	for _, input := range []string{path, root, filepath.Join(root, "...")} {
 		var stdout bytes.Buffer
 		var stderr bytes.Buffer
@@ -2019,7 +2045,9 @@ func TestRunLintCheckUsesVendoredDependencyOffline(t *testing.T) {
 		newCLITypesRegistry(t),
 	)
 
-	want := path + ":5:14: warn[typed-call]: typed call requires review\n"
+	want := path +
+		":5:14: warn[typed-call]: typed call requires review\n" +
+		levelLines("typed-call", "warn", defaultProfileOrigin)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(vendored dependency) = exit %d, stdout %q, stderr %q",
@@ -2078,7 +2106,9 @@ func TestRunLintCheckUsesWorkspaceVendoredDependencyOffline(t *testing.T) {
 		newCLITypesRegistry(t),
 	)
 
-	want := path + ":5:14: warn[typed-call]: typed call requires review\n"
+	want := path +
+		":5:14: warn[typed-call]: typed call requires review\n" +
+		levelLines("typed-call", "warn", defaultProfileOrigin)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(workspace vendor) = exit %d, stdout %q, stderr %q",
@@ -2290,7 +2320,9 @@ cgo-enabled = true
 	t.Setenv("CGO_ENABLED", "0")
 	runs := new(atomic.Int64)
 	registry := newCLITypesRegistryWithRuns(t, runs)
-	want := path + ":6:2: warn[typed-call]: typed call requires review\n"
+	want := path +
+		":6:2: warn[typed-call]: typed call requires review\n" +
+		levelLines("typed-call", "warn", defaultProfileOrigin)
 
 	var uncachedOutput bytes.Buffer
 	var uncachedError bytes.Buffer
@@ -2907,7 +2939,9 @@ func TestRunLintCheckRoutesControlFlowRulesThroughPackageAnalysis(t *testing.T) 
 		&stderr,
 		newCLIControlFlowRegistry(t),
 	)
-	want := path + ":2:1: warn[cfg-function]: function requires control-flow review\n"
+	want := path +
+		":2:1: warn[cfg-function]: function requires control-flow review\n" +
+		levelLines("cfg-function", "warn", defaultProfileOrigin)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(CFG) = exit %d, stdout %q, stderr %q",
@@ -2951,7 +2985,9 @@ func TestRunLintCheckRoutesSSARulesThroughPackageAnalysis(t *testing.T) {
 		&stderr,
 		newCLISSARegistry(t),
 	)
-	want := path + ":2:1: warn[ssa-function]: function requires SSA review\n"
+	want := path +
+		":2:1: warn[ssa-function]: function requires SSA review\n" +
+		levelLines("ssa-function", "warn", defaultProfileOrigin)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(SSA) = exit %d, stdout %q, stderr %q",
@@ -3397,6 +3433,7 @@ goarch = "arm64"
 	)
 	want := darwinPath +
 		":5:17: warn[typed-call][darwin/arm64]: typed call requires review\n" +
+		levelLines("typed-call", "warn", defaultProfileOrigin) +
 		linuxPath +
 		":5:16: warn[typed-call][linux/amd64]: typed call requires review\n"
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
@@ -3482,7 +3519,8 @@ goarch = "arm64"
 		newCLITypesRegistry(t),
 	)
 	want := path +
-		":3:17: warn[typed-call][darwin/arm64,linux/amd64]: typed call requires review\n"
+		":3:17: warn[typed-call][darwin/arm64,linux/amd64]: typed call requires review\n" +
+		levelLines("typed-call", "warn", defaultProfileOrigin)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(shared target finding) = exit %d, stdout %q, stderr %q",
@@ -4854,6 +4892,7 @@ goarch = "arm64"
 	want := darwinPath +
 		":5:17: warn[fix-rule]: target call requires replacement\n" +
 		"  fix[safe]: rewrite (apply with --fix)\n" +
+		levelLines("fix-rule", "warn", defaultProfileOrigin) +
 		linuxPath +
 		":5:16: warn[fix-rule]: target call requires replacement\n" +
 		"  fix[safe]: rewrite (apply with --fix)\n"
@@ -7952,7 +7991,12 @@ func replace(value, replacement int) int {
 		":4:5: warn[self-assignment]: self-assignment of value\n" +
 		"  help: for further information visit https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign\n" +
 		"  fix[suggestion]: remove-self-assignment (apply with --fix-suggestions)\n" +
-		whyLines(t, "self-assignment", false, 0)
+		whyLines(t, "self-assignment", false, 0) +
+		levelLines(
+			"self-assignment",
+			"warn",
+			"`lint.presets` in .glippy.toml through group `correctness`",
+		)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"Run(lint self-assignment) = exit %d, stdout %q, stderr %q",
