@@ -1,12 +1,15 @@
 package rulecatalog_test
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
+	"github.com/faustbrian/glippy/internal/source"
 )
 
 // legacyCryptoFixture adds a stub golang.org/x/crypto module with the md4 and
@@ -80,6 +83,7 @@ func ciphers(key []byte) {
 	constructor := des.NewCipher
 	_ = constructor
 	_ = des.BlockSize
+	var _ des.KeySizeError
 	_, _ = aes.NewCipher(key)
 }
 `
@@ -136,6 +140,7 @@ func TestWeakLegacyHashReportsMD4AndRIPEMD160(t *testing.T) {
 	input := `package sample
 
 import (
+	"crypto"
 	"crypto/sha256"
 
 	"golang.org/x/crypto/md4"
@@ -147,6 +152,9 @@ func hashes() {
 	_ = ripemd160.New()
 	_ = md4.Size
 	_ = sha256.New()
+	_ = crypto.MD4
+	_ = crypto.RIPEMD160.Available()
+	_ = crypto.SHA256
 }
 `
 	result := runSecurityRule(t, "weak-legacy-hash", legacyCryptoFixture(input))
@@ -156,11 +164,11 @@ func hashes() {
 		result,
 		"weak-legacy-hash",
 		"weak-legacy-hash",
-		[]string{"md4.New", "ripemd160.New"},
+		[]string{"md4.New", "ripemd160.New", "crypto.MD4", "crypto.RIPEMD160"},
 	)
 	if message := result.Files[0].Diagnostics[1].Message;
 		message !=
-			"RIPEMD-160 is a broken hash and must not protect integrity, signatures, or passwords" {
+			"RIPEMD-160 is a legacy hash with an 80-bit collision bound and must not protect new integrity checks or signatures" {
 		t.Fatalf("weak-legacy-hash message = %q", message)
 	}
 }
@@ -188,7 +196,9 @@ var (
 	_ = ripemd160.Size
 )
 `
-	result := runSecurityRule(t, "weak-crypto-import", legacyCryptoFixture(input))
+	result := analysis.PackageResult{
+		Files: []analysis.Result{runWeakCryptoImport(t, "sample.go", input)},
+	}
 	assertRuleRanges(
 		t,
 		input,
@@ -297,6 +307,8 @@ import (
 	. "crypto/tls"
 )
 
+const legacySuite = tls.TLS_RSA_WITH_AES_256_CBC_SHA
+
 func configs(suites []uint16, suite uint16) {
 	_ = &tls.Config{
 		CipherSuites: []uint16{
@@ -306,6 +318,9 @@ func configs(suites []uint16, suite uint16) {
 			3: TLS_RSA_WITH_RC4_128_SHA,
 			suite,
 			0x0005,
+			legacySuite,
+			0xfefe,
+			0x1301,
 		},
 	}
 	var config tls.Config
@@ -326,6 +341,8 @@ func configs(suites []uint16, suite uint16) {
 			"tls.TLS_RSA_WITH_AES_128_GCM_SHA256",
 			"(tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA)",
 			"TLS_RSA_WITH_RC4_128_SHA",
+			"0x0005",
+			"legacySuite",
 			"tls.TLS_RSA_WITH_3DES_EDE_CBC_SHA",
 		},
 	)
@@ -339,13 +356,7 @@ func configs(suites []uint16, suite uint16) {
 func TestTLSRulesIgnoreTests(t *testing.T) {
 	t.Parallel()
 
-	for _, id := range
-		[]string{
-			"tls-weak-cipher-suite",
-			"tls-weak-version",
-			"weak-crypto-import",
-			"weak-rsa-key",
-		} {
+	for _, id := range []string{"tls-weak-cipher-suite", "tls-weak-version", "weak-rsa-key"} {
 		result := runSecurityRule(
 			t,
 			id,
@@ -360,6 +371,49 @@ func TestTLSRulesIgnoreTests(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestWeakCryptoImportIgnoresTests(t *testing.T) {
+	t.Parallel()
+
+	result := runWeakCryptoImport(
+		t,
+		"sample_test.go",
+		"package sample\n\nimport _ \"crypto/des\"\n",
+	)
+	if len(result.Diagnostics) != 0 {
+		t.Fatalf("weak-crypto-import reported %#v", result.Diagnostics)
+	}
+}
+
+// runWeakCryptoImport runs the syntax-tier weak-crypto-import rule on one
+// file.
+func runWeakCryptoImport(t *testing.T, name, input string) analysis.Result {
+	t.Helper()
+	file, err := source.Load(name, []byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.Run(
+		context.Background(),
+		file,
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"weak-crypto-import": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
 }
 
 func TestGosecCryptoMetadata(t *testing.T) {
@@ -398,7 +452,7 @@ func TestGosecCryptoMetadata(t *testing.T) {
 				"weak-crypto-import",
 				[]rules.NodeKind{rules.NodeFile},
 				rules.PresetRestriction,
-				3,
+				4,
 			},
 			{
 				"tls-weak-version",
@@ -427,7 +481,6 @@ func TestGosecCryptoMetadata(t *testing.T) {
 			rules.NewWeakRSAKeyRule(),
 			rules.NewWeakCipherRule(),
 			rules.NewWeakLegacyHashRule(),
-			rules.NewWeakCryptoImportRule(),
 			rules.NewTLSWeakVersionRule(),
 			rules.NewTLSWeakCipherSuiteRule(),
 		} {
@@ -438,5 +491,12 @@ func TestGosecCryptoMetadata(t *testing.T) {
 		if _, err := typed.RunTypes(nil, nil); err == nil {
 			t.Fatalf("%s accepted a missing context", rule.Metadata().ID)
 		}
+	}
+	importRule, ok := rules.NewWeakCryptoImportRule().(rules.SyntaxRule)
+	if !ok || importRule.Metadata().Requirement != rules.RequireSyntax {
+		t.Fatal("weak-crypto-import is not a syntax rule")
+	}
+	if _, err := importRule.RunSyntax(nil, nil); err == nil {
+		t.Fatal("weak-crypto-import accepted a missing context")
 	}
 }

@@ -1,12 +1,15 @@
 package rules
 
 import (
+	"crypto/tls"
 	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
+	"path/filepath"
 	"strconv"
+	"strings"
 
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -93,41 +96,75 @@ func (weakRSAKeyRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, err
 	}, nil
 }
 
-// brokenPrimitive describes a cipher or hash function whose package-level
-// reference a rule reports.
+// brokenPrimitive describes a cipher or hash whose package-level reference
+// a rule reports, and the message and help for it.
 type brokenPrimitive struct {
 	name string
+	message string
 	help string
 }
 
+const (
+	brokenCipherMessage = " is a broken cipher and must not protect data"
+	brokenHashMessage = " is a broken hash and must not protect integrity, signatures, or passwords"
+	legacyHashMessage = " is a legacy hash with an 80-bit collision bound and must not protect new integrity checks or signatures"
+)
+
+var (
+	desPrimitive = brokenPrimitive{
+		"DES",
+		brokenCipherMessage,
+		"use AES-GCM through crypto/aes and crypto/cipher",
+	}
+	tripleDESPrimitive = brokenPrimitive{
+		"Triple DES",
+		brokenCipherMessage,
+		"use AES-GCM through crypto/aes and crypto/cipher",
+	}
+	rc4Primitive = brokenPrimitive{
+		"RC4",
+		brokenCipherMessage,
+		"use AES-GCM or ChaCha20-Poly1305",
+	}
+	md4Primitive = brokenPrimitive{"MD4", brokenHashMessage, "use SHA-256 or stronger"}
+	ripemd160Primitive = brokenPrimitive{
+		"RIPEMD-160",
+		legacyHashMessage,
+		"use SHA-256 or stronger",
+	}
+)
+
 var weakCipherFunctions = map[string]map[string]brokenPrimitive{
-	"crypto/des": {
-		"NewCipher": {"DES", "use AES-GCM through crypto/aes and crypto/cipher"},
-		"NewTripleDESCipher": {
-			"Triple DES",
-			"use AES-GCM through crypto/aes and crypto/cipher",
-		},
-	},
-	"crypto/rc4": {"NewCipher": {"RC4", "use AES-GCM or ChaCha20-Poly1305"}},
+	"crypto/des": {"NewCipher": desPrimitive, "NewTripleDESCipher": tripleDESPrimitive},
+	"crypto/rc4": {"NewCipher": rc4Primitive},
 }
 
-var weakLegacyHashFunctions = map[string]map[string]brokenPrimitive{
-	"golang.org/x/crypto/md4": {"New": {"MD4", "use SHA-256 or stronger"}},
-	"golang.org/x/crypto/ripemd160": {"New": {"RIPEMD-160", "use SHA-256 or stronger"}},
+// weakLegacyHashObjects are the MD4 and RIPEMD-160 constructors of
+// golang.org/x/crypto and their crypto.Hash identifiers.
+var weakLegacyHashObjects = map[string]map[string]brokenPrimitive{
+	"golang.org/x/crypto/md4": {"New": md4Primitive},
+	"golang.org/x/crypto/ripemd160": {"New": ripemd160Primitive},
+	"crypto": {"MD4": md4Primitive, "RIPEMD160": ripemd160Primitive},
 }
 
 // brokenPrimitiveReference returns the primitive that selector names when it
-// is a package-qualified reference to one of the listed functions.
+// is a package-qualified reference to one of the listed functions or
+// constants.
 func brokenPrimitiveReference(
 	info *types.Info,
 	selector *ast.SelectorExpr,
-	functions map[string]map[string]brokenPrimitive,
+	objects map[string]map[string]brokenPrimitive,
 ) (brokenPrimitive, bool) {
-	function, _ := info.Uses[selector.Sel].(*types.Func)
-	if function == nil || function.Pkg() == nil || info.Selections[selector] != nil {
+	object := info.Uses[selector.Sel]
+	switch object.(type) {
+	case *types.Func, *types.Const:
+	default:
 		return brokenPrimitive{}, false
 	}
-	primitive, found := functions[function.Pkg().Path()][function.Name()]
+	if object.Pkg() == nil || info.Selections[selector] != nil {
+		return brokenPrimitive{}, false
+	}
+	primitive, found := objects[object.Pkg().Path()][object.Name()]
 	return primitive, found
 }
 
@@ -159,13 +196,7 @@ func (weakCipherRule) Metadata() Metadata {
 }
 
 func (weakCipherRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
-	return reportBrokenPrimitive(
-		ctx,
-		node,
-		"weak-cipher",
-		weakCipherFunctions,
-		" is a broken cipher and must not protect data",
-	)
+	return reportBrokenPrimitive(ctx, node, "weak-cipher", weakCipherFunctions)
 }
 
 type weakLegacyHashRule struct{}
@@ -180,7 +211,7 @@ func (weakLegacyHashRule) Metadata() Metadata {
 	return securityMetadata(
 		"weak-legacy-hash",
 		"detects uses of the MD4 and RIPEMD-160 hash functions",
-		"MD4 is broken for collision and preimage resistance, and RIPEMD-160 has only an 80-bit collision bound; golang.org/x/crypto deprecates both packages and says they are kept only for compatibility with legacy systems. This rule reports every package-qualified reference to md4.New and ripemd160.New from golang.org/x/crypto, called or used as a value, as gosec does with G406. Hash with SHA-256 or stronger; where a legacy format fixes one of these hashes, such as NTLM or Bitcoin addresses, suppress with the format's name.",
+		"MD4 is broken for collision and preimage resistance, and RIPEMD-160, though not broken, has only an 80-bit collision bound; golang.org/x/crypto deprecates both packages and says they are kept only for compatibility with legacy systems. This rule reports every package-qualified reference to md4.New and ripemd160.New from golang.org/x/crypto, called or used as a value, as gosec does with G406, and to the crypto.MD4 and crypto.RIPEMD160 hash identifiers. Hash with SHA-256 or stronger; where a legacy format fixes one of these hashes, such as NTLM or Bitcoin addresses, suppress with the format's name.",
 		[]NodeKind{NodeSelectorExpr},
 		[]string{
 			"Only package-qualified references are reported; a dot import is not, nor is an import with no reference. The restriction rule weak-crypto-import reports the import itself, as gosec G506 and G507 do.",
@@ -196,21 +227,14 @@ func (weakLegacyHashRule) Metadata() Metadata {
 }
 
 func (weakLegacyHashRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
-	return reportBrokenPrimitive(
-		ctx,
-		node,
-		"weak-legacy-hash",
-		weakLegacyHashFunctions,
-		" is a broken hash and must not protect integrity, signatures, or passwords",
-	)
+	return reportBrokenPrimitive(ctx, node, "weak-legacy-hash", weakLegacyHashObjects)
 }
 
 func reportBrokenPrimitive(
 	ctx *TypesContext,
 	node ast.Node,
 	ruleID string,
-	functions map[string]map[string]brokenPrimitive,
-	message string,
+	objects map[string]map[string]brokenPrimitive,
 ) ([]Finding, error) {
 	selector, ok := node.(*ast.SelectorExpr)
 	if !ok || ctx == nil || ctx.Info() == nil {
@@ -222,7 +246,7 @@ func reportBrokenPrimitive(
 	if isTestSourceFile(ctx) {
 		return nil, nil
 	}
-	primitive, found := brokenPrimitiveReference(ctx.Info(), selector, functions)
+	primitive, found := brokenPrimitiveReference(ctx.Info(), selector, objects)
 	if !found {
 		return nil, nil
 	}
@@ -233,7 +257,7 @@ func reportBrokenPrimitive(
 	return []Finding{
 		{
 			MessageKey: ruleID,
-			Message: primitive.name + message,
+			Message: primitive.name + primitive.message,
 			Range: range_,
 			Help: primitive.help +
 				", or suppress with the protocol that fixes " +
@@ -269,8 +293,9 @@ func (weakCryptoImportRule) Metadata() Metadata {
 		[]NodeKind{NodeFile},
 		[]string{
 			"gosec G504 also blocks net/http/cgi, for the httpoxy flaw (CVE-2016-5386) of Go before 1.6.3; Go has ignored the Proxy request header since then and Glippy supports only Go 1.25 and later, so that import is not reported.",
+			"deprecated-identifier-use also reports imports of the deprecated golang.org/x/crypto md4 and ripemd160 packages, so a codebase that enables both rules sees those imports twice.",
 			"Test files are not reported.",
-			"Generated files and packages with type errors are excluded.",
+			"Generated files are excluded.",
 		},
 		Example{
 			Title: "Import a current primitive",
@@ -279,15 +304,16 @@ func (weakCryptoImportRule) Metadata() Metadata {
 		},
 	)
 	metadata.Presets = []Preset{PresetRestriction}
+	metadata.Requirement = RequireSyntax
 	return metadata
 }
 
-func (weakCryptoImportRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
+func (weakCryptoImportRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, error) {
 	file, ok := node.(*ast.File)
 	if !ok || ctx == nil {
 		return nil, fmt.Errorf("weak-crypto-import requires a file")
 	}
-	if isTestSourceFile(ctx) {
+	if ctx.File() != nil && strings.HasSuffix(filepath.Base(ctx.File().Path()), "_test.go") {
 		return nil, nil
 	}
 	findings := make([]Finding, 0)
@@ -432,10 +458,10 @@ func (tlsWeakCipherSuiteRule) Metadata() Metadata {
 	return securityMetadata(
 		"tls-weak-cipher-suite",
 		"detects tls.Config cipher suite lists with suites outside Mozilla's intermediate configuration",
-		"Go's default TLS 1.2 cipher suites are already safe, so a CipherSuites list only adds risk when it names a suite without forward secrecy, such as RSA key exchange, or a CBC, RC4, or Triple DES suite, which padding-oracle, bias, and Sweet32 attacks target. This rule reports each crypto/tls cipher suite constant in a CipherSuites composite literal of a tls.Config literal or field assignment that is not in Mozilla's intermediate configuration: the ECDHE and DHE suites with AES-GCM or ChaCha20-Poly1305, and the TLS 1.3 suites. gosec reports the same list as G402.",
+		"Go's default TLS 1.2 cipher suites are already safe, so a CipherSuites list only adds risk when it names a suite without forward secrecy, such as RSA key exchange, or a CBC, RC4, or Triple DES suite, which padding-oracle, bias, and Sweet32 attacks target. This rule reports each constant cipher suite ID in a CipherSuites composite literal of a tls.Config literal or field assignment that is not in Mozilla's intermediate configuration: the ECDHE and DHE suites with AES-GCM or ChaCha20-Poly1305, and the TLS 1.3 suites. gosec reports the same list as G402.",
 		[]NodeKind{NodeCompositeLit, NodeAssignStmt},
 		[]string{
-			"Only crypto/tls constants written in a composite literal assigned to CipherSuites are checked; a list built elsewhere, held in a variable, or returned by a function is not.",
+			"Only constant elements, such as crypto/tls constants, named constants, and integer literals, of a composite literal assigned to CipherSuites are checked; a list built elsewhere, held in a variable, or returned by a function is not, nor is an ID crypto/tls does not know.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -467,7 +493,7 @@ func (tlsWeakCipherSuiteRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 			if pair, ok := element.(*ast.KeyValueExpr); ok {
 				element = pair.Value
 			}
-			name := tlsConstantName(info, element)
+			name := cipherSuiteName(info, element)
 			if name == "" || intermediateCipherSuites[name] {
 				continue
 			}
@@ -490,23 +516,21 @@ func (tlsWeakCipherSuiteRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 	return findings, nil
 }
 
-// tlsConstantName returns the name of the crypto/tls constant that
-// expression references, or "".
-func tlsConstantName(info *types.Info, expression ast.Expr) string {
-	var identifier *ast.Ident
-	switch expression := ast.Unparen(expression).(type) {
-	case *ast.SelectorExpr:
-		identifier = expression.Sel
-	case *ast.Ident:
-		identifier = expression
-	default:
+// cipherSuiteName returns the crypto/tls name of the cipher suite a
+// constant expression denotes, or "" for a non-constant expression or an ID
+// crypto/tls does not know.
+func cipherSuiteName(info *types.Info, expression ast.Expr) string {
+	value := info.Types[ast.Unparen(expression)].Value
+	if value == nil || value.Kind() != constant.Int {
 		return ""
 	}
-	object, _ := info.Uses[identifier].(*types.Const)
-	if object == nil || object.Pkg() == nil || object.Pkg().Path() != "crypto/tls" {
+	// CipherSuites is a []uint16, so a constant element fits in 16 bits.
+	id, _ := constant.Uint64Val(value)
+	name := tls.CipherSuiteName(uint16(id))
+	if strings.HasPrefix(name, "0x") {
 		return ""
 	}
-	return object.Name()
+	return name
 }
 
 // tlsConfigField is one field value a tls.Config literal or assignment sets.

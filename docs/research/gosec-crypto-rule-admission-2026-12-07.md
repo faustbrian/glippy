@@ -25,8 +25,10 @@ Each rule was checked against gosec's `testutils` samples for its ID.
 
 `tls-insecure-skip-verify` covers the `InsecureSkipVerify` half of G402.
 `weak-hash` covers G401, and its record already chose to report references
-rather than imports for G501 and G505. No rule reported key sizes, DES, RC4,
-MD4, RIPEMD-160, TLS versions, or cipher suites.
+rather than imports for G501 and G505. `deprecated-identifier-use` reports
+imports of the deprecated `golang.org/x/crypto/md4` and `ripemd160`
+packages, as Staticcheck's SA1019 does. No rule reported key sizes, DES,
+RC4, TLS versions, or cipher suites.
 
 ## `weak-rsa-key` (G403)
 
@@ -43,13 +45,17 @@ in a parameter, another `crypto/rsa` call, a local function, and test files.
 
 DES has a 56-bit key, Triple DES a 64-bit block that Sweet32 exploits and
 that SP 800-131A Rev. 2 disallowed for encryption after 2023, and RFC 7465
-prohibits RC4 in TLS. `golang.org/x/crypto` deprecates `md4` and
-`ripemd160` and keeps them only for legacy systems. Following `weak-hash`,
-both rules report every package-qualified reference to `des.NewCipher`,
-`des.NewTripleDESCipher`, `rc4.NewCipher`, `md4.New`, and `ripemd160.New`,
-called or used as a value; gosec reports the calls. Near misses with
-fixtures: `des.BlockSize`, `md4.Size`, AES and SHA-256, a dot import, and
-test files.
+prohibits RC4 in TLS. MD4 is broken; RIPEMD-160 is not broken, but its
+160-bit output gives only an 80-bit collision bound, and
+`golang.org/x/crypto` deprecates both `md4` and `ripemd160` and keeps them
+only for legacy systems, so RIPEMD-160's message calls it a legacy hash
+rather than a broken one. Following `weak-hash`, both rules report every
+package-qualified reference to `des.NewCipher`, `des.NewTripleDESCipher`,
+`rc4.NewCipher`, `md4.New`, and `ripemd160.New`, called or used as a value,
+and `weak-legacy-hash` also reports the `crypto.MD4` and `crypto.RIPEMD160`
+hash identifiers; gosec reports the calls. Near misses with fixtures:
+`des.BlockSize`, the `des.KeySizeError` type, `md4.Size`, `crypto.SHA256`,
+AES and SHA-256, a dot import, and test files.
 
 Unlike `weak-hash`, a reference to these functions has no ordinary
 non-security use that the call site cannot distinguish: they exist only for
@@ -63,8 +69,10 @@ gosec reports the import itself. The rule reports every import of
 `crypto/des`, `crypto/rc4`, `golang.org/x/crypto/md4`, and
 `golang.org/x/crypto/ripemd160` in a non-test file, including blank and dot
 imports, which the reference rules cannot see. It duplicates the reference
-rules for ordinary imports, so it is a restriction rule for a codebase that
-wants gosec's import-level contract.
+rules for ordinary imports, and `deprecated-identifier-use` for the md4 and
+ripemd160 imports, which its limitations name, so it is a restriction rule
+for a codebase that wants gosec's import-level contract. It needs only the
+import paths, so it is a syntax-tier rule.
 
 ## `tls-weak-version` (G402)
 
@@ -94,13 +102,16 @@ expect findings for constants are reproduced; its sample that resolves
 
 Go's default TLS 1.2 suites are already safe, so a `CipherSuites` list adds
 risk only by naming a suite without forward secrecy or with CBC, RC4, or
-Triple DES. The rule reports each `crypto/tls` constant in a `CipherSuites`
-composite literal, in a `tls.Config` literal or field assignment, that is
-not in Mozilla's intermediate configuration, the list gosec G402 uses.
-Near misses with fixtures: intermediate and TLS 1.3 suites, a list held in a
-variable, an element that is a variable or an integer literal, a slice that
-is not assigned to `CipherSuites`, and test files. Keyed slice elements and
-dot imports of `crypto/tls` are positives.
+Triple DES. The rule reports each constant element of a `CipherSuites`
+composite literal, in a `tls.Config` literal or field assignment, whose ID
+`tls.CipherSuiteName` names a suite outside Mozilla's intermediate
+configuration, the list gosec G402 uses. Resolving the value, rather than
+the identifier, also catches a named constant and an integer literal such
+as `0x0005`. Near misses with fixtures: intermediate and TLS 1.3 suites,
+including `0x1301`, a list held in a variable, a variable element, an ID
+`crypto/tls` does not know, a slice that is not assigned to
+`CipherSuites`, and test files. Keyed slice elements and dot imports of
+`crypto/tls` are positives.
 
 ## Rejected Checks
 
@@ -133,12 +144,13 @@ carry the safety and suspicious categories.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
-All six rules need types to identify package functions, constants, and the
-`tls.Config` type. `weak-rsa-key` visits calls, `weak-cipher` and
-`weak-legacy-hash` visit selectors, the TLS rules visit composite literals
-and assignments, and `weak-crypto-import` visits files. They skip test
-files, generated files, and packages with type errors, support Go 1.25 and
-later, and honor ordinary suppressions.
+Five rules need types to identify package functions, constants, and the
+`tls.Config` type: `weak-rsa-key` visits calls, `weak-cipher` and
+`weak-legacy-hash` visit selectors, and the TLS rules visit composite
+literals and assignments; they also skip packages with type errors.
+`weak-crypto-import` is a syntax-tier rule that visits files. All six skip
+test files and generated files, support Go 1.25 and later, and honor
+ordinary suppressions.
 
 ## Fix
 
