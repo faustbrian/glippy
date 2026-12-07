@@ -1,0 +1,70 @@
+# Partially Tagged Struct Rule Admission, 2026-12-07
+
+## Candidate
+
+Row B25 of the [survey candidate decisions](survey-candidate-decisions-2026-12-07.md),
+which the [expert guidance survey](go-expert-guidance-2026-12-04.md)
+deferred "until typed". This record admits `partially-tagged-struct` as a
+restriction rule.
+
+```go
+type Order struct {
+	ID    string `json:"id"`
+	Total int
+}
+```
+
+Once some fields of a struct carry a `json` tag, the struct has an agreed
+encoded form. An exported field without the tag takes its Go name, so it is
+spelled differently from its neighbours and renaming it changes the format.
+
+## Existing Coverage
+
+`untagged-marshaled-field` (restriction) requires a tag on every exported
+field of a struct that reaches a `json`, `xml`, `yaml`, `toml`,
+`mapstructure` or `sqlx` call in the module, including structs reached
+through its fields. This rule differs in two ways: it needs no codec call,
+so it also covers types encoded by another package or through an
+interface, and it reports only structs whose author already tagged some
+field for that codec, which is the narrower and more certain sign that the
+missing tag is an oversight.
+
+## Contract
+
+Syntax is enough, so the rule needs no type information. For each of the
+`json`, `xml`, `yaml` and `toml` keys, it reports every exported,
+non-embedded field that lacks the key while another field of the same
+struct has it, once per field, naming every key it lacks, with each key's
+first tagged field as a related location. A `"-"` tag counts as a tag.
+Embedded fields are neither reported nor needed, because the codecs inline
+an untagged embedded struct on purpose, and unexported fields are ignored.
+
+Positives with fixtures: a field after a tagged one, several names in one
+field, a field missing two keys, a field whose neighbour has only one of
+two keys, and an anonymous struct. Near misses: unexported and embedded
+fields, a `json:"-"` field, a struct with no tags, a struct whose only
+untagged field is unexported, and a struct tagged only for an unrelated
+key (`db`).
+
+## Frequency And Classification
+
+HITS_TAG
+
+## Presets
+
+A struct that is never encoded but tags some fields is reported, and a
+field may keep its Go name on purpose, so the rule is a restriction rule.
+
+## Tier, Generated Files, Versions, And Suppressions
+
+The rule needs only syntax and visits struct types. It skips generated
+files, supports Go 1.25 and later, and honors ordinary suppressions.
+
+## Fix
+
+None: the encoded name is a format decision.
+
+## Compatibility
+
+The rule is a new opt-in restriction rule. It changes no profile, so this
+is a minor change.
