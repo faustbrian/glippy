@@ -10875,6 +10875,7 @@ None.
 
 - Unkeyed literals are left to go vet; later assignments to Timeout are not modeled.
 - Only the exact packages in http-timeout-exceptions are exempt; package trees are not.
+- new and zero-value declarations of a type parameter are not checked.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.

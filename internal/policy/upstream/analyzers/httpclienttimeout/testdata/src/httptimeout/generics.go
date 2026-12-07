@@ -43,6 +43,16 @@ func genericNestedConstraint[T nestedClient]() {
 	_ = []T{{}} // want `http/client-timeout: http.Client must declare a positive Timeout`
 }
 
+func genericPointerToValueElements[T clientValue]() {
+	_ = []*T{{}} // want `http/client-timeout: http.Client must declare a positive Timeout`
+	_ = map[string]*T{"k": {Timeout: time.Second}}
+}
+
+func genericPointerParameterElements[X clientValue, P interface{ *X }]() {
+	_ = []P{{}} // want `http/client-timeout: http.Client must declare a positive Timeout`
+	_ = []P{{Timeout: time.Second}}
+}
+
 func genericUnionOfConstraints[T clientUnion]() {
 	_ = []T{{}} // want `http/client-timeout: http.Client must declare a positive Timeout`
 }

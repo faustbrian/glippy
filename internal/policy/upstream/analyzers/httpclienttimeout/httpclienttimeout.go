@@ -12,7 +12,9 @@
 // its opening brace, where upstream panics on its missing type expression.
 // A literal whose type is a type parameter is checked as its core type when
 // every term of the parameter's type set is http.Client, or every term is
-// *http.Client; other type parameters stay silent.
+// *http.Client, and an elided pointer element whose element type is such a
+// type parameter is checked too; other type parameters stay silent. new and
+// zero-value declarations of a type parameter are not checked.
 //
 // Analyzer descriptors and Rule metadata are exported mutable records. Configure
 // before execution and do not mutate descriptors or shared metadata concurrently.
@@ -111,7 +113,7 @@ func reportComposite(pass *analysis.Pass, literal *ast.CompositeLit) {
 	// slice, array or map, where *http.Client elements also elide the &.
 	if literalType != nil && literal.Type == nil {
 		if pointer, ok := literalType.Underlying().(*types.Pointer); ok {
-			literalType = pointer.Elem()
+			literalType = coreType(pointer.Elem())
 		}
 	}
 	if !isHTTPClient(literalType) {
