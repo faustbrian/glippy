@@ -257,7 +257,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | ST1008 | A function's error value should be its last return value | `error-not-last-result` | covered |  |
 | ST1011 | Poorly chosen name for variable of type time.Duration | `duration-unit-suffix` | covered |  |
 | ST1012 | Poorly chosen name for error variable | `error-variable-prefix` | covered | Glippy skips generated files, which Staticcheck checks. |
-| ST1013 | Should use constants for HTTP error codes, not magic numbers | `http-status-literal` | covered |  |
+| ST1013 | Should use constants for HTTP error codes, not magic numbers | `http-status-literal` | covered | Intended: also reports, as golangci-lint's usestdlibvars does, a literal passed to WriteHeader, set in a status field of http.Response or httptest.ResponseRecorder, compared with one, or used as a switch case on one. Staticcheck checks only http.Error, http.Redirect, http.StatusText and http.RedirectHandler. |
 | ST1015 | A switch's default case should be the first or last case | `default-case-position` | covered |  |
 | ST1016 | Use consistent method receiver names | `inconsistent-receiver-name` | covered | Reports each method whose receiver name differs from the type's most common one; Staticcheck reports one finding per type, often on another method, so the same type shows on both sides of a comparison. |
 | ST1017 | Don't use Yoda conditions | `yoda-condition` | covered |  |

@@ -406,7 +406,12 @@ var checks = []Check{
 		Rules: []string{"error-variable-prefix"},
 		Note: "Glippy skips generated files, which Staticcheck checks.",
 	},
-	{ID: "ST1013", Status: Covered, Rules: []string{"http-status-literal"}},
+	{
+		ID: "ST1013",
+		Status: Covered,
+		Rules: []string{"http-status-literal"},
+		Note: "Intended: also reports, as golangci-lint's usestdlibvars does, a literal passed to WriteHeader, set in a status field of http.Response or httptest.ResponseRecorder, compared with one, or used as a switch case on one. Staticcheck checks only http.Error, http.Redirect, http.StatusText and http.RedirectHandler.",
+	},
 	{ID: "ST1015", Status: Covered, Rules: []string{"default-case-position"}},
 	{
 		ID: "ST1016",
