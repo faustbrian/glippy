@@ -151,6 +151,13 @@ func TestMisspelledWordReportsIdentifiersOnlyWhenAsked(t *testing.T) {
 
 	input := `package sample
 
+import (
+	"example.com/recieve"
+	"example.com/untill/v2"
+)
+
+var _ = recieve.Untill + untill.Recieve
+
 const UNKOWN_CODE = 1
 
 func Recieve(recieveAll int) int { return recieveAll }
@@ -243,7 +250,9 @@ func TestMisspelledWordSkipsTextThatToolsRead(t *testing.T) {
 		"// Use `recieve` or [recieve] here.\n" +
 		"type T struct {\n\tName string `json:\"recieve\"`\n}\n\n" +
 		"func Example() {\n\tprintln(\"recieve\")\n\t// Output:\n\t// recieve\n}\n\n" +
-		"func ExampleOther() {\n\t// Unordered output: recieve\n}\n"
+		"func ExampleOther() {\n\t// Unordered output: recieve\n}\n\n" +
+		"func ExampleLower() {\n\t// output: recieve\n}\n\n" +
+		"func ExampleBlock() {\n\t/* Output: recieve */\n}\n"
 	diagnostics := runAdoptionSyntaxRule(t, "misspelled-word", input).Diagnostics
 	start := strings.Index(input, "recieve\")")
 	if len(diagnostics) != 1 ||

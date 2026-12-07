@@ -84,7 +84,7 @@ func (misspelledWordRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"Only misspell's main list is used; its American and British locale lists, extra words and ignore rules are not ported.",
-			"Identifiers are checked only with the identifiers option, which matches golangci-lint's default mode of scanning the whole file as text. Their findings carry no fix, because renaming an identifier is a refactoring its references in other files must follow; each occurrence is reported, and mixed-case names such as camelCase ones are skipped, as in misspell.",
+			"Identifiers are checked only with the identifiers option, which matches golangci-lint's default mode of scanning the whole file as text. Their findings carry no fix, because renaming an identifier is a refactoring its references in other files must follow; each occurrence is reported except a selector on an imported package, recognized by the import's name or its last path element, and mixed-case names such as camelCase ones are skipped, as in misspell.",
 			"Text that tools read as data is skipped: an example's Output: and Unordered output: comments, the cgo preamble in the doc of import \"C\", directives such as //line, //export, //extern and //go:embed, import paths and struct tags. Code spans in backquotes and [doc links] in comments name identifiers and are skipped too.",
 			"The fix in a string literal, correct-string-spelling, is a suggestion, because the string may be data, such as a stored key or a protocol value, that other code matches exactly.",
 		},
@@ -149,6 +149,7 @@ func (misspelledWordRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, err
 			)
 		}
 	}
+	packages := importedPackageNames(file)
 	data := make(map[*ast.BasicLit]bool)
 	for _, imported := range file.Imports {
 		data[imported.Path] = true
@@ -162,6 +163,15 @@ func (misspelledWordRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, err
 			}
 			if field, ok := node.(*ast.Field); ok && field.Tag != nil {
 				data[field.Tag] = true
+			}
+			if selector, ok := node.(*ast.SelectorExpr); ok && identifiers {
+				// A name selected from an imported package cannot be renamed
+				// here; the import path, which names the package, is skipped
+				// too.
+				qualifier, isIdent := selector.X.(*ast.Ident)
+				if isIdent && qualifier.Obj == nil && packages[qualifier.Name] {
+					return false
+				}
 			}
 			if identifier, ok := node.(*ast.Ident); ok && identifiers {
 				var range_ source.Range

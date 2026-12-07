@@ -2,6 +2,8 @@ package rules
 
 import (
 	"go/ast"
+	"path"
+	"strconv"
 	"strings"
 )
 
@@ -41,9 +43,7 @@ func isGoDirective(text string) bool {
 func textBearingCommentGroups(file *ast.File) map[*ast.CommentGroup]bool {
 	groups := make(map[*ast.CommentGroup]bool)
 	for _, group := range file.Comments {
-		first := strings.TrimSpace(strings.TrimPrefix(group.List[0].Text, "//"))
-		if strings.HasPrefix(first, "Output:") ||
-			strings.HasPrefix(first, "Unordered output:") {
+		if exampleOutput.MatchString(group.Text()) {
 			groups[group] = true
 		}
 	}
@@ -66,4 +66,25 @@ func textBearingCommentGroups(file *ast.File) map[*ast.CommentGroup]bool {
 		}
 	}
 	return groups
+}
+
+// importedPackageNames returns the names the file's imports bind: an
+// explicit name, or the last path element without a major version suffix
+// such as /v2, which is the package name for conventional paths.
+func importedPackageNames(file *ast.File) map[string]bool {
+	names := make(map[string]bool)
+	for _, imported := range file.Imports {
+		if imported.Name != nil {
+			names[imported.Name.Name] = true
+			continue
+		}
+		// The parser accepts only valid string literals as import paths.
+		importPath, _ := strconv.Unquote(imported.Path.Value)
+		base := path.Base(importPath)
+		if len(base) > 1 && base[0] == 'v' && strings.Trim(base[1:], "0123456789") == "" {
+			base = path.Base(path.Dir(importPath))
+		}
+		names[base] = true
+	}
+	return names
 }

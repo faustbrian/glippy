@@ -16822,8 +16822,9 @@ escapes before splitting the text into words.
   rules are not ported.
 - Identifiers are checked only with the identifiers option, which matches golangci-lint's default
   mode of scanning the whole file as text. Their findings carry no fix, because renaming an
-  identifier is a refactoring its references in other files must follow; each occurrence is
-  reported, and mixed-case names such as camelCase ones are skipped, as in misspell.
+  identifier is a refactoring its references in other files must follow; each occurrence is reported
+  except a selector on an imported package, recognized by the import's name or its last path
+  element, and mixed-case names such as camelCase ones are skipped, as in misspell.
 - Text that tools read as data is skipped: an example's Output: and Unordered output: comments, the
   cgo preamble in the doc of import "C", directives such as //line, //export, //extern and
   //go:embed, import paths and struct tags. Code spans in backquotes and [doc links] in comments

@@ -40,28 +40,31 @@ to the end of a comment, which has no final newline for misspell's path
 rule to stop at.
 
 The rule also leaves alone text that tools read as data, which a safe fix
-must not change: the `// Output:` and `// Unordered output:` comments of
-examples, which `go test` compares with the output; the doc of an `import
-"C"` declaration or spec, which cgo compiles, in either comment style;
-comments that go/ast classifies as directives, such as `//line`,
-`//extern`, `//export` and `//go:embed`; import paths, where a respelling
-breaks the build; and struct tags, where it would change a wire name. In
-comments, code spans in backquotes and `[doc links]` name identifiers and
-are blanked out as well. go/scanner drops carriage returns from comment
-text and raw strings, so the rule reads both from the source bytes over
-each token's physical range, which keeps offsets right in files with CRLF
-line endings. Fixtures cover each of these, including a block comment and
-a raw string with CRLF endings.
+must not change: an example's output comment, detected as go/doc does by
+matching `(?i)^\s*(unordered )?output:` against the group's text, so `//
+output:` and `/* Output: */` count too, which `go test` compares with the
+output; the doc of an `import "C"` declaration or spec, which cgo
+compiles, in either comment style; comments that go/ast classifies as
+directives, such as `//line`, `//extern`, `//export` and `//go:embed`;
+import paths, where a respelling breaks the build; and struct tags, where
+it would change a wire name. In comments, code spans in backquotes and
+`[doc links]` name identifiers and are blanked out as well. go/scanner
+drops carriage returns from comment text and raw strings, so the rule
+reads both from the source bytes over each token's physical range, which
+keeps offsets right in files with CRLF line endings. Fixtures cover each
+of these, including a block comment and a raw string with CRLF endings.
 
 golangci-lint's default mode runs misspell over the whole file as plain
 text, identifiers included; its `restricted` mode checks only comments.
 By default the rule checks comments and string literals. The boolean
 option `identifiers`, off by default, adds identifiers for golangci-lint
-parity: each occurrence is reported, with no fix, because renaming an
-identifier is a refactoring its references in other files must follow,
-and mixed-case names such as camelCase ones are skipped, as misspell skips
-them. misspell's locale lists, extra words and ignore rules are not
-ported.
+parity: each occurrence is reported, with no fix, except a name selected
+from an imported package, recognized by the import's name or its last path
+element without a major version suffix, which cannot be renamed in this
+code, because renaming an identifier is a refactoring its references in
+other files must follow, and mixed-case names such as camelCase ones are
+skipped, as misspell skips them. misspell's locale lists, extra words and
+ignore rules are not ported.
 
 Positives with fixtures: a capitalized and a lower-case word in a doc
 comment, an upper-case word in a block comment, a word in an interpreted
