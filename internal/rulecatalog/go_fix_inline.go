@@ -2,7 +2,7 @@ package rulecatalog
 
 import (
 	"go/token"
-	"bytes"
+	"regexp"
 	"flag"
 
 	goanalysis "golang.org/x/tools/go/analysis"
@@ -32,7 +32,8 @@ func goFixInlineRule() (rules.Rule, error) {
 					"The rule runs the upstream inline analyzer pinned by Glippy's golang.org/x/tools version, with its default of refusing inlinings that need a var declaration for the arguments.",
 					"A fix whose edits reach another file is dropped and the diagnostic is kept, because Glippy fixes edit one file.",
 					"Dependency packages run the analyzer only when their source contains //go:fix inline, the directive whose facts it exports.",
-					"A use inside the marked symbol's own test function is not reported, as upstream.",
+					"A use inside the marked symbol's own test function is not reported, as upstream, nor is any use in x_test.go of a symbol declared in x.go.",
+					"When two fixes in one file each add an import at the same offset, their edits can conflict, and applying both at once may fail.",
 				},
 				Examples: []rules.Example{
 					{
@@ -73,6 +74,9 @@ func goFixInlineAnalyzer() *goanalysis.Analyzer {
 		subpass := *pass
 		subpass.Report = func(diagnostic goanalysis.Diagnostic) {
 			diagnostic.Category = "go-fix-inline"
+			if diagnostic.URL == "" {
+				diagnostic.URL = inline.Analyzer.URL
+			}
 			diagnostic.SuggestedFixes = goFixInlineFixes(
 				pass,
 				pass.Fset.File(diagnostic.Pos),
@@ -85,11 +89,15 @@ func goFixInlineAnalyzer() *goanalysis.Analyzer {
 	return &wrapped
 }
 
+// goFixInlineDirective matches the directive with any run of spaces or tabs
+// between its words, as directive parsing accepts.
+var goFixInlineDirective = regexp.MustCompile(`//go:fix[ \t]+inline`)
+
 // sourcesMarkGoFixInline reports whether a package's sources contain a
 // //go:fix inline directive, the only way it can export inline facts.
 func sourcesMarkGoFixInline(sources []analysis.AnalyzerDependencyFactSource) (bool, error) {
 	for _, source := range sources {
-		if bytes.Contains(source.Bytes, []byte("//go:fix inline")) {
+		if goFixInlineDirective.Match(source.Bytes) {
 			return true, nil
 		}
 	}

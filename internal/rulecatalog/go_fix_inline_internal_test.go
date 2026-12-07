@@ -20,6 +20,24 @@ func TestSourcesMarkGoFixInline(t *testing.T) {
 			{nil, false},
 			{
 				[]analysis.AnalyzerDependencyFactSource{
+					{Path: "c.go", Bytes: []byte("//go:fix\tinline\n")},
+				},
+				true,
+			},
+			{
+				[]analysis.AnalyzerDependencyFactSource{
+					{Path: "d.go", Bytes: []byte("//go:fix   inline\n")},
+				},
+				true,
+			},
+			{
+				[]analysis.AnalyzerDependencyFactSource{
+					{Path: "e.go", Bytes: []byte("//go:fixinline\n")},
+				},
+				false,
+			},
+			{
+				[]analysis.AnalyzerDependencyFactSource{
 					{Path: "a.go", Bytes: []byte("package a\n")},
 				},
 				false,

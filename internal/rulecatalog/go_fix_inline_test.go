@@ -73,7 +73,8 @@ func TestGoFixInlineReportsMarkedUsesAcrossPackages(t *testing.T) {
 			if diagnostic.MessageKey != "go-fix-inline" ||
 				len(diagnostic.Fixes) != 1 ||
 				diagnostic.Fixes[0].Name != "go-fix-inline" ||
-				diagnostic.Fixes[0].Safety != rules.FixSuggestion {
+				diagnostic.Fixes[0].Safety != rules.FixSuggestion ||
+				diagnostic.Help != "https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/inline" {
 				t.Fatalf("diagnostic = %#v", diagnostic)
 			}
 			original := string(content[diagnostic.Range.Start:diagnostic.Range.End])
