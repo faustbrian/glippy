@@ -164,6 +164,11 @@ func runTypes(
 							active.options,
 							syntax,
 						)
+						if pkg.Module != nil {
+							ruleContext = ruleContext.WithModulePath(
+								pkg.Module.Path,
+							)
+						}
 						ruleContexts[active.metadata.ID] = ruleContext
 					}
 					ruleStarted := beginStatisticsMeasurement(statistics)
