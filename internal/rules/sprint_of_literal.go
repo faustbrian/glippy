@@ -39,7 +39,6 @@ func (sprintOfLiteralRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only a call to the standard library fmt.Sprint whose single argument is a string literal, possibly parenthesized, is reported, as in Staticcheck. String variables and constants are not reported, because fmt.Sprint(s) is sometimes used to copy a substring.",
 			"The literal is a constant while the call is not, so in a few places the replacement could stop compiling, for example as a duplicate switch case or map key, or indexed out of range. The fix is offered only when the call is an assigned or declared value, a return result, a send value, an argument to a function call other than a built-in or a conversion, or a composite literal element value; elsewhere the call is reported without a fix.",
-			"A call through a dot import of fmt is reported without a fix, because the fix coordinator does not remove a dot import the fix could leave unused.",
 			"The fix is withheld when replacing the call would remove a comment.",
 		},
 		Examples: []Example{
@@ -77,7 +76,7 @@ func (sprintOfLiteralRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 		Range: callRange,
 		Help: "use the string literal directly",
 	}
-	if dotImportedCall(call.Fun) || !constantStringFixable(ctx, call) {
+	if !constantStringFixable(ctx, call) {
 		return []Finding{finding}, nil
 	}
 	literalRange, err := ctx.Range(literal)

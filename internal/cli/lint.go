@@ -1817,6 +1817,7 @@ func runLintFix(
 			Format: execution.task.options.format,
 			Formatter: execution.task.options.fixFormatter,
 			PackageNames: execution.result.ImportNames,
+			DotImportExports: execution.result.DotImportExports,
 		}
 		if invocation.fixFormatter != nil {
 			options.Formatter = *invocation.fixFormatter

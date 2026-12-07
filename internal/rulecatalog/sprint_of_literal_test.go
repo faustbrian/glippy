@@ -199,7 +199,7 @@ func run(text string, values []any) []string {
 	}
 }
 
-func TestSprintOfLiteralReportsDotImportedSprintWithoutFix(t *testing.T) {
+func TestSprintOfLiteralFixesADotImportedSprint(t *testing.T) {
 	t.Parallel()
 
 	input := `package sample
@@ -212,8 +212,9 @@ func run() string {
 `
 	result := runOnePedanticRule(t, "sprint-of-literal", input)
 	if len(result.Files[0].Diagnostics) != 1 ||
-		len(result.Files[0].Diagnostics[0].Fixes) != 0 ||
-		len(result.Files[0].Diagnostics[0].WithheldFixes) != 0 {
+		len(result.Files[0].Diagnostics[0].Fixes) != 1 ||
+		len(result.Files[0].Diagnostics[0].Fixes[0].Edits) != 1 ||
+		result.Files[0].Diagnostics[0].Fixes[0].Edits[0].NewText != `"ready"` {
 		t.Fatalf("sprint-of-literal dot import result = %#v", result)
 	}
 }
