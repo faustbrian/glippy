@@ -1,8 +1,14 @@
 package rulecatalog_test
 
 import (
+	"context"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
 )
 
 func TestUncheckedTypeAssertionReportsDynamicElements(t *testing.T) {
@@ -104,4 +110,99 @@ func BenchmarkUncheckedTypeAssertionPackageAnalysis(b *testing.B) {
 		"unchecked-type-assertion",
 		"package sample\nfunc run(doc map[string]any) float64 { return doc[\"total\"].(float64) }\n",
 	)
+}
+
+// runStrictTypeAssertion runs unchecked-type-assertion with the strict
+// option over one file.
+func runStrictTypeAssertion(t *testing.T, input string, strict bool) analysis.PackageResult {
+	t.Helper()
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/strictassert\n\ngo 1.25.0\n",
+	)
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"unchecked-type-assertion": rules.SeverityWarn,
+			},
+			RuleOptions: map[string]rules.OptionSet{
+				"unchecked-type-assertion": rules.NewOptionSet(
+					map[string]rules.OptionValue{
+						"strict": rules.BooleanOption(strict),
+					},
+				),
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func TestUncheckedTypeAssertionStrictReportsEverySingleResultAssertion(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "fmt"
+
+func run(value any, stringer fmt.Stringer, doc map[string]any) {
+	_ = value.(string)
+	_ = stringer.(fmt.Formatter)
+	_ = doc["k"].(int)
+	checked, ok := value.(string)
+	_, _ = checked, ok
+	switch value.(type) {
+	case string:
+	}
+}
+`
+	want := []struct {
+		text string
+		message string
+	}{
+		{"value.(string)", "type assertion panics when the value holds another type"},
+		{
+			"stringer.(fmt.Formatter)",
+			"type assertion panics when the value holds another type",
+		},
+		{
+			`doc["k"].(int)`,
+			"type assertion on an element of map[string]any panics when the data holds another type",
+		},
+	}
+	diagnostics := runStrictTypeAssertion(t, input, true).Files[0].Diagnostics
+	if len(diagnostics) != len(want) {
+		t.Fatalf("strict diagnostics = %#v", diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		start := strings.Index(input, want[index].text)
+		if diagnostic.Message != want[index].message ||
+			diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len(want[index].text) {
+			t.Fatalf("strict diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
+	if diagnostics := runStrictTypeAssertion(t, input, false).Files[0].Diagnostics;
+		len(diagnostics) != 1 ||
+			!strings.Contains(diagnostics[0].Message, "map[string]any") {
+		t.Fatalf("default diagnostics = %#v", diagnostics)
+	}
 }
