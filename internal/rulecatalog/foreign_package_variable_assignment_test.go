@@ -43,6 +43,10 @@ var reassignDefaultsFixture = map[string]string{
 		"\tio.EOF, count = nil, 1 //@ diag(`multiple targets`)\n" +
 		"\t(io.ErrUnexpectedEOF) = nil //@ diag(`parenthesized`)\n" +
 		"\tb.NotErr += \"!\"\n" +
+		"\tholder := struct{ Inner struct{ ErrX error } }{}\n" +
+		"\tholder.Inner.ErrX = nil\n" +
+		"\tlist := []error{nil}\n" +
+		"\tlist[0] = nil\n" +
 		"\tio, ok := 1, true\n" +
 		"\t_, _ = io, ok\n" +
 		"\treturn count\n}\n",

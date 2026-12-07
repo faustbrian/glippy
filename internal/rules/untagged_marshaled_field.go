@@ -329,11 +329,9 @@ func (c untaggedFieldChecker) encodesItself(type_ types.Type) bool {
 }
 
 // inModule reports whether a named type is declared in the module being
-// checked, where its tags can be changed.
+// checked, where its tags can be changed. Only named struct types reach
+// it, and every one of those belongs to a package.
 func (c untaggedFieldChecker) inModule(pkg *types.Package) bool {
-	if pkg == nil {
-		return false
-	}
 	if c.module == "" {
 		return pkg.Path() == c.local
 	}
