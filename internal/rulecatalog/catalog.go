@@ -142,6 +142,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDurationUnitSuffixRule(),
 		rules.NewHTTPStatusLiteralRule(),
 		rules.NewInvisibleCharacterLiteralRule(),
+		rules.NewBidirectionalControlCharacterRule(),
 		rules.NewInvalidUTF8CutsetRule(),
 		rules.NewDuplicateCutsetCharacterRule(),
 		rules.NewMapKeyConversionNotInlinedRule(),

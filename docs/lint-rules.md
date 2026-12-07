@@ -30,6 +30,7 @@ the documented compatibility policy.
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
 - [benchmark-n-assignment](#benchmark-n-assignment)
+- [bidirectional-control-character](#bidirectional-control-character)
 - [blank-error-discard](#blank-error-discard)
 - [blank-import-in-library](#blank-import-in-library)
 - [buffer-string-conversion](#buffer-string-conversion)
@@ -1730,6 +1731,65 @@ for i := 0; i < b.N; i++ {
 
 ```go
 for b.Loop() {
+```
+
+## bidirectional-control-character
+
+detects Unicode bidirectional control characters in comments and rune literals
+
+A bidirectional embedding, override, or isolate character reorders the text around it when an editor
+or a review tool displays it, so code can read differently from how it compiles. The Trojan Source
+attack (CVE-2021-42574) uses one in a comment to make an active check look commented out. bidichk
+and gosec G116 report the same characters. Controls inside string literals are left to
+invisible-character-literal, which reports every invisible format character there and offers an
+escape fix.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `suspicious`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rule reports U+202A to U+202E and U+2066 to U+2069, as bidichk does. The left-to-right,
+  right-to-left, and Arabic letter marks U+200E, U+200F, and U+061C are not reported: they cannot
+  override a strong letter's direction and appear in ordinary right-to-left text. gosec G116 also
+  reports U+200E and U+200F.
+- String literals are not reported, because invisible-character-literal in the style preset reports
+  them; every built-in profile that enables suspicious also enables style. A configuration that
+  selects suspicious without style does not see controls in string literals.
+- Generated files are checked, as bidichk and gosec G116 check them, because a generator can copy a
+  control character from its input and a generated-code marker anywhere in a file must not hide one.
+- No fix is offered, because removing a character from a comment may break intended right-to-left
+  text and a reviewer should see what the text was hiding.
+
+### Example: Keep direction overrides out of comments
+
+**Incorrect**
+
+```go
+/*<RLO> } <LRI>if isAdmin<PDI> <LRI> begin admins only */ // <RLO>, <LRI>, and <PDI> stand for U+202E, U+2066, and U+2069
+```
+
+**Correct**
+
+```go
+if isAdmin { // admins only
 ```
 
 ## blank-error-discard
@@ -11250,7 +11310,8 @@ Known Go toolchain directives have placement and package contracts that determin
 toolchain honors them. Glippy adapts the standard directive analyzer so invalid //go:debug
 directives are reported through the shared syntax pipeline. A line comment in the first column that
 would be a directive except for whitespace after //, such as // go:linkname, is reported too,
-because the toolchain ignores it, as in Staticcheck SA9009.
+because the toolchain ignores it, as in Staticcheck SA9009, and so is a //go: line comment whose
+name the toolchain does not know, such as //go:embedd, as in gocheckcompilerdirectives.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -11274,15 +11335,27 @@ None.
 
 ### Known limitations
 
-- The upstream analyzer currently validates known //go:debug contracts and intentionally leaves
-  unknown future directives alone.
-- A spaced directive is recognized only in a line comment that starts in the first column and
-  continues with a lowercase directive name ended by whitespace or the end of the comment, so
-  indented comments, block comments, and prose such as // go: is fast or a wrapped line //
-  go:generate. are not reported; Staticcheck reports the wrapped line. Prose that wraps to start a
-  line with a directive name and a space, such as // go:embed patterns, is reported.
-- An indented spaced directive, such as // go:embed static inside a var block, is not reported, as
-  in Staticcheck, although the toolchain honors indented directives that have no space after //.
+- The upstream analyzer validates only the //go:debug contracts; other known directives are checked
+  for their name and spacing, not their placement or arguments.
+- Known names are those the compiler, the go command, and go/build recognize in the Go 1.27 source,
+  the gocheckcompilerdirectives list plus registerparams, linknamestd, and binary-only-package, less
+  notinheap, which the compiler no longer recognizes; a directive added by a later toolchain is
+  reported as unknown until the list is updated. The name runs to the first space or tab, and block
+  comments are not checked, because the toolchain reads directives only from line comments.
+- A spaced directive in the first column is recognized when a lowercase directive name ended by
+  whitespace or the end of the comment follows, so block comments and prose such as // go: is fast
+  or a wrapped line // go:generate. are not reported; Staticcheck reports the wrapped line. Prose
+  that wraps to start a line with a directive name and a space, such as // go:embed patterns, is
+  reported.
+- An indented spaced directive, such as // go:embed static inside a var block, is reported only when
+  the comment has its line to itself, lies outside function bodies, where no directive applies, and
+  names a known directive; Staticcheck does not report indented ones, and gocheckcompilerdirectives
+  also reports trailing comments, comments in function bodies, and unknown names.
+- An indented //go:generate is reported by neither check, with or without the space, although go
+  generate recognizes the directive only in the first column.
+- TinyGo directives such as //go:export, //go:extern, //go:wasm-module, and //go:inline are reported
+  as unknown, except in a file whose //go:build line holds only with the tinygo tag; a TinyGo file
+  selected by other tags, by its name, or by a legacy // +build tinygo line is still reported.
 - Spaced directives in generated files are not reported, because the rule skips generated files;
   Staticcheck SA9009 reports them.
 - The syntax-tier adapter checks discovered Go files independently; directives in non-Go package
@@ -11318,6 +11391,22 @@ func slow() {}
 ```go
 //go:noinline
 func slow() {}
+```
+
+### Example: Spell the directive name the toolchain knows
+
+**Incorrect**
+
+```go
+//go:embedd static
+var static embed.FS
+```
+
+**Correct**
+
+```go
+//go:embed static
+var static embed.FS
 ```
 
 ## invalid-flag-name
@@ -11996,6 +12085,8 @@ None.
   characters are reported.
 - A raw string literal is reported without a fix, because an escape sequence has no meaning inside
   backquotes.
+- Comments and rune literals are not checked; bidirectional-control-character reports bidirectional
+  controls there.
 
 ### Example: Escape the invisible character
 
