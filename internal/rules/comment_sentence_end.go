@@ -39,7 +39,7 @@ func (commentSentenceEndRule) Metadata() Metadata {
 	return Metadata{
 		ID: commentSentenceEndID,
 		Summary: "detects declaration comments whose last sentence does not end with a period",
-		Documentation: "Go's code review comments ask for doc comments that are full sentences ending in a period, and go doc renders them as prose. The rule reports the doc comment of a top-level declaration, and a comment at the top level of a parenthesized const, var, type or import block, whose last line of text does not end with ., ?, !, one of those followed by ), or their full-width forms. It follows godot v1.5.6 with its default declarations scope and its period check: a comment without letters is skipped, and a last line that is indented, as code examples are, ends with a URL, or starts with a tag such as nolint: or go:generate, a hashtag such as #nosec, //export or +build counts as a valid end. cgo preambles and Output: blocks of examples are skipped.",
+		Documentation: "Go's code review comments ask for doc comments that are full sentences ending in a period, and go doc renders them as prose. The rule reports the doc comment of a top-level declaration, and a comment at the top level of a parenthesized const, var, type or import block, whose last line of text does not end with ., ?, !, one of those followed by ), or their full-width forms. It follows godot v1.5.6 with its default declarations scope and its period check: a comment without letters is skipped, and a last line that is indented, as code examples are, ends with a URL, or starts with a tag such as nolint: or go:generate, a hashtag such as #nosec, //export or +build counts as a valid end. cgo preambles, including the doc of import \"C\" in any comment style, and Output: blocks of examples are skipped, and a go/ast directive such as //line or //extern as the last line counts as a valid end.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",
@@ -101,11 +101,16 @@ func (commentSentenceEndRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding,
 		}
 	}
 	findings := make([]Finding, 0)
+	skipped := textBearingCommentGroups(file)
+	physical := make(map[int]source.Comment)
+	for _, comment := range ctx.File().Comments() {
+		physical[comment.Range.Start] = comment
+	}
 	for _, group := range groups {
-		if group == nil {
+		if group == nil || skipped[group] {
 			continue
 		}
-		finding, found, err := commentSentenceEndFinding(ctx, group)
+		finding, found, err := commentSentenceEndFinding(ctx, group, physical)
 		if err != nil {
 			return nil, err
 		}
@@ -141,7 +146,11 @@ func blockComments(
 	return groups, nil
 }
 
-func commentSentenceEndFinding(ctx *Context, group *ast.CommentGroup) (Finding, bool, error) {
+func commentSentenceEndFinding(
+	ctx *Context,
+	group *ast.CommentGroup,
+	physical map[int]source.Comment,
+) (Finding, bool, error) {
 	first := group.List[0].Text
 	if (strings.HasPrefix(first, "/*") &&
 		(strings.Contains(first, "#include") || strings.Contains(first, "#define"))) ||
@@ -151,11 +160,21 @@ func commentSentenceEndFinding(ctx *Context, group *ast.CommentGroup) (Finding, 
 	}
 	var lines []commentLine
 	for _, comment := range group.List {
-		range_, err := ctx.PositionRange(comment.Pos(), comment.End())
+		start, err := ctx.PositionRange(comment.Pos(), comment.Pos())
 		if err != nil {
 			return Finding{}, false, err
 		}
-		lines = append(lines, splitCommentLines(comment.Text, range_.Start)...)
+		// go/scanner drops carriage returns from Comment.Text, so offsets
+		// come from the source bytes of the comment.
+		raw, found := physical[start.Start]
+		if !found {
+			return Finding{}, false, fmt.Errorf(
+				"%s found no source comment at offset %d",
+				commentSentenceEndID,
+				start.Start,
+			)
+		}
+		lines = append(lines, splitCommentLines(raw.Raw, raw.Range.Start)...)
 	}
 	hasLetters := false
 	for _, line := range lines {
@@ -214,7 +233,7 @@ func splitCommentLines(text string, offset int) []commentLine {
 	for _, raw := range strings.Split(body, "\n") {
 		line := commentLine{text: raw, start: bodyOffset}
 		bodyOffset += len(raw) + 1
-		if strings.HasPrefix(raw, "//export ") || specialCommentText(raw) {
+		if isGoDirective(raw) || specialCommentText(raw) {
 			line.special = true
 		}
 		if !block {

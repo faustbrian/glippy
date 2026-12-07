@@ -27,6 +27,8 @@ var (
 	misspellHost = regexp.MustCompile(`([[:alnum:]-]+\.)+[[:alpha:]]{2,63}`)
 	// misspellEscape matches an escaped backslash before a backslash escape
 	// such as \n, so the letters after \\ stay a word.
+	// misspellDocReference matches a backquoted code span or a [doc link].
+	misspellDocReference = regexp.MustCompile("`[^`\n]*`|\\[[^\\]\n]*\\]")
 	misspellEscape = regexp.MustCompile(`\\\\|\\[[:lower:]]`)
 	misspellCorrections = sync.OnceValue(
 		func() map[string]string {
@@ -83,6 +85,7 @@ func (misspelledWordRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only misspell's main list is used; its American and British locale lists, extra words and ignore rules are not ported.",
 			"Identifiers are checked only with the identifiers option, which matches golangci-lint's default mode of scanning the whole file as text. Their findings carry no fix, because renaming an identifier is a refactoring its references in other files must follow; each occurrence is reported, and mixed-case names such as camelCase ones are skipped, as in misspell.",
+			"Text that tools read as data is skipped: an example's Output: and Unordered output: comments, the cgo preamble in the doc of import \"C\", directives such as //line, //export, //extern and //go:embed, import paths and struct tags. Code spans in backquotes and [doc links] in comments name identifiers and are skipped too.",
 			"The fix in a string literal, correct-string-spelling, is a suggestion, because the string may be data, such as a stored key or a protocol value, that other code matches exactly.",
 		},
 		Examples: []Example{
@@ -105,35 +108,76 @@ func (misspelledWordRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, err
 		return nil, fmt.Errorf("%s requires the identifiers option", misspelledWordID)
 	}
 	findings := make([]Finding, 0)
+	// go/scanner drops carriage returns from comment text and raw strings,
+	// so the text comes from the source bytes over each token's physical
+	// range.
+	physical := make(map[int]source.Comment)
+	for _, comment := range ctx.File().Comments() {
+		physical[comment.Range.Start] = comment
+	}
+	skipped := textBearingCommentGroups(file)
 	for _, group := range file.Comments {
+		if skipped[group] {
+			continue
+		}
 		for _, comment := range group.List {
-			range_, err := ctx.PositionRange(comment.Pos(), comment.End())
+			start, err := ctx.PositionRange(comment.Pos(), comment.Pos())
 			if err != nil {
 				return nil, err
 			}
+			raw, found := physical[start.Start]
+			if !found {
+				return nil, fmt.Errorf(
+					"%s found no source comment at offset %d",
+					misspelledWordID,
+					start.Start,
+				)
+			}
+			if isGoDirective(raw.Raw) {
+				continue
+			}
+			redacted := withoutDocReferences(withoutMisspellNonWords(raw.Raw))
 			findings = append(
 				findings,
 				misspelledWords(
-					comment.Text,
-					range_.Start,
+					raw.Raw,
+					redacted,
+					raw.Range.Start,
 					correctSpellingFix,
 					FixSafe,
 				)...,
 			)
 		}
 	}
+	data := make(map[*ast.BasicLit]bool)
+	for _, imported := range file.Imports {
+		data[imported.Path] = true
+	}
 	var err error
 	ast.Inspect(
 		file,
 		func(node ast.Node) bool {
-			if identifier, ok := node.(*ast.Ident); ok && identifiers && err == nil {
+			if err != nil {
+				return false
+			}
+			if field, ok := node.(*ast.Field); ok && field.Tag != nil {
+				data[field.Tag] = true
+			}
+			if identifier, ok := node.(*ast.Ident); ok && identifiers {
 				var range_ source.Range
 				range_, err = ctx.Range(identifier)
 				if err != nil {
 					return false
 				}
+				redacted := withoutMisspellNonWords(identifier.Name)
 				for _, finding := range
-					misspelledWords(identifier.Name, range_.Start, "", "") {
+					misspelledWords(
+						identifier.Name,
+						redacted,
+						range_.Start,
+						"",
+						"",
+					) {
 					finding.Fixes = nil
 					finding.Help = "rename it and its uses to " +
 						strings.TrimPrefix(finding.Help, "write ")
@@ -142,22 +186,34 @@ func (misspelledWordRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, err
 				return false
 			}
 			literal, ok := node.(*ast.BasicLit)
-			if !ok || literal.Kind != token.STRING || err != nil {
-				return err == nil
+			if !ok || literal.Kind != token.STRING || data[literal] {
+				return true
 			}
-			var range_ source.Range
-			range_, err = ctx.Range(literal)
-			if err == nil {
-				findings = append(
-					findings,
-					misspelledWords(
-						literal.Value,
-						range_.Start,
-						correctStringSpellingFix,
-						FixSuggestion,
-					)...,
+			var start source.Range
+			start, err = ctx.PositionRange(literal.Pos(), literal.Pos())
+			if err != nil {
+				return false
+			}
+			tokenRange, found := ctx.File().TokenRangeAtOffset(start.Start)
+			if !found {
+				err = fmt.Errorf(
+					"%s found no source token at offset %d",
+					misspelledWordID,
+					start.Start,
 				)
+				return false
 			}
+			text, _ := ctx.File().Slice(tokenRange)
+			findings = append(
+				findings,
+				misspelledWords(
+					text,
+					withoutMisspellNonWords(text),
+					tokenRange.Start,
+					correctStringSpellingFix,
+					FixSuggestion,
+				)...,
+			)
 			return false
 		},
 	)
@@ -167,11 +223,26 @@ func (misspelledWordRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, err
 	return findings, nil
 }
 
+// withoutDocReferences blanks out code spans in backquotes and doc links in
+// square brackets, which name identifiers rather than English words.
+func withoutDocReferences(text string) string {
+	blank := func(match string) string {
+		return strings.Repeat(" ", len(match))
+	}
+	return misspellDocReference.ReplaceAllStringFunc(text, blank)
+}
+
 // misspelledWords reports the misspelled words of text, which starts at
-// offset in the source.
-func misspelledWords(text string, offset int, fixName string, safety FixSafety) []Finding {
+// offset in the source, splitting redacted, the text with its non-words
+// blanked out, into words.
+func misspelledWords(
+	text string,
+	redacted string,
+	offset int,
+	fixName string,
+	safety FixSafety,
+) []Finding {
 	var findings []Finding
-	redacted := withoutMisspellNonWords(text)
 	for _, bounds := range misspellWord.FindAllStringIndex(redacted, -1) {
 		word := text[bounds[0]:bounds[1]]
 		correction, found := misspellCorrections()[strings.ToLower(word)]

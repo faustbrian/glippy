@@ -34,6 +34,14 @@ As in godot:
 The finding underlines the text of the last line, and the safe fix
 `add-period` appends a period after it, before a closing `*/`.
 
+The doc of an `import "C"` declaration is a cgo preamble in any comment
+style and is skipped. A last line that go/ast classifies as a directive,
+such as `//line file.go:10` or `//extern puts`, counts as a valid end, so
+the fix never appends a period to one. Comment text comes from the source
+bytes, because go/scanner drops carriage returns from Comment.Text, so the
+fix lands in the right place in files with CRLF line endings; fixtures
+cover a `//`-style preamble, both directives and a CRLF block comment.
+
 Positives with fixtures: a function, a constant whose doc comment has two
 paragraphs, a one-line and a multi-line block comment, a comment in a
 `const` block, and a last line with trailing spaces and non-ASCII

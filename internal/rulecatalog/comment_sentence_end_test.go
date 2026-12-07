@@ -209,3 +209,39 @@ func TestCommentSentenceEndMetadataAndInvalidInput(t *testing.T) {
 		t.Fatalf("RunSyntax(nil, file) = %#v, %v", findings, err)
 	}
 }
+
+func TestCommentSentenceEndSkipsCgoPreamblesAndDirectives(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\n" +
+		"// static int helper(void) { return 1; }\n" +
+		"import \"C\"\n\n" +
+		"// External calls into C\n" +
+		"//\n" +
+		"//extern puts\n" +
+		"func external()\n\n" +
+		"// Mapped is generated\n" +
+		"//line generated.go:10\n" +
+		"func Mapped() {}\n"
+	if diagnostics := runAdoptionSyntaxRule(t, "comment-sentence-end", input).Diagnostics;
+		len(diagnostics) != 0 {
+		t.Fatalf("comment-sentence-end cgo and directives = %#v", diagnostics)
+	}
+}
+
+func TestCommentSentenceEndKeepsOffsetsAfterCarriageReturns(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\r\n\r\n/* Mode selects\r\na mode */\r\ntype Mode int\r\n"
+	diagnostics := runAdoptionSyntaxRule(t, "comment-sentence-end", input).Diagnostics
+	start := strings.Index(input, "a mode")
+	if len(diagnostics) != 1 ||
+		diagnostics[0].Range.Start != start ||
+		diagnostics[0].Range.End != start + len("a mode") {
+		t.Fatalf("comment-sentence-end CRLF = %#v", diagnostics)
+	}
+	if fixed := applyFirstFixes(t, input, diagnostics);
+		!strings.Contains(fixed, "\r\na mode. */\r\n") {
+		t.Fatalf("comment-sentence-end CRLF fixed = %q", fixed)
+	}
+}

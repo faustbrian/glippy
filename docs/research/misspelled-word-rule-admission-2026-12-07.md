@@ -39,6 +39,20 @@ the word `other` instead of checking `ther`, and blanks a path that runs
 to the end of a comment, which has no final newline for misspell's path
 rule to stop at.
 
+The rule also leaves alone text that tools read as data, which a safe fix
+must not change: the `// Output:` and `// Unordered output:` comments of
+examples, which `go test` compares with the output; the doc of an `import
+"C"` declaration or spec, which cgo compiles, in either comment style;
+comments that go/ast classifies as directives, such as `//line`,
+`//extern`, `//export` and `//go:embed`; import paths, where a respelling
+breaks the build; and struct tags, where it would change a wire name. In
+comments, code spans in backquotes and `[doc links]` name identifiers and
+are blanked out as well. go/scanner drops carriage returns from comment
+text and raw strings, so the rule reads both from the source bytes over
+each token's physical range, which keeps offsets right in files with CRLF
+line endings. Fixtures cover each of these, including a block comment and
+a raw string with CRLF endings.
+
 golangci-lint's default mode runs misspell over the whole file as plain
 text, identifiers included; its `restricted` mode checks only comments.
 By default the rule checks comments and string literals. The boolean

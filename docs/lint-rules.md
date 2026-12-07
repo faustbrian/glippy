@@ -3126,7 +3126,9 @@ text does not end with ., ?, !, one of those followed by ), or their full-width 
 godot v1.5.6 with its default declarations scope and its period check: a comment without letters is
 skipped, and a last line that is indented, as code examples are, ends with a URL, or starts with a
 tag such as nolint: or go:generate, a hashtag such as #nosec, //export or +build counts as a valid
-end. cgo preambles and Output: blocks of examples are skipped.
+end. cgo preambles, including the doc of import "C" in any comment style, and Output: blocks of
+examples are skipped, and a go/ast directive such as //line or //extern as the last line counts as a
+valid end.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -16822,6 +16824,10 @@ escapes before splitting the text into words.
   mode of scanning the whole file as text. Their findings carry no fix, because renaming an
   identifier is a refactoring its references in other files must follow; each occurrence is
   reported, and mixed-case names such as camelCase ones are skipped, as in misspell.
+- Text that tools read as data is skipped: an example's Output: and Unordered output: comments, the
+  cgo preamble in the doc of import "C", directives such as //line, //export, //extern and
+  //go:embed, import paths and struct tags. Code spans in backquotes and [doc links] in comments
+  name identifiers and are skipped too.
 - The fix in a string literal, correct-string-spelling, is a suggestion, because the string may be
   data, such as a stored key or a protocol value, that other code matches exactly.
 

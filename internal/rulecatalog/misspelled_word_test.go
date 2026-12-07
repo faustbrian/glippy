@@ -225,3 +225,55 @@ var seperately = Recieve(UNKOWN_CODE)
 		}
 	}
 }
+
+func TestMisspelledWordSkipsTextThatToolsRead(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\n" +
+		"// #define RECIEVE 1\n" +
+		"import \"C\"\n\n" +
+		"import (\n\t// RECIEVE is defined in C\n\t\"C\"\n)\n\n" +
+		"import _ \"example.com/recieve\"\n\n" +
+		"//go:embed recieve.txt\n" +
+		"var embedded string\n\n" +
+		"//extern recieve\n" +
+		"func external()\n\n" +
+		"//export recieve\n" +
+		"func exported() {}\n\n" +
+		"// Use `recieve` or [recieve] here.\n" +
+		"type T struct {\n\tName string `json:\"recieve\"`\n}\n\n" +
+		"func Example() {\n\tprintln(\"recieve\")\n\t// Output:\n\t// recieve\n}\n\n" +
+		"func ExampleOther() {\n\t// Unordered output: recieve\n}\n"
+	diagnostics := runAdoptionSyntaxRule(t, "misspelled-word", input).Diagnostics
+	start := strings.Index(input, "recieve\")")
+	if len(diagnostics) != 1 ||
+		diagnostics[0].Range.Start != start ||
+		diagnostics[0].Fixes[0].Name != "correct-string-spelling" {
+		t.Fatalf("misspelled-word tool text = %#v", diagnostics)
+	}
+}
+
+func TestMisspelledWordKeepsOffsetsAfterCarriageReturns(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\r\n\r\n" +
+		"/* first line\r\n   seperately here */\r\n" +
+		"var text = `a\r\nb\r\nuntill`\r\n"
+	diagnostics := runAdoptionSyntaxRule(t, "misspelled-word", input).Diagnostics
+	want := []string{"seperately", "untill"}
+	if len(diagnostics) != len(want) {
+		t.Fatalf("misspelled-word CRLF = %#v", diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		start := strings.Index(input, want[index])
+		if diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len(want[index]) {
+			t.Fatalf("misspelled-word CRLF diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
+	fixed := applyFirstFixes(t, input, diagnostics)
+	if !strings.Contains(fixed, "   separately here */") ||
+		!strings.Contains(fixed, "b\r\nuntil`") {
+		t.Fatalf("misspelled-word CRLF fixed = %q", fixed)
+	}
+}
