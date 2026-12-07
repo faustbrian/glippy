@@ -539,6 +539,9 @@ needs its own admission record before implementation.
 
 | Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
+| B5 | `reentrant-lock` | suspicious | [record](research/reentrant-lock-rule-admission-2026-12-07.md) |
+| B12 | `channel-buffer-size` | restriction | [record](research/channel-buffer-size-rule-admission-2026-12-07.md) |
+| B17 | `channel-parameter-direction` | restriction | [record](research/channel-parameter-direction-rule-admission-2026-12-07.md) |
 | B6 | `stale-element-pointer` | suspicious | [record](research/stale-element-pointer-rule-admission-2026-12-07.md) |
 | B9 | `division-by-length` | restriction | [record](research/division-by-length-rule-admission-2026-12-07.md) |
 | B10 | `inclusive-length-loop` | suspicious | [record](research/inclusive-length-loop-rule-admission-2026-12-07.md) |

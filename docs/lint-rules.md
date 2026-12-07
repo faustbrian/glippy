@@ -48,6 +48,8 @@ the documented compatibility policy.
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
 - [changed-wire-tag](#changed-wire-tag)
 - [changed-wire-type](#changed-wire-type)
+- [channel-buffer-size](#channel-buffer-size)
+- [channel-parameter-direction](#channel-parameter-direction)
 - [channel-used-after-close](#channel-used-after-close)
 - [check-then-insert-race](#check-then-insert-race)
 - [client-ip-header](#client-ip-header)
@@ -374,6 +376,7 @@ the documented compatibility policy.
 - [redundant-slice-length](#redundant-slice-length)
 - [redundant-type-assertion](#redundant-type-assertion)
 - [redundant-type-declaration](#redundant-type-declaration)
+- [reentrant-lock](#reentrant-lock)
 - [reflect-value-compare](#reflect-value-compare)
 - [regexp-compile-constant](#regexp-compile-constant)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
@@ -3110,6 +3113,131 @@ type Order struct {
 //glippy:wire
 type Order struct {
 	Total int64 `json:"total"`
+}
+```
+
+## channel-buffer-size
+
+detects channels made with a constant buffer size other than zero or one
+
+Why it matters: a buffer larger than one only delays the moment a sender blocks and hides how
+producers handle slow consumers.
+
+The Uber Go style guide says a channel should usually be unbuffered or have a buffer of one, because
+any other size hides how producers behave when consumers fall behind: a buffer of 64 only delays the
+moment the sender blocks, and the number is rarely derived from anything. A larger buffer is
+sometimes right, as for a result channel sized to the number of senders so none of them blocks,
+which is why this is an opt-in restriction rule and why sizes computed at run time are not reported.
+It reports a make call for a channel type whose size argument is a constant other than 0 or 1.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant sizes are reported; a size computed at run time, such as len(jobs), is the usual way
+  to size a channel so that no sender blocks, and is left alone.
+- No fix is offered: changing the buffer size changes when senders block.
+
+### Example: Use an unbuffered channel
+
+**Incorrect**
+
+```go
+results := make(chan result, 64)
+```
+
+**Correct**
+
+```go
+results := make(chan result)
+```
+
+## channel-parameter-direction
+
+detects bidirectional channel parameters that the function only sends on or only receives from
+
+Why it matters: a directed channel parameter states the function's side and lets the compiler reject
+a send or receive on the wrong one.
+
+A channel parameter declared chan<- T or <-chan T tells the reader which side of the conversation
+the function is on, and the compiler then rejects a receive in a producer or a send or close in a
+consumer. The Google style guide recommends declaring the direction; a bidirectional parameter
+compiles either way, which is why this is an opt-in restriction rule. It reports a parameter of an
+unnamed chan T type of a function declaration, not a method, when every use in the body, including
+in function literals, either sends on it or closes it, or receives from it or ranges over it, apart
+from len, cap and comparisons with nil, and the function is only ever called by name.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `declare-channel-direction` (`suggestion`): declare the direction the function uses
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Methods, function literals, and functions the package uses as values are not reported, because an
+  interface, a function type, or the value's destination may fix their signature; a function used as
+  a value only from another package is still reported.
+- A parameter that is passed on, assigned, returned, stored, or compared with anything but nil is
+  not reported, even when the receiving code uses it in one direction.
+- A named channel type is not reported, because its direction belongs to the type.
+- Test files count only when the load includes the package's test variant, and files the build
+  excludes are never read, so a function used as a value only there is reported; the fix is withheld
+  when the load has no test variant, when a test file beside the package was not type-checked, or
+  when the build excludes any of the package's .go files.
+- The fix is a suggestion: callers that pass a bidirectional channel keep compiling, but code in
+  other packages that uses the function as a value of a func(chan T) type does not. It is withheld
+  when the parameter shares its type with another name.
+
+### Example: Declare the producer's side
+
+**Incorrect**
+
+```go
+func produce(out chan int) {
+	out <- 1
+	close(out)
+}
+```
+
+**Correct**
+
+```go
+func produce(out chan<- int) {
+	out <- 1
+	close(out)
 }
 ```
 
@@ -24315,6 +24443,93 @@ var retries int = configuredRetries()
 
 ```go
 var retries = configuredRetries()
+```
+
+## reentrant-lock
+
+detects a mutex locked again, directly or through a call, while it is already held
+
+Why it matters: Go mutexes are not re-entrant, so locking one the goroutine already holds waits
+forever.
+
+sync.Mutex and sync.RWMutex are not re-entrant: a goroutine that locks a mutex it already holds
+waits for itself forever. The usual shape is an exported method that takes the lock and calls
+another exported method that takes it too, which works until someone calls them in that order. Read
+locks deadlock as well: the sync documentation prohibits recursive read locking, because a writer
+waiting between the two RLock calls blocks the second one. The rule follows which mutexes a function
+holds, as lock-order-inversion does: Lock and RLock hold a mutex, a call to Unlock or RUnlock that
+is not deferred releases it, and branches that return or break restore the set held before them, and
+after an if statement only mutexes held on every branch stay held. While a mutex is held it reports
+a second Lock or RLock of the same mutex on the same value, and a direct call of a function or
+method of the package that locks it, itself or through further calls of the package, on the same
+receiver or, for a package variable, anywhere. Split each locking method into a public wrapper and
+an unexported method that expects the lock held.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A mutex is identified by its chain of struct fields from the variable it is reached through, so
+  the same mutex reached through two variables, such as a receiver and a copy of the pointer, is not
+  seen as one, and a variable reassigned while the lock is held, as in c.mu.Lock(); c = other;
+  c.Len(), is still treated as the value that was locked.
+- Calls are followed only when they are direct calls of functions and methods declared in the
+  package; calls through function values, interfaces, or other packages, deferred calls, and calls
+  started by a go statement are not followed.
+- A callee that unlocks the caller's mutex in a statement of its own before taking it again, as in
+  an unlock-and-relock helper, is not reported, nor is a lock taken only in a function literal of
+  the callee.
+- The lock is reported even when the callee takes it only on some paths, because each such path
+  deadlocks.
+- A mutex counts as held after an if statement only when every branch that falls out of it holds it,
+  so a lock taken in one branch, often with a deferred unlock, and again in a later branch is not
+  reported; such branches are usually exclusive.
+- TryLock and sync.Locker values are not tracked.
+
+### Example: Call an unexported method that expects the lock held
+
+**Incorrect**
+
+```go
+func (c *cache) Sum(keys []string) (total int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, key := range keys {
+		total += c.Get(key)
+	}
+	return total
+}
+```
+
+**Correct**
+
+```go
+func (c *cache) Sum(keys []string) (total int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, key := range keys {
+		total += c.get(key)
+	}
+	return total
+}
 ```
 
 ## reflect-value-compare

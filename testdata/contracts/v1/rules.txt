@@ -37,6 +37,8 @@ capitalized-local-name	default=warn	presets=style	tier=types	fixes=none
 case-folded-literal-mismatch	default=warn	presets=suspicious	tier=types	fixes=none
 changed-wire-tag	default=warn	presets=correctness	tier=types	fixes=none
 changed-wire-type	default=warn	presets=suspicious	tier=types	fixes=none
+channel-buffer-size	default=warn	presets=restriction	tier=types	fixes=none
+channel-parameter-direction	default=warn	presets=restriction	tier=types	fixes=suggestion
 channel-used-after-close	default=warn	presets=correctness	tier=control-flow	fixes=none
 check-then-insert-race	default=warn	presets=restriction	tier=control-flow	fixes=none
 client-ip-header	default=warn	presets=restriction	tier=types	fixes=none
@@ -363,6 +365,7 @@ redundant-range-guard	default=warn	presets=style	tier=types	fixes=safe
 redundant-slice-length	default=warn	presets=style	tier=types	fixes=safe
 redundant-type-assertion	default=warn	presets=style	tier=types	fixes=none
 redundant-type-declaration	default=warn	presets=pedantic	tier=types	fixes=safe
+reentrant-lock	default=warn	presets=suspicious	tier=types	fixes=none
 reflect-value-compare	default=warn	presets=correctness	tier=types	fixes=none
 regexp-compile-constant	default=warn	presets=style	tier=types	fixes=none
 regexp-compile-in-loop	default=warn	presets=performance	tier=types	fixes=none
