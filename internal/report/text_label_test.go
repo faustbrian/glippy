@@ -122,7 +122,7 @@ func TestRenderLintTextLabelsTwoSpansOnOneLine(t *testing.T) {
 	}
 }
 
-func TestRenderLintTextLabelsThreeSpansAndListsTheOthers(t *testing.T) {
+func TestRenderLintTextLabelsThreeSpansAndDrawsTheOthers(t *testing.T) {
 	t.Parallel()
 
 	input := "package sample\n\nfunc run() {\n\tval := load()\n\tuse(val)\n}\n"
@@ -145,9 +145,10 @@ func TestRenderLintTextLabelsThreeSpansAndListsTheOthers(t *testing.T) {
 		"   |         |   |\n" +
 		"   |         |   second\n" +
 		"   |         first\n" +
-		"   |\n" +
-		"   = related: /project/source.go:5:2: the use\n" +
-		"   = related: /project/source.go:5:5: unlabelled\n"
+		" 5 |         use(val)\n" +
+		"   |         -------- unlabelled\n" +
+		"   |         |\n" +
+		"   |         elsewhere\n"
 	if got != want {
 		t.Fatalf("three labels =\n%q\nwant:\n%q", got, want)
 	}
@@ -205,7 +206,7 @@ func TestRenderLintTextLabelsTheLastLineOfAMultiLineSpan(t *testing.T) {
 	}
 }
 
-func TestRenderLintTextListsLabelledSpansOnLongLines(t *testing.T) {
+func TestRenderLintTextFramesRelatedSpansOnLongLinesApart(t *testing.T) {
 	t.Parallel()
 
 	input := "package sample\n\nvar value = \"" + strings.Repeat("a", 200) + "\" + other\n"
@@ -218,8 +219,9 @@ func TestRenderLintTextListsLabelledSpansOnLongLines(t *testing.T) {
 		relatedAt(input, "other", "used here", "the use"),
 	)
 	if !strings.Contains(got, "^^^^^ declared here\n") ||
-		!strings.Contains(got, "= related: /project/source.go:3:") ||
-		strings.Contains(got, "used here") {
+		!strings.Contains(got, "  ::: /project/source.go:3:218\n") ||
+		!strings.Contains(got, "-----\n") ||
+		!strings.HasSuffix(got, "used here\n") {
 		t.Fatalf("long line labels =\n%s", got)
 	}
 }

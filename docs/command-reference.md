@@ -228,10 +228,14 @@ failures remain fix-wide prerequisites.
 Lint accepts `--config=<path>` and
 `--reporter=text|short|json|github|sarif`. Text is the default and renders
 bounded physical-source frames with primary underlines. A rule may label a
-span with why it matters; the label follows the span's carets, and a related
-span with a label on a line of the frame is drawn there with `-` markers
-instead of being listed as a related location, unless the line is longer than
-160 bytes. Under each finding it
+span with why it matters; the label follows the span's carets. Every related
+location is drawn as code with `-` markers and its label, or its message when
+it has none: in the finding's frame when it is on one line within three
+lines of the finding, and otherwise, or when its line is longer than 160
+bytes, in a frame introduced by `::: path:line:column`. Such frames follow
+in source order, related spans within three lines of each other share one,
+and every frame of a finding uses the same gutter width. Under each
+finding it
 names every fix with its safety, the flag that applies it and any import it
 needs, then shows the lines the fix changes: removed lines marked `-`, added
 lines marked `+`, and text inserted inside one line underlined with `~`. Each
