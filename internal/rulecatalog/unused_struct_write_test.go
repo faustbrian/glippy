@@ -51,6 +51,28 @@ func (t T1) ValueReceiverWrite(v T2) {
 	v.y = 20
 }
 
+func (t T1) ValueReceiverIncrement() {
+	t.x++
+}
+
+func RangeIncrement(s []T1) {
+	for _, v := range s {
+		v.x++
+	}
+}
+
+func (t T1) MixedTargets() {
+	var local T2
+	t.x, local.y = 1, 2
+}
+
+func ReusedRangeVariable(s []T1) {
+	var v T1
+	for _, v = range s {
+		v.x = 3
+	}
+}
+
 func GoodWrites(m map[int]int) {
 	m[1] = 10
 
@@ -106,59 +128,84 @@ func TestUnusedStructWriteFollowsUpstream(t *testing.T) {
 		"s1.x = 10: unused write to field x",
 		"s2[1] = 10: unused write to array index 1:int",
 		"v.y = 20: unused write to field y",
+		"t.x, local.y = 1, 2: unused write to field y",
+		"v.x = 3: unused write to field x",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("diagnostics = %q, want %q", got, want)
 	}
 }
 
-func TestUnusedStructWriteSkipsTestFiles(t *testing.T) {
+func TestUnusedStructWriteChecksTestFilesOnlyWithIncludeTests(t *testing.T) {
 	t.Parallel()
 
-	root := t.TempDir()
-	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/sample\n\ngo 1.25.0\n")
-	writeFixture(t, filepath.Join(root, "sample.go"), unusedStructWriteFixture)
-	writeFixture(
-		t,
-		filepath.Join(root, "sample_test.go"),
-		"package sample\n\nfunc copyIsolation() {\n\tvar copy T1\n\tcopy.x = 1\n}\n",
-	)
-	registry, err := rulecatalog.NewRegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := analysis.RunPackages(
-		context.Background(),
-		registry,
-		analysis.RunOptions{
-			Presets: []rules.Preset{},
-			Overrides: map[string]rules.Severity{
-				"unused-struct-write": rules.SeverityWarn,
+	for _, includeTests := range []bool{false, true} {
+		root := t.TempDir()
+		writeFixture(
+			t,
+			filepath.Join(root, "go.mod"),
+			"module example.com/sample\n\ngo 1.25.0\n",
+		)
+		writeFixture(t, filepath.Join(root, "sample.go"), unusedStructWriteFixture)
+		writeFixture(
+			t,
+			filepath.Join(root, "sample_test.go"),
+			"package sample\n\nfunc copyIsolation() {\n\tvar copy T1\n\tcopy.x = 1\n}\n",
+		)
+		registry, err := rulecatalog.NewRegistry()
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{},
+				Overrides: map[string]rules.Severity{
+					"unused-struct-write": rules.SeverityWarn,
+				},
+				RuleOptions: map[string]rules.OptionSet{
+					"unused-struct-write": rules.NewOptionSet(
+						map[string]rules.OptionValue{
+							"include-tests": rules.BooleanOption(
+								includeTests,
+							),
+						},
+					),
+				},
+				SourceGoVersion: "go1.25",
 			},
-			SourceGoVersion: "go1.25",
-		},
-		analysis.PackageLoadOptions{
-			Dir: root,
-			Patterns: []string{"."},
-			Tests: true,
-			ModuleMode: analysis.ModuleReadonly,
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	analyzed := false
-	for _, file := range result.Files {
-		if filepath.Base(file.Path) != "sample_test.go" {
-			continue
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"."},
+				Tests: true,
+				ModuleMode: analysis.ModuleReadonly,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
 		}
-		analyzed = true
-		if len(file.Diagnostics) != 0 {
-			t.Fatalf("sample_test.go diagnostics = %#v", file.Diagnostics)
+		want := 0
+		if includeTests {
+			want = 1
 		}
-	}
-	if !analyzed {
-		t.Fatal("sample_test.go was not analyzed")
+		analyzed := false
+		for _, file := range result.Files {
+			if filepath.Base(file.Path) != "sample_test.go" {
+				continue
+			}
+			analyzed = true
+			if len(file.Diagnostics) != want {
+				t.Fatalf(
+					"include-tests=%v sample_test.go diagnostics = %#v",
+					includeTests,
+					file.Diagnostics,
+				)
+			}
+		}
+		if !analyzed {
+			t.Fatalf("include-tests=%v: sample_test.go was not analyzed", includeTests)
+		}
 	}
 }
 

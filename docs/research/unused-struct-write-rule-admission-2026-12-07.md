@@ -19,8 +19,9 @@ value parameter that nothing reads, was not covered.
 
 ## Boundary
 
-The rule runs the upstream analyzer unchanged and drops a report whose
-written variable is a value receiver or a range value variable, so those
+The rule runs the upstream analyzer unchanged and drops a report that
+lies inside a written expression, in an assignment or an increment, whose
+base is a value receiver or a `:=` range value variable, so those
 cases keep their existing rules and are never reported twice. Their
 narrower scopes decide what is reported for them: a write through a value
 receiver in a method with results, for example, is reported by neither.
@@ -34,12 +35,17 @@ can be harmless leftover code.
 ## Fixtures
 
 The fixture follows the upstream testdata: a dead field write on a local
-struct, a dead array element write, and a dead write to a value parameter
-are reported. Not reported: the range-variable writes and the value-receiver
-write that the two existing rules own, a dead write in a `_test.go` file,
-with a check that the test file was analyzed, a write followed by a read,
-a map update, an array write followed by a read of another element, pointer
-receivers and parameters, and a variable assigned on two paths.
+struct, a dead array element write, and a dead write to a value
+parameter are reported, as are a dead write next to a receiver write in
+one assignment, `t.x, local.y = 1, 2`, and a dead write to a variable
+reused by `for _, v = range`, which is not a per-iteration variable. Not
+reported: the range-variable writes and the value-receiver write that
+the two existing rules own, including their `++` forms, without
+`include-tests` a dead write in a `_test.go` file, which a second run
+with the option reports, with a check that the test file was analyzed, a
+write followed by a read, a map update, an array write followed by a
+read of another element, pointer receivers and parameters, and a
+variable assigned on two paths.
 
 ## Frequency And Classification
 
@@ -51,12 +57,15 @@ and none in other code. 18 change a value returned by an accessor and then
 check that the original is unchanged, which is how a test proves that an
 accessor returns a copy; the write is dead by design. One is a test that
 sets a configuration field it never passes on, which is harmless leftover
-setup. None is a defect, so the rule does not check test files; with that,
-the corpus gives no report.
+setup. None is a defect, so the rule does not check test files by default;
+with that, the corpus gives no report. The boolean option `include-tests`,
+off by default, checks them too, for projects that want to find dead test
+setup like the last case.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
-The rule needs types and SSA. It skips test files, generated files and
+The rule needs types and SSA. It skips test files unless `include-tests`
+is set, and skips generated files and
 packages with type errors, supports Go 1.25 and later, and honors ordinary suppressions.
 
 ## Fix
