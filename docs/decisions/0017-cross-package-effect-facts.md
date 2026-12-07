@@ -198,6 +198,19 @@ variants merge their summaries, build-variant files and unknown callees may be
 nil, and a function whose deferred call may recover may return its zero value.
 Only rules that declare `RequiresPurityFacts` pay for it.
 
+The 2026-12-07 owned-response refinement advances the active schema to 23 and
+the cache component to `native-effects-v23`. An exact selected-module
+function result of type `*http.Response` is owned when every explicit return yields `nil`, a
+`net/http` request result, an owned result of another such function, or a local
+bound once to one of those beside only nil errors, and no use of the local's
+body, no method call on it, no call that receives the local other than
+formatting, and no deferred, asynchronous or captured use can reach a return
+that yields it. Bare returns, a named result that a defer or function literal
+mentions, recursion, dynamic calls and package-variant disagreement reject the
+fact. `http-response-body-not-closed` starts the caller's obligation at such a call.
+Parameter summaries do not record whether a helper closes a response's body,
+so a call that receives the response counts as a possible close.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

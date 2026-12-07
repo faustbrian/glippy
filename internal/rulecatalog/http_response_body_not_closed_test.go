@@ -403,3 +403,597 @@ func missing() error {
 		t.Fatalf("initialized declaration diagnostic = %#v", diagnostic)
 	}
 }
+
+func TestHTTPResponseBodyNotClosedFollowsWiderAcquisitionShapes(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"time"
+)
+
+type api struct {
+	client *http.Client
+	last *http.Response
+}
+
+type holder struct{ response *http.Response }
+
+func lateGuard(client *http.Client, request *http.Request) error {
+	started := time.Now()
+	response, err := client.Do(request)
+	log.Println(time.Since(started))
+	if err != nil { return err }
+	_ = response.StatusCode
+	return nil
+}
+
+func lateGuardClosed(client *http.Client, request *http.Request) error {
+	started := time.Now()
+	response, err := client.Do(request)
+	log.Println(time.Since(started))
+	if err != nil { return err }
+	defer response.Body.Close()
+	return nil
+}
+
+func conjunctionGuard(retry bool) error {
+	response, err := http.Get("https://example.com")
+	if err != nil && retry { return err }
+	if nil != err { return err }
+	_ = response.StatusCode
+	return nil
+}
+
+func discardedError() error {
+	response, _ := http.Get("https://example.com")
+	_ = response.StatusCode
+	return nil
+}
+
+func discardedErrorClosed() error {
+	response, _ := http.Get("https://example.com")
+	defer response.Body.Close()
+	return nil
+}
+
+func singleSpecDiscarded() int {
+	var response, _ = http.Head("https://example.com")
+	return response.StatusCode
+}
+
+func multiSpec() error {
+	var (
+		attempts = 1
+		response, err = http.Get("https://example.com")
+	)
+	if err != nil { return err }
+	_ = attempts
+	_ = response.StatusCode
+	return nil
+}
+
+func multiSpecClosed() error {
+	var (
+		attempts = 1
+		response, err = http.Get("https://example.com")
+	)
+	if err != nil { return err }
+	defer response.Body.Close()
+	_ = attempts
+	return nil
+}
+
+func nilCheckedFirst() error {
+	response, err := http.Get("https://example.com")
+	if response != nil { defer response.Body.Close() }
+	if err != nil { return err }
+	return nil
+}
+
+func successBranch() error {
+	response, err := http.Get("https://example.com")
+	if err == nil {
+		defer response.Body.Close()
+		return nil
+	}
+	return err
+}
+
+func failureOrNil() error {
+	response, err := http.Get("https://example.com")
+	if err != nil || response == nil { return err }
+	defer response.Body.Close()
+	return nil
+}
+
+func nilBody(client *http.Client, request *http.Request) error {
+	response, err := client.Do(request)
+	if err != nil || response == nil || response.Body == nil {
+		if response != nil && response.Body != nil { _ = response.Body.Close() }
+		return errors.New("unavailable")
+	}
+	defer response.Body.Close()
+	return nil
+}
+
+func nilBodyLater(client *http.Client, request *http.Request) error {
+	response, err := client.Do(request)
+	if err != nil { return err }
+	if response.Body == nil || nil == response.Body { return errors.New("empty") }
+	return response.Body.Close()
+}
+
+func namedResult(client *http.Client, request *http.Request) (response *http.Response, err error) {
+	response, err = client.Do(request)
+	return
+}
+
+func canceledFirst(client *http.Client, request *http.Request) error {
+	response, err := client.Do(request)
+	if errors.Is(err, context.Canceled) { return nil }
+	if err != nil { return err }
+	defer response.Body.Close()
+	return nil
+}
+
+func timeoutFirst(client *http.Client, request *http.Request) error {
+	response, err := client.Do(request)
+	if os.IsTimeout(err) { return nil }
+	if err != nil { return err }
+	defer response.Body.Close()
+	return nil
+}
+
+func switchChecked(client *http.Client, request *http.Request) error {
+	response, err := client.Do(request)
+	switch {
+	case err != nil:
+		return err
+	}
+	defer response.Body.Close()
+	_, err = io.ReadAll(response.Body)
+	if err != nil { return err }
+	return nil
+}
+
+func readBeforeCheck(client *http.Client, request *http.Request) error {
+	response, err := client.Do(request)
+	log.Println(err)
+	if err != nil { return err }
+	_ = response.StatusCode
+	return nil
+}
+
+func closeEach(client *http.Client, requests []*http.Request) {
+	var err error
+	_ = err
+	for index := 0; index < len(requests); index++ {
+		var response *http.Response
+		response, err = client.Do(requests[index])
+		if response != nil { _ = response.Body.Close() }
+	}
+}
+
+func overwrittenError(client *http.Client, request *http.Request) error {
+	response, err := client.Do(request)
+	err = nil
+	defer response.Body.Close()
+	return err
+}
+
+func successOnly() error {
+	response, err := http.Get("https://example.com")
+	if !(err == nil && response != nil) { return err }
+	defer response.Body.Close()
+	return nil
+}
+
+func uncheckedError() error {
+	response, err := http.Get("https://example.com")
+	_ = response
+	return err
+}
+
+func retry(client *http.Client, request *http.Request) error {
+	const attempts = 3
+	for attempt := 0; attempt < attempts; attempt++ {
+		response, err := client.Do(request)
+		if err != nil { continue }
+		if response.StatusCode != http.StatusOK {
+			_ = response.Body.Close()
+			continue
+		}
+		defer response.Body.Close()
+		return nil
+	}
+	return errors.New("exhausted")
+}
+
+func retryLeak(client *http.Client, request *http.Request) error {
+	for attempt := 0; attempt < 3; attempt++ {
+		response, err := client.Do(request)
+		if err != nil { continue }
+		if response.StatusCode == http.StatusOK {
+			defer response.Body.Close()
+			return nil
+		}
+	}
+	return errors.New("exhausted")
+}
+
+func closureAcquisition() func() error {
+	return func() error {
+		response, _ := http.Get("https://example.com")
+		_ = response.StatusCode
+		return nil
+	}
+}
+
+func deadAcquisition() error {
+	panic("unreachable")
+	response, _ := http.Get("https://example.com")
+	_ = response.StatusCode
+	return nil
+}
+
+func (c *api) fetch(url string) (*http.Response, error) {
+	response, err := c.client.Get(url)
+	if err != nil { return nil, err }
+	if response.StatusCode >= 500 {
+		_ = response.Body.Close()
+		return nil, errors.New("server error")
+	}
+	return response, nil
+}
+
+func fetchDirect(url string) (*http.Response, error) { return http.Get(url) }
+
+func fetchDelegated(url string) (*http.Response, error) { return fetchDirect(url) }
+
+func fetchOnly(url string) *http.Response {
+	response, _ := http.Get(url)
+	return response
+}
+
+func fetchClosed(url string) (*http.Response, error) {
+	response, err := http.Get(url)
+	if err != nil { return nil, err }
+	defer response.Body.Close()
+	return response, nil
+}
+
+func fetchRead(url string) (*http.Response, []byte, error) {
+	response, err := http.Get(url)
+	if err != nil { return nil, nil, err }
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	return response, body, err
+}
+
+func (c *api) fetchStored(url string) (*http.Response, error) {
+	response, err := c.client.Get(url)
+	if err != nil { return nil, err }
+	c.last = response
+	return response, nil
+}
+
+func fetchWithError(url string) (*http.Response, error) {
+	response, err := http.Get(url)
+	if err != nil { return nil, err }
+	if response.StatusCode >= 400 { return response, errors.New("status") }
+	return response, nil
+}
+
+func fetchNamedDeferred(url string) (result *http.Response, err error) {
+	defer func() {
+		if err != nil && result != nil { _ = result.Body.Close() }
+	}()
+	response, err := http.Get(url)
+	if err != nil { return nil, err }
+	return response, nil
+}
+
+func fetchWritten(url string, writer io.Writer) (*http.Response, error) {
+	response, err := http.Get(url)
+	if err != nil { return nil, err }
+	_ = response.Write(writer)
+	return response, nil
+}
+
+func wrapperWithError() error {
+	response, err := fetchWithError("https://example.com")
+	if err != nil { return err }
+	_ = response.StatusCode
+	return nil
+}
+
+func wrapperNamedDeferred() error {
+	response, err := fetchNamedDeferred("https://example.com")
+	if err != nil { return err }
+	_ = response.StatusCode
+	return nil
+}
+
+func wrapperWritten(writer io.Writer) error {
+	response, err := fetchWritten("https://example.com", writer)
+	if err != nil { return err }
+	_ = response.StatusCode
+	return nil
+}
+
+func passThrough(response *http.Response, err error) (*http.Response, error) {
+	return response, err
+}
+
+func fetchNothing(string) (*http.Response, error) { return nil, nil }
+
+func wrapperMethod(c *api) error {
+	response, err := c.fetch("https://example.com")
+	if err != nil { return err }
+	_ = response.StatusCode
+	return nil
+}
+
+func wrapperDirect() error {
+	response, err := fetchDirect("https://example.com")
+	if err != nil { return err }
+	_ = response.StatusCode
+	return nil
+}
+
+func wrapperDelegated() error {
+	response, err := fetchDelegated("https://example.com")
+	if err != nil { return err }
+	_ = response.StatusCode
+	return nil
+}
+
+func wrapperSingleResult() int {
+	response := fetchOnly("https://example.com")
+	return response.StatusCode
+}
+
+func wrapperClosedByCaller(c *api) error {
+	response, err := c.fetch("https://example.com")
+	if err != nil { return err }
+	defer response.Body.Close()
+	return nil
+}
+
+func wrapperReturned(c *api) (*http.Response, error) {
+	response, err := c.fetch("https://example.com")
+	if err != nil { return nil, err }
+	return response, nil
+}
+
+func wrapperStored(c *api, target *holder) error {
+	response, err := c.fetch("https://example.com")
+	if err != nil { return err }
+	target.response = response
+	return nil
+}
+
+func wrapperPassed(c *api, sink chan<- *http.Response) error {
+	response, err := c.fetch("https://example.com")
+	if err != nil { return err }
+	sink <- response
+	return nil
+}
+
+func wrapperClosedInside() error {
+	response, err := fetchClosed("https://example.com")
+	if err != nil { return err }
+	_ = response.StatusCode
+	return nil
+}
+
+func wrapperReadInside() error {
+	response, body, err := fetchRead("https://example.com")
+	if err != nil { return err }
+	_ = body
+	_ = response.StatusCode
+	return nil
+}
+
+func wrapperStoredInside(c *api) error {
+	response, err := c.fetchStored("https://example.com")
+	if err != nil { return err }
+	_ = response.StatusCode
+	return nil
+}
+
+func wrapperAlias(input *http.Response) error {
+	response, err := passThrough(input, nil)
+	if err != nil { return err }
+	_ = response.StatusCode
+	return nil
+}
+
+func wrapperNil() error {
+	response, err := fetchNothing("https://example.com")
+	if err != nil { return err }
+	_ = response.StatusCode
+	return nil
+}
+`
+	result := runHTTPResponseBodyNotClosed(t, input, "go1.25")
+	if len(result.Files) != 1 {
+		t.Fatalf("wider acquisition result = %#v", result)
+	}
+	got := httpResponseDiagnosticFunctions(t, input, result.Files[0].Diagnostics)
+	want := []string{
+		"lateGuard",
+		"conjunctionGuard",
+		"discardedError",
+		"singleSpecDiscarded",
+		"multiSpec",
+		"retryLeak",
+		"closureAcquisition",
+		"wrapperMethod",
+		"wrapperDirect",
+		"wrapperDelegated",
+		"wrapperSingleResult",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("wider acquisition diagnostics = %#v, want %#v", got, want)
+	}
+}
+
+func TestHTTPResponseBodyNotClosedFollowsImportedWrappers(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/httpresponsewrappers\n\ngo 1.25.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "remote", "remote.go"),
+		`package remote
+
+import (
+	"log"
+	"net/http"
+)
+
+type Client struct{ HTTP *http.Client }
+
+func logStatus(response *http.Response) { log.Println(response.StatusCode) }
+
+func (c *Client) Fetch(request *http.Request) (*http.Response, error) {
+	response, err := c.HTTP.Do(request)
+	if err != nil { return nil, err }
+	log.Printf("fetched %v", response)
+	return response, nil
+}
+
+func (c *Client) FetchLogged(request *http.Request) (*http.Response, error) {
+	response, err := c.HTTP.Do(request)
+	if err != nil { return nil, err }
+	logStatus(response)
+	return response, nil
+}
+
+func (c *Client) FetchClosed(request *http.Request) (*http.Response, error) {
+	response, err := c.HTTP.Do(request)
+	if err != nil { return nil, err }
+	defer response.Body.Close()
+	return response, nil
+}
+
+func Get(url string) (*http.Response, error) { return http.Get(url) }
+`,
+	)
+	input := `package sample
+
+import (
+	"net/http"
+
+	"example.com/httpresponsewrappers/remote"
+)
+
+func leaked(client *remote.Client, request *http.Request) error {
+	response, err := client.Fetch(request)
+	if err != nil { return err }
+	_ = response.StatusCode
+	return nil
+}
+
+func leakedFunction() error {
+	response, err := remote.Get("https://example.com")
+	if err != nil { return err }
+	_ = response.StatusCode
+	return nil
+}
+
+func closed(client *remote.Client, request *http.Request) error {
+	response, err := client.Fetch(request)
+	if err != nil { return err }
+	defer response.Body.Close()
+	return nil
+}
+
+func passedInside(client *remote.Client, request *http.Request) error {
+	response, err := client.FetchLogged(request)
+	if err != nil { return err }
+	_ = response.StatusCode
+	return nil
+}
+
+func closedInside(client *remote.Client, request *http.Request) error {
+	response, err := client.FetchClosed(request)
+	if err != nil { return err }
+	_ = response.StatusCode
+	return nil
+}
+`
+	path := filepath.Join(root, "sample.go")
+	writeFixture(t, path, input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"http-response-body-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 || result.Files[0].Path != path {
+		t.Fatalf("imported wrapper result = %#v", result.Files)
+	}
+	got := httpResponseDiagnosticFunctions(t, input, result.Files[0].Diagnostics)
+	want := []string{"leaked", "leakedFunction"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("imported wrapper diagnostics = %#v, want %#v", got, want)
+	}
+}
+
+func httpResponseDiagnosticFunctions(
+	t *testing.T,
+	input string,
+	diagnostics []rules.Diagnostic,
+) []string {
+	t.Helper()
+	result := make([]string, 0, len(diagnostics))
+	for _, diagnostic := range diagnostics {
+		if diagnostic.RuleID != "http-response-body-not-closed" ||
+			diagnostic.Range.End - diagnostic.Range.Start != len("response") ||
+			input[diagnostic.Range.Start:diagnostic.Range.End] != "response" {
+			t.Fatalf("diagnostic = %#v", diagnostic)
+		}
+		start := strings.LastIndex(input[:diagnostic.Range.Start], "\nfunc ")
+		if start < 0 {
+			t.Fatalf("diagnostic outside a function: %#v", diagnostic)
+		}
+		name := input[start + len("\nfunc "):]
+		if strings.HasPrefix(name, "(") {
+			name = name[strings.Index(name, ")") + 2:]
+		}
+		result = append(result, name[:strings.IndexAny(name, "(")])
+	}
+	return result
+}
