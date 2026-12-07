@@ -78,9 +78,10 @@ an `http.ResponseWriter` (356), `Format` methods taking an `fmt.State`
 (212) and directory-walk callbacks taking an `fs.DirEntry` (41). Those
 would report code that cannot be changed, so the skips above were added,
 including methods registered as method values. The final run reports 403
-findings, 262 in the applications and 141 in golib, 30 of them in tests. Most are `pgx.Tx` parameters (187) of
-functions that call only `Exec`, `Query` or `QueryRow`, then `hash.Hash`
-(15), local transaction interfaces, `pgx.Rows` and cache clients. The
+findings, 262 in the applications and 141 in golib, 30 of them in tests.
+Most are `pgx.Tx` parameters (187) of functions that call only `Exec`,
+`Query` or `QueryRow`, then `hash.Hash` (15), local transaction
+interfaces, `pgx.Rows` and cache clients. The
 read sample matches the contract: each function could accept a narrower
 interface. None is a defect. One golib module did not load because of a
 type error in its tests.
