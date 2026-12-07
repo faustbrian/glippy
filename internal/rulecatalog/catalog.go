@@ -172,6 +172,10 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewGenericReceiverNameRule(),
 		rules.NewErrorVariablePrefixRule(),
 		rules.NewZeroReplaceCountRule(),
+		rules.NewReversedSearchArgumentsRule(),
+		rules.NewAppendResultToOtherSliceRule(),
+		rules.NewSingleArgumentPathJoinRule(),
+		rules.NewMalformedGeneratedHeaderRule(),
 		rules.NewZeroRegexpMatchLimitRule(),
 		rules.NewLegacyOctalLiteralRule(),
 		rules.NewLockHeldAcrossBlockingCallRule(),
@@ -752,15 +756,6 @@ func adaptStandardAnalyzer(
 	fixes []analysis.AnalyzerFixMapping,
 ) (rules.Rule, error) {
 	return adaptStandardAnalyzerWithFactExecution(analyzer, metadata, fixes, nil, nil)
-}
-
-func adaptStandardAnalyzerWithDependencyFactFilter(
-	analyzer *goanalysis.Analyzer,
-	metadata rules.Metadata,
-	fixes []analysis.AnalyzerFixMapping,
-	filter *analysis.AnalyzerDependencyFactFilter,
-) (rules.Rule, error) {
-	return adaptStandardAnalyzerWithFactExecution(analyzer, metadata, fixes, filter, nil)
 }
 
 func adaptStandardAnalyzerWithFactExecution(

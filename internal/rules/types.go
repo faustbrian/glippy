@@ -132,6 +132,14 @@ const (
 	OptionStrings OptionKind = "strings"
 )
 
+// OptionValidator is implemented by a rule whose options constrain one
+// another. Resolution calls it with each enabled rule's resolved option set,
+// defaults included, so invalid combinations fail configuration checks
+// before analysis starts.
+type OptionValidator interface {
+	ValidateOptions(OptionSet) error
+}
+
 // OptionMetadata is one typed configuration field owned by a rule.
 type OptionMetadata struct {
 	Name string
@@ -141,6 +149,9 @@ type OptionMetadata struct {
 	Default *OptionValue
 	Minimum *int64
 	Maximum *int64
+	// Choices, when set on a string-list option, lists every value its
+	// items may take; configuration naming any other value is rejected.
+	Choices []string
 }
 
 // Deprecation records a rule replacement without silently changing its ID.
@@ -187,8 +198,9 @@ type Metadata struct {
 	NodeInterests []NodeKind
 	RequiresDependencySyntax bool
 	RequiresEffectFacts bool
-	// RequiresPurityFacts derives purity for the linted packages as well as
-	// their selected-module dependencies. It requires RequiresEffectFacts.
+	// RequiresPurityFacts derives the SSA function facts, purity and
+	// interface-result typedness, for the linted packages as well as their
+	// selected-module dependencies. It requires RequiresEffectFacts.
 	RequiresPurityFacts bool
 	// RequiresPackageBuild gives package rules the package's build facts,
 	// which the analysis computes only for rules that ask for them.
@@ -944,6 +956,38 @@ const (
 	NilStateNonNil
 )
 
+// Nilness is the possible nilness of a value, ordered as a join
+// semilattice with NilnessUnknown as its bottom and NilnessMaybe as its top.
+// The global variants record that the value may only be nil because it was
+// loaded from a package-level variable.
+type Nilness uint8
+
+const (
+	NilnessUnknown Nilness = iota
+	NilnessNever
+	NilnessAlways
+	NilnessMaybeGlobal
+	NilnessMaybe
+	NilnessAlwaysGlobal
+)
+
+// ValueNilness describes a pointer-like value. Outer is the nilness of the
+// value itself; for an interface value it is the nilness of the interface,
+// and Inner is the nilness of the concrete value it stores when it is not
+// nil.
+type ValueNilness struct {
+	Inner Nilness
+	Outer Nilness
+}
+
+// TypednessSummary is a function's interface-result typedness fact: the
+// nilness of each result on every normal return, and whether the function is
+// trivial, meaning its body only returns constants or untyped nil.
+type TypednessSummary struct {
+	Results []ValueNilness
+	Trivial bool
+}
+
 // ReturnStateSummary relates one nil-capable result to one error result.
 // Each field is independently unknown unless every matching return proves the
 // same state.
@@ -973,7 +1017,9 @@ type EffectFacts interface {
 	Blocking(*types.Func) bool
 	ReturnAliasesArgument(*types.Func, int, int) bool
 	CleanupManagedResult(*types.Func, int) bool
+	OwnedHTTPResponseResult(*types.Func, int) bool
 	Pure(*types.Func) bool
+	Typedness(*types.Func) (TypednessSummary, bool)
 }
 
 // SSAContext binds one source function or package initializer to its shared SSA
@@ -1025,6 +1071,15 @@ func (c *SSAContext) ResultState(function *types.Func, result int) NilState {
 		return NilStateUnknown
 	}
 	return c.effects.ResultState(function, result)
+}
+
+// Typedness returns the result-nilness fact of a statically called function,
+// when the selected modules or the curated standard-library table prove one.
+func (c *SSAContext) Typedness(function *types.Func) (TypednessSummary, bool) {
+	if c == nil || c.effects == nil || function == nil {
+		return TypednessSummary{}, false
+	}
+	return c.effects.Typedness(function)
 }
 
 // PureCall reports whether a call has no side effects, so that discarding its
@@ -1387,6 +1442,15 @@ func (c *ControlFlowContext) CleanupManagedResult(call *ast.CallExpr, result int
 	}
 	callee := c.staticCallee(call)
 	return callee != nil && result >= 0 && c.effects.CleanupManagedResult(callee, result)
+}
+
+// OwnedHTTPResponseResult reports whether a statically resolved call result
+// is an *http.Response whose open body the caller owns, because the callee
+// returns a response it acquired from net/http, directly or through another
+// such helper, without closing, storing or handing on its body.
+func (c *ControlFlowContext) OwnedHTTPResponseResult(call *ast.CallExpr, result int) bool {
+	callee := c.staticCallee(call)
+	return callee != nil && result >= 0 && c.effects.OwnedHTTPResponseResult(callee, result)
 }
 
 // Pure reports whether a statically resolved call has no side effects: its

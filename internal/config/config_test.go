@@ -837,6 +837,12 @@ func TestParseRejectsInvalidRuleOptionsDeterministically(t *testing.T) {
 				Minimum: configInt64Pointer(1),
 				Maximum: configInt64Pointer(100),
 			},
+			{
+				Name: "names",
+				Summary: "select names",
+				Kind: rules.OptionStrings,
+				Choices: []string{"first", "second"},
+			},
 		},
 	}
 	tests := []struct {
@@ -868,6 +874,11 @@ func TestParseRejectsInvalidRuleOptionsDeterministically(t *testing.T) {
 			name: "integer above maximum",
 			input: "version = 1\n[lint.rule-options.configured-rule]\nlimit = 101\n",
 			wantError: "option \"limit\" for lint rule \"configured-rule\" must be at most 100",
+		},
+		{
+			name: "string list outside the choices",
+			input: "version = 1\n[lint.rule-options.configured-rule]\nnames = [\"first\", \"third\"]\n",
+			wantError: "option \"names\" for lint rule \"configured-rule\" has unknown value \"third\"; want one of first, second",
 		},
 	}
 	for _, test := range tests {

@@ -2061,6 +2061,9 @@ func rebuildPackageSessionEffectFacts(
 		return nil, err
 	}
 	facts.addCleanupManagedResults(managedResults)
+	httpResponses := newHTTPResponseResultAnalysis(ctx, selected, facts, noReturns)
+	httpResponses.buildAll()
+	facts.addHTTPResponseResults(httpResponses)
 	returnStates := newReturnStateAnalysis(ctx, selected, facts, noReturns)
 	returnStates.buildAll()
 	if err := ctx.Err(); err != nil {
@@ -2069,7 +2072,7 @@ func rebuildPackageSessionEffectFacts(
 	facts.addReturnStates(returnStates)
 	facts.addResultStates(returnStates)
 	if options.LoadPurityFacts {
-		if err := addPurityFacts(ctx, selected, facts); err != nil {
+		if err := addPurityFacts(ctx, selected, facts, true); err != nil {
 			return nil, err
 		}
 	}

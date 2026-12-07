@@ -87,7 +87,7 @@ is likewise treated as a transfer.
 ## Hit Run
 
 A read-only run with this rule and `pgx-rows-not-closed` enabled covered every
-module in the private application monorepo at `ae64a43e27` and every
+module in the private application monorepo and every
 `~/Developer/golib` `go-*` module, with six modules unloadable as in earlier
 runs. Earlier versions reported two false positives, which the contract now
 handles: application A's `runtimeschema/runtime.go:127` returns

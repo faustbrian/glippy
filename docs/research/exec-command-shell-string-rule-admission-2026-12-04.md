@@ -57,10 +57,10 @@ supports Go 1.25 and later, and honors ordinary suppressions.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's Go modules at
-`ae64a43e27`, every module under the local `go-*` checkouts, and Glippy itself
-reported nothing. Six `go-*` modules did not load because their local
-dependencies are out of step (`go-identity/oauth`, `go-identity/reference`,
+A read-only run over the private application monorepo's Go modules, every
+module under the local `go-*` checkouts, and Glippy itself reported
+nothing. Six `go-*` modules did not load because their local dependencies
+are out of step (`go-identity/oauth`, `go-identity/reference`,
 `go-passkey`, and the three `go-scim` modules), so they were not checked.
 The rule guards against a rare but certain mistake rather than an existing
 backlog. Each call costs a callee lookup and, only for a constant argument,

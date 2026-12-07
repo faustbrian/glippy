@@ -99,7 +99,7 @@ decision.
 ## Frequency, Cost, And Dogfood
 
 A read-only run with `--only=missing-tzdata` over every Go module in the
-private application monorepo at `ae64a43e27` (12 modules) and every module
+private application monorepo (12 modules) and every module
 under the local `go-*` checkouts (253 modules) reported 22 main packages.
 Eight `go-*` modules did not load because their local checkouts reference
 packages missing from sibling checkouts; that is checkout drift, not a rule

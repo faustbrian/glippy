@@ -19,6 +19,7 @@ the documented compatibility policy.
 - [api/interface-naming](#apiinterface-naming)
 - [api/interface-placement](#apiinterface-placement)
 - [append-no-values](#append-no-values)
+- [append-result-to-other-slice](#append-result-to-other-slice)
 - [approximate-math-constant](#approximate-math-constant)
 - [architecture/forbidden-type-in-package](#architectureforbidden-type-in-package)
 - [architecture/import-boundary](#architectureimport-boundary)
@@ -215,6 +216,7 @@ the documented compatibility policy.
 - [loop-condition-unchanged](#loop-condition-unchanged)
 - [loopback-listen-address](#loopback-listen-address)
 - [lost-map-value-update](#lost-map-value-update)
+- [malformed-generated-header](#malformed-generated-header)
 - [manual-append-loop](#manual-append-loop)
 - [manual-bit-length](#manual-bit-length)
 - [manual-copy-loop](#manual-copy-loop)
@@ -332,6 +334,7 @@ the documented compatibility policy.
 - [retried-request-body-reused](#retried-request-body-reused)
 - [retry-on-client-error](#retry-on-client-error)
 - [retry-without-backoff](#retry-without-backoff)
+- [reversed-search-arguments](#reversed-search-arguments)
 - [safety/no-mutable-global](#safetyno-mutable-global)
 - [security/no-unsafe](#securityno-unsafe)
 - [security/sensitive-sink](#securitysensitive-sink)
@@ -344,6 +347,7 @@ the documented compatibility policy.
 - [shared-append-base](#shared-append-base)
 - [short-result-last-index](#short-result-last-index)
 - [shutdown-with-done-context](#shutdown-with-done-context)
+- [single-argument-path-join](#single-argument-path-join)
 - [single-case-select](#single-case-select)
 - [single-iteration-loop](#single-iteration-loop)
 - [sleep-in-test](#sleep-in-test)
@@ -1045,6 +1049,62 @@ items = append(items)
 
 ```go
 items = append(items, item)
+```
+
+## append-result-to-other-slice
+
+detects x = append(y, ...) where the result goes to a different slice than y
+
+x = append(x, v) is the usual way to grow x. x = append(y, v) instead builds on y and may write into
+y's backing array, so a typo such as p.positives = append(p.negatives, v) both loses x's elements
+and can change y. The rule reports an assignment whose right side is append on a slice variable,
+field or index expression that differs from the left side, unless the left side is the blank
+identifier, the appended values include the left side spread with ..., or the base is a slice of an
+array. A map or slice element assigned from append on a plain variable, as in m[k] = append(xs, v)
+after xs := m[k], is not reported, and neither is a declaration such as all := append(base, extra),
+which always builds a new slice on purpose. gocritic reports the same pattern as appendAssign,
+including declarations.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Building a new slice from another on purpose with plain assignment, as in all = append(base,
+  extra), is reported too, which is why the rule is opt-in.
+- Slices are compared by their printed form, so an alias of the same slice in another variable is
+  reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Append to the slice being assigned
+
+**Incorrect**
+
+```go
+p.positives = append(p.negatives, x)
+```
+
+**Correct**
+
+```go
+p.positives = append(p.positives, x)
 ```
 
 ## approximate-math-constant
@@ -4844,17 +4904,24 @@ return fmt.Errorf("load configuration: %w", err)
 
 ## discarded-error
 
-detects call statements that discard an error result
+detects call, defer and go statements that discard an error result
 
-A call used as a statement discards every returned value. When one result implements error, that can
-silently hide a failed operation. The rule intentionally remains opt-in because explicitly
-best-effort operations may need a narrow suppression.
+A call used as a statement discards every returned value, and so does a call in a defer or go
+statement. When one result implements error, that can silently hide a failed operation. Like
+errcheck, the rule checks all three forms. Calls in defer and go statements whose selector text
+matches an exclude-calls pattern are not reported; the default list is based on golangci-lint's
+std-error-handling exclusion preset (v2.14.0) and tightened, not identical to it: each pattern must
+match the whole name and print-style calls must end in a print, printf or println segment,
+optionally prefixed with e or f, so a deferred Close, Flush, os.Remove, os.Setenv or print call is
+accepted by default. Bare call statements are stricter than that preset: exclude-calls does not
+apply to them, so a bare c.Close() statement is still reported. The rule intentionally remains
+opt-in because explicitly best-effort operations may need a narrow suppression.
 
 - Default severity: `warn`
 - Presets: `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
-- Node interests: `expr-stmt`
+- Node interests: `expr-stmt`, `defer-stmt`, `go-stmt`
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -4870,11 +4937,27 @@ None.
 
 - `include-tests` (`boolean`; optional, default `false`): report discarded errors in files whose
   base name ends in _test.go
+- `include-defer` (`boolean`; optional, default `true`): report discarded errors of calls in defer
+  statements
+- `include-go` (`boolean`; optional, default `true`): report discarded errors of calls in go
+  statements
+- `exclude-calls` (`strings`; optional, default `["(os\\.)?std(out|err)\\..*", ".*Close", ".*Flush", "os\\.Remove(All)?", "(.*\\.)?[ef]?print(f|ln)?", "os\\.(Un)?Setenv"]`): Go
+  regular expressions, matched case-insensitively against the whole selector text of a call in a
+  defer or go statement, such as resp.Body.Close, or its full function name when the call has no
+  plain selector; a matching call is not reported, and the default is based on golangci-lint's
+  std-error-handling list, tightened to whole-name matches and whole print-style name segments
 
 ### Known limitations
 
-- The rule covers direct call statements; errors explicitly assigned to a blank identifier remain
-  outside this rule.
+- The rule covers call statements and calls in defer and go statements; errors explicitly assigned
+  to a blank identifier remain outside this rule.
+- exclude-calls applies only to calls in defer and go statements, so a bare c.Close() statement is
+  still reported with the default list.
+- Only a call of a declared function or method can be excluded: a call through a function value,
+  such as a func-typed field or variable, is always reported, and so is a call to an unqualified
+  local function, which has no selector to match.
+- With exclude-calls emptied, a deferred Close of a written *os.File can also be reported by
+  unchecked-file-close.
 - Known in-memory writers whose error result is documented as always nil are excluded.
 - Exact standard-library buffered-writer Flush and Close calls are owned by the default correctness
   rule unchecked-writer-error to avoid duplicate diagnostics.
@@ -8624,9 +8707,13 @@ detects HTTP response bodies not closed on every normal return
 
 A successful net/http client request returns a response whose Body must be closed. A locally owned
 response that reaches a normal return without closing or conservatively transferring its body can
-leak connections and prevent transport reuse. This rule follows direct package and Client request
-helpers through the shared control-flow graph after a conventional acquisition-error guard and
-consumes versioned selected local-source module effects.
+leak connections and prevent transport reuse. This rule follows responses from net/http package and
+Client request functions, and from functions in the selected local-source modules whose effect facts
+prove that they return such a response with its body still open, through the shared control-flow
+graph from the acquisition onwards. A branch on which the request error is non-nil or the response
+is nil carries no obligation, wherever the check appears, because net/http returns a nil response,
+or one whose body is already closed, with any error. Versioned selected local-source module effects
+decide what helpers do with a body passed to them.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -8650,19 +8737,32 @@ None.
 
 ### Known limitations
 
-- The initial contract recognizes direct net/http Get, Head, Post, and PostForm functions plus
-  Client.Do, Get, Head, Post, and PostForm methods assigned through an assignment or one-spec
-  initialized local var declaration followed immediately by an err != nil guard whose body returns;
-  declarations containing multiple specifications and parallel multi-expression declarations remain
-  conservative.
+- Responses are recognized from net/http Get, Head, Post, and PostForm functions, Client.Do, Get,
+  Head, Post, and PostForm methods, and statically resolved functions and methods whose
+  owned-response fact holds, bound by an assignment or by any specification of a local var
+  declaration, including declarations with several specifications. Parallel multi-expression
+  assignments such as a, b := f(), g() remain conservative, and a response assigned to a parameter,
+  named result or package variable is handed on.
+- A function's result has the owned-response fact when every explicit return yields nil, a
+  recognized acquisition, or a local bound once to one beside only nil errors, the local is used
+  otherwise only for field reads, nil comparisons and formatting, and no use of its Body, no method
+  call on it, no other call receiving it, and no defer, go statement or function literal mentioning
+  it can reach a return that yields it. A result whose name a defer or function literal mentions,
+  bare returns of named results, recursion, interface dispatch, function values and helpers outside
+  the selected modules do not have the fact, so their callers are not checked.
+- The request error may be checked anywhere after the call, but on every path its first read must be
+  an if condition that only compares it with nil; an error read first by errors.Is, os.IsTimeout, a
+  switch case or any other expression leaves the acquisition untracked, while a discarded error does
+  not. A condition proves failure through err != nil, response == nil or response.Body == nil,
+  combined with &&, || and !, only while err still holds the acquisition's error on every path to
+  it.
 - Returning, passing, sending, storing, or capturing the response transfers ownership. A body
   argument transfers ownership only when the destination parameter itself has Close() error; passing
   Body as an io.Reader does not discharge the obligation.
 - A statically resolved helper in a selected local-source module that provably borrows Body leaves
   the obligation open; guaranteed closure or transfer must cover every normally returning helper
   path.
-- Dynamic calls, interface dispatch, recursion, response wrappers, middleware, and helpers outside
-  selected modules retain the conservative transfer behavior when no summary is available.
+- Responses from RoundTrip, middleware and other dynamic calls are not tracked.
 - Passing the response or its Body to a fmt function, or as an any-typed argument of a log or
   log/slog function or method, only formats it and leaves the obligation open.
 - Generated files and packages with type errors are excluded.
@@ -8797,8 +8897,8 @@ None.
 
 ### Known limitations
 
-- The acquisition boundary matches http-response-body-not-closed: direct net/http package or Client
-  helpers followed immediately by a returning err != nil guard.
+- Responses are tracked only from direct net/http package or Client helpers followed immediately by
+  a returning err != nil guard, a narrower set than http-response-body-not-closed follows.
 - The rule recognizes direct Body.Read and Body.Close calls plus exact io.ReadAll, ReadAtLeast,
   ReadFull, Copy, CopyN, and CopyBuffer reader arguments.
 - A finding requires every reaching path to have closed the body; conditional closure, aliases,
@@ -9659,19 +9759,24 @@ value == 0
 
 ## impossible-interface-nil-comparison
 
-detects nil comparisons against interfaces holding concrete values
+detects nil comparisons against interfaces that can never be nil
 
-Converting a concrete value to an interface produces a non-nil interface because its dynamic type is
-present, even when the concrete value is a typed nil pointer, map, slice, function, or channel.
-Comparing that conversion to nil therefore has a constant result.
+An interface value is nil only when it holds no dynamic type. Converting a concrete value to an
+interface stores its type, so the interface is non-nil even when the concrete value is a nil
+pointer, map, slice, function or channel. The rule reports a comparison of an interface with nil
+when the interface comes from such a conversion in the same function, through any variable
+assignments, or when it is the result of a function whose summary proves it never returns a nil
+interface but may return one holding a nil value. Either way the comparison always has the same
+result, and the second form usually means the callee returns a typed nil where it meant to return
+nil.
 
 - Default severity: `warn`
 - Presets: `correctness`
 - Minimum Go: `1.25`
-- Analysis tier: types
-- Node interests: `binary-expr`
+- Analysis tier: SSA
+- Node interests: none
 - Dependency syntax: not required
-- Effect facts: not required
+- Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
 - Target matrix: union
@@ -9687,22 +9792,41 @@ None.
 
 ### Known limitations
 
-- Direct conversions are reported; interface-valued operands and type parameters are excluded
-  because their dynamic value may be nil.
+- A value of a type parameter is reported only when every type its constraint lists is a concrete,
+  non-interface type; an unrestricted type parameter may hold an interface and be nil.
+- The interface must reach the comparison through assignments alone; a value merged from several
+  different conversions or calls is not followed.
+- A function result is followed only for static calls to functions in the selected modules and to
+  errors.New and fmt.Errorf. A result whose stored value is never nil, such as an error built by
+  errors.New, is not reported, because comparing it with nil is usually a guard against a future nil
+  return.
+- Results of trivial functions, whose body only returns constants or untyped nil, and comparisons
+  against function results in _test.go files are not reported, as in Staticcheck.
+- Function summaries are generic-insensitive: a generic function's result is summarized once for its
+  type parameters, not for each instantiation.
 - Generated files and packages with type errors are excluded.
 
-### Example: Preserve the intended behavior
+### Example: Return nil, not a typed nil pointer
 
 **Incorrect**
 
 ```go
-any(42) == nil
+func find() error {
+	var problem *Problem
+	return problem
+}
+
+if err := find(); err != nil { /* always taken */ }
 ```
 
 **Correct**
 
 ```go
-value == nil
+func find() error {
+	return nil
+}
+
+if err := find(); err != nil { /* taken only on failure */ }
 ```
 
 ## impossible-platform-comparison
@@ -11774,8 +11898,8 @@ Calls to the exact package functions or Type.Method symbols listed in resource-c
 reported when their zero-based cleanup-result position is blank or all results are discarded,
 outside the reviewed allowed-packages. Messages number results from 1.
 
-golangci-lint bodyclose remains authoritative for HTTP response bodies and sqlclosecheck for
-database/sql resources; do not configure those contracts here.
+http-response-body-not-closed owns HTTP response bodies and golangci-lint sqlclosecheck remains
+authoritative for database/sql resources; do not configure those contracts here.
 
 Configured by [lint.policy] `resource-constructors`. Owner: platform-runtime.
 
@@ -12898,6 +13022,59 @@ order.Status = "sent"
 order := orders[id]
 order.Status = "sent"
 orders[id] = order
+```
+
+## malformed-generated-header
+
+detects a package comment that says the file is generated without the standard Code generated ... DO NOT EDIT. line
+
+Go tools, editors and linters recognize a generated file only by a line matching ^// Code generated
+.* DO NOT EDIT\.$ before the package clause. A file that says "This file was automatically generated
+by foogen" instead is treated as hand-written, so it is linted, offered for refactoring and edited
+by hand. The rule reports the first comment of the package documentation comment that says the file
+or its code was generated in one of gocritic's recognized wordings. gocritic reports the same
+mistake as codegenComment.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the comment attached to the package clause is read, and only the wordings gocritic
+  recognizes; other phrasings are not reported.
+- Files already recognized as generated are excluded.
+
+### Example: Use the standard generated-file line
+
+**Incorrect**
+
+```go
+// This file was automatically generated by foogen.
+package api
+```
+
+**Correct**
+
+```go
+// Code generated by foogen. DO NOT EDIT.
+package api
 ```
 
 ## manual-append-loop
@@ -14534,7 +14711,10 @@ that the file's Go version supports, and its name is the diagnostic's message ke
 embedlit, errorsastype, forvar, importcomment, mapsloop, minmax, newexpr, omitzero, plusbuild,
 rangeint, reflecttypeassert, reflecttypefor, slicesbackward, slicesclip, slicescontains, slicessort,
 stditerators, stringscut, stringscutprefix, stringsseq, stringsbuilder, testingcontext, unsafefuncs,
-waitgroupgo.
+waitgroupgo. The analyzers option lists the analyzers to run and exclude-analyzers lists analyzers
+to leave out of that list, so analyzers = ["omitzero"] under [lint.rule-options."modernize"] runs
+omitzero alone. Both accept only the analyzer names above, each at most once, and configuration
+whose selection leaves no analyzer to run is rejected.
 
 - Default severity: `warn`
 - Presets: `migration`
@@ -14579,7 +14759,10 @@ waitgroupgo.
 
 ### Configuration
 
-None.
+- `analyzers` (`strings`; optional, default `["any", "atomictypes", "embedlit", "errorsastype", "forvar", "importcomment", "mapsloop", "minmax", "newexpr", "omitzero", "plusbuild", "rangeint", "reflecttypeassert", "reflecttypefor", "slicesbackward", "slicesclip", "slicescontains", "slicessort", "stditerators", "stringscut", "stringscutprefix", "stringsseq", "stringsbuilder", "testingcontext", "unsafefuncs", "waitgroupgo"]`, one of `any`, `atomictypes`, `embedlit`, `errorsastype`, `forvar`, `importcomment`, `mapsloop`, `minmax`, `newexpr`, `omitzero`, `plusbuild`, `rangeint`, `reflecttypeassert`, `reflecttypefor`, `slicesbackward`, `slicesclip`, `slicescontains`, `slicessort`, `stditerators`, `stringscut`, `stringscutprefix`, `stringsseq`, `stringsbuilder`, `testingcontext`, `unsafefuncs`, `waitgroupgo`): suite
+  analyzers to run, by name; the default is every analyzer
+- `exclude-analyzers` (`strings`; optional, default `[]`, one of `any`, `atomictypes`, `embedlit`, `errorsastype`, `forvar`, `importcomment`, `mapsloop`, `minmax`, `newexpr`, `omitzero`, `plusbuild`, `rangeint`, `reflecttypeassert`, `reflecttypefor`, `slicesbackward`, `slicesclip`, `slicescontains`, `slicessort`, `stditerators`, `stringscut`, `stringscutprefix`, `stringsseq`, `stringsbuilder`, `testingcontext`, `unsafefuncs`, `waitgroupgo`): suite
+  analyzers to leave out of the analyzers list
 
 ### Known limitations
 
@@ -14598,6 +14781,9 @@ None.
   import insert at the same offset and conflict, so neither applies until one is applied by hand.
 - Dependency packages run the suite only when their source may declare a new-like function, the one
   shape whose facts the newexpr analyzer exports.
+- An analyzer left out by the analyzers or exclude-analyzers option still runs when it exports
+  facts, as newexpr does, so dependency facts do not depend on the selection; only its findings are
+  dropped.
 
 ### Example: Range over an integer
 
@@ -20672,6 +20858,62 @@ for attempt := 0; attempt < 5; attempt++ {
 }
 ```
 
+## reversed-search-arguments
+
+detects strings and bytes search calls whose literal and variable arguments look swapped
+
+strings.HasPrefix(s, prefix) asks whether s starts with prefix. Writing
+strings.HasPrefix("https://", url) instead asks whether the literal starts with the variable, which
+is false for almost every url. The rule reports HasPrefix, HasSuffix, Contains, TrimPrefix,
+TrimSuffix and Split from strings and bytes when the first argument is a constant written in place,
+such as a string literal or []byte("..."), and the second is not constant. A named constant in the
+first position, unqualified or qualified by its package such as http.MethodGet, is not reported. A
+literal character set searched for one character, as in strings.Contains("0123456789", digit), is
+correct code that reads the same as the swapped form, and it is the common case, so the rule is
+opt-in. gocritic reports the same pattern as argOrder.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A literal set of characters searched for one character, as in strings.Contains("+-*/", op), is
+  reported, because it reads the same as the swapped form; that correct idiom is why the rule is
+  opt-in.
+- Only direct calls to the listed strings and bytes functions are recognized.
+- Generated files and packages with type errors are excluded.
+
+### Example: Pass the searched value first
+
+**Incorrect**
+
+```go
+if strings.HasPrefix("https://", url) {
+```
+
+**Correct**
+
+```go
+if strings.HasPrefix(url, "https://") {
+```
+
 ## safety/no-mutable-global
 
 Composite package variables hide shared ownership and mutable process state.
@@ -21425,6 +21667,55 @@ return server.Shutdown(ctx)
 shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 defer cancel()
 return server.Shutdown(shutdownCtx)
+```
+
+## single-argument-path-join
+
+detects filepath.Join and path.Join called with a single argument
+
+filepath.Join(dir) joins nothing: with one argument it only cleans the path, so a call written to
+build dir/name has lost the name, usually because the other elements were forgotten or passed to
+another call. The rule reports a call to filepath.Join or path.Join with exactly one argument that
+is not spread with .... Use filepath.Clean or path.Clean when cleaning is the intent. gocritic
+reports filepath.Join with one argument as part of badCall.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A call that spreads a slice, filepath.Join(parts...), is not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Join every element
+
+**Incorrect**
+
+```go
+config := filepath.Join(dir)
+```
+
+**Correct**
+
+```go
+config := filepath.Join(dir, "config.toml")
 ```
 
 ## single-case-select
@@ -25450,8 +25741,10 @@ or slice whose element type is any usually come from decoded JSON, YAML or anoth
 so their types are whatever the input says, and a malformed request crashes the handler instead of
 being rejected. The comma-ok form, total, ok := doc["total"].(float64), or a type switch, lets the
 code reject the input. The rule reports a type assertion with one result whose operand is an index
-into a map, slice, array or pointer to an array with an empty-interface element type. This is
-golangci-lint's forcetypeassert, limited to values whose type comes from data.
+into a map, slice, array or pointer to an array with an empty-interface element type. With the
+strict option, the rule reports every single-result type assertion outside a type switch, except one
+to any or interface{}, as golangci-lint's forcetypeassert does; by default it is forcetypeassert
+limited to values whose type comes from data.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -25471,12 +25764,14 @@ None.
 
 ### Configuration
 
-None.
+- `strict` (`boolean`; optional, default `false`): report every single-result type assertion outside
+  a type switch, not only those on elements of empty-interface containers
 
 ### Known limitations
 
-- Only a direct index into a map, slice or array of an empty interface is checked; an element first
-  stored in a variable, a field of type any, or a parameter of an interface type is not.
+- Without strict, only a direct index into a map, slice or array of an empty interface is checked;
+  an element first stored in a variable, a field of type any, or a parameter of an interface type is
+  not.
 - An assertion that schema validation has already made safe is still reported.
 - A container whose type is a type parameter, such as M with M ~map[string]any, is skipped.
 

@@ -93,12 +93,12 @@ call are design decisions.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's Go modules at
-`ae64a43e27`, every module under the local `go-*` checkouts, and Glippy itself
-reported five calls, the same five Staticcheck v0.8.1 reports with
-`-checks SA9005 -tests=true`, at the same positions. All five are in tests
-that marshal or unmarshal a type with private state on purpose, to assert
-that its JSON leaks no secret or private field: `go-identity/email`,
+A read-only run over the private application monorepo's Go modules, every
+module under the local `go-*` checkouts, and Glippy itself reported five
+calls, the same five Staticcheck v0.8.1 reports with `-checks SA9005
+-tests=true`, at the same positions. All five are in tests that marshal or
+unmarshal a type with private state on purpose, to assert that its JSON
+leaks no secret or private field: `go-identity/email`,
 `go-identity/impersonation` and its `postgres` module,
 `go-identity/oauth/onetap`, and `go-scim/postgres`. They are intentional
 and need reasoned suppressions, as they would under Staticcheck; none is a
