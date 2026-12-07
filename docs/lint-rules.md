@@ -3268,7 +3268,7 @@ defer cancel()
 
 ## context-grows-in-loop
 
-detects a context reassigned from itself inside a loop
+detects a context reassigned from itself inside a loop or a function literal
 
 ctx = context.WithValue(ctx, key, value) inside a loop wraps the context once more on every
 iteration. Each layer keeps the previous one alive, so memory grows with the iteration count, and
@@ -3282,15 +3282,21 @@ an expression that does not mention it, or when a later statement always leaves 
 the language's terminating statements: a return, a panic, os.Exit, log.Fatal, runtime.Goexit or a
 test's Fatal, FailNow or Skip method, a goto, break or continue to a label outside the loop body
 other than a continue to the loop's own label, an unlabeled break outside a switch or select, and an
-if, switch or select whose branches all leave. The rule is modeled on golangci-lint's fatcontext;
-unlike fatcontext it reports any call that returns a context, such as a tracer's Start, and a
-context passed as a value argument, and it does not report struct fields.
+if, switch or select whose branches all leave. The same holds for a function literal that derives a
+context it captures from outside and stores it back: every call of the literal, such as a middleware
+or a callback, adds a layer. A literal called where it is written, including with go or defer, or
+passed to (*sync.Once).Do, sync.OnceFunc, OnceValue, OnceValues or a test's Cleanup, runs at most
+once each time it is evaluated and is not reported. A context field reached through a variable, as
+in s.ctx = context.WithValue(s.ctx, key, value), counts like a variable; s.ctx = s.root resets it,
+and so does assigning the variable itself, as in n = n.next. The rule is modeled on golangci-lint's
+fatcontext; unlike fatcontext it reports any call that returns a context, such as a tracer's Start,
+and a context passed as a value argument, and it skips literals that run once.
 
 - Default severity: `warn`
 - Presets: `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
-- Node interests: `for-stmt`, `range-stmt`
+- Node interests: `for-stmt`, `range-stmt`, `func-lit`
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -3308,12 +3314,19 @@ None.
 
 ### Known limitations
 
-- Only local variables are tracked; a context stored in a struct field and rederived from it in a
-  loop is not reported.
-- Some growing derivations are not reported: one followed by a conditional continue before the
-  statement that leaves or the later reset, and one followed by a break or labeled continue out of
-  an inner loop when the context is declared outside an enclosing loop, which runs the inner loop
-  again.
+- A field counts only when reached through a variable, as in s.ctx; a field of a field or of a call
+  result is not tracked, and a use of the variable other than to select another field, such as
+  passing it to a call, counts as mentioning the field.
+- A function literal is reported wherever it is stored; one that is only ever called once, but not
+  where it is written, is still reported.
+- A literal called where it is written inside a loop is not reported, although each iteration
+  derives the captured context once more.
+- Rebinding a field's variable in a for statement's post statement or a range with = is not seen as
+  resetting the field.
+- Some growing derivations are not reported: one followed by a conditional continue, or in a
+  function literal a conditional return, before the statement that leaves or the later reset, and
+  one followed by a break or labeled continue out of an inner loop when the context is declared
+  outside an enclosing loop, which runs the inner loop again.
 
 ### Example: Derive the context inside the loop
 
