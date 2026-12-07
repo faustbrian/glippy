@@ -36,7 +36,14 @@ when the option replaces it.
 
 ## Frequency And Classification
 
-HITRUN_ASSERT
+A capped, read-only run over 92 golib modules and the eight application
+modules of the private application monorepo that the run covers, with test
+files loaded, reports 70 findings, all in one golib module's test files:
+34 imports of testify `assert` and 36 of testify `require`. The applications
+import no assertion library. Every finding is an import the contract names,
+so none is a false positive; none is a defect either, because the rule
+enforces a style. One golib module did not load because of a type error in
+its tests.
 
 ## Presets
 

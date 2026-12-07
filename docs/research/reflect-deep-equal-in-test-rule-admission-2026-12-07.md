@@ -33,7 +33,13 @@ and a method named `DeepEqual` on a local type.
 
 ## Frequency And Classification
 
-HITRUN_DEEP
+The same capped, read-only run, with test files loaded, reports 1,706
+calls: 950 in applications A–D and 756 in golib, all in test files as the
+contract requires. A sample read across modules found ordinary comparisons
+of decoded structs, slices and maps against expected values; each is a
+`reflect.DeepEqual` call in a test, so none is a false positive, and none
+is a defect, because `reflect.DeepEqual` answers correctly. One golib
+module did not load because of a type error in its tests.
 
 ## Presets
 
