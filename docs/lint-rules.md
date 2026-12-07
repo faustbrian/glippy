@@ -19,6 +19,7 @@ the documented compatibility policy.
 - [api/interface-naming](#apiinterface-naming)
 - [api/interface-placement](#apiinterface-placement)
 - [append-no-values](#append-no-values)
+- [append-result-to-other-slice](#append-result-to-other-slice)
 - [approximate-math-constant](#approximate-math-constant)
 - [architecture/forbidden-type-in-package](#architectureforbidden-type-in-package)
 - [architecture/import-boundary](#architectureimport-boundary)
@@ -214,6 +215,7 @@ the documented compatibility policy.
 - [loop-condition-unchanged](#loop-condition-unchanged)
 - [loopback-listen-address](#loopback-listen-address)
 - [lost-map-value-update](#lost-map-value-update)
+- [malformed-generated-header](#malformed-generated-header)
 - [manual-append-loop](#manual-append-loop)
 - [manual-bit-length](#manual-bit-length)
 - [manual-copy-loop](#manual-copy-loop)
@@ -331,6 +333,7 @@ the documented compatibility policy.
 - [retried-request-body-reused](#retried-request-body-reused)
 - [retry-on-client-error](#retry-on-client-error)
 - [retry-without-backoff](#retry-without-backoff)
+- [reversed-search-arguments](#reversed-search-arguments)
 - [safety/no-mutable-global](#safetyno-mutable-global)
 - [security/no-unsafe](#securityno-unsafe)
 - [security/sensitive-sink](#securitysensitive-sink)
@@ -343,6 +346,7 @@ the documented compatibility policy.
 - [shared-append-base](#shared-append-base)
 - [short-result-last-index](#short-result-last-index)
 - [shutdown-with-done-context](#shutdown-with-done-context)
+- [single-argument-path-join](#single-argument-path-join)
 - [single-case-select](#single-case-select)
 - [single-iteration-loop](#single-iteration-loop)
 - [sleep-in-test](#sleep-in-test)
@@ -1043,6 +1047,60 @@ items = append(items)
 
 ```go
 items = append(items, item)
+```
+
+## append-result-to-other-slice
+
+detects x = append(y, ...) where the result goes to a different slice than y
+
+x = append(x, v) is the usual way to grow x. x = append(y, v) instead builds on y and may write into
+y's backing array, so a typo such as p.positives = append(p.negatives, v) both loses x's elements
+and can change y. The rule reports an assignment or declaration whose right side is append on a
+slice variable, field or index expression that differs from the left side, unless the left side is
+the blank identifier, the appended values include the left side spread with ..., or the base is a
+slice of an array. A map or slice element assigned from append on a plain variable, as in m[k] =
+append(xs, v) after xs := m[k], is not reported. gocritic reports the same pattern as appendAssign.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Building a new slice from another on purpose, as in all := append(base, extra), is reported too,
+  which is why the rule is opt-in.
+- Slices are compared by their printed form, so an alias of the same slice in another variable is
+  reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Append to the slice being assigned
+
+**Incorrect**
+
+```go
+p.positives = append(p.negatives, x)
+```
+
+**Correct**
+
+```go
+p.positives = append(p.positives, x)
 ```
 
 ## approximate-math-constant
@@ -12879,6 +12937,59 @@ order.Status = "sent"
 orders[id] = order
 ```
 
+## malformed-generated-header
+
+detects a package comment that says the file is generated without the standard Code generated ... DO NOT EDIT. line
+
+Go tools, editors and linters recognize a generated file only by a line matching ^// Code generated
+.* DO NOT EDIT\.$ before the package clause. A file that says "This file was automatically generated
+by foogen" instead is treated as hand-written, so it is linted, offered for refactoring and edited
+by hand. The rule reports the first comment of the package documentation comment that says the file
+or its code was generated in one of gocritic's recognized wordings. gocritic reports the same
+mistake as codegenComment.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the comment attached to the package clause is read, and only the wordings gocritic
+  recognizes; other phrasings are not reported.
+- Files already recognized as generated are excluded.
+
+### Example: Use the standard generated-file line
+
+**Incorrect**
+
+```go
+// This file was automatically generated by foogen.
+package api
+```
+
+**Correct**
+
+```go
+// Code generated by foogen. DO NOT EDIT.
+package api
+```
+
 ## manual-append-loop
 
 detects loops that append a slice one element at a time
@@ -20660,6 +20771,61 @@ for attempt := 0; attempt < 5; attempt++ {
 }
 ```
 
+## reversed-search-arguments
+
+detects strings and bytes search calls whose literal and variable arguments look swapped
+
+strings.HasPrefix(s, prefix) asks whether s starts with prefix. Writing
+strings.HasPrefix("https://", url) instead asks whether the literal starts with the variable, which
+is false for almost every url. The rule reports HasPrefix, HasSuffix, Contains, TrimPrefix,
+TrimSuffix and Split from strings and bytes when the first argument is a constant written in place,
+such as a string literal or []byte("..."), and the second is not constant. A named constant in the
+first position is not reported. A literal character set searched for one character, as in
+strings.Contains("0123456789", digit), is correct code that reads the same as the swapped form, and
+it is the common case, so the rule is opt-in. gocritic reports the same pattern as argOrder.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A literal set of characters searched for one character, as in strings.Contains("+-*/", op), is
+  reported, because it reads the same as the swapped form; that correct idiom is why the rule is
+  opt-in.
+- Only direct calls to the listed strings and bytes functions are recognized.
+- Generated files and packages with type errors are excluded.
+
+### Example: Pass the searched value first
+
+**Incorrect**
+
+```go
+if strings.HasPrefix("https://", url) {
+```
+
+**Correct**
+
+```go
+if strings.HasPrefix(url, "https://") {
+```
+
 ## safety/no-mutable-global
 
 Composite package variables hide shared ownership and mutable process state.
@@ -21413,6 +21579,55 @@ return server.Shutdown(ctx)
 shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 defer cancel()
 return server.Shutdown(shutdownCtx)
+```
+
+## single-argument-path-join
+
+detects filepath.Join and path.Join called with a single argument
+
+filepath.Join(dir) joins nothing: with one argument it only cleans the path, so a call written to
+build dir/name has lost the name, usually because the other elements were forgotten or passed to
+another call. The rule reports a call to filepath.Join or path.Join with exactly one argument that
+is not spread with .... Use filepath.Clean or path.Clean when cleaning is the intent. gocritic
+reports filepath.Join with one argument as part of badCall.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A call that spreads a slice, filepath.Join(parts...), is not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Join every element
+
+**Incorrect**
+
+```go
+config := filepath.Join(dir)
+```
+
+**Correct**
+
+```go
+config := filepath.Join(dir, "config.toml")
 ```
 
 ## single-case-select
