@@ -609,7 +609,7 @@ func TestSentinelErrorComparisonReportsNonSentinelComparisonsWhenEnabled(t *test
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, err := analysis.RunPackages(
+		result, err := runFixturePackages(
 			t.Context(),
 			registry,
 			analysis.RunOptions{

@@ -168,7 +168,7 @@ func runSyntaxFixture(t *testing.T, ruleID, path, input string) analysis.Result 
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.Run(
+	result, err := runFixtureFile(
 		t.Context(),
 		file,
 		registry,
@@ -233,7 +233,7 @@ func benchmarkSyntaxRule(b *testing.B, ruleID, input string, want int) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
-		result, runErr := analysis.Run(b.Context(), file, registry, options)
+		result, runErr := runFixtureFile(b.Context(), file, registry, options)
 		if runErr != nil {
 			b.Fatal(runErr)
 		}
