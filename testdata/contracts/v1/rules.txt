@@ -402,6 +402,7 @@ unconditional-message-ack	default=warn	presets=restriction	tier=types	fixes=none
 undocumented-must-call	default=warn	presets=restriction	tier=types	fixes=none
 unescaped-like-pattern	default=warn	presets=suspicious	tier=types	fixes=none
 unescaped-url-segment	default=warn	presets=restriction	tier=types	fixes=none
+unexported-return	default=warn	presets=restriction	tier=types	fixes=none
 unix-time-unit-mismatch	default=warn	presets=suspicious	tier=types	fixes=suggestion
 unlock-without-lock	default=warn	presets=correctness	tier=control-flow	fixes=none
 unnecessary-conversion	default=warn	presets=pedantic	tier=types	fixes=suggestion

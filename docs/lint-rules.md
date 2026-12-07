@@ -413,6 +413,7 @@ the documented compatibility policy.
 - [undocumented-must-call](#undocumented-must-call)
 - [unescaped-like-pattern](#unescaped-like-pattern)
 - [unescaped-url-segment](#unescaped-url-segment)
+- [unexported-return](#unexported-return)
 - [unix-time-unit-mismatch](#unix-time-unit-mismatch)
 - [unlock-without-lock](#unlock-without-lock)
 - [unnecessary-conversion](#unnecessary-conversion)
@@ -25893,6 +25894,65 @@ request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/shipments
 
 ```go
 request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/shipments/"+url.PathEscape(trackingNumber), nil)
+```
+
+## unexported-return
+
+detects exported functions and methods that return an unexported type
+
+A caller in another package can receive a value of an unexported type but cannot name the type, so
+it cannot declare a variable, field, or parameter of that type, and godoc shows a result the reader
+cannot follow. Go Code Review Comments and revive's unexported-return rule ask exported functions to
+return exported types, often an exported interface the unexported type implements. This restriction
+rule reports an exported function, or an exported method of an exported type, in an importable file
+whose result is an unexported named type, or a pointer, slice, array, channel, or map built from
+one.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Files of package main and _test.go files are not checked, because nothing can import their
+  declarations, as in revive.
+- Exported methods of unexported types are not checked, because they usually implement an interface,
+  such as sort.Interface, as in revive.
+- Only the first offending result of a function is reported, as in revive.
+- An unexported type nested in a struct, interface, or function type, or in a type argument, is not
+  reported, as in revive.
+- No fix is offered because exporting the type or returning an interface is an API decision.
+
+### Example: Return an exported type
+
+**Incorrect**
+
+```go
+type client struct{}
+func NewClient() *client { return &client{} }
+```
+
+**Correct**
+
+```go
+type Client struct{}
+func NewClient() *Client { return &Client{} }
 ```
 
 ## unix-time-unit-mismatch

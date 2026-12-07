@@ -773,6 +773,7 @@ gap between those linters and Glippy.
 | Ticket | Linter check | Rule | Preset | State |
 | --- | --- | --- | --- | --- |
 | DEVELOP-6747 | revive `increment-decrement` | `increment-decrement` | style | admitted, see [record](research/increment-decrement-rule-admission-2026-12-07.md) |
+| DEVELOP-6747 | revive `unexported-return` | `unexported-return` | restriction | admitted, see [record](research/unexported-return-rule-admission-2026-12-07.md) |
 
 ## Admission Evidence
 

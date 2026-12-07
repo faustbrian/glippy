@@ -85,6 +85,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewExitAfterDeferRule(),
 		rules.NewExactSuffixAsCutsetRule(),
 		rules.NewExportedAPIDocumentationRule(),
+		rules.NewUnexportedReturnRule(),
 		rules.NewFailedTypeAssertionValueRule(),
 		rules.NewUncheckedTypeAssertionRule(),
 		rules.NewFinalizerCapturesObjectRule(),
