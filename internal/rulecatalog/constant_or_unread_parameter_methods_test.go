@@ -69,8 +69,6 @@ type closer interface{ close(force bool) error }
 
 type named interface{ fmt.Stringer; label(width int) string }
 
-type sized[T any] interface{ size(unit int) int }
-
 type file struct{}
 
 func (file) close(force bool) error { return nil }
@@ -87,7 +85,9 @@ func (file) callback(unused int) {}
 
 func (file) expression(unused int) {}
 
-func measure[T sized[int]](value T) int { return value.size(1) }
+func measure[T interface{ size(int) int }](value T) int { return value.size(1) }
+
+func Pair() (int, bool) { return 1, true }
 
 func Handler(unused string) {}
 
@@ -95,6 +95,10 @@ var handlers = []func(string){Handler}
 
 func run(f file) {
 	_ = f.close(true)
+	_ = f.size(1)
+	first, _ := Pair()
+	second, _ := Pair()
+	_, _ = first, second
 	_ = f.label(1)
 	f.Export(1)
 	callback := f.callback

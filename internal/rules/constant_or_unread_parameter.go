@@ -32,6 +32,7 @@ func (constantOrUnreadParameterRule) Metadata() Metadata {
 		Categories: []Category{CategoryMaintainability},
 		TargetMatrix: TargetMatrixMerge{Intersect: true},
 		KnownLimitations: []string{
+			"An interface declared only in a file the build selection excludes, such as file_windows.go on Linux, is not seen, so a method it requires may be reported unless analysis.targets adds that platform.",
 			"Exported methods, and unexported methods whose name any interface of the package has, are not checked, because they may need their signature to satisfy an interface; unparam instead looks for the interfaces values of the type are converted to, and revive's unused-parameter checks every method.",
 			"An exported function outside package main is checked only for unread parameters, and not when it is declared in a test file, where test, benchmark, fuzz, and example functions have fixed signatures; revive's unused-parameter also reports exported functions used as values and test functions.",
 			"A function or method used as a value, such as a callback, a method value, a method expression, or a variable's initializer, keeps its signature and is not checked.",

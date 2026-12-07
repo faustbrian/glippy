@@ -134,7 +134,11 @@ embedded field and a call on a generic type's instance. A method value,
 such as `callback := f.method`, and a method expression, such as
 `file.method(f, 1)`, whose arguments are shifted by the receiver, make
 the method escape, so it is not checked. Exported methods are not
-checked, because they may satisfy interfaces of other packages.
+checked, because they may satisfy interfaces of other packages. An
+interface declared only in a file the build selection excludes, such as
+`var _ closer = file{}` in `file_windows.go` when analysing for Linux, is
+not seen, so a method it requires can be reported unless
+`analysis.targets` adds that platform.
 
 revive's `unused-parameter` reports an unread parameter of any function
 or method. For an exported function outside package main the rule now
@@ -154,9 +158,10 @@ pointer-receiver method's unread parameter, a value-receiver method's
 constant argument through direct and promoted calls, a method's unused
 result, a generic type's method, and an exported function's unread
 parameter, and leaves alone methods named by declared interfaces, by an
-embedded interface, and by a type parameter constraint, an exported
-method, a method value, a method expression, an exported function used
-as a value, an exported stub, constant arguments to an exported function,
+embedded interface, and by an inline type parameter constraint while the
+method is also called directly, an exported method, a method value, a method expression, an exported function used
+as a value, an exported stub, constant arguments to an exported function, an
+exported function's result that two callers ignore,
 and test and benchmark functions. A package main fixture checks an
 exported function in full. The earlier negative fixture now gives its
 exported function a value use and its method an interface.
