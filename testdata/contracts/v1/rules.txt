@@ -362,7 +362,7 @@ subtest-stops-parent	default=warn	presets=suspicious	tier=types	fixes=none
 subtest-uses-parent-test	default=warn	presets=restriction	tier=types	fixes=none
 suspicious-range	default=warn	presets=suspicious	tier=types	fixes=none
 suspicious-string-conversion	default=warn	presets=suspicious	tier=types	fixes=suggestion
-swallowed-error	default=warn	presets=restriction	tier=types	fixes=none
+swallowed-error	default=warn	presets=restriction	tier=control-flow	fixes=none
 swapped-seek-arguments	default=warn	presets=suspicious	tier=types	fixes=suggestion
 sync-pool-non-pointer	default=warn	presets=performance	tier=types	fixes=none
 tautological-comparison	default=warn	presets=suspicious	tier=types	fixes=none
