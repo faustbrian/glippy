@@ -72,6 +72,7 @@ direct-panic	default=warn	presets=restriction	tier=types	fixes=none
 discarded-error	default=warn	presets=suspicious	tier=types	fixes=none
 discarded-pure-result	default=warn	presets=suspicious	tier=control-flow	fixes=none
 distinct-on-without-order-by	default=warn	presets=suspicious	tier=types	fixes=none
+domain/constructor-only	default=warn	presets=policy	tier=types	fixes=none
 domain/typed-identifier	default=warn	presets=policy	tier=types	fixes=none
 dot-import	default=warn	presets=restriction	tier=syntax	fixes=none
 double-negation	default=warn	presets=suspicious	tier=syntax	fixes=suggestion
@@ -390,6 +391,7 @@ unchecked-last-index	default=warn	presets=restriction	tier=types	fixes=none
 unchecked-rows-error	default=warn	presets=suspicious	tier=control-flow	fixes=none
 unchecked-scanner-error	default=warn	presets=suspicious	tier=control-flow	fixes=none
 unchecked-split-index	default=warn	presets=nursery	tier=types	fixes=none
+unchecked-type-assertion	default=warn	presets=restriction	tier=types	fixes=none
 unchecked-writer-error	default=warn	presets=correctness	tier=control-flow	fixes=none
 unconditional-message-ack	default=warn	presets=restriction	tier=types	fixes=none
 undocumented-must-call	default=warn	presets=restriction	tier=types	fixes=none

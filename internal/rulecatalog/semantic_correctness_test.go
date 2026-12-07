@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
@@ -332,6 +333,245 @@ fail:
 	result := runSemanticCorrectnessRules(t, input, []string{"nil-map-write"})
 	if count := countPackageDiagnostics(result); count != 6 {
 		t.Fatalf("nil-map-write count = %d, want 6; result = %#v", count, result)
+	}
+}
+
+func TestNilMapWriteFollowsLoopSwitchAndSelectBodies(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+func reported(items []string, value any, ready chan int, done chan struct{}) {
+	var inFor map[string]int
+	for index := 0; index < len(items); index++ {
+		inFor[items[index]] = index
+	}
+
+	var inRange map[string]int
+	for index, item := range items {
+		inRange[item] = index
+	}
+
+	var inLabeled map[string]int
+outer:
+	for _, item := range items {
+		for range items {
+			inLabeled[item] = 1
+			continue outer
+		}
+	}
+
+	var inSwitch map[string]int
+	switch len(items) {
+	case 0:
+		inSwitch["empty"] = 1
+	default:
+		inSwitch["full"] = 1
+	}
+
+	var inTypeSwitch map[string]int
+	switch value.(type) {
+	case string:
+		inTypeSwitch["string"] = 1
+	}
+
+	var inSelect map[string]int
+	select {
+	case received := <-ready:
+		inSelect["ready"] = received
+	case <-done:
+		inSelect["done"] = 1
+	}
+
+	var afterLoop map[string]int
+	for range items {
+	}
+	afterLoop["key"] = 1
+}
+
+func notReported(items []string, value any, ready chan map[string]int, other map[string]int) {
+	var assignedInBody map[string]int
+	for _, item := range items {
+		if assignedInBody == nil {
+			assignedInBody = make(map[string]int)
+		}
+		assignedInBody[item] = 1
+	}
+
+	var assignedLater map[string]int
+	for _, item := range items {
+		assignedLater[item] = 1
+		assignedLater = make(map[string]int)
+	}
+
+	var assignedInPost map[string]int
+	for index := 0; index < len(items); assignedInPost = make(map[string]int) {
+		assignedInPost[items[index]] = index
+		index++
+	}
+
+	var skipped map[string]int
+	for _, item := range items {
+		if skipped == nil {
+			continue
+		}
+		skipped[item] = 1
+	}
+
+	var assignedInCase map[string]int
+	switch len(items) {
+	case 0:
+		assignedInCase = make(map[string]int)
+		assignedInCase["empty"] = 1
+	}
+
+	var checkedInCase map[string]int
+	switch {
+	case checkedInCase == nil:
+		return
+	default:
+		checkedInCase["key"] = 1
+	}
+
+	var taggedSwitch map[string]int
+	switch taggedSwitch == nil {
+	case false:
+		taggedSwitch["key"] = 1
+	}
+
+	var fallenThrough map[string]int
+	switch len(items) {
+	case 0:
+		fallenThrough = make(map[string]int)
+		fallthrough
+	case 1:
+		fallenThrough["key"] = 1
+	}
+
+	var received map[string]int
+	select {
+	case received = <-ready:
+		received["key"] = 1
+	}
+
+	var afterAssigningLoop map[string]int
+	for range items {
+		afterAssigningLoop = make(map[string]int)
+	}
+	afterAssigningLoop["key"] = 1
+
+	switch typed := value.(type) {
+	case map[string]int:
+		typed["key"] = 1
+	}
+
+	for range items {
+		other["key"] = 1
+	}
+}
+`
+	result := runSemanticCorrectnessRules(t, input, []string{"nil-map-write"})
+	lines := make([]int, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			lines = append(
+				lines,
+				strings.Count(input[:diagnostic.Range.Start], "\n") + 1,
+			)
+		}
+	}
+	slices.Sort(lines)
+	want := []int{6, 11, 18, 26, 28, 34, 40, 42, 48}
+	if !slices.Equal(lines, want) {
+		t.Fatalf("nil-map-write lines = %v, want %v; result = %#v", lines, want, result)
+	}
+}
+
+func TestNilMapWriteFollowsClosuresIncrementsAndHiddenAssignments(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+type Set map[string]struct{}
+
+func (s *Set) Reset() { *s = Set{} }
+
+func load() []string { return nil }
+
+func fill(target *map[string]int) { *target = make(map[string]int) }
+
+func reported(keys []string) {
+	func() {
+		var inClosure map[string]int
+		inClosure["key"] = 1
+	}()
+
+	var incremented map[string]int
+	incremented["key"]++
+}
+
+var packageClosure = func() {
+	var inPackageClosure map[string]int
+	inPackageClosure["key"] = 1
+}
+
+func notReported(keys []string) {
+	var retried map[string]int
+again:
+	for _, key := range keys {
+		retried[key] = 1
+	}
+	if retried == nil {
+		retried = make(map[string]int)
+		keys = load()
+		goto again
+	}
+
+	var set Set
+	for _, key := range keys {
+		set.Reset()
+		set[key] = struct{}{}
+	}
+
+	var valued Set
+	reset := valued.Reset
+	reset()
+	valued["key"] = struct{}{}
+
+	made := make(map[string]int)
+	func() {
+		made["key"] = 1
+	}()
+
+	var assignedByClosure map[string]int
+	for _, key := range keys {
+		func() {
+			assignedByClosure = make(map[string]int)
+		}()
+		assignedByClosure[key] = 1
+	}
+
+	var addressed map[string]int
+	for _, key := range keys {
+		fill(&addressed)
+		addressed[key] = 1
+	}
+}
+`
+	result := runSemanticCorrectnessRules(t, input, []string{"nil-map-write"})
+	lines := make([]int, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			lines = append(
+				lines,
+				strings.Count(input[:diagnostic.Range.Start], "\n") + 1,
+			)
+		}
+	}
+	slices.Sort(lines)
+	want := []int{14, 18, 23}
+	if !slices.Equal(lines, want) {
+		t.Fatalf("nil-map-write lines = %v, want %v; result = %#v", lines, want, result)
 	}
 }
 

@@ -483,6 +483,16 @@ func BenchmarkUnusedIdentifierPackageAnalysis(b *testing.B) {
 
 func runUnusedIdentifier(t *testing.T, files map[string]string, tests bool) analysis.PackageResult {
 	t.Helper()
+	return runUnusedIdentifierWithTypeParameters(t, files, tests, false)
+}
+
+func runUnusedIdentifierWithTypeParameters(
+	t *testing.T,
+	files map[string]string,
+	tests bool,
+	reportTypeParameters bool,
+) analysis.PackageResult {
+	t.Helper()
 	root := t.TempDir()
 	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/unused\n\ngo 1.25.0\n")
 	for name, content := range files {
@@ -499,6 +509,15 @@ func runUnusedIdentifier(t *testing.T, files map[string]string, tests bool) anal
 			Presets: []rules.Preset{},
 			Overrides: map[string]rules.Severity{
 				"unused-identifier": rules.SeverityWarn,
+			},
+			RuleOptions: map[string]rules.OptionSet{
+				"unused-identifier": rules.NewOptionSet(
+					map[string]rules.OptionValue{
+						"report-type-parameters": rules.BooleanOption(
+							reportTypeParameters,
+						),
+					},
+				),
 			},
 			SourceGoVersion: "go1.25",
 		},
@@ -564,5 +583,165 @@ func UseBox() bool { return wrap[int, box[int]](1) == box[int]{} }
 			got,
 			messages,
 		)
+	}
+}
+
+const unusedTypeParameterFixture = `package sample
+
+func Unused[T any]() int { return 1 }
+
+func Signature[T any](value T) T { return value }
+
+func Constraint[T any, P interface{ *T }](pointer P) P { return pointer }
+
+func Body[T any]() int {
+	var zero T
+	_ = zero
+	return 0
+}
+
+func Blank[_ any]() {}
+
+type Phantom[T any] struct{}
+
+type Keyed[K comparable, V any] struct{ Values map[K]int }
+
+func (keyed Keyed[K, V]) Get() V {
+	var zero V
+	return zero
+}
+
+type Pair[A, B any] struct{}
+
+func (pair *Pair[X, _]) First() X {
+	var first X
+	return first
+}
+
+type Listed[T any] []T
+
+type Box[T any] struct{}
+
+func (Box[T]) Size() int { return 0 }
+
+type Plain struct{}
+
+func (Plain) Name() string { return "plain" }
+
+var Shared = Plain{}
+
+func Use() {
+	_ = Unused[int]()
+	_ = Body[int]()
+}
+`
+
+func TestUnusedIdentifierReportsUnusedTypeParametersWhenEnabled(t *testing.T) {
+	t.Parallel()
+
+	result := runUnusedIdentifierWithTypeParameters(
+		t,
+		map[string]string{"sample.go": unusedTypeParameterFixture},
+		false,
+		true,
+	)
+	var got []string
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		got = append(got, diagnostic.Message)
+		if diagnostic.Help !=
+			"remove the unused type parameter, or name it _ when callers must still supply it" {
+			t.Fatalf("type parameter diagnostic = %#v", diagnostic)
+		}
+	}
+	want := []string{
+		"type parameter T of Unused is unused",
+		"type parameter T of Phantom is unused",
+		"type parameter B of Pair is unused",
+		"type parameter T of Box is unused",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("type parameter diagnostics = %q, want %q", got, want)
+	}
+	start := result.Files[0].Diagnostics[0].Range.Start
+	if unusedTypeParameterFixture[start:start + 1] != "T" {
+		t.Fatalf("type parameter range starts at %q", unusedTypeParameterFixture[start:])
+	}
+}
+
+func TestUnusedIdentifierIgnoresTypeParametersByDefault(t *testing.T) {
+	t.Parallel()
+
+	result := runUnusedIdentifier(
+		t,
+		map[string]string{"sample.go": unusedTypeParameterFixture},
+		false,
+	)
+	if len(result.Files[0].Diagnostics) != 0 {
+		t.Fatalf("default diagnostics = %#v", result.Files[0].Diagnostics)
+	}
+}
+
+func TestUnusedIdentifierReportsTypeParametersInLoadedTestFiles(t *testing.T) {
+	t.Parallel()
+
+	result := runUnusedIdentifierWithTypeParameters(
+		t,
+		map[string]string{
+			"sample.go": "package sample\n\nfunc Run() {}\n",
+			"sample_test.go": "package sample\n\nfunc Helper[T any]() {}\n\nfunc useHelper() { Helper[int]() }\n",
+		},
+		true,
+		true,
+	)
+	var got []string
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			got = append(
+				got,
+				filepath.Base(diagnostic.Path) + ": " + diagnostic.Message,
+			)
+		}
+	}
+	if !slices.Contains(got, "sample_test.go: type parameter T of Helper is unused") {
+		t.Fatalf("loaded test-file diagnostics = %q", got)
+	}
+}
+
+func TestUnusedIdentifierCountsTypeParameterUsesInTestFiles(t *testing.T) {
+	t.Parallel()
+
+	result := runUnusedIdentifierWithTypeParameters(
+		t,
+		map[string]string{
+			"sample.go": "package sample\n\ntype Box[T any] struct{}\n\nfunc Use() { _ = Box[int]{} }\n",
+			"box_test.go": "package sample\n\nimport \"testing\"\n\nfunc (Box[T]) zero() T {\n\tvar value T\n\treturn value\n}\n\nfunc TestZero(t *testing.T) { _ = Box[int]{}.zero() }\n",
+		},
+		true,
+		true,
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("%s diagnostics = %#v", filepath.Base(file.Path), file.Diagnostics)
+		}
+	}
+}
+
+func TestUnusedIdentifierReportsAnUnusedGenericDeclarationOnce(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\nfunc helper[T any]() {}\n\ntype orphan[T any] struct{}\n"
+	result := runUnusedIdentifierWithTypeParameters(
+		t,
+		map[string]string{"sample.go": input},
+		false,
+		true,
+	)
+	var got []string
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		got = append(got, diagnostic.Message)
+	}
+	want := []string{"function helper is unused", "type orphan is unused"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("diagnostics = %q, want %q", got, want)
 	}
 }
