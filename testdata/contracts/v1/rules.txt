@@ -368,6 +368,8 @@ sql-transaction-not-committed	default=warn	presets=correctness	tier=control-flow
 sql-transaction-not-completed	default=warn	presets=correctness	tier=control-flow	fixes=none
 sql-transaction-used-after-completion	default=warn	presets=correctness	tier=control-flow	fixes=none
 sql-value-interpolation	default=warn	presets=suspicious	tier=types	fixes=none
+ssh-insecure-host-key	default=warn	presets=suspicious	tier=types	fixes=none
+ssh-stateful-public-key-callback	default=warn	presets=suspicious	tier=types	fixes=none
 standard-library-version	default=warn	presets=correctness,migration	tier=types	fixes=none
 standard-method-signature	default=warn	presets=pedantic	tier=types	fixes=none
 statement-outside-transaction	default=warn	presets=suspicious	tier=control-flow	fixes=none
@@ -403,6 +405,7 @@ timer-reset-result	default=warn	presets=suspicious	tier=ssa	fixes=none
 timing-unsafe-mac-compare	default=warn	presets=suspicious	tier=types	fixes=none
 timing-unsafe-secret-compare	default=warn	presets=restriction	tier=types	fixes=none
 tls-insecure-skip-verify	default=warn	presets=suspicious	tier=types	fixes=none
+tls-verify-peer-resumption	default=warn	presets=suspicious	tier=types	fixes=none
 tls-weak-cipher-suite	default=warn	presets=suspicious	tier=types	fixes=none
 tls-weak-version	default=warn	presets=suspicious	tier=types	fixes=none
 too-many-lines	default=warn	presets=complexity	tier=syntax	fixes=none

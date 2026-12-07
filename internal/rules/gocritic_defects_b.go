@@ -71,7 +71,8 @@ func (reversedSearchArgumentsRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 		return nil, nil
 	}
 	first, second := ast.Unparen(call.Args[0]), ast.Unparen(call.Args[1])
-	if searchNamedConstant(info, first) || !inPlaceConstant(info, first) ||
+	if searchNamedConstant(info, first) ||
+		!inPlaceConstant(info, first) ||
 		inPlaceConstant(info, second) {
 		return nil, nil
 	}
@@ -161,8 +162,7 @@ func (appendResultToOtherSliceRule) RunTypes(ctx *TypesContext, node ast.Node) (
 		)
 	}
 	info := ctx.Info()
-	if assignment.Tok != token.ASSIGN ||
-		len(assignment.Lhs) != len(assignment.Rhs) {
+	if assignment.Tok != token.ASSIGN || len(assignment.Lhs) != len(assignment.Rhs) {
 		return nil, nil
 	}
 	findings := make([]Finding, 0)

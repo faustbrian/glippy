@@ -379,6 +379,8 @@ the documented compatibility policy.
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [sql-value-interpolation](#sql-value-interpolation)
+- [ssh-insecure-host-key](#ssh-insecure-host-key)
+- [ssh-stateful-public-key-callback](#ssh-stateful-public-key-callback)
 - [standard-library-version](#standard-library-version)
 - [standard-method-signature](#standard-method-signature)
 - [statement-outside-transaction](#statement-outside-transaction)
@@ -414,6 +416,7 @@ the documented compatibility policy.
 - [timing-unsafe-mac-compare](#timing-unsafe-mac-compare)
 - [timing-unsafe-secret-compare](#timing-unsafe-secret-compare)
 - [tls-insecure-skip-verify](#tls-insecure-skip-verify)
+- [tls-verify-peer-resumption](#tls-verify-peer-resumption)
 - [tls-weak-cipher-suite](#tls-weak-cipher-suite)
 - [tls-weak-version](#tls-weak-version)
 - [too-many-lines](#too-many-lines)
@@ -23853,6 +23856,121 @@ rows, err := conn.Query(ctx, "SELECT id FROM orders WHERE customer = '"+customer
 rows, err := conn.Query(ctx, "SELECT id FROM orders WHERE customer = $1", customer)
 ```
 
+## ssh-insecure-host-key
+
+detects SSH clients that accept any host key
+
+ssh.InsecureIgnoreHostKey returns a HostKeyCallback that accepts every server key, so anyone on the
+network path can impersonate the server, read the session, and capture the credentials the client
+sends. Check host keys against a known_hosts file with golang.org/x/crypto/ssh/knownhosts, or pin
+the expected key with ssh.FixedHostKey. This rule reports every package-qualified reference to
+ssh.InsecureIgnoreHostKey, called or used as a value, as gosec does with G106.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `selector-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only package-qualified references to golang.org/x/crypto/ssh.InsecureIgnoreHostKey are reported; a
+  dot import or a hand-written callback that accepts every key is not.
+- Test files are not reported, because tests commonly connect to throwaway servers.
+- Generated files and packages with type errors are excluded.
+
+### Example: Check the host key against known_hosts
+
+**Incorrect**
+
+```go
+config := &ssh.ClientConfig{HostKeyCallback: ssh.InsecureIgnoreHostKey()}
+```
+
+**Correct**
+
+```go
+callback, err := knownhosts.New(path)
+config := &ssh.ClientConfig{HostKeyCallback: callback}
+```
+
+## ssh-stateful-public-key-callback
+
+detects SSH server public key callbacks that record state outside the call
+
+An SSH server calls ServerConfig.PublicKeyCallback for every key a client offers, including keys the
+client only queries and never proves it holds, so the last key the callback saw need not be the key
+that authenticated. Code that records the key in a captured variable, a field, a map, or a package
+variable and later trusts it as the authenticated identity can be bypassed, which is CVE-2024-45337.
+Return what the connection needs in the Permissions value instead and read it from
+ssh.ServerConn.Permissions after the handshake, or act on the key in VerifiedPublicKeyCallback,
+which runs only after the client proves it holds the key. This rule reports a function literal
+assigned to PublicKeyCallback that assigns to, increments, or sends on a variable declared outside
+the literal, or to a field, element, or map entry reached through one, as gosec does with G408.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`, `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a function literal written directly as the PublicKeyCallback of a
+  golang.org/x/crypto/ssh.ServerConfig or ServerAuthCallbacks literal or field assignment, including
+  the field promoted through an embedding struct, is checked; a named function, a method value, or a
+  callback built elsewhere is not. gosec G408 matches any type named ServerConfig.
+- State changed through a call, such as a method that stores the key, is not reported.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Return the key in Permissions
+
+**Incorrect**
+
+```go
+config.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+	lastKey = key
+	return &ssh.Permissions{}, nil
+}
+```
+
+**Correct**
+
+```go
+config.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+	return &ssh.Permissions{Extensions: map[string]string{"key": string(key.Marshal())}}, nil
+}
+```
+
 ## standard-library-version
 
 detects standard-library APIs newer than the source Go version
@@ -25900,6 +26018,64 @@ config := &tls.Config{InsecureSkipVerify: true}
 
 ```go
 config := &tls.Config{RootCAs: pool}
+```
+
+## tls-verify-peer-resumption
+
+detects tls.Config literals whose VerifyPeerCertificate check resumed sessions skip
+
+crypto/tls does not call VerifyPeerCertificate on resumed connections, including connections resumed
+across Configs returned by Clone, so a peer whose certificate the callback rejects can reconnect
+with a session ticket from an earlier connection and skip the check. VerifyConnection runs on every
+connection, resumed or not. This rule reports a tls.Config literal that sets a non-nil
+VerifyPeerCertificate and either a non-nil ClientSessionCache or a ClientAuth that requests client
+certificates, without also setting a non-nil VerifyConnection or SessionTicketsDisabled to true, as
+gosec does with G123.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a tls.Config composite literal is checked; fields assigned after the literal are not, so
+  setting VerifyConnection or SessionTicketsDisabled later does not suppress the finding. gosec G123
+  follows field stores and GetConfigForClient through SSA.
+- Only a literal that can resume a session in which the callback matters is reported: one with a
+  non-nil ClientSessionCache, which a client needs to resume, or a ClientAuth other than the
+  constant NoClientCert, without which a server never calls VerifyPeerCertificate. A non-constant
+  value counts. gosec G123 does not make this distinction.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Check the peer in VerifyConnection
+
+**Incorrect**
+
+```go
+config := &tls.Config{VerifyPeerCertificate: checkPeer}
+```
+
+**Correct**
+
+```go
+config := &tls.Config{VerifyConnection: checkConnection}
 ```
 
 ## tls-weak-cipher-suite

@@ -468,6 +468,8 @@ rule sql-transaction-not-committed: warn (profile strict)
 rule sql-transaction-not-completed: warn (profile strict)
 rule sql-transaction-used-after-completion: warn (profile strict)
 rule sql-value-interpolation: warn (profile strict)
+rule ssh-insecure-host-key: warn (profile strict)
+rule ssh-stateful-public-key-callback: warn (profile strict)
 rule standard-library-version: warn (profile strict)
 rule statement-outside-transaction: warn (profile strict)
 rule string-range-rune-conversion: warn (profile strict)
@@ -490,6 +492,7 @@ rule timer-channel-len: warn (profile strict)
 rule timer-reset-result: warn (profile strict)
 rule timing-unsafe-mac-compare: warn (profile strict)
 rule tls-insecure-skip-verify: warn (profile strict)
+rule tls-verify-peer-resumption: warn (profile strict)
 rule tls-weak-cipher-suite: warn (profile strict)
 rule tls-weak-version: warn (profile strict)
 rule too-many-lines: warn (profile strict)
@@ -540,8 +543,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/295
-type errors: enabled rules eligible=5/295
+generated files: readable; writes refused; enabled rules eligible=6/298
+type errors: enabled rules eligible=5/298
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -825,6 +828,8 @@ rule sql-transaction-not-committed: warn (profile pedantic)
 rule sql-transaction-not-completed: warn (profile pedantic)
 rule sql-transaction-used-after-completion: warn (profile pedantic)
 rule sql-value-interpolation: warn (profile pedantic)
+rule ssh-insecure-host-key: warn (profile pedantic)
+rule ssh-stateful-public-key-callback: warn (profile pedantic)
 rule standard-library-version: warn (profile pedantic)
 rule standard-method-signature: warn (profile pedantic)
 rule statement-outside-transaction: warn (profile pedantic)
@@ -852,6 +857,7 @@ rule timer-channel-len: warn (profile pedantic)
 rule timer-reset-result: warn (profile pedantic)
 rule timing-unsafe-mac-compare: warn (profile pedantic)
 rule tls-insecure-skip-verify: warn (profile pedantic)
+rule tls-verify-peer-resumption: warn (profile pedantic)
 rule tls-weak-cipher-suite: warn (profile pedantic)
 rule tls-weak-version: warn (profile pedantic)
 rule too-many-lines: warn (profile pedantic)
@@ -905,8 +911,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/324
-type errors: enabled rules eligible=5/324
+generated files: readable; writes refused; enabled rules eligible=6/327
+type errors: enabled rules eligible=5/327
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
