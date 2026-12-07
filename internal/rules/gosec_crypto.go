@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/tools/go/ast/astutil"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -211,7 +212,7 @@ func (weakLegacyHashRule) Metadata() Metadata {
 	return securityMetadata(
 		"weak-legacy-hash",
 		"detects uses of the MD4 and RIPEMD-160 hash functions",
-		"MD4 is broken for collision and preimage resistance, and RIPEMD-160, though not broken, has only an 80-bit collision bound; golang.org/x/crypto deprecates both packages and says they are kept only for compatibility with legacy systems. This rule reports every package-qualified reference to md4.New and ripemd160.New from golang.org/x/crypto, called or used as a value, as gosec does with G406, and to the crypto.MD4 and crypto.RIPEMD160 hash identifiers. Hash with SHA-256 or stronger; where a legacy format fixes one of these hashes, such as NTLM or Bitcoin addresses, suppress with the format's name.",
+		"MD4 is broken for collision and preimage resistance, and RIPEMD-160, though not broken, has only an 80-bit collision bound; golang.org/x/crypto deprecates both packages and says they are kept only for compatibility with legacy systems. This rule reports every package-qualified reference to md4.New and ripemd160.New from golang.org/x/crypto, called or used as a value, as gosec does with G406, and to the crypto.MD4 and crypto.RIPEMD160 hash identifiers used to hash: as the receiver of New or HashFunc, or as a crypto.Hash argument. Hash with SHA-256 or stronger; where a legacy format fixes one of these hashes, such as NTLM or Bitcoin addresses, suppress with the format's name.",
 		[]NodeKind{NodeSelectorExpr},
 		[]string{
 			"Only package-qualified references are reported; a dot import is not, nor is an import with no reference. The restriction rule weak-crypto-import reports the import itself, as gosec G506 and G507 do.",
@@ -228,6 +229,42 @@ func (weakLegacyHashRule) Metadata() Metadata {
 
 func (weakLegacyHashRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
 	return reportBrokenPrimitive(ctx, node, "weak-legacy-hash", weakLegacyHashObjects)
+}
+
+// usesHashConstant reports whether a crypto.Hash constant is used to hash:
+// as the receiver of New or HashFunc, or as a crypto.Hash argument. A
+// comparison such as h == crypto.MD4, which rejects the hash, is not a use.
+func usesHashConstant(ctx *TypesContext, selector *ast.SelectorExpr) bool {
+	// The path always ends at the file, so the selector has a parent.
+	path, _ := astutil.PathEnclosingInterval(ctx.Syntax(), selector.Pos(), selector.End())
+	index := 1
+	for {
+		if _, paren := path[index].(*ast.ParenExpr); !paren {
+			break
+		}
+		index++
+	}
+	switch parent := path[index].(type) {
+	case *ast.SelectorExpr:
+		return parent.Sel.Name == "New" || parent.Sel.Name == "HashFunc"
+	case *ast.CallExpr:
+		signature, _ := ctx.Info().TypeOf(parent.Fun).(*types.Signature)
+		if signature == nil {
+			return false
+		}
+		for position, argument := range parent.Args {
+			if ast.Unparen(argument) != selector ||
+				position >= signature.Params().Len() {
+				continue
+			}
+			return isNamedReceiver(
+				signature.Params().At(position).Type(),
+				"crypto",
+				"Hash",
+			)
+		}
+	}
+	return false
 }
 
 func reportBrokenPrimitive(
@@ -248,6 +285,10 @@ func reportBrokenPrimitive(
 	}
 	primitive, found := brokenPrimitiveReference(ctx.Info(), selector, objects)
 	if !found {
+		return nil, nil
+	}
+	if _, isConstant := ctx.Info().Uses[selector.Sel].(*types.Const);
+		isConstant && !usesHashConstant(ctx, selector) {
 		return nil, nil
 	}
 	range_, err := ctx.Range(selector)

@@ -53,9 +53,14 @@ rather than a broken one. Following `weak-hash`, both rules report every
 package-qualified reference to `des.NewCipher`, `des.NewTripleDESCipher`,
 `rc4.NewCipher`, `md4.New`, and `ripemd160.New`, called or used as a value,
 and `weak-legacy-hash` also reports the `crypto.MD4` and `crypto.RIPEMD160`
-hash identifiers; gosec reports the calls. Near misses with fixtures:
+hash identifiers where they are used to hash: as the receiver of `New` or
+`HashFunc`, or passed as a `crypto.Hash` argument. A comparison such as
+`h == crypto.MD4`, which rejects the hash, is not reported; gosec reports
+the calls. Near misses with fixtures:
 `des.BlockSize`, the `des.KeySizeError` type, `md4.Size`, `crypto.SHA256`,
-AES and SHA-256, a dot import, and test files.
+a comparison with `crypto.MD4`, `Available()`, a conversion, a slice
+element, an `any` or variadic argument, AES and SHA-256, a dot import, and
+test files.
 
 Unlike `weak-hash`, a reference to these functions has no ordinary
 non-security use that the call site cannot distinguish: they exist only for

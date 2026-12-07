@@ -152,20 +152,47 @@ func hashes() {
 	_ = ripemd160.New()
 	_ = md4.Size
 	_ = sha256.New()
-	_ = crypto.MD4
+	_ = crypto.MD4.New()
+	_ = (crypto.MD4).HashFunc()
+	useHash(crypto.RIPEMD160)
 	_ = crypto.RIPEMD160.Available()
-	_ = crypto.SHA256
+	_ = crypto.SHA256.New()
+	var h crypto.Hash
+	if h == crypto.MD4 || h == crypto.RIPEMD160 {
+	}
+	describe(crypto.MD4)
+	_ = []crypto.Hash{crypto.RIPEMD160}
+	_ = crypto.Hash(crypto.MD4)
+	logHashes(crypto.SHA256, crypto.MD4)
+	useTwo(crypto.SHA256, crypto.RIPEMD160)
 }
+
+func useHash(hash crypto.Hash) {}
+
+func useTwo(first, second crypto.Hash) {}
+
+func logHashes(hashes ...crypto.Hash) {}
+
+func describe(value any) {}
 `
 	result := runSecurityRule(t, "weak-legacy-hash", legacyCryptoFixture(input))
-	assertRuleRanges(
-		t,
-		input,
-		result,
-		"weak-legacy-hash",
-		"weak-legacy-hash",
-		[]string{"md4.New", "ripemd160.New", "crypto.MD4", "crypto.RIPEMD160"},
-	)
+	want := []string{
+		"md4.New",
+		"ripemd160.New",
+		"crypto.MD4",
+		"crypto.MD4",
+		"crypto.RIPEMD160",
+		"crypto.RIPEMD160",
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("weak-legacy-hash result = %#v", result)
+	}
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		if text := input[diagnostic.Range.Start:diagnostic.Range.End];
+			text != want[index] || diagnostic.MessageKey != "weak-legacy-hash" {
+			t.Fatalf("weak-legacy-hash diagnostic %d = %q", index, text)
+		}
+	}
 	if message := result.Files[0].Diagnostics[1].Message;
 		message !=
 			"RIPEMD-160 is a legacy hash with an 80-bit collision bound and must not protect new integrity checks or signatures" {
