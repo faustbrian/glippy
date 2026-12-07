@@ -352,6 +352,7 @@ the documented compatibility policy.
 - [sql-multi-statement-arguments](#sql-multi-statement-arguments)
 - [sql-placeholder-mismatch](#sql-placeholder-mismatch)
 - [sql-string-building](#sql-string-building)
+- [sql-transaction-not-committed](#sql-transaction-not-committed)
 - [sql-transaction-not-completed](#sql-transaction-not-completed)
 - [sql-transaction-used-after-completion](#sql-transaction-used-after-completion)
 - [sql-value-interpolation](#sql-value-interpolation)
@@ -21953,6 +21954,141 @@ rows, err := conn.Query(ctx, "SELECT id FROM "+table)
 rows, err := conn.Query(ctx, "SELECT id FROM orders")
 ```
 
+## sql-transaction-not-committed
+
+detects transactions not committed on success or committed before an error return
+
+A deferred Rollback ends a transaction on every path, so sql-transaction-not-completed accepts a
+function that defers Rollback, writes, and returns success without ever calling Commit; every write
+is rolled back when the function returns. The reverse is wrong too: a function that commits and then
+returns a non-nil error tells its caller the work failed after it was made durable, and a caller
+that retries repeats it. This rule follows the transactions sql-transaction-not-completed tracks,
+from pgx and pgxpool, database/sql and sqlx, through the shared control-flow graph. It reports a
+return that reports success, by returning nil or an error variable that may hold nil or by having no
+error result, after the transaction ran a write and deferred a Rollback, and before it was committed
+or explicitly rolled back. It reports a return of a proven non-nil error after a write and a
+successful Commit, and a Commit whose error is dropped. Returning, storing or handing the
+transaction to a helper whose effect summary is unknown transfers ownership and ends the check, as
+does a helper that the effect summaries prove completes it.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Transactions are the ones sql-transaction-not-completed recognizes: a call to a function or method
+  whose name starts with begin and that returns (pgx.Tx, error), database/sql DB.Begin, DB.BeginTx
+  and Conn.BeginTx, and sqlx Beginx and BeginTxx, each followed directly by a returning err != nil
+  guard, and sqlx MustBegin and MustBeginTx. pgx.BeginFunc and pgx.BeginTxFunc callbacks are
+  completed by pgx and are not checked.
+- A missing Commit is reported only on a path that deferred a Rollback, or a function literal that
+  only rolls back. A transaction with no deferred Rollback that is never completed belongs to
+  sql-transaction-not-completed, so the two rules do not report the same return.
+- A missing Commit, and an error return after Commit, are reported only after a write the rule can
+  see on the path: Exec, ExecContext, MustExec, MustExecContext, NamedExec, NamedExecContext,
+  CopyFrom or SendBatch on the transaction, unless the statement's leading constant starts with
+  SELECT, SET, SHOW or RESET, or Query, QueryRow, Get or Select variants whose leading constant
+  starts with INSERT, UPDATE, DELETE or MERGE. The leading constant is the whole constant, the left
+  operand of a + chain, or the format of an fmt.Sprintf call; a query built any other way counts as
+  a write for the Exec variants and as a read for the query variants. Read-only transactions that
+  end with a deferred Rollback, or that commit and then return an error such as a not-found
+  sentinel, stay silent.
+- Writes the rule does not see: helpers that borrow the transaction, prepared statements run through
+  tx.Prepare or tx.Stmt, package functions such as sqlx.NamedExec(tx, ...), and a query method
+  running a WITH ... INSERT statement. A leading SQL comment hides the statement keyword, and LOCK,
+  DECLARE and EXPLAIN statements run through Exec count as writes.
+- An explicit Rollback that is not deferred ends the check, so a function that writes, rolls back on
+  purpose and returns nil, such as a dry run, is not reported. A deferred Rollback, or a deferred
+  function literal that only rolls the transaction back, does not end it.
+- A return reports success when the function has no error result, or when its error is the nil
+  literal or a local error variable, such as the err of the last statement, that was not proven
+  non-nil on the path. Once a path proves any error non-nil, through an err != nil or err ==
+  sentinel test, a case other than nil in a switch on an error variable, or a true errors.Is or
+  errors.As test, no later return on that path is checked for a missing Commit, even after the
+  variable is reassigned, as in err = fmt.Errorf("save: %w", err). Any other returned error, such as
+  a call like return row.Scan(&v) or return failure(), is not treated as success. Type switches on
+  the error prove nothing.
+- A function without an error result reports success on every return, so its failure returns must
+  roll the transaction back explicitly rather than rely on the deferred Rollback. Functions in
+  _test.go files, including testify suite methods, and functions that receive a *testing.T,
+  *testing.B or testing.TB, which are tests and their helpers, are skipped.
+- A return reports an error after Commit when its error is proven non-nil after the Commit: a
+  variable proven non-nil on the path after Commit, a package-level error variable, including
+  qualified ones such as sql.ErrNoRows, a composite literal, an errors.New call, or an fmt.Errorf
+  call that wraps no local error variable left unproven after the Commit. A variable proven non-nil
+  before Commit, such as a processing error recorded in the transaction and then returned or
+  wrapped, is not treated as proven.
+- A Commit counts as successful on the path where its assigned error is not proven non-nil. A Commit
+  used in any shape other than return, assignment to one variable, an expression statement, a blank
+  assignment or a defer, such as tx.Commit() != nil, ends the check.
+- A helper that the effect summaries prove completes the transaction ends the check whether it
+  commits or rolls back, so a helper that only rolls back and a later successful return are not
+  reported, and a helper commit followed by an error return is not reported either. Dynamic calls,
+  interface dispatch and helpers outside the selected modules transfer ownership and end the check.
+- A deferred function literal that uses the transaction for anything other than Rollback, such as
+  one that commits when the named error result is nil, ends the check.
+- The opt-in discarded-error and blank-error-discard rules also report a dropped Commit error, so
+  enabling them adds a second diagnostic for the same call.
+- Path states are bounded; when a function exceeds the bound, only its dropped Commit errors are
+  reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Commit before reporting success
+
+**Incorrect**
+
+```go
+tx, err := db.Begin()
+if err != nil { return err }
+defer tx.Rollback()
+if _, err = tx.Exec(query); err != nil { return err }
+return nil
+```
+
+**Correct**
+
+```go
+tx, err := db.Begin()
+if err != nil { return err }
+defer tx.Rollback()
+if _, err = tx.Exec(query); err != nil { return err }
+return tx.Commit()
+```
+
+### Example: Finish fallible work before committing
+
+**Incorrect**
+
+```go
+if err := tx.Commit(ctx); err != nil { return err }
+if err := validate(); err != nil { return err }
+return nil
+```
+
+**Correct**
+
+```go
+if err := validate(); err != nil { return err }
+return tx.Commit(ctx)
+```
+
 ## sql-transaction-not-completed
 
 detects database transactions left without commit or rollback
@@ -22060,8 +22196,8 @@ return err
 tx, err := db.Begin()
 if err != nil { return err }
 defer tx.Rollback()
-_, err = tx.Exec(query)
-return err
+if _, err = tx.Exec(query); err != nil { return err }
+return tx.Commit()
 ```
 
 ## sql-transaction-used-after-completion

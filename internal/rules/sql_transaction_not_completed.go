@@ -58,7 +58,7 @@ func (sqlTransactionNotCompletedRule) Metadata() Metadata {
 			{
 				Title: "Rollback an uncommitted transaction",
 				Incorrect: "tx, err := db.Begin()\nif err != nil { return err }\n_, err = tx.Exec(query)\nreturn err",
-				Correct: "tx, err := db.Begin()\nif err != nil { return err }\ndefer tx.Rollback()\n_, err = tx.Exec(query)\nreturn err",
+				Correct: "tx, err := db.Begin()\nif err != nil { return err }\ndefer tx.Rollback()\nif _, err = tx.Exec(query); err != nil { return err }\nreturn tx.Commit()",
 			},
 		},
 	}

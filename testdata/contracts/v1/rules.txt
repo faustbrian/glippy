@@ -341,6 +341,7 @@ sprintf-of-stringer	default=warn	presets=style	tier=types	fixes=suggestion
 sql-multi-statement-arguments	default=warn	presets=correctness	tier=types	fixes=none
 sql-placeholder-mismatch	default=warn	presets=correctness	tier=types	fixes=none
 sql-string-building	default=warn	presets=restriction	tier=types	fixes=none
+sql-transaction-not-committed	default=warn	presets=correctness	tier=control-flow	fixes=none
 sql-transaction-not-completed	default=warn	presets=correctness	tier=control-flow	fixes=none
 sql-transaction-used-after-completion	default=warn	presets=correctness	tier=control-flow	fixes=none
 sql-value-interpolation	default=warn	presets=suspicious	tier=types	fixes=none

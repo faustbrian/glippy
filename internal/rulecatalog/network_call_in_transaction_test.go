@@ -35,6 +35,8 @@ import "context"
 
 type Tx interface {
 	Exec(context.Context, string, ...any) (int64, error)
+	CopyFrom(context.Context, []string, [][]any) (int64, error)
+	SendBatch(context.Context, *Batch) BatchResults
 	Commit(context.Context) error
 	Rollback(context.Context) error
 }
@@ -44,6 +46,16 @@ type Conn struct{}
 func (*Conn) Begin(context.Context) (Tx, error) { return nil, nil }
 
 func BeginFunc(context.Context, *Conn, func(Tx) error) error { return nil }
+
+type TxOptions struct{}
+
+type Batch struct{}
+
+type BatchResults interface {
+	Close() error
+}
+
+func BeginTxFunc(context.Context, *Conn, TxOptions, func(Tx) error) error { return nil }
 `,
 	)
 	writeFixture(
