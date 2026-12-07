@@ -15273,8 +15273,9 @@ if lookup() == nil {}
 detects writes to maps proven to remain nil
 
 A declared map has a nil value until it is initialized. Assigning an entry through that nil map
-panics at runtime. This rule follows local straight-line declarations and assignments and reports
-only writes whose map is still proven nil.
+panics at runtime. This rule follows local declarations and assignments through straight-line code,
+if branches, the bodies of loops, switches and selects, and function literals, which start from
+their own state, and reports only writes whose map is still proven nil.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -15298,8 +15299,13 @@ None.
 
 ### Known limitations
 
-- The rule reports only the directly proven syntax and type pattern documented above.
 - Generated files and packages with type errors are excluded.
+- A copy of a nil map, such as n := m followed by n[key] = 1, is not followed, so a write through
+  the copy is not reported.
+- A named result is not treated as nil, so a write to it before any assignment is not reported.
+- A map that a switch tag or case expression mentions is not reported anywhere in that switch,
+  because a case such as m == nil decides which clause runs.
+- A function literal does not know that the maps it captures are nil.
 
 ### Example: Preserve the intended behavior
 
