@@ -65,6 +65,7 @@ rule printf-arguments: warn (profile default)
 rule self-assignment: warn (profile default)
 rule sql-multi-statement-arguments: warn (profile default)
 rule sql-placeholder-mismatch: warn (profile default)
+rule sql-transaction-not-committed: warn (profile default)
 rule sql-transaction-not-completed: warn (profile default)
 rule sql-transaction-used-after-completion: warn (profile default)
 rule standard-library-version: warn (profile default)
@@ -84,8 +85,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/73
-type errors: enabled rules eligible=5/73
+generated files: readable; writes refused; enabled rules eligible=0/74
+type errors: enabled rules eligible=5/74
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -174,6 +175,7 @@ rule self-assignment: warn (profile recommended)
 rule shadowed-error: warn (profile recommended)
 rule sql-multi-statement-arguments: warn (profile recommended)
 rule sql-placeholder-mismatch: warn (profile recommended)
+rule sql-transaction-not-committed: warn (profile recommended)
 rule sql-transaction-not-completed: warn (profile recommended)
 rule sql-transaction-used-after-completion: warn (profile recommended)
 rule standard-library-version: warn (profile recommended)
@@ -200,8 +202,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/92
-type errors: enabled rules eligible=5/92
+generated files: readable; writes refused; enabled rules eligible=0/93
+type errors: enabled rules eligible=5/93
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -437,6 +439,7 @@ rule sprint-of-literal: warn (profile strict)
 rule sprintf-of-stringer: warn (profile strict)
 rule sql-multi-statement-arguments: warn (profile strict)
 rule sql-placeholder-mismatch: warn (profile strict)
+rule sql-transaction-not-committed: warn (profile strict)
 rule sql-transaction-not-completed: warn (profile strict)
 rule sql-transaction-used-after-completion: warn (profile strict)
 rule sql-value-interpolation: warn (profile strict)
@@ -501,8 +504,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/265
-type errors: enabled rules eligible=5/265
+generated files: readable; writes refused; enabled rules eligible=5/266
+type errors: enabled rules eligible=5/266
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -758,6 +761,7 @@ rule sprint-of-literal: warn (profile pedantic)
 rule sprintf-of-stringer: warn (profile pedantic)
 rule sql-multi-statement-arguments: warn (profile pedantic)
 rule sql-placeholder-mismatch: warn (profile pedantic)
+rule sql-transaction-not-committed: warn (profile pedantic)
 rule sql-transaction-not-completed: warn (profile pedantic)
 rule sql-transaction-used-after-completion: warn (profile pedantic)
 rule sql-value-interpolation: warn (profile pedantic)
@@ -830,8 +834,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/293
-type errors: enabled rules eligible=5/293
+generated files: readable; writes refused; enabled rules eligible=5/294
+type errors: enabled rules eligible=5/294
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
