@@ -28732,8 +28732,9 @@ None.
 - For an array, a read of any element counts as reading the written one, as upstream.
 - Test files are not checked unless include-tests is set: tests often change a returned copy on
   purpose to prove that the original is unaffected.
-- A range value variable counts as owned by suspicious-range only in the := form; a dead write to a
-  variable reused by for k, v = range is reported here.
+- A write to a range value variable inside the loop body is left to suspicious-range, in both the :=
+  and the = form. A write after the loop to a variable that for k, v = range assigns is not reported
+  either, because upstream does not track a variable assigned in more than one place.
 
 ### Example: Update the element, not a copy
 
