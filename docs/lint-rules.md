@@ -2966,10 +2966,11 @@ None.
 - A named channel type is not reported, because its direction belongs to the type.
 - Test files count only when the load includes the package's test variant, and files the build
   excludes are never read, so a function used as a value only there is reported; the fix is withheld
-  when the load has no test variant or a test file beside the package was not type-checked.
+  when the load has no test variant, when a test file beside the package was not type-checked, or
+  when the build excludes any of the package's .go files.
 - The fix is a suggestion: callers that pass a bidirectional channel keep compiling, but code in
-  other packages, or in files the build excludes, that uses the function as a value of a func(chan
-  T) type does not. It is withheld when the parameter shares its type with another name.
+  other packages that uses the function as a value of a func(chan T) type does not. It is withheld
+  when the parameter shares its type with another name.
 
 ### Example: Declare the producer's side
 

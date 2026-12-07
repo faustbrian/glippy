@@ -2,6 +2,7 @@ package rules
 
 import (
 	"fmt"
+	"strings"
 	"go/ast"
 	"go/token"
 	"go/types"
@@ -29,6 +30,7 @@ func (channelParameterDirectionRule) Metadata() Metadata {
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
+		RequiresPackageBuild: true,
 		Categories: []Category{CategoryStyle},
 		Fixes: []FixMetadata{
 			{
@@ -41,8 +43,8 @@ func (channelParameterDirectionRule) Metadata() Metadata {
 			"Methods, function literals, and functions the package uses as values are not reported, because an interface, a function type, or the value's destination may fix their signature; a function used as a value only from another package is still reported.",
 			"A parameter that is passed on, assigned, returned, stored, or compared with anything but nil is not reported, even when the receiving code uses it in one direction.",
 			"A named channel type is not reported, because its direction belongs to the type.",
-			"Test files count only when the load includes the package's test variant, and files the build excludes are never read, so a function used as a value only there is reported; the fix is withheld when the load has no test variant or a test file beside the package was not type-checked.",
-			"The fix is a suggestion: callers that pass a bidirectional channel keep compiling, but code in other packages, or in files the build excludes, that uses the function as a value of a func(chan T) type does not. It is withheld when the parameter shares its type with another name.",
+			"Test files count only when the load includes the package's test variant, and files the build excludes are never read, so a function used as a value only there is reported; the fix is withheld when the load has no test variant, when a test file beside the package was not type-checked, or when the build excludes any of the package's .go files.",
+			"The fix is a suggestion: callers that pass a bidirectional channel keep compiling, but code in other packages that uses the function as a value of a func(chan T) type does not. It is withheld when the parameter shares its type with another name.",
 		},
 		Examples: []Example{
 			{
@@ -81,6 +83,10 @@ func (channelParameterDirectionRule) RunPackage(ctx *PackageContext) ([]PackageF
 	fixable := tests.Loaded
 	for _, path := range tests.Files {
 		fixable = fixable && seen[path]
+	}
+	// A non-test file the build excludes may also use it as a value.
+	for _, path := range ctx.Build().IgnoredFiles {
+		fixable = fixable && (seen[path] || strings.HasSuffix(path, "_test.go"))
 	}
 	findings := make([]PackageFinding, 0)
 	for _, file := range ctx.Files() {

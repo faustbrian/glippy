@@ -374,6 +374,23 @@ var tagged = []func(chan int) int{consume}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("with an excluded test file = %q, want %q", got, want)
 	}
+	// A non-test file the build excludes may use the function as a value,
+	// so the fix is withheld.
+	got = findings(
+		runChannelDirection(
+			t,
+			map[string]string{
+				"sample.go": source,
+				"sample_test.go": inPackage,
+				"integration.go": "//go:build integration\n\npackage sample\n\nvar tagged = []func(chan int) int{consume}\n",
+			},
+			true,
+		),
+	)
+	want = []string{"parameter in is only received from, so declare it <-chan int|0"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("with an excluded package file = %q, want %q", got, want)
+	}
 	// An ill-typed test variant may have lost the value use, so nothing is
 	// reported.
 	got = findings(
