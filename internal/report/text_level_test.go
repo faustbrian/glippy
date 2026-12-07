@@ -10,7 +10,13 @@ import (
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-func levelInput(t *testing.T, path string, findings ...[2]string) LintTextInput {
+type levelFinding struct {
+	rule string
+	severity rules.Severity
+	origin rules.LevelOrigin
+}
+
+func levelInput(t *testing.T, path string, findings ...levelFinding) LintTextInput {
 	t.Helper()
 	input := "package sample\n\nvar first = 1\n\nvar second = 2\n"
 	file, err := source.Load(path, []byte(input))
@@ -27,8 +33,8 @@ func levelInput(t *testing.T, path string, findings ...[2]string) LintTextInput 
 		result.Diagnostics = append(
 			result.Diagnostics,
 			rules.Diagnostic{
-				RuleID: finding[0],
-				Severity: rules.SeverityWarn,
+				RuleID: finding.rule,
+				Severity: finding.severityOrWarn(),
 				Message: "finding",
 				Path: file.Path(),
 				Digest: file.Digest(),
@@ -38,32 +44,39 @@ func levelInput(t *testing.T, path string, findings ...[2]string) LintTextInput 
 		result.Selection = append(
 			result.Selection,
 			rules.Selection{
-				ID: finding[0],
-				Severity: rules.SeverityWarn,
-				Origin: finding[1],
+				ID: finding.rule,
+				Severity: finding.severityOrWarn(),
+				Origin: finding.origin,
 			},
 		)
 	}
 	return LintTextInput{File: file, Result: result}
 }
 
+func (f levelFinding) severityOrWarn() rules.Severity {
+	if f.severity == "" {
+		return rules.SeverityWarn
+	}
+	return f.severity
+}
+
 func TestRenderLintTextSaysWhereALevelCameFromAndHowToAllowIt(t *testing.T) {
 	t.Parallel()
 
-	levels := NewRuleLevels(".glippy.toml")
+	strict := rules.LevelOrigin{
+		Kind: rules.OriginProfile,
+		Detail: "strict",
+		Group: "suspicious",
+		File: ".glippy.toml",
+	}
+	levels := NewRuleLevels()
 	got, err := RenderLintTextWith(
 		[]LintTextInput{
 			levelInput(
 				t,
 				"/project/a.go",
-				[2]string{
-					"call-rule",
-					"profile `strict` through group `suspicious`",
-				},
-				[2]string{
-					"call-rule",
-					"profile `strict` through group `suspicious`",
-				},
+				levelFinding{rule: "call-rule", origin: strict},
+				levelFinding{rule: "call-rule", origin: strict},
 			),
 		},
 		TextOptions{Levels: levels},
@@ -77,8 +90,9 @@ func TestRenderLintTextSaysWhereALevelCameFromAndHowToAllowIt(t *testing.T) {
 		" 3 | var first = 1\n" +
 		"   |     ^^^^^\n" +
 		"   |\n" +
-		"   = note: `call-rule` is set to warn by profile `strict` through group `suspicious`\n" +
-		"   = help: to allow it here, add `//glippy:ignore call-rule -- <reason>` on the line before it, or set `call-rule = \"off\"` under `[lint.rules]` in .glippy.toml\n" +
+		"   = note: `call-rule` is set to warn by profile `strict` through group `suspicious` in .glippy.toml\n" +
+		"   = help: to allow this finding, add `//glippy:ignore call-rule -- <reason>` on the line before it\n" +
+		"   = help: to allow the rule, set `call-rule = \"off\"` under `[lint.rules]` in .glippy.toml\n" +
 		"\n" +
 		"warn[call-rule]: finding\n" +
 		"  --> /project/a.go:5:5\n" +
@@ -94,14 +108,39 @@ func TestRenderLintTextSaysWhereALevelCameFromAndHowToAllowIt(t *testing.T) {
 			levelInput(
 				t,
 				"/project/b.go",
-				[2]string{"call-rule", "ignored: already shown"},
-				[2]string{"api/forbidden-call", "`-D api/forbidden-call`"},
-				[2]string{"forbidden-rule", "`-F forbidden-rule`"},
-				[2]string{"plain-rule", ""},
-				[2]string{"only-rule", "`--only`"},
-				[2]string{
-					"path-rule",
-					"`[[lint.overrides]]` for `**/*_test.go` in .glippy.toml",
+				levelFinding{rule: "call-rule", origin: strict},
+				levelFinding{
+					rule: "api/forbidden-call",
+					origin: rules.LevelOrigin{
+						Kind: rules.OriginCLI,
+						Detail: "-D api/forbidden-call",
+						Level: rules.LintDeny,
+					},
+				},
+				levelFinding{
+					rule: "forbidden-rule",
+					origin: rules.LevelOrigin{
+						Kind: rules.OriginCLI,
+						Detail: "-F forbidden-rule",
+						Level: rules.LintForbid,
+					},
+				},
+				levelFinding{rule: "plain-rule"},
+				levelFinding{
+					rule: "only-rule",
+					origin: rules.LevelOrigin{
+						Kind: rules.OriginOnly,
+						Only: true,
+					},
+				},
+				levelFinding{
+					rule: "path-rule",
+					origin: rules.LevelOrigin{
+						Kind: rules.OriginOverride,
+						Detail: "**/*_test.go",
+						File: "other.toml",
+						Only: true,
+					},
 				},
 			),
 		},
@@ -113,19 +152,105 @@ func TestRenderLintTextSaysWhereALevelCameFromAndHowToAllowIt(t *testing.T) {
 	shortWant := "/project/b.go:3:5: warn[call-rule]: finding\n" +
 		"/project/b.go:3:5: warn[forbidden-rule]: finding\n" +
 		"  note: `forbidden-rule` is set to warn by `-F forbidden-rule`\n" +
-		"  help: to allow it here, add `//glippy:ignore forbidden-rule -- <reason>` on the line before it; `-F` keeps the command line from allowing it\n" +
+		"  help: to allow this finding, add `//glippy:ignore forbidden-rule -- <reason>` on the line before it\n" +
+		"  help: to allow the rule, pass `--except=forbidden-rule`\n" +
 		"/project/b.go:3:5: warn[only-rule]: finding\n" +
 		"  note: `only-rule` is set to warn by `--only`\n" +
-		"  help: to allow it here, add `//glippy:ignore only-rule -- <reason>` on the line before it, or leave it out of `--only`\n" +
+		"  help: to allow this finding, add `//glippy:ignore only-rule -- <reason>` on the line before it\n" +
+		"  help: to allow the rule, leave it out of `--only`\n" +
 		"/project/b.go:5:5: warn[api/forbidden-call]: finding\n" +
 		"  note: `api/forbidden-call` is set to warn by `-D api/forbidden-call`\n" +
-		"  help: to allow it here, add `//glippy:ignore api/forbidden-call -- <reason>` on the line before it, or pass `-A api/forbidden-call` after `-D api/forbidden-call`\n" +
+		"  help: to allow this finding, add `//glippy:ignore api/forbidden-call -- <reason>` on the line before it\n" +
+		"  help: to allow the rule, pass `-A api/forbidden-call` after `-D api/forbidden-call`\n" +
 		"/project/b.go:5:5: warn[path-rule]: finding\n" +
-		"  note: `path-rule` is set to warn by `[[lint.overrides]]` for `**/*_test.go` in .glippy.toml\n" +
-		"  help: to allow it here, add `//glippy:ignore path-rule -- <reason>` on the line before it, or set `path-rule = \"off\"` in the `[lint.overrides.rules]` of that entry\n" +
+		"  note: `path-rule` is set to warn by `[[lint.overrides]]` for `**/*_test.go` in other.toml\n" +
+		"  help: to allow this finding, add `//glippy:ignore path-rule -- <reason>` on the line before it\n" +
+		"  help: to allow the rule for these files, set `path-rule = \"off\"` in the `[lint.overrides.rules]` of that entry in other.toml and leave it out of `--only`\n" +
 		"/project/b.go:5:5: warn[plain-rule]: finding\n"
 	if string(short) != shortWant {
 		t.Fatalf("short level notes =\n%q\nwant:\n%q", short, shortWant)
+	}
+}
+
+func TestRenderLintTextNamesRaisedLevelsPromotionsAndMissingFiles(t *testing.T) {
+	t.Parallel()
+
+	got, err := RenderLintTextWith(
+		[]LintTextInput{
+			levelInput(
+				t,
+				"/project/a.go",
+				levelFinding{
+					rule: "call-rule",
+					severity: rules.SeverityError,
+					origin: rules.LevelOrigin{
+						Kind: rules.OriginRules,
+						File: ".glippy.toml",
+						Raised: true,
+					},
+				},
+				levelFinding{
+					rule: "api/forbidden-call",
+					severity: rules.SeverityError,
+					origin: rules.LevelOrigin{
+						Kind: rules.OriginRules,
+						File: ".glippy.toml",
+					},
+				},
+				levelFinding{
+					rule: "preset-rule",
+					origin: rules.LevelOrigin{
+						Kind: rules.OriginPresets,
+						Detail: "lint.preset",
+						Group: "style",
+					},
+				},
+			),
+			levelInput(
+				t,
+				"/project/b.go",
+				levelFinding{
+					rule: "call-rule",
+					origin: rules.LevelOrigin{
+						Kind: rules.OriginOverride,
+						Detail: "b.go",
+						File: ".glippy.toml",
+					},
+				},
+				levelFinding{
+					rule: "preset-rule",
+					origin: rules.LevelOrigin{
+						Kind: rules.OriginPresets,
+						Detail: "lint.preset",
+						Group: "style",
+					},
+				},
+			),
+		},
+		TextOptions{Short: true, Levels: NewRuleLevels()},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "/project/a.go:3:5: error[call-rule]: finding\n" +
+		"  note: `call-rule` is set to warn by `[lint.rules]` in .glippy.toml and raised to error by `lint.warnings-as-errors`\n" +
+		"  help: to allow this finding, add `//glippy:ignore call-rule -- <reason>` on the line before it\n" +
+		"  help: to allow the rule, set `call-rule = \"off\"` under `[lint.rules]` in .glippy.toml\n" +
+		"/project/a.go:3:5: warn[preset-rule]: finding\n" +
+		"  note: `preset-rule` is set to warn by `lint.preset` through group `style`\n" +
+		"  help: to allow this finding, add `//glippy:ignore preset-rule -- <reason>` on the line before it\n" +
+		"  help: to allow the rule, create .glippy.toml beside go.mod with `version = 1` and `preset-rule = \"off\"` under `[lint.rules]`\n" +
+		"/project/a.go:5:5: error[api/forbidden-call]: finding\n" +
+		"  note: `api/forbidden-call` is set to error by `[lint.rules]` in .glippy.toml\n" +
+		"  help: to allow this finding, add `//glippy:ignore api/forbidden-call -- <reason>` on the line before it\n" +
+		"  help: to allow the rule, set `\"api/forbidden-call\" = \"off\"` under `[lint.rules]` in .glippy.toml and remove its `[lint.policy.promotions.\"api/forbidden-call\"]` record\n" +
+		"/project/b.go:3:5: warn[call-rule]: finding\n" +
+		"  note: `call-rule` is set to warn by `[[lint.overrides]]` for `b.go` in .glippy.toml\n" +
+		"  help: to allow this finding, add `//glippy:ignore call-rule -- <reason>` on the line before it\n" +
+		"  help: to allow the rule for these files, set `call-rule = \"off\"` in the `[lint.overrides.rules]` of that entry in .glippy.toml\n" +
+		"/project/b.go:5:5: warn[preset-rule]: finding\n"
+	if string(got) != want {
+		t.Fatalf("level notes =\n%s\nwant:\n%s", got, want)
 	}
 }
 
@@ -136,7 +261,9 @@ func TestRuleLevelsQuoteConfigKeysThatNeedIt(t *testing.T) {
 		got != "`\"api/forbidden-call\" = \"off\"`" {
 		t.Fatalf("allowConfigLine(policy rule) = %s", got)
 	}
-	if (*RuleLevels)(nil).take(rules.Selection{ID: "x", Origin: "y"}) {
+	if (*RuleLevels)(
+		nil,
+	).take(rules.Selection{ID: "x", Origin: rules.LevelOrigin{Kind: rules.OriginOnly}}) {
 		t.Fatal("nil levels took a note")
 	}
 }
@@ -147,7 +274,15 @@ func TestLintJSONCarriesTheLevelSource(t *testing.T) {
 	input := levelInput(
 		t,
 		"/project/a.go",
-		[2]string{"call-rule", "`[lint.rules]` in .glippy.toml"},
+		levelFinding{
+			rule: "call-rule",
+			origin: rules.LevelOrigin{
+				Kind: rules.OriginRules,
+				File: ".glippy.toml",
+				Raised: true,
+				Level: rules.LintDeny,
+			},
+		},
 	)
 	result, err := NewLintResult(
 		"check",
@@ -166,7 +301,7 @@ func TestLintJSONCarriesTheLevelSource(t *testing.T) {
 	}
 	if !strings.Contains(
 		string(encoded),
-		`"level_source":"` + "`[lint.rules]` in .glippy.toml" + `"`,
+		`"level_source":{"kind":"rules","file":".glippy.toml","raised":true}`,
 	) {
 		t.Fatalf("diagnostics JSON = %s", encoded)
 	}

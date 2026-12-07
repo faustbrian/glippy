@@ -46,13 +46,12 @@ type ResolveOptions struct {
 	Origins LevelOrigins
 }
 
-// LevelOrigins names the sources of a resolution's presets and overrides,
-// such as "profile `strict`" or "`[lint.rules]` in .glippy.toml".
+// LevelOrigins names the sources of a resolution's presets and overrides.
 type LevelOrigins struct {
-	// Presets names where the presets were chosen.
-	Presets string
-	// Rules names, per rule ID, where its override was set.
-	Rules map[string]string
+	// Presets is where the presets were chosen; the resolver adds the group.
+	Presets LevelOrigin
+	// Rules is, per rule ID, where its override was set.
+	Rules map[string]LevelOrigin
 }
 
 // CloneMetadata returns an independent copy of rule metadata.
@@ -296,26 +295,28 @@ func (r *Registry) ResolveOptions(options ResolveOptions) ([]Selection, error) {
 		return nil, err
 	}
 	severities := make(map[string]Severity, len(r.ids))
-	origins := make(map[string]string, len(r.ids))
+	origins := make(map[string]LevelOrigin, len(r.ids))
+	presetOrigin := options.Origins.Presets
+	if presetOrigin.Kind == "" {
+		presetOrigin = LevelOrigin{Kind: OriginPresets, Detail: "lint.presets"}
+	}
 	eligible := make(map[string]struct{}, len(r.ids))
 	forbidden := make(map[string]struct{})
 	for _, id := range r.ids {
 		metadata := r.entries[id].metadata
 		severity := SeverityOff
-		origin := ""
+		origin := LevelOrigin{}
 		for _, preset := range metadata.Presets {
 			if _, enabled := selectedPresets[preset]; enabled {
 				severity = metadata.DefaultSeverity
-				origin = "group `" + string(preset) + "`"
-				if options.Origins.Presets != "" {
-					origin = options.Origins.Presets + " through " + origin
-				}
+				origin = presetOrigin
+				origin.Group = string(preset)
 				break
 			}
 		}
 		if override, found := overrides[id]; found {
 			severity = override
-			origin = "the configuration"
+			origin = LevelOrigin{Kind: OriginRules}
 			if named, found := options.Origins.Rules[id]; found {
 				origin = named
 			}
@@ -329,8 +330,9 @@ func (r *Registry) ResolveOptions(options ResolveOptions) ([]Selection, error) {
 				if severity == SeverityOff {
 					severity = SeverityWarn
 				}
-				origin = "`--only`"
+				origin = LevelOrigin{Kind: OriginOnly}
 			}
+			origin.Only = true
 		}
 		if _, excluded := except[id]; excluded {
 			continue
@@ -364,7 +366,12 @@ func (r *Registry) ResolveOptions(options ResolveOptions) ([]Selection, error) {
 				}
 				continue
 			}
-			origins[id] = lintLevelFlag(directive)
+			origins[id] = LevelOrigin{
+				Kind: OriginCLI,
+				Detail: lintLevelFlag(directive),
+				Level: directive.Level,
+				Only: origins[id].Only,
+			}
 			switch directive.Level {
 			case LintAllow:
 				severities[id] = SeverityOff
@@ -391,7 +398,7 @@ func (r *Registry) ResolveOptions(options ResolveOptions) ([]Selection, error) {
 		origin := origins[id]
 		if options.WarningsAsErrors && severity == SeverityWarn {
 			severity = SeverityError
-			origin += ", raised to error by `lint.warnings-as-errors`"
+			origin.Raised = true
 		}
 		if sourceGoVersion != "" &&
 			version.Compare(sourceGoVersion, "go" + metadata.MinimumGoVersion) < 0 {
@@ -445,7 +452,7 @@ func (r *Registry) ResolveOptions(options ResolveOptions) ([]Selection, error) {
 }
 
 // lintLevelFlag renders a command-line lint level as it is written, such as
-// `-D suspicious`.
+// -D suspicious.
 func lintLevelFlag(directive LintLevelDirective) string {
 	flag := map[LintLevel]string{
 		LintAllow: "-A",
@@ -453,7 +460,7 @@ func lintLevelFlag(directive LintLevelDirective) string {
 		LintDeny: "-D",
 		LintForbid: "-F",
 	}[directive.Level]
-	return "`" + flag + " " + strings.Join(directive.Targets, ",") + "`"
+	return flag + " " + strings.Join(directive.Targets, ",")
 }
 
 type validatedLintLevelTargets struct {

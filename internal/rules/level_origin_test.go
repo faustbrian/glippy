@@ -6,7 +6,7 @@ import (
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
-func originOf(t *testing.T, selection []rules.Selection, id string) string {
+func originOf(t *testing.T, selection []rules.Selection, id string) rules.LevelOrigin {
 	t.Helper()
 	for _, selected := range selection {
 		if selected.ID == id {
@@ -14,7 +14,16 @@ func originOf(t *testing.T, selection []rules.Selection, id string) string {
 		}
 	}
 	t.Fatalf("%s is not selected in %#v", id, selection)
-	return ""
+	return rules.LevelOrigin{}
+}
+
+func expectOrigins(t *testing.T, selection []rules.Selection, want map[string]rules.LevelOrigin) {
+	t.Helper()
+	for id, origin := range want {
+		if got := originOf(t, selection, id); got != origin {
+			t.Fatalf("%s origin = %#v, want %#v", id, got, origin)
+		}
+	}
 }
 
 func TestResolveOptionsRecordsWhereEachLevelCameFrom(t *testing.T) {
@@ -24,6 +33,12 @@ func TestResolveOptionsRecordsWhereEachLevelCameFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	profile := rules.LevelOrigin{
+		Kind: rules.OriginProfile,
+		Detail: "strict",
+		File: ".glippy.toml",
+	}
+	configured := rules.LevelOrigin{Kind: rules.OriginRules, File: ".glippy.toml"}
 	selection, err := registry.ResolveOptions(
 		rules.ResolveOptions{
 			Presets: []rules.Preset{rules.PresetCorrectness},
@@ -32,9 +47,9 @@ func TestResolveOptionsRecordsWhereEachLevelCameFrom(t *testing.T) {
 				"context-key": rules.SeverityWarn,
 			},
 			Origins: rules.LevelOrigins{
-				Presets: "profile `strict`",
-				Rules: map[string]string{
-					"ineffective-break": "`[lint.rules]` in .glippy.toml",
+				Presets: profile,
+				Rules: map[string]rules.LevelOrigin{
+					"ineffective-break": configured,
 				},
 			},
 			LintLevels: []rules.LintLevelDirective{
@@ -46,16 +61,22 @@ func TestResolveOptionsRecordsWhereEachLevelCameFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{
-		"duplicate-condition": "profile `strict` through group `correctness`, raised to error by `lint.warnings-as-errors`",
-		"ineffective-break": "`[lint.rules]` in .glippy.toml",
-		"context-key": "`-D suspicious`",
-	}
-	for id, origin := range want {
-		if got := originOf(t, selection, id); got != origin {
-			t.Fatalf("%s origin = %q, want %q", id, got, origin)
-		}
-	}
+	raised := profile
+	raised.Group = "correctness"
+	raised.Raised = true
+	expectOrigins(
+		t,
+		selection,
+		map[string]rules.LevelOrigin{
+			"duplicate-condition": raised,
+			"ineffective-break": configured,
+			"context-key": {
+				Kind: rules.OriginCLI,
+				Detail: "-D suspicious",
+				Level: rules.LintDeny,
+			},
+		},
+	)
 
 	selection, err = registry.ResolveOptions(
 		rules.ResolveOptions{
@@ -74,12 +95,25 @@ func TestResolveOptionsRecordsWhereEachLevelCameFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := originOf(t, selection, "nilness"); got != "`-W nilness,context-key`" {
-		t.Fatalf("nilness origin = %q", got)
-	}
-	if got := originOf(t, selection, "context-key"); got != "`-F context-key`" {
-		t.Fatalf("context-key origin = %q", got)
-	}
+	expectOrigins(
+		t,
+		selection,
+		map[string]rules.LevelOrigin{
+			"nilness": {
+				Kind: rules.OriginCLI,
+				Detail: "-W nilness,context-key",
+				Level: rules.LintWarn,
+				Only: true,
+			},
+			"context-key": {
+				Kind: rules.OriginCLI,
+				Detail: "-F context-key",
+				Level: rules.LintForbid,
+				Only: true,
+			},
+		},
+	)
+
 	selection, err = registry.ResolveOptions(
 		rules.ResolveOptions{
 			Presets: []rules.Preset{rules.PresetCorrectness},
@@ -90,14 +124,18 @@ func TestResolveOptionsRecordsWhereEachLevelCameFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for id, origin := range
-		map[string]string{
-			"context-key": "the configuration",
-			"ineffective-break": "group `correctness`",
-			"nilness": "`--only`",
-		} {
-		if got := originOf(t, selection, id); got != origin {
-			t.Fatalf("%s origin = %q, want %q", id, got, origin)
-		}
-	}
+	expectOrigins(
+		t,
+		selection,
+		map[string]rules.LevelOrigin{
+			"context-key": {Kind: rules.OriginRules, Only: true},
+			"ineffective-break": {
+				Kind: rules.OriginPresets,
+				Detail: "lint.presets",
+				Group: "correctness",
+				Only: true,
+			},
+			"nilness": {Kind: rules.OriginOnly, Only: true},
+		},
+	)
 }

@@ -198,10 +198,11 @@ func TestRunLintTargetMatrixIntersectsDeadCodeFindings(t *testing.T) {
 			"\n" +
 			strings.TrimSuffix(
 				whyLines(t, "unreachable-from-main", false, 0) +
-					levelLines(
+					onlyLevelLines(
 						"unreachable-from-main",
 						"warn",
-						"`[lint.rules]` in .glippy.toml",
+						"`[lint.rules]`",
+						filepath.Join(root, ".glippy.toml"),
 					),
 				"\n",
 			),
@@ -218,10 +219,11 @@ func TestRunLintTargetMatrixIntersectsDeadCodeFindings(t *testing.T) {
 			"\n" +
 			strings.TrimSuffix(
 				whyLines(t, "unused-identifier", false, 0) +
-					levelLines(
+					onlyLevelLines(
 						"unused-identifier",
 						"warn",
-						"`[lint.rules]` in .glippy.toml",
+						"`[lint.rules]`",
+						filepath.Join(root, ".glippy.toml"),
 					),
 				"\n",
 			),
@@ -547,7 +549,12 @@ func writeWindowsMainModule(t *testing.T) (string, string) {
 		`configured root "example.com/app/internal/helper.Missing" matches no function in this package` +
 		"\n  help: correct or remove the entry in the rule's roots option\n" +
 		whyLines(t, "unreachable-from-main", false, 0) +
-		levelLines("unreachable-from-main", "warn", "`[lint.rules]` in .glippy.toml") +
+		onlyLevelLines(
+			"unreachable-from-main",
+			"warn",
+			"`[lint.rules]`",
+			filepath.Join(root, ".glippy.toml"),
+		) +
 		helper +
 		":5:6: warn[unreachable-from-main][windows/amd64]: " +
 		"function Dead is not reachable from any main package" +
@@ -588,6 +595,8 @@ func TestRunLintTargetMatrixKeepsAbstentionsOfFilesWithTheRuleOff(t *testing.T) 
 	t.Parallel()
 
 	root, want := writeWindowsMainModule(t)
+	// This run has no --only, so the rule-level help needs no --only change.
+	want = strings.ReplaceAll(want, " and leave it out of `--only`", "")
 	writeChangedCLIFile(
 		t,
 		filepath.Join(root, "internal", "helper", "other.go"),

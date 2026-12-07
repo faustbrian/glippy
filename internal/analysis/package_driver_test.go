@@ -370,25 +370,25 @@ func target() {}
 			ID: "cfg-function",
 			Severity: rules.SeverityWarn,
 			Requirement: rules.RequireControlFlow,
-			Origin: "`lint.presets` through group `correctness`",
+			Origin: correctnessPreset,
 		},
 		{
 			ID: "ssa-function",
 			Severity: rules.SeverityWarn,
 			Requirement: rules.RequireSSA,
-			Origin: "`lint.presets` through group `correctness`",
+			Origin: correctnessPreset,
 		},
 		{
 			ID: "syntax-call",
 			Severity: rules.SeverityWarn,
 			Requirement: rules.RequireSyntax,
-			Origin: "`lint.presets` through group `correctness`",
+			Origin: correctnessPreset,
 		},
 		{
 			ID: "typed-call",
 			Severity: rules.SeverityWarn,
 			Requirement: rules.RequireTypes,
-			Origin: "`lint.presets` through group `correctness`",
+			Origin: correctnessPreset,
 		},
 	}
 	if result.Requirement != rules.RequireSSA ||

@@ -356,10 +356,27 @@ An ordinary diagnostic contains:
 
 `label`, on the diagnostic for its primary range and on each related entry,
 is a short phrase saying why that span matters; it is omitted when the rule
-sets none. `level_source`, when present, says where the rule's level was set, such as
-``profile `strict` through group `suspicious` `` or `` `-D suspicious` ``; it is
-omitted when the origin is unknown. `severity` is `warn` or `error` for an
-emitted diagnostic. Fix safety is
+sets none. `level_source`, when present, says where the rule's level was set;
+it is omitted when the origin is unknown. Its `kind` is `profile`, `presets`,
+`rules`, `override`, `cli` or `only`. `detail` names the profile, the presets
+key (`lint.preset` or `lint.presets`), the override's paths or the
+command-line level as written, such as `-D suspicious`. `group` is the group
+that enabled the rule through a profile or presets, and `file` is the
+configuration file that holds the setting. `raised` is `true` when
+`lint.warnings-as-errors` raised the level to `error`, and `only` is `true`
+when `--only` lists the rule. Empty fields are omitted:
+
+```json
+"level_source": {
+  "kind": "profile",
+  "detail": "strict",
+  "group": "suspicious",
+  "file": ".glippy.toml",
+  "raised": true
+}
+```
+
+`severity` is `warn` or `error` for an emitted diagnostic. Fix safety is
 `safe`, `suggestion`, or `unsafe`. The report intentionally omits source
 snippets, edit replacement text, and suppressed diagnostic bodies.
 `targets` is omitted for ordinary single-selection and syntax-only analysis.

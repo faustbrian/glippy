@@ -166,7 +166,8 @@ func inspect(pointer *int) {
 		levelLines(
 			"nilness",
 			"warn",
-			"`lint.presets` in .glippy.toml through group `suspicious`",
+			"`lint.preset` through group `suspicious`",
+			filepath.Join(root, ".glippy.toml"),
 		)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
@@ -256,7 +257,8 @@ func attach(ctx context.Context) context.Context {
 		levelLines(
 			"context-key",
 			"warn",
-			"`lint.presets` in .glippy.toml through group `suspicious`",
+			"`lint.preset` through group `suspicious`",
+			filepath.Join(root, ".glippy.toml"),
 		)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
@@ -353,7 +355,8 @@ func match(err error) bool {
 		levelLines(
 			"errors-is-arguments",
 			"warn",
-			"`lint.presets` in .glippy.toml through group `suspicious`",
+			"`lint.preset` through group `suspicious`",
+			filepath.Join(root, ".glippy.toml"),
 		)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
@@ -456,7 +459,8 @@ func run() {
 		levelLines(
 			"defer-in-infinite-loop",
 			"warn",
-			"`lint.presets` in .glippy.toml through group `suspicious`",
+			"`lint.preset` through group `suspicious`",
+			filepath.Join(root, ".glippy.toml"),
 		)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
@@ -1199,7 +1203,12 @@ func TestRunLintCheckAnalyzesConfiguredSyntaxRulesWithoutMutation(t *testing.T) 
 	}
 	want := path +
 		":2:12: error[call-rule]: call requires review\n" +
-		levelLines("call-rule", "error", "`[lint.rules]` in .glippy.toml")
+		levelLines(
+			"call-rule",
+			"error",
+			"`[lint.rules]`",
+			filepath.Join(root, ".glippy.toml"),
+		)
 	if stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck() stdout = %q, stderr = %q",
@@ -1717,7 +1726,12 @@ func TestRunLintCheckUsesOneConfigurationSnapshotForTierAndExecution(t *testing.
 
 	want := path +
 		":2:12: error[call-rule]: call requires review\n" +
-		levelLines("call-rule", "error", "`[lint.rules]` in .glippy.toml")
+		levelLines(
+			"call-rule",
+			"error",
+			"`[lint.rules]`",
+			filepath.Join(root, ".glippy.toml"),
+		)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(config snapshot) = exit %d, stdout %q, stderr %q",
@@ -1967,7 +1981,7 @@ func TestRunLintCheckRoutesTypedPackagePatternsToPackageAnalysis(t *testing.T) {
 	}
 	want := path +
 		":2:14: warn[typed-call]: typed call requires review\n" +
-		levelLines("typed-call", "warn", defaultProfileOrigin)
+		levelLines("typed-call", "warn", defaultProfileOrigin, "")
 	for _, input := range []string{path, root, filepath.Join(root, "...")} {
 		var stdout bytes.Buffer
 		var stderr bytes.Buffer
@@ -2047,7 +2061,7 @@ func TestRunLintCheckUsesVendoredDependencyOffline(t *testing.T) {
 
 	want := path +
 		":5:14: warn[typed-call]: typed call requires review\n" +
-		levelLines("typed-call", "warn", defaultProfileOrigin)
+		levelLines("typed-call", "warn", defaultProfileOrigin, "")
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(vendored dependency) = exit %d, stdout %q, stderr %q",
@@ -2108,7 +2122,7 @@ func TestRunLintCheckUsesWorkspaceVendoredDependencyOffline(t *testing.T) {
 
 	want := path +
 		":5:14: warn[typed-call]: typed call requires review\n" +
-		levelLines("typed-call", "warn", defaultProfileOrigin)
+		levelLines("typed-call", "warn", defaultProfileOrigin, "")
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(workspace vendor) = exit %d, stdout %q, stderr %q",
@@ -2322,7 +2336,7 @@ cgo-enabled = true
 	registry := newCLITypesRegistryWithRuns(t, runs)
 	want := path +
 		":6:2: warn[typed-call]: typed call requires review\n" +
-		levelLines("typed-call", "warn", defaultProfileOrigin)
+		levelLines("typed-call", "warn", defaultProfileOrigin, configurationPath)
 
 	var uncachedOutput bytes.Buffer
 	var uncachedError bytes.Buffer
@@ -2941,7 +2955,7 @@ func TestRunLintCheckRoutesControlFlowRulesThroughPackageAnalysis(t *testing.T) 
 	)
 	want := path +
 		":2:1: warn[cfg-function]: function requires control-flow review\n" +
-		levelLines("cfg-function", "warn", defaultProfileOrigin)
+		levelLines("cfg-function", "warn", defaultProfileOrigin, "")
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(CFG) = exit %d, stdout %q, stderr %q",
@@ -2987,7 +3001,7 @@ func TestRunLintCheckRoutesSSARulesThroughPackageAnalysis(t *testing.T) {
 	)
 	want := path +
 		":2:1: warn[ssa-function]: function requires SSA review\n" +
-		levelLines("ssa-function", "warn", defaultProfileOrigin)
+		levelLines("ssa-function", "warn", defaultProfileOrigin, "")
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(SSA) = exit %d, stdout %q, stderr %q",
@@ -3433,7 +3447,7 @@ goarch = "arm64"
 	)
 	want := darwinPath +
 		":5:17: warn[typed-call][darwin/arm64]: typed call requires review\n" +
-		levelLines("typed-call", "warn", defaultProfileOrigin) +
+		levelLines("typed-call", "warn", defaultProfileOrigin, configurationPath) +
 		linuxPath +
 		":5:16: warn[typed-call][linux/amd64]: typed call requires review\n"
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
@@ -3520,7 +3534,7 @@ goarch = "arm64"
 	)
 	want := path +
 		":3:17: warn[typed-call][darwin/arm64,linux/amd64]: typed call requires review\n" +
-		levelLines("typed-call", "warn", defaultProfileOrigin)
+		levelLines("typed-call", "warn", defaultProfileOrigin, configurationPath)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(shared target finding) = exit %d, stdout %q, stderr %q",
@@ -4892,7 +4906,7 @@ goarch = "arm64"
 	want := darwinPath +
 		":5:17: warn[fix-rule]: target call requires replacement\n" +
 		"  fix[safe]: rewrite (apply with --fix)\n" +
-		levelLines("fix-rule", "warn", defaultProfileOrigin) +
+		levelLines("fix-rule", "warn", defaultProfileOrigin, configurationPath) +
 		linuxPath +
 		":5:16: warn[fix-rule]: target call requires replacement\n" +
 		"  fix[safe]: rewrite (apply with --fix)\n"
@@ -7995,7 +8009,8 @@ func replace(value, replacement int) int {
 		levelLines(
 			"self-assignment",
 			"warn",
-			"`lint.presets` in .glippy.toml through group `correctness`",
+			"`lint.preset` through group `correctness`",
+			filepath.Join(root, ".glippy.toml"),
 		)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(

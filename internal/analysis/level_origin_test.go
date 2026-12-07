@@ -15,13 +15,17 @@ func TestRuleResolutionNamesWhereLevelsCameFrom(t *testing.T) {
 
 	root := t.TempDir()
 	options := analysis.RunOptions{
-		ConfigName: ".glippy.toml",
+		ConfigPath: "sub/.glippy.toml",
 		Profile: config.ProfileStrict,
 		ProfileRules: map[string]rules.Severity{"profile-rule": rules.SeverityWarn},
 		Presets: []rules.Preset{rules.PresetCorrectness},
 		Overrides: map[string]rules.Severity{"config-rule": rules.SeverityError},
 		PathRoot: root,
 		PathOverrides: []config.LintOverride{
+			{
+				Paths: []string{"**/*.go"},
+				Rules: map[string]rules.Severity{"path-rule": rules.SeverityWarn},
+			},
 			{
 				Paths: []string{"**/*_test.go"},
 				Rules: map[string]rules.Severity{"path-rule": rules.SeverityOff},
@@ -32,12 +36,21 @@ func TestRuleResolutionNamesWhereLevelsCameFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	profile := rules.LevelOrigin{
+		Kind: rules.OriginProfile,
+		Detail: "strict",
+		File: "sub/.glippy.toml",
+	}
 	want := rules.LevelOrigins{
-		Presets: "profile `strict`",
-		Rules: map[string]string{
-			"profile-rule": "profile `strict`",
-			"config-rule": "`[lint.rules]` in .glippy.toml",
-			"path-rule": "`[[lint.overrides]]` for `**/*_test.go` in .glippy.toml",
+		Presets: profile,
+		Rules: map[string]rules.LevelOrigin{
+			"profile-rule": profile,
+			"config-rule": {Kind: rules.OriginRules, File: "sub/.glippy.toml"},
+			"path-rule": {
+				Kind: rules.OriginOverride,
+				Detail: "**/*_test.go",
+				File: "sub/.glippy.toml",
+			},
 		},
 	}
 	if !reflect.DeepEqual(resolution.Origins, want) {
@@ -45,14 +58,23 @@ func TestRuleResolutionNamesWhereLevelsCameFrom(t *testing.T) {
 	}
 
 	options.Profile = ""
-	options.ConfigName = ""
+	options.ConfigPath = ""
+	options.PresetKey = "lint.preset"
 	options.PathOverrides = nil
 	resolution, err = options.RuleResolutionForPath(filepath.Join(root, "a.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolution.Origins.Presets != "`lint.presets`" ||
-		resolution.Origins.Rules["config-rule"] != "`[lint.rules]`" {
+	if resolution.Origins.Presets !=
+		(rules.LevelOrigin{Kind: rules.OriginPresets, Detail: "lint.preset"}) ||
+		resolution.Origins.Rules["config-rule"] !=
+			(rules.LevelOrigin{Kind: rules.OriginRules}) {
 		t.Fatalf("origins without a file = %#v", resolution.Origins)
 	}
+}
+
+var correctnessPreset = rules.LevelOrigin{
+	Kind: rules.OriginPresets,
+	Detail: "lint.presets",
+	Group: "correctness",
 }

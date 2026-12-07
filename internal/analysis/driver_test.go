@@ -205,13 +205,13 @@ func visible() { target() }
 			ID: "call-rule",
 			Severity: rules.SeverityError,
 			Requirement: rules.RequireSyntax,
-			Origin: "`[lint.rules]`",
+			Origin: rules.LevelOrigin{Kind: rules.OriginRules},
 		},
 		{
 			ID: "unused-rule",
 			Severity: rules.SeverityWarn,
 			Requirement: rules.RequireSyntax,
-			Origin: "`lint.presets` through group `correctness`",
+			Origin: correctnessPreset,
 		},
 	}
 	if !reflect.DeepEqual(result.Selection, wantSelection) {

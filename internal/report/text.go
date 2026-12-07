@@ -114,7 +114,7 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 			}
 			gutterWidth := 1
 			selected := selectionFor(input.Result.Selection, diagnostic.RuleID)
-			levelNote := style.levels.take(selected)
+			levelDue := style.levels.take(selected)
 			why := style.notes.take(diagnostic.RuleID)
 			relatedPositions := make([]source.Position, len(diagnostic.Related))
 			for index, related := range diagnostic.Related {
@@ -216,7 +216,7 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 						)
 					}
 				}
-				if levelNote ||
+				if levelDue ||
 					why != "" ||
 					len(diagnostic.Notes) > 0 ||
 					diagnostic.Help != "" ||
@@ -327,24 +327,32 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 					)
 				}
 			}
-			if levelNote {
+			if levelDue {
 				lead := textLead(style, sourceFrames, gutterWidth)
-				fmt.Fprintf(
-					&output,
-					"%s%s `%s` is set to %s by %s\n",
-					lead,
-					style.bold("note:"),
-					safeHumanText(diagnostic.RuleID),
-					safeHumanText(string(diagnostic.Severity)),
-					safeHumanText(selected.Origin),
-				)
 				fmt.Fprintf(
 					&output,
 					"%s%s %s\n",
 					lead,
-					style.paint(ansiCyan, "help:"),
-					style.levels.allowHelp(selected),
+					style.bold("note:"),
+					levelNote(
+						diagnostic.RuleID,
+						string(diagnostic.Severity),
+						selected.Origin,
+					),
 				)
+				for _, help := range
+					[]string{
+						suppressHelp(diagnostic.RuleID),
+						allowHelp(selected),
+					} {
+					fmt.Fprintf(
+						&output,
+						"%s%s %s\n",
+						lead,
+						style.paint(ansiCyan, "help:"),
+						help,
+					)
+				}
 			}
 		}
 		for _, problem := range input.Result.SuppressionProblems {

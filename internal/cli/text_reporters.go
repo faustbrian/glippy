@@ -2,10 +2,8 @@ package cli
 
 import (
 	"fmt"
-	"path/filepath"
 
 	"github.com/faustbrian/glippy/internal/analysis"
-	"github.com/faustbrian/glippy/internal/config"
 	glippyreport "github.com/faustbrian/glippy/internal/report"
 )
 
@@ -86,14 +84,4 @@ func renderLintFixText(
 	options.Levels = levels
 	options.Notes = notes
 	return glippyreport.RenderLintFixTextWith(inputs, options)
-}
-
-// ruleLevels returns level notes naming the configuration file a command
-// reads: the explicit one, or the file name discovery looks for.
-func ruleLevels(configPath string) *glippyreport.RuleLevels {
-	name := config.Filename
-	if configPath != "" {
-		name = filepath.Base(configPath)
-	}
-	return glippyreport.NewRuleLevels(name)
 }

@@ -1989,15 +1989,53 @@ type Diagnostic struct {
 	WidenedFromPoint bool
 }
 
+// LevelOriginKind is the kind of source that set a rule's level.
+type LevelOriginKind string
+
+const (
+	// OriginProfile is a profile's groups or rules; Detail names the
+	// profile.
+	OriginProfile LevelOriginKind = "profile"
+	// OriginPresets is the configured group list; Detail names the key,
+	// lint.presets or lint.preset.
+	OriginPresets LevelOriginKind = "presets"
+	// OriginRules is a [lint.rules] entry.
+	OriginRules LevelOriginKind = "rules"
+	// OriginOverride is a [[lint.overrides]] entry; Detail lists its paths.
+	OriginOverride LevelOriginKind = "override"
+	// OriginCLI is a command-line lint level; Detail is the flag as written,
+	// such as -D suspicious.
+	OriginCLI LevelOriginKind = "cli"
+	// OriginOnly is a rule enabled by --only.
+	OriginOnly LevelOriginKind = "only"
+)
+
+// LevelOrigin says where a rule's level was set. The zero value is unknown.
+type LevelOrigin struct {
+	Kind LevelOriginKind `json:"kind"`
+	// Detail names the profile, key, override paths or flag.
+	Detail string `json:"detail,omitempty"`
+	// Group is the group that enabled the rule for a profile or presets.
+	Group string `json:"group,omitempty"`
+	// File is the configuration file that holds the setting.
+	File string `json:"file,omitempty"`
+	// Level is the command-line lint level of an OriginCLI origin.
+	Level LintLevel `json:"-"`
+	// Raised reports that lint.warnings-as-errors raised the level to error.
+	Raised bool `json:"raised,omitempty"`
+	// Only reports that --only lists the rule, which keeps it enabled even
+	// when the configuration turns it off.
+	Only bool `json:"only,omitempty"`
+}
+
 // Selection is one enabled rule with its resolved severity and cost.
 type Selection struct {
 	ID string
 	Severity Severity
 	Requirement Requirement
 	Options OptionSet
-	// Origin says where the rule's level was set, such as "profile
-	// `strict` through group `suspicious`" or "`-D suspicious`".
-	Origin string
+	// Origin says where the rule's level was set.
+	Origin LevelOrigin
 }
 
 // File returns the exact immutable source version for the syntax rule.

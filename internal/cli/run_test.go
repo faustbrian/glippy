@@ -732,7 +732,7 @@ func TestRunCombinedCheckReportsFormatAndLintFindingsWithoutMutation(t *testing.
 		path,
 		first - lineStart + 1,
 		whyLines(t, "duplicate-condition", false, 0) +
-			levelLines("duplicate-condition", "warn", defaultProfileOrigin),
+			levelLines("duplicate-condition", "warn", defaultProfileOrigin, ""),
 	)
 	if stdout.String() != want {
 		t.Fatalf("Run(check) stdout = %q, want %q", stdout.String(), want)
@@ -802,7 +802,8 @@ func TestRunCombinedCheckReportsSSAFindingAndFormatDifferenceWithoutMutation(t *
 		levelLines(
 			"nilness",
 			"warn",
-			"`lint.presets` in .glippy.toml through group `suspicious`",
+			"`lint.preset` through group `suspicious`",
+			filepath.Join(root, ".glippy.toml"),
 		)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
