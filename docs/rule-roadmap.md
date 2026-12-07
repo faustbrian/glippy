@@ -765,6 +765,19 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6710 | `month-as-minutes-layout` | suspicious | admitted, see [record](research/month-as-minutes-layout-rule-admission-2026-12-06.md) |
 | DEVELOP-6739 | `command-injection` | restriction | admitted, see [record](research/gosec-taint-rule-admission-2026-12-07.md) |
 | DEVELOP-6739 | `request-forgery` | restriction | admitted, see [record](research/gosec-taint-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `temporary-variable-swap` | style | admitted, see [record](research/temporary-variable-swap-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `regexp-compile-constant` | style | admitted, see [record](research/regexp-compile-constant-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `wrapper-function` | style | admitted, see [record](research/wrapper-function-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `capitalized-local-name` | style | admitted, see [record](research/capitalized-local-name-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `comment-missing-space` | style | admitted, see [record](research/comment-missing-space-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `flag-dereferenced-at-definition` | suspicious | admitted, see [record](research/flag-dereferenced-at-definition-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `append-to-nonzero-length-make` | suspicious | admitted, see [record](research/append-to-nonzero-length-make-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `variadic-any-slice-not-spread` | suspicious | admitted, see [record](research/variadic-any-slice-not-spread-rule-admission-2026-12-07.md) |
+| DEVELOP-6745 | `slog-mixed-arguments` | style | admitted, see [record](research/slog-mixed-arguments-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `index-at-length` | suspicious | admitted, see [record](research/index-at-length-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `duplicate-call-argument` | suspicious | admitted, see [record](research/duplicate-call-argument-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `suspicious-map-literal-key` | suspicious | admitted, see [record](research/suspicious-map-literal-key-rule-admission-2026-12-07.md) |
+| DEVELOP-6746 | `invalid-flag-name` | suspicious | admitted, see [record](research/invalid-flag-name-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `verbose-assignment` (gocritic assignOp) | style | admitted, see [record](research/verbose-assignment-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `nested-else-if` (gocritic elseif) | style | admitted, see [record](research/nested-else-if-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `if-else-chain` (gocritic ifElseChain) | pedantic | admitted, see [record](research/if-else-chain-rule-admission-2026-12-07.md) |

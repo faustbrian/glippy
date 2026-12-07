@@ -20,6 +20,7 @@ the documented compatibility policy.
 - [api/interface-placement](#apiinterface-placement)
 - [append-no-values](#append-no-values)
 - [append-result-to-other-slice](#append-result-to-other-slice)
+- [append-to-nonzero-length-make](#append-to-nonzero-length-make)
 - [approximate-math-constant](#approximate-math-constant)
 - [architecture/forbidden-type-in-package](#architectureforbidden-type-in-package)
 - [architecture/import-boundary](#architectureimport-boundary)
@@ -30,12 +31,14 @@ the documented compatibility policy.
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
 - [benchmark-n-assignment](#benchmark-n-assignment)
+- [bidirectional-control-character](#bidirectional-control-character)
 - [blank-error-discard](#blank-error-discard)
 - [blank-import-in-library](#blank-import-in-library)
 - [buffer-string-conversion](#buffer-string-conversion)
 - [bufio-reader-in-loop](#bufio-reader-in-loop)
 - [busy-select-loop](#busy-select-loop)
 - [byte-rune-index-mix](#byte-rune-index-mix)
+- [capitalized-local-name](#capitalized-local-name)
 - [case-folded-literal-mismatch](#case-folded-literal-mismatch)
 - [changed-wire-tag](#changed-wire-tag)
 - [changed-wire-type](#changed-wire-type)
@@ -43,6 +46,7 @@ the documented compatibility policy.
 - [check-then-insert-race](#check-then-insert-race)
 - [client-ip-header](#client-ip-header)
 - [command-injection](#command-injection)
+- [comment-missing-space](#comment-missing-space)
 - [commented-out-code](#commented-out-code)
 - [compare-for-equal](#compare-for-equal)
 - [constant-negative-zero](#constant-negative-zero)
@@ -93,6 +97,7 @@ the documented compatibility policy.
 - [double-negation](#double-negation)
 - [dropped-context-cancellation](#dropped-context-cancellation)
 - [duplicate-build-constraint](#duplicate-build-constraint)
+- [duplicate-call-argument](#duplicate-call-argument)
 - [duplicate-condition](#duplicate-condition)
 - [duplicate-cutset-character](#duplicate-cutset-character)
 - [duplicate-import](#duplicate-import)
@@ -133,6 +138,7 @@ the documented compatibility policy.
 - [finalizer-captures-object](#finalizer-captures-object)
 - [fixed-aead-nonce](#fixed-aead-nonce)
 - [fixed-aead-nonce-local](#fixed-aead-nonce-local)
+- [flag-dereferenced-at-definition](#flag-dereferenced-at-definition)
 - [for-true-loop](#for-true-loop)
 - [foreign-package-variable-assignment](#foreign-package-variable-assignment)
 - [forwarded-for-trusted](#forwarded-for-trusted)
@@ -167,6 +173,7 @@ the documented compatibility policy.
 - [impossible-type-assertion](#impossible-type-assertion)
 - [in-place-file-rewrite](#in-place-file-rewrite)
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
+- [index-at-length](#index-at-length)
 - [index-for-contains](#index-for-contains)
 - [ineffective-array-omitempty](#ineffective-array-omitempty)
 - [ineffective-assignment](#ineffective-assignment)
@@ -185,6 +192,7 @@ the documented compatibility policy.
 - [invalid-binary-write](#invalid-binary-write)
 - [invalid-build-constraint](#invalid-build-constraint)
 - [invalid-directive](#invalid-directive)
+- [invalid-flag-name](#invalid-flag-name)
 - [invalid-listen-address](#invalid-listen-address)
 - [invalid-random-bound](#invalid-random-bound)
 - [invalid-regexp](#invalid-regexp)
@@ -326,6 +334,7 @@ the documented compatibility policy.
 - [redundant-slice-length](#redundant-slice-length)
 - [redundant-type-assertion](#redundant-type-assertion)
 - [redundant-type-declaration](#redundant-type-declaration)
+- [regexp-compile-constant](#regexp-compile-constant)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [relative-path-in-service](#relative-path-in-service)
 - [request-context-in-goroutine](#request-context-in-goroutine)
@@ -358,6 +367,7 @@ the documented compatibility policy.
 - [single-case-switch](#single-case-switch)
 - [single-iteration-loop](#single-iteration-loop)
 - [sleep-in-test](#sleep-in-test)
+- [slog-mixed-arguments](#slog-mixed-arguments)
 - [sort-wrapper-call](#sort-wrapper-call)
 - [split-declaration-assignment](#split-declaration-assignment)
 - [sprint-of-literal](#sprint-of-literal)
@@ -379,6 +389,7 @@ the documented compatibility policy.
 - [subsumed-condition](#subsumed-condition)
 - [subtest-stops-parent](#subtest-stops-parent)
 - [subtest-uses-parent-test](#subtest-uses-parent-test)
+- [suspicious-map-literal-key](#suspicious-map-literal-key)
 - [suspicious-range](#suspicious-range)
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [swallowed-error](#swallowed-error)
@@ -386,6 +397,7 @@ the documented compatibility policy.
 - [switch-true](#switch-true)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
 - [tautological-comparison](#tautological-comparison)
+- [temporary-variable-swap](#temporary-variable-swap)
 - [test-context-not-t-context](#test-context-not-t-context)
 - [test-failure-omits-value](#test-failure-omits-value)
 - [test-pairing](#test-pairing)
@@ -447,6 +459,7 @@ the documented compatibility policy.
 - [unused-result](#unused-result)
 - [unwrapped-error-cause](#unwrapped-error-cause)
 - [unwrapped-error-format](#unwrapped-error-format)
+- [variadic-any-slice-not-spread](#variadic-any-slice-not-spread)
 - [verbose-assignment](#verbose-assignment)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
@@ -457,6 +470,7 @@ the documented compatibility policy.
 - [wire-contract-out-of-date](#wire-contract-out-of-date)
 - [world-writable-chmod](#world-writable-chmod)
 - [wrapped-unsigned-modulo-index](#wrapped-unsigned-modulo-index)
+- [wrapper-function](#wrapper-function)
 - [write-only-state](#write-only-state)
 - [writer-modifies-buffer](#writer-modifies-buffer)
 - [writer-not-finalized](#writer-not-finalized)
@@ -1116,6 +1130,83 @@ p.positives = append(p.negatives, x)
 p.positives = append(p.positives, x)
 ```
 
+## append-to-nonzero-length-make
+
+detects appends to slices made with a non-zero length that are never filled by index
+
+make([]T, n) creates a slice that already holds n zero values, so appending to it adds elements
+after them. When the slice is only ever appended to, the result starts with n zero values the code
+never meant to keep: make([]T, 0, n), which reserves capacity, was intended. This rule reports an
+append to a local slice variable whose value comes from a two-argument make with a length that is
+not the constant zero, when the function never indexes, slices or takes the address of the variable,
+never passes it to a call other than append, len or cap, any of which could fill the zero values,
+and never reads it before the first append, which would use the zero values on purpose. This is
+makezero's append check, restricted to slices that are never filled.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only local variables assigned with := , = or var from make([]T, n) are followed, in function
+  declarations; slices held in fields, package variables, or created in package-level function
+  literals are not.
+- A variable that is indexed, sliced, has its address taken, is passed to any call other than
+  append, len or cap, or is reassigned from anything other than make or an append to itself, is
+  skipped, because the zero values may be filled before the append.
+- Only uses that can see the made slice are considered: those after the make in the source, or in a
+  for or range loop that contains it and was entered with the variable already declared; an append
+  to an earlier value, before a make that replaces it, is not reported.
+- The loop rule is positional, not flow-sensitive: an append earlier in a loop that keeps the
+  variable and later assigns the make is reported even when the loop always exits after the make,
+  for example with break.
+- A read inside a function literal counts as following every make, because the literal can run after
+  it.
+- A slice read before its first append, for example stored in a struct or returned, is skipped,
+  because its zero values were used as they are, for example for its length.
+- A length that is a constant zero, whether a literal or a named constant, is accepted; makezero
+  accepts only the literal 0.
+- make with a capacity argument, and make of a type parameter, are not followed, as in makezero for
+  the former.
+- No fix is offered, because changing the length changes what the slice holds.
+
+### Example: Reserve capacity instead of length
+
+**Incorrect**
+
+```go
+ids := make([]int, len(users))
+for _, user := range users {
+	ids = append(ids, user.ID)
+}
+```
+
+**Correct**
+
+```go
+ids := make([]int, 0, len(users))
+for _, user := range users {
+	ids = append(ids, user.ID)
+}
+```
+
 ## approximate-math-constant
 
 detects float literals that approximate a math package constant
@@ -1730,6 +1821,65 @@ for i := 0; i < b.N; i++ {
 for b.Loop() {
 ```
 
+## bidirectional-control-character
+
+detects Unicode bidirectional control characters in comments and rune literals
+
+A bidirectional embedding, override, or isolate character reorders the text around it when an editor
+or a review tool displays it, so code can read differently from how it compiles. The Trojan Source
+attack (CVE-2021-42574) uses one in a comment to make an active check look commented out. bidichk
+and gosec G116 report the same characters. Controls inside string literals are left to
+invisible-character-literal, which reports every invisible format character there and offers an
+escape fix.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `suspicious`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rule reports U+202A to U+202E and U+2066 to U+2069, as bidichk does. The left-to-right,
+  right-to-left, and Arabic letter marks U+200E, U+200F, and U+061C are not reported: they cannot
+  override a strong letter's direction and appear in ordinary right-to-left text. gosec G116 also
+  reports U+200E and U+200F.
+- String literals are not reported, because invisible-character-literal in the style preset reports
+  them; every built-in profile that enables suspicious also enables style. A configuration that
+  selects suspicious without style does not see controls in string literals.
+- Generated files are checked, as bidichk and gosec G116 check them, because a generator can copy a
+  control character from its input and a generated-code marker anywhere in a file must not hide one.
+- No fix is offered, because removing a character from a comment may break intended right-to-left
+  text and a reviewer should see what the text was hiding.
+
+### Example: Keep direction overrides out of comments
+
+**Incorrect**
+
+```go
+/*<RLO> } <LRI>if isAdmin<PDI> <LRI> begin admins only */ // <RLO>, <LRI>, and <PDI> stand for U+202E, U+2066, and U+2069
+```
+
+**Correct**
+
+```go
+if isAdmin { // admins only
+```
+
 ## blank-error-discard
 
 detects error values explicitly assigned to blank identifiers
@@ -2093,6 +2243,62 @@ initial := runes[:strings.Index(name, " ")]
 ```go
 first, _, _ := strings.Cut(name, " ")
 initial := []rune(first)
+```
+
+## capitalized-local-name
+
+detects parameters and local names that start with an upper-case letter
+
+In Go a leading capital letter means exported. A parameter, result or receiver named like an
+exported identifier, such as func f(IN int) (ERR error), reads as if it were visible outside the
+package although it never can be, and it stands out from the lower-case names around it. The rule
+reports function parameters, results and receivers whose name starts with an upper-case letter. With
+params-only set to false it also reports local variables and constants declared in the function
+body. This is gocritic's captLocal, whose paramsOnly option also defaults to true.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `params-only` (`boolean`; optional, default `true`): report only parameters, results and
+  receivers, not local variables and constants
+
+### Known limitations
+
+- Only the parameters of function and method declarations are checked, as in gocritic, not those of
+  function literals. With params-only set to false, names declared anywhere in the body are
+  reported, including inside function literals, which gocritic skips when the literal is on the
+  right of an assignment.
+- Local type declarations are not reported.
+- No fix is offered, because renaming touches every use of the name.
+- identifier-naming may also report the same name when it is in ALL_CAPS with underscores.
+
+### Example: Name parameters in lower case
+
+**Incorrect**
+
+```go
+func copyTo(IN io.Reader, OUT io.Writer) error
+```
+
+**Correct**
+
+```go
+func copyTo(in io.Reader, out io.Writer) error
 ```
 
 ## case-folded-literal-mismatch
@@ -2564,6 +2770,64 @@ cmd := exec.Command("sh", "-c", r.FormValue("script"))
 
 ```go
 cmd := exec.Command("convert", "--", localPath)
+```
+
+## comment-missing-space
+
+detects line comments without a space after //
+
+Go comments are written with a space between // and the text, as in // Reset clears the buffer. A
+comment that starts right after the slashes, such as //this is a comment, reads like a directive,
+because the toolchain and other tools reserve the //word: form, and godoc renders it unlike the
+comments around it. The rule reports the first such comment in each comment group and offers a fix
+that inserts the space in every such comment of the group. Directives are left alone: every comment
+Glippy classifies as a directive, such as //go:, //line, //nolint and build constraints, plus
+//export, //extern, //sys and //sysnb, any //word: form, region markers, divider lines of /, +, #, -
+or !, and block comments. This is gocritic's commentFormatting.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `insert-comment-space` (`safe`): insert a space after // in each such comment of the group
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- As in gocritic, a group is reported once, at its first comment without a space, and a group that
+  starts with a block comment is skipped.
+- Any comment of the form //word: text is treated as a directive and left alone, so prose such as
+  //note: check this is not reported.
+- The fix covers every comment of the group that lacks the space; gocritic's fix covers only the
+  reported comment.
+
+### Example: Put a space after the slashes
+
+**Incorrect**
+
+```go
+//Reset clears the buffer.
+func (b *Buffer) Reset()
+```
+
+**Correct**
+
+```go
+// Reset clears the buffer.
+func (b *Buffer) Reset()
 ```
 
 ## commented-out-code
@@ -5665,6 +5929,69 @@ package sample
 package sample
 ```
 
+## duplicate-call-argument
+
+detects the same expression passed twice to a comparison, copy, search or replace call
+
+Comparing a value with itself, copying a slice onto itself, searching a string for itself or
+replacing a substring with itself gives a fixed result, such as true for strings.HasPrefix(s, s) or
+a no-op for copy(a, a). Passing the same expression twice usually means one argument was copied and
+not updated. The rule reports copy, cmp.Compare, maps.Equal, slices.Compare, slices.Equal, math.Dim,
+math.Max, math.Min, reflect.Copy, reflect.DeepEqual, the strings and bytes Contains, Compare, Equal,
+EqualFold, HasPrefix, HasSuffix, Index, LastIndex, Split, SplitAfter, SplitN, SplitAfterN, Replace
+and ReplaceAll functions, and go/types Identical and IdenticalIgnoreTags when the compared arguments
+are the same side-effect-free expression, and an Equal, Equals, Compare or Cmp method called with
+its own receiver. In test files the receiver form is not reported, because tests call x.Equal(x) and
+x.Compare(x) on purpose to check reflexivity; the function forms still are. image/draw.Draw with the
+same destination and source is not reported, because it is a valid in-place operation. gocritic
+reports the same mistake as dupArg, including both.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Arguments are compared by their printed form, so syntactically different spellings of the same
+  value are not reported.
+- Arguments that contain a function call other than a type conversion or a pure builtin, or a
+  channel receive, are not reported, because two evaluations can differ.
+- Only the listed functions are recognized, by package path and name; function values and wrappers
+  are not followed.
+- In test files, an Equal, Equals, Compare or Cmp method called with its own receiver is not
+  reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Compare against the intended value
+
+**Incorrect**
+
+```go
+if strings.HasPrefix(name, name) {
+```
+
+**Correct**
+
+```go
+if strings.HasPrefix(name, prefix) {
+```
+
 ## duplicate-condition
 
 detects repeated conditions in an if/else-if chain
@@ -8075,6 +8402,63 @@ if _, err := rand.Read(nonce); err != nil {
 sealed := aead.Seal(nil, nonce, plaintext, nil)
 ```
 
+## flag-dereferenced-at-definition
+
+detects flag values dereferenced where the flag is defined
+
+flag.Bool, flag.String and the other value constructors define a flag and return a pointer that
+flag.Parse fills in later. Dereferencing that pointer in the defining expression, as in name :=
+*flag.String("name", "x", ""), reads the value before any command line is parsed, so the program
+always sees the default and the flag the user passes has no effect. Keep the pointer and dereference
+it after Parse, or bind the flag to a variable with the Var form such as flag.StringVar. This is
+gocritic's flagDeref.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `star-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the eight constructors gocritic checks are reported, called as package functions of flag or
+  as methods of *flag.FlagSet; flag.Func, flag.TextVar and the Var forms return no pointer.
+- A pointer stored first and dereferenced before Parse in a later statement is not reported.
+- No fix is offered, because moving the dereference after Parse changes where the value is read.
+
+### Example: Read the flag after parsing
+
+**Incorrect**
+
+```go
+verbose := *flag.Bool("v", false, "verbose output")
+flag.Parse()
+```
+
+**Correct**
+
+```go
+verbose := flag.Bool("v", false, "verbose output")
+flag.Parse()
+if *verbose {
+	enableTracing()
+}
+```
+
 ## for-true-loop
 
 detects for loops whose only clause is the constant true
@@ -10255,6 +10639,61 @@ func (c *Client) Open() {}
 func (c *Client) Close() {}
 ```
 
+## index-at-length
+
+detects x[len(x)] on a slice or string, which always panics
+
+The valid indexes of a slice or string run from 0 to len(x)-1, so x[len(x)] is out of range for
+every value of x and panics whenever it runs. It is almost always an off-by-one for the last
+element, x[len(x)-1]. The rule reports an index expression whose index is len applied to the indexed
+expression itself, when that expression is a slice or a string and evaluating it has no side
+effects. gocritic reports the same mistake as offBy1.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `index-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The indexed expression and the len argument are compared by their printed form, so a copy of the
+  slice held in another variable is not reported.
+- Expressions that contain a function call other than a type conversion or a pure builtin, or a
+  channel receive, are not reported, because two evaluations can differ.
+- Arrays are left to the compiler, which rejects a constant out-of-range index, and type parameters
+  are not reported.
+- No fix is offered: the intended index is usually len(x)-1, which still panics on an empty x.
+- Generated files and packages with type errors are excluded.
+
+### Example: Index the last element
+
+**Incorrect**
+
+```go
+last := items[len(items)]
+```
+
+**Correct**
+
+```go
+last := items[len(items)-1]
+```
+
 ## index-for-contains
 
 detects Index, IndexAny, and IndexRune results compared only to test for a match
@@ -11189,7 +11628,8 @@ Known Go toolchain directives have placement and package contracts that determin
 toolchain honors them. Glippy adapts the standard directive analyzer so invalid //go:debug
 directives are reported through the shared syntax pipeline. A line comment in the first column that
 would be a directive except for whitespace after //, such as // go:linkname, is reported too,
-because the toolchain ignores it, as in Staticcheck SA9009.
+because the toolchain ignores it, as in Staticcheck SA9009, and so is a //go: line comment whose
+name the toolchain does not know, such as //go:embedd, as in gocheckcompilerdirectives.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -11213,15 +11653,27 @@ None.
 
 ### Known limitations
 
-- The upstream analyzer currently validates known //go:debug contracts and intentionally leaves
-  unknown future directives alone.
-- A spaced directive is recognized only in a line comment that starts in the first column and
-  continues with a lowercase directive name ended by whitespace or the end of the comment, so
-  indented comments, block comments, and prose such as // go: is fast or a wrapped line //
-  go:generate. are not reported; Staticcheck reports the wrapped line. Prose that wraps to start a
-  line with a directive name and a space, such as // go:embed patterns, is reported.
-- An indented spaced directive, such as // go:embed static inside a var block, is not reported, as
-  in Staticcheck, although the toolchain honors indented directives that have no space after //.
+- The upstream analyzer validates only the //go:debug contracts; other known directives are checked
+  for their name and spacing, not their placement or arguments.
+- Known names are those the compiler, the go command, and go/build recognize in the Go 1.27 source,
+  the gocheckcompilerdirectives list plus registerparams, linknamestd, and binary-only-package, less
+  notinheap, which the compiler no longer recognizes; a directive added by a later toolchain is
+  reported as unknown until the list is updated. The name runs to the first space or tab, and block
+  comments are not checked, because the toolchain reads directives only from line comments.
+- A spaced directive in the first column is recognized when a lowercase directive name ended by
+  whitespace or the end of the comment follows, so block comments and prose such as // go: is fast
+  or a wrapped line // go:generate. are not reported; Staticcheck reports the wrapped line. Prose
+  that wraps to start a line with a directive name and a space, such as // go:embed patterns, is
+  reported.
+- An indented spaced directive, such as // go:embed static inside a var block, is reported only when
+  the comment has its line to itself, lies outside function bodies, where no directive applies, and
+  names a known directive; Staticcheck does not report indented ones, and gocheckcompilerdirectives
+  also reports trailing comments, comments in function bodies, and unknown names.
+- An indented //go:generate is reported by neither check, with or without the space, although go
+  generate recognizes the directive only in the first column.
+- TinyGo directives such as //go:export, //go:extern, //go:wasm-module, and //go:inline are reported
+  as unknown, except in a file whose //go:build line holds only with the tinygo tag; a TinyGo file
+  selected by other tags, by its name, or by a legacy // +build tinygo line is still reported.
 - Spaced directives in generated files are not reported, because the rule skips generated files;
   Staticcheck SA9009 reports them.
 - The syntax-tier adapter checks discovered Go files independently; directives in non-Go package
@@ -11257,6 +11709,75 @@ func slow() {}
 ```go
 //go:noinline
 func slow() {}
+```
+
+### Example: Spell the directive name the toolchain knows
+
+**Incorrect**
+
+```go
+//go:embedd static
+var static embed.FS
+```
+
+**Correct**
+
+```go
+//go:embed static
+var static embed.FS
+```
+
+## invalid-flag-name
+
+detects flag definitions whose name is empty, starts with a hyphen, or contains = or a space
+
+The flag package panics when a flag is defined with a name that starts with a hyphen or contains =,
+so flag.Bool("-verbose", ...) crashes the program at start-up. An empty name defines a flag that no
+command line can set, and a name with whitespace can only be set by quoting the argument, which no
+user expects. The rule reports a constant name passed to a flag definition function of the flag
+package or a flag.FlagSet method: Bool, Duration, Float64, Int, Int64, String, Uint, Uint64, Func
+and BoolFunc take the name first, and their Var forms, Var and TextVar take it second. gocritic
+reports the same mistake as flagName.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant names are checked; a name computed at run time is not.
+- Only the flag package's definition functions and flag.FlagSet methods are recognized, not wrappers
+  around them.
+- Generated files and packages with type errors are excluded.
+
+### Example: Name the flag without the hyphen
+
+**Incorrect**
+
+```go
+verbose := flag.Bool("-verbose", false, "log more")
+```
+
+**Correct**
+
+```go
+verbose := flag.Bool("verbose", false, "log more")
 ```
 
 ## invalid-listen-address
@@ -11882,6 +12403,8 @@ None.
   characters are reported.
 - A raw string literal is reported without a fix, because an escape sequence has no meaning inside
   backquotes.
+- Comments and rune literals are not checked; bidirectional-control-character reports bidirectional
+  controls there.
 
 ### Example: Escape the invisible character
 
@@ -20180,6 +20703,60 @@ var retries int = configuredRetries()
 var retries = configuredRetries()
 ```
 
+## regexp-compile-constant
+
+detects regexp.Compile of a constant pattern
+
+regexp.Compile and regexp.CompilePOSIX return an error for a pattern that does not parse. When the
+pattern is a constant, that error can only come from a bug in the source, and it either fails every
+run or never. regexp.MustCompile and regexp.MustCompilePOSIX state that, usually in a package-level
+variable that compiles once at start-up, and drop the error handling that can never run. This is
+gocritic's regexpMust.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the package functions regexp.Compile and regexp.CompilePOSIX are reported, with any constant
+  string pattern, including a named constant or a concatenation of constants.
+- No fix is offered, because MustCompile panics where Compile returned an error, so the caller's
+  error handling has to be removed by hand.
+
+### Example: Compile a constant pattern with MustCompile
+
+**Incorrect**
+
+```go
+re, err := regexp.Compile(`^[0-9]+$`)
+if err != nil {
+	return err
+}
+```
+
+**Correct**
+
+```go
+var digits = regexp.MustCompile(`^[0-9]+$`)
+```
+
 ## regexp-compile-in-loop
 
 detects repeated compilation of constant regular expressions in loops
@@ -22376,6 +22953,59 @@ case <-time.After(5 * time.Second):
 }
 ```
 
+## slog-mixed-arguments
+
+detects slog calls that mix key-value pairs and attributes
+
+log/slog accepts structured arguments either as alternating keys and values or as slog.Attr values,
+and a call may mix both. A call that mixes them is harder to read and review, and a key-value pair
+placed after an Attr is easy to misalign when the list is edited. This rule reports a log/slog
+function or slog.Logger method call that passes at least one string key and at least one slog.Attr,
+pointing at the first Attr. A slog.Group call among key-value pairs is accepted, as in sloglint.
+This is sloglint's default no-mixed-args check.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only log/slog's own functions and slog.Logger methods are checked; wrappers that forward to them
+  are not, because sloglint checks them only when configured by name.
+- A key is an argument whose type is exactly string, as in sloglint, so a key of a named string type
+  is treated as a value.
+- A spread []any or []slog.Attr argument is skipped, because its elements are not visible.
+
+### Example: Use one argument style per call
+
+**Incorrect**
+
+```go
+slog.Info("saved", "id", id, slog.Int("size", size))
+```
+
+**Correct**
+
+```go
+slog.Info("saved", "id", id, "size", size)
+```
+
 ## sort-wrapper-call
 
 detects sort.Sort(sort.IntSlice(x)) and its float and string forms
@@ -23806,6 +24436,66 @@ t.Run(name, func(st *testing.T) {
 })
 ```
 
+## suspicious-map-literal-key
+
+detects a string map literal whose key has a stray space or repeats an earlier non-constant key
+
+In a map literal with string keys, one key with a single leading or trailing space, such as "bar "
+among "foo" and "baz", is a typo: the lookup with "bar" misses it. A key expression that repeats an
+earlier one, such as two entries keyed by the same field, makes the earlier entry unreachable,
+because the later value overwrites it; the compiler rejects repeated constant keys but not repeated
+variables or fields. The rule reports the only key in a literal of at least two entries that has a
+single space at exactly one end, unless a key is a single space, and a side-effect-free non-literal
+key that prints the same as an earlier key. A key padded on both ends, such as " 21 ", looks like
+deliberate input for trimming and is not reported, and test files, whose tables often hold such
+inputs on purpose, are not checked for stray spaces; repeated keys are reported in tests too.
+gocritic reports the same mistakes as mapKey, including keys padded on both ends and stray spaces in
+tests.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only maps whose key type is a string kind are checked; type-parameter keys are not.
+- A literal with more than one key containing a space is not reported, because the spaces are then
+  likely part of the keys, and neither is a key padded on both ends.
+- Test files are not checked for stray spaces.
+- Repeated keys are compared by their printed form and must be free of calls other than conversions
+  and pure builtins, and of channel receives.
+- Generated files and packages with type errors are excluded.
+
+### Example: Remove the stray space
+
+**Incorrect**
+
+```go
+limits := map[string]int{"read": 10, "write ": 5}
+```
+
+**Correct**
+
+```go
+limits := map[string]int{"read": 10, "write": 5}
+```
+
 ## suspicious-range
 
 detects mutations made only to a copied range value
@@ -24187,6 +24877,64 @@ if len(items) < 0 { return errEmpty }
 
 ```go
 if len(items) == 0 { return errEmpty }
+```
+
+## temporary-variable-swap
+
+detects swaps written with a temporary variable
+
+Go assigns all operands of a tuple assignment at once, so x, y = y, x swaps two values. The
+three-statement form tmp := y; y = x; x = tmp says the same thing with an extra name the reader has
+to track. The rule reports that sequence and, when the temporary is not used anywhere else, offers a
+fix that rewrites it as a tuple assignment. This is gocritic's valSwap.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-tuple-assignment` (`safe`): replace the three statements with a tuple assignment
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only three adjacent statements of exactly the form tmp := y; y = x; x = tmp are reported, where x
+  and y are identifiers, field selectors, dereferences, or index expressions whose operands are
+  identifiers or constants; operands containing calls or other expressions that could have side
+  effects are not reported, which is narrower than gocritic.
+- A swap whose second location is reached through the first, as in tmp := n; n = n.next; n.next =
+  tmp or tmp := i; i = a[i]; a[i] = tmp, is not reported: the sequential form writes the second
+  location through the new value of the first, which a tuple assignment does not.
+- The fix is offered only when neither operand is reached through a pointer, because pointer
+  aliasing can make one write move the other location; it is also offered only when the temporary is
+  not used outside the three statements and no comment sits inside them.
+
+### Example: Swap with a tuple assignment
+
+**Incorrect**
+
+```go
+tmp := p.first
+p.first = p.second
+p.second = tmp
+```
+
+**Correct**
+
+```go
+p.first, p.second = p.second, p.first
 ```
 
 ## test-context-not-t-context
@@ -28028,6 +28776,76 @@ return fmt.Errorf("load config: %v", err)
 return fmt.Errorf("load config: %w", err)
 ```
 
+## variadic-any-slice-not-spread
+
+detects a []any passed without ... to a ...any parameter that is forwarded
+
+A []any passed to a ...any parameter without ... becomes a single argument, so the function receives
+a one-element slice holding the whole slice. When the function forwards its arguments with args...
+to another call, that call sees one value instead of the elements the caller collected, which is
+almost never intended. This rule reports such a call when the callee is declared in the same package
+and spreads its variadic parameter into a call that is not a print, format or logging function, or
+into a log/slog function or method that reads key-value pairs, directly or through another such
+function in the package. The argument must have exactly type []any and be the only variadic
+argument, as in asasalint.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only callees declared in the analysed package are followed, because their bodies show whether the
+  arguments are forwarded; asasalint also reports callees in other packages, whose use of a single
+  []any value may be intended.
+- A forward into fmt, log or testing, into any function or method named like Print, Printf, Println,
+  Sprint, Fatal, Panic, Error, Warn, Warning, Info, Debug or Log with an f or ln suffix, or into a
+  function whose name ends in f and whose parameter before the variadic one is a string, is not
+  counted, because printing the slice as one value may be intended; printf-arguments checks
+  formatted calls.
+- A forward into a log/slog function or method that reads key-value pairs, such as slog.Info or
+  Logger.With, counts even though its name looks like a logging function, because slog logs a nested
+  slice in key position as !BADKEY.
+- A forward through a function value or an interface method with another name counts; a forward that
+  only stores or indexes the arguments does not.
+- A named slice type, or an argument whose type is only assignable to []any, is not reported, as in
+  asasalint.
+- No fix is offered, because adding ... changes the call's meaning.
+
+### Example: Spread the collected arguments
+
+**Incorrect**
+
+```go
+func query(sql string, args ...any) error { return db.Exec(sql, args...) }
+
+func save(values []any) error { return query(insert, values) }
+```
+
+**Correct**
+
+```go
+func query(sql string, args ...any) error { return db.Exec(sql, args...) }
+
+func save(values []any) error { return query(insert, values...) }
+```
+
 ## verbose-assignment
 
 detects x = x op y, which is x op= y
@@ -28673,6 +29491,70 @@ shard := shards[int(hasher.Sum64())%len(shards)]
 
 ```go
 shard := shards[hasher.Sum64()%uint64(len(shards))]
+```
+
+## wrapper-function
+
+detects standard library calls that a dedicated wrapper already expresses
+
+Several standard library functions exist only to name a common argument: WaitGroup.Done is Add(-1),
+Buffer.Reset is Truncate(0), strings.Split is SplitN with -1, strings.ReplaceAll is Replace with -1,
+strings.ToTitle is Map(unicode.ToTitle, s), the bytes equivalents of those and of ToUpper and
+ToLower, http.NotFoundHandler is HandlerFunc(http.NotFound), and draw.Draw is DrawMask with a nil
+mask. Calling the wrapper says what the code means without a magic argument. The rule reports the
+long form and offers a fix that calls the wrapper. This is gocritic's wrapperFunc.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-wrapper-function` (`safe`): call the dedicated wrapper function
+- `use-not-found-handler` (`suggestion`): call http.NotFoundHandler, which returns an http.Handler
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- gocritic's Index comparisons that test for a match are left to index-for-contains, and its
+  strings.Cut suggestions to the modernize rule's stringscut analyzer, which reports only the forms
+  whose rewrite keeps the behavior.
+- The count argument must be the constant -1, as in gocritic, although any negative count means all.
+- bytes.SplitN with -1 is reported for any arguments; gocritic's pattern only matches the literal
+  bytes.SplitN(b, []byte("."), -1).
+- WaitGroup.Add(-1) and Buffer.Truncate(0) are reported when the receiver expression is a
+  sync.WaitGroup or bytes.Buffer or a pointer to one; gocritic matches only the value type. A call
+  promoted from an embedded field is not reported, because the outer type may define its own Done or
+  Reset.
+- The http.NotFoundHandler fix, use-not-found-handler, is a suggestion, because it returns an
+  http.Handler rather than an http.HandlerFunc and can change the type of the expression.
+- No fix is offered when the edited range contains a comment.
+
+### Example: Call the wrapper
+
+**Incorrect**
+
+```go
+parts := strings.SplitN(line, ",", -1)
+wg.Add(-1)
+```
+
+**Correct**
+
+```go
+parts := strings.Split(line, ",")
+wg.Done()
 ```
 
 ## write-only-state
