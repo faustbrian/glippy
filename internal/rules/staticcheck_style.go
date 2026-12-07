@@ -3,10 +3,8 @@ package rules
 import (
 	"fmt"
 	"go/ast"
-	"go/constant"
 	"go/token"
 	"go/types"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -334,120 +332,6 @@ var httpStatusNames = map[int64]string{
 	508: "StatusLoopDetected",
 	510: "StatusNotExtended",
 	511: "StatusNetworkAuthenticationRequired",
-}
-
-func (httpStatusLiteralRule) Metadata() Metadata {
-	metadata := styleMetadata(
-		"http-status-literal",
-		"detects numeric HTTP status codes passed to net/http helpers",
-		"http.Error, http.Redirect, http.StatusText, and http.RedirectHandler take a status code. Writing it as a number such as 422 makes readers look it up; the net/http constant such as http.StatusUnprocessableEntity names it. Staticcheck reports the same convention as ST1013.",
-		RequireTypes,
-		[]NodeKind{NodeCallExpr},
-		[]string{
-			"Codes in allowed-codes are not reported; the default, 200, 400, 404, and 500, matches Staticcheck's default http_status_code_whitelist.",
-			"Only an integer literal, optionally behind a unary plus, written directly as the status argument is reported, and only for codes that have a net/http constant.",
-		},
-		Example{
-			Title: "Name the status",
-			Incorrect: "http.Error(w, \"invalid input\", 422)",
-			Correct: "http.Error(w, \"invalid input\", http.StatusUnprocessableEntity)",
-		},
-	)
-	allowedCodesDefault := StringsOption(slices.Clone(defaultAllowedHTTPStatusCodes))
-	metadata.Options = []OptionMetadata{
-		{
-			Name: "allowed-codes",
-			Summary: "decimal status codes that may be written as numbers, like Staticcheck's http_status_code_whitelist",
-			Kind: OptionStrings,
-			Default: &allowedCodesDefault,
-		},
-	}
-	metadata.Fixes = []FixMetadata{
-		{
-			Name: useHTTPStatusConstantFix,
-			Description: "replace the number with the net/http constant",
-			Safety: FixSafe,
-		},
-	}
-	return metadata
-}
-
-func (httpStatusLiteralRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
-	call, ok := node.(*ast.CallExpr)
-	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf(
-			"http-status-literal requires a call expression and type information",
-		)
-	}
-	function := directStandardFunction(ctx.Info(), call.Fun, "net/http")
-	if function == nil {
-		return nil, nil
-	}
-	index := map[string]int{"Error": 2, "Redirect": 3, "StatusText": 0, "RedirectHandler": 1}
-	position, ok := index[function.Name()]
-	if !ok || position >= len(call.Args) {
-		return nil, nil
-	}
-	argument := ast.Unparen(call.Args[position])
-	operand := argument
-	if unary, ok := argument.(*ast.UnaryExpr); ok && unary.Op == token.ADD {
-		operand = ast.Unparen(unary.X)
-	}
-	literal, ok := operand.(*ast.BasicLit)
-	if !ok || literal.Kind != token.INT {
-		return nil, nil
-	}
-	allowed, found := ctx.StringsOption("allowed-codes")
-	if !found {
-		return nil, fmt.Errorf("http-status-literal requires the allowed-codes option")
-	}
-	for _, entry := range allowed {
-		if _, err := strconv.ParseInt(entry, 10, 64); err != nil {
-			return nil, fmt.Errorf(
-				"http-status-literal allowed-codes entry %q is not a decimal status code",
-				entry,
-			)
-		}
-	}
-	code, exact := constant.Int64Val(ctx.Info().Types[argument].Value)
-	name, known := httpStatusNames[code]
-	if !exact || !known || slices.Contains(allowed, strconv.FormatInt(code, 10)) {
-		return nil, nil
-	}
-	range_, err := ctx.Range(argument)
-	if err != nil {
-		return nil, err
-	}
-	qualifier := ""
-	if selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
-		identifier, ok := selector.X.(*ast.Ident)
-		if !ok {
-			return nil, fmt.Errorf("http-status-literal requires a package qualifier")
-		}
-		qualifier = identifier.Name + "."
-	}
-	finding := Finding{
-		MessageKey: "http-status-literal",
-		Message: fmt.Sprintf(
-			"should use constant %s%s instead of numeric literal %d",
-			qualifier,
-			name,
-			code,
-		),
-		Range: range_,
-		Help: "use " + qualifier + name,
-	}
-	if qualifier == "" {
-		return []Finding{finding}, nil
-	}
-	finding.Fixes = []Fix{
-		{
-			Name: useHTTPStatusConstantFix,
-			Safety: FixSafe,
-			Edits: []Edit{{Range: range_, NewText: qualifier + name}},
-		},
-	}
-	return []Finding{finding}, nil
 }
 
 func (invisibleCharacterLiteralRule) Metadata() Metadata {

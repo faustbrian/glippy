@@ -50,6 +50,7 @@ the documented compatibility policy.
 - [client-ip-header](#client-ip-header)
 - [command-injection](#command-injection)
 - [comment-missing-space](#comment-missing-space)
+- [comment-sentence-end](#comment-sentence-end)
 - [commented-out-code](#commented-out-code)
 - [compare-for-equal](#compare-for-equal)
 - [conflicting-framing-headers](#conflicting-framing-headers)
@@ -159,6 +160,7 @@ the documented compatibility policy.
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-dir-root](#http-dir-root)
 - [http-error-without-return](#http-error-without-return)
+- [http-method-literal](#http-method-literal)
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
 - [http-response-body-not-drained](#http-response-body-not-drained)
@@ -262,6 +264,7 @@ the documented compatibility policy.
 - [missing-root-cas](#missing-root-cas)
 - [missing-sum-type-case](#missing-sum-type-case)
 - [missing-tzdata](#missing-tzdata)
+- [misspelled-word](#misspelled-word)
 - [mixed-atomic-access](#mixed-atomic-access)
 - [mixed-receiver-type](#mixed-receiver-type)
 - [modernize](#modernize)
@@ -323,6 +326,7 @@ the documented compatibility policy.
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
 - [pooled-value-escape](#pooled-value-escape)
+- [preallocatable-slice](#preallocatable-slice)
 - [predictable-temp-file](#predictable-temp-file)
 - [print-of-sprintf](#print-of-sprintf)
 - [printf-arguments](#printf-arguments)
@@ -387,6 +391,8 @@ the documented compatibility policy.
 - [sort-wrapper-call](#sort-wrapper-call)
 - [split-declaration-assignment](#split-declaration-assignment)
 - [sprint-of-literal](#sprint-of-literal)
+- [sprintf-concatenation](#sprintf-concatenation)
+- [sprintf-for-conversion](#sprintf-for-conversion)
 - [sprintf-of-stringer](#sprintf-of-stringer)
 - [sql-multi-statement-arguments](#sql-multi-statement-arguments)
 - [sql-placeholder-mismatch](#sql-placeholder-mismatch)
@@ -401,6 +407,7 @@ the documented compatibility policy.
 - [standard-method-signature](#standard-method-signature)
 - [statement-outside-transaction](#statement-outside-transaction)
 - [static-worker-pool](#static-worker-pool)
+- [string-concat-in-loop](#string-concat-in-loop)
 - [string-range-rune-conversion](#string-range-rune-conversion)
 - [string-rune-truncation](#string-rune-truncation)
 - [struct-literal-conversion](#struct-literal-conversion)
@@ -3173,6 +3180,68 @@ func (b *Buffer) Reset()
 ```go
 // Reset clears the buffer.
 func (b *Buffer) Reset()
+```
+
+## comment-sentence-end
+
+detects declaration comments whose last sentence does not end with a period
+
+Why it matters: doc comments are sentences that go doc renders as prose, so a missing period reads
+as a cut-off thought.
+
+Go's code review comments ask for doc comments that are full sentences ending in a period, and go
+doc renders them as prose. The rule reports the doc comment of a top-level declaration, and a
+comment at the top level of a parenthesized const, var, type or import block, whose last line of
+text does not end with ., ?, !, one of those followed by ), or their full-width forms. It follows
+godot v1.5.6 with its default declarations scope and its period check: a comment without letters is
+skipped, and a last line that is indented, as code examples are, ends with a URL, or starts with a
+tag such as nolint: or go:generate, a hashtag such as #nosec, //export or +build counts as a valid
+end. cgo preambles, including the doc of import "C" in any comment style, and Output: blocks of
+examples are skipped, and a go/ast directive such as //line or //extern as the last line counts as a
+valid end.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `add-period` (`safe`): append a period to the last line of text
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only top-level declaration comments and comments that start in the second column of a top-level
+  parenthesized block are checked, as in godot's default scope; comments inside functions, struct
+  fields and inline comments are not.
+- A sentence that ends with a closing quotation mark, such as "done.", is reported, as in godot.
+- godot's optional capital-letter check and its exclude patterns are not ported.
+
+### Example: End the doc comment with a period
+
+**Incorrect**
+
+```go
+// Sum adds two integers
+func Sum(a, b int) int
+```
+
+**Correct**
+
+```go
+// Sum adds two integers.
+func Sum(a, b int) int
 ```
 
 ## commented-out-code
@@ -10209,6 +10278,61 @@ if err != nil {
 json.NewEncoder(w).Encode(result)
 ```
 
+## http-method-literal
+
+detects HTTP method names written as strings where net/http takes or compares a method
+
+Why it matters: a method written as a string can be misspelled and still compile, while the constant
+cannot.
+
+http.NewRequest, http.NewRequestWithContext and httptest.NewRequest take a method, and
+http.Request.Method holds one. Writing it as a string such as "POST" risks a typo that compiles; the
+net/http constant such as http.MethodPost cannot be misspelled and names the intent. The rule
+follows usestdlibvars v1.29.0's http-method check: the method argument, the Method field in a
+composite literal, == and != comparisons with the field, and switch cases on it.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `composite-lit`, `binary-expr`, `switch-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-http-method-constant` (`safe`): replace the string with the net/http constant
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a string literal, optionally parenthesized, whose value is exactly one of the nine methods
+  net/http names is reported. usestdlibvars also suggests http.MethodGet for "get", but methods are
+  case-sensitive, so that rewrite would change the request; the rule leaves other spellings alone.
+- The field counts only as net/http's Request.Method, not as a same-named field of another type.
+- The fix is withheld when net/http is dot-imported or its package name is shadowed at the literal.
+
+### Example: Name the method
+
+**Incorrect**
+
+```go
+request, err := http.NewRequest("POST", url, body)
+```
+
+**Correct**
+
+```go
+request, err := http.NewRequest(http.MethodPost, url, body)
+```
+
 ## http-response-before-error
 
 detects HTTP responses used before their errors are checked
@@ -10643,20 +10767,23 @@ server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.
 
 ## http-status-literal
 
-detects numeric HTTP status codes passed to net/http helpers
+detects numeric HTTP status codes where net/http takes or compares a status
 
 Why it matters: a numeric status code makes readers look it up, while the `net/http` constant names
 it.
 
-http.Error, http.Redirect, http.StatusText, and http.RedirectHandler take a status code. Writing it
-as a number such as 422 makes readers look it up; the net/http constant such as
-http.StatusUnprocessableEntity names it. Staticcheck reports the same convention as ST1013.
+http.Error, http.Redirect, http.StatusText, http.RedirectHandler and a ResponseWriter's WriteHeader
+take a status code, and http.Response.StatusCode and httptest.ResponseRecorder.Code hold one.
+Writing it as a number such as 422 makes readers look it up; the net/http constant such as
+http.StatusUnprocessableEntity names it. Staticcheck reports the helper arguments as ST1013;
+usestdlibvars v1.29.0 also reports WriteHeader, the StatusCode and Code fields in composite
+literals, == and != comparisons, and switch cases, which this rule covers too.
 
 - Default severity: `warn`
 - Presets: `style`
 - Minimum Go: `1.25`
 - Analysis tier: types
-- Node interests: `call-expr`
+- Node interests: `call-expr`, `composite-lit`, `binary-expr`, `switch-stmt`
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -10676,22 +10803,29 @@ http.StatusUnprocessableEntity names it. Staticcheck reports the same convention
 ### Known limitations
 
 - Codes in allowed-codes are not reported; the default, 200, 400, 404, and 500, matches
-  Staticcheck's default http_status_code_whitelist.
-- Only an integer literal, optionally behind a unary plus, written directly as the status argument
-  is reported, and only for codes that have a net/http constant.
+  Staticcheck's default http_status_code_whitelist. An empty list reports every code, as
+  usestdlibvars does.
+- Only an integer literal, optionally parenthesized or behind a unary plus, is reported, and only
+  for codes that have a net/http constant. The helper arguments use Staticcheck's ST1013 table,
+  which lacks 103, 421 and 425; the WriteHeader, field, comparison and switch sites also report
+  those, as usestdlibvars does.
+- WriteHeader counts when it takes one int and its receiver has a Header method returning
+  http.Header, as every http.ResponseWriter does. The fields count only as net/http's
+  Response.StatusCode and httptest's ResponseRecorder.Code, not as same-named fields of other types.
+- The fix is withheld when net/http is dot-imported or its package name is shadowed at the literal.
 
 ### Example: Name the status
 
 **Incorrect**
 
 ```go
-http.Error(w, "invalid input", 422)
+w.WriteHeader(201)
 ```
 
 **Correct**
 
 ```go
-http.Error(w, "invalid input", http.StatusUnprocessableEntity)
+w.WriteHeader(http.StatusCreated)
 ```
 
 ## http/client-timeout
@@ -16780,6 +16914,73 @@ func main() {
 }
 ```
 
+## misspelled-word
+
+detects commonly misspelled English words in comments and string literals
+
+Why it matters: misspellings in docs and messages reach readers and users and make searching for the
+text fail.
+
+A misspelled word in a doc comment shows up in go doc and in every editor tooltip, and one in a
+message or a log line reaches users and makes searching for the text fail. The rule reports words in
+comments and string literals that appear in the main word list of misspell v0.8.0, the list
+golangci-lint's misspell linter uses by default, and suggests the correction in the word's case.
+Like misspell it looks at whole words, skips words in mixed case such as identifiers written in
+prose, and blanks out URLs, e-mail addresses, file paths, lower-case host names and backslash
+escapes before splitting the text into words.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `correct-spelling` (`safe`): replace the word in a comment with its correction
+- `correct-string-spelling` (`suggestion`): replace the word in a string literal with its correction
+
+### Configuration
+
+- `identifiers` (`boolean`; optional, default `false`): also report misspelled words in identifiers,
+  without a fix, as golangci-lint's default mode does
+
+### Known limitations
+
+- Only misspell's main list is used; its American and British locale lists, extra words and ignore
+  rules are not ported.
+- Identifiers are checked only with the identifiers option, which matches golangci-lint's default
+  mode of scanning the whole file as text. Their findings carry no fix, because renaming an
+  identifier is a refactoring its references in other files must follow; each occurrence is reported
+  except a selector on an imported package, recognized by the import's name or its last path
+  element, and mixed-case names such as camelCase ones are skipped, as in misspell.
+- Text that tools read as data is skipped: an example's Output: and Unordered output: comments, the
+  cgo preamble in the doc of import "C", directives such as //line, //export, //extern and
+  //go:embed, import paths and struct tags. Code spans in backquotes and [doc links] in comments
+  name identifiers and are skipped too.
+- The fix in a string literal, correct-string-spelling, is a suggestion, because the string may be
+  data, such as a stored key or a protocol value, that other code matches exactly.
+
+### Example: Correct the spelling
+
+**Incorrect**
+
+```go
+// Recieve reads the next message.
+```
+
+**Correct**
+
+```go
+// Receive reads the next message.
+```
+
 ## mixed-atomic-access
 
 detects fields and variables accessed both atomically and directly
@@ -20984,6 +21185,83 @@ defer pool.Put(buf)
 buf.Reset()
 buf.WriteString(value)
 return bytes.Clone(buf.Bytes())
+```
+
+## preallocatable-slice
+
+detects empty slices that a loop of known length grows one element at a time
+
+Why it matters: the slice reallocates and copies its elements as it grows, while one allocation of
+the known size would do.
+
+A slice declared empty and then appended to once per iteration of a loop whose iteration count is
+known before it starts reallocates and copies its backing array repeatedly as it grows. Making it
+with that count as its capacity allocates once. The rule reports a slice declared with var and no
+value, as nil, as an empty composite literal or as make with length 0 and no capacity, when the
+first statement after the declaration that uses it is a range loop over a slice, array, map or
+integer, or a counted loop such as for i := 0; i < n; i++, and that loop's body appends exactly one
+element to it with a top-level s = append(s, e) statement, uses it nowhere else, and has no break,
+continue, goto or return. It follows prealloc v1.1.0's default simple mode, which leaves loops with
+those statements alone, and extends it to counted loops, which prealloc checks only with its
+forloops option.
+
+- Default severity: `warn`
+- Presets: `performance`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `block-stmt`, `case-clause`, `comm-clause`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+- `make-with-capacity` (`suggestion`): declare the slice with make, length 0 and the loop's
+  iteration count as capacity
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a loop that appends on every iteration is reported: an append under a condition, a second
+  append, an append of several elements or a spread, and a loop with break, continue, goto or return
+  are left alone, because the final length is then unknown.
+- Range loops over strings, channels and functions, and counted loops other than from 0 below n,
+  from 0 to n inclusive, or from 1 to n inclusive with an increment of one, are left alone, as are
+  counted loops whose bound the body may change.
+- A slice declared as nil stays nil when the loop runs no iterations, while the fix makes it empty
+  and non-nil; code that compares it with nil or encodes it as JSON null sees the difference, which
+  is why the fix is a suggestion.
+- A count that may be negative, such as a signed n in range n or i < n, runs the loop zero times but
+  would make make panic, so the fix writes max(n, 0) as the capacity, and is withheld when max is
+  shadowed.
+- The fix is withheld when statements between the declaration and the loop could change the count,
+  when the count calls a function other than len, when len or make is shadowed, when the declaration
+  declares several names, and when it would remove comments.
+
+### Example: Make the slice with the loop's length as capacity
+
+**Incorrect**
+
+```go
+var names []string
+for _, user := range users {
+	names = append(names, user.Name)
+}
+```
+
+**Correct**
+
+```go
+names := make([]string, 0, len(users))
+for _, user := range users {
+	names = append(names, user.Name)
+}
 ```
 
 ## predictable-temp-file
@@ -25267,6 +25545,148 @@ label := fmt.Sprint("ready")
 label := "ready"
 ```
 
+## sprintf-concatenation
+
+detects fmt.Sprintf calls that only join strings
+
+Why it matters: `Sprintf` parses the format and boxes every argument, while `+` joins the strings in
+one allocation.
+
+fmt.Sprintf whose constant format consists of text and plain %s or %v directives, each formatting a
+value of type string, produces exactly the concatenation of the text and the strings. Concatenation
+with + computes the length once and copies the parts into one allocation, while Sprintf parses the
+format and boxes every argument into an interface. The rule extends perfsprint v0.10.1's strconcat
+check, which accepts one directive at the start or end of the format, to any number of directives.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+- `concatenate-strings` (`suggestion`): replace fmt.Sprintf with a concatenation of the text and the
+  strings
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the standard library fmt.Sprintf with a constant format is checked; a directive with flags, a
+  width or a precision, a verb other than %s or %v, and explicit argument indexes that reorder or
+  reuse arguments, are left alone.
+- Only arguments of the predeclared string type are reported; a defined string type can implement
+  fmt.Stringer or fmt.Formatter, which fmt would call, and concatenation would change the result
+  type.
+- A format that is exactly %s is reported by unnecessary-sprintf instead.
+- The fix parenthesizes the sum except where the call is a statement, an argument, a composite
+  literal element or a value that is assigned, sent or returned, and is withheld there when every
+  argument is a constant.
+- The fix writes the text as raw string literals when the format is one raw string literal and the
+  text holds no backquote or carriage return, and as interpreted string literals otherwise; it is
+  withheld when it would remove comments.
+
+### Example: Concatenate strings directly
+
+**Incorrect**
+
+```go
+key := fmt.Sprintf("%s:%s", tenant, name)
+```
+
+**Correct**
+
+```go
+key := tenant + ":" + name
+```
+
+## sprintf-for-conversion
+
+detects fmt calls that format one value a strconv or hex function converts directly
+
+Why it matters: `fmt` parses the format and boxes the value, which the direct conversion function
+avoids.
+
+fmt.Sprintf with one directive and one argument, and fmt.Sprint with one argument, parse the format
+and box the value into an interface before formatting it. For a value of a predeclared integer or
+boolean type, or a byte slice or array formatted as hex, a strconv or encoding/hex function produces
+the same text without that work: strconv.Itoa, strconv.FormatInt or strconv.FormatUint for %d and
+%v, strconv.FormatUint with base 16 for %x of an unsigned integer, strconv.FormatBool for %t and %v,
+and hex.EncodeToString for %x of bytes. The rule follows the integer-format, bool-format and
+hex-format checks of perfsprint v0.10.1.
+
+- Default severity: `warn`
+- Presets: `performance`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+- `call-conversion-function` (`suggestion`): replace the fmt call with the strconv or encoding/hex
+  function
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the standard library fmt.Sprintf with one constant directive and one argument, and fmt.Sprint
+  with one argument, are checked; a directive with flags, a width or a precision, and an explicit
+  argument index other than [1], is left alone.
+- Only values whose type is a predeclared integer or boolean type, or an unnamed byte slice or
+  array, are reported; a defined type can implement fmt.Stringer or fmt.Formatter, which fmt would
+  call, so it is left alone, as is uintptr.
+- %x of a signed integer and %X are left alone, as perfsprint does; fmt.Sprintf with %s or %v of a
+  string is reported by unnecessary-sprintf.
+- The fix for an array is offered only when the array is a variable, which hex.EncodeToString can
+  slice; it is withheld when the strconv or hex package name is shadowed or bound to another
+  package, and when it would remove comments.
+
+### Example: Convert an integer directly
+
+**Incorrect**
+
+```go
+label := fmt.Sprintf("%d", count)
+```
+
+**Correct**
+
+```go
+label := strconv.Itoa(count)
+```
+
+### Example: Encode bytes as hex directly
+
+**Incorrect**
+
+```go
+digest := fmt.Sprintf("%x", data)
+```
+
+**Correct**
+
+```go
+digest := hex.EncodeToString(data)
+```
+
 ## sprintf-of-stringer
 
 detects fmt.Sprintf("%s", x) calls where x has a String method
@@ -26311,6 +26731,79 @@ for _, j := range items {
 	group.Go(func() error { return process(j) })
 }
 err := group.Wait()
+```
+
+## string-concat-in-loop
+
+detects strings built by concatenation in a loop
+
+Why it matters: each concatenation copies the whole string so far, so building it in a loop costs
+quadratic time and memory.
+
+Go strings are immutable, so s += part allocates a new string and copies everything accumulated so
+far. Repeated in a loop, building a string of n parts copies O(n²) bytes and allocates once per
+iteration. A strings.Builder grows its buffer geometrically and copies each part once. The rule
+reports a variable of type string, declared outside a for or range loop, that the loop extends with
+s += part or s = s + part and does not otherwise read, following perfsprint v0.10.1's concat-loop
+check. Statements in nested blocks, if and else branches, and switch and select clauses count;
+statements in a nested loop belong to that loop.
+
+- Default severity: `warn`
+- Presets: `performance`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+- `use-strings-builder` (`suggestion`): collect the parts in a strings.Builder declared before the
+  loop and append its contents after the loop
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only local or package variables of the predeclared string type are reported; struct fields,
+  defined string types and assignments to several variables at once are left alone.
+- A variable the loop reads anywhere other than the concatenations, including in a nested loop or a
+  function literal, is left alone, because a builder would change what that read sees.
+- Loops that run few times are reported too; the rule does not estimate iteration counts.
+- The fix is offered only for a variable declared in the function that holds the loop that is not a
+  named result, is never captured by a function literal and never has its address taken there, since
+  otherwise code could read the variable while the loop runs; a package variable gets none.
+- The fix is also withheld for a labeled loop, a loop that contains a return or a labeled break or
+  continue, which could leave the loop without appending the builder, a function with a goto, which
+  could jump over the inserted declaration, a loop that grows more than one reported variable, whose
+  fixes would insert at the same place, when the builder name or the strings package name is taken,
+  when the loop does not start its own line, and when it would remove comments, which it records as
+  withheld.
+
+### Example: Build the string with a strings.Builder
+
+**Incorrect**
+
+```go
+out := ""
+for _, part := range parts {
+	out += part
+}
+```
+
+**Correct**
+
+```go
+var out strings.Builder
+for _, part := range parts {
+	out.WriteString(part)
+}
 ```
 
 ## string-range-rune-conversion
