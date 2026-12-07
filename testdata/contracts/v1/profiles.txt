@@ -300,6 +300,8 @@ rule failed-type-assertion-value: warn (profile strict)
 rule finalizer-captures-object: warn (profile strict)
 rule fixed-aead-nonce: warn (profile strict)
 rule for-true-loop: warn (profile strict)
+rule foreign-package-variable-assignment: warn (profile strict)
+  option pattern="^(Err.*|EOF)$"
 rule fresh-error-comparison: warn (profile strict)
 rule goroutine-test-termination: warn (profile strict)
 rule http-canonical-header-key: warn (profile strict)
@@ -512,8 +514,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/269
-type errors: enabled rules eligible=5/269
+generated files: readable; writes refused; enabled rules eligible=5/270
+type errors: enabled rules eligible=5/270
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -615,6 +617,8 @@ rule failed-type-assertion-value: warn (profile pedantic)
 rule finalizer-captures-object: warn (profile pedantic)
 rule fixed-aead-nonce: warn (profile pedantic)
 rule for-true-loop: warn (profile pedantic)
+rule foreign-package-variable-assignment: warn (profile pedantic)
+  option pattern="^(Err.*|EOF)$"
 rule fresh-error-comparison: warn (profile pedantic)
 rule goroutine-test-termination: warn (profile pedantic)
 rule http-canonical-header-key: warn (profile pedantic)
@@ -848,8 +852,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/297
-type errors: enabled rules eligible=5/297
+generated files: readable; writes refused; enabled rules eligible=5/298
+type errors: enabled rules eligible=5/298
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

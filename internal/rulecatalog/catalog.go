@@ -263,6 +263,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewBlankImportInLibraryRule(),
 		rules.NewEmbeddedMutexRule(),
 		rules.NewEncodingTagOptionRule(),
+		rules.NewUntaggedMarshaledFieldRule(),
+		rules.NewForeignPackageVariableAssignmentRule(),
 		rules.NewRedundantAssertionNilCheckRule(),
 		rules.NewRedundantCanonicalHeaderKeyRule(),
 		rules.NewRedundantClosureRule(),

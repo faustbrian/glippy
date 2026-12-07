@@ -132,6 +132,7 @@ the documented compatibility policy.
 - [fixed-aead-nonce](#fixed-aead-nonce)
 - [fixed-aead-nonce-local](#fixed-aead-nonce-local)
 - [for-true-loop](#for-true-loop)
+- [foreign-package-variable-assignment](#foreign-package-variable-assignment)
 - [forwarded-for-trusted](#forwarded-for-trusted)
 - [fresh-error-comparison](#fresh-error-comparison)
 - [generic-receiver-name](#generic-receiver-name)
@@ -432,6 +433,7 @@ the documented compatibility policy.
 - [unsafe-template-conversion](#unsafe-template-conversion)
 - [unscoped-delete-update](#unscoped-delete-update)
 - [unsupported-marshal](#unsupported-marshal)
+- [untagged-marshaled-field](#untagged-marshaled-field)
 - [unused-identifier](#unused-identifier)
 - [unused-interface-or-generic](#unused-interface-or-generic)
 - [unused-result](#unused-result)
@@ -7997,6 +7999,66 @@ for true {
 for {
 	serve()
 }
+```
+
+## foreign-package-variable-assignment
+
+detects assignments to another package's sentinel variables, such as io.EOF = nil
+
+A package-level variable such as io.EOF or a sentinel error is shared by every package in the
+program. Assigning to it from another package changes what every caller compares against:
+errors.Is(err, io.EOF) stops matching the error io.Reader implementations return, and a sentinel set
+to nil makes failures look like success. This rule reports an assignment whose target is another
+package's variable, reached through its package name or a dot import, when the variable's name or
+its package-qualified name matches pattern. The default pattern, ^(Err.*|EOF)$, is the reassign
+linter's default; while pattern is the default pattern text, only variables whose type implements
+error are reported, so logger settings such as an ErrorFieldName string are left alone. Any other
+pattern applies to variables of any type.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `pattern` (`string`; optional, default `"^(Err.*|EOF)$"`): regular expression matched against the
+  variable's name and against its import path and name joined with a dot, such as
+  net/http.DefaultClient
+
+### Known limitations
+
+- Only plain and compound assignments are checked; ++ and --, taking the variable's address, and
+  writes to its fields or elements, such as pkg.Config.Timeout = 0, are not reported.
+- A variable reached through a local alias or a pointer is not followed.
+- A variable reached through a dot import is matched by its name and by its import path and name, as
+  through its package name; the reassign linter matches only the name there.
+- Test files are not checked: a test may replace another package's sentinel on purpose to exercise a
+  documented replacement contract and restore it afterwards. The reassign linter checks them.
+
+### Example: Wrap the sentinel instead of replacing it
+
+**Incorrect**
+
+```go
+io.EOF = errors.New("stream ended")
+```
+
+**Correct**
+
+```go
+var errStreamEnded = fmt.Errorf("stream ended: %w", io.EOF)
 ```
 
 ## forwarded-for-trusted
@@ -27097,6 +27159,78 @@ type Job struct {
 	Done chan struct{} `json:"-"`
 }
 json.Marshal(job)
+```
+
+## untagged-marshaled-field
+
+detects structs passed to a json, xml, yaml, toml, mapstructure or sqlx call that have an exported field without that codec's tag
+
+encoding/json, encoding/xml and the other codecs fall back to the Go field name when a field has no
+tag, so renaming a Go field silently changes the wire or storage name, and the encoded names depend
+on Go naming rather than an agreed format. This restriction rule requires every exported field of a
+struct handed to one of these codecs, and of every struct reached through its fields, to carry that
+codec's tag; `json:"-"` and its equivalents count as a tag. It follows the musttag linter: the same
+codec functions and argument positions, the same skip for types that encode themselves, and only
+struct types declared in the module being checked.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`, `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only direct calls to the encoding/json, encoding/xml, gopkg.in/yaml.v3,
+  github.com/BurntSushi/toml, github.com/mitchellh/mapstructure and github.com/jmoiron/sqlx
+  functions and methods that musttag lists are checked, on the static type of the argument; a call
+  through a function value or a wrapper is not.
+- Named struct types declared outside the module being checked are not inspected, because their tags
+  cannot be changed there; an anonymous struct is always inspected.
+- A type whose value or pointer method set has the codec's marshaling method, or MarshalText or
+  UnmarshalText, is skipped by method name, as musttag skips implementers of those interfaces; go
+  vet checks the signatures.
+- An embedded field needs no tag, but the struct it embeds is inspected, also when an unexported
+  struct is embedded by value for a json, xml, toml or db codec; a field tagged with "-" is skipped
+  together with its type.
+- Unlike musttag, a package-level variable declared in another file is checked, a method expression
+  such as (*json.Encoder).Encode(encoder, value) is read past its receiver argument, and for json,
+  xml, toml and db the exported fields of an unexported struct embedded by value, which those codecs
+  promote, are inspected. An unexported struct embedded through a pointer is skipped, although
+  encoding/json encodes its fields.
+
+### Example: Name every encoded field
+
+**Incorrect**
+
+```go
+type Order struct {
+	ID string
+}
+json.Marshal(Order{ID: "1"})
+```
+
+**Correct**
+
+```go
+type Order struct {
+	ID string `json:"id"`
+}
+json.Marshal(Order{ID: "1"})
 ```
 
 ## unused-identifier
