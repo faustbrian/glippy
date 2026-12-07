@@ -341,8 +341,12 @@ construction and type-checker behavior cannot differ between the engines.
 
 Those two analyzers receive every compiled file of a package in
 `pass.Files`, including cgo-processed files, as the `go/analysis` checker
-provides, and their diagnostics in compiled files that are not owned editable
-files, which includes all code in files that import C, are dropped. The other
+provides. A diagnostic in a cgo-processed file is mapped back through the line
+directives cgo writes and reported in the file that imports C, when its start
+lands on the start of a token there; its end becomes a point at the start when
+it does not land on a token's end, and a fix is offered only when every edit
+maps exactly. A diagnostic in cgo's own generated code, which maps to no
+original file, is dropped. The other
 policy analyzers inspect syntax and keep the editable files only, so cgo
 output's own imports and file names never reach them. This deliberately
 improves on parity: with only the editable files, a cgo file's package

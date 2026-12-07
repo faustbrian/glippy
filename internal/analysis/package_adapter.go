@@ -138,6 +138,18 @@ func runPackageAnalyzers(
 	for _, owned := range ownedFiles {
 		owners[owned.file.path] = owned.package_.ID
 	}
+	// A file that cgo processed has no syntax of its own, only compiled
+	// output, but policy analyzers that see compiled syntax report findings
+	// in it, so it is owned like any other source of its package.
+	sourceFiles, err := canonicalPackageSourceFiles(packages_, loaded.Sources)
+	if err != nil {
+		return nil, err
+	}
+	for _, owned := range sourceFiles {
+		if _, typed := owners[owned.source.Path()]; !typed {
+			owners[owned.source.Path()] = owned.package_.ID
+		}
+	}
 	ordinaryPackages := make(map[string]struct{}, len(packages_))
 	for _, pkg := range packages_ {
 		if pkg.ForTest == "" {
@@ -191,6 +203,7 @@ func runPackageAnalyzers(
 				ctx,
 				pkg,
 				files,
+				loaded.Sources,
 				owners,
 				analyzer.severity,
 				nil,
@@ -465,6 +478,7 @@ func (r *packageAnalyzerRule) runPackage(
 	ctx context.Context,
 	pkg *packages.Package,
 	files []typedSyntaxFile,
+	sources PackageSourceSet,
 	owners map[string]string,
 	severity rules.Severity,
 	facts *analyzerFactSet,
@@ -492,9 +506,11 @@ func (r *packageAnalyzerRule) runPackage(
 	}
 	// Policy analyzers build their own SSA from pass.Files, which must then
 	// hold every compiled file, including cgo-processed ones, as the
-	// go/analysis checker provides. Their diagnostics outside the owned
-	// editable files are dropped below.
+	// go/analysis checker provides. Their diagnostics in a compiled file
+	// that is not an owned editable file are mapped back below to the
+	// original file that cgo processed.
 	compiledOnly := make(map[string]struct{})
+	originals := make(map[string]*source.File)
 	if r.compiledSyntax {
 		syntax = slices.Clone(pkg.Syntax)
 		for _, file := range pkg.Syntax {
@@ -502,6 +518,14 @@ func (r *packageAnalyzerRule) runPackage(
 			if _, editable := byPath[path]; !editable {
 				compiledOnly[path] = struct{}{}
 			}
+		}
+		for _, path := range pkg.GoFiles {
+			if _, editable := byPath[path]; editable {
+				continue
+			}
+			// Ownership already required every original source to be
+			// captured.
+			originals[path], _ = sources.Lookup(path)
 		}
 	}
 	if len(r.steps) == 0 {
@@ -651,16 +675,27 @@ func (r *packageAnalyzerRule) runPackage(
 
 	diagnostics := make([]rules.Diagnostic, 0, len(upstream))
 	for _, diagnostic := range upstream {
-		position := pkg.Fset.PositionFor(diagnostic.Pos, false)
-		if _, compiled := compiledOnly[position.Filename]; compiled {
-			continue
-		}
 		widened := false
 		if !diagnostic.End.IsValid() {
 			diagnostic.End = pointNodeEndInFiles(syntax, diagnostic.Pos)
 			widened = diagnostic.End != diagnostic.Pos
 		}
-		file, finding, err := r.packageFinding(pkg.Fset, byPath, diagnostic)
+		position := pkg.Fset.PositionFor(diagnostic.Pos, false)
+		var file *source.File
+		var finding rules.Finding
+		if _, compiled := compiledOnly[position.Filename]; compiled {
+			var original bool
+			file, finding, original, err = r.compiledFinding(
+				pkg.Fset,
+				originals,
+				diagnostic,
+			)
+			if err == nil && !original {
+				continue
+			}
+		} else {
+			file, finding, err = r.packageFinding(pkg.Fset, byPath, diagnostic)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -771,6 +806,153 @@ func (r *packageAnalyzerRule) packageFinding(
 		Help: help,
 		Fixes: fixes,
 	}, nil
+}
+
+// compiledFinding maps a diagnostic in a cgo-processed compiled file back
+// to the original Go file through the line directives cgo writes, and
+// reports it there. It reports false for a diagnostic whose start does not
+// map to the start of a token in an original file, which is cgo's own
+// generated code. A range whose end does not map exactly becomes a point at
+// its start. Related ranges must map exactly, or the diagnostic fails, and
+// a fix is offered only when every edit maps exactly.
+func (r *packageAnalyzerRule) compiledFinding(
+	fileSet *token.FileSet,
+	originals map[string]*source.File,
+	diagnostic goanalysis.Diagnostic,
+) (*source.File, rules.Finding, bool, error) {
+	file, primary, exact := compiledRange(fileSet, originals, diagnostic.Pos, diagnostic.End)
+	if !exact {
+		file, primary, exact = compiledRange(
+			fileSet,
+			originals,
+			diagnostic.Pos,
+			diagnostic.Pos,
+		)
+		if !exact {
+			return nil, rules.Finding{}, false, nil
+		}
+	}
+	messageKey := diagnostic.Category
+	if messageKey == "" {
+		messageKey = r.analyzer.Name
+	}
+	help, err := analyzerDiagnosticURL(&r.analyzer, diagnostic)
+	if err != nil {
+		return nil, rules.Finding{}, false, err
+	}
+	finding := rules.Finding{
+		MessageKey: messageKey,
+		Message: diagnostic.Message,
+		Range: primary,
+		Related: make([]rules.Related, len(diagnostic.Related)),
+		Help: help,
+		Fixes: make([]rules.Fix, 0, len(diagnostic.SuggestedFixes)),
+	}
+	for index, item := range diagnostic.Related {
+		relatedFile, sourceRange, exact := compiledRange(
+			fileSet,
+			originals,
+			item.Pos,
+			item.End,
+		)
+		if !exact || relatedFile != file {
+			return nil, rules.Finding{}, false, fmt.Errorf(
+				"related range %d in cgo output does not map to its original file",
+				index,
+			)
+		}
+		finding.Related[index] = rules.Related{Range: sourceRange, Message: item.Message}
+	}
+	for _, suggested := range diagnostic.SuggestedFixes {
+		fix, err := r.compiledFix(fileSet, originals, file, suggested)
+		if err != nil {
+			return nil, rules.Finding{}, false, err
+		}
+		if fix != nil {
+			finding.Fixes = append(finding.Fixes, *fix)
+		}
+	}
+	return file, finding, true, nil
+}
+
+// compiledFix maps a suggested fix in cgo output back to the original file,
+// or returns nil when one of its edits does not map exactly.
+func (r *packageAnalyzerRule) compiledFix(
+	fileSet *token.FileSet,
+	originals map[string]*source.File,
+	file *source.File,
+	suggested goanalysis.SuggestedFix,
+) (*rules.Fix, error) {
+	declared, found := r.fixes[suggested.Message]
+	if !found {
+		return nil, fmt.Errorf("undeclared suggested fix %q", suggested.Message)
+	}
+	edits := make([]rules.Edit, len(suggested.TextEdits))
+	for index, edit := range suggested.TextEdits {
+		editFile, sourceRange, exact := compiledRange(
+			fileSet,
+			originals,
+			edit.Pos,
+			edit.End,
+		)
+		if !exact || editFile != file {
+			return nil, nil
+		}
+		edits[index] = rules.Edit{Range: sourceRange, NewText: string(edit.NewText)}
+	}
+	return &rules.Fix{
+		Name: declared.name,
+		Safety: declared.safety,
+		Edits: edits,
+		RequiredImports: slices.Clone(declared.requiredImports),
+	}, nil
+}
+
+// compiledRange maps a range in cgo output to the original file its line
+// directives name. It is exact only when both ends land in the same
+// original file, the range starts at a token and ends at a token's end.
+func compiledRange(
+	fileSet *token.FileSet,
+	originals map[string]*source.File,
+	start token.Pos,
+	end token.Pos,
+) (*source.File, source.Range, bool) {
+	if !end.IsValid() {
+		end = start
+	}
+	file, startOffset, found := compiledOffset(fileSet, originals, start)
+	if !found {
+		return nil, source.Range{}, false
+	}
+	endFile, endOffset, found := compiledOffset(fileSet, originals, end)
+	if !found || endFile != file || endOffset < startOffset {
+		return nil, source.Range{}, false
+	}
+	range_ := source.Range{Start: startOffset, End: endOffset}
+	if _, starts := file.TokenRangeAtOffset(startOffset); !starts {
+		return nil, source.Range{}, false
+	}
+	if endOffset != startOffset {
+		tokens, _ := file.TokensInRange(range_)
+		if tokens[len(tokens) - 1].Range.End != endOffset {
+			return nil, source.Range{}, false
+		}
+	}
+	return file, range_, true
+}
+
+func compiledOffset(
+	fileSet *token.FileSet,
+	originals map[string]*source.File,
+	position token.Pos,
+) (*source.File, int, bool) {
+	adjusted := fileSet.PositionFor(position, true)
+	file, found := originals[adjusted.Filename]
+	if !found {
+		return nil, 0, false
+	}
+	offset, found := file.OffsetAt(adjusted.Line, adjusted.Column)
+	return file, offset, found
 }
 
 func packageAnalyzerRange(
