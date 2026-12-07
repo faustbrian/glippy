@@ -13,8 +13,10 @@ func TestUnwrappedExternalErrorReportsBareExternalErrors(t *testing.T) {
 	input := `package sample
 
 import (
+	"crypto/tls"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"strconv"
 )
@@ -68,16 +70,140 @@ func logged(text string, done chan struct{}) (int, error) {
 	return value, err
 }
 
-func nested(text string) (int, error) {
-	value, err := strconv.Atoi(text)
+func dial(address string, secure bool) error {
+	conn, err := net.Dial("tcp", address)
 	if err != nil {
-		return 0, nil
+		return fmt.Errorf("dial: %w", err)
 	}
-	if value > 0 {
-		return value, err
+	if secure {
+		err = tls.Client(conn, nil).Handshake()
 	}
-	return value, nil
+	// dial
+	return err
 }
+
+func elseBranch(path string, flag bool) error {
+	_, err := os.Stat(path)
+	if nil != err {
+		return fmt.Errorf("stat: %w", err)
+	}
+	if flag {
+		return nil
+	} else {
+		err = os.Remove(path)
+	}
+	// else
+	return err
+}
+
+func looped(paths []string) error {
+	_, err := os.Stat("root")
+	if err != nil {
+		return fmt.Errorf("stat: %w", err)
+	}
+	for _, path := range paths {
+		err = os.Remove(path)
+	}
+	// loop
+	return err
+}
+
+func early(path string) (err error) {
+	if path == "" {
+		// early
+		return os.Remove(path)
+	}
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("remove: %w", err)
+		}
+	}()
+	return os.Remove(path)
+}
+
+func ranged(paths []string, errs []error) error {
+	_, err := os.Stat("root")
+	if err != nil {
+		return fmt.Errorf("stat: %w", err)
+	}
+	for _, err = range errs {
+	}
+	// ranged
+	return err
+}
+
+func captured(path string) error {
+	_, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("stat: %w", err)
+	}
+	reset := func(errs []error) {
+		for _, err = range errs {
+		}
+	}
+	reset(nil)
+	// captured
+	return err
+}
+
+func jumped(path string, again bool) error {
+	_, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("stat: %w", err)
+	}
+retry:
+	if again {
+		again = false
+		err = os.Remove(path)
+		goto retry
+	}
+	// jumped
+	return err
+}
+
+func initialized(path string, flag bool) error {
+	_, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("stat: %w", err)
+	}
+	if err = os.Remove(path); flag {
+		flag = false
+	}
+	// initialized
+	return err
+}
+
+func switched(path string, flag bool) error {
+	_, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("stat: %w", err)
+	}
+	switch {
+	case flag:
+		err = os.Remove(path)
+	}
+	// switched
+	return err
+}
+
+func closeInto(file *os.File) (err error) {
+	defer func() {
+		err = file.Close()
+	}()
+	// close
+	return file.Sync()
+}
+
+func recovered(path string) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v", r)
+		}
+	}()
+	// recover
+	return os.Remove(path)
+}
+
 `
 	result := runOnePedanticRule(t, "unwrapped-external-error", input)
 	want := []struct {
@@ -93,7 +219,17 @@ func nested(text string) (int, error) {
 		{"func bare", "return", "os.Remove"},
 		{"if value != 0", "err", "strconv.Atoi"},
 		{"// final", "err", "strconv.Atoi"},
-		{"if value > 0", "err", "strconv.Atoi"},
+		{"// dial", "err", "tls.Handshake"},
+		{"// else", "err", "os.Remove"},
+		{"// loop", "err", "os.Remove"},
+		{"// early", "os.Remove(path)", "os.Remove"},
+		{"// ranged", "err", "os.Stat"},
+		{"// captured", "err", "os.Stat"},
+		{"// jumped", "err", "os.Remove"},
+		{"// initialized", "err", "os.Remove"},
+		{"// switched", "err", "os.Remove"},
+		{"// close", "file.Sync()", "os.Sync"},
+		{"// recover", "os.Remove(path)", "os.Remove"},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -234,6 +370,24 @@ func checkedClauses(text string, done chan struct{}) (int, error) {
 		}
 		return value, err
 	}
+}
+
+func nested(text string) (int, error) {
+	value, err := strconv.Atoi(text)
+	if err != nil {
+		return 0, fmt.Errorf("parse: %w", err)
+	}
+	if value > 0 {
+		return value, err
+	}
+	return value, nil
+}
+
+func notVariable(path string) error {
+	if os.Remove(path) != nil {
+		return nil
+	}
+	return nil
 }
 
 func checkedPanic(text string) (int, error) {

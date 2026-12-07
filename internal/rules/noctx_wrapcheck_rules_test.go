@@ -4,6 +4,8 @@ import (
 	"go/ast"
 	"testing"
 
+	"golang.org/x/tools/go/cfg"
+
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -31,24 +33,64 @@ func TestCallWithoutContextReportsContextNodeAndRangeErrors(t *testing.T) {
 	}
 }
 
-func TestUnwrappedExternalErrorReportsContextNodeAndRangeErrors(t *testing.T) {
+// unwrappedFlowContext builds the control-flow context of the first
+// function declaration in syntax.
+func unwrappedFlowContext(ctx *rules.TypesContext, syntax *ast.File) *rules.ControlFlowContext {
+	for _, declaration := range syntax.Decls {
+		function, ok := declaration.(*ast.FuncDecl)
+		if !ok {
+			continue
+		}
+		return rules.NewControlFlowContext(
+			ctx,
+			function,
+			function.Body,
+			cfg.New(
+				function.Body,
+				func(*ast.CallExpr) bool {
+					return true
+				},
+			),
+			nil,
+			nil,
+			nil,
+			nil,
+			nil,
+		)
+	}
+	return nil
+}
+
+func TestUnwrappedExternalErrorReportsContextOptionAndRangeErrors(t *testing.T) {
 	t.Parallel()
 
-	rule := rules.NewUnwrappedExternalErrorRule().(rules.TypesRule)
-	if findings, err := rule.RunTypes(nil, &ast.FuncDecl{}); err == nil || findings != nil {
-		t.Fatalf("RunTypes(nil context) = %#v, %v", findings, err)
+	rule := rules.NewUnwrappedExternalErrorRule().(rules.ControlFlowRule)
+	if findings, err := rule.RunControlFlow(nil); err == nil || findings != nil {
+		t.Fatalf("RunControlFlow(nil context) = %#v, %v", findings, err)
 	}
-	ctx, syntax := stubbedMismatchedTypesContextWithOptions(
-		t,
-		map[string]string{"os": "package os\n\nfunc Remove(string) error { return nil }\n"},
-		"package sample\n\nimport \"os\"\n\nfunc run(path string) error {\n\tif path == \"\" {\n\t\treturn os.Remove(path)\n\t}\n\treturn os.Remove(path)\n}\n",
-		includeTestsOptions(false),
-	)
-	if findings, err := rule.RunTypes(ctx, &ast.CallExpr{}); err == nil || findings != nil {
-		t.Fatalf("RunTypes(call) = %#v, %v", findings, err)
-	}
-	if findings, err := rule.RunTypes(ctx, syntax.Decls[1]); err == nil || findings != nil {
-		t.Fatalf("RunTypes(mismatched source) = %#v, %v", findings, err)
+	input := "package sample\n\nimport \"os\"\n\nfunc run(path string) error {\n\tif path == \"\" {\n\t\treturn os.Remove(path)\n\t}\n\treturn os.Remove(path)\n}\n"
+	stubs := map[string]string{"os": "package os\n\nfunc Remove(string) error { return nil }\n"}
+	for name, options := range
+		map[string]rules.OptionSet{
+			"mismatched source": includeTestsOptions(false),
+			"no include-tests": rules.NewOptionSet(nil),
+			"no ignore-calls": rules.NewOptionSet(
+				map[string]rules.OptionValue{
+					"include-tests": rules.BooleanOption(false),
+				},
+			),
+			"bad pattern": rules.NewOptionSet(
+				map[string]rules.OptionValue{
+					"include-tests": rules.BooleanOption(false),
+					"ignore-calls": rules.StringsOption([]string{"["}),
+				},
+			),
+		} {
+		ctx, syntax := stubbedMismatchedTypesContextWithOptions(t, stubs, input, options)
+		findings, err := rule.RunControlFlow(unwrappedFlowContext(ctx, syntax))
+		if err == nil || findings != nil {
+			t.Fatalf("%s: RunControlFlow() = %#v, %v", name, findings, err)
+		}
 	}
 }
 
@@ -61,30 +103,10 @@ func includeTestsOptions(include bool) rules.OptionSet {
 	)
 }
 
-func TestUnwrappedExternalErrorRequiresTheIgnoreCallsOption(t *testing.T) {
+func TestCallWithoutContextRequiresTheIncludeTestsOption(t *testing.T) {
 	t.Parallel()
 
-	ctx, syntax := stubbedMismatchedTypesContextWithOptions(
-		t,
-		nil,
-		"package sample\n\nfunc run() error { return nil }\n",
-		rules.NewOptionSet(
-			map[string]rules.OptionValue{"include-tests": rules.BooleanOption(false)},
-		),
-	)
-	if findings, err := rules.NewUnwrappedExternalErrorRule().(rules.TypesRule).RunTypes(
-		ctx,
-		syntax.Decls[0],
-	);
-		err == nil || findings != nil {
-		t.Fatalf("unwrapped-external-error without ignore-calls = %#v, %v", findings, err)
-	}
-}
-
-func TestNoctxAndWrapcheckRulesRequireTheIncludeTestsOption(t *testing.T) {
-	t.Parallel()
-
-	ctx, syntax := stubbedMismatchedTypesContext(
+	ctx, _ := stubbedMismatchedTypesContext(
 		t,
 		nil,
 		"package sample\n\nfunc run() error { return nil }\n",
@@ -95,12 +117,5 @@ func TestNoctxAndWrapcheckRulesRequireTheIncludeTestsOption(t *testing.T) {
 	);
 		err == nil || findings != nil {
 		t.Fatalf("call-without-context without option = %#v, %v", findings, err)
-	}
-	if findings, err := rules.NewUnwrappedExternalErrorRule().(rules.TypesRule).RunTypes(
-		ctx,
-		syntax.Decls[0],
-	);
-		err == nil || findings != nil {
-		t.Fatalf("unwrapped-external-error without option = %#v, %v", findings, err)
 	}
 }

@@ -85,11 +85,20 @@ such a call, including a bare return of a named error. Not reported:
   `path.Match` pattern over full names, or a package path. The default holds
   gRPC's `status.Error` and `status.Errorf`, connect's `NewError` and echo's
   `NewHTTPError`; a code base adds its own error constructors;
-- a return of a variable that an earlier statement of the same list checks
-  with `if err != nil { ...; return }`, or a `continue`, `break`, `goto` or
-  `panic`, so the variable is nil there;
-- every return of a function whose named error result a deferred call
-  assigns or takes the address of, as the deferred-wrap idiom does.
+- a return of a variable that control flow proves nil there: the rule runs
+  on the shared control-flow graph, makes the variable nil on the false
+  edge of `err != nil` and the true edge of `err == nil`, keeps that only
+  while every path to the return agrees, and drops it at any write, an
+  assignment, a range with `=`, `&err` anywhere in the function, or an
+  assignment in a function literal. Calls that never return, such as
+  `os.Exit` and `log.Fatal`, end their paths;
+- a return after a deferred call that rewrites the named error from itself,
+  as in `err = fmt.Errorf("...: %w", err)`, or passes `&err`, as the
+  deferred-wrap idiom does. A deferred `Close` stored into `err` or a
+  recover turned into an error does not count.
+
+The default `ignore-calls` list is replaced, not extended, by a configured
+one.
 
 Test files are skipped unless `include-tests` is set.
 
@@ -101,10 +110,14 @@ without an error result, a return before the assignment, a call inside a
 nested function literal, a field assignment, a local value, a conversion of
 nil, a deferred wrap through a closure or `&err`, a nil check that returns,
 continues or panics before the return, also inside `case` and `select`
-clauses, and `ignore-calls` entries given as a full name, a package path and
-a method pattern. Reported cases include a forwarded call, a bare return of a
-named error, a deferred call that only reads the error, and a return nested
-in a later block after the nil check.
+clauses and before a nested `if` that returns the variable, a comparison of
+something other than a variable, and `ignore-calls` entries given as a full
+name, a package path and a method pattern. Reported cases include a
+forwarded call, a bare return of a named error, a return before the
+deferred wrap, a deferred `Close` into `err`, a recover turned into an
+error, and a variable written after its nil check: in an `if` body, an
+`else`, an `if` init, a loop body, a `switch` case, a range with `=`, a
+closure, and a `goto` back to a label before the return.
 
 ### False-Positive Boundary
 
@@ -112,8 +125,7 @@ A report is an error that leaves the function exactly as another package
 returned it. Many such returns are fine: a thin adapter whose caller adds
 the context, an error constructor of the code base's own that belongs in
 `ignore-calls`, or a driver error that already names the query. Same-module
-packages count as other packages, as in wrapcheck. A nil check is
-recognized only in the statement list of the return.
+packages count as other packages, as in wrapcheck.
 
 ### Preset
 
@@ -122,7 +134,8 @@ opt-in `restriction` preset, with the maintainability category.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
-Both rules need types to resolve callees. They skip generated files and
+Both rules need types to resolve callees; `unwrapped-external-error` also
+runs on the shared control-flow graph. They skip generated files and
 packages with type errors, support Go 1.25 and later, and honor ordinary
 suppressions.
 
@@ -144,10 +157,11 @@ files skipped and the final contracts, reported:
   request only to validate its URL. In golib, a test proxy, a release gate
   and an authentication test helper's `httptest.NewRequest`. None is a
   defect.
-- `unwrapped-external-error`: 12,040 production returns, 2,862 of them in
+- `unwrapped-external-error`: 12,521 production returns, 2,882 of them in
   the monorepo. Most return a database or codec error unchanged, which is
-  the style the monorepo uses; forwarded calls and bare returns, now
-  checked, add more than the deferred-wrap and nil-check skips remove. The
+  the style the monorepo uses; forwarded calls, bare returns and writes
+  after a nil check, now reported, add more than the proven-nil and
+  deferred-wrap skips remove. The
   count confirms the rule is a policy for code bases that adopt wrapping,
   not a default.
 

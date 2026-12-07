@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 
+	"golang.org/x/tools/go/cfg"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -48,7 +49,7 @@ func (unwrappedExternalErrorRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unwrapped-external-error",
 		Summary: "detects errors from another package returned without added context",
-		Documentation: "return err, where err came straight from another package, hands the caller a message such as \"connection refused\" or \"EOF\" with no trace of which operation failed. Wrapping it, as in fmt.Errorf(\"load invoice %d: %w\", id, err), keeps the error for errors.Is and errors.As and says where it happened. The rule reports a return of an error whose value is a call to a function or method of another package, directly, through a forwarded call such as return strconv.Atoi(s), or through the variable's latest assignment before the return, including a bare return of a named error. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and errors.New, errors.Unwrap and errors.Join are not reported, and neither are ctx.Err() and context.Cause, whose cancellation errors callers compare rather than read. Other constructors of errors meant to be returned as they are, such as gRPC's status.Error, are listed in ignore-calls, whose default holds a few well-known ones. A return is not reported when an earlier statement of the same list checks if err != nil and leaves, so err is nil there, or when a deferred call assigns the named error result or takes its address, as the deferred-wrap idiom does. The rule is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not report the context errors, skips those two nil and deferred-wrap shapes, and skips test files unless include-tests is set.",
+		Documentation: "return err, where err came straight from another package, hands the caller a message such as \"connection refused\" or \"EOF\" with no trace of which operation failed. Wrapping it, as in fmt.Errorf(\"load invoice %d: %w\", id, err), keeps the error for errors.Is and errors.As and says where it happened. The rule reports a return of an error whose value is a call to a function or method of another package, directly, through a forwarded call such as return strconv.Atoi(s), or through the variable's latest assignment before the return, including a bare return of a named error. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and errors.New, errors.Unwrap and errors.Join are not reported, and neither are ctx.Err() and context.Cause, whose cancellation errors callers compare rather than read. Other constructors of errors meant to be returned as they are, such as gRPC's status.Error, are listed in ignore-calls, whose default holds a few well-known ones. A return is not reported when control flow proves the returned variable nil there, because every path to it passes the false edge of err != nil or the true edge of err == nil with no write to err after; an assignment, a range with =, &err anywhere, or an assignment in a function literal ends that proof. Nor is a return after a deferred call that rewrites the named error from itself, as in err = wrap(err), or passes &err, as the deferred-wrap idiom does. The rule is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not report the context errors, skips the proven-nil and deferred-wrap returns, and skips test files unless include-tests is set.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		Options: []OptionMetadata{
@@ -60,21 +61,20 @@ func (unwrappedExternalErrorRule) Metadata() Metadata {
 			},
 			{
 				Name: "ignore-calls",
-				Summary: "functions whose returned error is not reported: full names such as connectrpc.com/connect.NewError, path.Match patterns over full names, or package paths",
+				Summary: "functions whose returned error is not reported: full names such as connectrpc.com/connect.NewError, path.Match patterns over full names, or package paths; a configured list replaces the default",
 				Kind: OptionStrings,
 				Default: &ignoreCallsDefault,
 			},
 		},
 		MinimumGoVersion: "1.25",
-		Requirement: RequireTypes,
-		NodeInterests: []NodeKind{NodeFuncDecl, NodeFuncLit},
+		Requirement: RequireControlFlow,
 		Categories: []Category{CategoryMaintainability},
 		KnownLimitations: []string{
 			"Test files are excluded by default; include-tests enables the rule for tests.",
 			"The latest assignment is found by source position, not by control flow, so an assignment in another branch can stand for the one that reaches the return.",
 			"Every other package counts as external, including packages of the same module.",
 			"Errors passed through a function's parameters are not traced.",
-			"A nil check is recognized only in the same statement list as the return, so a return nested in a later block is still reported.",
+			"A configured ignore-calls list replaces the default list, so repeat the defaults to keep them.",
 		},
 		Examples: []Example{
 			{
@@ -86,232 +86,376 @@ func (unwrappedExternalErrorRule) Metadata() Metadata {
 	}
 }
 
-func (unwrappedExternalErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
-	if ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("unwrapped-external-error requires type information")
+func (unwrappedExternalErrorRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding, error) {
+	if ctx == nil || ctx.Graph() == nil || ctx.Info() == nil {
+		return nil, fmt.Errorf(
+			"unwrapped-external-error requires a complete control-flow context",
+		)
 	}
 	includeTests, found := ctx.BooleanOption("include-tests")
 	if !found {
 		return nil, fmt.Errorf("unwrapped-external-error requires the include-tests option")
 	}
+	ignored, found := ctx.StringsOption("ignore-calls")
+	if !found {
+		return nil, fmt.Errorf("unwrapped-external-error requires the ignore-calls option")
+	}
+	for _, entry := range ignored {
+		if _, err := path.Match(entry, ""); err != nil {
+			return nil, fmt.Errorf(
+				"unwrapped-external-error ignore-calls entry %q: %w",
+				entry,
+				err,
+			)
+		}
+	}
 	if !includeTests && isTestFilePath(ctx.File().Path()) {
 		return nil, nil
 	}
-	var body *ast.BlockStmt
+	info := ctx.Info()
 	var signature *types.Signature
-	switch function := node.(type) {
+	switch function := ctx.Function().(type) {
 	case *ast.FuncDecl:
-		body = function.Body
-		if object := ctx.Info().Defs[function.Name]; object != nil {
+		if object := info.Defs[function.Name]; object != nil {
 			signature, _ = object.Type().(*types.Signature)
 		}
 	case *ast.FuncLit:
-		body = function.Body
-		signature, _ = ctx.Info().TypeOf(function).(*types.Signature)
-	default:
-		return nil, fmt.Errorf("unwrapped-external-error requires a function")
+		signature, _ = info.TypeOf(function).(*types.Signature)
 	}
+	body := ctx.Body()
 	if body == nil ||
 		signature == nil ||
 		signature.Results().Len() == 0 ||
 		!isBuiltinErrorType(signature.Results().At(signature.Results().Len() - 1).Type()) {
 		return nil, nil
 	}
-	ignored, found := ctx.StringsOption("ignore-calls")
-	if !found {
-		return nil, fmt.Errorf("unwrapped-external-error requires the ignore-calls option")
-	}
 	results := signature.Results().Len()
 	errorResult := signature.Results().At(results - 1)
-	if errorResult.Name() != "" && deferChangesVariable(ctx.Info(), body, errorResult) {
-		// A deferred function that rewrites the named error, such as one that
-		// wraps it, decides what leaves the function.
-		return nil, nil
-	}
-	assignments := errorAssignments(ctx.Info(), body)
-	checked := checkedReturns(ctx.Info(), body)
+	wrappedAfter := deferredWrapPosition(info, body, errorResult)
+	assignments := errorAssignments(info, body)
+	proofs := nilProofAtEntry(info, ctx.Graph(), escapedVariables(info, body))
 	var findings []Finding
-	var runErr error
-	walkFunctionBody(
-		body,
-		func(node ast.Node) {
+	for _, block := range ctx.Graph().Blocks {
+		if !block.Live {
+			continue
+		}
+		proven := maps.Clone(proofs[block])
+		killRangeWrites(info, block, proven)
+		for _, node := range block.Nodes {
 			returned, ok := node.(*ast.ReturnStmt)
-			if !ok || runErr != nil {
-				return
+			if !ok {
+				killWrittenVariables(info, node, proven)
+				continue
 			}
-			var value ast.Expr
-			var variable types.Object
-			switch len(returned.Results) {
-			case results:
-				value = ast.Unparen(returned.Results[results - 1])
-				if identifier, isIdent := value.(*ast.Ident); isIdent {
-					variable = ctx.Info().Uses[identifier]
-				}
-			case 1:
-				// return f(), forwarding a call's results.
-				value = ast.Unparen(returned.Results[0])
-			default:
-				// A bare return of named results; type-checked code has no
-				// other count.
-				variable = errorResult
+			if wrappedAfter.IsValid() && returned.Pos() > wrappedAfter {
+				continue
 			}
-			source := value
-			if variable != nil {
-				if checked[returned][variable] {
-					return
-				}
-				source = latestAssignment(assignments[variable], returned.Pos())
-			}
-			callee := externalCallee(ctx, source, ignored)
-			if callee == nil {
-				return
-			}
-			anchor := ast.Node(returned)
-			if value != nil {
-				anchor = value
-			}
-			range_, err := ctx.Range(anchor)
-			if err != nil {
-				runErr = err
-				return
-			}
-			findings = append(
-				findings,
-				Finding{
-					MessageKey: "unwrapped-external-error",
-					Message: "returns the error from " +
-						callee.Pkg().Name() +
-						"." +
-						callee.Name() +
-						" without saying which operation failed",
-					Range: range_,
-					Help: "wrap it with fmt.Errorf(\"...: %w\", err)",
-				},
+			finding, err := unwrappedReturnFinding(
+				ctx,
+				returned,
+				results,
+				errorResult,
+				assignments,
+				proven,
+				ignored,
 			)
+			if err != nil {
+				return nil, err
+			}
+			if finding != nil {
+				findings = append(findings, *finding)
+			}
+		}
+	}
+	slices.SortFunc(
+		findings,
+		func(left, right Finding) int {
+			return left.Range.Start - right.Range.Start
 		},
 	)
-	if runErr != nil {
-		return nil, runErr
-	}
 	return findings, nil
 }
 
-// deferChangesVariable reports whether a deferred call assigns variable or
-// takes its address.
-func deferChangesVariable(info *types.Info, body *ast.BlockStmt, variable types.Object) bool {
-	changes := false
+// unwrappedReturnFinding reports one return whose error comes straight from
+// another package, unless the error variable is proven nil there.
+func unwrappedReturnFinding(
+	ctx *ControlFlowContext,
+	returned *ast.ReturnStmt,
+	results int,
+	errorResult *types.Var,
+	assignments map[types.Object][]errorAssignment,
+	proven map[types.Object]bool,
+	ignored []string,
+) (*Finding, error) {
+	info := ctx.Info()
+	var value ast.Expr
+	var variable types.Object
+	switch len(returned.Results) {
+	case results:
+		value = ast.Unparen(returned.Results[results - 1])
+		if identifier, isIdent := value.(*ast.Ident); isIdent {
+			variable = info.Uses[identifier]
+		}
+	case 1:
+		// return f(), forwarding a call's results.
+		value = ast.Unparen(returned.Results[0])
+	default:
+		// A bare return of named results; type-checked code has no other
+		// count.
+		variable = errorResult
+	}
+	source := value
+	if variable != nil {
+		if proven[variable] {
+			return nil, nil
+		}
+		source = latestAssignment(assignments[variable], returned.Pos())
+	}
+	callee := externalCallee(info, ctx.Package(), source, ignored)
+	if callee == nil {
+		return nil, nil
+	}
+	anchor := ast.Node(returned)
+	if value != nil {
+		anchor = value
+	}
+	range_, err := ctx.Range(anchor)
+	if err != nil {
+		return nil, err
+	}
+	return &Finding{
+		MessageKey: "unwrapped-external-error",
+		Message: "returns the error from " +
+			callee.Pkg().Name() +
+			"." +
+			callee.Name() +
+			" without saying which operation failed",
+		Range: range_,
+		Help: "wrap it with fmt.Errorf(\"...: %w\", err)",
+	}, nil
+}
+
+// deferredWrapPosition returns the position of the first deferred call that
+// rewrites the named error result from itself, as in err = wrap(err), or
+// passes its address, or token.NoPos. Returns after it leave the decision to
+// the deferred call.
+func deferredWrapPosition(info *types.Info, body *ast.BlockStmt, errorResult *types.Var) token.Pos {
+	if errorResult.Name() == "" {
+		return token.NoPos
+	}
+	position := token.NoPos
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
 			deferred, ok := node.(*ast.DeferStmt)
-			if !ok || changes {
-				return !changes
+			if !ok || position.IsValid() {
+				return !position.IsValid()
 			}
-			ast.Inspect(
-				deferred,
-				func(inner ast.Node) bool {
-					switch inner := inner.(type) {
-					case *ast.AssignStmt:
-						for _, target := range inner.Lhs {
-							identifier, isIdent := ast.Unparen(
-								target,
-							).(*ast.Ident)
-							changes = changes ||
-								(isIdent &&
-									info.Uses[identifier] ==
-										variable)
-						}
-					case *ast.UnaryExpr:
-						identifier, isIdent := ast.Unparen(
-							inner.X,
-						).(*ast.Ident)
-						changes = changes ||
-							(inner.Op == token.AND &&
-								isIdent &&
-								info.Uses[identifier] == variable)
-					}
-					return !changes
-				},
-			)
+			if deferWrapsError(info, deferred, errorResult) {
+				position = deferred.Pos()
+			}
 			return false
 		},
 	)
-	return changes
+	return position
 }
 
-// checkedReturns lists, for each return statement, the variables that an
-// earlier statement of the same statement list proves nil: an if statement
-// whose whole condition is variable != nil and whose body ends by leaving.
-func checkedReturns(
-	info *types.Info,
-	body *ast.BlockStmt,
-) map[*ast.ReturnStmt]map[types.Object]bool {
-	checked := make(map[*ast.ReturnStmt]map[types.Object]bool)
-	visitList := func(statements []ast.Stmt) {
-		proven := make(map[types.Object]bool)
-		for _, statement := range statements {
-			switch statement := statement.(type) {
-			case *ast.ReturnStmt:
-				checked[statement] = maps.Clone(proven)
-			case *ast.IfStmt:
-				if variable := nonNilCheck(info, statement); variable != nil {
-					proven[variable] = true
-				}
+func deferWrapsError(info *types.Info, deferred *ast.DeferStmt, errorResult *types.Var) bool {
+	wraps := false
+	ast.Inspect(
+		deferred,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.UnaryExpr:
+				identifier, isIdent := ast.Unparen(node.X).(*ast.Ident)
+				wraps = wraps ||
+					(node.Op == token.AND &&
+						isIdent &&
+						info.Uses[identifier] == errorResult)
 			case *ast.AssignStmt:
-				// A later assignment may make the variable non-nil again.
-				for _, target := range statement.Lhs {
+				for index, target := range node.Lhs {
+					identifier, isIdent := ast.Unparen(target).(*ast.Ident)
+					if !isIdent || info.Uses[identifier] != errorResult {
+						continue
+					}
+					value := node.Rhs[0]
+					if len(node.Rhs) == len(node.Lhs) {
+						value = node.Rhs[index]
+					}
+					wraps = wraps || mentionsVariable(info, value, errorResult)
+				}
+			}
+			return !wraps
+		},
+	)
+	return wraps
+}
+
+func mentionsVariable(info *types.Info, root ast.Node, variable types.Object) bool {
+	found := false
+	ast.Inspect(
+		root,
+		func(node ast.Node) bool {
+			if identifier, ok := node.(*ast.Ident);
+				ok && info.Uses[identifier] == variable {
+				found = true
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// escapedVariables lists the variables whose address is taken anywhere in
+// body or that a function literal assigns; a write through a pointer or a
+// closure can happen anywhere, so they are never proven nil.
+func escapedVariables(info *types.Info, body *ast.BlockStmt) map[types.Object]bool {
+	escaped := make(map[types.Object]bool)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.UnaryExpr:
+				if identifier, isIdent := ast.Unparen(node.X).(*ast.Ident);
+					isIdent && node.Op == token.AND {
+					escaped[info.Uses[identifier]] = true
+				}
+			case *ast.FuncLit:
+				markAssignedVariables(info, node.Body, escaped)
+			}
+			return true
+		},
+	)
+	return escaped
+}
+
+// markAssignedVariables marks every variable that root assigns.
+func markAssignedVariables(info *types.Info, root ast.Node, marked map[types.Object]bool) {
+	ast.Inspect(
+		root,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				for _, target := range node.Lhs {
 					if identifier, isIdent := ast.Unparen(target).(*ast.Ident);
 						isIdent {
-						delete(proven, info.ObjectOf(identifier))
+						marked[info.ObjectOf(identifier)] = true
+					}
+				}
+			case *ast.RangeStmt:
+				for _, target := range []ast.Expr{node.Key, node.Value} {
+					if identifier, isIdent := ast.Unparen(target).(*ast.Ident);
+						isIdent {
+						marked[info.ObjectOf(identifier)] = true
 					}
 				}
 			}
-		}
-	}
-	walkFunctionBody(
-		body,
-		func(node ast.Node) {
-			switch node := node.(type) {
-			case *ast.BlockStmt:
-				visitList(node.List)
-			case *ast.CaseClause:
-				visitList(node.Body)
-			case *ast.CommClause:
-				visitList(node.Body)
-			}
+			return true
 		},
 	)
-	return checked
 }
 
-// nonNilCheck returns the variable of if variable != nil { ...; leave }.
-func nonNilCheck(info *types.Info, statement *ast.IfStmt) types.Object {
-	comparison, ok := ast.Unparen(statement.Cond).(*ast.BinaryExpr)
-	if !ok || comparison.Op != token.NEQ || len(statement.Body.List) == 0 {
-		return nil
+// killWrittenVariables removes from proven every variable that one graph
+// node writes.
+func killWrittenVariables(info *types.Info, node ast.Node, proven map[types.Object]bool) {
+	written := make(map[types.Object]bool)
+	markAssignedVariables(info, node, written)
+	for object := range written {
+		delete(proven, object)
 	}
-	identifier, isIdent := ast.Unparen(comparison.X).(*ast.Ident)
-	if !isIdent || !info.Types[ast.Unparen(comparison.Y)].IsNil() {
-		return nil
+}
+
+// killRangeWrites removes the key and value that a range loop assigns with =
+// on entry to its body block, where the builder leaves no node for them.
+func killRangeWrites(info *types.Info, block *cfg.Block, proven map[types.Object]bool) {
+	loop, ok := block.Stmt.(*ast.RangeStmt)
+	if !ok || block.Kind != cfg.KindRangeBody || loop.Tok != token.ASSIGN {
+		return
 	}
-	switch last := statement.Body.List[len(statement.Body.List) - 1].(type) {
-	case *ast.ReturnStmt, *ast.BranchStmt:
-		return info.Uses[identifier]
-	case *ast.ExprStmt:
-		call, isCall := ast.Unparen(last.X).(*ast.CallExpr)
-		if isCall {
-			if builtin, isBuiltin := info.Uses[identifierOfCall(call)].(*types.Builtin);
-				isBuiltin && builtin.Name() == "panic" {
-				return info.Uses[identifier]
-			}
+	for _, target := range []ast.Expr{loop.Key, loop.Value} {
+		if identifier, isIdent := ast.Unparen(target).(*ast.Ident); isIdent {
+			delete(proven, info.Uses[identifier])
 		}
 	}
-	return nil
 }
 
-func identifierOfCall(call *ast.CallExpr) *ast.Ident {
-	identifier, _ := ast.Unparen(call.Fun).(*ast.Ident)
-	return identifier
+// nilProofAtEntry computes, for each block, the error variables proven nil
+// on every path into it: a variable becomes nil on the edge where a
+// comparison of it with nil, as the block's condition, says so, and stops
+// being proven at any write.
+func nilProofAtEntry(
+	info *types.Info,
+	graph *cfg.CFG,
+	escaped map[types.Object]bool,
+) map[*cfg.Block]map[types.Object]bool {
+	// The builder always creates the entry block, even for an empty body.
+	entry := make(map[*cfg.Block]map[types.Object]bool, len(graph.Blocks))
+	entry[graph.Blocks[0]] = map[types.Object]bool{}
+	work := []*cfg.Block{graph.Blocks[0]}
+	for len(work) > 0 {
+		block := work[len(work) - 1]
+		work = work[:len(work) - 1]
+		out := maps.Clone(entry[block])
+		killRangeWrites(info, block, out)
+		for _, node := range block.Nodes {
+			killWrittenVariables(info, node, out)
+		}
+		for index, successor := range block.Succs {
+			edge := maps.Clone(out)
+			if variable := nilOnEdge(info, block, index);
+				variable != nil && !escaped[variable] {
+				edge[variable] = true
+			}
+			current, seen := entry[successor]
+			merged := edge
+			if seen {
+				merged = make(map[types.Object]bool)
+				for object := range current {
+					if edge[object] {
+						merged[object] = true
+					}
+				}
+				if len(merged) == len(current) {
+					continue
+				}
+			}
+			entry[successor] = merged
+			work = append(work, successor)
+		}
+	}
+	return entry
+}
+
+// nilOnEdge returns the error variable that a conditional block's last node,
+// a comparison with nil, proves nil on its successor index: the false edge
+// of != and the true edge of ==.
+func nilOnEdge(info *types.Info, block *cfg.Block, successor int) types.Object {
+	if len(block.Succs) != 2 || len(block.Nodes) == 0 {
+		return nil
+	}
+	condition, isExpression := block.Nodes[len(block.Nodes) - 1].(ast.Expr)
+	if !isExpression {
+		return nil
+	}
+	comparison, ok := ast.Unparen(condition).(*ast.BinaryExpr)
+	if !ok {
+		return nil
+	}
+	operand := comparison.X
+	if info.Types[ast.Unparen(operand)].IsNil() {
+		operand = comparison.Y
+	} else if !info.Types[ast.Unparen(comparison.Y)].IsNil() {
+		return nil
+	}
+	identifier, isIdent := ast.Unparen(operand).(*ast.Ident)
+	if !isIdent {
+		return nil
+	}
+	if (comparison.Op == token.NEQ && successor == 1) ||
+		(comparison.Op == token.EQL && successor == 0) {
+		return info.Uses[identifier]
+	}
+	return nil
 }
 
 // errorAssignment is one call whose error result a variable receives.
@@ -378,15 +522,20 @@ func latestAssignment(assignments []errorAssignment, position token.Pos) ast.Exp
 
 // externalCallee returns the function that expression calls when it belongs
 // to another package, does not wrap or build an error, and is not ignored.
-func externalCallee(ctx *TypesContext, expression ast.Expr, ignored []string) *types.Func {
+func externalCallee(
+	info *types.Info,
+	current *types.Package,
+	expression ast.Expr,
+	ignored []string,
+) *types.Func {
 	call, ok := ast.Unparen(expression).(*ast.CallExpr)
 	if !ok {
 		return nil
 	}
-	callee, _ := typeutil.Callee(ctx.Info(), call).(*types.Func)
+	callee, _ := typeutil.Callee(info, call).(*types.Func)
 	if callee == nil ||
 		callee.Pkg() == nil ||
-		callee.Pkg().Path() == ctx.Package().Path() ||
+		callee.Pkg().Path() == current.Path() ||
 		errorConstructorNames[callee.Name()] ||
 		(callee.Pkg().Path() == "errors" &&
 			slices.Contains([]string{"New", "Unwrap", "Join"}, callee.Name())) ||
@@ -402,8 +551,11 @@ func externalCallee(ctx *TypesContext, expression ast.Expr, ignored []string) *t
 // full name, a path.Match pattern over full names, or its package path.
 func ignoredErrorCall(callee *types.Func, ignored []string) bool {
 	for _, entry := range ignored {
-		matched, _ := path.Match(entry, callee.FullName())
-		if matched || entry == callee.Pkg().Path() {
+		if entry == callee.FullName() || entry == callee.Pkg().Path() {
+			return true
+		}
+		// Entries were validated by path.Match before the run.
+		if matched, _ := path.Match(entry, callee.FullName()); matched {
 			return true
 		}
 	}

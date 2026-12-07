@@ -26625,17 +26625,19 @@ error. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and errors.N
 and errors.Join are not reported, and neither are ctx.Err() and context.Cause, whose cancellation
 errors callers compare rather than read. Other constructors of errors meant to be returned as they
 are, such as gRPC's status.Error, are listed in ignore-calls, whose default holds a few well-known
-ones. A return is not reported when an earlier statement of the same list checks if err != nil and
-leaves, so err is nil there, or when a deferred call assigns the named error result or takes its
-address, as the deferred-wrap idiom does. The rule is modeled on golangci-lint's wrapcheck; unlike
-wrapcheck it does not report the context errors, skips those two nil and deferred-wrap shapes, and
-skips test files unless include-tests is set.
+ones. A return is not reported when control flow proves the returned variable nil there, because
+every path to it passes the false edge of err != nil or the true edge of err == nil with no write to
+err after; an assignment, a range with =, &err anywhere, or an assignment in a function literal ends
+that proof. Nor is a return after a deferred call that rewrites the named error from itself, as in
+err = wrap(err), or passes &err, as the deferred-wrap idiom does. The rule is modeled on
+golangci-lint's wrapcheck; unlike wrapcheck it does not report the context errors, skips the
+proven-nil and deferred-wrap returns, and skips test files unless include-tests is set.
 
 - Default severity: `warn`
 - Presets: `restriction`
 - Minimum Go: `1.25`
-- Analysis tier: types
-- Node interests: `func-decl`, `func-lit`
+- Analysis tier: control flow
+- Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -26653,7 +26655,7 @@ None.
   whose base name ends in _test.go
 - `ignore-calls` (`strings`; optional, default `["google.golang.org/grpc/status.Error", "google.golang.org/grpc/status.Errorf", "connectrpc.com/connect.NewError", "github.com/labstack/echo/v4.NewHTTPError"]`): functions
   whose returned error is not reported: full names such as connectrpc.com/connect.NewError,
-  path.Match patterns over full names, or package paths
+  path.Match patterns over full names, or package paths; a configured list replaces the default
 
 ### Known limitations
 
@@ -26662,8 +26664,7 @@ None.
   another branch can stand for the one that reaches the return.
 - Every other package counts as external, including packages of the same module.
 - Errors passed through a function's parameters are not traced.
-- A nil check is recognized only in the same statement list as the return, so a return nested in a
-  later block is still reported.
+- A configured ignore-calls list replaces the default list, so repeat the defaults to keep them.
 
 ### Example: Say which operation failed
 

@@ -417,7 +417,7 @@ unused-interface-or-generic	default=warn	presets=restriction	tier=types	fixes=no
 unused-result	default=warn	presets=correctness	tier=types	fixes=none
 unwrapped-error-cause	default=warn	presets=restriction	tier=types	fixes=unsafe
 unwrapped-error-format	default=warn	presets=restriction	tier=types	fixes=unsafe
-unwrapped-external-error	default=warn	presets=restriction	tier=types	fixes=none
+unwrapped-external-error	default=warn	presets=restriction	tier=control-flow	fixes=none
 waitgroup-misuse	default=warn	presets=correctness	tier=types	fixes=none
 waitgroup-negative-counter	default=warn	presets=correctness	tier=control-flow	fixes=none
 weak-hash	default=warn	presets=restriction	tier=types	fixes=none
