@@ -11,7 +11,32 @@ import (
 func TestUnusedIdentifierRequiresTheTypeParameterOption(t *testing.T) {
 	t.Parallel()
 
-	_, err := unusedIdentifierRule{}.RunPackage(&PackageContext{})
+	fileSet := token.NewFileSet()
+	syntax, err := parser.ParseFile(fileSet, "sample.go", "package sample\n", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{
+		Defs: map[*ast.Ident]types.Object{},
+		Uses: map[*ast.Ident]types.Object{},
+	}
+	checked, err := (&types.Config{}).Check("sample", fileSet, []*ast.File{syntax}, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := NewPackageContext(
+		fileSet,
+		"sample",
+		checked,
+		info,
+		nil,
+		false,
+		[]PackageFile{NewPackageFile(nil, syntax, fileSet, true)},
+		nil,
+		NewOptionSet(nil),
+		PackageTests{},
+	)
+	_, err = unusedIdentifierRule{}.RunPackage(ctx)
 	if err == nil ||
 		err.Error() != "unused-identifier requires the report-type-parameters option" {
 		t.Fatalf("missing option error = %v", err)

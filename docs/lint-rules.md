@@ -26278,8 +26278,9 @@ None.
   may need a parameter only to constrain its callers, as in a phantom type. With
   report-type-parameters, a type parameter of a function, or of a type and its methods, is reported
   when nothing names it: not the signature, the body, another constraint, the type definition, or
-  the matching receiver type parameter of any method. Receiver type parameters themselves and
-  parameters named _ are never reported.
+  the matching receiver type parameter of any method. Uses in loaded in-package test files count.
+  Receiver type parameters themselves, parameters named _, and parameters of a declaration already
+  reported unused are never reported.
 - A method whose signature, or the interface method's, mentions a type parameter counts as
   implementing that interface method by name, so some unused methods of generic types or behind
   generic interfaces are not reported.

@@ -706,3 +706,42 @@ func TestUnusedIdentifierReportsTypeParametersInLoadedTestFiles(t *testing.T) {
 		t.Fatalf("loaded test-file diagnostics = %q", got)
 	}
 }
+
+func TestUnusedIdentifierCountsTypeParameterUsesInTestFiles(t *testing.T) {
+	t.Parallel()
+
+	result := runUnusedIdentifierWithTypeParameters(
+		t,
+		map[string]string{
+			"sample.go": "package sample\n\ntype Box[T any] struct{}\n\nfunc Use() { _ = Box[int]{} }\n",
+			"box_test.go": "package sample\n\nimport \"testing\"\n\nfunc (Box[T]) zero() T {\n\tvar value T\n\treturn value\n}\n\nfunc TestZero(t *testing.T) { _ = Box[int]{}.zero() }\n",
+		},
+		true,
+		true,
+	)
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("%s diagnostics = %#v", filepath.Base(file.Path), file.Diagnostics)
+		}
+	}
+}
+
+func TestUnusedIdentifierReportsAnUnusedGenericDeclarationOnce(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\nfunc helper[T any]() {}\n\ntype orphan[T any] struct{}\n"
+	result := runUnusedIdentifierWithTypeParameters(
+		t,
+		map[string]string{"sample.go": input},
+		false,
+		true,
+	)
+	var got []string
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		got = append(got, diagnostic.Message)
+	}
+	want := []string{"function helper is unused", "type orphan is unused"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("diagnostics = %q, want %q", got, want)
+	}
+}
