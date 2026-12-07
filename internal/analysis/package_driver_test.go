@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1946,6 +1948,113 @@ func TestRunPackagesRejectsUnimplementedCheapTiersBeforeLoading(t *testing.T) {
 		!strings.Contains(err.Error(), `selected rule "lexical-rule"`) ||
 		!strings.Contains(err.Error(), "not implemented") {
 		t.Fatalf("RunPackages() error = %v", err)
+	}
+}
+
+func TestRunPackagesRecordsDotImportedExports(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/dots\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "dots.go"),
+		"package dots\n\nimport (\n\t. \"time\"\n\t\"strings\"\n)\n\n" +
+			"func Elapsed(start Time) Duration { return Since(start) }\n\n" +
+			"func Trim(text string) string { return strings.TrimSpace(text) }\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "plain.go"),
+		"package dots\n\nimport \"errors\"\n\nvar Failed = errors.New(\"failed\")\n",
+	)
+	registry, err := rules.NewRegistry(
+		typesRule{
+			metadata: typesMetadata("dot-imports", rules.NodeFile),
+			run: func(*rules.TypesContext, ast.Node) ([]rules.Finding, error) {
+				return nil, nil
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Preset: rules.PresetCorrectness},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 2 {
+		t.Fatalf("RunPackages() files = %#v", result.Files)
+	}
+	for _, file := range result.Files {
+		exports := file.DotImportExports
+		if len(exports) != 1 ||
+			!slices.Contains(exports["time"], "Since") ||
+			!slices.Contains(exports["time"], "Duration") ||
+			slices.ContainsFunc(
+				exports["time"],
+				func(name string) bool {
+					return !token.IsExported(name)
+				},
+			) {
+			t.Fatalf("RunPackages() dot import exports = %#v", exports)
+		}
+	}
+}
+
+func TestRunPackagesRecordsNoDotImportExportsWithoutADotImport(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/nodots\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "plain.go"),
+		"package plain\n\nimport _ \"embed\"\n\nimport \"errors\"\n\nvar Failed = errors.New(\"failed\")\n",
+	)
+	registry, err := rules.NewRegistry(
+		typesRule{
+			metadata: typesMetadata("dot-imports", rules.NodeFile),
+			run: func(*rules.TypesContext, ast.Node) ([]rules.Finding, error) {
+				return nil, nil
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Preset: rules.PresetCorrectness},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 || result.Files[0].DotImportExports != nil {
+		t.Fatalf("RunPackages() dot import exports = %#v", result.Files)
 	}
 }
 
