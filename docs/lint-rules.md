@@ -4834,8 +4834,9 @@ None.
   without one, because their zero value is a constant or a nil conversion that can change how the
   surrounding expression is evaluated.
 - A diagnostic has no fix where the expression must be addressable: taken by address, assigned,
-  incremented, ranged into, or the receiver of a pointer-receiver method, directly or through fields
-  and array elements, because T{} is not addressable. It also has no fix when the expression
+  incremented, ranged into, sliced, or the receiver of a pointer-receiver method, directly or
+  through fields and array elements, because T{} is not addressable. It also has no fix inside the
+  argument of len or cap, where T{} would make the result a constant, or when the expression
   contains a comment.
 - In the header of an if, for or switch statement, the fix writes T{} as (T{}), which gofmt keeps
   and the parser needs.

@@ -873,6 +873,10 @@ func uses(n int, s []int, n64 int64, m map[point]int) {
 	for (*new(point)).x = range s {
 	}
 	m[*new(point)] = 1
+	_ = (*new([4]int))[1:]
+	_ = len(*new([4]int))
+	_ = cap(*new([4]int))
+	_ = len([]point{*new(point)})
 }
 `
 	result := runOnePedanticRule(t, "dereferenced-new", input)
@@ -895,6 +899,10 @@ func uses(n int, s []int, n64 int64, m map[point]int) {
 		"",
 		"",
 		"point{}",
+		"",
+		"",
+		"",
+		"",
 	}
 	if len(diagnostics) != len(fixes) {
 		t.Fatalf("dereferenced-new diagnostics = %#v", diagnostics)
@@ -917,7 +925,7 @@ func uses(n int, s []int, n64 int64, m map[point]int) {
 	}
 	fixed := applyFirstFixes(t, input, fixableDiagnostics(diagnostics))
 	after := runOnePedanticRule(t, "dereferenced-new", fixed)
-	if len(after.Files[0].Diagnostics) != 9 {
+	if len(after.Files[0].Diagnostics) != 13 {
 		t.Fatalf("dereferenced-new after fix = %#v\n%s", after.Files[0].Diagnostics, fixed)
 	}
 }

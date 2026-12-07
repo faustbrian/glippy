@@ -58,9 +58,11 @@ conversion can likewise change how an expression is evaluated. Those types
 are reported with the suggested replacement in the message and no fix.
 
 `T{}` is not addressable, so the fix is also left out where the expression
-must be: taken by address, assigned, incremented, ranged into, or the
-receiver of a pointer-receiver method, directly or through fields and array
-elements. In the header of an `if`, `for`, `range` or `switch` statement the
+must be: taken by address, assigned, incremented, ranged into, sliced, or
+the receiver of a pointer-receiver method, directly or through fields and
+array elements. It is left out inside the argument of `len` or `cap` too,
+because `len` of an array value without calls is a constant, so `T{}` would
+turn a non-constant expression into a constant one. In the header of an `if`, `for`, `range` or `switch` statement the
 fix writes `(T{})`, because a bare composite literal there does not parse;
 gofmt keeps the parentheses. The fix is withheld when the expression
 contains a comment. A fixture applies every fix and loads the result to

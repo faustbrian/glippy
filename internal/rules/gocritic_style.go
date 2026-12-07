@@ -582,7 +582,7 @@ func (dereferencedNewRule) Metadata() Metadata {
 			"Channel and function types are not reported, as in gocritic.",
 			"Unlike gocritic, complex types and unsafe.Pointer are reported, as T(0) and T(nil).",
 			"Only struct and array types get a fix. Basic, pointer, slice, map and interface types are reported without one, because their zero value is a constant or a nil conversion that can change how the surrounding expression is evaluated.",
-			"A diagnostic has no fix where the expression must be addressable: taken by address, assigned, incremented, ranged into, or the receiver of a pointer-receiver method, directly or through fields and array elements, because T{} is not addressable. It also has no fix when the expression contains a comment.",
+			"A diagnostic has no fix where the expression must be addressable: taken by address, assigned, incremented, ranged into, sliced, or the receiver of a pointer-receiver method, directly or through fields and array elements, because T{} is not addressable. It also has no fix inside the argument of len or cap, where T{} would make the result a constant, or when the expression contains a comment.",
 			"In the header of an if, for or switch statement, the fix writes T{} as (T{}), which gofmt keeps and the parser needs.",
 		},
 		Examples: []Example{
@@ -646,7 +646,7 @@ func (dereferencedNewRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 		Range: expressionRange,
 		Help: "write the zero value directly instead of allocating it",
 	}
-	if !composite || requiresAddressableOperand(info, path) {
+	if !composite || requiresAddressableOperand(info, path) || insideLengthCall(info, path) {
 		return []Finding{finding}, nil
 	}
 	if rangeContainsComment(ctx.File().Comments(), expressionRange) {
@@ -733,6 +733,28 @@ func inControlClauseHeader(path []ast.Node) bool {
 	return false
 }
 
+// insideLengthCall reports whether the innermost node of path is inside the
+// argument of the builtin len or cap. len and cap of an array value without
+// calls are constants, so replacing *new(T) with T{} there turns a
+// non-constant expression into a constant one.
+func insideLengthCall(info *types.Info, path []ast.Node) bool {
+	for _, ancestor := range path[1:] {
+		call, isCall := ancestor.(*ast.CallExpr)
+		if !isCall {
+			continue
+		}
+		identifier, isIdentifier := ast.Unparen(call.Fun).(*ast.Ident)
+		if !isIdentifier {
+			continue
+		}
+		if builtin, isBuiltin := info.Uses[identifier].(*types.Builtin);
+			isBuiltin && (builtin.Name() == "len" || builtin.Name() == "cap") {
+			return true
+		}
+	}
+	return false
+}
+
 // requiresAddressableOperand reports whether the innermost node of path is
 // used where Go needs an addressable operand: taken by address, assigned,
 // incremented, ranged into, or the receiver of a pointer-receiver method,
@@ -758,6 +780,8 @@ func requiresAddressableOperand(info *types.Info, path []ast.Node) bool {
 			}
 			child = parent
 			continue
+		case *ast.SliceExpr:
+			return parent.X == child
 		case *ast.UnaryExpr:
 			return parent.Op == token.AND
 		case *ast.AssignStmt:
