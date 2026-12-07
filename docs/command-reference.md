@@ -256,7 +256,9 @@ turns the rule off where its level was set. That change is the
 `[lint.rules]` or override entry, with the policy promotion record to remove
 for a promoted policy rule; `-A` after a command-line level, or
 `--except=<rule>` after `-F`; leaving the rule out of `--only`; or, when no
-configuration file was loaded, a new `.glippy.toml` beside `go.mod`.
+configuration file was loaded, a new `.glippy.toml` beside `go.mod` (or the
+project root). The default profile that applies because the configuration
+chose none names no file.
 `short` retains one
 source-free location line plus notes, help, and fix names with the flag that
 applies each, for log-oriented human use. In `check` output the flag is named

@@ -128,7 +128,7 @@ func TestRunLintTargetFlagsReplaceConfiguredTargets(t *testing.T) {
 	targets := []config.AnalysisTarget{{GOOS: "linux", GOARCH: "amd64"}}
 	want := linuxPath +
 		":5:16: warn[typed-call][linux/amd64]: typed call requires review\n" +
-		levelLines("typed-call", "warn", defaultProfileOrigin, configurationPath)
+		defaultLevelLines("typed-call", configurationPath)
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
 	exitCode := runLintCheck(

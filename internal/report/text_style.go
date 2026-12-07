@@ -1,6 +1,7 @@
 package report
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/faustbrian/glippy/internal/rules"
@@ -59,7 +60,8 @@ type RuleLevels struct {
 
 type levelKey struct {
 	ruleID string
-	origin rules.LevelOrigin
+	// origin renders the origin, whose slices keep it from being a key.
+	origin string
 }
 
 // NewRuleLevels returns level notes that have shown nothing yet.
@@ -70,7 +72,7 @@ func NewRuleLevels() *RuleLevels {
 // take reports whether the selection's level note is due: the first time a
 // rule with a known origin is asked for with that origin.
 func (l *RuleLevels) take(selection rules.Selection) bool {
-	key := levelKey{ruleID: selection.ID, origin: selection.Origin}
+	key := levelKey{ruleID: selection.ID, origin: fmt.Sprintf("%#v", selection.Origin)}
 	if l == nil || selection.Origin.Kind == "" || l.shown[key] {
 		return false
 	}
@@ -108,7 +110,9 @@ func describeOrigin(origin rules.LevelOrigin) string {
 	case rules.OriginRules:
 		description = "`[lint.rules]`"
 	case rules.OriginOverride:
-		description = "`[[lint.overrides]]` for `" + safeHumanText(origin.Detail) + "`"
+		description = "`[[lint.overrides]]` for `" +
+			safeHumanText(strings.Join(origin.Paths, ", ")) +
+			"`"
 	case rules.OriginCLI:
 		return "`" + safeHumanText(origin.Detail) + "`"
 	case rules.OriginOnly:
@@ -117,8 +121,8 @@ func describeOrigin(origin rules.LevelOrigin) string {
 	if origin.Group != "" {
 		description += " through group `" + safeHumanText(origin.Group) + "`"
 	}
-	if origin.File != "" {
-		description += " in " + safeHumanText(origin.File)
+	if origin.File != "" && !origin.Implicit {
+		description += " in `" + safeHumanText(origin.File) + "`"
 	}
 	return description
 }
@@ -151,18 +155,20 @@ func allowHelp(selection rules.Selection) string {
 	case rules.OriginOverride:
 		help = "to allow the rule for these files, set " +
 			allowConfigLine(selection.ID) +
-			" in the `[lint.overrides.rules]` of that entry in " +
-			safeHumanText(origin.File)
+			" in the `[lint.overrides.rules]` of that entry in `" +
+			safeHumanText(origin.File) +
+			"`"
 	default:
 		if origin.File == "" {
-			help = "to allow the rule, create .glippy.toml beside go.mod with `version = 1` and " +
+			help = "to allow the rule, create `.glippy.toml` beside go.mod (or the project root) with `version = 1` and " +
 				allowConfigLine(selection.ID) +
 				" under `[lint.rules]`"
 		} else {
 			help = "to allow the rule, set " +
 				allowConfigLine(selection.ID) +
-				" under `[lint.rules]` in " +
-				safeHumanText(origin.File)
+				" under `[lint.rules]` in `" +
+				safeHumanText(origin.File) +
+				"`"
 		}
 	}
 	if origin.Kind == rules.OriginRules &&

@@ -97,8 +97,8 @@ func expectReported(t *testing.T, ruleID string, arguments ...string) string {
 // and the file it names.
 func configuredLine(t *testing.T, output string) (string, string) {
 	t.Helper()
-	line := between(t, output, "to allow the rule, set `", "` under `[lint.rules]` in ")
-	file := between(t, output, "` under `[lint.rules]` in ", "\n")
+	line := between(t, output, "to allow the rule, set `", "` under `[lint.rules]` in `")
+	file := between(t, output, "` under `[lint.rules]` in `", "`")
 	return line, file
 }
 
@@ -114,9 +114,9 @@ func TestRunLintSaysWhereALevelCameFromAndItsAdviceSilencesIt(t *testing.T) {
 	}
 	if !strings.Contains(
 		output,
-		"  note: `self-assignment` is set to warn by profile `default` through group `correctness` in " +
+		"  note: `self-assignment` is set to warn by profile `default` through group `correctness` in `" +
 			file +
-			"\n",
+			"`\n",
 	) {
 		t.Fatalf("profile origin missing:\n%s", output)
 	}
@@ -164,7 +164,7 @@ func TestRunLintNamesTheConfigurationFileItLoaded(t *testing.T) {
 			line := between(
 				t,
 				output,
-				"to allow the rule, create .glippy.toml beside go.mod with `version = 1` and `",
+				"to allow the rule, create `.glippy.toml` beside go.mod (or the project root) with `version = 1` and `",
 				"` under `[lint.rules]`\n",
 			)
 			if !strings.Contains(
@@ -248,7 +248,7 @@ func TestRunLintNamesConfigurationAndCommandLineOrigins(t *testing.T) {
 	if output := lintShort(t, path);
 		!strings.Contains(
 			output,
-			"set to warn by `lint.preset` through group `correctness` in ",
+			"set to warn by `lint.preset` through group `correctness` in `",
 		) {
 		t.Fatalf("singular preset key missing:\n%s", output)
 	}
@@ -256,14 +256,11 @@ func TestRunLintNamesConfigurationAndCommandLineOrigins(t *testing.T) {
 		t,
 		"version = 1\n\n[lint]\nprofile = \"default\"\n\n[lint.rules]\nself-assignment = \"error\"\n",
 	)
-	if output := lintShort(t, path);
-		!strings.Contains(
-			output,
-			"  note: `self-assignment` is set to error by `[lint.rules]` in " +
-				filepath.Join(root, ".glippy.toml"),
-		) &&
-			!strings.Contains(output, "is set to error by `[lint.rules]` in /") {
-		t.Fatalf("configuration origin missing:\n%s", output)
+	want := "  note: `self-assignment` is set to error by `[lint.rules]` in `" +
+		filepath.Join(root, ".glippy.toml") +
+		"`\n"
+	if output := lintShort(t, path); !strings.Contains(output, want) {
+		t.Fatalf("configuration origin missing %q:\n%s", want, output)
 	}
 	for flag, origin := range
 		map[string]string{
@@ -303,7 +300,7 @@ func TestRunLintAdviceForOverridesOnlyAndRaisedLevels(t *testing.T) {
 			output := expectReported(t, "self-assignment", path)
 			if !strings.Contains(
 				output,
-				"is set to error by `[[lint.overrides]]` for `sample.go` in ",
+				"is set to error by `[[lint.overrides]]` for `sample.go` in `",
 			) {
 				t.Fatalf("later override origin missing:\n%s", output)
 			}
@@ -311,7 +308,7 @@ func TestRunLintAdviceForOverridesOnlyAndRaisedLevels(t *testing.T) {
 				t,
 				output,
 				"to allow the rule for these files, set `",
-				"` in the `[lint.overrides.rules]` of that entry in ",
+				"` in the `[lint.overrides.rules]` of that entry in `",
 			)
 			writeLevelFiles(
 				t,
@@ -361,7 +358,7 @@ func TestRunLintAdviceForOverridesOnlyAndRaisedLevels(t *testing.T) {
 			if !strings.Contains(output, "error[self-assignment]") ||
 				!strings.Contains(
 					output,
-					"is set to warn by profile `default` through group `correctness` in ",
+					"is set to warn by profile `default` through group `correctness` in `",
 				) ||
 				!strings.Contains(
 					output,
@@ -405,14 +402,9 @@ func TestRunLintAdviceForOverridesOnlyAndRaisedLevels(t *testing.T) {
 			output := expectReported(t, "lifecycle/no-init", path)
 			advice := between(t, output, "to allow the rule, set ", "\n")
 			if advice !=
-				"`\"lifecycle/no-init\" = \"off\"` under `[lint.rules]` in " +
-					between(
-						t,
-						output,
-						"` under `[lint.rules]` in ",
-						" and remove",
-					) +
-					" and remove its `[lint.policy.promotions.\"lifecycle/no-init\"]` record" {
+				"`\"lifecycle/no-init\" = \"off\"` under `[lint.rules]` in `" +
+					filepath.Join(root, ".glippy.toml") +
+					"` and remove its `[lint.policy.promotions.\"lifecycle/no-init\"]` record" {
 				t.Fatalf("promotion advice = %q:\n%s", advice, output)
 			}
 			line, _ := configuredLine(t, output)
@@ -444,11 +436,11 @@ func TestRunLintAdviceForOverridesOnlyAndRaisedLevels(t *testing.T) {
 			if strings.Count(output, "note: `self-assignment` is set to") != 2 ||
 				!strings.Contains(
 					output,
-					"is set to error by `[[lint.overrides]]` for `other.go` in ",
+					"is set to error by `[[lint.overrides]]` for `other.go` in `",
 				) ||
 				!strings.Contains(
 					output,
-					"is set to warn by profile `default` through group `correctness` in ",
+					"is set to warn by profile `default` through group `correctness` in `",
 				) {
 				t.Fatalf("per-file origins missing:\n%s", output)
 			}
@@ -459,16 +451,16 @@ func TestRunLintAdviceForOverridesOnlyAndRaisedLevels(t *testing.T) {
 // levelLines returns the short note and help a rule's first finding gets
 // when its level comes from origin, which the configuration can turn off.
 func levelLines(ruleID, severity, origin, file string) string {
-	allow := "  help: to allow the rule, create .glippy.toml beside go.mod with `version = 1` and `" +
+	allow := "  help: to allow the rule, create `.glippy.toml` beside go.mod (or the project root) with `version = 1` and `" +
 		ruleID +
 		" = \"off\"` under `[lint.rules]`\n"
 	if file != "" {
-		origin += " in " + file
+		origin += " in `" + file + "`"
 		allow = "  help: to allow the rule, set `" +
 			ruleID +
-			" = \"off\"` under `[lint.rules]` in " +
+			" = \"off\"` under `[lint.rules]` in `" +
 			file +
-			"\n"
+			"`\n"
 	}
 	return "  note: `" +
 		ruleID +
@@ -488,6 +480,22 @@ func levelLines(ruleID, severity, origin, file string) string {
 func onlyLevelLines(ruleID, severity, origin, file string) string {
 	lines := levelLines(ruleID, severity, origin, file)
 	return strings.TrimSuffix(lines, "\n") + " and leave it out of `--only`\n"
+}
+
+// defaultLevelLines returns levelLines for a rule that the implicit default
+// profile enables. Its note names no file, because the configuration chose no
+// profile, but the help still names the file to set the rule in.
+func defaultLevelLines(ruleID, file string) string {
+	lines := levelLines(ruleID, "warn", defaultProfileOrigin, file)
+	if file == "" {
+		return lines
+	}
+	return strings.Replace(
+		lines,
+		defaultProfileOrigin + " in `" + file + "`",
+		defaultProfileOrigin,
+		1,
+	)
 }
 
 const defaultProfileOrigin = "profile `default` through group `correctness`"

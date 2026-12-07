@@ -2001,10 +2001,10 @@ const (
 	OriginPresets LevelOriginKind = "presets"
 	// OriginRules is a [lint.rules] entry.
 	OriginRules LevelOriginKind = "rules"
-	// OriginOverride is a [[lint.overrides]] entry; Detail lists its paths.
+	// OriginOverride is a [[lint.overrides]] entry; Paths lists its paths.
 	OriginOverride LevelOriginKind = "override"
 	// OriginCLI is a command-line lint level; Detail is the flag as written,
-	// such as -D suspicious.
+	// such as -D suspicious, with its Level and Targets.
 	OriginCLI LevelOriginKind = "cli"
 	// OriginOnly is a rule enabled by --only.
 	OriginOnly LevelOriginKind = "only"
@@ -2013,14 +2013,22 @@ const (
 // LevelOrigin says where a rule's level was set. The zero value is unknown.
 type LevelOrigin struct {
 	Kind LevelOriginKind `json:"kind"`
-	// Detail names the profile, key, override paths or flag.
+	// Detail names the profile, presets key or command-line flag.
 	Detail string `json:"detail,omitempty"`
 	// Group is the group that enabled the rule for a profile or presets.
 	Group string `json:"group,omitempty"`
-	// File is the configuration file that holds the setting.
+	// Implicit reports a profile that applies because the configuration
+	// chose none.
+	Implicit bool `json:"implicit,omitempty"`
+	// Paths are the path patterns of an OriginOverride entry.
+	Paths []string `json:"paths,omitempty"`
+	// Level and Targets are the lint level and its targets of an OriginCLI
+	// origin.
+	Level LintLevel `json:"level,omitempty"`
+	Targets []string `json:"targets,omitempty"`
+	// File is the configuration file that holds the setting, as a display
+	// path: relative to the working directory, or absolute otherwise.
 	File string `json:"file,omitempty"`
-	// Level is the command-line lint level of an OriginCLI origin.
-	Level LintLevel `json:"-"`
 	// Raised reports that lint.warnings-as-errors raised the level to error.
 	Raised bool `json:"raised,omitempty"`
 	// Only reports that --only lists the rule, which keeps it enabled even

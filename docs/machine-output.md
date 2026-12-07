@@ -359,12 +359,17 @@ is a short phrase saying why that span matters; it is omitted when the rule
 sets none. `level_source`, when present, says where the rule's level was set;
 it is omitted when the origin is unknown. Its `kind` is `profile`, `presets`,
 `rules`, `override`, `cli` or `only`. `detail` names the profile, the presets
-key (`lint.preset` or `lint.presets`), the override's paths or the
-command-line level as written, such as `-D suspicious`. `group` is the group
-that enabled the rule through a profile or presets, and `file` is the
-configuration file that holds the setting. `raised` is `true` when
-`lint.warnings-as-errors` raised the level to `error`, and `only` is `true`
-when `--only` lists the rule. Empty fields are omitted:
+key (`lint.preset` or `lint.presets`) or the command-line flag as written,
+such as `-D suspicious`. `group` is the group that enabled the rule through a
+profile or presets, and `implicit` is `true` for the default profile that
+applies because the configuration chose none. An `override` lists its
+`paths`. A `cli` origin gives its `level` (`allow`, `warn`, `deny` or
+`forbid`) and its `targets`, the rules and groups the flag named. `file` is
+the configuration file that holds the setting, as a display path: relative
+to the working directory when the file lies below it, and absolute
+otherwise. `raised` is `true` when `lint.warnings-as-errors` raised the level
+to `error`, and `only` is `true` when `--only` lists the rule. Empty fields
+are omitted:
 
 ```json
 "level_source": {
@@ -373,6 +378,15 @@ when `--only` lists the rule. Empty fields are omitted:
   "group": "suspicious",
   "file": ".glippy.toml",
   "raised": true
+}
+```
+
+```json
+"level_source": {
+  "kind": "cli",
+  "detail": "-D suspicious",
+  "level": "deny",
+  "targets": ["suspicious"]
 }
 ```
 

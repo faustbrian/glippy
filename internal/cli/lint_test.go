@@ -1981,7 +1981,7 @@ func TestRunLintCheckRoutesTypedPackagePatternsToPackageAnalysis(t *testing.T) {
 	}
 	want := path +
 		":2:14: warn[typed-call]: typed call requires review\n" +
-		levelLines("typed-call", "warn", defaultProfileOrigin, "")
+		defaultLevelLines("typed-call", "")
 	for _, input := range []string{path, root, filepath.Join(root, "...")} {
 		var stdout bytes.Buffer
 		var stderr bytes.Buffer
@@ -2061,7 +2061,7 @@ func TestRunLintCheckUsesVendoredDependencyOffline(t *testing.T) {
 
 	want := path +
 		":5:14: warn[typed-call]: typed call requires review\n" +
-		levelLines("typed-call", "warn", defaultProfileOrigin, "")
+		defaultLevelLines("typed-call", "")
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(vendored dependency) = exit %d, stdout %q, stderr %q",
@@ -2122,7 +2122,7 @@ func TestRunLintCheckUsesWorkspaceVendoredDependencyOffline(t *testing.T) {
 
 	want := path +
 		":5:14: warn[typed-call]: typed call requires review\n" +
-		levelLines("typed-call", "warn", defaultProfileOrigin, "")
+		defaultLevelLines("typed-call", "")
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(workspace vendor) = exit %d, stdout %q, stderr %q",
@@ -2336,7 +2336,7 @@ cgo-enabled = true
 	registry := newCLITypesRegistryWithRuns(t, runs)
 	want := path +
 		":6:2: warn[typed-call]: typed call requires review\n" +
-		levelLines("typed-call", "warn", defaultProfileOrigin, configurationPath)
+		defaultLevelLines("typed-call", configurationPath)
 
 	var uncachedOutput bytes.Buffer
 	var uncachedError bytes.Buffer
@@ -2955,7 +2955,7 @@ func TestRunLintCheckRoutesControlFlowRulesThroughPackageAnalysis(t *testing.T) 
 	)
 	want := path +
 		":2:1: warn[cfg-function]: function requires control-flow review\n" +
-		levelLines("cfg-function", "warn", defaultProfileOrigin, "")
+		defaultLevelLines("cfg-function", "")
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(CFG) = exit %d, stdout %q, stderr %q",
@@ -3001,7 +3001,7 @@ func TestRunLintCheckRoutesSSARulesThroughPackageAnalysis(t *testing.T) {
 	)
 	want := path +
 		":2:1: warn[ssa-function]: function requires SSA review\n" +
-		levelLines("ssa-function", "warn", defaultProfileOrigin, "")
+		defaultLevelLines("ssa-function", "")
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(SSA) = exit %d, stdout %q, stderr %q",
@@ -3447,7 +3447,7 @@ goarch = "arm64"
 	)
 	want := darwinPath +
 		":5:17: warn[typed-call][darwin/arm64]: typed call requires review\n" +
-		levelLines("typed-call", "warn", defaultProfileOrigin, configurationPath) +
+		defaultLevelLines("typed-call", configurationPath) +
 		linuxPath +
 		":5:16: warn[typed-call][linux/amd64]: typed call requires review\n"
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
@@ -3534,7 +3534,7 @@ goarch = "arm64"
 	)
 	want := path +
 		":3:17: warn[typed-call][darwin/arm64,linux/amd64]: typed call requires review\n" +
-		levelLines("typed-call", "warn", defaultProfileOrigin, configurationPath)
+		defaultLevelLines("typed-call", configurationPath)
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"runLintCheck(shared target finding) = exit %d, stdout %q, stderr %q",
@@ -4906,7 +4906,7 @@ goarch = "arm64"
 	want := darwinPath +
 		":5:17: warn[fix-rule]: target call requires replacement\n" +
 		"  fix[safe]: rewrite (apply with --fix)\n" +
-		levelLines("fix-rule", "warn", defaultProfileOrigin, configurationPath) +
+		defaultLevelLines("fix-rule", configurationPath) +
 		linuxPath +
 		":5:16: warn[fix-rule]: target call requires replacement\n" +
 		"  fix[safe]: rewrite (apply with --fix)\n"

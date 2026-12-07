@@ -24,6 +24,9 @@ type RunOptions struct {
 	// PresetKey is the configuration key that chose Presets, lint.preset or
 	// lint.presets. It is empty when neither key was written.
 	PresetKey string
+	// ProfileKey is lint.profile when the configuration chose Profile, and
+	// empty when Profile is the implicit default.
+	ProfileKey string
 	Profile config.Profile
 	ProfileRules map[string]rules.Severity
 	Preset rules.Preset
@@ -207,7 +210,7 @@ func (options RunOptions) RuleResolutionForPath(sourcePath string) (rules.Resolv
 		for ruleID := range override.Rules {
 			resolution.Origins.Rules[ruleID] = rules.LevelOrigin{
 				Kind: rules.OriginOverride,
-				Detail: strings.Join(override.Paths, ", "),
+				Paths: slices.Clone(override.Paths),
 				File: options.ConfigPath,
 			}
 		}
@@ -259,6 +262,7 @@ func (options RunOptions) levelOrigins(policy config.Lint) rules.LevelOrigins {
 		origins.Presets = rules.LevelOrigin{
 			Kind: rules.OriginProfile,
 			Detail: string(policy.Profile),
+			Implicit: options.ProfileKey == "",
 			File: options.ConfigPath,
 		}
 	}

@@ -370,6 +370,7 @@ func (r *Registry) ResolveOptions(options ResolveOptions) ([]Selection, error) {
 				Kind: OriginCLI,
 				Detail: lintLevelFlag(directive),
 				Level: directive.Level,
+				Targets: slices.Clone(directive.Targets),
 				Only: origins[id].Only,
 			}
 			switch directive.Level {

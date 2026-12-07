@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/rules"
@@ -20,7 +21,7 @@ func originOf(t *testing.T, selection []rules.Selection, id string) rules.LevelO
 func expectOrigins(t *testing.T, selection []rules.Selection, want map[string]rules.LevelOrigin) {
 	t.Helper()
 	for id, origin := range want {
-		if got := originOf(t, selection, id); got != origin {
+		if got := originOf(t, selection, id); !reflect.DeepEqual(got, origin) {
 			t.Fatalf("%s origin = %#v, want %#v", id, got, origin)
 		}
 	}
@@ -74,6 +75,7 @@ func TestResolveOptionsRecordsWhereEachLevelCameFrom(t *testing.T) {
 				Kind: rules.OriginCLI,
 				Detail: "-D suspicious",
 				Level: rules.LintDeny,
+				Targets: []string{"suspicious"},
 			},
 		},
 	)
@@ -103,12 +105,14 @@ func TestResolveOptionsRecordsWhereEachLevelCameFrom(t *testing.T) {
 				Kind: rules.OriginCLI,
 				Detail: "-W nilness,context-key",
 				Level: rules.LintWarn,
+				Targets: []string{"nilness", "context-key"},
 				Only: true,
 			},
 			"context-key": {
 				Kind: rules.OriginCLI,
 				Detail: "-F context-key",
 				Level: rules.LintForbid,
+				Targets: []string{"context-key"},
 				Only: true,
 			},
 		},

@@ -16,6 +16,7 @@ func TestRuleResolutionNamesWhereLevelsCameFrom(t *testing.T) {
 	root := t.TempDir()
 	options := analysis.RunOptions{
 		ConfigPath: "sub/.glippy.toml",
+		ProfileKey: "lint.profile",
 		Profile: config.ProfileStrict,
 		ProfileRules: map[string]rules.Severity{"profile-rule": rules.SeverityWarn},
 		Presets: []rules.Preset{rules.PresetCorrectness},
@@ -48,7 +49,7 @@ func TestRuleResolutionNamesWhereLevelsCameFrom(t *testing.T) {
 			"config-rule": {Kind: rules.OriginRules, File: "sub/.glippy.toml"},
 			"path-rule": {
 				Kind: rules.OriginOverride,
-				Detail: "**/*_test.go",
+				Paths: []string{"**/*_test.go"},
 				File: "sub/.glippy.toml",
 			},
 		},
@@ -65,11 +66,36 @@ func TestRuleResolutionNamesWhereLevelsCameFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolution.Origins.Presets !=
-		(rules.LevelOrigin{Kind: rules.OriginPresets, Detail: "lint.preset"}) ||
-		resolution.Origins.Rules["config-rule"] !=
-			(rules.LevelOrigin{Kind: rules.OriginRules}) {
+	if !reflect.DeepEqual(
+		resolution.Origins.Presets,
+		rules.LevelOrigin{Kind: rules.OriginPresets, Detail: "lint.preset"},
+	) ||
+		!reflect.DeepEqual(
+			resolution.Origins.Rules["config-rule"],
+			rules.LevelOrigin{Kind: rules.OriginRules},
+		) {
 		t.Fatalf("origins without a file = %#v", resolution.Origins)
+	}
+
+	options.Profile = config.ProfileDefault
+	options.ProfileKey = ""
+	options.ConfigPath = ".glippy.toml"
+	resolution, err = options.RuleResolutionForPath(filepath.Join(root, "a.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (rules.LevelOrigin{
+		Kind: rules.OriginProfile,
+		Detail: "default",
+		Implicit: true,
+		File: ".glippy.toml",
+	});
+		!reflect.DeepEqual(resolution.Origins.Presets, want) {
+		t.Fatalf(
+			"implicit profile origin = %#v, want %#v",
+			resolution.Origins.Presets,
+			want,
+		)
 	}
 }
 

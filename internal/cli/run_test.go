@@ -732,7 +732,7 @@ func TestRunCombinedCheckReportsFormatAndLintFindingsWithoutMutation(t *testing.
 		path,
 		first - lineStart + 1,
 		whyLines(t, "duplicate-condition", false, 0) +
-			levelLines("duplicate-condition", "warn", defaultProfileOrigin, ""),
+			defaultLevelLines("duplicate-condition", ""),
 	)
 	if stdout.String() != want {
 		t.Fatalf("Run(check) stdout = %q, want %q", stdout.String(), want)

@@ -1567,6 +1567,7 @@ func lintOptionsForSelection(
 			SourceGoVersion: sourceGoVersion,
 			ConfigPath: configDisplayPath(selection),
 			PresetKey: loaded.Lint.PresetKey,
+			ProfileKey: loaded.Lint.ProfileKey,
 			Profile: loaded.Lint.Profile,
 			ProfileRules: loaded.Lint.ProfileRules,
 			Presets: loaded.Lint.Presets,
