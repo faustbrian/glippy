@@ -7,6 +7,8 @@ import (
 	"go/types"
 	"maps"
 	"slices"
+
+	"golang.org/x/tools/go/cfg"
 )
 
 type swallowedErrorRule struct{}
@@ -21,18 +23,16 @@ func (swallowedErrorRule) Metadata() Metadata {
 	return Metadata{
 		ID: "swallowed-error",
 		Summary: "detects returns of a nil error from the branch that found an error",
-		Documentation: "if err != nil { return nil } checks for a failure and then reports success: the caller never learns that the operation failed, and the error is gone; when that is a mistake, the branch meant to return err. The rule also reports the mirror image, return err in a branch where err == nil holds, which returns success while reading as if it returned the error. A branch that uses the checked error in any way, such as logging it, comparing it or wrapping it, is taken to have handled it and is not reported. Most branches that return nil do so on purpose: a parse failure that becomes a false result, a denied outcome or a context that ended. The rule is therefore opt-in, for code bases that want every such branch to say why with a suppression. The rule is modeled on golangci-lint's nilerr; unlike nilerr it works on syntax rather than SSA, so it needs the comparison as the whole if condition, treats any mention of the error in the branch as handling it, attributes a return to the innermost branch that qualifies, and skips the nil-branch check when a closure or a pointer may change the error.",
+		Documentation: "if err != nil { return nil } checks for a failure and then reports success: the caller never learns that the operation failed, and the error is gone; when that is a mistake, the branch meant to return err. The rule also reports the mirror image, return err in a branch where err == nil holds, which returns success while reading as if it returned the error. A branch that uses the checked error in any way, such as logging it, comparing it or wrapping it, is taken to have handled it and is not reported. Most branches that return nil do so on purpose: a parse failure that becomes a false result, a denied outcome or a context that ended. The rule is therefore opt-in, for code bases that want every such branch to say why with a suppression. The rule follows the shared control-flow graph, as golangci-lint's nilerr follows SSA: an error variable is known to be non-nil or nil on the edge where an if, for or untagged switch condition says so, also as one conjunct of &&, as in err != nil && retry, or, on an explicit else, one disjunct of ||, and stays so until the path mentions or writes it. A return of nil reached only while some error is known non-nil and unmentioned is reported, named after the latest such check; a return of the error itself where it is known nil is reported unless its address is taken or a function literal assigns it. Only the function's own variables are tracked.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
-		Requirement: RequireTypes,
-		NodeInterests: []NodeKind{NodeFuncDecl, NodeFuncLit},
+		Requirement: RequireControlFlow,
 		Categories: []Category{CategoryCorrectness},
 		KnownLimitations: []string{
-			"Only a comparison of a variable of type error with nil, alone in the if condition, is recognized; err != nil && retry, errors.Is checks and switch statements are not.",
+			"errors.Is checks and tagged switch statements do not establish that an error is non-nil.",
 			"Only returns whose error result is written out are checked; a bare return of named results is not.",
-			"The branch counts as handling the error when it mentions the variable anywhere, even in a call that ignores it.",
-			"Inside a function literal, a closure or address-taking in the enclosing function that may change the error is not seen.",
+			"A path counts as handling the error when it mentions the variable anywhere, even in a call that ignores it.",
 		},
 		Examples: []Example{
 			{
@@ -44,211 +44,308 @@ func (swallowedErrorRule) Metadata() Metadata {
 	}
 }
 
-func (swallowedErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
-	if ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("swallowed-error requires type information")
+// errorFact is what one path knows about an error variable: that it is
+// non-nil and not yet mentioned since check, or that it is nil.
+type errorFact struct {
+	nonNil bool
+	check token.Pos
+}
+
+func (swallowedErrorRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding, error) {
+	if ctx == nil || ctx.Graph() == nil || ctx.Info() == nil {
+		return nil, fmt.Errorf("swallowed-error requires a complete control-flow context")
 	}
-	var body *ast.BlockStmt
+	info := ctx.Info()
 	var signature *types.Signature
-	switch function := node.(type) {
+	switch function := ctx.Function().(type) {
 	case *ast.FuncDecl:
-		body = function.Body
-		if object := ctx.Info().Defs[function.Name]; object != nil {
+		if object := info.Defs[function.Name]; object != nil {
 			signature, _ = object.Type().(*types.Signature)
 		}
 	case *ast.FuncLit:
-		body = function.Body
-		signature, _ = ctx.Info().TypeOf(function).(*types.Signature)
-	default:
-		return nil, fmt.Errorf("swallowed-error requires a function")
+		signature, _ = info.TypeOf(function).(*types.Signature)
 	}
-	if body == nil ||
-		signature == nil ||
+	if signature == nil ||
 		signature.Results().Len() == 0 ||
 		!isBuiltinErrorType(signature.Results().At(signature.Results().Len() - 1).Type()) {
 		return nil, nil
 	}
 	results := signature.Results().Len()
-	// Branches are visited outermost first, so an inner branch that also
-	// qualifies replaces the outer one and the report names the inner error.
-	type candidate struct {
-		message string
-		help string
-	}
-	candidates := make(map[*ast.ReturnStmt]candidate)
-	walkOwnedBody(
-		body,
-		func(node ast.Node) {
-			statement, ok := node.(*ast.IfStmt)
-			if !ok {
-				return
-			}
-			checked, nonNil, nilBranch := swallowedErrorBranches(ctx.Info(), statement)
-			if checked == nil {
-				return
-			}
-			if nonNil != nil && !mentionsObject(ctx.Info(), nonNil, checked) {
-				for _, returned := range ownedReturns(nonNil) {
-					if len(returned.Results) == results &&
-						isNilLiteral(
-							ctx.Info(),
-							returned.Results[results - 1],
-						) {
-						candidates[returned] = candidate{
-							message: "returns a nil error from the branch where " +
-								checked.Name() +
-								" != nil",
-							help: "return " +
-								checked.Name() +
-								", or handle it and say why it is dropped",
-						}
-					}
-				}
-			}
-			if nilBranch == nil ||
-				assignsObject(ctx.Info(), nilBranch, checked) ||
-				escapesFunction(ctx.Info(), body, checked) {
-				return
-			}
-			for _, returned := range ownedReturns(nilBranch) {
-				if len(returned.Results) != results {
-					continue
-				}
-				last, isIdent := ast.Unparen(
-					returned.Results[results - 1],
-				).(*ast.Ident)
-				if isIdent && ctx.Info().Uses[last] == checked {
-					candidates[returned] = candidate{
-						message: "returns " +
-							checked.Name() +
-							" from the branch where it is nil",
-						help: "return nil, or return the error this branch meant to report",
-					}
-				}
-			}
-		},
-	)
-	returns := slices.Collect(maps.Keys(candidates))
-	slices.SortFunc(
-		returns,
-		func(left, right *ast.ReturnStmt) int {
-			return int(left.Pos() - right.Pos())
-		},
-	)
+	escaped := swallowedEscapes(info, ctx.Body())
+	facts := errorFactsAtEntry(info, ctx.Graph(), ctx.Function())
 	var findings []Finding
-	for _, returned := range returns {
-		current := candidates[returned]
-		if err := appendSwallowedErrorFinding(
-			ctx,
-			&findings,
-			returned,
-			current.message,
-			current.help,
-		);
-			err != nil {
-			return nil, err
+	for _, block := range ctx.Graph().Blocks {
+		if !block.Live {
+			continue
+		}
+		state := maps.Clone(facts[block])
+		for _, node := range block.Nodes {
+			returned, ok := node.(*ast.ReturnStmt)
+			if !ok || len(returned.Results) != results {
+				applyErrorFacts(info, node, state)
+				continue
+			}
+			message, help := swallowedReturn(
+				info,
+				returned.Results[results - 1],
+				state,
+				escaped,
+			)
+			if message == "" {
+				continue
+			}
+			range_, err := ctx.Range(returned)
+			if err != nil {
+				return nil, err
+			}
+			findings = append(
+				findings,
+				Finding{
+					MessageKey: "swallowed-error",
+					Message: message,
+					Range: range_,
+					Help: help,
+				},
+			)
 		}
 	}
+	slices.SortFunc(
+		findings,
+		func(left, right Finding) int {
+			return left.Range.Start - right.Range.Start
+		},
+	)
 	return findings, nil
 }
 
-// escapesFunction reports whether variable has its address taken anywhere in
-// body or is assigned inside a function literal, so a closure or a pointer
-// may change it between the nil check and the return.
-func escapesFunction(info *types.Info, body *ast.BlockStmt, variable types.Object) bool {
-	escapes := false
+// swallowedReturn returns the message and help for a return whose error
+// result is nil while an error is known non-nil, or is an error known nil.
+func swallowedReturn(
+	info *types.Info,
+	result ast.Expr,
+	state map[types.Object]errorFact,
+	escaped map[types.Object]bool,
+) (string, string) {
+	if isNilLiteral(info, result) {
+		var checked types.Object
+		for object, fact := range state {
+			if fact.nonNil && (checked == nil || fact.check > state[checked].check) {
+				checked = object
+			}
+		}
+		if checked == nil {
+			return "", ""
+		}
+		return "returns a nil error from the branch where " +
+			checked.Name() +
+			" != nil", "return " +
+			checked.Name() +
+			", or handle it and say why it is dropped"
+	}
+	identifier, isIdent := ast.Unparen(result).(*ast.Ident)
+	if !isIdent {
+		return "", ""
+	}
+	variable := info.Uses[identifier]
+	fact, known := state[variable]
+	if !known || fact.nonNil || escaped[variable] {
+		return "", ""
+	}
+	return "returns " +
+		variable.Name() +
+		" from the branch where it is nil", "return nil, or return the error this branch meant to report"
+}
+
+// applyErrorFacts updates state for one graph node: a mention of a non-nil
+// error handles it, and a write forgets anything known about a variable.
+func applyErrorFacts(info *types.Info, node ast.Node, state map[types.Object]errorFact) {
+	for object, fact := range state {
+		if (fact.nonNil && mentionsObject(info, node, object)) ||
+			assignsObject(info, node, object) {
+			delete(state, object)
+		}
+	}
+	ast.Inspect(
+		node,
+		func(inner ast.Node) bool {
+			if spec, ok := inner.(*ast.ValueSpec); ok {
+				for _, name := range spec.Names {
+					delete(state, info.Defs[name])
+				}
+			}
+			return true
+		},
+	)
+}
+
+// errorFactsAtEntry computes, for each block, the facts that hold on every
+// path into it.
+func errorFactsAtEntry(
+	info *types.Info,
+	graph *cfg.CFG,
+	function ast.Node,
+) map[*cfg.Block]map[types.Object]errorFact {
+	// The builder always creates the entry block, even for an empty body.
+	entry := map[*cfg.Block]map[types.Object]errorFact{graph.Blocks[0]: {}}
+	work := []*cfg.Block{graph.Blocks[0]}
+	for len(work) > 0 {
+		block := work[len(work) - 1]
+		work = work[:len(work) - 1]
+		out := maps.Clone(entry[block])
+		killRangeAssignments(info, block, out)
+		for _, node := range block.Nodes {
+			applyErrorFacts(info, node, out)
+		}
+		for index, successor := range block.Succs {
+			edge := maps.Clone(out)
+			for object, nonNil := range errorFactsOnEdge(info, block, index) {
+				if object.Pos() >= function.Pos() && object.Pos() < function.End() {
+					edge[object] = errorFact{
+						nonNil: nonNil,
+						check: block.Nodes[len(block.Nodes) - 1].Pos(),
+					}
+				}
+			}
+			current, seen := entry[successor]
+			merged := edge
+			if seen {
+				merged = make(map[types.Object]errorFact)
+				for object, fact := range current {
+					other, both := edge[object]
+					if both && other.nonNil == fact.nonNil {
+						merged[object] = errorFact{
+							nonNil: fact.nonNil,
+							check: max(fact.check, other.check),
+						}
+					}
+				}
+				if maps.Equal(merged, current) {
+					continue
+				}
+			}
+			entry[successor] = merged
+			work = append(work, successor)
+		}
+	}
+	return entry
+}
+
+// killRangeAssignments forgets the key and value that a range loop assigns
+// with = on entry to its body block, where the builder leaves no node.
+func killRangeAssignments(info *types.Info, block *cfg.Block, state map[types.Object]errorFact) {
+	loop, ok := block.Stmt.(*ast.RangeStmt)
+	if !ok || block.Kind != cfg.KindRangeBody || loop.Tok != token.ASSIGN {
+		return
+	}
+	for _, target := range []ast.Expr{loop.Key, loop.Value} {
+		if identifier, isIdent := ast.Unparen(target).(*ast.Ident); isIdent {
+			delete(state, info.Uses[identifier])
+		}
+	}
+}
+
+// errorFactsOnEdge returns what a branching block's condition establishes on
+// one successor: on the true edge every conjunct of an && chain holds, and on
+// an explicit else edge every disjunct of an || chain fails. Only the
+// conditions of if, for and untagged switch statements count.
+func errorFactsOnEdge(info *types.Info, block *cfg.Block, successor int) map[types.Object]bool {
+	if len(block.Succs) != 2 ||
+		len(block.Nodes) == 0 ||
+		!slices.Contains(
+			[]cfg.BlockKind{cfg.KindIfThen, cfg.KindForBody, cfg.KindSwitchCaseBody},
+			block.Succs[0].Kind,
+		) {
+		return nil
+	}
+	// The builder ends a branching block with its condition expression.
+	condition, _ := block.Nodes[len(block.Nodes) - 1].(ast.Expr)
+	chain := token.LAND
+	if successor == 1 {
+		chain = token.LOR
+	}
+	facts := make(map[types.Object]bool)
+	for _, operand := range chainOperands(condition, chain) {
+		comparison, ok := ast.Unparen(operand).(*ast.BinaryExpr)
+		if !ok || (comparison.Op != token.NEQ && comparison.Op != token.EQL) {
+			continue
+		}
+		compared := comparison.X
+		if isNilLiteral(info, compared) {
+			compared = comparison.Y
+		} else if !isNilLiteral(info, comparison.Y) {
+			continue
+		}
+		identifier, isIdent := ast.Unparen(compared).(*ast.Ident)
+		if !isIdent {
+			continue
+		}
+		variable, isVar := info.Uses[identifier].(*types.Var)
+		if !isVar || !isBuiltinErrorType(variable.Type()) {
+			continue
+		}
+		// The comparison holds on the true edge and fails on the false one.
+		// As in nilerr, the false edge counts only for an explicit else, so
+		// code after if err != nil { ... } is not read as the nil branch.
+		holds := successor == 0
+		if !holds && block.Succs[1].Kind != cfg.KindIfElse {
+			continue
+		}
+		facts[variable] = (comparison.Op == token.NEQ) == holds
+	}
+	return facts
+}
+
+// chainOperands flattens a chain of one logical operator.
+func chainOperands(expression ast.Expr, operator token.Token) []ast.Expr {
+	binary, ok := ast.Unparen(expression).(*ast.BinaryExpr)
+	if !ok || binary.Op != operator {
+		return []ast.Expr{expression}
+	}
+	return append(chainOperands(binary.X, operator), chainOperands(binary.Y, operator)...)
+}
+
+// swallowedEscapes lists the variables whose address is taken in body or
+// that a function literal assigns; a pointer or a closure may make them
+// non-nil after a nil check.
+func swallowedEscapes(info *types.Info, body *ast.BlockStmt) map[types.Object]bool {
+	escaped := make(map[types.Object]bool)
 	ast.Inspect(
 		body,
 		func(node ast.Node) bool {
 			switch node := node.(type) {
 			case *ast.UnaryExpr:
-				identifier, ok := ast.Unparen(node.X).(*ast.Ident)
-				escapes = escapes ||
-					(node.Op == token.AND &&
-						ok &&
-						info.Uses[identifier] == variable)
+				if identifier, isIdent := ast.Unparen(node.X).(*ast.Ident);
+					isIdent && node.Op == token.AND {
+					escaped[info.Uses[identifier]] = true
+				}
 			case *ast.FuncLit:
-				escapes = escapes || assignsObject(info, node, variable)
+				ast.Inspect(
+					node.Body,
+					func(inner ast.Node) bool {
+						if assignment, ok := inner.(*ast.AssignStmt); ok {
+							for _, target := range assignment.Lhs {
+								if identifier, isIdent := ast.Unparen(
+									target,
+								).(*ast.Ident);
+									isIdent {
+									escaped[info.Uses[identifier]] = true
+								}
+							}
+						}
+						return true
+					},
+				)
 			}
-			return !escapes
+			return true
 		},
 	)
-	return escapes
-}
-
-func appendSwallowedErrorFinding(
-	ctx *TypesContext,
-	findings *[]Finding,
-	returned *ast.ReturnStmt,
-	message, help string,
-) error {
-	range_, err := ctx.Range(returned)
-	if err != nil {
-		return err
-	}
-	*findings = append(
-		*findings,
-		Finding{MessageKey: "swallowed-error", Message: message, Range: range_, Help: help},
-	)
-	return nil
-}
-
-// swallowedErrorBranches returns the error variable an if statement compares
-// with nil, the block where it is not nil and the block where it is nil. A
-// block is nil when the statement has no such branch.
-func swallowedErrorBranches(
-	info *types.Info,
-	statement *ast.IfStmt,
-) (*types.Var, ast.Node, ast.Node) {
-	comparison, ok := ast.Unparen(statement.Cond).(*ast.BinaryExpr)
-	if !ok || (comparison.Op != token.NEQ && comparison.Op != token.EQL) {
-		return nil, nil, nil
-	}
-	operand := comparison.X
-	if isNilLiteral(info, operand) {
-		operand = comparison.Y
-	} else if !isNilLiteral(info, comparison.Y) {
-		return nil, nil, nil
-	}
-	identifier, ok := ast.Unparen(operand).(*ast.Ident)
-	if !ok {
-		return nil, nil, nil
-	}
-	checked, ok := info.Uses[identifier].(*types.Var)
-	if !ok || !isBuiltinErrorType(checked.Type()) {
-		return nil, nil, nil
-	}
-	// The else branch is a block or, for else if, the next if statement.
-	var otherwise ast.Node
-	if statement.Else != nil {
-		otherwise = statement.Else
-	}
-	if comparison.Op == token.NEQ {
-		return checked, statement.Body, otherwise
-	}
-	return checked, otherwise, statement.Body
+	return escaped
 }
 
 func isNilLiteral(info *types.Info, expression ast.Expr) bool {
 	return info.Types[ast.Unparen(expression)].IsNil()
 }
 
-// ownedReturns lists the return statements of a block that return from the
-// enclosing function, leaving out those of nested function literals.
-func ownedReturns(block ast.Node) []*ast.ReturnStmt {
-	var returns []*ast.ReturnStmt
-	walkOwnedBody(
-		block,
-		func(node ast.Node) {
-			if returned, ok := node.(*ast.ReturnStmt); ok {
-				returns = append(returns, returned)
-			}
-		},
-	)
-	return returns
-}
-
-// mentionsObject reports whether any identifier in root refers to object.
 func mentionsObject(info *types.Info, root ast.Node, object types.Object) bool {
 	found := false
 	ast.Inspect(
@@ -264,8 +361,6 @@ func mentionsObject(info *types.Info, root ast.Node, object types.Object) bool {
 	return found
 }
 
-// assignsObject reports whether root assigns object or takes its address, so
-// that it may no longer hold the value the branch condition tested.
 func assignsObject(info *types.Info, root ast.Node, object types.Object) bool {
 	refers := func(expression ast.Expr) bool {
 		identifier, ok := ast.Unparen(expression).(*ast.Ident)
@@ -291,21 +386,4 @@ func assignsObject(info *types.Info, root ast.Node, object types.Object) bool {
 		},
 	)
 	return found
-}
-
-// walkOwnedBody visits every node under root except those of nested function
-// literals, which return from themselves.
-func walkOwnedBody(root ast.Node, visit func(ast.Node)) {
-	ast.Inspect(
-		root,
-		func(node ast.Node) bool {
-			if _, nested := node.(*ast.FuncLit); nested {
-				return false
-			}
-			if node != nil {
-				visit(node)
-			}
-			return node != nil
-		},
-	)
 }

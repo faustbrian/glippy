@@ -83,6 +83,36 @@ func elseIf(flag bool) (int, error) {
 	return 5, nil
 }
 
+func conjunctions(retry bool) error {
+	_, err := load()
+	if err != nil && retry {
+		// first
+		return nil
+	}
+	if retry && (err != nil) {
+		// second
+		return nil
+	}
+	if err == nil || retry {
+		return err
+	} else {
+		// third
+		return nil
+	}
+}
+
+func joined(flag bool) error {
+	_, err := load()
+	if err != nil {
+		if flag {
+			flag = false
+		}
+		// joined
+		return nil
+	}
+	return nil
+}
+
 var literal = func() error {
 	_, err := load()
 	if err != nil {
@@ -133,6 +163,10 @@ var literal = func() error {
 			"returns a nil error from the branch where err != nil",
 		},
 		{"func elseIf(", "return 4, err", "returns err from the branch where it is nil"},
+		{"// first", "return nil", "returns a nil error from the branch where err != nil"},
+		{"// second", "return nil", "returns a nil error from the branch where err != nil"},
+		{"// third", "return nil", "returns a nil error from the branch where err != nil"},
+		{"// joined", "return nil", "returns a nil error from the branch where err != nil"},
 		{
 			"var literal",
 			"return nil",
@@ -204,9 +238,6 @@ func noError() int {
 
 func combined(retry bool) error {
 	_, err := load()
-	if err != nil && retry {
-		return nil
-	}
 	if err != nil == retry {
 		return nil
 	}

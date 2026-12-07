@@ -104,6 +104,33 @@ local checkout, as in earlier runs.
 The rule walks each function once and each qualifying branch once more. The
 focused benchmark is `BenchmarkSwallowedErrorPackageAnalysis`.
 
+## Control-Flow Version, 2026-12-07
+
+DEVELOP-6743 moves the rule to the shared control-flow graph, as nilerr
+follows SSA. A forward must-analysis records, per path, that an error
+variable is non-nil and not yet mentioned, or that it is nil. The facts come
+from the edges of `if`, `for` and untagged `switch` conditions: on the true
+edge every conjunct of an `&&` chain holds, so `err != nil && retry` counts,
+and, as in nilerr, only an explicit `else` edge counts on the false side,
+where every disjunct of an `||` chain fails. Any mention of a non-nil error
+on the path handles it, any write, declaration or range with `=` forgets
+what is known, and joins keep only facts every incoming path agrees on.
+Only the function's own variables are tracked, so a function literal no
+longer sees captured errors, and the nil-branch report skips variables whose
+address is taken or that a function literal assigns.
+
+New fixtures cover conjunctions in either order, an `||` chain on an
+explicit `else`, and a check whose branch joins again before the return.
+The `err != nil && retry` near miss is now reported.
+
+A read-only run over the private application monorepo and the reusable
+`go-*` modules reported 55 production findings, 21 of them in the monorepo,
+and 4 in tests. The eight new ones are conjunctions such as
+`err != nil && rejectInvalid` that replace the error with a generated value,
+a race lookup that returns the artifact another writer registered, and
+retry loops that end on a finished context; all are deliberate, so the rule
+stays opt-in.
+
 ## Compatibility
 
 `restriction` is opt-in, so the new rule changes no default output. It is a

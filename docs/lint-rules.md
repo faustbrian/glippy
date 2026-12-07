@@ -23220,17 +23220,20 @@ returns success while reading as if it returned the error. A branch that uses th
 any way, such as logging it, comparing it or wrapping it, is taken to have handled it and is not
 reported. Most branches that return nil do so on purpose: a parse failure that becomes a false
 result, a denied outcome or a context that ended. The rule is therefore opt-in, for code bases that
-want every such branch to say why with a suppression. The rule is modeled on golangci-lint's nilerr;
-unlike nilerr it works on syntax rather than SSA, so it needs the comparison as the whole if
-condition, treats any mention of the error in the branch as handling it, attributes a return to the
-innermost branch that qualifies, and skips the nil-branch check when a closure or a pointer may
-change the error.
+want every such branch to say why with a suppression. The rule follows the shared control-flow
+graph, as golangci-lint's nilerr follows SSA: an error variable is known to be non-nil or nil on the
+edge where an if, for or untagged switch condition says so, also as one conjunct of &&, as in err !=
+nil && retry, or, on an explicit else, one disjunct of ||, and stays so until the path mentions or
+writes it. A return of nil reached only while some error is known non-nil and unmentioned is
+reported, named after the latest such check; a return of the error itself where it is known nil is
+reported unless its address is taken or a function literal assigns it. Only the function's own
+variables are tracked.
 
 - Default severity: `warn`
 - Presets: `restriction`
 - Minimum Go: `1.25`
-- Analysis tier: types
-- Node interests: `func-decl`, `func-lit`
+- Analysis tier: control flow
+- Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -23248,13 +23251,10 @@ None.
 
 ### Known limitations
 
-- Only a comparison of a variable of type error with nil, alone in the if condition, is recognized;
-  err != nil && retry, errors.Is checks and switch statements are not.
+- errors.Is checks and tagged switch statements do not establish that an error is non-nil.
 - Only returns whose error result is written out are checked; a bare return of named results is not.
-- The branch counts as handling the error when it mentions the variable anywhere, even in a call
-  that ignores it.
-- Inside a function literal, a closure or address-taking in the enclosing function that may change
-  the error is not seen.
+- A path counts as handling the error when it mentions the variable anywhere, even in a call that
+  ignores it.
 
 ### Example: Return the error the branch found
 
