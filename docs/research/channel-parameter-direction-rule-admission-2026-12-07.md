@@ -33,21 +33,29 @@ or comparing it with another channel, leaves the parameter alone, because
 the code it reaches may need both directions. The message names the
 direction to declare.
 
-Methods, function literals and functions that the package uses other than
-by calling them, as a function value, are not reported, because an
-interface, a function type or the value's destination may fix their
-signature. A named channel type is not reported, because its direction
-belongs to the type.
+Methods, function literals and functions that the package uses other than by
+calling them, as a function value, are not reported, because an interface, a
+function type or the value's destination may fix their signature. The rule
+runs once per package and reads those uses from the package's in-package
+test variant when the load includes it, so a use in a `_test.go` file of the
+same package counts; when the test variant does not type-check, nothing is
+reported, because its syntax may have lost the use. Files the build excludes
+are never read, so a function used as a value only there is still reported.
+A named channel type is not reported, because its direction belongs to the
+type.
 
 Positives with fixtures: a producer that sends and closes, a consumer that
 ranges, a `select` with receive and send parameters, a receive with an ok
 result alongside `len`, `cap` and nil comparisons on either side, a send
 inside a goroutine literal, and generic parameters, including generic
-functions called with explicit type arguments. Near misses with fixtures:
-already directed parameters, mixed use, a channel passed on, assigned,
-returned or captured in a returned literal, a receive and a close, a named
-channel type, unused and blank parameters, a channel compared with
-another, a function used as a value, a method, and a function literal.
+functions called with explicit type arguments. Near misses with fixtures: a
+function used as a value in a same-package test file, a test variant that
+does not type-check, and the fix withheld without tests or with a
+tag-excluded test file; also already directed parameters, mixed use, a
+channel passed on, assigned, returned or captured in a returned literal, a
+receive and a close, a named channel type, unused and blank parameters, a
+channel compared with another, a function used as a value, a method, and a
+function literal.
 
 ## Frequency And Classification
 
@@ -73,7 +81,11 @@ suggestion, not safe: every caller that passes a bidirectional channel keeps
 compiling and behaving the same, but code in another package that uses the
 function as a `func(chan T)` value stops compiling. It is withheld when the
 parameter shares its type with another name, as in `in, out chan string`,
-where one edit would change both.
+where one edit would change both. It is also withheld when the load has no
+test variant, or when a `_test.go` file beside the package, in any build
+configuration, was not type-checked with it, because such a file may use the
+function as a value and stop compiling. A non-test file that the build
+excludes is not seen, so a fix can still break a build with other tags.
 
 ## Compatibility
 

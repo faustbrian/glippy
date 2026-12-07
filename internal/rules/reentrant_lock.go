@@ -30,7 +30,7 @@ func (reentrantLockRule) Metadata() Metadata {
 		Requirement: RequireTypes,
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"A mutex is identified by its chain of struct fields from the variable it is reached through, so the same mutex reached through two variables, such as a receiver and a copy of the pointer, is not seen as one.",
+			"A mutex is identified by its chain of struct fields from the variable it is reached through, so the same mutex reached through two variables, such as a receiver and a copy of the pointer, is not seen as one, and a variable reassigned while the lock is held, as in c.mu.Lock(); c = other; c.Len(), is still treated as the value that was locked.",
 			"Calls are followed only when they are direct calls of functions and methods declared in the package; calls through function values, interfaces, or other packages, deferred calls, and calls started by a go statement are not followed.",
 			"A callee that unlocks the caller's mutex in a statement of its own before taking it again, as in an unlock-and-relock helper, is not reported, nor is a lock taken only in a function literal of the callee.",
 			"The lock is reported even when the callee takes it only on some paths, because each such path deadlocks.",

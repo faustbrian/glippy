@@ -2940,7 +2940,7 @@ from len, cap and comparisons with nil, and the function is only ever called by 
 - Presets: `restriction`
 - Minimum Go: `1.25`
 - Analysis tier: types
-- Node interests: `func-decl`
+- Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -2964,9 +2964,12 @@ None.
 - A parameter that is passed on, assigned, returned, stored, or compared with anything but nil is
   not reported, even when the receiving code uses it in one direction.
 - A named channel type is not reported, because its direction belongs to the type.
+- Test files count only when the load includes the package's test variant, and files the build
+  excludes are never read, so a function used as a value only there is reported; the fix is withheld
+  when the load has no test variant or a test file beside the package was not type-checked.
 - The fix is a suggestion: callers that pass a bidirectional channel keep compiling, but code in
-  other packages that uses the function as a value of a func(chan T) type does not. It is withheld
-  when the parameter shares its type with another name.
+  other packages, or in files the build excludes, that uses the function as a value of a func(chan
+  T) type does not. It is withheld when the parameter shares its type with another name.
 
 ### Example: Declare the producer's side
 
@@ -23060,7 +23063,8 @@ None.
 
 - A mutex is identified by its chain of struct fields from the variable it is reached through, so
   the same mutex reached through two variables, such as a receiver and a copy of the pointer, is not
-  seen as one.
+  seen as one, and a variable reassigned while the lock is held, as in c.mu.Lock(); c = other;
+  c.Len(), is still treated as the value that was locked.
 - Calls are followed only when they are direct calls of functions and methods declared in the
   package; calls through function values, interfaces, or other packages, deferred calls, and calls
   started by a go statement are not followed.

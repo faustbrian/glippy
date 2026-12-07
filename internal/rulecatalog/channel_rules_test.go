@@ -1,11 +1,16 @@
 package rulecatalog_test
 
 import (
+	"context"
+	"fmt"
 	"go/ast"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -203,7 +208,7 @@ func captured(ch chan int) func() chan int {
 // and the field source after its suggestion fix, empty when none is offered.
 func channelDirectionFindings(t *testing.T, input string) (got, want []string) {
 	t.Helper()
-	result := runRulesOnSource(t, input, "channel-parameter-direction")
+	result := runChannelDirection(t, map[string]string{"sample.go": input}, true)
 	for _, diagnostic := range result.Files[0].Diagnostics {
 		field := input[diagnostic.Range.Start:diagnostic.Range.End]
 		fixed := ""
@@ -231,8 +236,157 @@ func TestChannelRulesRejectUnexpectedInput(t *testing.T) {
 	if _, err := size.RunTypes(nil, &ast.CallExpr{}); err == nil {
 		t.Fatal("channel-buffer-size accepted a missing context")
 	}
-	direction := rules.NewChannelParameterDirectionRule().(rules.TypesRule)
-	if _, err := direction.RunTypes(nil, &ast.FuncDecl{}); err == nil {
+	direction := rules.NewChannelParameterDirectionRule().(rules.PackageRule)
+	if _, err := direction.RunPackage(nil); err == nil {
 		t.Fatal("channel-parameter-direction accepted a missing context")
+	}
+}
+
+// runChannelDirection runs channel-parameter-direction over the files, with
+// or without the package's test variant.
+func runChannelDirection(t *testing.T, files map[string]string, tests bool) analysis.PackageResult {
+	t.Helper()
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/direction\n\ngo 1.25.0\n",
+	)
+	for name, content := range files {
+		writeFixture(t, filepath.Join(root, name), content)
+	}
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"channel-parameter-direction": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			Tests: tests,
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.LoadDiagnostics) != 0 != strings.Contains(files["sample_test.go"], "broken") {
+		t.Fatalf("channel-parameter-direction load = %#v", result.LoadDiagnostics)
+	}
+	return result
+}
+
+func TestChannelParameterDirectionSeesTestFilesBeforeFixing(t *testing.T) {
+	t.Parallel()
+
+	source := `package sample
+
+func produce(out chan int) {
+	out <- 1
+}
+
+func consume(in chan int) int {
+	return <-in
+}
+`
+	inPackage := `package sample
+
+import "testing"
+
+var cases = []func(chan int){produce}
+
+func TestCases(t *testing.T) { _ = cases }
+`
+	tagged := `//go:build integration
+
+package sample
+
+var tagged = []func(chan int) int{consume}
+`
+	findings := func(result analysis.PackageResult) []string {
+		got := make([]string, 0)
+		for _, file := range result.Files {
+			for _, diagnostic := range file.Diagnostics {
+				got = append(
+					got,
+					fmt.Sprintf(
+						"%s|%d",
+						diagnostic.Message,
+						len(diagnostic.Fixes),
+					),
+				)
+			}
+		}
+		return got
+	}
+	// The test file uses produce as a value, so only consume is reported,
+	// with its fix.
+	got := findings(
+		runChannelDirection(
+			t,
+			map[string]string{"sample.go": source, "sample_test.go": inPackage},
+			true,
+		),
+	)
+	want := []string{"parameter in is only received from, so declare it <-chan int|1"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("with tests = %q, want %q", got, want)
+	}
+	// Without the test variant the test file is unseen, so both are
+	// reported and neither offers a fix.
+	got = findings(
+		runChannelDirection(
+			t,
+			map[string]string{"sample.go": source, "sample_test.go": inPackage},
+			false,
+		),
+	)
+	want = []string{
+		"parameter out is only sent on, so declare it chan<- int|0",
+		"parameter in is only received from, so declare it <-chan int|0",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("without tests = %q, want %q", got, want)
+	}
+	// A test file the build excludes may use the function as a value, so the
+	// fix is withheld.
+	got = findings(
+		runChannelDirection(
+			t,
+			map[string]string{
+				"sample.go": source,
+				"sample_test.go": inPackage,
+				"tagged_test.go": tagged,
+			},
+			true,
+		),
+	)
+	want = []string{"parameter in is only received from, so declare it <-chan int|0"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("with an excluded test file = %q, want %q", got, want)
+	}
+	// An ill-typed test variant may have lost the value use, so nothing is
+	// reported.
+	got = findings(
+		runChannelDirection(
+			t,
+			map[string]string{
+				"sample.go": source,
+				"sample_test.go": "package sample\n\nfunc broken() { var value string = 1; _ = value }\n",
+			},
+			true,
+		),
+	)
+	if len(got) != 0 {
+		t.Fatalf("with an ill-typed test variant = %q", got)
 	}
 }

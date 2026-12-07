@@ -29,7 +29,6 @@ func (channelParameterDirectionRule) Metadata() Metadata {
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
-		NodeInterests: []NodeKind{NodeFuncDecl},
 		Categories: []Category{CategoryStyle},
 		Fixes: []FixMetadata{
 			{
@@ -42,7 +41,8 @@ func (channelParameterDirectionRule) Metadata() Metadata {
 			"Methods, function literals, and functions the package uses as values are not reported, because an interface, a function type, or the value's destination may fix their signature; a function used as a value only from another package is still reported.",
 			"A parameter that is passed on, assigned, returned, stored, or compared with anything but nil is not reported, even when the receiving code uses it in one direction.",
 			"A named channel type is not reported, because its direction belongs to the type.",
-			"The fix is a suggestion: callers that pass a bidirectional channel keep compiling, but code in other packages that uses the function as a value of a func(chan T) type does not. It is withheld when the parameter shares its type with another name.",
+			"Test files count only when the load includes the package's test variant, and files the build excludes are never read, so a function used as a value only there is reported; the fix is withheld when the load has no test variant or a test file beside the package was not type-checked.",
+			"The fix is a suggestion: callers that pass a bidirectional channel keep compiling, but code in other packages, or in files the build excludes, that uses the function as a value of a func(chan T) type does not. It is withheld when the parameter shares its type with another name.",
 		},
 		Examples: []Example{
 			{
@@ -54,21 +54,71 @@ func (channelParameterDirectionRule) Metadata() Metadata {
 	}
 }
 
-func (channelParameterDirectionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
-	declaration, ok := node.(*ast.FuncDecl)
-	if !ok || ctx == nil || ctx.Info() == nil {
+func (channelParameterDirectionRule) RunPackage(ctx *PackageContext) ([]PackageFinding, error) {
+	if ctx == nil || ctx.Info() == nil || ctx.FileSet() == nil {
 		return nil, fmt.Errorf(
-			"%s requires a function declaration and type information",
+			"%s requires package type information",
 			channelParameterDirectionID,
 		)
 	}
+	fileSet, info, files := ctx.FileSet(), ctx.Info(), ctx.Files()
+	// The in-package test variant also sees the package's test files, which
+	// may use a function as a value.
+	if variant, found := ctx.TestVariant(); found {
+		if variant.IllTyped() || variant.Info() == nil {
+			return []PackageFinding{}, nil
+		}
+		fileSet, info, files = variant.FileSet(), variant.Info(), variant.Files()
+	}
+	values := channelFunctionValues(fileSet, info, files)
+	// A fix is offered only when every test file beside the package was
+	// type-checked here, since an unseen one may use the function as a value.
+	seen := make(map[string]bool, len(files))
+	for _, file := range files {
+		seen[file.Source().Path()] = true
+	}
+	tests := ctx.Tests()
+	fixable := tests.Loaded
+	for _, path := range tests.Files {
+		fixable = fixable && seen[path]
+	}
+	findings := make([]PackageFinding, 0)
+	for _, file := range ctx.Files() {
+		if !file.Target() || !ctx.OwnsTarget(file) {
+			continue
+		}
+		for _, declaration := range file.Syntax().Decls {
+			function, ok := declaration.(*ast.FuncDecl)
+			if !ok ||
+				function.Recv != nil ||
+				function.Body == nil ||
+				values[declarationPositionKey(ctx.FileSet(), function.Name.Pos())] {
+				continue
+			}
+			found, err := channelDirectionFindings(ctx, file, function, fixable)
+			if err != nil {
+				return nil, err
+			}
+			for _, finding := range found {
+				findings = append(
+					findings,
+					PackageFinding{File: file, Finding: finding},
+				)
+			}
+		}
+	}
+	return findings, nil
+}
+
+// channelDirectionFindings reports the one-way channel parameters of a
+// function declaration.
+func channelDirectionFindings(
+	ctx *PackageContext,
+	file PackageFile,
+	declaration *ast.FuncDecl,
+	fixable bool,
+) ([]Finding, error) {
 	info := ctx.Info()
-	if declaration.Recv != nil || declaration.Body == nil {
-		return nil, nil
-	}
-	if channelFunctionValues(ctx.PackageSyntax(), info)[info.Defs[declaration.Name]] {
-		return nil, nil
-	}
 	findings := make([]Finding, 0)
 	for _, field := range declaration.Type.Params.List {
 		channel, ok := field.Type.(*ast.ChanType)
@@ -89,7 +139,7 @@ func (channelParameterDirectionRule) RunTypes(ctx *TypesContext, node ast.Node) 
 			if receives {
 				direction, edit, verb = "<-chan ", channel.Begin, "received from"
 			}
-			range_, err := ctx.Range(field)
+			range_, err := file.Range(field)
 			if err != nil {
 				return nil, err
 			}
@@ -109,8 +159,8 @@ func (channelParameterDirectionRule) RunTypes(ctx *TypesContext, node ast.Node) 
 				Range: range_,
 				Help: "declare the channel's direction so the compiler enforces it",
 			}
-			if len(field.Names) == 1 {
-				insert, err := ctx.PositionRange(edit, edit)
+			if fixable && len(field.Names) == 1 {
+				insert, err := file.PositionRange(edit, edit)
 				if err != nil {
 					return nil, err
 				}
@@ -204,49 +254,58 @@ func channelParameterUses(
 	return sends, receives
 }
 
-// channelFunctionValues returns the package's functions that some code uses
-// other than by calling them, such as assigning or passing them.
-func channelFunctionValues(syntax *PackageSyntax, info *types.Info) map[types.Object]bool {
-	build := func() any {
-		values := make(map[types.Object]bool)
-		for index := range syntax.Len() {
-			called := make(map[*ast.Ident]bool)
-			ast.Inspect(
-				syntax.At(index),
-				func(node ast.Node) bool {
-					if call, ok := node.(*ast.CallExpr); ok {
-						function := ast.Unparen(call.Fun)
-						switch index := function.(type) {
-						case *ast.IndexExpr:
-							function = ast.Unparen(index.X)
-						case *ast.IndexListExpr:
-							function = ast.Unparen(index.X)
-						}
-						if identifier, ok := function.(*ast.Ident); ok {
-							called[identifier] = true
-						}
+// channelFunctionValues returns the declaration positions of the package's
+// functions that some code uses other than by calling them, such as
+// assigning or passing them.
+func channelFunctionValues(
+	fileSet *token.FileSet,
+	info *types.Info,
+	files []PackageFile,
+) map[string]bool {
+	values := make(map[string]bool)
+	for _, file := range files {
+		called := make(map[*ast.Ident]bool)
+		ast.Inspect(
+			file.Syntax(),
+			func(node ast.Node) bool {
+				if call, ok := node.(*ast.CallExpr); ok {
+					function := ast.Unparen(call.Fun)
+					switch index := function.(type) {
+					case *ast.IndexExpr:
+						function = ast.Unparen(index.X)
+					case *ast.IndexListExpr:
+						function = ast.Unparen(index.X)
 					}
+					if identifier, ok := function.(*ast.Ident); ok {
+						called[identifier] = true
+					}
+				}
+				return true
+			},
+		)
+		ast.Inspect(
+			file.Syntax(),
+			func(node ast.Node) bool {
+				identifier, ok := node.(*ast.Ident)
+				if !ok || called[identifier] {
 					return true
-				},
-			)
-			ast.Inspect(
-				syntax.At(index),
-				func(node ast.Node) bool {
-					identifier, ok := node.(*ast.Ident)
-					if !ok || called[identifier] {
-						return true
-					}
-					if function, ok := info.Uses[identifier].(*types.Func); ok {
-						values[function.Origin()] = true
-					}
-					return true
-				},
-			)
-		}
-		return values
+				}
+				if function, ok := info.Uses[identifier].(*types.Func); ok {
+					values[declarationPositionKey(
+						fileSet,
+						function.Origin().Pos(),
+					)] = true
+				}
+				return true
+			},
+		)
 	}
-	return syntax.memoized(
-		channelParameterDirectionID + "/values",
-		build,
-	).(map[types.Object]bool)
+	return values
+}
+
+// declarationPositionKey names a declaration by file and offset, which the
+// package and its test variant, with different objects, agree on.
+func declarationPositionKey(fileSet *token.FileSet, position token.Pos) string {
+	resolved := fileSet.PositionFor(position, false)
+	return fmt.Sprintf("%s:%d", resolved.Filename, resolved.Offset)
 }

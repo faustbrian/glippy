@@ -68,6 +68,11 @@ clauses, two instances of one type, recursion and call cycles without locks,
 a method expression, a receiver returned by a call, and a receiver of a
 non-struct type.
 
+Known limitations: a mutex reached through two variables is two mutexes to
+the rule, and a variable reassigned while the lock is held, as in
+`c.mu.Lock(); c = other; c.Len()`, is still treated as the value that was
+locked, so that call is reported although `other` holds a different mutex.
+
 ## Frequency And Classification
 
 A capped, read-only run over 92 golib modules and the eight application
