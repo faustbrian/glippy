@@ -726,6 +726,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6624 | `unbounded-message-requeue` | none | rejected, see [record](research/unbounded-message-requeue-rule-admission-2026-12-06.md) |
 | DEVELOP-6624 | `resilience/idempotent-consumer` | policy | admitted, see [record](research/idempotent-consumer-rule-admission-2026-12-06.md) |
 | DEVELOP-6367 | `resilience/classified-adapter-error` | policy | admitted, see [record](research/classified-adapter-error-rule-admission-2026-12-06.md) |
+| DEVELOP-6711 | `missing-enum-switch-case` options `explicit-exhaustive-switch`, `default-case-required` and `package-scope-only` | restriction | admitted, see [record](research/exhaustive-switch-modes-admission-2026-12-06.md) |
 | DEVELOP-6711 | `unused-identifier` option `report-type-parameters` | restriction | admitted, see [record](research/unused-type-parameters-option-admission-2026-12-06.md) |
 | DEVELOP-6365 | `domain/constructor-only` | policy | admitted, see [record](research/constructor-only-rule-admission-2026-12-06.md) |
 | DEVELOP-6620 | `error-type-assertion` | restriction | admitted, see [record](research/error-type-assertion-rule-admission-2026-12-05.md) |
