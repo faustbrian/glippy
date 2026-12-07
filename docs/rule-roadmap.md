@@ -763,6 +763,10 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6710 | `errgroup-without-limit` (sync.WaitGroup.Go) | restriction | extended, see [record](research/errgroup-without-limit-rule-admission-2026-12-05.md#waitgroupgo-2026-12-06) |
 | DEVELOP-6710 | `fresh-error-comparison` | correctness | admitted, see [record](research/fresh-error-comparison-rule-admission-2026-12-06.md) |
 | DEVELOP-6710 | `month-as-minutes-layout` | suspicious | admitted, see [record](research/month-as-minutes-layout-rule-admission-2026-12-06.md) |
+| DEVELOP-6739 | `listen-all-interfaces` | restriction | admitted, see [record](research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `http-dir-root` | restriction | admitted, see [record](research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `predictable-temp-file` | restriction | admitted, see [record](research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
+| DEVELOP-6739 | `walk-path-race` | restriction | admitted, see [record](research/gosec-filesystem-network-rule-admission-2026-12-07.md) |
 | DEVELOP-6739 | `ssh-insecure-host-key` | suspicious | admitted, see [record](research/gosec-ssh-tls-rule-admission-2026-12-07.md) |
 | DEVELOP-6739 | `ssh-stateful-public-key-callback` | suspicious | admitted, see [record](research/gosec-ssh-tls-rule-admission-2026-12-07.md) |
 | DEVELOP-6739 | `tls-verify-peer-resumption` | suspicious | admitted, see [record](research/gosec-ssh-tls-rule-admission-2026-12-07.md) |

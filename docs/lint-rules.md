@@ -150,6 +150,7 @@ the documented compatibility policy.
 - [grow-only-package-state](#grow-only-package-state)
 - [host-header-url](#host-header-url)
 - [http-canonical-header-key](#http-canonical-header-key)
+- [http-dir-root](#http-dir-root)
 - [http-error-without-return](#http-error-without-return)
 - [http-response-before-error](#http-response-before-error)
 - [http-response-body-not-closed](#http-response-body-not-closed)
@@ -218,6 +219,7 @@ the documented compatibility policy.
 - [lifecycle/no-process-control](#lifecycleno-process-control)
 - [lifecycle/transaction-rollback](#lifecycletransaction-rollback)
 - [lifecycle/unbounded-goroutine-fanout](#lifecycleunbounded-goroutine-fanout)
+- [listen-all-interfaces](#listen-all-interfaces)
 - [literal-division-truncates-to-zero](#literal-division-truncates-to-zero)
 - [local-module-replace](#local-module-replace)
 - [lock-held-across-blocking-call](#lock-held-across-blocking-call)
@@ -311,6 +313,7 @@ the documented compatibility policy.
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
 - [pooled-value-escape](#pooled-value-escape)
+- [predictable-temp-file](#predictable-temp-file)
 - [print-of-sprintf](#print-of-sprintf)
 - [printf-arguments](#printf-arguments)
 - [process-exit](#process-exit)
@@ -469,6 +472,7 @@ the documented compatibility policy.
 - [verbose-assignment](#verbose-assignment)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
+- [walk-path-race](#walk-path-race)
 - [weak-cipher](#weak-cipher)
 - [weak-crypto-import](#weak-crypto-import)
 - [weak-hash](#weak-hash)
@@ -9201,6 +9205,56 @@ value := header["content-type"]
 value := header["Content-Type"]
 ```
 
+## http-dir-root
+
+detects http.Dir file systems rooted at /
+
+http.Dir("/") hands the whole file system to whatever serves it, so http.FileServer(http.Dir("/"))
+lets any client read /etc/passwd, private keys, and every other file the process can read. Root the
+file system at the directory that holds the public files. This restriction rule reports a conversion
+of the constant "/" to http.Dir, as gosec does with G111.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the constant root path is reported, including a named constant; another directory, or one
+  chosen at run time, is not.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Serve only the public directory
+
+**Incorrect**
+
+```go
+handler := http.FileServer(http.Dir("/"))
+```
+
+**Correct**
+
+```go
+handler := http.FileServer(http.Dir("/srv/public"))
+```
+
 ## http-error-without-return
 
 detects handlers that keep using the response writer after http.Error
@@ -13225,6 +13279,64 @@ for _, item := range request.Items {
 	group.Go(func() error { return process(item) })
 }
 err := group.Wait()
+```
+
+## listen-all-interfaces
+
+detects listeners bound to every network interface
+
+An address with an empty host, 0.0.0.0, or :: accepts connections on every interface of the machine,
+including public ones, so a service meant for a private network or for the host alone is reachable
+from anywhere its ports are routed. Containers need it to accept traffic from outside their network
+namespace, which is why this is a restriction rule: it lets a codebase review each such listener and
+suppress the ones that must be reachable, as gosec does with G102. It reports a constant address
+passed to net.Listen, tls.Listen, http.ListenAndServe, or http.ListenAndServeTLS, or set as the Addr
+of an http.Server literal, whose host is empty or an unspecified IP address such as 0.0.0.0 or ::.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `composite-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a constant address, including a named constant, is checked; an address built at run time or
+  read from configuration is not.
+- gosec G102 checks only net.Listen and tls.Listen and matches the address text against
+  ^(0.0.0.0|:), which also reports hosts such as 0a0b0c0d; this rule parses the host, so it also
+  reports [::] and other spellings of the unspecified addresses, and adds the net/http listeners.
+- An empty address listens on every interface and is reported. An http.Server without an Addr also
+  listens on ":http", every interface, but the rule reports only an Addr that the literal sets.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Bind to the interface the service needs
+
+**Incorrect**
+
+```go
+listener, err := net.Listen("tcp", ":8080")
+```
+
+**Correct**
+
+```go
+listener, err := net.Listen("tcp", "127.0.0.1:8080")
 ```
 
 ## literal-division-truncates-to-zero
@@ -19380,6 +19492,60 @@ defer pool.Put(buf)
 buf.Reset()
 buf.WriteString(value)
 return bytes.Clone(buf.Bytes())
+```
+
+## predictable-temp-file
+
+detects files created at predictable paths in a shared temporary directory
+
+Every user on a machine can write to /tmp, so another user can create a file or a symbolic link at a
+predictable path there before the program does. os.Create and os.WriteFile then write into the
+attacker's file, or through the link into any file the program may write. os.CreateTemp and
+os.MkdirTemp choose an unpredictable name and fail if it exists. This restriction rule reports
+os.Create, os.WriteFile, and ioutil.WriteFile with a path in /tmp, /var/tmp, or /usr/tmp: a constant
+path, os.TempDir(), a concatenation that starts with one, or a path.Join or filepath.Join whose
+first element is one, as gosec does with G303.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the forms listed are recognized; a path built in a variable first, or by fmt.Sprintf, is not.
+- A program that runs in a container with a private /tmp is still reported, because the analysis
+  cannot see the deployment; suppress with that reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Let the runtime pick the name
+
+**Incorrect**
+
+```go
+file, err := os.Create("/tmp/report.csv")
+```
+
+**Correct**
+
+```go
+file, err := os.CreateTemp("", "report-*.csv")
 ```
 
 ## print-of-sprintf
@@ -29443,6 +29609,65 @@ group.Done()
 var group sync.WaitGroup
 group.Add(1)
 group.Done()
+```
+
+## walk-path-race
+
+detects file system calls on paths that a tree walk reported
+
+filepath.Walk, filepath.WalkDir, and fs.WalkDir report a path after reading its directory, and the
+callback acts on it later. Anyone who can write to the tree can replace a directory with a symbolic
+link in between, so os.Open, os.Remove, os.Chmod, and the like follow the link out of the tree: a
+cleanup job then deletes files elsewhere, or a reader serves them. os.Root, from Go 1.24, keeps
+every operation inside the tree. This restriction rule reports a call to one of those os or ioutil
+functions inside a function literal passed to a walk, when a path argument uses the callback's path
+parameter or a local variable derived from it, as gosec does with G122.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a function literal passed directly to the walk is checked; a named callback is not, while
+  gosec G122 resolves it through SSA.
+- A path derived through a variable is followed only for variables declared with := or var inside
+  the callback from an expression that uses the path.
+- Trees that no other user can write to have no race; suppress with that reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Walk inside an os.Root
+
+**Incorrect**
+
+```go
+filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+	return os.Remove(path)
+})
+```
+
+**Correct**
+
+```go
+root, err := os.OpenRoot(dir)
+// walk root.FS() and remove with root.Remove(path)
 ```
 
 ## weak-cipher
