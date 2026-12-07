@@ -167,7 +167,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4020 | Unreachable case clause in a type switch | `unreachable-type-case` | covered |  |
 | SA4021 | 'x = append(y)' is equivalent to 'x = y' | `append-no-values` | covered |  |
 | SA4022 | Comparing the address of a variable against nil | `nilness` | partial | Intended: nilness reports only comparisons that decide a branch. An unused comparison such as _ = &x == nil decides no branch, so nilness does not report it. |
-| SA4023 | Impossible comparison of interface value with untyped nil | `impossible-interface-nil-comparison` | partial | Reports only an interface conversion compared with nil directly. Following typed nil values returned through functions needs a cross-function summary of returned interface values, which glippy does not have yet. |
+| SA4023 | Impossible comparison of interface value with untyped nil | `impossible-interface-nil-comparison` | covered | Reports all 24 of Staticcheck's test cases. Glippy also reports nil written on the left of the comparison, and treats a function whose deferred call may recover as able to return a nil interface. |
 | SA4024 | Checking for impossible return value from a builtin function | `tautological-comparison` | covered |  |
 | SA4025 | Integer division of literals that results in zero | `literal-division-truncates-to-zero`, `integer-division-before-conversion` | covered | integer-division-before-conversion also reports a non-constant integer division converted to a floating-point type, such as float64(index/2); Staticcheck reports only constant divisions that truncate. |
 | SA4026 | Go constants cannot express negative zero | `constant-negative-zero` | partial | Reports all of Staticcheck's test cases. Intended: a conversion to a local type that shadows float64 is not followed, because the conversion is not to the builtin type. |
@@ -293,4 +293,4 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 ## Summary
 
-Of 161 checks, 119 are covered, 28 partially covered, 0 gaps and 14 out of scope.
+Of 161 checks, 120 are covered, 27 partially covered, 0 gaps and 14 out of scope.

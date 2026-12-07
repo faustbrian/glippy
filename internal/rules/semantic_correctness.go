@@ -29,8 +29,6 @@ type deferBeforeErrorCheckRule struct{}
 
 type infiniteRecursionRule struct{}
 
-type impossibleInterfaceNilComparisonRule struct{}
-
 func NewIgnoredAppendResultRule() Rule {
 	return ignoredAppendResultRule{}
 }
@@ -1566,90 +1564,6 @@ func calledFunctionObject(info *types.Info, call *ast.CallExpr) types.Object {
 	default:
 		return nil
 	}
-}
-
-func (impossibleInterfaceNilComparisonRule) Metadata() Metadata {
-	metadata := semanticMetadata(
-		"impossible-interface-nil-comparison",
-		"detects nil comparisons against interfaces holding concrete values",
-		"Converting a concrete value to an interface produces a non-nil interface because its dynamic type is present, even when the concrete value is a typed nil pointer, map, slice, function, or channel. Comparing that conversion to nil therefore has a constant result.",
-		PresetCorrectness,
-		NodeBinaryExpr,
-		"any(42) == nil",
-		"value == nil",
-	)
-	metadata.KnownLimitations = []string{
-		"Direct conversions are reported; interface-valued operands and type parameters are excluded because their dynamic value may be nil.",
-		"Generated files and packages with type errors are excluded.",
-	}
-	return metadata
-}
-
-func (impossibleInterfaceNilComparisonRule) RunTypes(
-	ctx *TypesContext,
-	node ast.Node,
-) ([]Finding, error) {
-	comparison, ok := node.(*ast.BinaryExpr)
-	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf(
-			"impossible-interface-nil-comparison requires a comparison and type information",
-		)
-	}
-	if comparison.Op != token.EQL && comparison.Op != token.NEQ {
-		return nil, nil
-	}
-	conversion := interfaceConversionComparedToNil(ctx.Info(), comparison.X, comparison.Y)
-	if conversion == nil {
-		conversion = interfaceConversionComparedToNil(
-			ctx.Info(),
-			comparison.Y,
-			comparison.X,
-		)
-	}
-	if conversion == nil {
-		return nil, nil
-	}
-	range_, err := ctx.Range(comparison)
-	if err != nil {
-		return nil, err
-	}
-	return []Finding{
-		{
-			MessageKey: "impossible-interface-nil-comparison",
-			Message: "interface conversion of this concrete value cannot be nil",
-			Range: range_,
-			Help: "compare the concrete value directly or remove the constant condition",
-		},
-	}, nil
-}
-
-func interfaceConversionComparedToNil(info *types.Info, value, nil_ ast.Expr) *ast.CallExpr {
-	if !isNilExpression(info, nil_) {
-		return nil
-	}
-	call, _ := ast.Unparen(value).(*ast.CallExpr)
-	if call == nil || len(call.Args) != 1 || !info.Types[call.Fun].IsType() {
-		return nil
-	}
-	convertedType := info.TypeOf(call)
-	if convertedType == nil {
-		return nil
-	}
-	if _, ok := types.Unalias(convertedType).Underlying().(*types.Interface); !ok {
-		return nil
-	}
-	if isNilExpression(info, call.Args[0]) || typeMayBeNilInterface(info.TypeOf(call.Args[0])) {
-		return nil
-	}
-	return call
-}
-
-func typeMayBeNilInterface(type_ types.Type) bool {
-	if type_ == nil {
-		return true
-	}
-	_, interface_ := types.Unalias(type_).Underlying().(*types.Interface)
-	return interface_
 }
 
 func semanticMetadata(

@@ -9657,19 +9657,24 @@ value == 0
 
 ## impossible-interface-nil-comparison
 
-detects nil comparisons against interfaces holding concrete values
+detects nil comparisons against interfaces that can never be nil
 
-Converting a concrete value to an interface produces a non-nil interface because its dynamic type is
-present, even when the concrete value is a typed nil pointer, map, slice, function, or channel.
-Comparing that conversion to nil therefore has a constant result.
+An interface value is nil only when it holds no dynamic type. Converting a concrete value to an
+interface stores its type, so the interface is non-nil even when the concrete value is a nil
+pointer, map, slice, function or channel. The rule reports a comparison of an interface with nil
+when the interface comes from such a conversion in the same function, through any variable
+assignments, or when it is the result of a function whose summary proves it never returns a nil
+interface but may return one holding a nil value. Either way the comparison always has the same
+result, and the second form usually means the callee returns a typed nil where it meant to return
+nil.
 
 - Default severity: `warn`
 - Presets: `correctness`
 - Minimum Go: `1.25`
-- Analysis tier: types
-- Node interests: `binary-expr`
+- Analysis tier: SSA
+- Node interests: none
 - Dependency syntax: not required
-- Effect facts: not required
+- Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
 - Target matrix: union
@@ -9685,22 +9690,41 @@ None.
 
 ### Known limitations
 
-- Direct conversions are reported; interface-valued operands and type parameters are excluded
-  because their dynamic value may be nil.
+- A value of a type parameter is reported only when every type its constraint lists is a concrete,
+  non-interface type; an unrestricted type parameter may hold an interface and be nil.
+- The interface must reach the comparison through assignments alone; a value merged from several
+  different conversions or calls is not followed.
+- A function result is followed only for static calls to functions in the selected modules and to
+  errors.New and fmt.Errorf. A result whose stored value is never nil, such as an error built by
+  errors.New, is not reported, because comparing it with nil is usually a guard against a future nil
+  return.
+- Results of trivial functions, whose body only returns constants or untyped nil, and comparisons
+  against function results in _test.go files are not reported, as in Staticcheck.
+- Function summaries are generic-insensitive: a generic function's result is summarized once for its
+  type parameters, not for each instantiation.
 - Generated files and packages with type errors are excluded.
 
-### Example: Preserve the intended behavior
+### Example: Return nil, not a typed nil pointer
 
 **Incorrect**
 
 ```go
-any(42) == nil
+func find() error {
+	var problem *Problem
+	return problem
+}
+
+if err := find(); err != nil { /* always taken */ }
 ```
 
 **Correct**
 
 ```go
-value == nil
+func find() error {
+	return nil
+}
+
+if err := find(); err != nil { /* taken only on failure */ }
 ```
 
 ## impossible-platform-comparison
