@@ -4842,17 +4842,24 @@ return fmt.Errorf("load configuration: %w", err)
 
 ## discarded-error
 
-detects call statements that discard an error result
+detects call, defer and go statements that discard an error result
 
-A call used as a statement discards every returned value. When one result implements error, that can
-silently hide a failed operation. The rule intentionally remains opt-in because explicitly
-best-effort operations may need a narrow suppression.
+A call used as a statement discards every returned value, and so does a call in a defer or go
+statement. When one result implements error, that can silently hide a failed operation. Like
+errcheck, the rule checks all three forms. Calls in defer and go statements whose selector text
+matches an exclude-calls pattern are not reported; the default list is based on golangci-lint's
+std-error-handling exclusion preset (v2.14.0) and tightened, not identical to it: each pattern must
+match the whole name and print-style calls must end in a print, printf or println segment,
+optionally prefixed with e or f, so a deferred Close, Flush, os.Remove, os.Setenv or print call is
+accepted by default. Bare call statements are stricter than that preset: exclude-calls does not
+apply to them, so a bare c.Close() statement is still reported. The rule intentionally remains
+opt-in because explicitly best-effort operations may need a narrow suppression.
 
 - Default severity: `warn`
 - Presets: `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
-- Node interests: `expr-stmt`
+- Node interests: `expr-stmt`, `defer-stmt`, `go-stmt`
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -4868,11 +4875,27 @@ None.
 
 - `include-tests` (`boolean`; optional, default `false`): report discarded errors in files whose
   base name ends in _test.go
+- `include-defer` (`boolean`; optional, default `true`): report discarded errors of calls in defer
+  statements
+- `include-go` (`boolean`; optional, default `true`): report discarded errors of calls in go
+  statements
+- `exclude-calls` (`strings`; optional, default `["(os\\.)?std(out|err)\\..*", ".*Close", ".*Flush", "os\\.Remove(All)?", "(.*\\.)?[ef]?print(f|ln)?", "os\\.(Un)?Setenv"]`): Go
+  regular expressions, matched case-insensitively against the whole selector text of a call in a
+  defer or go statement, such as resp.Body.Close, or its full function name when the call has no
+  plain selector; a matching call is not reported, and the default is based on golangci-lint's
+  std-error-handling list, tightened to whole-name matches and whole print-style name segments
 
 ### Known limitations
 
-- The rule covers direct call statements; errors explicitly assigned to a blank identifier remain
-  outside this rule.
+- The rule covers call statements and calls in defer and go statements; errors explicitly assigned
+  to a blank identifier remain outside this rule.
+- exclude-calls applies only to calls in defer and go statements, so a bare c.Close() statement is
+  still reported with the default list.
+- Only a call of a declared function or method can be excluded: a call through a function value,
+  such as a func-typed field or variable, is always reported, and so is a call to an unqualified
+  local function, which has no selector to match.
+- With exclude-calls emptied, a deferred Close of a written *os.File can also be reported by
+  unchecked-file-close.
 - Known in-memory writers whose error result is documented as always nil are excluded.
 - Exact standard-library buffered-writer Flush and Close calls are owned by the default correctness
   rule unchecked-writer-error to avoid duplicate diagnostics.
