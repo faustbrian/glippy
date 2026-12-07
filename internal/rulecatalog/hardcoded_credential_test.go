@@ -15,6 +15,11 @@ const (
 	exampleAccessKey = "AKIA" + "IOSFODNN7EXAMPLE"
 	exampleGitHubToken = "ghp_" + "0123456789abcdefghijklmnopqrstuvwxyz"
 	examplePrivateKey = "-----BEGIN RSA " + "PRIVATE KEY-----"
+	exampleProjectKey = "sk-proj-" + "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z"
+	exampleVendorToken = "sk-ant-api03-" + "Ab3dEf6hIj9kLm2nOp5qRs8t"
+	examplePaymentKey = "sk_test_" + "4eC39HqLyjWDarjtT1zdp7dc"
+	exampleLetterSecret = "kQzVxWpLmN" + "bHgTrEaYcDsFuJ"
+	exampleOtherLetterSecret = "hTqWzKbX" + "mPvNrLsD"
 )
 
 func TestHardcodedCredentialReportsNamedSecretsAndFormats(t *testing.T) {
@@ -49,7 +54,22 @@ func credentials(input string) {
 	_ = map[string]string{"key": "` +
 		exampleGitHubToken +
 		`"}
-	apiSecret := "kQzVxWpLmNbHgTrEaYcDsFuJ"
+	apiSecret := "` +
+		exampleLetterSecret +
+		`"
+	privateToken := "` +
+		exampleOtherLetterSecret +
+		`"
+	apiKey := "` +
+		exampleProjectKey +
+		`"
+	vendorToken := "` +
+		exampleVendorToken +
+		`"
+	secretKey := "` +
+		examplePaymentKey +
+		`"
+	_, _, _, _ = privateToken, apiKey, vendorToken, secretKey
 	clientSecret := "dGhpcyBpcyBhIHNlY3JldCBrZXk="
 	userPassword := "Xk9#mQ2$vL"
 	_, _, _ = apiSecret, clientSecret, userPassword
@@ -80,7 +100,11 @@ var examplePem string
 			`"` + exampleAccessKey + `"`,
 			`"` + exampleAccessKey + `"`,
 			`"` + exampleGitHubToken + `"`,
-			`"kQzVxWpLmNbHgTrEaYcDsFuJ"`,
+			`"` + exampleLetterSecret + `"`,
+			`"` + exampleOtherLetterSecret + `"`,
+			`"` + exampleProjectKey + `"`,
+			`"` + exampleVendorToken + `"`,
+			`"` + examplePaymentKey + `"`,
 			`"dGhpcyBpcyBhIHNlY3JldCBrZXk="`,
 			`"Xk9#mQ2$vL"`,
 			`"postgres://app:Hunter2Hunter2@db:5432/app"`,
@@ -98,6 +122,10 @@ var examplePem string
 		"the string literal looks like a hardcoded AWS access key",
 		"the string literal looks like a hardcoded GitHub personal access token",
 		`"apiSecret" looks like a hardcoded credential`,
+		`"privateToken" looks like a hardcoded credential`,
+		`"apiKey" looks like a hardcoded credential`,
+		`"vendorToken" looks like a hardcoded credential`,
+		`"secretKey" looks like a hardcoded credential`,
 		`"clientSecret" looks like a hardcoded credential`,
 		`"userPassword" looks like a hardcoded credential`,
 		"the string literal looks like a hardcoded password in URL",
@@ -133,6 +161,16 @@ func credentials(input string, values map[string]string) {
 	token := "aaaaaaaaaaaaaaaaaaaa"
 	pwd := "short"
 	tokenHeader := "X-CSRF-Token"
+	tokenName := "TokenURL"
+	secretKind := "SCIMManagedUsersSearchBearer"
+	credentialField := "externalId"
+	passwordPhrase := "CorrectHorseBattery"
+	tokenURN := "urn:oasis:names:tc:SAML:2.0:cm:bearer"
+	tokenHeaderVersion := "sso-tokens-v1"
+	tokenFrame := "tk9Wv3Lm\x00Zq8Ty2Kp"
+	_ = tokenFrame
+	_ = tokenHeaderVersion
+	_, _, _, _, _ = tokenName, secretKind, credentialField, passwordPhrase, tokenURN
 	secretSchema := "example.vault.credentials.v1"
 	passwordQuery := "SELECT id FROM users WHERE password_hash = $1"
 	pin := "1234567890123456"

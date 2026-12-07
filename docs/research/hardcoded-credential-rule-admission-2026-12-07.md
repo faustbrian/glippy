@@ -31,16 +31,31 @@ gosec decides "random-looking" with the zxcvbn password strength estimate
 of the first 16 bytes: at least 80 bits, or at least 40 bits at 3 or more
 bits per byte. Glippy has no zxcvbn dependency and adds none. zxcvbn's
 dictionaries are what rate text as weak, so the rule rejects text shapes
-directly instead: a value with whitespace, as in SQL; with `://`, as in
-URLs, whose passwords the format check still catches; or with two or more
-letter-only words separated by `-._:/`, as in header names, URNs, and
-dotted identifiers. A remaining value counts when it mixes at least two of
-lowercase, uppercase, and digits and its first 16 bytes carry at least 3
-bits of Shannon entropy per byte. gosec's 40-bit total at 16 bytes is 2.5
-bits per byte, so the per-byte bar is the stricter one and also covers
-values from 8 to 15 bytes, which a fixed 40-bit total would exclude. Like
-gosec, names match as substrings, so `pw` also matches names such as
-`upward`.
+directly instead:
+
+- a value with whitespace or a control character, as in SQL and binary
+  headers;
+- a value with `://`, as in URLs, whose passwords the format check still
+  catches;
+- two or more letter-only words separated by `-._:/` that, together with
+  short version segments such as `v1` or `2`, make up at least three
+  quarters of the value, as in header names, URNs, and versioned dotted
+  identifiers; a vendor-prefixed key such as `sk-proj-...` has short
+  prefix words and a long random part, so it stays a candidate;
+- a letters-only CamelCase identifier, split before each capital that
+  follows a lowercase letter and before the last capital of an acronym
+  followed by a lowercase letter, whose two or more segments are all
+  acronyms of 2 to 5 capitals or words of 2 or more letters with a vowel,
+  such as `TokenURL` or `SCIMManagedUsersSearchBearer`. A random
+  mixed-case string has segments without vowels. A passphrase of words,
+  such as `CorrectHorseBattery`, is missed, as zxcvbn also rates it down.
+
+A remaining value counts when it mixes at least two of lowercase,
+uppercase, and digits and its first 16 bytes carry at least 3 bits of
+Shannon entropy per byte. gosec's 40-bit total at 16 bytes is 2.5 bits per
+byte, so the per-byte bar is the stricter one and also covers values from
+8 to 15 bytes, which a fixed 40-bit total would exclude. Like gosec, names
+match as substrings, so `pw` also matches names such as `upward`.
 
 A known credential format is reported without the randomness check. gosec
 applies the check to formats too, so the rule reports a superset there,
@@ -49,10 +64,13 @@ such as a well-known default password in a URL.
 The rule reports the string literal rather than the whole statement, so a
 suppression covers exactly the value.
 
-Positives with fixtures include a letters-only random secret, a base64
-secret, and a 10-byte strong password. Near misses with fixtures: a
+Positives with fixtures include two letters-only random secrets, a base64
+secret, a 10-byte strong password, two vendor-prefixed keys, and a
+test-mode payment key. Near misses with fixtures: a
 low-entropy default such as `changeme`, a repeated character, a header
-name, a dotted identifier, a SQL statement, a digits-only value, a short
+name, a dotted identifier, a versioned header, a URN, CamelCase
+identifiers, a passphrase, a value with a control character, a SQL
+statement, a digits-only value, a short
 value, an environment lookup, a non-matching
 name, a literal in a multi-value assignment under a non-matching name,
 values from a map, an ordering comparison, a positional composite literal,
@@ -73,22 +91,17 @@ such text as weak through its dictionaries, which Shannon entropy has
 none of, so the rule now also requires no whitespace, a letter, and
 digits making up at least a fifth of the value.
 
-A second run required digits to make up a fifth of the value and
-reported one finding, but that bar missed most generated secrets, about
-16 percent of whose characters are digits, and every value under 12
-bytes. The third run uses the shape checks and the per-byte bar described
-above and reports 7 findings:
-
-| Shape | Count | Classification |
-| --- | ---: | --- |
-| a CamelCase type or field name under a credential-like name, such as `SCIMManagedUsersSearchBearer` or `TokenURL` | 6 | not a secret; suppress |
-| the RabbitMQ default `amqp://guest:guest@localhost:5672/`, by the URL password format | 1 | well-known local default; suppress |
-
-A CamelCase identifier mixes cases and has no separators, so it passes the
-shape checks; telling it from a letters-only random secret would need a
-dictionary, which is the recall the restriction preset trades for. The
-application monorepo's existing gosec G101 exclusions name token endpoint
-URLs and other non-secrets, which the rule no longer reports.
+Later runs tuned the shape checks. Requiring digits to make up a fifth
+of the value reported one finding but missed most generated secrets, about
+16 percent of whose characters are digits, and every value under 12 bytes.
+Excluding any value with two letter-only words missed vendor-prefixed
+keys. With the checks above, CamelCase identifiers, versioned headers,
+and values with control characters excluded, the final run reports one
+finding: the RabbitMQ default `amqp://guest:guest@localhost:5672/` in a
+golib adapter, matched by the URL password format. It is a well-known
+local default; a suppression with that reason fits. The application
+monorepo's existing gosec G101 exclusions name token endpoint URLs and
+other non-secrets, which the rule does not report.
 
 ## Presets
 
