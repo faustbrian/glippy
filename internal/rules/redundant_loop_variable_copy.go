@@ -25,7 +25,7 @@ func (redundantLoopVariableCopyRule) Metadata() Metadata {
 	return Metadata{
 		ID: "redundant-loop-variable-copy",
 		Summary: "detects x := x copies of loop variables that are already per-iteration since Go 1.22",
-		Documentation: "Before Go 1.22 every iteration of a loop shared one variable, so code that captured it in a closure or goroutine copied it first with x := x, as the Go wiki's common mistakes page advised. Since Go 1.22 each iteration declares its own variables, so the copy does nothing except add noise and suggest a hazard that no longer exists. The rule reports a copy that is the first statement of a loop body in a file whose language version is Go 1.22 or later.",
+		Documentation: "Before Go 1.22 every iteration of a loop shared one variable, so code that captured it in a closure or goroutine copied it first with x := x, as the Go wiki's common mistakes page advised. Since Go 1.22 each iteration declares its own variables, so the copy does nothing except add noise and suggest a hazard that no longer exists. The rule reports a copy that is a statement of the loop body, wherever it sits in the body, in a file whose language version is Go 1.22 or later, as copyloopvar does.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetStyle},
 		MinimumGoVersion: "1.25",
@@ -40,7 +40,8 @@ func (redundantLoopVariableCopyRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"Only a copy that is the first statement of the loop body, and copies every name to itself, is reported; a copy later in the body or inside a closure is not.",
+			"Only a copy that is a statement of the loop body itself, and copies every name to itself, is reported; a copy inside a nested block or closure, or a statement such as item, extra := item, 1 that also declares other names, is not, though copyloopvar reports the latter.",
+			"A copy after other statements is not reported when one of them takes a loop variable's address, slices it, uses a method value or calls a method on it, or contains a function literal, because that alias would then share the variable the copy keeps apart, or when one of them is labeled, because a backward goto would run the copy again.",
 			"A copy that a later short variable declaration in the body block reuses, as in v, err := f(v), is not reported, because removing the copy would turn that assignment into a new declaration.",
 			"In a three-clause for loop the copy is reported only when the body never writes to it, takes its address, slices it, or uses it as a selector base, and the condition and post statement never take a loop variable's address, slice it, use it as a selector base, or contain a function literal, because writing to the loop variable itself would change the loop.",
 			"Files whose language version is before Go 1.22, through a //go:build constraint, are not reported.",
@@ -99,31 +100,76 @@ func (redundantLoopVariableCopyRule) RunTypes(ctx *TypesContext, node ast.Node) 
 	if threeClause && loopHeaderAliases(info, header, declared) {
 		return nil, nil
 	}
-	copy_, _ := body.List[0].(*ast.AssignStmt)
+	findings := make([]Finding, 0)
+	for index, statement := range body.List {
+		names, redundant := redundantLoopCopy(info, body, index, declared, threeClause)
+		if !redundant {
+			continue
+		}
+		finding, err := redundantLoopCopyFinding(ctx, statement, names)
+		if err != nil {
+			return nil, err
+		}
+		findings = append(findings, finding)
+	}
+	return findings, nil
+}
+
+// redundantLoopCopy reports whether the statement at the index of the loop
+// body copies loop variables to themselves and nothing else, and removing
+// it cannot change what the body observes, and returns the copied names.
+func redundantLoopCopy(
+	info *types.Info,
+	body *ast.BlockStmt,
+	index int,
+	declared map[types.Object]bool,
+	threeClause bool,
+) ([]string, bool) {
+	copy_, _ := body.List[index].(*ast.AssignStmt)
 	if copy_ == nil || copy_.Tok != token.DEFINE || len(copy_.Lhs) != len(copy_.Rhs) {
-		return nil, nil
+		return nil, false
 	}
 	names := make([]string, 0, len(copy_.Lhs))
-	for index, target := range copy_.Lhs {
+	loopVariables := make(map[types.Object]bool, len(copy_.Lhs))
+	for position, target := range copy_.Lhs {
 		left, _ := target.(*ast.Ident)
-		right, _ := copy_.Rhs[index].(*ast.Ident)
+		right, _ := copy_.Rhs[position].(*ast.Ident)
 		if left == nil ||
 			right == nil ||
 			left.Name != right.Name ||
 			!declared[info.Uses[right]] {
-			return nil, nil
+			return nil, false
 		}
 		copied := info.Defs[left]
 		if copied == nil ||
-			loopCopyRedeclared(info, body, copied) ||
+			loopCopyRedeclared(info, body.List[index + 1:], copied) ||
 			threeClause && loopCopyWritten(info, body, copied) {
-			return nil, nil
+			return nil, false
 		}
+		loopVariables[info.Uses[right]] = true
 		names = append(names, left.Name)
 	}
-	statementRange, err := ctx.Range(copy_)
+	// Statements before the copy may alias the loop variable, through its
+	// address or a closure, and that alias would see writes and reads that
+	// the copy now keeps apart. A label before the copy lets a backward goto
+	// run the copy again in the same iteration, where it copies the loop
+	// variable's current value rather than its first.
+	if index > 0 &&
+		(loopStatementsLabeled(body.List[:index]) ||
+			loopStatementsAlias(info, body.List[:index], loopVariables)) {
+		return nil, false
+	}
+	return names, true
+}
+
+func redundantLoopCopyFinding(
+	ctx *TypesContext,
+	statement ast.Stmt,
+	names []string,
+) (Finding, error) {
+	statementRange, err := ctx.Range(statement)
 	if err != nil {
-		return nil, err
+		return Finding{}, err
 	}
 	finding := Finding{
 		MessageKey: "redundant-loop-variable-copy",
@@ -136,14 +182,14 @@ func (redundantLoopVariableCopyRule) RunTypes(ctx *TypesContext, node ast.Node) 
 	}
 	shared, err := commentSharesStatementLine(ctx.File(), statementRange)
 	if err != nil {
-		return nil, err
+		return Finding{}, err
 	}
 	if shared {
 		finding.WithheldFixes = commentWithheldFix(
 			redundantLoopVariableCopyFix,
 			"removing the copy would leave its comment behind",
 		)
-		return []Finding{finding}, nil
+		return finding, nil
 	}
 	finding.Fixes = []Fix{
 		{
@@ -152,7 +198,55 @@ func (redundantLoopVariableCopyRule) RunTypes(ctx *TypesContext, node ast.Node) 
 			Edits: []Edit{{Range: statementRange, NewText: ""}},
 		},
 	}
-	return []Finding{finding}, nil
+	return finding, nil
+}
+
+// loopStatementsLabeled reports whether any of the statements is labeled.
+func loopStatementsLabeled(statements []ast.Stmt) bool {
+	for _, statement := range statements {
+		if _, labeled := statement.(*ast.LabeledStmt); labeled {
+			return true
+		}
+	}
+	return false
+}
+
+// loopStatementsAlias reports whether statements before a copy can reach a
+// loop variable other than by value: through its address, a slice of it, a
+// method value or call on it, which may take its address, or a function
+// literal. Reading a field is a read by value.
+func loopStatementsAlias(
+	info *types.Info,
+	statements []ast.Stmt,
+	loopVariables map[types.Object]bool,
+) bool {
+	aliased := false
+	for _, statement := range statements {
+		ast.Inspect(
+			statement,
+			func(node ast.Node) bool {
+				switch value := node.(type) {
+				case *ast.FuncLit:
+					aliased = true
+				case *ast.UnaryExpr:
+					aliased = aliased ||
+						value.Op == token.AND &&
+							loopRooted(info, value.X, loopVariables)
+				case *ast.SliceExpr:
+					aliased = aliased ||
+						loopRooted(info, value.X, loopVariables)
+				case *ast.SelectorExpr:
+					selection := info.Selections[value]
+					aliased = aliased ||
+						selection != nil &&
+							selection.Kind() != types.FieldVal &&
+							loopRooted(info, value.X, loopVariables)
+				}
+				return !aliased
+			},
+		)
+	}
+	return aliased
 }
 
 // perIterationLoopVariables reports whether the file's language version
@@ -165,12 +259,12 @@ func perIterationLoopVariables(ctx *TypesContext) bool {
 	return fileVersion != "" && version.Compare(fileVersion, "go1.22") >= 0
 }
 
-// loopCopyRedeclared reports whether a later short variable declaration in
-// the body block reuses the copy. With the copy, that statement assigns to
+// loopCopyRedeclared reports whether a short variable declaration after the
+// copy in the body block reuses the copy. With the copy, that statement assigns to
 // it; without the copy, it would declare a new variable, because the loop
 // variable lives in the loop's own scope rather than the body block.
-func loopCopyRedeclared(info *types.Info, body *ast.BlockStmt, object types.Object) bool {
-	for _, statement := range body.List[1:] {
+func loopCopyRedeclared(info *types.Info, following []ast.Stmt, object types.Object) bool {
+	for _, statement := range following {
 		assignment, _ := statement.(*ast.AssignStmt)
 		if assignment == nil || assignment.Tok != token.DEFINE {
 			continue
