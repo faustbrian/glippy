@@ -16,6 +16,31 @@ const textLabelWidth = 100
 type frameLabels struct {
 	primary string
 	secondary []frameSpan
+	// related draws the frame for a related span: a ::: arrow and - markers.
+	related bool
+}
+
+// frameSpanWindow is how many lines around the primary span a secondary span
+// may be to be drawn in the primary frame.
+const frameSpanWindow = 3
+
+// nearbySpanLines returns the lines of secondary spans that a frame of the
+// lines first through last draws: single-line spans within frameSpanWindow
+// lines of it, on lines short enough to draw markers on.
+func nearbySpanLines(textFile textSource, first, last int, spans []frameSpan) []int {
+	lines := make([]int, 0, len(spans))
+	for _, span := range spans {
+		line := textFile.lineIndex(span.sourceRange.Start)
+		lineStart, lineEnd := textFile.lineBounds(line)
+		if span.sourceRange.End > lineEnd ||
+			line < first - frameSpanWindow ||
+			line > last + frameSpanWindow ||
+			lineEnd - lineStart > textFrameMaxSourceBytes {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	return lines
 }
 
 // frameSpan is a labelled secondary span, drawn with - markers when it lies
@@ -71,6 +96,7 @@ func writeFrameMarkers(
 		)
 	}
 	lineEnd := lineStart + len(physical)
+	drewSecondary := false
 	for index, span := range secondary {
 		if span.sourceRange.Start < lineStart ||
 			span.sourceRange.End > lineEnd ||
@@ -94,6 +120,10 @@ func writeFrameMarkers(
 			}
 		}
 		drawn[index] = true
+		drewSecondary = true
+		if span.label == "" {
+			continue
+		}
 		labels = append(
 			labels,
 			spanLabel{
@@ -104,11 +134,15 @@ func writeFrameMarkers(
 			},
 		)
 	}
-	if len(labels) == 0 {
+	if !drewSecondary && len(labels) == 0 {
 		output.WriteString(bar + " " + style.marker(markerCode, marker) + "\n")
 		return
 	}
 	painted := paintCells(style, cells, codes)
+	if len(labels) == 0 {
+		output.WriteString(bar + " " + painted + "\n")
+		return
+	}
 	sortSpanLabels(labels)
 	// The last label follows the markers only when its span owns the
 	// line's last marker cell; otherwise it could sit beside another span.

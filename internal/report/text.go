@@ -112,27 +112,31 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 					input.Result.Path,
 				)
 			}
-			// Related spans with a label are drawn in the finding's frame
-			// when they lie on one of its lines; the others are listed.
-			labelled := make([]frameSpan, 0, len(diagnostic.Related))
-			labelledIndex := make([]int, 0, len(diagnostic.Related))
+			relatedPositions := make([]source.Position, len(diagnostic.Related))
 			for index, related := range diagnostic.Related {
-				if related.Label != "" {
-					labelled = append(
-						labelled,
-						frameSpan{
-							sourceRange: related.Range,
-							label: related.Label,
-						},
+				relatedPosition, valid := physicalRangePosition(
+					input.File,
+					related.Range,
+				)
+				if !valid {
+					return nil, fmt.Errorf(
+						"%s: related diagnostic has invalid physical range",
+						safeHumanText(input.Result.Path),
 					)
-					labelledIndex = append(labelledIndex, index)
 				}
-			}
-			listed := make([]bool, len(diagnostic.Related))
-			for index := range listed {
-				listed[index] = true
+				relatedPositions[index] = relatedPosition
 			}
 			if sourceFrames {
+				// Every related span is drawn as code: in the finding's
+				// frame when it is on a nearby line, otherwise in a frame
+				// of its own. Its label, or else its message, names it.
+				secondary := make([]frameSpan, len(diagnostic.Related))
+				for index, related := range diagnostic.Related {
+					secondary[index] = frameSpan{
+						sourceRange: related.Range,
+						label: relatedLabel(related),
+					}
+				}
 				writeTextIssueSeparator(&output)
 				fmt.Fprintf(
 					&output,
@@ -147,19 +151,48 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 					position,
 					style,
 					severityCode(diagnostic.Severity),
-					frameLabels{primary: diagnostic.Label, secondary: labelled},
+					frameLabels{
+						primary: diagnostic.Label,
+						secondary: secondary,
+					},
 				)
-				for index, done := range drawn {
-					if done {
-						listed[labelledIndex[index]] = false
-					}
-				}
 				if err != nil {
 					return nil, fmt.Errorf(
 						"%s: render diagnostic frame: %w",
 						input.Result.Path,
 						err,
 					)
+				}
+				for index, related := range diagnostic.Related {
+					if drawn[index] {
+						continue
+					}
+					output.WriteString(style.gutter("   |") + "\n")
+					if _, err := writeLabelledSourceFrame(
+						&output,
+						textFile,
+						related.Range,
+						relatedPositions[index],
+						style,
+						ansiBlue,
+						frameLabels{
+							primary: relatedLabel(related),
+							related: true,
+						},
+					);
+						err != nil {
+						return nil, fmt.Errorf(
+							"%s: render related frame: %w",
+							input.Result.Path,
+							err,
+						)
+					}
+				}
+				if len(diagnostic.Notes) > 0 ||
+					diagnostic.Help != "" ||
+					len(diagnostic.Fixes) > 0 ||
+					len(diagnostic.WithheldFixes) > 0 {
+					output.WriteString(style.gutter("   |") + "\n")
 				}
 			} else {
 				fmt.Fprintf(
@@ -169,54 +202,14 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 					lintDiagnosticLabel(diagnostic, style),
 					style.bold(": " + safeHumanText(diagnostic.Message)),
 				)
-			}
-			listedCount := 0
-			for _, list := range listed {
-				if list {
-					listedCount++
-				}
-			}
-			if sourceFrames &&
-				(listedCount > 0 ||
-					len(diagnostic.Notes) > 0 ||
-					diagnostic.Help != "" ||
-					len(diagnostic.Fixes) > 0 ||
-					len(diagnostic.WithheldFixes) > 0) {
-				output.WriteString(style.gutter("   |") + "\n")
-			}
-			for relatedIndex, related := range diagnostic.Related {
-				relatedPosition, valid := physicalRangePosition(
-					input.File,
-					related.Range,
-				)
-				if !valid {
-					return nil, fmt.Errorf(
-						"%s: related diagnostic has invalid physical range",
-						safeHumanText(input.Result.Path),
-					)
-				}
-				if !listed[relatedIndex] {
-					continue
-				}
-				if sourceFrames {
-					fmt.Fprintf(
-						&output,
-						"%s%s %s:%d:%d: %s\n",
-						textNoteLead(style),
-						style.bold("related:"),
-						safeHumanText(input.Result.Path),
-						relatedPosition.Line,
-						relatedPosition.Column,
-						safeHumanText(related.Message),
-					)
-				} else {
+				for index, related := range diagnostic.Related {
 					fmt.Fprintf(
 						&output,
 						"  %s %s:%d:%d: %s\n",
 						style.bold("related"),
 						safeHumanText(input.Result.Path),
-						relatedPosition.Line,
-						relatedPosition.Column,
+						relatedPositions[index].Line,
+						relatedPositions[index].Column,
 						safeHumanText(related.Message),
 					)
 				}
@@ -442,6 +435,15 @@ func lintDiagnosticLabel(diagnostic rules.Diagnostic, style textStyle) string {
 		targetSuffix(diagnostic.Targets)
 }
 
+// relatedLabel names a related span in a frame: its label, or else its
+// message.
+func relatedLabel(related rules.Related) string {
+	if related.Label != "" {
+		return related.Label
+	}
+	return related.Message
+}
+
 // shortLocation renders the path:line:column: lead of a short line.
 func shortLocation(style textStyle, path string, position source.Position) string {
 	return style.bold(
@@ -538,22 +540,45 @@ func writeLabelledSourceFrame(
 		return nil, errors.New("invalid physical range end")
 	}
 	lastLineIndex := lastPosition.Line - 1
-	lineWidth := len(strconv.Itoa(lastPosition.Line))
+	indices := boundedFrameLineIndices(lineIndex, lastLineIndex)
+	indices = append(
+		indices,
+		nearbySpanLines(textFile, lineIndex, lastLineIndex, labels.secondary)...,
+	)
+	slices.Sort(indices)
+	indices = slices.Compact(indices)
+	lineWidth := len(strconv.Itoa(indices[len(indices) - 1] + 1))
+	arrow := "-->"
+	if labels.related {
+		arrow = ":::"
+	}
 	fmt.Fprintf(
 		output,
 		"  %s %s:%d:%d\n",
-		style.gutter("-->"),
+		style.gutter(arrow),
 		safeHumanText(textFile.file.Path()),
 		position.Line,
 		position.Column,
 	)
 	bar := style.gutter(fmt.Sprintf("%*s |", lineWidth + 1, ""))
 	output.WriteString(bar + "\n")
-	indices := boundedFrameLineIndices(lineIndex, lastLineIndex)
 	drawn := make([]bool, len(labels.secondary))
 	previous := lineIndex - 1
 	for _, current := range indices {
-		if current > previous + 1 {
+		switch {
+		case current == previous + 2 &&
+			(current - 1 < lineIndex || current - 1 > lastLineIndex):
+			// One skipped line outside the primary span is shown, not
+			// elided, so nearby spans read as one snippet.
+			gapStart, gapEnd := textFile.lineBounds(current - 1)
+			gap, _ := renderFrameLine(textFile.bytes[gapStart:gapEnd], 0, 0)
+			fmt.Fprintf(
+				output,
+				"%s %s\n",
+				style.gutter(fmt.Sprintf(" %*d |", lineWidth, current)),
+				gap,
+			)
+		case current > previous + 1:
 			fmt.Fprintf(
 				output,
 				"%s ...\n",
@@ -571,6 +596,13 @@ func writeLabelledSourceFrame(
 			highlightStart - lineStart,
 			highlightEnd - lineStart,
 		)
+		switch {
+		case current < lineIndex || current > lastLineIndex:
+			// A line shown only for a nearby secondary span.
+			marker = ""
+		case labels.related:
+			marker = strings.ReplaceAll(marker, "^", "-")
+		}
 		fmt.Fprintf(
 			output,
 			"%s %s\n",

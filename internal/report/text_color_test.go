@@ -124,6 +124,14 @@ func TestRenderLintTextWithColorPaintsLikeRustc(t *testing.T) {
 		" /project/source.go:3:2\n" +
 		gutter +
 		"\n" +
+		painted(colorBlue, " 2 |") +
+		" func run() {\n" +
+		gutter +
+		" " +
+		painted(colorBlue, "----") +
+		" " +
+		painted(colorBlue, "owning function") +
+		"\n" +
 		painted(colorBlue, " 3 |") +
 		"         target()\n" +
 		gutter +
@@ -132,9 +140,6 @@ func TestRenderLintTextWithColorPaintsLikeRustc(t *testing.T) {
 		"\n" +
 		gutter +
 		"\n" +
-		equals +
-		painted(colorBold, "related:") +
-		" /project/source.go:2:1: owning function\n" +
 		equals +
 		painted(colorBold, "note:") +
 		" review the result\n" +
@@ -204,10 +209,11 @@ func TestRenderLintTextWithColorPaintsLikeRustc(t *testing.T) {
 	plainWant := "error[call-rule][linux/amd64]: call requires review\n" +
 		"  --> /project/source.go:3:2\n" +
 		"   |\n" +
+		" 2 | func run() {\n" +
+		"   | ---- owning function\n" +
 		" 3 |         target()\n" +
 		"   |         ^^^^^^^^\n" +
 		"   |\n" +
-		"   = related: /project/source.go:2:1: owning function\n" +
 		"   = note: review the result\n" +
 		"   = help: replace the target\n" +
 		"   = fix[safe]: rewrite (apply with --fix)\n" +
