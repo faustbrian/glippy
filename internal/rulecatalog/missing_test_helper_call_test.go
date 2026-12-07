@@ -129,6 +129,7 @@ func AssertTrue(t testing.TB, ok bool) { //@ diag
 	for source, want := range
 		map[string]string{
 			"package sample\n\nimport \"testing\"\n\nfunc checkOne(t *testing.T) { t.Fatal(\"x\") }\n": "{\n\tt.Helper()\n t.Fatal(",
+			"package sample\n\nimport \"testing\"\n\nfunc checkNested(t *testing.T, err error) { if err != nil {\n\tt.Fatal(err)\n} }\n": "{\n\tt.Helper()\n if err != nil",
 			"package sample\n\nimport \"testing\"\n\nfunc checkMany(t *testing.T) {\n\tt.Fatal(\"x\")\n}\n": "{\n\tt.Helper()\n\tt.Fatal(",
 		} {
 		fixed := applyToolingFixes(t, "missing-test-helper-call", source)

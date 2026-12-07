@@ -117,14 +117,19 @@ func missingHelperFinding(
 	if err != nil {
 		return nil, err
 	}
-	body, err := ctx.Range(declaration.Body)
+	// The first statement, or the closing brace of an empty body, follows
+	// the inserted call; when it sits on the opening brace's line it needs
+	// a newline of its own.
+	next := declaration.Body.Rbrace
+	if len(declaration.Body.List) != 0 {
+		next = declaration.Body.List[0].Pos()
+	}
+	between, err := ctx.PositionRange(declaration.Body.Lbrace, next)
 	if err != nil {
 		return nil, err
 	}
 	text := "\n\t" + parameter + ".Helper()"
-	// A body on the brace's own line needs the statement ended by a newline
-	// too; a longer body already starts on the next line.
-	if !bytes.ContainsRune(ctx.File().Bytes()[body.Start:body.End], '\n') {
+	if !bytes.ContainsRune(ctx.File().Bytes()[between.Start:between.End], '\n') {
 		text += "\n"
 	}
 	return []Finding{
