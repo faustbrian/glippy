@@ -25,14 +25,22 @@ expiry-cutoff = "2026-08-13"
 
 Each entry identifies an exact rule ID and message key, a slash-separated
 project-relative path, a lowercase SHA-256 fingerprint, and an occurrence
-count. The fingerprint covers the diagnostic's enclosing top-level
-declaration, such as `func (*Cache).Load`, its full message, and its
-exact source span. Findings of one rule in different declarations of a file
-are therefore separate entries, including findings reported at a position
-with no span, as policy analyzers report them, and findings whose span text
-repeats. Moving code, or editing another declaration, keeps the entries. The
-document never stores source snippets. Entries may carry a reason and a
-`YYYY-MM-DD` expiry date.
+count. The fingerprint covers the diagnostic's enclosing declaration and its
+exact source span. A diagnostic reported at a position with no span, as
+policy analyzers report them, uses the source token that starts at that
+position instead. The enclosing declaration is a top-level function, such as
+`func (*Cache).Load`, or a type, variable, constant or import specification,
+such as `const Limit`, together with its doc comment; a position in a grouped
+declaration but in none of its specifications, such as the `import` keyword,
+belongs to the group. Message wording is never part of the fingerprint, so
+improving a message or a position it mentions in another file keeps entries.
+
+Findings of one rule in different declarations of a file are therefore
+separate entries, and moving code, adding a specification to a group, or
+editing another declaration keeps them. Declarations that share a name, such
+as several `func init` or `var _`, share an identity, so their identical
+findings share one entry with a count. The document never stores source
+snippets. Entries may carry a reason and a `YYYY-MM-DD` expiry date.
 
 Glippy applies ordinary source suppressions before the baseline. Matching
 diagnostics are counted as baselined, are omitted from visible diagnostics,
@@ -60,7 +68,7 @@ fingerprint and ends with one newline.
 
 ## Schema version 1
 
-Glippy 1.4 generated `schema_version: 1` documents, whose fingerprint covers
+Glippy 1.5 and earlier generated `schema_version: 1` documents, whose fingerprint covers
 only the exact source span. Every finding of one rule with the same span text
 in a file, and every finding reported at a position with no span, shares one
 entry there, so a new finding can take the place of a fixed one without

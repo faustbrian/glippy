@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/scanner"
 	"go/token"
 	"go/types"
 	"io"
@@ -23,11 +24,12 @@ import (
 )
 
 // SchemaVersion is the baseline document version Glippy generates. Its
-// fingerprint covers a finding's enclosing top-level declaration, full message
-// and exact source span.
+// fingerprint covers a finding's enclosing declaration and its exact source
+// span, or the source token at its position when it has no span.
 const SchemaVersion = 2
 
-// LegacySchemaVersion is the deprecated version that Glippy 1.4 generated. Its
+// LegacySchemaVersion is the deprecated version that Glippy 1.5 and earlier
+// generated. Its
 // fingerprint covers only the exact source span, so findings with the same
 // span text, or with no span, anywhere in one file share an entry. Glippy still
 // applies such documents unchanged; regenerating one produces SchemaVersion.
@@ -395,7 +397,7 @@ func diagnosticKey(
 	version int,
 	portable string,
 	file *source.File,
-	declarations declarationIndex,
+	declarations *declarationIndex,
 	diagnostic rules.Diagnostic,
 ) (entryKey, error) {
 	if diagnostic.RuleID == "" || diagnostic.MessageKey == "" {
@@ -419,15 +421,20 @@ func diagnosticKey(
 		_, _ = hash.Write([]byte(legacyFingerprintDomain))
 		_, _ = hash.Write([]byte(span))
 	} else {
-		// The declaration and message separate findings whose span text
-		// repeats in a file, or which are reported at a position and have
-		// no span, as policy analyzers report them.
+		// The enclosing declaration separates findings whose span text
+		// repeats in a file. A finding reported at a position, as policy
+		// analyzers report them, has no span, so the source token that
+		// starts there identifies it instead. Message wording is never part
+		// of the identity.
 		_, _ = hash.Write([]byte(fingerprintDomain))
 		_, _ = hash.Write([]byte(declarations.name(diagnostic.Range.Start)))
-		_, _ = hash.Write([]byte{0})
-		_, _ = hash.Write([]byte(diagnostic.Message))
-		_, _ = hash.Write([]byte{0})
-		_, _ = hash.Write([]byte(span))
+		if span == "" {
+			_, _ = hash.Write([]byte("\x00token\x00"))
+			_, _ = hash.Write([]byte(tokenAt(file.Bytes(), diagnostic.Range.Start)))
+		} else {
+			_, _ = hash.Write([]byte("\x00span\x00"))
+			_, _ = hash.Write([]byte(span))
+		}
 	}
 	return entryKey{
 		RuleID: diagnostic.RuleID,
@@ -437,78 +444,144 @@ func diagnosticKey(
 	}, nil
 }
 
-// declarationIndex holds the byte ranges and names of a file's top-level
-// declarations, read once per file.
-type declarationIndex []declarationSpan
+// tokenAt returns the spelling of the Go token that starts at offset, such as
+// an identifier, keyword, operator, literal or comment, or "" at the end of
+// the file.
+func tokenAt(input []byte, offset int) string {
+	rest := input[offset:]
+	fileSet := token.NewFileSet()
+	var tokens scanner.Scanner
+	tokens.Init(fileSet.AddFile("", -1, len(rest)), rest, nil, scanner.ScanComments)
+	_, kind, literal := tokens.Scan()
+	if literal != "" && kind != token.SEMICOLON {
+		return literal
+	}
+	if kind == token.EOF {
+		return ""
+	}
+	return kind.String()
+}
 
+// declarationIndex names the top-level declaration, or the specification of a
+// grouped declaration, that contains a byte offset. It reads the file's syntax
+// once, on first use.
+type declarationIndex struct {
+	file *source.File
+	read bool
+	spans []declarationSpan
+}
+
+// declarationSpan covers a declaration or specification from the start of its
+// doc comment to its end.
 type declarationSpan struct {
 	start, end int
 	name string
 }
 
-// newDeclarationIndex reads a file's top-level declarations. A file that does
-// not parse has no declarations, so all of its findings belong to the file.
-func newDeclarationIndex(file *source.File) declarationIndex {
-	var index declarationIndex
-	_ = file.ReadSyntaxView(
-		func(fileSet *token.FileSet, syntax *ast.File) error {
-			tokenFile := fileSet.File(syntax.Pos())
-			for _, declaration := range syntax.Decls {
-				index = append(
-					index,
-					declarationSpan{
-						start: tokenFile.Offset(declaration.Pos()),
-						end: tokenFile.Offset(declaration.End()),
-						name: declarationName(declaration),
-					},
-				)
-			}
-			return nil
-		},
-	)
-	return index
+func newDeclarationIndex(file *source.File) *declarationIndex {
+	return &declarationIndex{file: file}
 }
 
-// name identifies the top-level declaration that contains offset, such as
-// "func (*Cache).Load" or "type Cache". A position outside every
-// declaration belongs to the file itself.
-func (index declarationIndex) name(offset int) string {
-	for _, declaration := range index {
-		if offset >= declaration.start && offset < declaration.end {
-			return declaration.name
+// name identifies the declaration that contains offset, such as
+// "func (*Cache).Load", "type Cache" or, inside a grouped declaration,
+// "const Limit". A position outside every declaration belongs to the file.
+// Declarations that share a name, such as several func init or var _, share
+// an identity.
+func (index *declarationIndex) name(offset int) string {
+	if !index.read {
+		index.read = true
+		index.spans = readDeclarations(index.file)
+	}
+	for _, span := range index.spans {
+		if offset >= span.start && offset < span.end {
+			return span.name
 		}
 	}
 	return "file"
 }
 
-// declarationName identifies a declaration of a file that parsed, which holds
-// only function and general declarations.
-func declarationName(declaration ast.Decl) string {
-	if function, isFunction := declaration.(*ast.FuncDecl); isFunction {
-		if function.Recv == nil {
-			return "func " + function.Name.Name
-		}
-		receiver := ""
-		if len(function.Recv.List) != 0 {
-			receiver = types.ExprString(function.Recv.List[0].Type)
-		}
-		return "func (" + receiver + ")." + function.Name.Name
-	}
-	general := declaration.(*ast.GenDecl)
-	names := make([]string, 0, len(general.Specs))
-	for _, spec := range general.Specs {
-		switch spec := spec.(type) {
-		case *ast.ImportSpec:
-			names = append(names, spec.Path.Value)
-		case *ast.TypeSpec:
-			names = append(names, spec.Name.Name)
-		case *ast.ValueSpec:
-			for _, identifier := range spec.Names {
-				names = append(names, identifier.Name)
+// readDeclarations lists a file's declarations, with each specification of a
+// grouped declaration before the group itself so the narrowest span matches
+// first. A file that does not parse has no declarations.
+func readDeclarations(file *source.File) []declarationSpan {
+	var spans []declarationSpan
+	_ = file.ReadSyntaxView(
+		func(fileSet *token.FileSet, syntax *ast.File) error {
+			tokenFile := fileSet.File(syntax.Pos())
+			span := func(
+				doc *ast.CommentGroup,
+				node ast.Node,
+				name string,
+			) declarationSpan {
+				start := node.Pos()
+				if doc != nil {
+					start = doc.Pos()
+				}
+				return declarationSpan{
+					start: tokenFile.Offset(start),
+					end: tokenFile.Offset(node.End()),
+					name: name,
+				}
 			}
-		}
+			for _, declaration := range syntax.Decls {
+				if function, isFunction := declaration.(*ast.FuncDecl); isFunction {
+					spans = append(
+						spans,
+						span(
+							function.Doc,
+							function,
+							functionName(function),
+						),
+					)
+					continue
+				}
+				general := declaration.(*ast.GenDecl)
+				group := general.Tok.String()
+				for _, specification := range general.Specs {
+					doc, name := specificationName(specification)
+					spans = append(
+						spans,
+						span(doc, specification, group + " " + name),
+					)
+					if !general.Lparen.IsValid() {
+						group += " " + name
+					}
+				}
+				spans = append(spans, span(general.Doc, general, group))
+			}
+			return nil
+		},
+	)
+	return spans
+}
+
+func functionName(function *ast.FuncDecl) string {
+	if function.Recv == nil {
+		return "func " + function.Name.Name
 	}
-	return general.Tok.String() + " " + strings.Join(names, ",")
+	receiver := ""
+	if len(function.Recv.List) != 0 {
+		receiver = types.ExprString(function.Recv.List[0].Type)
+	}
+	return "func (" + receiver + ")." + function.Name.Name
+}
+
+// specificationName returns a specification's doc comment and the names it
+// declares; an import is named by its path.
+func specificationName(specification ast.Spec) (*ast.CommentGroup, string) {
+	switch specification := specification.(type) {
+	case *ast.ImportSpec:
+		return specification.Doc, specification.Path.Value
+	case *ast.TypeSpec:
+		return specification.Doc, specification.Name.Name
+	default:
+		value := specification.(*ast.ValueSpec)
+		names := make([]string, 0, len(value.Names))
+		for _, identifier := range value.Names {
+			names = append(names, identifier.Name)
+		}
+		return value.Doc, strings.Join(names, ",")
+	}
 }
 
 func canonicalEntries(entries []Entry) []Entry {

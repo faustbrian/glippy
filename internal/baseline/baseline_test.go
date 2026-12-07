@@ -621,8 +621,8 @@ func TestGenerateNamesZeroWidthDeclarationKinds(t *testing.T) {
 		offsets = append(offsets, strings.Index(input, marker))
 	}
 	entries := zeroWidthEntries(t, input, offsets...)
-	// A and B share one type declaration, so they share one entry.
-	if len(entries) != 9 {
+	// Each specification of a grouped declaration has its own identity.
+	if len(entries) != 10 {
 		t.Fatalf("entries = %#v", entries)
 	}
 }
@@ -630,12 +630,12 @@ func TestGenerateNamesZeroWidthDeclarationKinds(t *testing.T) {
 func TestGenerateGivesZeroWidthFindingsInUnparsedFilesTheFileScope(t *testing.T) {
 	t.Parallel()
 
-	const input = "package sample\nfunc broken( {\n"
+	const input = "package sample\nfunc first( { target() }\nfunc second( { target() }\n"
 	entries := zeroWidthEntries(
 		t,
 		input,
-		strings.Index(input, "func"),
-		strings.Index(input, "broken"),
+		strings.Index(input, "target"),
+		strings.LastIndex(input, "target"),
 	)
 	if len(entries) != 1 || entries[0].Count != 2 {
 		t.Fatalf("entries = %#v", entries)
@@ -717,5 +717,112 @@ func TestApplyKeepsLegacySpanFingerprints(t *testing.T) {
 	}
 	if len(result.Files[0].Baselined) != 1 || len(result.Problems) != 0 {
 		t.Fatalf("Apply() = %#v", result)
+	}
+}
+
+func TestGenerateKeepsGroupedSpecificationIdentityWhenTheGroupGrows(t *testing.T) {
+	t.Parallel()
+
+	const before = "package sample\n\nimport (\n\t\"context\"\n\t\"fmt\"\n)\n"
+	const after = "package sample\n\nimport (\n\t\"context\"\n\t\"errors\"\n\t\"fmt\"\n)\n"
+	first := zeroWidthEntries(t, before, strings.Index(before, "\"context\""))
+	second := zeroWidthEntries(t, after, strings.Index(after, "\"context\""))
+	if !slices.Equal(first, second) {
+		t.Fatalf("adding an import changed the entry:\n%#v\n%#v", first, second)
+	}
+	// The import keyword is in no specification, so it names the group.
+	group := zeroWidthEntries(t, before, strings.Index(before, "import"))
+	if len(group) != 1 || group[0].SourceFingerprint == first[0].SourceFingerprint {
+		t.Fatalf("group entry = %#v", group)
+	}
+}
+
+func TestGenerateSeparatesDocCommentFindingsByDeclaration(t *testing.T) {
+	t.Parallel()
+
+	const input = "package sample\n\n" +
+		"// Deprecated:\nfunc first() {}\n\n" +
+		"// Deprecated:\nfunc second() {}\n\n" +
+		"const (\n\t// Deprecated:\n\tA = 1\n\t// Deprecated:\n\tB = 2\n)\n"
+	var offsets []int
+	for rest, base := input, 0; ; {
+		index := strings.Index(rest, "// Deprecated:")
+		if index < 0 {
+			break
+		}
+		offsets = append(offsets, base + index)
+		base += index + 1
+		rest = rest[index + 1:]
+	}
+	entries := zeroWidthEntries(t, input, offsets...)
+	if len(offsets) != 4 || len(entries) != 4 {
+		t.Fatalf("doc comment findings: offsets %v, entries %#v", offsets, entries)
+	}
+}
+
+func TestGenerateIgnoresMessageWording(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	const input = "package sample\n\nfunc first() { target() }\n"
+	file := loadBaselineFileWithSource(t, filepath.Join(root, "file.go"), input)
+	offset := strings.Index(input, "target")
+	generate := func(message string) baseline.Entry {
+		t.Helper()
+		diagnostic := baselineDiagnostic(
+			file,
+			"context/no-background",
+			"nobackground",
+			source.Range{Start: offset, End: offset},
+		)
+		diagnostic.Message = message
+		document, err := baseline.Generate(
+			root,
+			[]baseline.InputFile{
+				{File: file, Diagnostics: []rules.Diagnostic{diagnostic}},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return document.Entries[0]
+	}
+	if generate("first wording") != generate("other.go:12:3 second wording") {
+		t.Fatal("message wording changed the fingerprint")
+	}
+}
+
+func TestGenerateSharesIdentityOfSameNamedDeclarations(t *testing.T) {
+	t.Parallel()
+
+	const input = "package sample\n\n" +
+		"func init() { target() }\n\n" +
+		"func init() { target() }\n"
+	entries := zeroWidthEntries(
+		t,
+		input,
+		strings.Index(input, "target"),
+		strings.LastIndex(input, "target"),
+	)
+	if len(entries) != 1 || entries[0].Count != 2 {
+		t.Fatalf("entries = %#v", entries)
+	}
+}
+
+func TestGenerateIdentifiesZeroWidthFindingsByToken(t *testing.T) {
+	t.Parallel()
+
+	const input = "package sample\n\nfunc first() { a := 1 + 2; _ = a }"
+	entries := zeroWidthEntries(
+		t,
+		input,
+		strings.Index(input, "a :="),
+		strings.Index(input, ":="),
+		strings.Index(input, "+"),
+		strings.Index(input, "1"),
+		len(input),
+	)
+	if len(entries) != 5 {
+		t.Fatalf("entries = %#v", entries)
 	}
 }
