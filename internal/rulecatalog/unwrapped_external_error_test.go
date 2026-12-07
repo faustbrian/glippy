@@ -3,6 +3,8 @@ package rulecatalog_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/faustbrian/glippy/internal/rules"
 )
 
 func TestUnwrappedExternalErrorReportsBareExternalErrors(t *testing.T) {
@@ -11,6 +13,7 @@ func TestUnwrappedExternalErrorReportsBareExternalErrors(t *testing.T) {
 	input := `package sample
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"strconv"
@@ -37,6 +40,44 @@ var literal = func(path string) error {
 	_, err := os.Stat(path)
 	return err
 }
+
+func forwarded(text string) (int, error) {
+	return strconv.Atoi(text)
+}
+
+func bare(path string) (err error) {
+	err = os.Remove(path)
+	return
+}
+
+func logged(text string, done chan struct{}) (int, error) {
+	value, err := strconv.Atoi(text)
+	if err != nil {
+		fmt.Println(err)
+	}
+	if err != nil {
+		<-done
+	}
+	if len(text) != 0 {
+		return 0, nil
+	}
+	if value != 0 {
+		return value, err
+	}
+	// final
+	return value, err
+}
+
+func nested(text string) (int, error) {
+	value, err := strconv.Atoi(text)
+	if err != nil {
+		return 0, nil
+	}
+	if value > 0 {
+		return value, err
+	}
+	return value, nil
+}
 `
 	result := runOnePedanticRule(t, "unwrapped-external-error", input)
 	want := []struct {
@@ -48,6 +89,11 @@ var literal = func(path string) error {
 		{"func through", "err", "strconv.Atoi"},
 		{"func declared", "err", "io.Read"},
 		{"var literal", "err\n", "os.Stat"},
+		{"func forwarded", "strconv.Atoi(text)", "strconv.Atoi"},
+		{"func bare", "return", "os.Remove"},
+		{"if value != 0", "err", "strconv.Atoi"},
+		{"// final", "err", "strconv.Atoi"},
+		{"if value > 0", "err", "strconv.Atoi"},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -87,6 +133,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 )
 
 var errLocal = errors.New("local")
@@ -146,6 +193,78 @@ func multiple() (a, b error) {
 	return
 }
 
+func deferredWrap(path string) (err error) {
+	defer func() {
+		if err != nil {
+			err = fmt.Errorf("remove %s: %w", path, err)
+		}
+	}()
+	return os.Remove(path)
+}
+
+func deferredPointer(path string) (err error) {
+	defer annotate(&err)
+	return os.Remove(path)
+}
+
+func annotate(*error) {}
+
+func checkedFirst(text string) (int, error) {
+	value, err := strconv.Atoi(text)
+	if err != nil {
+		return 0, fmt.Errorf("parse %q: %w", text, err)
+	}
+	return value, err
+}
+
+func checkedClauses(text string, done chan struct{}) (int, error) {
+	switch {
+	case text != "":
+		value, err := strconv.Atoi(text)
+		if err != nil {
+			return 0, fmt.Errorf("parse: %w", err)
+		}
+		return value, err
+	}
+	select {
+	case <-done:
+		value, err := strconv.Atoi(text)
+		if err != nil {
+			return 0, fmt.Errorf("parse: %w", err)
+		}
+		return value, err
+	}
+}
+
+func checkedPanic(text string) (int, error) {
+	value, err := strconv.Atoi(text)
+	if err != nil {
+		panic(err)
+	}
+	return value, err
+}
+
+func checkedLoop(texts []string) error {
+	var err error
+	for _, text := range texts {
+		_, err = strconv.Atoi(text)
+		if err != nil {
+			continue
+		}
+		return err
+	}
+	return nil
+}
+
+func deferredLog(path string) (err error) {
+	defer fmt.Println(err)
+	err = os.Remove(path)
+	if err != nil {
+		return fmt.Errorf("remove: %w", err)
+	}
+	return nil
+}
+
 type holder struct{ err error }
 
 func value(h *holder, path string) error {
@@ -172,4 +291,36 @@ func BenchmarkUnwrappedExternalErrorPackageAnalysis(b *testing.B) {
 		"unwrapped-external-error",
 		"package sample\nimport \"os\"\nfunc run(path string) error { return os.Remove(path) }\n",
 	)
+}
+
+func TestUnwrappedExternalErrorHonorsIgnoreCalls(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{
+		"sample.go": "package sample\n\nimport (\n\t\"io\"\n\t\"os\"\n\t\"strconv\"\n)\n\n" +
+			"func remove(path string) error { return os.Remove(path) }\n\n" +
+			"func parse(text string) (int, error) { return strconv.Atoi(text) }\n\n" +
+			"func read(reader io.Reader) error {\n\t_, err := reader.Read(nil)\n\treturn err\n}\n\n" +
+			"func stat(path string) error {\n\t_, err := os.Stat(path)\n\treturn err\n}\n",
+	}
+	result := runRuleWithOptions(
+		t,
+		"unwrapped-external-error",
+		files,
+		map[string]rules.OptionValue{
+			"include-tests": rules.BooleanOption(false),
+			"ignore-calls": rules.StringsOption(
+				[]string{"os.Remove", "strconv", "(io.Reader).*"},
+			),
+		},
+	)
+	var messages []string
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			messages = append(messages, diagnostic.Message)
+		}
+	}
+	if len(messages) != 1 || !strings.Contains(messages[0], "os.Stat") {
+		t.Fatalf("ignore-calls diagnostics = %q", messages)
+	}
 }

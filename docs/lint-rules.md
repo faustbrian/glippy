@@ -2024,15 +2024,15 @@ initial := []rune(first)
 
 detects standard library network and process calls that cannot be canceled
 
-http.Get, net.Dial, net.LookupHost, exec.Command and their relatives run without a context, so a
-canceled request, an expired deadline or a shutdown cannot stop them; a slow server or a hung
-process holds the goroutine until its own timeout, if it has one. Each has a variant that takes a
-context: http.NewRequestWithContext with Client.Do, (*net.Dialer).DialContext,
-(*net.ListenConfig).Listen, the (*net.Resolver) lookup methods, (*tls.Dialer).DialContext,
-(*tls.Conn).HandshakeContext and exec.CommandContext. The rule reports a call of the context-free
-form. Database calls are database-call-without-context's. The rule is modeled on golangci-lint's
-noctx; unlike noctx it leaves database/sql to that rule and skips test files unless include-tests is
-set.
+http.Get, http.NewRequest, httptest.NewRequest, net.Dial, net.LookupHost, exec.Command and their
+relatives run without a context, so a canceled request, an expired deadline or a shutdown cannot
+stop them; a slow server or a hung process holds the goroutine until its own timeout, if it has one.
+Each has a variant that takes a context: http.NewRequestWithContext with Client.Do,
+httptest.NewRequestWithContext, (*net.Dialer).DialContext, (*net.ListenConfig).Listen, the
+(*net.Resolver) lookup methods, (*tls.Dialer).DialContext, (*tls.Conn).HandshakeContext and
+exec.CommandContext. The rule reports a call of the context-free form. Database calls are
+database-call-without-context's. The rule is modeled on golangci-lint's noctx; unlike noctx it
+leaves database/sql to that rule and skips test files unless include-tests is set.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -2061,6 +2061,8 @@ None.
 - A call is reported even where no context exists, such as in main before one is created; pass
   context.Background() to the context variant there.
 - Method values and functions passed by reference are not followed.
+- http.NewRequest and httptest.NewRequest are reported even when the request later gets a context
+  through WithContext or Clone.
 
 ### Example: Make the request cancelable
 
@@ -8780,8 +8782,8 @@ zero-value client declarations are reported, including element literals whose ht
 *http.Client type comes from an enclosing slice, array or map, which go-analysis fails on. Construct
 the client with its timeout; list reviewed streaming packages in http-timeout-exceptions.
 
-call-without-context owns outbound request context and gosec G114 HTTP server timeouts; this rule
-owns explicit http.Client timeout construction.
+call-without-context owns outbound request context, and gosec G114 owns HTTP server timeouts; this
+rule owns explicit http.Client timeout construction.
 
 Configured by [lint.policy] `http-timeout-exceptions`. Owner: platform-runtime.
 
@@ -26617,12 +26619,17 @@ return err, where err came straight from another package, hands the caller a mes
 "connection refused" or "EOF" with no trace of which operation failed. Wrapping it, as in
 fmt.Errorf("load invoice %d: %w", id, err), keeps the error for errors.Is and errors.As and says
 where it happened. The rule reports a return of an error whose value is a call to a function or
-method of another package, directly or through the variable's latest assignment before the return.
-Calls that build or wrap errors, such as fmt.Errorf, errors.New, errors.Join and Wrap, are not
-reported, and neither are ctx.Err() and context.Cause, whose cancellation errors callers compare
-rather than read. The rule is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not
-report the context errors, finds a variable's source by its latest assignment before the return
-rather than its declaration, and skips test files unless include-tests is set.
+method of another package, directly, through a forwarded call such as return strconv.Atoi(s), or
+through the variable's latest assignment before the return, including a bare return of a named
+error. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and errors.New, errors.Unwrap
+and errors.Join are not reported, and neither are ctx.Err() and context.Cause, whose cancellation
+errors callers compare rather than read. Other constructors of errors meant to be returned as they
+are, such as gRPC's status.Error, are listed in ignore-calls, whose default holds a few well-known
+ones. A return is not reported when an earlier statement of the same list checks if err != nil and
+leaves, so err is nil there, or when a deferred call assigns the named error result or takes its
+address, as the deferred-wrap idiom does. The rule is modeled on golangci-lint's wrapcheck; unlike
+wrapcheck it does not report the context errors, skips those two nil and deferred-wrap shapes, and
+skips test files unless include-tests is set.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -26644,6 +26651,9 @@ None.
 
 - `include-tests` (`boolean`; optional, default `false`): report unwrapped external errors in files
   whose base name ends in _test.go
+- `ignore-calls` (`strings`; optional, default `["google.golang.org/grpc/status.Error", "google.golang.org/grpc/status.Errorf", "connectrpc.com/connect.NewError", "github.com/labstack/echo/v4.NewHTTPError"]`): functions
+  whose returned error is not reported: full names such as connectrpc.com/connect.NewError,
+  path.Match patterns over full names, or package paths
 
 ### Known limitations
 
@@ -26652,6 +26662,8 @@ None.
   another branch can stand for the one that reaches the return.
 - Every other package counts as external, including packages of the same module.
 - Errors passed through a function's parameters are not traced.
+- A nil check is recognized only in the same statement list as the return, so a return nested in a
+  later block is still reported.
 
 ### Example: Say which operation failed
 

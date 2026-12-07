@@ -19,6 +19,7 @@ adds the missing ones.
 | noctx `net.Dial`, `Listen`, `ListenPacket`, `Dialer.Dial`, the package lookups | `call-without-context` | new |
 | noctx `tls.Dial`, `DialWithDialer`, `tls.Dialer.Dial`, `tls.Conn.Handshake` | `call-without-context` | new |
 | noctx `exec.Command` | `call-without-context` | new |
+| noctx `httptest.NewRequest` | `call-without-context` | new |
 | noctx `database/sql` methods | `database-call-without-context` and its `-variant` | existing |
 | wrapcheck | `unwrapped-external-error` | new |
 | nilerr | `swallowed-error` | DEVELOP-6712 part 1 |
@@ -47,7 +48,8 @@ Each has a fixture: the context variants themselves, a local type with a
 
 Every report runs without a context. In `main` before any context exists,
 or in a constructor that builds a request only to parse a URL, nothing is
-lost.
+lost. A request from `http.NewRequest` that later gets a context through
+`WithContext` or `Clone` is still reported.
 
 ### Preset
 
@@ -58,36 +60,60 @@ is set.
 ## unwrapped-external-error
 
 The rule is modeled on wrapcheck. Unlike wrapcheck, it does not report the
-context errors, it finds a variable's source by its latest assignment before
-the return rather than by its declaration, and it skips test files unless
-`include-tests` is set.
+context errors, it skips a return that an earlier nil check or a deferred
+wrap makes harmless, its default ignore list adds a few well-known protocol
+error constructors, and it skips test files unless `include-tests` is set.
+Like wrapcheck, it traces a variable to its latest assignment before the
+return.
 
 ### Contract
 
 In a function or function literal whose last result is `error`, the rule
 reports a `return` whose error result is a call to a function or method of
-another package, or a variable whose latest assignment before the return,
-by source position, was such a call. Calls named `Errorf`, `New`, `Unwrap`,
-`Join`, `Wrap`, `Wrapf`, `WithMessage`, `WithMessagef` and `WithStack`, as in
-wrapcheck's default ignore list, are not reported. Unlike wrapcheck, neither
-are `ctx.Err()` and `context.Cause`: callers compare cancellation errors with
-`errors.Is` rather than read them, and they were a quarter of the hits. Test
-files are skipped unless `include-tests` is set.
+another package, a forwarded call such as `return strconv.Atoi(s)`, or a
+variable whose latest assignment before the return, by source position, was
+such a call, including a bare return of a named error. Not reported:
+
+- calls named `Errorf`, `Wrap`, `Wrapf`, `WithMessage`, `WithMessagef` and
+  `WithStack` in any package, and `errors.New`, `errors.Unwrap` and
+  `errors.Join`, as in wrapcheck's default ignore list; a `New` of another
+  package, such as a pool constructor, is reported;
+- `ctx.Err()` and `context.Cause`: callers compare cancellation errors with
+  `errors.Is` rather than read them, and they were a quarter of the first
+  run's hits;
+- calls listed in the `ignore-calls` option, each a full function name, a
+  `path.Match` pattern over full names, or a package path. The default holds
+  gRPC's `status.Error` and `status.Errorf`, connect's `NewError` and echo's
+  `NewHTTPError`; a code base adds its own error constructors;
+- a return of a variable that an earlier statement of the same list checks
+  with `if err != nil { ...; return }`, or a `continue`, `break`, `goto` or
+  `panic`, so the variable is nil there;
+- every return of a function whose named error result a deferred call
+  assigns or takes the address of, as the deferred-wrap idiom does.
+
+Test files are skipped unless `include-tests` is set.
 
 ### Near Misses
 
 Each has a fixture: a wrapped error, a variable reassigned from a local call,
-error constructors, `ctx.Err()` and `context.Cause`, a parameter, a function without an error result, a
-return before the assignment, a call inside a nested function literal, a
-bare return of named results, a field assignment, a local value, and a
-conversion of nil.
+error constructors, `ctx.Err()` and `context.Cause`, a parameter, a function
+without an error result, a return before the assignment, a call inside a
+nested function literal, a field assignment, a local value, a conversion of
+nil, a deferred wrap through a closure or `&err`, a nil check that returns,
+continues or panics before the return, also inside `case` and `select`
+clauses, and `ignore-calls` entries given as a full name, a package path and
+a method pattern. Reported cases include a forwarded call, a bare return of a
+named error, a deferred call that only reads the error, and a return nested
+in a later block after the nil check.
 
 ### False-Positive Boundary
 
 A report is an error that leaves the function exactly as another package
 returned it. Many such returns are fine: a thin adapter whose caller adds
-the context, or a driver error that already names the query. Same-module packages
-count as other packages, as in wrapcheck.
+the context, an error constructor of the code base's own that belongs in
+`ignore-calls`, or a driver error that already names the query. Same-module
+packages count as other packages, as in wrapcheck. A nil check is
+recognized only in the statement list of the return.
 
 ### Preset
 
@@ -107,19 +133,23 @@ have, and a wrapping message needs words only the author has.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo and the reusable
-`go-*` modules, test files included, reported:
+A first read-only run over the private application monorepo and the
+reusable `go-*` modules, test files included, found 507 `http.Get` calls
+against `httptest` servers and 2,269 unwrapped returns in tests, which is
+why both rules now skip test files by default. A second run, with test
+files skipped and the final contracts, reported:
 
-- `call-without-context`: 6 production and 507 test calls. In the monorepo,
-  two load-testing commands listen in `main`, and a client constructor
-  builds a request only to validate its URL. In golib, a test proxy and a release
-  gate. None is a defect. The test calls are `http.Get` against `httptest`
-  servers, which the default now skips.
-- `unwrapped-external-error`: 9,867 production returns, 1,924 of them in
-  the monorepo, and 1,687 in tests, after leaving out the 3,651 context
-  errors; most return a database or codec error unchanged, which is the
-  style the monorepo uses. The count confirms the rule is a policy for code
-  bases that adopt wrapping, not a default.
+- `call-without-context`: 7 production calls. In the monorepo, two
+  load-testing commands listen in `main`, and a client constructor builds a
+  request only to validate its URL. In golib, a test proxy, a release gate
+  and an authentication test helper's `httptest.NewRequest`. None is a
+  defect.
+- `unwrapped-external-error`: 12,040 production returns, 2,862 of them in
+  the monorepo. Most return a database or codec error unchanged, which is
+  the style the monorepo uses; forwarded calls and bare returns, now
+  checked, add more than the deferred-wrap and nil-check skips remove. The
+  count confirms the rule is a policy for code bases that adopt wrapping,
+  not a default.
 
 go-identity and go-passkey failed to load in the local checkout, as in
 earlier runs. Each rule does one walk per call or function. The focused

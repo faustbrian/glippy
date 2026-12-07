@@ -20,6 +20,7 @@ import (
 	"crypto/tls"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os/exec"
 	"time"
@@ -54,6 +55,7 @@ func run(client *http.Client, dialer *net.Dialer, secure *tls.Dialer, conn *tls.
 	_, _ = secure.Dial("tcp", "example.com:443")
 	_ = conn.Handshake()
 	_ = exec.Command("true")
+	_ = httptest.NewRequest(http.MethodGet, "/", nil)
 }
 `
 	result := runOnePedanticRule(t, "call-without-context", input)
@@ -90,6 +92,7 @@ func run(client *http.Client, dialer *net.Dialer, secure *tls.Dialer, conn *tls.
 		{"secure.Dial", "Dial", "(*tls.Dialer).DialContext"},
 		{"conn.Handshake", "Handshake", "(*tls.Conn).HandshakeContext"},
 		{"exec.Command", "Command", "exec.CommandContext"},
+		{"httptest.NewRequest", "NewRequest", "httptest.NewRequestWithContext"},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -167,6 +170,23 @@ func runIncludeTestsRule(
 	includeTests bool,
 ) analysis.PackageResult {
 	t.Helper()
+	return runRuleWithOptions(
+		t,
+		ruleID,
+		files,
+		map[string]rules.OptionValue{"include-tests": rules.BooleanOption(includeTests)},
+	)
+}
+
+// runRuleWithOptions runs one rule with options over a package loaded with
+// its tests.
+func runRuleWithOptions(
+	t *testing.T,
+	ruleID string,
+	files map[string]string,
+	options map[string]rules.OptionValue,
+) analysis.PackageResult {
+	t.Helper()
 	root := t.TempDir()
 	writeFixture(
 		t,
@@ -187,11 +207,7 @@ func runIncludeTestsRule(
 			Presets: []rules.Preset{},
 			Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
 			RuleOptions: map[string]rules.OptionSet{
-				ruleID: rules.NewOptionSet(
-					map[string]rules.OptionValue{
-						"include-tests": rules.BooleanOption(includeTests),
-					},
-				),
+				ruleID: rules.NewOptionSet(options),
 			},
 			SourceGoVersion: "go1.25",
 		},

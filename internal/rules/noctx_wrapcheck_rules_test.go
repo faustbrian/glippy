@@ -54,8 +54,31 @@ func TestUnwrappedExternalErrorReportsContextNodeAndRangeErrors(t *testing.T) {
 
 func includeTestsOptions(include bool) rules.OptionSet {
 	return rules.NewOptionSet(
-		map[string]rules.OptionValue{"include-tests": rules.BooleanOption(include)},
+		map[string]rules.OptionValue{
+			"include-tests": rules.BooleanOption(include),
+			"ignore-calls": rules.StringsOption(nil),
+		},
 	)
+}
+
+func TestUnwrappedExternalErrorRequiresTheIgnoreCallsOption(t *testing.T) {
+	t.Parallel()
+
+	ctx, syntax := stubbedMismatchedTypesContextWithOptions(
+		t,
+		nil,
+		"package sample\n\nfunc run() error { return nil }\n",
+		rules.NewOptionSet(
+			map[string]rules.OptionValue{"include-tests": rules.BooleanOption(false)},
+		),
+	)
+	if findings, err := rules.NewUnwrappedExternalErrorRule().(rules.TypesRule).RunTypes(
+		ctx,
+		syntax.Decls[0],
+	);
+		err == nil || findings != nil {
+		t.Fatalf("unwrapped-external-error without ignore-calls = %#v, %v", findings, err)
+	}
 }
 
 func TestNoctxAndWrapcheckRulesRequireTheIncludeTestsOption(t *testing.T) {

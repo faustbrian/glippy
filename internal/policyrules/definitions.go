@@ -513,8 +513,8 @@ var definitions = []definition{
 		},
 		policyKeys: []string{"http-timeout-exceptions"},
 		owner: "platform-runtime",
-		overlaps: "call-without-context owns outbound request context and gosec G114 HTTP " +
-			"server timeouts; this rule owns explicit http.Client timeout construction.",
+		overlaps: "call-without-context owns outbound request context, and gosec G114 owns " +
+			"HTTP server timeouts; this rule owns explicit http.Client timeout construction.",
 		documentation: "Keyed http.Client literals with a missing or non-positive constant Timeout, " +
 			"new(http.Client), and zero-value client declarations are reported, including element " +
 			"literals whose http.Client or *http.Client type comes from an enclosing slice, array " +

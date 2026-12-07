@@ -24,6 +24,7 @@ var contextVariants = map[string]string{
 	"net/http.Post": "http.NewRequestWithContext and Client.Do",
 	"net/http.PostForm": "http.NewRequestWithContext and Client.Do",
 	"net/http.NewRequest": "http.NewRequestWithContext",
+	"net/http/httptest.NewRequest": "httptest.NewRequestWithContext",
 	"(*net/http.Client).Get": "http.NewRequestWithContext and Client.Do",
 	"(*net/http.Client).Head": "http.NewRequestWithContext and Client.Do",
 	"(*net/http.Client).Post": "http.NewRequestWithContext and Client.Do",
@@ -54,7 +55,7 @@ func (callWithoutContextRule) Metadata() Metadata {
 	return Metadata{
 		ID: "call-without-context",
 		Summary: "detects standard library network and process calls that cannot be canceled",
-		Documentation: "http.Get, net.Dial, net.LookupHost, exec.Command and their relatives run without a context, so a canceled request, an expired deadline or a shutdown cannot stop them; a slow server or a hung process holds the goroutine until its own timeout, if it has one. Each has a variant that takes a context: http.NewRequestWithContext with Client.Do, (*net.Dialer).DialContext, (*net.ListenConfig).Listen, the (*net.Resolver) lookup methods, (*tls.Dialer).DialContext, (*tls.Conn).HandshakeContext and exec.CommandContext. The rule reports a call of the context-free form. Database calls are database-call-without-context's. The rule is modeled on golangci-lint's noctx; unlike noctx it leaves database/sql to that rule and skips test files unless include-tests is set.",
+		Documentation: "http.Get, http.NewRequest, httptest.NewRequest, net.Dial, net.LookupHost, exec.Command and their relatives run without a context, so a canceled request, an expired deadline or a shutdown cannot stop them; a slow server or a hung process holds the goroutine until its own timeout, if it has one. Each has a variant that takes a context: http.NewRequestWithContext with Client.Do, httptest.NewRequestWithContext, (*net.Dialer).DialContext, (*net.ListenConfig).Listen, the (*net.Resolver) lookup methods, (*tls.Dialer).DialContext, (*tls.Conn).HandshakeContext and exec.CommandContext. The rule reports a call of the context-free form. Database calls are database-call-without-context's. The rule is modeled on golangci-lint's noctx; unlike noctx it leaves database/sql to that rule and skips test files unless include-tests is set.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		Options: []OptionMetadata{
@@ -73,6 +74,7 @@ func (callWithoutContextRule) Metadata() Metadata {
 			"Test files are excluded by default; include-tests enables the rule for tests.",
 			"A call is reported even where no context exists, such as in main before one is created; pass context.Background() to the context variant there.",
 			"Method values and functions passed by reference are not followed.",
+			"http.NewRequest and httptest.NewRequest are reported even when the request later gets a context through WithContext or Clone.",
 		},
 		Examples: []Example{
 			{
