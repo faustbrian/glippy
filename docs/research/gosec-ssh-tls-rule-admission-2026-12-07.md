@@ -64,7 +64,8 @@ Differences from gosec, and what the rule shares with it:
   `auth.LastKey = key`, and `for _, outer = range ...` loops that assign
   outer variables. It also covers the field promoted through a struct that
   embeds `ServerConfig`, and `ServerAuthCallbacks.PublicKeyCallback` in
-  newer versions of the package.
+  newer versions of the package, whose literal may be positional because
+  the type has only exported fields.
 
 Every gosec sample is reproduced with the real package type: the five
 positives (package variable, field of a captured pointer, map entry, slice

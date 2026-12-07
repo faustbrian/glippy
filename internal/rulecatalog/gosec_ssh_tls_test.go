@@ -40,7 +40,10 @@ type ServerConfig struct {
 }
 
 type ServerAuthCallbacks struct {
+	PasswordCallback func(ConnMetadata, []byte) (*Permissions, error)
 	PublicKeyCallback func(ConnMetadata, PublicKey) (*Permissions, error)
+	KeyboardInteractiveCallback func(ConnMetadata) (*Permissions, error)
+	GSSAPIWithMICConfig *Permissions
 }
 
 type ClientHooks struct {
@@ -188,6 +191,10 @@ func setup(srv *server, seen chan ssh.PublicKey) {
 			return nil, nil
 		},
 	}
+	_ = []*ssh.ServerAuthCallbacks{{nil, func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		count++
+		return nil, nil
+	}, nil, nil}}
 	_ = count
 }
 `
@@ -212,6 +219,7 @@ func setup(srv *server, seen chan ssh.PublicKey) {
 			"count--",
 			"lastKey = key",
 			"list[0] = key",
+			"count++",
 		},
 	)
 }
@@ -263,6 +271,11 @@ func setup(authorized map[string]bool, callback func(ssh.ConnMetadata, ssh.Publi
 		lastKey = key
 		return nil, nil
 	}}
+	_ = ssh.ServerAuthCallbacks{nil, check, nil, nil}
+	_ = ssh.ServerAuthCallbacks{func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) {
+		lastKey = nil
+		return nil, nil
+	}, nil, nil, nil}
 	hooks := ssh.ClientHooks{}
 	hooks.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 		lastKey = key

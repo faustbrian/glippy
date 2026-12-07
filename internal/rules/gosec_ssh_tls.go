@@ -149,12 +149,21 @@ func sshServerConfigCallbacks(info *types.Info, node ast.Node) []ast.Expr {
 		if !isSSHServerConfigType(info.TypeOf(node)) {
 			return nil
 		}
-		// ssh.ServerConfig has unexported fields, so its literals are always
-		// keyed by field name.
-		for _, element := range node.Elts {
-			pair := element.(*ast.KeyValueExpr)
-			if pair.Key.(*ast.Ident).Name == "PublicKeyCallback" {
-				values = append(values, pair.Value)
+		// ssh.ServerAuthCallbacks has only exported fields, so its literal
+		// may be positional; take the element in the field's position.
+		// The keys of a struct literal are field names.
+		literalType := info.TypeOf(node)
+		if pointer, ok := types.Unalias(literalType).(*types.Pointer); ok {
+			literalType = pointer.Elem()
+		}
+		structure := literalType.Underlying().(*types.Struct)
+		for position, element := range node.Elts {
+			if pair, keyed := element.(*ast.KeyValueExpr); keyed {
+				if pair.Key.(*ast.Ident).Name == "PublicKeyCallback" {
+					values = append(values, pair.Value)
+				}
+			} else if structure.Field(position).Name() == "PublicKeyCallback" {
+				values = append(values, element)
 			}
 		}
 	case *ast.AssignStmt:
