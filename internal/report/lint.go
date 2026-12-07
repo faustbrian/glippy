@@ -98,6 +98,7 @@ type ByteRange struct {
 type LintRelated struct {
 	Range ByteRange `json:"range"`
 	Message string `json:"message"`
+	Label string `json:"label,omitempty"`
 }
 
 type LintFix struct {
@@ -120,6 +121,7 @@ type LintDiagnostic struct {
 	Path string `json:"path"`
 	SourceDigest string `json:"source_digest"`
 	Range ByteRange `json:"range"`
+	Label string `json:"label,omitempty"`
 	Related []LintRelated `json:"related"`
 	Notes []string `json:"notes"`
 	Help string `json:"help"`
@@ -571,7 +573,11 @@ func compareRejectedFix(left, right LintRejectedFix) int {
 func lintDiagnostic(diagnostic rules.Diagnostic) LintDiagnostic {
 	related := make([]LintRelated, len(diagnostic.Related))
 	for index, item := range diagnostic.Related {
-		related[index] = LintRelated{Range: byteRange(item.Range), Message: item.Message}
+		related[index] = LintRelated{
+			Range: byteRange(item.Range),
+			Message: item.Message,
+			Label: item.Label,
+		}
 	}
 	fixes := make([]LintFix, len(diagnostic.Fixes))
 	for fixIndex, fix := range diagnostic.Fixes {
@@ -594,6 +600,7 @@ func lintDiagnostic(diagnostic rules.Diagnostic) LintDiagnostic {
 		Path: diagnostic.Path,
 		SourceDigest: encodeDigest(diagnostic.Digest),
 		Range: byteRange(diagnostic.Range),
+		Label: diagnostic.Label,
 		Related: related,
 		Notes: cloneStrings(diagnostic.Notes),
 		Help: diagnostic.Help,

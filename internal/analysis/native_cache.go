@@ -16,7 +16,7 @@ import (
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
-const nativePackageCacheEntryVersion = 5
+const nativePackageCacheEntryVersion = 6
 
 type nativePackageCacheEntry struct {
 	Version int `json:"version"`
@@ -465,6 +465,7 @@ func restoreNativePackageCacheEntry(
 			MessageKey: diagnostic.MessageKey,
 			Message: diagnostic.Message,
 			Range: diagnostic.Range,
+			Label: diagnostic.Label,
 			Related: diagnostic.Related,
 			Notes: diagnostic.Notes,
 			Help: diagnostic.Help,

@@ -95,8 +95,13 @@ func (abandonedUnbufferedSendRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 					object.Name(),
 				),
 				Range: range_,
+				Label: "unbuffered channel made here",
 				Related: []Related{
-					{Range: sendRange, Message: "goroutine sends here"},
+					{
+						Range: sendRange,
+						Message: "goroutine sends here",
+						Label: "goroutine sends here",
+					},
 				},
 				Help: "give the channel a buffer of one, or make the goroutine's send select on the same cancellation",
 			},

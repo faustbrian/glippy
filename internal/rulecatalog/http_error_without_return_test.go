@@ -152,6 +152,8 @@ fail:
 			diagnostic.Help != "return right after http.Error" ||
 			len(diagnostic.Related) != 1 ||
 			diagnostic.Related[0].Message != "writer used again here" ||
+			diagnostic.Related[0].Label != "writer used again here" ||
+			diagnostic.Label != "error response written here" ||
 			diagnostic.Related[0].Range.Start != related ||
 			diagnostic.Related[0].Range.End != related + len(names[index]) ||
 			len(diagnostic.Fixes) != 0 {

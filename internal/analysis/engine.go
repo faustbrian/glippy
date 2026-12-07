@@ -442,6 +442,7 @@ func diagnosticForFinding(
 		Path: file.Path(),
 		Digest: file.Digest(),
 		Range: finding.Range,
+		Label: finding.Label,
 		Related: related,
 		Notes: notes,
 		Help: finding.Help,

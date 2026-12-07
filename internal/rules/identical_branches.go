@@ -78,7 +78,14 @@ func (identicalBranchesRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, 
 			MessageKey: "identical-else-branch",
 			Message: "this else branch is identical to the preceding if branch",
 			Range: primary,
-			Related: []Related{{Range: related, Message: "matching if branch"}},
+			Label: "identical else branch",
+			Related: []Related{
+				{
+					Range: related,
+					Message: "matching if branch",
+					Label: "matching if branch",
+				},
+			},
 			Help: "remove the unnecessary condition or restore the intended branch behavior",
 		},
 	}, nil

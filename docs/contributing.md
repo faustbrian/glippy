@@ -128,6 +128,13 @@ module effects only when their metadata declares that need. Rules report only
 through source ranges mapped by their supplied context. Package-wide findings
 additionally use the exact `PackageFile` owned by that callback.
 
+A finding whose message names more than one place, such as an assignment and
+a use, an open and a close, or a lock and an unlock, sets `Label` on the
+primary range and on each related range: a short phrase saying why that span
+matters, such as `error assigned here` or `returned here without context`. The
+text reporter writes labels after the span's markers, so the message need not
+repeat the locations. Rule tests assert the labels with the ranges.
+
 Metadata is both the scheduling contract and the canonical source for
 `glippy explain`. It includes the stable ID, summary, full documentation, default
 severity, presets, minimum Go version, requirement, node interests, generated

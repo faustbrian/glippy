@@ -247,6 +247,7 @@ func unwrappedReturnFinding(
 			callee.Name() +
 			" without saying which operation failed",
 		Range: range_,
+		Label: "returned here without context",
 		Help: "wrap it with fmt.Errorf(\"...: %w\", err)",
 	}, nil
 }
