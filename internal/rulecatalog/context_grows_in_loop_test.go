@@ -146,6 +146,8 @@ type key struct{}
 
 type holder struct{ ctx context.Context }
 
+var g holder
+
 func derive(context.Context) context.Context { return context.Background() }
 
 func count(context.Context) int { return 0 }
@@ -167,18 +169,20 @@ func run(ctx context.Context, base context.Context, items []string, h *holder, s
 		ctx = derive(base)
 	}
 	for range items {
+		go func() {
+			ctx = context.WithValue(ctx, key{}, 2)
+		}()
+	}
+	for range items {
 		ctx = context.WithValue(base, key{}, 1)
 		ctx = derive(base)
-		h.ctx = context.WithValue(h.ctx, key{}, 1)
+		h.ctx = context.WithValue(g.ctx, key{}, 1)
 		total := 0
 		total = count(ctx)
 		_ = total
 		var other context.Context
 		other, ctx = ctx, ctx
 		_ = other
-		go func() {
-			ctx = context.WithValue(ctx, key{}, 2)
-		}()
 	}
 	for range items {
 		ctx = base
@@ -328,4 +332,165 @@ func BenchmarkContextGrowsInLoopPackageAnalysis(b *testing.B) {
 		"context-grows-in-loop",
 		"package sample\nimport \"context\"\ntype key struct{}\nfunc run(ctx context.Context, items []int) {\n\tfor _, item := range items {\n\t\tctx = context.WithValue(ctx, key{}, item)\n\t}\n}\n",
 	)
+}
+
+func TestContextGrowsInLoopReportsFieldsAndFunctionLiterals(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"sync"
+	"testing"
+)
+
+type key struct{}
+
+type server struct {
+	ctx  context.Context
+	root context.Context
+}
+
+type node struct {
+	ctx  context.Context
+	next *node
+}
+
+func wrapServer(s *server) context.Context { return s.root }
+
+var global = context.Background()
+
+var _ = func() context.Context {
+	global = context.WithValue(global, key{}, 19)
+	return global
+}()
+
+func run(ctx context.Context, base context.Context, s *server, items []string, head *node, once *sync.Once, test *testing.T) func() {
+	for range items {
+		s.ctx = context.WithValue(s.ctx, key{}, 1)
+	}
+	for range items {
+		s.ctx = base
+		s.ctx = context.WithValue(s.ctx, key{}, 2)
+	}
+	middleware := func() {
+		ctx = context.WithValue(ctx, key{}, 3)
+	}
+	middleware()
+	handler := func() error {
+		s.ctx = context.WithValue(s.ctx, key{}, 4)
+		return nil
+	}
+	_ = handler
+	func() {
+		ctx = context.WithValue(ctx, key{}, 5)
+	}()
+	defer func() {
+		ctx = context.WithValue(ctx, key{}, 6)
+	}()
+	go func() {
+		ctx = context.WithValue(ctx, key{}, 7)
+	}()
+	reset := func() {
+		ctx = base
+		ctx = context.WithValue(ctx, key{}, 8)
+	}
+	local := func() {
+		derived := ctx
+		derived = context.WithValue(derived, key{}, 9)
+		_ = derived
+	}
+	_, _ = reset, local
+	for range items {
+		s.ctx = s.root
+		s.ctx = context.WithValue(s.ctx, key{}, 11)
+	}
+	for range items {
+		s.ctx = wrapServer(s)
+		s.ctx = context.WithValue(s.ctx, key{}, 18)
+	}
+	current := head
+	for range items {
+		current = current.next
+		current.ctx = context.WithValue(current.ctx, key{}, 12)
+	}
+	for range items {
+		once.Do(func() {
+			ctx = context.WithValue(ctx, key{}, 13)
+		})
+		_ = sync.OnceFunc(func() {
+			ctx = context.WithValue(ctx, key{}, 14)
+		})
+		test.Cleanup(func() {
+			ctx = context.WithValue(ctx, key{}, 15)
+		})
+		var tb testing.TB = test
+		tb.Cleanup(func() {
+			ctx = context.WithValue(ctx, key{}, 20)
+		})
+		(func() {
+			ctx = context.WithValue(ctx, key{}, 21)
+		})()
+		func() {
+			ctx = context.WithValue(ctx, key{}, 16)
+		}()
+		func() {
+			inner := ctx
+			for range items {
+				func() {
+					inner = context.WithValue(inner, key{}, 17)
+				}()
+			}
+		}()
+	}
+	return func() {
+		for range items {
+			ctx = context.WithValue(ctx, key{}, 10)
+		}
+	}
+}
+`
+	result := runOnePedanticRule(t, "context-grows-in-loop", input)
+	want := []struct {
+		text string
+		message string
+	}{
+		{
+			"s.ctx = context.WithValue(s.ctx, key{}, 1)",
+			"s.ctx is derived from itself on every iteration, so its chain grows with the loop",
+		},
+		{
+			"ctx = context.WithValue(ctx, key{}, 3)",
+			"ctx is derived from itself on every call of the function literal, so its chain grows with each call",
+		},
+		{
+			"s.ctx = context.WithValue(s.ctx, key{}, 4)",
+			"s.ctx is derived from itself on every call of the function literal, so its chain grows with each call",
+		},
+		{
+			"s.ctx = context.WithValue(s.ctx, key{}, 18)",
+			"s.ctx is derived from itself on every iteration, so its chain grows with the loop",
+		},
+		{
+			"ctx = context.WithValue(ctx, key{}, 10)",
+			"ctx is derived from itself on every iteration, so its chain grows with the loop",
+		},
+	}
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != len(want) {
+		t.Fatalf("context-grows-in-loop diagnostics = %#v", diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		start := strings.Index(input, want[index].text)
+		if diagnostic.Message != want[index].message ||
+			diagnostic.Range.Start != start ||
+			diagnostic.Range.End != start + len(want[index].text) {
+			t.Fatalf("context-grows-in-loop diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
+	if diagnostics[1].Help !=
+		"derive the context into a variable declared inside the function literal" {
+		t.Fatalf("closure help = %q", diagnostics[1].Help)
+	}
 }

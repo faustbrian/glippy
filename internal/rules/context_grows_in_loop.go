@@ -22,17 +22,20 @@ func NewContextGrowsInLoopRule() Rule {
 func (contextGrowsInLoopRule) Metadata() Metadata {
 	return Metadata{
 		ID: "context-grows-in-loop",
-		Summary: "detects a context reassigned from itself inside a loop",
-		Documentation: "ctx = context.WithValue(ctx, key, value) inside a loop wraps the context once more on every iteration. Each layer keeps the previous one alive, so memory grows with the iteration count, and every ctx.Value lookup walks the whole chain, so lookups slow down too. With WithCancel or WithTimeout, every iteration also adds a child that its parent tracks until it is canceled. Derive the context into a variable declared inside the loop, or derive it once before the loop. The rule reports an assignment, inside a for or range loop, of the result of a call that returns a context.Context to a variable declared outside the loop, when the call is passed that same variable. An assignment is not reported when, earlier or later in the same iteration, the variable is set from an expression that does not mention it, or when a later statement always leaves the loop, following the language's terminating statements: a return, a panic, os.Exit, log.Fatal, runtime.Goexit or a test's Fatal, FailNow or Skip method, a goto, break or continue to a label outside the loop body other than a continue to the loop's own label, an unlabeled break outside a switch or select, and an if, switch or select whose branches all leave. The rule is modeled on golangci-lint's fatcontext; unlike fatcontext it reports any call that returns a context, such as a tracer's Start, and a context passed as a value argument, and it does not report struct fields.",
+		Summary: "detects a context reassigned from itself inside a loop or a function literal",
+		Documentation: "ctx = context.WithValue(ctx, key, value) inside a loop wraps the context once more on every iteration. Each layer keeps the previous one alive, so memory grows with the iteration count, and every ctx.Value lookup walks the whole chain, so lookups slow down too. With WithCancel or WithTimeout, every iteration also adds a child that its parent tracks until it is canceled. Derive the context into a variable declared inside the loop, or derive it once before the loop. The rule reports an assignment, inside a for or range loop, of the result of a call that returns a context.Context to a variable declared outside the loop, when the call is passed that same variable. An assignment is not reported when, earlier or later in the same iteration, the variable is set from an expression that does not mention it, or when a later statement always leaves the loop, following the language's terminating statements: a return, a panic, os.Exit, log.Fatal, runtime.Goexit or a test's Fatal, FailNow or Skip method, a goto, break or continue to a label outside the loop body other than a continue to the loop's own label, an unlabeled break outside a switch or select, and an if, switch or select whose branches all leave. The same holds for a function literal that derives a context it captures from outside and stores it back: every call of the literal, such as a middleware or a callback, adds a layer. A literal called where it is written, including with go or defer, or passed to (*sync.Once).Do, sync.OnceFunc, OnceValue, OnceValues or a test's Cleanup, runs at most once each time it is evaluated and is not reported. A context field reached through a variable, as in s.ctx = context.WithValue(s.ctx, key, value), counts like a variable; s.ctx = s.root resets it, and so does assigning the variable itself, as in n = n.next. The rule is modeled on golangci-lint's fatcontext; unlike fatcontext it reports any call that returns a context, such as a tracer's Start, and a context passed as a value argument, and it skips literals that run once.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
-		NodeInterests: []NodeKind{NodeForStmt, NodeRangeStmt},
+		NodeInterests: []NodeKind{NodeForStmt, NodeRangeStmt, NodeFuncLit},
 		Categories: []Category{CategoryPerformance},
 		KnownLimitations: []string{
-			"Only local variables are tracked; a context stored in a struct field and rederived from it in a loop is not reported.",
-			"Some growing derivations are not reported: one followed by a conditional continue before the statement that leaves or the later reset, and one followed by a break or labeled continue out of an inner loop when the context is declared outside an enclosing loop, which runs the inner loop again.",
+			"A field counts only when reached through a variable, as in s.ctx; a field of a field or of a call result is not tracked, and a use of the variable other than to select another field, such as passing it to a call, counts as mentioning the field.",
+			"A function literal is reported wherever it is stored; one that is only ever called once, but not where it is written, is still reported.",
+			"A literal called where it is written inside a loop is not reported, although each iteration derives the captured context once more.",
+			"Rebinding a field's variable in a for statement's post statement or a range with = is not seen as resetting the field.",
+			"Some growing derivations are not reported: one followed by a conditional continue, or in a function literal a conditional return, before the statement that leaves or the later reset, and one followed by a break or labeled continue out of an inner loop when the context is declared outside an enclosing loop, which runs the inner loop again.",
 		},
 		Examples: []Example{
 			{
@@ -49,24 +52,37 @@ func (contextGrowsInLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		return nil, fmt.Errorf("context-grows-in-loop requires type information")
 	}
 	var body *ast.BlockStmt
-	switch loop := node.(type) {
+	closure := false
+	switch scope := node.(type) {
 	case *ast.ForStmt:
-		body = loop.Body
+		body = scope.Body
 	case *ast.RangeStmt:
-		body = loop.Body
+		body = scope.Body
+	case *ast.FuncLit:
+		body = scope.Body
+		closure = true
+		// A literal called where it is written, or passed to a run-once API,
+		// runs once each time it is evaluated, so it cannot grow a chain
+		// across calls.
+		if literalRunsOnce(ctx, scope) {
+			return nil, nil
+		}
 	default:
-		return nil, fmt.Errorf("context-grows-in-loop requires a loop")
+		return nil, fmt.Errorf(
+			"context-grows-in-loop requires a loop or a function literal",
+		)
 	}
 	walker := contextGrowthWalker{
 		ctx: ctx,
 		loop: node,
+		closure: closure,
 		innerLabels: loopBodyLabels(body),
 		ownLabel: loopLabel(ctx.Syntax(), node),
 	}
 	walker.list(
 		body.List,
-		map[types.Object]bool{},
-		contextLater{resets: map[types.Object]bool{}},
+		map[contextTarget]bool{},
+		contextLater{resets: map[contextTarget]bool{}},
 		false,
 	)
 	if walker.err != nil {
@@ -85,6 +101,9 @@ type contextGrowthWalker struct {
 	// ownLabel is the label of the loop itself, if any; continue to it
 	// starts the next iteration rather than leaving.
 	ownLabel string
+	// closure marks a function literal body: each call continues from the
+	// previous call's context, so leaving the body does not stop growth.
+	closure bool
 	findings []Finding
 	err error
 }
@@ -95,7 +114,7 @@ type contextGrowthWalker struct {
 // says an unlabeled break ends a switch or select rather than the loop.
 func (w *contextGrowthWalker) list(
 	statements []ast.Stmt,
-	reset map[types.Object]bool,
+	reset map[contextTarget]bool,
 	later contextLater,
 	inSwitch bool,
 ) {
@@ -120,12 +139,12 @@ func (w *contextGrowthWalker) list(
 // keeps a derivation from growing a chain across iterations.
 type contextLater struct {
 	leaves bool
-	resets map[types.Object]bool
+	resets map[contextTarget]bool
 }
 
 func (w *contextGrowthWalker) statement(
 	statement ast.Stmt,
-	reset map[types.Object]bool,
+	reset map[contextTarget]bool,
 	later contextLater,
 	inSwitch bool,
 ) {
@@ -136,7 +155,14 @@ func (w *contextGrowthWalker) statement(
 			for object, resets := range later.resets {
 				skipped[object] = skipped[object] || resets
 			}
-			w.err = appendContextGrowth(w.ctx, w.loop, statement, skipped, &w.findings)
+			w.err = appendContextGrowth(
+				w.ctx,
+				w.loop,
+				w.closure,
+				statement,
+				skipped,
+				&w.findings,
+			)
 		}
 		markContextResets(w.ctx.Info(), statement, reset)
 	case *ast.BlockStmt:
@@ -167,7 +193,7 @@ func (w *contextGrowthWalker) statement(
 
 func (w *contextGrowthWalker) clauses(
 	body *ast.BlockStmt,
-	reset map[types.Object]bool,
+	reset map[contextTarget]bool,
 	later contextLater,
 ) {
 	for _, clause := range body.List {
@@ -206,6 +232,9 @@ var exitFunctions = map[string]bool{
 // an unlabeled break outside a switch or select, a block that does, an if
 // whose branches both do, and a switch or select whose clauses all do.
 func (w *contextGrowthWalker) leavesLoop(statement ast.Stmt, inSwitch bool) bool {
+	if w.closure {
+		return false
+	}
 	switch statement := statement.(type) {
 	case *ast.ReturnStmt:
 		return true
@@ -308,54 +337,132 @@ func loopBodyLabels(body *ast.BlockStmt) map[string]bool {
 	return labels
 }
 
-// markContextResets records the variables an assignment sets from an
+// contextTarget is a variable, or a field reached through a variable, that
+// holds a context.
+type contextTarget struct {
+	base types.Object
+	field types.Object
+	// rebound marks the entry recording that base itself was assigned, which
+	// replaces every field reached through it.
+	rebound bool
+}
+
+// contextTargetOf returns the variable or the variable's field that
+// expression names.
+func contextTargetOf(info *types.Info, expression ast.Expr) (contextTarget, bool) {
+	switch expression := ast.Unparen(expression).(type) {
+	case *ast.Ident:
+		object := info.Uses[expression]
+		return contextTarget{base: object}, object != nil
+	case *ast.SelectorExpr:
+		base, isIdent := ast.Unparen(expression.X).(*ast.Ident)
+		selection := info.Selections[expression]
+		if !isIdent ||
+			selection == nil ||
+			selection.Kind() != types.FieldVal ||
+			info.Uses[base] == nil {
+			return contextTarget{}, false
+		}
+		return contextTarget{base: info.Uses[base], field: selection.Obj()}, true
+	}
+	return contextTarget{}, false
+}
+
+// mentionsTarget reports whether root mentions target. For a field, a
+// selector of that field counts, and so does a use of the variable other
+// than to select a different field.
+func mentionsTarget(info *types.Info, root ast.Node, target contextTarget) bool {
+	if target.field == nil {
+		return mentionsObject(info, root, target.base)
+	}
+	otherField := make(map[*ast.Ident]bool)
+	found := false
+	ast.Inspect(
+		root,
+		func(node ast.Node) bool {
+			selector, ok := node.(*ast.SelectorExpr)
+			if !ok {
+				return !found
+			}
+			base, isIdent := ast.Unparen(selector.X).(*ast.Ident)
+			selection := info.Selections[selector]
+			if !isIdent || info.Uses[base] != target.base || selection == nil {
+				return true
+			}
+			if selection.Obj() == target.field {
+				found = true
+			} else if selection.Kind() == types.FieldVal {
+				otherField[base] = true
+			}
+			return !found
+		},
+	)
+	if found {
+		return true
+	}
+	ast.Inspect(
+		root,
+		func(node ast.Node) bool {
+			if identifier, ok := node.(*ast.Ident);
+				ok &&
+					info.Uses[identifier] == target.base &&
+					!otherField[identifier] {
+				found = true
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// markContextResets records the targets an assignment sets from an
 // expression that does not mention them, which starts them afresh.
-func markContextResets(info *types.Info, assignment *ast.AssignStmt, reset map[types.Object]bool) {
+func markContextResets(info *types.Info, assignment *ast.AssignStmt, reset map[contextTarget]bool) {
 	if assignment.Tok != token.ASSIGN {
 		return
 	}
-	for index, target := range assignment.Lhs {
-		identifier := contextIdentifier(target)
-		if identifier == nil {
-			continue
-		}
-		object := info.Uses[identifier]
-		if object == nil {
+	for index, expression := range assignment.Lhs {
+		target, ok := contextTargetOf(info, expression)
+		if !ok {
 			continue
 		}
 		value := assignment.Rhs[0]
 		if len(assignment.Rhs) == len(assignment.Lhs) {
 			value = assignment.Rhs[index]
 		}
-		reset[object] = reset[object] || !mentionsObject(info, value, object)
+		reset[target] = reset[target] || !mentionsTarget(info, value, target)
+		if target.field == nil {
+			// Assigning the variable rebinds every field reached through it,
+			// as in n = n.next.
+			reset[contextTarget{base: target.base, rebound: true}] = true
+		}
 	}
 }
 
 // appendContextGrowth reports an assignment that derives a context from a
-// variable declared outside loop and stores it back into that variable.
+// variable or field held outside scope, a loop or a function literal, and
+// stores it back there.
 func appendContextGrowth(
 	ctx *TypesContext,
-	loop ast.Node,
+	scope ast.Node,
+	closure bool,
 	assignment *ast.AssignStmt,
-	reset map[types.Object]bool,
+	reset map[contextTarget]bool,
 	findings *[]Finding,
 ) error {
 	if assignment.Tok != token.ASSIGN || len(assignment.Rhs) != 1 {
 		return nil
 	}
 	call, ok := ast.Unparen(assignment.Rhs[0]).(*ast.CallExpr)
-	if !ok || len(assignment.Lhs) == 0 {
-		return nil
-	}
-	target, ok := ast.Unparen(assignment.Lhs[0]).(*ast.Ident)
 	if !ok {
 		return nil
 	}
-	variable, ok := ctx.Info().Uses[target].(*types.Var)
+	target, ok := contextTargetOf(ctx.Info(), assignment.Lhs[0])
 	if !ok ||
-		reset[variable] ||
-		!isContextType(variable.Type()) ||
-		(variable.Pos() >= loop.Pos() && variable.Pos() < loop.End()) {
+		reset[target] ||
+		(target.field != nil && reset[contextTarget{base: target.base, rebound: true}]) ||
+		!isContextType(ctx.Info().TypeOf(assignment.Lhs[0])) ||
+		(target.base.Pos() >= scope.Pos() && target.base.Pos() < scope.End()) {
 		return nil
 	}
 	result := ctx.Info().TypeOf(call)
@@ -367,8 +474,8 @@ func appendContextGrowth(
 	}
 	passed := false
 	for _, argument := range call.Args {
-		identifier, isIdent := ast.Unparen(argument).(*ast.Ident)
-		passed = passed || (isIdent && ctx.Info().Uses[identifier] == variable)
+		argumentTarget, isTarget := contextTargetOf(ctx.Info(), argument)
+		passed = passed || (isTarget && argumentTarget == target)
 	}
 	if !passed {
 		return nil
@@ -377,15 +484,81 @@ func appendContextGrowth(
 	if err != nil {
 		return err
 	}
-	*findings = append(
-		*findings,
-		Finding{
-			MessageKey: "context-grows-in-loop",
-			Message: variable.Name() +
-				" is derived from itself on every iteration, so its chain grows with the loop",
-			Range: range_,
-			Help: "derive the context into a variable declared inside the loop",
-		},
-	)
+	name := types.ExprString(ast.Unparen(assignment.Lhs[0]))
+	finding := Finding{
+		MessageKey: "context-grows-in-loop",
+		Message: name +
+			" is derived from itself on every iteration, so its chain grows with the loop",
+		Range: range_,
+		Help: "derive the context into a variable declared inside the loop",
+	}
+	if closure {
+		finding.Message = name +
+			" is derived from itself on every call of the function literal, so its chain grows with each call"
+		finding.Help = "derive the context into a variable declared inside the function literal"
+	}
+	*findings = append(*findings, finding)
 	return nil
+}
+
+// runOnceCallees take a function and call it at most once.
+var runOnceCallees = map[string]bool{
+	"(*sync.Once).Do": true,
+	"sync.OnceFunc": true,
+	"sync.OnceValue": true,
+	"sync.OnceValues": true,
+	"(*testing.common).Cleanup": true,
+	"(testing.TB).Cleanup": true,
+}
+
+// contextParents maps each node of the file to its parent.
+func contextParents(ctx *TypesContext) map[ast.Node]ast.Node {
+	return ctx.memoized(
+		"context-grows-in-loop-parents",
+		func() any {
+			parents := make(map[ast.Node]ast.Node)
+			var stack []ast.Node
+			ast.Inspect(
+				ctx.Syntax(),
+				func(node ast.Node) bool {
+					if node == nil {
+						stack = stack[:len(stack) - 1]
+						return false
+					}
+					if len(stack) > 0 {
+						parents[node] = stack[len(stack) - 1]
+					}
+					stack = append(stack, node)
+					return true
+				},
+			)
+			return parents
+		},
+	).(map[ast.Node]ast.Node)
+}
+
+// literalRunsOnce reports whether literal runs once each time it is
+// evaluated: called where it is written, including with go or defer and
+// through parentheses, or passed straight to an API, such as
+// (*sync.Once).Do, that calls it at most once.
+func literalRunsOnce(ctx *TypesContext, literal *ast.FuncLit) bool {
+	parents := contextParents(ctx)
+	var callee ast.Node = literal
+	parent := parents[literal]
+	for {
+		paren, ok := parent.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		callee, parent = paren, parents[paren]
+	}
+	call, ok := parent.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	if call.Fun == callee {
+		return true
+	}
+	function, _ := typeutil.Callee(ctx.Info(), call).(*types.Func)
+	return function != nil && runOnceCallees[function.FullName()]
 }
