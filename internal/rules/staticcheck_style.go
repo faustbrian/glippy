@@ -460,6 +460,7 @@ func (invisibleCharacterLiteralRule) Metadata() Metadata {
 		[]string{
 			"Tab, newline, and carriage return are allowed; other control characters and Unicode format characters are reported.",
 			"A raw string literal is reported without a fix, because an escape sequence has no meaning inside backquotes.",
+			"Comments and rune literals are not checked; bidirectional-control-character reports bidirectional controls there.",
 		},
 		Example{
 			Title: "Escape the invisible character",
