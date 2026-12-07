@@ -797,7 +797,7 @@ func TestRunCombinedCheckReportsSSAFindingAndFormatDifferenceWithoutMutation(t *
 		path +
 		":2:48: warn[nilness]: nil dereference in load\n" +
 		"  help: run `glippy explain nilness` for the rule contract and limitations\n" +
-		whyLines(t, "nilness", false, 0)
+		whyNote(t, "nilness")
 	if exitCode != ExitFindings || stdout.String() != want || stderr.Len() != 0 {
 		t.Fatalf(
 			"Run(check SSA) = exit %d, stdout %q, stderr %q",

@@ -128,3 +128,23 @@ func TestRenderLintTextKeepsGuidanceHelpAndNeedsNoNotes(t *testing.T) {
 		t.Fatal("nil notes said why")
 	}
 }
+
+func TestRenderLintTextSkipsASecondExplainPointer(t *testing.T) {
+	t.Parallel()
+
+	input := whyInput(t, "/project/a.go", "nilness")
+	input.Result.Diagnostics[0].Help = "run `glippy explain nilness` for the rule contract"
+	got, err := RenderLintTextWith(
+		[]LintTextInput{input},
+		TextOptions{Short: true, Notes: NewRuleNotes(whyRegistry(t))},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "/project/a.go:3:5: warn[nilness]: finding\n" +
+		"  help: run `glippy explain nilness` for the rule contract\n" +
+		"  note: dereferencing a nil value panics at run time\n"
+	if string(got) != want {
+		t.Fatalf("explain pointer =\n%q\nwant:\n%q", got, want)
+	}
+}

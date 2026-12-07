@@ -1,6 +1,10 @@
 package cli
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/rulecatalog"
@@ -34,4 +38,49 @@ func whyLines(t *testing.T, ruleID string, framed bool, width int) string {
 		"help: for details run `glippy explain " +
 		ruleID +
 		"`\n"
+}
+
+// whyNote returns only the short note line, for a rule whose help already
+// points at glippy explain.
+func whyNote(t *testing.T, ruleID string) string {
+	t.Helper()
+	lines := whyLines(t, ruleID, false, 0)
+	return lines[:strings.Index(lines, "\n") + 1]
+}
+
+func TestRunCheckSaysWhyOncePerRuleAcrossFiles(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	files := map[string]string{
+		"go.mod": "module example.com/sample\n\ngo 1.25.0\n",
+		"a.go": "package sample\n\nfunc a(value int) {\n\tvalue = value\n}\n",
+		"b.go": "package sample\n\nfunc b(value int) {\n\tvalue = value\n}\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o600);
+			err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, reporter := range []string{"text", "short"} {
+		var stdout, stderr bytes.Buffer
+		Run(
+			[]string{"check", "--reporter=" + reporter, filepath.Join(root, "...")},
+			bytes.NewReader(nil),
+			&stdout,
+			&stderr,
+		)
+		output := stdout.String()
+		if strings.Count(output, "warn[self-assignment]") != 2 ||
+			strings.Count(output, "note: assigning a value to itself") != 1 ||
+			strings.Count(output, "glippy explain self-assignment") != 1 {
+			t.Fatalf(
+				"check --reporter=%s stdout = %q, stderr = %q",
+				reporter,
+				output,
+				stderr.String(),
+			)
+		}
+	}
 }

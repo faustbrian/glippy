@@ -312,13 +312,17 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 					style.bold("note:"),
 					safeHumanText(why),
 				)
-				fmt.Fprintf(
-					&output,
-					"%s%s for details run `glippy explain %s`\n",
-					lead,
-					style.paint(ansiCyan, "help:"),
-					safeHumanText(diagnostic.RuleID),
-				)
+				// A help that already points at glippy explain needs no
+				// second pointer.
+				if !strings.Contains(diagnostic.Help, "glippy explain") {
+					fmt.Fprintf(
+						&output,
+						"%s%s for details run `glippy explain %s`\n",
+						lead,
+						style.paint(ansiCyan, "help:"),
+						safeHumanText(diagnostic.RuleID),
+					)
+				}
 			}
 		}
 		for _, problem := range input.Result.SuppressionProblems {

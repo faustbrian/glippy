@@ -5553,8 +5553,8 @@ defer beginTrace()()
 
 detects a deferred Lock immediately after locking
 
-Why it matters: deferring Lock instead of Unlock leaves the mutex locked and deadlocks the next
-caller.
+Why it matters: the deferred call locks again instead of unlocking, so the lock is never released
+and the function or a later caller deadlocks.
 
 Calling Mutex.Lock or RWMutex.RLock and immediately deferring the same lock operation on the same
 receiver is highly likely to be a transposition of the corresponding deferred unlock.
@@ -5605,8 +5605,8 @@ defer lock.Unlock()
 
 detects time.Since evaluated before a deferred call
 
-Why it matters: `time.Since` is evaluated when the defer runs, so it records almost zero instead of
-the real duration.
+Why it matters: `time.Since` is evaluated when the defer statement executes, not at return, so it
+records almost zero.
 
 Arguments to a deferred call are evaluated when the defer statement executes. Passing
 time.Since(start) directly therefore records the elapsed time at defer registration rather than when
@@ -7162,8 +7162,8 @@ var static embed.FS
 
 detects structs that embed a mutex or hold one by pointer
 
-Why it matters: an embedded mutex makes locking part of the type's API, so any caller can take or
-release it.
+Why it matters: an embedded mutex exposes locking to every caller, and a mutex pointer lets copies
+share one lock or panic when nil.
 
 Embedding sync.Mutex or sync.RWMutex promotes Lock, Unlock, and their relatives into the struct's
 method set, so every caller can take or release the lock and the locking protocol becomes part of
@@ -15457,7 +15457,7 @@ cents := int64(math.Round(amount * 100))
 detects square roots of two squares that math.Hypot computes without overflow
 
 Why it matters: squaring first overflows to +Inf or underflows to zero where `math.Hypot` stays
-exact.
+finite and accurate.
 
 math.Sqrt(x*x + y*y) squares its operands first, so the sum overflows to +Inf once either operand
 exceeds about 1.3e154, and the squares lose precision below about 1.5e-154 and reach zero below
@@ -16184,7 +16184,8 @@ return tx.Commit(ctx)
 
 detects 64-bit sync/atomic calls on struct fields that a 32-bit target does not align to 8 bytes
 
-Why it matters: on 32-bit targets a 64-bit atomic operation on a misaligned field fails at run time.
+Why it matters: on 32-bit targets a 64-bit atomic operation on a misaligned field panics at run
+time.
 
 On 386, ARM and 32-bit MIPS, the 64-bit functions of sync/atomic, such as AddInt64, LoadUint64 and
 OrInt64, require their operand to be 64-bit aligned, and the caller must arrange it: only the first
@@ -18456,8 +18457,8 @@ sort.Slice(items, func(i, j int) bool { return items[i].Rank < items[j].Rank })
 
 detects runtime.NumCPU results that size worker pools, buffers, loops, or GOMAXPROCS
 
-Why it matters: `runtime.NumCPU` ignores the container CPU limit, so work is oversized and
-GOMAXPROCS loses its default.
+Why it matters: `runtime.NumCPU` ignores the container CPU limit, so pools or GOMAXPROCS sized from
+it oversubscribe the CPU.
 
 runtime.NumCPU reports the processors visible to the process, not the CPU budget it may use. Since
 Go 1.25 the runtime sets GOMAXPROCS from the cgroup CPU limit, so in a container limited to two CPUs
@@ -22610,8 +22611,8 @@ if reflect.ValueOf(a).Equal(reflect.ValueOf(b)) {
 
 detects regexp.Compile of a constant pattern
 
-Why it matters: a constant pattern that fails to compile returns an error at run time that
-`regexp.MustCompile` surfaces early.
+Why it matters: a constant pattern either always compiles or never does, so the error path is dead
+and `regexp.MustCompile` says so.
 
 regexp.Compile and regexp.CompilePOSIX return an error for a pattern that does not parse. When the
 pattern is a constant, that error can only come from a bug in the source, and it either fails every
@@ -23433,8 +23434,7 @@ func open(t *testing.T) *os.File {
 
 detects direct operations on definitely closed local resources
 
-Why it matters: operating on a closed resource always fails, so the call returns an error or loses
-data.
+Why it matters: operating on a closed resource usually returns an error, loses work or panics.
 
 Calling an operational method after a resource has definitely been closed usually returns a
 closed-handle error, loses work, or panics. The rule follows locally acquired Close() error values
@@ -25405,7 +25405,8 @@ pool.Exec(ctx, "UPDATE t SET a = $1, b = $2 WHERE id = $3", a, b, id)
 
 detects non-constant strings spliced into SQL text
 
-Why it matters: splicing values into SQL text opens the query to SQL injection.
+Why it matters: splicing strings into SQL text makes the statement's safety depend on how each
+string was checked.
 
 Building SQL with + or fmt.Sprintf from non-constant strings makes the statement depend on how those
 strings were checked. This restriction rule reports every such splice, identifiers included, so that
@@ -27361,8 +27362,8 @@ func TestParse(t *testing.T) { ... }
 
 detects test termination methods called from worker goroutines
 
-Why it matters: test termination methods only stop the calling goroutine, so calling them from a
-worker misbehaves.
+Why it matters: test termination methods stop only the calling goroutine, so the test runs on with
+invalid state.
 
 Methods such as testing.T.Fatal, FailNow, and SkipNow terminate only the goroutine that calls them.
 Invoking them from a worker goroutine does not stop the test goroutine and can let the test continue
@@ -29096,7 +29097,8 @@ return file.Close()
 
 detects a strings or bytes search result used as a slice bound, directly, plus a constant, or through a variable, without a check for -1
 
-Why it matters: a search result of -1 used as a slice bound panics when the substring is missing.
+Why it matters: a search result of -1 used as a slice bound panics, or with +1 silently takes the
+whole string.
 
 strings.Index and its relatives return -1 when nothing is found, so s[:i] panics and s[i+1:]
 silently returns the whole string when the separator is missing. The rule reports a slice bound that
@@ -30010,8 +30012,8 @@ at := time.UnixMilli(event.TimestampMs)
 
 detects path-proven unmatched or mismatched sync unlocks
 
-Why it matters: unlocking a mutex that is not held, or the wrong one, panics at run time or corrupts
-locking.
+Why it matters: unlocking a mutex that is not held, or in the wrong mode, is a fatal error that ends
+the process.
 
 sync.Mutex.Unlock, sync.RWMutex.Unlock, and sync.RWMutex.RUnlock terminate the process when the
 required lock mode is absent. The rule propagates finite lock states through branches and loops,
@@ -32462,8 +32464,8 @@ glippy wire > wire.toml
 
 detects permission changes that make a file writable by every user
 
-Why it matters: an unsigned value converted to signed can be negative, so the modulo index panics
-for half of inputs.
+Why it matters: a mode with the others-write bit lets every local user or process change or replace
+the file.
 
 Chmod sets permission bits exactly, without the process umask, so a mode with the others-write bit
 (0o002) lets every local user and every process in a shared container change or replace the file.
@@ -32523,7 +32525,8 @@ err := os.Chmod(path, 0o644)
 
 detects x % n used as an index where x converts an unsigned value that can set the sign bit of the result
 
-Why it matters: a dedicated wrapper says what the code means without a magic argument.
+Why it matters: an unsigned value converted to signed can be negative, so the modulo index panics
+for half of inputs.
 
 Converting an unsigned value to a signed integer type of the same or a smaller size keeps its bits,
 so int(hash.Sum64()) is negative whenever the top bit is set, which is half of all hashes. Go's
@@ -32584,8 +32587,7 @@ shard := shards[hasher.Sum64()%uint64(len(shards))]
 
 detects standard library calls that a dedicated wrapper already expresses
 
-Why it matters: an `io.Writer` must not modify the caller's buffer, which the caller may still reuse
-or share.
+Why it matters: a dedicated wrapper says what the code means without a magic argument.
 
 Several standard library functions exist only to name a common argument: WaitGroup.Done is Add(-1),
 Buffer.Reset is Truncate(0), strings.Split is SplitN with -1, strings.ReplaceAll is Replace with -1,
@@ -32651,8 +32653,8 @@ wg.Done()
 
 detects unexported struct fields and package variables that are assigned but never read
 
-Why it matters: a writer that is never finalized can leave buffered bytes or trailing framing
-unwritten.
+Why it matters: a field or variable that is only ever assigned has no effect, so its writes are dead
+or a read is missing.
 
 An unexported struct field or package variable can only be read by its own package and that
 package's tests. When those only ever assign it, the stored value has no effect: the writes are
@@ -32723,8 +32725,8 @@ func (c *client) fail() {}
 
 detects io.Writer implementations that modify the buffer they are given
 
-Why it matters: a literal on the left of a comparison reads backwards and adds nothing in Go, where
-`=` cannot slip in.
+Why it matters: an `io.Writer` must not modify the caller's buffer, which the caller may still reuse
+or share.
 
 io.Writer says Write must not modify the slice data, even temporarily, because the caller still owns
 it and may reuse or share it. Writing to an element of the buffer or appending to it, which can
@@ -32783,7 +32785,8 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 
 detects successful output paths that omit required writer finalization
 
-Why it matters: a zero limit makes `FindAll` return no matches at all.
+Why it matters: a writer that is never finalized can leave buffered bytes or trailing framing
+unwritten.
 
 Archive, compression, encoded, and multipart writers can buffer bytes or require trailing framing
 that is emitted only by Close. This rule follows exact standard-library writer acquisitions and
@@ -32856,7 +32859,8 @@ return writer.Close()
 
 detects equality comparisons that put a literal constant on the left
 
-Why it matters: a zero count makes the replacement call replace nothing.
+Why it matters: a literal on the left of a comparison reads backwards and adds nothing in Go, where
+`=` cannot slip in.
 
 A Yoda condition such as if 42 == x puts the constant first. Languages where assignment is an
 expression use it to turn a mistyped if (x = 42) into a compile error, but Go rejects an assignment
