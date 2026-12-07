@@ -2808,11 +2808,14 @@ test's Fatal, FailNow or Skip method, a goto, break or continue to a label outsi
 other than a continue to the loop's own label, an unlabeled break outside a switch or select, and an
 if, switch or select whose branches all leave. The same holds for a function literal that derives a
 context it captures from outside and stores it back: every call of the literal, such as a middleware
-or a callback, adds a layer; a literal called where it is written, including with go or defer, runs
-once and is not reported. A context field reached through a variable, as in s.ctx =
-context.WithValue(s.ctx, key, value), counts like a variable. The rule is modeled on golangci-lint's
-fatcontext; unlike fatcontext it reports any call that returns a context, such as a tracer's Start,
-and a context passed as a value argument, and it skips literals called where they are written.
+or a callback, adds a layer. A literal passed to (*sync.Once).Do, sync.OnceFunc, OnceValue,
+OnceValues or a test's Cleanup runs at most once and is not reported; one called where it is
+written, including with go or defer, is reported only when a loop around it repeats the call. A
+context field reached through a variable, as in s.ctx = context.WithValue(s.ctx, key, value), counts
+like a variable; s.ctx = s.root resets it, and so does assigning the variable itself, as in n =
+n.next. The rule is modeled on golangci-lint's fatcontext; unlike fatcontext it reports any call
+that returns a context, such as a tracer's Start, and a context passed as a value argument, and it
+skips literals that run once.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -2837,14 +2840,14 @@ None.
 ### Known limitations
 
 - A field counts only when reached through a variable, as in s.ctx; a field of a field or of a call
-  result is not tracked, and any mention of the variable that holds the field counts as mentioning
-  it.
+  result is not tracked, and a use of the variable other than to select another field, such as
+  passing it to a call, counts as mentioning the field.
 - A function literal is reported wherever it is stored; one that is only ever called once, but not
   where it is written, is still reported.
-- Some growing derivations are not reported: one followed by a conditional continue before the
-  statement that leaves or the later reset, and one followed by a break or labeled continue out of
-  an inner loop when the context is declared outside an enclosing loop, which runs the inner loop
-  again.
+- Some growing derivations are not reported: one followed by a conditional continue, or in a
+  function literal a conditional return, before the statement that leaves or the later reset, and
+  one followed by a break or labeled continue out of an inner loop when the context is declared
+  outside an enclosing loop, which runs the inner loop again.
 
 ### Example: Derive the context inside the loop
 

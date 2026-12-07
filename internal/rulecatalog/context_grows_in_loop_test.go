@@ -178,9 +178,6 @@ func run(ctx context.Context, base context.Context, items []string, h *holder, s
 		var other context.Context
 		other, ctx = ctx, ctx
 		_ = other
-		go func() {
-			ctx = context.WithValue(ctx, key{}, 2)
-		}()
 	}
 	for range items {
 		ctx = base
@@ -337,13 +334,34 @@ func TestContextGrowsInLoopReportsFieldsAndFunctionLiterals(t *testing.T) {
 
 	input := `package sample
 
-import "context"
+import (
+	"context"
+	"sync"
+	"testing"
+)
 
 type key struct{}
 
-type server struct{ ctx context.Context }
+type server struct {
+	ctx  context.Context
+	root context.Context
+}
 
-func run(ctx context.Context, base context.Context, s *server, items []string) func() {
+type node struct {
+	ctx  context.Context
+	next *node
+}
+
+func wrapServer(s *server) context.Context { return s.root }
+
+var global = context.Background()
+
+var _ = func() context.Context {
+	global = context.WithValue(global, key{}, 19)
+	return global
+}()
+
+func run(ctx context.Context, base context.Context, s *server, items []string, head *node, once *sync.Once, test *testing.T) func() {
 	for range items {
 		s.ctx = context.WithValue(s.ctx, key{}, 1)
 	}
@@ -379,6 +397,41 @@ func run(ctx context.Context, base context.Context, s *server, items []string) f
 		_ = derived
 	}
 	_, _ = reset, local
+	for range items {
+		s.ctx = s.root
+		s.ctx = context.WithValue(s.ctx, key{}, 11)
+	}
+	for range items {
+		s.ctx = wrapServer(s)
+		s.ctx = context.WithValue(s.ctx, key{}, 18)
+	}
+	current := head
+	for range items {
+		current = current.next
+		current.ctx = context.WithValue(current.ctx, key{}, 12)
+	}
+	for range items {
+		once.Do(func() {
+			ctx = context.WithValue(ctx, key{}, 13)
+		})
+		_ = sync.OnceFunc(func() {
+			ctx = context.WithValue(ctx, key{}, 14)
+		})
+		test.Cleanup(func() {
+			ctx = context.WithValue(ctx, key{}, 15)
+		})
+		func() {
+			ctx = context.WithValue(ctx, key{}, 16)
+		}()
+		func() {
+			inner := ctx
+			for range items {
+				func() {
+					inner = context.WithValue(inner, key{}, 17)
+				}()
+			}
+		}()
+	}
 	return func() {
 		for range items {
 			ctx = context.WithValue(ctx, key{}, 10)
@@ -402,6 +455,18 @@ func run(ctx context.Context, base context.Context, s *server, items []string) f
 		{
 			"s.ctx = context.WithValue(s.ctx, key{}, 4)",
 			"s.ctx is derived from itself on every call of the function literal, so its chain grows with each call",
+		},
+		{
+			"s.ctx = context.WithValue(s.ctx, key{}, 18)",
+			"s.ctx is derived from itself on every iteration, so its chain grows with the loop",
+		},
+		{
+			"ctx = context.WithValue(ctx, key{}, 16)",
+			"ctx is derived from itself on every iteration, so its chain grows with the loop",
+		},
+		{
+			"inner = context.WithValue(inner, key{}, 17)",
+			"inner is derived from itself on every iteration, so its chain grows with the loop",
 		},
 		{
 			"ctx = context.WithValue(ctx, key{}, 10)",
