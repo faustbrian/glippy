@@ -118,6 +118,26 @@ declaration, found none in test files.
 The rule walks each loop body once. The focused benchmark is
 `BenchmarkContextGrowsInLoopPackageAnalysis`.
 
+## Function Literals And Fields, 2026-12-07
+
+DEVELOP-6743 brings the rule to fatcontext's coverage. A function literal
+that derives a context it captures from outside and stores it back grows
+the chain on every call, so its body is walked like a loop body, with the
+same resets but without the leaving statements, since returning from one
+call does not undo the assignment. A literal called where it is written,
+including with `go` or `defer`, runs once and is skipped. A context field
+reached through a variable, as in `s.ctx = context.WithValue(s.ctx, ...)`,
+counts like a variable, in loops and literals; any mention of the variable
+counts as mentioning the field. Fixtures cover a field in a loop and in a
+literal, a captured variable in a stored literal, a loop inside a returned
+literal, and as near misses a reset field, a field derived from another
+variable's field, immediately called, deferred and `go` literals, a reset
+inside a literal, and a literal deriving its own variable.
+
+A read-only run over the private application monorepo and the reusable
+`go-*` modules found no field or function literal that grows a context;
+the two loop findings in go-fault-injection remain the only reports.
+
 ## Compatibility
 
 `suspicious` is not in the default preset; the strict and pedantic profiles,

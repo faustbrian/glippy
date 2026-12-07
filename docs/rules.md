@@ -109,7 +109,7 @@ whole group. The `recommended` profile enables some of its rules.
 | [`case-folded-literal-mismatch`](lint-rules.md#case-folded-literal-mismatch) | `strict`, `pedantic` | none | detects constant strings compared with a case-folded value they can never equal |
 | [`changed-wire-type`](lint-rules.md#changed-wire-type) | `strict`, `pedantic` | none | detects encoded struct fields whose type, tag options or non-json encoding differ from the committed wire contract |
 | [`constant-negative-zero`](lint-rules.md#constant-negative-zero) | `strict`, `pedantic` | none | detects constants such as -0.0 that try to express negative zero |
-| [`context-grows-in-loop`](lint-rules.md#context-grows-in-loop) | `strict`, `pedantic` | none | detects a context reassigned from itself inside a loop |
+| [`context-grows-in-loop`](lint-rules.md#context-grows-in-loop) | `strict`, `pedantic` | none | detects a context reassigned from itself inside a loop or a function literal |
 | [`context-key`](lint-rules.md#context-key) | `strict`, `pedantic` | none | detects unsafe keys passed to context.WithValue |
 | [`copied-buffer`](lint-rules.md#copied-buffer) | `strict`, `pedantic` | none | detects strings.Builder and bytes.Buffer values copied by value |
 | [`copy-into-empty-slice`](lint-rules.md#copy-into-empty-slice) | `strict`, `pedantic` | none | detects copy into a slice made with length zero, which copies nothing |
