@@ -48,6 +48,10 @@ func conditional(ok bool) (*user, error) {
 
 func slice() ([]int, error) { return nil, nil }
 
+func empty() (any, error) { return nil, nil }
+
+func absent() (interface{}, error) { return nil, nil }
+
 func present() (*user, error) { return &user{}, nil }
 
 func failed() (*user, error) { return nil, errors.New("missing") }

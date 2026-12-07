@@ -531,6 +531,23 @@ DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
 measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
+## Restriction Admissions From The Surveys
+
+DEVELOP-6714 admits the candidates the
+[strict rules survey](research/strict-rules-survey-2026-12-03.md) and the
+[expert guidance survey](research/go-expert-guidance-2026-12-04.md) dropped
+for noise, zero hits, low value, legitimate uses or conflicting sources.
+Each is an opt-in rule with its own admission record. Rows are the audit's
+B numbers.
+
+| Row | Rule | Group | Record |
+| --- | --- | --- | --- |
+| B1 | `nil-nil-return` | restriction | [record](research/nil-nil-return-rule-admission-2026-12-07.md) |
+| B15 | `wrap-verb-position` | restriction | [record](research/wrap-verb-position-rule-admission-2026-12-07.md) |
+| B27 | `failure-prefix-in-wrap` | restriction | [record](research/failure-prefix-in-wrap-rule-admission-2026-12-07.md) |
+| B31 | `hand-quoted-string-verb` | restriction | [record](research/hand-quoted-string-verb-rule-admission-2026-12-07.md) |
+| B36 | `separator-joined-errors` | restriction | [record](research/separator-joined-errors-rule-admission-2026-12-07.md) |
+
 ## Staticcheck Catch-Up Queue
 
 DEVELOP-6521 compared `staticcheck -list-checks` against the Staticcheck

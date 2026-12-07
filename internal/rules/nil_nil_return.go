@@ -29,7 +29,7 @@ func (nilNilReturnRule) Metadata() Metadata {
 		Categories: []Category{CategorySuspicious, CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only functions with exactly two results, the second of the predeclared error type, are checked, and only return statements whose two operands are the untyped nil, with or without parentheses. A bare return of nil named results and a converted nil such as (*T)(nil) are not reported.",
-			"The first result must be a pointer, interface, map, channel, function or unsafe.Pointer, as in nilnil's defaults. Slices are not reported because a nil slice is a usable empty value, and type parameters are not reported because their zero value need not be nil.",
+			"The first result must be a pointer, an interface with methods, a map, channel, function or unsafe.Pointer, as in nilnil's defaults. Slices are not reported because a nil slice is a usable empty value, the empty interface any because nil is an ordinary value of it with no method to call, as in an analyzer's Run result or a decoded JSON null, and type parameters because their zero value need not be nil.",
 		},
 		Examples: []Example{
 			{
@@ -117,7 +117,9 @@ func nilNilSignature(signature *types.Signature) bool {
 		return false
 	}
 	switch underlying := first.Underlying().(type) {
-	case *types.Pointer, *types.Interface, *types.Map, *types.Chan, *types.Signature:
+	case *types.Interface:
+		return underlying.NumMethods() > 0
+	case *types.Pointer, *types.Map, *types.Chan, *types.Signature:
 		return true
 	case *types.Basic:
 		return underlying.Kind() == types.UnsafePointer

@@ -1,0 +1,58 @@
+# Nil Nil Return Rule Admission, 2026-12-07
+
+## Candidate
+
+Row B1 of the DEVELOP-6707 audit. The
+[strict rules survey](strict-rules-survey-2026-12-03.md) listed golangci-lint's
+`nilnil` check, `return nil, nil` from a function that returns a pointer and
+an error, and left it out because its 269 syntactic hits were mostly
+deliberate optional values. Legitimate uses make a rule opt-in, not
+rejected, so DEVELOP-6714 admits `nil-nil-return` to the restriction preset.
+
+## Existing Coverage
+
+None. `nilness` reports dereferences of values proven nil, not the return
+that hands one to a caller with a nil error, and `typed-nil-error-return`
+reports a typed nil in the error result.
+
+## Contract
+
+The rule reports a `return` statement whose two operands are the untyped
+`nil`, with or without parentheses, in a function declaration or literal
+whose results are exactly a nillable value and the predeclared `error`.
+The value's type must be a pointer, interface, map, channel, function or
+`unsafe.Pointer`, nilnil's default checked types. Slices are left out
+because a nil slice is a usable empty value, and type parameters because
+their zero value need not be nil.
+
+Positives with fixtures: each checked type, named results, a function
+literal, and a parenthesized `nil`. Near misses with fixtures: a slice
+result, a non-nil value, a non-nil error, a bare return, three results, a
+non-nillable value, two pointer results, an error type other than `error`,
+type parameters, a converted `(*T)(nil)`, a nested literal with another
+signature, and a forwarded call.
+
+## Frequency And Classification
+
+FREQUENCY
+
+## Presets
+
+Returning nil with a nil error is a deliberate optional-value idiom in many
+code bases, so the rule is opt-in in the restriction preset.
+
+## Tier, Generated Files, Versions, And Suppressions
+
+The rule needs types and visits function declarations and literals. It
+skips generated files, supports Go 1.25 and later, and honors ordinary
+suppressions.
+
+## Fix
+
+None. The replacement, a sentinel error or a found result, changes the
+function's contract.
+
+## Compatibility
+
+The rule is a new opt-in restriction rule. It changes no profile, so this
+is a minor change.

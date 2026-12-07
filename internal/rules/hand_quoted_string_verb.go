@@ -10,9 +10,12 @@ import (
 const handQuotedStringVerbID = "hand-quoted-string-verb"
 
 // handQuotedPrintfFunctions lists, per package, the printf-style functions
-// and methods whose format the rule reads.
+// and methods whose output is a message for people. Sprintf and the other
+// general formatters are left out: their output is often another language,
+// such as SQL, YAML, shell or an HTTP header, whose quoting %q does not
+// follow.
 var handQuotedPrintfFunctions = map[string]map[string]bool{
-	"fmt": {"Printf": true, "Sprintf": true, "Fprintf": true, "Errorf": true, "Appendf": true},
+	"fmt": {"Errorf": true},
 	"log": {"Printf": true, "Fatalf": true, "Panicf": true},
 	"testing": {"Errorf": true, "Fatalf": true, "Logf": true, "Skipf": true},
 }
@@ -29,7 +32,7 @@ func (handQuotedStringVerbRule) Metadata() Metadata {
 	return Metadata{
 		ID: handQuotedStringVerbID,
 		Summary: "detects printf formats that wrap %s in literal quote characters instead of using %q",
-		Documentation: "A format such as \"open \\\"%s\\\"\" quotes a string by hand, so a value that contains a quote, a newline or a control character prints ambiguously or breaks the line. %q quotes the value with Go syntax and escapes those characters. The Google Go style guide asks for %q. Hand quoting with single quotes is reported too, although %q changes the quote character. The output differs whenever the value holds such characters, so this rule is opt-in and offers no fix.",
+		Documentation: "A message such as fmt.Errorf(\"open \\\"%s\\\"\", path) quotes a string by hand, so a value that contains a quote, a newline or a control character prints ambiguously or breaks the line. %q quotes the value with Go syntax and escapes those characters. The Google Go style guide asks for %q. Only functions whose output is a message for people are checked: fmt.Errorf, log and testing; Sprintf, Printf and Fprintf often build SQL, YAML, shell or HTTP headers, where Go quoting would be wrong. Hand quoting with single quotes is reported too, although %q changes the quote character. The output differs whenever the value holds such characters, so this rule is opt-in and offers no fix.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -37,7 +40,7 @@ func (handQuotedStringVerbRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeCallExpr},
 		Categories: []Category{CategoryStyle},
 		KnownLimitations: []string{
-			"Only the fmt Printf, Sprintf, Fprintf, Errorf and Appendf functions, the log Printf, Fatalf and Panicf functions and Logger methods, and the testing Errorf, Fatalf, Logf and Skipf methods are checked, with a constant format and no spread arguments; other printf wrappers are not.",
+			"Only fmt.Errorf, the log Printf, Fatalf and Panicf functions and Logger methods, and the testing Errorf, Fatalf, Logf and Skipf methods are checked, with a constant format and no spread arguments. fmt.Sprintf, Printf, Fprintf and Appendf are not, because their output is often SQL, YAML, shell or an HTTP header, and other printf wrappers are not.",
 			"Only a %s without flags, width, precision or argument index, with the same quote character, a double or single quote, right before and right after it, is reported, and only when the value is a string or byte slice without a Format method, whose %q output is the quoted text.",
 			"No fix is offered because %q escapes characters the hand-quoted form prints as they are.",
 		},
