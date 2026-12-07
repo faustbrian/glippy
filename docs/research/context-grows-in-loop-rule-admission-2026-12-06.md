@@ -1,0 +1,125 @@
+# Context Grows In Loop Rule Admission, 2026-12-06
+
+## Defect
+
+A context derived from itself inside a loop and stored back gains one layer
+per iteration:
+
+```go
+for _, item := range items {
+	ctx = context.WithValue(ctx, itemKey, item)
+	process(ctx)
+}
+```
+
+Every layer keeps the previous one alive, so memory grows with the
+iteration count, and each `ctx.Value` lookup walks the whole chain. With
+`WithCancel` or `WithTimeout`, the parent also tracks every child until it is
+canceled. A long-running loop slows down and leaks.
+
+## Existing Coverage
+
+The rule is modeled on golangci-lint's fatcontext, which five applications
+in the private application monorepo run (strict-rules survey, DEVELOP-6416,
+rank 9). DEVELOP-6712 brings it into
+Glippy. `context-cancel-leak` reports a cancel function that is never
+called, not a chain that grows.
+
+## Contract
+
+Inside the body of a `for` or `range` loop, the rule reports an assignment
+with `=` whose single right-hand side is a call returning
+`context.Context`, as its only or first result, when the first left-hand
+operand is a local `context.Context` variable declared outside the loop and
+that same variable is passed to the call. Statements of nested loops are
+judged by those loops, and function literals are skipped.
+
+The loop body is walked in order. An assignment is not reported when,
+earlier or later in the same iteration, the variable is set from an
+expression that does not mention it, as in `ctx = r.Context()` or
+`ctx = base`, because the chain then starts afresh each time; later
+derivations from that reset value are not reported either. Nor is it
+reported when a later statement, in its own list or an enclosing one inside
+the loop, always leaves the loop, following the language's terminating
+statements: a `return`, a `panic`, `os.Exit`, `log.Fatal`,
+`runtime.Goexit` or a test's `Fatal`, `FailNow` or `Skip` method, a `goto`,
+`break` or `continue` to a label outside the loop body other than a
+`continue` to the loop's own label, an unlabeled `break` outside a `switch` or `select`, and an `if`,
+`switch` or `select` whose branches all leave. A `break` inside a `switch`
+or `select`, or a jump to a label inside the loop, does not count.
+
+## Differences From fatcontext
+
+Unlike fatcontext, the rule reports any call that returns a context, such as
+a tracer's `Start`, and a context passed as a value argument, and it does
+not report a context stored in a struct field.
+
+## Near Misses
+
+Each has a fixture: a context declared inside the loop, a call derived from
+another context, a call that does not return a context, a call returning a
+concrete type that embeds `context.Context`, a struct field, a parallel
+assignment, a function literal inside the loop, the same derivation after
+the loop, a reset from another context or from `context.WithCancel` before
+the derivation, a second derivation after a reset, a reset after the
+derivation, and a derivation followed by `return`, `goto`, `panic`,
+`os.Exit`, `log.Fatal`, `(*log.Logger).Fatalf`, `runtime.Goexit`,
+`(*testing.T).FailNow`, a plain
+`break`, a labeled `break` out of an enclosing loop, `continue` to an outer
+label from an inner loop, an `if`/`else`, a `switch` with a `default` or a
+`select` whose branches all leave, including in blocks, `if` statements
+with init and else, switches and type switches.
+Reported cases include a derivation followed by a `select` whose clause
+continues the loop's own label, and a derivation followed by a `break` that
+ends only a
+`switch` or `select`, a `goto` to a label inside the loop, a `switch`
+without `default` and an `if`/`else if` without `else` whose branches
+return, `WithValue`, `WithTimeout` with its
+cancel function, a tracer's `Start` returning `(context.Context, func())`,
+`WithoutCancel` in a nested loop, and a context passed as a value argument.
+
+## False-Positive Boundary
+
+A report is a variable that holds, after the iteration, a context built
+from its value at the start of the iteration, and the iteration can go on to
+the next one, so the chain grows. Some growing derivations are not
+reported, which costs only missed findings: one followed by a conditional
+`continue` before the statement that leaves or the later reset, and one
+followed by a `break`
+or labeled `continue` out of an inner loop when the context is declared
+outside an enclosing loop, which then runs the inner loop again.
+
+## Preset
+
+Every report is a chain that grows across iterations, so the rule joins
+`suspicious`, with the performance category.
+
+## Tier, Generated Files, Versions, And Suppressions
+
+The rule needs types to recognize `context.Context`. It visits loops, skips
+generated files and packages with type errors, supports Go 1.25 and later,
+and honors ordinary suppressions.
+
+## Fix
+
+No fix is offered: renaming the derived context changes every later use in
+the loop body.
+
+## Frequency, Cost, And Dogfood
+
+A read-only run over the private application monorepo and the reusable
+`go-*` modules reported 2 findings, both in go-fault-injection, which
+derives the operation context once per injected cancel or deadline fault;
+the chain grows with the fault count, which is small. go-identity and
+go-passkey failed to load in the local checkout. The survey estimated 84
+test hits with a syntactic count; this run, which resolves the variable's
+declaration, found none in test files.
+
+The rule walks each loop body once. The focused benchmark is
+`BenchmarkContextGrowsInLoopPackageAnalysis`.
+
+## Compatibility
+
+`suspicious` is not in the default preset; the strict and pedantic profiles,
+which enable it, now include the rule. No code in the private application
+monorepo is reported. It is a minor change.
