@@ -385,7 +385,7 @@ rule by its ID in `[lint.rules]`.
 | [`blank-import-in-library`](lint-rules.md#blank-import-in-library) | none | none | forbids blank imports outside package main and tests |
 | [`check-then-insert-race`](lint-rules.md#check-then-insert-race) | none | none | detects inserts that run only after a lookup on the same table found no row |
 | [`client-ip-header`](lint-rules.md#client-ip-header) | none | none | detects reads of request headers that carry a client address or host set by a proxy |
-| [`constant-or-unread-parameter`](lint-rules.md#constant-or-unread-parameter) | none | none | detects parameters of unexported functions that are never read or always receive one constant, and results no caller uses |
+| [`constant-or-unread-parameter`](lint-rules.md#constant-or-unread-parameter) | none | none | detects parameters of unexported functions and methods that are never read or always receive one constant, results no caller uses, and unread parameters of exported functions |
 | [`context-background`](lint-rules.md#context-background) | none | none | forbids creating root work with context.Background |
 | [`context-todo`](lint-rules.md#context-todo) | none | none | forbids unresolved placeholder contexts |
 | [`csv-formula-injection`](lint-rules.md#csv-formula-injection) | none | none | detects CSV cells written without neutralizing spreadsheet formulas |

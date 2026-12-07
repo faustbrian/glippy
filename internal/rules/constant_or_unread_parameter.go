@@ -13,8 +13,9 @@ import (
 type constantOrUnreadParameterRule struct{}
 
 // NewConstantOrUnreadParameterRule constructs the rule for parameters of
-// unexported functions that are never read or always receive one constant,
-// and results that no caller uses.
+// unexported functions and methods that are never read or always receive
+// one constant, results that no caller uses, and unread parameters of
+// exported functions.
 func NewConstantOrUnreadParameterRule() Rule {
 	return constantOrUnreadParameterRule{}
 }
@@ -22,8 +23,8 @@ func NewConstantOrUnreadParameterRule() Rule {
 func (constantOrUnreadParameterRule) Metadata() Metadata {
 	return Metadata{
 		ID: "constant-or-unread-parameter",
-		Summary: "detects parameters of unexported functions that are never read or always receive one constant, and results no caller uses",
-		Documentation: "An unexported function is called only from its own package and its tests, so those call sites are all the callers it will ever have. A parameter the body never reads, a parameter every call passes the same constant to, or a result every caller ignores is dead weight in the signature: callers must still supply or receive it, and readers assume it matters. This is the Go form of the unparam linter, limited to package-level functions whose every reference is a direct call.",
+		Summary: "detects parameters of unexported functions and methods that are never read or always receive one constant, results no caller uses, and unread parameters of exported functions",
+		Documentation: "An unexported function or method is called only from its own package and its tests, so those call sites are all the callers it will ever have. A parameter the body never reads, a parameter every call passes the same constant to, or a result every caller ignores is dead weight in the signature: callers must still supply or receive it, and readers assume it matters. This is the Go form of the unparam linter, limited to functions and methods whose every reference is a direct call. An unexported method is checked only when no interface of its package has a method of that name, since such a method can satisfy only an interface declared in its own package. An exported function's callers may live in other packages, so for it only a parameter its body never reads is reported, as revive's unused-parameter rule does; in package main every function is checked in full, as in unparam.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -31,8 +32,9 @@ func (constantOrUnreadParameterRule) Metadata() Metadata {
 		Categories: []Category{CategoryMaintainability},
 		TargetMatrix: TargetMatrixMerge{Intersect: true},
 		KnownLimitations: []string{
-			"Only unexported package-level functions are checked; methods may need their signature to satisfy an interface.",
-			"A function used as a value, such as a callback or a variable's initializer, keeps its signature and is not checked.",
+			"Exported methods, and unexported methods whose name any interface of the package has, are not checked, because they may need their signature to satisfy an interface; unparam instead looks for the interfaces values of the type are converted to, and revive's unused-parameter checks every method.",
+			"An exported function outside package main is checked only for unread parameters, and not when it is declared in a test file, where test, benchmark, fuzz, and example functions have fixed signatures; revive's unused-parameter also reports exported functions used as values and test functions.",
+			"A function or method used as a value, such as a callback, a method value, a method expression, or a variable's initializer, keeps its signature and is not checked.",
 			"As in unparam, a constant parameter needs at least four call sites passing the same constant of the same type, an ignored result needs at least two ignoring call sites, and ignored error results are left to error-handling rules.",
 			"Functions in build-constrained files, which may have other implementations, functions named by go:linkname or exported to cgo, stub bodies that only panic, and zero-sized or underscore-named parameters are not checked, and packages that use cgo are skipped because calls in cgo files are invisible.",
 			"Callers that Go cannot see, such as assembly or another package's go:linkname pull, are not counted.",
@@ -72,11 +74,13 @@ func (constantOrUnreadParameterRule) RunPackage(ctx *PackageContext) ([]PackageF
 			targets[file.Source().Path()] = file
 		}
 	}
-	analysis := newParameterAnalysis(info, files)
+	analysis := newParameterAnalysis(info, files, ctx.Package().Name() == "main")
 	findings := make([]PackageFinding, 0)
 	for _, candidate := range analysis.candidates {
 		usage := analysis.usage[candidate.object]
-		if usage == nil || usage.escapes || !usage.externalCaller {
+		// Callers of an exported function may live in other packages, so it
+		// needs no caller here.
+		if usage.escapes || !candidate.exported && !usage.externalCaller {
 			continue
 		}
 		position := fileSet.PositionFor(candidate.declaration.Pos(), false)
@@ -117,6 +121,9 @@ func (constantOrUnreadParameterRule) RunPackage(ctx *PackageContext) ([]PackageF
 		if err := analysis.reportParameters(candidate, usage, report); err != nil {
 			return nil, err
 		}
+		if candidate.exported {
+			continue
+		}
 		if err := analysis.reportResults(candidate, usage, report); err != nil {
 			return nil, err
 		}
@@ -127,6 +134,10 @@ func (constantOrUnreadParameterRule) RunPackage(ctx *PackageContext) ([]PackageF
 type parameterCandidate struct {
 	object *types.Func
 	declaration *ast.FuncDecl
+	// exported marks an exported function of an importable package, whose
+	// callers in other packages are unknown, so only its unread parameters
+	// are reported.
+	exported bool
 }
 
 type parameterCall struct {
@@ -150,9 +161,14 @@ type parameterAnalysis struct {
 	usage map[*types.Func]*parameterUsage
 }
 
-func newParameterAnalysis(info *types.Info, files []PackageFile) *parameterAnalysis {
+func newParameterAnalysis(
+	info *types.Info,
+	files []PackageFile,
+	mainPackage bool,
+) *parameterAnalysis {
 	analysis := &parameterAnalysis{info: info, usage: make(map[*types.Func]*parameterUsage)}
 	linked := linknamedNames(files)
+	required := interfaceMethodNames(info)
 	for _, file := range files {
 		syntax := file.Syntax()
 		// A function in a build-constrained file may have other
@@ -163,12 +179,11 @@ func newParameterAnalysis(info *types.Info, files []PackageFile) *parameterAnaly
 			buildConstrainedFile(file.Source().Path(), syntax) {
 			continue
 		}
+		test := isTestFilePath(file.Source().Path())
 		for _, declaration := range syntax.Decls {
 			function, _ := declaration.(*ast.FuncDecl)
 			if function == nil ||
-				function.Recv != nil ||
-				function.Body == nil ||
-				function.Name.IsExported() ||
+				!parameterCandidateShape(function, required, test) ||
 				function.Name.Name == "init" ||
 				function.Name.Name == "main" ||
 				function.Name.Name == "_" ||
@@ -182,7 +197,11 @@ func newParameterAnalysis(info *types.Info, files []PackageFile) *parameterAnaly
 			}
 			analysis.candidates = append(
 				analysis.candidates,
-				parameterCandidate{object, function},
+				parameterCandidate{
+					object: object,
+					declaration: function,
+					exported: function.Name.IsExported() && !mainPackage,
+				},
 			)
 			analysis.usage[object] = &parameterUsage{}
 		}
@@ -193,6 +212,46 @@ func newParameterAnalysis(info *types.Info, files []PackageFile) *parameterAnaly
 		}
 	}
 	return analysis
+}
+
+// parameterCandidateShape reports whether a declaration's signature is the
+// package's to change: a function with a body that is unexported or
+// declared outside a test file, where test functions have fixed
+// signatures; or an unexported method whose name no interface of the
+// package has, since an unexported method can satisfy only an interface
+// declared in its own package.
+func parameterCandidateShape(function *ast.FuncDecl, required map[string]bool, test bool) bool {
+	if function.Recv != nil {
+		return function.Body != nil &&
+			!function.Name.IsExported() &&
+			!required[function.Name.Name]
+	}
+	return function.Body != nil && (!function.Name.IsExported() || !test)
+}
+
+// interfaceMethodNames returns the method names of every interface the
+// package's syntax declares or uses, including type parameter constraints
+// and embedded interfaces.
+func interfaceMethodNames(info *types.Info) map[string]bool {
+	names := make(map[string]bool)
+	add := func(type_ types.Type) {
+		if iface, ok := type_.Underlying().(*types.Interface); ok {
+			for method := range iface.Methods() {
+				names[method.Name()] = true
+			}
+		}
+	}
+	for _, typeAndValue := range info.Types {
+		if typeAndValue.Type != nil {
+			add(typeAndValue.Type)
+		}
+	}
+	for _, object := range info.Defs {
+		if name, ok := object.(*types.TypeName); ok {
+			add(name.Type())
+		}
+	}
+	return names
 }
 
 // exportedByDirective reports whether a doc comment exports the function to
@@ -359,6 +418,13 @@ func (a *parameterAnalysis) collectCalls(file *ast.File) {
 				return true
 			}
 			call, outer := directCall(stack)
+			if selector, ok := stack[len(stack) - 2].(*ast.SelectorExpr);
+				ok &&
+					a.info.Selections[selector] != nil &&
+					a.info.Selections[selector].Kind() == types.MethodExpr {
+				// T.method(receiver, ...) shifts the arguments by one.
+				call = nil
+			}
 			if call == nil {
 				usage.escapes = true
 				return true
@@ -397,6 +463,11 @@ func directCall(stack []ast.Node) (*ast.CallExpr, ast.Node) {
 		case *ast.ParenExpr:
 			child = parent
 			continue
+		case *ast.SelectorExpr:
+			if parent.Sel == child {
+				child = parent
+				continue
+			}
 		case *ast.IndexExpr:
 			if parent.X == child {
 				child = parent
@@ -526,8 +597,9 @@ func (a *parameterAnalysis) reportParameters(
 			}
 			// A variadic parameter, or one whose type depends on a type
 			// parameter, cannot be replaced by one constant.
-			if (signature.Variadic() &&
-				parameterIndex == signature.Params().Len() - 1) ||
+			if candidate.exported ||
+				(signature.Variadic() &&
+					parameterIndex == signature.Params().Len() - 1) ||
 				unusedMentionsTypeParameter(object.Type(), 0) {
 				continue
 			}

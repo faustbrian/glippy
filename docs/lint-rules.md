@@ -2610,13 +2610,18 @@ lower := math.Copysign(0, -1)
 
 ## constant-or-unread-parameter
 
-detects parameters of unexported functions that are never read or always receive one constant, and results no caller uses
+detects parameters of unexported functions and methods that are never read or always receive one constant, results no caller uses, and unread parameters of exported functions
 
-An unexported function is called only from its own package and its tests, so those call sites are
-all the callers it will ever have. A parameter the body never reads, a parameter every call passes
-the same constant to, or a result every caller ignores is dead weight in the signature: callers must
-still supply or receive it, and readers assume it matters. This is the Go form of the unparam
-linter, limited to package-level functions whose every reference is a direct call.
+An unexported function or method is called only from its own package and its tests, so those call
+sites are all the callers it will ever have. A parameter the body never reads, a parameter every
+call passes the same constant to, or a result every caller ignores is dead weight in the signature:
+callers must still supply or receive it, and readers assume it matters. This is the Go form of the
+unparam linter, limited to functions and methods whose every reference is a direct call. An
+unexported method is checked only when no interface of its package has a method of that name, since
+such a method can satisfy only an interface declared in its own package. An exported function's
+callers may live in other packages, so for it only a parameter its body never reads is reported, as
+revive's unused-parameter rule does; in package main every function is checked in full, as in
+unparam.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -2640,10 +2645,16 @@ None.
 
 ### Known limitations
 
-- Only unexported package-level functions are checked; methods may need their signature to satisfy
-  an interface.
-- A function used as a value, such as a callback or a variable's initializer, keeps its signature
-  and is not checked.
+- Exported methods, and unexported methods whose name any interface of the package has, are not
+  checked, because they may need their signature to satisfy an interface; unparam instead looks for
+  the interfaces values of the type are converted to, and revive's unused-parameter checks every
+  method.
+- An exported function outside package main is checked only for unread parameters, and not when it
+  is declared in a test file, where test, benchmark, fuzz, and example functions have fixed
+  signatures; revive's unused-parameter also reports exported functions used as values and test
+  functions.
+- A function or method used as a value, such as a callback, a method value, a method expression, or
+  a variable's initializer, keeps its signature and is not checked.
 - As in unparam, a constant parameter needs at least four call sites passing the same constant of
   the same type, an ignored result needs at least two ignoring call sites, and ignored error results
   are left to error-handling rules.
