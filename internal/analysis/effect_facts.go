@@ -16,7 +16,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 22
+const nativeEffectFactSchemaVersion = 23
 
 type returnStateKey struct {
 	value int
@@ -44,6 +44,7 @@ type nativeEffectFacts struct {
 	blocking map[string]struct{}
 	aliases map[string]map[returnAliasKey]struct{}
 	cleanupManaged map[string]map[int]struct{}
+	httpResponses map[string]map[int]struct{}
 	pure map[string]struct{}
 	typedness map[string]rules.TypednessSummary
 }
@@ -63,6 +64,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		blocking: make(map[string]struct{}),
 		aliases: make(map[string]map[returnAliasKey]struct{}),
 		cleanupManaged: make(map[string]map[int]struct{}),
+		httpResponses: make(map[string]map[int]struct{}),
 		pure: make(map[string]struct{}),
 		typedness: make(map[string]rules.TypednessSummary),
 	}
@@ -139,6 +141,13 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 			cloned[index] = struct{}{}
 		}
 		result.cleanupManaged[identity] = cloned
+	}
+	for identity, indexes := range facts.httpResponses {
+		cloned := make(map[int]struct{}, len(indexes))
+		for index := range indexes {
+			cloned[index] = struct{}{}
+		}
+		result.httpResponses[identity] = cloned
 	}
 	for identity := range facts.pure {
 		result.pure[identity] = struct{}{}
@@ -324,6 +333,15 @@ func (f *nativeEffectFacts) CleanupManagedResult(function *types.Func, result in
 		return false
 	}
 	_, found := f.cleanupManaged[stableFunctionIdentity(function)][result]
+	return found
+}
+
+// OwnedHTTPResponseResult implements rules.EffectFacts.
+func (f *nativeEffectFacts) OwnedHTTPResponseResult(function *types.Func, result int) bool {
+	if f == nil || function == nil || result < 0 {
+		return false
+	}
+	_, found := f.httpResponses[stableFunctionIdentity(function.Origin())][result]
 	return found
 }
 
@@ -761,6 +779,37 @@ func (f *nativeEffectFacts) addCleanupManagedResults(analysis *managedResultAnal
 	}
 }
 
+// addHTTPResponseResults exports owned response results, keeping a result
+// only when every package variant of its function proves it.
+func (f *nativeEffectFacts) addHTTPResponseResults(analysis *httpResponseResultAnalysis) {
+	aggregated := make(map[string]map[int]struct{})
+	for _, definition := range analysis.definitions {
+		identity := stableFunctionIdentity(definition.function)
+		indexes := analysis.summaries[definition.function]
+		existing, seen := aggregated[identity]
+		if !seen {
+			cloned := make(map[int]struct{}, len(indexes))
+			for index := range indexes {
+				cloned[index] = struct{}{}
+			}
+			aggregated[identity] = cloned
+			continue
+		}
+		for index := range existing {
+			if _, owned := indexes[index]; !owned {
+				delete(existing, index)
+			}
+		}
+	}
+	for identity, indexes := range aggregated {
+		if len(indexes) == 0 {
+			delete(f.httpResponses, identity)
+			continue
+		}
+		f.httpResponses[identity] = indexes
+	}
+}
+
 // addPurity exports one wave's purity and returns the identities it found
 // impure in at least one package variant.
 func (f *nativeEffectFacts) addPurity(analysis *purityAnalysis) []string {
@@ -1135,6 +1184,32 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 		binary.BigEndian.PutUint64(version[:], uint64(record.index))
 		_, _ = digest.Write(version[:])
 	}
+	httpResponses := make([]indexedRecord, 0)
+	if f != nil {
+		for identity, indexes := range f.httpResponses {
+			for index := range indexes {
+				httpResponses = append(
+					httpResponses,
+					indexedRecord{identity: identity, index: index},
+				)
+			}
+		}
+	}
+	sort.Slice(
+		httpResponses,
+		func(left, right int) bool {
+			if httpResponses[left].identity != httpResponses[right].identity {
+				return httpResponses[left].identity < httpResponses[right].identity
+			}
+			return httpResponses[left].index < httpResponses[right].index
+		},
+	)
+	for _, record := range httpResponses {
+		_, _ = digest.Write([]byte{20})
+		writeEffectIdentity(digest, version[:], record.identity)
+		binary.BigEndian.PutUint64(version[:], uint64(record.index))
+		_, _ = digest.Write(version[:])
+	}
 	pure := make([]string, 0)
 	if f != nil {
 		for identity := range f.pure {
@@ -1319,6 +1394,9 @@ func loadNativeEffectFacts(
 			return nil, err
 		}
 		facts.addCleanupManagedResults(managedResults)
+		httpResponses := newHTTPResponseResultAnalysis(ctx, layers[index], facts, analysis)
+		httpResponses.buildAll()
+		facts.addHTTPResponseResults(httpResponses)
 		returnStates := newReturnStateAnalysis(ctx, layers[index], facts, analysis)
 		returnStates.buildAll()
 		facts.addReturnStates(returnStates)
