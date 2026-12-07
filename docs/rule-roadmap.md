@@ -539,6 +539,11 @@ needs its own admission record before implementation.
 
 | Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
+| B2 | `exposed-internal-collection` | restriction | [record](research/exposed-internal-collection-rule-admission-2026-12-07.md) |
+| B19 | `string-pointer-parameter` | restriction | [record](research/string-pointer-parameter-rule-admission-2026-12-07.md) |
+| B20 | `pointer-receiver-on-reference-type` | restriction | [record](research/pointer-receiver-on-reference-type-rule-admission-2026-12-07.md) |
+| B22 | `method-only-type-parameter` | restriction | [record](research/method-only-type-parameter-rule-admission-2026-12-07.md) |
+| B24 | `embedded-field-in-exported-struct` | restriction | [record](research/embedded-field-in-exported-struct-rule-admission-2026-12-07.md) |
 | B7 | `shared-unsafe-value-in-goroutines` | restriction | [record](research/shared-unsafe-value-in-goroutines-rule-admission-2026-12-07.md) |
 | B11 | `unsynchronized-goroutine-read` | suspicious | [record](research/unsynchronized-goroutine-read-rule-admission-2026-12-07.md) |
 | B18 | `closed-channel-spin` | suspicious | [record](research/closed-channel-spin-rule-admission-2026-12-07.md) |
