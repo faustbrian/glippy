@@ -14,13 +14,14 @@ import (
 // std-error-handling exclusion preset (rule EXC0001 in
 // pkg/result/processors/exclusion_presets.go at v2.14.0), split into one
 // pattern per alternative. Each pattern must match a call's whole selector
-// text, ignoring case.
+// text, ignoring case. The preset's .*print(f|ln)? is narrowed to a whole
+// final name segment, so Fingerprint is not taken for a print call.
 var discardedErrorStandardExclusions = []string{
 	`(os\.)?std(out|err)\..*`,
 	`.*Close`,
 	`.*Flush`,
 	`os\.Remove(All)?`,
-	`.*print(f|ln)?`,
+	`(.*\.)?f?print(f|ln)?`,
 	`os\.(Un)?Setenv`,
 }
 
@@ -46,7 +47,7 @@ func (discardedErrorRule) Metadata() Metadata {
 	return Metadata{
 		ID: "discarded-error",
 		Summary: "detects call, defer and go statements that discard an error result",
-		Documentation: "A call used as a statement discards every returned value, and so does a call in a defer or go statement. When one result implements error, that can silently hide a failed operation. Like errcheck, the rule checks all three forms. Calls in defer and go statements whose selector text matches an exclude-calls pattern are not reported; the default list is golangci-lint's std-error-handling exclusion preset (v2.14.0), so a deferred Close, Flush, os.Remove, os.Setenv or print call is accepted by default. The rule intentionally remains opt-in because explicitly best-effort operations may need a narrow suppression.",
+		Documentation: "A call used as a statement discards every returned value, and so does a call in a defer or go statement. When one result implements error, that can silently hide a failed operation. Like errcheck, the rule checks all three forms. Calls in defer and go statements whose selector text matches an exclude-calls pattern are not reported; the default list is golangci-lint's std-error-handling exclusion preset (v2.14.0), so a deferred Close, Flush, os.Remove, os.Setenv or print call is accepted by default. Bare call statements are stricter than that preset: exclude-calls does not apply to them, so a bare c.Close() statement is still reported. The rule intentionally remains opt-in because explicitly best-effort operations may need a narrow suppression.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -82,7 +83,7 @@ func (discardedErrorRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"The rule covers call statements and calls in defer and go statements; errors explicitly assigned to a blank identifier remain outside this rule.",
 			"exclude-calls applies only to calls in defer and go statements, so a bare c.Close() statement is still reported with the default list.",
-			"A call to an unqualified local function, or through a function value, has no selector text or function name to match, so exclude-calls never excludes it.",
+			"Only a call of a declared function or method can be excluded: a call through a function value, such as a func-typed field or variable, is always reported, and so is a call to an unqualified local function, which has no selector to match.",
 			"With exclude-calls emptied, a deferred Close of a written *os.File can also be reported by unchecked-file-close.",
 			"Known in-memory writers whose error result is documented as always nil are excluded.",
 			"Exact standard-library buffered-writer Flush and Close calls are owned by the default correctness rule unchecked-writer-error to avoid duplicate diagnostics.",
@@ -161,9 +162,10 @@ func (discardedErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding,
 }
 
 // discardedErrorExcluded reports whether a deferred or spawned call matches
-// an exclude-calls pattern. Like errcheck, the call is named by its selector
-// text when the selector is a chain of identifiers, and otherwise by its
-// function's full name; a call with neither is never excluded.
+// an exclude-calls pattern. Like errcheck, only a call of a declared
+// function or method can be excluded; it is named by its selector text when
+// the selector is a chain of identifiers, and otherwise by its function's
+// full name. A call through a function value is never excluded.
 func discardedErrorExcluded(ctx *TypesContext, call *ast.CallExpr) (bool, error) {
 	patterns, found := ctx.StringsOption("exclude-calls")
 	if !found {
@@ -177,12 +179,12 @@ func discardedErrorExcluded(ctx *TypesContext, call *ast.CallExpr) (bool, error)
 	if selector == nil {
 		return false, nil
 	}
+	function, _ := ctx.Info().ObjectOf(selector.Sel).(*types.Func)
+	if function == nil {
+		return false, nil
+	}
 	name := discardedErrorSelectorText(selector)
 	if name == "" {
-		function, _ := ctx.Info().ObjectOf(selector.Sel).(*types.Func)
-		if function == nil {
-			return false, nil
-		}
 		name = function.FullName()
 	}
 	for _, pattern := range compiled {

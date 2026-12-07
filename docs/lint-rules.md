@@ -4848,8 +4848,9 @@ statement. When one result implements error, that can silently hide a failed ope
 errcheck, the rule checks all three forms. Calls in defer and go statements whose selector text
 matches an exclude-calls pattern are not reported; the default list is golangci-lint's
 std-error-handling exclusion preset (v2.14.0), so a deferred Close, Flush, os.Remove, os.Setenv or
-print call is accepted by default. The rule intentionally remains opt-in because explicitly
-best-effort operations may need a narrow suppression.
+print call is accepted by default. Bare call statements are stricter than that preset: exclude-calls
+does not apply to them, so a bare c.Close() statement is still reported. The rule intentionally
+remains opt-in because explicitly best-effort operations may need a narrow suppression.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -4875,7 +4876,7 @@ None.
   statements
 - `include-go` (`boolean`; optional, default `true`): report discarded errors of calls in go
   statements
-- `exclude-calls` (`strings`; optional, default `["(os\\.)?std(out|err)\\..*", ".*Close", ".*Flush", "os\\.Remove(All)?", ".*print(f|ln)?", "os\\.(Un)?Setenv"]`): Go
+- `exclude-calls` (`strings`; optional, default `["(os\\.)?std(out|err)\\..*", ".*Close", ".*Flush", "os\\.Remove(All)?", "(.*\\.)?f?print(f|ln)?", "os\\.(Un)?Setenv"]`): Go
   regular expressions, matched case-insensitively against the whole selector text of a call in a
   defer or go statement, such as resp.Body.Close, or its full function name when the call has no
   plain selector; a matching call is not reported, and the default is golangci-lint's
@@ -4887,8 +4888,9 @@ None.
   to a blank identifier remain outside this rule.
 - exclude-calls applies only to calls in defer and go statements, so a bare c.Close() statement is
   still reported with the default list.
-- A call to an unqualified local function, or through a function value, has no selector text or
-  function name to match, so exclude-calls never excludes it.
+- Only a call of a declared function or method can be excluded: a call through a function value,
+  such as a func-typed field or variable, is always reported, and so is a call to an unqualified
+  local function, which has no selector to match.
 - With exclude-calls emptied, a deferred Close of a written *os.File can also be reported by
   unchecked-file-close.
 - Known in-memory writers whose error result is documented as always nil are excluded.

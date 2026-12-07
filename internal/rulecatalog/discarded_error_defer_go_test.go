@@ -33,6 +33,8 @@ func (closer) Flush() error { return nil }
 type logger struct{}
 
 func (logger) Printf(string, ...any) error { return nil }
+func (logger) Fprintf(string, ...any) error { return nil }
+func (logger) Fingerprint() error { return nil }
 
 func fail() error { return errors.New("failed") }
 func quiet() {}
@@ -54,6 +56,8 @@ func standard(resp *http.Response, c closer, l logger) {
 	defer os.Unsetenv("A")
 	defer os.Stdout.Sync()
 	defer l.Printf("x")
+	defer l.Fprintf("x")
+	defer l.Fingerprint()
 	go c.Close()
 	defer fmt.Println("done")
 }
@@ -128,7 +132,15 @@ func TestDiscardedErrorReportsDeferAndGoCalls(t *testing.T) {
 	t.Parallel()
 
 	got := runDiscardedErrorDeferGo(t, nil)
-	want := []string{"fail()", "fail()", "s.Save()", "s.Save()", "c.Close()", "fail()"}
+	want := []string{
+		"fail()",
+		"fail()",
+		"s.Save()",
+		"s.Save()",
+		"l.Fingerprint()",
+		"c.Close()",
+		"fail()",
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("diagnostics = %q, want %q", got, want)
 	}
@@ -155,6 +167,8 @@ func TestDiscardedErrorEmptyExcludeListReportsStandardCalls(t *testing.T) {
 		"os.Unsetenv(\"A\")",
 		"os.Stdout.Sync()",
 		"l.Printf(\"x\")",
+		"l.Fprintf(\"x\")",
+		"l.Fingerprint()",
 		"c.Close()",
 		"c.Close()",
 		"fail()",
@@ -179,7 +193,7 @@ func TestDiscardedErrorDeferAndGoCanBeTurnedOff(t *testing.T) {
 		t,
 		map[string]rules.OptionValue{"include-go": rules.BooleanOption(false)},
 	)
-	if want := []string{"fail()", "s.Save()", "c.Close()", "fail()"};
+	if want := []string{"fail()", "s.Save()", "l.Fingerprint()", "c.Close()", "fail()"};
 		!reflect.DeepEqual(noGo, want) {
 		t.Fatalf("include-go=false diagnostics = %q, want %q", noGo, want)
 	}
@@ -296,30 +310,52 @@ func fallback(h holder) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
-		context.Background(),
-		registry,
-		analysis.RunOptions{
-			Presets: []rules.Preset{},
-			Overrides: map[string]rules.Severity{"discarded-error": rules.SeverityWarn},
-			SourceGoVersion: "go1.25",
-		},
-		analysis.PackageLoadOptions{
-			Dir: root,
-			Patterns: []string{"."},
-			ModuleMode: analysis.ModuleReadonly,
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, file := range result.Files {
-		for _, diagnostic := range file.Diagnostics {
-			got = append(got, input[diagnostic.Range.Start:diagnostic.Range.End])
+	// A call through a function value is never excluded, even by a pattern
+	// that matches its selector text.
+	for _, options := range
+		[]map[string]rules.OptionSet{
+			nil,
+			{
+				"discarded-error": rules.NewOptionSet(
+					map[string]rules.OptionValue{
+						"exclude-calls": rules.StringsOption(
+							[]string{`.*Close`, `h\.hook`, `.*hook`},
+						),
+					},
+				),
+			},
+		} {
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{},
+				Overrides: map[string]rules.Severity{
+					"discarded-error": rules.SeverityWarn,
+				},
+				RuleOptions: options,
+				SourceGoVersion: "go1.25",
+			},
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"."},
+				ModuleMode: analysis.ModuleReadonly,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	if want := []string{"h.hook()", "get().hook()"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("diagnostics = %q, want %q", got, want)
+		var got []string
+		for _, file := range result.Files {
+			for _, diagnostic := range file.Diagnostics {
+				got = append(
+					got,
+					input[diagnostic.Range.Start:diagnostic.Range.End],
+				)
+			}
+		}
+		if want := []string{"h.hook()", "get().hook()"}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("diagnostics = %q, want %q", got, want)
+		}
 	}
 }
