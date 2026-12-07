@@ -70,6 +70,7 @@ the documented compatibility policy.
 - [debug-endpoint-import](#debug-endpoint-import)
 - [decompressed-request-body-without-limit](#decompressed-request-body-without-limit)
 - [decompression-without-limit](#decompression-without-limit)
+- [deep-equal-errors](#deep-equal-errors)
 - [default-case-position](#default-case-position)
 - [defer-before-error-check](#defer-before-error-check)
 - [defer-before-parallel-subtests](#defer-before-parallel-subtests)
@@ -180,6 +181,7 @@ the documented compatibility policy.
 - [invalid-build-constraint](#invalid-build-constraint)
 - [invalid-directive](#invalid-directive)
 - [invalid-listen-address](#invalid-listen-address)
+- [invalid-mux-pattern](#invalid-mux-pattern)
 - [invalid-random-bound](#invalid-random-bound)
 - [invalid-regexp](#invalid-regexp)
 - [invalid-slog-arguments](#invalid-slog-arguments)
@@ -317,6 +319,7 @@ the documented compatibility policy.
 - [redundant-slice-length](#redundant-slice-length)
 - [redundant-type-assertion](#redundant-type-assertion)
 - [redundant-type-declaration](#redundant-type-declaration)
+- [reflect-value-compare](#reflect-value-compare)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [relative-path-in-service](#relative-path-in-service)
 - [request-context-in-goroutine](#request-context-in-goroutine)
@@ -4219,6 +4222,63 @@ _, err = io.Copy(file, reader)
 reader, err := gzip.NewReader(body)
 if err != nil { return err }
 _, err = io.Copy(file, io.LimitReader(reader, maxBytes))
+```
+
+## deep-equal-errors
+
+detects reflect.DeepEqual comparisons of error values
+
+reflect.DeepEqual compares two errors by their dynamic type and every unexported field, so two
+errors that mean the same failure, such as a wrapped and an unwrapped one or two values carrying
+different context, compare unequal, and the result changes whenever the error's implementation does.
+Compare errors with errors.Is or errors.As instead. Glippy adapts the standard deepequalerrors
+analyzer, which golangci-lint's govet runs with enable-all.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Test files are not checked: a test that compares a whole expected value, error fields included,
+  with reflect.DeepEqual does so on purpose and fails loudly when the error changes.
+- Both arguments must contain an error, directly or inside a pointer, slice, array, map, or struct
+  field, as upstream; a comparison of an error with a value that cannot hold one is not reported.
+- A concrete type that implements error but has no error-typed field, such as type myError int, does
+  not count as containing an error, as upstream.
+
+### Example: Compare errors with errors.Is
+
+**Incorrect**
+
+```go
+if reflect.DeepEqual(err, io.EOF) {
+	return nil
+}
+```
+
+**Correct**
+
+```go
+if errors.Is(err, io.EOF) {
+	return nil
+}
 ```
 
 ## default-case-position
@@ -10862,6 +10922,62 @@ http.ListenAndServe("localhost", handler)
 
 ```go
 http.ListenAndServe("localhost:8080", handler)
+```
+
+## invalid-mux-pattern
+
+detects Go 1.22 ServeMux patterns in modules that target an earlier Go version
+
+Go 1.22 added HTTP methods, host names and wildcards such as {id} and {path...} to net/http.ServeMux
+patterns. A module whose go directive is older still compiles such a pattern, but the mux matches it
+literally, so GET /orders/{id} only matches a path that contains those exact characters and the
+route never serves its requests. Raise the module's go directive to 1.22 or later, or write the
+pattern in the old syntax. Glippy adapts the standard httpmux analyzer, which golangci-lint's govet
+runs with enable-all.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.18`
+- Before Go: `1.22`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rule runs only for modules whose go directive is older than 1.22, where enhanced patterns are
+  matched literally; it reports nothing for newer modules, as upstream.
+- Only constant patterns passed to http.Handle, http.HandleFunc and the Handle and HandleFunc
+  methods of *http.ServeMux are checked, as upstream.
+- A pattern that is invalid in Go 1.22 syntax, such as /{1}, is not reported, as upstream.
+
+### Example: Raise the go directive for enhanced patterns
+
+**Incorrect**
+
+```go
+// go.mod: go 1.21
+mux.HandleFunc("GET /orders/{id}", show)
+```
+
+**Correct**
+
+```go
+// go.mod: go 1.22
+mux.HandleFunc("GET /orders/{id}", show)
 ```
 
 ## invalid-random-bound
@@ -19559,6 +19675,61 @@ var retries int = configuredRetries()
 
 ```go
 var retries = configuredRetries()
+```
+
+## reflect-value-compare
+
+detects == and reflect.DeepEqual comparisons of reflect.Value
+
+A reflect.Value holds a type, a pointer to the data and internal flags, so comparing two of them
+with ==, != or reflect.DeepEqual compares those internals rather than the values they hold: two
+Values of the same number can compare unequal. Compare the underlying values with Value.Equal or
+Value.Interface instead. Glippy adapts the standard reflectvaluecompare analyzer, which
+golangci-lint's govet runs with enable-all.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A comparison with the zero reflect.Value{} is allowed, as upstream, because it checks whether a
+  Value is valid.
+- Only a reflect.Value compared directly is reported; a struct or array that contains one and is
+  compared with == is not, as upstream.
+
+### Example: Compare the held values
+
+**Incorrect**
+
+```go
+if reflect.ValueOf(a) == reflect.ValueOf(b) {
+	return true
+}
+```
+
+**Correct**
+
+```go
+if reflect.ValueOf(a).Equal(reflect.ValueOf(b)) {
+	return true
+}
 ```
 
 ## regexp-compile-in-loop
