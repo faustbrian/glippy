@@ -72,6 +72,12 @@ func packageBuild(pkg *packages.Package) (rules.PackageBuild, error) {
 		return rules.PackageBuild{}, err
 	}
 	build.EmbedExclusions = exclusions
+	for _, path := range pkg.IgnoredFiles {
+		if strings.HasSuffix(path, ".go") {
+			build.IgnoredFiles = append(build.IgnoredFiles, path)
+		}
+	}
+	slices.Sort(build.IgnoredFiles)
 	for path, imported := range pkg.Imports {
 		module := imported.Module
 		if module == nil || module.Replace == nil || module.Replace.Version != "" {

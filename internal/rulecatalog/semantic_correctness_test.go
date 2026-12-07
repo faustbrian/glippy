@@ -576,6 +576,96 @@ again:
 	}
 }
 
+func TestNilMapWriteFollowsCopiesNamedResultsAndSwitchGuards(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+func copied() {
+	var source map[string]int
+	duplicate := source
+	duplicate["key"] = 1
+}
+
+func named() (result map[string]int) {
+	result["key"] = 1
+	return result
+}
+
+func caseChecked() {
+	var checked map[string]int
+	switch {
+	case checked == nil:
+		checked["key"] = 1
+	}
+}
+
+func tagMentioned() {
+	var tagged map[string]int
+	switch len(tagged) {
+	case 0:
+		tagged["key"] = 1
+	}
+}
+
+func notReported(other map[string]int) {
+	var deadCase map[string]int
+	switch {
+	case deadCase != nil:
+		deadCase["key"] = 1
+	}
+
+	var tagFalse map[string]int
+	switch tagFalse == nil {
+	case false:
+		tagFalse["key"] = 1
+	}
+
+	var negated map[string]int
+	if !(negated == nil) {
+		negated["key"] = 1
+	}
+
+	var interfaceChecked map[string]int
+	var boxed any = interfaceChecked
+	if boxed == nil {
+		return
+	}
+	interfaceChecked["key"] = 1
+	_ = other
+}
+
+func undecided(first, second int, ready chan bool) {
+	var ordered map[string]int
+	if first < second {
+		return
+	}
+	ordered["key"] = 1
+
+	var received map[string]int
+	if <-ready {
+		return
+	}
+	received["key"] = 1
+}
+`
+	result := runSemanticCorrectnessRules(t, input, []string{"nil-map-write"})
+	lines := make([]int, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			lines = append(
+				lines,
+				strings.Count(input[:diagnostic.Range.Start], "\n") + 1,
+			)
+		}
+	}
+	slices.Sort(lines)
+	want := []int{6, 10, 18, 26, 53, 62, 68}
+	if !slices.Equal(lines, want) {
+		t.Fatalf("nil-map-write lines = %v, want %v; result = %#v", lines, want, result)
+	}
+}
+
 func TestDeferredLockAllowsIntentionalUnlockAndDeferredRelock(t *testing.T) {
 	t.Parallel()
 
@@ -1295,6 +1385,8 @@ import "math"
 
 var global = math.NaN()
 
+var initialized = math.NaN() != 0
+
 func direct(f float64) []bool {
 	return []bool{f == math.NaN(), f > math.NaN(), math.NaN() <= f, f != math.NaN()}
 }
@@ -1383,9 +1475,42 @@ func called(f float64) bool {
 }
 
 func zero() float64 { return 0 }
+
+func afterward(f float64) bool {
+	x := math.NaN()
+	compared := f == x
+	x = 1
+	return compared && x == 1
+}
+
+func switched(f float64) int {
+	switch f {
+	case 0, math.NaN():
+		return 1
+	}
+	return 0
+}
+
+func merged(f float64, ok bool) bool {
+	x := math.NaN()
+	if ok {
+		x = 1
+	}
+	return f == x
+}
+
+func converted(f float32) bool {
+	return f == float32(math.NaN())
+}
+
+func dynamic(f float64, nan func() float64) bool {
+	literal := func() float64 { return math.NaN() }()
+	return f == nan() || f == literal
+}
 `
 	result := runSemanticCorrectnessRules(t, input, []string{"nan-comparison"})
 	want := []string{
+		"math.NaN() != 0",
 		"f == math.NaN()",
 		"f > math.NaN()",
 		"math.NaN() <= f",
@@ -1393,6 +1518,9 @@ func zero() float64 { return 0 }
 		"f == x",
 		"x >= f",
 		"f == x",
+		"f == x",
+		"f == x",
+		"math.NaN()",
 	}
 	got := make([]string, 0)
 	for _, file := range result.Files {

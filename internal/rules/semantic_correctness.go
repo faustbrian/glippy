@@ -9,6 +9,7 @@ import (
 	"sort"
 
 	"golang.org/x/tools/go/cfg"
+	"golang.org/x/tools/go/ssa"
 )
 
 type ignoredAppendResultRule struct{}
@@ -127,467 +128,154 @@ func (nilMapWriteRule) Metadata() Metadata {
 	metadata := semanticMetadata(
 		"nil-map-write",
 		"detects writes to maps proven to remain nil",
-		"A declared map has a nil value until it is initialized. Assigning an entry through that nil map panics at runtime. This rule follows local declarations and assignments through straight-line code, if branches, the bodies of loops, switches and selects, and function literals, which start from their own state, and reports only writes whose map is still proven nil.",
+		"A declared map has a nil value until it is initialized. Assigning an entry through that nil map panics at runtime. This rule reports a map write whose map is nil on every path that reaches it in SSA form, including through copies, named results, loops, switches and selects, and skips a write that a comparison of definitely nil values proves can never run. Staticcheck reports the same defect as SA5000.",
 		PresetCorrectness,
 		NodeFile,
 		"var entries map[string]int\nentries[\"key\"] = 1",
 		"entries := make(map[string]int)\nentries[\"key\"] = 1",
 	)
+	metadata.Requirement = RequireSSA
+	metadata.NodeInterests = nil
 	metadata.KnownLimitations = []string{
 		"Generated files and packages with type errors are excluded.",
-		"A copy of a nil map, such as n := m followed by n[key] = 1, is not followed, so a write through the copy is not reported.",
-		"A named result is not treated as nil, so a write to it before any assignment is not reported.",
-		"A map that a switch tag or case expression mentions is not reported anywhere in that switch, because a case such as m == nil decides which clause runs.",
-		"A function literal does not know that the maps it captures are nil.",
+		"A map whose address is taken, or that a function literal captures, is held in memory rather than in SSA registers, so it is not followed, in the literal or outside it.",
+		"A write that a branch on a comparison of definitely nil values skips, such as one after if m == nil { return }, is not reported, because it never runs; Staticcheck reports it.",
 	}
 	return metadata
 }
 
-func (nilMapWriteRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
-	file, ok := node.(*ast.File)
-	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf("nil-map-write requires a file and type information")
+func (nilMapWriteRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
+	if ctx == nil || ctx.Function() == nil || ctx.Syntax() == nil {
+		return nil, fmt.Errorf("nil-map-write requires a complete SSA context")
 	}
-	// Every function body, including each function literal, starts from a
-	// fresh state: a literal may run at any time, so the maps it captures
-	// are not known to be nil inside it.
-	bodies := make([]*ast.BlockStmt, 0)
-	ast.Inspect(
-		file,
-		func(node ast.Node) bool {
-			switch node := node.(type) {
-			case *ast.FuncDecl:
-				if node.Body != nil {
-					bodies = append(bodies, node.Body)
-				}
-			case *ast.FuncLit:
-				bodies = append(bodies, node.Body)
-			}
-			return true
-		},
-	)
+	reachable := nilFoldedReachableBlocks(ctx.Function())
+	var writes map[token.Pos]*ast.IndexExpr
 	findings := make([]Finding, 0)
-	for _, body := range bodies {
-		produced, err := nilMapWritesInBlock(ctx, body, make(map[*types.Var]bool))
-		if err != nil {
-			return nil, err
+	for _, block := range ctx.Function().Blocks {
+		if !reachable[block] {
+			continue
 		}
-		findings = append(findings, produced...)
-	}
-	return findings, nil
-}
-
-// nilMapIndexWrite returns a finding when target writes an entry of a map
-// that nilMaps proves nil.
-func nilMapIndexWrite(
-	ctx *TypesContext,
-	target ast.Expr,
-	nilMaps map[*types.Var]bool,
-) (*Finding, error) {
-	index, _ := ast.Unparen(target).(*ast.IndexExpr)
-	if index == nil {
-		return nil, nil
-	}
-	identifier, _ := ast.Unparen(index.X).(*ast.Ident)
-	variable, _ := ctx.Info().ObjectOf(identifier).(*types.Var)
-	if variable == nil || !nilMaps[variable] {
-		return nil, nil
-	}
-	range_, err := ctx.Range(index)
-	if err != nil {
-		return nil, err
-	}
-	return &Finding{
-		MessageKey: "nil-map-write",
-		Message: "assignment to this nil map will panic",
-		Range: range_,
-		Help: "initialize the map with make or a map literal before writing entries",
-	}, nil
-}
-
-func nilMapWritesInBlock(
-	ctx *TypesContext,
-	block *ast.BlockStmt,
-	nilMaps map[*types.Var]bool,
-) ([]Finding, error) {
-	findings := make([]Finding, 0)
-	for _, statement := range block.List {
-		switch statement := statement.(type) {
-		case *ast.DeclStmt:
-			invalidateNilMapFactsForStatement(ctx.Info(), statement, nilMaps)
-			declaration, _ := statement.Decl.(*ast.GenDecl)
-			if declaration == nil || declaration.Tok != token.VAR {
+		for _, instruction := range block.Instrs {
+			update, ok := instruction.(*ssa.MapUpdate)
+			if !ok || !definitelyNilSSAValue(update.Map, nil) {
 				continue
 			}
-			for _, specification := range declaration.Specs {
-				values, _ := specification.(*ast.ValueSpec)
-				if values == nil {
-					continue
-				}
-				for index, name := range values.Names {
-					variable, _ := ctx.Info().Defs[name].(*types.Var)
-					if variable == nil || !isMapType(variable.Type()) {
-						continue
-					}
-					nilMaps[variable] = index >= len(values.Values) ||
-						isNilExpression(ctx.Info(), values.Values[index])
-				}
+			if writes == nil {
+				writes = indexExpressionsByBracket(ctx.Syntax())
 			}
-		case *ast.AssignStmt:
-			invalidateNilMapFactsForStatement(ctx.Info(), statement, nilMaps)
-			for _, target := range statement.Lhs {
-				finding, err := nilMapIndexWrite(ctx, target, nilMaps)
-				if err != nil {
-					return nil, err
-				}
-				if finding != nil {
-					findings = append(findings, *finding)
-				}
+			index := writes[update.Pos()]
+			if index == nil {
+				continue
 			}
-			for index, target := range statement.Lhs {
-				identifier, _ := ast.Unparen(target).(*ast.Ident)
-				if identifier == nil {
-					continue
-				}
-				variable, _ := ctx.Info().ObjectOf(identifier).(*types.Var)
-				if statement.Tok == token.DEFINE {
-					variable, _ = ctx.Info().Defs[identifier].(*types.Var)
-				}
-				if variable == nil || !isMapType(variable.Type()) {
-					continue
-				}
-				nilMaps[variable] = index < len(statement.Rhs) &&
-					isNilExpression(ctx.Info(), statement.Rhs[index])
-			}
-		case *ast.BlockStmt:
-			produced, err := nilMapWritesInBlock(ctx, statement, nilMaps)
+			range_, err := ctx.Range(index)
 			if err != nil {
 				return nil, err
 			}
-			findings = append(findings, produced...)
-		case *ast.IfStmt:
-			if statement.Init != nil {
-				produced, err := nilMapWritesInBlock(
-					ctx,
-					&ast.BlockStmt{List: []ast.Stmt{statement.Init}},
-					nilMaps,
-				)
-				if err != nil {
-					return nil, err
-				}
-				findings = append(findings, produced...)
-			}
-			// A condition such as json.Unmarshal(body, &m) != nil fills the map
-			// through its address before either branch runs.
-			invalidateNilMapFactsForStatement(
-				ctx.Info(),
-				&ast.ExprStmt{X: statement.Cond},
-				nilMaps,
+			findings = append(
+				findings,
+				Finding{
+					MessageKey: "nil-map-write",
+					Message: "assignment to this nil map will panic",
+					Range: range_,
+					Help: "initialize the map with make or a map literal before writing entries",
+				},
 			)
-			thenState := cloneNilMapState(nilMaps)
-			produced, err := nilMapWritesInBlock(ctx, statement.Body, thenState)
-			if err != nil {
-				return nil, err
-			}
-			findings = append(findings, produced...)
-			// The condition is false on the else path, so every map it compares
-			// with nil in a top-level || chain is non-nil there.
-			elseState := cloneNilMapState(nilMaps)
-			nilChecked := nilCheckedMaps(ctx.Info(), statement.Cond)
-			for _, variable := range nilChecked {
-				elseState[variable] = false
-			}
-			if statement.Else != nil {
-				produced, err = nilMapWritesInBlock(
-					ctx,
-					&ast.BlockStmt{List: []ast.Stmt{statement.Else}},
-					elseState,
-				)
-				if err != nil {
-					return nil, err
-				}
-				findings = append(findings, produced...)
-			}
-			if nilMapBlockTerminates(ctx.Info(), statement.Body) {
-				// Only the else path reaches the following statements.
-				thenState = elseState
-			} else {
-				// A map known to be nil never takes the else path, so that path
-				// does not weaken what the then path leaves.
-				for _, variable := range nilChecked {
-					if nilMaps[variable] {
-						elseState[variable] = thenState[variable]
-					}
-				}
-			}
-			mergeNilMapStates(nilMaps, thenState, elseState)
-		case *ast.IncDecStmt:
-			invalidateNilMapFactsForStatement(ctx.Info(), statement, nilMaps)
-			finding, err := nilMapIndexWrite(ctx, statement.X, nilMaps)
-			if err != nil {
-				return nil, err
-			}
-			if finding != nil {
-				findings = append(findings, *finding)
-			}
-		case *ast.LabeledStmt:
-			if nilMapGotoTarget(block, statement.Label.Name) {
-				// A goto may reach the label after any statement of this
-				// block has run, so a map assigned anywhere in it may be
-				// non-nil there.
-				invalidateNilMapFactsForStatement(ctx.Info(), block, nilMaps)
-			}
-			produced, err := nilMapWritesInBlock(
-				ctx,
-				&ast.BlockStmt{List: []ast.Stmt{statement.Stmt}},
-				nilMaps,
-			)
-			if err != nil {
-				return nil, err
-			}
-			findings = append(findings, produced...)
-		case *ast.ForStmt,
-			*ast.RangeStmt,
-			*ast.SwitchStmt,
-			*ast.TypeSwitchStmt,
-			*ast.SelectStmt:
-			produced, err := nilMapWritesInCompound(ctx, statement, nilMaps)
-			if err != nil {
-				return nil, err
-			}
-			findings = append(findings, produced...)
-		default:
-			invalidateNilMapFactsForStatement(ctx.Info(), statement, nilMaps)
 		}
 	}
 	return findings, nil
 }
 
-// nilMapWritesInCompound checks the bodies of a loop, switch or select. A map
-// assigned anywhere in the statement may be non-nil when any of its bodies
-// runs, so each body starts from the entry state without those maps. The
-// statement's own init runs first, and after the statement only the maps it
-// never assigns keep their entry state.
-func nilMapWritesInCompound(
-	ctx *TypesContext,
-	statement ast.Stmt,
-	nilMaps map[*types.Var]bool,
-) ([]Finding, error) {
-	findings := make([]Finding, 0)
-	var init ast.Stmt
-	var bodies [][]ast.Stmt
-	// guards holds the expressions every body may depend on, such as a
-	// switch tag or case expressions; a map they mention is not reported,
-	// because a case such as m == nil decides which body runs.
-	var guards []ast.Expr
-	switch statement := statement.(type) {
-	case *ast.ForStmt:
-		init = statement.Init
-		bodies = [][]ast.Stmt{statement.Body.List}
-	case *ast.RangeStmt:
-		bodies = [][]ast.Stmt{statement.Body.List}
-	case *ast.SwitchStmt:
-		init = statement.Init
-		if statement.Tag != nil {
-			guards = append(guards, statement.Tag)
-		}
-		for _, clause := range statement.Body.List {
-			clause := clause.(*ast.CaseClause)
-			guards = append(guards, clause.List...)
-			bodies = append(bodies, clause.Body)
-		}
-	case *ast.TypeSwitchStmt:
-		init = statement.Init
-		for _, clause := range statement.Body.List {
-			bodies = append(bodies, clause.(*ast.CaseClause).Body)
-		}
-	case *ast.SelectStmt:
-		for _, clause := range statement.Body.List {
-			clause := clause.(*ast.CommClause)
-			body := clause.Body
-			if clause.Comm != nil {
-				body = append([]ast.Stmt{clause.Comm}, body...)
-			}
-			bodies = append(bodies, body)
-		}
-	}
-	if init != nil {
-		produced, err := nilMapWritesInBlock(
-			ctx,
-			&ast.BlockStmt{List: []ast.Stmt{init}},
-			nilMaps,
-		)
-		if err != nil {
-			return nil, err
-		}
-		findings = append(findings, produced...)
-	}
-	bodyState := cloneNilMapState(nilMaps)
-	invalidateNilMapFactsForStatement(ctx.Info(), statement, bodyState)
-	for _, guard := range guards {
-		ast.Inspect(
-			guard,
-			func(node ast.Node) bool {
-				identifier, _ := node.(*ast.Ident)
-				variable, _ := ctx.Info().ObjectOf(identifier).(*types.Var)
-				if variable != nil {
-					bodyState[variable] = false
-				}
-				return true
-			},
-		)
-	}
-	for _, body := range bodies {
-		produced, err := nilMapWritesInBlock(
-			ctx,
-			&ast.BlockStmt{List: body},
-			cloneNilMapState(bodyState),
-		)
-		if err != nil {
-			return nil, err
-		}
-		findings = append(findings, produced...)
-	}
-	invalidateNilMapFactsForStatement(ctx.Info(), statement, nilMaps)
-	return findings, nil
-}
-
-func invalidateNilMapFactsForStatement(
-	info *types.Info,
-	statement ast.Stmt,
-	nilMaps map[*types.Var]bool,
-) {
-	invalidate := func(expression ast.Expr) {
-		identifier, _ := ast.Unparen(expression).(*ast.Ident)
-		variable, _ := info.ObjectOf(identifier).(*types.Var)
-		if variable != nil && nilMaps[variable] {
-			nilMaps[variable] = false
-		}
-	}
+// indexExpressionsByBracket indexes the index expressions under root by
+// their opening bracket, the position SSA gives a map update.
+func indexExpressionsByBracket(root ast.Node) map[token.Pos]*ast.IndexExpr {
+	result := make(map[token.Pos]*ast.IndexExpr)
 	ast.Inspect(
-		statement,
+		root,
 		func(node ast.Node) bool {
-			switch node := node.(type) {
-			case *ast.AssignStmt:
-				for _, target := range node.Lhs {
-					invalidate(target)
-				}
-			case *ast.RangeStmt:
-				invalidate(node.Key)
-				invalidate(node.Value)
-			case *ast.UnaryExpr:
-				if node.Op != token.AND {
-					return true
-				}
-				invalidate(node.X)
-			case *ast.SelectorExpr:
-				// A call or method value with a pointer receiver on an
-				// addressable map takes its address, as &m does.
-				selection := info.Selections[node]
-				if selection == nil || selection.Kind() != types.MethodVal {
-					return true
-				}
-				// A method value's object is always a method, whose signature
-				// has a receiver.
-				receiver := selection.Obj().(*types.Func).Signature().Recv()
-				_, pointerReceiver := receiver.Type().(*types.Pointer)
-				if pointerReceiver && isMapType(info.TypeOf(node.X)) {
-					invalidate(node.X)
-				}
+			if index, ok := node.(*ast.IndexExpr); ok {
+				result[index.Lbrack] = index
 			}
 			return true
 		},
 	)
-}
-
-// nilMapGotoTarget reports whether a goto in block jumps to label. A goto
-// can reach only a label in its own or an enclosing block, so block holds
-// every goto that targets a label in its statement list.
-func nilMapGotoTarget(block *ast.BlockStmt, label string) bool {
-	found := false
-	ast.Inspect(
-		block,
-		func(node ast.Node) bool {
-			branch, _ := node.(*ast.BranchStmt)
-			if branch != nil &&
-				branch.Tok == token.GOTO &&
-				branch.Label != nil &&
-				branch.Label.Name == label {
-				found = true
-			}
-			return !found
-		},
-	)
-	return found
-}
-
-// nilMapBlockTerminates reports whether a block never falls through to the
-// statements after it: its last statement returns, panics, breaks or
-// continues. A goto may land later in the same statement list, so it does
-// not count.
-func nilMapBlockTerminates(info *types.Info, block *ast.BlockStmt) bool {
-	if block == nil || len(block.List) == 0 {
-		return false
-	}
-	switch last := block.List[len(block.List) - 1].(type) {
-	case *ast.ReturnStmt:
-		return true
-	case *ast.BranchStmt:
-		return last.Tok == token.BREAK || last.Tok == token.CONTINUE
-	case *ast.ExprStmt:
-		call, _ := ast.Unparen(last.X).(*ast.CallExpr)
-		if call == nil {
-			return false
-		}
-		identifier, _ := ast.Unparen(call.Fun).(*ast.Ident)
-		builtin, _ := info.Uses[identifier].(*types.Builtin)
-		return builtin != nil && builtin.Name() == "panic"
-	}
-	return false
-}
-
-// nilCheckedMaps returns the variables a condition compares with nil as one
-// operand of a top-level || chain, which are non-nil when it is false.
-func nilCheckedMaps(info *types.Info, condition ast.Expr) []*types.Var {
-	binary, _ := ast.Unparen(condition).(*ast.BinaryExpr)
-	if binary == nil {
-		return nil
-	}
-	switch binary.Op {
-	case token.LOR:
-		return append(nilCheckedMaps(info, binary.X), nilCheckedMaps(info, binary.Y)...)
-	case token.EQL:
-		for _, pair := range [][2]ast.Expr{{binary.X, binary.Y}, {binary.Y, binary.X}} {
-			identifier, _ := ast.Unparen(pair[0]).(*ast.Ident)
-			variable, _ := info.ObjectOf(identifier).(*types.Var)
-			if variable != nil && isNilExpression(info, pair[1]) {
-				return []*types.Var{variable}
-			}
-		}
-	}
-	return nil
-}
-
-func mergeNilMapStates(target, left, right map[*types.Var]bool) {
-	for variable := range target {
-		target[variable] = left[variable] && right[variable]
-	}
-}
-
-func cloneNilMapState(input map[*types.Var]bool) map[*types.Var]bool {
-	result := make(map[*types.Var]bool, len(input))
-	for variable, nil_ := range input {
-		result[variable] = nil_
-	}
 	return result
 }
 
-func isMapType(type_ types.Type) bool {
-	if type_ == nil {
-		return false
+// nilFoldedReachableBlocks returns the blocks of function that can run, given
+// that a branch on a comparison between values that are definitely nil, or
+// between such a comparison and a boolean constant, always goes one way. A
+// write that such a branch skips never happens, so it cannot panic.
+func nilFoldedReachableBlocks(function *ssa.Function) map[*ssa.BasicBlock]bool {
+	reachable := make(map[*ssa.BasicBlock]bool, len(function.Blocks))
+	pending := make([]*ssa.BasicBlock, 0, len(function.Blocks))
+	visit := func(block *ssa.BasicBlock) {
+		if block != nil && !reachable[block] {
+			reachable[block] = true
+			pending = append(pending, block)
+		}
 	}
-	_, ok := types.Unalias(type_).Underlying().(*types.Map)
-	return ok
+	if len(function.Blocks) != 0 {
+		visit(function.Blocks[0])
+	}
+	visit(function.Recover)
+	for len(pending) != 0 {
+		block := pending[len(pending) - 1]
+		pending = pending[:len(pending) - 1]
+		if branch, ok := block.Instrs[len(block.Instrs) - 1].(*ssa.If); ok {
+			if taken, known := nilFoldedCondition(branch.Cond); known {
+				if taken {
+					visit(block.Succs[0])
+				} else {
+					visit(block.Succs[1])
+				}
+				continue
+			}
+		}
+		for _, successor := range block.Succs {
+			visit(successor)
+		}
+	}
+	return reachable
+}
+
+// nilFoldedCondition evaluates a branch condition that comparisons of
+// definitely nil values decide. An interface holding a nil value is not a nil
+// interface, so interface operands are never folded.
+func nilFoldedCondition(value ssa.Value) (bool, bool) {
+	switch value := value.(type) {
+	case *ssa.Const:
+		if value.Value == nil || value.Value.Kind() != constant.Bool {
+			return false, false
+		}
+		return constant.BoolVal(value.Value), true
+	case *ssa.UnOp:
+		if value.Op != token.NOT {
+			return false, false
+		}
+		operand, known := nilFoldedCondition(value.X)
+		return !operand, known
+	case *ssa.BinOp:
+		if value.Op != token.EQL && value.Op != token.NEQ {
+			return false, false
+		}
+		var equal bool
+		if nilFoldedOperand(value.X) && nilFoldedOperand(value.Y) {
+			equal = true
+		} else {
+			left, leftKnown := nilFoldedCondition(value.X)
+			right, rightKnown := nilFoldedCondition(value.Y)
+			if !leftKnown || !rightKnown {
+				return false, false
+			}
+			equal = left == right
+		}
+		return equal == (value.Op == token.EQL), true
+	}
+	return false, false
+}
+
+func nilFoldedOperand(value ssa.Value) bool {
+	return !types.IsInterface(value.Type()) && definitelyNilSSAValue(value, nil)
 }
 
 func (ineffectiveValueReceiverAssignmentRule) Metadata() Metadata {
@@ -772,141 +460,89 @@ func objectReferenced(info *types.Info, node ast.Node, object types.Object) bool
 }
 
 func (nanComparisonRule) Metadata() Metadata {
-	return semanticMetadata(
+	metadata := semanticMetadata(
 		"nan-comparison",
 		"detects comparisons involving NaN",
-		"IEEE floating-point NaN is unequal to every value, including itself, and every ordered comparison with it is false. Comparing against math.NaN(), or a local variable initialized from it and never changed, therefore produces a constant result instead of testing whether a value is NaN. Staticcheck reports the same defect as SA4012.",
+		"IEEE floating-point NaN is unequal to every value, including itself, and every ordered comparison with it is false. Comparing against math.NaN(), or a value that holds the result of one math.NaN() call on every path that reaches the comparison, therefore produces a constant result instead of testing whether a value is NaN. Staticcheck reports the same defect as SA4012.",
 		PresetCorrectness,
 		NodeBinaryExpr,
 		"value == math.NaN()",
 		"math.IsNaN(value)",
 	)
+	metadata.Requirement = RequireSSA
+	metadata.NodeInterests = nil
+	metadata.KnownLimitations = []string{
+		"Generated files and packages with type errors are excluded.",
+		"A NaN converted to another floating-point type, a package-level variable, or a local whose address is taken or that a function literal captures is not followed.",
+	}
+	return metadata
 }
 
-func (nanComparisonRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
-	comparison, ok := node.(*ast.BinaryExpr)
-	if !ok || ctx == nil || ctx.Info() == nil {
-		return nil, fmt.Errorf(
-			"nan-comparison requires a binary expression and type information",
-		)
-	}
-	switch comparison.Op {
-	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
-	default:
-		return nil, nil
-	}
-	if !nanOperand(ctx, comparison.X) && !nanOperand(ctx, comparison.Y) {
-		return nil, nil
-	}
-	range_, err := ctx.Range(comparison)
-	if err != nil {
-		return nil, err
-	}
-	return []Finding{
-		{
-			MessageKey: "nan-comparison",
-			Message: "NaN comparison has a constant result",
-			Range: range_,
-			Help: "use math.IsNaN to test for NaN",
-		},
-	}, nil
-}
+// RunsOnSSAInitializers lets the rule report a NaN comparison in a
+// package-level variable initializer.
+func (nanComparisonRule) RunsOnSSAInitializers() {}
 
-// nanOperand reports whether expression is math.NaN() or a local variable
-// initialized from it that is never assigned again or has its address taken.
-func nanOperand(ctx *TypesContext, expression ast.Expr) bool {
-	info := ctx.Info()
-	if isMathNaNCall(info, expression) {
-		return true
+func (nanComparisonRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
+	if ctx == nil || ctx.Function() == nil || ctx.Syntax() == nil {
+		return nil, fmt.Errorf("nan-comparison requires a complete SSA context")
 	}
-	identifier, _ := ast.Unparen(expression).(*ast.Ident)
-	if identifier == nil {
-		return false
-	}
-	variable, _ := info.Uses[identifier].(*types.Var)
-	if variable == nil ||
-		!isFloatType(variable.Type()) ||
-		variable.Pkg() != ctx.Package() ||
-		variable.Parent() == nil ||
-		variable.Parent() == ctx.Package().Scope() {
-		return false
-	}
-	return singleNaNDefinition(info, ctx.Syntax(), variable)
-}
-
-// singleNaNDefinition reports whether file defines variable once, with
-// math.NaN(), and never writes it or takes its address afterwards.
-func singleNaNDefinition(info *types.Info, file *ast.File, variable *types.Var) bool {
-	initialized := false
-	written := false
-	names := func(identifiers []*ast.Ident, values []ast.Expr, defining bool) {
-		for index, name := range identifiers {
-			if info.ObjectOf(name) != variable {
+	var comparisons map[token.Pos]ast.Node
+	findings := make([]Finding, 0)
+	for _, block := range ctx.Function().Blocks {
+		for _, instruction := range block.Instrs {
+			comparison, ok := instruction.(*ssa.BinOp)
+			if !ok {
 				continue
 			}
-			if defining &&
-				len(values) == len(identifiers) &&
-				isMathNaNCall(info, values[index]) &&
-				!initialized {
-				initialized = true
+			switch comparison.Op {
+			case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+			default:
 				continue
 			}
-			written = true
+			if !mathNaNValue(comparison.X) && !mathNaNValue(comparison.Y) {
+				continue
+			}
+			if comparisons == nil {
+				comparisons = binaryExpressionsByOperator(ctx.Syntax())
+			}
+			expression := comparisons[comparison.Pos()]
+			if expression == nil {
+				continue
+			}
+			range_, err := ctx.Range(expression)
+			if err != nil {
+				return nil, err
+			}
+			findings = append(
+				findings,
+				Finding{
+					MessageKey: "nan-comparison",
+					Message: "NaN comparison has a constant result",
+					Range: range_,
+					Help: "use math.IsNaN to test for NaN",
+				},
+			)
 		}
 	}
-	ast.Inspect(
-		file,
-		func(node ast.Node) bool {
-			switch node := node.(type) {
-			case *ast.ValueSpec:
-				names(node.Names, node.Values, true)
-			case *ast.AssignStmt:
-				identifiers := make([]*ast.Ident, len(node.Lhs))
-				for index, target := range node.Lhs {
-					identifiers[index], _ = ast.Unparen(target).(*ast.Ident)
-				}
-				names(identifiers, node.Rhs, node.Tok == token.DEFINE)
-			case *ast.IncDecStmt:
-				target, _ := ast.Unparen(node.X).(*ast.Ident)
-				names([]*ast.Ident{target}, nil, false)
-			case *ast.RangeStmt:
-				key, _ := ast.Unparen(node.Key).(*ast.Ident)
-				value, _ := ast.Unparen(node.Value).(*ast.Ident)
-				names([]*ast.Ident{key, value}, nil, false)
-			case *ast.UnaryExpr:
-				if node.Op == token.AND {
-					target, _ := ast.Unparen(node.X).(*ast.Ident)
-					names([]*ast.Ident{target}, nil, false)
-				}
-			}
-			return !written
-		},
-	)
-	return initialized && !written
+	return findings, nil
 }
 
-func isMathNaNCall(info *types.Info, expression ast.Expr) bool {
-	call, _ := ast.Unparen(expression).(*ast.CallExpr)
-	if call == nil || len(call.Args) != 0 {
+// mathNaNValue reports whether every value that reaches value through phis
+// is one call to math.NaN.
+func mathNaNValue(value ssa.Value) bool {
+	call, _ := singlePhiSource(value).(*ssa.Call)
+	if call == nil {
 		return false
 	}
-	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	identifier := selectorIdent(selector)
-	if identifier == nil {
+	callee := call.Call.StaticCallee()
+	if callee == nil {
 		return false
 	}
-	function, _ := info.ObjectOf(identifier).(*types.Func)
+	function, _ := callee.Object().(*types.Func)
 	return function != nil &&
 		function.Pkg() != nil &&
 		function.Pkg().Path() == "math" &&
 		function.Name() == "NaN"
-}
-
-func selectorIdent(selector *ast.SelectorExpr) *ast.Ident {
-	if selector == nil {
-		return nil
-	}
-	return selector.Sel
 }
 
 func (integerDivisionBeforeConversionRule) Metadata() Metadata {

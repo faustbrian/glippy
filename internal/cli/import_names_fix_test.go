@@ -164,6 +164,42 @@ func TestMergeTargetFileResultsUnitesImportNames(t *testing.T) {
 	}
 }
 
+func TestMergeTargetFileResultsUnitesDotImportExports(t *testing.T) {
+	t.Parallel()
+
+	left := analysis.Result{
+		Path: "/project/source.go",
+		Digest: source.Digest{1},
+		DotImportExports: map[string][]string{
+			"time": {"Now", "Since"},
+			"example.com/platform": {"Linux"},
+		},
+	}
+	right := analysis.Result{
+		Path: "/project/source.go",
+		Digest: source.Digest{1},
+		DotImportExports: map[string][]string{"time": {"Since", "Until"}},
+	}
+	merged, err := mergeTargetFileResults(left, right)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{
+		"time": {"Now", "Since", "Until"},
+		"example.com/platform": {"Linux"},
+	}
+	if !reflect.DeepEqual(merged.DotImportExports, want) {
+		t.Fatalf("merged dot import exports = %#v, want %#v", merged.DotImportExports, want)
+	}
+	none, err := mergeTargetFileResults(
+		analysis.Result{Path: left.Path, Digest: left.Digest},
+		analysis.Result{Path: left.Path, Digest: left.Digest},
+	)
+	if err != nil || none.DotImportExports != nil {
+		t.Fatalf("merged without dot imports = %#v, error %v", none.DotImportExports, err)
+	}
+}
+
 // standardImportFixture removes the last strings use through a syntax rule
 // while prefix, declared in another file, stays unresolved in this one, so
 // only the standard library check shows that strings binds its last path
