@@ -66,7 +66,7 @@ func (sqlTransactionUsedAfterCompletionRule) Metadata() Metadata {
 	return Metadata{
 		ID: "sql-transaction-used-after-completion",
 		Summary: "detects operations on definitely completed database transactions",
-		Documentation: "After database/sql Tx.Commit or Tx.Rollback, every transaction operation fails with ErrTxDone. The rule follows directly acquired transactions through bounded control flow, consumes proven project transaction-completion effects, and reports only when every reaching state is completed.",
+		Documentation: "After database/sql Tx.Commit or Tx.Rollback, every transaction operation fails with ErrTxDone, including statements an sqlx transaction runs through its embedded *sql.Tx. The rule follows directly acquired transactions through bounded control flow, consumes proven project transaction-completion effects, and reports only when every reaching state is completed.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetCorrectness},
 		MinimumGoVersion: "1.25",
@@ -74,10 +74,10 @@ func (sqlTransactionUsedAfterCompletionRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
-			"Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for network-call-in-transaction, are left alone on purpose: they are completed and handed on through the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does not follow.",
-			"The initial contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx assignments followed immediately by a returning acquisition-error guard.",
+			"The contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx assignments and sqlx Beginx and BeginTxx assignments followed immediately by a returning acquisition-error guard, and sqlx DB.MustBegin and DB.MustBeginTx assignments.",
+			"On an sqlx transaction, the embedded *sql.Tx, tx.Tx, and the copy tx.Unsafe() returns are the same transaction. Every *sqlx.Tx method except BindNamed, DriverName, Rebind and Unsafe runs a statement, and so does a package-level sqlx function such as sqlx.Get that receives the transaction as its query interface.",
 			"A finding requires every reaching path to have completed the transaction; conditional completion, aliases, ownership transfer, reassignment, asynchronous use, and unknown helpers become conservative unknown state.",
-			"Deferred completion is not applied at registration time, and a CFG node containing multiple transaction calls becomes unknown instead of assuming nested evaluation order.",
+			"Deferred calls, including deferred helpers that complete the transaction, are not applied at registration time, and a CFG node containing multiple transaction calls becomes unknown instead of assuming nested evaluation order.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -102,7 +102,8 @@ func (sqlTransactionUsedAfterCompletionRule) RunControlFlow(
 			"sql-transaction-used-after-completion requires a complete control-flow context",
 		)
 	}
-	if !packageImports(ctx.Package(), databaseSQLPackagePath) {
+	if !packageImports(ctx.Package(), databaseSQLPackagePath) &&
+		!packageImports(ctx.Package(), sqlxPackagePath) {
 		return nil, nil
 	}
 	analysis := sqlTransactionStateAnalysisFor(ctx)
@@ -173,7 +174,12 @@ func buildSQLTransactionStateAnalysis(ctx *ControlFlowContext) *sqlTransactionSt
 		if changeBound <= 0 || changeBound > maxStateTransitionChanges {
 			changeBound = maxStateTransitionChanges
 		}
+		// A transaction begun without an acquisition error starts in the
+		// block of its acquisition, so it is unknown until that statement.
 		initial := sqlTransactionOpen
+		if candidate.acquisition != nil {
+			initial = sqlTransactionUnknown
+		}
 		snapshot, complete := runStateTransitions(
 			ctx.Graph(),
 			stateTransitionModel[sqlTransactionFlowState]{
@@ -231,6 +237,10 @@ func buildSQLTransactionStateAnalysis(ctx *ControlFlowContext) *sqlTransactionSt
 
 func (b *sqlTransactionStateBuilder) transfer(flow sqlTransactionFlowState, node ast.Node) bool {
 	state := *flow.value
+	if node != nil && node == b.candidate.acquisition {
+		*flow.value = sqlTransactionOpen
+		return true
+	}
 	if transactionAddressTaken(b.ctx.Info(), node, b.candidate.object) {
 		*flow.value = sqlTransactionUnknown
 		return true
@@ -274,6 +284,12 @@ func (b *sqlTransactionStateBuilder) transfer(flow sqlTransactionFlowState, node
 			state = sqlTransactionUnknown
 		}
 	}
+	if _, deferred := node.(*ast.DeferStmt); deferred {
+		// A deferred call, such as defer finish(tx), runs when the function
+		// returns, after every statement this analysis follows.
+		*flow.value = state
+		return true
+	}
 	effect := objectObligationEffect(
 		b.ctx.Info(),
 		node,
@@ -315,7 +331,7 @@ func (b *sqlTransactionStateBuilder) callEffects(node ast.Node) []sqlTransaction
 			continue
 		}
 		for index, argument := range call.Args {
-			if directObject(b.ctx.Info(), argument) != b.candidate.object {
+			if OwnedValueObject(b.ctx.Info(), argument) != b.candidate.object {
 				if expressionUsesObject(
 					b.ctx.Info(),
 					argument,
@@ -329,6 +345,16 @@ func (b *sqlTransactionStateBuilder) callEffects(node ast.Node) []sqlTransaction
 						},
 					)
 				}
+				continue
+			}
+			if sqlxTransactionBorrow(b.ctx.Info(), call, index, b.candidate.object) {
+				result = append(
+					result,
+					sqlTransactionCallEffect{
+						kind: sqlTransactionCallOperation,
+						call: call,
+					},
+				)
 				continue
 			}
 			summary := b.ctx.ParameterEffect(call, index)
@@ -349,15 +375,21 @@ func sqlTransactionMethodName(info *types.Info, call *ast.CallExpr, object types
 		return ""
 	}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if selector == nil || directObject(info, selector.X) != object {
+	if selector == nil || OwnedValueObject(info, selector.X) != object {
 		return ""
+	}
+	if method := sqlxTransactionMethod(info, selector); method != "" {
+		if sqlxTransactionHelperMethods[method] {
+			return ""
+		}
+		return method
 	}
 	selection := info.Selections[selector]
 	function, _ := selectionObject(selection).(*types.Func)
 	if function == nil ||
 		function.Pkg() == nil ||
 		function.Pkg().Path() != databaseSQLPackagePath ||
-		!namedReceiver(selection.Recv(), databaseSQLPackagePath, "Tx") {
+		!namedReceiver(declaredReceiver(function), databaseSQLPackagePath, "Tx") {
 		return ""
 	}
 	return function.Name()
@@ -369,7 +401,9 @@ func transactionAddressTaken(info *types.Info, node ast.Node, object types.Objec
 		node,
 		func(current ast.Node) bool {
 			unary, ok := current.(*ast.UnaryExpr)
-			if ok && unary.Op == token.AND && directObject(info, unary.X) == object {
+			if ok &&
+				unary.Op == token.AND &&
+				OwnedValueObject(info, unary.X) == object {
 				found = true
 				return false
 			}
@@ -414,7 +448,7 @@ func helperGuaranteesTransactionCompletion(
 	object types.Object,
 ) bool {
 	for index, argument := range call.Args {
-		if directObject(ctx.Info(), argument) == object &&
+		if OwnedValueObject(ctx.Info(), argument) == object &&
 			ctx.ParameterEffect(call, index).GuaranteesAny(
 				ParameterEffectTransactionComplete,
 			) {

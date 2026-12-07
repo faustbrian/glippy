@@ -39,6 +39,18 @@ func TestAnalyzer(t *testing.T) {
 				},
 				{
 					Package: "txapi",
+					Symbol: "BeginCtx",
+					Result: 0,
+					RollbackMethod: "Rollback",
+				},
+				{
+					Package: "txapi",
+					Symbol: "BeginCounter",
+					Result: 0,
+					RollbackMethod: "Rollback",
+				},
+				{
+					Package: "txapi",
 					Symbol: "BadResult",
 					Result: 2,
 					RollbackMethod: "Rollback",

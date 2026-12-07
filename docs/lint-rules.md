@@ -83,6 +83,7 @@ the documented compatibility policy.
 - [discarded-error](#discarded-error)
 - [discarded-pure-result](#discarded-pure-result)
 - [distinct-on-without-order-by](#distinct-on-without-order-by)
+- [domain/constructor-only](#domainconstructor-only)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [dot-import](#dot-import)
 - [double-negation](#double-negation)
@@ -401,6 +402,7 @@ the documented compatibility policy.
 - [unchecked-rows-error](#unchecked-rows-error)
 - [unchecked-scanner-error](#unchecked-scanner-error)
 - [unchecked-split-index](#unchecked-split-index)
+- [unchecked-type-assertion](#unchecked-type-assertion)
 - [unchecked-writer-error](#unchecked-writer-error)
 - [unconditional-message-ack](#unconditional-message-ack)
 - [undocumented-must-call](#undocumented-must-call)
@@ -4951,6 +4953,102 @@ rows, err := pool.Query(ctx, "SELECT DISTINCT ON (customer_id) customer_id, id F
 rows, err := pool.Query(ctx, "SELECT DISTINCT ON (customer_id) customer_id, id FROM orders ORDER BY customer_id, created_at DESC, id DESC")
 ```
 
+## domain/constructor-only
+
+A domain value built without its constructor skips the invariants the constructor enforces, such as a valid currency or a non-empty identifier.
+
+A domain value built without its constructor skips the invariants the constructor enforces, such as
+a valid currency or a non-empty identifier. Build the value with a constructor of its package, or
+mark a reviewed site with //analysis:constructor-bypass and a reason.
+
+Inactive until constructor-only-types lists governed types as import/path.Name or
+constructor-only-packages lists packages or /... trees, each meaning every exported non-interface
+named type the package declares. Prefer an explicit type list: a package entry also governs the
+package's configuration, command and result structs, which callers build as literals on purpose.
+constructor-only-allowed-packages exempts packages or trees that may build the values directly, such
+as generated code and wire mappers. A listed type must be exported and appear once and outside every
+listed package, and overlapping package entries in either list are invalid. A listed type that its
+package does not declare, or that is an alias, an interface or not a type, governs nothing, so it is
+reported once per importing package at the import. Outside the type's own package the rule reports a
+composite literal of a governed type, including &T{}, a literal whose type is elided inside another
+literal, also where the element type is *T, and an instantiation of a generic type; a conversion
+T(x) from any other type, including another governed type; a var declaration of a governed type
+without an initializer, other than the blank identifier; new(T); and an untyped constant or the
+untyped nil that becomes a governed value in a declaration, an assignment, a composite literal, a
+call argument, a return or a send. The exact zero value returned on a failure path is not reported,
+because callers discard it: an empty literal T{}, or a local variable declared without an
+initializer and read only in such returns. A return is a failure path when its last result is the
+constant false, a call returning an error, a package-level error variable such as a sentinel, a
+literal of an error type or its address, or an error variable that an enclosing if <variable> != nil
+holds the return in its body. A zero constant such as "" or nil is still reported. Calls, including
+constructors, method calls, type assertions, struct fields of a governed type, comparisons and
+switch cases with constants, and arithmetic are not reported. An alias names the type it aliases.
+Mark a reviewed site with //analysis:constructor-bypass and a reason on its own line directly above
+it; a marker without a reason is reported wherever it stands, including after code.
+
+domain/typed-identifier asks for named identifier types; this rule keeps values of governed named
+types from being built without their constructor.
+
+Configured by [lint.policy] `constructor-only-types`, `constructor-only-packages` and
+`constructor-only-allowed-packages`. Owner: platform-architecture.
+
+- Default severity: `warn`
+- Presets: `policy`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: included
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Zero values that arrive without a literal or declaration are not reported: make([]T, n), a missed
+  map lookup, a named result, an array or struct that contains a governed value, and a type
+  parameter instantiated with a governed type, as in var t T inside a generic function.
+- A value of an unnamed type assigned where a governed type with the same underlying type is
+  expected, such as a []byte passed to a governed byte-slice parameter, is not reported; only
+  untyped constants are followed.
+- Values built through reflection, unsafe, encoding/json or database scanning are not reported.
+- An empty literal, or a zero variable read only in failure returns, is treated as discarded, so a
+  caller that reads it anyway is not caught. A failure path is recognized only by a final false, a
+  final call returning an error, a final package-level error variable, a final literal of an error
+  type or its address, or a final error variable checked by an enclosing if <variable> != nil: a
+  field, an index expression, or a variable checked any other way, including inside a longer &&
+  condition or by an early return, does not count, so its empty literal is reported. A call that
+  returns a nil error, a package-level error variable that is nil, and an error variable reassigned
+  to nil inside the checked branch are still treated as failures; sentinels are trusted never to be
+  nil.
+- A constant group that repeats a governed type, as in const ( A Kind = iota; B ), is reported once,
+  at its first value.
+- Test files and external test packages are never analyzed, like every policy rule.
+- Diagnostics offer no fixes.
+
+### Example: Build the value with its constructor
+
+**Incorrect**
+
+```go
+total := money.Amount{}
+```
+
+**Correct**
+
+```go
+total, err := money.ParseAmount("0.00")
+```
+
 ## domain/typed-identifier
 
 Identifiers declared as bare strings or integers are interchangeable, so a swapped shipment and order ID compiles and becomes a data bug.
@@ -6148,14 +6246,17 @@ group.Go(func() error {
 
 ## errgroup-without-limit
 
-detects errgroup groups that start a goroutine per loop iteration without SetLimit
+detects errgroup groups without SetLimit and WaitGroups that start a goroutine per loop iteration
 
 errgroup.Group.Go starts a new goroutine for every call unless the group has a limit. Called once
 per item of a runtime-sized slice, map, channel or other loop, it starts as many goroutines as there
 are items, so the number of concurrent requests, connections and allocations follows the input size.
-Call SetLimit on the group before the loop. lifecycle/unbounded-goroutine-fanout reports loops that
-launch goroutines with the go statement and does not recognize errgroup, so the two rules report
-different call sites.
+Call SetLimit on the group before the loop. sync.WaitGroup.Go, added in Go 1.25, starts a goroutine
+per call the same way but has no limit at all, so the rule also reports it in such a loop unless the
+innermost runtime-sized loop takes a permit from a counting semaphore by sending on a channel or
+calling Acquire. lifecycle/unbounded-goroutine-fanout reports loops that launch goroutines with the
+go statement and does not recognize errgroup or WaitGroup.Go, so the two rules report different call
+sites.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -6184,11 +6285,19 @@ None.
   checked; a group received as a parameter, copied from a field or returned by a helper may have its
   limit set elsewhere. A group declared inside the loop is a group per item and is reported only for
   a deeper loop.
-- sync.WaitGroup.Go, added in Go 1.25, also starts a goroutine per call and is not covered.
+- sync.WaitGroup.Go, added in Go 1.25, starts a goroutine per call and has no limit, so a local
+  WaitGroup declared without a value or as a literal, its address or new(sync.WaitGroup) is reported
+  the same way, unless the body of the innermost runtime-sized loop, outside function literals,
+  sends on a channel or calls a function or method named Acquire, the shapes of a counting
+  semaphore; any such send or Acquire counts, whatever the channel or semaphore. Other bounds are
+  still reported: a semaphore that hands out permits by receiving from a pre-filled channel,
+  TryAcquire, and a worker count capped by runtime.GOMAXPROCS or runtime.NumCPU rather than a
+  constant.
 - Any SetLimit call on the group in the function counts, whatever its argument and position.
-- A loop over a constant integer range, a constant string or an array, slice or map literal is
-  treated as bounded; every other loop, including a three-clause for loop, is treated as
-  runtime-sized.
+- A loop over a constant integer range, a constant string or an array, slice or map literal, or a
+  range over an integer capped by a constant, min(limit, n) of integer type with a constant argument
+  directly or through a local defined once from it, as in a fixed worker pool, is treated as
+  bounded; every other loop, including a three-clause for loop, is treated as runtime-sized.
 - Go and TryGo calls in nested function literals are not attributed to an outer loop.
 - It is a restriction rule because a loop over a small runtime-sized collection is often fine.
 - Test files, generated files and packages with type errors are excluded.
@@ -11822,8 +11931,12 @@ performing work.
 
 After a call to a constructor listed in transactions, the zero-based result must have its
 rollback-method deferred immediately, either right after the call or after one err != nil (or nil !=
-err) guard whose last statement is return, break, continue, or goto. Returning the transaction at
-once transfers ownership to the caller.
+err) guard whose last statement is return, break, continue, or goto. A deferred function literal
+with no arguments counts when one of its top-level statements calls rollback-method on the
+transaction unconditionally before any return, goto, panic, or runtime.Goexit, as in defer func() {
+_ = tx.Rollback(ctx) }(), and the constructor's := declared the transaction variable and nothing in
+the function assigns it again, ranges into it, increments it, or takes its address. Returning the
+transaction at once transfers ownership to the caller.
 
 golangci-lint sqlclosecheck remains authoritative for database/sql rows, statements, and named
 statements; Glippy's pgx-rows-not-closed covers pgx query results. Glippy's
@@ -11854,8 +11967,14 @@ None.
 
 ### Known limitations
 
-- The contract is structural: conditional defers, helper defers, work before the defer, and rollback
-  inside a deferred function literal are reported.
+- The contract is structural: conditional defers, helper defers, work before the defer, and a
+  deferred function literal that rolls back only on some paths, such as under if, switch, a loop, or
+  after an early return, are reported.
+- In a deferred function literal, only these statement forms count: an expression statement, an
+  assignment, and an if statement's init or condition. Within them the call counts as a call
+  argument, the operand of a unary operator, either operand of a binary operator other than && and
+  ||, or the left operand of && and ||, and never in a constant expression. A rollback in a switch
+  or select init, a var declaration, a labelled statement, or any other form is reported.
 - It does not prove that the rollback runs or succeeds.
 - Only assignment statements directly inside a {} block are checked; calls in case bodies, init
   statements, var declarations, bare calls, field or index targets, function values, and an
@@ -15077,11 +15196,12 @@ None.
   sql-transaction-not-completed also recognizes, followed directly by a returning err != nil guard:
   a function or method whose name starts with begin, in any letter case, and that returns (pgx.Tx,
   error); database/sql DB.Begin, DB.BeginTx and Conn.BeginTx; or sqlx Beginx and BeginTxx on DB and
-  Conn. Wrappers returning (*sql.Tx, error) or (*sqlx.Tx, error) are not followed. Commit or
-  Rollback through an embedded field, such as tx.Tx.Commit() on an *sqlx.Tx, completes the
-  transaction; a helper that receives tx.Tx is not followed. The transaction lifecycle rules leave
-  sqlx transactions alone. A named transaction parameter of the function or function literal is
-  tracked too, which covers pgx.BeginFunc callbacks.
+  Conn. Wrappers returning (*sql.Tx, error) or (*sqlx.Tx, error) are not followed. sqlx MustBegin
+  and MustBeginTx transactions are not tracked. On an *sqlx.Tx, the embedded tx.Tx and the copy
+  tx.Unsafe() are the same transaction: Commit or Rollback through either, such as tx.Tx.Commit(),
+  and a helper that receives tx.Tx and guarantees completion, complete it. A named transaction
+  parameter of the function or function literal is tracked too, which covers pgx.BeginFunc
+  callbacks.
 - Network calls are net/http Get, Head, Post and PostForm; http.Client Do, Get, Head, Post and
   PostForm, matched on the method's declared receiver so an embedded *http.Client counts; any method
   named Do or RoundTrip with the signature func(*http.Request) (*http.Response, error), which covers
@@ -15298,8 +15418,9 @@ if lookup() == nil {}
 detects writes to maps proven to remain nil
 
 A declared map has a nil value until it is initialized. Assigning an entry through that nil map
-panics at runtime. This rule follows local straight-line declarations and assignments and reports
-only writes whose map is still proven nil.
+panics at runtime. This rule follows local declarations and assignments through straight-line code,
+if branches, the bodies of loops, switches and selects, and function literals, which start from
+their own state, and reports only writes whose map is still proven nil.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -15323,8 +15444,13 @@ None.
 
 ### Known limitations
 
-- The rule reports only the directly proven syntax and type pattern documented above.
 - Generated files and packages with type errors are excluded.
+- A copy of a nil map, such as n := m followed by n[key] = 1, is not followed, so a write through
+  the copy is not reported.
+- A named result is not treated as nil, so a write to it before any assignment is not reported.
+- A map that a switch tag or case expression mentions is not reported anywhere in that switch,
+  because a case such as m == nil decides which clause runs.
+- A function literal does not know that the maps it captures are nil.
 
 ### Example: Preserve the intended behavior
 
@@ -21751,11 +21877,11 @@ pgx v5 and database/sql both require every successful transaction to end with Co
 locally owned transaction that reaches a normal return without either call can retain a pooled
 connection, locks, and transaction state. This rule follows the result of any function or method
 whose name starts with begin, in any letter case, and that returns (pgx.Tx, error), which covers pgx
-and pgxpool Begin and BeginTx, savepoints from Tx.Begin, and application wrappers around them, and
-of database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx, including methods promoted through
-embedding. It follows the transaction through the shared control-flow graph after a conventional
-acquisition-error guard and consumes versioned helper effects and returned-alias contracts. A
-deferred Rollback covers every path.
+and pgxpool Begin and BeginTx, savepoints from Tx.Begin, and application wrappers around them, of
+database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx, including methods promoted through embedding,
+and of sqlx Beginx, BeginTxx, MustBegin, and MustBeginTx. It follows the transaction through the
+shared control-flow graph after a conventional acquisition-error guard and consumes versioned helper
+effects and returned-alias contracts. A deferred Rollback covers every path.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -21799,10 +21925,13 @@ None.
 - database/sql transactions are recognized only from DB.Begin, DB.BeginTx and Conn.BeginTx,
   including promoted methods; wrapper functions or interface methods returning (*sql.Tx, error) are
   not followed.
-- Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for
-  network-call-in-transaction, are left alone on purpose: they are completed and handed on through
-  the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does
-  not follow.
+- sqlx transactions come from Beginx and BeginTxx on sqlx.DB and sqlx.Conn, followed by the same err
+  != nil guard, and from DB.MustBegin and DB.MustBeginTx, which panic instead of returning an error.
+  The embedded *sql.Tx, tx.Tx, and the copy tx.Unsafe() returns are the same transaction:
+  tx.Tx.Commit() and tx.Unsafe().Rollback() complete it, and returning, storing or passing either
+  one hands it on like tx itself. Passing the transaction to a package-level sqlx function as its
+  query interface, as in sqlx.Get(tx, &value, query), only runs a statement and leaves the
+  obligation open.
 - Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or
   method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
   obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
@@ -21855,8 +21984,9 @@ return err
 
 detects operations on definitely completed database transactions
 
-After database/sql Tx.Commit or Tx.Rollback, every transaction operation fails with ErrTxDone. The
-rule follows directly acquired transactions through bounded control flow, consumes proven project
+After database/sql Tx.Commit or Tx.Rollback, every transaction operation fails with ErrTxDone,
+including statements an sqlx transaction runs through its embedded *sql.Tx. The rule follows
+directly acquired transactions through bounded control flow, consumes proven project
 transaction-completion effects, and reports only when every reaching state is completed.
 
 - Default severity: `warn`
@@ -21881,17 +22011,19 @@ None.
 
 ### Known limitations
 
-- Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for
-  network-call-in-transaction, are left alone on purpose: they are completed and handed on through
-  the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does
-  not follow.
-- The initial contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx
-  assignments followed immediately by a returning acquisition-error guard.
+- The contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx assignments and
+  sqlx Beginx and BeginTxx assignments followed immediately by a returning acquisition-error guard,
+  and sqlx DB.MustBegin and DB.MustBeginTx assignments.
+- On an sqlx transaction, the embedded *sql.Tx, tx.Tx, and the copy tx.Unsafe() returns are the same
+  transaction. Every *sqlx.Tx method except BindNamed, DriverName, Rebind and Unsafe runs a
+  statement, and so does a package-level sqlx function such as sqlx.Get that receives the
+  transaction as its query interface.
 - A finding requires every reaching path to have completed the transaction; conditional completion,
   aliases, ownership transfer, reassignment, asynchronous use, and unknown helpers become
   conservative unknown state.
-- Deferred completion is not applied at registration time, and a CFG node containing multiple
-  transaction calls becomes unknown instead of assuming nested evaluation order.
+- Deferred calls, including deferred helpers that complete the transaction, are not applied at
+  registration time, and a CFG node containing multiple transaction calls becomes unknown instead of
+  assuming nested evaluation order.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Do not execute after committing a transaction
@@ -22095,16 +22227,16 @@ func (value) WriteTo(io.Writer) (int64, error)
 
 detects pool statements issued while a transaction from the same pool is open
 
-A transaction begun on a *pgxpool.Pool or *sql.DB holds one pooled connection. A Query, QueryRow,
-Exec, SendBatch or CopyFrom call made on the same pool before that transaction commits or rolls back
-borrows a second connection, so it does not see the transaction's uncommitted writes, and its own
-writes are not rolled back with the transaction. Each request on this path needs two connections at
-once; when as many requests as the pool has connections each hold their transaction and wait for a
-second connection, none can proceed, and every one of them waits until its context expires, or
-indefinitely without a deadline. This rule follows each transaction from its acquisition guard
-through the shared control-flow graph and reports statement calls on the same pool expression until
-Commit, Rollback, or an ownership transfer ends the transaction. A deferred Rollback does not end it
-early.
+A transaction begun on a *pgxpool.Pool, *sql.DB or *sqlx.DB holds one pooled connection. A Query,
+QueryRow, Exec, SendBatch or CopyFrom call made on the same pool before that transaction commits or
+rolls back borrows a second connection, so it does not see the transaction's uncommitted writes, and
+its own writes are not rolled back with the transaction. Each request on this path needs two
+connections at once; when as many requests as the pool has connections each hold their transaction
+and wait for a second connection, none can proceed, and every one of them waits until its context
+expires, or indefinitely without a deadline. This rule follows each transaction from its acquisition
+guard through the shared control-flow graph and reports statement calls on the same pool expression
+until Commit, Rollback, or an ownership transfer ends the transaction. A deferred Rollback does not
+end it early.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -22128,16 +22260,16 @@ None.
 
 ### Known limitations
 
-- Transactions from sqlx Beginx and BeginTxx, which the shared begin matcher recognizes for
-  network-call-in-transaction, are left alone on purpose: they are completed and handed on through
-  the embedded *sql.Tx, as tx.Tx.Commit() or finish(tx.Tx), or through Unsafe, which this rule does
-  not follow.
+- On an *sqlx.DB, the statement methods are the promoted database/sql ones and sqlx Get, Select,
+  Queryx, QueryRowx, NamedExec, NamedQuery and MustExec with their Context variants; package-level
+  sqlx functions that receive the pool, such as sqlx.Get(db, &value, query), are not reported.
 - The pool is matched by the identifier or field-selector path used to begin the transaction, such
   as pool or s.pool; a copy of the pool in another variable, a pool passed to a helper, and wrappers
   around the pool are not followed.
-- Transactions are the ones sql-transaction-not-completed tracks: calls returning (pgx.Tx, error)
-  and database/sql Begin methods, followed by a returning error guard; only a Begin made directly on
-  a *pgxpool.Pool or *sql.DB names the pool to watch.
+- Transactions are the ones sql-transaction-not-completed tracks: calls returning (pgx.Tx, error),
+  database/sql Begin methods and sqlx Beginx and BeginTxx, followed by a returning error guard, and
+  sqlx MustBegin and MustBeginTx; only a Begin made directly on a *pgxpool.Pool, *sql.DB or *sqlx.DB
+  names the pool to watch.
 - Statements inside function literals, goroutines and deferred calls are not reported.
 - Passing the transaction to a fmt function, or as an any-typed argument of a log or log/slog
   function or method, only formats it, so the transaction stays open and later pool statements are
@@ -24893,6 +25025,62 @@ token := strings.Split(header, " ")[1]
 _, token, found := strings.Cut(header, " ")
 if !found {
 	return errMalformedHeader
+}
+```
+
+## unchecked-type-assertion
+
+detects single-result type assertions on elements of map[string]any and []any
+
+doc["total"].(float64) panics when the element holds another type or is missing. Elements of a map
+or slice whose element type is any usually come from decoded JSON, YAML or another outside source,
+so their types are whatever the input says, and a malformed request crashes the handler instead of
+being rejected. The comma-ok form, total, ok := doc["total"].(float64), or a type switch, lets the
+code reject the input. The rule reports a type assertion with one result whose operand is an index
+into a map, slice, array or pointer to an array with an empty-interface element type. This is
+golangci-lint's forcetypeassert, limited to values whose type comes from data.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a direct index into a map, slice or array of an empty interface is checked; an element first
+  stored in a variable, a field of type any, or a parameter of an interface type is not.
+- An assertion that schema validation has already made safe is still reported.
+- A container whose type is a type parameter, such as M with M ~map[string]any, is skipped.
+
+### Example: Check the type of a decoded value
+
+**Incorrect**
+
+```go
+total := document["total"].(float64)
+```
+
+**Correct**
+
+```go
+total, ok := document["total"].(float64)
+if !ok {
+	return errInvalidTotal
 }
 ```
 

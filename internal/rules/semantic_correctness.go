@@ -126,15 +126,23 @@ func (ignoredAppendResultRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 }
 
 func (nilMapWriteRule) Metadata() Metadata {
-	return semanticMetadata(
+	metadata := semanticMetadata(
 		"nil-map-write",
 		"detects writes to maps proven to remain nil",
-		"A declared map has a nil value until it is initialized. Assigning an entry through that nil map panics at runtime. This rule follows local straight-line declarations and assignments and reports only writes whose map is still proven nil.",
+		"A declared map has a nil value until it is initialized. Assigning an entry through that nil map panics at runtime. This rule follows local declarations and assignments through straight-line code, if branches, the bodies of loops, switches and selects, and function literals, which start from their own state, and reports only writes whose map is still proven nil.",
 		PresetCorrectness,
 		NodeFile,
 		"var entries map[string]int\nentries[\"key\"] = 1",
 		"entries := make(map[string]int)\nentries[\"key\"] = 1",
 	)
+	metadata.KnownLimitations = []string{
+		"Generated files and packages with type errors are excluded.",
+		"A copy of a nil map, such as n := m followed by n[key] = 1, is not followed, so a write through the copy is not reported.",
+		"A named result is not treated as nil, so a write to it before any assignment is not reported.",
+		"A map that a switch tag or case expression mentions is not reported anywhere in that switch, because a case such as m == nil decides which clause runs.",
+		"A function literal does not know that the maps it captures are nil.",
+	}
+	return metadata
 }
 
 func (nilMapWriteRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
@@ -142,19 +150,61 @@ func (nilMapWriteRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, er
 	if !ok || ctx == nil || ctx.Info() == nil {
 		return nil, fmt.Errorf("nil-map-write requires a file and type information")
 	}
+	// Every function body, including each function literal, starts from a
+	// fresh state: a literal may run at any time, so the maps it captures
+	// are not known to be nil inside it.
+	bodies := make([]*ast.BlockStmt, 0)
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncDecl:
+				if node.Body != nil {
+					bodies = append(bodies, node.Body)
+				}
+			case *ast.FuncLit:
+				bodies = append(bodies, node.Body)
+			}
+			return true
+		},
+	)
 	findings := make([]Finding, 0)
-	for _, declaration := range file.Decls {
-		function, _ := declaration.(*ast.FuncDecl)
-		if function == nil || function.Body == nil {
-			continue
-		}
-		produced, err := nilMapWritesInBlock(ctx, function.Body, make(map[*types.Var]bool))
+	for _, body := range bodies {
+		produced, err := nilMapWritesInBlock(ctx, body, make(map[*types.Var]bool))
 		if err != nil {
 			return nil, err
 		}
 		findings = append(findings, produced...)
 	}
 	return findings, nil
+}
+
+// nilMapIndexWrite returns a finding when target writes an entry of a map
+// that nilMaps proves nil.
+func nilMapIndexWrite(
+	ctx *TypesContext,
+	target ast.Expr,
+	nilMaps map[*types.Var]bool,
+) (*Finding, error) {
+	index, _ := ast.Unparen(target).(*ast.IndexExpr)
+	if index == nil {
+		return nil, nil
+	}
+	identifier, _ := ast.Unparen(index.X).(*ast.Ident)
+	variable, _ := ctx.Info().ObjectOf(identifier).(*types.Var)
+	if variable == nil || !nilMaps[variable] {
+		return nil, nil
+	}
+	range_, err := ctx.Range(index)
+	if err != nil {
+		return nil, err
+	}
+	return &Finding{
+		MessageKey: "nil-map-write",
+		Message: "assignment to this nil map will panic",
+		Range: range_,
+		Help: "initialize the map with make or a map literal before writing entries",
+	}, nil
 }
 
 func nilMapWritesInBlock(
@@ -188,28 +238,13 @@ func nilMapWritesInBlock(
 		case *ast.AssignStmt:
 			invalidateNilMapFactsForStatement(ctx.Info(), statement, nilMaps)
 			for _, target := range statement.Lhs {
-				index, _ := ast.Unparen(target).(*ast.IndexExpr)
-				if index == nil {
-					continue
-				}
-				identifier, _ := ast.Unparen(index.X).(*ast.Ident)
-				variable, _ := ctx.Info().ObjectOf(identifier).(*types.Var)
-				if variable == nil || !nilMaps[variable] {
-					continue
-				}
-				range_, err := ctx.Range(index)
+				finding, err := nilMapIndexWrite(ctx, target, nilMaps)
 				if err != nil {
 					return nil, err
 				}
-				findings = append(
-					findings,
-					Finding{
-						MessageKey: "nil-map-write",
-						Message: "assignment to this nil map will panic",
-						Range: range_,
-						Help: "initialize the map with make or a map literal before writing entries",
-					},
-				)
+				if finding != nil {
+					findings = append(findings, *finding)
+				}
 			}
 			for index, target := range statement.Lhs {
 				identifier, _ := ast.Unparen(target).(*ast.Ident)
@@ -288,10 +323,134 @@ func nilMapWritesInBlock(
 				}
 			}
 			mergeNilMapStates(nilMaps, thenState, elseState)
+		case *ast.IncDecStmt:
+			invalidateNilMapFactsForStatement(ctx.Info(), statement, nilMaps)
+			finding, err := nilMapIndexWrite(ctx, statement.X, nilMaps)
+			if err != nil {
+				return nil, err
+			}
+			if finding != nil {
+				findings = append(findings, *finding)
+			}
+		case *ast.LabeledStmt:
+			if nilMapGotoTarget(block, statement.Label.Name) {
+				// A goto may reach the label after any statement of this
+				// block has run, so a map assigned anywhere in it may be
+				// non-nil there.
+				invalidateNilMapFactsForStatement(ctx.Info(), block, nilMaps)
+			}
+			produced, err := nilMapWritesInBlock(
+				ctx,
+				&ast.BlockStmt{List: []ast.Stmt{statement.Stmt}},
+				nilMaps,
+			)
+			if err != nil {
+				return nil, err
+			}
+			findings = append(findings, produced...)
+		case *ast.ForStmt,
+			*ast.RangeStmt,
+			*ast.SwitchStmt,
+			*ast.TypeSwitchStmt,
+			*ast.SelectStmt:
+			produced, err := nilMapWritesInCompound(ctx, statement, nilMaps)
+			if err != nil {
+				return nil, err
+			}
+			findings = append(findings, produced...)
 		default:
 			invalidateNilMapFactsForStatement(ctx.Info(), statement, nilMaps)
 		}
 	}
+	return findings, nil
+}
+
+// nilMapWritesInCompound checks the bodies of a loop, switch or select. A map
+// assigned anywhere in the statement may be non-nil when any of its bodies
+// runs, so each body starts from the entry state without those maps. The
+// statement's own init runs first, and after the statement only the maps it
+// never assigns keep their entry state.
+func nilMapWritesInCompound(
+	ctx *TypesContext,
+	statement ast.Stmt,
+	nilMaps map[*types.Var]bool,
+) ([]Finding, error) {
+	findings := make([]Finding, 0)
+	var init ast.Stmt
+	var bodies [][]ast.Stmt
+	// guards holds the expressions every body may depend on, such as a
+	// switch tag or case expressions; a map they mention is not reported,
+	// because a case such as m == nil decides which body runs.
+	var guards []ast.Expr
+	switch statement := statement.(type) {
+	case *ast.ForStmt:
+		init = statement.Init
+		bodies = [][]ast.Stmt{statement.Body.List}
+	case *ast.RangeStmt:
+		bodies = [][]ast.Stmt{statement.Body.List}
+	case *ast.SwitchStmt:
+		init = statement.Init
+		if statement.Tag != nil {
+			guards = append(guards, statement.Tag)
+		}
+		for _, clause := range statement.Body.List {
+			clause := clause.(*ast.CaseClause)
+			guards = append(guards, clause.List...)
+			bodies = append(bodies, clause.Body)
+		}
+	case *ast.TypeSwitchStmt:
+		init = statement.Init
+		for _, clause := range statement.Body.List {
+			bodies = append(bodies, clause.(*ast.CaseClause).Body)
+		}
+	case *ast.SelectStmt:
+		for _, clause := range statement.Body.List {
+			clause := clause.(*ast.CommClause)
+			body := clause.Body
+			if clause.Comm != nil {
+				body = append([]ast.Stmt{clause.Comm}, body...)
+			}
+			bodies = append(bodies, body)
+		}
+	}
+	if init != nil {
+		produced, err := nilMapWritesInBlock(
+			ctx,
+			&ast.BlockStmt{List: []ast.Stmt{init}},
+			nilMaps,
+		)
+		if err != nil {
+			return nil, err
+		}
+		findings = append(findings, produced...)
+	}
+	bodyState := cloneNilMapState(nilMaps)
+	invalidateNilMapFactsForStatement(ctx.Info(), statement, bodyState)
+	for _, guard := range guards {
+		ast.Inspect(
+			guard,
+			func(node ast.Node) bool {
+				identifier, _ := node.(*ast.Ident)
+				variable, _ := ctx.Info().ObjectOf(identifier).(*types.Var)
+				if variable != nil {
+					bodyState[variable] = false
+				}
+				return true
+			},
+		)
+	}
+	for _, body := range bodies {
+		produced, err := nilMapWritesInBlock(
+			ctx,
+			&ast.BlockStmt{List: body},
+			cloneNilMapState(bodyState),
+		)
+		if err != nil {
+			return nil, err
+		}
+		findings = append(findings, produced...)
+	}
+	invalidateNilMapFactsForStatement(ctx.Info(), statement, nilMaps)
 	return findings, nil
 }
 
@@ -323,15 +482,51 @@ func invalidateNilMapFactsForStatement(
 					return true
 				}
 				invalidate(node.X)
+			case *ast.SelectorExpr:
+				// A call or method value with a pointer receiver on an
+				// addressable map takes its address, as &m does.
+				selection := info.Selections[node]
+				if selection == nil || selection.Kind() != types.MethodVal {
+					return true
+				}
+				// A method value's object is always a method, whose signature
+				// has a receiver.
+				receiver := selection.Obj().(*types.Func).Signature().Recv()
+				_, pointerReceiver := receiver.Type().(*types.Pointer)
+				if pointerReceiver && isMapType(info.TypeOf(node.X)) {
+					invalidate(node.X)
+				}
 			}
 			return true
 		},
 	)
 }
 
-// nilMapBlockTerminates reports whether a block always leaves the function
-// through its last statement. A goto may land later in the same statement
-// list, so it does not count.
+// nilMapGotoTarget reports whether a goto in block jumps to label. A goto
+// can reach only a label in its own or an enclosing block, so block holds
+// every goto that targets a label in its statement list.
+func nilMapGotoTarget(block *ast.BlockStmt, label string) bool {
+	found := false
+	ast.Inspect(
+		block,
+		func(node ast.Node) bool {
+			branch, _ := node.(*ast.BranchStmt)
+			if branch != nil &&
+				branch.Tok == token.GOTO &&
+				branch.Label != nil &&
+				branch.Label.Name == label {
+				found = true
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// nilMapBlockTerminates reports whether a block never falls through to the
+// statements after it: its last statement returns, panics, breaks or
+// continues. A goto may land later in the same statement list, so it does
+// not count.
 func nilMapBlockTerminates(info *types.Info, block *ast.BlockStmt) bool {
 	if block == nil || len(block.List) == 0 {
 		return false
@@ -339,6 +534,8 @@ func nilMapBlockTerminates(info *types.Info, block *ast.BlockStmt) bool {
 	switch last := block.List[len(block.List) - 1].(type) {
 	case *ast.ReturnStmt:
 		return true
+	case *ast.BranchStmt:
+		return last.Tok == token.BREAK || last.Tok == token.CONTINUE
 	case *ast.ExprStmt:
 		call, _ := ast.Unparen(last.X).(*ast.CallExpr)
 		if call == nil {
