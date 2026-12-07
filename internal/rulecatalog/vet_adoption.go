@@ -2,6 +2,7 @@ package rulecatalog
 
 import (
 	"fmt"
+	"go/ast"
 	"go/token"
 	"strings"
 
@@ -51,7 +52,7 @@ func invalidDirectiveRule() (rules.Rule, error) {
 		rules.Metadata{
 			ID: "invalid-directive",
 			Summary: "detects invalid placement or use of Go toolchain directives",
-			Documentation: "Known Go toolchain directives have placement and package contracts that determine whether the toolchain honors them. Glippy adapts the standard directive analyzer so invalid //go:debug directives are reported through the shared syntax pipeline. A line comment in the first column that would be a directive except for whitespace after //, such as // go:linkname, is reported too, because the toolchain ignores it, as in Staticcheck SA9009.",
+			Documentation: "Known Go toolchain directives have placement and package contracts that determine whether the toolchain honors them. Glippy adapts the standard directive analyzer so invalid //go:debug directives are reported through the shared syntax pipeline. A line comment in the first column that would be a directive except for whitespace after //, such as // go:linkname, is reported too, because the toolchain ignores it, as in Staticcheck SA9009, and so is a //go: line comment whose name the toolchain does not know, such as //go:embedd, as in gocheckcompilerdirectives.",
 			DefaultSeverity: rules.SeverityWarn,
 			Presets: []rules.Preset{rules.PresetCorrectness},
 			MinimumGoVersion: "1.25",
@@ -59,9 +60,11 @@ func invalidDirectiveRule() (rules.Rule, error) {
 			NodeInterests: []rules.NodeKind{rules.NodeFile},
 			Categories: []rules.Category{rules.CategoryCorrectness},
 			KnownLimitations: []string{
-				"The upstream analyzer currently validates known //go:debug contracts and intentionally leaves unknown future directives alone.",
-				"A spaced directive is recognized only in a line comment that starts in the first column and continues with a lowercase directive name ended by whitespace or the end of the comment, so indented comments, block comments, and prose such as // go: is fast or a wrapped line // go:generate. are not reported; Staticcheck reports the wrapped line. Prose that wraps to start a line with a directive name and a space, such as // go:embed patterns, is reported.",
-				"An indented spaced directive, such as \t// go:embed static inside a var block, is not reported, as in Staticcheck, although the toolchain honors indented directives that have no space after //.",
+				"The upstream analyzer validates only the //go:debug contracts; other known directives are checked for their name and spacing, not their placement or arguments.",
+				"Known names are those the compiler, the go command, and go/build recognize in the Go 1.27 source, the gocheckcompilerdirectives list plus registerparams, linknamestd, and binary-only-package; a directive added by a later toolchain is reported as unknown until the list is updated. The name runs to the first space or tab, and block comments are not checked, because the toolchain reads directives only from line comments.",
+				"A spaced directive in the first column is recognized when a lowercase directive name ended by whitespace or the end of the comment follows, so block comments and prose such as // go: is fast or a wrapped line // go:generate. are not reported; Staticcheck reports the wrapped line. Prose that wraps to start a line with a directive name and a space, such as // go:embed patterns, is reported.",
+				"An indented spaced directive, such as \t// go:embed static inside a var block, is reported only when the comment has its line to itself, lies outside function bodies, where no directive applies, and names a known directive; Staticcheck does not report indented ones, and gocheckcompilerdirectives also reports trailing comments, comments in function bodies, and unknown names.",
+				"An indented //go:generate is reported by neither check, although go generate recognizes the directive only in the first column.",
 				"Spaced directives in generated files are not reported, because the rule skips generated files; Staticcheck SA9009 reports them.",
 				"The syntax-tier adapter checks discovered Go files independently; directives in non-Go package files are not yet inspected.",
 			},
@@ -75,6 +78,11 @@ func invalidDirectiveRule() (rules.Rule, error) {
 					Title: "Write directives without a space after the slashes",
 					Incorrect: "// go:noinline\nfunc slow() {}",
 					Correct: "//go:noinline\nfunc slow() {}",
+				},
+				{
+					Title: "Spell the directive name the toolchain knows",
+					Incorrect: "//go:embedd static\nvar static embed.FS",
+					Correct: "//go:embed static\nvar static embed.FS",
 				},
 			},
 		},
@@ -181,8 +189,8 @@ func standardLibraryVersionRule() (rules.Rule, error) {
 }
 
 // directiveAnalyzer runs the standard directive analyzer and also reports
-// line comments that the toolchain ignores as directives because of the
-// whitespace after //.
+// line comments that the toolchain ignores as directives, because of the
+// whitespace after // or because the name is not one it knows.
 func directiveAnalyzer() *goanalysis.Analyzer {
 	return &goanalysis.Analyzer{
 		Name: directive.Analyzer.Name,
@@ -194,17 +202,79 @@ func directiveAnalyzer() *goanalysis.Analyzer {
 			if err != nil {
 				return nil, err
 			}
-			reportSpacedDirectives(pass)
+			if err := reportIgnoredDirectives(pass); err != nil {
+				return nil, err
+			}
 			return result, nil
 		},
 	}
 }
 
-func reportSpacedDirectives(pass *goanalysis.Pass) {
+// knownDirectives holds the //go: names that the compiler, the go command,
+// and go/build recognize: gocheckcompilerdirectives' list plus the
+// compiler's registerparams and linknamestd and go/build's
+// binary-only-package.
+var knownDirectives = map[string]bool{
+	"binary-only-package": true,
+	"build": true,
+	"cgo_dynamic_linker": true,
+	"cgo_export_dynamic": true,
+	"cgo_export_static": true,
+	"cgo_import_dynamic": true,
+	"cgo_import_static": true,
+	"cgo_ldflag": true,
+	"cgo_unsafe_args": true,
+	"debug": true,
+	"embed": true,
+	"fix": true,
+	"generate": true,
+	"linkname": true,
+	"linknamestd": true,
+	"nocheckptr": true,
+	"noescape": true,
+	"noinline": true,
+	"nointerface": true,
+	"norace": true,
+	"nosplit": true,
+	"notinheap": true,
+	"nowritebarrier": true,
+	"nowritebarrierrec": true,
+	"registerparams": true,
+	"systemstack": true,
+	"uintptrescapes": true,
+	"uintptrkeepalive": true,
+	"wasmexport": true,
+	"wasmimport": true,
+	"yeswritebarrierrec": true,
+}
+
+const compilerDirectivesURL = "https://pkg.go.dev/cmd/compile#hdr-Compiler_Directives"
+
+func reportIgnoredDirectives(pass *goanalysis.Pass) error {
 	for _, file := range pass.Files {
+		content, err := pass.ReadFile(pass.Fset.File(file.FileStart).Name())
+		if err != nil {
+			return err
+		}
+		bodies := functionBodies(file)
 		for _, group := range file.Comments {
 			for _, comment := range group.List {
-				if !spacedDirective(pass, comment.Text, comment.Pos()) {
+				if name, ok := unknownDirective(comment.Text); ok {
+					pass.Report(
+						goanalysis.Diagnostic{
+							Pos: comment.Pos(),
+							End: comment.End(),
+							Category: "unknown-directive",
+							URL: compilerDirectivesURL,
+							Message: fmt.Sprintf(
+								"unknown compiler directive %q is ignored by the toolchain",
+								"//go:" + name,
+							),
+						},
+					)
+					continue
+				}
+				if !spacedDirective(pass, content, bodies, comment) {
 					continue
 				}
 				pass.Report(
@@ -212,7 +282,7 @@ func reportSpacedDirectives(pass *goanalysis.Pass) {
 						Pos: comment.Pos(),
 						End: comment.End(),
 						Category: "ineffectual-directive",
-						URL: "https://pkg.go.dev/cmd/compile#hdr-Compiler_Directives",
+						URL: compilerDirectivesURL,
 						Message: fmt.Sprintf(
 							"ineffectual compiler directive due to whitespace after //: %q",
 							comment.Text,
@@ -222,11 +292,65 @@ func reportSpacedDirectives(pass *goanalysis.Pass) {
 			}
 		}
 	}
+	return nil
 }
 
-func spacedDirective(pass *goanalysis.Pass, text string, position token.Pos) bool {
-	body, ok := strings.CutPrefix(text, "//")
-	if !ok || pass.Fset.PositionFor(position, false).Column != 1 {
+// unknownDirective returns the name of a //go: line comment that the
+// toolchain does not recognize. The name runs to the first space or tab.
+func unknownDirective(text string) (string, bool) {
+	rest, ok := strings.CutPrefix(text, "//go:")
+	if !ok {
+		return "", false
+	}
+	name, _, _ := strings.Cut(strings.ReplaceAll(rest, "\t", " "), " ")
+	return name, name != "" && !knownDirectives[name]
+}
+
+// functionBodies returns the source spans of the file's function bodies,
+// where no directive applies.
+func functionBodies(file *ast.File) [][2]token.Pos {
+	bodies := make([][2]token.Pos, 0)
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			switch function := node.(type) {
+			case *ast.FuncDecl:
+				if function.Body != nil {
+					bodies = append(
+						bodies,
+						[2]token.Pos{
+							function.Body.Lbrace,
+							function.Body.Rbrace,
+						},
+					)
+				}
+				return false
+			case *ast.FuncLit:
+				bodies = append(
+					bodies,
+					[2]token.Pos{function.Body.Lbrace, function.Body.Rbrace},
+				)
+				return false
+			}
+			return true
+		},
+	)
+	return bodies
+}
+
+// spacedDirective reports a line comment that would be a directive except
+// for whitespace after //. In the first column any lowercase name counts, as
+// in Staticcheck SA9009. An indented comment counts when it has its line to
+// itself, lies outside function bodies, and names a known directive, as in
+// gocheckcompilerdirectives.
+func spacedDirective(
+	pass *goanalysis.Pass,
+	content []byte,
+	bodies [][2]token.Pos,
+	comment *ast.Comment,
+) bool {
+	body, ok := strings.CutPrefix(comment.Text, "//")
+	if !ok {
 		return false
 	}
 	trimmed := strings.TrimLeft(body, " \t")
@@ -245,5 +369,27 @@ func spacedDirective(pass *goanalysis.Pass, text string, position token.Pos) boo
 			return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_'
 		},
 	)
-	return end < 0 || rest[end] == ' ' || rest[end] == '\t'
+	if end >= 0 && rest[end] != ' ' && rest[end] != '\t' {
+		return false
+	}
+	position := pass.Fset.PositionFor(comment.Pos(), false)
+	if position.Column == 1 {
+		return true
+	}
+	name := rest
+	if end >= 0 {
+		name = rest[:end]
+	}
+	lineStart := position.Offset - (position.Column - 1)
+	if !knownDirectives[name] ||
+		position.Offset > len(content) ||
+		strings.TrimLeft(string(content[lineStart:position.Offset]), " \t") != "" {
+		return false
+	}
+	for _, span := range bodies {
+		if comment.Pos() > span[0] && comment.Pos() < span[1] {
+			return false
+		}
+	}
+	return true
 }
