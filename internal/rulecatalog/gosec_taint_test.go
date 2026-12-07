@@ -18,12 +18,23 @@ func TestCommandInjectionReportsRequestCommands(t *testing.T) {
 import (
 	"context"
 	"net/http"
+	"os"
 	"os/exec"
 	"strconv"
+	"syscall"
 )
+
+var allowed = map[string]bool{"date": true}
 
 func handler(w http.ResponseWriter, r *http.Request) {
 	script := r.FormValue("script")
+	_, _ = os.StartProcess(r.FormValue("program"), []string{"program"}, nil)
+	_ = syscall.Exec("/bin/sh", []string{"sh", "-c", script}, nil)
+	_, _ = syscall.ForkExec(r.URL.Path, nil, nil)
+	_, _, _ = syscall.StartProcess("/bin/true", nil, nil)
+	if tool := r.FormValue("tool"); allowed[tool] {
+		_ = exec.Command(tool)
+	}
 	_ = exec.Command("sh", "-c", script)
 	_ = exec.CommandContext(context.Background(), r.URL.Query().Get("tool"), "--version")
 	_ = exec.Command("grep", "--", "needle", "file-"+r.URL.Path)
@@ -39,6 +50,12 @@ func handler(w http.ResponseWriter, r *http.Request) {
 func noRequest(name string) {
 	_ = exec.Command(name)
 }
+
+func routes(mux *http.ServeMux) {
+	mux.HandleFunc("/run", func(w http.ResponseWriter, request *http.Request) {
+		_ = exec.Command(request.FormValue("x"))
+	})
+}
 `
 	result := runSecurityRule(t, "command-injection", map[string]string{"sample.go": input})
 	assertReportedTexts(
@@ -46,7 +63,16 @@ func noRequest(name string) {
 		input,
 		result,
 		"command-injection",
-		[]string{"script", `r.URL.Query().Get("tool")`, `"file-"+r.URL.Path`},
+		[]string{
+			`r.FormValue("program")`,
+			"script",
+			"r.URL.Path",
+			"tool",
+			"script",
+			`r.URL.Query().Get("tool")`,
+			`"file-"+r.URL.Path`,
+			`request.FormValue("x")`,
+		},
 	)
 }
 
@@ -57,12 +83,31 @@ func TestRequestForgeryReportsRequestURLs(t *testing.T) {
 
 import (
 	"context"
+	"net"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"strings"
+	"time"
 )
 
 func handler(w http.ResponseWriter, r *http.Request, client *http.Client) {
 	target := r.URL.Query().Get("url")
+	_, _ = net.Dial("tcp", r.FormValue("addr"))
+	_, _ = net.DialTimeout("tcp", r.FormValue("addr"), time.Second)
+	_, _ = net.LookupHost(r.Host)
+	parsed, _ := url.Parse(r.FormValue("backend"))
+	_ = httputil.NewSingleHostReverseProxy(parsed)
+	request, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, "https://example.com", nil)
+	_, _ = client.Do(request)
+	built, _ := http.NewRequest(http.MethodGet, target, nil)
+	_, _ = client.Do(built)
+	_, _ = client.Do(built.WithContext(context.Background()))
+	copied := built
+	_, _ = client.Do(copied)
+	_ = len(target)
+	client.CloseIdleConnections()
+	_, _ = net.Dial("tcp", "localhost:80")
 	_, _ = http.Get(target)
 	_, _ = http.Head("https://" + r.Host)
 	_, _ = http.Post(r.FormValue("callback"), "text/plain", strings.NewReader(""))
@@ -88,6 +133,13 @@ func noRequest(target string) {
 		result,
 		"request-forgery",
 		[]string{
+			`r.FormValue("addr")`,
+			`r.FormValue("addr")`,
+			"r.Host",
+			"parsed",
+			"target",
+			"built.WithContext(context.Background())",
+			"copied",
 			"target",
 			`"https://" + r.Host`,
 			`r.FormValue("callback")`,
@@ -109,7 +161,16 @@ func assertReportedTexts(
 ) {
 	t.Helper()
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != len(want) {
-		t.Fatalf("%s result = %#v", ruleID, result)
+		var got []string
+		for _, file := range result.Files {
+			for _, diagnostic := range file.Diagnostics {
+				got = append(
+					got,
+					input[diagnostic.Range.Start:diagnostic.Range.End],
+				)
+			}
+		}
+		t.Fatalf("%s reported %q, want %q", ruleID, got, want)
 	}
 	for index, diagnostic := range result.Files[0].Diagnostics {
 		text := input[diagnostic.Range.Start:diagnostic.Range.End]
@@ -159,7 +220,7 @@ func TestGosecTaintMetadata(t *testing.T) {
 				metadata.NodeInterests,
 				[]rules.NodeKind{rules.NodeFuncDecl},
 			) ||
-			len(metadata.KnownLimitations) != 5 ||
+			len(metadata.KnownLimitations) != 6 ||
 			!strings.Contains(metadata.Documentation, "gosec") {
 			t.Fatalf("%s metadata = %#v, found = %v", id, metadata, found)
 		}

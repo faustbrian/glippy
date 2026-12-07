@@ -31,7 +31,10 @@ selectors, methods called on them, and the string functions of `fmt`,
 declaration. Numeric and boolean values carry no taint, so a count parsed
 with `strconv.Atoi` is not reported. gosec's taint engine follows values
 across functions through SSA, which this tracker does not; its limits are
-listed in each rule's documentation.
+listed in each rule's documentation. gosec also treats `os.Args`,
+`os.Getenv`, and data read through `bufio` readers as sources; here only
+request input is, since a server's own arguments and environment are
+configuration rather than attacker input.
 
 Neither rule recognizes a sanitizer. A command chosen from an allow list,
 or a URL whose host is checked before the call, still carries the taint
@@ -42,27 +45,39 @@ the ticket suggests for the taint rules.
 ## `command-injection` (G702)
 
 The rule reports a program or argument of `exec.Command` or
-`exec.CommandContext` that carries request input. A request-chosen program
-runs anything on the `PATH`, `sh -c` with request text runs arbitrary
-shell, and even a plain argument can be an option. Near misses with
-fixtures: constant commands, a request context passed to
-`CommandContext`, a number parsed from the request, `exec.LookPath`,
-builtins, a function without a request, and test files.
+`exec.CommandContext`, and the program or argument list of
+`os.StartProcess`, `syscall.Exec`, `syscall.ForkExec`, and
+`syscall.StartProcess`, that carries request input; an argument list
+written as a slice literal is checked element by element. A
+request-chosen program runs anything on the `PATH`, `sh -c` with request
+text runs arbitrary shell, and even a plain argument can be an option.
+Positives with fixtures also include a handler function literal registered
+inside a declaration, and a command run only after an allow-list check,
+which pins that no sanitizer is recognized. Near misses with fixtures:
+constant commands, a request context passed to `CommandContext`, a number
+parsed from the request, `exec.LookPath`, builtins, a function without a
+request, and test files.
 
 ## `request-forgery` (G704, G107)
 
-The rule reports the URL argument of `http.Get`, `Head`, `Post`,
-`PostForm`, `NewRequest`, `NewRequestWithContext`, and the matching
-`http.Client` methods when it carries request input, including the request's
-`Host`. Near misses with fixtures: a constant URL, `http.Header.Get` and
-`url.Values.Get`, which share method names, `Client.Do`, a function without
-a request, and test files.
+The rule reports the URL or address argument of `http.Get`, `Head`,
+`Post`, `PostForm`, `NewRequest`, `NewRequestWithContext`, and the matching
+`http.Client` methods, of `net.Dial`, `DialTimeout`, and `LookupHost`, and
+of `httputil.NewSingleHostReverseProxy`, reached through `url.Parse`, when
+it carries request input, including the request's `Host`. It also reports
+the request passed to `http.Client.Do` when request input reaches it,
+except a variable this function assigned from `NewRequest` or
+`NewRequestWithContext`, whose URL argument is already reported. Near
+misses with fixtures: a constant URL or address, a request built from a
+constant URL, `http.Header.Get` and `url.Values.Get`, which share method
+names, other `Client` methods, builtins, a function without a request, and
+test files.
 
 G107 reports any `http.Get`, `Head`, `Post`, or `PostForm` whose URL is a
 variable, whether or not it comes from a request. Nearly every outgoing
-request in a service is built from configuration, so the broad form reports
-correct code far more often than it finds forgery; its precise form is the
-taint check above, which this rule implements for both IDs.
+request in a service is built from configuration, so that broad form
+reports correct code far more often than it finds forgery. This rule
+replaces it with the taint check above rather than porting it.
 
 ## Partly Covered gosec Checks
 

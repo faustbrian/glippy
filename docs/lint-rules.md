@@ -2720,9 +2720,10 @@ detects commands whose program or arguments come from request input
 A program name, a shell script, or an argument taken from an HTTP request lets the client choose
 what runs: "sh -c" with request text runs arbitrary shell, a request-chosen program runs anything on
 the PATH, and even a plain argument can be an option such as --output=/etc/passwd. This restriction
-rule reports a program or argument of exec.Command or exec.CommandContext that carries request
-input, as gosec does with G702. Map the request to a fixed command from an allow list, and pass data
-after a -- separator.
+rule reports a program or argument list of exec.Command, exec.CommandContext, os.StartProcess,
+syscall.Exec, syscall.ForkExec, or syscall.StartProcess that carries request input, as gosec does
+with G702. Map the request to a fixed command from an allow list, and pass data after a --
+separator.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -2746,6 +2747,8 @@ None.
 
 ### Known limitations
 
+- Only request input is a source: gosec also treats os.Args, os.Getenv, and data read through bufio
+  readers as tainted, which this rule does not.
 - Request input is read only from the *http.Request parameters of the function or of function
   literals inside it; a request passed through a struct, a helper, or a context value is not
   followed, nor are router parameters.
@@ -21019,11 +21022,12 @@ detects outgoing HTTP requests whose URL comes from request input
 
 A server that fetches a URL taken from a request lets the client make it call any host the server
 can reach: cloud metadata endpoints such as 169.254.169.254, internal services, and loopback ports
-behind the firewall. This is server-side request forgery. This restriction rule reports the URL
-argument of http.Get, Head, Post, PostForm, NewRequest, NewRequestWithContext, and the matching
-http.Client methods when it carries request input, as gosec does with G704 and, for its variable-URL
-form, G107. Map the request to a URL from an allow list, or parse the URL and check its scheme and
-host against one before the call.
+behind the firewall. This is server-side request forgery. This restriction rule reports the URL or
+address argument of http.Get, Head, Post, PostForm, NewRequest, NewRequestWithContext, and the
+matching http.Client methods, http.Client.Do, net.Dial, DialTimeout, and LookupHost, and
+httputil.NewSingleHostReverseProxy when it carries request input, as gosec does with G704. It
+replaces gosec G107, which reports every variable URL whatever its source. Map the request to a URL
+from an allow list, or parse the URL and check its scheme and host against one before the call.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -21047,6 +21051,8 @@ None.
 
 ### Known limitations
 
+- Only request input is a source: gosec also treats os.Args, os.Getenv, and data read through bufio
+  readers as tainted, which this rule does not.
 - Request input is read only from the *http.Request parameters of the function or of function
   literals inside it; a request passed through a struct, a helper, or a context value is not
   followed, nor are router parameters.
