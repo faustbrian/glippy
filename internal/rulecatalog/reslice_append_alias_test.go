@@ -38,7 +38,7 @@ func declaration(a []int, i int) []int {
 func assignment(a []int, i int) ([]int, int) {
 	var b []int
 	b = append(a[:i], a[i+1:]...)
-	return b, len(a)
+	return b, a[0]
 }
 
 func array() int {
@@ -90,6 +90,11 @@ func fullSlice(a []int, i int) int {
 func noValues(a []int, i int) int {
 	b := append(a[:i])
 	return len(a) + len(b)
+}
+
+func lengthOnly(a []int, i int) int {
+	b := append(a[:i], 1)
+	return len(a) + cap(a) + len(b)
 }
 
 func notReadAfter(a []int, i int) []int {
@@ -159,7 +164,7 @@ func TestResliceAppendAliasReportsLaterReadsOfTheBase(t *testing.T) {
 	related := []string{
 		"a[i] + b[0]",
 		"a\n}\n\nfunc assignment",
-		"a)\n}\n\nfunc array",
+		"a[0]\n}",
 		"arr[2]",
 		"a[i])\n\t\tb :=",
 		"a[1] }",
