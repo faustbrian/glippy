@@ -155,6 +155,18 @@ Formatter options SHOULD remain limited to adoption-significant choices.
 Compatibility pressure MUST NOT introduce switches for individual whitespace
 rules or create multiple undocumented formatting dialects.
 
+## Lint Baselines
+
+Lint baseline documents carry an explicit schema version, and the fingerprint
+that matches a diagnostic to an entry is part of that versioned contract.
+Changing what a fingerprint covers requires a new schema version. A minor
+release MAY introduce one when Glippy keeps reading and applying every
+earlier supported version with its original fingerprints, so an upgrade does
+not change results, and the release notes give the regeneration step. At or
+after version 1.0, removing support for a baseline schema version requires a
+major release. Glippy MUST reject an unsupported schema version and MUST NOT
+reinterpret an older document's fingerprints.
+
 ## Machine Output And Exit Codes
 
 Machine output carries an explicit schema version. Rule identifiers, severity
