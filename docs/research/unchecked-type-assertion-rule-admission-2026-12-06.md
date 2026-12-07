@@ -82,12 +82,15 @@ The rule walks each file twice. The focused benchmark is
 
 DEVELOP-6743 adds `strict`, default `false`. With it the rule reports every
 single-result type assertion outside a type switch and the comma-ok forms,
-as golangci-lint's forcetypeassert does, so a code base can drop that
+except an assertion to `any` or `interface{}`, as golangci-lint's
+forcetypeassert does, so a code base can drop that
 linter. An assertion on a dynamic container keeps its specific message;
-any other says the assertion panics when the value holds another type.
+any other says the assertion panics when the value is nil or holds another
+type.
 Fixtures cover a plain `any` variable, an interface conversion, a dynamic
-element, and the comma-ok and type-switch near misses, with the option on
-and off.
+element, an assertion whose result is a call's receiver, and the comma-ok,
+type-switch, `any` and `interface{}` near misses, with the option on and
+off.
 
 A read-only run with `strict = true` over the private application monorepo
 and the reusable `go-*` modules reported 597 production assertions, 144 of

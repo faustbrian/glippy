@@ -19,7 +19,7 @@ func (uncheckedTypeAssertionRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unchecked-type-assertion",
 		Summary: "detects single-result type assertions on elements of map[string]any and []any",
-		Documentation: "doc[\"total\"].(float64) panics when the element holds another type or is missing. Elements of a map or slice whose element type is any usually come from decoded JSON, YAML or another outside source, so their types are whatever the input says, and a malformed request crashes the handler instead of being rejected. The comma-ok form, total, ok := doc[\"total\"].(float64), or a type switch, lets the code reject the input. The rule reports a type assertion with one result whose operand is an index into a map, slice, array or pointer to an array with an empty-interface element type. With the strict option, the rule reports every single-result type assertion outside a type switch, as golangci-lint's forcetypeassert does; by default it is forcetypeassert limited to values whose type comes from data.",
+		Documentation: "doc[\"total\"].(float64) panics when the element holds another type or is missing. Elements of a map or slice whose element type is any usually come from decoded JSON, YAML or another outside source, so their types are whatever the input says, and a malformed request crashes the handler instead of being rejected. The comma-ok form, total, ok := doc[\"total\"].(float64), or a type switch, lets the code reject the input. The rule reports a type assertion with one result whose operand is an index into a map, slice, array or pointer to an array with an empty-interface element type. With the strict option, the rule reports every single-result type assertion outside a type switch, except one to any or interface{}, as golangci-lint's forcetypeassert does; by default it is forcetypeassert limited to values whose type comes from data.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -88,7 +88,8 @@ func (uncheckedTypeAssertionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 				return runErr == nil
 			}
 			container := dynamicElementContainer(ctx.Info(), assertion.X)
-			if container == nil && !strict {
+			if container == nil &&
+				(!strict || emptyInterfaceAssertion(ctx.Info(), assertion)) {
 				return true
 			}
 			range_, err := ctx.Range(assertion)
@@ -96,7 +97,7 @@ func (uncheckedTypeAssertionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 				runErr = err
 				return false
 			}
-			message := "type assertion panics when the value holds another type"
+			message := "type assertion panics when the value is nil or holds another type"
 			if container != nil {
 				message = "type assertion on an element of " +
 					types.TypeString(
@@ -121,6 +122,13 @@ func (uncheckedTypeAssertionRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 		return nil, runErr
 	}
 	return findings, nil
+}
+
+// emptyInterfaceAssertion reports an assertion to any or interface{},
+// which, as in forcetypeassert, strict mode does not report.
+func emptyInterfaceAssertion(info *types.Info, assertion *ast.TypeAssertExpr) bool {
+	target, isInterface := info.TypeOf(assertion.Type).Underlying().(*types.Interface)
+	return isInterface && target.Empty()
 }
 
 func markCheckedAssertion(checked map[*ast.TypeAssertExpr]bool, expression ast.Expr) {

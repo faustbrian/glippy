@@ -25462,9 +25462,9 @@ so their types are whatever the input says, and a malformed request crashes the 
 being rejected. The comma-ok form, total, ok := doc["total"].(float64), or a type switch, lets the
 code reject the input. The rule reports a type assertion with one result whose operand is an index
 into a map, slice, array or pointer to an array with an empty-interface element type. With the
-strict option, the rule reports every single-result type assertion outside a type switch, as
-golangci-lint's forcetypeassert does; by default it is forcetypeassert limited to values whose type
-comes from data.
+strict option, the rule reports every single-result type assertion outside a type switch, except one
+to any or interface{}, as golangci-lint's forcetypeassert does; by default it is forcetypeassert
+limited to values whose type comes from data.
 
 - Default severity: `warn`
 - Presets: `restriction`

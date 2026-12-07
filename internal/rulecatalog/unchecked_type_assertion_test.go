@@ -167,6 +167,9 @@ func run(value any, stringer fmt.Stringer, doc map[string]any) {
 	_ = value.(string)
 	_ = stringer.(fmt.Formatter)
 	_ = doc["k"].(int)
+	_ = value.(fmt.Stringer).String()
+	_ = value.(any)
+	_ = value.(interface{})
 	checked, ok := value.(string)
 	_, _ = checked, ok
 	switch value.(type) {
@@ -178,14 +181,21 @@ func run(value any, stringer fmt.Stringer, doc map[string]any) {
 		text string
 		message string
 	}{
-		{"value.(string)", "type assertion panics when the value holds another type"},
+		{
+			"value.(string)",
+			"type assertion panics when the value is nil or holds another type",
+		},
 		{
 			"stringer.(fmt.Formatter)",
-			"type assertion panics when the value holds another type",
+			"type assertion panics when the value is nil or holds another type",
 		},
 		{
 			`doc["k"].(int)`,
 			"type assertion on an element of map[string]any panics when the data holds another type",
+		},
+		{
+			"value.(fmt.Stringer)",
+			"type assertion panics when the value is nil or holds another type",
 		},
 	}
 	diagnostics := runStrictTypeAssertion(t, input, true).Files[0].Diagnostics
