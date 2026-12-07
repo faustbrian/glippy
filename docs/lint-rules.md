@@ -7957,8 +7957,8 @@ None.
 - Only plain and compound assignments are checked; ++ and --, taking the variable's address, and
   writes to its fields or elements, such as pkg.Config.Timeout = 0, are not reported.
 - A variable reached through a local alias or a pointer is not followed.
-- Assignments in test files are reported too: replacing another package's sentinel in a test still
-  changes it for every test running in that process.
+- Test files are not checked: a test may replace another package's sentinel on purpose to exercise a
+  documented replacement contract and restore it afterwards. The reassign linter checks them.
 
 ### Example: Wrap the sentinel instead of replacing it
 

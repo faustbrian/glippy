@@ -92,7 +92,15 @@ None. Choosing the encoded name is a format decision.
 
 ## Frequency, Cost, And Dogfood
 
-HIT_RUN_UNTAGGED
+A capped, read-only run over the ten application modules of the private
+application monorepo and the 253 golib module directories, 263 modules
+in all, with every module loading, found 883 reports in 60 modules: 133
+in the applications and 750 in golib, 232 of them in test files. 677
+are json.Marshal calls, 141 json.Unmarshal, 60 json.Decoder.Decode, four xml calls and
+one json.Encoder.Encode; 332 name a field of an anonymous struct. Every report
+is a real untagged field, and none is a defect: these packages accept
+Go field names as their encoding, or build throwaway payloads in tests.
+That noise level is why the rule is opt-in.
 
 Each codec call costs one walk of the argument's reachable struct
 fields, with a visited set for recursive types.

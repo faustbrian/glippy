@@ -24,9 +24,9 @@ another package, through its package name (`io.EOF`) or a dot import
 with a dot matches the `pattern` option. The default pattern is the
 reassign linter's, `^(Err.*|EOF)$`, so it covers sentinel errors and
 `io.EOF`. A pattern that does not compile fails the run with the
-pattern in the error, as reassign does. Test files are reported too:
-replacing a sentinel in a test changes it for every test in that
-process.
+pattern in the error, as reassign does. Test files are not checked:
+the hit run below found tests that replace a sentinel on purpose to
+exercise a documented replacement contract, and restore it afterwards.
 
 ## Fixture
 
@@ -37,26 +37,30 @@ nested packages, a dot import and a shadowed package name, and its
 Both report exactly reassign's marked lines. Further cases cover a
 target in a multiple assignment, a parenthesized target, this
 package's own sentinel, a non-matching name, a field of a struct field,
-an index expression, a local that shadows a package name, a test file,
-and an invalid pattern.
+an index expression, a local that shadows a package name, a test that
+replaces and restores a sentinel, and an invalid pattern.
 
 ## Differences From reassign
 
 A parenthesized target is unwrapped before matching; reassign reports
-only the unparenthesized form. Otherwise the rule follows reassign:
+only the unparenthesized form. Test files are skipped, which reassign
+checks. Otherwise the rule follows reassign:
 increments, taking the address, and writes to fields or elements of the
 variable are not reported.
 
 ## False-Positive Boundary
 
-Replacing another package's sentinel is almost never intended. The one
-deliberate use is a test that stubs a sentinel and restores it, which
-still races with any other test running in that process; the rule
-reports it, and a suppression records the decision.
+Replacing another package's sentinel from production code is a defect:
+every other user of that package sees the new value. The one deliberate
+use found is a test that replaces a sentinel to exercise a documented
+replacement contract and restores it in a cleanup, which is why test
+files are skipped.
 
 ## Preset
 
-`suspicious`, as the ticket proposes, on the evidence below.
+`suspicious`, as the ticket proposes: with test files skipped, a report
+is another package's sentinel replaced in production code, which
+changes it for every other caller.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
@@ -69,7 +73,13 @@ None. The replacement belongs in a new variable of this package.
 
 ## Frequency, Cost, And Dogfood
 
-HIT_RUN_FOREIGN
+A capped, read-only run over the ten application modules of the private
+application monorepo and the 253 golib module directories, 263 modules
+in all, with every module loading, found six reports, all in the tests
+of one golib module. They replace an exported sentinel to verify a
+documented replacement contract and restore it in a cleanup, so they
+are intended. Skipping test files removes all six, leaving no reports
+in production code; the rule is preventive there.
 
 Each assignment costs one lookup per target and one regular-expression
 match, with the pattern compiled once per file context.

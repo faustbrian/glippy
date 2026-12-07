@@ -52,15 +52,16 @@ var reassignDefaultsFixture = map[string]string{
 		"\treturn count\n}\n",
 }
 
-// reassignTestFileFixture replaces another package's sentinel in a test.
+// reassignTestFileFixture replaces another package's sentinel in a test
+// and restores it, which the rule leaves alone.
 var reassignTestFileFixture = map[string]string{
 	"b/b.go": "package b\n\nimport \"errors\"\n\nvar ErrB = errors.New(\"b\")\n",
 	"more/more.go": "package more\n",
 	"more/more_test.go": "package more\n\nimport (\n\t\"errors\"\n\t\"testing\"\n\n\t\"example.com/annotated/b\"\n)\n\n" +
 		"func TestStub(t *testing.T) {\n" +
 		"\tprevious := b.ErrB\n" +
-		"\tb.ErrB = errors.New(\"stub\") //@ diag(`test file`)\n" +
-		"\tt.Cleanup(func() { b.ErrB = previous }) //@ diag(`cleanup`)\n}\n",
+		"\tb.ErrB = errors.New(\"stub\")\n" +
+		"\tt.Cleanup(func() { b.ErrB = previous })\n}\n",
 }
 
 // reassignPatternFixture is the reassign linter's packagepattern testdata.
@@ -118,7 +119,7 @@ func TestForeignPackageVariableAssignmentHonorsPattern(t *testing.T) {
 	}
 }
 
-func TestForeignPackageVariableAssignmentReportsTestFiles(t *testing.T) {
+func TestForeignPackageVariableAssignmentSkipsTestFiles(t *testing.T) {
 	t.Parallel()
 
 	got, want := runReassignPattern(
@@ -127,8 +128,8 @@ func TestForeignPackageVariableAssignmentReportsTestFiles(t *testing.T) {
 		rules.StringOption(`^(Err.*|EOF)$`),
 		true,
 	)
-	if !reflect.DeepEqual(got, want) || len(want) != 2 {
-		t.Fatalf("test file lines = %v, want %v", got, want)
+	if len(got) != 0 || len(want) != 0 {
+		t.Fatalf("test file lines = %v, want none", got)
 	}
 }
 
