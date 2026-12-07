@@ -31,6 +31,7 @@ the documented compatibility policy.
 - [atomic-update-assignment](#atomic-update-assignment)
 - [bad-bit-mask](#bad-bit-mask)
 - [benchmark-n-assignment](#benchmark-n-assignment)
+- [benchmark-n-in-loop](#benchmark-n-in-loop)
 - [bidirectional-control-character](#bidirectional-control-character)
 - [blank-error-discard](#blank-error-discard)
 - [blank-import-in-library](#blank-import-in-library)
@@ -103,6 +104,7 @@ the documented compatibility policy.
 - [discarded-error](#discarded-error)
 - [discarded-pure-result](#discarded-pure-result)
 - [distinct-on-without-order-by](#distinct-on-without-order-by)
+- [division-by-length](#division-by-length)
 - [domain/constructor-only](#domainconstructor-only)
 - [domain/typed-identifier](#domaintyped-identifier)
 - [dot-import](#dot-import)
@@ -154,11 +156,13 @@ the documented compatibility policy.
 - [fixed-aead-nonce](#fixed-aead-nonce)
 - [fixed-aead-nonce-local](#fixed-aead-nonce-local)
 - [flag-dereferenced-at-definition](#flag-dereferenced-at-definition)
+- [flag-outside-main](#flag-outside-main)
 - [for-true-loop](#for-true-loop)
 - [foreign-package-variable-assignment](#foreign-package-variable-assignment)
 - [forwarded-for-trusted](#forwarded-for-trusted)
 - [fresh-error-comparison](#fresh-error-comparison)
 - [generic-receiver-name](#generic-receiver-name)
+- [global-logger-in-library](#global-logger-in-library)
 - [go-fix-inline](#go-fix-inline)
 - [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
@@ -192,6 +196,7 @@ the documented compatibility policy.
 - [impossible-platform-comparison](#impossible-platform-comparison)
 - [impossible-type-assertion](#impossible-type-assertion)
 - [in-place-file-rewrite](#in-place-file-rewrite)
+- [inclusive-length-loop](#inclusive-length-loop)
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
 - [increment-decrement](#increment-decrement)
 - [index-at-length](#index-at-length)
@@ -265,6 +270,7 @@ the documented compatibility policy.
 - [marshal-without-exported-fields](#marshal-without-exported-fields)
 - [math-rand-token](#math-rand-token)
 - [math-rand-use](#math-rand-use)
+- [math-rand-v1-import](#math-rand-v1-import)
 - [messaging/outbox-only](#messagingoutbox-only)
 - [method-only-type-parameter](#method-only-type-parameter)
 - [misaligned-atomic-field](#misaligned-atomic-field)
@@ -273,6 +279,7 @@ the documented compatibility policy.
 - [missing-enum-switch-case](#missing-enum-switch-case)
 - [missing-root-cas](#missing-root-cas)
 - [missing-sum-type-case](#missing-sum-type-case)
+- [missing-test-helper-call](#missing-test-helper-call)
 - [missing-tzdata](#missing-tzdata)
 - [misspelled-word](#misspelled-word)
 - [mixed-atomic-access](#mixed-atomic-access)
@@ -311,11 +318,13 @@ the documented compatibility policy.
 - [once-cached-context-error](#once-cached-context-error)
 - [once-cached-error](#once-cached-error)
 - [open-redirect](#open-redirect)
+- [os-filesystem-in-test](#os-filesystem-in-test)
 - [overlapping-encoder-slices](#overlapping-encoder-slices)
 - [oversized-shift](#oversized-shift)
 - [overwritten-error](#overwritten-error)
 - [overwritten-parameter](#overwritten-parameter)
 - [package-comment](#package-comment)
+- [package-level-cobra-command](#package-level-cobra-command)
 - [package-name-stutter](#package-name-stutter)
 - [paging-order-without-tiebreaker](#paging-order-without-tiebreaker)
 - [panicking-sync-once](#panicking-sync-once)
@@ -419,6 +428,7 @@ the documented compatibility policy.
 - [sql-value-interpolation](#sql-value-interpolation)
 - [ssh-insecure-host-key](#ssh-insecure-host-key)
 - [ssh-stateful-public-key-callback](#ssh-stateful-public-key-callback)
+- [stale-element-pointer](#stale-element-pointer)
 - [standard-library-version](#standard-library-version)
 - [standard-method-signature](#standard-method-signature)
 - [statement-outside-transaction](#statement-outside-transaction)
@@ -442,6 +452,7 @@ the documented compatibility policy.
 - [temporary-variable-swap](#temporary-variable-swap)
 - [test-context-not-t-context](#test-context-not-t-context)
 - [test-failure-omits-value](#test-failure-omits-value)
+- [test-os-call-not-t-method](#test-os-call-not-t-method)
 - [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [text-template-response](#text-template-response)
@@ -512,6 +523,7 @@ the documented compatibility policy.
 - [value-signal-channel](#value-signal-channel)
 - [variadic-any-slice-not-spread](#variadic-any-slice-not-spread)
 - [verbose-assignment](#verbose-assignment)
+- [viper-global-instance](#viper-global-instance)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
 - [walk-path-race](#walk-path-race)
@@ -1933,6 +1945,71 @@ for i := 0; i < b.N; i++ {
 
 ```go
 for b.Loop() {
+```
+
+## benchmark-n-in-loop
+
+detects b.N read inside a for b.Loop() loop
+
+Why it matters: inside a b.Loop loop `b.N` is not the iteration count, so code using it measures the
+wrong thing.
+
+Since Go 1.24 a benchmark can run its measured code in a for b.Loop() loop instead of a loop to b.N.
+The testing package documents that a benchmark should use one or the other, not both, and that b.N
+holds the total number of iterations only after Loop returns false. Inside the loop b.N does not
+count the iterations, so code that sizes work, indexes data or computes a metric from it there
+measures the wrong thing. go-skills' testing reference asks not to mix the two. The rule reports
+b.N, for the same *testing.B whose Loop method is the loop's whole condition, anywhere in the loop
+body, including function literals in it. Reading it after the loop, as ReportMetric calls do, is not
+reported.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a loop whose condition is exactly b.Loop(), with no init or post statement, is a b.Loop loop,
+  as the compiler's own recognition of the form requires.
+- Only b.N of the same variable whose Loop method the loop calls is reported; the N of an enclosing
+  benchmark read inside a sub-benchmark's loop is not.
+- Reads inside a deferred function literal or a cleanup callback registered in the loop run after
+  the loop and are not reported; the arguments of a deferred call are evaluated in the loop and are.
+- No fix is offered because the intended value depends on what the code computes.
+
+### Example: Read b.N after the loop
+
+**Incorrect**
+
+```go
+for b.Loop() {
+	process(items[:b.N])
+}
+```
+
+**Correct**
+
+```go
+for b.Loop() {
+	process(items)
+}
+b.ReportMetric(float64(len(items)*b.N), "items")
 ```
 
 ## bidirectional-control-character
@@ -6633,6 +6710,76 @@ rows, err := pool.Query(ctx, "SELECT DISTINCT ON (customer_id) customer_id, id F
 rows, err := pool.Query(ctx, "SELECT DISTINCT ON (customer_id) customer_id, id FROM orders ORDER BY customer_id, created_at DESC, id DESC")
 ```
 
+## division-by-length
+
+detects integer division or modulo by len(s) with no earlier length check
+
+Why it matters: an empty slice, map or string has length zero, so dividing by its length panics at
+run time.
+
+Integer division and modulo by zero panic, and len(s) is zero for an empty slice, map, or string, so
+total / len(values) and n % len(slots) panic on empty input. The rule reports /, %, /= and %= whose
+divisor is len(s) of a variable or field selection with a slice, map, or string type, when the
+function mentions len(s) nowhere before the division, the division is not inside a range loop over s
+whose body neither assigns s nor passes it to delete or clear, and s is not a local slice variable
+defined from a composite literal with at least one element and never assigned or addressed again. A
+map literal is not exempt, because delete and clear can empty it. It is a restriction rule: a ring
+buffer or a value whose length a constructor fixes is never empty, which the rule cannot see, and
+the strict rules survey found mostly such code.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Any earlier len(s) of the same variable in the function, or comparison of a string s with "",
+  counts as a check, whether or not it guards the division, including an assignment such as n :=
+  len(s); a check in a caller or a constructor is not seen.
+- A range loop over s whose body empties s through a method or function call, rather than delete,
+  clear, or an assignment, keeps the range exemption.
+- Only a divisor that is exactly len(s), possibly parenthesized, is reported; len(s) - 1, a variable
+  holding the length, and float divisions are not.
+- Arrays, pointers to arrays, and channels are not reported, and neither is len of a call or of an
+  expression that is not a variable or field selection.
+- Function literals at package level are not checked; literals inside a function are checked with
+  that function.
+- No fix is offered: what an empty input should produce is a program decision.
+- Generated files and packages with type errors are excluded.
+
+### Example: Check for empty input first
+
+**Incorrect**
+
+```go
+return total / len(values)
+```
+
+**Correct**
+
+```go
+if len(values) == 0 {
+	return 0
+}
+return total / len(values)
+```
+
 ## domain/constructor-only
 
 A domain value built without its constructor skips the invariants the constructor enforces, such as a valid currency or a non-empty identifier.
@@ -9937,6 +10084,67 @@ if *verbose {
 }
 ```
 
+## flag-outside-main
+
+detects the process-wide flag set used outside package main
+
+Why it matters: a library flag lands in every importing binary and can collide with the program's
+own flags.
+
+The flag package's top-level functions define and parse flags on flag.CommandLine, which belongs to
+the whole program. A library that defines a flag there adds an option to every binary that imports
+it, can collide with the program's own flag of the same name, which panics at start-up, and reads
+configuration its caller cannot pass explicitly. The Google Go Style Guide and Peter Bourgon keep
+flags in package main and pass the values to libraries as parameters or options. This restriction
+rule reports references to flag's top-level functions, flag.CommandLine and flag.Usage in non-test
+files of packages other than main. flag.NewFlagSet, which builds a separate set, and
+flag.UnquoteUsage are allowed.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `selector-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Test files are allowed, because go test passes its own flags through flag.CommandLine and
+  test-only flags such as -update are the common way to steer golden files.
+- A dot import of flag is not reported.
+- No fix is offered because moving a flag to package main changes the library's API.
+
+### Example: Take the value as a parameter
+
+**Incorrect**
+
+```go
+package server
+
+var addr = flag.String("addr", ":8080", "listen address")
+```
+
+**Correct**
+
+```go
+package server
+
+func New(addr string) *Server
+```
+
 ## for-true-loop
 
 detects for loops whose only clause is the constant true
@@ -10255,6 +10463,65 @@ func (self *Client) Close() error { return self.conn.Close() }
 
 ```go
 func (c *Client) Close() error { return c.conn.Close() }
+```
+
+## global-logger-in-library
+
+detects library packages that log through the process-wide default logger
+
+Why it matters: a library logging through the default logger decides output for every program and
+cannot be given a logger.
+
+log's top-level functions and log/slog's Info, Error, Default and their siblings write through one
+logger that belongs to the whole program. A library that uses it decides where and how its messages
+appear for every program that imports it, cannot be given a logger with request attributes, and
+changes global state when it calls SetFlags, SetOutput or SetDefault. Peter Bourgon and go-skills'
+logging reference ask libraries to take a *slog.Logger, or another logger, from their caller. This
+restriction rule reports references to those functions in non-test files of packages other than
+main. log.New, slog.New, handler constructors and attribute constructors such as slog.String are
+allowed.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `selector-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Package main and test files are allowed. A bootstrap package that configures the default logger
+  for its program on purpose needs a reasoned suppression.
+- Third-party loggers with package-level instances are not recognized; architecture/import-boundary
+  or api/forbidden-call can forbid them.
+- A dot import of log or log/slog is not reported.
+- No fix is offered because taking a logger changes the library's API.
+
+### Example: Take a logger from the caller
+
+**Incorrect**
+
+```go
+func (s *Store) Save() { slog.Info("saving") }
+```
+
+**Correct**
+
+```go
+func (s *Store) Save() { s.logger.Info("saving") }
 ```
 
 ## go-fix-inline
@@ -12476,6 +12743,72 @@ if err := temp.Close(); err != nil {
 	return err
 }
 return os.Rename(temp.Name(), statePath)
+```
+
+## inclusive-length-loop
+
+detects loops up to i <= len(s) that index s[i] on every iteration
+
+Why it matters: the last iteration of a loop up to `i <= len(s)` indexes `s[len(s)]`, which is out
+of range and panics.
+
+A loop for i := 0; i <= len(s); i++ runs one more time than s has elements: on the last iteration i
+equals len(s), and s[i] is out of range and panics. It is an off-by-one for i < len(s). The rule
+reports the first index s[i] in the body that runs on every iteration, before any statement that can
+leave the iteration early, when the loop counts up by one from any start with a condition i <=
+len(s) or len(s) >= i, and neither the counter nor the variable s is assigned in the body. s is a
+variable or a chain of field selections whose type is a slice, a string, or an array. The surveys
+found such loops only in correct retry and sentinel code, which leaves the loop before the index;
+this rule reports only the shape that cannot.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An index after any break, continue, goto, return, panic call, or call of a function named Exit,
+  Fatal, Fatalf, Fatalln, Panic, Panicf, Panicln, FailNow, SkipNow, Skip, Skipf, or Goexit is not
+  reported, even when that statement cannot run on the last iteration.
+- Only the exact index s[i] is reported; s[i+1], slicing such as s[i:], and indexes inside function
+  literals, conditional branches, or the right operand of && and || are not.
+- A loop whose body assigns to the counter, or to s or the variable at the root of its field
+  selections, is not reported.
+- No fix is offered: whether the intent is i < len(s) or a sentinel iteration is a program decision.
+- Generated files and packages with type errors are excluded.
+
+### Example: Stop before the length
+
+**Incorrect**
+
+```go
+for i := 0; i <= len(values); i++ {
+	total += values[i]
+}
+```
+
+**Correct**
+
+```go
+for i := 0; i < len(values); i++ {
+	total += values[i]
+}
 ```
 
 ## inconsistent-receiver-name
@@ -16956,6 +17289,66 @@ n := rand.IntN(len(codes))
 n, err := rand.Int(rand.Reader, big.NewInt(int64(len(codes)))) // crypto/rand
 ```
 
+## math-rand-v1-import
+
+detects imports of math/rand, which math/rand/v2 replaces
+
+Why it matters: math/rand/v2 replaces the original API, dropping global seeding and renaming Intn to
+IntN.
+
+Go 1.22 added math/rand/v2, the first v2 package in the standard library. It drops the deprecated
+global Seed and Read, uses faster generators, renames Intn and its siblings to IntN, and adds the
+generic N. go-skills' standard library reference asks new code to use it. This restriction rule
+reports every import of math/rand, in tests too, so a codebase can finish the migration. It is about
+the API, not security: math-rand-use and math-rand-token report predictable numbers used where they
+must be unguessable, in either version.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `import-spec`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `migration`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Every import is reported, including test files; code that needs the v1 generator's exact sequence
+  for a fixed seed, such as golden test data, needs a reasoned suppression.
+- testing/quick's Config.Rand takes a math/rand *Rand, so a property test that seeds it cannot move
+  to v2 and needs a reasoned suppression.
+- No fix is offered because several functions change names and rand.Seed has no replacement.
+
+### Example: Import the v2 package
+
+**Incorrect**
+
+```go
+import "math/rand"
+
+n := rand.Intn(10)
+```
+
+**Correct**
+
+```go
+import "math/rand/v2"
+
+n := rand.IntN(10)
+```
+
 ## messaging/outbox-only
 
 Publishing to a broker outside the transactional outbox can emit events for state changes that roll back, or lose events for changes that commit.
@@ -17531,6 +17924,77 @@ case Circle:
 switch shape.(type) {
 case Circle:
 case Square:
+}
+```
+
+## missing-test-helper-call
+
+detects assertion helpers that report test failures without calling t.Helper
+
+Why it matters: without t.Helper a failure names the helper's line, not the test case that failed.
+
+A test failure is reported at the line that called Error, Fatal or Fail. Inside a helper that line
+is the same for every caller, so the failure message points at the helper instead of the test case
+that failed. Calling t.Helper() marks the function as a helper, and the testing package then reports
+the caller's line. go-skills' testing reference asks helpers to call it, as the thelper linter does.
+This restriction rule uses the narrow form the expert guidance survey measured: a function or method
+whose name starts with assert, require, must, check, expect or verify, followed by an upper-case
+letter or nothing, that takes a *testing.T, *testing.B, *testing.F or testing.TB parameter, reports
+a failure through it, and never calls Helper on it.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+- `add-helper-call` (`suggestion`): call Helper on the testing parameter at the start of the
+  function
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the six name prefixes are checked. Other helpers, such as delegated test bodies, are left
+  alone, because Helper would hide the line that failed inside them.
+- Test, Benchmark, Fuzz and Example functions are never helpers. Function literals are not checked.
+- A failure counts when Error, Errorf, Fail, FailNow, Fatal or Fatalf is called on the parameter
+  anywhere in the body, including nested function literals that use it; a failure reported through
+  another helper the function calls is not seen.
+- Helpers in non-test files, such as a testutil package, are checked too.
+- The fix is a suggestion: it changes which line failure messages name, which is the point, but not
+  what the test does.
+
+### Example: Mark the helper
+
+**Incorrect**
+
+```go
+func assertEqual(t *testing.T, got, want int) {
+	if got != want {
+		t.Fatalf("got %d, want %d", got, want)
+	}
+}
+```
+
+**Correct**
+
+```go
+func assertEqual(t *testing.T, got, want int) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("got %d, want %d", got, want)
+	}
 }
 ```
 
@@ -20154,6 +20618,61 @@ if err != nil || target.Host != "" || target.Scheme != "" {
 http.Redirect(w, r, target.String(), http.StatusFound)
 ```
 
+## os-filesystem-in-test
+
+detects afero.NewOsFs in tests
+
+Why it matters: a test on the real disk depends on the machine, leaves files behind and cannot run
+in parallel safely.
+
+Code that takes an afero.Fs can be tested against afero.NewMemMapFs, an in-memory file system that
+each test creates empty. A test that passes afero.NewOsFs instead reads and writes the real disk: it
+depends on the machine's files and permissions, leaves files behind, and cannot run in parallel with
+tests that touch the same paths. go-skills' afero reference asks unit tests to use the memory file
+system. This restriction rule reports calls of afero.NewOsFs in _test.go files.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Integration tests that exercise the real file system on purpose need a reasoned suppression.
+- Only direct calls are reported; a reference to afero.NewOsFs as a function value, or a helper that
+  returns one, is not.
+- No fix is offered because a test that reads fixture files from disk needs them copied into the
+  memory file system.
+
+### Example: Test against memory
+
+**Incorrect**
+
+```go
+fs := afero.NewOsFs()
+```
+
+**Correct**
+
+```go
+fs := afero.NewMemMapFs()
+```
+
 ## overlapping-encoder-slices
 
 detects overlapping destination and source encoder buffers
@@ -20449,6 +20968,63 @@ package tracking
 ```go
 // Package tracking parses tracking codes.
 package tracking
+```
+
+## package-level-cobra-command
+
+detects Cobra commands held in package-level variables
+
+Why it matters: a package-level command keeps flag values between executions, so repeated and
+parallel tests interfere.
+
+Cobra's generator declares each command as a package-level variable and wires the tree together in
+init functions. The command then keeps its parsed flags, output writers and arguments between
+executions, so a test that runs it twice sees the first run's flag values, and tests of the same
+package cannot run in parallel. go-skills' Cobra and Viper reference asks for commands built by
+constructor functions that return a fresh *cobra.Command, with flags bound to that command's own
+variables. This restriction rule reports package-level variables whose type is cobra.Command or
+*cobra.Command.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `gen-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Blank package-level variables are not reported.
+- Commands kept in package-level slices, maps or structs are not reported.
+- No fix is offered because moving a command into a constructor changes how the tree is wired.
+
+### Example: Build the command in a constructor
+
+**Incorrect**
+
+```go
+var rootCmd = &cobra.Command{Use: "app"}
+```
+
+**Correct**
+
+```go
+func NewRootCommand() *cobra.Command {
+	return &cobra.Command{Use: "app"}
+}
 ```
 
 ## package-name-stutter
@@ -27610,6 +28186,81 @@ config.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.
 }
 ```
 
+## stale-element-pointer
+
+detects writes through a slice element pointer after an append to that slice
+
+Why it matters: once an append reallocates the slice, a write through the old element pointer never
+reaches the slice.
+
+p := &s[i] points into the array behind s. When s = append(s, v) runs out of capacity it copies the
+elements to a new, larger array and s refers to that array from then on, while p still points into
+the old one, so every write through p after a reallocating append is lost: s never sees it. Whether
+the append reallocates depends on the capacity at run time, so the code works until a slice grows
+past it. A read through p still returns the value the element had, so reads are not reported. The
+rule follows the control-flow graph from a local variable assigned the address of an element of a
+local slice variable, or of a field reached from the element without a pointer indirection, through
+an append that assigns back to the same slice variable, and reports the first write through the
+pointer on a path after that append: an assignment or increment of *p, or of a field or array
+element reached from *p with no further pointer indirection. A path stops where the pointer, or
+before the append the slice, is assigned.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a slice held in a local variable or parameter and a pointer held in a local variable are
+  tracked; slices in fields, pointers stored in other values, and pointers passed to functions
+  before the append are not.
+- Only an assignment s = append(s, ...) to the same variable counts as the append; append(s[:n],
+  ...) and appends inside called functions do not.
+- A slice made with make and enough capacity for every append before the write is still reported,
+  because the rule does not track capacity, although such a write is not lost; take the pointer
+  after the append, or keep an index instead of a pointer.
+- A write reached only around a loop back edge after the append counts, and so does a write inside a
+  function literal in a statement after the append, whenever the literal runs; a pointer assigned
+  inside a closure is not seen. Writes through method calls, through a pointer passed to a function,
+  through a pointer field, into a slice field, and through a field promoted from an embedded struct
+  are not reported.
+- No fix is offered: an index or a fresh address after the append both change the code's structure.
+- Generated files and packages with type errors are excluded.
+
+### Example: Take the address after the append
+
+**Incorrect**
+
+```go
+last := &items[len(items)-1]
+items = append(items, next)
+last.count++
+```
+
+**Correct**
+
+```go
+items = append(items, next)
+last := &items[len(items)-2]
+last.count++
+```
+
 ## standard-library-version
 
 detects standard-library APIs newer than the source Go version
@@ -29051,6 +29702,76 @@ if len(items) != 0 { t.Fatal("unexpected items") }
 
 ```go
 if len(items) != 0 { t.Fatalf("unexpected items: %v", items) }
+```
+
+## test-os-call-not-t-method
+
+detects os.Setenv, os.Chdir and os.MkdirTemp in tests that can use t.Setenv, t.Chdir and t.TempDir
+
+Why it matters: the os call leaks environment, directory or temp files into later tests unless the
+test undoes it on every path.
+
+os.Setenv and os.Chdir change the whole process, and os.MkdirTemp creates a directory that stays
+until something removes it. A test that calls them has to restore the state or remove the directory
+itself, in every path out of the test, or the change leaks into later tests and the directory into
+the disk. testing.T, B, F and TB provide Setenv, Chdir (Go 1.24) and TempDir, which undo the change
+when the test and its subtests end. go-skills' testing and Cobra references and the usetesting
+linter ask tests to use them. This restriction rule reports the os call, and ioutil.TempDir, in a
+_test.go file inside a function or function literal that can see a named testing parameter.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only _test.go files are checked, and only calls that can see a named *testing.T, *testing.B,
+  *testing.F or testing.TB parameter, as test-context-not-t-context finds it; TestMain and functions
+  without one are not reported, nor are calls inside a cleanup callback or a fuzz target.
+- os.Setenv and os.Chdir are not reported in a function, or a subtest of a function, that calls
+  Parallel on its testing parameter, because t.Setenv and t.Chdir panic there; the suspicious rule
+  parallel-test-mutates-process-state reports those calls.
+- os.MkdirTemp and ioutil.TempDir are reported only when the parent directory argument is the
+  constant empty string, because t.TempDir always uses the default location.
+- The name pattern of os.MkdirTemp is not considered: t.TempDir chooses its own names, so code that
+  finds directories by their pattern needs a reasoned suppression.
+- os.Unsetenv has no testing counterpart and is not reported.
+- No fix is offered: the testing methods also undo the change, which tests that restore the state by
+  hand would now do twice.
+
+### Example: Let the test restore the environment
+
+**Incorrect**
+
+```go
+func TestConfig(t *testing.T) {
+	os.Setenv("MODE", "test")
+	defer os.Unsetenv("MODE")
+}
+```
+
+**Correct**
+
+```go
+func TestConfig(t *testing.T) {
+	t.Setenv("MODE", "test")
+}
 ```
 
 ## test-pairing
@@ -33636,6 +34357,64 @@ total = total + price
 
 ```go
 total += price
+```
+
+## viper-global-instance
+
+detects Viper's package-level functions that use its global instance
+
+Why it matters: the global Viper instance is shared by the whole process, so tests interfere and
+callers cannot pass configuration.
+
+Viper's top-level functions, such as viper.GetString, viper.Set and viper.BindEnv, act on one global
+*viper.Viper. Configuration read through it is shared by everything in the process: tests that set
+values affect each other and cannot run in parallel, and a library that reads it depends on
+configuration its caller cannot pass in. go-skills' Cobra and Viper reference asks for an instance
+built with viper.New and passed to the code that needs it. This restriction rule reports references
+to viper's top-level functions that have a *viper.Viper method of the same name, which delegate to
+the global instance, to viper.GetViper, which returns it, and to viper.Reset, which replaces it.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `selector-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- viper.New, viper.NewWithOptions and option constructors such as viper.KeyDelimiter have no method
+  twin and are allowed.
+- Package main is reported too: go-skills asks every command to build its own instance.
+- A dot import of viper is not reported.
+- No fix is offered because the instance has to reach the code that reads it.
+
+### Example: Read from an instance
+
+**Incorrect**
+
+```go
+port := viper.GetInt("port")
+```
+
+**Correct**
+
+```go
+config := viper.New()
+port := config.GetInt("port")
 ```
 
 ## waitgroup-misuse
