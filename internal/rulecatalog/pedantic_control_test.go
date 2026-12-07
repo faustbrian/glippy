@@ -207,7 +207,19 @@ func TestAdditionalPedanticMetadata(t *testing.T) {
 		requirement rules.Requirement
 		interests []rules.NodeKind
 	}{
-		"empty-branch": {rules.RequireSyntax, []rules.NodeKind{rules.NodeIfStmt}},
+		"empty-branch": {
+			rules.RequireSyntax,
+			[]rules.NodeKind{
+				rules.NodeIfStmt,
+				rules.NodeForStmt,
+				rules.NodeRangeStmt,
+				rules.NodeSwitchStmt,
+				rules.NodeTypeSwitchStmt,
+				rules.NodeBlockStmt,
+				rules.NodeCaseClause,
+				rules.NodeCommClause,
+			},
+		},
 		"manual-min-max": {rules.RequireTypes, []rules.NodeKind{rules.NodeIfStmt}},
 		"redundant-type-declaration": {
 			rules.RequireTypes,

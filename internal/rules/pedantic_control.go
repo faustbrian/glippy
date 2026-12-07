@@ -33,18 +33,29 @@ func NewRedundantTypeDeclarationRule() Rule {
 func (emptyBranchRule) Metadata() Metadata {
 	return Metadata{
 		ID: "empty-branch",
-		Summary: "detects uncommented empty if and else branches",
-		Documentation: "An empty conditional branch is easy to overlook and often survives after logic is removed or moved. Glippy reports direct if and else blocks with no statements or comments so deliberate placeholders can remain documented without noise.",
+		Summary: "detects uncommented empty if and else branches, loop bodies, switch bodies, and plain blocks",
+		Documentation: "An empty block is easy to overlook and often survives after logic is removed or moved. Glippy reports if and else blocks, for and range loop bodies, switch and type switch bodies without cases, and plain { } blocks that hold no statements or comments, so deliberate placeholders can remain documented without noise. This covers revive's empty-block rule.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireSyntax,
-		NodeInterests: []NodeKind{NodeIfStmt},
+		NodeInterests: []NodeKind{
+			NodeIfStmt,
+			NodeForStmt,
+			NodeRangeStmt,
+			NodeSwitchStmt,
+			NodeTypeSwitchStmt,
+			NodeBlockStmt,
+			NodeCaseClause,
+			NodeCommClause,
+		},
 		Categories: []Category{CategoryStyle, CategoryMaintainability, CategorySuspicious},
 		KnownLimitations: []string{
-			"Only direct if and else blocks are considered; empty switch, select, and loop bodies have different control-flow meanings.",
-			"A comment anywhere inside an otherwise empty block is treated as evidence of deliberate intent.",
-			"No fix is offered because removing a branch may also remove condition evaluation or change the surrounding alternative.",
+			"A comment anywhere inside an otherwise empty block is treated as evidence of deliberate intent; revive's empty-block reports such blocks too.",
+			"Function bodies and function literal bodies are not reported, because an empty function is a deliberate no-op, as in revive.",
+			"Select bodies and the bodies of case clauses are not reported: select {} blocks forever on purpose, and an empty case selects a value to ignore.",
+			"A for loop with neither an init nor a post statement, such as for {} or for ready() {}, is left to empty-spin-loop, and a range loop without variables, such as for range ch {}, drains a channel or iterator on purpose, as in revive.",
+			"No fix is offered because removing a block may also remove condition evaluation, a loop's side effects, or change the surrounding alternative.",
 		},
 		Examples: []Example{
 			{
@@ -52,36 +63,94 @@ func (emptyBranchRule) Metadata() Metadata {
 				Incorrect: "if ready {}",
 				Correct: "if ready { run() }",
 			},
+			{
+				Title: "Remove or explain an empty loop body",
+				Incorrect: "for index := 0; index < n; index++ {}",
+				Correct: "for index := 0; index < n; index++ { visit(index) }",
+			},
 		},
 	}
 }
 
 func (emptyBranchRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, error) {
-	statement, ok := node.(*ast.IfStmt)
-	if !ok || ctx == nil || ctx.File() == nil {
-		return nil, fmt.Errorf("empty-branch requires an if statement and source file")
+	if ctx == nil || ctx.File() == nil {
+		return nil, fmt.Errorf("empty-branch requires a block statement and source file")
 	}
-	findings := make([]Finding, 0, 2)
-	bodyFinding, found, err := emptyIfBlockFinding(ctx, statement.Body)
-	if err != nil {
-		return nil, err
+	var blocks []*ast.BlockStmt
+	messageKey, message := "empty-block", "block is empty and has no explanatory comment"
+	help := "remove the block, implement it, or document why it is intentionally empty"
+	switch statement := node.(type) {
+	case *ast.IfStmt:
+		messageKey, message = "empty-if-branch", "conditional branch is empty and has no explanatory comment"
+		help = "remove the branch, implement it, or document why it is intentionally empty"
+		blocks = append(blocks, statement.Body)
+		if alternative, directBlock := statement.Else.(*ast.BlockStmt); directBlock {
+			blocks = append(blocks, alternative)
+		}
+	case *ast.ForStmt:
+		messageKey, message = "empty-loop-body", "loop body is empty and has no explanatory comment"
+		// A loop with only a condition, or none, is empty-spin-loop's.
+		if statement.Init != nil || statement.Post != nil {
+			blocks = append(blocks, statement.Body)
+		}
+	case *ast.RangeStmt:
+		messageKey, message = "empty-loop-body", "loop body is empty and has no explanatory comment"
+		// for range ch {} drains a channel or iterator on purpose.
+		if statement.Key != nil || statement.Value != nil {
+			blocks = append(blocks, statement.Body)
+		}
+	case *ast.SwitchStmt:
+		messageKey, message = "empty-switch-body", "switch statement has no cases and no explanatory comment"
+		blocks = append(blocks, statement.Body)
+	case *ast.TypeSwitchStmt:
+		messageKey, message = "empty-switch-body", "switch statement has no cases and no explanatory comment"
+		blocks = append(blocks, statement.Body)
+	case *ast.BlockStmt:
+		blocks = plainBlocks(statement.List)
+	case *ast.CaseClause:
+		blocks = plainBlocks(statement.Body)
+	case *ast.CommClause:
+		blocks = plainBlocks(statement.Body)
+	default:
+		return nil, fmt.Errorf("empty-branch requires a block statement and source file")
 	}
-	if found {
-		findings = append(findings, bodyFinding)
-	}
-	if alternative, directBlock := statement.Else.(*ast.BlockStmt); directBlock {
-		elseFinding, found, err := emptyIfBlockFinding(ctx, alternative)
+	findings := make([]Finding, 0, len(blocks))
+	for _, block := range blocks {
+		finding, found, err := emptyBlockFinding(ctx, block, messageKey, message, help)
 		if err != nil {
 			return nil, err
 		}
 		if found {
-			findings = append(findings, elseFinding)
+			findings = append(findings, finding)
 		}
 	}
 	return findings, nil
 }
 
-func emptyIfBlockFinding(ctx *Context, block *ast.BlockStmt) (Finding, bool, error) {
+// plainBlocks returns the { } blocks that stand as statements in a list,
+// including labeled ones.
+func plainBlocks(statements []ast.Stmt) []*ast.BlockStmt {
+	var blocks []*ast.BlockStmt
+	for _, statement := range statements {
+		for {
+			labeled, ok := statement.(*ast.LabeledStmt)
+			if !ok {
+				break
+			}
+			statement = labeled.Stmt
+		}
+		if block, ok := statement.(*ast.BlockStmt); ok {
+			blocks = append(blocks, block)
+		}
+	}
+	return blocks
+}
+
+func emptyBlockFinding(
+	ctx *Context,
+	block *ast.BlockStmt,
+	messageKey, message, help string,
+) (Finding, bool, error) {
 	if !effectivelyEmptyBlock(block) {
 		return Finding{}, false, nil
 	}
@@ -93,10 +162,10 @@ func emptyIfBlockFinding(ctx *Context, block *ast.BlockStmt) (Finding, bool, err
 		return Finding{}, false, nil
 	}
 	return Finding{
-		MessageKey: "empty-if-branch",
-		Message: "conditional branch is empty and has no explanatory comment",
+		MessageKey: messageKey,
+		Message: message,
 		Range: range_,
-		Help: "remove the branch, implement it, or document why it is intentionally empty",
+		Help: help,
 	}, true, nil
 }
 

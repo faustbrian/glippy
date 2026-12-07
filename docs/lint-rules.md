@@ -6027,17 +6027,18 @@ type Cache struct {
 
 ## empty-branch
 
-detects uncommented empty if and else branches
+detects uncommented empty if and else branches, loop bodies, switch bodies, and plain blocks
 
-An empty conditional branch is easy to overlook and often survives after logic is removed or moved.
-Glippy reports direct if and else blocks with no statements or comments so deliberate placeholders
-can remain documented without noise.
+An empty block is easy to overlook and often survives after logic is removed or moved. Glippy
+reports if and else blocks, for and range loop bodies, switch and type switch bodies without cases,
+and plain { } blocks that hold no statements or comments, so deliberate placeholders can remain
+documented without noise. This covers revive's empty-block rule.
 
 - Default severity: `warn`
 - Presets: `pedantic`
 - Minimum Go: `1.25`
 - Analysis tier: syntax
-- Node interests: `if-stmt`
+- Node interests: `if-stmt`, `for-stmt`, `range-stmt`, `switch-stmt`, `type-switch-stmt`, `block-stmt`, `case-clause`, `comm-clause`
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -6055,11 +6056,17 @@ None.
 
 ### Known limitations
 
-- Only direct if and else blocks are considered; empty switch, select, and loop bodies have
-  different control-flow meanings.
-- A comment anywhere inside an otherwise empty block is treated as evidence of deliberate intent.
-- No fix is offered because removing a branch may also remove condition evaluation or change the
-  surrounding alternative.
+- A comment anywhere inside an otherwise empty block is treated as evidence of deliberate intent;
+  revive's empty-block reports such blocks too.
+- Function bodies and function literal bodies are not reported, because an empty function is a
+  deliberate no-op, as in revive.
+- Select bodies and the bodies of case clauses are not reported: select {} blocks forever on
+  purpose, and an empty case selects a value to ignore.
+- A for loop with neither an init nor a post statement, such as for {} or for ready() {}, is left to
+  empty-spin-loop, and a range loop without variables, such as for range ch {}, drains a channel or
+  iterator on purpose, as in revive.
+- No fix is offered because removing a block may also remove condition evaluation, a loop's side
+  effects, or change the surrounding alternative.
 
 ### Example: Remove or explain an empty branch
 
@@ -6073,6 +6080,20 @@ if ready {}
 
 ```go
 if ready { run() }
+```
+
+### Example: Remove or explain an empty loop body
+
+**Incorrect**
+
+```go
+for index := 0; index < n; index++ {}
+```
+
+**Correct**
+
+```go
+for index := 0; index < n; index++ { visit(index) }
 ```
 
 ## empty-critical-section

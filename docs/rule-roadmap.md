@@ -775,6 +775,7 @@ gap between those linters and Glippy.
 | DEVELOP-6747 | revive `increment-decrement` | `increment-decrement` | style | admitted, see [record](research/increment-decrement-rule-admission-2026-12-07.md) |
 | DEVELOP-6747 | revive `unexported-return` | `unexported-return` | restriction | admitted, see [record](research/unexported-return-rule-admission-2026-12-07.md) |
 | DEVELOP-6747 | revive `exported` stutter check | `package-name-stutter` | restriction | admitted, see [record](research/package-name-stutter-rule-admission-2026-12-07.md) |
+| DEVELOP-6747 | revive `empty-block` | `empty-branch` | pedantic | extended, see [record](research/pedantic-control-rule-admission-2026-08-15.md#empty-loop-switch-and-plain-blocks-2026-12-07) |
 
 ## Admission Evidence
 
