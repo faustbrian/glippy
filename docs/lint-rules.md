@@ -10956,7 +10956,7 @@ None.
   generate recognizes the directive only in the first column.
 - TinyGo directives such as //go:export, //go:extern, //go:wasm-module, and //go:inline are reported
   as unknown, except in a file whose //go:build line holds only with the tinygo tag; a TinyGo file
-  selected by other tags or by its name is still reported.
+  selected by other tags, by its name, or by a legacy // +build tinygo line is still reported.
 - Spaced directives in generated files are not reported, because the rule skips generated files;
   Staticcheck SA9009 reports them.
 - The syntax-tier adapter checks discovered Go files independently; directives in non-Go package
