@@ -115,6 +115,16 @@ func Register() {
 	lockRegistry() //@ diag package mutex
 }
 
+func (c *cache) ElseReturns(ok bool) int {
+	if ok {
+		c.mu.Lock()
+	} else {
+		return 0
+	}
+	defer c.mu.Unlock()
+	return c.Len() //@ diag else branch returns
+}
+
 // Near misses.
 
 func (c *cache) Released() int {

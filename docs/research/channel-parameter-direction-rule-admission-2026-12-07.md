@@ -51,7 +51,10 @@ another, a function used as a value, a method, and a function literal.
 
 ## Frequency And Classification
 
-HITS
+The same capped run reports one finding, in a golib test helper that only
+closes its `chan struct{}` parameter from a `sync.Once`. It is correct
+code that matches the contract: `chan<- struct{}` states the helper's
+side. Applications A–D report none.
 
 ## Presets
 

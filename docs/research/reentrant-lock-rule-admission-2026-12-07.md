@@ -32,10 +32,11 @@ The rule follows the locks each function holds with the walker
 `sync.RWMutex`, a call to Unlock or RUnlock that is not deferred releases
 it, a branch that returns, panics, breaks, continues or jumps restores the
 set held before it, after an `if` statement only the mutexes held on every
-branch that falls out of it stay held, function literals are walked on their own, and a call
-started by a `go` statement does not run under the caller's locks. A mutex
-is identified by its chain of struct fields from the variable it is reached
-through, as in `c.inner.mu`, or by the package variable that is the mutex.
+branch that falls out of it stay held, function literals are walked on their
+own, and a call started by a `go` statement does not run under the caller's
+locks. A mutex is identified by its chain of struct fields from the variable
+it is reached through, as in `c.inner.mu`, or by the package variable that
+is the mutex.
 
 While a mutex is held it reports:
 
@@ -54,25 +55,38 @@ that waits between them blocks the second one. The message names the held
 mutex, the function holding it and the callee, and two related spans point
 at the held Lock and at the callee's Lock when they are in the same file.
 
-Positives with fixtures: a direct callee, a transitive callee, a second
-Lock in one function, a recursive read lock through a call and in one
-function, an embedded mutex, a field receiver, a method promoted from an
-embedded struct and from an embedded pointer, a package mutex, and a call
-from another file. Near misses with fixtures: a call after the unlock, an
-unlock in an early-return branch, locks in two exclusive `if` branches
-each with a deferred unlock, another instance's method, a different
-mutex, `go` statements and function literals, unlock-and-relock helpers in
-plain statements and in switch and select clauses, two instances of one
-type, recursion and call cycles without locks, a method expression, a
-receiver returned by a call, and a receiver of a non-struct type.
+Positives with fixtures: a direct callee, a transitive callee, a second Lock
+in one function, a recursive read lock through a call and in one function, a
+lock whose else branch returns, an embedded mutex, a field receiver, a
+method promoted from an embedded struct and from an embedded pointer, a
+package mutex, and a call from another file. Near misses with fixtures: a
+call after the unlock, an unlock in an early-return branch, locks in two
+exclusive `if` branches each with a deferred unlock, another instance's
+method, a different mutex, `go` statements and function literals,
+unlock-and-relock helpers in plain statements and in switch and select
+clauses, two instances of one type, recursion and call cycles without locks,
+a method expression, a receiver returned by a call, and a receiver of a
+non-struct type.
 
 ## Frequency And Classification
 
-HITS
+A capped, read-only run over 92 golib modules and the eight application
+modules of the private application monorepo first reported one finding, in
+an application test: an HTTP handler literal locks a mutex with a deferred
+unlock in an `if` for one request path and again in a later `if` for
+another. The paths are exclusive, so the code is correct; the walker had
+kept the first branch's lock held after the `if`. The rule now keeps a
+mutex held after an `if` only when every branch that falls out of it holds
+it, and the fixtures pin that case. The full rerun reports no findings in
+applications A–D or golib. go-passkey did not load because of a type error
+in its own tests.
 
 ## Presets
 
-PRESETS
+Suspicious. Every reported shape deadlocks on the path it describes: the
+goroutine waits for a mutex it holds itself, or for a read lock that a
+waiting writer blocks. The hit run has no remaining finding and its one
+false positive was removed by the narrowing above.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
@@ -86,4 +100,5 @@ the lock held, or a narrower critical section, and that is a design choice.
 
 ## Compatibility
 
-The rule is new. PRESETCOMPAT
+The rule is new. It adds a rule to the suspicious preset, so profiles that
+include suspicious gain it, which is a minor change.

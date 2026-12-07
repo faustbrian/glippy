@@ -23029,11 +23029,12 @@ another exported method that takes it too, which works until someone calls them 
 locks deadlock as well: the sync documentation prohibits recursive read locking, because a writer
 waiting between the two RLock calls blocks the second one. The rule follows which mutexes a function
 holds, as lock-order-inversion does: Lock and RLock hold a mutex, a call to Unlock or RUnlock that
-is not deferred releases it, and branches that return or break restore the set held before them.
-While a mutex is held it reports a second Lock or RLock of the same mutex on the same value, and a
-direct call of a function or method of the package that locks it, itself or through further calls of
-the package, on the same receiver or, for a package variable, anywhere. Split each locking method
-into a public wrapper and an unexported method that expects the lock held.
+is not deferred releases it, and branches that return or break restore the set held before them, and
+after an if statement only mutexes held on every branch stay held. While a mutex is held it reports
+a second Lock or RLock of the same mutex on the same value, and a direct call of a function or
+method of the package that locks it, itself or through further calls of the package, on the same
+receiver or, for a package variable, anywhere. Split each locking method into a public wrapper and
+an unexported method that expects the lock held.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -23068,6 +23069,9 @@ None.
   the callee.
 - The lock is reported even when the callee takes it only on some paths, because each such path
   deadlocks.
+- A mutex counts as held after an if statement only when every branch that falls out of it holds it,
+  so a lock taken in one branch, often with a deferred unlock, and again in a later branch is not
+  reported; such branches are usually exclusive.
 - TryLock and sync.Locker values are not tracked.
 
 ### Example: Call an unexported method that expects the lock held

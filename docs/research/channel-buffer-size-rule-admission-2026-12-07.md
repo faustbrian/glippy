@@ -41,7 +41,16 @@ function named `make`.
 
 ## Frequency And Classification
 
-HITS
+A capped, read-only run over 92 golib modules and the eight application
+modules of the private application monorepo reports 364 findings: 92 in
+applications A–D and 272 in golib, 349 of them in test files, where small
+buffers collect results from a known number of goroutines. The 15
+production findings are signal channels with a buffer of two, an input
+event queue of 4,096, subscription buffers of 64, a write limiter of 32,
+and conformance and example helpers that size result channels to their
+sender count. All are correct code: each is the deliberate sizing Uber's
+rule asks to justify, and none is a defect. go-passkey did not load
+because of a type error in its own tests.
 
 ## Presets
 
