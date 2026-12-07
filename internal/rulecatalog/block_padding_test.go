@@ -8,6 +8,7 @@ import (
 
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
+	"github.com/faustbrian/glippy/internal/source"
 )
 
 func TestBlockPaddingReportsLeadingAndTrailingBlankLines(t *testing.T) {
@@ -22,7 +23,9 @@ func TestBlockPaddingReportsLeadingAndTrailingBlankLines(t *testing.T) {
 		"var literal = func() {\n\n\tprintln()\n}\n\n" +
 		"func spaces() {\n  \t\n\tprintln()\n}\n\n" +
 		"func cases(value int) {\n\tswitch value {\n\n\tcase 1:\n\n\t\tprintln()\n\n\t}\n}\n\n" +
-		"func closingComment() {\n\tprintln()\n\n\t/* end */ }\n"
+		"func closingComment() {\n\tprintln()\n\n\t/* end */ }\n\n" +
+		"func choose(events chan int) {\n\tselect {\n\n\tcase <-events:\n\t}\n}\n\n" +
+		"func between() {\n\n\t/* note */\n\n\tprintln()\n}\n"
 	diagnostics := runAdoptionSyntaxRule(t, "block-padding", input).Diagnostics
 	want := []struct {
 		blank string
@@ -41,6 +44,8 @@ func TestBlockPaddingReportsLeadingAndTrailingBlankLines(t *testing.T) {
 		{"\n", "\tswitch value {\n", "leading"},
 		{"\n", "\t\tprintln()\n", "trailing"},
 		{"\n", "func closingComment() {\n\tprintln()\n", "trailing"},
+		{"\n", "\tselect {\n", "leading"},
+		{"\n", "func between() {\n", "leading"},
 	}
 	if len(diagnostics) != len(want) {
 		t.Fatalf("block-padding result = %#v", diagnostics)
@@ -75,6 +80,34 @@ func TestBlockPaddingReportsLeadingAndTrailingBlankLines(t *testing.T) {
 	}
 	if after := runAdoptionSyntaxRule(t, "block-padding", fixed).Diagnostics; len(after) != 0 {
 		t.Fatalf("block-padding after fix = %#v", after)
+	}
+}
+
+func TestBlockPaddingKeepsBlockCommentsEndingOnTheClosingLine(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\nfunc f() {\n\tprintln()\n\n\t/* start\n\tend */ }\n"
+	if diagnostics := runAdoptionSyntaxRule(t, "block-padding", input).Diagnostics;
+		len(diagnostics) != 0 {
+		t.Fatalf("block-padding closing block comment = %#v", diagnostics)
+	}
+}
+
+func TestBlockPaddingHandlesCarriageReturns(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\r\n\r\nfunc f() {\r\n\r\n\tprintln()\r\n\r\n}\r\n"
+	diagnostics := runAdoptionSyntaxRule(t, "block-padding", input).Diagnostics
+	leading := strings.Index(input, "{\r\n") + len("{\r\n")
+	trailing := strings.Index(input, "println()\r\n") + len("println()\r\n")
+	if len(diagnostics) != 2 ||
+		diagnostics[0].Range != (source.Range{Start: leading, End: leading + 2}) ||
+		diagnostics[1].Range != (source.Range{Start: trailing, End: trailing + 2}) {
+		t.Fatalf("block-padding CRLF = %#v", diagnostics)
+	}
+	fixed := applyFirstFixes(t, input, diagnostics)
+	if fixed != "package sample\r\n\r\nfunc f() {\r\n\tprintln()\r\n}\r\n" {
+		t.Fatalf("block-padding CRLF fixed = %q", fixed)
 	}
 }
 

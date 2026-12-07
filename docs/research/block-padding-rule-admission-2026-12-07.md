@@ -9,13 +9,15 @@ restriction rule.
 
 ## Decision: A Rule, Not Only `glippy fmt`
 
-`glippy fmt` removes blank padding immediately inside braces
-([formatter rules](../formatter-rules.md)), so code it formats never has
-these lines. But `glippy fmt` is a different dialect from gofmt (ADR 0004),
-and a codebase that keeps gofmt cannot adopt it just to drop golangci-lint's
-whitespace check. A lint rule with a safe fix lets such a codebase keep
-gofmt and still enforce the convention, and costs one syntax pass over the
-blocks.
+`glippy fmt` removes blank padding immediately inside braces ([formatter
+rules](../formatter-rules.md)), so code it formats never has these lines.
+A codebase that keeps gofmt, which is a different dialect (ADR 0004), gets
+no such check from Glippy without a rule, and dropping golangci-lint's
+whitespace check would lose it. The rule gives such a codebase the
+diagnostic. Like every Glippy fix, its fix is formatted with glippy fmt
+before it is written, so a gofmt codebase cannot apply it with `--fix` and
+keep gofmt's layout; it applies the change by hand or reviews the
+formatted diff. Making fix output gofmt-compatible is separate work.
 
 ## Existing Coverage
 
@@ -35,21 +37,23 @@ literals, and the bodies of `switch` and `select` statements, it reports:
 
 As in whitespace, a comment on the opening brace's line moves the start to
 the comment's end, a comment that starts there and continues below counts
-as the first content, a comment on the closing brace's line does not count
-as content, and an empty block is not reported. Blank lines at the edges
-of case and select clauses, struct and interface types and composite
-literals are not blocks and are not reported. whitespace checks only
-blocks inside function declarations; the rule also checks function
-literals at package level.
+as the first content, a comment that starts on the closing brace's line
+does not count as content while one that only ends there does, and an
+empty block is not reported. Blank lines at the edges of case and select
+clauses, struct and interface types and composite literals are not blocks
+and are not reported. whitespace checks only blocks inside function
+declarations; the rule also checks function literals at package level.
 
 Positives with fixtures: leading and trailing lines in a function, several
 leading lines in an `if`, a comment on the brace line, comments as first
 and last content, a package-level function literal, a whitespace-only
-line, a `switch` body, and a comment on the closing brace's line. Near
+line, a `switch` and a `select` body, a comment on the closing brace's
+line, a `/* */` comment between blank lines, and CRLF line endings. Near
 misses with fixtures: empty blocks with and without blank lines, tight
 blocks, a blank line between statements, a one-line block, a multi-line
 `if` condition, a comment that starts on the brace line and continues,
-and a struct type.
+a block comment that ends on the closing brace's line, and a struct
+type.
 
 ## Frequency And Classification
 
@@ -77,7 +81,8 @@ supports Go 1.25 and later, and honors ordinary suppressions.
 ## Fix
 
 `remove-blank-lines` deletes the blank lines. It is safe: it changes only
-whitespace between tokens.
+whitespace between tokens. Like every Glippy fix, the result is formatted
+with glippy fmt.
 
 ## Compatibility
 

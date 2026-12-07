@@ -27,7 +27,7 @@ func (blockPaddingRule) Metadata() Metadata {
 	return Metadata{
 		ID: blockPaddingID,
 		Summary: "detects blocks that start or end with a blank line",
-		Documentation: "A blank line right after a block's opening brace or right before its closing brace separates nothing, so it only spreads the code out. glippy fmt removes these lines; the rule reports them for code formatted with gofmt, which keeps them. It reports a block, including a function body and the body of a switch or select, whose first statement or comment starts more than one line below the opening brace, or whose last statement or comment ends more than one line above the closing brace. A comment on the opening brace's line moves the start to the comment's end, and a comment that starts on that line and continues below counts as the first content. It follows whitespace v0.2.0 with its multi-if and multi-func options off.",
+		Documentation: "A blank line right after a block's opening brace or right before its closing brace separates nothing, so it only spreads the code out. glippy fmt removes these lines; the rule reports them in code formatted with gofmt, which keeps them. Like every Glippy fix, its fix is formatted with glippy fmt, so a gofmt codebase applies the change by hand or reviews the formatted diff. It reports a block, including a function body and the body of a switch or select, whose first statement or comment starts more than one line below the opening brace, or whose last statement or comment ends more than one line above the closing brace. A comment on the opening brace's line moves the start to the comment's end, a comment that starts on that line and continues below counts as the first content, and a comment that starts on the closing brace's line is not content, while one that only ends there is. It follows whitespace v0.2.0 with its multi-if and multi-func options off.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -103,7 +103,7 @@ func (blockPaddingRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, error
 			first = min(first, comment.Range.Start)
 		case sameLine(text, comment.Range.Start, opening):
 			opening = comment.Range.End
-		case sameLine(text, comment.Range.End, closing):
+		case sameLine(text, comment.Range.Start, closing):
 		default:
 			first = min(first, comment.Range.Start)
 			last = max(last, comment.Range.End)
