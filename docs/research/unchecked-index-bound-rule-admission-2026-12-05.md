@@ -69,11 +69,11 @@ production sites is a defect:
   `go-identity/oauth/onetap/callback.go` and Glippy's `redundant_assertion_nil_check.go` and
   `unreachable_from_main.go`;
 - searches the input format guarantees: an exponent in
-  `strconv.FormatFloat(value, 'e', ...)` output, twice in
-  `mono/apps/track/.../netlux/php_json.go`, a digit after a regular
-  expression match in `go-international/postal/syntax.go`, a slash in a JSON
-  pointer in `go-openapi/compose/merge.go`, and the `<` of an element the XML
-  decoder just started in `go-wire/soap/soap.go`.
+  `strconv.FormatFloat(value, 'e', ...)` output, twice in `.../php_json.go` in
+  an application's carrier adapter, a digit after a regular expression match in
+  `go-international/postal/syntax.go`, a slash in a JSON pointer in
+  `go-openapi/compose/merge.go`, and the `<` of an element the XML decoder just
+  started in `go-wire/soap/soap.go`.
 
 ## Preset
 

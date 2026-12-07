@@ -87,13 +87,13 @@ A report is a statement that changes every row each time it runs. It is
 wrong unless every row is intended, and then TRUNCATE or the opt-out comment
 records that intent in the SQL itself, where the next editor sees it.
 
-The first hit run reported 19 statements, all in `_test.go` files: mono
-track's migration and claim-store integration tests reset `tracking_events`,
-`outbox_events`, `deliveries`, and migration bookkeeping tables, and
-go-lease's integration test rewrites `lease_fences`, all on disposable test
-databases. Each is intended. Test files are therefore excluded, the narrow
-default form of the rule. A test that writes a shared database is the
-residual risk, and it is listed as a known limitation.
+The first hit run reported 19 statements, all in `_test.go` files: application
+A's migration and claim-store integration tests reset `tracking_events`,
+`outbox_events`, `deliveries`, and migration bookkeeping tables, and go-lease's
+integration test rewrites `lease_fences`, all on disposable test databases. Each
+is intended. Test files are therefore excluded, the narrow default form of the
+rule. A test that writes a shared database is the residual risk, and it is
+listed as a known limitation.
 
 ## Preset
 
@@ -105,15 +105,14 @@ opt-in `suspicious` preset with the suspicious category.
 ## Tier, Generated Files, Versions, And Suppressions
 
 The rule needs types to resolve query methods and constants. It runs on
-generated files so it can read sqlc constants, and reads no call site inside
-a generated file. It supports Go 1.25 and later. Ordinary `//glippy:`
-suppressions work in hand-written files. For sqlc output, where the Go file
-is regenerated, the opt-out belongs in the query's `.sql` file at the end
-of a line of SQL, not on a line of its own. sqlc v1.31.1 keeps a comment
-that follows SQL on the same line in the constant, but its StripComments
-drops every whole-line `--` comment anywhere in the query, and moves those
-that come right after the `-- name:` line into the Go doc comment, as mono
-ship's `claim_renewal.sql` shows.
+generated files so it can read sqlc constants, and reads no call site inside a
+generated file. It supports Go 1.25 and later. Ordinary `//glippy:` suppressions
+work in hand-written files. For sqlc output, where the Go file is regenerated,
+the opt-out belongs in the query's `.sql` file at the end of a line of SQL, not
+on a line of its own. sqlc v1.31.1 keeps a comment that follows SQL on the same
+line in the constant, but its StripComments drops every whole-line `--` comment
+anywhere in the query, and moves those that come right after the `-- name:` line
+into the Go doc comment, as application B's `claim_renewal.sql` shows.
 
 ## Fix
 
@@ -121,16 +120,15 @@ No fix is offered. The missing condition is program knowledge.
 
 ## Frequency, Cost, And Dogfood
 
-The read-only hit run covered the ten Go modules in `~/Developer/mono/apps`
-and the 138 `~/Developer/golib` go-* modules, including 172 sqlc query
-constants in mono's postal, ship, rate, track, and location apps. Outside
-tests the helper finds 1,807 constant SQL texts. With test files excluded
-the rule reports nothing: every production DELETE and UPDATE in these trees
-has a WHERE clause. The 19 test hits above were classified as intended and
-led to the test-file exclusion. go-passkey's and go-identity/oauth's test
-packages did not type-check in the local checkouts, so their test files were
-not analyzed; that does not affect the result, since test files are
-excluded.
+The read-only hit run covered the ten Go modules in the private application
+monorepo and the 138 `~/Developer/golib` go-* modules, including 172 sqlc query
+constants in the private application monorepo's applications A to E. Outside
+tests the helper finds 1,807 constant SQL texts. With test files excluded the
+rule reports nothing: every production DELETE and UPDATE in these trees has a
+WHERE clause. The 19 test hits above were classified as intended and led to the
+test-file exclusion. go-passkey's and go-identity/oauth's test packages did not
+type-check in the local checkouts, so their test files were not analyzed; that
+does not affect the result, since test files are excluded.
 
 Each query source costs one scan of its text, which is linear in its length,
 and one walk of its query levels.

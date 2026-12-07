@@ -134,35 +134,35 @@ the helper, and the caller is not reported.
 
 ## Hit Run
 
-A read-only run with this rule and `pgx-conn-not-released` enabled
-covered every module under `~/Developer/mono/apps` at `ae64a43e27` and
-every `~/Developer/golib` `go-*` module. Six modules in `go-scim`,
-`go-passkey` and `go-identity` fail to load for unrelated dependency
-reasons and were not analyzed.
+A read-only run with this rule and `pgx-conn-not-released` enabled covered every
+module under the private application monorepo at `ae64a43e27` and every
+`~/Developer/golib` `go-*` module. Six modules in `go-scim`, `go-passkey` and
+`go-identity` fail to load for unrelated dependency reasons and were not
+analyzed.
 
 The first run reported 31 findings, none of them a leak, and each shape
 is now handled by the contract above:
 
-- a query in each branch of an `if`/`else` with one error guard after
-  the branches (mono postal's `legacyimport` adapters, go-organization's
+- a query in each branch of an `if`/`else` with one error guard after the
+  branches (an application's `legacyimport` adapters, go-organization's
   `dynamic_role.go`);
 - rows passed with the query error to a reader helper that closes them
   only when the error is nil, directly or through a second helper
   (go-scim's `managed_connection_deletion_*` stores, go-organization's
   `provider_role_grants_write.go`);
-- rows held in a narrower local interface and closed through it (mono
-  postal);
+- rows held in a narrower local interface and closed through it (the same
+  application);
 - a stored `Next` result (go-identity's `work.go`).
 
 The final run reports no findings.
 
 ## Preset
 
-`correctness`, as a preventive rule. Every possible report is a path on
-which the rows are open at a normal return, which is a leak by
-construction, and the hit run over all of mono and golib produces no
-false positives. Mono's policy sets `presets = []` and does not select
-this rule, so its gate is unchanged until the policy opts in.
+`correctness`, as a preventive rule. Every possible report is a path on which
+the rows are open at a normal return, which is a leak by construction, and the
+hit run over all of the private application monorepo and golib produces no false
+positives. The private application monorepo's policy sets `presets = []` and
+does not select this rule, so its gate is unchanged until the policy opts in.
 
 ## Compatibility
 

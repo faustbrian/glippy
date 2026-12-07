@@ -77,7 +77,7 @@ production sites are the same 6 in both runs, and none can be negative:
   invariants;
 - `go-password/passwordtest/passwordtest.go`: an offset field that only
   grows;
-- `mono/apps/ship/.../waybill/application/pool.go`: a loop index advanced by
+- `.../waybill/application/pool.go` in an application: a loop index advanced by
   a tuple assignment;
 - `go-barcode/ean/ean.go` and `go-barcode/upc/upc.go`: values computed from
   two validated digits.

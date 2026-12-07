@@ -70,7 +70,7 @@ reported at its `module` line:
 
 ```text
 go.mod:1:1: warn[architecture/module-require]: architecture/module-require:
-github.com/faustbrian/mono/apps/identity does not require
+example.com/private/application-a does not require
 github.com/faustbrian/go-telemetry/v4: every service reports through the
 shared telemetry module
 ```
@@ -132,21 +132,21 @@ build, which `go get` and `go mod tidy` own.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the ten applications in the private monorepo and the
-golib modules required `github.com/faustbrian/go-telemetry/v4` in the
-applications and denied `github.com/pkg/errors`, `github.com/golang/protobuf`,
+A read-only run over the ten applications in the private monorepo and the golib
+modules required `github.com/faustbrian/go-telemetry/v4` in the applications and
+denied `github.com/pkg/errors`, `github.com/golang/protobuf`,
 `gopkg.in/yaml.v2`, `github.com/sirupsen/logrus` and `golang.org/x/exp`
-everywhere. It reported one finding: the identity application does not
-require the telemetry module, which every other application does. No go.mod
-requires a denied module directly; logrus appears only as an indirect
-requirement in postal, rate and several golib modules, which the import rule
-covers. go-identity, go-passkey and go-library-tools'
-compatibility-consumer fail the typed load in the local checkout, so no rule
-runs on them, as for every typed rule.
+everywhere. It reported one finding: application A does not require the
+telemetry module, which every other application does. No go.mod requires a
+denied module directly; logrus appears only as an indirect requirement in
+applications B and C and several golib modules, which the import rule covers.
+go-identity, go-passkey and go-library-tools' compatibility-consumer fail the
+typed load in the local checkout, so no rule runs on them, as for every typed
+rule.
 
-Reading and parsing a go.mod costs well under a millisecond. A run that
-enables only go.mod rules still performs the typed package load: about 0.3
-seconds warm on the rate application.
+Reading and parsing a go.mod costs well under a millisecond. A run that enables
+only go.mod rules still performs the typed package load: about 0.3 seconds warm
+on application C.
 
 ## Compatibility
 

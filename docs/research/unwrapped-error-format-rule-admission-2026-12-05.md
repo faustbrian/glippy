@@ -21,9 +21,9 @@ first candidate, part of DEVELOP-6600.
 
 No Glippy rule reported this; `errors-new-sprintf`, `nil-error-wrap`,
 `log-and-return-error` and `errors-is-arguments` cover other shapes.
-[go-errorlint](https://github.com/polyfloyd/go-errorlint) v1.8.0 reports it
-as its `errorf` check, and golangci-lint enables it with errorlint in the
-document, ship, checkout and rate apps.
+[go-errorlint](https://github.com/polyfloyd/go-errorlint) v1.8.0 reports it as
+its `errorf` check, and golangci-lint enables it with errorlint in applications
+A, B, C and D.
 
 ## Contract
 
@@ -73,15 +73,15 @@ A read-only run over the 266 modules under the application monorepo's
 `apps` and `~/Developer/golib` found 35 reports in production code and 7 in
 tests:
 
-- 29 are in the track app's carrier normalizers (a2b, bring, dpd and posti),
-  where small decode helpers format a validation error with `%v` and the
-  caller then wraps the package's `ErrInvalidResponse` around that text.
-  The detail is only ever shown, never matched, so the loss is harmless;
+- 29 are in application E's normalizers for four carriers, where small decode
+  helpers format a validation error with `%v` and the caller then wraps the
+  package's `ErrInvalidResponse` around that text. The detail is only ever
+  shown, never matched, so the loss is harmless;
 - 5 are go-search's conformance harness and 1 is glippy's configuration
   error text, which print the cause for a person to read;
 - 7 are test helpers in go-search, go-filesystem and go-http-signature.
 
-None was confirmed as a defect. In the track normalizers the outer frame
+None was confirmed as a defect. In application E's normalizers the outer frame
 formats the result with `%v` again, so `%w` in the inner call would change
 nothing that a caller can observe.
 

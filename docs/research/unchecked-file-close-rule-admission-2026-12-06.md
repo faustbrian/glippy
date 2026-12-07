@@ -134,8 +134,8 @@ sites, none a defect, and the contract above was narrowed to drop them:
   accepted as a failing path, and passed to a helper that also closes it,
   now an escape;
 - a deferred `Close` of `/dev/stderr` reopened in
-  `mono/apps/postal/cmd/postal-legacy-migrate/progress.go`, where a device
-  buffers nothing, now not followed.
+  `cmd/<legacy-migrate>/progress.go` in an application, where a device buffers
+  nothing, now not followed.
 
 ## Preset
 

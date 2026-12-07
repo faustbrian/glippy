@@ -98,13 +98,12 @@ decision.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the ten Go modules in `~/Developer/mono/apps` and
-the 92 `~/Developer/golib` go-* module roots, test files included,
-reported nothing for either rule. go-passkey's test package did not
-type-check in the local checkout and was not analyzed. Our tests set
-environment and directory state with `t.Setenv` and `t.Chdir`, which
-already forbid the mistake; the rules guard direct `os` calls and
-globals that those helpers do not cover.
+A read-only run over the ten Go modules in the private application monorepo and
+the 92 `~/Developer/golib` go-* module roots, test files included, reported
+nothing for either rule. go-passkey's test package did not type-check in the
+local checkout and was not analyzed. Our tests set environment and directory
+state with `t.Setenv` and `t.Chdir`, which already forbid the mistake; the rules
+guard direct `os` calls and globals that those helpers do not cover.
 
 Each test function costs one walk of its body.
 

@@ -94,15 +94,14 @@ so deleting the statement would leave the comment behind.
 
 A read-only run over the private application monorepo's Go applications at
 `34d19cd7f0` and every module under the local `go-*` checkouts reported 3
-application and 3 library production copies, as the survey estimated, plus
-705 application and 877 library test copies. The production hits are range
-copies in track's legacy migration stores and in `go-rabbitmq-queues`'
+application and 3 library production copies, as the survey estimated, plus 705
+application and 877 library test copies. The production hits are range copies in
+an application's legacy migration stores and in `go-rabbitmq-queues`'
 `topology_apply.go`; sampled test hits are copies such as `path := path` and
-`fixture := fixture` at the top of table loops. Every hit is a real
-redundant copy. The survey's syntactic test count was higher, probably
-because it also counted copies that are not the first statement of the body.
-Eight local library checkouts had type errors from work in progress and were
-skipped.
+`fixture := fixture` at the top of table loops. Every hit is a real redundant
+copy. The survey's syntactic test count was higher, probably because it also
+counted copies that are not the first statement of the body. Eight local library
+checkouts had type errors from work in progress and were skipped.
 
 Each loop costs a check of its first statement, plus one body walk for a
 three-clause loop. The focused benchmark is
