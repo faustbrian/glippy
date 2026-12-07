@@ -68,19 +68,25 @@ cleanup. That preset is rule EXC0001 in
 `pkg/result/processors/exclusion_presets.go` at golangci-lint v2.14.0
 (<https://github.com/golangci/golangci-lint/blob/v2.14.0/pkg/result/processors/exclusion_presets.go>).
 It matches errcheck's message text against one case-insensitive expression.
-The rule's `exclude-calls` option holds the same alternatives as separate
-patterns: `(os\.)?std(out|err)\..*`, `.*Close`, `.*Flush`,
-`os\.Remove(All)?`, `(.*\.)?f?print(f|ln)?` and `os\.(Un)?Setenv`. One is
-narrowed: the preset's `.*print(f|ln)?` also matches any name that merely
-ends in "print", such as `Fingerprint`, so the default requires the last name
-segment to be `print`, `printf`, `println` or their `f` forms, such as
-`Fprintf`. Each pattern must match the whole name, ignoring case. As in
-errcheck, only a call of a declared function or method can be excluded. The
-name is its selector text when the operand is a chain of identifiers, such as
+The rule's `exclude-calls` default is based on that list and tightened, so it
+is not identical to it. It holds the same alternatives as separate patterns:
+`(os\.)?std(out|err)\..*`, `.*Close`, `.*Flush`, `os\.Remove(All)?`,
+`(.*\.)?[ef]?print(f|ln)?` and `os\.(Un)?Setenv`. Each pattern must match the
+whole name, ignoring case, where the preset matches anywhere in the message.
+The preset's `.*print(f|ln)?` also matches any name that merely ends in
+"print", such as `Fingerprint`, so the default requires the last name segment
+to be `print`, `printf` or `println`, optionally prefixed with `e` or `f`, as
+in `Eprintln` or `Fprintf`.
+
+As in errcheck, only a call of a declared function or method can be excluded.
+Parentheses and explicit type arguments are stripped first, so
+`closeutil.Close[*os.File](f)` is named `closeutil.Close`. The name is the
+selector text when the operand is a chain of identifiers, such as
 `resp.Body.Close`, and otherwise the function's full name, such as
 `(example.com/pkg.closer).Close`. A call through a function value, such as a
-func-typed field, and a call to an unqualified local function are never
-excluded.
+func-typed field or package variable, and a call to an unqualified local
+function are never excluded. The list is consulted only for a call that
+returns an error.
 
 `exclude-calls` applies only to calls in `defer` and `go` statements, so
 bare call statements stay stricter than golangci-lint's preset. In
@@ -93,9 +99,11 @@ statements, so a discarded error there is reported once.
 
 Fixtures cover deferred and spawned functions and methods, every default
 exclusion, a replaced and an empty list, both switches turned off, the
-selector and full-name fallbacks, function-valued fields that a matching
-pattern still cannot exclude, `Fingerprint` against print-style calls,
-literal bodies, and empty or invalid patterns.
+selector and full-name fallbacks, explicitly instantiated generic functions
+with one and two type arguments, function-valued fields and package
+variables that a matching pattern still cannot exclude, `Fingerprint`
+against `Eprintln`, `Fprintf` and `Printf`, literal bodies, and empty or
+invalid patterns.
 
 A read-only run with the default options covered 92 public `go-*` modules
 and eight applications in a private application monorepo. It found 31
@@ -103,5 +111,7 @@ findings, all of them bare call statements that the rule already reported
 before this change: 21 in four `go-*` modules and 10 in two applications.
 No call in a `defer` or `go` statement was reported, because every deferred
 or spawned call that discards an error in that corpus matches the default
-`exclude-calls` list. The run used the preset's original print pattern and
-also matched function values; narrowing either can only add findings.
+`exclude-calls` list. The run used the preset's original print pattern,
+matched function values and did not strip type arguments; the later
+narrowings can only add findings, and stripping type arguments can only
+remove findings from deferred generic calls.

@@ -13,15 +13,15 @@ import (
 // discardedErrorStandardExclusions is the call list of golangci-lint's
 // std-error-handling exclusion preset (rule EXC0001 in
 // pkg/result/processors/exclusion_presets.go at v2.14.0), split into one
-// pattern per alternative. Each pattern must match a call's whole selector
-// text, ignoring case. The preset's .*print(f|ln)? is narrowed to a whole
-// final name segment, so Fingerprint is not taken for a print call.
+// pattern per alternative and tightened: each pattern must match a call's
+// whole name, ignoring case, and the preset's .*print(f|ln)? is narrowed to a
+// whole final name segment, so Fingerprint is not taken for a print call.
 var discardedErrorStandardExclusions = []string{
 	`(os\.)?std(out|err)\..*`,
 	`.*Close`,
 	`.*Flush`,
 	`os\.Remove(All)?`,
-	`(.*\.)?f?print(f|ln)?`,
+	`(.*\.)?[ef]?print(f|ln)?`,
 	`os\.(Un)?Setenv`,
 }
 
@@ -47,7 +47,7 @@ func (discardedErrorRule) Metadata() Metadata {
 	return Metadata{
 		ID: "discarded-error",
 		Summary: "detects call, defer and go statements that discard an error result",
-		Documentation: "A call used as a statement discards every returned value, and so does a call in a defer or go statement. When one result implements error, that can silently hide a failed operation. Like errcheck, the rule checks all three forms. Calls in defer and go statements whose selector text matches an exclude-calls pattern are not reported; the default list is golangci-lint's std-error-handling exclusion preset (v2.14.0), so a deferred Close, Flush, os.Remove, os.Setenv or print call is accepted by default. Bare call statements are stricter than that preset: exclude-calls does not apply to them, so a bare c.Close() statement is still reported. The rule intentionally remains opt-in because explicitly best-effort operations may need a narrow suppression.",
+		Documentation: "A call used as a statement discards every returned value, and so does a call in a defer or go statement. When one result implements error, that can silently hide a failed operation. Like errcheck, the rule checks all three forms. Calls in defer and go statements whose selector text matches an exclude-calls pattern are not reported; the default list is based on golangci-lint's std-error-handling exclusion preset (v2.14.0) and tightened, not identical to it: each pattern must match the whole name and print-style calls must end in a print, printf or println name segment, so a deferred Close, Flush, os.Remove, os.Setenv or print call is accepted by default. Bare call statements are stricter than that preset: exclude-calls does not apply to them, so a bare c.Close() statement is still reported. The rule intentionally remains opt-in because explicitly best-effort operations may need a narrow suppression.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -75,7 +75,7 @@ func (discardedErrorRule) Metadata() Metadata {
 			},
 			{
 				Name: "exclude-calls",
-				Summary: "Go regular expressions, matched case-insensitively against the whole selector text of a call in a defer or go statement, such as resp.Body.Close, or its full function name when the call has no plain selector; a matching call is not reported, and the default is golangci-lint's std-error-handling list",
+				Summary: "Go regular expressions, matched case-insensitively against the whole selector text of a call in a defer or go statement, such as resp.Body.Close, or its full function name when the call has no plain selector; a matching call is not reported, and the default is based on golangci-lint's std-error-handling list, tightened to whole-name matches and whole print-style name segments",
 				Kind: OptionStrings,
 				Default: &excludeCallsDefault,
 			},
@@ -138,14 +138,16 @@ func (discardedErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding,
 		if !included {
 			return nil, nil
 		}
-		excluded, err := discardedErrorExcluded(ctx, call)
-		if err != nil || excluded {
-			return nil, err
-		}
 	}
 	signature, _ := types.Unalias(ctx.Info().TypeOf(call.Fun)).(*types.Signature)
 	if signature == nil || !tupleIncludesError(signature.Results()) {
 		return nil, nil
+	}
+	if scheduled != "" {
+		excluded, err := discardedErrorExcluded(ctx, call)
+		if err != nil || excluded {
+			return nil, err
+		}
 	}
 	range_, err := ctx.Range(call)
 	if err != nil {
@@ -175,7 +177,7 @@ func discardedErrorExcluded(ctx *TypesContext, call *ast.CallExpr) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	selector, _ := discardedErrorCallee(call.Fun).(*ast.SelectorExpr)
 	if selector == nil {
 		return false, nil
 	}
@@ -193,6 +195,24 @@ func discardedErrorExcluded(ctx *TypesContext, call *ast.CallExpr) (bool, error)
 		}
 	}
 	return false, nil
+}
+
+// discardedErrorCallee strips parentheses and explicit type arguments from
+// a call's function expression, as errcheck does, so closeutil.Close[T] is
+// named closeutil.Close.
+func discardedErrorCallee(expression ast.Expr) ast.Expr {
+	for {
+		switch typed := expression.(type) {
+		case *ast.ParenExpr:
+			expression = typed.X
+		case *ast.IndexExpr:
+			expression = typed.X
+		case *ast.IndexListExpr:
+			expression = typed.X
+		default:
+			return expression
+		}
+	}
 }
 
 func discardedErrorExclusions(patterns []string) ([]*regexp.Regexp, error) {

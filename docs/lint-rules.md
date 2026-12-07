@@ -4846,11 +4846,13 @@ detects call, defer and go statements that discard an error result
 A call used as a statement discards every returned value, and so does a call in a defer or go
 statement. When one result implements error, that can silently hide a failed operation. Like
 errcheck, the rule checks all three forms. Calls in defer and go statements whose selector text
-matches an exclude-calls pattern are not reported; the default list is golangci-lint's
-std-error-handling exclusion preset (v2.14.0), so a deferred Close, Flush, os.Remove, os.Setenv or
-print call is accepted by default. Bare call statements are stricter than that preset: exclude-calls
-does not apply to them, so a bare c.Close() statement is still reported. The rule intentionally
-remains opt-in because explicitly best-effort operations may need a narrow suppression.
+matches an exclude-calls pattern are not reported; the default list is based on golangci-lint's
+std-error-handling exclusion preset (v2.14.0) and tightened, not identical to it: each pattern must
+match the whole name and print-style calls must end in a print, printf or println name segment, so a
+deferred Close, Flush, os.Remove, os.Setenv or print call is accepted by default. Bare call
+statements are stricter than that preset: exclude-calls does not apply to them, so a bare c.Close()
+statement is still reported. The rule intentionally remains opt-in because explicitly best-effort
+operations may need a narrow suppression.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -4876,11 +4878,11 @@ None.
   statements
 - `include-go` (`boolean`; optional, default `true`): report discarded errors of calls in go
   statements
-- `exclude-calls` (`strings`; optional, default `["(os\\.)?std(out|err)\\..*", ".*Close", ".*Flush", "os\\.Remove(All)?", "(.*\\.)?f?print(f|ln)?", "os\\.(Un)?Setenv"]`): Go
+- `exclude-calls` (`strings`; optional, default `["(os\\.)?std(out|err)\\..*", ".*Close", ".*Flush", "os\\.Remove(All)?", "(.*\\.)?[ef]?print(f|ln)?", "os\\.(Un)?Setenv"]`): Go
   regular expressions, matched case-insensitively against the whole selector text of a call in a
   defer or go statement, such as resp.Body.Close, or its full function name when the call has no
-  plain selector; a matching call is not reported, and the default is golangci-lint's
-  std-error-handling list
+  plain selector; a matching call is not reported, and the default is based on golangci-lint's
+  std-error-handling list, tightened to whole-name matches and whole print-style name segments
 
 ### Known limitations
 

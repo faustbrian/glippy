@@ -35,6 +35,7 @@ type logger struct{}
 func (logger) Printf(string, ...any) error { return nil }
 func (logger) Fprintf(string, ...any) error { return nil }
 func (logger) Fingerprint() error { return nil }
+func (logger) Eprintln(...any) error { return nil }
 
 func fail() error { return errors.New("failed") }
 func quiet() {}
@@ -58,6 +59,7 @@ func standard(resp *http.Response, c closer, l logger) {
 	defer l.Printf("x")
 	defer l.Fprintf("x")
 	defer l.Fingerprint()
+	defer l.Eprintln("x")
 	go c.Close()
 	defer fmt.Println("done")
 }
@@ -169,6 +171,7 @@ func TestDiscardedErrorEmptyExcludeListReportsStandardCalls(t *testing.T) {
 		"l.Printf(\"x\")",
 		"l.Fprintf(\"x\")",
 		"l.Fingerprint()",
+		"l.Eprintln(\"x\")",
 		"c.Close()",
 		"c.Close()",
 		"fail()",
@@ -280,6 +283,11 @@ func TestDiscardedErrorExcludeListFallsBackToFunctionNames(t *testing.T) {
 
 	input := `package sample
 
+import (
+	"example.com/discardederrorfallback/closeutil"
+	"example.com/discardederrorfallback/hooks"
+)
+
 type closer struct{}
 
 func (closer) Close() error { return nil }
@@ -287,16 +295,21 @@ func (closer) Close() error { return nil }
 type holder struct {
 	inner closer
 	hook func() error
+	onClose func() error
 }
 
 func get() holder { return holder{} }
 func newCloser() closer { return closer{} }
 
-func fallback(h holder) {
+func fallback(h holder, c closer) {
 	defer newCloser().Close()
 	defer get().inner.Close()
+	defer closeutil.Close[closer](c)
+	defer (closeutil.PairClose[closer, int])(c, 1)
 	defer h.hook()
 	defer get().hook()
+	defer h.onClose()
+	defer hooks.OnClose()
 }
 `
 	root := t.TempDir()
@@ -306,12 +319,23 @@ func fallback(h holder) {
 		"module example.com/discardederrorfallback\n\ngo 1.25.0\n",
 	)
 	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	writeFixture(
+		t,
+		filepath.Join(root, "closeutil", "closeutil.go"),
+		"package closeutil\n\nfunc Close[T any](T) error { return nil }\n\nfunc PairClose[T, U any](T, U) error { return nil }\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "hooks", "hooks.go"),
+		"package hooks\n\nvar OnClose = func() error { return nil }\n",
+	)
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A call through a function value is never excluded, even by a pattern
-	// that matches its selector text.
+	// that matches its selector text, while an explicitly instantiated
+	// generic function is named without its type arguments.
 	for _, options := range
 		[]map[string]rules.OptionSet{
 			nil,
@@ -338,7 +362,7 @@ func fallback(h holder) {
 			},
 			analysis.PackageLoadOptions{
 				Dir: root,
-				Patterns: []string{"."},
+				Patterns: []string{"./..."},
 				ModuleMode: analysis.ModuleReadonly,
 			},
 		)
@@ -348,13 +372,21 @@ func fallback(h holder) {
 		var got []string
 		for _, file := range result.Files {
 			for _, diagnostic := range file.Diagnostics {
+				if !strings.HasSuffix(file.Path, "sample.go") {
+					t.Fatalf(
+						"unexpected diagnostic in %s: %#v",
+						file.Path,
+						diagnostic,
+					)
+				}
 				got = append(
 					got,
 					input[diagnostic.Range.Start:diagnostic.Range.End],
 				)
 			}
 		}
-		if want := []string{"h.hook()", "get().hook()"}; !reflect.DeepEqual(got, want) {
+		want := []string{"h.hook()", "get().hook()", "h.onClose()", "hooks.OnClose()"}
+		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("diagnostics = %q, want %q", got, want)
 		}
 	}

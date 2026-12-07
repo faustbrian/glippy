@@ -12,7 +12,7 @@ import (
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-const discardedErrorOptionsInput = "package sample\n\nfunc fail() error { return nil }\n\nfunc run() {\n\tdefer fail()\n}\n"
+const discardedErrorOptionsInput = "package sample\n\nfunc fail() error { return nil }\n\nfunc run() {\n\tdefer fail()\n\tgo fail()\n}\n"
 
 // discardedErrorContext type-checks discardedErrorOptionsInput and pairs it
 // with the given source path and options.
@@ -20,7 +20,7 @@ func discardedErrorContext(
 	t *testing.T,
 	path, contents string,
 	options map[string]rules.OptionValue,
-) (*rules.TypesContext, ast.Stmt) {
+) (*rules.TypesContext, []ast.Stmt) {
 	t.Helper()
 	fileSet := token.NewFileSet()
 	syntax, err := parser.ParseFile(fileSet, "sample.go", discardedErrorOptionsInput, 0)
@@ -52,7 +52,7 @@ func discardedErrorContext(
 		rules.NewOptionSet(options),
 		nil,
 	)
-	return ctx, syntax.Decls[1].(*ast.FuncDecl).Body.List[0]
+	return ctx, syntax.Decls[1].(*ast.FuncDecl).Body.List
 }
 
 func TestDiscardedErrorReportsMissingOptionsAndContext(t *testing.T) {
@@ -66,30 +66,40 @@ func TestDiscardedErrorReportsMissingOptionsAndContext(t *testing.T) {
 	for _, testCase := range
 		[]struct {
 			options map[string]rules.OptionValue
+			statement int
 			missing string
 		}{
-			{nil, "include-tests"},
+			{nil, 0, "include-tests"},
 			{
 				map[string]rules.OptionValue{
 					"include-tests": rules.BooleanOption(false),
 				},
+				0,
 				"include-defer",
+			},
+			{
+				map[string]rules.OptionValue{
+					"include-tests": rules.BooleanOption(false),
+				},
+				1,
+				"include-go",
 			},
 			{
 				map[string]rules.OptionValue{
 					"include-tests": rules.BooleanOption(false),
 					"include-defer": rules.BooleanOption(true),
 				},
+				0,
 				"exclude-calls",
 			},
 		} {
-		ctx, statement := discardedErrorContext(
+		ctx, statements := discardedErrorContext(
 			t,
 			"sample.go",
 			discardedErrorOptionsInput,
 			testCase.options,
 		)
-		if _, err := rule.RunTypes(ctx, statement);
+		if _, err := rule.RunTypes(ctx, statements[testCase.statement]);
 			err == nil || !strings.Contains(err.Error(), testCase.missing) {
 			t.Fatalf("missing %s error = %v", testCase.missing, err)
 		}
@@ -110,7 +120,7 @@ func TestDiscardedErrorReportsRangeErrors(t *testing.T) {
 	t.Parallel()
 
 	rule := rules.NewDiscardedErrorRule().(rules.TypesRule)
-	ctx, statement := discardedErrorContext(
+	ctx, statements := discardedErrorContext(
 		t,
 		"other.go",
 		"package other\n",
@@ -120,7 +130,7 @@ func TestDiscardedErrorReportsRangeErrors(t *testing.T) {
 			"exclude-calls": rules.StringsOption([]string{}),
 		},
 	)
-	if findings, err := rule.RunTypes(ctx, statement); err == nil || findings != nil {
+	if findings, err := rule.RunTypes(ctx, statements[0]); err == nil || findings != nil {
 		t.Fatalf("RunTypes(mismatched source) = %#v, %v", findings, err)
 	}
 }
