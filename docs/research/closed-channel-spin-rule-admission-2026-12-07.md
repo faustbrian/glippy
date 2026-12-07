@@ -21,9 +21,10 @@ The rule checks every `select` that is a statement of the body of a `for`
 loop without a condition. For a case `v, ok := <-ch` or `v, ok = <-ch` with
 a named `ok`, it finds the path taken when `ok` is false:
 
-- the body of an `if !ok` or `if ok == false` statement in the case, or the
-  `else` of an `if ok` statement, followed by the case statements after the
-  `if` unless that path ends in `continue`;
+- the case statements before the first `if !ok`, `if ok == false` or `if
+  ok` statement and that statement's init, then the body of the `!ok` test
+  or the `else` of the `ok` test, followed by the case statements after the
+  `if` unless that branch ends in `continue`;
 - the whole case body when `ok` is used any other way;
 
 and then the rest of the loop body after the `select`, unless the path ends
@@ -42,7 +43,9 @@ unlabeled `break` that only leaves the `select`, and an empty `!ok` branch.
 Near misses with fixtures: setting the channel to nil, `return`, a labeled
 `break`, `goto`, `panic`, `os.Exit`, a flag checked after the `select`, a
 loop with a condition, a call that could stop the loop, a `select` outside
-a loop, a single-value receive, and a `go` statement on the path.
+a loop, a single-value receive, a `go` statement on the path, a receive
+before the test, a `return` in an earlier `if` with an init, `log.Fatalf`,
+and `close`.
 
 ## Frequency And Classification
 

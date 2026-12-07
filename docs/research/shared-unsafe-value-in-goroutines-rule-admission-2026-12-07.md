@@ -31,16 +31,21 @@ than once at a time and the literal calls no `Lock` or `RLock` method:
 
 A change is a map element assignment, increment, `delete` or `clear`; a call
 of any `Rand` method; a call of a builder or buffer method other than
-`String`, `Len`, `Cap`, `Available` and `AvailableBuffer`; or passing the
-variable or its address to a function. The finding names the change and,
+`String`, `Bytes`, `Len`, `Cap`, `Available` and `AvailableBuffer`; or
+passing a builder, buffer or random source, or its address, to a function.
+Passing a map to a function is not a change, because most callees only read
+it. Named map types count as maps. Two `go` statements in different branches
+of an `if` or `switch` count as two goroutines even when only one can run. The finding names the change and,
 as a related span, the loop's `go` statement or the other goroutine's use.
 
 Positives with fixtures: a builder written in a loop's goroutines, a map
 changed by two goroutines (both reported, each pointing at the other), a
-random source in a loop, a buffer passed to `fmt.Fprint`, and a map
-`delete`. Near misses with fixtures: a literal that locks a mutex, a
+random source in a loop, a buffer passed to `fmt.Fprint`, a map `delete`
+and `clear`, a named map type, a three-clause loop, a builder passed by
+address, and a `math/rand/v2` source. Near misses with fixtures: a literal that locks a mutex, a
 builder declared inside the loop body, a single goroutine, map reads only,
-builder `Len` only, `sync.Map`, an immediately called literal that is not a
+builder `Len` only, buffer `Bytes` only, an `RLock`, a map passed to a
+function, `sync.Map`, an immediately called literal that is not a
 goroutine, a variable declared inside the goroutine, and a `go` statement
 that calls a function directly rather than a literal.
 

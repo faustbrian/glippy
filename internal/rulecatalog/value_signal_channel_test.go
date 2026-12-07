@@ -166,6 +166,27 @@ func pausers() {
 	<-p.pause
 }
 
+type pump struct {
+	c chan bool
+}
+
+func pumps() {
+	c := make(chan bool, 1)
+	p := &pump{c}
+	p.c <- true
+	<-p.c
+}
+
+type valve struct {
+	open chan bool
+}
+
+func valves() {
+	v := valve{make(chan bool, 1)}
+	v.open <- true
+	<-v.open
+}
+
 func (w *worker) exported() {
 	w.Exported <- true
 	<-w.Exported
@@ -191,6 +212,7 @@ func TestValueSignalChannelReportsSignalOnlyChannels(t *testing.T) {
 			"104:restart",
 			"117:first",
 			"117:second",
+			"168:open",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics

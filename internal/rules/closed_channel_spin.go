@@ -30,7 +30,7 @@ func (closedChannelSpinRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl, NodeFuncLit},
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"The !ok path is found only for a case body whose if statement tests !ok, ok == false or ok directly; any other use of ok makes the whole case body the path.",
+			"The !ok path is found only for a case body whose if statement tests !ok, ok == false or ok directly, and it starts with the case statements before that if and the if's init statement; any other use of ok makes the whole case body the path.",
 			"Only a select that is a statement of the body of a for loop without a condition is checked; a range loop, a loop with a condition, and a select nested in another statement are not.",
 			"A call to any function outside the listed logging and formatting packages could stop the loop through another goroutine, so it suppresses the report.",
 			"No fix is offered because the right handling of a closed channel, nil or return, is a design decision.",
@@ -153,20 +153,26 @@ func closedChannelSpinFinding(
 func closedPath(info *types.Info, flag types.Object, body []ast.Stmt) []ast.Stmt {
 	for index, statement := range body {
 		branch, ok := statement.(*ast.IfStmt)
-		if !ok || branch.Init != nil {
+		if !ok {
 			continue
 		}
 		negated, tested := flagTest(info, flag, branch.Cond)
 		if !tested {
 			continue
 		}
-		path := make([]ast.Stmt, 0)
-		if negated {
-			path = append(path, branch.Body.List...)
-		} else if branch.Else != nil {
-			path = append(path, branch.Else)
+		// Statements before the test, and its init, run on every path.
+		path := append(make([]ast.Stmt, 0), body[:index]...)
+		if branch.Init != nil {
+			path = append(path, branch.Init)
 		}
-		if !endsInContinue(path) {
+		taken := make([]ast.Stmt, 0)
+		if negated {
+			taken = append(taken, branch.Body.List...)
+		} else if branch.Else != nil {
+			taken = append(taken, branch.Else)
+		}
+		path = append(path, taken...)
+		if !endsInContinue(taken) {
 			path = append(path, body[index + 1:]...)
 		}
 		return path

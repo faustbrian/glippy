@@ -20,7 +20,9 @@ them.
 
 For every `go` statement that starts a function literal, the rule collects
 the local variables of the spawning function that the literal assigns with
-`=`, an assignment operator, `++` or `--`. It then
+`=`, an assignment operator, `++` or `--` before its first receive, `select`,
+or `Lock`, `RLock`, `Wait` or `Do` call, since a write after one of those may
+be ordered after the parent's read. It then
 scans the statements that follow the `go` statement in the same block and
 reports the first read of each such variable that happens before anything
 that could synchronize with the goroutine:
@@ -42,11 +44,13 @@ language orders it first: no operation ends before it, and the innermost
 operation around it contains no other operation, as in `fmt.Println(count)`
 or `fmt.Println(fmt.Sprint(name))`. A read whose order against a call is
 unspecified, as in `compute() + result` or `fmt.Println(compute(), result)`,
-is not reported. The finding names the read and, as a related span, the
+is not reported, and taking a variable's address, as in `wait(&err)`, is
+not a read. The finding names the read and, as a related span, the
 goroutine's write.
 
 Positives with fixtures: a `return`, a call argument, a nested call
-argument, an assignment, an `if` condition and a builtin argument. Near
+argument, an assignment, an `if` condition, a send, `switch`, type switch
+and `for` headers, a write before a `Lock`, and a builtin argument. Near
 misses with fixtures: reads after `WaitGroup.Wait`, after a channel
 receive, after or beside an earlier call, a variable local to the
 goroutine, a read before the `go` statement, a goroutine that only reads,

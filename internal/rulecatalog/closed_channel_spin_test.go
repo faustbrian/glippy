@@ -259,6 +259,65 @@ func reversed(values chan int, other chan int, s *server) {
 	}
 }
 
+func limited(values chan int, limiter chan struct{}) {
+	for {
+		select {
+		case _, ok := <-values:
+			<-limiter
+			if !ok {
+				log.Println("closed")
+			}
+		}
+	}
+}
+
+func initReturn(values chan int) {
+	for {
+		select {
+		case _, ok := <-values:
+			if err := check(true); err {
+				return
+			}
+			if !ok {
+				log.Println("closed")
+			}
+		}
+	}
+}
+
+func initOnFlag(values chan int) {
+	for {
+		select {
+		case value, ok := <-values:
+			if limit := value; !ok {
+				_ = limit
+			}
+		}
+	}
+}
+
+func fatal(values chan int) {
+	for {
+		select {
+		case _, ok := <-values:
+			if !ok {
+				log.Fatalf("closed %v", ok)
+			}
+		}
+	}
+}
+
+func closes(values chan int, done chan struct{}) {
+	for {
+		select {
+		case _, ok := <-values:
+			if !ok {
+				close(done)
+			}
+		}
+	}
+}
+
 func goroutine(values chan int) {
 	for {
 		select {
@@ -287,6 +346,7 @@ func TestClosedChannelSpinReportsReceivesThatKeepSelecting(t *testing.T) {
 			"193:_, ok := <-values",
 			"204:value, ok := <-other",
 			"222:value, ok := <-values",
+			"283:value, ok := <-values",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics

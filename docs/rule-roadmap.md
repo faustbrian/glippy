@@ -533,16 +533,12 @@ needs its own admission record before implementation.
 
 ## Survey Candidate Decisions
 
-The [survey candidate decisions](research/survey-candidate-decisions-2026-12-07.md)
-admit the candidates the strict rules survey, the expert guidance survey and
-the pedantic catalog audit left undecided.
-
-| Row | Rule | Preset | Status |
+| Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
-| B7 | `shared-unsafe-value-in-goroutines` | restriction | admitted, see [record](research/shared-unsafe-value-in-goroutines-rule-admission-2026-12-07.md) |
-| B11 | `unsynchronized-goroutine-read` | suspicious | admitted, see [record](research/unsynchronized-goroutine-read-rule-admission-2026-12-07.md) |
-| B18 | `closed-channel-spin` | suspicious | admitted, see [record](research/closed-channel-spin-rule-admission-2026-12-07.md) |
-| B18 | `value-signal-channel` | restriction | admitted, see [record](research/value-signal-channel-rule-admission-2026-12-07.md) |
+| B7 | `shared-unsafe-value-in-goroutines` | restriction | [record](research/shared-unsafe-value-in-goroutines-rule-admission-2026-12-07.md) |
+| B11 | `unsynchronized-goroutine-read` | suspicious | [record](research/unsynchronized-goroutine-read-rule-admission-2026-12-07.md) |
+| B18 | `closed-channel-spin` | suspicious | [record](research/closed-channel-spin-rule-admission-2026-12-07.md) |
+| B18 | `value-signal-channel` | restriction | [record](research/value-signal-channel-rule-admission-2026-12-07.md) |
 
 ## Staticcheck Catch-Up Queue
 

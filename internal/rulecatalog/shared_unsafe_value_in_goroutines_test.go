@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"fmt"
 	"math/rand"
+	randv2 "math/rand/v2"
 	"strings"
 	"sync"
 )
@@ -162,6 +163,58 @@ func notGoroutine(items []string) {
 	}
 }
 
+func bytesOnly(buffer *bytes.Buffer, count int) {
+	for range count {
+		go func() {
+			_ = buffer.Bytes()
+		}()
+	}
+}
+
+type registry map[string]int
+
+func namedMap(table registry, count int) {
+	for range count {
+		go func() {
+			table["x"] = 1
+		}()
+	}
+}
+
+func cleared(table map[int]bool, count int) {
+	for range count {
+		go func() {
+			clear(table)
+		}()
+	}
+}
+
+func readLocked(table map[int]bool, guard *sync.RWMutex, count int) {
+	for index := range count {
+		go func() {
+			guard.RLock()
+			defer guard.RUnlock()
+			table[index] = true
+		}()
+	}
+}
+
+func randomV2(source *randv2.Rand, count int) {
+	for range count {
+		go func() {
+			_ = source.IntN(10)
+		}()
+	}
+}
+
+func passedMap(table map[int]bool, count int) {
+	for range count {
+		go func() {
+			fmt.Println(table)
+		}()
+	}
+}
+
 func nestedFunction(items []string) {
 	for range items {
 		go func() {
@@ -182,14 +235,17 @@ func TestSharedUnsafeValueInGoroutinesReportsConcurrentUse(t *testing.T) {
 		result,
 		"shared-unsafe-value-in-goroutines",
 		[]string{
-			"18:builder.WriteString(item)",
-			`29:counts["a"]++`,
-			`33:counts["b"] = 1`,
-			"44:source.Intn(10)",
-			"54:fmt.Fprint(buffer, index)",
-			"63:delete(table, index)",
-			"71:table[index] = true",
-			"80:fmt.Fprint(&builder, item)",
+			"19:builder.WriteString(item)",
+			`30:counts["a"]++`,
+			`34:counts["b"] = 1`,
+			"45:source.Intn(10)",
+			"55:fmt.Fprint(buffer, index)",
+			"64:delete(table, index)",
+			"72:table[index] = true",
+			"81:fmt.Fprint(&builder, item)",
+			`171:table["x"] = 1`,
+			"179:clear(table)",
+			"197:source.IntN(10)",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics

@@ -22,7 +22,7 @@ func (unsynchronizedGoroutineReadRule) Metadata() Metadata {
 	return Metadata{
 		ID: unsynchronizedGoroutineReadID,
 		Summary: "detects variables read right after starting a goroutine that writes them, with nothing in between that could wait for it",
-		Documentation: "A go statement returns at once, so a variable the new goroutine writes and the spawning function reads straight afterwards is a data race: the read may see the old value, the new one, or for multi-word values a torn mix, and the race detector reports it. The rule reports a read of a local variable that a function literal started by a go statement assigns, when the read is in the statements that follow the go statement in the same block and comes before anything that could synchronize with the goroutine: a channel send or receive, a select, a go or defer statement, a block, or a call other than a conversion or the builtins len, cap, min, max, real, imag, complex, append, make, new, copy, delete and clear. A read in the arguments of such a call still races, because arguments are evaluated before the call. Wait for the goroutine first, with a sync.WaitGroup, a channel, or errgroup, or pass the result back over a channel.",
+		Documentation: "A go statement returns at once, so a variable the new goroutine writes and the spawning function reads straight afterwards is a data race: the read may see the old value, the new one, or for multi-word values a torn mix, and the race detector reports it. The rule reports a read of a local variable that a function literal started by a go statement assigns, when the read is in the statements that follow the go statement in the same block and comes before anything that could synchronize with the goroutine: a channel send or receive, a select, a go or defer statement, a block, or a call other than a conversion or the builtins len, cap, min, max, real, imag, complex, append, make, new, copy, delete and clear. A read in the arguments of such a call still races, because arguments are evaluated before the call. Only writes the goroutine makes before its first receive, select, or Lock, RLock, Wait or Do call count, and taking a variable's address is not a read. Wait for the goroutine first, with a sync.WaitGroup, a channel, or errgroup, or pass the result back over a channel.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -31,6 +31,8 @@ func (unsynchronizedGoroutineReadRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only plain assignments and increments of a variable of the spawning function inside the literal count as writes; writes through pointers, fields and elements do not.",
+			"A write that comes after a receive, a select, or a Lock, RLock, Wait or Do call in the literal does not count, because that operation may order it after the read.",
+			"Taking a variable's address, as in wait(&err), is not a read.",
 			"Only the header of an if, for, range, switch or type switch statement that follows the go statement is checked, and the scan stops after it, so reads inside its body are not reported.",
 			"A read whose order against a call in the same statement is unspecified by the language, as in compute() + result, is not reported.",
 			"No fix is offered because the right way to wait for the goroutine is a design decision.",
@@ -122,21 +124,69 @@ func goroutineWrites(
 			writes[variable] = statement
 		}
 	}
+	// A write after a receive, a select, or a Lock, RLock, Wait or Do call
+	// may be ordered by it, so only writes before the first one count.
+	synchronized := false
 	ast.Inspect(
 		literal.Body,
 		func(current ast.Node) bool {
+			if synchronized {
+				return false
+			}
 			switch statement := current.(type) {
 			case *ast.AssignStmt:
+				for _, right := range statement.Rhs {
+					synchronized = synchronized ||
+						containsSynchronization(right)
+				}
+				if synchronized {
+					return false
+				}
 				for _, left := range statement.Lhs {
 					record(left, statement)
 				}
 			case *ast.IncDecStmt:
 				record(statement.X, statement)
+			default:
+				synchronized = synchronizes(current)
 			}
-			return true
+			return !synchronized
 		},
 	)
 	return writes
+}
+
+// synchronizes reports whether a node is a receive, a select, or a call of a
+// Lock, RLock, Wait or Do method.
+func synchronizes(node ast.Node) bool {
+	switch node := node.(type) {
+	case *ast.UnaryExpr:
+		return node.Op == token.ARROW
+	case *ast.SelectStmt:
+		return true
+	case *ast.CallExpr:
+		selector, ok := ast.Unparen(node.Fun).(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+		switch selector.Sel.Name {
+		case "Lock", "RLock", "Wait", "Do":
+			return true
+		}
+	}
+	return false
+}
+
+func containsSynchronization(root ast.Node) bool {
+	found := false
+	ast.Inspect(
+		root,
+		func(node ast.Node) bool {
+			found = found || synchronizes(node)
+			return !found
+		},
+	)
+	return found
 }
 
 // racingReads reports reads of written variables in the statements after a
@@ -183,6 +233,12 @@ func racingReads(
 					case *ast.UnaryExpr:
 						if current.Op == token.ARROW {
 							operations = append(operations, current)
+						}
+						if identifier, ok := ast.Unparen(
+							current.X,
+						).(*ast.Ident);
+							ok && current.Op == token.AND {
+							assigned[identifier] = true
 						}
 					case *ast.Ident:
 						if variable, ok := info.Uses[current].(*types.Var);

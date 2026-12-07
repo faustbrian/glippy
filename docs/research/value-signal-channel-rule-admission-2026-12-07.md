@@ -25,7 +25,8 @@ is one of:
   `select` case;
 - a `range` without a key;
 - `close`, `len` or `cap`;
-- an assignment of a `make` call, or a composite literal key with one;
+- an assignment of a `make` call, or a struct literal element, keyed or
+  unkeyed, that is one;
 
 and there is at least one receive and at least one send or `close`.
 

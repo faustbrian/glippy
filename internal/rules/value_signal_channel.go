@@ -23,7 +23,7 @@ func (valueSignalChannelRule) Metadata() Metadata {
 	return Metadata{
 		ID: valueSignalChannelID,
 		Summary: "detects bool or integer channels used only to signal, which should be chan struct{}",
-		Documentation: "A channel whose sends are all constants such as true or 1, and whose receives all discard the value, carries no data: it only signals. Dave Cheney and 100 Go Mistakes recommend chan struct{} for that, because the empty struct takes no space and says to the reader that only the event matters, and close lets one signal reach every receiver. The rule reports a local channel variable made with make, or an unexported struct field, of a bidirectional channel type whose element is a boolean or integer type, when every use in the package is a send of a constant, a receive whose value is discarded, a range without a key, close, len, cap, or an assignment of a make call, and there is at least one receive and at least one send or close. A channel whose values may matter to a later reader is correct code, which is why this is a restriction rule.",
+		Documentation: "A channel whose sends are all constants such as true or 1, and whose receives all discard the value, carries no data: it only signals. Dave Cheney and 100 Go Mistakes recommend chan struct{} for that, because the empty struct takes no space and says to the reader that only the event matters, and close lets one signal reach every receiver. The rule reports a local channel variable made with make, or an unexported struct field, of a bidirectional channel type whose element is a boolean or integer type, when every use in the package is a send of a constant, a receive whose value is discarded, a range without a key, close, len, cap, an assignment of a make call, or a struct literal element, keyed or not, that is a make call, and there is at least one receive and at least one send or close. A channel whose values may matter to a later reader is correct code, which is why this is a restriction rule.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -155,6 +155,15 @@ func buildSignalChannelUses(info *types.Info, files []*ast.File) map[*types.Var]
 		)
 	}
 	for _, file := range files {
+		ast.Inspect(
+			file,
+			func(current ast.Node) bool {
+				if literal, ok := current.(*ast.CompositeLit); ok {
+					markUnkeyedSignalFields(info, uses, literal)
+				}
+				return true
+			},
+		)
 		inspectWithStack(
 			file,
 			func(current ast.Node, stack []ast.Node) {
@@ -172,6 +181,27 @@ func buildSignalChannelUses(info *types.Info, files []*ast.File) map[*types.Var]
 		)
 	}
 	return uses
+}
+
+// markUnkeyedSignalFields marks a tracked field as used otherwise when an
+// unkeyed struct literal sets it to anything but a make call.
+func markUnkeyedSignalFields(
+	info *types.Info,
+	uses map[*types.Var]*signalChannelUse,
+	literal *ast.CompositeLit,
+) {
+	structure, ok := dereference(info.TypeOf(literal)).Underlying().(*types.Struct)
+	if !ok || len(literal.Elts) == 0 {
+		return
+	}
+	if _, keyed := literal.Elts[0].(*ast.KeyValueExpr); keyed {
+		return
+	}
+	for index, element := range literal.Elts {
+		if use := uses[structure.Field(index)]; use != nil && !makeCall(info, element) {
+			use.other = true
+		}
+	}
 }
 
 // collectLocalChannels offers every variable a function body declares with

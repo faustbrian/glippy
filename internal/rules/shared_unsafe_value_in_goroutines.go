@@ -23,7 +23,7 @@ func (sharedUnsafeValueRule) Metadata() Metadata {
 	return Metadata{
 		ID: sharedUnsafeValueID,
 		Summary: "detects maps, builders, buffers and random sources that concurrent goroutines change without a lock",
-		Documentation: "strings.Builder, bytes.Buffer, math/rand.Rand and Go maps are not safe for concurrent use: two goroutines that change one at the same time corrupt it, and a map write that races with any other access can crash the program with a fatal error. The rule reports a change to such a variable inside a function literal started by a go statement when that goroutine can run more than once at a time, because the go statement is inside a loop and the variable is declared outside it, or when another go statement's literal in the same function also uses the variable, and the literal calls no Lock or RLock method. A change is a map assignment, increment, delete or clear, a call of any method of a random source, a call of a builder or buffer method other than String, Len, Cap, Available and AvailableBuffer, or passing the variable or its address to a function. The fix is a mutex, a value per goroutine, or a channel that collects results. Code that synchronizes the goroutines another way, such as a channel handoff that runs them one at a time, is correct and is why this is a restriction rule.",
+		Documentation: "strings.Builder, bytes.Buffer, math/rand.Rand and Go maps are not safe for concurrent use: two goroutines that change one at the same time corrupt it, and a map write that races with any other access can crash the program with a fatal error. The rule reports a change to such a variable inside a function literal started by a go statement when that goroutine can run more than once at a time, because the go statement is inside a loop and the variable is declared outside it, or when another go statement's literal in the same function also uses the variable, and the literal calls no Lock or RLock method. A change is a map assignment, increment, delete or clear, a call of any method of a random source, a call of a builder or buffer method other than String, Bytes, Len, Cap, Available and AvailableBuffer, or passing a builder, buffer or random source, or its address, to a function; passing a map to a function does not count, because most callees only read it. Named map types count as maps. The fix is a mutex, a value per goroutine, or a channel that collects results. Code that synchronizes the goroutines another way, such as a channel handoff that runs them one at a time, is correct and is why this is a restriction rule.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -34,6 +34,7 @@ func (sharedUnsafeValueRule) Metadata() Metadata {
 			"Only local variables and parameters of the function that contains the go statement are tracked; package variables and fields are not.",
 			"Only a go statement that starts a function literal is checked; go f(buffer) and go buffer.WriteString(s) are not.",
 			"A Lock or RLock call anywhere in the literal, on any value, counts as protection.",
+			"Two go statements in different branches of an if or switch count as two goroutines even when only one of them can run.",
 			"Uses by the spawning function itself, outside any goroutine, are not checked.",
 			"No fix is offered because the right synchronization is a design decision.",
 		},
@@ -259,9 +260,7 @@ func dereference(typ types.Type) types.Type {
 // "map", "random" or "builder", or "" for any other type.
 func unsafeValueKind(typ types.Type) string {
 	if _, ok := typ.Underlying().(*types.Map); ok {
-		if _, named := typ.(*types.Named); !named {
-			return "map"
-		}
+		return "map"
 	}
 	named, ok := dereference(typ).(*types.Named)
 	if !ok || named.Obj().Pkg() == nil {
@@ -322,7 +321,7 @@ func unsafeValueChange(
 			return identifier, false
 		}
 		switch selector.Sel.Name {
-		case "String", "Len", "Cap", "Available", "AvailableBuffer":
+		case "String", "Bytes", "Len", "Cap", "Available", "AvailableBuffer":
 			return call, kind == "random"
 		}
 		return call, true

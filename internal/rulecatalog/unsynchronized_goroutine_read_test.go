@@ -210,6 +210,76 @@ func innerCall() {
 	fmt.Println(result, compute())
 }
 
+func lockedWrite() int {
+	var mutex sync.Mutex
+	result := 0
+	go func() {
+		mutex.Lock()
+		result = 1
+		mutex.Unlock()
+	}()
+	mutex.Lock()
+	defer mutex.Unlock()
+	return result
+}
+
+func gatedWrite() int {
+	start := make(chan struct{})
+	result := 0
+	go func() {
+		<-start
+		result = 1
+	}()
+	old := result
+	close(start)
+	return old
+}
+
+func receivedWrite(values chan int) int {
+	result := 0
+	go func() {
+		result = <-values
+	}()
+	return result
+}
+
+func writeBeforeLock() int {
+	var mutex sync.Mutex
+	result := 0
+	go func() {
+		result = 1
+		mutex.Lock()
+		result = 2
+		mutex.Unlock()
+	}()
+	return result
+}
+
+func selectedWrite(start chan struct{}) int {
+	result := 0
+	go func() {
+		select {
+		case <-start:
+		}
+		result = 1
+	}()
+	return result
+}
+
+func waitErr(*sync.WaitGroup, *error) {}
+
+func addressed() error {
+	var wait sync.WaitGroup
+	var err error
+	wait.Add(1)
+	go func() {
+		defer wait.Done()
+		err = nil
+	}()
+	waitErr(&wait, &err)
+	return err
+}
+
 func builtinOnly() int {
 	values := []int{}
 	go func() {
@@ -242,7 +312,8 @@ func TestUnsynchronizedGoroutineReadReportsRacingReads(t *testing.T) {
 			"160:result",
 			"168:result",
 			"181:start",
-			"210:values",
+			"247:result",
+			"280:values",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics

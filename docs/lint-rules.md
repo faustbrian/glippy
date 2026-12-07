@@ -3103,7 +3103,8 @@ None.
 ### Known limitations
 
 - The !ok path is found only for a case body whose if statement tests !ok, ok == false or ok
-  directly; any other use of ok makes the whole case body the path.
+  directly, and it starts with the case statements before that if and the if's init statement; any
+  other use of ok makes the whole case body the path.
 - Only a select that is a statement of the body of a for loop without a condition is checked; a
   range loop, a loop with a condition, and a select nested in another statement are not.
 - A call to any function outside the listed logging and formatting packages could stop the loop
@@ -24919,11 +24920,12 @@ a function literal started by a go statement when that goroutine can run more th
 because the go statement is inside a loop and the variable is declared outside it, or when another
 go statement's literal in the same function also uses the variable, and the literal calls no Lock or
 RLock method. A change is a map assignment, increment, delete or clear, a call of any method of a
-random source, a call of a builder or buffer method other than String, Len, Cap, Available and
-AvailableBuffer, or passing the variable or its address to a function. The fix is a mutex, a value
-per goroutine, or a channel that collects results. Code that synchronizes the goroutines another
-way, such as a channel handoff that runs them one at a time, is correct and is why this is a
-restriction rule.
+random source, a call of a builder or buffer method other than String, Bytes, Len, Cap, Available
+and AvailableBuffer, or passing a builder, buffer or random source, or its address, to a function;
+passing a map to a function does not count, because most callees only read it. Named map types count
+as maps. The fix is a mutex, a value per goroutine, or a channel that collects results. Code that
+synchronizes the goroutines another way, such as a channel handoff that runs them one at a time, is
+correct and is why this is a restriction rule.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -24952,6 +24954,8 @@ None.
 - Only a go statement that starts a function literal is checked; go f(buffer) and go
   buffer.WriteString(s) are not.
 - A Lock or RLock call anywhere in the literal, on any value, counts as protection.
+- Two go statements in different branches of an if or switch count as two goroutines even when only
+  one of them can run.
 - Uses by the spawning function itself, outside any goroutine, are not checked.
 - No fix is offered because the right synchronization is a design decision.
 
@@ -31730,8 +31734,10 @@ statements that follow the go statement in the same block and comes before anyth
 synchronize with the goroutine: a channel send or receive, a select, a go or defer statement, a
 block, or a call other than a conversion or the builtins len, cap, min, max, real, imag, complex,
 append, make, new, copy, delete and clear. A read in the arguments of such a call still races,
-because arguments are evaluated before the call. Wait for the goroutine first, with a
-sync.WaitGroup, a channel, or errgroup, or pass the result back over a channel.
+because arguments are evaluated before the call. Only writes the goroutine makes before its first
+receive, select, or Lock, RLock, Wait or Do call count, and taking a variable's address is not a
+read. Wait for the goroutine first, with a sync.WaitGroup, a channel, or errgroup, or pass the
+result back over a channel.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -31757,6 +31763,9 @@ None.
 
 - Only plain assignments and increments of a variable of the spawning function inside the literal
   count as writes; writes through pointers, fields and elements do not.
+- A write that comes after a receive, a select, or a Lock, RLock, Wait or Do call in the literal
+  does not count, because that operation may order it after the read.
+- Taking a variable's address, as in wait(&err), is not a read.
 - Only the header of an if, for, range, switch or type switch statement that follows the go
   statement is checked, and the scan stops after it, so reads inside its body are not reported.
 - A read whose order against a call in the same statement is unspecified by the language, as in
@@ -32354,9 +32363,10 @@ because the empty struct takes no space and says to the reader that only the eve
 close lets one signal reach every receiver. The rule reports a local channel variable made with
 make, or an unexported struct field, of a bidirectional channel type whose element is a boolean or
 integer type, when every use in the package is a send of a constant, a receive whose value is
-discarded, a range without a key, close, len, cap, or an assignment of a make call, and there is at
-least one receive and at least one send or close. A channel whose values may matter to a later
-reader is correct code, which is why this is a restriction rule.
+discarded, a range without a key, close, len, cap, an assignment of a make call, or a struct literal
+element, keyed or not, that is a make call, and there is at least one receive and at least one send
+or close. A channel whose values may matter to a later reader is correct code, which is why this is
+a restriction rule.
 
 - Default severity: `warn`
 - Presets: `restriction`
