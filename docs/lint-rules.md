@@ -3074,11 +3074,12 @@ and keeps choosing that case at random among the ready ones. Setting a closed ch
 disables its case, because a nil channel is never ready, and returning or breaking out of the loop
 ends it. The rule reports such a receive in a select that is a statement of a for loop without a
 condition when the path taken on !ok, including the rest of the loop body after the select unless
-the path ends in continue, does nothing that could change the loop's course: it has no return, goto,
-labeled break or continue out of the case, panic, os.Exit, runtime.Goexit or log Fatal or Panic
-call, no assignment to a variable declared outside the case, no channel operation, select, go or
-defer statement, and no call other than conversions, builtins other than close, and functions of
-fmt, log, log/slog, strings, strconv and errors.
+the path ends in continue, then the loop's post statement and the loop body before the select, does
+nothing that could change the loop's course: it has no return, goto, labeled break or continue out
+of the case, panic, os.Exit, runtime.Goexit or log Fatal or Panic call, no assignment to a variable
+declared outside the case, no channel operation, select, go or defer statement, and no call other
+than conversions, builtins other than close, and functions of fmt, log, log/slog, strings, strconv
+and errors.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -31734,10 +31735,10 @@ statements that follow the go statement in the same block and comes before anyth
 synchronize with the goroutine: a channel send or receive, a select, a go or defer statement, a
 block, or a call other than a conversion or the builtins len, cap, min, max, real, imag, complex,
 append, make, new, copy, delete and clear. A read in the arguments of such a call still races,
-because arguments are evaluated before the call. Only writes the goroutine makes before its first
-receive, select, or Lock, RLock, Wait or Do call count, and taking a variable's address is not a
-read. Wait for the goroutine first, with a sync.WaitGroup, a channel, or errgroup, or pass the
-result back over a channel.
+because arguments are evaluated before the call. Only writes the goroutine makes directly, before
+its first channel operation, select, or Lock, RLock, Wait, Do, Acquire or atomic Load or
+CompareAndSwap call, count, and taking a variable's address is not a read. Wait for the goroutine
+first, with a sync.WaitGroup, a channel, or errgroup, or pass the result back over a channel.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -31763,8 +31764,9 @@ None.
 
 - Only plain assignments and increments of a variable of the spawning function inside the literal
   count as writes; writes through pointers, fields and elements do not.
-- A write that comes after a receive, a select, or a Lock, RLock, Wait or Do call in the literal
-  does not count, because that operation may order it after the read.
+- A write that comes after a channel operation, a select, or a Lock, RLock, Wait, Do, Acquire or
+  atomic Load or CompareAndSwap call in the literal, or that sits in a nested function literal, does
+  not count, because it may be ordered after the read.
 - Taking a variable's address, as in wait(&err), is not a read.
 - Only the header of an if, for, range, switch or type switch statement that follows the go
   statement is checked, and the scan stops after it, so reads inside its body are not reported.

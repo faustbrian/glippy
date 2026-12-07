@@ -20,9 +20,11 @@ them.
 
 For every `go` statement that starts a function literal, the rule collects
 the local variables of the spawning function that the literal assigns with
-`=`, an assignment operator, `++` or `--` before its first receive, `select`,
-or `Lock`, `RLock`, `Wait` or `Do` call, since a write after one of those may
-be ordered after the parent's read. It then
+`=`, an assignment operator, `++` or `--` directly, outside nested function
+literals, and before its first channel send or receive, `select`, or
+`Lock`, `RLock`, `Wait`, `Do`, `Acquire` or atomic `Load` or
+`CompareAndSwap` call, since a write after one of those may be ordered after
+the parent's read. It then
 scans the statements that follow the `go` statement in the same block and
 reports the first read of each such variable that happens before anything
 that could synchronize with the goroutine:

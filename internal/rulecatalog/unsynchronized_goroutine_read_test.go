@@ -11,6 +11,7 @@ const unsynchronizedGoroutineReadInput = `package sample
 import (
 	"fmt"
 	"sync"
+	"sync/atomic"
 )
 
 func compute() int { return 1 }
@@ -266,6 +267,58 @@ func selectedWrite(start chan struct{}) int {
 	return result
 }
 
+func polledWrite(ready *atomic.Bool) int {
+	result := 0
+	go func() {
+		for !ready.Load() {
+		}
+		result = 1
+	}()
+	return result
+}
+
+func sentWrite(handoff chan int) int {
+	result := 0
+	go func() {
+		handoff <- 1
+		result = 1
+	}()
+	return result
+}
+
+type semaphore struct{}
+
+func (semaphore) Acquire() {}
+
+func acquiredWrite(gate semaphore) int {
+	result := 0
+	go func() {
+		gate.Acquire()
+		result = 1
+	}()
+	return result
+}
+
+func swappedWrite(state *atomic.Int32) int {
+	result := 0
+	go func() {
+		if state.CompareAndSwap(0, 1) {
+			result = 1
+		}
+	}()
+	return result
+}
+
+func register(func()) {}
+
+func callbackWrite() int {
+	result := 0
+	go func() {
+		register(func() { result = 1 })
+	}()
+	return result
+}
+
 func waitErr(*sync.WaitGroup, *error) {}
 
 func addressed() error {
@@ -303,17 +356,17 @@ func TestUnsynchronizedGoroutineReadReportsRacingReads(t *testing.T) {
 		result,
 		"unsynchronized-goroutine-read",
 		[]string{
-			"15:result",
-			"23:count",
-			"31:total",
-			"40:ready",
-			"50:name",
-			"150:result",
-			"160:result",
-			"168:result",
-			"181:start",
-			"247:result",
-			"280:values",
+			"16:result",
+			"24:count",
+			"32:total",
+			"41:ready",
+			"51:name",
+			"151:result",
+			"161:result",
+			"169:result",
+			"182:start",
+			"248:result",
+			"333:values",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics

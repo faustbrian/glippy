@@ -22,7 +22,7 @@ func (closedChannelSpinRule) Metadata() Metadata {
 	return Metadata{
 		ID: closedChannelSpinID,
 		Summary: "detects select loops whose receive case keeps firing after the channel is closed",
-		Documentation: "A receive from a closed channel never blocks: it returns the zero value and false at once. In a for loop around a select, a case `v, ok := <-ch` whose !ok path neither leaves the loop nor sets ch to nil is therefore ready on every iteration once ch is closed, so the loop spins, burning a CPU core, and keeps choosing that case at random among the ready ones. Setting a closed channel to nil disables its case, because a nil channel is never ready, and returning or breaking out of the loop ends it. The rule reports such a receive in a select that is a statement of a for loop without a condition when the path taken on !ok, including the rest of the loop body after the select unless the path ends in continue, does nothing that could change the loop's course: it has no return, goto, labeled break or continue out of the case, panic, os.Exit, runtime.Goexit or log Fatal or Panic call, no assignment to a variable declared outside the case, no channel operation, select, go or defer statement, and no call other than conversions, builtins other than close, and functions of fmt, log, log/slog, strings, strconv and errors.",
+		Documentation: "A receive from a closed channel never blocks: it returns the zero value and false at once. In a for loop around a select, a case `v, ok := <-ch` whose !ok path neither leaves the loop nor sets ch to nil is therefore ready on every iteration once ch is closed, so the loop spins, burning a CPU core, and keeps choosing that case at random among the ready ones. Setting a closed channel to nil disables its case, because a nil channel is never ready, and returning or breaking out of the loop ends it. The rule reports such a receive in a select that is a statement of a for loop without a condition when the path taken on !ok, including the rest of the loop body after the select unless the path ends in continue, then the loop's post statement and the loop body before the select, does nothing that could change the loop's course: it has no return, goto, labeled break or continue out of the case, panic, os.Exit, runtime.Goexit or log Fatal or Panic call, no assignment to a variable declared outside the case, no channel operation, select, go or defer statement, and no call other than conversions, builtins other than close, and functions of fmt, log, log/slog, strings, strconv and errors.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -67,13 +67,24 @@ func (closedChannelSpinRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 				if !ok {
 					continue
 				}
-				after := loop.Body.List[index + 1:]
+				// After the select the loop runs the rest of its body, then
+				// the post statement and the body up to the select again.
+				next := make([]ast.Stmt, 0)
+				if loop.Post != nil {
+					next = append(next, loop.Post)
+				}
+				next = append(next, loop.Body.List[:index]...)
+				after := append(
+					append(make([]ast.Stmt, 0), loop.Body.List[index + 1:]...),
+					next...,
+				)
 				for _, clause := range selection.Body.List {
 					finding, found, err := closedChannelSpinFinding(
 						ctx,
 						loop,
 						clause.(*ast.CommClause),
 						after,
+						next,
 					)
 					if err != nil {
 						failure = err
@@ -97,6 +108,7 @@ func closedChannelSpinFinding(
 	loop *ast.ForStmt,
 	clause *ast.CommClause,
 	after []ast.Stmt,
+	next []ast.Stmt,
 ) (Finding, bool, error) {
 	info := ctx.Info()
 	receive, ok := clause.Comm.(*ast.AssignStmt)
@@ -110,7 +122,9 @@ func closedChannelSpinFinding(
 	}
 	flagObject := info.ObjectOf(flag)
 	path := closedPath(info, flagObject, clause.Body)
-	if !endsInContinue(path) {
+	if endsInContinue(path) {
+		path = append(path, next...)
+	} else {
 		path = append(path, after...)
 	}
 	if closedPathActs(info, clause, path) {

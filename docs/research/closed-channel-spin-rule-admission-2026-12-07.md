@@ -28,7 +28,8 @@ a named `ok`, it finds the path taken when `ok` is false:
 - the whole case body when `ok` is used any other way;
 
 and then the rest of the loop body after the `select`, unless the path ends
-in `continue`. It reports the receive when nothing on that path could end
+in `continue`, followed by the loop's post statement and the loop body
+before the `select`, which run before the case is chosen again. It reports the receive when nothing on that path could end
 the loop or change its course: no `return`, `goto`, labeled `break` or
 `continue` out of the case, channel operation, `select`, `go` or `defer`
 statement, assignment to a variable declared outside the case, and no call
@@ -45,7 +46,7 @@ Near misses with fixtures: setting the channel to nil, `return`, a labeled
 loop with a condition, a call that could stop the loop, a `select` outside
 a loop, a single-value receive, a `go` statement on the path, a receive
 before the test, a `return` in an earlier `if` with an init, `log.Fatalf`,
-and `close`.
+`close`, and a receive before the `select` or in the loop's post statement.
 
 ## Frequency And Classification
 

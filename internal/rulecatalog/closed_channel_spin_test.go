@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"time"
 )
 
 func handle(int) {}
@@ -318,6 +319,43 @@ func closes(values chan int, done chan struct{}) {
 	}
 }
 
+func ticked(updates chan int, tick *time.Ticker) {
+	for {
+		<-tick.C
+		select {
+		case value, ok := <-updates:
+			if !ok {
+				continue
+			}
+			handle(value)
+		default:
+		}
+	}
+}
+
+func fallsToTick(updates chan int, tick *time.Ticker) {
+	for {
+		<-tick.C
+		select {
+		case _, ok := <-updates:
+			if !ok {
+				log.Println("closed")
+			}
+		}
+	}
+}
+
+func posted(updates chan int, tick *time.Ticker) {
+	for ; ; <-tick.C {
+		select {
+		case _, ok := <-updates:
+			if !ok {
+				continue
+			}
+		}
+	}
+}
+
 func goroutine(values chan int) {
 	for {
 		select {
@@ -340,13 +378,13 @@ func TestClosedChannelSpinReportsReceivesThatKeepSelecting(t *testing.T) {
 		result,
 		"closed-channel-spin",
 		[]string{
-			"21:value, ok := <-values",
-			"36:value, ok := <-values",
-			"51:value, ok = <-s.events",
-			"193:_, ok := <-values",
-			"204:value, ok := <-other",
-			"222:value, ok := <-values",
-			"283:value, ok := <-values",
+			"22:value, ok := <-values",
+			"37:value, ok := <-values",
+			"52:value, ok = <-s.events",
+			"194:_, ok := <-values",
+			"205:value, ok := <-other",
+			"223:value, ok := <-values",
+			"284:value, ok := <-values",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics
