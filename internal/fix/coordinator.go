@@ -53,6 +53,11 @@ type Options struct {
 	// of the package it imports, from the typed package. Without it, an
 	// unnamed import is pruned only when its binding is unambiguous.
 	PackageNames map[string]string
+	// DotImportExports maps each path the file's package dot-imports to the
+	// exported names of the imported package, from the typed package. With
+	// it, a dot import that fixes leave unused is removed; without it, a fix
+	// that may remove a dot import's last use is rejected.
+	DotImportExports map[string][]string
 }
 
 // Applied records one complete named fix included in the result.
@@ -175,7 +180,7 @@ func Coordinate(file *source.File, selections []Selection, options Options) (Res
 		file,
 		editedFile,
 		requiredImports,
-		newImportNames(options.PackageNames),
+		newImportNames(options.PackageNames, options.DotImportExports),
 		options.Formatter,
 	)
 	if err != nil {
@@ -284,7 +289,7 @@ func prepareCandidate(
 	if err := validateRequiredImportBindings(
 		file,
 		base.fix.RequiredImports,
-		newImportNames(options.PackageNames),
+		newImportNames(options.PackageNames, options.DotImportExports),
 	);
 		err != nil {
 		rejection := reject(base, RejectionValidation, err.Error())

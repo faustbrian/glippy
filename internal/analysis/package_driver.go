@@ -4,8 +4,10 @@ import (
 	"github.com/faustbrian/glippy/internal/cache"
 	"context"
 	"fmt"
+	"go/token"
 	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -145,7 +147,11 @@ func RunPackages(
 		return result, err
 	}
 	importNamesByPackage := make(map[string]map[string]string, len(packages_))
+	dotImportsByPackage := make(map[string]map[string][]string)
 	for _, pkg := range packages_ {
+		if exports := dotImportExports(pkg); exports != nil {
+			dotImportsByPackage[pkg.ID] = exports
+		}
 		names := make(map[string]string, len(pkg.Imports))
 		for path, imported := range pkg.Imports {
 			if imported != nil && imported.Name != "" {
@@ -330,6 +336,7 @@ func RunPackages(
 				UnusedSuppressions: application.Unused,
 				SuppressionProblems: problems,
 				ImportNames: importNamesByPackage[packageIDsByPath[file.Path()]],
+				DotImportExports: dotImportsByPackage[packageIDsByPath[file.Path()]],
 				Abstentions: fileAbstentions,
 				AdvisoryWarnings: options.AdvisoryWarnings,
 			},
@@ -543,6 +550,33 @@ func selectRequirement(
 	for _, selected := range selection {
 		if selected.Requirement == requirement {
 			result = append(result, selected)
+		}
+	}
+	return result
+}
+
+// dotImportExports maps each path the package's files dot-import to the
+// exported names of the imported package's scope.
+func dotImportExports(pkg *packages.Package) map[string][]string {
+	var result map[string][]string
+	for _, syntax := range pkg.Syntax {
+		for _, specification := range syntax.Imports {
+			if specification.Name == nil || specification.Name.Name != "." {
+				continue
+			}
+			path, _ := strconv.Unquote(specification.Path.Value)
+			// A typed load records every import with its types, even an
+			// empty package for one that failed to load.
+			imported := pkg.Imports[path]
+			if result == nil {
+				result = make(map[string][]string)
+			}
+			result[path] = slices.DeleteFunc(
+				imported.Types.Scope().Names(),
+				func(name string) bool {
+					return !token.IsExported(name)
+				},
+			)
 		}
 	}
 	return result
