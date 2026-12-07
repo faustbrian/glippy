@@ -276,6 +276,7 @@ the documented compatibility policy.
 - [overwritten-error](#overwritten-error)
 - [overwritten-parameter](#overwritten-parameter)
 - [package-comment](#package-comment)
+- [package-name-stutter](#package-name-stutter)
 - [paging-order-without-tiebreaker](#paging-order-without-tiebreaker)
 - [panicking-sync-once](#panicking-sync-once)
 - [parallel-test-assigns-package-variable](#parallel-test-assigns-package-variable)
@@ -16950,6 +16951,65 @@ package tracking
 ```go
 // Package tracking parses tracking codes.
 package tracking
+```
+
+## package-name-stutter
+
+detects exported names that repeat the package name, as in pkg.PkgThing
+
+Other packages refer to an exported name through its package name, so a name that starts with the
+package name repeats it at every use: callers write parser.ParserCode where parser.Code says the
+same. Effective Go and Go Code Review Comments ask names not to stutter, and revive's exported rule
+reports it. The rule reports an exported package-level function or type whose name starts with the
+package name, in any letter case, followed by an upper-case letter or an underscore that starts a
+new word. It is an opt-in restriction rule because such names are often deliberate, such as adapter
+types named after their backend or product names that contain the package name.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only package-level functions and types are checked, as in revive; methods, constants, and
+  variables are not.
+- Files of package main and _test.go files are not checked, because nothing can import their
+  declarations, as in revive.
+- A name equal to the package name, such as list.List, is not reported.
+- No fix is offered because renaming an exported name breaks its callers.
+
+### Example: Drop the package name from the exported name
+
+**Incorrect**
+
+```go
+package parser
+
+type ParserCode string
+```
+
+**Correct**
+
+```go
+package parser
+
+type Code string
 ```
 
 ## paging-order-without-tiebreaker

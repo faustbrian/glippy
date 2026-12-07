@@ -63,6 +63,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewChangedWireTypeRule(),
 		rules.NewWireContractOutOfDateRule(),
 		rules.NewPackageCommentRule(),
+		rules.NewPackageNameStutterRule(),
 		rules.NewPersistedIotaEnumRule(),
 		rules.NewMapOrderOutputRule(),
 		rules.NewMapOrderHashRule(),
