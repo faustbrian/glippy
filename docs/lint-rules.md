@@ -14514,7 +14514,7 @@ root := math.Pow(x, 1.0/2)
 
 detects imports that a replace directive serves from a local directory
 
-Why it matters: a local replace builds only where the sibling checkout exists and breaks CI and
+Why it matters: a local replace builds only where the sibling directory exists and breaks CI and
 container builds.
 
 A replace directive such as replace github.com/faustbrian/go-x => ../go-x builds on a workstation

@@ -224,7 +224,7 @@ var ruleWhy = map[string]string{
 	"lifecycle/unbounded-goroutine-fanout": "one goroutine per item lets concurrency grow with untrusted or unbounded input",
 	"listen-all-interfaces": "binding every interface exposes a private service to any network that can reach the host",
 	"literal-division-truncates-to-zero": "integer literal division truncates, so a fraction such as `2 / 3` becomes 0",
-	"local-module-replace": "a local replace builds only where the sibling checkout exists and breaks CI and container builds",
+	"local-module-replace": "a local replace builds only where the sibling directory exists and breaks CI and container builds",
 	"lock-held-across-blocking-call": "blocking while holding a lock stalls every competing goroutine and risks deadlock",
 	"lock-not-released": "returning with a lock held blocks every later user of the shared state forever",
 	"lock-order-inversion": "acquiring two locks in opposite orders can deadlock when both paths run at once",
