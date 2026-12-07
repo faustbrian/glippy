@@ -128,6 +128,54 @@ func run(a, b string, name Name, label Label, data []byte, i int, format string)
 	}
 }
 
+func TestSprintfConcatenationParenthesizesOperands(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "fmt"
+
+func run(a, b string, n int, value string) (byte, string, bool) {
+	first := fmt.Sprintf("%s-%s", a, b)[0]
+	prefix := fmt.Sprintf("%s-%s", a, b)[:n]
+	switch value {
+	case fmt.Sprintf("%s-%s", a, b):
+		return first, prefix, true
+	case fmt.Sprintf("%s-%s", "x", "y"):
+		return first, prefix, false
+	}
+	return first, prefix, len(fmt.Sprintf("%s-%s", "x", "y")) > 0
+}
+`
+	result := runOnePedanticRule(t, "sprintf-concatenation", input)
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != 5 ||
+		len(diagnostics[3].Fixes) != 0 ||
+		len(diagnostics[4].Fixes) != 0 {
+		t.Fatalf("sprintf-concatenation context result = %#v", diagnostics)
+	}
+	applied := applyAllSuggestedFixes(t, result)
+	want := `package sample
+
+import "fmt"
+
+func run(a, b string, n int, value string) (byte, string, bool) {
+	first := (a + "-" + b)[0]
+	prefix := (a + "-" + b)[:n]
+	switch value {
+	case (a + "-" + b):
+		return first, prefix, true
+	case fmt.Sprintf("%s-%s", "x", "y"):
+		return first, prefix, false
+	}
+	return first, prefix, len(fmt.Sprintf("%s-%s", "x", "y")) > 0
+}
+`
+	if applied != want {
+		t.Fatalf("sprintf-concatenation parenthesized source = %q", applied)
+	}
+}
+
 func TestSprintfConcatenationFixesCompileAndWithholdOverComments(t *testing.T) {
 	t.Parallel()
 

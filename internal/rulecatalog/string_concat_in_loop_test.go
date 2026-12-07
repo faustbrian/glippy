@@ -102,7 +102,14 @@ func clauses(values []any, events chan string) (string, string, string) {
 	if len(diagnostics) != len(want) {
 		t.Fatalf("string-concat-in-loop result = %#v", diagnostics)
 	}
+	// The package variable and the three variables sharing one loop get no
+	// fix; the function-local ones do.
+	wantFixes := []bool{true, true, true, true, false, false, false, false}
 	for index, diagnostic := range diagnostics {
+		if (len(diagnostic.Fixes) == 1) != wantFixes[index] ||
+			len(diagnostic.WithheldFixes) != 0 {
+			t.Fatalf("string-concat-in-loop fix[%d] = %#v", index, diagnostic.Fixes)
+		}
 		start := strings.Index(input, want[index].statement)
 		loopStart := strings.Index(input, want[index].loop)
 		if diagnostic.RuleID != "string-concat-in-loop" ||
@@ -236,6 +243,9 @@ func joined(items []string) string {
 		if item == "" {
 			continue
 		}
+		if item == "end" {
+			break
+		}
 		out += item
 		out = out + fmt.Sprint(len(item)) + ","
 		_ = func() int { return len(item) }()
@@ -267,6 +277,9 @@ func joined(items []string) string {
 	for _, item := range items {
 		if item == "" {
 			continue
+		}
+		if item == "end" {
+			break
 		}
 		outBuilder.WriteString(item)
 		outBuilder.WriteString(fmt.Sprint(len(item)) + ",")
@@ -368,6 +381,61 @@ func sameLine(items []string) string {
 	return out
 }
 
+func closure(items []string) string {
+	out := ""
+	show := func() { println(out) }
+	for _, item := range items {
+		out += item
+		show()
+	}
+	return out
+}
+
+func addressed(items []string) string {
+	out := ""
+	pointer := &out
+	for _, item := range items {
+		out += item
+	}
+	return *pointer
+}
+
+func recovered(items []string) (out string) {
+	defer func() { _ = recover() }()
+	for _, item := range items {
+		out += item
+	}
+	return out
+}
+
+func captured(items []string) func() string {
+	out := ""
+	read := func() string { return out }
+	for _, item := range items {
+		out += item
+	}
+	return read
+}
+
+func literal(items []string) func() string {
+	out := ""
+	return func() string {
+		for _, item := range items {
+			out += item
+		}
+		return out
+	}
+}
+
+func pair(items []string) (string, string) {
+	left, right := "", ""
+	for _, item := range items {
+		left += item
+		right += item
+	}
+	return left, right
+}
+
 func commented(items []string) string {
 	out := ""
 	for _, item := range items {
@@ -378,10 +446,19 @@ func commented(items []string) string {
 `
 	result := runOnePedanticRule(t, "string-concat-in-loop", input)
 	diagnostics := result.Files[0].Diagnostics
-	if len(diagnostics) != 8 {
+	if len(diagnostics) != 15 {
 		t.Fatalf("string-concat-in-loop withheld result = %#v", diagnostics)
 	}
-	for index, diagnostic := range diagnostics {
+	last := diagnostics[len(diagnostics) - 1]
+	if len(last.Fixes) != 0 ||
+		len(last.WithheldFixes) != 1 ||
+		last.WithheldFixes[0].Name != "use-strings-builder" ||
+		last.WithheldFixes[0].Reason != rules.FixWithheldComments ||
+		last.WithheldFixes[0].Message !=
+			"rewriting the concatenation would remove comments" {
+		t.Fatalf("string-concat-in-loop comment diagnostic = %#v", last)
+	}
+	for index, diagnostic := range diagnostics[:len(diagnostics) - 1] {
 		if len(diagnostic.Fixes) != 0 || len(diagnostic.WithheldFixes) != 0 {
 			t.Fatalf(
 				"string-concat-in-loop withheld diagnostic[%d] = %#v",

@@ -43,6 +43,7 @@ func (sprintfConcatenationRule) Metadata() Metadata {
 			"Only the standard library fmt.Sprintf with a constant format is checked; a directive with flags, a width or a precision, a verb other than %s or %v, and explicit argument indexes that reorder or reuse arguments, are left alone.",
 			"Only arguments of the predeclared string type are reported; a defined string type can implement fmt.Stringer or fmt.Formatter, which fmt would call, and concatenation would change the result type.",
 			"A format that is exactly %s is reported by unnecessary-sprintf instead.",
+			"The fix parenthesizes the sum except where the call is a statement, an argument, a composite literal element or a value that is assigned, sent or returned, and is withheld there when every argument is a constant.",
 			"The fix writes the text as raw string literals when the format is one raw string literal and the text holds no backquote or carriage return, and as interpreted string literals otherwise; it is withheld when it would remove comments.",
 		},
 		Examples: []Example{
@@ -121,14 +122,35 @@ func (sprintfConcatenationRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	if last := texts[len(arguments)]; last != "" {
 		parts = append(parts, quoteLike(call.Args[0], last))
 	}
+	replacement := strings.Join(parts, " + ")
+	if !constantStringFixable(ctx, call) {
+		// Outside a statement, argument, composite literal or return value,
+		// the sum needs parentheses to keep binding as one operand, and a
+		// sum of constants would become a constant, which can be a duplicate
+		// switch case or map key or make len a constant.
+		if allConstant(ctx.Info(), arguments) {
+			return []Finding{finding}, nil
+		}
+		replacement = "(" + replacement + ")"
+	}
 	finding.Fixes = []Fix{
 		{
 			Name: concatenateStringsFix,
 			Safety: FixSuggestion,
-			Edits: []Edit{{Range: range_, NewText: strings.Join(parts, " + ")}},
+			Edits: []Edit{{Range: range_, NewText: replacement}},
 		},
 	}
 	return []Finding{finding}, nil
+}
+
+// allConstant reports whether every argument is a constant.
+func allConstant(info *types.Info, arguments []ast.Expr) bool {
+	for _, argument := range arguments {
+		if info.Types[argument].Value == nil {
+			return false
+		}
+	}
+	return true
 }
 
 // concatenationFormat splits a format made of text and plain %s or %v

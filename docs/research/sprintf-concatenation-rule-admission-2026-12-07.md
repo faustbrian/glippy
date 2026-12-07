@@ -72,8 +72,14 @@ suggestion. It writes the text as raw string literals when the format is a
 single raw string literal and the text holds no backquote or carriage
 return, which keeps multi-line SQL readable, and as interpreted string
 literals otherwise. It wraps an argument that is itself a binary
-expression in parentheses, and lets the fix engine remove a `fmt` import
-that is no longer used. It is withheld when it would remove comments.
+expression in parentheses. Where the call is not a statement, an argument,
+a composite literal element or a value that is assigned, sent or returned,
+it wraps the whole sum in parentheses, so an index or slice such as `[:n]`
+still applies to the whole string; there a sum of constants would itself
+be a constant, which could become a duplicate switch case or map key or
+make `len` a constant, so the fix is withheld when every argument is a
+constant. It lets the fix engine remove a `fmt` import that is no longer
+used, and it is withheld when it would remove comments.
 
 ## Compatibility
 

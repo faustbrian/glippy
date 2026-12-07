@@ -6,6 +6,8 @@ import (
 	"go/token"
 	"go/types"
 	"strings"
+
+	"golang.org/x/tools/go/ast/astutil"
 )
 
 type stringConcatInLoopRule struct{}
@@ -40,7 +42,8 @@ func (stringConcatInLoopRule) Metadata() Metadata {
 			"Only local or package variables of the predeclared string type are reported; struct fields, defined string types and assignments to several variables at once are left alone.",
 			"A variable the loop reads anywhere other than the concatenations, including in a nested loop or a function literal, is left alone, because a builder would change what that read sees.",
 			"Loops that run few times are reported too; the rule does not estimate iteration counts.",
-			"The fix is withheld for a labeled loop, a loop that contains a return, a goto or a labeled break or continue, which could leave the loop without appending the builder, when the builder name or the strings package name is taken, when the loop does not start its own line, and when it would remove comments.",
+			"The fix is offered only for a variable declared in the function that holds the loop that is not a named result, is never captured by a function literal and never has its address taken there, since otherwise code could read the variable while the loop runs; a package variable gets none.",
+			"The fix is also withheld for a labeled loop, a loop that contains a return or a labeled break or continue, which could leave the loop without appending the builder, a function with a goto, which could jump over the inserted declaration, a loop that grows more than one reported variable, whose fixes would insert at the same place, when the builder name or the strings package name is taken, when the loop does not start its own line, and when it would remove comments, which it records as withheld.",
 		},
 		Examples: []Example{
 			{
@@ -90,16 +93,25 @@ func (stringConcatInLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		}
 		concatenations[variable] = append(concatenations[variable], concatenation)
 	}
-	var findings []Finding
+	var reported []*types.Var
 	for _, variable := range order {
-		if readOutsideConcatenations(ctx.Info(), node, variable, concatenations[variable]) {
-			continue
+		if !readOutsideConcatenations(
+			ctx.Info(),
+			node,
+			variable,
+			concatenations[variable],
+		) {
+			reported = append(reported, variable)
 		}
+	}
+	var findings []Finding
+	for _, variable := range reported {
 		finding, err := stringConcatInLoopFinding(
 			ctx,
 			node,
 			variable,
 			concatenations[variable],
+			len(reported) == 1,
 		)
 		if err != nil {
 			return nil, err
@@ -224,6 +236,7 @@ func stringConcatInLoopFinding(
 	loop ast.Node,
 	variable *types.Var,
 	concatenations []loopConcatenation,
+	alone bool,
 ) (Finding, error) {
 	range_, err := ctx.Range(concatenations[0].statement)
 	if err != nil {
@@ -249,32 +262,112 @@ func stringConcatInLoopFinding(
 		},
 		Help: "collect the parts in a strings.Builder and read it after the loop",
 	}
-	fix, err := stringsBuilderFix(ctx, loop, variable, concatenations)
+	if !alone || !builderFixPreservesReads(ctx, loop, variable) {
+		return finding, nil
+	}
+	fix, commented, err := stringsBuilderFix(ctx, loop, variable, concatenations)
 	if err != nil {
 		return Finding{}, err
 	}
-	if fix != nil {
+	switch {
+	case commented:
+		finding.WithheldFixes = []WithheldFix{
+			{
+				Name: useStringsBuilderFix,
+				Reason: FixWithheldComments,
+				Message: "rewriting the concatenation would remove comments",
+			},
+		}
+	case fix != nil:
 		finding.Fixes = []Fix{*fix}
 	}
 	return finding, nil
 }
 
+// builderFixPreservesReads reports whether nothing can read the variable
+// while the loop runs, so collecting the parts in a builder and appending
+// them after the loop is not observable: the variable is declared in the
+// function that holds the loop, is not one of its named results, is never
+// captured by a function literal or has its address taken there, and the
+// function has no goto, which could jump over the inserted declaration.
+func builderFixPreservesReads(ctx *TypesContext, loop ast.Node, variable *types.Var) bool {
+	path, _ := astutil.PathEnclosingInterval(ctx.Syntax(), loop.Pos(), loop.End())
+	var function ast.Node
+	var signature *ast.FuncType
+	for _, node := range path {
+		switch node := node.(type) {
+		case *ast.FuncLit:
+			function, signature = node, node.Type
+		case *ast.FuncDecl:
+			function, signature = node, node.Type
+		}
+		if function != nil {
+			break
+		}
+	}
+	if function == nil || variable.Pos() < function.Pos() || variable.Pos() >= function.End() {
+		return false
+	}
+	if signature.Results != nil &&
+		variable.Pos() >= signature.Results.Pos() &&
+		variable.Pos() < signature.Results.End() {
+		return false
+	}
+	info := ctx.Info()
+	preserved := true
+	ast.Inspect(
+		function,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				preserved = preserved &&
+					(node == function || !usesVariable(info, node, variable))
+			case *ast.UnaryExpr:
+				identifier, ok := ast.Unparen(node.X).(*ast.Ident)
+				preserved = preserved &&
+					!(node.Op == token.AND &&
+						ok &&
+						info.Uses[identifier] == variable)
+			case *ast.BranchStmt:
+				preserved = preserved && node.Tok != token.GOTO
+			}
+			return preserved
+		},
+	)
+	return preserved
+}
+
+// usesVariable reports whether node refers to variable.
+func usesVariable(info *types.Info, node ast.Node, variable *types.Var) bool {
+	used := false
+	ast.Inspect(
+		node,
+		func(current ast.Node) bool {
+			identifier, ok := current.(*ast.Ident)
+			used = used || (ok && info.Uses[identifier] == variable)
+			return !used
+		},
+	)
+	return used
+}
+
 // stringsBuilderFix declares a builder before the loop, writes each part to
 // it, and appends its contents to the variable after the loop. It returns nil
-// when the rewrite could change behavior or would not compile.
+// when the rewrite could change behavior or would not compile, and reports
+// when a comment in the replaced text is what prevents it.
 func stringsBuilderFix(
 	ctx *TypesContext,
 	loop ast.Node,
 	variable *types.Var,
 	concatenations []loopConcatenation,
-) (*Fix, error) {
+) (*Fix, bool, error) {
 	statement := loop.(ast.Stmt)
 	if manualLoopLabeled(ctx, statement) || leavesLoopEarly(loop) {
-		return nil, nil
+		return nil, false, nil
 	}
 	builder := variable.Name() + "Builder"
 	if nameTakenAround(ctx, loop, builder) {
-		return nil, nil
+		return nil, false, nil
 	}
 	packageName, bound := importedPackageName(
 		ctx,
@@ -284,21 +377,21 @@ func stringsBuilderFix(
 		"strings",
 	)
 	if !bound {
-		return nil, nil
+		return nil, false, nil
 	}
 	start, err := ctx.PositionRange(loop.Pos(), loop.Pos())
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	text := ctx.File().Bytes()
 	lineStart := strings.LastIndexByte(string(text[:start.Start]), '\n') + 1
 	indent := string(text[lineStart:start.Start])
 	if strings.TrimLeft(indent, " \t") != "" {
-		return nil, nil
+		return nil, false, nil
 	}
 	end, err := ctx.PositionRange(loop.End(), loop.End())
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	edits := []Edit{
 		{
@@ -312,11 +405,11 @@ func stringsBuilderFix(
 			concatenation.appended,
 		)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		for _, comment := range ctx.File().Comments() {
 			if comment.Range.Start >= prefix.Start && comment.Range.End <= prefix.End {
-				return nil, nil
+				return nil, true, nil
 			}
 		}
 		closing, err := ctx.PositionRange(
@@ -324,7 +417,7 @@ func stringsBuilderFix(
 			concatenation.statement.End(),
 		)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		edits = append(
 			edits,
@@ -344,7 +437,7 @@ func stringsBuilderFix(
 		Safety: FixSuggestion,
 		Edits: edits,
 		RequiredImports: []ImportRequirement{{Path: "strings", Name: packageName}},
-	}, nil
+	}, false, nil
 }
 
 // leavesLoopEarly reports whether the loop contains a return, a goto or a

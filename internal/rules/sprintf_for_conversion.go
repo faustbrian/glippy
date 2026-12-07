@@ -51,8 +51,8 @@ func (sprintfForConversionRule) Metadata() Metadata {
 			},
 			{
 				Title: "Encode bytes as hex directly",
-				Incorrect: `digest := fmt.Sprintf("%x", sum)`,
-				Correct: "digest := hex.EncodeToString(sum)",
+				Incorrect: `digest := fmt.Sprintf("%x", data)`,
+				Correct: "digest := hex.EncodeToString(data)",
 			},
 		},
 	}

@@ -174,6 +174,7 @@ func run(
 	pointer uintptr,
 	runes []rune,
 	format string,
+	err error,
 ) []string {
 	return []string{
 		fmt.Sprintf("%d", id),
@@ -191,6 +192,11 @@ func run(
 		fmt.Sprintf("%d", pointer),
 		fmt.Sprintf("%x", runes),
 		fmt.Sprintf("%s", i),
+		fmt.Sprintf("%s", data),
+		fmt.Sprintf("%#x", data),
+		fmt.Sprintf("%#x", pointer),
+		fmt.Sprintf("%d", err),
+		fmt.Sprint(err),
 		fmt.Sprintf("%d %d", i, i),
 		fmt.Sprintf("%[2]d", i),
 		fmt.Sprintf(format, i),

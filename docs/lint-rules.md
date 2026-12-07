@@ -25248,6 +25248,9 @@ None.
   fmt.Stringer or fmt.Formatter, which fmt would call, and concatenation would change the result
   type.
 - A format that is exactly %s is reported by unnecessary-sprintf instead.
+- The fix parenthesizes the sum except where the call is a statement, an argument, a composite
+  literal element or a value that is assigned, sent or returned, and is withheld there when every
+  argument is a constant.
 - The fix writes the text as raw string literals when the format is one raw string literal and the
   text holds no backquote or carriage return, and as interpreted string literals otherwise; it is
   withheld when it would remove comments.
@@ -25335,13 +25338,13 @@ label := strconv.Itoa(count)
 **Incorrect**
 
 ```go
-digest := fmt.Sprintf("%x", sum)
+digest := fmt.Sprintf("%x", data)
 ```
 
 **Correct**
 
 ```go
-digest := hex.EncodeToString(sum)
+digest := hex.EncodeToString(data)
 ```
 
 ## sprintf-of-stringer
@@ -26433,10 +26436,15 @@ None.
 - A variable the loop reads anywhere other than the concatenations, including in a nested loop or a
   function literal, is left alone, because a builder would change what that read sees.
 - Loops that run few times are reported too; the rule does not estimate iteration counts.
-- The fix is withheld for a labeled loop, a loop that contains a return, a goto or a labeled break
-  or continue, which could leave the loop without appending the builder, when the builder name or
-  the strings package name is taken, when the loop does not start its own line, and when it would
-  remove comments.
+- The fix is offered only for a variable declared in the function that holds the loop that is not a
+  named result, is never captured by a function literal and never has its address taken there, since
+  otherwise code could read the variable while the loop runs; a package variable gets none.
+- The fix is also withheld for a labeled loop, a loop that contains a return or a labeled break or
+  continue, which could leave the loop without appending the builder, a function with a goto, which
+  could jump over the inserted declaration, a loop that grows more than one reported variable, whose
+  fixes would insert at the same place, when the builder name or the strings package name is taken,
+  when the loop does not start its own line, and when it would remove comments, which it records as
+  withheld.
 
 ### Example: Build the string with a strings.Builder
 
