@@ -72,7 +72,8 @@ func credentials(input string) {
 	_, _, _, _ = privateToken, apiKey, vendorToken, secretKey
 	tokenFrame := "tk9Wv3Lm\x00Zq8Ty2Kp"
 	secretAcronym := "ABCDEfGHIJKLMNOP"
-	_, _ = tokenFrame, secretAcronym
+	secretBytes := "Qw7\nRt5Yu8\tIo1Pa4"
+	_, _, _ = tokenFrame, secretAcronym, secretBytes
 	clientSecret := "dGhpcyBpcyBhIHNlY3JldCBrZXk="
 	userPassword := "Xk9#mQ2$vL"
 	_, _, _ = apiSecret, clientSecret, userPassword
@@ -110,6 +111,7 @@ var examplePem string
 			`"` + examplePaymentKey + `"`,
 			`"tk9Wv3Lm\x00Zq8Ty2Kp"`,
 			`"ABCDEfGHIJKLMNOP"`,
+			`"Qw7\nRt5Yu8\tIo1Pa4"`,
 			`"dGhpcyBpcyBhIHNlY3JldCBrZXk="`,
 			`"Xk9#mQ2$vL"`,
 			`"postgres://app:Hunter2Hunter2@db:5432/app"`,
@@ -133,6 +135,7 @@ var examplePem string
 		`"secretKey" looks like a hardcoded credential`,
 		`"tokenFrame" looks like a hardcoded credential`,
 		`"secretAcronym" looks like a hardcoded credential`,
+		`"secretBytes" looks like a hardcoded credential`,
 		`"clientSecret" looks like a hardcoded credential`,
 		`"userPassword" looks like a hardcoded credential`,
 		"the string literal looks like a hardcoded password in URL",

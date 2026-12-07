@@ -34,7 +34,9 @@ dictionaries are what rate text as weak, so the rule rejects text shapes
 directly instead, after trimming trailing control bytes such as the NUL
 that ends a binary header constant:
 
-- a value with whitespace, as in SQL;
+- a value with a space or no-break space, as in SQL; other whitespace
+  bytes such as `\n` or `\t` may belong to an escaped binary key, so they
+  do not exclude a value;
 - a value with `://`, as in URLs, whose passwords the format check still
   catches;
 - two or more letter-only words separated by `-._:/` that, together with
@@ -68,7 +70,8 @@ suppression covers exactly the value.
 Positives with fixtures include two letters-only random secrets, a base64
 secret, a 10-byte strong password, two vendor-prefixed keys, a
 test-mode payment key, a key written with an escaped NUL byte in the
-middle, and a capital-heavy random value. Near misses with fixtures: a
+middle, a key with escaped newline and tab bytes, and a capital-heavy
+random value. Near misses with fixtures: a
 low-entropy default such as `changeme`, a repeated character, a header
 name, a dotted identifier, a versioned header, a URN, CamelCase
 identifiers, a passphrase, a versioned header ending in a NUL byte, a SQL
