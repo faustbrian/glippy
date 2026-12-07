@@ -34,6 +34,12 @@ type BadName struct {
 	`
 }
 
+type Diverge struct {
+	XMLName xml.Name ` +
+	"`json:\"\\q\" xml:\"foo\"`" +
+	`
+}
+
 type Fields struct {
 	I       int
 	P       Plain
@@ -42,6 +48,7 @@ type Fields struct {
 	NPP     **Named
 	S       Spaced
 	B       BadName
+	D       Diverge
 	XMLName xml.Name
 }
 `
@@ -117,10 +124,56 @@ func xmlTagProbeFields(t *testing.T) (*types.Package, []*types.Var) {
 // xml tag parsers that encoding-tag-option and unsupported-marshal used
 // before they were merged returned: unsupported-marshal's name, namespace,
 // flags and parents, or "error", and encoding-tag-option's error message, or
-// "" for a valid tag.
+// "" for a valid tag. The D rows pin the one place the two rules' XMLName
+// lookups differ: Diverge's tag is malformed, so encoding/xml still reads
+// its xml value but encoding-tag-option's tag parser reads none.
 var xmlTagCharacterization = []struct {
 	field, tag, unsupported, encoding string
 }{
+	{"D", "", "\"foo\" \"\" 1 []", ""},
+	{"D", "a", "error", ""},
+	{"D", "a,attr", "\"a\" \"\" 2 []", ""},
+	{"D", "a,omitempty", "error", ""},
+	{"D", ",omitempty", "\"foo\" \"\" 129 []", ""},
+	{"D", ",attr", "\"foo\" \"\" 2 []", ""},
+	{"D", ",chardata", "\"foo\" \"\" 8 []", ""},
+	{"D", ",cdata", "\"foo\" \"\" 4 []", ""},
+	{"D", ",innerxml", "\"foo\" \"\" 16 []", ""},
+	{"D", ",comment", "\"foo\" \"\" 32 []", ""},
+	{"D", ",any", "\"foo\" \"\" 65 []", ""},
+	{"D", ",any,attr", "\"foo\" \"\" 66 []", ""},
+	{"D", ",attr,innerxml", "error", "invalid combination of options: \",attr,innerxml\""},
+	{"D", ",chardata,omitempty", "error", "can only use omitempty on elements and attributes"},
+	{"D", ",comment,omitempty", "error", "can only use omitempty on elements and attributes"},
+	{"D", ",any,omitempty", "\"foo\" \"\" 193 []", ""},
+	{"D", "a,chardata", "error", "cannot specify name together with option ,chardata"},
+	{"D", "a,innerxml", "error", "cannot specify name together with option ,innerxml"},
+	{"D", "a,any", "error", "cannot specify name together with option ,any"},
+	{"D", "ns a", "error", ""},
+	{"D", "ns ", "error", "namespace without name: \"ns \""},
+	{"D", "ns ,attr", "error", "namespace without name: \"ns ,attr\""},
+	{"D", "a>b", "error", ""},
+	{"D", "a>", "error", "trailing '>'"},
+	{"D", ">a", "error", ""},
+	{"D", ">", "error", "trailing '>'"},
+	{"D", "a>b,attr", "error", "a>b chain not valid with attr flag"},
+	{"D", "a>b,omitempty", "error", ""},
+	{"D", "a>b,any", "error", "cannot specify name together with option ,any"},
+	{"D", "a,unknown", "error", ""},
+	{"D", "a,,", "error", ""},
+	{"D", ",", "\"foo\" \"\" 1 []", ""},
+	{"D", "foo", "\"foo\" \"\" 1 []", ""},
+	{"D", "bar", "error", ""},
+	{"D", "urn:x foo", "\"foo\" \"urn:x\" 1 []", ""},
+	{"D", "urn:y bar", "error", ""},
+	{"D", "a b c", "error", ""},
+	{"D", "a,attr,any", "error", "cannot specify name together with option ,any,attr"},
+	{"D", "a,cdata,chardata", "error", "invalid combination of options: \"a,cdata,chardata\""},
+	{"D", "a>b>c,", "error", ""},
+	{"D", "-", "error", ""},
+	{"D", "-,", "error", ""},
+	{"D", "a,attr,omitempty", "\"a\" \"\" 130 []", ""},
+	{"D", "x>foo", "\"foo\" \"\" 1 [\"x\"]", ""},
 	{"I", "", "\"I\" \"\" 1 []", ""},
 	{"I", "a", "\"a\" \"\" 1 []", ""},
 	{"I", "a,attr", "\"a\" \"\" 2 []", ""},
