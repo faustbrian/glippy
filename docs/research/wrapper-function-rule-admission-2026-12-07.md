@@ -57,8 +57,11 @@ non-empty `image.Point`.
 - `bytes.SplitN` with `-1` is reported for any arguments. gocritic's
   pattern spells the literal `bytes.SplitN(b, []byte("."), -1)`, which
   only matches a variable named b and a dot separator.
-- `Add(-1)` and `Truncate(0)` are reported on pointers as well as values;
-  gocritic matches only the value types.
+- `Add(-1)` and `Truncate(0)` are reported when the receiver expression is
+  a `sync.WaitGroup` or `bytes.Buffer` or a pointer to one; gocritic
+  matches only the value types. A call promoted from an embedded field is
+  not reported, because the outer type may define its own `Done` or
+  `Reset`, which the rewrite would call instead.
 
 ## False-Positive Boundary
 

@@ -24,7 +24,12 @@ variable back to the other operand. Both operands must be the same
 storage location written the same way on both sides: an identifier for
 the same object, a field selector, a dereference, or an index expression
 whose index is the same constant or variable. The two operands must
-differ. The report covers the three statements. The safe fix
+differ, and the second operand must not mention the first: in
+`tmp := n; n = n.next; n.next = tmp` or `tmp := i; i = a[i]; a[i] = tmp`
+the sequential form writes the second location through the new value of
+the first, while a tuple assignment evaluates both locations before it
+assigns either, so the two are not equivalent and the sequence is not
+reported. The report covers the three statements. The safe fix
 `use-tuple-assignment` replaces them with a tuple assignment and is
 offered only when the temporary is not used anywhere else and no comment
 sits inside the statements.
@@ -36,7 +41,8 @@ variable and pointer swaps, an index swap, swaps inside a switch case and
 a select case, and checks the fixed source. A temporary read again after
 the swap is reported without a fix, and a comment inside the statements
 withholds it. Near misses are gocritic's tuple swaps and its broken
-`tmp := x; y = x; y = tmp`, a third statement that assigns another value,
+`tmp := x; y = x; y = tmp`, a linked-list step through `n.next`, an
+index by the first operand, a third statement that assigns another value,
 operands with calls in their index, and the same operand on both sides.
 
 ## False-Positive Boundary

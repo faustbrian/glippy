@@ -4,6 +4,7 @@ import (
 	"context"
 	"go/ast"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -104,6 +105,20 @@ func callOperand(values []int, next func() int) {
 	tmp := values[next()]
 	values[next()] = values[0]
 	values[0] = tmp
+}
+
+type node struct{ next *node }
+
+func linkedNext(n *node) {
+	tmp := n
+	n = n.next
+	n.next = tmp
+}
+
+func indexedByFirst(a []int, i int) {
+	tmp := i
+	i = a[i]
+	a[i] = tmp
 }
 
 func constantIndexes(values []int) {
@@ -264,6 +279,23 @@ func f(s string, b []byte, i draw.Image, r image.Rectangle, p image.Point, o dra
 	strings.SplitN(s, ".", /* keep */ -1)
 }
 
+type counter struct{ sync.WaitGroup }
+
+type ownDone struct{ sync.WaitGroup }
+
+func (*ownDone) Done() {}
+
+type buffered struct{ bytes.Buffer }
+
+func (*buffered) Reset() {}
+
+func embedded(c *counter, o *ownDone, b *buffered) {
+	c.Add(-1)
+	o.Add(-1)
+	b.Truncate(0)
+	c.WaitGroup.Add(-1)
+}
+
 func nonMatchingArgs(s string, b []byte, i draw.Image, r image.Rectangle, p image.Point, o draw.Op) {
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -309,6 +341,7 @@ func nonMatchingArgs(s string, b []byte, i draw.Image, r image.Rectangle, p imag
 			"http.HandlerFunc(http.NotFound)",
 			"draw.DrawMask(i, r, i, p, nil, image.Point{}, o)",
 			`strings.SplitN(s, ".", /* keep */ -1)`,
+			"c.WaitGroup.Add(-1)",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics
@@ -316,7 +349,7 @@ func nonMatchingArgs(s string, b []byte, i draw.Image, r image.Rectangle, p imag
 		diagnostics[0].Help != "call WaitGroup.Done" {
 		t.Fatalf("wrapper-function message = %#v", diagnostics[0])
 	}
-	withheld := diagnostics[len(diagnostics) - 1]
+	withheld := diagnostics[13]
 	if len(withheld.Fixes) != 0 ||
 		len(withheld.WithheldFixes) != 1 ||
 		withheld.WithheldFixes[0].Name != "use-wrapper-function" {
@@ -325,7 +358,7 @@ func nonMatchingArgs(s string, b []byte, i draw.Image, r image.Rectangle, p imag
 	if diagnostics[11].Fixes[0].Safety != rules.FixSuggestion {
 		t.Fatalf("http.NotFoundHandler fix = %#v", diagnostics[11])
 	}
-	fixable := diagnostics[:len(diagnostics) - 1]
+	fixable := append(slices.Clone(diagnostics[:13]), diagnostics[14])
 	fixed := applyFirstFixes(t, input, fixable)
 	for _, expected := range
 		[]string{
@@ -341,6 +374,7 @@ func nonMatchingArgs(s string, b []byte, i draw.Image, r image.Rectangle, p imag
 			"bytes.ReplaceAll(b, b, b)",
 			"_ = http.NotFoundHandler()",
 			"draw.Draw(i, r, i, p, o)",
+			"c.WaitGroup.Done()",
 		} {
 		if !strings.Contains(fixed, expected) {
 			t.Fatalf("wrapper-function fixed source lacks %q:\n%s", expected, fixed)
@@ -511,10 +545,16 @@ are ignored
 //
 //	code
 //go-sumtype:decl Data
+//nolint	unused
+//extern puts
+//sys read(fd int, p []byte) (n int, err error)
+//sysnb getpid() (pid int)
 func myfunc() {
 	_ = x // trailing ok
 	_ = x //trailing
 }
+
+//line other.go:5
 `
 	diagnostics := runCommentMissingSpace(t, input)
 	want := []string{

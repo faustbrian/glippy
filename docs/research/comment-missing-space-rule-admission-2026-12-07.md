@@ -23,7 +23,11 @@ that is not a space, and its fix inserts a space after the slashes.
 ## Contract
 
 The rule visits files on the syntax tier and applies gocritic's exemptions
-and decision unchanged. It reports the first offending comment of each
+and decision. It also leaves alone every comment that Glippy's source
+classifier treats as a directive, which covers `//line ` with any
+argument, `//nolint` followed by a tab and build constraints, and the
+`//extern` (gccgo) and `//sys` and `//sysnb` (golang.org/x/sys code
+generation) directives, which gocritic would report. It reports the first offending comment of each
 comment group. The safe fix `insert-comment-space` inserts a space after
 `//` in every offending comment of the group, so the fixed group passes
 the rule.
@@ -36,7 +40,9 @@ among them, a trailing comment, and the fixed source, which the rule then
 accepts. Near misses are gocritic's negative cases: directives, `//nolint`
 forms, `//noinspection`, divider lines, region markers, block comments,
 a line comment right after a block comment in the same group, an empty
-`//` and a tab-indented comment.
+`//` and a tab-indented comment, plus `//nolint` with a tab, `//extern`,
+`//sys`, `//sysnb` and a `//line` directive without a leading slash in
+its file name.
 
 ## Divergence From gocritic
 

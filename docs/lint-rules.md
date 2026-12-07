@@ -2506,9 +2506,10 @@ Go comments are written with a space between // and the text, as in // Reset cle
 comment that starts right after the slashes, such as //this is a comment, reads like a directive,
 because the toolchain and other tools reserve the //word: form, and godoc renders it unlike the
 comments around it. The rule reports the first such comment in each comment group and offers a fix
-that inserts the space in every such comment of the group. Directives, //nolint and //export, region
-markers, //line comments, divider lines of /, +, #, - or !, and block comments are left alone. This
-is gocritic's commentFormatting.
+that inserts the space in every such comment of the group. Directives are left alone: every comment
+Glippy classifies as a directive, such as //go:, //line, //nolint and build constraints, plus
+//export, //extern, //sys and //sysnb, any //word: form, region markers, divider lines of /, +, #, -
+or !, and block comments. This is gocritic's commentFormatting.
 
 - Default severity: `warn`
 - Presets: `style`
@@ -23674,6 +23675,9 @@ None.
   and y are identifiers, field selectors, dereferences, or index expressions whose operands are
   identifiers or constants; operands containing calls or other expressions that could have side
   effects are not reported, which is narrower than gocritic.
+- A swap whose second location is reached through the first, as in tmp := n; n = n.next; n.next =
+  tmp or tmp := i; i = a[i]; a[i] = tmp, is not reported: the sequential form writes the second
+  location through the new value of the first, which a tuple assignment does not.
 - The fix is offered only when the temporary is not used outside the three statements and no comment
   sits inside them.
 
@@ -28090,8 +28094,10 @@ None.
 - The count argument must be the constant -1, as in gocritic, although any negative count means all.
 - bytes.SplitN with -1 is reported for any arguments; gocritic's pattern only matches the literal
   bytes.SplitN(b, []byte("."), -1).
-- WaitGroup.Add(-1) and Buffer.Truncate(0) are reported on a value or a pointer of the type;
-  gocritic matches only the value type.
+- WaitGroup.Add(-1) and Buffer.Truncate(0) are reported when the receiver expression is a
+  sync.WaitGroup or bytes.Buffer or a pointer to one; gocritic matches only the value type. A call
+  promoted from an embedded field is not reported, because the outer type may define its own Done or
+  Reset.
 - The http.NotFoundHandler fix, use-not-found-handler, is a suggestion, because it returns an
   http.Handler rather than an http.HandlerFunc and can change the type of the expression.
 - No fix is offered when the edited range contains a comment.

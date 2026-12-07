@@ -51,7 +51,7 @@ func (wrapperFunctionRule) Metadata() Metadata {
 			"gocritic's Index comparisons that test for a match are left to index-for-contains, and its strings.Cut suggestions to the modernize rule's stringscut analyzer, which reports only the forms whose rewrite keeps the behavior.",
 			"The count argument must be the constant -1, as in gocritic, although any negative count means all.",
 			"bytes.SplitN with -1 is reported for any arguments; gocritic's pattern only matches the literal bytes.SplitN(b, []byte(\".\"), -1).",
-			"WaitGroup.Add(-1) and Buffer.Truncate(0) are reported on a value or a pointer of the type; gocritic matches only the value type.",
+			"WaitGroup.Add(-1) and Buffer.Truncate(0) are reported when the receiver expression is a sync.WaitGroup or bytes.Buffer or a pointer to one; gocritic matches only the value type. A call promoted from an embedded field is not reported, because the outer type may define its own Done or Reset.",
 			"The http.NotFoundHandler fix, use-not-found-handler, is a suggestion, because it returns an http.Handler rather than an http.HandlerFunc and can change the type of the expression.",
 			"No fix is offered when the edited range contains a comment.",
 		},
@@ -145,7 +145,7 @@ func wrapperRewriteFor(info *types.Info, call *ast.CallExpr) (wrapperRewrite, bo
 		switch {
 		case path == "sync" &&
 			function.Name() == "Add" &&
-			isNamedReceiver(receiver.Type(), "sync", "WaitGroup") &&
+			isNamedReceiver(info.TypeOf(selector.X), "sync", "WaitGroup") &&
 			constantArgument(info, call.Args[0], -1):
 			return renameAndDrop(
 				call,
@@ -157,7 +157,7 @@ func wrapperRewriteFor(info *types.Info, call *ast.CallExpr) (wrapperRewrite, bo
 			), true
 		case path == "bytes" &&
 			function.Name() == "Truncate" &&
-			isNamedReceiver(receiver.Type(), "bytes", "Buffer") &&
+			isNamedReceiver(info.TypeOf(selector.X), "bytes", "Buffer") &&
 			constantArgument(info, call.Args[0], 0):
 			return renameAndDrop(
 				call,

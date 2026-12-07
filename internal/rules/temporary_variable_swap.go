@@ -40,6 +40,7 @@ func (temporaryVariableSwapRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"Only three adjacent statements of exactly the form tmp := y; y = x; x = tmp are reported, where x and y are identifiers, field selectors, dereferences, or index expressions whose operands are identifiers or constants; operands containing calls or other expressions that could have side effects are not reported, which is narrower than gocritic.",
+			"A swap whose second location is reached through the first, as in tmp := n; n = n.next; n.next = tmp or tmp := i; i = a[i]; a[i] = tmp, is not reported: the sequential form writes the second location through the new value of the first, which a tuple assignment does not.",
 			"The fix is offered only when the temporary is not used outside the three statements and no comment sits inside them.",
 		},
 		Examples: []Example{
@@ -107,7 +108,8 @@ func temporarySwap(info *types.Info, statements []ast.Stmt) (temporarySwapOperan
 	second := middle.Rhs[0]
 	if !sameSwapOperand(info, middle.Lhs[0], first) ||
 		!sameSwapOperand(info, last.Lhs[0], second) ||
-		sameSwapOperand(info, first, second) {
+		sameSwapOperand(info, first, second) ||
+		containsSwapOperand(info, second, first) {
 		return temporarySwapOperands{}, false
 	}
 	return temporarySwapOperands{temporary: temporary, first: first, second: second}, true
@@ -150,6 +152,23 @@ func sameSwapOperand(info *types.Info, left, right ast.Expr) bool {
 			sameSwapIndex(info, leftNode.Index, rightNode.Index)
 	}
 	return false
+}
+
+// containsSwapOperand reports whether outer mentions inner, as n.next
+// mentions n or a[i] mentions i. The sequential form then writes the
+// second location through the new value of the first, while a tuple
+// assignment evaluates both locations before it assigns either.
+func containsSwapOperand(info *types.Info, outer, inner ast.Expr) bool {
+	found := false
+	ast.Inspect(
+		outer,
+		func(node ast.Node) bool {
+			expression, isExpression := node.(ast.Expr)
+			found = found || isExpression && sameSwapOperand(info, expression, inner)
+			return !found
+		},
+	)
+	return found
 }
 
 // sameSwapIndex reports whether two index expressions are the same constant
