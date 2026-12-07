@@ -167,6 +167,7 @@ func TestPackageAnalyzerCacheEntryRestoresDiagnosticsAndFacts(t *testing.T) {
 				},
 			},
 			WithheldFixes: []rules.WithheldFix{},
+			WidenedFromPoint: true,
 		},
 	}
 

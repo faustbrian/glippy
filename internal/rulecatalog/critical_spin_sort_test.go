@@ -476,7 +476,7 @@ func calls(mu *sync.Mutex, names []string) {
 	for _, ruleID := range criticalSpinSortRuleIDs {
 		overrides[ruleID] = rules.SeverityError
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

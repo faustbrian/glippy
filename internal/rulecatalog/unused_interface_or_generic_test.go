@@ -190,7 +190,7 @@ func TestUnusedInterfaceOrGenericSkipsLoadsWithTypeErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		unusedInterfaceOrGenericOptions(),
@@ -299,7 +299,7 @@ func runUnusedInterfaceOrGenericIn(
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		unusedInterfaceOrGenericOptions(),

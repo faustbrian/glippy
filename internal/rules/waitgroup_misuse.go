@@ -150,7 +150,7 @@ func (waitGroupMisuseRule) RunPackage(ctx *PackageContext) ([]PackageFinding, er
 		if !ctx.OwnsTarget(site.file) {
 			continue
 		}
-		range_, err := site.file.PositionRange(site.call.Lparen, site.call.Lparen)
+		range_, err := site.file.PositionRange(site.call.Lparen, site.call.Rparen + 1)
 		if err != nil {
 			return nil, err
 		}
@@ -163,6 +163,8 @@ func (waitGroupMisuseRule) RunPackage(ctx *PackageContext) ([]PackageFinding, er
 					Message: "WaitGroup.Add called from inside new goroutine",
 					Range: range_,
 					Help: "increment the WaitGroup before launching the goroutine",
+					// Glippy reported the opening parenthesis alone before.
+					WidenedFromPoint: true,
 				},
 			},
 		)

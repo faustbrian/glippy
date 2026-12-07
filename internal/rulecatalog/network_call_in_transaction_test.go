@@ -169,7 +169,7 @@ func runTransactionRule(t *testing.T, root, ruleID string) analysis.PackageResul
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

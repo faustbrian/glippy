@@ -24,7 +24,7 @@ func runSyntaxStyleRule(t *testing.T, ruleID, input string) []rules.Diagnostic {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.Run(
+	result, err := runFixtureFile(
 		context.Background(),
 		file,
 		registry,

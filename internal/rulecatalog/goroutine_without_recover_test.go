@@ -448,7 +448,7 @@ func invalid() {
 	}
 	run := func(includeTests bool) analysis.PackageResult {
 		t.Helper()
-		result, err := analysis.RunPackages(
+		result, err := runFixturePackages(
 			context.Background(),
 			registry,
 			analysis.RunOptions{

@@ -21,7 +21,7 @@ func runGrowOnlyPackageState(t *testing.T, files map[string]string) analysis.Pac
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

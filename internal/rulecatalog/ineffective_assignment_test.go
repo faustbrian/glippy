@@ -50,7 +50,7 @@ func incremented() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -266,7 +266,7 @@ func overwritten() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -356,7 +356,7 @@ func run() {
 		t.Fatal(err)
 	}
 	overrides := map[string]rules.Severity{"ineffective-assignment": rules.SeverityError}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -421,7 +421,7 @@ func runIneffectiveAssignment(t *testing.T, input string) analysis.PackageResult
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

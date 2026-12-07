@@ -254,7 +254,7 @@ func invalid(path string) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -307,7 +307,7 @@ func runNonOctalFileMode(t *testing.T, input string) analysis.PackageResult {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -353,7 +353,7 @@ func BenchmarkNonOctalFileMode(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		result, runErr := analysis.RunPackages(
+		result, runErr := runFixturePackages(
 			context.Background(),
 			registry,
 			analysis.RunOptions{

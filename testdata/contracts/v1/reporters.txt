@@ -5,7 +5,7 @@ warn[self-assignment]: self-assignment of value
   --> <ROOT>/alpha.go:4:2
    |
  4 |         value = value
-   |         ^
+   |         ^^^^^^^^^^^^^
    |
    = help: https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign
    = fix[suggestion]: remove-self-assignment
@@ -14,7 +14,7 @@ warn[self-assignment]: self-assignment of value
   --> <ROOT>/source.go:4:2
    |
  4 |         value = value
-   |         ^
+   |         ^^^^^^^^^^^^^
    |
    = help: https://pkg.go.dev/golang.org/x/tools/go/analysis/passes/assign
    = fix[suggestion]: remove-self-assignment
@@ -32,8 +32,8 @@ stderr:
 ## github
 exit: 1
 stdout:
-::warning file=<ROOT>/alpha.go,line=4,col=2,endLine=4,endColumn=2,title=self-assignment::self-assignment of value
-::warning file=<ROOT>/source.go,line=4,col=2,endLine=4,endColumn=2,title=self-assignment::self-assignment of value
+::warning file=<ROOT>/alpha.go,line=4,col=2,endLine=4,endColumn=15,title=self-assignment::self-assignment of value
+::warning file=<ROOT>/source.go,line=4,col=2,endLine=4,endColumn=15,title=self-assignment::self-assignment of value
 stderr:
 ## sarif
 exit: 1
@@ -85,7 +85,7 @@ stdout:
                   "startLine": 4,
                   "startColumn": 2,
                   "endLine": 4,
-                  "endColumn": 2
+                  "endColumn": 15
                 }
               }
             }
@@ -107,7 +107,7 @@ stdout:
                   "startLine": 4,
                   "startColumn": 2,
                   "endLine": 4,
-                  "endColumn": 2
+                  "endColumn": 15
                 }
               }
             }

@@ -291,7 +291,7 @@ func suppressed(values []int, counts map[string]int, key string) {
 	for _, ruleID := range redundantGuardRuleIDs {
 		overrides[ruleID] = rules.SeverityError
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{

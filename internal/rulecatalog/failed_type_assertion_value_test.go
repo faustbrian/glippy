@@ -325,7 +325,7 @@ func invalid(value any) string {
 		t.Fatal(err)
 	}
 	overrides := map[string]rules.Severity{"failed-type-assertion-value": rules.SeverityError}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{
@@ -413,7 +413,7 @@ func runFailedTypeAssertionValueWithOptions(
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	result, err := runFixturePackages(
 		context.Background(),
 		registry,
 		options,
