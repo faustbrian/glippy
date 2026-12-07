@@ -608,11 +608,13 @@ func TestPerformanceRulesHonorSharedPoliciesAndSourceVersions(t *testing.T) {
 	for _, rule := range selection {
 		selected = append(selected, rule.ID)
 	}
-	wantSelected := append(
-		performanceRuleIDs(),
-		"sprintf-for-conversion",
-		"string-concat-in-loop",
-	)
+	var wantSelected []string
+	for _, ruleID := range registry.IDs() {
+		metadata, _ := registry.Metadata(ruleID)
+		if slices.Contains(metadata.Presets, rules.PresetPerformance) {
+			wantSelected = append(wantSelected, ruleID)
+		}
+	}
 	slices.Sort(selected)
 	slices.Sort(wantSelected)
 	if !slices.Equal(selected, wantSelected) {
