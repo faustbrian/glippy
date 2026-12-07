@@ -240,6 +240,7 @@ rule channel-used-after-close: warn (profile strict)
 rule compare-for-equal: warn (profile strict)
 rule constant-negative-zero: warn (profile strict)
 rule context-cancel-leak: warn (profile strict)
+rule context-grows-in-loop: warn (profile strict)
 rule context-key: warn (profile strict)
 rule context-not-first-parameter: warn (profile strict)
 rule contradictory-condition: warn (profile strict)
@@ -500,8 +501,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/264
-type errors: enabled rules eligible=5/264
+generated files: readable; writes refused; enabled rules eligible=5/265
+type errors: enabled rules eligible=5/265
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -542,6 +543,7 @@ rule commented-out-code: warn (profile pedantic)
 rule compare-for-equal: warn (profile pedantic)
 rule constant-negative-zero: warn (profile pedantic)
 rule context-cancel-leak: warn (profile pedantic)
+rule context-grows-in-loop: warn (profile pedantic)
 rule context-key: warn (profile pedantic)
 rule context-not-first-parameter: warn (profile pedantic)
 rule contradictory-condition: warn (profile pedantic)
@@ -828,8 +830,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=5/292
-type errors: enabled rules eligible=5/292
+generated files: readable; writes refused; enabled rules eligible=5/293
+type errors: enabled rules eligible=5/293
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
