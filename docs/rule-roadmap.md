@@ -531,6 +531,19 @@ DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
 measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
+## Survey Candidate Decisions
+
+The [survey candidate decisions](research/survey-candidate-decisions-2026-12-07.md)
+admit the candidates the strict rules survey, the expert guidance survey and
+the pedantic catalog audit left without a decision.
+
+| Row | Rule | Group | Status |
+| --- | --- | --- | --- |
+| B23 | `single-instantiation-generic` | restriction | admitted, see [record](research/single-instantiation-generic-rule-admission-2026-12-07.md) |
+| B26 | `exported-function-panics` | restriction | admitted, see [record](research/exported-function-panics-rule-admission-2026-12-07.md) |
+| B41 | `single-implementation-interface` | restriction | admitted, see [record](research/single-implementation-interface-rule-admission-2026-12-07.md) |
+| B41 | `single-product-factory` | restriction | admitted, see [record](research/single-product-factory-rule-admission-2026-12-07.md) |
+
 ## Staticcheck Catch-Up Queue
 
 DEVELOP-6521 compared `staticcheck -list-checks` against the Staticcheck
