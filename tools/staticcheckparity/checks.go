@@ -223,11 +223,7 @@ var checks = []Check{
 		Note: "Intended: ineffective-assignment reports the last append result that is never read, also where Staticcheck treats it as observable through a shared backing array, because the stored value itself is dead. An append whose result only feeds another unread append, as in s = append(s, 1); s = append(s, 1), is reported once, on the last one.",
 	},
 	{ID: "SA4011", Status: Covered, Rules: []string{"ineffective-break"}},
-	{
-		ID: "SA4012",
-		Status: Covered,
-		Rules: []string{"nan-comparison"},
-	},
+	{ID: "SA4012", Status: Covered, Rules: []string{"nan-comparison"}},
 	{ID: "SA4013", Status: Covered, Rules: []string{"double-negation"}},
 	{ID: "SA4014", Status: Covered, Rules: []string{"duplicate-condition"}},
 	{ID: "SA4015", Status: Covered, Rules: []string{"pointless-integer-rounding"}},
