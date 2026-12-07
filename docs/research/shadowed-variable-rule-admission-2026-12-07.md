@@ -48,7 +48,15 @@ the same scope.
 
 ## Frequency And Classification
 
-FREQ
+A capped, read-only run over 92 golib modules and the eight
+application modules of the private application monorepo that the run
+covers, one module at a time, reports 141 findings: 54 in applications
+A–D and 87 in golib, 91 of them in test files. A sample of 21, every
+seventh finding, is all deliberate shadowing that the contract describes:
+an `ok` or `valid` result redeclared inside a loop or branch while the
+outer one is read later, and test cases that rebuild a fixture under the
+same name. None is a defect and none falls outside the contract. One
+golib module did not load because of a type error in its own tests.
 
 ## Presets
 

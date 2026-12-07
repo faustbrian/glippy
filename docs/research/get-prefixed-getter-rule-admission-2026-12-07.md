@@ -40,7 +40,16 @@ implements.
 
 ## Frequency And Classification
 
-FREQ
+A capped, read-only run over 92 golib modules and the eight
+application modules of the private application monorepo that the run
+covers, one module at a time, first reported 6 findings, all in golib
+test files and all on test doubles whose names an interface requires,
+such as a fake AMQP channel's `GetNextPublishSeqNo` and a barcode library
+binarizer's `GetWidth`. Those report names the author cannot choose, so
+the rule now skips a method whose name an implemented interface requires.
+The full rerun reports none; production code has no `Get` getters, as the
+survey found. One golib module did not load because of a type error in
+its own tests.
 
 ## Presets
 

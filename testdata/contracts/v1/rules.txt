@@ -142,7 +142,7 @@ forwarded-for-trusted	default=warn	presets=restriction	tier=types	fixes=none
 fresh-error-comparison	default=warn	presets=correctness	tier=types	fixes=none
 generic-package-name	default=warn	presets=restriction	tier=types	fixes=none
 generic-receiver-name	default=warn	presets=restriction	tier=types	fixes=safe
-get-prefixed-getter	default=warn	presets=restriction	tier=syntax	fixes=none
+get-prefixed-getter	default=warn	presets=restriction	tier=types	fixes=none
 go-fix-inline	default=warn	presets=migration	tier=types	fixes=suggestion
 goroutine-test-termination	default=warn	presets=suspicious	tier=ssa	fixes=none
 goroutine-without-recover	default=warn	presets=restriction	tier=types	fixes=none

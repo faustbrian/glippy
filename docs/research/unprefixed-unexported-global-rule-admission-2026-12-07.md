@@ -36,7 +36,16 @@ None. A rename touches every use in the package.
 
 ## Frequency And Classification
 
-FREQ
+A capped, read-only run over 92 golib modules and the eight
+application modules of the private application monorepo that the run
+covers, one module at a time, reports 4,941 findings, 2,552 in
+applications A–D and 2,389 in golib, 502 of them in test files: almost
+every unexported package-level variable and constant, such as
+`defaultMaxLatency` or a query constant, because neither codebase follows
+the Uber convention. A sample of ten is correct by the contract, and the
+error-value exemption leaves `errX` sentinels alone. None is a defect.
+One golib module did not load because of a type error in its own
+tests.
 
 ## Presets
 

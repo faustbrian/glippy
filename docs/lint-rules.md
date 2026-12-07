@@ -9814,18 +9814,20 @@ Effective Go says it is neither idiomatic nor necessary to put Get into a getter
 for an owner field is called Owner, not GetOwner, and the Google style guide agrees. This
 restriction rule reports an exported method with no parameters and exactly one result whose name is
 Get followed by an upper-case letter. Names that Get starts as an ordinary word, such as Getaway,
-and methods named Get alone are not reported. It is opt-in because generated clients, such as
-protobuf code, and interfaces from other projects often fix such names.
+and methods named Get alone are not reported, nor is a method whose name an interface requires: one
+declared in the package or a package it imports, which the receiver type implements. It is opt-in
+because generated clients, such as protobuf code, and interfaces from other projects often fix such
+names.
 
 - Default severity: `warn`
 - Presets: `restriction`
 - Minimum Go: `1.25`
-- Analysis tier: syntax
+- Analysis tier: types
 - Node interests: `func-decl`
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
-- Type-error packages: not applicable
+- Type-error packages: excluded
 - Target matrix: union
 - Categories: `style`
 
@@ -9841,8 +9843,8 @@ None.
 
 - Only methods are reported; package-level functions named GetX usually fetch something rather than
   read a field.
-- A method that implements an interface declared elsewhere is reported too, because the syntax does
-  not show it.
+- Only interfaces declared at package level in the package or a package it imports directly are
+  consulted; a method that satisfies an interface further away is reported.
 - Generated files, such as protobuf code with GetX accessors, are excluded.
 - No fix is offered because renaming an exported method breaks its callers.
 
@@ -27312,8 +27314,9 @@ Non-struct types are not reported, because &T{} does not exist for them.
 
 ### Known limitations
 
-- Only struct types, including named types, aliases and struct literals, are reported; arrays, which
-  also accept &T{}, are left alone, as are type parameters.
+- Only struct types, including named types, aliases and struct literals, are reported, and new with
+  a value argument, as in new(f()), is not; arrays, which also accept &T{}, are left alone, as are
+  type parameters.
 - A composite literal with any element is not an allocation of the zero value and is never reported.
 - No fix is offered when the expression contains a comment. In the header of an if, for or switch
   statement, the fix to &T{} is parenthesized, which the parser needs.

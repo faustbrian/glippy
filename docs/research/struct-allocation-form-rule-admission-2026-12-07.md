@@ -38,7 +38,18 @@ comment.
 
 ## Frequency And Classification
 
-FREQ
+A capped, read-only run over 92 golib modules and the eight
+application modules of the private application monorepo that the run
+covers, one module at a time, first reported 929 findings, 143 of
+them false positives: since Go 1.26, `new` also takes a value, as in
+`new(mustAmount(t, "1"))`, and the rule took the value's struct type for
+a type argument. The rule now requires a type argument. The full rerun
+reports 786 findings with the default form, 216 in applications A–D and
+570 in golib, 307 in test files. 580 are `new(big.Int)` and
+`new(big.Rat)`, which the `math/big` documentation itself uses; the rest
+are `bytes.Buffer`, `atomic.Int32`, listener configurations and test
+doubles. All are correct by the contract and none is a defect. One golib
+module did not load because of a type error in its own tests.
 
 ## Presets
 
