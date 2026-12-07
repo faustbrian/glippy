@@ -29,9 +29,10 @@ The known counts are `len(x)` for a range over a slice, an array, a
 pointer to an array or a map; `n` for a range over an integer; and, for a
 counted loop with an increment of one, `n` for `i := 0; i < n` and
 `i := 1; i <= n`, and `n + 1` for `i := 0; i <= n`. A counted loop counts
-only when its bound is an identifier, a selector, a literal or `len` of
-one, and the body does not assign, increment or take the address of the
-counter or of anything the bound reads.
+only when its counter has an integer type, its bound is an identifier, a
+selector, a literal or the builtin `len` of one, and the body does not
+assign, increment or take the address of the counter or of anything the
+bound reads.
 
 These are prealloc's default simple-mode conditions: prealloc also gives
 up on loops with `return`, `break`, `continue` or `goto`, and on appends
@@ -55,10 +56,11 @@ append, `break`, `continue` and `return` in the loop, a read of the slice
 in the loop, a use between the declaration and the loop, a non-empty
 literal, `make` with a capacity, an append to another slice, ranges over
 a string, a channel and an iterator function, an unbounded, stepped,
-non-zero-based, reassigned or differently compared counted loop, a bound
-the body decrements, takes the address of or computes, a nested loop, an
-append in a function literal, a blank name, a declaration group, and a
-multi-value declaration.
+non-zero-based, reassigned or differently compared counted loop, a
+floating-point counter, a bound the body decrements, takes the address of
+or computes, a bound calling a shadowed `len`, a nested loop, an append in
+a function literal, two labeled loops, a blank name, a declaration group,
+and a multi-value declaration.
 
 ## Frequency And Classification
 
@@ -89,14 +91,18 @@ and later, and honors ordinary suppressions.
 
 ## Fix
 
-`make-with-capacity` replaces the declaration with
-`s := make(T, 0, count)`, as a suggestion. A slice declared nil stays nil
-when the loop runs no iterations, while the fix makes it empty and
-non-nil, which code comparing it with nil or encoding it as JSON sees.
-The fix is withheld when statements between the declaration and the loop
-could change the count, when the count calls a function other than `len`,
-when `len` or `make` is shadowed, when the declaration declares several
-names, and when it would remove comments.
+`make-with-capacity` replaces the declaration with `s := make(T, 0,
+count)`, as a suggestion. A loop over a negative count runs zero times,
+but `make` panics on a negative capacity, so a count that is not provably
+non-negative, such as a signed `n` in `range n` or `i < n`, is written as
+`max(n, 0)`; `len` calls, non-negative constants and unsigned values are
+written as they are. A slice declared nil stays nil when the loop runs no
+iterations, while the fix makes it empty and non-nil, which code comparing
+it with nil or encoding it as JSON sees. The fix is withheld when
+statements between the declaration and the loop could change the count,
+when the count calls a function other than `len`, when `len`, `make` or a
+needed `max` is shadowed, when the declaration declares several names, and
+when it would remove comments.
 
 ## Compatibility
 

@@ -22,7 +22,7 @@ func (preallocatableSliceRule) Metadata() Metadata {
 	return Metadata{
 		ID: "preallocatable-slice",
 		Summary: "detects empty slices that a loop of known length grows one element at a time",
-		Documentation: "A slice declared empty and then appended to once per iteration of a loop whose iteration count is known before it starts reallocates and copies its backing array about log2(n) times as it grows. Making it with that count as its capacity allocates once. The rule reports a slice declared with var and no value, as nil, as an empty composite literal or as make with length 0 and no capacity, when the first statement after the declaration that uses it is a range loop over a slice, array, map or integer, or a counted loop such as for i := 0; i < n; i++, and that loop's body appends exactly one element to it with a top-level s = append(s, e) statement, uses it nowhere else, and has no break, continue, goto or return. It follows prealloc v1.1.0's default simple mode, which leaves loops with those statements alone, and extends it to counted loops, which prealloc checks only with its forloops option.",
+		Documentation: "A slice declared empty and then appended to once per iteration of a loop whose iteration count is known before it starts reallocates and copies its backing array repeatedly as it grows. Making it with that count as its capacity allocates once. The rule reports a slice declared with var and no value, as nil, as an empty composite literal or as make with length 0 and no capacity, when the first statement after the declaration that uses it is a range loop over a slice, array, map or integer, or a counted loop such as for i := 0; i < n; i++, and that loop's body appends exactly one element to it with a top-level s = append(s, e) statement, uses it nowhere else, and has no break, continue, goto or return. It follows prealloc v1.1.0's default simple mode, which leaves loops with those statements alone, and extends it to counted loops, which prealloc checks only with its forloops option.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPerformance},
 		MinimumGoVersion: "1.25",
@@ -40,6 +40,7 @@ func (preallocatableSliceRule) Metadata() Metadata {
 			"Only a loop that appends on every iteration is reported: an append under a condition, a second append, an append of several elements or a spread, and a loop with break, continue, goto or return are left alone, because the final length is then unknown.",
 			"Range loops over strings, channels and functions, and counted loops other than from 0 below n, from 0 to n inclusive, or from 1 to n inclusive with an increment of one, are left alone, as are counted loops whose bound the body may change.",
 			"A slice declared as nil stays nil when the loop runs no iterations, while the fix makes it empty and non-nil; code that compares it with nil or encodes it as JSON null sees the difference, which is why the fix is a suggestion.",
+			"A count that may be negative, such as a signed n in range n or i < n, runs the loop zero times but would make make panic, so the fix writes max(n, 0) as the capacity, and is withheld when max is shadowed.",
 			"The fix is withheld when statements between the declaration and the loop could change the count, when the count calls a function other than len, when len or make is shadowed, when the declaration declares several names, and when it would remove comments.",
 		},
 		Examples: []Example{
@@ -289,6 +290,10 @@ func countedLoopBound(info *types.Info, loop *ast.ForStmt) ast.Expr {
 	compared, isIdent := condition.X.(*ast.Ident)
 	incremented, isIncremented := increment.X.(*ast.Ident)
 	object := info.Defs[counter]
+	counterType, _ := info.TypeOf(counter).Underlying().(*types.Basic)
+	if counterType == nil || counterType.Info() & types.IsInteger == 0 {
+		return nil
+	}
 	if !isIdent ||
 		!isIncremented ||
 		info.Uses[compared] != object ||
@@ -297,7 +302,7 @@ func countedLoopBound(info *types.Info, loop *ast.ForStmt) ast.Expr {
 	}
 	start := info.Types[initial.Rhs[0]].Value
 	if start == nil ||
-		!stableBound(condition.Y) ||
+		!stableBound(info, condition.Y) ||
 		assignsAny(info, loop.Body, condition.Y, object) {
 		return nil
 	}
@@ -318,23 +323,47 @@ func countedLoopBound(info *types.Info, loop *ast.ForStmt) ast.Expr {
 }
 
 // stableBound reports whether a loop bound is an identifier, a selector, a
-// literal, or len of one, so evaluating it again gives the same value while
-// nothing assigns what it reads.
-func stableBound(expression ast.Expr) bool {
+// literal, or the builtin len of one, so evaluating it again gives the same
+// value while nothing assigns what it reads. A len call the rule builds for
+// a range loop has no parentheses in the source.
+func stableBound(info *types.Info, expression ast.Expr) bool {
 	switch expression := ast.Unparen(expression).(type) {
 	case *ast.Ident, *ast.BasicLit:
 		return true
 	case *ast.SelectorExpr:
-		return stableBound(expression.X)
+		return stableBound(info, expression.X)
 	case *ast.CallExpr:
-		name := directCallName(expression)
-		return name != nil &&
-			name.Name == "len" &&
-			len(expression.Args) == 1 &&
-			stableBound(expression.Args[0])
+		if len(expression.Args) != 1 {
+			return false
+		}
+		if !expression.Lparen.IsValid() {
+			return stableBound(info, expression.Args[0])
+		}
+		builtin, isBuiltin := info.ObjectOf(directCallName(expression)).(*types.Builtin)
+		return isBuiltin && builtin.Name() == "len" && stableBound(info, expression.Args[0])
 	default:
 		return false
 	}
+}
+
+// nonNegativeCount reports whether a count can never be negative: a len
+// call, a non-negative constant, a value of an unsigned type, or one plus
+// such a count.
+func nonNegativeCount(info *types.Info, count ast.Expr) bool {
+	switch count := ast.Unparen(count).(type) {
+	case *ast.CallExpr:
+		// stableBound already limits calls to len.
+		return true
+	case *ast.BinaryExpr:
+		if !count.OpPos.IsValid() {
+			return nonNegativeCount(info, count.X)
+		}
+	}
+	if value := info.Types[count].Value; value != nil {
+		return constant.Sign(value) >= 0
+	}
+	basic, ok := info.TypeOf(count).Underlying().(*types.Basic)
+	return ok && basic.Info() & types.IsUnsigned != 0
 }
 
 // assignsAny reports whether body assigns, increments or takes the address of
@@ -445,7 +474,7 @@ func preallocatableSliceFinding(
 	}
 	if !adjacent ||
 		!slice.alone ||
-		!stableBound(capacitySource(capacity)) ||
+		!stableBound(ctx.Info(), capacitySource(capacity)) ||
 		!manualLoopBuiltinVisible(ctx, slice.statement.Pos(), "len") ||
 		!manualLoopBuiltinVisible(ctx, slice.statement.Pos(), "make") {
 		return finding, nil
@@ -454,6 +483,14 @@ func preallocatableSliceFinding(
 		if comment.Range.Start >= range_.Start && comment.Range.End <= range_.End {
 			return finding, nil
 		}
+	}
+	if !nonNegativeCount(ctx.Info(), capacity) {
+		// A negative count runs the loop zero times, but make panics on a
+		// negative capacity.
+		if !manualLoopBuiltinVisible(ctx, slice.statement.Pos(), "max") {
+			return finding, nil
+		}
+		capacityText = "max(" + capacityText + ", 0)"
 	}
 	typeText, err := preallocationSource(ctx, slice.elementType)
 	if err != nil {

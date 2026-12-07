@@ -418,6 +418,41 @@ func addressed(count int) []int {
 	return out
 }
 
+func floating(limit float64) []float64 {
+	var out []float64
+	for value := 0.0; value < limit; value++ {
+		out = append(out, value)
+	}
+	return out
+}
+
+func labeledLoop(values []int) []int {
+	var out []int
+outer:
+	for _, value := range values {
+		out = append(out, value)
+		continue outer
+	}
+	return out
+}
+
+func labeledPlain(values []int) []int {
+	var out []int
+here:
+	for _, value := range values {
+		out = append(out, value)
+	}
+	goto here
+}
+
+func lengthShadowed(len func([]int) int, values []int) []int {
+	var out []int
+	for index := 0; index < len(values); index++ {
+		out = append(out, index)
+	}
+	return out
+}
+
 func iterator(sequence func(func(int) bool)) []int {
 	var out []int
 	for value := range sequence {
@@ -467,6 +502,22 @@ func keys(values map[string]int) []string {
 	}
 	return keys
 }
+
+func signed(count int, size uint) ([]int, []uint, []int) {
+	var ranged []int
+	for index := range count {
+		ranged = append(ranged, index)
+	}
+	var unsigned []uint
+	for index := range size {
+		unsigned = append(unsigned, index)
+	}
+	var fixed []int
+	for index := range 3 {
+		fixed = append(fixed, index)
+	}
+	return ranged, unsigned, fixed
+}
 `
 	result := runOnePedanticRule(t, "preallocatable-slice", input)
 	for index, diagnostic := range result.Files[0].Diagnostics {
@@ -492,7 +543,7 @@ func names(items []item) []string {
 }
 
 func squares(count int) []int {
-	squares := make([]int, 0, count)
+	squares := make([]int, 0, max(count, 0))
 	for index := 0; index < count; index++ {
 		squares = append(squares, index * index)
 	}
@@ -505,6 +556,22 @@ func keys(values map[string]int) []string {
 		keys = append(keys, key)
 	}
 	return keys
+}
+
+func signed(count int, size uint) ([]int, []uint, []int) {
+	ranged := make([]int, 0, max(count, 0))
+	for index := range count {
+		ranged = append(ranged, index)
+	}
+	unsigned := make([]uint, 0, size)
+	for index := range size {
+		unsigned = append(unsigned, index)
+	}
+	fixed := make([]int, 0, 3)
+	for index := range 3 {
+		fixed = append(fixed, index)
+	}
+	return ranged, unsigned, fixed
 }
 `
 	if applied != want {
@@ -537,6 +604,14 @@ func makeShadowed(make int, values []int) []int {
 	return out
 }
 
+func maxShadowed(max int, count int) []int {
+	var out []int
+	for index := 0; index < count; index++ {
+		out = append(out, index+max)
+	}
+	return out
+}
+
 func call(values func() []int) []int {
 	var out []int
 	for _, value := range values() {
@@ -562,7 +637,7 @@ func grouped(values []int) []int {
 }
 `
 	diagnostics := runOnePedanticRule(t, "preallocatable-slice", input).Files[0].Diagnostics
-	if len(diagnostics) != 5 {
+	if len(diagnostics) != 6 {
 		t.Fatalf("preallocatable-slice withheld result = %#v", diagnostics)
 	}
 	for index, diagnostic := range diagnostics {

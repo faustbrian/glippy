@@ -20930,10 +20930,10 @@ Why it matters: the slice reallocates and copies its elements as it grows, while
 the known size would do.
 
 A slice declared empty and then appended to once per iteration of a loop whose iteration count is
-known before it starts reallocates and copies its backing array about log2(n) times as it grows.
-Making it with that count as its capacity allocates once. The rule reports a slice declared with var
-and no value, as nil, as an empty composite literal or as make with length 0 and no capacity, when
-the first statement after the declaration that uses it is a range loop over a slice, array, map or
+known before it starts reallocates and copies its backing array repeatedly as it grows. Making it
+with that count as its capacity allocates once. The rule reports a slice declared with var and no
+value, as nil, as an empty composite literal or as make with length 0 and no capacity, when the
+first statement after the declaration that uses it is a range loop over a slice, array, map or
 integer, or a counted loop such as for i := 0; i < n; i++, and that loop's body appends exactly one
 element to it with a top-level s = append(s, e) statement, uses it nowhere else, and has no break,
 continue, goto or return. It follows prealloc v1.1.0's default simple mode, which leaves loops with
@@ -20972,6 +20972,9 @@ None.
 - A slice declared as nil stays nil when the loop runs no iterations, while the fix makes it empty
   and non-nil; code that compares it with nil or encodes it as JSON null sees the difference, which
   is why the fix is a suggestion.
+- A count that may be negative, such as a signed n in range n or i < n, runs the loop zero times but
+  would make make panic, so the fix writes max(n, 0) as the capacity, and is withheld when max is
+  shadowed.
 - The fix is withheld when statements between the declaration and the loop could change the count,
   when the count calls a function other than len, when len or make is shadowed, when the declaration
   declares several names, and when it would remove comments.
