@@ -37,8 +37,8 @@ whether the wider contract is intended, which is why this rule is opt-in.
 
 ## Contract
 
-For each named parameter of a function declaration with a body, whose type is a named interface type with at least two
-methods, the rule collects every use of the parameter in the body,
+For each named parameter of a function declaration with a body, whose
+type is a named interface type with at least two methods, the rule collects every use of the parameter in the body,
 including in nested function literals. It reports the parameter when every
 use is the receiver of a method call and the calls name fewer distinct
 methods than the interface declares. Passing the parameter on, assigning,
