@@ -54,7 +54,11 @@ a read inside a `range` body, and a read after `defer`.
 
 ## Frequency And Classification
 
-HITRUN_READ
+A capped, read-only run over 91 golib modules and the eight application
+modules of the private application monorepo that the run covers reports
+no findings. One golib module did not
+load because of a type error in its tests. The fixtures are the evidence
+for the contract; the rule is preventive.
 
 ## Presets
 
