@@ -317,6 +317,7 @@ var ruleWhy = map[string]string{
 	"pointer-to-reference-type": "these types already refer to their data, so a pointer adds indirection, a nil risk and a misleading hint",
 	"pointless-integer-rounding": "a float from an integer is already whole and finite, so the call is dead or the math was meant in floats",
 	"pooled-value-escape": "a value put back into a `sync.Pool` can be handed to another user, so later use corrupts shared data",
+	"preallocatable-slice": "the slice reallocates and copies its elements as it grows, while one allocation of the known size would do",
 	"predictable-temp-file": "a predictable path in a shared temp directory lets other users pre-create or replace the file",
 	"print-of-sprintf": "formatting with `fmt.Sprintf` only to print the result does the work twice where a print function would do",
 	"printf-arguments": "mismatched format verbs and arguments produce garbled output or silently drop values",

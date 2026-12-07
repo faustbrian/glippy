@@ -393,6 +393,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewRegexpCompileInLoopRule(),
 		rules.NewSyncPoolNonPointerRule(),
 		rules.NewStringRangeRuneConversionRule(),
+		rules.NewPreallocatableSliceRule(),
 		rules.NewInefficientIOStringWriteRule(),
 		rules.NewExcessiveNestingRule(),
 		rules.NewTooManyLinesRule(),
