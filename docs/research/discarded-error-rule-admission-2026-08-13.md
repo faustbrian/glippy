@@ -53,3 +53,40 @@ pre-existing dirty status were unchanged.
 
 Revisit the infallible allowlist when standard-library APIs change or dogfood
 identifies another documented always-nil result with material noise.
+
+## Defer and Go Statements (2026-12-07)
+
+errcheck reports a discarded error in a `defer` or `go` statement as well as
+in a call statement (`errcheck/errcheck.go` at `kisielk/errcheck` v1.20.0
+visits `*ast.ExprStmt`, `*ast.GoStmt` and `*ast.DeferStmt` alike). The rule
+now does the same, controlled by `include-defer` and `include-go`, both on by
+default.
+
+Most teams run errcheck through golangci-lint with the `std-error-handling`
+exclusion preset, which hides deferred `Close` calls and similar best-effort
+cleanup. That preset is rule EXC0001 in
+`pkg/result/processors/exclusion_presets.go` at golangci-lint v2.14.0
+(<https://github.com/golangci/golangci-lint/blob/v2.14.0/pkg/result/processors/exclusion_presets.go>).
+It matches errcheck's message text against one case-insensitive expression.
+The rule's `exclude-calls` option holds the same alternatives as separate
+patterns, and the default list is exactly that set:
+`(os\.)?std(out|err)\..*`, `.*Close`, `.*Flush`, `os\.Remove(All)?`,
+`.*print(f|ln)?` and `os\.(Un)?Setenv`. Each pattern must match the whole
+name, ignoring case. The name is the call's selector text when its operand is
+a chain of identifiers, such as `resp.Body.Close`, and otherwise the
+function's full name, such as `(example.com/pkg.closer).Close`, as errcheck
+names it in that message. A call to an unqualified function or through a
+function value has neither and is never excluded.
+
+`exclude-calls` applies only to calls in `defer` and `go` statements. In
+golangci-lint the preset also hides bare `c.Close()` statements, but this
+rule has always reported those, and keeping their behaviour avoids silently
+dropping existing findings. An empty list reports every deferred and spawned
+call. A deferred function literal is not itself reported unless it returns an
+error; the statements in its body are checked like any other call
+statements, so a discarded error there is reported once.
+
+Fixtures cover deferred and spawned functions and methods, every default
+exclusion, a replaced and an empty list, both switches turned off, the
+selector and full-name fallbacks, function-valued fields, literal bodies,
+and empty or invalid patterns.
