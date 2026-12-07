@@ -1,0 +1,86 @@
+package rulecatalog_test
+
+import (
+	"go/ast"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+const handQuotedStringVerbInput = `package sample
+
+import (
+	"fmt"
+	"io"
+	"log"
+	"testing"
+)
+
+type label string
+
+type formatted string
+
+func (formatted) Format(fmt.State, rune) {}
+
+type named struct{}
+
+func (named) String() string { return "named" }
+
+func printf(format string, args ...any) {}
+
+func cases(name string, data []byte, tag label, w io.Writer, t *testing.T, tb testing.TB, logger *log.Logger, count int, custom formatted, stringer named, format string) {
+	_ = fmt.Sprintf("open \"%s\"", name)
+	fmt.Printf("'%s'\n", name)
+	_ = fmt.Errorf(` + "`key \"%s\" missing`" + `, name)
+	fmt.Fprintf(w, "\"%s\"\n", data)
+	t.Errorf("got \"%s\"", tag)
+	tb.Fatalf("got '%s'", name)
+	logger.Printf("'%s'", name)
+	log.Printf("%d \"%s\"", count, name)
+	_ = fmt.Sprintf("\"%s'", name)
+	_ = fmt.Sprintf("\"%v\"", name)
+	_ = fmt.Sprintf("\"%5s\"", name)
+	_ = fmt.Sprintf("\"%[1]s\"", name)
+	_ = fmt.Sprintf("\"%s\"", custom)
+	_ = fmt.Sprintf("\"%s\"", stringer)
+	_ = fmt.Sprintf("%s", name)
+	_ = fmt.Sprintf("%q", name)
+	_ = fmt.Sprintf(format, name)
+	_ = fmt.Sprintf("\"%s\"")
+	_ = fmt.Sprintf("\"%s\"", []any{name}...)
+	_ = fmt.Sprint("\"%s\"", name)
+	_ = fmt.Sprintf("%!")
+	printf("\"%s\"", name)
+}
+`
+
+func TestHandQuotedStringVerbReportsQuotedPercentS(t *testing.T) {
+	t.Parallel()
+
+	result := runOnePedanticRule(t, "hand-quoted-string-verb", handQuotedStringVerbInput)
+	assertRuleRanges(
+		t,
+		handQuotedStringVerbInput,
+		result,
+		"hand-quoted-string-verb",
+		"hand-quoted-string-verb",
+		[]string{"name", "name", "name", "data", "tag", "name", "name", "name"},
+	)
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message != "the format quotes %s by hand; %q quotes the value and escapes quotes and control characters inside it" ||
+			len(diagnostic.Fixes) != 0 ||
+			len(diagnostic.Related) != 1 ||
+			diagnostic.Related[0].Label != "quoted by hand here" {
+			t.Fatalf("hand-quoted-string-verb diagnostic = %#v", diagnostic)
+		}
+	}
+}
+
+func TestHandQuotedStringVerbRejectsUnexpectedInput(t *testing.T) {
+	t.Parallel()
+
+	rule := rules.NewHandQuotedStringVerbRule().(rules.TypesRule)
+	if _, err := rule.RunTypes(nil, &ast.CallExpr{}); err == nil {
+		t.Fatal("hand-quoted-string-verb accepted a missing context")
+	}
+}
