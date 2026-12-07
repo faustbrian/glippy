@@ -46,10 +46,11 @@ A capped, read-only run over 92 golib modules and the eight application
 modules of the private application monorepo that the run covers reports
 no findings. A first run that also read `fmt.Sprintf`, `Printf`, `Fprintf`
 and `Appendf` reported 14, 4 in applications A–D and 10 in golib, 10 of
-them in tests. All but one built text in another language: a SQL literal,
-YAML and shell lines, XML attributes, an HTTP header parameter and an HTTP
-signature base, where `%q` would produce the wrong quoting. The one
-message, a status text built with `Sprintf`, is correct code. Those
+them in tests. Eleven built text in another language: JSON documents, a
+SQL literal, YAML and shell lines, an XML schema, an HTTP header parameter
+and an HTTP signature base, where `%q` would produce the wrong quoting.
+The other three are the three values of one status message built with
+`Sprintf`, which is correct code. Those
 functions are therefore not read. One golib module did not load because of
 a type error in its tests.
 
