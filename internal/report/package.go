@@ -65,7 +65,7 @@ func RenderPackageLintText(
 	packageDiagnostics []analysis.PackageDiagnostic,
 	sourceProblems []analysis.PackageSourceProblem,
 ) ([]byte, error) {
-	return renderPackageLintText(inputs, packageDiagnostics, sourceProblems, true)
+	return RenderPackageLintTextWith(inputs, packageDiagnostics, sourceProblems, TextOptions{})
 }
 
 // RenderPackageLintShortText renders package prerequisites and source-free
@@ -75,15 +75,24 @@ func RenderPackageLintShortText(
 	packageDiagnostics []analysis.PackageDiagnostic,
 	sourceProblems []analysis.PackageSourceProblem,
 ) ([]byte, error) {
-	return renderPackageLintText(inputs, packageDiagnostics, sourceProblems, false)
+	return RenderPackageLintTextWith(
+		inputs,
+		packageDiagnostics,
+		sourceProblems,
+		TextOptions{Short: true},
+	)
 }
 
-func renderPackageLintText(
+// RenderPackageLintTextWith renders package prerequisites and rule diagnostics
+// as options select.
+func RenderPackageLintTextWith(
 	inputs []LintTextInput,
 	packageDiagnostics []analysis.PackageDiagnostic,
 	sourceProblems []analysis.PackageSourceProblem,
-	sourceFrames bool,
+	options TextOptions,
 ) ([]byte, error) {
+	sourceFrames := !options.Short
+	style := textStyle{color: options.Color}
 	mappedPackages, err := mapPackageDiagnostics(packageDiagnostics)
 	if err != nil {
 		return nil, err
@@ -92,12 +101,7 @@ func renderPackageLintText(
 	if err != nil {
 		return nil, err
 	}
-	var lint []byte
-	if sourceFrames {
-		lint, err = RenderLintText(inputs)
-	} else {
-		lint, err = RenderLintShortText(inputs)
-	}
+	lint, err := renderLintText(inputs, sourceFrames, style)
 	if err != nil {
 		return nil, err
 	}
@@ -108,8 +112,8 @@ func renderPackageLintText(
 		}
 		fmt.Fprintf(
 			&output,
-			"package[%s]%s %s: %s\n",
-			safeHumanText(diagnostic.Kind),
+			"%s%s %s: %s\n",
+			style.paint(ansiRed, "package[" + safeHumanText(diagnostic.Kind) + "]"),
 			targetSuffix(diagnostic.Targets),
 			safeHumanText(diagnostic.PackageID),
 			safeHumanText(diagnostic.Message),
@@ -118,8 +122,9 @@ func renderPackageLintText(
 	for _, problem := range mappedSources {
 		fmt.Fprintf(
 			&output,
-			"%s: source%s: %s\n",
+			"%s: %s%s: %s\n",
 			safeHumanText(problem.Path),
+			style.paint(ansiRed, "source"),
 			targetSuffix(problem.Targets),
 			safeHumanText(problem.Message),
 		)
