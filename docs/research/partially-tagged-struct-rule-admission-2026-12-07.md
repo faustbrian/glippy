@@ -34,21 +34,39 @@ missing tag is an oversight.
 Syntax is enough, so the rule needs no type information. For each of the
 `json`, `xml`, `yaml` and `toml` keys, it reports every exported,
 non-embedded field that lacks the key while another field of the same
-struct has it, once per field, naming every key it lacks, with each key's
-first tagged field as a related location. A `"-"` tag counts as a tag.
+struct has it with a name, once per field, naming every key it lacks, with each key's
+first tagged field as a related location. A tag that does not name its field, such as `json:",omitempty"` or
+`json:"-"`, does not show that the struct has an agreed encoded form, so
+it never triggers a finding, but it counts as a tag for its own field.
 Embedded fields are neither reported nor needed, because the codecs inline
 an untagged embedded struct on purpose, and unexported fields are ignored.
+An untagged `XMLName` field is not reported for `xml`, because
+`encoding/xml` names the element from its value or the type, not from the
+field name.
 
 Positives with fixtures: a field after a tagged one, several names in one
 field, a field missing two keys, a field whose neighbour has only one of
 two keys, and an anonymous struct. Near misses: unexported and embedded
 fields, a `json:"-"` field, a struct with no tags, a struct whose only
-untagged field is unexported, and a struct tagged only for an unrelated
+untagged field is unexported, a struct whose only tags are
+`json:",omitempty"` and `json:"-"`, an untagged `XMLName` beside `xml`
+tags, and a struct tagged only for an unrelated
 key (`db`).
 
 ## Frequency And Classification
 
-HITS_TAG
+A capped, read-only run over the golib `go-*` modules and applications A–D
+of the private application monorepo first reported 236 findings. Most came
+from structs that tag only some fields with `json:",omitempty"` to keep
+their Go names on purpose, and one from an `XMLName` field; both are now
+excluded, as above. The final run reports 13 findings, 10 in the
+applications and 3 in golib, 12 of them in tests: anonymous structs that
+decode a response by Go name, which `encoding/json` matches without regard
+to case, and fixtures that test untagged fields on purpose. The one
+production finding is a YAML manifest field that the decoder's default
+lower-cased name happens to match. All are correct by the contract and none
+is a defect. One golib module did not load because of a type error in its
+tests.
 
 ## Presets
 

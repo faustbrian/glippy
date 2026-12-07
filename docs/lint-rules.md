@@ -20252,7 +20252,9 @@ None.
 
 - Embedded fields are not reported, because encoding/json and the other codecs inline an untagged
   embedded struct on purpose.
-- Unexported fields are neither counted nor reported, because the codecs ignore them.
+- Unexported fields are neither counted nor reported, because the codecs ignore them, and an
+  untagged XMLName field is not reported for xml, which names the element from its value or the type
+  instead.
 - A struct that is never encoded, but tags some fields for one codec, is reported like any other.
 - No fix is offered because the encoded name of the field is a format decision.
 

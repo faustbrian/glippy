@@ -148,6 +148,13 @@ type Order struct {
 
 type Embedded struct{}
 
+type Envelope struct {
+	XMLName struct{}
+	Code string ` +
+		"`xml:\"code\"`" +
+		`
+}
+
 type Feed struct {
 	Title string ` +
 		"`xml:\"title\" yaml:\"title\"`" +

@@ -45,11 +45,18 @@ belongs to `pointer-to-reference-type`.
 
 ## Frequency And Classification
 
-HITS_PTR
+A capped, read-only run over the golib `go-*` modules and applications A–D
+of the private application monorepo reports 20 findings, 17 in golib and
+3 in the applications, none in tests. All are pointers to named map types
+in JSON document structs, where `omitempty` on the pointer separates an
+absent member from an empty object. They are correct by the contract and
+a deliberate encoding choice, which is the legitimate use the preset
+allows for. One golib module did not load because of a type error in its
+tests.
 
 ## Presets
 
-A field that several holders share so that replacing the map or interface
+A field that encodes presence, as above, or that several holders share so that replacing the map or interface
 through one is seen by all of them is a legitimate use, so the rule is a
 restriction rule, not pedantic like its parameter sibling.
 

@@ -79,7 +79,15 @@ func (broadInterfaceParameterRule) RunTypes(ctx *TypesContext, node ast.Node) ([
 			if err != nil {
 				return nil, err
 			}
-			typeName := types.TypeString(named, types.RelativeTo(ctx.Package()))
+			typeName := types.TypeString(
+				named,
+				func(package_ *types.Package) string {
+					if package_ == ctx.Package() {
+						return ""
+					}
+					return package_.Name()
+				},
+			)
 			article := "a"
 			if strings.ContainsRune("aeiouAEIOU", rune(typeName[0])) {
 				article = "an"

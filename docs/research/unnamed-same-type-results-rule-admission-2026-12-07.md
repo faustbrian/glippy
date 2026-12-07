@@ -37,7 +37,15 @@ single result, and no results.
 
 ## Frequency And Classification
 
-HITS_UNNAMED
+A capped, read-only run over the golib `go-*` modules and applications A–D
+of the private application monorepo reports 390 findings, 183 in golib and
+207 in the applications, 112 of them in tests. The repeated types are
+mostly `string` (107), `bool` (59), `int` (37) and `any` (25). A read
+sample, such as `(int, int, bool, error)` from a parser and
+`(string, bool, bool)` from a numeric-text helper, matches the contract:
+the signature does not say which result is which. None is a false
+positive, and none is a defect. One golib module did not load because of a
+type error in its tests.
 
 ## Presets
 

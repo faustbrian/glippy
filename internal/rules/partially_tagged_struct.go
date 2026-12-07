@@ -35,7 +35,7 @@ func (partiallyTaggedStructRule) Metadata() Metadata {
 		Categories: []Category{CategoryMaintainability, CategoryStyle},
 		KnownLimitations: []string{
 			"Embedded fields are not reported, because encoding/json and the other codecs inline an untagged embedded struct on purpose.",
-			"Unexported fields are neither counted nor reported, because the codecs ignore them.",
+			"Unexported fields are neither counted nor reported, because the codecs ignore them, and an untagged XMLName field is not reported for xml, which names the element from its value or the type instead.",
 			"A struct that is never encoded, but tags some fields for one codec, is reported like any other.",
 			"No fix is offered because the encoded name of the field is a format decision.",
 		},
@@ -98,7 +98,10 @@ func (partiallyTaggedStructRule) RunSyntax(ctx *Context, node ast.Node) ([]Findi
 	for _, candidate := range candidates {
 		codecs := make([]string, 0)
 		for _, codec := range candidate.missing {
-			if firstTagged[codec] != nil {
+			// encoding/xml takes the element name from an untagged XMLName
+			// field's value or the type name, not from the field name.
+			if firstTagged[codec] != nil &&
+				(codec != "xml" || candidate.name.Name != "XMLName") {
 				codecs = append(codecs, codec)
 			}
 		}
