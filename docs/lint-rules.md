@@ -23670,9 +23670,9 @@ append(a[:i], a[i+1:]...) shifts a's own elements too. When a is used again afte
 sees values it never stored. The rule reports a declaration or assignment whose value is append on a
 two-index slice expression of a local variable or parameter, with a high bound other than len of
 that variable, at least one appended value, and a different variable as the target, when the base
-variable is used again, other than in len or cap or by an assignment that replaces it, after the
-statement or anywhere in a loop around it. Copy first, for example with slices.Clone(a[:i]) or a
-full slice expression a[:i:i], to give the result its own array.
+variable is used again on a path that follows the statement, before anything replaces it. len and
+cap of the variable are not uses. Copy first, for example with slices.Clone(a[:i]) or a full slice
+expression a[:i:i], to give the result its own array.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -23698,13 +23698,17 @@ None.
 
 - Only a base that is a local variable or parameter named directly is followed; a field, an index
   expression or a call result is not.
-- A use counts by its position: any use after the statement in the same function, including in
-  function literals, or anywhere in a for or range loop around it. A use on a path the append cannot
-  reach is still reported, and the capacity of the base is not checked, so a base with no room left
-  is reported too.
-- An assignment that replaces the base variable, and len or cap of it, are not uses, because neither
-  sees the shared elements; an element assignment such as a[j] = v is a use, because it overwrites
-  the shared array.
+- The search follows statements after the append in its block, then after each enclosing if, switch,
+  select, block or loop that falls through, to the end of the function or function literal; it stops
+  at a return, branch or panic, at a loop without a condition, and at an assignment that replaces
+  the base. A replacement inside a compound statement before its first use also ends the search,
+  even on another branch.
+- A use reached only on a later iteration of a loop around the append is not reported, because it
+  may read only indexes below the slice bound.
+- The capacity of the base and the indexes of the later use are not checked, so a base with no room
+  left past the bound, or a use of indexes below it, is reported too: the rule is preventive.
+- len and cap of the base are not uses, because neither sees the shared elements; an element
+  assignment such as a[j] = v is a use, because it overwrites the shared array.
 - A slice without a high bound, or with len of the base as the high bound, appends past the base's
   length and is not reported; neither is a full slice expression a[lo:hi:max], whose capacity limit
   can force a copy.

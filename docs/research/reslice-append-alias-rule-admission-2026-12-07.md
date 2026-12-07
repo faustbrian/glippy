@@ -41,12 +41,20 @@ value is `append` with at least one appended value, when:
 - its high bound is present and is not `len` of that variable, because a
   slice up to the length appends past the variable's visible elements;
 - the target is a different variable and not the blank identifier;
-- the base variable is used after the statement in the same function,
-  including inside function literals, or anywhere in the innermost `for`
-  or `range` loop around it. An assignment that replaces the variable, and
-  `len` or `cap` of it, are not uses, because neither sees the shared
-  elements; an element assignment such as `a[j] = v` is a use, because it
-  writes the shared array.
+- the base variable is used on a path that follows the statement. The
+  search reads the statements after it in its block; when the block falls
+  through, it continues after the enclosing `if`, `switch`, `select`, plain
+  block or loop, up to the end of the function or function literal. It
+  stops at a `return`, `break`, `continue`, `goto` or `panic` call, at the
+  end of a loop without a condition, and at an assignment that replaces
+  the variable, after counting a read on that assignment's right side.
+  Inside a compound statement, a replacement written before the first use
+  also ends the search. `len` and `cap` of the variable are not uses,
+  because neither sees the shared elements; an element assignment such as
+  `a[j] = v` is a use, because it writes the shared array. A use reached
+  only on a later iteration of a loop around the append is not followed:
+  it may read only indexes below the slice bound, which the append does
+  not change.
 
 A full slice expression `a[lo:hi:max]` is not reported: limiting the
 capacity is the idiom for forcing a copy.
@@ -61,9 +69,15 @@ location labelled "still used here".
 
 Positives with fixtures: a `:=` declaration, a `var` declaration with a
 low bound, a plain assignment that removes an element, an array base, a
-use earlier in the enclosing loop, a use in a later function literal, and
-an element write after the append. Near misses with fixtures: only
-`len` and `cap` of the base after the append, the same
+use in a later function literal, an element write after the append, and
+uses after the range loop, the labeled counted loop, the `if`-`else if`
+chain, the `switch` case, the `select` case and the plain block that hold
+the append. Near misses with fixtures: only `len` and `cap` of the
+base after the append, a use earlier in the enclosing loop, a branch that
+returns after the append while the base is returned on the other path, a
+base replaced by an assignment or a `:=` redeclaration before its next
+read, a replacement inside an `if` before a read there, code after a loop
+without a condition, an append in an `if` statement's init, the same
 variable as target, a missing high bound, `len` of the base as the high
 bound, a full slice expression, no appended values, no later use, a later
 replacing assignment, a shadowing variable, the blank identifier, a use
@@ -78,8 +92,10 @@ no findings. One golib module did not load because of a type error in its
 own tests. A syntactic search of the same trees for a reslice appended
 into another variable finds four sites, and none qualifies: two use a full
 slice expression, and two slice an array to its full length, whose append
-copies. The run used the rule before `len` and `cap` stopped counting as
-uses; that change only removes findings, so the result stands.
+copies. The run used an earlier form of the rule that counted every use
+positioned after the append, including `len` and `cap` and uses on other
+paths. The current search only removes findings from that form, so the
+result stands.
 
 `append-result-to-other-slice` ran in the same pass and reported two plain
 assignments, both appends to a plain variable rather than a reslice, so
@@ -87,10 +103,11 @@ the two rules do not overlap on this corpus.
 
 ## Presets
 
-Every shape the rule reports writes into an array that code still reads,
-or still writes, after the append, so it is wrong whenever the base has
-room past the slice, which the rule cannot rule out: a soundly preventive
-case. The run found no correct code that matches. The rule goes to the
+Every shape the rule reports writes into an array that code on a
+following path still reads or writes, so it is wrong whenever the base
+has room past the slice bound and the later use reaches an index at or
+above it, which the rule does not prove: it is soundly preventive, not
+proof of a defect. The run found no correct code that matches. The rule goes to the
 suspicious preset rather than restriction, which the audit row expected,
 because its hits are not legitimate uses of the pattern. A base known to
 have no spare capacity is the one false-positive boundary, listed in the

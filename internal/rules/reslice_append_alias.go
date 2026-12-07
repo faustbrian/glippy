@@ -22,7 +22,7 @@ func (resliceAppendAliasRule) Metadata() Metadata {
 	return Metadata{
 		ID: resliceAppendAliasID,
 		Summary: "detects b := append(a[:i], v) when a is still used afterwards",
-		Documentation: "a[:i] shares a's backing array, so append(a[:i], v) writes v into a[i] whenever a has room, and the new slice and a then share and overwrite each other's elements. Removing an element as b := append(a[:i], a[i+1:]...) shifts a's own elements too. When a is used again after the append, it sees values it never stored. The rule reports a declaration or assignment whose value is append on a two-index slice expression of a local variable or parameter, with a high bound other than len of that variable, at least one appended value, and a different variable as the target, when the base variable is used again, other than in len or cap or by an assignment that replaces it, after the statement or anywhere in a loop around it. Copy first, for example with slices.Clone(a[:i]) or a full slice expression a[:i:i], to give the result its own array.",
+		Documentation: "a[:i] shares a's backing array, so append(a[:i], v) writes v into a[i] whenever a has room, and the new slice and a then share and overwrite each other's elements. Removing an element as b := append(a[:i], a[i+1:]...) shifts a's own elements too. When a is used again after the append, it sees values it never stored. The rule reports a declaration or assignment whose value is append on a two-index slice expression of a local variable or parameter, with a high bound other than len of that variable, at least one appended value, and a different variable as the target, when the base variable is used again on a path that follows the statement, before anything replaces it. len and cap of the variable are not uses. Copy first, for example with slices.Clone(a[:i]) or a full slice expression a[:i:i], to give the result its own array.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -31,8 +31,10 @@ func (resliceAppendAliasRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
 			"Only a base that is a local variable or parameter named directly is followed; a field, an index expression or a call result is not.",
-			"A use counts by its position: any use after the statement in the same function, including in function literals, or anywhere in a for or range loop around it. A use on a path the append cannot reach is still reported, and the capacity of the base is not checked, so a base with no room left is reported too.",
-			"An assignment that replaces the base variable, and len or cap of it, are not uses, because neither sees the shared elements; an element assignment such as a[j] = v is a use, because it overwrites the shared array.",
+			"The search follows statements after the append in its block, then after each enclosing if, switch, select, block or loop that falls through, to the end of the function or function literal; it stops at a return, branch or panic, at a loop without a condition, and at an assignment that replaces the base. A replacement inside a compound statement before its first use also ends the search, even on another branch.",
+			"A use reached only on a later iteration of a loop around the append is not reported, because it may read only indexes below the slice bound.",
+			"The capacity of the base and the indexes of the later use are not checked, so a base with no room left past the bound, or a use of indexes below it, is reported too: the rule is preventive.",
+			"len and cap of the base are not uses, because neither sees the shared elements; an element assignment such as a[j] = v is a use, because it overwrites the shared array.",
 			"A slice without a high bound, or with len of the base as the high bound, appends past the base's length and is not reported; neither is a full slice expression a[lo:hi:max], whose capacity limit can force a copy.",
 			"Plain assignments are also reported by append-result-to-other-slice, which does not follow later uses; declarations and array bases are reported only here.",
 			"Function literals at package level are not checked.",
@@ -60,17 +62,31 @@ func (resliceAppendAliasRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 		return nil, nil
 	}
 	info := ctx.Info()
+	parents := map[ast.Node]ast.Node{}
+	var stack []ast.Node
+	ast.Inspect(
+		function,
+		func(node ast.Node) bool {
+			if node == nil {
+				stack = stack[:len(stack) - 1]
+				return false
+			}
+			if len(stack) > 0 {
+				parents[node] = stack[len(stack) - 1]
+			}
+			stack = append(stack, node)
+			return true
+		},
+	)
 	var findings []Finding
-	var loops []ast.Node
-	var walk func(ast.Node) bool
 	var err error
-	check := func(statement ast.Node, targets, values []ast.Expr) {
+	check := func(statement ast.Stmt, targets, values []ast.Expr) {
 		for index, value := range values {
 			call, base, object := resliceAppendBase(info, targets[index], value)
 			if call == nil {
 				continue
 			}
-			use := laterUse(info, function.Body, statement, loops, object)
+			use := laterUse(info, parents, statement, object)
 			if use == nil {
 				continue
 			}
@@ -102,56 +118,28 @@ func (resliceAppendAliasRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 			)
 		}
 	}
-	walk = func(current ast.Node) bool {
-		switch typed := current.(type) {
-		case *ast.ForStmt, *ast.RangeStmt:
-			loops = append(loops, typed)
-			body, _ := loopBody(typed)
-			ast.Inspect(
-				body,
-				func(inner ast.Node) bool {
-					if inner == nil {
-						return false
-					}
-					return walk(inner)
-				},
-			)
-			loops = loops[:len(loops) - 1]
-			return false
-		case *ast.FuncLit:
-			saved := loops
-			loops = nil
-			ast.Inspect(
-				typed.Body,
-				func(inner ast.Node) bool {
-					if inner == nil {
-						return false
-					}
-					return walk(inner)
-				},
-			)
-			loops = saved
-			return false
-		case *ast.AssignStmt:
-			if typed.Tok == token.ASSIGN || typed.Tok == token.DEFINE {
-				check(typed, typed.Lhs, typed.Rhs)
-			}
-		case *ast.ValueSpec:
-			targets := make([]ast.Expr, len(typed.Names))
-			for index, name := range typed.Names {
-				targets[index] = name
-			}
-			check(typed, targets, typed.Values)
-		}
-		return true
-	}
 	ast.Inspect(
 		function.Body,
-		func(current ast.Node) bool {
-			if current == nil {
-				return false
+		func(node ast.Node) bool {
+			switch typed := node.(type) {
+			case *ast.AssignStmt:
+				if typed.Tok == token.ASSIGN || typed.Tok == token.DEFINE {
+					check(typed, typed.Lhs, typed.Rhs)
+				}
+			case *ast.DeclStmt:
+				for _, spec := range typed.Decl.(*ast.GenDecl).Specs {
+					value, ok := spec.(*ast.ValueSpec)
+					if !ok {
+						continue
+					}
+					targets := make([]ast.Expr, len(value.Names))
+					for index, name := range value.Names {
+						targets[index] = name
+					}
+					check(typed, targets, value.Values)
+				}
 			}
-			return walk(current)
+			return true
 		},
 	)
 	return findings, err
@@ -196,67 +184,146 @@ func resliceAppendBase(
 	return call, base, object
 }
 
-// laterUse returns the first use of object after statement in body, or,
-// when there is none, the first use inside the innermost loop around the
-// statement, skipping the statement itself, assignments that replace the
-// variable, and len or cap calls, which the shared elements do not change.
+// laterUse returns the first use of object on a path that follows statement:
+// the statements after it in its block, then, when the block falls through,
+// the statements after the enclosing if, switch, select, block or loop,
+// stopping at a return, branch or panic, at an assignment that replaces the
+// variable, at the end of a function, and at a loop without a condition.
+// Uses inside the same loop on a later iteration are not followed. len and cap
+// of the variable are not uses, because the shared elements do not change them.
 func laterUse(
 	info *types.Info,
-	body *ast.BlockStmt,
-	statement ast.Node,
-	loops []ast.Node,
+	parents map[ast.Node]ast.Node,
+	statement ast.Stmt,
 	object *types.Var,
 ) *ast.Ident {
-	replaced := map[*ast.Ident]bool{}
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			if call, ok := node.(*ast.CallExpr);
-				ok &&
-					len(call.Args) == 1 &&
-					(isBuiltinCall(info, call, "len") ||
-						isBuiltinCall(info, call, "cap")) {
-				if name, ok := ast.Unparen(call.Args[0]).(*ast.Ident); ok {
-					replaced[name] = true
-				}
+	var current ast.Node = statement
+	for {
+		parent := parents[current]
+		var list []ast.Stmt
+		switch typed := parent.(type) {
+		case *ast.LabeledStmt:
+			current = typed
+			continue
+		case *ast.BlockStmt:
+			list = typed.List
+		case *ast.CaseClause:
+			list = typed.Body
+		case *ast.CommClause:
+			list = typed.Body
+		default:
+			return nil
+		}
+		index := 0
+		for list[index] != current {
+			index++
+		}
+		for _, next := range list[index + 1:] {
+			use, stop := statementUse(info, next, object)
+			if use != nil {
+				return use
 			}
-			if assignment, ok := node.(*ast.AssignStmt);
-				ok && assignment.Tok == token.ASSIGN {
-				for _, left := range assignment.Lhs {
-					if name, ok := ast.Unparen(left).(*ast.Ident); ok {
-						replaced[name] = true
+			if stop || terminatingStatement(info, next) {
+				return nil
+			}
+		}
+		next := enclosingStatement(parents, parent)
+		if next == nil {
+			return nil
+		}
+		for {
+			outer, ok := parents[next].(*ast.IfStmt)
+			if !ok {
+				break
+			}
+			next = outer
+		}
+		current = next
+	}
+}
+
+// enclosingStatement returns the statement whose successor runs when the
+// statement list of parent falls through, or nil when control does not
+// continue after it: the end of a function, or a loop without a condition.
+func enclosingStatement(parents map[ast.Node]ast.Node, parent ast.Node) ast.Node {
+	if _, block := parent.(*ast.BlockStmt); !block {
+		// A case or select clause continues after its switch or select,
+		// which owns the body block that holds the clause.
+		return parents[parents[parent]]
+	}
+	switch typed := parents[parent].(type) {
+	case *ast.IfStmt, *ast.RangeStmt:
+		return typed
+	case *ast.ForStmt:
+		if typed.Cond == nil {
+			return nil
+		}
+		return typed
+	case *ast.BlockStmt, *ast.LabeledStmt, *ast.CaseClause, *ast.CommClause:
+		return parent
+	}
+	return nil
+}
+
+// statementUse returns the first use of object in statement and whether the
+// statement replaces the variable before any use, which ends the search.
+func statementUse(info *types.Info, statement ast.Stmt, object *types.Var) (*ast.Ident, bool) {
+	ignored := map[*ast.Ident]bool{}
+	var replacements []token.Pos
+	ast.Inspect(
+		statement,
+		func(node ast.Node) bool {
+			switch typed := node.(type) {
+			case *ast.CallExpr:
+				if len(typed.Args) == 1 &&
+					(isBuiltinCall(info, typed, "len") ||
+						isBuiltinCall(info, typed, "cap")) {
+					if name, ok := ast.Unparen(typed.Args[0]).(*ast.Ident); ok {
+						ignored[name] = true
+					}
+				}
+			case *ast.AssignStmt:
+				for _, left := range typed.Lhs {
+					if name, ok := ast.Unparen(left).(*ast.Ident);
+						ok && info.ObjectOf(name) == object {
+						ignored[name] = true
+						// The right side is evaluated before the variable is
+						// replaced, so a read there still counts.
+						replacements = append(replacements, typed.End())
 					}
 				}
 			}
 			return true
 		},
 	)
-	find := func(scope ast.Node, after token.Pos) *ast.Ident {
-		var found *ast.Ident
-		ast.Inspect(
-			scope,
-			func(node ast.Node) bool {
-				name, ok := node.(*ast.Ident)
-				if found != nil || !ok {
-					return found == nil
-				}
-				if name.Pos() >= after &&
-					(name.Pos() < statement.Pos() ||
-						name.Pos() >= statement.End()) &&
-					!replaced[name] &&
-					info.Uses[name] == object {
-					found = name
-				}
-				return true
-			},
-		)
-		return found
+	var use *ast.Ident
+	ast.Inspect(
+		statement,
+		func(node ast.Node) bool {
+			name, ok := node.(*ast.Ident)
+			if use == nil && ok && !ignored[name] && info.Uses[name] == object {
+				use = name
+			}
+			return use == nil
+		},
+	)
+	for _, replaced := range replacements {
+		if use == nil || replaced <= use.Pos() {
+			return nil, true
+		}
 	}
-	if use := find(body, statement.End()); use != nil {
-		return use
+	return use, false
+}
+
+// terminatingStatement reports whether control never continues to the next
+// statement: a return, a branch, or a call to panic.
+func terminatingStatement(info *types.Info, statement ast.Stmt) bool {
+	switch typed := statement.(type) {
+	case *ast.ReturnStmt, *ast.BranchStmt:
+		return true
+	case *ast.ExprStmt:
+		call, ok := ast.Unparen(typed.X).(*ast.CallExpr)
+		return ok && isBuiltinCall(info, call, "panic")
 	}
-	if len(loops) == 0 {
-		return nil
-	}
-	return find(loops[len(loops) - 1], token.NoPos)
+	return false
 }

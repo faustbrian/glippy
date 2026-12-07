@@ -531,21 +531,12 @@ DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
 measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
-## Restriction Admissions From The Surveys
+## Survey Candidate Decisions
 
-DEVELOP-6714 revisits candidates that the
-[strict rules survey](research/strict-rules-survey-2026-12-03.md) and the
-[expert guidance survey](research/go-expert-guidance-2026-12-04.md) dropped
-for noise, zero hits, low value, legitimate uses or conflicting sources.
-None of those is a reason to reject a rule, so each candidate ships as a
-restriction rule, in a stricter preset when its hits are all real, or is
-closed with evidence that it is already covered, unsound or reports correct
-code.
-
-| Row | Candidate | Rule | Group | Status |
-| --- | --- | --- | --- | --- |
-| B4 | Append through a reslice into another variable | `reslice-append-alias` | suspicious | admitted, see [record](research/reslice-append-alias-rule-admission-2026-12-07.md) |
-| B13 | Capacity hints for slices built by `append` | `preallocatable-slice` | performance | covered: the opt-in performance rule reports every empty slice that a loop of known length grows by one element per iteration, the case Uber's guideline names, see [record](research/preallocatable-slice-rule-admission-2026-12-07.md) |
+| Row | Rule | Preset | Record |
+| --- | --- | --- | --- |
+| B4 | `reslice-append-alias` | suspicious | [record](research/reslice-append-alias-rule-admission-2026-12-07.md) |
+| B13 | `preallocatable-slice` | performance | covered by the existing rule, see [record](research/preallocatable-slice-rule-admission-2026-12-07.md) |
 
 ## Staticcheck Catch-Up Queue
 
