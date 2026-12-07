@@ -54,7 +54,7 @@ func TestParseLintInvocationReadsTheFixFormatter(t *testing.T) {
 		[][]string{
 			{"lint", "--fix", "--fix-formatter=goimports"},
 			{"lint", "--fix", "--fix-formatter="},
-		{"lint", "--fix", "--fix-formatter", "goimports"},
+			{"lint", "--fix", "--fix-formatter", "goimports"},
 			{"lint", "--fix", "--fix-formatter"},
 			{"lint", "--fix", "--fix-formatter", "--diff"},
 			{"lint", "--fix", "--fix-formatter=gofmt", "--fix-formatter=gofmt"},
