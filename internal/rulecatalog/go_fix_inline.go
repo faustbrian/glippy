@@ -1,6 +1,7 @@
 package rulecatalog
 
 import (
+	"go/token"
 	"bytes"
 	"flag"
 
@@ -52,19 +53,7 @@ func goFixInlineRule() (rules.Rule, error) {
 			ReadOnlyAudited: true,
 			DependencyFactFilter: &analysis.AnalyzerDependencyFactFilter{
 				Identity: "go-fix-inline-directive-v1",
-				PackageMayExport: func(
-					sources []analysis.AnalyzerDependencyFactSource,
-				) (bool, error) {
-					for _, source := range sources {
-						if bytes.Contains(
-							source.Bytes,
-							[]byte("//go:fix inline"),
-						) {
-							return true, nil
-						}
-					}
-					return false, nil
-				},
+				PackageMayExport: sourcesMarkGoFixInline,
 				Audited: true,
 			},
 		},
@@ -84,20 +73,40 @@ func goFixInlineAnalyzer() *goanalysis.Analyzer {
 		subpass := *pass
 		subpass.Report = func(diagnostic goanalysis.Diagnostic) {
 			diagnostic.Category = "go-fix-inline"
-			home := pass.Fset.File(diagnostic.Pos)
-			var fixes []goanalysis.SuggestedFix
-			for _, fix := range
-				diagnostic.SuggestedFixes[:min(1, len(diagnostic.SuggestedFixes))] {
-				if !modernizeEditsStayIn(pass, home, fix) {
-					continue
-				}
-				fix.Message = goFixInlineFixMessage
-				fixes = append(fixes, fix)
-			}
-			diagnostic.SuggestedFixes = fixes
+			diagnostic.SuggestedFixes = goFixInlineFixes(
+				pass,
+				pass.Fset.File(diagnostic.Pos),
+				diagnostic.SuggestedFixes,
+			)
 			pass.Report(diagnostic)
 		}
 		return inline.Analyzer.Run(&subpass)
 	}
 	return &wrapped
+}
+
+// sourcesMarkGoFixInline reports whether a package's sources contain a
+// //go:fix inline directive, the only way it can export inline facts.
+func sourcesMarkGoFixInline(sources []analysis.AnalyzerDependencyFactSource) (bool, error) {
+	for _, source := range sources {
+		if bytes.Contains(source.Bytes, []byte("//go:fix inline")) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// goFixInlineFixes keeps the first upstream fix, with the stable message,
+// when all its edits stay in the diagnostic's file.
+func goFixInlineFixes(
+	pass *goanalysis.Pass,
+	home *token.File,
+	fixes []goanalysis.SuggestedFix,
+) []goanalysis.SuggestedFix {
+	if len(fixes) == 0 || !modernizeEditsStayIn(pass, home, fixes[0]) {
+		return nil
+	}
+	fix := fixes[0]
+	fix.Message = goFixInlineFixMessage
+	return []goanalysis.SuggestedFix{fix}
 }
