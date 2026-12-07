@@ -83,7 +83,7 @@ func WriteAfterRange(s []T2) int {
 	for _, v = range s {
 		n++
 	}
-	v.x = 4
+	v.x = 5
 	return n
 }
 
@@ -143,7 +143,7 @@ func TestUnusedStructWriteFollowsUpstream(t *testing.T) {
 		"s2[1] = 10: unused write to array index 1:int",
 		"v.y = 20: unused write to field y",
 		"t.x, local.y = 1, 2: unused write to field y",
-		"v.x = 4: unused write to field x",
+		"v.x = 5: unused write to field x",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("diagnostics = %q, want %q", got, want)
