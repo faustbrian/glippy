@@ -85,3 +85,66 @@ Add `RoundTripper` or helper-summary support only from reviewed defects and
 measured precision. Promote the rule to `correctness` only if interprocedural
 effect evidence closes the known helper-cleanup false-positive boundary without
 making default analysis disproportionately expensive.
+
+## 2026-12-07 Acquisition Widening
+
+The rule now follows the acquisition shapes that `bodyclose` covers and that
+the initial contract left conservative:
+
+- an error check that comes after other statements instead of straight after
+  the call;
+- a discarded error, as in `response, _ := http.Get(url)`;
+- any specification of a `var` declaration with several specifications;
+- functions and methods in the selected modules that return a response they
+  acquired, through a new owned-response effect fact.
+
+Ownership now starts right after the acquisition. A branch whose condition
+proves that the request error is non-nil, or that the response or its body is
+nil, carries no obligation; the proof combines `err != nil`,
+`response == nil` and `response.Body == nil` through `&&`, `||` and `!`. The
+error proves failure only while it still holds the request's result on every
+path to the check, so `_, err = io.ReadAll(response.Body)` followed by
+`if err != nil { return err }` still reports the open body. On every path, the
+first read of a named error must be an `if` condition that only compares it
+with nil; an error inspected first by `errors.Is`, `os.IsTimeout`, a `switch`
+case or any other expression leaves the acquisition untracked, because that
+check may end the function on a failure the rule cannot see.
+
+A function result of type `*http.Response` is owned when every explicit
+return yields `nil`, a `net/http` request result, an owned result of another
+function, or a local bound once to one of those beside only nil errors, and
+no use of that local's body, no method call on it, no call that receives the
+local other than formatting, and no deferred, asynchronous or captured use can
+reach a return that yields it. A return that can carry a non-nil error beside
+the response, and a named result that a defer or function literal mentions,
+deny the fact, since callers drop the response on the error path. A wrapper
+that closes the body on an error path and returns the response on success is
+owned; one that closes, reads or stores the response before returning it is
+not, so its callers stay quiet. Parameter summaries do not record whether a
+helper closes a response's body, so passing the response to any helper other
+than a formatter makes the wrapper's result unowned rather than risk a false
+report at every caller. The fact is exported across packages like the other
+native effect facts, and package variants must agree.
+
+Returning, storing, sending and passing the response still transfer
+ownership at the caller, and the fixtures keep each of those unreported for
+both direct and wrapper acquisitions.
+
+The `lifecycle/cleanup-ownership` policy rule no longer defers HTTP response
+bodies to `bodyclose`.
+
+### Hit Run
+
+One read-only capped run of the widened rule (`nice -n 10`, `GOMAXPROCS=4`)
+covered 10 modules of the private application monorepo and 256 golib
+modules, one module at a time. Seven golib modules did not type-check at
+their current heads and were skipped by the rule's type-error policy. The
+run reported two findings, both in one HTTP client adapter of an
+application, and both false positives: each request is guarded by
+`err != nil || response == nil || response.Body == nil` or by a separate
+`response == nil || response.Body == nil` check, so the open path the rule
+saw had a nil body. One of the two shapes was already reported before the
+widening. The rule now treats a nil `Body` like a nil response, and the
+`nilBody` and `nilBodyLater` fixtures reproduce both shapes without a
+finding. No other module reported a finding, and no finding came from a
+returned, stored or passed response.

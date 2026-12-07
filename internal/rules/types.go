@@ -1005,6 +1005,7 @@ type EffectFacts interface {
 	Blocking(*types.Func) bool
 	ReturnAliasesArgument(*types.Func, int, int) bool
 	CleanupManagedResult(*types.Func, int) bool
+	OwnedHTTPResponseResult(*types.Func, int) bool
 	Pure(*types.Func) bool
 	Typedness(*types.Func) (TypednessSummary, bool)
 }
@@ -1429,6 +1430,15 @@ func (c *ControlFlowContext) CleanupManagedResult(call *ast.CallExpr, result int
 	}
 	callee := c.staticCallee(call)
 	return callee != nil && result >= 0 && c.effects.CleanupManagedResult(callee, result)
+}
+
+// OwnedHTTPResponseResult reports whether a statically resolved call result
+// is an *http.Response whose open body the caller owns, because the callee
+// returns a response it acquired from net/http, directly or through another
+// such helper, without closing, storing or handing on its body.
+func (c *ControlFlowContext) OwnedHTTPResponseResult(call *ast.CallExpr, result int) bool {
+	callee := c.staticCallee(call)
+	return callee != nil && result >= 0 && c.effects.OwnedHTTPResponseResult(callee, result)
 }
 
 // Pure reports whether a statically resolved call has no side effects: its
