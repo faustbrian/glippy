@@ -1946,6 +1946,9 @@ type FixWithholdingReason string
 
 const (
 	FixWithheldComments FixWithholdingReason = "comments"
+	// FixWithheldSemantics means the rewrite would change what the code
+	// means in this context, such as turning a constant into a non-constant.
+	FixWithheldSemantics FixWithholdingReason = "semantics"
 )
 
 // WithheldFix records a declared fix that could not be offered safely for one

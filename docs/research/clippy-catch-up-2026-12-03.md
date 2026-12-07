@@ -75,7 +75,7 @@ items name the reason.
 | `deprecated_attributes_without_since` | 1.101, pedantic | Not applicable | Go's deprecation convention has no version field, and module versions already date it. |
 | `ifs_as_logical_ops` | 1.101, pedantic | Planned | `if c { return e }; return false` is `return c && e`. Candidate `if-as-logical-operator`. |
 | `must_use_without_reason` | 1.101, restriction | Not applicable | Go has no attributes. Glippy's `must-use-result` contracts are configuration, and a reason field would be a schema change, not a lint. |
-| `new_instead_of_clear` | 1.101, perf | Not applicable | Replacing `m = make(map[K]V)` with `clear(m)` is only sound with proof that the old map is not aliased; clippy gets that from ownership. All 55 prototype sites were first initialization (39 nil- or length-guarded, the rest failed type-assertion fallbacks or first field assignment) or a copy of a map that is still aliased, where `clear` would destroy the original. No site qualifies, so the alias analysis is not worth building. |
+| `new_instead_of_clear` | 1.101, perf | Admitted | Reconsidered on 2026-12-07: zero qualifying sites and the cost of the alias analysis are not reasons to reject. `new-map-instead-of-clear` reports only a local map whose value provably stays in its variable, where `clear` is equivalent; see [record](new-map-instead-of-clear-rule-admission-2026-12-07.md). The 55 prototype sites, first initializations and still-aliased copies, are its near misses. |
 | `try_from_instead_of_from_str` | 1.101, style | Not applicable | Rust trait choice; Go has no conversion traits. |
 | `undocumented_may_panic_call` | 1.101, pedantic | Planned | Calls to configured functions that may panic need a justification comment. The Go analog is runtime calls to `Must*` functions. Candidate `undocumented-must-call`, restriction. |
 | `unnecessary_as_slice` | 1.101, complexity | Planned | `s[:]` on a value that is already a slice is a no-op. Candidate `redundant-full-slice`; needs types because arrays are the common, valid case. |
@@ -107,9 +107,9 @@ counted twice.
   `div_ceil`), `float_cmp_const` (assertion macro), `duration_suboptimal_units`
   (message text only), `min_ident_chars` (trait naming),
   `unnecessary_safety_comment`, the three endian-bytes lints,
-  `branches_sharing_code` (a hoisting simplification; shared trailing
-  statements in Go `switch` cases are not a defect class Glippy targets, and
-  `identical-branches` covers only fully duplicated if/else blocks), and the
+  `branches_sharing_code` (a hoisting simplification; reconsidered on
+  2026-12-07 and admitted as `branches-sharing-code`, see
+  [record](branches-sharing-code-rule-admission-2026-12-07.md)), and the
   `#[must_use]` algorithm change for `double_must_use`,
   `let_underscore_must_use`, and `must_use_candidate` (Glippy's
   `must-use-result` uses explicit contracts).
@@ -134,8 +134,10 @@ counted twice.
   `unnecessary_rest_pattern`, and the `mixed_read_write_in_expression` link.
 - Changes merged with base `master` after the 1.100 cut (32):
   `arbitrary_source_item_ordering` (#17941), `double_comparisons` suggestion
-  parentheses (#17907; Glippy does not mirror the lint, and the change only
-  fixes suggestion text), `wildcard_imports` (#17898, #17828),
+  parentheses (#17907; the change only fixes suggestion text; the lint
+  itself was reconsidered on 2026-12-07 and admitted as
+  `double-comparison`, see
+  [record](double-comparison-rule-admission-2026-12-07.md)), `wildcard_imports` (#17898, #17828),
   `missing_const_for_fn` (#17892), `try_from_instead_of_from_str` (#17881,
   #17843), `nonstandard_macro_braces` (#17879), documentation lints in external
   macros (#17866), `useless_attribute` (#17865), `allow_attributes` (#17863),
@@ -164,8 +166,10 @@ counted twice.
   `unnecessary_literal_unwrap` (#18049), the `max-struct-bools` documentation
   (#18045), `single_match` and `single_match_else` suggestions (#18017),
   `collapsible_match` with a `None` fallback arm (#17964), `identity_op`
-  `i128` modulus rounding (#17963; Glippy does not mirror the lint, and the
-  change is a 128-bit edge case Go integers do not have), `assert_is_empty`
+  `i128` modulus rounding (#17963; the change is a 128-bit edge case Go
+  integers do not have; the lint itself was reconsidered on 2026-12-07 and
+  admitted as `identity-operation`, see
+  [record](identity-operation-rule-admission-2026-12-07.md)), `assert_is_empty`
   in constant context (#17950), `redundant_clone` with `contains` (#17920),
   `while_let_loop` (#17906), `future_not_send` (#17849, #17813),
   `borrowed_box` (#17794), `manual_inspect` (#17741),

@@ -17,6 +17,9 @@ type PackageBuild struct {
 	// LocalReplacements lists the imports of the package whose module the
 	// build replaces with a local directory.
 	LocalReplacements []LocalReplacement
+	// IgnoredFiles lists the absolute paths of the package directory's .go
+	// files that the build's constraints exclude, test files included.
+	IgnoredFiles []string
 }
 
 // EmbedExclusion is one file or directory that a //go:embed pattern leaves
@@ -45,6 +48,7 @@ func (c *PackageContext) WithBuild(build PackageBuild) *PackageContext {
 		Module: build.Module,
 		EmbedExclusions: slices.Clone(build.EmbedExclusions),
 		LocalReplacements: slices.Clone(build.LocalReplacements),
+		IgnoredFiles: slices.Clone(build.IgnoredFiles),
 	}
 	return &copied
 }
@@ -59,5 +63,6 @@ func (c *PackageContext) Build() PackageBuild {
 		Module: c.build.Module,
 		EmbedExclusions: slices.Clone(c.build.EmbedExclusions),
 		LocalReplacements: slices.Clone(c.build.LocalReplacements),
+		IgnoredFiles: slices.Clone(c.build.IgnoredFiles),
 	}
 }
