@@ -93,6 +93,13 @@ on an unrelated type, a struct of its own with a `StatusCode` field, and a
 `StatusCode >= 300` are ranges, not codes, and stay unreported, as in
 usestdlibvars.
 
+usestdlibvars knows every status net/http names, including 103
+`StatusEarlyHints`, 421 `StatusMisdirectedRequest` and 425
+`StatusTooEarly`, which Staticcheck's ST1013 table lacks. The new sites use
+the full table; the helper arguments keep Staticcheck's table, so ST1013
+parity there is unchanged, and `http.Error(w, msg, 425)` stays unreported
+while `w.WriteHeader(425)` is reported.
+
 usestdlibvars has no allow-list and reports every code. The `allowed-codes`
 option already covers that: an empty list reports every code, which a
 fixture pins. The default stays Staticcheck's list.
@@ -100,7 +107,9 @@ fixture pins. The default stays Staticcheck's list.
 At the new sites no call names net/http, so the fix qualifies the constant
 with the name the file imports net/http under, adds the import when the
 file lacks it, and is withheld when net/http is dot-imported or its name is
-shadowed at the literal. The message then says `http.`.
+shadowed at the literal, as by a parameter named `http`. The message then
+says `http.`. A `WriteHeader` method counts only when its type's `Header`
+method takes no arguments and returns `http.Header`.
 
 Positives with fixtures: `WriteHeader` on a `ResponseWriter`, on a struct
 embedding one and on a recorder, the two composite literal fields, both
@@ -109,6 +118,10 @@ Near misses with fixtures: the allowed codes, a variable, a code without a
 constant, the unrelated methods and fields above, a `Header` method with
 the wrong result, other `http.Response` and `http.Request` fields, an
 ordering comparison, a tagless switch, and slice and map literals.
+
+Compatibility: a project that enabled `http-status-literal` for ST1013
+parity now also gets these usestdlibvars sites and codes, so the `strict`
+and `pedantic` profiles report more; this is a minor change.
 
 A capped, read-only run over 92 golib modules and the eight application
 modules of the private application monorepo that the run covers reports

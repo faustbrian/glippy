@@ -20,6 +20,15 @@ func NewHTTPMethodLiteralRule() Rule {
 	return httpMethodLiteralRule{}
 }
 
+// laterHTTPStatusNames maps the codes net/http names that Staticcheck's
+// ST1013 table lacks. usestdlibvars reports them, so the sites it adds use
+// them too, while the ST1013 helper arguments keep Staticcheck's table.
+var laterHTTPStatusNames = map[int64]string{
+	103: "StatusEarlyHints",
+	421: "StatusMisdirectedRequest",
+	425: "StatusTooEarly",
+}
+
 // httpMethodNames maps the methods net/http names to their constants.
 var httpMethodNames = map[string]string{
 	"GET": "MethodGet",
@@ -42,7 +51,7 @@ func (httpStatusLiteralRule) Metadata() Metadata {
 		[]NodeKind{NodeCallExpr, NodeCompositeLit, NodeBinaryExpr, NodeSwitchStmt},
 		[]string{
 			"Codes in allowed-codes are not reported; the default, 200, 400, 404, and 500, matches Staticcheck's default http_status_code_whitelist. An empty list reports every code, as usestdlibvars does.",
-			"Only an integer literal, optionally parenthesized or behind a unary plus, is reported, and only for codes that have a net/http constant.",
+			"Only an integer literal, optionally parenthesized or behind a unary plus, is reported, and only for codes that have a net/http constant. The helper arguments use Staticcheck's ST1013 table, which lacks 103, 421 and 425; the WriteHeader, field, comparison and switch sites also report those, as usestdlibvars does.",
 			"WriteHeader counts when it takes one int and its receiver has a Header method returning http.Header, as every http.ResponseWriter does. The fields count only as net/http's Response.StatusCode and httptest's ResponseRecorder.Code, not as same-named fields of other types.",
 			"The fix is withheld when net/http is dot-imported or its package name is shadowed at the literal.",
 		},
@@ -110,6 +119,9 @@ func (httpStatusLiteralRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		}
 		code, exact := constant.Int64Val(ctx.Info().Types[site.value].Value)
 		name, known := httpStatusNames[code]
+		if !known && !site.qualified {
+			name, known = laterHTTPStatusNames[code]
+		}
 		if !exact || !known || slices.Contains(allowed, strconv.FormatInt(code, 10)) {
 			continue
 		}
@@ -257,16 +269,17 @@ func httpStatusCallSites(info *types.Info, call *ast.CallExpr) []httpLiteralSite
 	return []httpLiteralSite{newHTTPLiteralSite(call.Args[0])}
 }
 
-// hasHTTPHeaderMethod reports whether type_ has a Header method that returns
-// http.Header, as every http.ResponseWriter does.
+// hasHTTPHeaderMethod reports whether type_ has a Header method that takes
+// nothing and returns http.Header, as every http.ResponseWriter does.
 func hasHTTPHeaderMethod(type_ types.Type) bool {
 	object, _, _ := types.LookupFieldOrMethod(type_, true, nil, "Header")
 	method, ok := object.(*types.Func)
 	if !ok {
 		return false
 	}
-	results := method.Type().(*types.Signature).Results()
-	if results.Len() != 1 {
+	signature := method.Type().(*types.Signature)
+	results := signature.Results()
+	if signature.Params().Len() != 0 || results.Len() != 1 {
 		return false
 	}
 	named, ok := types.Unalias(results.At(0).Type()).(*types.Named)

@@ -10673,7 +10673,9 @@ literals, == and != comparisons, and switch cases, which this rule covers too.
   Staticcheck's default http_status_code_whitelist. An empty list reports every code, as
   usestdlibvars does.
 - Only an integer literal, optionally parenthesized or behind a unary plus, is reported, and only
-  for codes that have a net/http constant.
+  for codes that have a net/http constant. The helper arguments use Staticcheck's ST1013 table,
+  which lacks 103, 421 and 425; the WriteHeader, field, comparison and switch sites also report
+  those, as usestdlibvars does.
 - WriteHeader counts when it takes one int and its receiver has a Header method returning
   http.Header, as every http.ResponseWriter does. The fields count only as net/http's
   Response.StatusCode and httptest's ResponseRecorder.Code, not as same-named fields of other types.

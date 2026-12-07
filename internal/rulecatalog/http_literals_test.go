@@ -52,6 +52,12 @@ func handle(
 	switch recorder.Code {
 	case 503:
 	}
+	w.WriteHeader(103)
+	_ = http.Response{StatusCode: 421}
+	if response.StatusCode == 425 {
+		return
+	}
+	http.Error(w, "", 425)
 }
 `
 	result := runOnePedanticRule(t, "http-status-literal", input)
@@ -71,6 +77,9 @@ func handle(
 		{"201", "http.StatusCreated"},
 		{"204", "http.StatusNoContent"},
 		{"503", "http.StatusServiceUnavailable"},
+		{"103", "http.StatusEarlyHints"},
+		{"421", "http.StatusMisdirectedRequest"},
+		{"425", "http.StatusTooEarly"},
 	}
 	texts := make([]string, 0, len(want))
 	for _, expectation := range want {
@@ -115,6 +124,11 @@ func (silent) WriteHeader(int) {}
 
 type hooks struct{ WriteHeader func(int) }
 
+type keyed struct{}
+
+func (keyed) Header(key string) http.Header { return nil }
+func (keyed) WriteHeader(int)               {}
+
 func (writer) Header() map[string][]string { return nil }
 func (writer) Write([]byte) (int, error)   { return 0, nil }
 func (writer) WriteHeader(int)             {}
@@ -126,6 +140,7 @@ func handle(
 	plain writer,
 	quiet silent,
 	hook hooks,
+	lookup keyed,
 	actual *http.Response,
 	recorder *httptest.ResponseRecorder,
 	code int,
@@ -138,6 +153,7 @@ func handle(
 	plain.WriteHeader(201)
 	quiet.WriteHeader(201)
 	hook.WriteHeader(201)
+	lookup.WriteHeader(201)
 	_ = []int{201}
 	_ = map[string]int{"code": 201}
 	_ = response{StatusCode: 201}
@@ -233,6 +249,28 @@ func check(w ResponseWriter, recorder *httptest.ResponseRecorder) bool {
 	return http == 202
 }
 `
+	parameter := `package sample
+
+import (
+	"net/http"
+	"net/http/httptest"
+)
+
+var _ http.Header
+
+func check(http int, recorder *httptest.ResponseRecorder) bool {
+	return recorder.Code == 202 && http > 0
+}
+`
+	shadowedDiagnostics := runOnePedanticRule(t, "http-status-literal", parameter).
+		Files[0].
+		Diagnostics
+	if len(shadowedDiagnostics) != 1 ||
+		shadowedDiagnostics[0].Message !=
+			"should use constant http.StatusAccepted instead of numeric literal 202" ||
+		len(shadowedDiagnostics[0].Fixes) != 0 {
+		t.Fatalf("http-status-literal shadowed parameter result = %#v", shadowedDiagnostics)
+	}
 	result := runOnePedanticRule(t, "http-status-literal", shadowed)
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != 1 ||
