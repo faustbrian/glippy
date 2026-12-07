@@ -1945,6 +1945,10 @@ type Finding struct {
 	Help string
 	Fixes []Fix
 	WithheldFixes []WithheldFix
+	// WidenedFromPoint reports that the source located the finding at its
+	// start alone and Range was widened from there to underline the code at
+	// fault. A baseline entry generated while it was a point still owns it.
+	WidenedFromPoint bool
 }
 
 // Diagnostic is one source-versioned, reporter-ready lint diagnostic.
@@ -1962,6 +1966,10 @@ type Diagnostic struct {
 	Help string
 	Fixes []Fix
 	WithheldFixes []WithheldFix
+	// WidenedFromPoint reports that the source located the finding at its
+	// start alone and Range was widened from there to underline the code at
+	// fault. A baseline entry generated while it was a point still owns it.
+	WidenedFromPoint bool
 }
 
 // Selection is one enabled rule with its resolved severity and cost.

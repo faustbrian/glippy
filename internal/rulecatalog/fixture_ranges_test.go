@@ -21,8 +21,7 @@ import (
 var fixtureRanges = struct {
 	sync.Mutex
 	points map[string][]string
-	checked map[string]bool
-}{points: map[string][]string{}, checked: map[string]bool{}}
+}{points: map[string][]string{}}
 
 func recordFixtureDiagnostics(results ...analysis.Result) {
 	fixtureRanges.Lock()
@@ -37,7 +36,6 @@ func recordFixtureDiagnostics(results ...analysis.Result) {
 			diagnostics = append(diagnostics, suppressed.Diagnostic)
 		}
 		for _, diagnostic := range diagnostics {
-			fixtureRanges.checked[diagnostic.RuleID] = true
 			if diagnostic.Range.Start == diagnostic.Range.End {
 				fixtureRanges.points[diagnostic.RuleID] = append(
 					fixtureRanges.points[diagnostic.RuleID],

@@ -447,6 +447,7 @@ func diagnosticForFinding(
 		Help: finding.Help,
 		Fixes: fixes,
 		WithheldFixes: withheldFixes,
+		WidenedFromPoint: finding.WidenedFromPoint,
 	}, nil
 }
 

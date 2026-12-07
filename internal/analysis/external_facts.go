@@ -119,6 +119,7 @@ func (r *packageAnalyzerRule) runExternalFactAnalyzer(
 		return nil, err
 	}
 	diagnostics := make([]rules.Diagnostic, 0, len(upstream))
+	syntaxes := pointSyntaxes{}
 	for index, diagnostic := range upstream {
 		if diagnostic.Analyzer != r.externalFactExecution.Analyzer {
 			return nil, fmt.Errorf(
@@ -152,7 +153,8 @@ func (r *packageAnalyzerRule) runExternalFactAnalyzer(
 		if file.Metadata().Generated && !metadata.RunOnGenerated {
 			continue
 		}
-		diagnostic.Range = pointSourceRange(file, diagnostic.Range)
+		var widened bool
+		diagnostic.Range, widened = syntaxes.widen(file, diagnostic.Range)
 		fixes := make([]rules.Fix, len(diagnostic.SuggestedFixes))
 		for fixIndex, suggested := range diagnostic.SuggestedFixes {
 			mapped, found := r.fixes[suggested.Message]
@@ -204,6 +206,7 @@ func (r *packageAnalyzerRule) runExternalFactAnalyzer(
 				Range: diagnostic.Range,
 				Help: help,
 				Fixes: fixes,
+				WidenedFromPoint: widened,
 			},
 		)
 		if err != nil {

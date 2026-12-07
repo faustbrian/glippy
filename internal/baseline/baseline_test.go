@@ -866,15 +866,14 @@ func widenedDiagnostics(file *source.File, width int) []rules.Diagnostic {
 			return diagnostics
 		}
 		start := offset + index
-		diagnostics = append(
-			diagnostics,
-			baselineDiagnostic(
-				file,
-				"self-assignment",
-				"assign",
-				source.Range{Start: start, End: start + width},
-			),
+		diagnostic := baselineDiagnostic(
+			file,
+			"self-assignment",
+			"assign",
+			source.Range{Start: start, End: start + width},
 		)
+		diagnostic.WidenedFromPoint = width > 0
+		diagnostics = append(diagnostics, diagnostic)
 		offset = start + 1
 	}
 }
@@ -1050,5 +1049,48 @@ func TestGenerateRejectsDiagnosticsWithoutSourceIdentity(t *testing.T) {
 	)
 	if err == nil || !strings.Contains(err.Error(), "no rule ID") {
 		t.Fatalf("Apply() error = %v", err)
+	}
+}
+
+func TestApplyKeepsPointEntriesFromOwningFindingsThatAlwaysHadASpan(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	file := loadBaselineFileWithSource(t, filepath.Join(root, "file.go"), widenedInput)
+	points := widenedDiagnostics(file, 0)
+	// The same rule, message key, declaration and start token, but the rule
+	// reported this finding with its span; it was never a point.
+	ranged := widenedDiagnostics(file, len("value"))
+	for index := range ranged {
+		ranged[index].WidenedFromPoint = false
+	}
+	for _, version := range []int{baseline.SchemaVersion, baseline.LegacySchemaVersion} {
+		document, err := baseline.Generate(
+			root,
+			[]baseline.InputFile{{File: file, Diagnostics: points[:1]}},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if version == baseline.LegacySchemaVersion {
+			sum := sha256.Sum256([]byte("glippy-baseline-source-v1\x00"))
+			document.SchemaVersion = version
+			document.Entries[0].SourceFingerprint = hex.EncodeToString(sum[:])
+		}
+		result, err := baseline.Apply(
+			root,
+			document,
+			[]baseline.InputFile{{File: file, Diagnostics: ranged[:1]}},
+			baseline.ApplyOptions{ReportStale: true},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Files[0].Baselined) != 0 ||
+			len(result.Files[0].Diagnostics) != 1 ||
+			len(result.Problems) != 1 ||
+			result.Problems[0].Kind != baseline.ProblemStale {
+			t.Fatalf("schema %d: Apply() = %#v", version, result)
+		}
 	}
 }

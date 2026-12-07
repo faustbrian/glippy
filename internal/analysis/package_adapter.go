@@ -655,13 +655,16 @@ func (r *packageAnalyzerRule) runPackage(
 		if _, compiled := compiledOnly[position.Filename]; compiled {
 			continue
 		}
+		widened := false
 		if !diagnostic.End.IsValid() {
 			diagnostic.End = pointNodeEndInFiles(syntax, diagnostic.Pos)
+			widened = diagnostic.End != diagnostic.Pos
 		}
 		file, finding, err := r.packageFinding(pkg.Fset, byPath, diagnostic)
 		if err != nil {
 			return nil, err
 		}
+		finding.WidenedFromPoint = widened
 		if owners[file.Path()] != pkg.ID {
 			continue
 		}

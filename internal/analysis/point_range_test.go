@@ -98,6 +98,7 @@ func TestAdaptAnalyzerWidensPointDiagnosticsInSyntaxFiles(t *testing.T) {
 	primary, related := pointAdapterWant()
 	if len(result.Diagnostics) != 1 ||
 		result.Diagnostics[0].Range != primary ||
+		!result.Diagnostics[0].WidenedFromPoint ||
 		len(result.Diagnostics[0].Related) != 1 ||
 		result.Diagnostics[0].Related[0].Range != related {
 		t.Fatalf("Run() diagnostics = %#v", result.Diagnostics)
@@ -144,6 +145,7 @@ func TestAdaptAnalyzerWidensPointDiagnosticsInTypedPackages(t *testing.T) {
 		len(result.Files[0].Diagnostics) != 1 ||
 		result.Files[0].Diagnostics[0].Path != path ||
 		result.Files[0].Diagnostics[0].Range != primary ||
+		!result.Files[0].Diagnostics[0].WidenedFromPoint ||
 		len(result.Files[0].Diagnostics[0].Related) != 1 ||
 		result.Files[0].Diagnostics[0].Related[0].Range != related {
 		t.Fatalf("RunPackages() = %#v", result)
@@ -186,6 +188,7 @@ func TestAdaptAnalyzerWidensPointDiagnosticsFromExternalFactRunner(t *testing.T)
 		t.Fatal(err)
 	}
 	primary, _ := pointAdapterWant()
+	brace := strings.LastIndex(pointAdapterInput, "}")
 	runner := packageFactAnalyzerRunnerFunc(
 		func(
 			context.Context,
@@ -200,6 +203,18 @@ func TestAdaptAnalyzerWidensPointDiagnosticsFromExternalFactRunner(t *testing.T)
 						End: primary.Start,
 					},
 					Message: "external point diagnostic",
+				},
+				{
+					Analyzer: "externalpoint",
+					Path: path,
+					Range: primary,
+					Message: "external span diagnostic",
+				},
+				{
+					Analyzer: "externalpoint",
+					Path: path,
+					Range: source.Range{Start: brace, End: brace},
+					Message: "external brace diagnostic",
 				},
 			}, nil
 		},
@@ -217,9 +232,21 @@ func TestAdaptAnalyzerWidensPointDiagnosticsFromExternalFactRunner(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Files) != 1 ||
-		len(result.Files[0].Diagnostics) != 1 ||
-		result.Files[0].Diagnostics[0].Range != primary {
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 3 {
 		t.Fatalf("RunPackages() = %#v", result)
+	}
+	widened := map[string]bool{}
+	ranges := map[string]source.Range{}
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		widened[diagnostic.Message] = diagnostic.WidenedFromPoint
+		ranges[diagnostic.Message] = diagnostic.Range
+	}
+	if !widened["external point diagnostic"] ||
+		ranges["external point diagnostic"] != primary ||
+		widened["external span diagnostic"] ||
+		ranges["external span diagnostic"] != primary ||
+		widened["external brace diagnostic"] ||
+		ranges["external brace diagnostic"] != (source.Range{Start: brace, End: brace}) {
+		t.Fatalf("external diagnostics = %#v", result.Files[0].Diagnostics)
 	}
 }

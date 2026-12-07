@@ -250,8 +250,8 @@ func Apply(
 			if err != nil {
 				return ApplyResult{}, err
 			}
-			// A finding whose range now spans the code at fault was
-			// reported at its start alone before, so an entry generated
+			// A finding widened from its start to the code at fault was
+			// reported at the start alone before, so an entry generated
 			// then still owns it.
 			keys := []entryKey{key}
 			if point != key {
@@ -408,8 +408,9 @@ func portablePath(root string, file *source.File) (string, error) {
 }
 
 // diagnosticKeys returns the entry key that identifies a diagnostic, and the
-// key the same diagnostic had when it was reported at its start alone. The
-// two are equal for a diagnostic without a span.
+// key it had when it was reported at its start alone. The two are equal
+// unless the diagnostic was widened from a point, so a finding that always
+// had a span never matches an entry of a point finding.
 func diagnosticKeys(
 	version int,
 	portable string,
@@ -447,7 +448,7 @@ func diagnosticKeys(
 		),
 	}
 	point := key
-	if span != "" {
+	if diagnostic.WidenedFromPoint && span != "" {
 		point.SourceFingerprint = sourceFingerprint(
 			version,
 			declarations,

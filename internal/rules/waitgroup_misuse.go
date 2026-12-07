@@ -163,6 +163,8 @@ func (waitGroupMisuseRule) RunPackage(ctx *PackageContext) ([]PackageFinding, er
 					Message: "WaitGroup.Add called from inside new goroutine",
 					Range: range_,
 					Help: "increment the WaitGroup before launching the goroutine",
+					// Glippy reported the opening parenthesis alone before.
+					WidenedFromPoint: true,
 				},
 			},
 		)

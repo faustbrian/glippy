@@ -12,6 +12,10 @@ import (
 
 const pointRangeInput = `package sample
 
+var (
+	limit = 1
+)
+
 //go:noinline
 func run(value int, items []int) {
 	value = value
@@ -43,7 +47,12 @@ func TestPointNodeEndWidensToTheOutermostExpressionOrStatement(t *testing.T) {
 		{name: "condition", start: "value > 0", want: "value > 0"},
 		{name: "compound statement", start: "if value", want: ""},
 		{name: "block", start: "{\n\t\trun", want: ""},
-		{name: "declaration", start: "func run", want: "func run(value int, items []int)"},
+		{
+			name: "function declaration",
+			start: "func run",
+			want: "func run(value int, items []int)",
+		},
+		{name: "grouped declaration", start: "var (", want: "var"},
 		{name: "package clause", start: "package", want: ""},
 		{name: "end of file", start: "", want: ""},
 		{name: "comment", start: "//go:noinline", want: "//go:noinline"},
@@ -95,20 +104,41 @@ func TestPointNodeEndKeepsPositionsOutsideTheFile(t *testing.T) {
 	}
 }
 
-func TestPointSourceRangeWidensOnlyZeroWidthRanges(t *testing.T) {
+func TestPointSyntaxesWidenZeroWidthRangesParsingEachFileOnce(t *testing.T) {
 	t.Parallel()
 
 	file, err := source.Load("/project/sample.go", []byte(pointRangeInput))
 	if err != nil {
 		t.Fatal(err)
 	}
+	syntaxes := pointSyntaxes{}
 	start := strings.Index(pointRangeInput, "value = value")
-	widened := pointSourceRange(file, source.Range{Start: start, End: start})
-	if widened != (source.Range{Start: start, End: start + len("value = value")}) {
-		t.Fatalf("pointSourceRange(point) = %#v", widened)
+	widened, changed := syntaxes.widen(file, source.Range{Start: start, End: start})
+	if !changed || widened != (source.Range{Start: start, End: start + len("value = value")}) {
+		t.Fatalf("widen(point) = %#v, %v", widened, changed)
+	}
+	parsed := syntaxes[file]
+	keyword := strings.Index(pointRangeInput, "if value")
+	if got, changed := syntaxes.widen(file, source.Range{Start: keyword, End: keyword});
+		changed || got != (source.Range{Start: keyword, End: keyword}) {
+		t.Fatalf("widen(if keyword) = %#v, %v", got, changed)
+	}
+	if syntaxes[file] != parsed || len(syntaxes) != 1 {
+		t.Fatal("widen parsed the file again")
 	}
 	explicit := source.Range{Start: start, End: start + len("value")}
-	if got := pointSourceRange(file, explicit); got != explicit {
-		t.Fatalf("pointSourceRange(span) = %#v, want %#v", got, explicit)
+	if got, changed := syntaxes.widen(file, explicit); changed || got != explicit {
+		t.Fatalf("widen(span) = %#v, %v", got, changed)
+	}
+	broken, _ := source.Load("/project/broken.go", []byte("package broken\nfunc {\n"))
+	if broken == nil {
+		t.Fatal("source.Load returned no file")
+	}
+	point := source.Range{Start: 8, End: 8}
+	if got, changed := syntaxes.widen(broken, point); changed || got != point {
+		t.Fatalf("widen(unparsable) = %#v, %v", got, changed)
+	}
+	if got, _ := syntaxes.widen(broken, point); got != point || len(syntaxes) != 2 {
+		t.Fatalf("widen(unparsable) again = %#v, %d files", got, len(syntaxes))
 	}
 }
