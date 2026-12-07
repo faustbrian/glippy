@@ -31,10 +31,10 @@ gosec decides "random-looking" with the zxcvbn password strength estimate
 of the first 16 bytes: at least 80 bits, or at least 40 bits at 3 or more
 bits per byte. Glippy has no zxcvbn dependency and adds none. zxcvbn's
 dictionaries are what rate text as weak, so the rule rejects text shapes
-directly instead:
+directly instead, after trimming trailing control bytes such as the NUL
+that ends a binary header constant:
 
-- a value with whitespace or a control character, as in SQL and binary
-  headers;
+- a value with whitespace, as in SQL;
 - a value with `://`, as in URLs, whose passwords the format check still
   catches;
 - two or more letter-only words separated by `-._:/` that, together with
@@ -45,7 +45,8 @@ directly instead:
 - a letters-only CamelCase identifier, split before each capital that
   follows a lowercase letter and before the last capital of an acronym
   followed by a lowercase letter, whose two or more segments are all
-  acronyms of 2 to 5 capitals or words of 2 or more letters with a vowel,
+  acronyms of 2 to 5 capitals or words of 2 or more letters with a
+  lowercase letter and a vowel,
   such as `TokenURL` or `SCIMManagedUsersSearchBearer`. A random
   mixed-case string has segments without vowels. A passphrase of words,
   such as `CorrectHorseBattery`, is missed, as zxcvbn also rates it down.
@@ -65,11 +66,12 @@ The rule reports the string literal rather than the whole statement, so a
 suppression covers exactly the value.
 
 Positives with fixtures include two letters-only random secrets, a base64
-secret, a 10-byte strong password, two vendor-prefixed keys, and a
-test-mode payment key. Near misses with fixtures: a
+secret, a 10-byte strong password, two vendor-prefixed keys, a
+test-mode payment key, a key written with an escaped NUL byte in the
+middle, and a capital-heavy random value. Near misses with fixtures: a
 low-entropy default such as `changeme`, a repeated character, a header
 name, a dotted identifier, a versioned header, a URN, CamelCase
-identifiers, a passphrase, a value with a control character, a SQL
+identifiers, a passphrase, a versioned header ending in a NUL byte, a SQL
 statement, a digits-only value, a short
 value, an environment lookup, a non-matching
 name, a literal in a multi-value assignment under a non-matching name,
@@ -96,7 +98,7 @@ of the value reported one finding but missed most generated secrets, about
 16 percent of whose characters are digits, and every value under 12 bytes.
 Excluding any value with two letter-only words missed vendor-prefixed
 keys. With the checks above, CamelCase identifiers, versioned headers,
-and values with control characters excluded, the final run reports one
+and trailing control bytes trimmed, the final run reports one
 finding: the RabbitMQ default `amqp://guest:guest@localhost:5672/` in a
 golib adapter, matched by the URL password format. It is a well-known
 local default; a suppression with that reason fits. The application

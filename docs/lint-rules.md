@@ -9470,14 +9470,14 @@ None.
 
 ### Known limitations
 
-- A value counts as random when it has no whitespace, no control characters, and no "://", is
-  neither two or more letter-only words separated by -._:/ that, with short version segments such as
-  v1, make up at least three quarters of it nor a CamelCase identifier whose segments are acronyms
-  or words with vowels, mixes at least two of lowercase, uppercase, and digits, and carries at least
-  3 bits of Shannon entropy per byte over its first 16 bytes. gosec uses the zxcvbn estimate with a
-  40-bit bar instead; the shape checks stand in for zxcvbn's dictionaries, so the two disagree on
-  some borderline values. A passphrase of words, such as CorrectHorseBattery, is missed, as zxcvbn
-  also rates it down.
+- A value counts as random when, after trailing control bytes such as a NUL terminator are trimmed,
+  it has no whitespace and no "://", is neither two or more letter-only words separated by -._:/
+  that, with short version segments such as v1, make up at least three quarters of it nor a
+  CamelCase identifier whose segments are acronyms or words with vowels, mixes at least two of
+  lowercase, uppercase, and digits, and carries at least 3 bits of Shannon entropy per byte over its
+  first 16 bytes. gosec uses the zxcvbn estimate with a 40-bit bar instead; the shape checks stand
+  in for zxcvbn's dictionaries, so the two disagree on some borderline values. A passphrase of
+  words, such as CorrectHorseBattery, is missed, as zxcvbn also rates it down.
 - A known credential format is reported without the randomness check, as a superset of gosec, which
   applies it to formats too; a well-known default such as a guest password in a URL is therefore
   reported and needs a suppression with that reason.

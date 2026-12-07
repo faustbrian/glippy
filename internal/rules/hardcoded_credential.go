@@ -151,7 +151,7 @@ func isSeparatedWords(value string) bool {
 // identifier: split before each capital that follows a lowercase letter, and
 // before the last capital of an acronym followed by a lowercase letter, it
 // has two or more segments, each an acronym of 2 to 5 capitals or a word of
-// 2 or more letters with a vowel. TokenURL and SCIMManagedUsers are
+// 2 or more letters with a lowercase letter and a vowel. TokenURL and SCIMManagedUsers are
 // identifiers; a random mixed-case string has segments without vowels.
 func isIdentifierWords(value string) bool {
 	letters := []rune(value)
@@ -181,7 +181,9 @@ func isIdentifierWords(value string) bool {
 		acronym := strings.ToUpper(segment) == segment &&
 			len(segment) >= 2 &&
 			len(segment) <= 5
-		word := len(segment) >= 2 && strings.ContainsAny(strings.ToLower(segment), "aeiouy")
+		word := len(segment) >= 2 &&
+			strings.IndexFunc(segment, unicode.IsLower) >= 0 &&
+			strings.ContainsAny(strings.ToLower(segment), "aeiouy")
 		if !acronym && !word {
 			return false
 		}
@@ -192,8 +194,8 @@ func isIdentifierWords(value string) bool {
 // isHighEntropyCredential estimates whether value looks like a generated
 // secret rather than text. gosec G101 uses the zxcvbn estimate, whose
 // dictionaries rate words as weak; without them, the rule rejects text
-// shapes directly: whitespace and control characters, as in SQL and
-// binary headers; "://", as in URLs, whose
+// shapes directly, after trimming trailing control bytes: whitespace, as
+// in SQL; "://", as in URLs, whose
 // passwords the format check still catches; letter-only words separated by
 // -._:/ that make up most of the value, as in header names, URNs, and dotted
 // identifiers; and CamelCase identifiers. A remaining value counts when it mixes at least two of
@@ -202,15 +204,12 @@ func isIdentifierWords(value string) bool {
 // 2.5 bits per byte, so the per-byte bar is the stricter one and applies to
 // values from 8 bytes up.
 func isHighEntropyCredential(value string) bool {
+	// A trailing NUL or other control byte, as in a binary header constant,
+	// is framing rather than part of the value's shape.
+	value = strings.TrimRightFunc(value, unicode.IsControl)
 	if len(value) < minimumCredentialLength ||
 		strings.Contains(value, "://") ||
-		strings.IndexFunc(
-			value,
-			func(character rune) bool {
-				return unicode.IsSpace(character) || unicode.IsControl(character)
-			},
-		) >=
-			0 {
+		strings.IndexFunc(value, unicode.IsSpace) >= 0 {
 		return false
 	}
 	if isSeparatedWords(value) || isIdentifierWords(value) {
@@ -265,7 +264,7 @@ func (hardcodedCredentialRule) Metadata() Metadata {
 		"A password, token, or key written in source is readable by everyone who can read the repository, its history, or the built binary, and cannot be rotated without a release. Read credentials from the environment or a secret store at run time. This restriction rule follows gosec G101: it reports a string literal that matches a known credential format, such as an AWS access key, a GitHub token, a private key header, or a password in a URL, and a random-looking string literal of at least 8 bytes assigned, declared, compared, or set as a composite literal value under a name or key that mentions a password, pass, pwd, pw, secret, token, API key, bearer, or credential.",
 		[]NodeKind{NodeAssignStmt, NodeValueSpec, NodeBinaryExpr, NodeCompositeLit},
 		[]string{
-			"A value counts as random when it has no whitespace, no control characters, and no \"://\", is neither two or more letter-only words separated by -._:/ that, with short version segments such as v1, make up at least three quarters of it nor a CamelCase identifier whose segments are acronyms or words with vowels, mixes at least two of lowercase, uppercase, and digits, and carries at least 3 bits of Shannon entropy per byte over its first 16 bytes. gosec uses the zxcvbn estimate with a 40-bit bar instead; the shape checks stand in for zxcvbn's dictionaries, so the two disagree on some borderline values. A passphrase of words, such as CorrectHorseBattery, is missed, as zxcvbn also rates it down.",
+			"A value counts as random when, after trailing control bytes such as a NUL terminator are trimmed, it has no whitespace and no \"://\", is neither two or more letter-only words separated by -._:/ that, with short version segments such as v1, make up at least three quarters of it nor a CamelCase identifier whose segments are acronyms or words with vowels, mixes at least two of lowercase, uppercase, and digits, and carries at least 3 bits of Shannon entropy per byte over its first 16 bytes. gosec uses the zxcvbn estimate with a 40-bit bar instead; the shape checks stand in for zxcvbn's dictionaries, so the two disagree on some borderline values. A passphrase of words, such as CorrectHorseBattery, is missed, as zxcvbn also rates it down.",
 			"A known credential format is reported without the randomness check, as a superset of gosec, which applies it to formats too; a well-known default such as a guest password in a URL is therefore reported and needs a suppression with that reason.",
 			"Like gosec, names are matched as substrings, so pw also matches names such as upward; the format patterns are gosec's list.",
 			"Only string literals are checked; a credential built by concatenation or held in a named constant used elsewhere is reported only at its declaration.",
