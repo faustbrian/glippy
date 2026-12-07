@@ -27,7 +27,7 @@ func (sprintfConcatenationRule) Metadata() Metadata {
 		Summary: "detects fmt.Sprintf calls that only join strings",
 		Documentation: "fmt.Sprintf whose constant format consists of text and plain %s or %v directives, each formatting a value of type string, produces exactly the concatenation of the text and the strings. Concatenation with + computes the length once and copies the parts into one allocation, while Sprintf parses the format and boxes every argument into an interface. The rule extends perfsprint v0.10.1's strconcat check, which accepts one directive at the start or end of the format, to any number of directives.",
 		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetPerformance},
+		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		NodeInterests: []NodeKind{NodeCallExpr},
@@ -43,7 +43,7 @@ func (sprintfConcatenationRule) Metadata() Metadata {
 			"Only the standard library fmt.Sprintf with a constant format is checked; a directive with flags, a width or a precision, a verb other than %s or %v, and explicit argument indexes that reorder or reuse arguments, are left alone.",
 			"Only arguments of the predeclared string type are reported; a defined string type can implement fmt.Stringer or fmt.Formatter, which fmt would call, and concatenation would change the result type.",
 			"A format that is exactly %s is reported by unnecessary-sprintf instead.",
-			"The fix writes the text as interpreted string literals and is withheld when it would remove comments.",
+			"The fix writes the text as raw string literals when the format is one raw string literal and the text holds no backquote or carriage return, and as interpreted string literals otherwise; it is withheld when it would remove comments.",
 		},
 		Examples: []Example{
 			{
@@ -113,13 +113,13 @@ func (sprintfConcatenationRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	parts := make([]string, 0, 2 * len(arguments) + 1)
 	for index, argument := range arguments {
 		if texts[index] != "" {
-			parts = append(parts, strconv.Quote(texts[index]))
+			parts = append(parts, quoteLike(call.Args[0], texts[index]))
 		}
 		text, _ := ctx.File().Slice(argumentRanges[index])
 		parts = append(parts, directExpressionReplacement(argument, text))
 	}
 	if last := texts[len(arguments)]; last != "" {
-		parts = append(parts, strconv.Quote(last))
+		parts = append(parts, quoteLike(call.Args[0], last))
 	}
 	finding.Fixes = []Fix{
 		{
@@ -163,4 +163,15 @@ func concatenationFormat(format string, operands int) ([]string, bool) {
 		return nil, false
 	}
 	return texts, operands > 1 || texts[0] != "" || texts[1] != ""
+}
+
+// quoteLike quotes text as a raw string literal when format is written as
+// one, so multi-line text such as SQL stays readable, and as an interpreted
+// string literal otherwise or when a raw literal cannot hold the text.
+func quoteLike(format ast.Expr, text string) string {
+	literal, ok := ast.Unparen(format).(*ast.BasicLit)
+	if ok && strings.HasPrefix(literal.Value, "`") && !strings.ContainsAny(text, "`\r") {
+		return "`" + text + "`"
+	}
+	return strconv.Quote(text)
 }

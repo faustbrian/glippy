@@ -604,8 +604,19 @@ func TestPerformanceRulesHonorSharedPoliciesAndSourceVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(selection) != len(performanceRuleIDs()) {
-		t.Fatalf("minimum-version performance selection = %#v", selection)
+	selected := make([]string, 0, len(selection))
+	for _, rule := range selection {
+		selected = append(selected, rule.ID)
+	}
+	wantSelected := append(
+		performanceRuleIDs(),
+		"sprintf-for-conversion",
+		"string-concat-in-loop",
+	)
+	slices.Sort(selected)
+	slices.Sort(wantSelected)
+	if !slices.Equal(selected, wantSelected) {
+		t.Fatalf("minimum-version performance selection = %v", selected)
 	}
 }
 

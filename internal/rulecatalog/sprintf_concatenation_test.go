@@ -29,6 +29,12 @@ func run(a, b string, alias Text) []string {
 		fmt.Sprintf("%v"+separator+"%s", alias, "literal"),
 		fmt.Sprintf("<%s>", a+b),
 		fmt.Sprintf("%s\n\t\"%s\"", a, b),
+		fmt.Sprintf(` +
+		"`" +
+		`SELECT %s
+FROM \d` +
+		"`" +
+		`, a),
 	}
 }
 `
@@ -45,6 +51,7 @@ func run(a, b string, alias Text) []string {
 		{`fmt.Sprintf("%v"+separator+"%s", alias, "literal")`, `alias + "/" + "literal"`},
 		{`fmt.Sprintf("<%s>", a+b)`, `"<" + (a+b) + ">"`},
 		{`fmt.Sprintf("%s\n\t\"%s\"", a, b)`, `a + "\n\t\"" + b + "\""`},
+		{"fmt.Sprintf(`SELECT %s\nFROM \\d`, a)", "`SELECT ` + a + `\nFROM \\d`"},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
