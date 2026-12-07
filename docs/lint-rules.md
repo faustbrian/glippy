@@ -47,6 +47,7 @@ the documented compatibility policy.
 - [channel-used-after-close](#channel-used-after-close)
 - [check-then-insert-race](#check-then-insert-race)
 - [client-ip-header](#client-ip-header)
+- [command-injection](#command-injection)
 - [comment-missing-space](#comment-missing-space)
 - [commented-out-code](#commented-out-code)
 - [compare-for-equal](#compare-for-equal)
@@ -352,6 +353,7 @@ the documented compatibility policy.
 - [relative-path-in-service](#relative-path-in-service)
 - [request-context-in-goroutine](#request-context-in-goroutine)
 - [request-csv-formula-injection](#request-csv-formula-injection)
+- [request-forgery](#request-forgery)
 - [request-template-conversion](#request-template-conversion)
 - [resilience/classified-adapter-error](#resilienceclassified-adapter-error)
 - [resilience/idempotent-consumer](#resilienceidempotent-consumer)
@@ -475,6 +477,7 @@ the documented compatibility policy.
 - [unused-identifier](#unused-identifier)
 - [unused-interface-or-generic](#unused-interface-or-generic)
 - [unused-result](#unused-result)
+- [unused-struct-write](#unused-struct-write)
 - [unwrapped-error-cause](#unwrapped-error-cause)
 - [unwrapped-error-format](#unwrapped-error-format)
 - [unwrapped-external-error](#unwrapped-external-error)
@@ -2875,6 +2878,68 @@ ip := r.Header.Get("X-Real-IP")
 
 ```go
 ip := clientaddr.FromRequest(r) // trusts only the configured proxy
+```
+
+## command-injection
+
+detects commands whose program or arguments come from request input
+
+A program name, a shell script, or an argument taken from an HTTP request lets the client choose
+what runs: "sh -c" with request text runs arbitrary shell, a request-chosen program runs anything on
+the PATH, and even a plain argument can be an option such as --output=/etc/passwd. This restriction
+rule reports a program or argument list of exec.Command, exec.CommandContext, os.StartProcess,
+syscall.Exec, syscall.ForkExec, or syscall.StartProcess that carries request input, as gosec does
+with G702. Map the request to a fixed command from an allow list, and pass data after a --
+separator.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only request input is a source: gosec also treats os.Args, os.Getenv, and data read through bufio
+  readers as tainted, which this rule does not.
+- Request input is read only from the *http.Request parameters of the function or of function
+  literals inside it; a request passed through a struct, a helper, or a context value is not
+  followed, nor are router parameters.
+- Values are followed through assignments, concatenation, conversions, selectors, methods called on
+  them, and the string functions of fmt, strings, path, path/filepath, and net/url, within one
+  function declaration; values stored in struct fields or returned from other functions are not.
+  Numeric and boolean values carry no taint.
+- No check removes the taint: an allow list or validation before the call is not recognized, so such
+  a call needs a suppression with the reason.
+- Test files and function literals outside a function declaration are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Choose the command from an allow list
+
+**Incorrect**
+
+```go
+cmd := exec.Command("sh", "-c", r.FormValue("script"))
+```
+
+**Correct**
+
+```go
+cmd := exec.Command("convert", "--", localPath)
 ```
 
 ## comment-missing-space
@@ -21860,6 +21925,73 @@ _ = w.Write([]string{r.FormValue("reference")})
 _ = w.Write([]string{neutralizeCSV(r.FormValue("reference"))})
 ```
 
+## request-forgery
+
+detects outgoing HTTP requests whose URL comes from request input
+
+A server that fetches a URL taken from a request lets the client make it call any host the server
+can reach: cloud metadata endpoints such as 169.254.169.254, internal services, and loopback ports
+behind the firewall. This is server-side request forgery. This restriction rule reports the URL or
+address argument of http.Get, Head, Post, PostForm, NewRequest, NewRequestWithContext, and the
+matching http.Client methods, http.Client.Do, net.Dial, DialTimeout, and LookupHost, and
+httputil.NewSingleHostReverseProxy when it carries request input, as gosec does with G704. It
+replaces gosec G107, which reports every variable URL whatever its source. Map the request to a URL
+from an allow list, or parse the URL and check its scheme and host against one before the call.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only request input is a source: gosec also treats os.Args, os.Getenv, and data read through bufio
+  readers as tainted, which this rule does not.
+- Request input is read only from the *http.Request parameters of the function or of function
+  literals inside it; a request passed through a struct, a helper, or a context value is not
+  followed, nor are router parameters.
+- Values are followed through assignments, concatenation, conversions, selectors, methods called on
+  them, and the string functions of fmt, strings, path, path/filepath, and net/url, within one
+  function declaration; values stored in struct fields or returned from other functions are not.
+  Numeric and boolean values carry no taint.
+- No check removes the taint: an allow list or validation before the call is not recognized, so such
+  a call needs a suppression with the reason.
+- Test files and function literals outside a function declaration are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Fetch only allow-listed hosts
+
+**Incorrect**
+
+```go
+resp, err := http.Get(r.URL.Query().Get("url"))
+```
+
+**Correct**
+
+```go
+target, ok := allowedFeeds[r.URL.Query().Get("feed")]
+if !ok {
+	return errUnknownFeed
+}
+resp, err := client.Get(target)
+```
+
 ## request-template-conversion
 
 detects request input converted to html/template's trusted content types
@@ -29792,6 +29924,70 @@ fmt.Sprintf("%s", value)
 
 ```go
 text := fmt.Sprintf("%s", value)
+```
+
+## unused-struct-write
+
+detects writes to a field or element of a local struct or array copy that nothing reads
+
+Assigning a field of a struct value, or an element of an array value, changes only that copy. When
+nothing reads the copy afterwards, the write has no effect, which usually means the code meant to
+update a pointer, a slice element or a map entry instead. Glippy adapts the upstream
+golang.org/x/tools unusedwrite analyzer, which golangci-lint's govet runs with enable-all, and
+leaves writes through a value receiver or a range value variable to
+ineffective-value-receiver-assignment and suspicious-range.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): also check _test.go files, where a write
+  to a returned copy is often deliberate
+
+### Known limitations
+
+- A write through a value receiver or a range value variable is not reported here, because
+  ineffective-value-receiver-assignment and suspicious-range own those cases; their narrower scopes
+  decide what is reported.
+- The analysis follows simple control flow only, as upstream: a variable assigned on more than one
+  path is not tracked.
+- A package that imports unsafe is skipped, as upstream, because pointer conversions can read a copy
+  the analysis does not see.
+- For an array, a read of any element counts as reading the written one, as upstream.
+- Test files are not checked unless include-tests is set: tests often change a returned copy on
+  purpose to prove that the original is unaffected.
+- A write to a range value variable inside the loop body is left to suspicious-range, in both the :=
+  and the = form.
+- As upstream, any other read or write of the same field anywhere in the function counts as a use,
+  so two dead writes to one field hide each other.
+
+### Example: Update the element, not a copy
+
+**Incorrect**
+
+```go
+item := items[0]
+item.Count = 0
+```
+
+**Correct**
+
+```go
+items[0].Count = 0
 ```
 
 ## unwrapped-error-cause
