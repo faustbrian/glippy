@@ -287,6 +287,7 @@ type TypesContext struct {
 	info *types.Info
 	illTyped bool
 	options OptionSet
+	modulePath string
 	memoLock sync.Mutex
 	memo map[string]any
 }
@@ -1601,6 +1602,36 @@ func NewTypesContext(
 		illTyped: illTyped,
 		options: options,
 	}
+}
+
+// WithModulePath returns a copy of the context that records the path of the
+// module containing the package, or an empty path for packages outside any
+// module.
+func (c *TypesContext) WithModulePath(path string) *TypesContext {
+	if c == nil {
+		return nil
+	}
+	return &TypesContext{
+		file: c.file,
+		syntax: c.syntax,
+		packageSyntax: c.packageSyntax,
+		fileSet: c.fileSet,
+		packageID: c.packageID,
+		package_: c.package_,
+		info: c.info,
+		illTyped: c.illTyped,
+		options: c.options,
+		modulePath: path,
+	}
+}
+
+// ModulePath returns the path of the module containing the package, or an
+// empty string when the load recorded none.
+func (c *TypesContext) ModulePath() string {
+	if c == nil {
+		return ""
+	}
+	return c.modulePath
 }
 
 // PackageSyntax returns the package-loaded syntax trees indexed by Info.
