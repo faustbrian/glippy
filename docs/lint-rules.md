@@ -119,6 +119,7 @@ the documented compatibility policy.
 - [dynamic-regexp](#dynamic-regexp)
 - [elaborate-sleep](#elaborate-sleep)
 - [embed-drops-dotfiles](#embed-drops-dotfiles)
+- [embedded-field-in-exported-struct](#embedded-field-in-exported-struct)
 - [embedded-mutex](#embedded-mutex)
 - [empty-branch](#empty-branch)
 - [empty-critical-section](#empty-critical-section)
@@ -146,6 +147,7 @@ the documented compatibility policy.
 - [exec-start-not-waited](#exec-start-not-waited)
 - [exit-after-defer](#exit-after-defer)
 - [exported-api-documentation](#exported-api-documentation)
+- [exposed-internal-collection](#exposed-internal-collection)
 - [failed-type-assertion-value](#failed-type-assertion-value)
 - [finalizer-captures-object](#finalizer-captures-object)
 - [fixed-aead-nonce](#fixed-aead-nonce)
@@ -266,6 +268,7 @@ the documented compatibility policy.
 - [math-rand-use](#math-rand-use)
 - [math-rand-v1-import](#math-rand-v1-import)
 - [messaging/outbox-only](#messagingoutbox-only)
+- [method-only-type-parameter](#method-only-type-parameter)
 - [misaligned-atomic-field](#misaligned-atomic-field)
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
@@ -337,6 +340,7 @@ the documented compatibility policy.
 - [pgx-conn-not-released](#pgx-conn-not-released)
 - [pgx-listen-on-pool](#pgx-listen-on-pool)
 - [pgx-rows-not-closed](#pgx-rows-not-closed)
+- [pointer-receiver-on-reference-type](#pointer-receiver-on-reference-type)
 - [pointer-to-reference-field-or-result](#pointer-to-reference-field-or-result)
 - [pointer-to-reference-type](#pointer-to-reference-type)
 - [pointless-integer-rounding](#pointless-integer-rounding)
@@ -424,6 +428,7 @@ the documented compatibility policy.
 - [statement-outside-transaction](#statement-outside-transaction)
 - [static-worker-pool](#static-worker-pool)
 - [string-concat-in-loop](#string-concat-in-loop)
+- [string-pointer-parameter](#string-pointer-parameter)
 - [string-range-rune-conversion](#string-range-rune-conversion)
 - [string-rune-truncation](#string-rune-truncation)
 - [struct-literal-conversion](#struct-literal-conversion)
@@ -7684,6 +7689,71 @@ var static embed.FS
 var static embed.FS
 ```
 
+## embedded-field-in-exported-struct
+
+detects exported struct types that embed another type
+
+Why it matters: embedding promotes another type's fields and methods into the public API, which then
+cannot change without breaking callers.
+
+Embedding promotes every exported field and method of the embedded type into the outer struct's API,
+and, when the embedded type is exported, adds an exported field named after it. The outer type can
+then never stop embedding it, nor add a method the embedded type later gains, without breaking
+callers, and readers cannot see the struct's API in its own declaration. The Uber style guide says
+to avoid embedding types in public structs and to write delegating methods instead; 100 Go Mistakes
+#10 describes the same leak. Embedding is also the idiomatic way to compose behaviour, so this is a
+restriction rule. It reports each embedded field of an exported, package-level struct type in a
+package other than main, outside test files.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `type-spec`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Struct types declared inside functions, alias declarations and unexported types are not checked;
+  nor are package main and _test.go files, whose types are not importable.
+- An embedded mutex is also reported by the pedantic rule embedded-mutex, which explains the locking
+  hazard.
+- No fix is offered because replacing an embedded field with a named one changes every promoted
+  selector.
+
+### Example: Hold the implementation in a named field
+
+**Incorrect**
+
+```go
+type Client struct {
+	*transport
+}
+```
+
+**Correct**
+
+```go
+type Client struct {
+	transport *transport
+}
+
+func (c *Client) Send(m Message) error { return c.transport.Send(m) }
+```
+
 ## embedded-mutex
 
 detects structs that embed a mutex or hold one by pointer
@@ -9399,6 +9469,71 @@ func Open(path string) (*File, error) { return nil, nil }
 ```go
 // Open opens path for reading.
 func Open(path string) (*File, error) { return nil, nil }
+```
+
+## exposed-internal-collection
+
+detects exported methods that return a slice or map field of their receiver
+
+Why it matters: callers that change the returned slice or map change the receiver's own storage,
+past its invariants and locks.
+
+A slice or map shares its backing storage with every copy, so an exported method that returns
+`r.items` hands callers the receiver's own storage: a caller that sorts, appends in place or writes
+to the result changes the value behind the method, past any invariant or lock the type keeps. Rust's
+shared references forbid that mutation, and Go has no such guarantee. Return a copy, such as
+slices.Clone(r.items) or maps.Clone(r.index), or an iterator. Returning internal storage is
+sometimes a deliberate, documented zero-copy choice, so this is a restriction rule. It reports a
+return statement of an exported method, in a file that is not a test, whose result is an unexported
+field selected directly from the receiver variable and whose type is a slice or map.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only an unexported field selected directly from the receiver, such as r.items, is reported. An
+  exported field, which callers can already change, a field of a nested struct, a slice expression
+  such as r.items[1:], a local copy of the field and a return inside a function literal are not.
+- Returning the storage on purpose, for a zero-copy read-only view, needs a reasoned suppression.
+- Methods in _test.go files, unexported methods, and Unwrap methods without parameters are not
+  reported; the errors package defines Unwrap() []error and errors.Join returns its own slice from
+  it.
+- No fix is offered because a copy changes the method's cost and what callers observe.
+
+### Example: Return a copy of the slice
+
+**Incorrect**
+
+```go
+func (r *Registry) Names() []string {
+	return r.names
+}
+```
+
+**Correct**
+
+```go
+func (r *Registry) Names() []string {
+	return slices.Clone(r.names)
+}
 ```
 
 ## failed-type-assertion-value
@@ -17018,6 +17153,71 @@ err = writer.Insert(ctx, tx, envelope)
 return tx.Commit(ctx)
 ```
 
+## method-only-type-parameter
+
+detects type parameters used only to call methods of their constraint
+
+Why it matters: a type parameter that only calls its constraint's methods does what an interface
+parameter does, at more complexity.
+
+When To Use Generics, from the Go team, says not to replace an interface type with a type parameter:
+if a function only calls methods on a value, an ordinary interface parameter does the same job,
+reads more simply, and lets callers pass any implementation without instantiating anything. The rule
+reports a type parameter of a function, not a method, whose constraint is described by its methods
+alone, with at least one method, when the type parameter appears only as the type of whole
+parameters and the body uses those parameters only as receivers of method calls. A type parameter
+that appears in a result, in a composite type such as []T, in the body, or in another constraint
+does something an interface cannot, and is not reported. Generic code can still avoid an allocation
+the interface would cost, so this is a restriction rule.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Callers that instantiate the function explicitly, as describe[T](value), must change when it stops
+  being generic.
+- A method value such as value.String, an assignment to the parameter, and passing it to another
+  function all count as uses an interface may not preserve, so they keep the type parameter
+  unreported.
+- Type parameters of generic types and their methods are not checked.
+- No fix is offered because the signature change reaches every caller.
+
+### Example: Take the interface
+
+**Incorrect**
+
+```go
+func describe[T fmt.Stringer](value T) string {
+	return value.String()
+}
+```
+
+**Correct**
+
+```go
+func describe(value fmt.Stringer) string {
+	return value.String()
+}
+```
+
 ## misaligned-atomic-field
 
 detects 64-bit sync/atomic calls on struct fields that a 32-bit target does not align to 8 bytes
@@ -21948,6 +22148,69 @@ for rows.Next() {
 	if id < 0 { return errNegative }
 }
 return rows.Err()
+```
+
+## pointer-receiver-on-reference-type
+
+detects pointer receivers on map, function, and channel types that never replace the value
+
+Why it matters: a map, function or channel already refers to its data, so a pointer receiver adds
+only an indirection and a nil case.
+
+A map, function or channel value already refers to its data, so a method can add map entries, call
+the function or send on the channel through a value receiver. Code Review Comments and the Google
+style guide say not to use a pointer receiver for these types: it adds an indirection, a nil
+receiver to guard against, and makes callers take an address. A pointer receiver is needed only when
+the method replaces the whole value, as an UnmarshalJSON that allocates the map or a Reset that sets
+it to nil does. The rule reports a method whose receiver is a pointer to a named type whose
+underlying type is a map, function or channel, when the body never assigns through the receiver, as
+`*m = value`. It is a restriction rule because the receiver kind also decides which method sets
+include the method.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A method that passes the receiver pointer to code that replaces the value is reported and needs a
+  reasoned suppression.
+- Each method is judged alone, so a type that keeps all its methods on pointer receivers for
+  consistency, because one of them replaces the value, needs a suppression on the others.
+- No fix is offered because every use of the receiver in the body changes.
+
+### Example: Use a value receiver for a map type
+
+**Incorrect**
+
+```go
+func (s *Set) Has(key string) bool {
+	return (*s)[key]
+}
+```
+
+**Correct**
+
+```go
+func (s Set) Has(key string) bool {
+	return s[key]
+}
 ```
 
 ## pointer-to-reference-field-or-result
@@ -27900,6 +28163,73 @@ for _, part := range parts {
 var out strings.Builder
 for _, part := range parts {
 	out.WriteString(part)
+}
+```
+
+## string-pointer-parameter
+
+detects *string parameters that the function never assigns through
+
+Why it matters: a pointer to an immutable string saves nothing and adds a nil case that every caller
+and the callee must handle.
+
+A Go string is a small, immutable header, so passing a pointer to one saves nothing and adds a nil
+case every caller and the callee must handle. Code Review Comments and the Google style guide say
+not to pass pointers to strings to save bytes. A *string parameter is still a common way to say that
+a value is optional, which is why this is a restriction rule rather than a style rule: a codebase
+that wants optional values spelled differently, with a separate presence flag or a dedicated option
+type, enables it. The rule reports a parameter of type *string in a function or method declaration
+when the body never assigns through it, as `*name = value` or `*name += value` would for an
+out-parameter.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the predeclared string type is checked; a pointer to a named string type, a double pointer
+  and pointers to other basic types are not reported.
+- Parameters of function literals are not checked, because their signature is usually fixed by the
+  callback they implement.
+- A pointer the callee passes on to code that writes through it is reported; such an out-parameter
+  needs a reasoned suppression.
+- A method whose receiver type implements an interface, from its package or a package it imports,
+  that declares a method of the same name is not reported, because the interface fixes the
+  signature.
+- No fix is offered because every caller must change too.
+
+### Example: Pass the string by value
+
+**Incorrect**
+
+```go
+func greet(name *string) string {
+	return "hello " + *name
+}
+```
+
+**Correct**
+
+```go
+func greet(name string) string {
+	return "hello " + name
 }
 ```
 

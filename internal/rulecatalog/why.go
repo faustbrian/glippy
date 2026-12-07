@@ -4,6 +4,11 @@ package rulecatalog
 // text reporter prints the line under a rule's first finding of a run; a
 // catalog test requires one for every rule.
 var ruleWhy = map[string]string{
+	"string-pointer-parameter": "a pointer to an immutable string saves nothing and adds a nil case that every caller and the callee must handle",
+	"pointer-receiver-on-reference-type": "a map, function or channel already refers to its data, so a pointer receiver adds only an indirection and a nil case",
+	"method-only-type-parameter": "a type parameter that only calls its constraint's methods does what an interface parameter does, at more complexity",
+	"exposed-internal-collection": "callers that change the returned slice or map change the receiver's own storage, past its invariants and locks",
+	"embedded-field-in-exported-struct": "embedding promotes another type's fields and methods into the public API, which then cannot change without breaking callers",
 	"abandoned-unbuffered-send": "the goroutine blocks forever once the parent stops receiving, leaking it and everything it references",
 	"ack-before-effects": "a failure after the acknowledgement loses the work because the broker will not redeliver it",
 	"add-date-month-overflow": "month-end dates roll into the next month, so 31 January plus one month lands in March",
