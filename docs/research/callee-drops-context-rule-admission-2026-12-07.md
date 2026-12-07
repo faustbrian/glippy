@@ -41,12 +41,15 @@ A function of a module starts a root context when:
   module that starts a root context.
 
 The facts are learned once per run from the syntax of every package in the
-load that belongs to a module, by repeating over the declarations until no
-new function is found, so recursion and mutual recursion end.
+load that belongs to a module. Each function body is read once; the rule
+then walks the reverse same-module call edges outward from the functions
+that call a constructor themselves, so each function gets the shortest
+chain and recursion and mutual recursion end.
 
 The rule reports a static call to such a function when the call is in a
 function, or a function literal nested in one, that has a
-`context.Context` or `*http.Request` parameter, and the callee is declared
+`context.Context` parameter or an `http.Request` parameter, by pointer or
+by value, and the callee is declared
 in the caller's module. The message names the chain from the callee to the
 constructor, as in `Warm -> Refresh -> context.Background`.
 
@@ -57,9 +60,11 @@ marks a function without a context as invalid when it passes any context
 to a call, not only one built with `Background` or `TODO`, and it follows
 function literals and goroutines the function starts. It treats a function
 as having a context when a parameter or a captured variable is a
-`context.Context`, or when it is an HTTP handler, and it skips functions
-that return a context. It honours `//nolint:contextcheck` on a function's
-doc comment and `// @contextcheck(req_has_ctx)`.
+`context.Context`, or when it has an `*http.Request` parameter and is
+either a `(http.ResponseWriter, *http.Request)` handler or calls the
+request's `Context` method, and it skips functions that return a context.
+It honours `//nolint:contextcheck` on a function's doc comment and `//
+@contextcheck(req_has_ctx)`.
 
 This rule differs on purpose:
 
@@ -71,9 +76,10 @@ This rule differs on purpose:
   starts a goroutine for detached work with `context.Background()` is a
   common, intended pattern, and a callback stored for later may run long
   after the caller returns. contextcheck reports both.
-- Any `*http.Request` parameter puts the request's context in scope, not
-  only the `(http.ResponseWriter, *http.Request)` shape. A function that
-  has the request can call `request.Context()`.
+- Any `http.Request` parameter, by pointer or by value, puts the request's
+  context in scope, whether or not the function already calls its
+  `Context` method. contextcheck needs the handler shape or a call to
+  `Context`; a function that has the request can always make that call.
 - Suppression uses glippy's own directives, not contextcheck's comments.
 - Test files are skipped, both as callers and as callees.
 
@@ -102,8 +108,8 @@ parameter at package level.
 
 ## False-Positive Boundary
 
-A report means the callee, on some path, runs code under a context that
-does not derive from the one the caller holds. The rule does not prove the
+A report means the callee creates a context, on some path, that does not
+derive from the caller's. The rule does not prove the
 path runs, and it does not know whether the callee's work is meant to
 outlive the caller. Work that must outlive the caller should still take the
 caller's context and detach it with `context.WithoutCancel`, which keeps
@@ -134,7 +140,10 @@ in earlier runs. The run found 107 calls:
 | application C | 8 |
 | application D | 4 |
 
-Every sampled call is code that works as intended:
+I read the context constructor call of 13 distinct callees, six in the
+libraries and seven in the applications, which together account for 40
+of the 107 calls; the other calls were grouped by the callee chain in
+their messages. Every call read is code that works as intended:
 
 - Shutdown, drain, rollback and cleanup helpers build a fresh context
   with its own timeout because they must run after the caller's context
@@ -145,11 +154,21 @@ Every sampled call is code that works as intended:
 - Decimal arithmetic in the money library passes `context.Background()`
   to an exact-arithmetic API that only uses it to bound a short CPU-bound
   operation, so callers of `Money.Add` and `RationalMoney.Round` are
-  reported although no caller deadline matters there.
+  reported although no caller deadline matters there. One application
+  has the same shape in its own amount type.
 - Observation and callback paths that a client library invokes without a
   context, such as a consumer's rebalance hooks, dispatch with a new
-  root.
-- Configuration validation that pings a database once at start-up.
+  root, and two application components build a lifetime context with
+  `context.WithCancel(context.Background())` when they are constructed.
+- Configuration preparation and validation that reach a database once at
+  start-up with `context.Background()`. These could take the caller's
+  context, but they run before any request exists.
+
+None of the 41 application calls carries a `//nolint:contextcheck`
+directive. Run without the applications' configuration, contextcheck
+v1.1.6 reports 36 of them at the same line and does not report the other
+5; it also reports 61 lines this rule does not, mostly through function
+literals and calls that pass a context from a struct field.
 
 None of these is a confirmed defect, so nothing was filed. Several would
 still read better with `context.WithoutCancel(ctx)`, which keeps the
@@ -168,7 +187,16 @@ intended ones without guessing from function names.
 
 ## Limitations
 
-- Calls inside function literals in the callee are not followed.
+- Calls inside function literals in the callee are not followed. This also
+  misses a literal the callee runs at once, such as one passed to
+  `sync.Once.Do` or called immediately, which is a known false negative.
+- A constructor that stores `context.WithCancel(context.Background())` in
+  the value it returns, to bound that value's own lifetime, is reported
+  when called with a context in scope, although the new root is intended.
+- A callee that falls back to a root only when it has none, as in
+  `if ctx == nil { ctx = context.Background() }` on a context it reads
+  from elsewhere, is reported although callers that pass a context never
+  reach the root.
 - Only static calls to declared functions and methods are checked.
 - A context held in a local variable or a struct field of the caller does
   not put a context in scope.

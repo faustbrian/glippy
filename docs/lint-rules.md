@@ -2029,14 +2029,14 @@ initial := []rune(first)
 
 detects calls that drop the caller's context because the callee starts its own root context
 
-A function that holds a context.Context, as a parameter or through an *http.Request parameter,
-expects cancellation, deadlines and request values to reach everything it calls. When it calls a
-function of the same module that takes no context and builds its own with context.Background() or
-context.TODO(), directly or through other same-module helpers, that work escapes the caller's
-cancellation and deadline. The rule reports the call in the function that has the context. It is the
-part of contextcheck that follows calls across functions; the local cases are covered by
-context-background and context/no-background. Give the callee a context parameter and pass the
-caller's context, or context.WithoutCancel(ctx) when the work must outlive the caller.
+A function that holds a context.Context, as a parameter or through an http.Request parameter by
+pointer or by value, expects cancellation, deadlines and request values to reach everything it
+calls. When it calls a function of the same module that takes no context and builds its own with
+context.Background() or context.TODO(), directly or through other same-module helpers, that work
+escapes the caller's cancellation and deadline. The rule reports the call in the function that has
+the context. It is the part of contextcheck that follows calls across functions; the local cases are
+covered by context-background and context/no-background. Give the callee a context parameter and
+pass the caller's context, or context.WithoutCancel(ctx) when the work must outlive the caller.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -2061,14 +2061,20 @@ None.
 ### Known limitations
 
 - A callee counts only when it is declared in the same module as the call, takes no context.Context
-  or *http.Request parameter, returns no context.Context, and calls context.Background or
+  or http.Request parameter, returns no context.Context, and calls context.Background or
   context.TODO in its own body, or makes a static call to another such function of the module; calls
   inside function literals in the callee, including goroutines it starts for detached work, are not
   followed.
+- A function literal the callee runs at once, such as one passed to sync.Once.Do or called
+  immediately, is not followed either, so a root built there is missed.
+- A constructor that stores context.WithCancel(context.Background()) in the value it returns, to
+  bound that value's lifetime, is reported when called with a context in scope, and so is a callee
+  that falls back to context.Background() only when a context it reads elsewhere is nil.
 - Only static calls to declared functions and methods are checked; calls through interfaces or
   function values are not.
-- A caller has a context in scope only through its own or an enclosing function's context.Context or
-  *http.Request parameter; a context held in a local variable or a struct field does not count.
+- A caller has a context in scope only through its own or an enclosing function's context.Context
+  parameter or http.Request parameter, by pointer or by value; a context held in a local variable or
+  a struct field does not count.
 - Test files are neither checked for calls nor used to learn callees.
 
 ### Example: Pass the caller's context

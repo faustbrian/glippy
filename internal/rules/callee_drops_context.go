@@ -22,7 +22,7 @@ func (calleeDropsContextRule) Metadata() Metadata {
 	return Metadata{
 		ID: "callee-drops-context",
 		Summary: "detects calls that drop the caller's context because the callee starts its own root context",
-		Documentation: "A function that holds a context.Context, as a parameter or through an *http.Request parameter, expects cancellation, deadlines and request values to reach everything it calls. When it calls a function of the same module that takes no context and builds its own with context.Background() or context.TODO(), directly or through other same-module helpers, that work escapes the caller's cancellation and deadline. The rule reports the call in the function that has the context. It is the part of contextcheck that follows calls across functions; the local cases are covered by context-background and context/no-background. Give the callee a context parameter and pass the caller's context, or context.WithoutCancel(ctx) when the work must outlive the caller.",
+		Documentation: "A function that holds a context.Context, as a parameter or through an http.Request parameter by pointer or by value, expects cancellation, deadlines and request values to reach everything it calls. When it calls a function of the same module that takes no context and builds its own with context.Background() or context.TODO(), directly or through other same-module helpers, that work escapes the caller's cancellation and deadline. The rule reports the call in the function that has the context. It is the part of contextcheck that follows calls across functions; the local cases are covered by context-background and context/no-background. Give the callee a context parameter and pass the caller's context, or context.WithoutCancel(ctx) when the work must outlive the caller.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -30,9 +30,11 @@ func (calleeDropsContextRule) Metadata() Metadata {
 		RequiresDependencySyntax: true,
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
-			"A callee counts only when it is declared in the same module as the call, takes no context.Context or *http.Request parameter, returns no context.Context, and calls context.Background or context.TODO in its own body, or makes a static call to another such function of the module; calls inside function literals in the callee, including goroutines it starts for detached work, are not followed.",
+			"A callee counts only when it is declared in the same module as the call, takes no context.Context or http.Request parameter, returns no context.Context, and calls context.Background or context.TODO in its own body, or makes a static call to another such function of the module; calls inside function literals in the callee, including goroutines it starts for detached work, are not followed.",
+			"A function literal the callee runs at once, such as one passed to sync.Once.Do or called immediately, is not followed either, so a root built there is missed.",
+			"A constructor that stores context.WithCancel(context.Background()) in the value it returns, to bound that value's lifetime, is reported when called with a context in scope, and so is a callee that falls back to context.Background() only when a context it reads elsewhere is nil.",
 			"Only static calls to declared functions and methods are checked; calls through interfaces or function values are not.",
-			"A caller has a context in scope only through its own or an enclosing function's context.Context or *http.Request parameter; a context held in a local variable or a struct field does not count.",
+			"A caller has a context in scope only through its own or an enclosing function's context.Context parameter or http.Request parameter, by pointer or by value; a context held in a local variable or a struct field does not count.",
 			"Test files are neither checked for calls nor used to learn callees.",
 		},
 		Examples: []Example{
@@ -186,7 +188,7 @@ func calleeDropsContextFile(
 
 // chain renders the calls from a function to the context constructor that
 // gives it its fact, as in "Service.refresh -> load -> context.Background".
-// Facts only point at functions learned earlier, so the chain ends.
+// Each fact points at a function learned before it, so the chain ends.
 func (f *rootContextFacts) chain(fact rootContextFact) string {
 	names := []string{fact.name}
 	for fact.next != "" {
@@ -215,13 +217,16 @@ func rootContextFunctionName(function *types.Func) string {
 
 // learnRootContextFacts finds every function of a module in the load that
 // starts its own root context, directly or through other functions of the
-// same module, repeating until no new function is found.
+// same module. It scans each function body once, then walks the reverse
+// same-module call edges outward from the direct roots, so each function
+// gets the shortest chain to a context constructor.
 func learnRootContextFacts(views []PackageDependency) *rootContextFacts {
 	facts := &rootContextFacts{
 		facts: make(map[string]rootContextFact),
 		modules: make(map[string]string),
 	}
 	declarations := make([]rootContextDeclaration, 0)
+	declared := make(map[string]bool)
 	for _, view := range views {
 		if view.Package() == nil || view.Info() == nil || view.ModulePath() == "" {
 			continue
@@ -242,10 +247,15 @@ func learnRootContextFacts(views []PackageDependency) *rootContextFacts {
 				if object == nil || !rootContextCandidate(object) {
 					continue
 				}
+				key := object.Origin().FullName()
+				if declared[key] {
+					continue
+				}
+				declared[key] = true
 				declarations = append(
 					declarations,
 					rootContextDeclaration{
-						key: object.Origin().FullName(),
+						key: key,
 						name: rootContextFunctionName(object),
 						module: view.ModulePath(),
 						declaration: function,
@@ -255,16 +265,30 @@ func learnRootContextFacts(views []PackageDependency) *rootContextFacts {
 			}
 		}
 	}
-	for changed := true; changed; {
-		changed = false
-		for _, candidate := range declarations {
-			if _, known := facts.facts[candidate.key]; known {
+	callers := make(map[string][]rootContextDeclaration)
+	queue := make([]string, 0)
+	for _, candidate := range declarations {
+		constructor, callees := facts.scanRootContext(candidate)
+		if constructor != "" {
+			facts.facts[candidate.key] = rootContextFact{
+				name: candidate.name,
+				constructor: constructor,
+			}
+			queue = append(queue, candidate.key)
+		}
+		for _, callee := range callees {
+			callers[callee] = append(callers[callee], candidate)
+		}
+	}
+	for len(queue) > 0 {
+		key := queue[0]
+		queue = queue[1:]
+		for _, caller := range callers[key] {
+			if _, known := facts.facts[caller.key]; known {
 				continue
 			}
-			if fact, rooted := facts.rootsContext(candidate); rooted {
-				facts.facts[candidate.key] = fact
-				changed = true
-			}
+			facts.facts[caller.key] = rootContextFact{name: caller.name, next: key}
+			queue = append(queue, caller.key)
 		}
 	}
 	return facts
@@ -286,18 +310,17 @@ func rootContextCandidate(function *types.Func) bool {
 	return true
 }
 
-// rootsContext reports the first call in the declaration's own body, outside
-// function literals, to context.Background, context.TODO or a same-module
-// function already known to start a root context.
-func (f *rootContextFacts) rootsContext(candidate rootContextDeclaration) (rootContextFact, bool) {
-	var fact rootContextFact
-	found := false
+// scanRootContext reads the declaration's own body, outside function
+// literals, once. It returns the first context constructor it calls,
+// context.Background or context.TODO, and the other functions of the same
+// module it calls statically.
+func (f *rootContextFacts) scanRootContext(
+	candidate rootContextDeclaration,
+) (constructor string, callees []string) {
+	seen := make(map[string]bool)
 	ast.Inspect(
 		candidate.declaration.Body,
 		func(node ast.Node) bool {
-			if found {
-				return false
-			}
 			if _, literal := node.(*ast.FuncLit); literal {
 				return false
 			}
@@ -311,26 +334,22 @@ func (f *rootContextFacts) rootsContext(candidate rootContextDeclaration) (rootC
 			}
 			if callee.Pkg().Path() == "context" &&
 				(callee.Name() == "Background" || callee.Name() == "TODO") {
-				fact = rootContextFact{
-					name: candidate.name,
-					constructor: "context." + callee.Name(),
+				if constructor == "" {
+					constructor = "context." + callee.Name()
 				}
-				found = true
-				return false
+				return true
 			}
 			key := callee.Origin().FullName()
-			if _, rooted := f.facts[key];
-				rooted &&
-					key != candidate.key &&
-					f.modules[callee.Pkg().Path()] == candidate.module {
-				fact = rootContextFact{name: candidate.name, next: key}
-				found = true
-				return false
+			if !seen[key] &&
+				key != candidate.key &&
+				f.modules[callee.Pkg().Path()] == candidate.module {
+				seen[key] = true
+				callees = append(callees, key)
 			}
 			return true
 		},
 	)
-	return fact, found
+	return constructor, callees
 }
 
 // functionHoldsContext reports whether a function's type has a

@@ -1,14 +1,22 @@
 package rulecatalog_test
 
 import (
+	"fmt"
+	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
 )
 
-func TestCalleeDropsContextReportsCallsToRootingCallees(t *testing.T) {
-	t.Parallel()
-
-	files := map[string]string{
+// calleeDropsContextFiles is a module with a second, replaced module beside
+// it. Callees live in store and zhelper; callers live in use.
+func calleeDropsContextFiles() map[string]string {
+	return map[string]string{
 		"go.mod": "module example.com/annotated\n\ngo 1.25.0\n\nrequire example.com/other v0.0.0\n\nreplace example.com/other => ./other\n",
 		"other/go.mod": "module example.com/other\n\ngo 1.25.0\n",
 		"other/other.go": `package other
@@ -27,6 +35,9 @@ import (
 	"context"
 	"net/http"
 	"time"
+
+	"example.com/annotated/zhelper"
+	"example.com/other"
 )
 
 type Store struct{ ctx context.Context }
@@ -50,8 +61,12 @@ func Timed() error {
 	return (&Store{}).Load(ctx)
 }
 
-// Warm reaches a root through a helper in another package of the module.
-func Warm() error { return Refresh() }
+// Warm reaches a root through a helper in another package of the module,
+// one whose path sorts after this package.
+func Warm() error { return zhelper.Refresh() }
+
+// Wrap calls a function of another module that starts a root context.
+func Wrap() error { return other.Refresh() }
 
 // Reload reaches it through a method.
 func (s *Store) Reload() error { return s.reset() }
@@ -95,13 +110,13 @@ type Cache[K comparable] struct{}
 // Fill is generic and starts its own root context.
 func (c *Cache[K]) Fill(key K) error { return Refresh() }
 `,
-		"store/store_test.go": `package store
+		"zhelper/zhelper.go": `package zhelper
 
 import "context"
 
-func helper(ctx context.Context) error { return Refresh() }
+func Refresh() error { return load(context.Background()) }
 
-func testOnly() error { return (&Store{}).Load(context.Background()) }
+func load(context.Context) error { return nil }
 `,
 		"use/use.go": `package use
 
@@ -119,7 +134,8 @@ func Serve(ctx context.Context, s *store.Store, r refresher, c *store.Cache[stri
 	_ = store.Refresh() //@ diag direct Background
 	_ = store.Pending() //@ diag TODO
 	_ = store.Timed() //@ diag derived from a new root
-	_ = store.Warm() //@ diag through a helper
+	_ = store.Warm() //@ diag through a helper in another package
+	_ = store.Wrap()
 	_ = s.Reload() //@ diag method chain
 	_ = c.Fill("k") //@ diag generic method
 	_ = store.Detach(ctx)
@@ -166,7 +182,16 @@ func init() {
 }
 `,
 	}
-	got, want, messages := runAnnotatedRule(t, "callee-drops-context", files)
+}
+
+func TestCalleeDropsContextReportsCallsToRootingCallees(t *testing.T) {
+	t.Parallel()
+
+	got, want, messages := runAnnotatedRule(
+		t,
+		"callee-drops-context",
+		calleeDropsContextFiles(),
+	)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("callee-drops-context lines = %v, want %v (%v)", got, want, messages)
 	}
@@ -174,8 +199,8 @@ func init() {
 		map[string]string{
 			"use/use.go:14": "Refresh starts its own root context (Refresh -> context.Background), so this call drops the context in scope | store.Refresh()",
 			"use/use.go:17": "Warm starts its own root context (Warm -> Refresh -> context.Background), so this call drops the context in scope | store.Warm()",
-			"use/use.go:18": "Store.Reload starts its own root context (Store.Reload -> Store.reset -> Pending -> context.TODO), so this call drops the context in scope | s.Reload()",
-			"use/use.go:19": "Cache.Fill starts its own root context (Cache.Fill -> Refresh -> context.Background), so this call drops the context in scope | c.Fill(\"k\")",
+			"use/use.go:19": "Store.Reload starts its own root context (Store.Reload -> Store.reset -> Pending -> context.TODO), so this call drops the context in scope | s.Reload()",
+			"use/use.go:20": "Cache.Fill starts its own root context (Cache.Fill -> Refresh -> context.Background), so this call drops the context in scope | c.Fill(\"k\")",
 		} {
 		if messages[key] != message {
 			t.Fatalf(
@@ -185,5 +210,102 @@ func init() {
 				message,
 			)
 		}
+	}
+}
+
+// TestCalleeDropsContextSkipsTestFilesWhenTestsLoad loads the fixture with
+// its test variants, as the command line does, and checks that callers in
+// test files are not reported and that each finding in an ordinary file is
+// reported once.
+func TestCalleeDropsContextSkipsTestFilesWhenTestsLoad(t *testing.T) {
+	t.Parallel()
+
+	files := calleeDropsContextFiles()
+	files["store/store_test.go"] = `package store
+
+import (
+	"context"
+	"testing"
+)
+
+func helper(ctx context.Context) error { return Refresh() }
+
+func testOnly() error { return (&Store{}).Load(context.Background()) }
+
+func useTestOnly(ctx context.Context) error { return testOnly() }
+
+func TestRefresh(t *testing.T) { _ = helper(t.Context()) }
+`
+	files["use/use_test.go"] = `package use_test
+
+import (
+	"context"
+	"testing"
+
+	"example.com/annotated/store"
+)
+
+func refresh(ctx context.Context) error { return store.Refresh() }
+
+func TestServe(t *testing.T) { _ = refresh(t.Context()) }
+`
+	root := t.TempDir()
+	for name, content := range files {
+		writeFixture(t, filepath.Join(root, name), content)
+	}
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		t.Context(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"callee-drops-context": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.LoadDiagnostics) != 0 {
+		t.Fatalf("callee-drops-context fixture does not load: %v", result.LoadDiagnostics)
+	}
+	got := make([]string, 0)
+	for _, file := range result.Files {
+		name := filepath.ToSlash(strings.TrimPrefix(file.Path, root + "/"))
+		for _, diagnostic := range file.Diagnostics {
+			got = append(
+				got,
+				fmt.Sprintf(
+					"%s:%d",
+					name,
+					strings.Count(files[name][:diagnostic.Range.Start], "\n") +
+						1,
+				),
+			)
+		}
+	}
+	want := make([]string, 0)
+	for name, content := range files {
+		for index, line := range strings.Split(content, "\n") {
+			if strings.Contains(line, "//@ diag") {
+				want = append(want, fmt.Sprintf("%s:%d", name, index + 1))
+			}
+		}
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("callee-drops-context with tests = %v, want %v", got, want)
 	}
 }
