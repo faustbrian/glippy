@@ -41,7 +41,7 @@ func (redundantLoopVariableCopyRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"Only a copy that is a statement of the loop body itself, and copies every name to itself, is reported; a copy inside a nested block or closure, or a statement such as item, extra := item, 1 that also declares other names, is not, though copyloopvar reports the latter.",
-			"A copy after other statements is not reported when one of them takes a loop variable's address, slices it, uses it as a selector base, or contains a function literal, because that alias would then share the variable the copy keeps apart.",
+			"A copy after other statements is not reported when one of them takes a loop variable's address, slices it, uses a method value or calls a method on it, or contains a function literal, because that alias would then share the variable the copy keeps apart, or when one of them is labeled, because a backward goto would run the copy again.",
 			"A copy that a later short variable declaration in the body block reuses, as in v, err := f(v), is not reported, because removing the copy would turn that assignment into a new declaration.",
 			"In a three-clause for loop the copy is reported only when the body never writes to it, takes its address, slices it, or uses it as a selector base, and the condition and post statement never take a loop variable's address, slice it, use it as a selector base, or contain a function literal, because writing to the loop variable itself would change the loop.",
 			"Files whose language version is before Go 1.22, through a //go:build constraint, are not reported.",
@@ -151,8 +151,12 @@ func redundantLoopCopy(
 	}
 	// Statements before the copy may alias the loop variable, through its
 	// address or a closure, and that alias would see writes and reads that
-	// the copy now keeps apart.
-	if index > 0 && loopStatementsAlias(info, body.List[:index], loopVariables) {
+	// the copy now keeps apart. A label before the copy lets a backward goto
+	// run the copy again in the same iteration, where it copies the loop
+	// variable's current value rather than its first.
+	if index > 0 &&
+		(loopStatementsLabeled(body.List[:index]) ||
+			loopStatementsAlias(info, body.List[:index], loopVariables)) {
 		return nil, false
 	}
 	return names, true
@@ -195,6 +199,16 @@ func redundantLoopCopyFinding(
 		},
 	}
 	return finding, nil
+}
+
+// loopStatementsLabeled reports whether any of the statements is labeled.
+func loopStatementsLabeled(statements []ast.Stmt) bool {
+	for _, statement := range statements {
+		if _, labeled := statement.(*ast.LabeledStmt); labeled {
+			return true
+		}
+	}
+	return false
 }
 
 // loopStatementsAlias reports whether statements before a copy can reach a

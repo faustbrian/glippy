@@ -20356,8 +20356,9 @@ None.
   reported; a copy inside a nested block or closure, or a statement such as item, extra := item, 1
   that also declares other names, is not, though copyloopvar reports the latter.
 - A copy after other statements is not reported when one of them takes a loop variable's address,
-  slices it, uses it as a selector base, or contains a function literal, because that alias would
-  then share the variable the copy keeps apart.
+  slices it, uses a method value or calls a method on it, or contains a function literal, because
+  that alias would then share the variable the copy keeps apart, or when one of them is labeled,
+  because a backward goto would run the copy again.
 - A copy that a later short variable declaration in the body block reuses, as in v, err := f(v), is
   not reported, because removing the copy would turn that assignment into a new declaration.
 - In a three-clause for loop the copy is reported only when the body never writes to it, takes its

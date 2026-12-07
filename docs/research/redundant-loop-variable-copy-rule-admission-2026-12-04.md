@@ -137,7 +137,11 @@ item := item
 ```
 
 Such a copy is not reported. Reading a field, as in `handle(current.name)`,
-is a read by value and does not block the report. The redeclaration
+is a read by value and does not block the report. A copy after a labeled
+statement is not reported either: a backward `goto` to that label runs the
+copy again in the same iteration, where it copies the loop variable's
+current value, so after a write to the copy the second pass would see the
+written value once the copy is gone. The redeclaration
 check now looks only at statements after the copy.
 
 Deliberate differences from copyloopvar, which matches names without
@@ -148,8 +152,8 @@ mode is not offered.
 The fixture in `redundant_loop_variable_copy_later_test.go` reports
 copies after a call with a package selector, after a field read, after a
 statement in a three-clause loop, and after an `if` statement, and leaves
-alone copies after a closure, a method value, a slice expression, and
-before a redeclaration. The earlier near miss for a copy that is not the
+alone copies after a closure, a method value, a slice expression, and a
+label that a backward `goto` returns to, and before a redeclaration. The earlier near miss for a copy that is not the
 first statement now uses an address taken before the copy.
 
 A read-only run of all seven new and changed rules together, one module at a

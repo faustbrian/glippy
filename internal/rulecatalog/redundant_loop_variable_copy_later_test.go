@@ -101,6 +101,17 @@ func run(items []string, counters []counter, handle func(string)) {
 		index := index
 		index++
 	}
+	for _, item := range items {
+		tries := 0
+	again:
+		tries++
+		item := item
+		item += "!"
+		handle(item)
+		if tries < 2 {
+			goto again
+		}
+	}
 }
 `
 	result := runOnePedanticRule(t, "redundant-loop-variable-copy", input)
