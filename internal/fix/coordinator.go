@@ -159,6 +159,30 @@ func Coordinate(file *source.File, selections []Selection, options Options) (Res
 		}
 		accepted = append(accepted, prepared)
 	}
+	names := newImportNames(options.PackageNames, options.DotImportExports)
+	unprovable, err := unprovableDotImportFixes(file, accepted, names)
+	if err != nil {
+		return Result{}, err
+	}
+	provable := make([]candidate, 0, len(accepted))
+	for index, prepared := range accepted {
+		if cause, found := unprovable[index]; found {
+			rejected = append(
+				rejected,
+				reject(
+					prepared,
+					RejectionValidation,
+					fmt.Sprintf(
+						"fixed source import coordination failed: %v",
+						cause,
+					),
+				),
+			)
+			continue
+		}
+		provable = append(provable, prepared)
+	}
+	accepted = provable
 	if len(accepted) == 0 {
 		sortRejections(rejected)
 		return Result{Bytes: input, Applied: []Applied{}, Rejected: rejected}, nil
@@ -180,7 +204,7 @@ func Coordinate(file *source.File, selections []Selection, options Options) (Res
 		file,
 		editedFile,
 		requiredImports,
-		newImportNames(options.PackageNames, options.DotImportExports),
+		names,
 		options.Formatter,
 	)
 	if err != nil {

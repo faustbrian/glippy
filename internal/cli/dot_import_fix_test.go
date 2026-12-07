@@ -153,3 +153,39 @@ func run(start Time, Since int) (Duration, int) {
 		)
 	}
 }
+
+func TestRunKeepsADotImportUsedOnlyAsAnEmbeddedField(t *testing.T) {
+	t.Parallel()
+
+	path := writeDotImportModule(
+		t,
+		`package sample
+
+import . "fmt"
+
+type wrapped struct {
+	Stringer
+}
+
+func run() string {
+	return Sprintf("ready")
+}
+`,
+	)
+	got := runDotImportFix(t, path)
+	want := `package sample
+
+import . "fmt"
+
+type wrapped struct {
+	Stringer
+}
+
+func run() string {
+	return "ready"
+}
+`
+	if got != want {
+		t.Fatalf("dot import fix source = %q, want %q", got, want)
+	}
+}

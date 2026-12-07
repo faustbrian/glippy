@@ -16,7 +16,7 @@ func dotFixOptions(exports map[string][]string) fixengine.Options {
 	return options
 }
 
-var fmtExports = map[string][]string{"fmt": {"Println", "Sprint", "Sprintf"}}
+var fmtExports = map[string][]string{"fmt": {"Println", "Sprint", "Sprintf", "Stringer"}}
 
 func TestCoordinateRemovesADotImportTheFixLeftUnused(t *testing.T) {
 	t.Parallel()
@@ -308,5 +308,126 @@ func run() int {
 	}
 	if len(result.Applied) != 1 || !strings.Contains(string(result.Bytes), "return 4") {
 		t.Fatalf("Coordinate() untyped dot import result = %#v", result)
+	}
+}
+
+func TestCoordinateKeepsADotImportUsedOnlyAsAnEmbeddedFieldOrArrayLength(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		input string
+		exports map[string][]string
+	}{
+		"embedded field": {
+			`package sample
+
+import . "fmt"
+
+type wrapped struct{ Stringer }
+
+func run() int { return len(Sprint("text")) }
+`,
+			fmtExports,
+		},
+		"embedded pointer field": {
+			`package sample
+
+import . "fmt"
+
+type wrapped struct{ *Stringer }
+
+func run() int { return len(Sprint("text")) }
+`,
+			fmtExports,
+		},
+		"array length": {
+			`package sample
+
+import . "example.com/lib"
+
+var buffer [Size]byte
+
+func run() int { return len(Sprint("text")) }
+`,
+			map[string][]string{"example.com/lib": {"Size", "Sprint"}},
+		},
+	}
+	for name, test := range tests {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				t.Parallel()
+				options := dotFixOptions(test.exports)
+				options.PackageNames["example.com/lib"] = "lib"
+				result := coordinateRemoval(
+					t,
+					test.input,
+					`len(Sprint("text"))`,
+					options,
+				)
+				if len(result.ImportChanges) != 0 ||
+					!strings.Contains(string(result.Bytes), `import . "`) {
+					t.Fatalf(
+						"Coordinate() dot import result = %#v, bytes %q",
+						result,
+						result.Bytes,
+					)
+				}
+			},
+		)
+	}
+}
+
+func TestCoordinateRejectsOnlyTheUntypedFixThatMayRemoveADotImportUse(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import . "fmt"
+
+func run() int {
+	Println("kept")
+	return len(Sprint("text")) + len("other")
+}
+`
+	file := loadSource(t, input)
+	result, err := fixengine.Coordinate(
+		file,
+		[]fixengine.Selection{
+			selection(
+				file,
+				"remove-use",
+				"rewrite",
+				"safe",
+				edit(input, `len(Sprint("text"))`, "4"),
+			),
+			selection(
+				file,
+				"fold-length",
+				"rewrite",
+				"safe",
+				edit(input, `len("other")`, "5"),
+			),
+		},
+		fixOptions(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Applied) != 1 ||
+		result.Applied[0].RuleID != "fold-length" ||
+		len(result.Rejected) != 1 ||
+		result.Rejected[0].RuleID != "remove-use" ||
+		result.Rejected[0].Reason != fixengine.RejectionValidation ||
+		!strings.Contains(
+			result.Rejected[0].Message,
+			`cannot prove whether dot import "fmt" is still used`,
+		) ||
+		!strings.Contains(string(result.Bytes), `len(Sprint("text")) + 5`) {
+		t.Fatalf(
+			"Coordinate() untyped dot import result = %#v, bytes %q",
+			result,
+			result.Bytes,
+		)
 	}
 }

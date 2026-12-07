@@ -566,8 +566,13 @@ func dotImportExports(pkg *packages.Package) map[string][]string {
 			}
 			path, _ := strconv.Unquote(specification.Path.Value)
 			// A typed load records every import with its types, even an
-			// empty package for one that failed to load.
+			// empty package for one that failed to load. A path it did not
+			// record is left out, so fixes keep its dot import for typed
+			// validation.
 			imported := pkg.Imports[path]
+			if imported == nil || imported.Types == nil {
+				continue
+			}
 			if result == nil {
 				result = make(map[string][]string)
 			}

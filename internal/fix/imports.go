@@ -1019,9 +1019,17 @@ type dotUses struct {
 // uses; the latter are counted by name.
 func dotImportUses(fileSet *token.FileSet, syntax *ast.File, names importNames) dotUses {
 	result := dotUses{used: make(map[string]bool), unresolved: make(map[string]int)}
+	exporters := make(map[string][]string)
 	dotted := false
 	for _, specification := range syntax.Imports {
-		dotted = dotted || (specification.Name != nil && specification.Name.Name == ".")
+		if specification.Name == nil || specification.Name.Name != "." {
+			continue
+		}
+		dotted = true
+		path, _ := strconv.Unquote(specification.Path.Value)
+		for _, export := range names.exports[path] {
+			exporters[export] = append(exporters[export], path)
+		}
 	}
 	if !dotted {
 		return result
@@ -1053,21 +1061,29 @@ func dotImportUses(fileSet *token.FileSet, syntax *ast.File, names importNames) 
 			if !ok || selected[identifier] {
 				return true
 			}
+			// An embedded field's name is in both Uses, as its type, and
+			// Defs, as the field, so Uses is read first.
+			if object, used := info.Uses[identifier]; used {
+				package_ := object.Pkg()
+				if package_ != nil &&
+					package_ != checked &&
+					object.Parent() == package_.Scope() {
+					result.used[package_.Path()] = true
+				}
+				return true
+			}
 			// Defs also holds the package clause name, the dot of a dot
 			// import and blank identifiers.
 			if _, defined := info.Defs[identifier]; defined {
 				return true
 			}
-			object := info.Uses[identifier]
-			if object == nil {
-				result.unresolved[identifier.Name]++
-				return true
-			}
-			package_ := object.Pkg()
-			if package_ != nil &&
-				package_ != checked &&
-				object.Parent() == package_.Scope() {
-				result.used[package_.Path()] = true
+			// The checker records no object for some resolved names, such
+			// as an array length that the untyped stand-in cannot make a
+			// constant, so an unrecorded name that a dot import exports
+			// counts as that import's use.
+			result.unresolved[identifier.Name]++
+			for _, path := range exporters[identifier.Name] {
+				result.used[path] = true
 			}
 			return true
 		},
@@ -1105,13 +1121,8 @@ func newlyUnusedDotImports(
 			if names.typed() {
 				continue
 			}
-			for name, count := range original.unresolved {
-				if edited.unresolved[name] < count {
-					return nil, fmt.Errorf(
-						"cannot prove whether dot import %q is still used",
-						path,
-					)
-				}
+			if unresolvedRemoved(original, edited) {
+				return nil, unprovableDotImportError(path)
 			}
 			continue
 		}
@@ -1119,6 +1130,79 @@ func newlyUnusedDotImports(
 			continue
 		}
 		result[specification] = importIdentity{name: ".", path: path}
+	}
+	return result, nil
+}
+
+// unresolvedRemoved reports whether the edited file has fewer occurrences
+// of some unqualified name that resolves to nothing than the original.
+func unresolvedRemoved(original, edited dotUses) bool {
+	for name, count := range original.unresolved {
+		if edited.unresolved[name] < count {
+			return true
+		}
+	}
+	return false
+}
+
+func unprovableDotImportError(path string) error {
+	return fmt.Errorf("cannot prove whether dot import %q is still used", path)
+}
+
+// unprovableDotImportFixes returns, without type information, the index of
+// each candidate whose fix alone removes an unqualified name the file does
+// not resolve on its own, which may have been a dot import's last use, with
+// the error that rejects it. With types, or without a dot import, it
+// returns none.
+func unprovableDotImportFixes(
+	file *source.File,
+	candidates []candidate,
+	names importNames,
+) (map[int]error, error) {
+	if names.typed() {
+		return nil, nil
+	}
+	var path string
+	var original dotUses
+	err := file.ReadSyntaxView(
+		func(fileSet *token.FileSet, syntax *ast.File) error {
+			for _, specification := range syntax.Imports {
+				if specification.Name != nil && specification.Name.Name == "." {
+					path, _ = strconv.Unquote(specification.Path.Value)
+					break
+				}
+			}
+			original = dotImportUses(fileSet, syntax, names)
+			return nil
+		},
+	)
+	if err != nil || path == "" {
+		return nil, err
+	}
+	result := make(map[int]error)
+	for index, prepared := range candidates {
+		alone, err := source.Load(
+			file.Path(),
+			applyCandidates(file.Bytes(), []candidate{prepared}),
+		)
+		if err != nil {
+			// The transaction's own parse check reports this fix.
+			continue
+		}
+		err = alone.ReadSyntaxView(
+			func(fileSet *token.FileSet, syntax *ast.File) error {
+				if unresolvedRemoved(
+					original,
+					dotImportUses(fileSet, syntax, names),
+				) {
+					result[index] = unprovableDotImportError(path)
+				}
+				return nil
+			},
+		)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return result, nil
 }
