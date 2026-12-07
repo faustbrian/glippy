@@ -27,7 +27,11 @@ func packageFunction(info *types.Info, call *ast.CallExpr) (string, string) {
 
 // listenFunctions maps each listen function to the index of its address
 // argument.
-var listenFunctions = map[string]map[string]int{"net": {"Listen": 1}, "crypto/tls": {"Listen": 1}}
+var listenFunctions = map[string]map[string]int{
+	"net": {"Listen": 1},
+	"crypto/tls": {"Listen": 1},
+	"net/http": {"ListenAndServe": 0, "ListenAndServeTLS": 0},
+}
 
 type listenAllInterfacesRule struct{}
 
@@ -41,11 +45,12 @@ func (listenAllInterfacesRule) Metadata() Metadata {
 	metadata := securityMetadata(
 		"listen-all-interfaces",
 		"detects listeners bound to every network interface",
-		"An address with an empty host, 0.0.0.0, or :: accepts connections on every interface of the machine, including public ones, so a service meant for a private network or for the host alone is reachable from anywhere its ports are routed. Containers need it to accept traffic from outside their network namespace, which is why this is a restriction rule: it lets a codebase review each such listener and suppress the ones that must be reachable, as gosec does with G102. It reports a constant address passed to net.Listen or tls.Listen whose host is empty, 0.0.0.0, or ::.",
-		[]NodeKind{NodeCallExpr},
+		"An address with an empty host, 0.0.0.0, or :: accepts connections on every interface of the machine, including public ones, so a service meant for a private network or for the host alone is reachable from anywhere its ports are routed. Containers need it to accept traffic from outside their network namespace, which is why this is a restriction rule: it lets a codebase review each such listener and suppress the ones that must be reachable, as gosec does with G102. It reports a constant address passed to net.Listen, tls.Listen, http.ListenAndServe, or http.ListenAndServeTLS, or set as the Addr of an http.Server literal, whose host is empty or an unspecified IP address such as 0.0.0.0 or ::.",
+		[]NodeKind{NodeCallExpr, NodeCompositeLit},
 		[]string{
 			"Only a constant address, including a named constant, is checked; an address built at run time or read from configuration is not.",
-			"gosec G102 matches the address text against ^(0.0.0.0|:), which also reports hosts such as 0a0b0c0d; this rule parses the host and also reports [::].",
+			"gosec G102 checks only net.Listen and tls.Listen and matches the address text against ^(0.0.0.0|:), which also reports hosts such as 0a0b0c0d; this rule parses the host, so it also reports [::] and other spellings of the unspecified addresses, and adds the net/http listeners.",
+			"An http.Server without an Addr listens on \":http\", every interface, but the rule reports only an Addr that the literal sets.",
 			"Test files are not reported.",
 			"Generated files and packages with type errors are excluded.",
 		},
@@ -60,30 +65,42 @@ func (listenAllInterfacesRule) Metadata() Metadata {
 }
 
 func (listenAllInterfacesRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
-	call, ok := node.(*ast.CallExpr)
-	if !ok || ctx == nil || ctx.Info() == nil {
+	if ctx == nil || ctx.Info() == nil || node == nil {
 		return nil, fmt.Errorf(
-			"listen-all-interfaces requires a call expression and type information",
+			"listen-all-interfaces requires a call or composite literal and type information",
 		)
 	}
 	if isTestSourceFile(ctx) {
 		return nil, nil
 	}
 	info := ctx.Info()
-	path, name := packageFunction(info, call)
-	index, found := listenFunctions[path][name]
-	if !found || index >= len(call.Args) {
+	var argument ast.Expr
+	switch node := node.(type) {
+	case *ast.CallExpr:
+		path, name := packageFunction(info, node)
+		if index, found := listenFunctions[path][name]; found && index < len(node.Args) {
+			argument = node.Args[index]
+		}
+	case *ast.CompositeLit:
+		if !isNamedReceiver(info.TypeOf(node), "net/http", "Server") {
+			return nil, nil
+		}
+		// http.Server has unexported fields, so its literals are keyed.
+		for _, element := range node.Elts {
+			pair := element.(*ast.KeyValueExpr)
+			if pair.Key.(*ast.Ident).Name == "Addr" {
+				argument = pair.Value
+			}
+		}
+	}
+	if argument == nil {
 		return nil, nil
 	}
-	address, ok := constantString(info, call.Args[index])
-	if !ok {
+	address, ok := constantString(info, argument)
+	if !ok || !listensOnAllInterfaces(address) {
 		return nil, nil
 	}
-	host, _, err := net.SplitHostPort(address)
-	if err != nil || host != "" && host != "0.0.0.0" && host != "::" {
-		return nil, nil
-	}
-	range_, err := ctx.Range(call.Args[index])
+	range_, err := ctx.Range(argument)
 	if err != nil {
 		return nil, err
 	}
@@ -98,6 +115,17 @@ func (listenAllInterfacesRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 			Help: "bind to the interface the service needs, or suppress with why it must be reachable everywhere",
 		},
 	}, nil
+}
+
+// listensOnAllInterfaces reports whether a host:port address has an empty
+// host or an unspecified IP address, such as 0.0.0.0, ::, or [::0].
+func listensOnAllInterfaces(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return host == "" || ip != nil && ip.IsUnspecified()
 }
 
 type httpDirRootRule struct{}

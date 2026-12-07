@@ -29,14 +29,21 @@ An address with an empty host, `0.0.0.0`, or `::` accepts connections on
 every interface. Containers need that to receive traffic from outside their
 network namespace, so a report is a review point rather than a defect, and
 the rule is a restriction rule, as the ticket suggests. It reports a
-constant address, including a named constant, passed to `net.Listen` or
-`tls.Listen` whose host, parsed with `net.SplitHostPort`, is empty,
-`0.0.0.0`, or `::`. gosec matches the text against `^(0.0.0.0|:)`, whose
-unescaped dots also match hosts such as `0a0b0c0d`, and does not report
-`[::]`; the rule parses the host instead. Near misses with fixtures:
-`127.0.0.1`, `localhost`, `0a0b0c0d`, an address held in a parameter, an
-address without a port, `net.ListenPacket`, the `ListenConfig.Listen`
-method, and test files.
+constant address, including a named constant, passed to `net.Listen`,
+`tls.Listen`, `http.ListenAndServe`, or `http.ListenAndServeTLS`, or set as
+the `Addr` of an `http.Server` literal, whose host, parsed with
+`net.SplitHostPort`, is empty or an unspecified IP address according to
+`net.ParseIP` and `IsUnspecified`, such as `0.0.0.0`, `::`, `[::0]`, or the
+full-zero IPv6 form. gosec checks only `net.Listen` and `tls.Listen` and
+matches the text against `^(0.0.0.0|:)`, whose unescaped dots also match
+hosts such as `0a0b0c0d`, and which misses the bracketed IPv6 forms; the
+rule parses the host instead and adds the `net/http` listeners. An
+`http.Server` without an `Addr` also listens on every interface but is not
+reported, which its limitations say. Near misses with fixtures:
+`127.0.0.1`, `localhost`, `10.0.0.1`, `0a0b0c0d`, an address held in a
+parameter, an address without a port, `net.ListenPacket`, the
+`ListenConfig.Listen` method, an `http.Server` without `Addr`, a slice
+literal of addresses, and test files.
 
 ## `http-dir-root` (G111)
 

@@ -27,11 +27,12 @@ func TestListenAllInterfacesReportsWildcardHosts(t *testing.T) {
 import (
 	"crypto/tls"
 	"net"
+	"net/http"
 )
 
 const public = "0.0.0.0:9000"
 
-func listen(config *tls.Config, address string) {
+func listen(config *tls.Config, address string, handler http.Handler) {
 	_, _ = net.Listen("tcp", ":8080")
 	_, _ = net.Listen("tcp", public)
 	_, _ = tls.Listen("tcp", "[::]:8443", config)
@@ -43,6 +44,14 @@ func listen(config *tls.Config, address string) {
 	_, _ = net.ListenPacket("udp", ":53")
 	var listener net.ListenConfig
 	_, _ = listener.Listen(nil, "tcp", ":80")
+	_ = http.ListenAndServe(":8081", handler)
+	_ = http.ListenAndServeTLS("[::0]:8444", "cert.pem", "key.pem", handler)
+	_ = &http.Server{Addr: "[0:0:0:0:0:0:0:0]:8082", Handler: handler}
+	_ = &http.Server{Addr: "127.0.0.1:8083"}
+	_ = http.Server{Handler: handler}
+	_ = http.ListenAndServe("10.0.0.1:80", handler)
+	_ = http.StatusText(200)
+	_ = []string{"0.0.0.0:1"}
 }
 `
 	result := runSecurityRule(t, "listen-all-interfaces", map[string]string{"sample.go": input})
@@ -52,7 +61,14 @@ func listen(config *tls.Config, address string) {
 		result,
 		"listen-all-interfaces",
 		"listen-all-interfaces",
-		[]string{`":8080"`, "public", `"[::]:8443"`},
+		[]string{
+			`":8080"`,
+			"public",
+			`"[::]:8443"`,
+			`":8081"`,
+			`"[::0]:8444"`,
+			`"[0:0:0:0:0:0:0:0]:8082"`,
+		},
 	)
 	if message := result.Files[0].Diagnostics[1].Message;
 		message !=
@@ -80,6 +96,7 @@ func handlers(directory string) {
 	_ = Dir("/")
 	_ = string("/")
 	_ = http.StatusText(200)
+	_ = []string{"0.0.0.0:1"}
 }
 `
 	result := runSecurityRule(t, "http-dir-root", map[string]string{"sample.go": input})
@@ -273,11 +290,16 @@ func TestGosecFilesystemNetworkMetadata(t *testing.T) {
 		[]struct {
 			id string
 			limitations int
+			interests []rules.NodeKind
 		}{
-			{"listen-all-interfaces", 4},
-			{"http-dir-root", 3},
-			{"predictable-temp-file", 4},
-			{"walk-path-race", 5},
+			{
+				"listen-all-interfaces",
+				5,
+				[]rules.NodeKind{rules.NodeCallExpr, rules.NodeCompositeLit},
+			},
+			{"http-dir-root", 3, []rules.NodeKind{rules.NodeCallExpr}},
+			{"predictable-temp-file", 4, []rules.NodeKind{rules.NodeCallExpr}},
+			{"walk-path-race", 5, []rules.NodeKind{rules.NodeCallExpr}},
 		} {
 		metadata, found := registry.Metadata(test.id)
 		if !found ||
@@ -285,10 +307,7 @@ func TestGosecFilesystemNetworkMetadata(t *testing.T) {
 				metadata.Presets,
 				[]rules.Preset{rules.PresetRestriction},
 			) ||
-			!reflect.DeepEqual(
-				metadata.NodeInterests,
-				[]rules.NodeKind{rules.NodeCallExpr},
-			) ||
+			!reflect.DeepEqual(metadata.NodeInterests, test.interests) ||
 			len(metadata.KnownLimitations) != test.limitations ||
 			!strings.Contains(metadata.Documentation, "gosec") {
 			t.Fatalf("%s metadata = %#v, found = %v", test.id, metadata, found)
