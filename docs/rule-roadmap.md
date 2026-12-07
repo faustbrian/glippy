@@ -786,6 +786,8 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6739 | gosec G402 `PreferServerCipherSuites` | none | rejected, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
 | DEVELOP-6739 | gosec G504 `net/http/cgi` import | none | rejected, see [record](research/gosec-crypto-rule-admission-2026-12-07.md) |
 | DEVELOP-6740 | `callee-drops-context` | restriction | admitted, see [record](research/callee-drops-context-rule-admission-2026-12-07.md) |
+| DEVELOP-6748 | `http-status-literal` (response status sites) | style | extended, see [record](research/http-status-literal-rule-admission-2026-12-04.md#response-status-sites-2026-12-07) |
+| DEVELOP-6748 | `http-method-literal` | style | admitted, see [record](research/http-method-literal-rule-admission-2026-12-07.md) |
 | DEVELOP-6748 | `sprintf-for-conversion` | performance | admitted, see [record](research/sprintf-for-conversion-rule-admission-2026-12-07.md) |
 | DEVELOP-6748 | `sprintf-concatenation` | restriction | admitted, see [record](research/sprintf-concatenation-rule-admission-2026-12-07.md) |
 | DEVELOP-6748 | `string-concat-in-loop` | performance | admitted, see [record](research/string-concat-in-loop-rule-admission-2026-12-07.md) |

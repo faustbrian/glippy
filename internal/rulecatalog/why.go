@@ -153,6 +153,7 @@ var ruleWhy = map[string]string{
 	"http-canonical-header-key": "direct map access skips canonicalization, so a noncanonical key misses values set via `Header.Set`",
 	"http-dir-root": "serving `http.Dir` at `/` lets any client read every file the process can read, including secrets",
 	"http-error-without-return": "`http.Error` does not stop the handler, so later writes corrupt the error response",
+	"http-method-literal": "a method written as a string can be misspelled and still compile, while the constant cannot",
 	"http-response-before-error": "the response may be nil on error, so using it first panics and hides the request failure",
 	"http-response-body-not-closed": "an unclosed response body leaks the connection and prevents its reuse",
 	"http-response-body-not-drained": "closing an unread body stops the transport from reusing the connection, costing a new handshake",
