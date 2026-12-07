@@ -18,9 +18,13 @@ const (
 var assertionLibraryDefaults = []string{
 	"github.com/stretchr/testify/assert",
 	"github.com/stretchr/testify/require",
+	"github.com/stretchr/testify/suite",
+	"github.com/stretchr/testify/v2/assert",
 	"github.com/onsi/gomega",
 	"gopkg.in/check.v1",
 	"github.com/matryer/is",
+	"gotest.tools/v3/assert",
+	"github.com/frankban/quicktest",
 }
 
 type assertionLibraryImportRule struct{}
@@ -36,7 +40,7 @@ func (assertionLibraryImportRule) Metadata() Metadata {
 	return Metadata{
 		ID: assertionLibraryImportID,
 		Summary: "forbids assertion library imports in test files",
-		Documentation: "The Google Go Style Guide asks tests to compare with plain Go and cmp, and to report failures with t.Errorf naming the input, the result and the expected value, instead of using an assertion library: such libraries stop at the first failure or print generic messages, and each brings its own vocabulary to learn. The Uber guide uses testify in its own examples, so the sources disagree, and this is an opt-in restriction rule for a codebase that chooses Google's position. It reports an import, in a file whose base name ends in _test.go, of a path in the libraries option or below one; by default testify's assert and require, gomega, gocheck and is. The policy rule architecture/import-boundary cannot express this because it never analyzes test files.",
+		Documentation: "The Google Go Style Guide asks tests to compare with plain Go and cmp, and to report failures with t.Errorf naming the input, the result and the expected value, instead of using an assertion library: such libraries stop at the first failure or print generic messages, and each brings its own vocabulary to learn. The Uber guide uses testify in its own examples, so the sources disagree, and this is an opt-in restriction rule for a codebase that chooses Google's position. It reports an import, in a file whose base name ends in _test.go, of a path in the libraries option or below one; by default testify's assert, require and suite packages and its v2 assert, gomega, gocheck, is, gotest.tools assert and quicktest. The policy rule architecture/import-boundary cannot express this because it never analyzes test files.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -52,6 +56,7 @@ func (assertionLibraryImportRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
+			"The default list is a starting point covering widely used libraries; a codebase that uses another one adds its path to the libraries option.",
 			"Only files whose base name ends in _test.go are checked; a test helper package that wraps an assertion library is not reported.",
 			"Imports are matched by path, so a fork or a vendored copy under another path is reported only when its path is configured.",
 			"No fix is offered because rewriting assertions changes how failures are reported.",
@@ -107,8 +112,13 @@ func (assertionLibraryImportRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 }
 
 // importBelowAny reports whether path is one of roots or a package below one.
+// A trailing slash on a root is ignored, and an empty root matches nothing.
 func importBelowAny(path string, roots []string) bool {
 	for _, root := range roots {
+		root = strings.TrimSuffix(root, "/")
+		if root == "" {
+			continue
+		}
 		if path == root || strings.HasPrefix(path, root + "/") {
 			return true
 		}

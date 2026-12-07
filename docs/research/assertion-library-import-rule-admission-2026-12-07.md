@@ -22,17 +22,25 @@ them.
 ## Contract
 
 The rule reports an import, in a file whose base name ends in `_test.go`, of
-a path in the `libraries` option or of a package below one. The default list
-is `github.com/stretchr/testify/assert`, `github.com/stretchr/testify/require`,
-`github.com/onsi/gomega`, `gopkg.in/check.v1` and `github.com/matryer/is`. A
-blank, dot or renamed import is reported the same way.
+a path in the `libraries` option or of a package below one; a trailing
+slash on a configured path is ignored and an empty entry matches nothing.
+The default list is `github.com/stretchr/testify/assert`,
+`github.com/stretchr/testify/require`, `github.com/stretchr/testify/suite`,
+`github.com/stretchr/testify/v2/assert`, `github.com/onsi/gomega`,
+`gopkg.in/check.v1`, `github.com/matryer/is`, `gotest.tools/v3/assert` and
+`github.com/frankban/quicktest`. It is a starting point: a codebase that
+uses another library adds it to the option. A blank, dot or renamed
+import is reported the same way.
 
 Positives with fixtures: testify `assert` and a renamed `require` in an
-internal test file, and a dot import of gomega and its `gstruct` subpackage
-in an external test package; with the option set, a local package below a
-configured path. Near misses with fixtures: the same import in a non-test
-file, a local package named `assert` outside the list, and the default list
-when the option replaces it.
+internal test file; a dot import of gomega and its `gstruct` subpackage, is
+and a renamed gocheck in an external test package; a blank import of
+testify `assert`, testify `suite`, testify v2 `assert`, gotest.tools
+`assert` and quicktest; with the option set, a local package below a
+configured path, and a package below a path configured with a trailing
+slash. Near misses with fixtures: the same import in a non-test file, a
+local package named `assert` outside the list, the default list when the
+option replaces it, and an empty configured path.
 
 ## Frequency And Classification
 
@@ -43,7 +51,9 @@ files loaded, reports 70 findings, all in one golib module's test files:
 import no assertion library. Every finding is an import the contract names,
 so none is a false positive; none is a defect either, because the rule
 enforces a style. One golib module did not load because of a type error in
-its tests.
+its tests. The run used the first default list, without testify `suite`,
+testify v2, gotest.tools and quicktest; a text search of the same modules'
+test files finds no import of those four.
 
 ## Presets
 

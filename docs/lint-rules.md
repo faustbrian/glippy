@@ -1775,8 +1775,9 @@ such libraries stop at the first failure or print generic messages, and each bri
 vocabulary to learn. The Uber guide uses testify in its own examples, so the sources disagree, and
 this is an opt-in restriction rule for a codebase that chooses Google's position. It reports an
 import, in a file whose base name ends in _test.go, of a path in the libraries option or below one;
-by default testify's assert and require, gomega, gocheck and is. The policy rule
-architecture/import-boundary cannot express this because it never analyzes test files.
+by default testify's assert, require and suite packages and its v2 assert, gomega, gocheck, is,
+gotest.tools assert and quicktest. The policy rule architecture/import-boundary cannot express this
+because it never analyzes test files.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -1796,11 +1797,13 @@ None.
 
 ### Configuration
 
-- `libraries` (`strings`; optional, default `["github.com/stretchr/testify/assert", "github.com/stretchr/testify/require", "github.com/onsi/gomega", "gopkg.in/check.v1", "github.com/matryer/is"]`): import
+- `libraries` (`strings`; optional, default `["github.com/stretchr/testify/assert", "github.com/stretchr/testify/require", "github.com/stretchr/testify/suite", "github.com/stretchr/testify/v2/assert", "github.com/onsi/gomega", "gopkg.in/check.v1", "github.com/matryer/is", "gotest.tools/v3/assert", "github.com/frankban/quicktest"]`): import
   paths of assertion libraries; an import of a listed path or of a package below it is reported
 
 ### Known limitations
 
+- The default list is a starting point covering widely used libraries; a codebase that uses another
+  one adds its path to the libraries option.
 - Only files whose base name ends in _test.go are checked; a test helper package that wraps an
   assertion library is not reported.
 - Imports are matched by path, so a fork or a vendored copy under another path is reported only when

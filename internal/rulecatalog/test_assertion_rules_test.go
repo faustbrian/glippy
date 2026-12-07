@@ -17,18 +17,36 @@ const assertionFixtureModule = `module example.com/assertions
 go 1.25.0
 
 require (
+	example.com/testkit v1.0.0
+	github.com/frankban/quicktest v1.0.0
+	github.com/matryer/is v1.0.0
 	github.com/onsi/gomega v1.0.0
 	github.com/stretchr/testify v1.0.0
+	github.com/stretchr/testify/v2 v2.0.0
+	gopkg.in/check.v1 v1.0.0
+	gotest.tools/v3 v3.0.0
 )
 
 replace github.com/stretchr/testify => ./testify
 
 replace github.com/onsi/gomega => ./gomega
+
+replace gopkg.in/check.v1 => ./check
+
+replace github.com/matryer/is => ./is
+
+replace github.com/stretchr/testify/v2 => ./testifyv2
+
+replace gotest.tools/v3 => ./gotesttools
+
+replace github.com/frankban/quicktest => ./quicktest
+
+replace example.com/testkit => ./testkit
 `
 
 // runAssertionRules lints a fixture module whose test files may import stub
-// testify and gomega packages, with tests loaded, and returns diagnostics by
-// file base name.
+// assertion library packages, with tests loaded, and returns diagnostics
+// by file base name.
 func runAssertionRules(
 	t *testing.T,
 	ruleID string,
@@ -68,6 +86,45 @@ func runAssertionRules(
 		filepath.Join(root, "gomega", "gstruct", "gstruct.go"),
 		"package gstruct\n\nfunc Fields() {}\n",
 	)
+	stubs := []struct {
+		dir, module, pkgDir, pkg string
+	}{
+		{"testify", "", "suite", "suite"},
+		{"testifyv2", "github.com/stretchr/testify/v2", "assert", "assert"},
+		{"gotesttools", "gotest.tools/v3", "assert", "assert"},
+		{"quicktest", "github.com/frankban/quicktest", "", "quicktest"},
+		{"testkit", "example.com/testkit", "check", "check"},
+	}
+	for _, stub := range stubs {
+		if stub.module != "" {
+			writeFixture(
+				t,
+				filepath.Join(root, stub.dir, "go.mod"),
+				"module " + stub.module + "\n\ngo 1.25.0\n",
+			)
+		}
+		writeFixture(
+			t,
+			filepath.Join(root, stub.dir, stub.pkgDir, stub.pkg + ".go"),
+			"package " + stub.pkg + "\n\nfunc Use() {}\n",
+		)
+	}
+	writeFixture(
+		t,
+		filepath.Join(root, "check", "go.mod"),
+		"module gopkg.in/check.v1\n\ngo 1.25.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "check", "check.go"),
+		"package check\n\nfunc TestingT(t any) {}\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "is", "go.mod"),
+		"module github.com/matryer/is\n\ngo 1.25.0\n",
+	)
+	writeFixture(t, filepath.Join(root, "is", "is.go"), "package is\n\nfunc New(t any) {}\n")
 	writeFixture(
 		t,
 		filepath.Join(root, "local", "assert", "assert.go"),
@@ -167,13 +224,37 @@ const assertionLibraryExternalTest = `package sample_test
 import (
 	"testing"
 
+	"github.com/matryer/is"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/gstruct"
+	check "gopkg.in/check.v1"
 )
 
 func TestExternal(t *testing.T) {
 	Expect(1)
 	gstruct.Fields()
+	check.TestingT(t)
+	is.New(t)
+}
+`
+
+const assertionLibraryMoreTest = `package sample
+
+import (
+	"testing"
+
+	_ "github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/suite"
+	assertv2 "github.com/stretchr/testify/v2/assert"
+	gotest "gotest.tools/v3/assert"
+	"github.com/frankban/quicktest"
+)
+
+func TestMore(t *testing.T) {
+	suite.Use()
+	assertv2.Use()
+	gotest.Use()
+	quicktest.Use()
 }
 `
 
@@ -184,6 +265,7 @@ func TestAssertionLibraryImportReportsTestImports(t *testing.T) {
 		"sample.go": assertionLibraryProduction,
 		"sample_internal_test.go": assertionLibraryInternalTest,
 		"sample_external_test.go": assertionLibraryExternalTest,
+		"more_test.go": assertionLibraryMoreTest,
 	}
 	diagnostics := runAssertionRules(t, "assertion-library-import", files, nil)
 	got := reportedTexts(t, files, diagnostics)
@@ -193,8 +275,17 @@ func TestAssertionLibraryImportReportsTestImports(t *testing.T) {
 			`must "github.com/stretchr/testify/require"`,
 		},
 		"sample_external_test.go": {
+			`"github.com/matryer/is"`,
 			`. "github.com/onsi/gomega"`,
 			`"github.com/onsi/gomega/gstruct"`,
+			`check "gopkg.in/check.v1"`,
+		},
+		"more_test.go": {
+			`_ "github.com/stretchr/testify/assert"`,
+			`"github.com/stretchr/testify/suite"`,
+			`assertv2 "github.com/stretchr/testify/v2/assert"`,
+			`gotest "gotest.tools/v3/assert"`,
+			`"github.com/frankban/quicktest"`,
 		},
 	}
 	assertTextsEqual(t, got, want)
@@ -249,6 +340,47 @@ func TestAdd(t *testing.T) {
 		map[string][]string{
 			"sample_test.go": {`local "example.com/assertions/local/assert"`},
 		},
+	)
+}
+
+func TestAssertionLibraryImportTrimsConfiguredRoots(t *testing.T) {
+	t.Parallel()
+
+	files := map[string]string{
+		"sample.go": "package sample\n\nfunc Add(a, b int) int { return a + b }\n",
+		"sample_test.go": `package sample
+
+import (
+	"testing"
+
+	"example.com/testkit/check"
+	"github.com/stretchr/testify/assert"
+)
+
+func TestAdd(t *testing.T) {
+	check.Use()
+	_ = assert.Equal
+}
+`,
+	}
+	diagnostics := runAssertionRules(
+		t,
+		"assertion-library-import",
+		files,
+		map[string]rules.OptionSet{
+			"assertion-library-import": rules.NewOptionSet(
+				map[string]rules.OptionValue{
+					"libraries": rules.StringsOption(
+						[]string{"example.com/testkit/", ""},
+					),
+				},
+			),
+		},
+	)
+	assertTextsEqual(
+		t,
+		reportedTexts(t, files, diagnostics),
+		map[string][]string{"sample_test.go": {`"example.com/testkit/check"`}},
 	)
 }
 
