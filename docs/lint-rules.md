@@ -154,6 +154,7 @@ the documented compatibility policy.
 - [exported-api-documentation](#exported-api-documentation)
 - [exposed-internal-collection](#exposed-internal-collection)
 - [failed-type-assertion-value](#failed-type-assertion-value)
+- [failure-prefix-in-wrap](#failure-prefix-in-wrap)
 - [finalizer-captures-object](#finalizer-captures-object)
 - [fixed-aead-nonce](#fixed-aead-nonce)
 - [fixed-aead-nonce-local](#fixed-aead-nonce-local)
@@ -171,6 +172,7 @@ the documented compatibility policy.
 - [goroutine-test-termination](#goroutine-test-termination)
 - [goroutine-without-recover](#goroutine-without-recover)
 - [grow-only-package-state](#grow-only-package-state)
+- [hand-quoted-string-verb](#hand-quoted-string-verb)
 - [hardcoded-credential](#hardcoded-credential)
 - [host-header-url](#host-header-url)
 - [http-canonical-header-key](#http-canonical-header-key)
@@ -309,6 +311,7 @@ the documented compatibility policy.
 - [nil-error-wrap](#nil-error-wrap)
 - [nil-function-comparison](#nil-function-comparison)
 - [nil-map-write](#nil-map-write)
+- [nil-nil-return](#nil-nil-return)
 - [nilness](#nilness)
 - [non-idempotent-retry](#non-idempotent-retry)
 - [non-octal-file-mode](#non-octal-file-mode)
@@ -407,6 +410,7 @@ the documented compatibility policy.
 - [select-star-by-position](#select-star-by-position)
 - [self-assignment](#self-assignment)
 - [sentinel-error-comparison](#sentinel-error-comparison)
+- [separator-joined-errors](#separator-joined-errors)
 - [server-ignores-sigterm](#server-ignores-sigterm)
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
@@ -547,6 +551,7 @@ the documented compatibility policy.
 - [window-without-order](#window-without-order)
 - [wire-contract-out-of-date](#wire-contract-out-of-date)
 - [world-writable-chmod](#world-writable-chmod)
+- [wrap-verb-position](#wrap-verb-position)
 - [wrapped-unsigned-modulo-index](#wrapped-unsigned-modulo-index)
 - [wrapper-function](#wrapper-function)
 - [write-only-state](#write-only-state)
@@ -9934,6 +9939,61 @@ if text, ok := value.(string); ok {
 }
 ```
 
+## failure-prefix-in-wrap
+
+detects fmt.Errorf wrap text that starts with "failed to", "unable to", "couldn't" or "could not"
+
+Why it matters: every wrapping level repeats the phrase, so the final message reads failed to,
+failed to, failed to.
+
+Every level that wraps an error with "failed to ...: %w" adds the same phrase, so the final message
+reads "failed to x: failed to y: failed to z: connection refused". The Uber style guide asks wrap
+text to name the operation instead, as in "new store: %w", and the Google guide asks for context
+that adds information. The phrases are harmless where only one level wraps, so this rule is opt-in.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only calls to the standard fmt.Errorf with a constant format that wraps an error with %w are
+  checked; errors.New text and formats that print an error with %v start a chain rather than wrap
+  one.
+- Only the start of the format is checked, ignoring letter case; the phrases later in the text,
+  after other context, are not reported.
+- No fix is offered because the replacement wording is the author's choice.
+
+### Example: Name the operation
+
+**Incorrect**
+
+```go
+return fmt.Errorf("failed to open config: %w", err)
+```
+
+**Correct**
+
+```go
+return fmt.Errorf("open config: %w", err)
+```
+
 ## finalizer-captures-object
 
 detects finalizers that retain the object they finalize
@@ -11076,6 +11136,67 @@ var sessions = map[string]Session{}
 func login(id string, session Session) { sessions[id] = session }
 
 func logout(id string) { delete(sessions, id) }
+```
+
+## hand-quoted-string-verb
+
+detects printf formats that wrap %s in literal quote characters instead of using %q
+
+Why it matters: a quote or newline inside the value prints ambiguously, where %q escapes it.
+
+A message such as fmt.Errorf("open \"%s\"", path) quotes a string by hand, so a value that contains
+a quote, a newline or a control character prints ambiguously or breaks the line. %q quotes the value
+with Go syntax and escapes those characters. The Google Go style guide asks for %q. Only functions
+whose output is a message for people are checked: fmt.Errorf, log and testing; Sprintf, Printf and
+Fprintf often build SQL, YAML, shell or HTTP headers, where Go quoting would be wrong. Hand quoting
+with single quotes is reported too, although %q changes the quote character. The output differs
+whenever the value holds such characters, so this rule is opt-in and offers no fix.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only fmt.Errorf, the log Printf, Fatalf and Panicf functions and Logger methods, and the testing
+  Errorf, Fatalf, Logf and Skipf methods are checked, with a constant format and no spread
+  arguments. fmt.Sprintf, Printf, Fprintf and Appendf are not, because their output is often SQL,
+  YAML, shell or an HTTP header, and other printf wrappers are not.
+- Only a %s without flags, width, precision or argument index, with the same quote character, a
+  double or single quote, right before and right after it, is reported, unless that opening quote is
+  escaped with a backslash in the value, as in text that itself shows Go or JSON source, and only
+  when the value is a string or byte slice without a Format method, whose %q output is the quoted
+  text.
+- No fix is offered because %q escapes characters the hand-quoted form prints as they are.
+
+### Example: Quote with %q
+
+**Incorrect**
+
+```go
+log.Printf("open \"%s\"", path)
+```
+
+**Correct**
+
+```go
+log.Printf("open %q", path)
 ```
 
 ## hardcoded-credential
@@ -19954,6 +20075,72 @@ entries := make(map[string]int)
 entries["key"] = 1
 ```
 
+## nil-nil-return
+
+detects return nil, nil from functions that return a nillable value and an error
+
+Why it matters: callers that trust a nil error dereference the nil value and panic.
+
+A function that returns a pointer, interface, map, channel or function together with an error
+usually promises that a nil error means a usable value. return nil, nil breaks that promise: the
+caller checks the error, finds nil, and dereferences or calls a nil value. When absence is a normal
+outcome, a sentinel error such as ErrNotFound or an extra found result says so in the signature.
+Many code bases use nil, nil deliberately for optional values, so this rule is opt-in. A function
+the package stores or passes as a value, such as an analyzer's Run function, gets its results from
+that function type, whose contract may allow nil, nil, so it is not checked. It follows
+golangci-lint's nilnil linter with its default checked types.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only functions with exactly two results, the second of the predeclared error type, are checked,
+  and only return statements whose two operands are the untyped nil, with or without parentheses. A
+  bare return of nil named results and a converted nil such as (*T)(nil) are not reported.
+- The first result must be a pointer, interface, map, channel, function or unsafe.Pointer, as in
+  nilnil's defaults. Slices are not reported because a nil slice is a usable empty value, and type
+  parameters because their zero value need not be nil.
+- Function literals, and functions and methods the package uses as values rather than only calling
+  them, such as an analyzer's Run function or a method value, are not checked, because the function
+  type they are assigned to fixes their results and its contract may allow nil, nil. Uses in other
+  packages are not seen.
+
+### Example: Report absence with an error
+
+**Incorrect**
+
+```go
+if row == nil {
+	return nil, nil
+}
+```
+
+**Correct**
+
+```go
+if row == nil {
+	return nil, ErrNotFound
+}
+```
+
 ## nilness
 
 detects operations on values proven to be nil
@@ -26660,6 +26847,61 @@ if err == ErrNotFound {
 if errors.Is(err, ErrNotFound) {
 	return nil
 }
+```
+
+## separator-joined-errors
+
+detects fmt.Errorf formats that only join two or more %w with a punctuation separator
+
+Why it matters: the format adds no context, and errors.Join states the intent and skips nil errors.
+
+fmt.Errorf("%w; %w", first, second) adds no context; it only combines errors, which errors.Join,
+added in Go 1.20, says directly. errors.Join also drops nil errors, where fmt.Errorf prints
+%!w(<nil>), and separates the messages with newlines. A format that puts a sentinel first, such as
+"%w: %w", classifies the second error and is not reported. The rule follows spf13's go-skills
+playbook; joining with a separator is valid Go, so it is opt-in.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only calls to the standard fmt.Errorf with a constant format made only of two or more plain %w
+  directives, the first at the start and the last at the end, are checked. Every separator between
+  them must be the same non-empty text made of spaces, tabs, newlines, semicolons, commas and
+  vertical bars.
+- No fix is offered because errors.Join changes the text, which separates the messages with
+  newlines, and drops nil errors.
+
+### Example: Join the errors
+
+**Incorrect**
+
+```go
+return fmt.Errorf("%w; %w", readErr, closeErr)
+```
+
+**Correct**
+
+```go
+return errors.Join(readErr, closeErr)
 ```
 
 ## server-ignores-sigterm
@@ -35915,6 +36157,61 @@ err := os.Chmod(path, 0o666)
 
 ```go
 err := os.Chmod(path, 0o644)
+```
+
+## wrap-verb-position
+
+detects fmt.Errorf formats whose %w is neither at the end nor at the start
+
+Why it matters: a wrapped error in the middle splits the context, so the chain no longer reads outer
+to inner.
+
+The Google Go style guide puts %w at the end of the format, as in fmt.Errorf("load config: %w",
+err), so the printed chain reads from the outermost context to the root cause, and allows it first
+only for a sentinel that classifies the error, as in fmt.Errorf("%w: %s", ErrInvalid, name). A %w in
+the middle of the text splits the context around the cause. Uber's guide and the Go blog do not take
+a position, so this rule is opt-in.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only calls to the standard fmt.Errorf with a constant format and exactly one %w are checked, and
+  only a %w without flags, width or argument index; a format with several %w, such as "%w: %w", is
+  left alone.
+- Any text after the %w counts, including a trailing period or newline.
+- No fix is offered because moving the verb changes the error's text.
+
+### Example: Put the wrapped error last
+
+**Incorrect**
+
+```go
+return fmt.Errorf("open %w at %s", err, path)
+```
+
+**Correct**
+
+```go
+return fmt.Errorf("open %s: %w", path, err)
 ```
 
 ## wrapped-unsigned-modulo-index

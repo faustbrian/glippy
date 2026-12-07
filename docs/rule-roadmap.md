@@ -541,6 +541,11 @@ needs its own admission record before implementation.
 
 | Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
+| B1 | `nil-nil-return` | restriction | [record](research/nil-nil-return-rule-admission-2026-12-07.md) |
+| B15 | `wrap-verb-position` | restriction | [record](research/wrap-verb-position-rule-admission-2026-12-07.md) |
+| B27 | `failure-prefix-in-wrap` | restriction | [record](research/failure-prefix-in-wrap-rule-admission-2026-12-07.md) |
+| B31 | `hand-quoted-string-verb` | restriction | [record](research/hand-quoted-string-verb-rule-admission-2026-12-07.md) |
+| B36 | `separator-joined-errors` | restriction | [record](research/separator-joined-errors-rule-admission-2026-12-07.md) |
 | B16 | `assertion-library-import` | restriction | [record](research/assertion-library-import-rule-admission-2026-12-07.md) |
 | B16 | `reflect-deep-equal-in-test` | restriction | [record](research/reflect-deep-equal-in-test-rule-admission-2026-12-07.md) |
 | B4 | `reslice-append-alias` | suspicious | [record](research/reslice-append-alias-rule-admission-2026-12-07.md) |
