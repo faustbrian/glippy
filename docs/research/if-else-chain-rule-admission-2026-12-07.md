@@ -14,17 +14,22 @@ No Glippy rule reports this shape.
 
 ## Contract
 
-The rule reports the first `if` of a chain with two or more else branches
-when no `if` in the chain has an initializer. A single `else` or a single
-`else if` is not reported. An `if` that follows `else` is part of the chain
-and is not reported on its own.
+The rule follows gocritic's walk down a chain. From the first `if`, it
+counts the else branches until it reaches an `if` with an initializer,
+where it gives up, and reports the start when the count is two or more. An
+`else if` the walk did not pass, because an earlier `if` had an
+initializer, starts a walk of its own. So `if x := f(); x > 0 {} else if a
+{} else if b {} else {}` is reported at `if a`. A single `else` or a
+single `else if` is not reported.
 
 ## Fixtures
 
 The fixture takes gocritic's `ifElseChain` testdata, leaving out one positive
 whose shape repeats another, and gives the same five reports, including
 chains nested in another chain's branches, and no report for a single else,
-a single else-if, nested plain ifs or chains with an initializer.
+a single else-if, nested plain ifs or chains with an initializer. An added
+positive has an initializer on the first `if` and is reported at the first
+`else if`, as gocritic reports it.
 
 ## Divergence From gocritic
 

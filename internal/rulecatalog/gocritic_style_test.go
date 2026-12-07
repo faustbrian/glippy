@@ -330,6 +330,14 @@ func suggestSwitch(cond1, cond2, cond3 bool) {
 	}
 }
 
+func headInitializer(cond2, cond3 bool) {
+	if x := 1; x > 0 {
+	} else if cond2 {
+	} else if cond3 {
+	} else {
+	}
+}
+
 func noWarnings(cond1, cond2 bool) {
 	if cond1 {
 	}
@@ -367,6 +375,7 @@ func noWarnings(cond1, cond2 bool) {
 			"if cond1 {\n\t} else if cond2 {\n\t\tif cond3",
 			"if cond1 {\n\t\t} else if cond2 {\n\t\t} else if cond3",
 			"if cond1 {\n\t\t} else if cond2 {\n\t\t} else {",
+			"if cond2 {\n\t} else if cond3 {\n\t} else {\n\t}\n}",
 		},
 	)
 }
@@ -815,6 +824,95 @@ func generic[P *sampleStruct](p P) {
 	fixed = strings.Replace(fixed, "_ = (*ptr2).field", "_ = ptr2", 1)
 	fixed = strings.Replace(fixed, "_ = (*xs)[0]", "_ = xs", 1)
 	requireNoFindingsAfterFix(t, "redundant-dereference", fixed)
+}
+
+func TestDereferencedNewKeepsFixesValidInHeadersAndConstantPositions(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+type point struct{ x int }
+
+func uses(n int, s []int) {
+	if p := *new(point); p.x == 0 {
+	}
+	for p := *new(point); p.x < 1; p.x++ {
+	}
+	switch *new(point) {
+	case point{}:
+	}
+	_ = func() point {
+		return *new(point)
+	}
+	_ = n / *new(int)
+	_ = n % (1 * *new(int))
+	n /= *new(int)
+	switch n {
+	case *new(int), 1:
+	}
+	_ = s[*new(int)]
+	_ = s[1:*new(int)]
+	_ = map[int]bool{*new(int): true}
+	_ = n + *new(int)
+	_ = n / (n + *new(int))
+	_ = -*new(int) + n
+	use(*new(int))
+	for _, c := range *new([2]point) {
+		_ = c
+	}
+	switch v := any(*new(point)).(type) {
+	case point:
+		_ = v
+	}
+}
+
+func use(int) {}
+`
+	result := runOnePedanticRule(t, "dereferenced-new", input)
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != 17 {
+		t.Fatalf("dereferenced-new diagnostics = %#v", diagnostics)
+	}
+	fixes := []string{
+		"(point{})",
+		"(point{})",
+		"(point{})",
+		"point{}",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"0",
+		"0",
+		"0",
+		"0",
+		"([2]point{})",
+		"(point{})",
+	}
+	for index, want := range fixes {
+		diagnostic := diagnostics[index]
+		got := ""
+		if len(diagnostic.Fixes) == 1 {
+			got = diagnostic.Fixes[0].Edits[0].NewText
+		}
+		if got != want || len(diagnostic.WithheldFixes) != 0 {
+			t.Fatalf(
+				"dereferenced-new fix[%d] = %q (%#v), want %q",
+				index,
+				got,
+				diagnostic,
+				want,
+			)
+		}
+	}
+	fixed := applyFirstFixes(t, input, fixableDiagnostics(diagnostics))
+	after := runOnePedanticRule(t, "dereferenced-new", fixed)
+	if len(after.Files[0].Diagnostics) != 7 {
+		t.Fatalf("dereferenced-new after fix = %#v\n%s", after.Files[0].Diagnostics, fixed)
+	}
 }
 
 func TestDereferencedNewSkipsNewOfAnExpression(t *testing.T) {

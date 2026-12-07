@@ -5,8 +5,11 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
+	"strings"
 
 	"github.com/faustbrian/glippy/internal/source"
+	"golang.org/x/tools/go/ast/astutil"
 )
 
 const (
@@ -269,7 +272,7 @@ func (ifElseChainRule) Metadata() Metadata {
 	return Metadata{
 		ID: ifElseChainID,
 		Summary: "detects if-else chains with two or more else branches",
-		Documentation: "An if statement followed by two or more else branches, such as if a {} else if b {} else {}, reads as a list of cases, which a tagless switch statement writes with less nesting and one keyword per case. The rule reports the first if of such a chain when no if in it has an initializer. A single else or a single else if is not reported. This is gocritic's ifElseChain check with its default minThreshold of 2.",
+		Documentation: "An if statement followed by two or more else branches, such as if a {} else if b {} else {}, reads as a list of cases, which a tagless switch statement writes with less nesting and one keyword per case. The rule reports the start of such a chain, walking it as gocritic does: the walk stops at an if with an initializer, and an else if after one starts a walk of its own. A single else or a single else if is not reported. This is gocritic's ifElseChain check with its default minThreshold of 2.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",
@@ -277,7 +280,7 @@ func (ifElseChainRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeIfStmt},
 		Categories: []Category{CategoryStyle, CategoryComplexity},
 		KnownLimitations: []string{
-			"A chain is skipped when any of its if statements has an initializer, as in gocritic, because a switch has one initializer for all cases.",
+			"As in gocritic, the walk down a chain stops at an if with an initializer, because a switch has one initializer for all cases; an else if after it starts a walk of its own.",
 			"No fix is offered because rewriting to a switch must move comments and keep the branch bodies' scopes.",
 		},
 		Examples: []Example{
@@ -299,41 +302,61 @@ func (ifElseChainRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, error)
 		found && previous.Kind == token.ELSE {
 		return nil, nil
 	}
-	if ifElseChainLength(statement) < 2 {
-		return nil, nil
+	var findings []Finding
+	for _, start := range ifElseChainStarts(statement) {
+		range_, err := ctx.PositionRange(start.If, start.If + token.Pos(len("if")))
+		if err != nil {
+			return nil, err
+		}
+		findings = append(
+			findings,
+			Finding{
+				MessageKey: ifElseChainID,
+				Message: "rewrite if-else to switch statement",
+				Range: range_,
+				Help: "write the branches as cases of a tagless switch",
+			},
+		)
 	}
-	range_, err := ctx.PositionRange(statement.If, statement.If + token.Pos(len("if")))
-	if err != nil {
-		return nil, err
-	}
-	return []Finding{
-		{
-			MessageKey: ifElseChainID,
-			Message: "rewrite if-else to switch statement",
-			Range: range_,
-			Help: "write the branches as cases of a tagless switch",
-		},
-	}, nil
+	return findings, nil
 }
 
-// ifElseChainLength counts the else branches of the chain that starts at
-// statement, or returns 0 when any if in the chain has an initializer.
-func ifElseChainLength(statement *ast.IfStmt) int {
-	count := 0
-	for {
+// ifElseChainStarts returns the if statements of the chain headed by head
+// that gocritic's ifElseChain reports. It walks from each if the walk has
+// not already passed and stops at the first if with an initializer, so an
+// else if after one with an initializer starts a chain of its own.
+func ifElseChainStarts(head *ast.IfStmt) []*ast.IfStmt {
+	var chain []*ast.IfStmt
+	for current := head; current != nil; {
+		chain = append(chain, current)
+		current, _ = current.Else.(*ast.IfStmt)
+	}
+	var starts []*ast.IfStmt
+	passed := make([]bool, len(chain))
+	for index, start := range chain {
+		if !passed[index] && ifElseChainLength(chain[index:], passed[index:]) >= 2 {
+			starts = append(starts, start)
+		}
+	}
+	return starts
+}
+
+// ifElseChainLength counts the else branches from the first if of chain,
+// marking each else if it reaches as passed, and returns 0 when it reaches
+// an if with an initializer.
+func ifElseChainLength(chain []*ast.IfStmt, passed []bool) int {
+	for index, statement := range chain {
 		if statement.Init != nil {
 			return 0
 		}
-		switch alternative := statement.Else.(type) {
-		case *ast.IfStmt:
-			statement = alternative
-			count++
-		case *ast.BlockStmt:
-			return count + 1
-		default:
-			return count
+		if _, isBlock := statement.Else.(*ast.BlockStmt); isBlock {
+			return index + 1
+		}
+		if index + 1 < len(chain) {
+			passed[index + 1] = true
 		}
 	}
+	return len(chain) - 1
 }
 
 type singleCaseSwitchRule struct{}
@@ -559,6 +582,8 @@ func (dereferencedNewRule) Metadata() Metadata {
 			"Channel and function types are not reported, as in gocritic.",
 			"Unlike gocritic, complex types and unsafe.Pointer are reported, as T(0) and T(nil).",
 			"A diagnostic has no fix when false or nil is shadowed at the expression, or when the expression contains a comment.",
+			"A diagnostic has no fix where a constant zero would make the program invalid: as a divisor, a switch case, an index or slice bound, or a composite literal key, directly or inside an operation whose other operands are constants.",
+			"In the header of an if, for or switch statement, the fix writes T{} as (T{}), which gofmt keeps and the parser needs.",
 		},
 		Examples: []Example{
 			{
@@ -609,6 +634,10 @@ func (dereferencedNewRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 	if !found {
 		return nil, nil
 	}
+	path, _ := astutil.PathEnclosingInterval(ctx.Syntax(), expression.Pos(), expression.End())
+	if strings.HasSuffix(zero, "{}") && inControlClauseHeader(path) {
+		zero = "(" + zero + ")"
+	}
 	original := string(ctx.File().Bytes()[expressionRange.Start:expressionRange.End])
 	finding := Finding{
 		MessageKey: dereferencedNewID,
@@ -624,6 +653,9 @@ func (dereferencedNewRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 		return []Finding{finding}, nil
 	}
 	if universal != "" && !universeNameVisible(ctx.Package(), expression.Pos(), universal) {
+		return []Finding{finding}, nil
+	}
+	if zeroIsConstant(argument.Type) && constantSensitivePosition(info, path) {
 		return []Finding{finding}, nil
 	}
 	finding.Fixes = []Fix{
@@ -677,6 +709,83 @@ func zeroValueText(
 		return typeText + "{}", "", true
 	}
 	return "", "", false
+}
+
+// zeroIsConstant reports whether the zero value text of value is a constant.
+func zeroIsConstant(value types.Type) bool {
+	basic, isBasic := value.Underlying().(*types.Basic)
+	return isBasic && basic.Kind() != types.UnsafePointer
+}
+
+// inControlClauseHeader reports whether the innermost node of path sits in
+// the header of an if, for, range or switch statement of the same function,
+// where a composite literal needs parentheses.
+func inControlClauseHeader(path []ast.Node) bool {
+	position := path[0].Pos()
+	for _, ancestor := range path[1:] {
+		var body *ast.BlockStmt
+		switch statement := ancestor.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.IfStmt:
+			body = statement.Body
+		case *ast.ForStmt:
+			body = statement.Body
+		case *ast.RangeStmt:
+			body = statement.Body
+		case *ast.SwitchStmt:
+			body = statement.Body
+		case *ast.TypeSwitchStmt:
+			body = statement.Body
+		}
+		if body != nil && position < body.Lbrace {
+			return true
+		}
+	}
+	return false
+}
+
+// constantSensitivePosition reports whether the innermost node of path,
+// once it is a constant, would make the program invalid: as a divisor, a
+// switch case, an index or slice bound, or a composite literal key, directly
+// or inside an operation whose other operands are constants.
+func constantSensitivePosition(info *types.Info, path []ast.Node) bool {
+	child := path[0]
+	for index := 1; ; index++ {
+		parent := path[index]
+		switch current := parent.(type) {
+		case *ast.ParenExpr, *ast.UnaryExpr:
+			child = parent
+			continue
+		case *ast.BinaryExpr:
+			if (current.Op == token.QUO || current.Op == token.REM) &&
+				current.Y == child {
+				return true
+			}
+			other := current.X
+			if other == child {
+				other = current.Y
+			}
+			if info.Types[other].Value == nil {
+				return false
+			}
+			child = parent
+			continue
+		case *ast.AssignStmt:
+			return (current.Tok == token.QUO_ASSIGN ||
+				current.Tok == token.REM_ASSIGN) &&
+				slices.Contains(current.Rhs, child.(ast.Expr))
+		case *ast.CaseClause:
+			return slices.Contains(current.List, child.(ast.Expr))
+		case *ast.IndexExpr:
+			return current.Index == child
+		case *ast.SliceExpr:
+			return current.Low == child || current.High == child || current.Max == child
+		case *ast.KeyValueExpr:
+			return current.Key == child
+		}
+		return false
+	}
 }
 
 // universeNameVisible reports whether name refers to the predeclared object

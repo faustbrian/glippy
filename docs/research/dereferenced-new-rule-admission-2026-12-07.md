@@ -49,8 +49,16 @@ suppressions.
 
 The safe `use-zero-value` fix writes the replacement. It has the same type
 as `*new(T)`, and the default literal types are exactly those an untyped
-constant defaults to. The fix is omitted when `false` or `nil` is shadowed
-at the expression, and withheld when the expression contains a comment.
+constant defaults to. In the header of an `if`, `for`, `range` or `switch`
+statement the fix writes `T{}` as `(T{})`, because a bare composite
+literal there does not parse; gofmt keeps the parentheses. A constant zero
+can make a valid program invalid, as a divisor (`n / 0`), a duplicate
+switch case, a constant index or slice bound, or a duplicate composite
+literal key, so the fix is omitted in those positions, directly or inside an
+operation whose other operands are constants. It is also omitted when
+`false` or `nil` is shadowed at the expression, and withheld when the
+expression contains a comment. A fixture applies every fix and loads the
+result to check that it compiles.
 
 ## Frequency, Cost, And Dogfood
 

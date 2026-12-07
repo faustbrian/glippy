@@ -32,9 +32,10 @@ two values, a direct `break`, and a labeled `break` to an outer loop.
 
 ## Divergence From gocritic
 
-gocritic does not descend into a nested type switch when looking for a
-`break`, so a `break` inside one skips the outer switch there; here it does
-not, because that `break` leaves only the inner type switch. Any labeled
+gocritic descends into a nested type switch when looking for a `break` and
+does not treat it as a boundary, so a `break` inside one skips the outer
+switch there; here it does not, because that `break` leaves only the inner
+type switch. Any labeled
 `break` skips the switch here, which is more conservative than gocritic.
 
 ## Preset

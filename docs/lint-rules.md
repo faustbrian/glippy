@@ -4830,6 +4830,11 @@ None.
 - Unlike gocritic, complex types and unsafe.Pointer are reported, as T(0) and T(nil).
 - A diagnostic has no fix when false or nil is shadowed at the expression, or when the expression
   contains a comment.
+- A diagnostic has no fix where a constant zero would make the program invalid: as a divisor, a
+  switch case, an index or slice bound, or a composite literal key, directly or inside an operation
+  whose other operands are constants.
+- In the header of an if, for or switch statement, the fix writes T{} as (T{}), which gofmt keeps
+  and the parser needs.
 
 ### Example: Write the zero value
 
@@ -9484,9 +9489,9 @@ detects if-else chains with two or more else branches
 
 An if statement followed by two or more else branches, such as if a {} else if b {} else {}, reads
 as a list of cases, which a tagless switch statement writes with less nesting and one keyword per
-case. The rule reports the first if of such a chain when no if in it has an initializer. A single
-else or a single else if is not reported. This is gocritic's ifElseChain check with its default
-minThreshold of 2.
+case. The rule reports the start of such a chain, walking it as gocritic does: the walk stops at an
+if with an initializer, and an else if after one starts a walk of its own. A single else or a single
+else if is not reported. This is gocritic's ifElseChain check with its default minThreshold of 2.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -9510,8 +9515,8 @@ None.
 
 ### Known limitations
 
-- A chain is skipped when any of its if statements has an initializer, as in gocritic, because a
-  switch has one initializer for all cases.
+- As in gocritic, the walk down a chain stops at an if with an initializer, because a switch has one
+  initializer for all cases; an else if after it starts a walk of its own.
 - No fix is offered because rewriting to a switch must move comments and keep the branch bodies'
   scopes.
 
