@@ -433,6 +433,10 @@ reusable `go-*` modules.
 | 9 | `undocumented-must-call` | `undocumented_may_panic_call` | restriction | 48 runtime calls, 1 naming false positive; admitted to restriction, see [record](research/undocumented-must-call-rule-admission-2026-12-04.md) |
 | 10 | `redundant-full-slice` | `unnecessary_as_slice` | style | 0 with types; admitted to style, see [record](research/redundant-full-slice-rule-admission-2026-12-04.md) |
 | 11 | `empty-deprecation-notice` | `deprecated_attributes_without_note` | pedantic | 0 of 300 `Deprecated:` lines; admitted to pedantic, see [record](research/empty-deprecation-notice-rule-admission-2026-12-04.md) |
+| 12 | `identity-operation` | `identity_op` | restriction | 0; admitted, see [record](research/identity-operation-rule-admission-2026-12-07.md) |
+| 13 | `double-comparison` | `double_comparisons` | style | 2, both real simplifications; admitted, see [record](research/double-comparison-rule-admission-2026-12-07.md) |
+| 14 | `branches-sharing-code` | `branches_sharing_code` | restriction | HITS; admitted, see [record](research/branches-sharing-code-rule-admission-2026-12-07.md) |
+| 15 | `new-map-instead-of-clear` | `new_instead_of_clear` | performance | 0; admitted, see [record](research/new-map-instead-of-clear-rule-admission-2026-12-07.md) |
 
 The top-ranked ports are implemented one rule per pull request after the
 policy group consolidation. Each still needs its own admission record.

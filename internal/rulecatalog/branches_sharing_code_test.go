@@ -185,6 +185,16 @@ func branchLocal(ok bool) {
 	}
 }
 
+func branchLocalFirst(ok bool, n int) {
+	if ok {
+		v := 1
+		use(v + n)
+	} else {
+		v := 2
+		use(v + n)
+	}
+}
+
 func commented(ok bool) {
 	if ok {
 		a()

@@ -322,11 +322,12 @@ func sinkableStatement(ctx *TypesContext, statement *ast.IfStmt, shared ast.Stmt
 		func(node ast.Node) bool {
 			if identifier, ok := node.(*ast.Ident); ok {
 				object := info.Uses[identifier]
-				local = object != nil &&
-					object.Pos() > statement.Body.Lbrace &&
-					object.Pos() < statement.Else.End() &&
-					(object.Pos() < shared.Pos() ||
-						object.Pos() >= shared.End())
+				local = local ||
+					object != nil &&
+						object.Pos() > statement.Body.Lbrace &&
+						object.Pos() < statement.Else.End() &&
+						(object.Pos() < shared.Pos() ||
+							object.Pos() >= shared.End())
 			}
 			return !local
 		},
