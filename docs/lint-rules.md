@@ -8562,9 +8562,13 @@ detects HTTP response bodies not closed on every normal return
 
 A successful net/http client request returns a response whose Body must be closed. A locally owned
 response that reaches a normal return without closing or conservatively transferring its body can
-leak connections and prevent transport reuse. This rule follows direct package and Client request
-helpers through the shared control-flow graph after a conventional acquisition-error guard and
-consumes versioned selected local-source module effects.
+leak connections and prevent transport reuse. This rule follows responses from net/http package and
+Client request functions, and from functions in the selected local-source modules whose effect facts
+prove that they return such a response with its body still open, through the shared control-flow
+graph from the acquisition onwards. A branch on which the request error is non-nil or the response
+is nil carries no obligation, wherever the check appears, because net/http returns a nil response,
+or one whose body is already closed, with any error. Versioned selected local-source module effects
+decide what helpers do with a body passed to them.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -8588,19 +8592,32 @@ None.
 
 ### Known limitations
 
-- The initial contract recognizes direct net/http Get, Head, Post, and PostForm functions plus
-  Client.Do, Get, Head, Post, and PostForm methods assigned through an assignment or one-spec
-  initialized local var declaration followed immediately by an err != nil guard whose body returns;
-  declarations containing multiple specifications and parallel multi-expression declarations remain
-  conservative.
+- Responses are recognized from net/http Get, Head, Post, and PostForm functions, Client.Do, Get,
+  Head, Post, and PostForm methods, and statically resolved functions and methods whose
+  owned-response fact holds, bound by an assignment or by any specification of a local var
+  declaration, including declarations with several specifications. Parallel multi-expression
+  assignments such as a, b := f(), g() remain conservative, and a response assigned to a parameter,
+  named result or package variable is handed on.
+- A function's result has the owned-response fact when every explicit return yields nil, a
+  recognized acquisition, or a local bound once to one beside only nil errors, the local is used
+  otherwise only for field reads, nil comparisons and formatting, and no use of its Body, no method
+  call on it, no other call receiving it, and no defer, go statement or function literal mentioning
+  it can reach a return that yields it. A result whose name a defer or function literal mentions,
+  bare returns of named results, recursion, interface dispatch, function values and helpers outside
+  the selected modules do not have the fact, so their callers are not checked.
+- The request error may be checked anywhere after the call, but on every path its first read must be
+  an if condition that only compares it with nil; an error read first by errors.Is, os.IsTimeout, a
+  switch case or any other expression leaves the acquisition untracked, while a discarded error does
+  not. A condition proves failure through err != nil, response == nil or response.Body == nil,
+  combined with &&, || and !, only while err still holds the acquisition's error on every path to
+  it.
 - Returning, passing, sending, storing, or capturing the response transfers ownership. A body
   argument transfers ownership only when the destination parameter itself has Close() error; passing
   Body as an io.Reader does not discharge the obligation.
 - A statically resolved helper in a selected local-source module that provably borrows Body leaves
   the obligation open; guaranteed closure or transfer must cover every normally returning helper
   path.
-- Dynamic calls, interface dispatch, recursion, response wrappers, middleware, and helpers outside
-  selected modules retain the conservative transfer behavior when no summary is available.
+- Responses from RoundTrip, middleware and other dynamic calls are not tracked.
 - Passing the response or its Body to a fmt function, or as an any-typed argument of a log or
   log/slog function or method, only formats it and leaves the obligation open.
 - Generated files and packages with type errors are excluded.
@@ -8735,8 +8752,8 @@ None.
 
 ### Known limitations
 
-- The acquisition boundary matches http-response-body-not-closed: direct net/http package or Client
-  helpers followed immediately by a returning err != nil guard.
+- Responses are tracked only from direct net/http package or Client helpers followed immediately by
+  a returning err != nil guard, a narrower set than http-response-body-not-closed follows.
 - The rule recognizes direct Body.Read and Body.Close calls plus exact io.ReadAll, ReadAtLeast,
   ReadFull, Copy, CopyN, and CopyBuffer reader arguments.
 - A finding requires every reaching path to have closed the body; conditional closure, aliases,
@@ -9597,19 +9614,24 @@ value == 0
 
 ## impossible-interface-nil-comparison
 
-detects nil comparisons against interfaces holding concrete values
+detects nil comparisons against interfaces that can never be nil
 
-Converting a concrete value to an interface produces a non-nil interface because its dynamic type is
-present, even when the concrete value is a typed nil pointer, map, slice, function, or channel.
-Comparing that conversion to nil therefore has a constant result.
+An interface value is nil only when it holds no dynamic type. Converting a concrete value to an
+interface stores its type, so the interface is non-nil even when the concrete value is a nil
+pointer, map, slice, function or channel. The rule reports a comparison of an interface with nil
+when the interface comes from such a conversion in the same function, through any variable
+assignments, or when it is the result of a function whose summary proves it never returns a nil
+interface but may return one holding a nil value. Either way the comparison always has the same
+result, and the second form usually means the callee returns a typed nil where it meant to return
+nil.
 
 - Default severity: `warn`
 - Presets: `correctness`
 - Minimum Go: `1.25`
-- Analysis tier: types
-- Node interests: `binary-expr`
+- Analysis tier: SSA
+- Node interests: none
 - Dependency syntax: not required
-- Effect facts: not required
+- Effect facts: required
 - Generated files: excluded
 - Type-error packages: excluded
 - Target matrix: union
@@ -9625,22 +9647,41 @@ None.
 
 ### Known limitations
 
-- Direct conversions are reported; interface-valued operands and type parameters are excluded
-  because their dynamic value may be nil.
+- A value of a type parameter is reported only when every type its constraint lists is a concrete,
+  non-interface type; an unrestricted type parameter may hold an interface and be nil.
+- The interface must reach the comparison through assignments alone; a value merged from several
+  different conversions or calls is not followed.
+- A function result is followed only for static calls to functions in the selected modules and to
+  errors.New and fmt.Errorf. A result whose stored value is never nil, such as an error built by
+  errors.New, is not reported, because comparing it with nil is usually a guard against a future nil
+  return.
+- Results of trivial functions, whose body only returns constants or untyped nil, and comparisons
+  against function results in _test.go files are not reported, as in Staticcheck.
+- Function summaries are generic-insensitive: a generic function's result is summarized once for its
+  type parameters, not for each instantiation.
 - Generated files and packages with type errors are excluded.
 
-### Example: Preserve the intended behavior
+### Example: Return nil, not a typed nil pointer
 
 **Incorrect**
 
 ```go
-any(42) == nil
+func find() error {
+	var problem *Problem
+	return problem
+}
+
+if err := find(); err != nil { /* always taken */ }
 ```
 
 **Correct**
 
 ```go
-value == nil
+func find() error {
+	return nil
+}
+
+if err := find(); err != nil { /* taken only on failure */ }
 ```
 
 ## impossible-platform-comparison
@@ -11712,8 +11753,8 @@ Calls to the exact package functions or Type.Method symbols listed in resource-c
 reported when their zero-based cleanup-result position is blank or all results are discarded,
 outside the reviewed allowed-packages. Messages number results from 1.
 
-golangci-lint bodyclose remains authoritative for HTTP response bodies and sqlclosecheck for
-database/sql resources; do not configure those contracts here.
+http-response-body-not-closed owns HTTP response bodies and golangci-lint sqlclosecheck remains
+authoritative for database/sql resources; do not configure those contracts here.
 
 Configured by [lint.policy] `resource-constructors`. Owner: platform-runtime.
 
@@ -14472,7 +14513,10 @@ that the file's Go version supports, and its name is the diagnostic's message ke
 embedlit, errorsastype, forvar, importcomment, mapsloop, minmax, newexpr, omitzero, plusbuild,
 rangeint, reflecttypeassert, reflecttypefor, slicesbackward, slicesclip, slicescontains, slicessort,
 stditerators, stringscut, stringscutprefix, stringsseq, stringsbuilder, testingcontext, unsafefuncs,
-waitgroupgo.
+waitgroupgo. The analyzers option lists the analyzers to run and exclude-analyzers lists analyzers
+to leave out of that list, so analyzers = ["omitzero"] under [lint.rule-options."modernize"] runs
+omitzero alone. Both accept only the analyzer names above, each at most once, and configuration
+whose selection leaves no analyzer to run is rejected.
 
 - Default severity: `warn`
 - Presets: `migration`
@@ -14517,7 +14561,10 @@ waitgroupgo.
 
 ### Configuration
 
-None.
+- `analyzers` (`strings`; optional, default `["any", "atomictypes", "embedlit", "errorsastype", "forvar", "importcomment", "mapsloop", "minmax", "newexpr", "omitzero", "plusbuild", "rangeint", "reflecttypeassert", "reflecttypefor", "slicesbackward", "slicesclip", "slicescontains", "slicessort", "stditerators", "stringscut", "stringscutprefix", "stringsseq", "stringsbuilder", "testingcontext", "unsafefuncs", "waitgroupgo"]`, one of `any`, `atomictypes`, `embedlit`, `errorsastype`, `forvar`, `importcomment`, `mapsloop`, `minmax`, `newexpr`, `omitzero`, `plusbuild`, `rangeint`, `reflecttypeassert`, `reflecttypefor`, `slicesbackward`, `slicesclip`, `slicescontains`, `slicessort`, `stditerators`, `stringscut`, `stringscutprefix`, `stringsseq`, `stringsbuilder`, `testingcontext`, `unsafefuncs`, `waitgroupgo`): suite
+  analyzers to run, by name; the default is every analyzer
+- `exclude-analyzers` (`strings`; optional, default `[]`, one of `any`, `atomictypes`, `embedlit`, `errorsastype`, `forvar`, `importcomment`, `mapsloop`, `minmax`, `newexpr`, `omitzero`, `plusbuild`, `rangeint`, `reflecttypeassert`, `reflecttypefor`, `slicesbackward`, `slicesclip`, `slicescontains`, `slicessort`, `stditerators`, `stringscut`, `stringscutprefix`, `stringsseq`, `stringsbuilder`, `testingcontext`, `unsafefuncs`, `waitgroupgo`): suite
+  analyzers to leave out of the analyzers list
 
 ### Known limitations
 
@@ -14536,6 +14583,9 @@ None.
   import insert at the same offset and conflict, so neither applies until one is applied by hand.
 - Dependency packages run the suite only when their source may declare a new-like function, the one
   shape whose facts the newexpr analyzer exports.
+- An analyzer left out by the analyzers or exclude-analyzers option still runs when it exports
+  facts, as newexpr does, so dependency facts do not depend on the selection; only its findings are
+  dropped.
 
 ### Example: Range over an integer
 

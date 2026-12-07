@@ -81,6 +81,9 @@ func RunControlFlow(
 			return nil, err
 		}
 		effects.addCleanupManagedResults(managedResults)
+		httpResponses := newHTTPResponseResultAnalysis(ctx, packages_, effects, noReturns)
+		httpResponses.buildAll()
+		effects.addHTTPResponseResults(httpResponses)
 		returnStates := newReturnStateAnalysis(ctx, packages_, effects, noReturns)
 		returnStates.buildResultStates()
 		if err := ctx.Err(); err != nil {
@@ -88,7 +91,7 @@ func RunControlFlow(
 		}
 		effects.addResultStates(returnStates)
 		if controlFlowRulesNeedPurity(activeRules) {
-			if err := addPurityFacts(ctx, packages_, effects); err != nil {
+			if err := addPurityFacts(ctx, packages_, effects, false); err != nil {
 				return nil, err
 			}
 		}

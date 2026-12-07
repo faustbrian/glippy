@@ -79,7 +79,7 @@ func (httpResponseBodyUsedAfterCloseRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety, CategorySuspicious},
 		KnownLimitations: []string{
-			"The acquisition boundary matches http-response-body-not-closed: direct net/http package or Client helpers followed immediately by a returning err != nil guard.",
+			"Responses are tracked only from direct net/http package or Client helpers followed immediately by a returning err != nil guard, a narrower set than http-response-body-not-closed follows.",
 			"The rule recognizes direct Body.Read and Body.Close calls plus exact io.ReadAll, ReadAtLeast, ReadFull, Copy, CopyN, and CopyBuffer reader arguments.",
 			"A finding requires every reaching path to have closed the body; conditional closure, aliases, reassignment, ownership transfer, asynchronous or deferred execution, and unknown helpers become conservative unknown state.",
 			"A statically resolved helper with a proven close effect establishes closed state, while a proven borrow preserves state and a proven transfer stops tracking.",
@@ -158,7 +158,7 @@ func httpResponseBodyStateAnalysisFor(ctx *ControlFlowContext) *httpResponseBody
 }
 
 func buildHTTPResponseBodyStateAnalysis(ctx *ControlFlowContext) *httpResponseBodyStateAnalysis {
-	candidates := httpResponseCandidates(ctx.Body(), ctx.Graph(), ctx.Info())
+	candidates := guardedHTTPResponseCandidates(ctx.Body(), ctx.Graph(), ctx.Info())
 	if len(candidates) == 0 {
 		return &httpResponseBodyStateAnalysis{complete: true}
 	}

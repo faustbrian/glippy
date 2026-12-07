@@ -2,6 +2,8 @@ package baseline_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -28,7 +30,7 @@ func TestParseRejectsUnknownOrNoncanonicalBaselineData(t *testing.T) {
 		},
 		{
 			name: "version",
-			input: `{"schema_version":2,"entries":[]}`,
+			input: `{"schema_version":3,"entries":[]}`,
 			want: "unsupported baseline schema version",
 		},
 		{
@@ -484,5 +486,367 @@ func TestBaselineRoundTripsCategoryPrefixedPolicyRuleIDs(t *testing.T) {
 	)
 	if err == nil || !strings.Contains(err.Error(), `unknown rule "context/no-background"`) {
 		t.Fatalf("Parse() error = %v, want unknown policy rule", err)
+	}
+}
+
+// zeroWidthEntries generates a baseline for findings reported at a position,
+// as policy analyzers report them, in a file with the given source.
+func zeroWidthEntries(t *testing.T, input string, offsets ...int) []baseline.Entry {
+	t.Helper()
+	root := t.TempDir()
+	file, _ := source.Load(filepath.Join(root, "file.go"), []byte(input))
+	if file == nil {
+		t.Fatal("source.Load returned no file")
+	}
+	diagnostics := make([]rules.Diagnostic, 0, len(offsets))
+	for _, offset := range offsets {
+		diagnostics = append(
+			diagnostics,
+			baselineDiagnostic(
+				file,
+				"context/no-background",
+				"nobackground",
+				source.Range{Start: offset, End: offset},
+			),
+		)
+	}
+	document, err := baseline.Generate(
+		root,
+		[]baseline.InputFile{{File: file, Diagnostics: diagnostics}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return document.Entries
+}
+
+func TestGenerateSeparatesZeroWidthFindingsByDeclaration(t *testing.T) {
+	t.Parallel()
+
+	const input = "package sample\n\n" +
+		"type Cache struct{}\n\n" +
+		"func (c *Cache) Load() { target(); target() }\n\n" +
+		"func refresh() { target() }\n"
+	reconcile := strings.Index(input, "target()")
+	reconcileAgain := strings.Index(input, "target() }")
+	transaction := strings.LastIndex(input, "target()")
+	if entries := zeroWidthEntries(t, input, reconcile, reconcileAgain);
+		len(entries) != 1 || entries[0].Count != 2 {
+		t.Fatalf("one declaration's two findings: entries = %#v", entries)
+	}
+	separate := zeroWidthEntries(t, input, reconcile, transaction)
+	if len(separate) != 2 || separate[0].Count != 1 || separate[1].Count != 1 {
+		t.Fatalf("two declarations: entries = %#v", separate)
+	}
+
+	// Moving the code or editing another declaration keeps the fingerprints.
+	const moved = "package sample\n\n// Cache keeps rows.\n" +
+		"type Cache struct{ rows int }\n\n\n" +
+		"func (c *Cache) Load() { target(); target() }\n\n" +
+		"func refresh() { target() }\n"
+	again := zeroWidthEntries(
+		t,
+		moved,
+		strings.Index(moved, "target()"),
+		strings.LastIndex(moved, "target()"),
+	)
+	if !slices.Equal(separate, again) {
+		t.Fatalf("unrelated edit changed entries:\n%#v\n%#v", separate, again)
+	}
+}
+
+func TestApplyReportsZeroWidthFindingInAnotherDeclaration(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	const input = "package sample\n\n" +
+		"func first() { target() }\n\n" +
+		"func second() { target() }\n"
+	file := loadBaselineFileWithSource(t, filepath.Join(root, "file.go"), input)
+	at := func(offset int) rules.Diagnostic {
+		return baselineDiagnostic(
+			file,
+			"context/no-background",
+			"nobackground",
+			source.Range{Start: offset, End: offset},
+		)
+	}
+	first := at(strings.Index(input, "target()"))
+	second := at(strings.LastIndex(input, "target()"))
+	document, err := baseline.Generate(
+		root,
+		[]baseline.InputFile{{File: file, Diagnostics: []rules.Diagnostic{first}}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := baseline.Apply(
+		root,
+		document,
+		[]baseline.InputFile{{File: file, Diagnostics: []rules.Diagnostic{second}}},
+		baseline.ApplyOptions{ReportStale: true},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files[0].Diagnostics) != 1 || len(result.Problems) != 1 {
+		t.Fatalf("Apply() = %#v", result)
+	}
+}
+
+func TestGenerateNamesZeroWidthDeclarationKinds(t *testing.T) {
+	t.Parallel()
+
+	// Every finding is at the same token, so only the declaration name
+	// separates the fingerprints, and each must match its pinned name.
+	const input = "package target\n\n" +
+		"import target \"context\"\n\n" +
+		"type (\n\tA target\n\tB target\n)\n\n" +
+		"type C target\n\n" +
+		"var x, y = target, 1\n\n" +
+		"func (A) Run() { target() }\n\n" +
+		"func (*C) Run() { target() }\n\n" +
+		"func () Run() { target() }\n\n" +
+		"func Run() { target() }\n"
+	names := []string{
+		"file",
+		"import \"context\"",
+		"type A",
+		"type B",
+		"type C",
+		"var x,y",
+		"func (A).Run",
+		"func (*C).Run",
+		"func ().Run",
+		"func Run",
+	}
+	var offsets []int
+	for rest, base := input, 0; ; {
+		index := strings.Index(rest, "target")
+		if index < 0 {
+			break
+		}
+		offsets = append(offsets, base + index)
+		base += index + len("target")
+		rest = rest[index + len("target"):]
+	}
+	entries := zeroWidthEntries(t, input, offsets...)
+	want := make([]string, 0, len(names))
+	for _, name := range names {
+		hash := sha256.Sum256(
+			[]byte("glippy-baseline-source-v2\x00" + name + "\x00token\x00target"),
+		)
+		want = append(want, hex.EncodeToString(hash[:]))
+	}
+	got := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.Count != 1 {
+			t.Fatalf("entry = %#v", entry)
+		}
+		got = append(got, entry.SourceFingerprint)
+	}
+	slices.Sort(want)
+	if len(offsets) != len(names) || !slices.Equal(got, want) {
+		t.Fatalf("fingerprints = %v, want %v", got, want)
+	}
+}
+
+func TestGenerateGivesZeroWidthFindingsInUnparsedFilesTheFileScope(t *testing.T) {
+	t.Parallel()
+
+	const input = "package sample\nfunc first( { target() }\nfunc second( { target() }\n"
+	entries := zeroWidthEntries(
+		t,
+		input,
+		strings.Index(input, "target"),
+		strings.LastIndex(input, "target"),
+	)
+	if len(entries) != 1 || entries[0].Count != 2 {
+		t.Fatalf("entries = %#v", entries)
+	}
+}
+
+func TestGenerateSeparatesRepeatedSpansByDeclaration(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	const input = "package sample\n\n" +
+		"func first() { target() }\n\n" +
+		"func second() { target() }\n"
+	file := loadBaselineFileWithSource(t, filepath.Join(root, "file.go"), input)
+	at := func(offset int) rules.Diagnostic {
+		return baselineDiagnostic(
+			file,
+			"call-rule",
+			"call",
+			source.Range{Start: offset, End: offset + len("target()")},
+		)
+	}
+	document, err := baseline.Generate(
+		root,
+		[]baseline.InputFile{
+			{
+				File: file,
+				Diagnostics: []rules.Diagnostic{
+					at(strings.Index(input, "target()")),
+					at(strings.LastIndex(input, "target()")),
+				},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if document.SchemaVersion != 2 || len(document.Entries) != 2 {
+		t.Fatalf("Generate() = %#v", document)
+	}
+}
+
+func TestApplyKeepsLegacySpanFingerprints(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	file := loadBaselineFile(t, filepath.Join(root, "file.go"))
+	diagnostic := baselineDiagnostic(
+		file,
+		"call-rule",
+		"call",
+		source.Range{Start: 26, End: 34},
+	)
+	// SHA-256 of "glippy-baseline-source-v1\x00target()", as Glippy 1.4
+	// generated it.
+	document, err := baseline.Parse(
+		".glippy-baseline.json",
+		[]byte(
+			baselineJSON(
+				"call-rule",
+				"file.go",
+				"7016433ce83d8f902a42313a0e3e3beb1971c1e56b7f9ff521273074c128a8f1",
+				1,
+			),
+		),
+		baseline.ParseOptions{KnownRules: []string{"call-rule"}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := baseline.Apply(
+		root,
+		document,
+		[]baseline.InputFile{{File: file, Diagnostics: []rules.Diagnostic{diagnostic}}},
+		baseline.ApplyOptions{ReportStale: true},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files[0].Baselined) != 1 || len(result.Problems) != 0 {
+		t.Fatalf("Apply() = %#v", result)
+	}
+}
+
+func TestGenerateKeepsGroupedSpecificationIdentityWhenTheGroupGrows(t *testing.T) {
+	t.Parallel()
+
+	const before = "package sample\n\nimport (\n\t\"context\"\n\t\"fmt\"\n)\n"
+	const after = "package sample\n\nimport (\n\t\"context\"\n\t\"errors\"\n\t\"fmt\"\n)\n"
+	first := zeroWidthEntries(t, before, strings.Index(before, "\"context\""))
+	second := zeroWidthEntries(t, after, strings.Index(after, "\"context\""))
+	if !slices.Equal(first, second) {
+		t.Fatalf("adding an import changed the entry:\n%#v\n%#v", first, second)
+	}
+	// The import keyword is in no specification, so it names the group.
+	group := zeroWidthEntries(t, before, strings.Index(before, "import"))
+	if len(group) != 1 || group[0].SourceFingerprint == first[0].SourceFingerprint {
+		t.Fatalf("group entry = %#v", group)
+	}
+}
+
+func TestGenerateSeparatesDocCommentFindingsByDeclaration(t *testing.T) {
+	t.Parallel()
+
+	const input = "package sample\n\n" +
+		"// Deprecated:\nfunc first() {}\n\n" +
+		"// Deprecated:\nfunc second() {}\n\n" +
+		"const (\n\t// Deprecated:\n\tA = 1\n\t// Deprecated:\n\tB = 2\n)\n"
+	var offsets []int
+	for rest, base := input, 0; ; {
+		index := strings.Index(rest, "// Deprecated:")
+		if index < 0 {
+			break
+		}
+		offsets = append(offsets, base + index)
+		base += index + 1
+		rest = rest[index + 1:]
+	}
+	entries := zeroWidthEntries(t, input, offsets...)
+	if len(offsets) != 4 || len(entries) != 4 {
+		t.Fatalf("doc comment findings: offsets %v, entries %#v", offsets, entries)
+	}
+}
+
+func TestGenerateIgnoresMessageWording(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	const input = "package sample\n\nfunc first() { target() }\n"
+	file := loadBaselineFileWithSource(t, filepath.Join(root, "file.go"), input)
+	offset := strings.Index(input, "target")
+	generate := func(message string) baseline.Entry {
+		t.Helper()
+		diagnostic := baselineDiagnostic(
+			file,
+			"context/no-background",
+			"nobackground",
+			source.Range{Start: offset, End: offset},
+		)
+		diagnostic.Message = message
+		document, err := baseline.Generate(
+			root,
+			[]baseline.InputFile{
+				{File: file, Diagnostics: []rules.Diagnostic{diagnostic}},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return document.Entries[0]
+	}
+	if generate("first wording") != generate("other.go:12:3 second wording") {
+		t.Fatal("message wording changed the fingerprint")
+	}
+}
+
+func TestGenerateSharesIdentityOfSameNamedDeclarations(t *testing.T) {
+	t.Parallel()
+
+	const input = "package sample\n\n" +
+		"func init() { target() }\n\n" +
+		"func init() { target() }\n"
+	entries := zeroWidthEntries(
+		t,
+		input,
+		strings.Index(input, "target"),
+		strings.LastIndex(input, "target"),
+	)
+	if len(entries) != 1 || entries[0].Count != 2 {
+		t.Fatalf("entries = %#v", entries)
+	}
+}
+
+func TestGenerateIdentifiesZeroWidthFindingsByToken(t *testing.T) {
+	t.Parallel()
+
+	const input = "package sample\n\nfunc first() { a := 1 + 2; _ = a }"
+	entries := zeroWidthEntries(
+		t,
+		input,
+		strings.Index(input, "a :="),
+		strings.Index(input, ":="),
+		strings.Index(input, "+"),
+		strings.Index(input, "1"),
+		len(input),
+	)
+	if len(entries) != 5 {
+		t.Fatalf("entries = %#v", entries)
 	}
 }

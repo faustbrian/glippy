@@ -61,3 +61,37 @@ func TestOptionSetOwnsStringLists(t *testing.T) {
 		t.Fatalf("Strings() returned shared storage: %#v", second)
 	}
 }
+
+func TestValidateOptionValueRestrictsStringListsToChoices(t *testing.T) {
+	t.Parallel()
+
+	metadata := rules.OptionMetadata{
+		Name: "names",
+		Summary: "select names",
+		Kind: rules.OptionStrings,
+		Choices: []string{"first", "second"},
+	}
+	if err := rules.ValidateOptionValue(
+		metadata,
+		rules.StringsOption([]string{"second", "first"}),
+	);
+		err != nil {
+		t.Fatalf("ValidateOptionValue() known choices error = %v", err)
+	}
+	err := rules.ValidateOptionValue(metadata, rules.StringsOption([]string{"first", "third"}))
+	if err == nil || err.Error() != "has unknown value \"third\"; want one of first, second" {
+		t.Fatalf("ValidateOptionValue() unknown choice error = %v", err)
+	}
+	err = rules.ValidateOptionValue(
+		metadata,
+		rules.StringsOption([]string{"first", "second", "first"}),
+	)
+	if err == nil || err.Error() != "has duplicate value \"first\"" {
+		t.Fatalf("ValidateOptionValue() duplicate choice error = %v", err)
+	}
+	metadata.Choices = nil
+	if err := rules.ValidateOptionValue(metadata, rules.StringsOption([]string{"anything"}));
+		err != nil {
+		t.Fatalf("ValidateOptionValue() unrestricted list error = %v", err)
+	}
+}

@@ -261,9 +261,9 @@ var checks = []Check{
 	},
 	{
 		ID: "SA4023",
-		Status: Partial,
+		Status: Covered,
 		Rules: []string{"impossible-interface-nil-comparison"},
-		Note: "Reports only an interface conversion compared with nil directly. Following typed nil values returned through functions needs a cross-function summary of returned interface values, which glippy does not have yet.",
+		Note: "Reports all 24 of Staticcheck's test cases. Glippy also reports nil written on the left of the comparison, and treats a function whose deferred call may recover as able to return a nil interface.",
 	},
 	{ID: "SA4024", Status: Covered, Rules: []string{"tautological-comparison"}},
 	{

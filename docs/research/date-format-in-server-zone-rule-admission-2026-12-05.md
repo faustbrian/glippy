@@ -87,7 +87,7 @@ None: the location to convert to is a business decision.
 
 A read-only run with `--only` and an empty `packages` list, so every
 package counts as business-local, over every Go module in the private
-application monorepo at `ae64a43e27` (12 modules) and every module under
+application monorepo (12 modules) and every module under
 the local `go-*` checkouts (253 modules) reported 102 calls: 78 in
 production code and 24 in tests. Eight `go-*` modules did not load because their local checkouts reference
 packages missing from sibling checkouts; that is checkout drift, not a rule

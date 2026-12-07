@@ -205,6 +205,15 @@ func TestRenderRuleTextUsesCanonicalMetadata(t *testing.T) {
 						Minimum: reportInt64Pointer(1),
 						Maximum: reportInt64Pointer(1000),
 					},
+					{
+						Name: "checks",
+						Summary: "checks to run",
+						Kind: rules.OptionStrings,
+						Default: reportOptionValue(
+							rules.StringsOption([]string{"first"}),
+						),
+						Choices: []string{"first", "second"},
+					},
 				},
 				KnownLimitations: []string{"does not inspect generated files"},
 				Examples: []rules.Example{
@@ -242,7 +251,8 @@ func TestRenderRuleTextUsesCanonicalMetadata(t *testing.T) {
 		"fixes:\n" +
 		"  rewrite [safe]: replace the ignored call\n\n" +
 		"configuration:\n" +
-		"  maximum (integer, optional, default 15, range 1..1000): maximum permitted complexity\n\n" +
+		"  maximum (integer, optional, default 15, range 1..1000): maximum permitted complexity\n" +
+		"  checks (strings, optional, default [\"first\"], one of first, second): checks to run\n\n" +
 		"known limitations:\n" +
 		"  - does not inspect generated files\n\n" +
 		"examples:\n" +
@@ -322,6 +332,15 @@ func TestRenderRuleCatalogMarkdownUsesCanonicalMetadataAndIDOrder(t *testing.T) 
 						Default: reportOptionValue(
 							rules.BooleanOption(false),
 						),
+					},
+					{
+						Name: "checks",
+						Summary: "checks to run",
+						Kind: rules.OptionStrings,
+						Default: reportOptionValue(
+							rules.StringsOption(nil),
+						),
+						Choices: []string{"first", "second"},
 					},
 				},
 				Deprecation: &rules.Deprecation{
@@ -411,6 +430,9 @@ The first rule exercises every documented metadata section.
 - ` +
 		"`allow-comment` (`boolean`; optional, default `false`)" +
 		`: allow an explanatory comment
+- ` +
+		"`checks` (`strings`; optional, default `[]`, one of `first`, `second`)" +
+		`: checks to run
 
 ### Known limitations
 
@@ -728,6 +750,58 @@ func TestRenderRuleJSONIncludesTargetMatrixMerge(t *testing.T) {
       "merge": "union",
       "package_message_keys": []
     },`
+	if err != nil || !found || !strings.Contains(string(encoded), want) {
+		t.Fatalf("RenderRuleJSON() = %s, %t, %v", encoded, found, err)
+	}
+}
+
+func TestRenderRuleJSONIncludesOptionChoices(t *testing.T) {
+	t.Parallel()
+
+	metadata := rules.Metadata{
+		ID: "choice-rule",
+		Summary: "reports selected checks",
+		Documentation: "Reports the selected checks.",
+		DefaultSeverity: rules.SeverityWarn,
+		Presets: []rules.Preset{rules.PresetCorrectness},
+		MinimumGoVersion: "1.22",
+		Requirement: rules.RequireTypes,
+		Categories: []rules.Category{rules.CategoryCorrectness},
+		Options: []rules.OptionMetadata{
+			{
+				Name: "checks",
+				Summary: "checks to run",
+				Kind: rules.OptionStrings,
+				Default: reportOptionValue(rules.StringsOption([]string{"first"})),
+				Choices: []string{"first", "second"},
+			},
+			{
+				Name: "limit",
+				Summary: "a limit",
+				Kind: rules.OptionInteger,
+				Default: reportOptionValue(rules.IntegerOption(3)),
+			},
+		},
+		Examples: []rules.Example{{Incorrect: "old()", Correct: "new()"}},
+	}
+	registry, err := rules.NewRegistry(packageDocumentedRule{metadata: metadata})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, found, err := report.RenderRuleJSON(registry, "choice-rule")
+	want := `"default": "[\"first\"]",
+        "choices": [
+          "first",
+          "second"
+        ]
+      },
+      {
+        "name": "limit",
+        "summary": "a limit",
+        "kind": "integer",
+        "required": false,
+        "default": "3"
+      }`
 	if err != nil || !found || !strings.Contains(string(encoded), want) {
 		t.Fatalf("RenderRuleJSON() = %s, %t, %v", encoded, found, err)
 	}

@@ -22,6 +22,9 @@ func any_[T any](T)          {}
 func number[T Number](T)      {}
 func never[T interface{ int; string }](T) {}
 func comparable_[T comparable](T) {}
+func methods[T interface{ String() string }](T) {}
+func nestedUnion[T interface{ Number | ~string }](T) {}
+func nestedIntersection[T interface{ Number; ~int }](T) {}
 `
 	fileSet := token.NewFileSet()
 	file, err := parser.ParseFile(fileSet, "sample.go", input, 0)
@@ -49,5 +52,40 @@ func comparable_[T comparable](T) {}
 	if terms, restricted := typeset.Terms(types.Typ[types.Int]);
 		!restricted || len(terms) != 1 {
 		t.Fatalf("Terms(int) = %v, %v", terms, restricted)
+	}
+	if terms, restricted := typeset.Terms(parameter("comparable_"));
+		restricted || terms != nil {
+		t.Fatalf("Terms(comparable) = %v, %v", terms, restricted)
+	}
+	if terms, restricted := typeset.Terms(parameter("methods")); restricted || terms != nil {
+		t.Fatalf("Terms(String() string) = %v, %v", terms, restricted)
+	}
+	if terms, restricted := typeset.Terms(parameter("nestedUnion"));
+		!restricted || len(terms) != 3 {
+		t.Fatalf("Terms(Number | ~string) = %v, %v", terms, restricted)
+	}
+	if terms, restricted := typeset.Terms(parameter("nestedIntersection"));
+		!restricted || len(terms) != 1 {
+		t.Fatalf("Terms(Number; ~int) = %v, %v", terms, restricted)
+	}
+	for name, want := range
+		map[string]bool{
+			"any_": false,
+			"number": true,
+			"never": false,
+			"comparable_": false,
+			"methods": false,
+			"nestedUnion": true,
+			"nestedIntersection": true,
+		} {
+		if got := typeset.NonInterface(parameter(name)); got != want {
+			t.Fatalf("NonInterface(%s) = %t, want %t", name, got, want)
+		}
+	}
+	if !typeset.NonInterface(types.Typ[types.Int]) {
+		t.Fatal("NonInterface(int) = false")
+	}
+	if typeset.NonInterface(types.Universe.Lookup("error").Type()) {
+		t.Fatal("NonInterface(error) = true")
 	}
 }

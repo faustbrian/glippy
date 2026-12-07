@@ -126,7 +126,9 @@ Machine tier names are `lexical`, `syntax`, `types`, `control-flow`, and
 `ssa`. Option defaults are deterministic textual values using the same typed
 metadata as configuration validation. Integer options include numeric
 `minimum` and `maximum` fields when the corresponding inclusive bound is
-declared. `target_matrix.merge` is `union` or `intersection`; an intersecting rule keeps
+declared. A string-list option that accepts only fixed values includes a
+`choices` array listing them; configuration naming another value, or naming
+one value twice, fails to load. The field is absent for other options. `target_matrix.merge` is `union` or `intersection`; an intersecting rule keeps
 a finding of an analysis target matrix only when every target that compiled
 its file reported it, and a finding under one of its `package_message_keys`
 only when every target that compiled its package reported it. `maximum_go_version`

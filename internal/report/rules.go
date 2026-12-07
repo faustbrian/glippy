@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/faustbrian/glippy/internal/rules"
@@ -66,6 +67,7 @@ type RuleOption struct {
 	Default string `json:"default,omitempty"`
 	Minimum *int64 `json:"minimum,omitempty"`
 	Maximum *int64 `json:"maximum,omitempty"`
+	Choices []string `json:"choices,omitempty"`
 }
 
 type RuleDeprecation struct {
@@ -209,6 +211,7 @@ func mapRuleMetadata(metadata rules.Metadata) RuleMetadata {
 			Summary: option.Summary,
 			Kind: string(option.Kind),
 			Required: option.Required,
+			Choices: slices.Clone(option.Choices),
 		}
 		if option.Default != nil {
 			mapped.Default = option.Default.String()

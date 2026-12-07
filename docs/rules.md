@@ -37,7 +37,7 @@ Code that is almost certainly wrong. Every profile enables this group.
 | [`fresh-error-comparison`](lint-rules.md#fresh-error-comparison) | `default`, `recommended`, `strict`, `pedantic` | none | detects == and != against an error created by fmt.Errorf, errors.New or errors.Join just before |
 | [`http-response-before-error`](lint-rules.md#http-response-before-error) | `default`, `recommended`, `strict`, `pedantic` | none | detects HTTP responses used before their errors are checked |
 | [`impossible-comparison`](lint-rules.md#impossible-comparison) | `default`, `recommended`, `strict`, `pedantic` | none | detects comparisons outside an integer type's value range |
-| [`impossible-interface-nil-comparison`](lint-rules.md#impossible-interface-nil-comparison) | `default`, `recommended`, `strict`, `pedantic` | none | detects nil comparisons against interfaces holding concrete values |
+| [`impossible-interface-nil-comparison`](lint-rules.md#impossible-interface-nil-comparison) | `default`, `recommended`, `strict`, `pedantic` | none | detects nil comparisons against interfaces that can never be nil |
 | [`impossible-type-assertion`](lint-rules.md#impossible-type-assertion) | `default`, `recommended`, `strict`, `pedantic` | none | detects interface assertions that can never succeed |
 | [`ineffective-break`](lint-rules.md#ineffective-break) | `default`, `recommended`, `strict`, `pedantic` | suggestion | detects unlabeled breaks that cannot exit the surrounding loop |
 | [`ineffective-url-query-mutation`](lint-rules.md#ineffective-url-query-mutation) | `default`, `recommended`, `strict`, `pedantic` | none | detects mutations of temporary URL query values |

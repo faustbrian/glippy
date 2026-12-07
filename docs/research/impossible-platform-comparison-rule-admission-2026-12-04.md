@@ -91,10 +91,10 @@ program decision.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the private application monorepo's Go modules at
-`ae64a43e27`, every module under the local `go-*` checkouts, and Glippy itself,
-in the default linux/amd64 configuration, reported nothing. Six `go-*`
-modules did not load because their local dependencies are out of step
+A read-only run over the private application monorepo's Go modules, every
+module under the local `go-*` checkouts, and Glippy itself, in the default
+linux/amd64 configuration, reported nothing. Six `go-*` modules did not
+load because their local dependencies are out of step
 (`go-identity/oauth`, `go-identity/reference`, `go-passkey`, and the three
 `go-scim` modules), so they were not checked.
 
