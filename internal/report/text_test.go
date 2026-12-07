@@ -84,10 +84,11 @@ func TestRenderLintTextUsesPhysicalLocationsAndSourceFrames(t *testing.T) {
 	want := "error[call-rule]: call requires review\n" +
 		"  --> /project/source.go:3:2\n" +
 		"   |\n" +
+		" 2 | func run() {\n" +
+		"   | ---- owning function\n" +
 		" 3 |         target()\n" +
 		"   |         ^^^^^^^^\n" +
 		"   |\n" +
-		"   = related: /project/source.go:2:1: owning function\n" +
 		"   = note: review the result\n" +
 		"   = help: replace the target\n" +
 		"   = fix[safe]: rewrite (apply with --fix)\n" +

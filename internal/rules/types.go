@@ -1893,7 +1893,8 @@ type Related struct {
 	Message string
 	// Label, when set, is a short phrase saying why this span matters, such
 	// as "error assigned here". The text reporter writes it after the span's
-	// markers when the span is on a line of the finding's source frame.
+	// markers in place of Message, so it must stand alone; Message remains
+	// in the short and machine reporters.
 	Label string
 }
 
