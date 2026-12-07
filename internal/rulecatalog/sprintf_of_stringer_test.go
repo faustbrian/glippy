@@ -290,7 +290,7 @@ func run[S fmt.Stringer](
 	}
 }
 
-func TestSprintfOfStringerReportsWrongFormatMethodAndDotImport(t *testing.T) {
+func TestSprintfOfStringerFixesWrongFormatMethodThroughDotImport(t *testing.T) {
 	t.Parallel()
 
 	input := `package sample
@@ -308,8 +308,9 @@ func run(value odd) string {
 `
 	result := runOnePedanticRule(t, "sprintf-of-stringer", input)
 	if len(result.Files[0].Diagnostics) != 1 ||
-		len(result.Files[0].Diagnostics[0].Fixes) != 0 ||
-		len(result.Files[0].Diagnostics[0].WithheldFixes) != 0 {
+		len(result.Files[0].Diagnostics[0].Fixes) != 1 ||
+		len(result.Files[0].Diagnostics[0].Fixes[0].Edits) != 1 ||
+		result.Files[0].Diagnostics[0].Fixes[0].Edits[0].NewText != "value.String()" {
 		t.Fatalf("sprintf-of-stringer dot import result = %#v", result)
 	}
 }

@@ -202,7 +202,9 @@ types rule. A broad adaptation of x/tools `shadow` was rejected after it
 reported ordinary local error handling during dogfood. The admitted contract
 is limited to two stale flows: breaking from a loop on an inner error before
 observing the unchanged outer error, and deferred assignment to an inner error
-that hides a named result. General lexical shadowing remains out of scope.
+that hides a named result. General lexical shadowing of a function's own
+variables, other than errors, is the opt-in restriction rule
+`shadowed-variable`, see [record](research/shadowed-variable-rule-admission-2026-12-07.md).
 
 The `nil-error-wrap` SSA rule now also consumes the shared return-state facts
 used by `nilness`. For one direct tuple call, a sibling result's exact nil or
@@ -433,6 +435,10 @@ reusable `go-*` modules.
 | 9 | `undocumented-must-call` | `undocumented_may_panic_call` | restriction | 48 runtime calls, 1 naming false positive; admitted to restriction, see [record](research/undocumented-must-call-rule-admission-2026-12-04.md) |
 | 10 | `redundant-full-slice` | `unnecessary_as_slice` | style | 0 with types; admitted to style, see [record](research/redundant-full-slice-rule-admission-2026-12-04.md) |
 | 11 | `empty-deprecation-notice` | `deprecated_attributes_without_note` | pedantic | 0 of 300 `Deprecated:` lines; admitted to pedantic, see [record](research/empty-deprecation-notice-rule-admission-2026-12-04.md) |
+| 12 | `identity-operation` | `identity_op` | restriction | 0; admitted, see [record](research/identity-operation-rule-admission-2026-12-07.md) |
+| 13 | `double-comparison` | `double_comparisons` | style | 2, both real simplifications; admitted, see [record](research/double-comparison-rule-admission-2026-12-07.md) |
+| 14 | `branches-sharing-code` | `branches_sharing_code` | restriction | 4, all correct by contract; admitted, see [record](research/branches-sharing-code-rule-admission-2026-12-07.md) |
+| 15 | `new-map-instead-of-clear` | `new_instead_of_clear` | performance | 0; admitted, see [record](research/new-map-instead-of-clear-rule-admission-2026-12-07.md) |
 
 The top-ranked ports are implemented one rule per pull request after the
 policy group consolidation. Each still needs its own admission record.
@@ -537,6 +543,51 @@ needs its own admission record before implementation.
 | --- | --- | --- | --- |
 | B16 | `assertion-library-import` | restriction | [record](research/assertion-library-import-rule-admission-2026-12-07.md) |
 | B16 | `reflect-deep-equal-in-test` | restriction | [record](research/reflect-deep-equal-in-test-rule-admission-2026-12-07.md) |
+| B4 | `reslice-append-alias` | suspicious | [record](research/reslice-append-alias-rule-admission-2026-12-07.md) |
+| B13 | `preallocatable-slice` | performance | covered by the existing rule, see [record](research/preallocatable-slice-rule-admission-2026-12-07.md) |
+| B3 | `shadowed-variable` | restriction | [record](research/shadowed-variable-rule-admission-2026-12-07.md) |
+| B14 | `struct-allocation-form` | restriction | [record](research/struct-allocation-form-rule-admission-2026-12-07.md) |
+| B14 | `import-grouping` | restriction | [record](research/import-grouping-rule-admission-2026-12-07.md) |
+| B14 | `unprefixed-unexported-global` | restriction | [record](research/unprefixed-unexported-global-rule-admission-2026-12-07.md) |
+| B28 | `get-prefixed-getter` | restriction | [record](research/get-prefixed-getter-rule-admission-2026-12-07.md) |
+| B29 | `generic-package-name` | restriction | [record](research/generic-package-name-rule-admission-2026-12-07.md) |
+| B30 | `package-name-stutter`, covered; `constructors` option adds `widget.NewWidget` | restriction | [record](research/package-name-stutter-rule-admission-2026-12-07.md) |
+| B34 | `context-parameter-name` | restriction | [record](research/context-parameter-name-rule-admission-2026-12-07.md) |
+| B5 | `reentrant-lock` | suspicious | [record](research/reentrant-lock-rule-admission-2026-12-07.md) |
+| B12 | `channel-buffer-size` | restriction | [record](research/channel-buffer-size-rule-admission-2026-12-07.md) |
+| B17 | `channel-parameter-direction` | restriction | [record](research/channel-parameter-direction-rule-admission-2026-12-07.md) |
+| B6 | `stale-element-pointer` | suspicious | [record](research/stale-element-pointer-rule-admission-2026-12-07.md) |
+| B9 | `division-by-length` | restriction | [record](research/division-by-length-rule-admission-2026-12-07.md) |
+| B10 | `inclusive-length-loop` | suspicious | [record](research/inclusive-length-loop-rule-admission-2026-12-07.md) |
+| B28 | `flag-outside-main` | restriction | [record](research/flag-outside-main-rule-admission-2026-12-07.md) |
+| B28 | `global-logger-in-library` | restriction | [record](research/global-logger-in-library-rule-admission-2026-12-07.md) |
+| B28 | none: cgo build constraint covered by the implicit `cgo` constraint | covered | [note](research/test-tooling-survey-coverage-2026-12-07.md) |
+| B35 | `missing-test-helper-call` | restriction | [record](research/missing-test-helper-call-rule-admission-2026-12-07.md) |
+| B37 | `math-rand-v1-import` | restriction | [record](research/math-rand-v1-import-rule-admission-2026-12-07.md) |
+| B38 | `test-os-call-not-t-method` | restriction | [record](research/test-os-call-not-t-method-rule-admission-2026-12-07.md) |
+| B39 | `benchmark-n-in-loop` | suspicious | [record](research/benchmark-n-in-loop-rule-admission-2026-12-07.md) |
+| B40 | none: `tools.go` blank imports covered by `blank-import-in-library` | covered | [note](research/test-tooling-survey-coverage-2026-12-07.md) |
+| B40 | `os-filesystem-in-test` | restriction | [record](research/os-filesystem-in-test-rule-admission-2026-12-07.md) |
+| B40 | `package-level-cobra-command` | restriction | [record](research/package-level-cobra-command-rule-admission-2026-12-07.md) |
+| B40 | `viper-global-instance` | restriction | [record](research/viper-global-instance-rule-admission-2026-12-07.md) |
+| B2 | `exposed-internal-collection` | restriction | [record](research/exposed-internal-collection-rule-admission-2026-12-07.md) |
+| B19 | `string-pointer-parameter` | restriction | [record](research/string-pointer-parameter-rule-admission-2026-12-07.md) |
+| B20 | `pointer-receiver-on-reference-type` | restriction | [record](research/pointer-receiver-on-reference-type-rule-admission-2026-12-07.md) |
+| B22 | `method-only-type-parameter` | restriction | [record](research/method-only-type-parameter-rule-admission-2026-12-07.md) |
+| B24 | `embedded-field-in-exported-struct` | restriction | [record](research/embedded-field-in-exported-struct-rule-admission-2026-12-07.md) |
+| B7 | `shared-unsafe-value-in-goroutines` | restriction | [record](research/shared-unsafe-value-in-goroutines-rule-admission-2026-12-07.md) |
+| B11 | `unsynchronized-goroutine-read` | suspicious | [record](research/unsynchronized-goroutine-read-rule-admission-2026-12-07.md) |
+| B18 | `closed-channel-spin` | suspicious | [record](research/closed-channel-spin-rule-admission-2026-12-07.md) |
+| B18 | `value-signal-channel` | restriction | [record](research/value-signal-channel-rule-admission-2026-12-07.md) |
+| B21 | `pointer-to-reference-field-or-result` | restriction | [record](research/pointer-to-reference-field-or-result-rule-admission-2026-12-07.md) |
+| B25 | `partially-tagged-struct` | restriction | [record](research/partially-tagged-struct-rule-admission-2026-12-07.md) |
+| B43 | `broad-interface-parameter` | restriction | [record](research/broad-interface-parameter-rule-admission-2026-12-07.md) |
+| B44 | `unnamed-same-type-results` | restriction | [record](research/unnamed-same-type-results-rule-admission-2026-12-07.md) |
+The candidates both surveys and the pedantic catalog audit left without a
+decision, or rejected for noise, zero hits or cost, are decided in the
+[survey candidate decisions](research/survey-candidate-decisions-2026-12-07.md):
+fourteen are admitted, mostly to restriction, and five are covered by
+existing rules or report correct code.
 
 ## Staticcheck Catch-Up Queue
 

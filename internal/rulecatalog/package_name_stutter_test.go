@@ -168,3 +168,38 @@ func BenchmarkPackageNameStutterSyntaxAnalysis(b *testing.B) {
 		2,
 	)
 }
+
+func TestPackageNameStutterReportsConstructorsWhenConfigured(t *testing.T) {
+	t.Parallel()
+
+	input := `package parser
+
+type Parser struct{}
+
+func NewParser() *Parser { return nil }
+
+func NewPARSER() *Parser { return nil }
+
+func NewParserFrom(string) *Parser { return nil }
+
+func newParser() *Parser { return nil }
+
+func New() *Parser { return nil }
+
+func (Parser) NewParser() {}
+`
+	result := runSyntaxFixtureWithOptions(
+		t,
+		"package-name-stutter",
+		"parser.go",
+		input,
+		map[string]rules.OptionValue{"constructors": rules.BooleanOption(true)},
+	)
+	assertResultTexts(t, input, result, "NewParser", "NewPARSER")
+	diagnostic := result.Diagnostics[0]
+	if diagnostic.Message !=
+		"func name will be used as parser.NewParser by other packages, and that stutters; consider calling this New" ||
+		diagnostic.Help != "rename NewParser to New" {
+		t.Fatalf("package-name-stutter constructor diagnostic = %#v", diagnostic)
+	}
+}

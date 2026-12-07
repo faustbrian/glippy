@@ -120,7 +120,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA1008 | Non-canonical key in http.Header map | `http-canonical-header-key` | covered |  |
 | SA1010 | (*regexp.Regexp).FindAll called with n == 0, which will always return zero results | `zero-regexp-match-limit` | covered |  |
 | SA1011 | Various methods in the 'strings' package expect valid UTF-8, but invalid input is provided | `invalid-utf8-cutset` | covered |  |
-| SA1012 | A nil context.Context is being passed to a function, consider using context.TODO instead | `nil-context` | covered | Also reports nil passed to a context parameter of a function value, such as a struct field or a parameter, and to a context parameter other than the first, which Staticcheck skips. Known gap: it skips a private same-package callee whose source checks for a nil context, which Staticcheck reports. The context package says never to pass nil even where a function permits it; the skip keeps deliberate invalid-input tests of such helpers quiet. |
+| SA1012 | A nil context.Context is being passed to a function, consider using context.TODO instead | `nil-context` | covered | Also reports nil passed to a context parameter of a function value, such as a struct field or a parameter, and to a context parameter other than the first, which Staticcheck skips. Intended: it skips a private same-package callee whose source proves the parameter accepts nil without using it as a context, which Staticcheck reports. Such a call cannot panic, and reporting it would force a suppression on every test of the helper's own nil guard, or removal of the guard. |
 | SA1013 | io.Seeker.Seek is being called with the whence constant as the first argument, but it should be the second | `swapped-seek-arguments` | covered |  |
 | SA1014 | Non-pointer value passed to Unmarshal or Decode | `invalid-unmarshal-target` | covered |  |
 | SA1015 | Using time.Tick in a way that will leak. Consider using time.NewTicker, and only use time.Tick in tests, commands and endless functions |  | out of scope | Since Go 1.23 an unstopped ticker is collected, and Staticcheck skips go1.23 and later; Glippy supports only newer toolchains. |
@@ -156,7 +156,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4009 | A function argument is overwritten before its first use | `overwritten-parameter` | covered |  |
 | SA4010 | The result of append will never be observed anywhere | `ignored-append-result`, `ineffective-assignment` | partial | Intended: ineffective-assignment reports the last append result that is never read, also where Staticcheck treats it as observable through a shared backing array, because the stored value itself is dead. An append whose result only feeds another unread append, as in s = append(s, 1); s = append(s, 1), is reported once, on the last one. |
 | SA4011 | Break statement with no effect. Did you mean to break out of an outer loop? | `ineffective-break` | covered |  |
-| SA4012 | Comparing a value against NaN even though no value is equal to NaN | `nan-comparison` | partial | A NaN held in a variable is followed only for a local whose single definition is math.NaN() and that is never written again anywhere, so a local reassigned after the comparison is left out. |
+| SA4012 | Comparing a value against NaN even though no value is equal to NaN | `nan-comparison` | covered |  |
 | SA4013 | Negating a boolean twice (!!b) is the same as writing b. This is either redundant, or a typo. | `double-negation` | covered |  |
 | SA4014 | An if/else if chain has repeated conditions and no side-effects; if the condition didn't match the first time, it won't match the second time, either | `duplicate-condition` | covered |  |
 | SA4015 | Calling functions like math.Ceil on floats converted from integers doesn't do anything useful | `pointless-integer-rounding` | covered |  |
@@ -177,7 +177,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4030 | Ineffective attempt at generating random number | `invalid-random-bound` | covered |  |
 | SA4031 | Checking never-nil value against nil | `nilness`, `nil-function-comparison` | partial | Intended: nilness reports a never-nil value compared with nil wherever the comparison decides a branch. A comparison guarding an empty block, as in most of Staticcheck's test cases, is dropped from SSA and changes nothing, and a value merged from allocations on several paths is not tracked by nilness. |
 | SA4032 | Comparing runtime.GOOS or runtime.GOARCH against impossible value | `impossible-platform-comparison` | covered |  |
-| SA5000 | Assignment to nil map | `nil-map-write` | partial | Follows straight-line code, if branches, loop, switch and select bodies, and function literals, but not a copy of a nil map (n := m), a named result, or a map that a switch tag or case expression mentions. |
+| SA5000 | Assignment to nil map | `nil-map-write` | covered | Intended: a write that a branch on a comparison of definitely nil values skips, as after if m == nil { return }, is not reported, because it never runs and so cannot panic. Staticcheck reports it. |
 | SA5001 | Deferring Close before checking for a possible error | `defer-before-error-check`, `http-response-before-error` | covered |  |
 | SA5002 | The empty for loop ('for {}') spins and can block the scheduler | `empty-spin-loop` | partial | Reports all of Staticcheck's test cases. Intended: a call inside a type expression in the condition, such as the array length in for [len(arr)]int{} == x {}, counts as a possible change, so that loop is left out. |
 | SA5003 | Defers in infinite loops will never execute | `defer-in-infinite-loop` | covered |  |
@@ -249,7 +249,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 | Check | Staticcheck | Glippy | Status | Note |
 | --- | --- | --- | --- | --- |
-| ST1000 | Incorrect or missing package comment | `package-comment` | partial | Generated files are never reported, for a missing or a malformed comment, though a package comment in one still counts for the package. |
+| ST1000 | Incorrect or missing package comment | `package-comment` | partial | Intended: generated files are never reported, for a missing or a malformed comment, because the fix belongs in the generator, though a package comment in one still counts for the package. Staticcheck reports both in generated files. |
 | ST1001 | Dot imports are discouraged | `dot-import` | covered |  |
 | ST1003 | Poorly chosen identifier | `identifier-naming` | covered |  |
 | ST1005 | Incorrectly formatted error string | `error-string-format` | covered | Glippy skips generated files, which Staticcheck checks, and reads only constant expressions, so a local variable holding a constant string, which Staticcheck follows, is not reported. |
@@ -293,4 +293,4 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 ## Summary
 
-Of 161 checks, 120 are covered, 27 partially covered, 0 gaps and 14 out of scope.
+Of 161 checks, 122 are covered, 25 partially covered, 0 gaps and 14 out of scope.
