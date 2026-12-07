@@ -10841,8 +10841,10 @@ streaming client in an approved package.
 
 Keyed http.Client literals with a missing or non-positive constant Timeout, new(http.Client), and
 zero-value client declarations are reported, including element literals whose http.Client or
-*http.Client type comes from an enclosing slice, array or map, which go-analysis fails on. Construct
-the client with its timeout; list reviewed streaming packages in http-timeout-exceptions.
+*http.Client type comes from an enclosing slice, array or map, which go-analysis fails on. A literal
+whose type is a type parameter is checked when every type in the parameter's type set is
+http.Client, or every one is *http.Client. Construct the client with its timeout; list reviewed
+streaming packages in http-timeout-exceptions.
 
 call-without-context owns outbound request context, and gosec G114 owns HTTP server timeouts; this
 rule owns explicit http.Client timeout construction.
@@ -10873,7 +10875,6 @@ None.
 
 - Unkeyed literals are left to go vet; later assignments to Timeout are not modeled.
 - Only the exact packages in http-timeout-exceptions are exempt; package trees are not.
-- Element literals whose element type is a type parameter are not checked.
 - Test files and external test packages are never analyzed, because go-analysis loads packages
   without tests.
 - Diagnostics offer no fixes, as in go-analysis.
