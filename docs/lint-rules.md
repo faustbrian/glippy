@@ -26668,6 +26668,7 @@ None.
 - Errors passed through a function's parameters, error variables whose address is taken or that a
   function literal assigns, and variables a function literal captures from outside are not traced.
 - A configured ignore-calls list replaces the default list, so repeat the defaults to keep them.
+- A negated nil check, such as if !(err == nil), does not prove the variable nil on either edge.
 
 ### Example: Say which operation failed
 
