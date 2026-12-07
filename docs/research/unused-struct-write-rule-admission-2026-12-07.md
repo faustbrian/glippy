@@ -21,7 +21,8 @@ value parameter that nothing reads, was not covered.
 
 The rule runs the upstream analyzer unchanged and drops a report that
 lies inside a written expression, in an assignment or an increment, whose
-base is a value receiver or a `:=` range value variable, so those
+base is a value receiver, or a range value variable written inside the
+body of a loop that assigns it, in the `:=` or the `=` form, so those
 cases keep their existing rules and are never reported twice. Their
 narrower scopes decide what is reported for them: a write through a value
 receiver in a method with results, for example, is reported by neither.
@@ -36,16 +37,16 @@ can be harmless leftover code.
 
 The fixture follows the upstream testdata: a dead field write on a local
 struct, a dead array element write, and a dead write to a value
-parameter are reported, as are a dead write next to a receiver write in
-one assignment, `t.x, local.y = 1, 2`, and a dead write to a variable
-reused by `for _, v = range`, which is not a per-iteration variable. Not
-reported: the range-variable writes and the value-receiver write that
-the two existing rules own, including their `++` forms, without
-`include-tests` a dead write in a `_test.go` file, which a second run
-with the option reports, with a check that the test file was analyzed, a
-write followed by a read, a map update, an array write followed by a
-read of another element, pointer receivers and parameters, and a
-variable assigned on two paths.
+parameter are reported, as is a dead write next to a receiver write in
+one assignment, `t.x, local.y = 1, 2`. Not reported: the range-variable
+writes and the value-receiver write that the two existing rules own,
+including their `++` forms and a write inside a `for _, v = range` loop
+that reuses an outer `v`; a later write to that `v` after the loop,
+which upstream does not track; without `include-tests`, a dead write in
+a `_test.go` file, which a second run with the option reports, with a
+check that the test file was analyzed; a write followed by a read, a map
+update, an array write followed by a read of another element, pointer
+receivers and parameters, and a variable assigned on two paths.
 
 ## Frequency And Classification
 

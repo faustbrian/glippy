@@ -3,7 +3,6 @@ package rulecatalog
 import (
 	"fmt"
 	"go/ast"
-	"go/token"
 	"go/types"
 	"strings"
 
@@ -47,7 +46,7 @@ func unusedStructWriteRule() (rules.Rule, error) {
 					"A package that imports unsafe is skipped, as upstream, because pointer conversions can read a copy the analysis does not see.",
 					"For an array, a read of any element counts as reading the written one, as upstream.",
 					"Test files are not checked unless include-tests is set: tests often change a returned copy on purpose to prove that the original is unaffected.",
-					"A range value variable counts as owned by suspicious-range only in the := form; a dead write to a variable reused by for k, v = range is reported here.",
+					"A write to a range value variable inside the loop body is left to suspicious-range, in both the := and the = form. A write after the loop to a variable that for k, v = range assigns is not reported either, because upstream does not track a variable assigned in more than one place.",
 				},
 				Examples: []rules.Example{
 					{
@@ -113,7 +112,8 @@ func withoutCopyWritesOwnedElsewhere(
 }
 
 // ownedCopyWrites returns the written expressions, in assignments and
-// increments, whose base is a value receiver or a := range value variable.
+// increments, whose base is a value receiver, or a range value variable
+// written inside the body of a loop that assigns it.
 // The upstream report lies inside the written expression.
 func ownedCopyWrites(pass *goanalysis.Pass) []ast.Expr {
 	owned := make([]ast.Expr, 0)
@@ -126,10 +126,26 @@ func ownedCopyWrites(pass *goanalysis.Pass) []ast.Expr {
 					return true
 				}
 				bases := valueReceivers(pass, function)
+				// rangeBodies maps a range value variable to the bodies of
+				// the loops that assign it; suspicious-range owns writes to
+				// it inside those bodies, in both the := and = forms.
+				rangeBodies := make(map[types.Object][]*ast.BlockStmt)
 				ownedTarget := func(target ast.Expr) {
 					base := writtenBase(target)
-					if base != nil && bases[pass.TypesInfo.ObjectOf(base)] {
+					if base == nil {
+						return
+					}
+					object := pass.TypesInfo.ObjectOf(base)
+					if bases[object] {
 						owned = append(owned, target)
+						return
+					}
+					for _, body := range rangeBodies[object] {
+						if body.Pos() <= target.Pos() &&
+							target.End() <= body.End() {
+							owned = append(owned, target)
+							return
+						}
 					}
 				}
 				ast.Inspect(
@@ -137,11 +153,15 @@ func ownedCopyWrites(pass *goanalysis.Pass) []ast.Expr {
 					func(inner ast.Node) bool {
 						switch inner := inner.(type) {
 						case *ast.RangeStmt:
-							name, ok := inner.Value.(*ast.Ident)
-							if ok && inner.Tok == token.DEFINE {
-								bases[pass.TypesInfo.ObjectOf(
+							if name, ok := inner.Value.(*ast.Ident);
+								ok {
+								object := pass.TypesInfo.ObjectOf(
 									name,
-								)] = true
+								)
+								rangeBodies[object] = append(
+									rangeBodies[object],
+									inner.Body,
+								)
 							}
 						case *ast.AssignStmt:
 							for _, target := range inner.Lhs {
