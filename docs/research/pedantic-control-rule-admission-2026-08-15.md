@@ -6,9 +6,9 @@ Admit three warning-level rules to the opt-in `pedantic` preset:
 
 | Rule | Tier | Contract |
 | --- | --- | --- |
-| `empty-branch` | syntax | Report a direct empty `if` or `else` block unless the block contains a comment |
+| `empty-branch` | syntax | Report a direct empty `if` or `else` block unless the block contains a comment; since 2026-12-07 also empty loop bodies, switch bodies, and plain blocks |
 | `manual-min-max` | types | Report a one-statement integer bound update over two exact variables |
-| `redundant-type-declaration` | types | Report a one-variable declaration whose initializer infers the identical type |
+| `redundant-type-declaration` | types | Report a one-variable declaration whose initializer infers the identical type; since 2026-12-07 also a zero-value initializer |
 
 None enters the default correctness preset. All three exclude generated files
 and packages with type errors do not run the two typed rules.
@@ -75,10 +75,105 @@ in Glippy at `358d080` plus this batch and one in
 findings. The six findings were inspected as ordinary integer bound updates;
 neither repository was modified.
 
+## Empty Loop, Switch, And Plain Blocks, 2026-12-07
+
+DEVELOP-6747 extends `empty-branch` to cover revive's `empty-block` rule,
+which the golangci-lint overlays of the private application monorepo
+enable. revive v1.17.0 reports every empty block except function bodies,
+function literal bodies, select bodies, a `for` loop whose only clause is
+a call condition, and a range loop without variables. The rule now also
+reports, with its own message key:
+
+- `empty-loop-body`: the body of a `for` loop with an init or post
+  statement, and of a range loop with a key or value;
+- `empty-switch-body`: a switch or type switch without cases;
+- `empty-block`: a plain `{ }` block standing as a statement, labeled or
+  not, in a block, case clause, or select clause.
+
+Deliberate differences from revive:
+
+- A comment inside the block still exempts it, as for `if` blocks.
+- Empty function literals are not reported. The ticket listed them, but
+  revive skips them too: an empty `func() {}` is a deliberate no-op
+  callback.
+- A `for` loop with neither an init nor a post statement, such as
+  `for {}` or `for x < y {}`, is left to `empty-spin-loop`, which reports
+  the spinning ones in the suspicious preset, so the two rules never
+  report the same loop. revive reports these unless the condition is a
+  call.
+- Case clause bodies are not reported, as in revive, whose walker sees no
+  block there: an empty case selects a value to ignore.
+
+The new nodes are `for`, `range`, `switch`, type switch, block, case
+clause, and select clause statements, still at the syntax tier. The
+fixture in `empty_branch_blocks_test.go` covers each shape, a labeled
+block, blocks inside a case, a select clause, and a function literal,
+and near misses for function bodies, function literals, the spin-loop
+shapes, a variable-free range, commented blocks, a switch with only a
+comment, cases with empty bodies, and `select {}`. The pedantic catalog
+fixtures gave their `for _, _ = range values {}` loops a comment, since
+those loops exist to exercise `needless-blank-identifier`.
+
+A read-only run of all seven new and changed rules together, one module at a
+time, over the Go modules of the private application monorepo, apart from two
+applications under rework, and all 256 golib modules reports
+three new empty blocks, all loop bodies, and none in the private application
+monorepo. One is in production: `go-search` takes the only key of a
+one-entry map with `for index = range payload {}`. Two are test loops that
+raise a shared maximum with compare-and-swap, with all the work in the loop
+header. Each is an empty body under the contract and a deliberate idiom, the
+kind of placeholder a comment documents; none is a defect. Seven golib modules, six in go-identity and go-passkey, reported load errors from in-progress work and were not fully analyzed.
+The rule stays in `pedantic`.
+
 ## Revisit Triggers
 
-Revisit empty switch or select bodies only with a separate control-flow
-contract. Revisit type-parameter min/max only when the built-in constraint and
+Empty switch bodies are covered since 2026-12-07; revisit select bodies
+only with a separate control-flow contract. Revisit type-parameter min/max only when the built-in constraint and
 inference behavior can be expressed without false positives. Broaden redundant
 type inference only when `go/types` can prove the omitted declaration's exact
 type rather than reflecting its existing contextual type.
+
+## Zero-Value Initializers, 2026-12-07
+
+DEVELOP-6747 extends `redundant-type-declaration` to cover the second
+half of revive's `var-declaration` rule. revive v1.17.0 reports a
+one-name `var` with an explicit type whose initializer is a zero literal
+or `nil`, as in `var count int = 0`, with "should drop = 0 from
+declaration of var count; it is the zero value". The rule now reports
+that case with the message key `zero-value-initializer` and revive's
+message, at the initializer, instead of the redundant type. The safe fix
+`remove-zero-value-initializer` deletes ` = 0` and is withheld when a
+comment sits in the removed text.
+
+The initializer must be a basic literal whose constant value is zero,
+the predeclared `false`, or the predeclared `nil`, in parentheses or not.
+Deliberate differences from revive:
+
+- revive matches literal text, so it misses `false`, which is not a basic
+  literal in Go's syntax tree; the rule reports it. It also reports any
+  zero-valued literal spelling, such as `0x0`.
+- A literal or `false` assigned to an interface variable, as in
+  `var value any = 0`, stores a value and is not a zero value, so it is
+  not reported; revive agrees for `any` and interface literals but not
+  for named interface types.
+- A literal assigned to a type parameter is not reported.
+- `var count = 0`, which the ticket named, is not reported: without a
+  type the initializer cannot be dropped, and revive does not report it
+  either.
+
+Blank identifiers and specs with several names stay excluded, as in
+revive. The fixture in `redundant_type_zero_value_test.go` covers every
+literal kind, named and imported types, slices, error and `any` with
+`nil`, parentheses, locals, and a commented initializer, and near misses
+for an untyped declaration, non-zero values, a named zero constant, a
+conversion, `-0`, `true`, literals stored in `any`, the blank
+identifier, two names, and a type parameter. The earlier fixture's
+`var absent []int = nil`, a near miss for the redundant type, is now a
+zero-value report and moved to the new fixture.
+
+A read-only run of all seven new and changed rules together, one module at a
+time, over the Go modules of the private application monorepo, apart from two
+applications under rework, and all 256 golib modules found no
+zero-value initializers, so the extension is preventive. The rule stays in
+`pedantic`. Seven golib modules, six in go-identity and go-passkey, reported load errors
+from in-progress work and were not fully analyzed.

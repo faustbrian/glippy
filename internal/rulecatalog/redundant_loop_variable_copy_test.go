@@ -105,8 +105,9 @@ func transform(value string) (string, error) { return value, nil }
 func run(items []string, counters []counter, handle func(string)) {
 	outer := "x"
 	for _, item := range items {
-		handle(item)
+		pointer := &item
 		item := item
+		*pointer = "changed"
 		_ = item
 	}
 	for _, item := range items {

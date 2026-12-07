@@ -50,6 +50,7 @@ the documented compatibility policy.
 - [comment-missing-space](#comment-missing-space)
 - [commented-out-code](#commented-out-code)
 - [compare-for-equal](#compare-for-equal)
+- [conflicting-framing-headers](#conflicting-framing-headers)
 - [constant-negative-zero](#constant-negative-zero)
 - [constant-or-unread-parameter](#constant-or-unread-parameter)
 - [context-background](#context-background)
@@ -65,6 +66,7 @@ the documented compatibility policy.
 - [copied-buffer](#copied-buffer)
 - [copied-lock](#copied-lock)
 - [copy-into-empty-slice](#copy-into-empty-slice)
+- [cross-origin-bypass-pattern](#cross-origin-bypass-pattern)
 - [csv-formula-injection](#csv-formula-injection)
 - [dangerous-remove-all](#dangerous-remove-all)
 - [database-call-without-context](#database-call-without-context)
@@ -77,6 +79,7 @@ the documented compatibility policy.
 - [debug-endpoint-import](#debug-endpoint-import)
 - [decompressed-request-body-without-limit](#decompressed-request-body-without-limit)
 - [decompression-without-limit](#decompression-without-limit)
+- [deep-equal-errors](#deep-equal-errors)
 - [default-case-position](#default-case-position)
 - [defer-before-error-check](#defer-before-error-check)
 - [defer-before-parallel-subtests](#defer-before-parallel-subtests)
@@ -175,6 +178,7 @@ the documented compatibility policy.
 - [impossible-type-assertion](#impossible-type-assertion)
 - [in-place-file-rewrite](#in-place-file-rewrite)
 - [inconsistent-receiver-name](#inconsistent-receiver-name)
+- [increment-decrement](#increment-decrement)
 - [index-at-length](#index-at-length)
 - [index-for-contains](#index-for-contains)
 - [ineffective-array-omitempty](#ineffective-array-omitempty)
@@ -189,6 +193,7 @@ the documented compatibility policy.
 - [inefficient-io-string-write](#inefficient-io-string-write)
 - [inefficient-string-comparison](#inefficient-string-comparison)
 - [infinite-recursion](#infinite-recursion)
+- [insecure-cookie](#insecure-cookie)
 - [integer-division-before-conversion](#integer-division-before-conversion)
 - [interrupt-without-sigterm](#interrupt-without-sigterm)
 - [invalid-binary-write](#invalid-binary-write)
@@ -293,6 +298,7 @@ the documented compatibility policy.
 - [overwritten-error](#overwritten-error)
 - [overwritten-parameter](#overwritten-parameter)
 - [package-comment](#package-comment)
+- [package-name-stutter](#package-name-stutter)
 - [paging-order-without-tiebreaker](#paging-order-without-tiebreaker)
 - [panicking-sync-once](#panicking-sync-once)
 - [parallel-test-assigns-package-variable](#parallel-test-assigns-package-variable)
@@ -321,6 +327,7 @@ the documented compatibility policy.
 - [query-in-loop](#query-in-loop)
 - [read-before-finalize](#read-before-finalize)
 - [read-error-before-data](#read-error-before-data)
+- [redirect-header-propagation](#redirect-header-propagation)
 - [redundant-assertion-nil-check](#redundant-assertion-nil-check)
 - [redundant-bool-comparison](#redundant-bool-comparison)
 - [redundant-canonical-header-key](#redundant-canonical-header-key)
@@ -338,6 +345,7 @@ the documented compatibility policy.
 - [redundant-slice-length](#redundant-slice-length)
 - [redundant-type-assertion](#redundant-type-assertion)
 - [redundant-type-declaration](#redundant-type-declaration)
+- [reflect-value-compare](#reflect-value-compare)
 - [regexp-compile-constant](#regexp-compile-constant)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [relative-path-in-service](#relative-path-in-service)
@@ -445,6 +453,7 @@ the documented compatibility policy.
 - [undocumented-must-call](#undocumented-must-call)
 - [unescaped-like-pattern](#unescaped-like-pattern)
 - [unescaped-url-segment](#unescaped-url-segment)
+- [unexported-return](#unexported-return)
 - [unix-time-unit-mismatch](#unix-time-unit-mismatch)
 - [unlock-without-lock](#unlock-without-lock)
 - [unnecessary-conversion](#unnecessary-conversion)
@@ -3040,6 +3049,59 @@ if !bytes.Equal(got, want) {
 }
 ```
 
+## conflicting-framing-headers
+
+detects handlers that set both Transfer-Encoding and Content-Length on one response
+
+A message with both Transfer-Encoding and Content-Length has two lengths, and a proxy and a server
+that pick different ones split the stream differently, which is how request smuggling works (RFC
+9112 section 6.3). net/http removes Content-Length from such a response and logs "WriteHeader called
+with both Transfer-Encoding and a Content-Length", so the header the handler meant to send is
+dropped. This restriction rule reports the second of the two Header().Set or Header().Add calls with
+those constant keys on the same ResponseWriter in one function, as gosec does with G113.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only Set and Add calls with constant keys on writer.Header() for the same ResponseWriter variable
+  in one function body are compared; headers set through a stored http.Header or a helper are not.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Send one framing header
+
+**Incorrect**
+
+```go
+w.Header().Set("Transfer-Encoding", "chunked")
+w.Header().Set("Content-Length", size)
+```
+
+**Correct**
+
+```go
+w.Header().Set("Content-Length", size)
+```
+
 ## constant-negative-zero
 
 detects constants such as -0.0 that try to express negative zero
@@ -3096,13 +3158,18 @@ lower := math.Copysign(0, -1)
 
 ## constant-or-unread-parameter
 
-detects parameters of unexported functions that are never read or always receive one constant, and results no caller uses
+detects parameters of unexported functions and methods that are never read or always receive one constant, results no caller uses, and unread parameters of exported functions
 
-An unexported function is called only from its own package and its tests, so those call sites are
-all the callers it will ever have. A parameter the body never reads, a parameter every call passes
-the same constant to, or a result every caller ignores is dead weight in the signature: callers must
-still supply or receive it, and readers assume it matters. This is the Go form of the unparam
-linter, limited to package-level functions whose every reference is a direct call.
+An unexported function or method is called only from its own package and its tests, so those call
+sites are all the callers it will ever have. A parameter the body never reads, a parameter every
+call passes the same constant to, or a result every caller ignores is dead weight in the signature:
+callers must still supply or receive it, and readers assume it matters. This is the Go form of the
+unparam linter, limited to functions and methods whose every reference is a direct call. An
+unexported method is checked only when no interface of its package has a method of that name, since
+such a method can satisfy only an interface declared in its own package. An exported function's
+callers may live in other packages, so for it only a parameter its body never reads is reported, as
+revive's unused-parameter rule does; in package main every function is checked in full, as in
+unparam.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -3126,10 +3193,19 @@ None.
 
 ### Known limitations
 
-- Only unexported package-level functions are checked; methods may need their signature to satisfy
-  an interface.
-- A function used as a value, such as a callback or a variable's initializer, keeps its signature
-  and is not checked.
+- An interface declared only in a file the build selection excludes, such as file_windows.go on
+  Linux, is not seen, so a method it requires may be reported unless analysis.targets adds that
+  platform.
+- Exported methods, and unexported methods whose name any interface of the package has, are not
+  checked, because they may need their signature to satisfy an interface; unparam instead looks for
+  the interfaces values of the type are converted to, and revive's unused-parameter checks every
+  method.
+- An exported function outside package main is checked only for unread parameters, and not when it
+  is declared in a test file, where test, benchmark, fuzz, and example functions have fixed
+  signatures; revive's unused-parameter also reports exported functions used as values and test
+  functions.
+- A function or method used as a value, such as a callback, a method value, a method expression, or
+  a variable's initializer, keeps its signature and is not checked.
 - As in unparam, a constant parameter needs at least four call sites passing the same constant of
   the same type, an ignored result needs at least two ignoring call sites, and ignored error results
   are left to error-handling rules.
@@ -3910,6 +3986,60 @@ copy(dst, src)
 ```go
 dst := make([]byte, len(src))
 copy(dst, src)
+```
+
+## cross-origin-bypass-pattern
+
+detects cross-origin protection bypass patterns that cover every path or come from a request
+
+http.CrossOriginProtection rejects cross-origin state-changing requests, and
+AddInsecureBypassPattern exempts the paths a ServeMux pattern matches. A pattern such as "/" matches
+every path and turns the protection off, and a pattern taken from a request lets the client choose
+what to exempt. This rule reports AddInsecureBypassPattern called with a constant pattern whose
+path, after an optional method and host, is "/" or a lone remainder wildcard such as "/{path...}",
+or, in a function with an *http.Request parameter, with an argument that uses that parameter, as
+gosec does with G121. gosec treats "/*", "/**", and "/.*" as matching every path, but ServeMux has
+no globs, so they exempt only the literal path; this rule reports them as that mistake instead.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A request-derived argument is recognized only when the argument expression itself uses the
+  function's *http.Request parameter; a value first stored in a variable is not followed.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Exempt only the paths that need it
+
+**Incorrect**
+
+```go
+protection.AddInsecureBypassPattern("/")
+```
+
+**Correct**
+
+```go
+protection.AddInsecureBypassPattern("POST /webhooks/payments")
 ```
 
 ## csv-formula-injection
@@ -4722,6 +4852,64 @@ _, err = io.Copy(file, reader)
 reader, err := gzip.NewReader(body)
 if err != nil { return err }
 _, err = io.Copy(file, io.LimitReader(reader, maxBytes))
+```
+
+## deep-equal-errors
+
+detects reflect.DeepEqual comparisons of error values
+
+reflect.DeepEqual compares two errors by their dynamic type and every unexported field, so two
+errors that mean the same failure, such as a wrapped and an unwrapped one or two values carrying
+different context, compare unequal, and the result changes whenever the error's implementation does.
+Compare errors with errors.Is or errors.As instead. Glippy adapts the standard deepequalerrors
+analyzer, which golangci-lint's govet runs with enable-all.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- In a test file only a call that passes an error directly, as in reflect.DeepEqual(err,
+  test.wantErr), is reported; a test that compares a whole expected value with error fields inside
+  does so on purpose and fails loudly when the error changes.
+- Both arguments must contain an error, directly or inside a pointer, slice, array, map, or struct
+  field, as upstream; a comparison of an error with a value that cannot hold one is not reported.
+- A concrete type that implements error but has no error-typed field, such as type myError int, does
+  not count as containing an error, as upstream.
+
+### Example: Compare errors with errors.Is
+
+**Incorrect**
+
+```go
+if reflect.DeepEqual(err, io.EOF) {
+	return nil
+}
+```
+
+**Correct**
+
+```go
+if errors.Is(err, io.EOF) {
+	return nil
+}
 ```
 
 ## default-case-position
@@ -6673,17 +6861,18 @@ type Cache struct {
 
 ## empty-branch
 
-detects uncommented empty if and else branches
+detects uncommented empty if and else branches, loop bodies, switch bodies, and plain blocks
 
-An empty conditional branch is easy to overlook and often survives after logic is removed or moved.
-Glippy reports direct if and else blocks with no statements or comments so deliberate placeholders
-can remain documented without noise.
+An empty block is easy to overlook and often survives after logic is removed or moved. Glippy
+reports if and else blocks, for and range loop bodies, switch and type switch bodies without cases,
+and plain { } blocks that hold no statements or comments, so deliberate placeholders can remain
+documented without noise. This covers revive's empty-block rule.
 
 - Default severity: `warn`
 - Presets: `pedantic`
 - Minimum Go: `1.25`
 - Analysis tier: syntax
-- Node interests: `if-stmt`
+- Node interests: `if-stmt`, `for-stmt`, `range-stmt`, `switch-stmt`, `type-switch-stmt`, `block-stmt`, `case-clause`, `comm-clause`
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -6701,11 +6890,17 @@ None.
 
 ### Known limitations
 
-- Only direct if and else blocks are considered; empty switch, select, and loop bodies have
-  different control-flow meanings.
-- A comment anywhere inside an otherwise empty block is treated as evidence of deliberate intent.
-- No fix is offered because removing a branch may also remove condition evaluation or change the
-  surrounding alternative.
+- A comment anywhere inside an otherwise empty block is treated as evidence of deliberate intent;
+  revive's empty-block reports such blocks too.
+- Function bodies and function literal bodies are not reported, because an empty function is a
+  deliberate no-op, as in revive.
+- Select bodies and the bodies of case clauses are not reported: select {} blocks forever on
+  purpose, and an empty case selects a value to ignore.
+- A for loop with neither an init nor a post statement, such as for {} or for ready() {}, is left to
+  empty-spin-loop, and a range loop without variables, such as for range ch {}, drains a channel or
+  iterator on purpose, as in revive.
+- No fix is offered because removing a block may also remove condition evaluation, a loop's side
+  effects, or change the surrounding alternative.
 
 ### Example: Remove or explain an empty branch
 
@@ -6719,6 +6914,20 @@ if ready {}
 
 ```go
 if ready { run() }
+```
+
+### Example: Remove or explain an empty loop body
+
+**Incorrect**
+
+```go
+for index := 0; index < n; index++ {}
+```
+
+**Correct**
+
+```go
+for index := 0; index < n; index++ { visit(index) }
 ```
 
 ## empty-critical-section
@@ -10798,6 +11007,55 @@ func (c *Client) Open() {}
 func (c *Client) Close() {}
 ```
 
+## increment-decrement
+
+detects x += 1 and x -= 1 statements that can be written x++ and x--
+
+Go has increment and decrement statements, and the Go specification defines x++ as x += 1 and x-- as
+x -= 1. Code Review Comments and revive's increment-decrement rule ask for the shorter form, which
+readers recognise at a glance. The rule reports an assignment of the literal 1 with += or -= to a
+single operand.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-increment-decrement` (`safe`): replace the assignment with an increment or decrement
+  statement
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the decimal literal 1 is reported, as in revive; 0x1, 1.0 and a constant equal to 1 are not.
+- The fix is withheld when a comment sits inside the statement.
+
+### Example: Increment with ++
+
+**Incorrect**
+
+```go
+count += 1
+```
+
+**Correct**
+
+```go
+count++
+```
+
 ## index-at-length
 
 detects x[len(x)] on a slice or string, which always panics
@@ -11568,6 +11826,65 @@ func recurse(value int) int { return recurse(value) }
 
 ```go
 func recurse(value int) int { if value == 0 { return 0 }; return recurse(value - 1) }
+```
+
+## insecure-cookie
+
+detects http.Cookie values without Secure, HttpOnly, and a Lax or Strict SameSite
+
+A cookie without Secure is sent over plain HTTP, where anyone on the path reads it; without
+HttpOnly, any script injected into the page reads it; and without SameSite Lax or Strict, other
+sites' requests carry it, which enables cross-site request forgery. Session and authentication
+cookies need all three. This restriction rule reports an http.Cookie composite literal unless, by
+the end of the block that declares it, Secure and HttpOnly are the constant true and SameSite is
+http.SameSiteLaxMode or http.SameSiteStrictMode, set in the literal or by assignments to the
+variable that holds it, as gosec does with G124.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constant values count; Secure set from a condition, such as whether the request used TLS, is
+  reported, as gosec does.
+- An empty http.Cookie{} literal that no later assignment fills is the zero value, used as a
+  sentinel or comparison operand, and is not reported; gosec reports it.
+- Fields set through a pointer passed to a helper, or outside the block that declares the variable,
+  are not seen.
+- Cookies that must reach scripts or cross-site requests, such as a CSRF token read by JavaScript,
+  are reported; suppress them with the reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Set every protection
+
+**Incorrect**
+
+```go
+http.SetCookie(w, &http.Cookie{Name: "session", Value: token})
+```
+
+**Correct**
+
+```go
+http.SetCookie(w, &http.Cookie{Name: "session", Value: token, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 ```
 
 ## integer-division-before-conversion
@@ -18091,6 +18408,65 @@ package tracking
 package tracking
 ```
 
+## package-name-stutter
+
+detects exported names that repeat the package name, as in pkg.PkgThing
+
+Other packages refer to an exported name through its package name, so a name that starts with the
+package name repeats it at every use: callers write parser.ParserCode where parser.Code says the
+same. Effective Go and Go Code Review Comments ask names not to stutter, and revive's exported rule
+reports it. The rule reports an exported package-level function or type whose name starts with the
+package name, in any letter case, followed by an upper-case letter or an underscore that starts a
+new word. It is an opt-in restriction rule because such names are often deliberate, such as adapter
+types named after their backend or product names that contain the package name.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only package-level functions and types are checked, as in revive; methods, constants, and
+  variables are not.
+- Files of package main and _test.go files are not checked, because nothing can import their
+  declarations, as in revive.
+- A name equal to the package name, such as list.List, is not reported.
+- No fix is offered because renaming an exported name breaks its callers.
+
+### Example: Drop the package name from the exported name
+
+**Incorrect**
+
+```go
+package parser
+
+type ParserCode string
+```
+
+**Correct**
+
+```go
+package parser
+
+type Code string
+```
+
 ## paging-order-without-tiebreaker
 
 detects constant SQL paging whose ORDER BY does not end in a key column
@@ -20000,6 +20376,71 @@ if err != nil {
 }
 ```
 
+## redirect-header-propagation
+
+detects redirect policies that copy credentials onto the redirected request
+
+When a redirect leads to another domain, http.Client drops Authorization, Cookie, and the other
+credential headers from the new request, because the new host must not receive them. A CheckRedirect
+function that copies the original request's Header onto the new one, or sets one of those headers
+again, sends the credentials to whatever host the redirect names, which an attacker who controls a
+redirect chooses. This rule reports, in a function that takes an *http.Request and a []*http.Request
+as CheckRedirect does, an assignment to the request's Header field, other than nil, an empty
+http.Header, or make(http.Header), which strip the headers, and a Header Set or Add of
+Authorization, Proxy-Authorization, Cookie, Cookie2, WWW-Authenticate, or Proxy-Authenticate with a
+constant key, as gosec does with G119.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the first *http.Request parameter of a function that also takes a []*http.Request is checked,
+  and only direct assignments and Set or Add calls on its Header with a constant key.
+- A policy that checks the new host before copying the headers is still reported; suppress with that
+  reason.
+- Test files are not reported.
+- Generated files and packages with type errors are excluded.
+
+### Example: Leave the credential headers to net/http
+
+**Incorrect**
+
+```go
+client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+	req.Header = via[0].Header.Clone()
+	return nil
+}
+```
+
+**Correct**
+
+```go
+client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("too many redirects")
+	}
+	return nil
+}
+```
+
 ## redundant-assertion-nil-check
 
 detects nil checks implied by a successful comma-ok type assertion
@@ -20515,8 +20956,9 @@ detects x := x copies of loop variables that are already per-iteration since Go 
 Before Go 1.22 every iteration of a loop shared one variable, so code that captured it in a closure
 or goroutine copied it first with x := x, as the Go wiki's common mistakes page advised. Since Go
 1.22 each iteration declares its own variables, so the copy does nothing except add noise and
-suggest a hazard that no longer exists. The rule reports a copy that is the first statement of a
-loop body in a file whose language version is Go 1.22 or later.
+suggest a hazard that no longer exists. The rule reports a copy that is a statement of the loop
+body, wherever it sits in the body, in a file whose language version is Go 1.22 or later, as
+copyloopvar does.
 
 - Default severity: `warn`
 - Presets: `style`
@@ -20540,8 +20982,13 @@ None.
 
 ### Known limitations
 
-- Only a copy that is the first statement of the loop body, and copies every name to itself, is
-  reported; a copy later in the body or inside a closure is not.
+- Only a copy that is a statement of the loop body itself, and copies every name to itself, is
+  reported; a copy inside a nested block or closure, or a statement such as item, extra := item, 1
+  that also declares other names, is not, though copyloopvar reports the latter.
+- A copy after other statements is not reported when one of them takes a loop variable's address,
+  slices it, uses a method value or calls a method on it, or contains a function literal, because
+  that alias would then share the variable the copy keeps apart, or when one of them is labeled,
+  because a backward goto would run the copy again.
 - A copy that a later short variable declaration in the body block reuses, as in v, err := f(v), is
   not reported, because removing the copy would turn that assignment into a new declaration.
 - In a three-clause for loop the copy is reported only when the body never writes to it, takes its
@@ -20920,14 +21367,17 @@ use(reader)
 
 ## redundant-type-declaration
 
-detects variable types already inferred from their initializer
+detects variable types already inferred from their initializer, and initializers that only set the zero value
 
 A variable declaration does not need an explicit type when Go infers the identical static type from
 its initializer. Removing that duplicate spelling keeps the initializer as the single source of type
 information without changing the variable's type. This covers Staticcheck's ST1023 and also reports
 declarations ST1023 leaves alone: package-level variables, blank identifiers, unqualified named
 untyped constants, untyped comparison and shift results such as var ok bool = a == b, the default
-type spelled through an alias or as int32, and packages that import syscall or unsafe.
+type spelled through an alias or as int32, and packages that import syscall or unsafe. A declaration
+with an explicit type whose initializer is a literal, false, or nil equal to the type's zero value,
+such as var count int = 0, is reported instead as an initializer to drop, since var count int means
+the same; revive's var-declaration rule reports both cases.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -20944,6 +21394,7 @@ type spelled through an alias or as int32, and packages that import syscall or u
 ### Fixes
 
 - `remove-redundant-type` (`safe`): remove the explicit type already inferred from the initializer
+- `remove-zero-value-initializer` (`safe`): remove an initializer that only sets the zero value
 
 ### Configuration
 
@@ -20959,6 +21410,12 @@ None.
 - A constant initializer is used only when it is a literal, an unqualified constant name, or a
   conversion, so typed constant expressions such as time.Second, 5 * time.Second, X + 1 for a typed
   constant X, or len("abc") are not reported, although ST1023 reports them.
+- A zero-value initializer is reported only for a literal, false, or nil, so a named constant equal
+  to zero, a conversion such as int64(0), and -0 are kept as written. A literal or false assigned to
+  an interface variable, or a literal assigned to a type parameter, is not a zero value and is not
+  reported.
+- var count = 0, without an explicit type, is not reported, because dropping the initializer would
+  need the type spelled out; revive leaves it alone too.
 
 ### Example: Infer the initializer type
 
@@ -20972,6 +21429,61 @@ var retries int = configuredRetries()
 
 ```go
 var retries = configuredRetries()
+```
+
+## reflect-value-compare
+
+detects ==, != and reflect.DeepEqual comparisons of reflect.Value
+
+A reflect.Value holds a type, a pointer to the data and internal flags, so comparing two of them
+with ==, != or reflect.DeepEqual compares those internals rather than the values they hold: two
+Values of the same number can compare unequal. Compare the underlying values with Value.Equal or
+Value.Interface instead. Glippy adapts the standard reflectvaluecompare analyzer, which
+golangci-lint's govet runs with enable-all.
+
+- Default severity: `warn`
+- Presets: `correctness`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A comparison with the composite literal reflect.Value{} is allowed, as upstream, because it checks
+  whether a Value is valid; a comparison with a variable that holds the zero Value is reported.
+- Only a reflect.Value compared directly is reported; a struct or array that contains one and is
+  compared with == is not, as upstream.
+
+### Example: Compare the held values
+
+**Incorrect**
+
+```go
+if reflect.ValueOf(a) == reflect.ValueOf(b) {
+	return true
+}
+```
+
+**Correct**
+
+```go
+if reflect.ValueOf(a).Equal(reflect.ValueOf(b)) {
+	return true
+}
 ```
 
 ## regexp-compile-constant
@@ -22387,15 +22899,33 @@ Is method. This is the comparison check of go-errorlint.
 
 ### Configuration
 
-None.
+- `report-non-sentinel-comparisons` (`boolean`; optional, default `false`): also report the == and
+  != comparisons and switch cases on errors that go-errorlint reports and the sentinel check does
+  not, without a fix
 
 ### Known limitations
 
 - One operand must have the static type error and the other must name a package-level variable whose
-  type implements error. Comparisons with nil, between two package-level variables, and between two
-  other error values are not reported, unlike go-errorlint, which reports any comparison of two
-  error values. Neither is a local variable that can hold only package-level error variables, such
-  as the value of for _, known := range []error{ErrA, ErrB}.
+  type implements error. Comparisons with nil are never reported. Without
+  report-non-sentinel-comparisons, comparisons between two package-level variables and between two
+  other error values, such as err == lastErr, are not reported, nor is a comparison or switch whose
+  error operand is a local variable that can hold only package-level error variables, such as the
+  value of for _, known := range []error{ErrA, ErrB}.
+- With report-non-sentinel-comparisons, the rule also reports what go-errorlint's comparison check
+  reports beyond that: == and != where either operand has the static type error and neither is nil,
+  such as err == lastErr, err == value with value of type any, r == ErrAbort with r from recover(),
+  a comparison between two package-level variables and the range value above, and every switch case
+  on an error that is not nil. These findings get no fix, because which side is the target of
+  errors.Is is a decision the rule cannot make. The remaining differences from go-errorlint are that
+  test files and As methods are skipped as described below, that every offending switch case is
+  reported rather than the first, that a comparison or case whose operand is a call to fmt.Errorf,
+  errors.New or errors.Join, or a local variable declared from one, is left to
+  fresh-error-comparison, which reports it, that the list of sentinels returned unwrapped is the
+  extended one below, and that comparisons outside function bodies, such as in package-level
+  variable initializers, are not checked. The fresh-operand exclusion relies on
+  fresh-error-comparison being enabled: with it off, or with --only selecting this rule alone, a
+  comparison such as err == fmt.Errorf(...) is reported by neither rule. Like go-errorlint, it does
+  not report operands whose type is a type parameter constrained by error.
 - Test files are not checked: a test that compares an error with == fails loudly when wrapping is
   added, and many tests check on purpose that an error is returned unwrapped.
 - Comparisons inside an Is(error) bool or As(any) bool method, including function literals in it,
@@ -27861,6 +28391,65 @@ request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/shipments
 
 ```go
 request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/shipments/"+url.PathEscape(trackingNumber), nil)
+```
+
+## unexported-return
+
+detects exported functions and methods that return an unexported type
+
+A caller in another package can receive a value of an unexported type but cannot name the type, so
+it cannot declare a variable, field, or parameter of that type, and godoc shows a result the reader
+cannot follow. Go Code Review Comments and revive's unexported-return rule ask exported functions to
+return exported types, often an exported interface the unexported type implements. This restriction
+rule reports an exported function, or an exported method of an exported type, in an importable file
+whose result is an unexported named type, or a pointer, slice, array, channel, or map built from
+one.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Files of package main and _test.go files are not checked, because nothing can import their
+  declarations, as in revive.
+- Exported methods of unexported types are not checked, because they usually implement an interface,
+  such as sort.Interface, as in revive.
+- Only the first offending result of a function is reported, as in revive.
+- An unexported type nested in a struct, interface, or function type, or in a type argument, is not
+  reported, as in revive.
+- No fix is offered because exporting the type or returning an interface is an API decision.
+
+### Example: Return an exported type
+
+**Incorrect**
+
+```go
+type client struct{}
+func NewClient() *client { return &client{} }
+```
+
+**Correct**
+
+```go
+type Client struct{}
+func NewClient() *Client { return &Client{} }
 ```
 
 ## unix-time-unit-mismatch

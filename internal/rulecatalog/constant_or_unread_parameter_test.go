@@ -90,6 +90,8 @@ func Exported(unused int) {}
 
 type worker struct{}
 
+type runner interface{ method(int) }
+
 func (worker) method(unused int) {}
 
 func callback(unused int) {}
@@ -132,6 +134,7 @@ var sink []any
 
 func Run() {
 	register(callback)
+	register(Exported)
 	worker{}.method(1)
 	sink = append(sink, few(true), few(true), few(true))
 	sink = append(sink, varied(true), varied(true), varied(true), varied(false))

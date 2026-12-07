@@ -17,6 +17,7 @@ rule channel-used-after-close: warn (profile default)
 rule context-cancel-leak: warn (profile default)
 rule contradictory-condition: warn (profile default)
 rule copied-lock: warn (profile default)
+rule deep-equal-errors: warn (profile default)
 rule deferred-lock: warn (profile default)
 rule deferred-time-since: warn (profile default)
 rule duplicate-condition: warn (profile default)
@@ -63,6 +64,7 @@ rule pgx-conn-not-released: warn (profile default)
 rule pgx-listen-on-pool: warn (profile default)
 rule pgx-rows-not-closed: warn (profile default)
 rule printf-arguments: warn (profile default)
+rule reflect-value-compare: warn (profile default)
 rule self-assignment: warn (profile default)
 rule sql-multi-statement-arguments: warn (profile default)
 rule sql-placeholder-mismatch: warn (profile default)
@@ -86,8 +88,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/75
-type errors: enabled rules eligible=5/75
+generated files: readable; writes refused; enabled rules eligible=0/77
+type errors: enabled rules eligible=5/77
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -117,6 +119,7 @@ rule channel-used-after-close: warn (profile recommended)
 rule context-cancel-leak: warn (profile recommended)
 rule contradictory-condition: warn (profile recommended)
 rule copied-lock: warn (profile recommended)
+rule deep-equal-errors: warn (profile recommended)
 rule defer-before-error-check: warn (profile recommended)
 rule defer-in-infinite-loop: warn (profile recommended)
 rule deferred-lock: warn (profile recommended)
@@ -173,6 +176,7 @@ rule pgx-conn-not-released: warn (profile recommended)
 rule pgx-listen-on-pool: warn (profile recommended)
 rule pgx-rows-not-closed: warn (profile recommended)
 rule printf-arguments: warn (profile recommended)
+rule reflect-value-compare: warn (profile recommended)
 rule self-assignment: warn (profile recommended)
 rule shadowed-error: warn (profile recommended)
 rule sql-multi-statement-arguments: warn (profile recommended)
@@ -204,8 +208,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/94
-type errors: enabled rules eligible=5/94
+generated files: readable; writes refused; enabled rules eligible=0/96
+type errors: enabled rules eligible=5/96
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -256,11 +260,13 @@ rule contradictory-condition: warn (profile strict)
 rule copied-buffer: warn (profile strict)
 rule copied-lock: warn (profile strict)
 rule copy-into-empty-slice: warn (profile strict)
+rule cross-origin-bypass-pattern: warn (profile strict)
 rule dangerous-remove-all: warn (profile strict)
 rule database-call-without-context: warn (profile strict)
 rule database-pool-per-request: warn (profile strict)
 rule debug-endpoint-exposed: warn (profile strict)
 rule decompressed-request-body-without-limit: warn (profile strict)
+rule deep-equal-errors: warn (profile strict)
 rule default-case-position: warn (profile strict)
 rule defer-before-error-check: warn (profile strict)
 rule defer-before-parallel-subtests: warn (profile strict)
@@ -330,6 +336,7 @@ rule impossible-comparison: warn (profile strict)
 rule impossible-interface-nil-comparison: warn (profile strict)
 rule impossible-platform-comparison: warn (profile strict)
 rule impossible-type-assertion: warn (profile strict)
+rule increment-decrement: warn (profile strict)
 rule index-at-length: warn (profile strict)
 rule index-for-contains: warn (profile strict)
 rule ineffective-array-omitempty: warn (profile strict)
@@ -426,6 +433,7 @@ rule printf-arguments: warn (profile strict)
 rule promoted-json-marshaler: warn (profile strict)
 rule read-before-finalize: warn (profile strict)
 rule read-error-before-data: warn (profile strict)
+rule redirect-header-propagation: warn (profile strict)
 rule redundant-assertion-nil-check: warn (profile strict)
 rule redundant-bool-comparison: warn (profile strict)
 rule redundant-canonical-header-key: warn (profile strict)
@@ -439,6 +447,7 @@ rule redundant-map-access-guard: warn (profile strict)
 rule redundant-range-guard: warn (profile strict)
 rule redundant-slice-length: warn (profile strict)
 rule redundant-type-assertion: warn (profile strict)
+rule reflect-value-compare: warn (profile strict)
 rule regexp-compile-constant: warn (profile strict)
 rule regexp-compile-in-loop: warn (profile strict)
 rule request-context-in-goroutine: warn (profile strict)
@@ -543,8 +552,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/298
-type errors: enabled rules eligible=5/298
+generated files: readable; writes refused; enabled rules eligible=6/303
+type errors: enabled rules eligible=5/303
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -597,11 +606,13 @@ rule contradictory-condition: warn (profile pedantic)
 rule copied-buffer: warn (profile pedantic)
 rule copied-lock: warn (profile pedantic)
 rule copy-into-empty-slice: warn (profile pedantic)
+rule cross-origin-bypass-pattern: warn (profile pedantic)
 rule dangerous-remove-all: warn (profile pedantic)
 rule database-call-without-context: warn (profile pedantic)
 rule database-pool-per-request: warn (profile pedantic)
 rule debug-endpoint-exposed: warn (profile pedantic)
 rule decompressed-request-body-without-limit: warn (profile pedantic)
+rule deep-equal-errors: warn (profile pedantic)
 rule default-case-position: warn (profile pedantic)
 rule defer-before-error-check: warn (profile pedantic)
 rule defer-before-parallel-subtests: warn (profile pedantic)
@@ -679,6 +690,7 @@ rule impossible-interface-nil-comparison: warn (profile pedantic)
 rule impossible-platform-comparison: warn (profile pedantic)
 rule impossible-type-assertion: warn (profile pedantic)
 rule inconsistent-receiver-name: warn (profile pedantic)
+rule increment-decrement: warn (profile pedantic)
 rule index-at-length: warn (profile pedantic)
 rule index-for-contains: warn (profile pedantic)
 rule ineffective-array-omitempty: warn (profile pedantic)
@@ -780,6 +792,7 @@ rule printf-arguments: warn (profile pedantic)
 rule promoted-json-marshaler: warn (profile pedantic)
 rule read-before-finalize: warn (profile pedantic)
 rule read-error-before-data: warn (profile pedantic)
+rule redirect-header-propagation: warn (profile pedantic)
 rule redundant-assertion-nil-check: warn (profile pedantic)
 rule redundant-bool-comparison: warn (profile pedantic)
 rule redundant-canonical-header-key: warn (profile pedantic)
@@ -797,6 +810,7 @@ rule redundant-range-guard: warn (profile pedantic)
 rule redundant-slice-length: warn (profile pedantic)
 rule redundant-type-assertion: warn (profile pedantic)
 rule redundant-type-declaration: warn (profile pedantic)
+rule reflect-value-compare: warn (profile pedantic)
 rule regexp-compile-constant: warn (profile pedantic)
 rule regexp-compile-in-loop: warn (profile pedantic)
 rule request-context-in-goroutine: warn (profile pedantic)
@@ -911,8 +925,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/327
-type errors: enabled rules eligible=5/327
+generated files: readable; writes refused; enabled rules eligible=6/332
+type errors: enabled rules eligible=5/332
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
