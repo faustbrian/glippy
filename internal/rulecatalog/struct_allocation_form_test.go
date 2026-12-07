@@ -236,9 +236,19 @@ func TestStructAllocationFormWithholdsUnsafeFixes(t *testing.T) {
 		"&grid{}",
 		"&point{}",
 	)
-	for _, diagnostic := range append(diagnosticsOf(defaults), diagnosticsOf(preferNew)...) {
-		if len(diagnostic.Fixes) != 0 {
-			t.Fatalf("struct-allocation-form offered an unsafe fix: %#v", diagnostic)
+	want := []string{
+		"rewriting inside len or cap changes constness",
+		"rewriting inside len or cap changes constness",
+		"new does not name the predeclared function",
+	}
+	for index, diagnostic := range
+		append(diagnosticsOf(defaults), diagnosticsOf(preferNew)...) {
+		if len(diagnostic.Fixes) != 0 ||
+			len(diagnostic.WithheldFixes) != 1 ||
+			diagnostic.WithheldFixes[0].Name != "rewrite-struct-allocation" ||
+			diagnostic.WithheldFixes[0].Reason != rules.FixWithheldSemantics ||
+			diagnostic.WithheldFixes[0].Message != want[index] {
+			t.Fatalf("struct-allocation-form diagnostic[%d] = %#v", index, diagnostic)
 		}
 	}
 }

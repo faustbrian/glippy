@@ -170,8 +170,10 @@ A rule that declares a fix but cannot construct it safely for one exact source
 MUST attach a structured withheld-fix record to the diagnostic. The record MUST
 name canonical fix metadata, contain one supported reason and a nonempty human
 message, and MUST NOT name a fix also offered by that diagnostic. Names MUST be
-unique and canonically ordered. The initial `comments` reason means the
-transformation would discard comment text or ownership. Rule-level withholding
+unique and canonically ordered. The `comments` reason means the
+transformation would discard comment text or ownership, and the `semantics`
+reason means it would change what the code means in that context, such as
+making a constant expression non-constant. Rule-level withholding
 happens before selection and MUST remain distinct from coordinator rejection of
 a fix that was actually selected. Text, JSON, cached diagnostics, and editor
 diagnostic data MUST preserve the same record.

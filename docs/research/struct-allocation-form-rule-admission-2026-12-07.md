@@ -38,7 +38,10 @@ comment. No fix is offered inside the argument of `len` or `cap`, where
 `len((&T{}).arr)` is a constant and `len(new(T).arr)` is not, so either
 rewrite changes constness, nor for `prefer-new` where the name `new` does
 not resolve to the predeclared function, as in a function with a
-parameter named `new`. Fixtures cover both.
+parameter named `new`. In both cases the diagnostic carries a withheld-fix
+record with the new `semantics` reason, which the fix-safety spec and the
+machine output now list beside `comments`; this is an additive value in
+schema version 1. Fixtures pin both records.
 
 ## Frequency And Classification
 

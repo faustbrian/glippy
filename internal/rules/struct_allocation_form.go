@@ -131,7 +131,18 @@ func (structAllocationFormRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	// The rewrite is withheld where it changes meaning: inside len or cap,
 	// where one spelling can make the result a constant and the other not,
 	// and where the name new does not mean the predeclared function.
-	if insideLengthCall(ctx.Info(), path) || preferNew && !newIsPredeclared(ctx, whole) {
+	if insideLengthCall(ctx.Info(), path) {
+		finding.WithheldFixes = semanticsWithheldFix(
+			rewriteStructAllocationFix,
+			"rewriting inside len or cap changes constness",
+		)
+		return []Finding{finding}, nil
+	}
+	if preferNew && !newIsPredeclared(ctx, whole) {
+		finding.WithheldFixes = semanticsWithheldFix(
+			rewriteStructAllocationFix,
+			"new does not name the predeclared function",
+		)
 		return []Finding{finding}, nil
 	}
 	if rangeContainsComment(ctx.File().Comments(), ranges[1]) {
@@ -177,4 +188,10 @@ func newIsPredeclared(ctx *TypesContext, expression ast.Expr) bool {
 	scope := ctx.Package().Scope().Innermost(expression.Pos())
 	_, object := scope.LookupParent("new", expression.Pos())
 	return object == types.Universe.Lookup("new")
+}
+
+// semanticsWithheldFix records a fix withheld because the rewrite would
+// change what the code means at this site.
+func semanticsWithheldFix(name, message string) []WithheldFix {
+	return []WithheldFix{{Name: name, Reason: FixWithheldSemantics, Message: message}}
 }
