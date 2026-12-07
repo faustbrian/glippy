@@ -152,6 +152,7 @@ the documented compatibility policy.
 - [exec-start-not-waited](#exec-start-not-waited)
 - [exit-after-defer](#exit-after-defer)
 - [exported-api-documentation](#exported-api-documentation)
+- [exported-function-panics](#exported-function-panics)
 - [exposed-internal-collection](#exposed-internal-collection)
 - [failed-type-assertion-value](#failed-type-assertion-value)
 - [failure-prefix-in-wrap](#failure-prefix-in-wrap)
@@ -422,7 +423,10 @@ the documented compatibility policy.
 - [single-argument-path-join](#single-argument-path-join)
 - [single-case-select](#single-case-select)
 - [single-case-switch](#single-case-switch)
+- [single-implementation-interface](#single-implementation-interface)
+- [single-instantiation-generic](#single-instantiation-generic)
 - [single-iteration-loop](#single-iteration-loop)
+- [single-product-factory](#single-product-factory)
 - [sleep-in-test](#sleep-in-test)
 - [slog-mixed-arguments](#slog-mixed-arguments)
 - [sort-wrapper-call](#sort-wrapper-call)
@@ -9810,6 +9814,81 @@ func Open(path string) (*File, error) { return nil, nil }
 ```go
 // Open opens path for reading.
 func Open(path string) (*File, error) { return nil, nil }
+```
+
+## exported-function-panics
+
+detects exported functions and methods that can reach a panic call in their package without recovering
+
+Why it matters: a panic that escapes an exported function crashes callers in other packages that
+only checked errors.
+
+Code Review Comments, Effective Go and the Uber and Google style guides agree that a library reports
+failures as errors, and that a panic used inside a package must not escape it: a caller in another
+package cannot see from the signature that it has to recover, so a panic there crashes a program
+that followed the API. This restriction rule reports an exported function, or an exported method of
+an exported type, in a package other than main that calls panic directly or through functions and
+methods of the same package it calls statically, unless a function on that path defers a function
+literal, or a function of the package, that calls recover. Functions whose name starts with Must
+panic by convention and are not reported, but a call to one still counts. The restriction rule
+direct-panic reports every panic call wherever it is; this rule reports only the panics that reach a
+package's exported API.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `safety`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only calls the type checker resolves statically to a function or concrete method of the same
+  package are followed; calls through interfaces, function values and other packages, including the
+  standard library, are not.
+- Function literals, including goroutines and callbacks, are not followed, and neither are functions
+  started with a go statement.
+- A panic that cannot happen, such as an unreachable default case, is reported; that is why this is
+  a restriction rule. Runtime panics such as a nil dereference or an index out of range are not.
+- A deferred function literal that calls recover, or a deferred call of a package function whose own
+  body calls recover, counts as recovering every panic on the path, even when it re-panics. A
+  recover deferred after the panic, or only on some paths, still counts.
+- Test files and main packages are not checked.
+- No fix is offered because the right way to report the failure is an API decision.
+
+### Example: Return an error from the exported API
+
+**Incorrect**
+
+```go
+func Parse(text string) Config {
+	config, err := parse(text)
+	if err != nil {
+		panic(err)
+	}
+	return config
+}
+```
+
+**Correct**
+
+```go
+func Parse(text string) (Config, error) {
+	return parse(text)
+}
 ```
 
 ## exposed-internal-collection
@@ -27665,6 +27744,147 @@ if v, ok := value.(int); ok {
 }
 ```
 
+## single-implementation-interface
+
+detects internal interfaces that exactly one type in the load implements
+
+Why it matters: an interface with one implementation adds a layer every reader goes through without
+letting anything vary.
+
+The necessity ladder in spf13's go-skills playbook and the Go proverb "don't design with interfaces,
+discover them" ask for an interface only once a second implementation exists. An interface with one
+implementation adds a layer every reader goes through without letting the code vary. Code under an
+internal directory can only be imported from below its parent directory, so linting that tree finds
+every implementation, including test fakes. This restriction rule reports an exported interface in
+an internal package that exactly one package-level named type in the load, or a pointer to one,
+implements, and names that type.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: intersection
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only exported interfaces in internal packages are reported, because exported API outside internal
+  packages may have implementations in other modules.
+- Implementations are counted across every module package and test in the load, including test
+  fakes, so lint the whole tree; a partial load can hide the second implementation. Loads that do
+  not include every test variant, such as file= queries from editors, and loads with a type error in
+  any module package report nothing. Modules whose own path has an internal element are skipped.
+- Package-level named types of every module the load type-checks count, including dependencies; a
+  generic type counts when each method matches or mentions a type parameter. Standard library types,
+  types declared inside functions, and implementations generated by mocking tools outside the load
+  do not.
+- Method signatures are compared by their parameter and result types, ignoring parameter names,
+  replacing every alias, at any depth, with the type it names, and matching named types by package
+  path and name.
+- An interface with no implementation belongs to unused-interface-or-generic. Generic interfaces and
+  constraint interfaces are not reported.
+- An interface kept as a seam for a future implementation, or to break an import cycle, is reported;
+  that is why this is a restriction rule.
+- No fix is offered because removing an abstraction is a design decision.
+
+### Example: Use the one implementation until a second one exists
+
+**Incorrect**
+
+```go
+// internal/store/store.go
+type Store interface{ Load(id string) (Order, error) }
+type postgresStore struct{ ... } // the only implementation
+```
+
+**Correct**
+
+```go
+// internal/store/store.go
+type Store struct{ ... }
+func (s *Store) Load(id string) (Order, error) { ... }
+```
+
+## single-instantiation-generic
+
+detects internal generic declarations the load instantiates with only one type-argument list
+
+Why it matters: a type parameter that only ever takes one type makes the code harder to read for no
+gain.
+
+When To Use Generics and the Google style guide advise against a type parameter that only ever takes
+one type: the generic code is harder to read than the plain code it stands for, and nothing gains
+from the abstraction. Code under an internal directory can only be imported from below its parent
+directory, so linting that tree finds every instantiation. This restriction rule reports an exported
+generic function or type in an internal package that every instantiation in the load gives the same
+type arguments, and names them so the declaration can be written for that type.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: intersection
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only exported declarations in internal packages are reported, because exported API outside
+  internal packages may have instantiations in other modules.
+- Instantiations are counted across every module package and test in the load, so lint the whole
+  tree; a partial load can hide the second instantiation. Loads that do not include every test
+  variant, such as file= queries from editors, and loads with a type error in any module package
+  report nothing. Modules whose own path has an internal element are skipped.
+- An instantiation whose type arguments mention another type parameter, such as a call from inside
+  another generic function, depends on that function's instantiations, so the declaration is not
+  reported at all.
+- Instantiations inside the declaration itself, and inside the methods of a generic type, do not
+  count. A declaration that is never instantiated belongs to unused-interface-or-generic.
+- Uses in files the build selection excludes are not seen unless analysis.targets adds a target that
+  compiles them.
+- No fix is offered because rewriting a generic declaration for one type is a design decision.
+
+### Example: Write the helper for the one type it serves
+
+**Incorrect**
+
+```go
+// internal/orders/orders.go
+func Total[T Order](items []T) int { ... } // only Total[Order] is used
+```
+
+**Correct**
+
+```go
+// internal/orders/orders.go
+func Total(items []Order) int { ... }
+```
+
 ## single-iteration-loop
 
 detects loops that exit unconditionally after one iteration
@@ -27735,6 +27955,70 @@ for _, item := range items {
 		break
 	}
 }
+```
+
+## single-product-factory
+
+detects functions that declare an interface result but always return the same concrete type
+
+Why it matters: returning an interface that always holds one concrete type hides methods and fields
+callers could use.
+
+"Accept interfaces, return structs": a function that always builds the same concrete type and hands
+it back as an interface hides the methods and fields callers could use, forces a dynamic call on
+every use, and makes the caller decide nothing the interface lets it decide. The necessity ladder in
+spf13's go-skills playbook calls this a factory for one product. Return the concrete type and let
+callers store it in an interface where they need one. This restriction rule reports a function whose
+result of a non-empty interface type other than error receives a value of one and the same concrete
+type in every return statement that does not return nil.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Methods are not checked, because a method often has to return the interface to satisfy another
+  interface.
+- A function referenced as a value anywhere in its package, such as one assigned to a variable of
+  function type or passed as a callback, is not reported, because the function type may require the
+  interface result; a reference from another package is not seen.
+- error results are not checked, because returning a concrete error type through an error result is
+  the idiom, and returning a nil pointer of the concrete type would make a non-nil error. Empty
+  interfaces and type parameters are not checked either.
+- A function with a bare return, or a return that forwards a call with several results, is not
+  reported, and neither is one whose returned value already has an interface type.
+- Returns inside function literals do not count, and test files are not checked.
+- No fix is offered because changing a result type changes the function's API.
+
+### Example: Return the concrete type
+
+**Incorrect**
+
+```go
+func NewStore(db *sql.DB) Store { return &postgresStore{db: db} }
+```
+
+**Correct**
+
+```go
+func NewStore(db *sql.DB) *PostgresStore { return &PostgresStore{db: db} }
 ```
 
 ## sleep-in-test

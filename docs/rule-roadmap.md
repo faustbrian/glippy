@@ -541,6 +541,10 @@ needs its own admission record before implementation.
 
 | Row | Rule | Preset | Record |
 | --- | --- | --- | --- |
+| B23 | `single-instantiation-generic` | restriction | [record](research/single-instantiation-generic-rule-admission-2026-12-07.md) |
+| B26 | `exported-function-panics` | restriction | [record](research/exported-function-panics-rule-admission-2026-12-07.md) |
+| B41 | `single-implementation-interface` | restriction | [record](research/single-implementation-interface-rule-admission-2026-12-07.md) |
+| B41 | `single-product-factory` | restriction | [record](research/single-product-factory-rule-admission-2026-12-07.md) |
 | B1 | `nil-nil-return` | restriction | [record](research/nil-nil-return-rule-admission-2026-12-07.md) |
 | B15 | `wrap-verb-position` | restriction | [record](research/wrap-verb-position-rule-admission-2026-12-07.md) |
 | B27 | `failure-prefix-in-wrap` | restriction | [record](research/failure-prefix-in-wrap-rule-admission-2026-12-07.md) |
