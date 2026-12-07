@@ -510,6 +510,9 @@ the documented compatibility policy.
 
 detects goroutines that send on an unbuffered channel the parent may abandon
 
+Why it matters: the goroutine blocks forever once the parent stops receiving, leaking it and
+everything it references.
+
 A goroutine that delivers its result on an unbuffered channel blocks until someone receives. When
 the parent receives only inside a select that can take another case, such as ctx.Done() or a
 timeout, and then returns, nobody ever receives: the goroutine blocks forever and leaks, together
@@ -581,6 +584,9 @@ case <-ctx.Done():
 
 detects go-queue deliveries acknowledged before a later call that can fail
 
+Why it matters: a failure after the acknowledgement loses the work because the broker will not
+redeliver it.
+
 An acknowledged delivery is gone from the queue. When a consumer acknowledges a go-queue delivery
 and only then commits a transaction, writes a row or calls another service, a failure or a crash
 between the two loses the work: the broker will not redeliver it. Acknowledge last, after every
@@ -650,6 +656,9 @@ return message.Ack()
 
 detects AddDate with a month or year offset, which normalizes month ends
 
+Why it matters: month-end dates roll into the next month, so 31 January plus one month lands in
+March.
+
 time.Time.AddDate adds years and months to the date fields and then normalizes an overflowing day,
 so 31 January plus one month is 3 March, or 2 March in a leap year, and 29 February plus one year is
 1 March. Billing periods, subscription renewals and month-based deadlines usually mean the last day
@@ -703,6 +712,9 @@ next := addMonthsClamped(start, 1) // last day of the month when start's day doe
 
 detects sequential assignments that fail to swap values
 
+Why it matters: the first assignment overwrites the value the second one reads, so nothing is
+swapped.
+
 Two consecutive assignments such as left = right followed by right = left do not exchange values:
 the first assignment overwrites the original left value before the second reads it. Go supports an
 explicit simultaneous assignment for swaps.
@@ -752,6 +764,9 @@ left, right = right, left
 ## always-true-filter
 
 detects constant SQL WHERE clauses that are always true
+
+Why it matters: an always-true filter matches every row, so a scoped-looking UPDATE or DELETE hits
+the whole table.
 
 A WHERE clause whose condition is always true, such as `WHERE true` or `WHERE tenant_id = $1 OR 1 =
 1`, keeps every row while looking scoped. On a DELETE or UPDATE it changes the whole table; on a
@@ -815,6 +830,9 @@ rows, err := pool.Query(ctx, "SELECT id FROM orders WHERE tenant_id = $1", tenan
 ## api/backend-error-boundary
 
 Backend errors crossing public boundaries leak implementation contracts and unstable classification.
+
+Why it matters: returning backend errors leaks implementation details and makes error classification
+unstable for callers.
 
 Backend errors crossing public boundaries leak implementation contracts and unstable classification.
 Map the backend failure to a stable package-owned error before returning it.
@@ -885,6 +903,8 @@ func Load() error {
 
 Repository-specific forbidden APIs preserve deprecated dependencies and boundary bypasses.
 
+Why it matters: forbidden calls keep deprecated dependencies alive and bypass reviewed boundaries.
+
 Repository-specific forbidden APIs preserve deprecated dependencies and boundary bypasses. Use the
 configured replacement or move the call into a reviewed adapter.
 
@@ -943,6 +963,8 @@ adapter.NewClient()
 ## api/interface-naming
 
 Organization interface names communicate stable architectural roles at API boundaries.
+
+Why it matters: consistent interface names make architectural roles at API boundaries recognizable.
 
 Organization interface names communicate stable architectural roles at API boundaries. Rename the
 interface to match its configured role or add an exact reviewed compatibility name.
@@ -1003,6 +1025,8 @@ type ClientPort interface { Call() }
 
 Provider-owned interfaces couple consumers to abstractions they do not require.
 
+Why it matters: provider-owned interfaces couple consumers to methods they never need.
+
 Provider-owned interfaces couple consumers to abstractions they do not require. Declare the smallest
 interface in the consuming package and accept it at the use site.
 
@@ -1060,6 +1084,9 @@ type client interface { Call() } // in the consumer
 
 detects append calls with no values to append
 
+Why it matters: append with no values does nothing and usually means an argument was lost while
+editing.
+
 Calling append with only its destination slice is an identity operation: it appends nothing and
 returns the same slice. Such a call is ineffective and usually means an argument was omitted during
 editing. Glippy adapts the standard Go appends analyzer.
@@ -1105,6 +1132,9 @@ items = append(items, item)
 ## append-result-to-other-slice
 
 detects x = append(y, ...) where the result goes to a different slice than y
+
+Why it matters: appending to a different slice loses the target's elements and can overwrite the
+other slice's data.
 
 x = append(x, v) is the usual way to grow x. x = append(y, v) instead builds on y and may write into
 y's backing array, so a typo such as p.positives = append(p.negatives, v) both loses x's elements
@@ -1161,6 +1191,9 @@ p.positives = append(p.positives, x)
 ## append-to-nonzero-length-make
 
 detects appends to slices made with a non-zero length that are never filled by index
+
+Why it matters: the slice starts with zero values the code never meant to keep before the appended
+ones.
 
 make([]T, n) creates a slice that already holds n zero values, so appending to it adds elements
 after them. When the slice is only ever appended to, the result starts with n zero values the code
@@ -1239,6 +1272,8 @@ for _, user := range users {
 
 detects float literals that approximate a math package constant
 
+Why it matters: a truncated constant loses precision and hides which value was meant.
+
 A float literal such as 3.14159 or 2.718 that truncates or rounds a constant from the math package,
 such as math.Pi or math.E, loses precision the named constant keeps and hides which value was meant.
 The math constants are untyped and exact, so they can replace the literal in any float expression.
@@ -1291,6 +1326,8 @@ area := math.Pi * radius * radius
 ## architecture/forbidden-type-in-package
 
 Configured types used in matching packages break the agreed package responsibilities.
+
+Why it matters: the type breaks the agreed responsibilities of the package that uses it.
 
 Configured types used in matching packages break the agreed package responsibilities. Move the state
 or behavior that needs the type into a package where it is allowed.
@@ -1362,6 +1399,9 @@ type User struct {
 
 Boundary bypasses couple inner packages to forbidden implementation details.
 
+Why it matters: bypassing the boundary couples inner packages to implementation details they must
+not depend on.
+
 Boundary bypasses couple inner packages to forbidden implementation details. Move the dependency
 behind an approved port or adapter.
 
@@ -1418,6 +1458,8 @@ import "example.com/service/domain/ports"
 ## architecture/module-dependency-deny
 
 Importing a package from a denied module brings back code the project decided not to depend on.
+
+Why it matters: a denied module brings back code the project decided not to depend on.
 
 Importing a package from a denied module brings back code the project decided not to depend on.
 Replace the import with the alternative the reason names.
@@ -1488,6 +1530,8 @@ import "errors"
 
 A module that does not require a module the project standardized on can drift away from the shared implementation.
 
+Why it matters: without the standard module the code can drift away from the shared implementation.
+
 A module that does not require a module the project standardized on can drift away from the shared
 implementation. Require the module in go.mod and use it, or suppress the finding with the reason the
 module does without it.
@@ -1557,6 +1601,8 @@ require (
 
 A go.mod requirement of a denied module keeps the module one import away from returning to the build.
 
+Why it matters: a denied module left in go.mod stays one import away from returning to the build.
+
 A go.mod requirement of a denied module keeps the module one import away from returning to the
 build. Remove the requirement and run go mod tidy, or replace the code that needs the module.
 
@@ -1621,6 +1667,9 @@ go 1.25
 ## architecture/package-layout
 
 Code outside the agreed package layout scatters responsibilities that the layout keeps in known places.
+
+Why it matters: code outside the agreed layout scatters responsibilities that belong in known
+places.
 
 Code outside the agreed package layout scatters responsibilities that the layout keeps in known
 places. Move or rename the code to fit the configured layout, or change the layout deliberately.
@@ -1707,6 +1756,9 @@ None.
 
 detects atomic updates assigned back non-atomically
 
+Why it matters: the extra non-atomic write races with other goroutines and defeats the atomic
+update.
+
 Functions such as atomic.AddUint64 already update the pointed-to value atomically and return the new
 value. Assigning that return value back through the same pointer performs a second non-atomic write,
 defeating the synchronization contract and introducing a race.
@@ -1755,6 +1807,9 @@ atomic.AddUint64(value, 1)
 ## bad-bit-mask
 
 detects masked comparisons that cannot change result
+
+Why it matters: the masked comparison always gives the same result, which usually hides a wrong mask
+or constant.
 
 A bitwise AND cannot produce bits absent from its mask, while a bitwise OR cannot remove bits
 required by its mask. Comparing either result with an incompatible constant is therefore always true
@@ -1805,6 +1860,9 @@ value&0b0010 == 0b0010
 
 detects assignments to testing.B.N
 
+Why it matters: changing `b.N` alters the iteration count behind the framework's back and corrupts
+the reported timings.
+
 The testing package sets b.N to the number of iterations it wants and reads it back to compute the
 time per operation. Assigning to b.N changes the iteration count behind its back and makes the
 reported numbers wrong. Staticcheck reports the same mistake as SA3001.
@@ -1852,6 +1910,9 @@ for b.Loop() {
 ## bidirectional-control-character
 
 detects Unicode bidirectional control characters in comments and rune literals
+
+Why it matters: hidden control characters make code display differently from how it compiles, as in
+Trojan Source attacks.
 
 A bidirectional embedding, override, or isolate character reorders the text around it when an editor
 or a review tool displays it, so code can read differently from how it compiles. The Trojan Source
@@ -1912,6 +1973,9 @@ if isAdmin { // admins only
 
 detects error values explicitly assigned to blank identifiers
 
+Why it matters: discarding an error into `_` silently drops a failure that the project requires to
+be handled.
+
 Assigning an error value to the blank identifier suppresses the compiler's unused-value protection
 while discarding the failure channel. This restriction rule makes that choice auditable for projects
 that require every error to be handled or suppressed with a reason. It is enabled only by exact rule
@@ -1968,6 +2032,9 @@ if err := file.Close(); err != nil { return err }
 ## blank-import-in-library
 
 forbids blank imports outside package main and tests
+
+Why it matters: every program importing the library inherits its side-effect registrations whether
+it wants them or not.
 
 A blank import exists only for the imported package's side effects, such as registering a database
 driver, image decoder, or codec. When a library package does it, every program that imports the
@@ -2030,6 +2097,9 @@ import _ "github.com/lib/pq"
 
 detects conversions that duplicate bytes.Buffer accessors
 
+Why it matters: converting one buffer accessor into the other adds an allocation the matching
+accessor avoids.
+
 bytes.Buffer already exposes both String and Bytes. Converting the result of one accessor to the
 other representation adds an allocation or conversion that the matching accessor avoids. It covers
 Staticcheck's S1030, except for Bytes and String methods promoted from an embedded bytes.Buffer.
@@ -2079,6 +2149,9 @@ text := buffer.String()
 ## bufio-reader-in-loop
 
 detects a bufio reader or scanner created on every iteration over the same reader
+
+Why it matters: each new reader discards bytes the old one already buffered, so data is silently
+lost between iterations.
 
 bufio.NewReader and bufio.NewScanner read ahead from the underlying reader into their own buffer.
 Creating a new one on every iteration of a loop over the same reader throws the buffered bytes away
@@ -2154,6 +2227,8 @@ for {
 
 detects conditionless for-select loops with an empty default
 
+Why it matters: the loop never blocks and burns a whole CPU core while doing no work.
+
 A conditionless for loop whose only statement is a select with an empty default never blocks when no
 communication is ready. It immediately begins the next iteration and can consume an entire CPU core
 while doing no work.
@@ -2217,6 +2292,9 @@ for {
 
 detects byte offsets used to index a rune slice of the same string, and rune counts used to index the string
 
+Why it matters: byte offsets and rune counts agree only for ASCII, so non-ASCII text gives wrong
+characters or panics.
+
 strings.Index and len(s) count bytes, while []rune(s) and utf8.RuneCountInString(s) count
 characters. They agree only for ASCII, so []rune(s)[strings.Index(s, ":")] or
 s[:utf8.RuneCountInString(s)-1] gives the wrong character, or panics, as soon as the text holds ä,
@@ -2276,6 +2354,9 @@ initial := []rune(first)
 ## call-without-context
 
 detects standard library network and process calls that cannot be canceled
+
+Why it matters: cancellation, deadlines and shutdown cannot stop the call, so a hung peer blocks it
+indefinitely.
 
 http.Get, http.NewRequest, httptest.NewRequest, net.Dial, net.LookupHost, exec.Command and their
 relatives run without a context, so a canceled request, an expired deadline or a shutdown cannot
@@ -2338,6 +2419,9 @@ response, err := client.Do(request)
 ## callee-drops-context
 
 detects calls that drop the caller's context because the callee starts its own root context
+
+Why it matters: the callee starts its own root context, so cancellation, deadlines and request
+values stop reaching it.
 
 A function that holds a context.Context, as a parameter or through an http.Request parameter by
 pointer or by value, expects cancellation, deadlines and request values to reach everything it
@@ -2417,6 +2501,9 @@ func (s *Service) refresh(ctx context.Context) error {
 
 detects parameters and local names that start with an upper-case letter
 
+Why it matters: a capitalized local name reads as exported although it never can be, which misleads
+readers.
+
 In Go a leading capital letter means exported. A parameter, result or receiver named like an
 exported identifier, such as func f(IN int) (ERR error), reads as if it were visible outside the
 package although it never can be, and it stands out from the lower-case names around it. The rule
@@ -2473,6 +2560,9 @@ func copyTo(in io.Reader, out io.Writer) error
 
 detects constant strings compared with a case-folded value they can never equal
 
+Why it matters: a case-folded value can never equal this constant, so the branch or comparison never
+matches.
+
 The result of strings.ToLower never contains an ASCII uppercase letter, and the result of
 strings.ToUpper never contains an ASCII lowercase letter. A switch case or equality comparison that
 tests such a result against a constant string containing an ASCII letter of the other case can never
@@ -2525,6 +2615,9 @@ switch strings.ToLower(method) { case "get": return read() }
 ## changed-wire-tag
 
 detects removed wire types and removed or renamed json fields against the committed wire contract
+
+Why it matters: renamed or removed wire fields break clients and stored documents without any
+compile error.
 
 Renaming json:"order_id" to json:"orderId", dropping omitempty, or removing an encoded field or type
 breaks every client and stored document that still uses the old shape, and nothing fails to compile.
@@ -2613,6 +2706,9 @@ type Order struct {
 
 detects encoded struct fields whose type, tag options or non-json encoding differ from the committed wire contract
 
+Why it matters: a changed encoded type alters what clients and stored data receive without any
+compile error.
+
 Changing an encoded field from int32 to int64 or from one struct to another, dropping omitempty,
 adding json's string option, or renaming or removing a field under an xml, yaml, toml, db, bson or
 msgpack tag can change what clients and stored documents see. This rule compares each field the wire
@@ -2700,6 +2796,8 @@ type Order struct {
 
 detects sends and repeated closes on definitely closed local channels
 
+Why it matters: sending on or closing a closed channel panics at run time.
+
 Sending to or closing an already closed channel panics. The rule follows direct local channels
 initialized by the built-in make function through bounded control flow and reports only when every
 reaching state proves the channel closed.
@@ -2759,6 +2857,8 @@ close(updates)
 ## check-then-insert-race
 
 detects inserts that run only after a lookup on the same table found no row
+
+Why it matters: two concurrent requests can both see no row and both insert, creating duplicates.
 
 Looking for a row and inserting it when the lookup returns pgx.ErrNoRows or sql.ErrNoRows is a race:
 two concurrent requests, or a redelivered message, both see no row and both insert. The result is a
@@ -2832,6 +2932,9 @@ _, err := tx.Exec(ctx, "INSERT INTO bookings (key) VALUES ($1) ON CONFLICT (key)
 
 detects reads of request headers that carry a client address or host set by a proxy
 
+Why it matters: clients can set these headers themselves unless a trusted proxy overwrites them, so
+they can be spoofed.
+
 X-Forwarded-For, Forwarded, X-Real-IP, True-Client-IP, CF-Connecting-IP, X-Client-IP, and
 X-Forwarded-Host are only as trustworthy as the proxy in front of the service: without one that
 overwrites them, the client sets them. This opt-in rule reports every read so that a codebase can
@@ -2884,6 +2987,9 @@ ip := clientaddr.FromRequest(r) // trusts only the configured proxy
 ## command-injection
 
 detects commands whose program or arguments come from request input
+
+Why it matters: request input that chooses the program or its arguments lets a client run arbitrary
+commands.
 
 A program name, a shell script, or an argument taken from an HTTP request lets the client choose
 what runs: "sh -c" with request text runs arbitrary shell, a request-chosen program runs anything on
@@ -2947,6 +3053,9 @@ cmd := exec.Command("convert", "--", localPath)
 
 detects line comments without a space after //
 
+Why it matters: a comment without a space after `//` reads like a directive to the toolchain and
+other tools.
+
 Go comments are written with a space between // and the text, as in // Reset clears the buffer. A
 comment that starts right after the slashes, such as //this is a comment, reads like a directive,
 because the toolchain and other tools reserve the //word: form, and godoc renders it unlike the
@@ -3004,6 +3113,9 @@ func (b *Buffer) Reset()
 ## commented-out-code
 
 detects comment blocks that are commented-out Go code
+
+Why it matters: commented-out code is never compiled, drifts from the real code and leaves readers
+guessing its purpose.
 
 Code kept in comments is dead: the compiler never checks it, so it drifts from the code around it,
 and readers cannot tell whether it is a reminder, an alternative, or an accident. Version control
@@ -3065,6 +3177,8 @@ func run() {
 
 detects bytes.Compare results compared with zero to test equality
 
+Why it matters: `bytes.Equal` states the intent directly and treats nil and empty slices the same.
+
 bytes.Compare orders two byte slices; comparing its result with zero using == or != only asks
 whether they are equal. bytes.Equal answers that directly, treats nil and empty slices the same way,
 and states the intent. This is Staticcheck's S1004.
@@ -3120,6 +3234,9 @@ if !bytes.Equal(got, want) {
 
 detects handlers that set both Transfer-Encoding and Content-Length on one response
 
+Why it matters: two conflicting lengths let a proxy and a server split the stream differently,
+enabling request smuggling.
+
 A message with both Transfer-Encoding and Content-Length has two lengths, and a proxy and a server
 that pick different ones split the stream differently, which is how request smuggling works (RFC
 9112 section 6.3). net/http removes Content-Length from such a response and logs "WriteHeader called
@@ -3172,6 +3289,8 @@ w.Header().Set("Content-Length", size)
 ## constant-negative-zero
 
 detects constants such as -0.0 that try to express negative zero
+
+Why it matters: Go constants have no negative zero, so the value is positive zero at run time.
 
 Floating-point zero has a sign, but Go constants are exact and have no negative zero, so -0.0,
 float64(-0), and -float64(0) are all positive zero at run time. Use math.Copysign(0, -1) to get a
@@ -3226,6 +3345,9 @@ lower := math.Copysign(0, -1)
 ## constant-or-unread-parameter
 
 detects parameters of unexported functions and methods that are never read or always receive one constant, results no caller uses, and unread parameters of exported functions
+
+Why it matters: an unread or constant parameter or unused result adds noise every caller must supply
+or ignore.
 
 An unexported function or method is called only from its own package and its tests, so those call
 sites are all the callers it will ever have. A parameter the body never reads, a parameter every
@@ -3311,6 +3433,9 @@ render("b")
 
 forbids creating root work with context.Background
 
+Why it matters: a root context disconnects the work from its caller's cancellation, deadlines and
+tracing.
+
 Request and job code should normally propagate its caller's context so cancellation, deadlines, and
 tracing remain connected. This restriction rule reports direct calls to the exact context.Background
 function. Executable roots and deliberately detached work can use narrow suppressions when they own
@@ -3364,6 +3489,9 @@ result, err := load(ctx)
 ## context-cancel-leak
 
 detects context cancellation functions that may not run
+
+Why it matters: skipping the cancel function leaks the resources the derived context holds until its
+parent ends.
 
 The cancellation function returned by context.WithCancel, context.WithTimeout, or
 context.WithDeadline releases resources owned by the derived context. Discarding it or returning
@@ -3425,6 +3553,9 @@ defer cancel()
 ## context-grows-in-loop
 
 detects a context reassigned from itself inside a loop or a function literal
+
+Why it matters: each iteration wraps the context again, so memory grows and every `Value` lookup
+gets slower.
 
 ctx = context.WithValue(ctx, key, value) inside a loop wraps the context once more on every
 iteration. Each layer keeps the previous one alive, so memory grows with the iteration count, and
@@ -3508,6 +3639,9 @@ for _, item := range items {
 
 detects unsafe keys passed to context.WithValue
 
+Why it matters: built-in or anonymous key types collide across packages, and nil or non-comparable
+keys panic.
+
 A context key must be comparable and should use a package-specific defined type to avoid collisions.
 Built-in types and anonymous empty structs can collide across packages, while nil or non-comparable
 keys cause context.WithValue to panic.
@@ -3556,6 +3690,9 @@ context.WithValue(ctx, requestIDKey{}, requestID)
 ## context-not-first-parameter
 
 detects context.Context parameters that are not the first parameter
+
+Why it matters: readers and tools expect the context first, so a misplaced one hides the call's
+cancellation scope.
 
 Go code passes a context.Context as the first parameter, conventionally named ctx, so readers and
 tools find the cancellation and deadline scope of a call in one place. Code Review Comments, the Go
@@ -3616,6 +3753,9 @@ func Fetch(ctx context.Context, id string) (Item, error)
 
 forbids unresolved placeholder contexts
 
+Why it matters: a placeholder context means cancellation is not propagated and the correct context
+is still undecided.
+
 context.TODO documents that the correct context has not yet been determined. Projects that require
 complete cancellation propagation can enable this restriction rule to make every remaining
 placeholder explicit and suppress only deliberate compatibility boundaries.
@@ -3668,6 +3808,9 @@ result, err := load(ctx)
 ## context/blocking-api-context
 
 Blocking APIs without context cannot propagate cancellation or deadlines.
+
+Why it matters: a blocking API without a context cannot be canceled or given a deadline by its
+callers.
 
 Blocking APIs without context cannot propagate cancellation or deadlines. Accept context.Context and
 propagate it through blocking operations.
@@ -3725,6 +3868,9 @@ func Load(ctx context.Context, id string) error
 ## context/no-background
 
 Replacing an available lifecycle with a root context loses cancellation and deadlines.
+
+Why it matters: replacing an available lifecycle with a root context loses cancellation and
+deadlines.
 
 Replacing an available lifecycle with a root context loses cancellation and deadlines. Propagate the
 caller context or create roots only in approved composition packages.
@@ -3784,6 +3930,8 @@ result, err := load(ctx)
 
 Struct storage obscures who owns context cancellation and lifetime.
 
+Why it matters: a stored context hides who owns its cancellation and how long it lives.
+
 Struct storage obscures who owns context cancellation and lifetime. Pass context through each
 operation instead of retaining it.
 
@@ -3839,6 +3987,9 @@ func (Service) Load(ctx context.Context) error
 
 detects boolean chains that are always true or false
 
+Why it matters: the condition can never change, so one branch is dead and the check usually hides a
+typo.
+
 Comparing the same side-effect-free value to different constants with equality joined by && can
 never succeed; using inequality joined by || can never fail. Glippy exposes the contradictory subset
 of the standard Go bools analyzer through its deterministic rule contract.
@@ -3886,6 +4037,9 @@ value == 1 || value == 2
 ## copied-buffer
 
 detects strings.Builder and bytes.Buffer values copied by value
+
+Why it matters: a copied `strings.Builder` panics on write, and a copied `bytes.Buffer` shares and
+corrupts its data.
 
 A strings.Builder records its own address on first use and panics when a copy of it is written to. A
 bytes.Buffer is not documented as unsafe to copy, but a copy shares its backing array with the
@@ -3952,6 +4106,9 @@ func render(out *strings.Builder) {
 
 detects locks copied after first use
 
+Why it matters: a copied lock splits synchronization state, so callers no longer coordinate through
+the same lock.
+
 Copying a value that contains sync.Mutex, sync.RWMutex, or another lock-like noCopy value can split
 synchronization state and make callers believe they coordinate through the same lock. Glippy adapts
 the standard Go copylocks analyzer across assignments, declarations, returns, calls, ranges, and
@@ -4000,6 +4157,9 @@ func share(value *state) *state { return value }
 ## copy-into-empty-slice
 
 detects copy into a slice made with length zero, which copies nothing
+
+Why it matters: copy fills only the destination's length, so a zero-length destination receives
+nothing.
 
 copy copies min(len(dst), len(src)) elements and ignores capacity. After dst := make([]T, 0,
 len(src)), copy(dst, src) copies nothing and dst stays empty, so the caller silently gets no data.
@@ -4059,6 +4219,9 @@ copy(dst, src)
 
 detects cross-origin protection bypass patterns that cover every path or come from a request
 
+Why it matters: a bypass pattern that matches every path or comes from a request turns cross-origin
+protection off.
+
 http.CrossOriginProtection rejects cross-origin state-changing requests, and
 AddInsecureBypassPattern exempts the paths a ServeMux pattern matches. A pattern such as "/" matches
 every path and turns the protection off, and a pattern taken from a request lets the client choose
@@ -4112,6 +4275,9 @@ protection.AddInsecureBypassPattern("POST /webhooks/payments")
 ## csv-formula-injection
 
 detects CSV cells written without neutralizing spreadsheet formulas
+
+Why it matters: a cell starting with a formula character runs as a formula when the CSV is opened in
+a spreadsheet.
 
 A spreadsheet opening a CSV file treats a cell that starts with =, +, -, @, a tab, or a carriage
 return as a formula. A cell taken from user data, such as a shipment reference or a customer name,
@@ -4181,6 +4347,9 @@ _ = w.Write([]string{neutralizeCSV(shipment.Reference), neutralizeCSV(shipment.R
 
 detects deletion of complete user or system directories
 
+Why it matters: the call deletes the entire user or system directory instead of a child created
+inside it.
+
 Passing the direct result of os.TempDir, os.UserCacheDir, os.UserConfigDir, or os.UserHomeDir to
 os.RemoveAll deletes the complete directory rather than a child created within it. This is commonly
 caused by confusing os.TempDir with os.MkdirTemp or by forgetting to append a project-specific path.
@@ -4235,6 +4404,9 @@ defer os.RemoveAll(directory)
 ## database-call-without-context
 
 detects database calls that drop a context that is in scope
+
+Why it matters: the query keeps running after the request is canceled and holds a pooled connection,
+draining the pool.
 
 A database call that does not carry the caller's context keeps running after the request is canceled
 or its deadline passes, and holds its pooled connection the whole time; under load, abandoned
@@ -4336,6 +4508,9 @@ func Load(ctx context.Context, db *sql.DB) error {
 
 detects context-free database/sql and sqlx calls where no context is in scope
 
+Why it matters: the call runs with a background context, so nothing can cancel it or give it a
+deadline.
+
 database/sql and sqlx keep methods such as Query, Exec, QueryRow, Prepare, Begin, Ping, Get and
 Select that run with context.Background internally, so nothing can cancel them or give them a
 deadline. This restriction rule reports a call to one of these that has a Context variant on the
@@ -4395,6 +4570,9 @@ func migrate(ctx context.Context, db *sql.DB) error {
 ## database-pool-cap-unset
 
 detects connection pools opened without an explicit connection cap
+
+Why it matters: an uncapped pool can open more connections than the database allows and exhaust it
+under load.
 
 database/sql, sqlx and pgx's stdlib driver open an unlimited number of connections by default.
 pgxpool caps a pool at the larger of four and runtime.NumCPU() unless the configuration or the
@@ -4458,6 +4636,9 @@ return pgxpool.NewWithConfig(ctx, config)
 ## database-pool-per-call
 
 detects functions that open and close a database pool or connection within one call
+
+Why it matters: opening a pool per call pays connection setup every time and defeats connection
+reuse.
 
 A function other than main and init that opens a database pool or dedicated connection, with
 sql.Open, sql.OpenDB, pgx's stdlib.OpenDB, sqlx's Open and Connect, pgxpool's New and NewWithConfig,
@@ -4528,6 +4709,9 @@ func count(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 ## database-pool-per-request
 
 detects database pools opened inside loops or HTTP handlers
+
+Why it matters: a pool per request or iteration opens new connections each time and can exhaust the
+database server.
 
 sql.Open, sql.OpenDB, pgx's stdlib.OpenDB, sqlx's Open and Connect, and pgxpool's New and
 NewWithConfig each create a connection pool that opens new server connections and runs background
@@ -4604,6 +4788,9 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 
 detects date-only formatting of a time not converted to a business location
 
+Why it matters: the date is written in the server zone, often UTC, so it can be a day off for the
+customer.
+
 Format and AppendFormat write a time in its own location. A value from time.Now, or one read without
 a location, is in time.Local, which is UTC in most containers, so a billing period, pickup date or
 invoice date for a customer in Helsinki falls on the previous day between midnight and 02:00 or
@@ -4669,6 +4856,9 @@ period := time.Now().In(helsinki).Format("2006-01")
 ## debug-endpoint-exposed
 
 detects packages that import net/http/pprof or expvar and serve the default mux on a reachable address
+
+Why it matters: anyone who can reach the address can read profiles and internal variables from the
+debug endpoints.
 
 Importing net/http/pprof or expvar registers debug handlers on http.DefaultServeMux. When the same
 package serves that mux, with a nil handler or http.DefaultServeMux, on an address that is not a
@@ -4740,6 +4930,9 @@ go http.ListenAndServe("localhost:6060", nil)
 
 detects imports of net/http/pprof and expvar, which register debug endpoints on the default mux
 
+Why it matters: any server using the default mux then exposes profiles and internal variables to its
+callers.
+
 Importing net/http/pprof registers /debug/pprof/ handlers on http.DefaultServeMux, and importing
 expvar registers /debug/vars, in the packages' init functions. Any server that serves the default
 mux then exposes CPU and heap profiles, goroutine stacks, command lines, and memory statistics. This
@@ -4791,6 +4984,9 @@ import _ "net/http/pprof"
 ## decompressed-request-body-without-limit
 
 detects decompressed request bodies read without a size limit
+
+Why it matters: a tiny compressed body can expand into gigabytes and exhaust the server's memory or
+disk.
 
 A client controls a request body completely, so a gzip, zlib, flate, bzip2 or LZW request body of a
 few kilobytes can expand into gigabytes when the handler reads the decompressor to the end. Limiting
@@ -4857,6 +5053,9 @@ return json.NewDecoder(io.LimitReader(reader, maxBytes)).Decode(&input)
 ## decompression-without-limit
 
 detects decompressed streams read without a size limit
+
+Why it matters: a few kilobytes of compressed input can expand into gigabytes and exhaust memory or
+disk.
 
 A few kilobytes of gzip, zlib, flate, bzip2, LZW or zip input can expand into gigabytes. Reading a
 decompressor to the end with io.Copy, io.ReadAll or a decoder lets the input choose how much memory
@@ -4925,6 +5124,9 @@ _, err = io.Copy(file, io.LimitReader(reader, maxBytes))
 
 detects reflect.DeepEqual comparisons of error values
 
+Why it matters: errors that mean the same failure compare unequal once wrapped or carrying different
+context.
+
 reflect.DeepEqual compares two errors by their dynamic type and every unexported field, so two
 errors that mean the same failure, such as a wrapped and an unwrapped one or two values carrying
 different context, compare unequal, and the result changes whenever the error's implementation does.
@@ -4982,6 +5184,9 @@ if errors.Is(err, io.EOF) {
 ## default-case-position
 
 detects a switch default case placed between other cases
+
+Why it matters: a default case in the middle is easy to miss and makes the cases after it look
+unreachable.
 
 A reader looks for a switch's default case at the start or the end. A default case in the middle is
 easy to miss and makes the cases after it look unreachable, although Go tries every case before the
@@ -5047,6 +5252,9 @@ default:
 
 detects cleanup deferred before acquisition errors are checked
 
+Why it matters: the deferred cleanup can run on an invalid resource and hide the original
+acquisition error.
+
 Resource acquisition commonly returns a resource and an error. Deferring a method on that resource
 before checking the paired error can dereference an invalid resource and hide the original failure.
 
@@ -5097,6 +5305,9 @@ defer resource.Close()
 ## defer-before-parallel-subtests
 
 detects a defer that releases state its parallel subtests still use
+
+Why it matters: deferred cleanup runs before the parallel subtests start, so they use already
+released state.
 
 A subtest that calls t.Parallel pauses until its parent's function returns, and only then runs.
 Deferred calls in the parent run when that function returns, so they run before the parallel
@@ -5178,6 +5389,9 @@ for _, tc := range cases {
 
 detects defers that cannot run inside infinite loops
 
+Why it matters: the deferred call never runs because the function cannot return from the infinite
+loop.
+
 A defer statement schedules work for function return or panic unwinding, not for the end of a loop
 iteration. This rule reports a defer in a conditionless for loop when the function control-flow
 graph cannot reach a return, built-in panic, or runtime.Goexit after that defer.
@@ -5233,6 +5447,9 @@ for {
 
 detects defers accumulated across loop iterations
 
+Why it matters: each deferred call waits until the function returns, so resources pile up across
+iterations.
+
 A defer inside a finite or condition-controlled loop runs when the surrounding function returns, not
 when the current iteration ends. Repeated iterations can retain resources and defer cleanup much
 longer than intended. Conditionless loops remain covered by the more precise defer-in-infinite-loop
@@ -5282,6 +5499,9 @@ for _, path := range paths { process(path) }
 ## deferred-function-not-called
 
 detects deferred calls whose returned function is never invoked
+
+Why it matters: deferring the setup call discards the cleanup function it returns, so cleanup never
+runs.
 
 A common setup or tracing helper performs work immediately and returns a cleanup function. Writing
 defer setup() defers the setup call itself and discards the returned cleanup function when the
@@ -5333,6 +5553,9 @@ defer beginTrace()()
 
 detects a deferred Lock immediately after locking
 
+Why it matters: deferring Lock instead of Unlock leaves the mutex locked and deadlocks the next
+caller.
+
 Calling Mutex.Lock or RWMutex.RLock and immediately deferring the same lock operation on the same
 receiver is highly likely to be a transposition of the corresponding deferred unlock.
 
@@ -5382,6 +5605,9 @@ defer lock.Unlock()
 
 detects time.Since evaluated before a deferred call
 
+Why it matters: `time.Since` is evaluated when the defer runs, so it records almost zero instead of
+the real duration.
+
 Arguments to a deferred call are evaluated when the defer statement executes. Passing
 time.Since(start) directly therefore records the elapsed time at defer registration rather than when
 the surrounding function returns. Glippy adapts the standard Go defers analyzer.
@@ -5430,6 +5656,9 @@ defer func() { record(time.Since(start)) }()
 ## deprecated-identifier-use
 
 detects uses of functions, variables, constants, fields, and packages documented as deprecated
+
+Why it matters: deprecated APIs stay in use without warning and miss the replacement their notice
+names.
 
 A paragraph starting with "Deprecated: " in a declaration's or package's doc comment is the Go
 convention for retiring an API, and the notice usually names the replacement. The compiler and go
@@ -5498,6 +5727,9 @@ data, err := io.ReadAll(r)
 
 detects uses of deprecated io/ioutil APIs
 
+Why it matters: `io/ioutil` is deprecated and keeping it obscures the supported API and delays
+toolchain migrations.
+
 The io/ioutil package was deprecated in Go 1.16 after its APIs moved to io and os. Keeping the old
 import obscures the supported API surface and delays straightforward toolchain migrations. This
 migration rule reports exact typed io/ioutil references without guessing import edits.
@@ -5547,6 +5779,8 @@ data, err := os.ReadFile(path)
 ## dereferenced-new
 
 detects *new(T), which is the zero value of T
+
+Why it matters: `*new(T)` allocates only to produce a zero value a literal states directly.
 
 Dereferencing the result of new(T) at once yields the zero value of T, which a literal such as 0,
 "", false, T(nil) or T{} writes directly without the allocation. The rule reports *new(T) for basic,
@@ -5609,6 +5843,9 @@ var done = false
 
 forbids direct calls to the predeclared panic function
 
+Why it matters: a panic unwinds the goroutine instead of returning an error across the agreed
+boundary.
+
 Libraries and long-running services may require failures to cross an explicit error boundary instead
 of unwinding the current goroutine through panic. This restriction rule reports direct calls to the
 exact predeclared panic function while leaving project-defined lookalikes alone.
@@ -5661,6 +5898,8 @@ return fmt.Errorf("load configuration: %w", err)
 ## discarded-error
 
 detects call, defer and go statements that discard an error result
+
+Why it matters: a discarded error silently hides a failed operation.
 
 A call used as a statement discards every returned value, and so does a call in a defer or go
 statement. When one result implements error, that can silently hide a failed operation. Like
@@ -5739,6 +5978,9 @@ if err := persist(value); err != nil { return err }
 
 detects call statements that discard the result of a function without side effects
 
+Why it matters: discarding the only effect of a pure call means the call does nothing, which usually
+hides a bug.
+
 A pure function, such as strings.TrimSpace or a helper that only computes a value from its
 arguments, has no side effects: its only effect is its result. A call statement that discards that
 result does nothing, which usually means the result was meant to be assigned, as in s =
@@ -5806,6 +6048,8 @@ name = strings.TrimSpace(name)
 
 detects constant SQL DISTINCT ON whose ORDER BY does not choose the kept row
 
+Why it matters: without a matching ORDER BY, which row each group keeps is unpredictable.
+
 SELECT DISTINCT ON (expressions) keeps the first row of each group, and PostgreSQL documents that
 the first row is unpredictable unless ORDER BY sorts each group so the desired row comes first. That
 takes an ORDER BY that starts with the DISTINCT ON expressions and continues with more terms. The
@@ -5870,6 +6114,9 @@ rows, err := pool.Query(ctx, "SELECT DISTINCT ON (customer_id) customer_id, id F
 ## domain/constructor-only
 
 A domain value built without its constructor skips the invariants the constructor enforces, such as a valid currency or a non-empty identifier.
+
+Why it matters: bypassing the constructor skips the invariants it enforces, such as a valid
+currency.
 
 A domain value built without its constructor skips the invariants the constructor enforces, such as
 a valid currency or a non-empty identifier. Build the value with a constructor of its package, or
@@ -5967,6 +6214,9 @@ total, err := money.ParseAmount("0.00")
 
 Identifiers declared as bare strings or integers are interchangeable, so a swapped shipment and order ID compiles and becomes a data bug.
 
+Why it matters: bare identifier types are interchangeable, so swapped IDs compile and become data
+bugs.
+
 Identifiers declared as bare strings or integers are interchangeable, so a swapped shipment and
 order ID compiles and becomes a data bug. Declare a named identifier type such as type ShipmentID
 string, or mark a reviewed wire declaration with //analysis:untyped-identifier and a reason.
@@ -6035,6 +6285,9 @@ func Cancel(ctx context.Context, shipmentID ShipmentID) error
 
 detects dot imports outside test files
 
+Why it matters: a dot import hides where names come from, so readers cannot tell local and imported
+names apart.
+
 A dot import puts every exported name of a package into the file's scope, so a reader cannot tell
 whether Quux is declared in this package or in an imported one. Go Code Review Comments allows
 import . only in a test that cannot be part of the package under test because of an import cycle.
@@ -6093,6 +6346,8 @@ var parts = strings.Split(line, ",")
 
 detects a boolean negated twice
 
+Why it matters: `!!b` is just `b`, so the double negation usually hides a typo or editing leftover.
+
 !!b is b, so the second negation does nothing. It is usually a typo for a single negation or a
 leftover from editing a condition. Staticcheck reports the same mistake as SA4013.
 
@@ -6139,6 +6394,9 @@ if !ready {
 ## dropped-context-cancellation
 
 detects new errors returned where the context is known to be done, dropping ctx.Err()
+
+Why it matters: returning a new error drops `ctx.Err()`, so callers cannot tell cancellation from a
+real failure.
 
 After <-ctx.Done(), or inside if ctx.Err() != nil or if errors.Is(err, context.Canceled), the
 operation failed because its caller gave up or its deadline passed. Returning errors.New("stopped")
@@ -6234,6 +6492,9 @@ case job := <-jobs:
 
 detects legacy // +build lines that repeat an earlier line
 
+Why it matters: a repeated build line adds nothing and suggests a constraint that was meant to
+differ.
+
 In a file without a //go:build line, every legacy // +build line in the header must hold for the
 file to build, and the terms on one line are alternatives, so their order does not matter; with a
 //go:build line, the // +build lines are stale copies that should agree with it. A line with the
@@ -6295,6 +6556,9 @@ package sample
 ## duplicate-call-argument
 
 detects the same expression passed twice to a comparison, copy, search or replace call
+
+Why it matters: passing the same expression twice gives a fixed result, which usually means one
+argument is wrong.
 
 Comparing a value with itself, copying a slice onto itself, searching a string for itself or
 replacing a substring with itself gives a fixed result, such as true for strings.HasPrefix(s, s) or
@@ -6359,6 +6623,9 @@ if strings.HasPrefix(name, prefix) {
 
 detects repeated conditions in an if/else-if chain
 
+Why it matters: a repeated condition makes the later branch unreachable and usually hides a copied
+condition.
+
 Repeated side-effect-free conditions make a later branch unreachable and commonly indicate a copied
 condition that was not updated. Chains with initializers or conditions whose evaluation may have
 effects are ignored because changing those branches requires more context.
@@ -6406,6 +6673,9 @@ if ready { use() } else if retryable { retry() }
 ## duplicate-cutset-character
 
 detects constant Trim cutsets that list a character more than once
+
+Why it matters: a repeated cutset character changes nothing and suggests the cutset was mistaken for
+a prefix.
 
 strings.Trim, TrimLeft, and TrimRight, and their bytes package equivalents, treat their second
 argument as a set of characters to remove, not as a prefix or suffix. Listing a character twice
@@ -6469,6 +6739,9 @@ host := strings.TrimPrefix(url, "http://")
 
 detects a package imported more than once in one file
 
+Why it matters: importing a package twice is rarely meant and makes readers work out which name to
+use.
+
 Go accepts the same import path more than once in a file as long as each import has a different
 name, but this is rarely meant. It usually comes from a refactor or a tool that added a second
 import, and a reader then has to work out that two names refer to one package. This restriction rule
@@ -6529,6 +6802,9 @@ import "fmt"
 
 detects errors.New calls that recreate a package sentinel error
 
+Why it matters: a recreated sentinel has a different identity, so `errors.Is` checks against the
+real one fail.
+
 A sentinel error such as var ErrNotFound = errors.New("not found") is matched by identity with
 errors.Is. Calling errors.New("not found") again elsewhere in the package creates a different error
 with the same text, so callers that check errors.Is(err, ErrNotFound) silently miss it. Return the
@@ -6585,6 +6861,9 @@ func find() error { return ErrNotFound }
 ## duration-times-duration
 
 detects a time.Duration multiplied by another time.Duration
+
+Why it matters: multiplying two durations multiplies their units, producing absurdly long waits or
+timeouts.
 
 Multiplying two time.Duration values compiles, because both operands have the same type, but
 multiplies their units as well: a timeout already read as 30 * time.Second and multiplied by
@@ -6645,6 +6924,9 @@ timeout := cfg.Timeout
 
 detects time.Duration names with a unit suffix such as Secs or Ms
 
+Why it matters: a unit suffix suggests a plain number and invites conversions that apply the unit
+twice.
+
 A time.Duration already carries its unit. A name such as timeoutSecs or delayMs suggests a plain
 number of seconds or milliseconds and invites conversions like time.Duration(timeoutSecs) *
 time.Second, which multiply the unit twice. Staticcheck reports the same convention as ST1011.
@@ -6692,6 +6974,9 @@ var timeout = 30 * time.Second
 ## dynamic-regexp
 
 detects regular expressions compiled from patterns taken from requests
+
+Why it matters: a client-chosen pattern makes the server spend CPU and memory compiling and matching
+it.
 
 A regular expression compiled from an HTTP request lets the client choose what is compiled and
 matched. Go's regexp runs in linear time, so there is no catastrophic backtracking, but compiling
@@ -6755,6 +7040,8 @@ pattern, err := regexp.Compile(regexp.QuoteMeta(r.FormValue("q")))
 
 detects a select whose only case waits for time.After
 
+Why it matters: `time.Sleep` says the same thing directly without creating a timer and a channel.
+
 A select statement whose only case receives from time.After(d) and that has no default does nothing
 but wait for d to pass. time.Sleep(d) says the same thing directly, without creating a timer and a
 channel. This is Staticcheck's S1037.
@@ -6815,6 +7102,9 @@ time.Sleep(backoff)
 
 detects //go:embed directory patterns that leave out files whose names begin with . or _
 
+Why it matters: files starting with . or _ are left out silently, so needed files are missing at run
+time.
+
 A //go:embed pattern that names a directory, directly or through a glob, embeds the files below it
 except those whose names begin with . or _, and the directories that do, unless the pattern starts
 with all:. A .well-known file, a _partial.html template or an _assets directory is then missing from
@@ -6871,6 +7161,9 @@ var static embed.FS
 ## embedded-mutex
 
 detects structs that embed a mutex or hold one by pointer
+
+Why it matters: an embedded mutex makes locking part of the type's API, so any caller can take or
+release it.
 
 Embedding sync.Mutex or sync.RWMutex promotes Lock, Unlock, and their relatives into the struct's
 method set, so every caller can take or release the lock and the locking protocol becomes part of
@@ -6929,6 +7222,9 @@ type Cache struct {
 ## empty-branch
 
 detects uncommented empty if and else branches, loop bodies, switch bodies, and plain blocks
+
+Why it matters: an empty block is easy to overlook and often marks logic that was removed by
+accident.
 
 An empty block is easy to overlook and often survives after logic is removed or moved. Glippy
 reports if and else blocks, for and range loop bodies, switch and type switch bodies without cases,
@@ -7001,6 +7297,9 @@ for index := 0; index < n; index++ { visit(index) }
 
 detects a Lock call directly followed by the matching Unlock
 
+Why it matters: a Lock directly followed by Unlock protects nothing and is usually a missing
+`defer`.
+
 mu.Lock() followed directly by mu.Unlock() protects nothing. It is almost always a typo for
 mu.Lock() followed by defer mu.Unlock(). An empty critical section can be used on purpose to wait
 until another goroutine releases the lock, but that is rare and needs a comment and a suppression.
@@ -7061,6 +7360,8 @@ update()
 
 detects deprecation paragraphs with no explanation
 
+Why it matters: an empty notice tells readers and tools nothing about why or what to use instead.
+
 A doc comment paragraph that begins with Deprecated: is Go's deprecation notice. pkgsite shows its
 text to readers, and Staticcheck SA1019 and gopls report uses of the identifier with that text. A
 paragraph that holds only Deprecated: says nothing about what to use instead or why; Staticcheck and
@@ -7120,6 +7421,8 @@ func Open(path string) (*File, error)
 
 detects empty for loops that spin, using a whole CPU core
 
+Why it matters: an empty loop spins as fast as it can and keeps a whole CPU core busy.
+
 An empty for {} loop spins as fast as it can and keeps a CPU core busy. To wait forever, use select
 {}; to wait for an event, block on a channel or a sync primitive. An empty loop whose condition only
 reads variables or fields is no better: nothing in the loop changes the condition, so it either
@@ -7175,6 +7478,9 @@ select {}
 ## encoding-tag-option
 
 detects json and xml struct tag options the encoders ignore or reject
+
+Why it matters: the encoder ignores or rejects the option, so the field encodes differently from
+what the tag says.
 
 encoding/json ignores tag options it does not know, so a misspelled `omitEmpty`, a quoted
 `'omitempty'`, or `string` on a field that is not a number, boolean or string changes nothing and
@@ -7240,6 +7546,9 @@ Name string `json:"name,omitempty"`
 ## errgroup-parent-context
 
 detects errgroup.WithContext closures that use the parent context
+
+Why it matters: the parent context is not canceled when another task fails, so the group keeps
+working needlessly.
 
 errgroup.WithContext returns a group and a derived context that is canceled as soon as one of the
 group's functions returns an error. A function passed to the group's Go or TryGo that keeps using
@@ -7310,6 +7619,9 @@ group.Go(func() error {
 ## errgroup-without-limit
 
 detects errgroup groups without SetLimit and WaitGroups that start a goroutine per loop iteration
+
+Why it matters: an unbounded group starts a goroutine per item, so load grows with input size and
+can exhaust resources.
 
 errgroup.Group.Go starts a new goroutine for every call unless the group has a limit. Called once
 per item of a runtime-sized slice, map, channel or other loop, it starts as many goroutines as there
@@ -7392,6 +7704,9 @@ return group.Wait()
 
 detects tests that identify an error by comparing or searching its message
 
+Why it matters: error messages change freely, so tests matching their text break on harmless
+rewording.
+
 An error message is written for people and changes freely: a reworded message, added context from a
 new wrap, or a dependency update silently breaks a test that compares err.Error() with expected
 text, and a test that searches the text with strings.Contains can pass for the wrong error. The
@@ -7461,6 +7776,9 @@ if !errors.Is(err, ErrNotFound) { t.Fatalf("err = %v, want ErrNotFound", err) }
 
 detects functions that return an error before their last result
 
+Why it matters: an error that is not last breaks the `value, err` convention and invites mistakes at
+call sites.
+
 Go code returns an error as the last result, so callers read value, err := f() the same way
 everywhere. A function that returns its error earlier breaks that expectation and makes mistakes in
 call sites more likely. Staticcheck reports the same convention as ST1008.
@@ -7509,6 +7827,9 @@ func load() (*Config, error)
 ## error-string-format
 
 detects error strings that are capitalized or end with punctuation
+
+Why it matters: error strings are printed after other context, so capitals and punctuation read
+badly mid-sentence.
 
 Go Code Review Comments asks for error strings that are not capitalized, unless they begin with a
 proper noun or acronym, and that do not end with punctuation, because they are usually printed after
@@ -7572,6 +7893,9 @@ return errors.New("connection refused")
 
 detects type assertions and type switches on an error instead of errors.As
 
+Why it matters: a type assertion sees only the outermost error, so it fails once any layer wraps the
+error.
+
 err.(*NotFoundError), and a type switch on err with case *NotFoundError, see only the outermost
 error. As soon as any layer wraps it with fmt.Errorf("...: %w", err), the assertion fails and the
 code silently takes the generic error path. errors.As follows the wrapping chain and the error's own
@@ -7634,6 +7958,9 @@ if errors.As(err, &notFound) {
 
 detects package-level error variables not named errFoo or ErrFoo
 
+Why it matters: a consistent `err` prefix makes sentinel errors recognizable where callers compare
+them.
+
 A package-level error variable is a sentinel that callers compare with errors.Is, and Go code names
 sentinels errFoo, or ErrFoo when exported, so they are recognizable at the call site. This rule
 reports a package-level var initialized with errors.New or fmt.Errorf whose name lacks that prefix.
@@ -7688,6 +8015,8 @@ var ErrNotFound = errors.New("not found")
 
 detects invalid targets passed to errors.As
 
+Why it matters: an invalid target panics at run time, and `*error` matches any non-nil error.
+
 The second argument to errors.As must be a non-nil pointer to a type implementing error or to an
 interface. Invalid target shapes panic at runtime, while *error is ineffective because it matches
 any non-nil error. Glippy exposes the standard Go errorsas analyzer through its deterministic typed
@@ -7736,6 +8065,8 @@ errors.As(err, &target)
 ## errors-is-arguments
 
 detects reversed errors.Is arguments
+
+Why it matters: reversed arguments make wrapped errors fail to match the sentinel.
 
 errors.Is expects the error being inspected first and the target sentinel second. A package-level
 sentinel from another package in the first position usually means those arguments were reversed, so
@@ -7786,6 +8117,8 @@ errors.Is(err, io.EOF)
 ## errors-new-sprintf
 
 detects errors.New calls whose message is formatted with fmt.Sprintf
+
+Why it matters: `fmt.Errorf` does the same in one call and reads more plainly.
 
 fmt.Errorf formats its message and returns an error in one call. errors.New(fmt.Sprintf(...)) does
 the same in two calls and reads as if it were different. Without a %w verb, fmt.Errorf returns the
@@ -7839,6 +8172,9 @@ return fmt.Errorf("user %d not found", id)
 
 detects regexp patterns that escape backslashes in an interpreted string literal
 
+Why it matters: double-escaped backslashes make the pattern hard to read, and a raw string literal
+states it directly.
+
 A regular expression pattern written as an interpreted string literal has to escape each backslash
 twice, once for Go and once for the regexp syntax, so "\\." means a literal dot. A raw string
 literal such as `\.` holds the pattern exactly as the regexp package reads it. This is Staticcheck's
@@ -7890,6 +8226,9 @@ regexp.MustCompile(`\d+\.\d+`)
 ## exact-suffix-as-cutset
 
 detects exact suffixes passed to strings.TrimRight as cutsets
+
+Why it matters: `strings.TrimRight` removes a character set, so it can strip more than the intended
+suffix.
 
 Strings.TrimRight treats its second argument as an unordered set of characters, not an exact suffix.
 When the same value and suffix are first checked with strings.HasSuffix, TrimRight can remove
@@ -7948,6 +8287,8 @@ if strings.HasSuffix(value, suffix) {
 
 detects functions with deeply nested control flow
 
+Why it matters: deep nesting makes it hard to track which conditions are active at each point.
+
 Deeply nested branches and loops make the active conditions harder to track. This rule measures
 structural Go control-flow nesting, treats an else-if chain as one level per branch rather than
 indentation, and excludes nested function literals from their enclosing function.
@@ -7997,6 +8338,8 @@ func run() { if !ready { return }; processValid() }
 ## exec-cmd-reused
 
 detects an os/exec Cmd started twice
+
+Why it matters: a second Start on the same Cmd fails, so the command does not run again.
 
 An exec.Cmd runs once. From Go 1.26, Cmd.Start returns "exec: already started" when it was called
 before on the same Cmd, even when the first call failed to create a process, and Run, Output and
@@ -8063,6 +8406,9 @@ return errFailed
 
 detects exec.Command program names that contain a whole command line
 
+Why it matters: the whole line is taken as a program name that does not exist, so the command always
+fails.
+
 exec.Command runs the program named by its first argument and passes the rest as arguments without a
 shell. A constant first argument such as "ls -la" names a program called "ls -la", which does not
 exist. Staticcheck reports the same mistake as SA1005.
@@ -8110,6 +8456,9 @@ exec.Command("git", "status")
 ## exec-env-replaced
 
 detects Cmd.Env set to a slice not built from the current environment
+
+Why it matters: a non-nil `Cmd.Env` replaces the whole environment, so PATH, HOME and credentials
+vanish for the child.
 
 A nil Cmd.Env runs the command with the current process's environment, but any other value replaces
 that environment entirely. Setting Env to a new list such as []string{"LANG=C"} drops PATH, HOME,
@@ -8173,6 +8522,9 @@ command.Env = append(os.Environ(), "GOFLAGS=-mod=mod")
 ## exec-output-after-redirect
 
 detects Cmd.Output or CombinedOutput after Stdout or Stderr was set
+
+Why it matters: `Output` fails with Stdout already set and never starts the command once a stream is
+redirected.
 
 Cmd.Output captures standard output itself and returns the error "exec: Stdout already set" without
 starting the command when Cmd.Stdout is not nil. Cmd.CombinedOutput does the same for Cmd.Stdout and
@@ -8250,6 +8602,9 @@ output, err := command.Output()
 
 detects Cmd.Run after StdoutPipe or StderrPipe
 
+Why it matters: `Cmd.Run` waits and may close the pipe before you finish reading, losing the
+command's output.
+
 The os/exec contract requires callers of Cmd.StdoutPipe and Cmd.StderrPipe to start the command,
 finish reading the pipe, and then call Wait. Cmd.Run combines Start and Wait, so it may close the
 pipe before the caller finishes reading and is explicitly documented as incorrect with these
@@ -8303,6 +8658,9 @@ _ = command.Wait()
 ## exec-start-not-waited
 
 detects os/exec commands started but not waited for
+
+Why it matters: without `Cmd.Wait` the exited child stays a zombie and its pipes and goroutines stay
+open.
 
 After a successful Cmd.Start, the os/exec documentation requires Cmd.Wait to release the command's
 resources. Until Wait runs, the exited child stays a zombie in the process table and the pipes and
@@ -8371,6 +8729,9 @@ return command.Wait()
 ## exit-after-defer
 
 detects os.Exit and log.Fatal calls that skip earlier defers
+
+Why it matters: `os.Exit` and `log.Fatal` skip deferred calls, so flushes, closes and unlocks never
+run.
 
 os.Exit and the log.Fatal family end the process immediately without running deferred calls. When
 such a call is reachable after a defer statement in the same function, the deferred cleanup, such as
@@ -8441,6 +8802,9 @@ func run() error {
 ## exported-api-documentation
 
 requires documentation for exported API declarations
+
+Why it matters: exported names are the package's contract, and without documentation users must
+guess their behaviour.
 
 Exported declarations form a package's user-facing contract. This restriction rule requires
 documentation on exported functions, methods, types, constants, and variables, with optional
@@ -8515,6 +8879,9 @@ func Open(path string) (*File, error) { return nil, nil }
 
 detects reads of a shadowed zero value after a failed type assertion
 
+Why it matters: in the else branch the shadowed value is the zero value, not the interface that
+failed the assertion.
+
 A short type assertion such as `if value, ok := value.(T); ok` shadows the original value throughout
 both branches. In the else branch the new value is the zero value of T, not the interface value that
 failed the assertion. Reading it can silently discard the original value or substitute nil, zero, or
@@ -8574,6 +8941,9 @@ if text, ok := value.(string); ok {
 
 detects finalizers that retain the object they finalize
 
+Why it matters: a finalizer that captures its object keeps it reachable, so it never runs and the
+object leaks.
+
 A runtime finalizer runs only after its object becomes unreachable. A finalizer closure that
 captures the same object keeps it reachable through the closure registered with the runtime, so the
 finalizer never runs and the object cannot be collected. The closure must use the object passed to
@@ -8628,6 +8998,9 @@ runtime.SetFinalizer(value, func(current *resource) { current.Close() })
 ## fixed-aead-nonce
 
 detects AEAD encryption that reuses a fixed nonce under one key
+
+Why it matters: reusing a nonce under one key reveals plaintext XORs and lets an attacker forge
+messages.
 
 An AEAD such as AES-GCM or ChaCha20-Poly1305 must never encrypt two messages under one key with the
 same nonce. Reusing a GCM nonce reveals the XOR of the two plaintexts and lets an attacker recover
@@ -8710,6 +9083,9 @@ sealed := s.aead.Seal(nil, nonce, plaintext, nil)
 
 detects a fixed nonce used with an AEAD built in the same function
 
+Why it matters: a fixed nonce is safe only if the key is used once, and any reuse of the key breaks
+confidentiality.
+
 An AEAD such as AES-GCM or ChaCha20-Poly1305 must never encrypt two messages under one key with the
 same nonce. When the AEAD is built in the same function and seals once with a fixed nonce, the code
 is safe only if its key is used for exactly one message, as with age's per-file keys or HPKE-style
@@ -8790,6 +9166,9 @@ sealed := aead.Seal(nil, nonce, plaintext, nil)
 
 detects flag values dereferenced where the flag is defined
 
+Why it matters: dereferencing before `flag.Parse` reads the default, so the command-line value is
+ignored.
+
 flag.Bool, flag.String and the other value constructors define a flag and return a pointer that
 flag.Parse fills in later. Dereferencing that pointer in the defining expression, as in name :=
 *flag.String("name", "x", ""), reads the value before any command line is parsed, so the program
@@ -8847,6 +9226,9 @@ if *verbose {
 
 detects for loops whose only clause is the constant true
 
+Why it matters: `for true` spells an endless loop with a dead condition, while `for` states it
+plainly.
+
 A for statement without a condition already loops forever, so for true { ... } spells the same loop
 with a condition that never changes. Writing for { ... } is the idiomatic form and tells the reader
 at once that only a break, return, or panic ends the loop. This is Staticcheck's S1006.
@@ -8901,6 +9283,9 @@ for {
 ## foreign-package-variable-assignment
 
 detects assignments to another package's sentinel variables, such as io.EOF = nil
+
+Why it matters: changing another package's sentinel changes what every caller compares against
+across the program.
 
 A package-level variable such as io.EOF or a sentinel error is shared by every package in the
 program. Assigning to it from another package changes what every caller compares against:
@@ -8961,6 +9346,9 @@ var errStreamEnded = fmt.Errorf("stream ended: %w", io.EOF)
 ## forwarded-for-trusted
 
 detects client-supplied X-Forwarded-For entries used to decide access or to key a limit
+
+Why it matters: the leftmost X-Forwarded-For entries are client-chosen, so access checks and rate
+limits can be spoofed.
 
 Every proxy appends the address it saw to X-Forwarded-For and Forwarded, so the header's leftmost
 entries are whatever the client sent. Comparing them with an allow list, checking them against a
@@ -9039,6 +9427,9 @@ if !allowed[ip] {
 
 detects == and != against an error created by fmt.Errorf, errors.New or errors.Join just before
 
+Why it matters: a freshly created error is a new value that never compares equal, so the check is
+constant.
+
 fmt.Errorf and errors.New return a new error value on every call, and errors.Join returns a new one
 whenever any of its errors is not nil. Comparing such a value with == or != therefore never matches
 another error: err == fmt.Errorf("lookup: %w", ErrNotFound) is always false, even when err wraps
@@ -9101,6 +9492,9 @@ if errors.Is(err, ErrNotFound) {
 
 detects method receivers named self, this or _
 
+Why it matters: receivers named `self` or `this` hide which type the method belongs to and go
+against Go conventions.
+
 Go Code Review Comments asks for a receiver name that reflects the type, often a one or two letter
 abbreviation such as c for Client, and not a generic name such as self or this from object-oriented
 languages. A receiver named _ says nothing a missing name would not; omit the name when the method
@@ -9151,6 +9545,8 @@ func (c *Client) Close() error { return c.conn.Close() }
 ## go-fix-inline
 
 suggests inlining calls, constants and aliases marked //go:fix inline
+
+Why it matters: the symbol asks callers to use its replacement, usually because it is deprecated.
 
 A //go:fix inline directive on a function, constant or type alias asks callers to replace each use
 with its body or value, usually because the symbol is deprecated in favor of the one it forwards to.
@@ -9214,6 +9610,9 @@ _ = New(1)
 ## goroutine-test-termination
 
 detects FailNow, Fatal, and Skip calls in goroutines started by any function
+
+Why it matters: `Fatal` and `Skip` stop only the calling goroutine, so the test runs on with invalid
+state.
 
 FailNow, Fatal, Fatalf, SkipNow, Skip, and Skipf on testing.T, testing.B, and testing.F stop only
 the goroutine that calls them, so calling them from a goroutine lets the test run on with invalid
@@ -9289,6 +9688,9 @@ func (s *suite) run() {
 
 detects goroutines started without a deferred recover
 
+Why it matters: a panic escaping a goroutine kills the whole process, including all work running
+beside it.
+
 A panic that escapes a goroutine terminates the whole process, including every request and job
 running beside it; unlike a Rust thread, whose panic stays inside its JoinHandle, nothing outside
 the goroutine can catch it. This restriction rule requires every function literal, or function or
@@ -9363,6 +9765,9 @@ go func() {
 ## grow-only-package-state
 
 detects package-level maps, slices and sync.Maps that are only ever added to
+
+Why it matters: package state that is only ever added to grows for the life of the process and leaks
+memory.
 
 A package-level map, slice or sync.Map that code adds to while the program runs, and that nothing in
 the package ever deletes from, clears or replaces, grows for the life of the process. Keyed by
@@ -9440,6 +9845,9 @@ func logout(id string) { delete(sessions, id) }
 
 detects credentials written as string literals
 
+Why it matters: a credential in source is readable from the repository, history and binary, and
+needs a release to rotate.
+
 A password, token, or key written in source is readable by everyone who can read the repository, its
 history, or the built binary, and cannot be rotated without a release. Read credentials from the
 environment or a secret store at run time. This restriction rule follows gosec G101: it reports a
@@ -9507,6 +9915,9 @@ apiToken := os.Getenv("API_TOKEN")
 
 detects absolute URLs built from the request's Host or X-Forwarded-Host header
 
+Why it matters: the Host header is client-chosen, so links built from it can point users at an
+attacker's site.
+
 The Host header, and X-Forwarded-Host, are chosen by whoever sends the request. An absolute URL
 built from them and sent elsewhere, such as a password-reset or e-mail confirmation link, a webhook
 callback, or a canonical link, points at the attacker's host when the attacker requests it for a
@@ -9562,6 +9973,9 @@ link := config.BaseURL + "/reset?token=" + token
 
 detects noncanonical keys used in direct http.Header access
 
+Why it matters: direct map access skips canonicalization, so a noncanonical key misses values set
+via `Header.Set`.
+
 The methods on http.Header canonicalize header names, but direct map access does not. Reading a
 constant noncanonical key can therefore miss a value stored through Header.Set or Add. Writing one
 is how net/http documents storing a key without canonicalization, so writes are not reported.
@@ -9615,6 +10029,9 @@ value := header["Content-Type"]
 
 detects http.Dir file systems rooted at /
 
+Why it matters: serving `http.Dir` at `/` lets any client read every file the process can read,
+including secrets.
+
 http.Dir("/") hands the whole file system to whatever serves it, so http.FileServer(http.Dir("/"))
 lets any client read /etc/passwd, private keys, and every other file the process can read. Root the
 file system at the directory that holds the public files. This restriction rule reports a conversion
@@ -9664,6 +10081,8 @@ handler := http.FileServer(http.Dir("/srv/public"))
 ## http-error-without-return
 
 detects handlers that keep using the response writer after http.Error
+
+Why it matters: `http.Error` does not stop the handler, so later writes corrupt the error response.
 
 http.Error writes the status line and an error body, but it does not stop the handler. Code after it
 that writes to the same ResponseWriter appends a second body to the error response, and a later
@@ -9729,6 +10148,9 @@ json.NewEncoder(w).Encode(result)
 
 detects HTTP responses used before their errors are checked
 
+Why it matters: the response may be nil on error, so using it first panics and hides the request
+failure.
+
 An HTTP request may return a nil response with a non-nil error. Deferring response.Body.Close before
 checking that error can therefore dereference nil on the failure path and hide the original request
 failure.
@@ -9781,6 +10203,8 @@ defer response.Body.Close()
 ## http-response-body-not-closed
 
 detects HTTP response bodies not closed on every normal return
+
+Why it matters: an unclosed response body leaks the connection and prevents its reuse.
 
 A successful net/http client request returns a response whose Body must be closed. A locally owned
 response that reaches a normal return without closing or conservatively transferring its body can
@@ -9867,6 +10291,9 @@ return use(response.Body)
 
 detects HTTP response bodies closed without being read
 
+Why it matters: closing an unread body stops the transport from reusing the connection, costing a
+new handshake.
+
 Before Go 1.27, the HTTP/1 transport reuses a connection only when the previous response body was
 read to the end before it was closed. Closing a body that was never read, typically on an early
 return after a bad status, makes the transport discard the connection, so under load every such
@@ -9947,6 +10374,8 @@ if response.StatusCode != http.StatusOK {
 
 detects operations on definitely closed HTTP response bodies
 
+Why it matters: using a closed body returns unusable results and usually hides a lifecycle mistake.
+
 Reading or closing a net/http response body after it is definitely closed usually returns an
 unusable result and can conceal lifecycle mistakes. The rule follows direct package and Client
 acquisitions through bounded control flow, consumes proven project close effects, and reports only
@@ -10012,6 +10441,9 @@ response.Body.Close()
 ## http-response-status-not-checked
 
 detects HTTP response bodies read in a function that never checks the status code
+
+Why it matters: reading the body without checking the status treats 4xx and 5xx error pages as
+success.
 
 An HTTP client call returns a response for every status the server sends, including 4xx and 5xx
 errors. Decoding or reading the body without ever looking at StatusCode or Status treats an error
@@ -10083,6 +10515,9 @@ return json.NewDecoder(response.Body).Decode(&result)
 
 detects HTTP servers without a timeout for reading request headers
 
+Why it matters: without a header timeout, slow clients can hold every connection open and exhaust
+the server.
+
 An http.Server whose ReadHeaderTimeout and ReadTimeout are both zero waits forever for a client to
 finish sending its headers. A slow or hostile client can hold every connection open that way, a
 slowloris attack, until the server runs out of file descriptors or memory. The package functions
@@ -10145,6 +10580,9 @@ server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.
 
 detects numeric HTTP status codes passed to net/http helpers
 
+Why it matters: a numeric status code makes readers look it up, while the `net/http` constant names
+it.
+
 http.Error, http.Redirect, http.StatusText, and http.RedirectHandler take a status code. Writing it
 as a number such as 422 makes readers look it up; the net/http constant such as
 http.StatusUnprocessableEntity names it. Staticcheck reports the same convention as ST1013.
@@ -10194,6 +10632,9 @@ http.Error(w, "invalid input", http.StatusUnprocessableEntity)
 ## http/client-timeout
 
 HTTP clients without explicit positive timeouts can retain blocked operations and resources indefinitely.
+
+Why it matters: a client without a positive timeout can block forever and hold its resources
+indefinitely.
 
 HTTP clients without explicit positive timeouts can retain blocked operations and resources
 indefinitely. Set Client.Timeout to a positive reviewed duration, or isolate an intentional
@@ -10255,6 +10696,8 @@ client := &http.Client{Timeout: 10 * time.Second}
 ## http/no-default-client
 
 Process-global HTTP defaults hide connection, timeout, and shutdown ownership.
+
+Why it matters: process-global HTTP defaults hide who owns connections, timeouts and shutdown.
 
 Process-global HTTP defaults hide connection, timeout, and shutdown ownership. Construct and inject
 an explicit http.Client and cloned transport with reviewed timeouts.
@@ -10319,6 +10762,9 @@ response, err := client.Do(request)
 ## idempotency-key-per-attempt
 
 detects idempotency keys generated again on every retry attempt
+
+Why it matters: a key regenerated per attempt makes every retry look new, so the server applies the
+request twice.
 
 An idempotency key lets the server recognize a retry of a request it already applied. A key
 generated inside the retry loop, from a UUID, a random source or the clock, is new on every attempt,
@@ -10402,6 +10848,9 @@ for attempt := 0; attempt < 3; attempt++ {
 
 detects identical if and else branches
 
+Why it matters: identical branches usually mean a copied branch was not updated or the condition no
+longer matters.
+
 An if statement whose two direct branches perform the same work usually contains a copied branch
 that was not updated or a condition that no longer selects behavior. The condition may still have
 effects, so the rule diagnoses the duplication without offering an automatic rewrite.
@@ -10450,6 +10899,9 @@ if ready { run() } else { wait() }
 ## identical-operands
 
 detects binary operators with the same expression on both sides
+
+Why it matters: the same operand on both sides gives a fixed result and usually means one side was
+not updated.
 
 Comparing, subtracting, dividing, or combining an expression with itself gives a fixed result, such
 as true for a == a or zero for a - a. Writing the same operand twice usually means one side was
@@ -10509,6 +10961,9 @@ if left.ID == right.ID {
 ## identifier-naming
 
 detects names with underscores, ALL_CAPS, or miscased initialisms
+
+Why it matters: names that break Go's MixedCaps and initialism conventions are harder to read and
+look foreign.
 
 Effective Go and Go Code Review Comments name things in MixedCaps: no underscores, no ALL_CAPS
 constants, lower-case package names, and initialisms such as ID, URL or HTTP in one case, as in
@@ -10571,6 +11026,9 @@ func parseURL(raw string) {}
 ## if-as-logical-operator
 
 detects if statements that return a boolean the condition already expresses
+
+Why it matters: an if that returns booleans restates its condition, which returning the expression
+says once.
 
 An if statement that returns another boolean when its condition holds and false otherwise is a
 logical and, and one that returns true or false next to otherwise identical results only restates
@@ -10647,6 +11105,9 @@ return found, nil
 
 detects if-else chains with two or more else branches
 
+Why it matters: a long if-else chain is a list of cases that a tagless switch writes with less
+nesting.
+
 An if statement followed by two or more else branches, such as if a {} else if b {} else {}, reads
 as a list of cases, which a tagless switch statement writes with less nesting and one keyword per
 case. The rule reports the start of such a chain, walking it as gocritic does: the walk stops at an
@@ -10710,6 +11171,9 @@ default:
 ## if-return-condition
 
 detects if c { return true }; return false at the end of a block
+
+Why it matters: returning true or false after an if repeats the condition, which can be returned
+directly.
 
 An if statement that returns true when its condition holds, followed by a return of false, returns
 the condition itself, and the reverse returns its negation. Returning the condition directly states
@@ -10796,6 +11260,8 @@ return a == b
 
 detects append results that are discarded
 
+Why it matters: append may return a new slice, so the discarded result loses the appended values.
+
 append may allocate a new backing array and always returns the slice header that owns the updated
 length. Discarding that result leaves the caller's slice length unchanged and may lose the appended
 values entirely.
@@ -10843,6 +11309,9 @@ items = append(items, value)
 ## impossible-comparison
 
 detects comparisons outside an integer type's value range
+
+Why it matters: a comparison outside the type's range is constant, leaving dead branches or an
+inverted bound check.
 
 Ordered comparisons against an integer type's minimum or maximum value can be constant regardless of
 the runtime operand. Such conditions commonly leave dead branches or accidentally invert a boundary
@@ -10902,6 +11371,8 @@ value == 0
 ## impossible-interface-nil-comparison
 
 detects nil comparisons against interfaces that can never be nil
+
+Why it matters: an interface holding a typed nil is never nil, so the nil check never matches.
 
 An interface value is nil only when it holds no dynamic type. Converting a concrete value to an
 interface stores its type, so the interface is non-nil even when the concrete value is a nil
@@ -10975,6 +11446,9 @@ if err := find(); err != nil { /* taken only on failure */ }
 
 detects runtime.GOOS or runtime.GOARCH comparisons that the file's build constraints rule out
 
+Why it matters: the build constraints rule this platform out, so the comparison is constant and the
+branch is dead.
+
 A file built only for some platforms, through a //go:build line or a GOOS or GOARCH file-name
 suffix, can never see runtime.GOOS or runtime.GOARCH equal to a platform outside that set. A
 comparison with such a value is constant and its branch is dead, which usually means the constraint
@@ -11034,6 +11508,8 @@ if runtime.GOOS == "windows" {
 
 detects interface assertions that can never succeed
 
+Why it matters: no type can satisfy both interfaces, so the assertion always fails or panics.
+
 An interface-to-interface assertion is impossible when no concrete type can implement both
 interfaces because they declare the same method with conflicting signatures. Such an assertion
 always panics in its single-result form and always fails in its comma-ok form.
@@ -11081,6 +11557,8 @@ value.(interface{ Read() })
 ## in-place-file-rewrite
 
 detects a truncating rewrite of a file that the same package also reads
+
+Why it matters: a crash or full disk after truncation leaves the file empty or half written.
 
 os.WriteFile, os.Create and os.OpenFile with os.O_TRUNC truncate the file before writing it. A
 process that dies, or a disk that fills, between the truncation and the last write leaves a state or
@@ -11157,6 +11635,9 @@ return os.Rename(temp.Name(), statePath)
 
 detects different receiver names on methods of one type
 
+Why it matters: varying receiver names on one type make methods harder to scan and usually survive a
+copy or rename.
+
 Methods on one named type are easier to scan when they use one short, consistent receiver name. A
 one-off receiver spelling often survives a copied method or rename and makes examples and
 documentation inconsistent.
@@ -11208,6 +11689,8 @@ func (c *Client) Close() {}
 
 detects x += 1 and x -= 1 statements that can be written x++ and x--
 
+Why it matters: `x++` and `x--` are the idiomatic forms readers recognise at a glance.
+
 Go has increment and decrement statements, and the Go specification defines x++ as x += 1 and x-- as
 x -= 1. Code Review Comments and revive's increment-decrement rule ask for the shorter form, which
 readers recognise at a glance. The rule reports an assignment of the literal 1 with += or -= to a
@@ -11256,6 +11739,9 @@ count++
 ## index-at-length
 
 detects x[len(x)] on a slice or string, which always panics
+
+Why it matters: `x[len(x)]` is always out of range and panics, usually an off-by-one for the last
+element.
 
 The valid indexes of a slice or string run from 0 to len(x)-1, so x[len(x)] is out of range for
 every value of x and panics whenever it runs. It is almost always an off-by-one for the last
@@ -11311,6 +11797,9 @@ last := items[len(items)-1]
 ## index-for-contains
 
 detects Index, IndexAny, and IndexRune results compared only to test for a match
+
+Why it matters: comparing an `Index` result only tests for a match, which `Contains` states
+directly.
 
 Comparing the result of strings.Index, strings.IndexAny, or strings.IndexRune, or their bytes
 counterparts, with -1 or 0 only asks whether a match exists. Contains, ContainsAny, and ContainsRune
@@ -11368,6 +11857,8 @@ if strings.Contains(line, "#") {
 
 detects json omitempty on fixed-length array fields, which encoding/json never omits
 
+Why it matters: a non-empty array type is never empty, so `omitempty` never omits the field.
+
 encoding/json omits a field tagged omitempty only when its value is empty: false, 0, a nil pointer
 or interface, or an array, slice, map or string of length zero. An array's length is part of its
 type, so a [N]T field with N greater than zero is never empty and the tag never omits it; a zero
@@ -11418,6 +11909,8 @@ Digest [32]byte `json:"digest,omitzero"`
 ## ineffective-assignment
 
 detects assigned values that are never read
+
+Why it matters: a value that is never read usually means a forgotten use or a stale computation.
 
 An assigned value that is never read can indicate a forgotten consumer, a stale computation, or an
 ineffective state update. The rule preserves right-hand-side effects, follows SSA values through
@@ -11480,6 +11973,9 @@ return name
 ## ineffective-bitwise-operation
 
 detects bitwise AND, OR and XOR with zero
+
+Why it matters: a bitwise operation with zero does nothing and usually means the wrong mask or an
+`iota` flag of 0.
 
 x & 0 is always 0, and x | 0 and x ^ 0 are always x, so the operation does nothing useful. It
 usually means the wrong mask was written, or that a flag constant declared as iota has the value 0
@@ -11554,6 +12050,9 @@ mode := flags & Read
 
 detects unlabeled breaks that cannot exit the surrounding loop
 
+Why it matters: the break exits only the switch or select, not the loop it was likely meant to
+leave.
+
 An unlabeled break at the end of a switch case or select clause exits only that switch or select.
 When the construct is directly inside a loop, the break has no control-flow effect and commonly
 means the author intended to leave the outer loop.
@@ -11614,6 +12113,8 @@ for {
 
 detects &*x and *&x, which do not copy x
 
+Why it matters: `&*x` and `*&x` give back `x` itself, so the intended copy never happens.
+
 Taking the address of a dereference, &*x, or dereferencing an address, *&x, gives back x itself.
 Code written this way usually meant to copy the pointed-to value, which needs an explicit copy such
 as v := *x; p := &v. Staticcheck reports the same mistake as SA4001.
@@ -11660,6 +12161,8 @@ copied := &value
 ## ineffective-recover
 
 detects recover calls in function literals that run in place or in a new goroutine
+
+Why it matters: `recover` here always returns nil, so the panic is not stopped.
 
 recover stops a panic only when a deferred function calls it directly. In a function literal that is
 invoked in place or started with go, recover always returns nil, whether it is called directly or
@@ -11717,6 +12220,8 @@ defer func() { if r := recover(); r != nil { log.Print(r) } }()
 
 detects x = sort.StringSlice(x) and its int and float64 forms, which do not sort
 
+Why it matters: converting to `sort.StringSlice` and back does not sort anything.
+
 sort.Float64Slice, sort.IntSlice, and sort.StringSlice are types, not functions. x =
 sort.StringSlice(x) converts x and assigns it back unchanged, so nothing is sorted. Call
 sort.Strings(x), sort.Ints(x), or sort.Float64s(x), or slices.Sort(x). Staticcheck reports the same
@@ -11770,6 +12275,8 @@ sort.Strings(names)
 
 detects mutations of temporary URL query values
 
+Why it matters: `URL.Query` returns a copy, so changes to it never reach the request URL.
+
 URL.Query returns a newly parsed url.Values map. Mutating that temporary map does not update
 URL.RawQuery, so the request URL remains unchanged unless the encoded values are assigned back.
 
@@ -11820,6 +12327,8 @@ request.URL.RawQuery = query.Encode()
 
 detects field assignments that are lost on value receivers
 
+Why it matters: a value receiver is a copy, so the field assignment never reaches the caller.
+
 A method with a value receiver operates on a copy. Assigning one of that receiver's fields cannot
 update the caller's value and is commonly an unintended pointer-receiver omission.
 
@@ -11869,6 +12378,8 @@ func (value *counter) set() { value.count = 1 }
 
 detects byte-slice conversion passed to io.WriteString
 
+Why it matters: converting bytes to a string for `io.WriteString` allocates where `Write` would not.
+
 Converting a byte slice to string solely for io.WriteString allocates a string representation.
 Writers already accept byte slices through Write, avoiding that conversion.
 
@@ -11916,6 +12427,9 @@ writer.Write(data)
 ## inefficient-string-comparison
 
 detects case conversion used only for string comparison
+
+Why it matters: changing case to compare allocates two strings, while `strings.EqualFold` allocates
+none.
 
 Converting both strings to lower or upper case allocates normalized strings solely to compare them.
 strings.EqualFold performs a Unicode-aware case-insensitive comparison directly.
@@ -11966,6 +12480,8 @@ strings.EqualFold(left, right)
 ## infinite-recursion
 
 detects functions that call themselves before any way out
+
+Why it matters: a function that always calls itself first never terminates and exhausts the stack.
 
 A function that calls itself on every path before it can return, branch, loop or stop has no
 terminating path. Every invocation recurses until stack exhaustion without producing a result. This
@@ -12029,6 +12545,9 @@ func recurse(value int) int { if value == 0 { return 0 }; return recurse(value -
 
 detects http.Cookie values without Secure, HttpOnly, and a Lax or Strict SameSite
 
+Why it matters: a cookie missing Secure, HttpOnly or SameSite can be read in transit, by scripts, or
+abused for CSRF.
+
 A cookie without Secure is sent over plain HTTP, where anyone on the path reads it; without
 HttpOnly, any script injected into the page reads it; and without SameSite Lax or Strict, other
 sites' requests carry it, which enables cross-site request forgery. Session and authentication
@@ -12088,6 +12607,9 @@ http.SetCookie(w, &http.Cookie{Name: "session", Value: token, Secure: true, Http
 
 detects integer division converted to floating point afterward
 
+Why it matters: the division truncates before the conversion, so the fractional part is already
+lost.
+
 Integer division truncates before its result is converted to a floating-point type. When a
 fractional result is intended, at least one operand must be converted before the division.
 
@@ -12135,6 +12657,9 @@ float64(total) / float64(count)
 ## interrupt-without-sigterm
 
 detects signal handling for an interrupt without SIGTERM
+
+Why it matters: process managers stop programs with SIGTERM, so graceful shutdown never runs and the
+process gets killed.
 
 Kubernetes, Docker, systemd and most process managers stop a process with SIGTERM and kill it after
 a grace period. A program that asks signal.Notify or signal.NotifyContext for os.Interrupt or
@@ -12195,6 +12720,8 @@ defer stop()
 
 detects values encoding/binary.Write cannot encode
 
+Why it matters: `binary.Write` cannot encode this value and returns an error instead of writing it.
+
 Encoding/binary.Write accepts fixed-size values, slices of fixed-size values, and pointers to those
 values. Architecture-sized integers and values containing strings, maps, channels, functions,
 interfaces, or pointers have no supported fixed-size binary representation.
@@ -12244,6 +12771,9 @@ err := binary.Write(writer, binary.LittleEndian, []byte("header"))
 ## invalid-build-constraint
 
 detects malformed, misplaced, or inconsistent build constraints
+
+Why it matters: a malformed or misplaced constraint can be ignored and select a different build than
+intended.
 
 Build constraints select which source participates in a build. A malformed or misplaced //go:build
 or legacy // +build line can be ignored or select a different build than intended. Glippy adapts the
@@ -12296,6 +12826,8 @@ package sample
 ## invalid-directive
 
 detects invalid placement or use of Go toolchain directives
+
+Why it matters: a misplaced or invalid toolchain directive is not honored by the toolchain.
 
 Known Go toolchain directives have placement and package contracts that determine whether the
 toolchain honors them. Glippy adapts the standard directive analyzer so invalid //go:debug
@@ -12404,6 +12936,9 @@ var static embed.FS
 
 detects flag definitions whose name is empty, starts with a hyphen, or contains = or a space
 
+Why it matters: the flag package panics or makes the flag unusable on the command line with this
+name.
+
 The flag package panics when a flag is defined with a name that starts with a hyphen or contains =,
 so flag.Bool("-verbose", ...) crashes the program at start-up. An empty name defines a flag that no
 command line can set, and a name with whitespace can only be set by quoting the argument, which no
@@ -12457,6 +12992,8 @@ verbose := flag.Bool("verbose", false, "log more")
 
 detects constant listen addresses without a valid port or service name
 
+Why it matters: an address without a valid port makes the server fail to start.
+
 http.ListenAndServe and ListenAndServeTLS need a host:port address. A constant such as "localhost"
 or "localhost:8080/" has no valid port, so the server fails to start. Staticcheck reports the same
 mistake as SA1020.
@@ -12506,6 +13043,8 @@ http.ListenAndServe("localhost:8080", handler)
 ## invalid-random-bound
 
 detects random bounds that panic or always return zero
+
+Why it matters: a nonpositive bound panics and a bound of one always returns zero.
 
 Bounded math/rand and math/rand/v2 APIs generate values in the half-open interval [0,n). A constant
 nonpositive bound panics, while a bound of one can only produce zero and usually indicates an
@@ -12557,6 +13096,8 @@ choice := rand.Intn(2)
 
 detects invalid constant regular expressions
 
+Why it matters: an invalid pattern makes `MustCompile` panic or every match return an error.
+
 The regexp package parses patterns at runtime. An invalid constant pattern makes MustCompile panic
 and makes Compile or the Match helpers return an error instead of performing the intended match.
 
@@ -12605,6 +13146,8 @@ pattern := regexp.MustCompile("[a-z]")
 
 detects malformed structured logging argument lists
 
+Why it matters: misaligned keys and values produce malformed log records.
+
 Structured slog calls require alternating string keys and values unless an argument is a slog.Attr.
 A non-key argument in key position or a final key without a value produces malformed log records and
 runtime diagnostics. Glippy adapts the standard Go slog analyzer.
@@ -12652,6 +13195,9 @@ slog.Info("request", "method", method)
 ## invalid-strconv-argument
 
 detects invalid constant arguments passed to strconv
+
+Why it matters: an invalid base, bit size or format panics, errors or yields a placeholder instead
+of the number.
 
 Strconv parsing and formatting functions accept only documented number bases, bit sizes, and
 floating-point format bytes. Invalid constants panic, return an error, or produce a placeholder
@@ -12703,6 +13249,9 @@ text := strconv.FormatInt(value, 10)
 
 detects malformed or ineffective struct field tags
 
+Why it matters: a malformed or ineffective tag is ignored or misread by encoders, so fields encode
+unexpectedly.
+
 Malformed struct tags are not interpreted consistently by reflection-based encoders, while json and
 xml tags on unexported fields cannot affect encoding. Duplicate serialization tags can also make
 field selection ambiguous. Glippy adapts the standard Go structtag analyzer.
@@ -12750,6 +13299,8 @@ Field string `json:"field"`
 ## invalid-template
 
 detects constant templates with syntax errors
+
+Why it matters: a template with a syntax error fails at run time on every call.
 
 A template parsed from a constant string with a syntax error, such as an unclosed action, fails at
 run time every time. Staticcheck reports the same mistake as SA1001.
@@ -12799,6 +13350,9 @@ template.New("name").Parse("{{.Name}}")
 
 detects malformed tests, benchmarks, fuzz targets, and examples
 
+Why it matters: a near-miss signature leaves the test silently unexecuted or the fuzz target
+invalid.
+
 The go test driver discovers functions by exact naming and signature contracts. A near miss can
 leave intended coverage silently unexecuted or make a fuzz target invalid. Glippy adapts the
 standard tests analyzer through its typed package scheduler.
@@ -12845,6 +13399,8 @@ func TestValue(t *testing.T) {}
 ## invalid-time-parse-layout
 
 detects constant time.Parse layouts that do not describe Go's reference time
+
+Why it matters: a layout not written in Go's reference time makes every `time.Parse` call fail.
 
 time.Parse needs a layout written in Go's reference time, Mon Jan 2 15:04:05 MST 2006. A constant
 layout that cannot parse itself, such as "2006-01-02 13:04" with 13 where the 24-hour token 15
@@ -12898,6 +13454,9 @@ time.Parse("2006-01-02 15:04", value)
 
 detects non-pointer values passed to unmarshalling APIs
 
+Why it matters: a non-pointer destination cannot receive decoded data, so the call errors and the
+value stays unchanged.
+
 Unmarshal functions need a pointer or interface destination so decoded data can reach the caller.
 Passing a non-pointer concrete value returns an error instead of populating that value and commonly
 leaves the intended result unchanged. Glippy adapts the standard Go unmarshal analyzer.
@@ -12946,6 +13505,8 @@ json.Unmarshal(data, &value)
 
 detects constant URLs that url.Parse rejects
 
+Why it matters: `url.Parse` rejects this constant, so every call fails.
+
 url.Parse returns an error for a constant string that is not a valid URL, such as ":" or one with a
 control character, so every call fails. Staticcheck reports the same mistake as SA1007.
 
@@ -12991,6 +13552,9 @@ url.Parse("https://example.com")
 ## invalid-utf8-cutset
 
 detects constant character sets passed to strings functions that are not valid UTF-8
+
+Why it matters: an invalid UTF-8 byte in the set becomes `utf8.RuneError` and matches unintended
+characters.
 
 strings.Trim, TrimLeft, TrimRight, IndexAny, LastIndexAny, and ContainsAny treat their second
 argument as a set of Unicode code points. An invalid UTF-8 byte such as \xff in the set decodes to
@@ -13045,6 +13609,8 @@ for len(value) > 0 && value[len(value)-1] == 0xff {
 
 detects string literals that contain invisible format or control characters
 
+Why it matters: an invisible or control character makes the string differ from what reviewers see.
+
 A zero-width space, a bidirectional override, or a raw control character inside a string literal is
 invisible or misleading in an editor and in review, so the string is not what it looks like. An
 escape sequence such as \u200b shows it. Emoji sequences that use the zero-width joiner, variation
@@ -13096,6 +13662,9 @@ separator := "\u200b"
 ## json-number-precision-loss
 
 detects JSON decoded into interface values without UseNumber in functions that convert the numbers to integers
+
+Why it matters: numbers decoded as float64 lose precision above 2^53, corrupting large IDs and
+amounts.
 
 encoding/json stores a JSON number decoded into an interface value, such as any, map[string]any or
 []any, as a float64 unless the decoder calls UseNumber. A float64 holds integers exactly only up to
@@ -13163,6 +13732,9 @@ id, err := payload["id"].(json.Number).Int64()
 ## leaked-guarded-state
 
 detects methods that return a mutex-guarded slice or map field without copying it
+
+Why it matters: the caller keeps using guarded data after the lock is released, which races with
+other goroutines.
 
 A method that locks its struct's mutex and then returns one of the struct's slice or map fields
 hands the caller the same backing array or map that the lock guards. The lock is released when the
@@ -13232,6 +13804,9 @@ func (c *cache) Keys() []string {
 
 detects octal integer literals written with a bare leading zero instead of 0o
 
+Why it matters: a bare leading zero reads like decimal, so `0100` looks like one hundred but is
+sixty-four.
+
 Since Go 1.13 an octal integer literal can say so with the 0o prefix. The legacy spelling with a
 bare leading zero, such as 0644, reads like a decimal number with padding, so 0100 looks like one
 hundred but is sixty-four. 100 Go Mistakes #17 recommends 0o for every octal literal, and gofumpt
@@ -13279,6 +13854,9 @@ os.WriteFile(path, data, 0o644)
 ## lifecycle/cleanup-ownership
 
 Discarding an explicit cleanup result loses resource lifetime ownership.
+
+Why it matters: discarding a cleanup result loses ownership of the resource, so it is never
+released.
 
 Discarding an explicit cleanup result loses resource lifetime ownership. Bind the cleanup result and
 call it, defer it, or transfer it to the resource owner.
@@ -13341,6 +13919,8 @@ resource, cleanup, err := resourceapi.Open()
 ## lifecycle/lock-across-call
 
 Callbacks and blocking I/O under an internal lock can deadlock, amplify contention, and transfer lock-order control.
+
+Why it matters: callbacks and blocking I/O under a lock can deadlock and amplify contention.
 
 Callbacks and blocking I/O under an internal lock can deadlock, amplify contention, and transfer
 lock-order control. Copy required state, release the lock, then invoke the configured callback or
@@ -13414,6 +13994,9 @@ backend.Call(state)
 
 Constructors that start goroutines hide lifetime, shutdown, and error ownership from callers.
 
+Why it matters: a goroutine started by a constructor hides its lifetime, shutdown and error handling
+from callers.
+
 Constructors that start goroutines hide lifetime, shutdown, and error ownership from callers. Start
 work explicitly after construction and expose cancellation, waiting, and error contracts.
 
@@ -13471,6 +14054,9 @@ func New() *Worker { return &Worker{} }
 
 Goroutines started during package initialization have no caller-visible lifetime, shutdown, or error owner.
 
+Why it matters: a goroutine started at package init has no caller that owns its lifetime, shutdown
+or errors.
+
 Goroutines started during package initialization have no caller-visible lifetime, shutdown, or error
 owner. Move startup behind explicit construction or Start and expose cancellation, waiting, and
 error contracts.
@@ -13525,6 +14111,9 @@ var callback = func() { go serve() }
 
 Package init hides ordering, failure, and lifecycle ownership.
 
+Why it matters: package init hides ordering, failure and lifecycle ownership from the composition
+root.
+
 Package init hides ordering, failure, and lifecycle ownership. Expose an explicit constructor called
 by the composition root.
 
@@ -13578,6 +14167,8 @@ func NewRegistry() *Registry { return register() }
 ## lifecycle/no-process-control
 
 Library process termination bypasses caller-owned error handling and cleanup.
+
+Why it matters: a library that ends the process bypasses the caller's error handling and cleanup.
 
 Library process termination bypasses caller-owned error handling and cleanup. Return a classified
 error and let an approved entrypoint terminate the process.
@@ -13637,6 +14228,9 @@ return fmt.Errorf("load: %w", err)
 ## lifecycle/transaction-rollback
 
 A transaction without immediate rollback ownership can remain open on early returns and failed commits.
+
+Why it matters: without an immediate deferred rollback, early returns and failed commits leave the
+transaction open.
 
 A transaction without immediate rollback ownership can remain open on early returns and failed
 commits. After the constructor error guard, immediately defer Rollback on the transaction before
@@ -13717,6 +14311,8 @@ defer tx.Rollback()
 ## lifecycle/unbounded-goroutine-fanout
 
 Loop-driven goroutine launches can make concurrency scale with untrusted or unbounded work.
+
+Why it matters: one goroutine per item lets concurrency grow with untrusted or unbounded input.
 
 Loop-driven goroutine launches can make concurrency scale with untrusted or unbounded work. Start
 one goroutine per item under a bound, with errgroup.Group and SetLimit or a buffered-channel
@@ -13799,6 +14395,9 @@ err := group.Wait()
 
 detects listeners bound to every network interface
 
+Why it matters: binding every interface exposes a private service to any network that can reach the
+host.
+
 An address with an empty host, 0.0.0.0, or :: accepts connections on every interface of the machine,
 including public ones, so a service meant for a private network or for the host alone is reachable
 from anywhere its ports are routed. Containers need it to accept traffic from outside their network
@@ -13857,6 +14456,8 @@ listener, err := net.Listen("tcp", "127.0.0.1:8080")
 
 detects divisions of integer literals that truncate to zero
 
+Why it matters: integer literal division truncates, so a fraction such as `2 / 3` becomes 0.
+
 Dividing two integer literals is integer division, even where the result becomes a float, so 2 / 3
 is 0 in _ = 2 / 3, const c float64 = 2 / 3, and math.Pow(x, 1/2). A fraction was almost certainly
 meant; writing one operand as a float literal, such as 2.0 / 3, keeps it. Staticcheck reports the
@@ -13912,6 +14513,9 @@ root := math.Pow(x, 1.0/2)
 ## local-module-replace
 
 detects imports that a replace directive serves from a local directory
+
+Why it matters: a local replace builds only where the sibling checkout exists and breaks CI and
+container builds.
 
 A replace directive such as replace github.com/faustbrian/go-x => ../go-x builds on a workstation
 that has the sibling checkout and fails in a container build or CI job that does not, often only
@@ -13979,6 +14583,8 @@ use (
 
 detects known blocking calls made while a sync lock is held
 
+Why it matters: blocking while holding a lock stalls every competing goroutine and risks deadlock.
+
 Sleeping or waiting while holding a mutex or read lock can stall every competing goroutine and turn
 an ordinary external delay into lock contention or deadlock pressure. The rule propagates exact sync
 lock state through the shared control-flow graph and recognizes both a deliberately small
@@ -14039,6 +14645,8 @@ time.Sleep(delay)
 
 detects sync locks left held on a normally returning path
 
+Why it matters: returning with a lock held blocks every later user of the shared state forever.
+
 Returning while a sync.Mutex or sync.RWMutex remains held can permanently block later users of
 shared state. The rule follows direct identifier and one-field receivers through branches and loops,
 applies an exact ordinary deferred unlock at normal exits, and reports only a path that remains
@@ -14096,6 +14704,8 @@ if failed { return }
 ## lock-order-inversion
 
 detects two mutexes acquired in opposite orders within one package
+
+Why it matters: acquiring two locks in opposite orders can deadlock when both paths run at once.
 
 When one function locks mutex A and then B while another locks B and then A, two goroutines running
 them at the same time can each hold one lock and wait forever for the other. The deadlock needs both
@@ -14183,6 +14793,9 @@ func (s *store) audit() {
 
 detects errors that are logged and then returned from the same block
 
+Why it matters: logging and returning the same error logs one failure several times at different
+layers.
+
 An error should be handled once. Logging an error and then returning it, wrapped or not, hands the
 same failure to a caller that will usually log it again, so one fault produces several log entries
 at different layers and the logs no longer say where it was handled. Either handle the error where
@@ -14245,6 +14858,9 @@ if err != nil { return fmt.Errorf("load config: %w", err) }
 
 detects reused loop variables captured by escaping closures
 
+Why it matters: closures that capture a reused loop variable see its last value, not the one from
+their iteration.
+
 Go 1.22 gives iteration-local identity to variables declared by a loop, but variables declared
 outside the loop and assigned by it remain shared across iterations. Capturing one of those reused
 variables in a goroutine, defer, errgroup task, or parallel subtest can observe a later value or
@@ -14300,6 +14916,8 @@ for _, value := range values { go func() { use(value) }() }
 
 detects for loops whose condition variable never changes
 
+Why it matters: the tested variable never changes, so the loop runs never or forever.
+
 In for j := 0; j < 10; i++, the post statement changes i while the condition tests j, so the tested
 variable keeps its initial value for the whole loop. Unless the other side of the condition changes,
 the loop never runs, never stops, or runs at most once when its body always leaves. This is usually
@@ -14351,6 +14969,9 @@ for j := 0; j < len(row); j++ {
 ## loopback-listen-address
 
 detects main programs that listen on a constant loopback address
+
+Why it matters: a loopback listener in a container is unreachable from port mappings, services and
+other pods.
 
 A server that listens on localhost, 127.0.0.1 or ::1 accepts connections only from inside its own
 network namespace. In a container that is the container itself, so the port mapping, the service and
@@ -14407,6 +15028,8 @@ log.Fatal(http.ListenAndServe(config.ListenAddress, handler))
 ## lost-map-value-update
 
 detects field writes to a copy of a struct or array map value that is never stored back
+
+Why it matters: a map value is a copy, so the field write is lost unless stored back into the map.
 
 Indexing a map whose values are structs or arrays returns a copy. After v := m[k], v.Status = "sent"
 changes only that copy, so the update is lost unless m[k] = v follows. ineffective-assignment
@@ -14475,6 +15098,9 @@ orders[id] = order
 
 detects a package comment that says the file is generated without the standard Code generated ... DO NOT EDIT. line
 
+Why it matters: without the standard header, tools treat the generated file as hand-written and lint
+or edit it.
+
 Go tools, editors and linters recognize a generated file only by a line matching ^// Code generated
 .* DO NOT EDIT\.$ before the package clause. A file that says "This file was automatically generated
 by foogen" instead is treated as hand-written, so it is linted, offered for refactoring and edited
@@ -14527,6 +15153,9 @@ package api
 ## manual-append-loop
 
 detects loops that append a slice one element at a time
+
+Why it matters: appending one element at a time is what `append(x, y...)` does in one call with one
+growth.
 
 A loop whose only work is x = append(x, e) for every element e of a slice y of the same type, such
 as for _, e := range y { x = append(x, e) }, concatenates the two slices. A single x = append(x,
@@ -14597,6 +15226,9 @@ names = append(names, extra...)
 
 detects bit lengths computed from a leading-zero count
 
+Why it matters: subtracting leading zeros from the width recomputes what `bits.Len` returns
+directly.
+
 Subtracting bits.LeadingZeros8, LeadingZeros16, LeadingZeros32, or LeadingZeros64 from its operand
 width computes the minimum number of bits needed to represent the value, which bits.Len8, Len16,
 Len32, or Len64 returns directly. The math/bits package defines each leading-zero count as the width
@@ -14655,6 +15287,8 @@ width := bits.Len8(value)
 ## manual-copy-loop
 
 detects loops that copy elements one at a time
+
+Why it matters: an element-by-element copy loop does what the `copy` builtin does in one call.
 
 A loop that assigns every element of one slice or array to the same index of another, such as for i,
 v := range src { dst[i] = v }, does what the copy builtin does, and for two arrays of the same type,
@@ -14751,6 +15385,9 @@ box.array = a
 
 detects rounding written as an integer conversion of x + 0.5, which is wrong for negative values
 
+Why it matters: `int(x + 0.5)` rounds negative values wrongly, while `math.Round` handles both
+signs.
+
 Converting a float to an integer truncates toward zero. Rounding written as int(x + 0.5) therefore
 rounds half up only for non-negative x: for negative x it rounds -2.7 to -2 and -2.5 to -2, and
 int(x - 0.5) has the mirror problem for positive x from 0.5 up. In percentage, weight and amount
@@ -14819,6 +15456,9 @@ cents := int64(math.Round(amount * 100))
 
 detects square roots of two squares that math.Hypot computes without overflow
 
+Why it matters: squaring first overflows to +Inf or underflows to zero where `math.Hypot` stays
+exact.
+
 math.Sqrt(x*x + y*y) squares its operands first, so the sum overflows to +Inf once either operand
 exceeds about 1.3e154, and the squares lose precision below about 1.5e-154 and reach zero below
 about 1.6e-162, even when the true distance is an ordinary float64. math.Hypot(x, y) scales its
@@ -14875,6 +15515,8 @@ distance := math.Hypot(dx, dy)
 
 detects integer assignments that manually implement min or max
 
+Why it matters: a conditional assignment repeats what the `min` and `max` builtins express directly.
+
 Go's min and max built-ins express an integer bound update directly. A one-statement conditional
 assignment over the same two integer variables can use the built-in operation instead of repeating
 comparison and assignment structure.
@@ -14925,6 +15567,8 @@ current = max(current, candidate)
 ## manual-slide-loop
 
 detects loops that slide slice elements toward the start
+
+Why it matters: sliding elements by hand is what `copy` does in one call, overlap included.
 
 A loop such as for i := 0; i < n; i++ { bs[i] = bs[offset+i] } moves n elements of a slice from
 offset to its start. copy(bs[:n], bs[offset:]) does the same in one call, and copy is defined for
@@ -14988,6 +15632,8 @@ copy(bs[:n], bs[offset:])
 ## manual-trim
 
 detects prefix and suffix trimming written as a check followed by slicing
+
+Why it matters: checking a prefix and slicing by hand is exactly what `strings.TrimPrefix` does.
 
 An if statement that checks strings.HasPrefix and then slices the prefix off by hand, such as if
 strings.HasPrefix(s, p) { s = s[len(p):] }, is exactly s = strings.TrimPrefix(s, p): TrimPrefix
@@ -15060,6 +15706,8 @@ name = strings.TrimPrefix(name, prefix)
 
 detects byte slice to string conversions stored in a variable that is only used to read a map
 
+Why it matters: storing the converted key in a variable forces a copy that `m[string(b)]` avoids.
+
 Converting a byte slice to a string copies the bytes, which usually allocates. The compiler skips
 that copy when the conversion is written directly as the key of a map read, m[string(b)], because
 the string cannot outlive the lookup. Storing the conversion first, k := string(b) followed by m[k],
@@ -15123,6 +15771,9 @@ count := counts[string(name)]
 ## map-order-hash
 
 detects map entries that reach a hash or signature in iteration order
+
+Why it matters: map iteration order is random, so a hash over it differs on every run for the same
+data.
 
 Go randomizes map iteration order on every range, and a digest depends on the order of everything
 written to it. A loop that writes every entry of a map into one hash declared outside the loop, or
@@ -15211,6 +15862,9 @@ signature := ed25519.Sign(key, payload.Bytes())
 
 detects map ranges that write entries in iteration order to a builder, buffer or encoder
 
+Why it matters: map iteration order is random, so the output bytes differ on every run for the same
+map.
+
 Go randomizes map iteration order on every range. A loop that writes each entry to a
 strings.Builder, bytes.Buffer or encoder declared outside the loop therefore produces different
 bytes on every run for the same map: a cache key misses, a golden file or ETag changes, and a
@@ -15280,6 +15934,9 @@ for _, name := range slices.Sorted(maps.Keys(headers)) {
 
 detects json and xml encoding or decoding of structs that have only unexported fields and no custom marshaling
 
+Why it matters: encoders see only exported fields, so this encodes as empty and decoding discards
+the data.
+
 encoding/json and encoding/xml read and write only exported struct fields. Encoding a struct whose
 fields are all unexported, directly or through embedded structs, produces an empty object, and
 decoding into one silently discards the input, unless the type provides its own marshaling methods.
@@ -15342,6 +15999,8 @@ json.Marshal(event{Name: "start"})
 
 detects characters picked with math/rand, which makes the generated string predictable
 
+Why it matters: `math/rand` output is predictable, so tokens built from it can be guessed.
+
 Indexing a string or byte or rune slice with a math/rand number, as in
 letters[rand.Intn(len(letters))], is how random tokens, passwords, and identifiers are usually
 assembled. math/rand is not a cryptographic generator: its output can be predicted from earlier
@@ -15399,6 +16058,9 @@ token := rand.Text() // crypto/rand
 
 detects calls into math/rand and math/rand/v2
 
+Why it matters: `math/rand` is predictable, so each use must be checked for values that need to be
+unguessable.
+
 math/rand and math/rand/v2 produce predictable numbers. That is right for jitter, sampling, and
 shuffling, and wrong for anything that must be unguessable, and a call does not say which it serves.
 This restriction rule reports every call so that a codebase can require crypto/rand by default and
@@ -15450,6 +16112,9 @@ n, err := rand.Int(rand.Reader, big.NewInt(int64(len(codes)))) // crypto/rand
 ## messaging/outbox-only
 
 Publishing to a broker outside the transactional outbox can emit events for state changes that roll back, or lose events for changes that commit.
+
+Why it matters: publishing outside the outbox can emit events for rolled-back changes or lose events
+for committed ones.
 
 Publishing to a broker outside the transactional outbox can emit events for state changes that roll
 back, or lose events for changes that commit. Write the event to the transactional outbox in the
@@ -15518,6 +16183,8 @@ return tx.Commit(ctx)
 ## misaligned-atomic-field
 
 detects 64-bit sync/atomic calls on struct fields that a 32-bit target does not align to 8 bytes
+
+Why it matters: on 32-bit targets a 64-bit atomic operation on a misaligned field fails at run time.
 
 On 386, ARM and 32-bit MIPS, the 64-bit functions of sync/atomic, such as AddInt64, LoadUint64 and
 OrInt64, require their operand to be 64-bit aligned, and the caller must arrange it: only the first
@@ -15594,6 +16261,9 @@ c.hits.Add(1)
 
 detects bit-length arithmetic that subtracts leading zeros of a different width
 
+Why it matters: subtracting leading zeros of another width gives a bit length that is off by the
+difference.
+
 Subtracting bits.LeadingZerosN(x) from a width computes the bit length of x only when the width is
 N. Subtracting it from another standard width gives a result that is off by the difference, usually
 after the operand type changed. bits.LenN computes the bit length directly.
@@ -15648,6 +16318,9 @@ length := bits.Len32(value)
 ## missing-enum-map-key
 
 detects map literals keyed by an enum that omit some members
+
+Why it matters: a lookup table that omits an enum member silently lacks an entry for it, and new
+members go unnoticed.
 
 A map literal keyed by an enum-like defined type often serves as a lookup table for every member.
 This restriction rule requires a non-empty literal of such a map to list every member as a key, so
@@ -15707,6 +16380,9 @@ names := map[Direction]string{North: "north", South: "south", East: "east", West
 ## missing-enum-switch-case
 
 detects switch statements that do not name every member of an enum
+
+Why it matters: an unhandled enum member falls through silently, so newly added values are processed
+incorrectly.
 
 Go has no enum declaration, so a new constant of a defined type silently falls through every switch
 that predates it. This restriction rule treats a defined integer, float, or string type with
@@ -15788,6 +16464,9 @@ case East, West:
 ## missing-root-cas
 
 detects main programs that make TLS client connections without embedding root certificates
+
+Why it matters: minimal images have no system root certificates, so every HTTPS call fails with an
+unknown authority error.
 
 A TLS client verifies the server against the system's root certificates unless its tls.Config names
 other roots. Images built FROM scratch, and other minimal images without a CA certificates package,
@@ -15877,6 +16556,9 @@ func main() {
 
 detects type switches that do not name every variant of a sealed sum type
 
+Why it matters: an unhandled variant falls through silently, so new variants of the sum type are
+processed incorrectly.
+
 Go has no closed sum type, but an interface with an unexported method can only be implemented in its
 own package. A //sumtype:decl comment on such a sealed interface declares its variants to be every
 named type in that package implementing it. This restriction rule requires a type switch on the
@@ -15942,6 +16624,9 @@ case Square:
 ## missing-tzdata
 
 detects main programs that reach time.LoadLocation without embedding time/tzdata
+
+Why it matters: minimal images lack the zoneinfo database, so `time.LoadLocation` fails or code
+silently falls back to UTC.
 
 time.LoadLocation reads the zoneinfo database from the host: ZONEINFO, the system zoneinfo
 directories, or $GOROOT/lib/time/zoneinfo.zip. Images built FROM scratch, and other minimal images
@@ -16033,6 +16718,9 @@ func main() {
 
 detects fields and variables accessed both atomically and directly
 
+Why it matters: a plain read or write beside atomic ones is a data race that can observe torn or
+stale values.
+
 A variable updated with sync/atomic functions must be read and written only through sync/atomic. A
 plain read or write of the same field elsewhere is a data race: it can observe a torn or stale
 value, and the race detector reports it only when a test happens to run both accesses at once. Use
@@ -16097,6 +16785,9 @@ return atomic.LoadInt64(&s.hits)
 
 detects mixed pointer and value receivers on one type
 
+Why it matters: mixed receivers obscure mutation, copying and method sets, and can break interface
+satisfaction.
+
 Mixing pointer and value receivers on one named type can make mutation, copying, method sets, and
 interface satisfaction harder to reason about. A consistent receiver form communicates the type's
 ownership model.
@@ -16149,6 +16840,9 @@ func (v *Value) Write() {}
 ## modernize
 
 suggests modern Go forms that the source Go version allows
+
+Why it matters: older forms are longer and harder to read than the equivalents the target Go version
+provides.
 
 Newer Go releases add simpler forms for common code: range over an integer, sync.WaitGroup.Go,
 errors.AsType, slices.Sort, min and max, new(expr), any, strings.Cut, maps and slices helpers, and
@@ -16254,6 +16948,8 @@ for i := range n {
 
 detects remainders by the literal 1, which are always zero
 
+Why it matters: a remainder by 1 is always zero, so the expression is dead or hides a wrong divisor.
+
 Every integer divided by one leaves a remainder of zero, so x % 1 and x %= 1 always produce zero.
 The divisor is usually a typo for another number, such as 10, or the remainder was meant to be taken
 on another operand. The rule reports a remainder whose divisor is an integer literal, optionally
@@ -16305,6 +17001,9 @@ digit := n % 10
 ## money/no-float-amount
 
 Binary floating point cannot represent most decimal amounts exactly, so float-based money silently rounds totals, taxes and conversions.
+
+Why it matters: binary floats cannot represent most decimal amounts, so totals, taxes and
+conversions silently round.
 
 Binary floating point cannot represent most decimal amounts exactly, so float-based money silently
 rounds totals, taxes and conversions. Represent amounts with go-money values and build them from
@@ -16373,6 +17072,8 @@ type Invoice struct { Amount money.Money }
 
 detects time layouts that write the month 01 after an hour where the minutes 04 belong
 
+Why it matters: `01` in the minutes position prints the month, so times show a wrong minute value.
+
 In a Go time layout, 01 is the month and 04 is the minutes. A layout such as "15:01:05" or "3:01
 PM", copied from a pattern such as HH:mm:ss in Java, ICU, .NET or moment, where mm means minutes,
 formats the month in the minutes' place, so 14:30 in December prints as 14:12, and parses a minute
@@ -16432,6 +17133,9 @@ ready.Format("15:04:05")
 
 detects results discarded contrary to a project contract
 
+Why it matters: discarding this result loses a failure, resource, token or state change the project
+requires callers to handle.
+
 A project semantic contract can mark exact function or method results as required when discarding
 them loses an application-specific failure, resource, token, or state transition that Go's type
 system cannot identify. Glippy reports a statically resolved call when any configured must-use
@@ -16485,6 +17189,9 @@ if err != nil { return err }
 ## mutex-as-queue
 
 detects slices and maps used as queues between goroutines under a mutex
+
+Why it matters: a locked slice queue forces polling, cannot apply backpressure and relies on every
+access remembering the lock.
 
 A struct field that one function appends to and another, running on a different goroutine, takes
 items out of, both while holding the same mutex, is a queue built from a lock. The consumer has to
@@ -16576,6 +17283,9 @@ func (b *batcher) run() {
 
 detects bare return statements in functions longer than a configured number of logical lines
 
+Why it matters: in a long function a bare return hides which values are returned and makes mistakes
+easy to miss.
+
 A bare return hands back whatever the named results hold at that point. In a short function the
 reader can see every assignment; in a long one the return site no longer shows which values are
 returned, so the reader must scan back through the body to learn them. Code Review Comments and the
@@ -16632,6 +17342,9 @@ func parse(input string) (value int, err error) { /* 40 lines */ return value, e
 
 detects comparisons involving NaN
 
+Why it matters: NaN compares unequal to everything, including itself, so the comparison never
+behaves as intended.
+
 IEEE floating-point NaN is unequal to every value, including itself, and every ordered comparison
 with it is false. Comparing against math.NaN(), or a local variable initialized from it and never
 changed, therefore produces a constant result instead of testing whether a value is NaN. Staticcheck
@@ -16679,6 +17392,9 @@ math.IsNaN(value)
 ## narrowing-integer-conversion
 
 detects integer conversions that can wrap because nothing proves the value fits
+
+Why it matters: a value that does not fit the smaller type wraps silently and produces a wrong
+number.
 
 Converting an integer to a type that cannot hold every value of its type, such as int64 to int32 or
 int to uint16, keeps only the low bits: a value that doesn't fit wraps silently, and a negative
@@ -16768,6 +17484,8 @@ func quantity(n int64) (int32, error) {
 
 detects blank identifiers that discard values implicitly discarded by Go
 
+Why it matters: assigning to `_` what Go already discards adds noise without changing behaviour.
+
 Range clauses and channel receives can discard values without assigning them to the blank
 identifier. Removing the redundant assignment makes the operation's intent direct without changing
 which iteration or receive occurs. It covers Staticcheck's S1005, except that v, _ := <-ch is not
@@ -16817,6 +17535,9 @@ for range values {}
 ## negative-modulo-index
 
 detects x % n used as an index or slice bound where the signed x is not known to be non-negative
+
+Why it matters: `%` keeps the sign of a negative operand, so the index goes negative and panics at
+run time.
 
 Go's remainder keeps the sign of the dividend, so -7 % 3 is -1, and items[x%len(items)] panics with
 a negative index when x is negative. Offsets, differences and counters are typical sources. The rule
@@ -16888,6 +17609,8 @@ bucket := buckets[uint(hash)%uint(len(buckets))]
 
 detects a strings or bytes search call used directly as a slice bound, which panics when nothing is found
 
+Why it matters: the search returns -1 when nothing is found, and using that as a slice bound panics.
+
 strings.Index and its relatives return -1 when nothing is found, and a slice bound of -1 panics, so
 s[:strings.Index(s, ":")] panics on input without the separator, as carrier responses and headers
 that lack it do. The rule reports a slice bound that is such a call itself, outside test files,
@@ -16956,6 +17679,9 @@ if !found {
 
 detects else { if cond { ... } }, which is else if cond { ... }
 
+Why it matters: an `if` nested alone in an `else` block adds indentation that `else if` expresses
+directly.
+
 An else block whose only statement is an if statement without its own else or initializer adds a
 level of nesting that else if expresses directly. The rule reports such an else block. It skips the
 balanced shape where the if branch also holds only an if statement, because there the nesting
@@ -17015,6 +17741,9 @@ if ready {
 
 detects representation-sensitive net.IP comparisons
 
+Why it matters: the same address can be stored as 4 or 16 bytes, so a byte comparison reports equal
+addresses as different.
+
 A net.IP value may represent the same IPv4 address with either 4 or 16 bytes. bytes.Equal compares
 only the underlying bytes, while net.IP.Equal accounts for both valid representations.
 
@@ -17064,6 +17793,9 @@ same := first.Equal(second)
 ## network-call-in-transaction
 
 detects network and RPC calls made while a database transaction is open
+
+Why it matters: a network call inside a transaction holds locks and a connection for the call's full
+latency or timeout.
 
 A transaction holds its pooled connection and every row lock it has taken until Commit or Rollback.
 An HTTP, gRPC or raw network call made while it is open holds them for the remote side's whole
@@ -17160,6 +17892,8 @@ return resp.Body.Close()
 
 detects nil passed where a context.Context is required
 
+Why it matters: a nil context panics in callees that read its deadline, values or cancellation.
+
 The context package contract requires callers to pass context.TODO when no context is available
 instead of passing nil. A nil context can panic in standard-library APIs and violates the
 propagation contract expected by Go code.
@@ -17213,6 +17947,8 @@ client.Do(context.TODO(), request)
 ## nil-error-wrap
 
 detects fmt.Errorf calls that wrap an error proven nil
+
+Why it matters: wrapping a nil error produces a non-nil error, so success is reported as a failure.
 
 Wrapping nil with fmt.Errorf's %w directive returns a non-nil formatting error that does not wrap
 the intended failure. The rule reports literal nil and built-in error values proven nil by direct
@@ -17275,6 +18011,9 @@ if err != nil { return fmt.Errorf("operation: %w", err) }
 
 detects comparisons between declared functions and nil
 
+Why it matters: a declared function is never nil, so the comparison is constant and the check is
+dead.
+
 A declared function is not a function-valued variable and cannot be nil. Comparing its identifier
 with nil therefore has a constant result and often confuses the function with its return value or an
 optional callback. Glippy adapts the standard Go nilfunc analyzer.
@@ -17321,6 +18060,8 @@ if lookup() == nil {}
 ## nil-map-write
 
 detects writes to maps proven to remain nil
+
+Why it matters: writing to a nil map panics at run time.
 
 A declared map has a nil value until it is initialized. Assigning an entry through that nil map
 panics at runtime. This rule follows local declarations and assignments through straight-line code,
@@ -17376,6 +18117,9 @@ entries["key"] = 1
 ## nilness
 
 detects operations on values proven to be nil
+
+Why it matters: operating on a value proven nil panics at run time or marks a branch that can never
+run.
 
 Reports nil dereferences, degenerate nil comparisons, nil channel and map operations, nil panics,
 and invalid nil-slice conversions when SSA dominance proves the value's nilness. The implementation
@@ -17461,6 +18205,8 @@ use(channel)
 
 detects retried POST and PATCH requests without an idempotency key
 
+Why it matters: a retried POST or PATCH without an idempotency key can apply the same change twice.
+
 POST and PATCH are not idempotent: when an attempt times out after the server applied it, retrying
 it applies it again, such as a second booking or a second charge. The rule reports a retry loop
 whose retried call is http.Post, http.PostForm, the Client methods of the same names, or a call that
@@ -17542,6 +18288,8 @@ for attempt := 0; attempt < 3; attempt++ {
 
 detects decimal file modes that look unintentionally non-octal
 
+Why it matters: a decimal mode such as `644` is not `0644`, so the file gets unexpected permissions.
+
 File permissions are conventionally written in octal. A three-digit decimal os.FileMode made
 entirely of octal digits usually means the prefix was omitted, so 644 evaluates to mode 0o1204
 rather than 0o644.
@@ -17593,6 +18341,8 @@ err := os.WriteFile(path, data, 0o644)
 
 detects non-slice values passed to sort slice APIs
 
+Why it matters: sort slice APIs panic at run time when the value is not a slice.
+
 sort.Slice, sort.SliceStable, and sort.SliceIsSorted accept any value at compile time but panic when
 its dynamic value is not a slice. Statically non-slice arguments can therefore be rejected before
 execution.
@@ -17642,6 +18392,9 @@ sort.Slice(values, less)
 ## non-strict-sort-comparator
 
 detects sort less functions that compare with <= or >=
+
+Why it matters: a less function using `<=` or `>=` is not a strict ordering, so sorting can
+misbehave or be unstable.
 
 A less function must be a strict weak ordering: less(a, a) is false. Returning a <= or >= comparison
 makes equal elements less than each other, so sort.Slice and sort.Sort may order equal elements
@@ -17703,6 +18456,9 @@ sort.Slice(items, func(i, j int) bool { return items[i].Rank < items[j].Rank })
 
 detects runtime.NumCPU results that size worker pools, buffers, loops, or GOMAXPROCS
 
+Why it matters: `runtime.NumCPU` ignores the container CPU limit, so work is oversized and
+GOMAXPROCS loses its default.
+
 runtime.NumCPU reports the processors visible to the process, not the CPU budget it may use. Since
 Go 1.25 the runtime sets GOMAXPROCS from the cgroup CPU limit, so in a container limited to two CPUs
 on a 32-core node runtime.GOMAXPROCS(0) returns 2 while runtime.NumCPU returns 32. Sizing worker
@@ -17763,6 +18519,8 @@ config.Workers = runtime.GOMAXPROCS(0)
 ## observability/dynamic-label-name
 
 Attacker-controlled metric label names create unbounded metric schemas and time series.
+
+Why it matters: attacker-controlled label names create unbounded metric schemas and time series.
 
 Attacker-controlled metric label names create unbounded metric schemas and time series. Map the
 input to a fixed allowlist of label names or use it only as a bounded label value.
@@ -17826,6 +18584,9 @@ counter.LabelName(allowedName(requestName), "value")
 ## observability/high-cardinality-label
 
 High-cardinality metric labels create unbounded time series and observability cost.
+
+Why it matters: high-cardinality label values create unbounded time series and drive up
+observability cost.
 
 High-cardinality metric labels create unbounded time series and observability cost. Replace the
 value with a bounded category or remove it from metric labels.
@@ -17891,6 +18652,9 @@ counter.Label(Bucket(userID))
 
 detects the obsolete channel drain after time.Timer.Stop
 
+Why it matters: since Go 1.23 a stopped timer leaves no stale value, so the drain is dead code that
+may block.
+
 Before Go 1.23 a stopped timer could leave a stale value in its buffered channel, so code wrote if
 !t.Stop() { <-t.C } before reusing the timer. Since Go 1.23 the channel is unbuffered and the time
 package guarantees that a receive from t.C after Stop blocks rather than returning a stale value,
@@ -17955,6 +18719,9 @@ timer.Reset(delay)
 
 detects odd-length slices passed to parameters that must hold pairs
 
+Why it matters: the callee expects key and value pairs and panics when given an odd number of
+elements.
+
 Some functions take a slice of alternating keys and values, such as strings.NewReplacer's old and
 new strings, and panic when the slice has an odd number of elements. The rule learns which
 parameters need pairs from functions that panic when len(p)%2 != 0 on every path, or that pass the
@@ -18013,6 +18780,9 @@ strings.NewReplacer("a", "b", "c", "d")
 
 advises keyset paging for constant SQL that pages with OFFSET
 
+Why it matters: OFFSET reads and discards every earlier row, and concurrent writes make clients see
+duplicates or miss rows.
+
 OFFSET n makes PostgreSQL produce and discard n rows before the page, so deep pages cost as much as
 reading everything before them, and rows inserted or deleted between requests shift the window so
 clients see duplicates or miss rows. Keyset paging, `WHERE (created_at, id) > ($1, $2) ORDER BY
@@ -18070,6 +18840,9 @@ rows, err := pool.Query(ctx, "SELECT id, title FROM posts WHERE id > $1 ORDER BY
 ## once-cached-context-error
 
 detects sync.Once functions that keep the first caller's context error for every caller
+
+Why it matters: the first caller's canceled context error is returned to every later caller, even
+with a live context.
 
 A function passed to sync.Once.Do runs with the first caller's context. When it initializes a value
 from a call that takes that context and stores the call's error in a variable later callers read,
@@ -18157,6 +18930,9 @@ func Connect() (*Client, error) {
 
 detects sync.Once functions that keep the first error for every caller
 
+Why it matters: a transient first failure is cached forever, so every later caller gets the same
+error.
+
 A function passed to sync.Once.Do runs once, so an error it stores in a variable shared with later
 callers is kept forever. When the first call dials a server, loads credentials or fetches remote
 configuration and hits a transient failure, every later request returns that same error until the
@@ -18240,6 +19016,9 @@ func Connect() (*Client, error) {
 ## open-redirect
 
 detects redirects to a URL taken from the request without a check
+
+Why it matters: redirecting to an unchecked request URL lets attackers send users to malicious sites
+from a trusted origin.
 
 http.Redirect to a URL read from the request, such as a next or return_to parameter, lets anyone
 build a link on this site that sends the visitor to a site of their choosing: an open redirect,
@@ -18326,6 +19105,9 @@ http.Redirect(w, r, target.String(), http.StatusFound)
 
 detects overlapping destination and source encoder buffers
 
+Why it matters: overlapping source and destination buffers make the encoder overwrite input it has
+not read yet.
+
 Expanding byte encoders write multiple destination bytes while continuing to read the source. When
 destination and source share the same starting storage, earlier writes can overwrite source bytes
 before the encoder reads them and silently corrupt the result.
@@ -18382,6 +19164,9 @@ hex.Encode(destination, source)
 
 detects shifts that equal or exceed an integer's width
 
+Why it matters: shifting by the integer's width or more always yields zero or -1, which is rarely
+what was meant.
+
 Shifting a non-constant integer by at least its bit width discards every bit and commonly indicates
 the wrong operand type, shift count, or architecture assumption. Glippy adapts the standard Go shift
 analyzer and excludes constant bit-width idioms handled by its upstream contract.
@@ -18432,6 +19217,8 @@ _ = value << 7
 ## overwritten-error
 
 detects error values overwritten before they are observed
+
+Why it matters: an error overwritten before it is checked is lost, so the failure goes unnoticed.
 
 An error overwritten before it is checked, returned, logged, or explicitly discarded loses the
 failure from the earlier operation. The rule follows SSA values through branch joins and tuple
@@ -18490,6 +19277,9 @@ value, err = second()
 ## overwritten-parameter
 
 detects parameters overwritten before their argument is used
+
+Why it matters: overwriting a parameter before use ignores the caller's argument and usually hides a
+bug.
 
 A parameter that is assigned a new value before the incoming argument is ever read discards whatever
 the caller passed. Either the assignment was meant for another variable, or the parameter is not
@@ -18551,6 +19341,9 @@ func scale(value int) int {
 
 requires a package comment of the form "Package name ..."
 
+Why it matters: without a `Package name` comment, go doc and package listings show no introduction
+to the package.
+
 Go Code Review Comments asks every package other than main to have a package comment, and asks it to
 start with "Package" followed by the package name, so go doc and pkg.go.dev show a sentence that
 introduces the package. This restriction rule reports a non-test file whose package comment does not
@@ -18608,6 +19401,9 @@ package tracking
 ## package-name-stutter
 
 detects exported names that repeat the package name, as in pkg.PkgThing
+
+Why it matters: repeating the package name in an exported name makes call sites read as
+`pkg.PkgThing`.
 
 Other packages refer to an exported name through its package name, so a name that starts with the
 package name repeats it at every use: callers write parser.ParserCode where parser.Code says the
@@ -18667,6 +19463,9 @@ type Code string
 ## paging-order-without-tiebreaker
 
 detects constant SQL paging whose ORDER BY does not end in a key column
+
+Why it matters: without a unique key last in ORDER BY, rows with equal sort values can repeat or
+vanish across pages.
 
 PostgreSQL returns rows that tie on every ORDER BY term in an unspecified order, and its LIMIT
 documentation warns that different LIMIT and OFFSET values then select inconsistent subsets of the
@@ -18736,6 +19535,9 @@ rows, err := pool.Query(ctx, "SELECT id, title FROM posts ORDER BY created_at DE
 
 detects sync.Once functions that can panic
 
+Why it matters: a panic inside `sync.Once` marks it done, so later callers proceed with
+uninitialized state.
+
 sync.Once.Do marks the Once done even when its function panics. After a panic during initialization
 every later caller skips the function and sees whatever half-built state it left, and the panic is
 never repeated, so the failure surfaces far from its cause. sync.OnceFunc, sync.OnceValue and
@@ -18799,6 +19601,9 @@ loadConfig := sync.OnceValues(func() (*template.Template, error) {
 
 detects a parallel test that assigns a package-level variable
 
+Why it matters: parallel tests writing a package variable race with each other and make results
+flaky.
+
 A package-level variable is shared by every test in the package. Assigning it after t.Parallel races
 with every other parallel test that reads it, and with the other cases of the same table when each
 subtest is parallel, so results depend on scheduling and go test -race reports a data race. Swap the
@@ -18860,6 +19665,9 @@ func TestFetch(t *testing.T) {
 ## parallel-test-mutates-process-state
 
 detects a parallel test that changes the environment or working directory
+
+Why it matters: environment and working directory are process-wide, so parallel tests changing them
+interfere.
 
 The environment and the working directory belong to the whole process. A test that calls t.Parallel
 runs at the same time as every other parallel test in the package, so os.Setenv, os.Unsetenv,
@@ -18931,6 +19739,9 @@ func TestConfig(t *testing.T) {
 
 detects time.Parse of a date layout without a zone in business-local code
 
+Why it matters: `time.Parse` treats zone-less input as UTC, so local times shift by the offset and
+can land on the wrong day.
+
 time.Parse interprets a value without a zone or offset as UTC. A pickup date, billing period or
 carrier timestamp written in the business's local time is then off by the zone offset, and lands on
 the previous or next day near midnight. time.ParseInLocation takes the intended location. The rule
@@ -18992,6 +19803,9 @@ day, err := time.ParseInLocation("2006-01-02", input, helsinki)
 ## partial-read
 
 detects a Read whose byte count is dropped while its buffer is used afterwards
+
+Why it matters: `Read` may fill only part of the buffer, so using the whole buffer reads stale or
+zero bytes.
 
 io.Reader.Read may return fewer bytes than the buffer holds, even when more data is coming: a
 network connection or pipe returns what has arrived. Code that drops the byte count and then reads
@@ -19056,6 +19870,9 @@ size := binary.BigEndian.Uint64(header)
 
 detects constant groups in which only the first constant has an explicit type
 
+Why it matters: later constants with their own values stay untyped, so they silently lack the
+group's intended type.
+
 In a constant group, a type written on the first constant does not carry over to later constants
 that have their own values; they stay untyped. A group such as const ( A Kind = 1; B = 2 ) usually
 means every constant to have type Kind, and B silently does not. Staticcheck reports the same
@@ -19114,6 +19931,9 @@ const (
 ## path-traversal
 
 detects file paths built from request input or archive entry names without a containment check
+
+Why it matters: unchecked request or archive paths can use `..` to read or write files outside the
+intended directory.
 
 A path taken from an HTTP request, or the name of a zip or tar entry, can contain .. elements or be
 absolute, so joining it to a base directory can still name any file on the machine: the request
@@ -19208,6 +20028,9 @@ file, err := root.Open(r.URL.Query().Get("file"))
 ## path-traversal-flow
 
 detects file paths built from request input or archive entry names through variables assigned more than once
+
+Why it matters: unchecked request or archive paths can use `..` to read or write files outside the
+intended directory.
 
 A path taken from an HTTP request, or the name of a zip or tar entry, can contain .. elements or be
 absolute, so joining it to a base directory can still name any file on the machine: the request
@@ -19315,6 +20138,8 @@ data, err := os.ReadFile(filepath.Join(base, name))
 
 detects file modes that grant group or other users access and directory modes wider than 0o750
 
+Why it matters: group or world access lets other local users read or modify the files.
+
 Some deployments require every file a service writes to be readable only by its owner, so that
 another process or user on the host cannot read keys, exports, or temporary data. This restriction
 rule reports file creation and permission changes whose constant mode grants group or other users
@@ -19375,6 +20200,9 @@ err := os.WriteFile(path, data, 0o600)
 ## persisted-iota-enum
 
 detects struct fields encoded under a json, db or similar tag whose integer enum type numbers its constants with iota
+
+Why it matters: inserting or reordering iota constants renumbers stored values, silently changing
+the meaning of saved data.
 
 A struct field with a json, xml, yaml, toml, db, bson or msgpack tag is written out as its number
 when its type is a defined integer type. When that type's constants are numbered with iota,
@@ -19460,6 +20288,8 @@ type Order struct {
 
 detects pgtype value reads without a Valid check
 
+Why it matters: reading a pgtype value without checking `Valid` treats SQL NULL as a zero value.
+
 pgx v5 scans SQL NULL into a pgtype value such as pgtype.Text, pgtype.Int8 or pgtype.Timestamptz by
 setting Valid to false and leaving the value field at its zero value. Reading Text.String,
 Int8.Int64, Timestamptz.Time or a similar field without consulting Valid turns NULL into an empty
@@ -19525,6 +20355,9 @@ if row.Nickname.Valid {
 
 detects pgx batch results left open on a returning path
 
+Why it matters: unclosed batch results keep the connection busy, so later queries on it fail or the
+pool leaks.
+
 pgx v5 BatchResults hold their connection until Close runs. Until then the connection is busy, so
 the next query on it fails with conn busy, and on a pool the connection is never returned. This rule
 follows locally acquired pgx.BatchResults, from SendBatch on a connection, transaction or pool or
@@ -19583,6 +20416,9 @@ return err
 ## pgx-batch-result-count
 
 detects pgx batches read a different number of times than they were queued
+
+Why it matters: reading a batch a different number of times than queued leaves results unread or
+reads past the end.
 
 pgx v5 returns one result per queued statement, in queue order. Reading fewer results than were
 queued leaves the errors of the remaining statements to Close, where they are often ignored; reading
@@ -19653,6 +20489,9 @@ return err
 ## pgx-conn-not-released
 
 detects acquired pgxpool connections left unreleased
+
+Why it matters: an unreleased connection is never returned to the pool, which eventually runs out of
+connections.
 
 pgxpool.Pool.Acquire checks a connection out of the pool exclusively for the caller. The connection
 returns to the pool only when Conn.Release runs, so a path that returns without releasing it shrinks
@@ -19728,6 +20567,9 @@ return err
 
 detects LISTEN and UNLISTEN sent through a connection pool
 
+Why it matters: LISTEN on a pool binds to an arbitrary connection that is returned, so notifications
+are lost.
+
 Postgres delivers notifications to the session that ran LISTEN. A pool runs each Exec or Query on
 whichever connection is free and returns it right after, so the LISTEN subscribes a connection that
 nothing reads from, and that connection is later handed to unrelated work while still subscribed.
@@ -19787,6 +20629,8 @@ notification, err := conn.Conn().WaitForNotification(ctx)
 ## pgx-rows-not-closed
 
 detects pgx rows left open on a returning path
+
+Why it matters: unclosed rows keep the connection busy and can exhaust the pool.
 
 pgx v5 Rows hold their connection until they are closed. pgx closes rows itself when Next returns
 false and when Scan or Values fails; otherwise a pool connection returns only when Close runs. A
@@ -19879,6 +20723,9 @@ return rows.Err()
 
 detects parameters that point to an interface, map, channel, or function but only read through the pointer
 
+Why it matters: these types already refer to their data, so a pointer adds indirection, a nil risk
+and a misleading hint.
+
 Interface, map, channel, and function values already refer to their underlying data, so passing a
 pointer to one adds an indirection, a possible nil dereference, and a misleading hint that the
 callee replaces the value. The Uber style guide says a pointer to an interface is almost never
@@ -19944,6 +20791,9 @@ func count(seen map[string]int, key string) int { return seen[key] }
 
 detects math rounding and NaN or infinity checks on a converted integer
 
+Why it matters: a float from an integer is already whole and finite, so the call is dead or the math
+was meant in floats.
+
 A float converted from an integer is already whole and finite, so math.Ceil, math.Floor, and
 math.Trunc return it unchanged and math.IsNaN and math.IsInf return false. The call is either dead
 code or a sign that the value was meant to be computed in floating point. Staticcheck reports the
@@ -19997,6 +20847,9 @@ seconds := float64(count)
 ## pooled-value-escape
 
 detects values used or returned after they are put back into a sync.Pool
+
+Why it matters: a value put back into a `sync.Pool` can be handed to another user, so later use
+corrupts shared data.
 
 A value passed to (*sync.Pool).Put belongs to the pool: any goroutine may take it with Get, reset
 it, and overwrite it. Returning the pooled value, a slice of it, or the bytes of a pooled
@@ -20071,6 +20924,9 @@ return bytes.Clone(buf.Bytes())
 
 detects files created at predictable paths in a shared temporary directory
 
+Why it matters: a predictable path in a shared temp directory lets other users pre-create or replace
+the file.
+
 Every user on a machine can write to /tmp, so another user can create a file or a symbolic link at a
 predictable path there before the program does. os.Create and os.WriteFile then write into the
 attacker's file, or through the link into any file the program may write. os.CreateTemp and
@@ -20124,6 +20980,9 @@ file, err := os.CreateTemp("", "report-*.csv")
 ## print-of-sprintf
 
 detects print calls that only pass on the result of fmt.Sprintf
+
+Why it matters: formatting with `fmt.Sprintf` only to print the result does the work twice where a
+print function would do.
 
 fmt.Print, log.Println, t.Error, and similar functions have a variant such as fmt.Printf,
 log.Printf, or t.Errorf that takes a format and its arguments. Formatting the text with fmt.Sprintf
@@ -20197,6 +21056,9 @@ t.Errorf("got %d, want %d", got, want)
 
 detects invalid Printf-style format strings and arguments
 
+Why it matters: mismatched format verbs and arguments produce garbled output or silently drop
+values.
+
 Printf-style calls can silently render malformed output when a directive is invalid, an argument is
 missing, or an argument has the wrong type. Glippy adapts the exact standard Go printf analyzer,
 including its wrapper facts, through an audited bounded execution mode and the deterministic
@@ -20251,6 +21113,9 @@ fmt.Printf("%s", "value")
 
 forbids direct process termination through os and log APIs
 
+Why it matters: terminating the process skips deferred cleanup and takes control away from the
+caller.
+
 Reusable packages and managed services should return control to their caller instead of terminating
 the process. This restriction rule reports exact os.Exit calls and exact log.Fatal, Fatalf, and
 Fatalln package or Logger method calls, all of which terminate the process and bypass deferred
@@ -20304,6 +21169,9 @@ return fmt.Errorf("serve: %w", err)
 ## promoted-json-marshaler
 
 detects embedded fields whose promoted MarshalJSON, MarshalText or unmarshal methods replace the outer struct's JSON encoding
+
+Why it matters: a promoted marshal method encodes only the embedded field, silently dropping the
+outer struct's fields.
 
 Embedding a type promotes its methods to the outer struct. When the embedded type, most often
 time.Time, implements json.Marshaler or encoding.TextMarshaler, encoding/json finds the promoted
@@ -20372,6 +21240,9 @@ type Event struct {
 
 detects database queries issued once per loop iteration
 
+Why it matters: one query per iteration multiplies round trips and makes latency grow with the data
+size.
+
 A database query inside a loop costs one network round trip per iteration: the N+1 query pattern.
 Latency and database load then grow with the size of the input, and a list that is small in tests
 can be large in production. One query that handles the whole set, such as WHERE id = ANY($1), a
@@ -20434,6 +21305,9 @@ rows, err := db.QueryContext(ctx, "SELECT id, name FROM users WHERE id = ANY($1)
 ## read-before-finalize
 
 detects buffer reads evaluated before the writer filling the buffer is closed or flushed
+
+Why it matters: reading the buffer before the writer is closed or flushed misses data still held by
+the writer.
 
 Go evaluates the function and method calls in a return statement, an assignment, a declaration, a
 call's arguments, or a composite literal in source order. In return buf.Bytes(), w.Close(), where w
@@ -20500,6 +21374,9 @@ return buf.Bytes(), nil
 ## read-error-before-data
 
 detects a Read whose error is acted on before the bytes it returned are used
+
+Why it matters: `Read` can return data together with an error, so handling the error first drops
+those bytes.
 
 io.Reader.Read may return n > 0 bytes together with a non-nil error, such as io.EOF at the end of a
 stream. The io package says callers should always process the n > 0 bytes returned before
@@ -20577,6 +21454,8 @@ if err != nil {
 
 detects redirect policies that copy credentials onto the redirected request
 
+Why it matters: copying credentials onto redirected requests can leak them to a different host.
+
 When a redirect leads to another domain, http.Client drops Authorization, Cookie, and the other
 credential headers from the new request, because the new host must not receive them. A CheckRedirect
 function that copies the original request's Header onto the new one, or sets one of those headers
@@ -20642,6 +21521,8 @@ client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 
 detects nil checks implied by a successful comma-ok type assertion
 
+Why it matters: a successful comma-ok assertion already rules out nil, so the extra check is noise.
+
 A comma-ok type assertion on a nil interface value always fails, so when its ok result is true the
 asserted value cannot be nil. Checking the value against nil next to ok, or around the assertion,
 repeats what ok already says. This is Staticcheck's S1020.
@@ -20700,6 +21581,8 @@ if _, ok := value.(fmt.Stringer); ok {}
 
 detects comparisons with boolean constants
 
+Why it matters: comparing with `true` or `false` adds noise to a condition that is already boolean.
+
 Comparing a boolean expression with a compile-time true or false value adds no information. Use the
 boolean expression directly, negating it when the comparison reverses its truth value. It covers
 Staticcheck's S1002, except that operands of a defined boolean type or of a type parameter whose
@@ -20755,6 +21638,9 @@ if ready {
 
 detects http.CanonicalHeaderKey on the key passed to http.Header Add, Del, Get or Set
 
+Why it matters: `http.Header` methods already canonicalize the key, so the extra call is wasted
+work.
+
 The Add, Del, Get and Set methods of http.Header already canonicalize the header name, and
 canonicalizing a canonical name returns it unchanged, so wrapping the key in http.CanonicalHeaderKey
 changes nothing. This is Staticcheck's S1035. Direct map access does not canonicalize keys; the
@@ -20809,6 +21695,9 @@ request.Header.Set("x-request-id", id)
 
 detects function literals that only delegate their parameters
 
+Why it matters: a literal that only forwards its parameters adds indirection where the function
+itself can be passed.
+
 A function literal that forwards every parameter unchanged to an identically typed function adds a
 wrapper without adding behavior. Passing the delegated function directly is clearer, while wrappers
 with captures, method values, conversions, or additional statements remain explicit.
@@ -20858,6 +21747,8 @@ apply(strings.TrimSpace)
 ## redundant-delete-guard
 
 detects membership checks around delete of the same key
+
+Why it matters: `delete` of a missing key is a no-op, so the membership check is unnecessary.
 
 Deleting a key that a map does not hold, or deleting from a nil map, does nothing, so checking that
 the key is present before deleting it adds a lookup and a branch without changing behavior. This is
@@ -20916,6 +21807,9 @@ delete(cache, key)
 
 detects (*p).f and (*p)[i], which Go dereferences itself
 
+Why it matters: Go dereferences pointers for field and index access, so the explicit form only adds
+noise.
+
 Selecting a field of a struct pointer and indexing a pointer to an array dereference the pointer
 automatically, so (*p).f is p.f and (*p)[i] is p[i]. The rule reports the explicit dereference and
 its fix removes it, or removes one level of a double dereference. Calls of pointer-receiver methods
@@ -20969,6 +21863,8 @@ config.Timeout = time.Second
 
 detects else blocks after a branch that always terminates
 
+Why it matters: an else after a branch that always returns adds nesting without changing behaviour.
+
 An else block is structurally unnecessary when the matching if branch always returns or transfers
 control. Moving the alternative after the if reduces nesting while preserving which path executes.
 
@@ -21020,6 +21916,8 @@ use(value)
 
 detects s[:] on a value that is already a slice or string
 
+Why it matters: `s[:]` on a slice or string returns the same value and only adds noise.
+
 Slicing an array with a[:] produces a slice, but slicing a slice with s[:] returns the same slice,
 with the same type, pointer, length, and capacity, and slicing a string with s[:] returns the same
 string. The expression changes nothing and suggests to readers that a copy or a conversion happens.
@@ -21070,6 +21968,8 @@ process(values)
 ## redundant-jump
 
 detects a break at the end of a switch case or a return at the end of a function without results
+
+Why it matters: Go ends the case or function there anyway, so the jump is dead noise.
 
 A Go switch case never falls through into the next case, so an unlabeled break as its last statement
 does nothing. A function without results returns when its body ends, so a bare return as its last
@@ -21150,6 +22050,8 @@ func run() {
 
 detects x := x copies of loop variables that are already per-iteration since Go 1.22
 
+Why it matters: loop variables are per-iteration since Go 1.22, so the copy is dead noise.
+
 Before Go 1.22 every iteration of a loop shared one variable, so code that captured it in a closure
 or goroutine copied it first with x := x, as the Go wiki's common mistakes page advised. Since Go
 1.22 each iteration declares its own variables, so the copy does nothing except add noise and
@@ -21213,6 +22115,8 @@ for _, item := range items { go handle(item) }
 ## redundant-make-argument
 
 detects make calls that pass a size argument equal to its default
+
+Why it matters: passing the default size to `make` adds noise without changing behaviour.
 
 The make builtin has defaults for its size arguments: a channel is unbuffered unless a buffer size
 is given, and a slice's capacity is its length unless a capacity is given. make(chan T, 0) and
@@ -21284,6 +22188,9 @@ done := make(chan struct{})
 
 detects membership checks whose else branch repeats the update on a zero value
 
+Why it matters: a missing key reads as the zero value, so the guard duplicates the update
+needlessly.
+
 Reading a key that a map does not hold gives the zero value. When the present branch appends to,
 adds to, or increments the entry and the absent branch stores the result that the same update gives
 on the zero value, the update alone does both. This is Staticcheck's S1036.
@@ -21351,6 +22258,8 @@ counts[key]++
 
 detects nil checks already implied by len comparisons
 
+Why it matters: a length comparison already handles nil, so the extra nil check is noise.
+
 The built-in len function returns zero for nil slices, maps, and channels. In supported comparisons,
 a preceding nil check therefore cannot change the condition and only duplicates the length test. It
 covers Staticcheck's S1009 for identifiers and selectors; Staticcheck also reports other
@@ -21399,6 +22308,9 @@ if len(values) > 0 {}
 ## redundant-range-guard
 
 detects nil checks around a range over the same slice or map
+
+Why it matters: ranging over a nil slice or map runs zero iterations, so the nil check is
+unnecessary.
 
 Ranging over a nil slice or a nil map runs zero iterations, so an if statement whose only statement
 ranges over the variable it compares with nil does nothing the loop would not already do. This is
@@ -21463,6 +22375,8 @@ for _, value := range values {
 
 detects s[a:len(s)], which is s[a:]
 
+Why it matters: `s[a:len(s)]` is the same as `s[a:]` and only adds noise.
+
 The high index of a slice expression defaults to the length of the sliced value, so s[a:len(s)] and
 s[a:] are the same expression. Spelling out len(s) adds a second mention of s that a later edit can
 get out of step with. The rule reports a two-index slice expression whose high index is len of the
@@ -21513,6 +22427,9 @@ tail := values[1:]
 ## redundant-type-assertion
 
 detects type assertions to the interface type the value already has
+
+Why it matters: asserting to the type the value already has is a no-op that suggests a
+misunderstanding.
 
 Asserting a value to the interface type it already has can only fail when the value is nil. Such an
 assertion is usually left over from a time when the value had another type. When the intent is a nil
@@ -21565,6 +22482,9 @@ use(reader)
 ## redundant-type-declaration
 
 detects variable types already inferred from their initializer, and initializers that only set the zero value
+
+Why it matters: a type or zero value the initializer already implies adds noise without changing
+behaviour.
 
 A variable declaration does not need an explicit type when Go infers the identical static type from
 its initializer. Removing that duplicate spelling keeps the initializer as the single source of type
@@ -21632,6 +22552,9 @@ var retries = configuredRetries()
 
 detects ==, != and reflect.DeepEqual comparisons of reflect.Value
 
+Why it matters: comparing `reflect.Value` structs compares their internals, not the values they
+hold, so results are wrong.
+
 A reflect.Value holds a type, a pointer to the data and internal flags, so comparing two of them
 with ==, != or reflect.DeepEqual compares those internals rather than the values they hold: two
 Values of the same number can compare unequal. Compare the underlying values with Value.Equal or
@@ -21687,6 +22610,9 @@ if reflect.ValueOf(a).Equal(reflect.ValueOf(b)) {
 
 detects regexp.Compile of a constant pattern
 
+Why it matters: a constant pattern that fails to compile returns an error at run time that
+`regexp.MustCompile` surfaces early.
+
 regexp.Compile and regexp.CompilePOSIX return an error for a pattern that does not parse. When the
 pattern is a constant, that error can only come from a bug in the source, and it either fails every
 run or never. regexp.MustCompile and regexp.MustCompilePOSIX state that, usually in a package-level
@@ -21740,6 +22666,8 @@ var digits = regexp.MustCompile(`^[0-9]+$`)
 ## regexp-compile-in-loop
 
 detects repeated compilation of constant regular expressions in loops
+
+Why it matters: recompiling the same constant pattern on every iteration wastes CPU and allocations.
 
 The regexp.Match, regexp.MatchReader, and regexp.MatchString helpers compile their pattern on every
 call. Calling them with a constant pattern in a loop repeats compilation work that can be moved
@@ -21797,6 +22725,9 @@ for _, value := range values { pattern.MatchString(value) }
 ## relative-path-in-service
 
 detects file operations on constant relative paths outside tool packages
+
+Why it matters: relative paths resolve against the working directory, so files found locally are
+missing when deployed.
 
 A relative path is resolved against the process's working directory, which the image's WORKDIR, the
 process manager or the test runner chooses, not the source tree. config/rates.yaml found on a
@@ -21858,6 +22789,9 @@ rates, err := os.ReadFile(filepath.Join(config.Directory, "rates.yaml"))
 ## request-context-in-goroutine
 
 detects goroutines that use a request's context after the handler may have returned
+
+Why it matters: the request context is canceled when the handler returns, so the goroutine's work
+aborts unexpectedly.
 
 The context of an incoming *http.Request is canceled when the handler returns. A goroutine that the
 handler starts and does not wait for, and that uses r.Context() or a context derived from it, is
@@ -21923,6 +22857,9 @@ go audit.Record(ctx, event)
 ## request-csv-formula-injection
 
 detects request input written as a CSV cell without neutralizing formulas
+
+Why it matters: a cell starting with `=`, `+`, `-` or `@` runs as a formula when the CSV is opened
+in a spreadsheet.
 
 A spreadsheet opening a CSV file treats a cell that starts with =, +, -, @, a tab, or a carriage
 return as a formula. A cell taken from user data, such as a shipment reference or a customer name,
@@ -21997,6 +22934,9 @@ _ = w.Write([]string{neutralizeCSV(r.FormValue("reference"))})
 
 detects outgoing HTTP requests whose URL comes from request input
 
+Why it matters: a request URL from user input lets attackers make the server call internal or
+arbitrary hosts.
+
 A server that fetches a URL taken from a request lets the client make it call any host the server
 can reach: cloud metadata endpoints such as 169.254.169.254, internal services, and loopback ports
 behind the firewall. This is server-side request forgery. This restriction rule reports the URL or
@@ -22064,6 +23004,9 @@ resp, err := client.Get(target)
 
 detects request input converted to html/template's trusted content types
 
+Why it matters: marking request input as trusted template content disables escaping and allows
+cross-site scripting.
+
 html/template escapes every value for the context it is written into, except values of its HTML,
 HTMLAttr, JS, JSStr, CSS, URL, and Srcset types, which it inserts unchanged because the program
 vouches for them. Converting a string to one of these types switches the escaping off for that
@@ -22125,6 +23068,9 @@ data := map[string]any{"Bio": r.FormValue("bio")}
 ## resilience/classified-adapter-error
 
 An adapter error without an outcome class leaves its caller to guess whether the external party acted, so retry, failure and reconciliation decisions drift between adapters.
+
+Why it matters: callers cannot tell whether the external party acted, so retry and reconciliation
+decisions drift.
 
 An adapter error without an outcome class leaves its caller to guess whether the external party
 acted, so retry, failure and reconciliation decisions drift between adapters. Return the error
@@ -22214,6 +23160,9 @@ return outcome.Classify(
 
 Queues deliver at least once; a consumer that does not check redelivered messages through go-idempotency applies their effects twice.
 
+Why it matters: queues deliver at least once, so a consumer that ignores redelivery applies effects
+twice.
+
 Queues deliver at least once; a consumer that does not check redelivered messages through
 go-idempotency applies their effects twice. Run the handler through go-idempotency, or mark a
 naturally idempotent consumer with //analysis:idempotent and a reason.
@@ -22290,6 +23239,9 @@ valkeystream.WithRunFunc(worker.dispatch)
 
 Callers retry mutating requests after timeouts; without an idempotency key checked through go-idempotency a retry can apply the mutation twice.
 
+Why it matters: callers retry after timeouts, so a mutation without a checked idempotency key can
+apply twice.
+
 Callers retry mutating requests after timeouts; without an idempotency key checked through
 go-idempotency a retry can apply the mutation twice. Route the handler through go-idempotency, or
 mark a naturally idempotent registration with //analysis:idempotent and a reason.
@@ -22363,6 +23315,9 @@ return registry.Register("orders.create", createHandler(middleware))
 ## resource-not-closed
 
 detects locally owned closers that are neither closed nor transferred
+
+Why it matters: an unclosed resource leaks file descriptors, connections or memory until the process
+runs out.
 
 A call result with a conventional Close method usually owns a file, connection, compressor, or
 similar resource. A locally owned result that reaches a normal return without being closed or
@@ -22478,6 +23433,9 @@ func open(t *testing.T) *os.File {
 
 detects direct operations on definitely closed local resources
 
+Why it matters: operating on a closed resource always fails, so the call returns an error or loses
+data.
+
 Calling an operational method after a resource has definitely been closed usually returns a
 closed-handle error, loses work, or panics. The rule follows locally acquired Close() error values
 through the shared control-flow graph, consumes proven parameter and receiver close effects, and
@@ -22551,6 +23509,8 @@ file.Close()
 
 detects requests with a body sent again in a loop without resetting the body
 
+Why it matters: the first attempt consumes the body, so retries send an empty or truncated request.
+
 Sending an *http.Request reads its Body to the end and closes it. When the same request value is
 sent again, as in a retry loop, the second send reads the already-drained body: the server receives
 an empty or truncated body, or the send fails. This holds for every body type, bytes and strings
@@ -22621,6 +23581,9 @@ for attempt := 0; attempt < 3; attempt++ {
 ## retry-on-client-error
 
 detects retry loops that retry 4xx responses
+
+Why it matters: a 4xx response will not succeed on retry, so retrying only adds load and delays the
+failure.
 
 A 4xx response other than 408, 425 or 429 says the request itself is wrong: a validation error, a
 missing resource or a conflict. Sending it again fails the same way, wastes the attempts and the
@@ -22705,6 +23668,9 @@ for attempt := 0; attempt < 3; attempt++ {
 ## retry-without-backoff
 
 detects retry loops that retry immediately, wait a constant time, or back off without jitter
+
+Why it matters: retries without backoff and jitter hammer a struggling service and synchronize
+clients into load spikes.
 
 Retrying at once, or after the same fixed delay, makes every client that failed together retry
 together, so one slow dependency turns into a retry storm; exponential backoff without jitter keeps
@@ -22791,6 +23757,9 @@ for attempt := 0; attempt < 5; attempt++ {
 
 detects strings and bytes search calls whose literal and variable arguments look swapped
 
+Why it matters: swapped haystack and needle search for the wrong thing, so the result is silently
+wrong.
+
 strings.HasPrefix(s, prefix) asks whether s starts with prefix. Writing
 strings.HasPrefix("https://", url) instead asks whether the literal starts with the variable, which
 is false for almost every url. The rule reports HasPrefix, HasSuffix, Contains, TrimPrefix,
@@ -22846,6 +23815,9 @@ if strings.HasPrefix(url, "https://") {
 ## safety/no-mutable-global
 
 Composite package variables hide shared ownership and mutable process state.
+
+Why it matters: mutable package state hides shared ownership and makes behaviour depend on hidden
+process-wide state.
 
 Composite package variables hide shared ownership and mutable process state. Construct the state
 explicitly and inject its owner into dependent components.
@@ -22906,6 +23878,9 @@ var defaultPort = 443
 
 Unsafe, cgo, and linkname bypass Go safety boundaries.
 
+Why it matters: unsafe, cgo and linkname bypass Go's memory and type safety, so mistakes can corrupt
+memory.
+
 Unsafe, cgo, and linkname bypass Go safety boundaries. Use a safe Go API or isolate the operation in
 an approved package.
 
@@ -22961,6 +23936,9 @@ import "encoding/binary"
 ## security/sensitive-sink
 
 Sensitive typed values can leak through logs, telemetry, errors, formatting, and URLs.
+
+Why it matters: sensitive values passed to logs, telemetry, errors or URLs leak to anyone who can
+read those outputs.
 
 Sensitive typed values can leak through logs, telemetry, errors, formatting, and URLs. Pass an
 explicitly redacted representation or remove the value from the configured sink.
@@ -23021,6 +23999,9 @@ slog.String("token", token.Redacted())
 ## select-star-by-position
 
 detects constant SELECT * results that are read by column position
+
+Why it matters: a positional scan of `SELECT *` breaks or silently swaps values when a migration
+changes the columns.
 
 Scan and pgx.RowToStructByPos assign columns by position. When the query selects `*` or `t.*`, the
 column list is whatever the table has at run time, so a migration that adds, drops, or reorders a
@@ -23088,6 +24069,8 @@ err := conn.QueryRow(ctx, "SELECT id, email FROM users WHERE id = $1", id).Scan(
 
 detects assignments that leave a value unchanged
 
+Why it matters: assigning a value to itself has no effect and usually hides a typo.
+
 A value assigned directly to itself has no effect and usually indicates a copied expression, a
 mistaken assignment target, or code left behind after a refactor. Glippy exposes the standard Go
 assign analyzer through its typed scheduler, deterministic diagnostics, suppressions, baselines, and
@@ -23139,6 +24122,9 @@ value = replacement
 ## sentinel-error-comparison
 
 detects errors compared with a sentinel by == or a switch case instead of errors.Is
+
+Why it matters: `==` misses wrapped errors, so the sentinel check fails once anything adds context
+with `%w`.
 
 err == ErrNotFound, and a switch on err with case ErrNotFound, match only the sentinel itself. As
 soon as any layer wraps the error with fmt.Errorf("...: %w", err), the comparison is false and the
@@ -23232,6 +24218,9 @@ if errors.Is(err, ErrNotFound) {
 
 detects servers that handle an interrupt but not SIGTERM, so their graceful shutdown never runs on a deploy
 
+Why it matters: deploys stop processes with SIGTERM, so a server that ignores it is killed without
+graceful shutdown.
+
 Kubernetes, Docker, systemd and most process managers stop a process with SIGTERM and kill it after
 a grace period. A program that asks signal.Notify or signal.NotifyContext for os.Interrupt or
 syscall.SIGINT, but not syscall.SIGTERM, runs its graceful shutdown on Ctrl-C locally and never on a
@@ -23294,6 +24283,9 @@ defer stop()
 
 detects shadowed errors that leave stale error state
 
+Why it matters: a shadowed error leaves the outer variable stale, so the failure is lost or the
+wrong error is returned.
+
 An inner error declaration can hide an outer error whose value is observed after the inner scope
 ends. Glippy reports two bounded stale-flow shapes: breaking out of a loop after checking the inner
 error and then observing the unchanged outer error, and assigning a shadowed named result from a
@@ -23352,6 +24344,9 @@ return err
 
 detects declarations that shadow a predeclared identifier
 
+Why it matters: shadowing a predeclared name such as `len` or `error` makes the built-in unusable
+and confuses readers.
+
 A variable, constant, type, function, parameter, result, or import named after a predeclared
 identifier such as len, copy, max, error, or string hides that identifier for the rest of its scope.
 Later code that needs the builtin either fails to compile far from the declaration or, when the
@@ -23406,6 +24401,9 @@ return min(value, limit)
 ## shared-append-base
 
 detects two appends to the same base slice whose results are kept in different variables
+
+Why it matters: appends to one base can share its backing array, so one result silently overwrites
+the other.
 
 append writes into the base slice's backing array when it has spare capacity and only allocates when
 it does not. After first := append(base, x), second := append(base, y) can therefore write y into
@@ -23477,6 +24475,8 @@ use(left, right)
 ## short-result-last-index
 
 detects x[len(x)-k] on a Fields, Split, SplitList or regexp Find result that can be shorter than k
+
+Why it matters: the result can have fewer elements than expected, so indexing from the end panics.
 
 Some standard library results are short on ordinary input: strings.Fields of a blank string and
 filepath.SplitList of an empty string are empty, strings.Split of a string without the separator has
@@ -23559,6 +24559,9 @@ last := words[len(words)-1]
 
 detects Shutdown calls that receive an already canceled context
 
+Why it matters: an already canceled context makes `Shutdown` return at once instead of draining
+connections.
+
 Graceful shutdown usually starts when a signal context is canceled. Passing that same context, or
 one derived from it with context.WithTimeout, WithDeadline, WithCancel, their Cause forms, or
 WithValue, to a Shutdown method hands it a context that is already done, so http.Server.Shutdown and
@@ -23620,6 +24623,9 @@ return server.Shutdown(shutdownCtx)
 
 detects filepath.Join and path.Join called with a single argument
 
+Why it matters: joining a single argument only cleans it, which usually means a path element is
+missing.
+
 filepath.Join(dir) joins nothing: with one argument it only cleans the path, so a call written to
 build dir/name has lost the name, usually because the other elements were forgotten or passed to
 another call. The rule reports a call to filepath.Join or path.Join with exactly one argument that
@@ -23668,6 +24674,9 @@ config := filepath.Join(dir, "config.toml")
 ## single-case-select
 
 detects select statements with a single communication case
+
+Why it matters: a select with one case and no default is just that send or receive with extra
+nesting.
 
 A select statement with one send or receive case and no default blocks until that operation can
 proceed, exactly like the plain send or receive. Writing the operation directly removes a level of
@@ -23759,6 +24768,8 @@ for job := range jobs {
 
 detects switch statements with a single clause
 
+Why it matters: a switch with one clause is an `if` written with extra nesting.
+
 A switch or type switch with one case that lists one value is an if statement, or an if with a
 two-value type assertion, written with more structure than it needs; a switch with only a default
 clause is an unconditional block. The rule reports both, as gocritic's singleCaseSwitch check does.
@@ -23813,6 +24824,9 @@ if v, ok := value.(int); ok {
 ## single-iteration-loop
 
 detects loops that exit unconditionally after one iteration
+
+Why it matters: a loop that always exits after one iteration is not a loop and usually hides a
+misplaced jump.
 
 A loop whose body ends in an unconditional break or return runs at most once. When the body also
 branches, the exit was usually meant to sit inside one of the branches, or the loop was meant to be
@@ -23882,6 +24896,8 @@ for _, item := range items {
 ## sleep-in-test
 
 detects tests that wait with time.Sleep
+
+Why it matters: fixed sleeps make tests slow on fast machines and flaky on slow ones.
 
 A test that sleeps to wait for something guesses how long it takes. Too short a sleep fails when the
 machine is loaded, as in CI under the race detector, and too long a sleep slows every run, so
@@ -23958,6 +24974,9 @@ case <-time.After(5 * time.Second):
 
 detects slog calls that mix key-value pairs and attributes
 
+Why it matters: mixing key-value pairs and attributes in one call is easy to misalign and garbles
+the logged fields.
+
 log/slog accepts structured arguments either as alternating keys and values or as slog.Attr values,
 and a call may mix both. A call that mixes them is harder to read and review, and a key-value pair
 placed after an Attr is easy to misalign when the list is edited. This rule reports a log/slog
@@ -24010,6 +25029,9 @@ slog.Info("saved", "id", id, "size", size)
 ## sort-wrapper-call
 
 detects sort.Sort(sort.IntSlice(x)) and its float and string forms
+
+Why it matters: the wrapper type adds noise where `sort.Ints`, `sort.Float64s` or `sort.Strings` say
+the same thing directly.
 
 sort.Ints, sort.Float64s and sort.Strings sort a slice of ints, float64s or strings in increasing
 order. Converting the slice to sort.IntSlice, sort.Float64Slice or sort.StringSlice only to pass it
@@ -24065,6 +25087,9 @@ sort.Strings(names)
 ## split-declaration-assignment
 
 detects a var declaration directly followed by the variable's only assignment
+
+Why it matters: declaring and assigning separately leaves a reader to skip past a zero value that is
+never used.
 
 A variable declared without a value and assigned on the next statement can be declared with that
 value. Writing var x T = v keeps the declared type and states the initial value where the variable
@@ -24122,6 +25147,9 @@ var timeout time.Duration = defaultTimeout
 
 detects fmt.Sprint calls whose only argument is a string literal
 
+Why it matters: `fmt.Sprint` of a string literal returns the literal unchanged and only adds a
+needless call.
+
 fmt.Sprint with a single string operand returns that string unchanged. Called with a string literal,
 it only adds a call and the formatting machinery around a value already written in the source. It
 covers the fmt.Sprint form of Staticcheck's S1039; unnecessary-format covers the fmt.Sprintf form.
@@ -24177,6 +25205,8 @@ label := "ready"
 ## sprintf-of-stringer
 
 detects fmt.Sprintf("%s", x) calls where x has a String method
+
+Why it matters: `Sprintf` with `%s` only calls `String` and adds formatting overhead and noise.
 
 fmt.Sprintf with the exact format %s and one argument that implements fmt.Stringer prints the result
 of the argument's String method. Calling String directly says the same thing without the formatting
@@ -24238,6 +25268,9 @@ text := status.String()
 
 detects constant queries with several statements sent with arguments
 
+Why it matters: a prepared statement holds exactly one command, so a multi-statement query with
+arguments fails every run.
+
 A query with arguments goes through PostgreSQL's extended protocol, which prepares exactly one
 statement, so a constant query containing several semicolon-separated statements fails with "cannot
 insert multiple commands into a prepared statement" every time it runs. This rule reads the constant
@@ -24296,6 +25329,9 @@ tx.Exec(ctx, "DELETE FROM b WHERE id = $1", id)
 ## sql-placeholder-mismatch
 
 detects constant queries whose placeholders do not match the arguments passed
+
+Why it matters: a placeholder and argument count mismatch makes the query fail or bind the wrong
+values at run time.
 
 PostgreSQL binds one argument to each $n placeholder. pgx, pgx's database/sql driver and lib/pq
 reject a query whose highest $n differs from the number of arguments, and database/sql itself checks
@@ -24369,6 +25405,8 @@ pool.Exec(ctx, "UPDATE t SET a = $1, b = $2 WHERE id = $3", a, b, id)
 
 detects non-constant strings spliced into SQL text
 
+Why it matters: splicing values into SQL text opens the query to SQL injection.
+
 Building SQL with + or fmt.Sprintf from non-constant strings makes the statement depend on how those
 strings were checked. This restriction rule reports every such splice, identifiers included, so that
 a codebase can require constant SQL or a reviewed suppression for each dynamic table, schema, or
@@ -24431,6 +25469,9 @@ rows, err := conn.Query(ctx, "SELECT id FROM orders")
 ## sql-transaction-not-committed
 
 detects transactions not committed on success or committed before an error return
+
+Why it matters: a transaction not committed on success, or committed before an error, loses or keeps
+the wrong writes.
 
 A deferred Rollback ends a transaction on every path, so sql-transaction-not-completed accepts a
 function that defers Rollback, writes, and returns success without ever calling Commit; every write
@@ -24567,6 +25608,9 @@ return tx.Commit(ctx)
 
 detects database transactions left without commit or rollback
 
+Why it matters: an open transaction holds its connection and locks until it is finished, starving
+the pool.
+
 pgx v5 and database/sql both require every successful transaction to end with Commit or Rollback. A
 locally owned transaction that reaches a normal return without either call can retain a pooled
 connection, locks, and transaction state. This rule follows the result of any function or method
@@ -24678,6 +25722,9 @@ return tx.Commit()
 
 detects operations on definitely completed database transactions
 
+Why it matters: a committed or rolled-back transaction rejects further operations, so the call
+always fails.
+
 After database/sql Tx.Commit or Tx.Rollback, every transaction operation fails with ErrTxDone,
 including statements an sqlx transaction runs through its embedded *sql.Tx. The rule follows
 directly acquired transactions through bounded control flow, consumes proven project
@@ -24744,6 +25791,9 @@ return tx.Commit()
 ## sql-value-interpolation
 
 detects string values spliced into SQL text where a query parameter belongs
+
+Why it matters: a value spliced into SQL text enables SQL injection where a query parameter would be
+safe.
 
 A string spliced into SQL text with + or fmt.Sprintf becomes part of the statement, so a value
 containing a quote can end the literal and add SQL of its own. Pass values as query parameters ($1
@@ -24820,6 +25870,8 @@ rows, err := conn.Query(ctx, "SELECT id FROM orders WHERE customer = $1", custom
 
 detects SSH clients that accept any host key
 
+Why it matters: accepting any host key lets an attacker in the middle impersonate the server.
+
 ssh.InsecureIgnoreHostKey returns a HostKeyCallback that accepts every server key, so anyone on the
 network path can impersonate the server, read the session, and capture the credentials the client
 sends. Check host keys against a known_hosts file with golang.org/x/crypto/ssh/knownhosts, or pin
@@ -24871,6 +25923,9 @@ config := &ssh.ClientConfig{HostKeyCallback: callback}
 ## ssh-stateful-public-key-callback
 
 detects SSH server public key callbacks that record state outside the call
+
+Why it matters: the callback also sees keys the client never proved it holds, so trusting recorded
+state allows auth bypass.
 
 An SSH server calls ServerConfig.PublicKeyCallback for every key a client offers, including keys the
 client only queries and never proves it holds, so the last key the callback saw need not be the key
@@ -24935,6 +25990,9 @@ config.PublicKeyCallback = func(conn ssh.ConnMetadata, key ssh.PublicKey) (*ssh.
 
 detects standard-library APIs newer than the source Go version
 
+Why it matters: an API newer than the declared Go version breaks the build for anyone on that
+version.
+
 Using a standard-library symbol introduced after the module or file language version makes the
 declared compatibility contract inaccurate and may fail on the supported toolchain. Glippy adapts
 the standard stdversion analyzer using package and per-file Go versions.
@@ -24986,6 +26044,9 @@ buffer.Peek(1)
 
 detects incorrect signatures for conventional standard methods
 
+Why it matters: a conventional method with the wrong signature is not recognised by the interfaces
+that expect it.
+
 A method intended to satisfy a well-known standard interface can silently fail dynamic interface
 checks when its signature is slightly wrong. Glippy adapts the standard Go stdmethods analyzer's
 name-based heuristic and exposes it through the pedantic profile because a conventional name alone
@@ -25035,6 +26096,9 @@ func (value) WriteTo(io.Writer) (int64, error)
 ## statement-outside-transaction
 
 detects pool statements issued while a transaction from the same pool is open
+
+Why it matters: the statement uses a second connection that misses the transaction's writes and can
+deadlock the pool.
 
 A transaction begun on a *pgxpool.Pool, *sql.DB or *sqlx.DB holds one pooled connection. A Query,
 QueryRow, Exec, SendBatch or CopyFrom call made on the same pool before that transaction commits or
@@ -25108,6 +26172,9 @@ _, err = tx.Exec(ctx, insertAudit)
 ## static-worker-pool
 
 detects fixed pools of worker goroutines that pull from a shared channel
+
+Why it matters: a hand-built worker pool must keep size, close and drain consistent, and an early
+return leaks workers.
 
 A static worker pool starts a fixed number of goroutines up front, each looping over a shared jobs
 channel, then feeds the channel and closes it. The pool size, the jobs channel, the close, and the
@@ -25184,6 +26251,9 @@ err := group.Wait()
 
 detects rune-slice conversions used only to range over a string
 
+Why it matters: converting to a rune slice allocates a copy when ranging over the string already
+yields runes.
+
 Ranging directly over a string produces the same decoded rune values as ranging over []rune(string)
 without allocating a rune slice. The byte index differs from the rune-slice index, so the conversion
 is reported only when the index is absent or discarded. It covers Staticcheck's S1029 and SA6003:
@@ -25240,6 +26310,9 @@ for _, runeValue := range text { use(runeValue) }
 ## string-rune-truncation
 
 detects strings truncated to a byte length that can split a UTF-8 character
+
+Why it matters: cutting a string at a byte length can split a UTF-8 character and produce invalid
+text.
 
 Slicing a string indexes bytes, not characters. Truncating a string to a maximum length with s[:n]
 after checking len(s) > n cuts at byte n, which can fall inside a multi-byte UTF-8 sequence and
@@ -25315,6 +26388,9 @@ if len(name) > maxName {
 
 detects struct literals that copy every field of a value of another struct type with identical fields
 
+Why it matters: copying every field by hand repeats a direct conversion and must be updated whenever
+a field is added.
+
 Two struct types whose fields have the same names, types, and order, ignoring tags, convert to each
 other directly. A composite literal that copies every field of one such value into the other type
 spells that conversion out field by field, and a field later added to both types must also be added
@@ -25371,6 +26447,9 @@ response := Response(record)
 
 detects else-if conditions covered by an earlier branch
 
+Why it matters: a condition covered by an earlier branch never runs, which usually hides a wrong
+condition.
+
 An else-if branch is unreachable when its ordered comparison can only be true in cases already
 accepted by the preceding branch. The later condition commonly contains a reversed bound or branches
 ordered from broadest to narrowest.
@@ -25419,6 +26498,9 @@ if value > 10 { specialize() } else if value > 0 { use() }
 ## subtest-stops-parent
 
 detects a subtest that calls FailNow, Fatal, or Skip on its parent test
+
+Why it matters: stopping the parent from a subtest aborts the wrong test and skips the remaining
+subtests.
 
 testing.T.Run and testing.B.Run run the function literal in a new goroutine, and FailNow, Fatal,
 Fatalf, SkipNow, Skip, and Skipf must be called from the goroutine running the test they belong to.
@@ -25492,6 +26574,9 @@ t.Run(name, func(st *testing.T) {
 
 detects a subtest that reports, logs, or registers work on its parent test
 
+Why it matters: reporting through the parent attributes failures, output and cleanups to the wrong
+test.
+
 Inside a function literal passed to testing.T.Run or testing.B.Run, the subtest's own parameter is
 the value to report through. Error, Errorf, Fail, Log, Logf, Cleanup, Setenv, and similar calls on
 the enclosing test's value attribute the failure or output to the parent, run the cleanup only when
@@ -25556,6 +26641,9 @@ t.Run(name, func(st *testing.T) {
 
 detects a string map literal whose key has a stray space or repeats an earlier non-constant key
 
+Why it matters: a stray space or repeated key in a map literal silently creates or overwrites the
+wrong entry.
+
 In a map literal with string keys, one key with a single leading or trailing space, such as "bar "
 among "foo" and "baz", is a typo: the lookup with "bar" misses it. A key expression that repeats an
 earlier one, such as two entries keyed by the same field, makes the earlier entry unreachable,
@@ -25616,6 +26704,9 @@ limits := map[string]int{"read": 10, "write": 5}
 
 detects mutations made only to a copied range value
 
+Why it matters: changing the copied range value leaves the original element unchanged, so the update
+is lost.
+
 Range values are copies. Mutating a field or element reached only through a non-pointer struct or
 array range variable does not update the slice, array, or map element that produced it and is
 usually an ineffective update.
@@ -25670,6 +26761,8 @@ for index := range values { values[index].ready = true }
 
 detects integer-to-string conversions that may expect decimal digits
 
+Why it matters: converting an integer to string yields a Unicode character, not its decimal digits.
+
 Converting an integer directly to string produces the UTF-8 encoding of one Unicode code point, not
 the decimal representation of the number. The conversion is often a mistaken substitute for
 formatting, but deliberate rune conversions remain possible, so Glippy places the standard analyzer
@@ -25722,6 +26815,9 @@ text := fmt.Sprint(number)
 ## swallowed-error
 
 detects returns of a nil error from the branch that found an error
+
+Why it matters: returning nil from the branch that found an error reports success and hides the
+failure.
 
 if err != nil { return nil } checks for a failure and then reports success: the caller never learns
 that the operation failed, and the error is gone; when that is a mistake, the branch meant to return
@@ -25789,6 +26885,8 @@ if err != nil {
 
 detects Seek calls that pass a whence constant as the offset
 
+Why it matters: passing a whence constant as the offset seeks to the wrong position.
+
 io.Seeker's Seek takes the offset first and the whence value second. Passing io.SeekStart,
 io.SeekCurrent, or io.SeekEnd first seeks to a small offset from the wrong position. Staticcheck
 reports the same mistake as SA1013.
@@ -25836,6 +26934,9 @@ file.Seek(0, io.SeekStart)
 ## switch-true
 
 detects switch true, which is a tagless switch
+
+Why it matters: `switch true` is a longer way to write a tagless switch and reads as if something is
+compared.
 
 A switch statement without a tag compares each case against true, so switch true { ... } spells out
 the default. The rule reports a switch whose tag is the predeclared true constant, and its fix
@@ -25889,6 +26990,9 @@ case x < 0:
 
 detects non-pointer values stored in sync.Pool
 
+Why it matters: storing a non-pointer value in `sync.Pool` allocates on every `Put`, defeating the
+pool.
+
 Storing a non-pointer value in sync.Pool generally allocates when the value is boxed into an
 interface. Pointer-like values avoid that allocation. Slices are intentionally reported because
 placing their multiword headers in an interface also requires allocation.
@@ -25939,6 +27043,9 @@ pool.Put(&bytes.Buffer{})
 ## tautological-comparison
 
 detects comparisons that are always true or false because of the operand's derived value range
+
+Why it matters: a comparison that is always true or false usually hides a dead branch or a wrong
+bound.
 
 Some expressions can only produce a narrower range than their type allows: len, cap, and copy never
 return a negative number, a conversion from a smaller integer type keeps the source type's range, a
@@ -25999,6 +27106,8 @@ if len(items) == 0 { return errEmpty }
 
 detects swaps written with a temporary variable
 
+Why it matters: a temporary variable makes a swap longer and harder to read than a tuple assignment.
+
 Go assigns all operands of a tuple assignment at once, so x, y = y, x swaps two values. The
 three-statement form tmp := y; y = x; x = tmp says the same thing with an extra name the reader has
 to track. The rule reports that sequence and, when the temporary is not used anywhere else, offers a
@@ -26056,6 +27165,9 @@ p.first, p.second = p.second, p.first
 ## test-context-not-t-context
 
 detects context.Background and context.TODO in tests that can use t.Context
+
+Why it matters: a background context is not cancelled when the test ends, so work can outlive the
+test.
 
 Since Go 1.24, testing.T, testing.B, testing.F, and testing.TB provide a Context method whose
 context is canceled just before the test's cleanup functions run. A test that starts work with
@@ -26118,6 +27230,9 @@ func TestFetch(t *testing.T) { item, err := client.Fetch(t.Context(), "id") }
 
 detects test failures for unexpected non-empty values that do not show the value
 
+Why it matters: a failure message without the unexpected value forces a rerun with extra logging to
+diagnose it.
+
 A test that fails because a slice, map, or string is unexpectedly non-empty usually needs the
 unexpected contents to diagnose the failure. Reporting only a fixed message forces a rerun with
 extra logging. Including the value in the failure message, for example with %v, shows what was left
@@ -26177,6 +27292,8 @@ if len(items) != 0 { t.Fatalf("unexpected items: %v", items) }
 ## test-pairing
 
 requires each source file with functions to have a test file of the same name
+
+Why it matters: a source file without a test file of the same name makes untested code easy to miss.
 
 A project that keeps each source file's tests in a file of the same name can see untested code by
 its missing pair. The rule reports a non-test file foo.go that declares a function or method with a
@@ -26244,6 +27361,9 @@ func TestParse(t *testing.T) { ... }
 
 detects test termination methods called from worker goroutines
 
+Why it matters: test termination methods only stop the calling goroutine, so calling them from a
+worker misbehaves.
+
 Methods such as testing.T.Fatal, FailNow, and SkipNow terminate only the goroutine that calls them.
 Invoking them from a worker goroutine does not stop the test goroutine and can let the test continue
 with invalid state. Glippy adapts the standard Go testinggoroutine analyzer.
@@ -26291,6 +27411,9 @@ if err := <-result; err != nil { t.Fatal(err) }
 ## text-template-response
 
 detects text/template output written to an HTTP response
+
+Why it matters: text/template does not escape HTML, so request data in the response can enable
+cross-site scripting.
 
 text/template never escapes its output. Rendering it into an http.ResponseWriter serves every value
 exactly as written, and without a Content-Type the server sniffs HTML from the output, so a value
@@ -26357,6 +27480,8 @@ page.Execute(w, data)
 
 detects nonzero bare integer durations passed to waiting APIs
 
+Why it matters: a bare integer duration means nanoseconds, so the wait is far shorter than intended.
+
 Duration arguments are nanoseconds. A nonzero bare integer passed to time.Sleep, time.After, timer,
 ticker, or AfterFunc APIs is usually a missing multiplication by time.Millisecond, time.Second, or
 another explicit unit.
@@ -26404,6 +27529,9 @@ time.Sleep(5 * time.Second)
 ## time-equality
 
 detects == and != on time.Time values
+
+Why it matters: `==` on `time.Time` also compares location and monotonic clock, so equal instants
+can differ.
 
 A time.Time holds a wall clock reading, an optional monotonic clock reading and a location. The ==
 and != operators compare all three, so two values that denote the same instant compare unequal when
@@ -26485,6 +27613,9 @@ if !shippedAt.IsZero() {
 
 detects map keys and struct or array comparisons that contain a time.Time
 
+Why it matters: equal instants with different locations or monotonic readings make keys miss and
+comparisons fail.
+
 Map lookups and == on structs and arrays compare a contained time.Time with ==, which includes its
 location and monotonic clock reading. Two keys or values that denote the same instant then miss each
 other: a value from time.Now carries a monotonic reading that a parsed or stored value lacks, and
@@ -26558,6 +27689,8 @@ if current.ID == previous.ID && current.At.Equal(previous.At) {
 
 detects time layouts that use 2006-02-01 instead of 2006-01-02
 
+Why it matters: the layout 2006-02-01 swaps day and month, so dates format and parse wrongly.
+
 Go time layouts use the reference date January 2, 2006. Writing 2006-02-01 swaps the month and day
 tokens and parses or formats a different layout than intended. Glippy exposes the standard Go
 timeformat analyzer through its deterministic typed scheduler.
@@ -26604,6 +27737,8 @@ time.Parse("2006-01-02", value)
 ## time-since
 
 detects time.Now().Sub calls that can use time.Since
+
+Why it matters: `time.Since` states the elapsed-time intent more directly than `time.Now().Sub`.
 
 time.Since expresses elapsed time directly and has the same monotonic-clock behavior as
 time.Now().Sub for a time.Time argument. It covers Staticcheck's S1012, except that time.Now called
@@ -26652,6 +27787,8 @@ time.Since(start)
 
 detects Time.Sub(time.Now()) calls that can use time.Until
 
+Why it matters: `time.Until` states the remaining-time intent more directly than `Sub(time.Now())`.
+
 time.Until expresses duration until a deadline directly and has the same monotonic-clock behavior as
 deadline.Sub(time.Now()). It covers Staticcheck's S1024, except that time.Now called through a dot
 import is not reported.
@@ -26698,6 +27835,9 @@ time.Until(deadline)
 ## timer-channel-len
 
 detects len or cap of a time.Timer or time.Ticker channel
+
+Why it matters: timer channels are unbuffered since Go 1.23, so `len` and `cap` are always zero and
+never see a tick.
 
 Since Go 1.23 the channel of a time.Timer or time.Ticker is unbuffered: a value is delivered only
 when a receiver is ready, so len and cap of t.C always return zero. Code that polls len(t.C) to see
@@ -26762,6 +27902,9 @@ default:
 
 detects draining a timer channel depending on Reset's result
 
+Why it matters: the timer can expire between `Reset` and the receive, so draining by its result
+takes or blocks wrongly.
+
 time.Timer.Reset's result cannot be used to decide whether to drain the timer's channel: between
 Reset returning and the receive, the new timer can expire, so the receive either takes the new value
 or blocks. Staticcheck reports the same mistake as SA1025. Since Go 1.23 a timer channel never
@@ -26814,6 +27957,9 @@ timer.Reset(delay)
 ## timing-unsafe-mac-compare
 
 detects HMAC values compared with ==, bytes.Equal, or strings.EqualFold
+
+Why it matters: comparing MACs in non-constant time leaks timing that lets an attacker forge a valid
+MAC.
 
 == and bytes.Equal stop at the first differing byte, so the time a comparison takes tells an
 attacker how many leading bytes of a guessed MAC were right. Repeating the guess byte by byte
@@ -26869,6 +28015,9 @@ if !hmac.Equal(mac.Sum(nil), received) {
 ## timing-unsafe-secret-compare
 
 detects values named like secrets compared with ==, bytes.Equal, or strings.EqualFold
+
+Why it matters: comparing secrets in non-constant time leaks timing that lets an attacker guess the
+value.
 
 Comparing a token, password, API key, signature, or MAC with == or bytes.Equal takes longer the more
 leading bytes match, which lets an attacker recover the expected value byte by byte. This
@@ -26929,6 +28078,9 @@ if subtle.ConstantTimeCompare([]byte(presented), []byte(session.CSRFToken)) == 1
 
 detects tls.Config values that switch off certificate verification
 
+Why it matters: skipping certificate verification lets an attacker in the middle read and alter the
+traffic.
+
 Setting InsecureSkipVerify to true makes a TLS client accept any certificate for any host, so anyone
 on the network path can read and change the traffic. Trust a private certificate authority through
 RootCAs instead, or keep InsecureSkipVerify and verify the peer yourself in VerifyConnection or
@@ -26983,6 +28135,9 @@ config := &tls.Config{RootCAs: pool}
 ## tls-verify-peer-resumption
 
 detects tls.Config literals whose VerifyPeerCertificate check resumed sessions skip
+
+Why it matters: resumed sessions skip `VerifyPeerCertificate`, so a rejected peer can reconnect with
+a session ticket.
 
 crypto/tls does not call VerifyPeerCertificate on resumed connections, including connections resumed
 across Configs returned by Clone, so a peer whose certificate the callback rejects can reconnect
@@ -27042,6 +28197,9 @@ config := &tls.Config{VerifyConnection: checkConnection}
 
 detects tls.Config cipher suite lists with suites outside Mozilla's intermediate configuration
 
+Why it matters: weak cipher suites expose the connection to known attacks on its confidentiality or
+integrity.
+
 Go's default TLS 1.2 cipher suites are already safe, so a CipherSuites list only adds risk when it
 names a suite without forward secrecy, such as RSA key exchange, or a CBC, RC4, or Triple DES suite,
 which padding-oracle, bias, and Sweet32 attacks target. This rule reports each constant cipher suite
@@ -27094,6 +28252,9 @@ config := &tls.Config{CipherSuites: []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_GC
 ## tls-weak-version
 
 detects tls.Config values that allow TLS versions older than 1.2
+
+Why it matters: TLS versions older than 1.2 have known weaknesses that expose the connection to
+attack.
 
 RFC 8996 deprecates TLS 1.0 and 1.1, and NIST SP 800-52 Rev. 2 requires TLS 1.2 or later. Since Go
 1.22 a tls.Config without MinVersion negotiates TLS 1.2 or later on both sides, so the old versions
@@ -27148,6 +28309,8 @@ config := &tls.Config{MinVersion: tls.VersionTLS12}
 
 detects functions with too many logical source lines
 
+Why it matters: large functions are harder to review, test and isolate.
+
 Large functions are harder to review and isolate. Glippy counts physical lines containing lexical Go
 tokens inside the function body while excluding blank lines, comment-only lines, automatically
 inserted semicolons, and the enclosing braces.
@@ -27200,6 +28363,8 @@ func run() { prepare(); execute() }
 
 detects function signatures with too many parameters
 
+Why it matters: many parameters make calls hard to read and easy to get in the wrong order.
+
 A long parameter list makes call sites difficult to read and often indicates that related inputs
 need a named value. The method receiver is not counted; each declared parameter name and each
 unnamed parameter field counts once.
@@ -27250,6 +28415,8 @@ func send(target Target, credentials Credentials, policy Policy)
 
 detects function signatures with too many results
 
+Why it matters: many results make calls hard to read and suggest the values belong in a struct.
+
 Returning many independent values makes ordering and ownership difficult to understand. Each named
 result and each unnamed result field counts once; a trailing error is counted because it remains
 part of the call contract.
@@ -27298,6 +28465,9 @@ func inspect() (Inspection, error)
 ## type-switch-reassertion
 
 detects type switch cases that assert the switched value to the case type again
+
+Why it matters: re-asserting the switched value to the case type repeats work the type switch
+already did.
 
 A type switch can bind its value with switch x := x.(type), and inside a case that lists exactly one
 type the bound variable already has that type. Without the binding, cases repeat the assertion as
@@ -27365,6 +28535,9 @@ case int:
 
 detects definitely nil concrete values returned as errors
 
+Why it matters: a nil concrete pointer returned as `error` is a non-nil interface, so `err != nil`
+checks see a failure.
+
 Converting a nil concrete value to an error interface produces a non-nil interface because its
 dynamic type remains present. The rule reports explicit return operands whose SSA value is
 definitely nil and whose concrete type is converted to an error interface result.
@@ -27418,6 +28591,8 @@ return nil
 ## unbounded-body-read
 
 detects HTTP bodies read without a size limit
+
+Why it matters: reading a body without a limit lets a large or malicious request exhaust memory.
 
 io.ReadAll, a JSON or XML decoder, or io.Copy keeps reading an HTTP body until it ends. A client
 that sends, or a server that returns, a body of gigabytes makes the process allocate or write all of
@@ -27486,6 +28661,9 @@ func handle(writer http.ResponseWriter, request *http.Request) {
 ## unbounded-retry
 
 detects retry loops with no attempt limit and no cancellation check
+
+Why it matters: a retry loop with no limit or cancellation can spin forever and never give up on a
+dead dependency.
 
 A loop that repeats a failing call until it succeeds, with no attempt limit, deadline or context
 check, never gives up: a dependency that stays down keeps the caller retrying forever, and a
@@ -27574,6 +28752,8 @@ for attempt := 0; attempt < maxAttempts; attempt++ {
 
 detects unbuffered channels passed to signal.Notify
 
+Why it matters: `signal.Notify` does not block, so an unbuffered channel can miss signals.
+
 signal.Notify sends without blocking and may drop a signal when an unbuffered channel has no
 receiver ready. A buffer of at least one lets the notification survive normal scheduling delay.
 Glippy adapts the standard sigchanyzer analyzer.
@@ -27623,6 +28803,9 @@ signal.Notify(signals, os.Interrupt)
 ## uncancellable-loop
 
 detects endless blocking loops without an exit that ignore the function's context
+
+Why it matters: an endless blocking loop that ignores the context cannot be stopped on shutdown or
+cancellation.
 
 A function that takes a context.Context promises to stop when the context is canceled. An endless
 for loop that repeats a blocking operation, receiving from a channel, sending, selecting or
@@ -27707,6 +28890,8 @@ func poll(ctx context.Context, jobs <-chan Job) {
 
 detects attempts to handle SIGKILL or SIGSTOP
 
+Why it matters: SIGKILL and SIGSTOP cannot be caught, so the handler never runs.
+
 SIGKILL and SIGSTOP cannot be caught by a Go program, so passing either signal to os/signal
 notification or disposition functions cannot make the requested handling take effect.
 
@@ -27756,6 +28941,9 @@ signal.Notify(signals, syscall.SIGTERM)
 ## unchecked-csv-writer-error
 
 detects CSV flushing without observing the buffered write error
+
+Why it matters: a CSV writer buffers write errors, so not checking `Error` after `Flush` loses
+failed writes silently.
 
 encoding/csv.Writer.Flush has no result even though its underlying buffered write can fail. The
 standard-library contract requires a later Writer.Error call to retrieve errors from Write or Flush.
@@ -27814,6 +29002,9 @@ return writer.Error()
 ## unchecked-file-close
 
 detects a discarded Close error on a file opened for writing and written to
+
+Why it matters: `Close` on a written file can report the final write failure, so discarding it can
+lose data silently.
 
 A write to an *os.File can be reported as failed only by Close, for example when a network file
 system or a full disk refuses data the kernel accepted earlier. defer f.Close(), f.Close() as a
@@ -27905,6 +29096,8 @@ return file.Close()
 
 detects a strings or bytes search result used as a slice bound, directly, plus a constant, or through a variable, without a check for -1
 
+Why it matters: a search result of -1 used as a slice bound panics when the substring is missing.
+
 strings.Index and its relatives return -1 when nothing is found, so s[:i] panics and s[i+1:]
 silently returns the whole string when the separator is missing. The rule reports a slice bound that
 is such a call, or that call plus a constant, directly or through a local variable assigned once
@@ -27976,6 +29169,9 @@ if !found {
 
 detects x[len(x)-k] on a slice or string whose length nothing checks first
 
+Why it matters: indexing from the end of an unchecked slice or string panics when it is shorter than
+expected.
+
 items[len(items)-1] panics with index -1 when items is empty, as it is when a query, a carrier
 response or a filter returns nothing. The rule reports an index x[len(x)-k] with a constant k of at
 least 1 on a local slice or string unless the function, after x was last set and before the index,
@@ -28043,6 +29239,9 @@ last := rows[len(rows)-1]
 ## unchecked-rows-error
 
 detects database row iteration without a checked terminal error
+
+Why it matters: row iteration can stop on an error, so not checking `Err` treats partial results as
+complete.
 
 pgx v5 Rows.Next and database/sql Rows.Next return false both when iteration is complete and when
 iteration stops because of an error. Code that returns normally after the loop must observe Rows.Err
@@ -28121,6 +29320,9 @@ return rows.Err()
 
 detects scanner iteration without a checked terminal error
 
+Why it matters: a scanner stops on errors as well as at the end, so not checking `Err` treats
+partial input as complete.
+
 bufio.Scanner.Scan returns false both at end of input and when scanning stops because of an error.
 Code that returns normally after the loop must observe Scanner.Err or it can silently accept
 truncated input. This rule follows the shared control-flow graph from each direct Scanner.Scan loop
@@ -28179,6 +29381,9 @@ return scanner.Err()
 ## unchecked-split-index
 
 detects constant indexes into split results without a length check
+
+Why it matters: indexing a split result without a length check panics when the input has fewer
+parts.
 
 strings.Split returns a single element when the separator is missing, and strings.Fields returns
 none for blank input, so strings.Split(header, " ")[1] or fields[0] panics with an index out of
@@ -28241,6 +29446,9 @@ if !found {
 
 detects single-result type assertions on elements of map[string]any and []any
 
+Why it matters: a single-result assertion on decoded data panics on unexpected input instead of
+rejecting it.
+
 doc["total"].(float64) panics when the element holds another type or is missing. Elements of a map
 or slice whose element type is any usually come from decoded JSON, YAML or another outside source,
 so their types are whatever the input says, and a malformed request crashes the handler instead of
@@ -28300,6 +29508,9 @@ if !ok {
 ## unchecked-writer-error
 
 detects discarded errors from buffered writer finalization
+
+Why it matters: buffered writers report write failures only on finalization, so discarding that
+error loses data.
 
 Buffered, compressed, archive, multipart, and encoded writers can report their first failed output
 or emit required trailers only from Flush or Close. Discarding that result can report success while
@@ -28382,6 +29593,9 @@ if err := writer.Close(); err != nil { return err }
 
 detects go-queue deliveries settled by a deferred call or inside a run function the queue settles
 
+Why it matters: settling a delivery yourself acknowledges it before a later failure, so the failed
+message is lost.
+
 go-queue settles a delivery from its run function's result: Ack when it returns nil, and NackFailure
 or Nack, which retry or dead-letter it, when it returns an error. A run function registered with
 WithRunFunc that calls Ack, Nack or NackFailure itself settles first, and backends such as
@@ -28454,6 +29668,9 @@ valkeystream.WithRunFunc(func(ctx context.Context, task core.TaskMessage) error 
 
 detects runtime Must calls without a Panic: comment
 
+Why it matters: a `Must` call panics on bad runtime input, so an undocumented one can take down the
+process.
+
 By Go convention a function or method named Must or MustX panics instead of returning an error. At
 package initialization that is the intended way to reject a broken constant, but inside a function
 body the input usually comes from configuration, requests, or other runtime state, and a panic there
@@ -28522,6 +29739,9 @@ pattern := regexp.MustCompile(config.Pattern)
 ## unescaped-like-pattern
 
 detects request input placed into a LIKE pattern without escaping its wildcards
+
+Why it matters: unescaped `%` and `_` in request input widen the LIKE pattern and match more rows
+than intended.
 
 In a SQL LIKE or ILIKE pattern, % matches any text and _ any one character. A search that wraps
 request input in wildcards, as in '%' || $1 || '%' or a parameter built as "%" + q + "%", lets the
@@ -28595,6 +29815,8 @@ rows, err := conn.Query(ctx, "SELECT id FROM users WHERE name ILIKE $1", "%"+q+"
 
 detects strings inserted into request URL paths or queries without escaping
 
+Why it matters: an unescaped value can change the URL path or query and reach a different resource.
+
 A tracking number, postcode or other value concatenated or formatted into a request URL path or
 query without url.PathEscape or url.QueryEscape breaks when it contains /, ?, #, % or a space, and
 can call a different endpoint than intended. The rule reports a string operand of + or a %s, %v or
@@ -28661,6 +29883,9 @@ request, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/shipments
 
 detects exported functions and methods that return an unexported type
 
+Why it matters: an unexported return type is awkward for callers, who cannot name it in their own
+declarations.
+
 A caller in another package can receive a value of an unexported type but cannot name the type, so
 it cannot declare a variable, field, or parameter of that type, and godoc shows a result the reader
 cannot follow. Go Code Review Comments and revive's unexported-return rule ask exported functions to
@@ -28719,6 +29944,9 @@ func NewClient() *Client { return &Client{} }
 ## unix-time-unit-mismatch
 
 detects milliseconds passed to time.Unix and seconds passed to time.UnixMilli
+
+Why it matters: a timestamp in the wrong unit yields a date far in the future or in 1970 without any
+error.
 
 Carrier and payment APIs often send epoch timestamps in milliseconds. time.Unix(ms, 0) with a
 millisecond value gives a date tens of thousands of years ahead, and time.UnixMilli with a second
@@ -28782,6 +30010,9 @@ at := time.UnixMilli(event.TimestampMs)
 
 detects path-proven unmatched or mismatched sync unlocks
 
+Why it matters: unlocking a mutex that is not held, or the wrong one, panics at run time or corrupts
+locking.
+
 sync.Mutex.Unlock, sync.RWMutex.Unlock, and sync.RWMutex.RUnlock terminate the process when the
 required lock mode is absent. The rule propagates finite lock states through branches and loops,
 distinguishes read and write modes, and evaluates an exact deferred unlock against every normal
@@ -28841,6 +30072,8 @@ return
 
 detects conversions whose input already has the target type
 
+Why it matters: converting a value to its own type has no effect and only adds noise.
+
 Converting a value to the exact type it already has cannot change its representation or method set.
 The extra conversion obscures the expression and can survive after a refactor has made an earlier
 type boundary redundant.
@@ -28895,6 +30128,9 @@ text := value
 ## unnecessary-format
 
 detects formatting calls whose constant format contains no directives
+
+Why it matters: a formatting call with no directives does nothing a plain string could not, and
+wastes work.
 
 fmt.Sprintf adds parsing and formatting machinery only when its format contains directives. A
 compile-time constant format with no percent sign and no formatting arguments is already the
@@ -28955,6 +30191,8 @@ text := "ready"
 
 detects fmt.Sprintf calls that only reproduce a string value
 
+Why it matters: `Sprintf` that only reproduces a string adds an allocation and noise for no change.
+
 fmt.Sprintf with the exact format %s is unnecessary when its only argument is already a string, has
 a string underlying type, or is a byte slice. Direct use or conversion is clearer and avoids the
 formatting machinery. It covers Staticcheck's S1025 except for fmt.Stringer values, which
@@ -29008,6 +30246,9 @@ text := value
 ## unordered-aggregate
 
 detects constant SQL order-sensitive aggregates without ORDER BY inside the call
+
+Why it matters: an aggregate without ORDER BY builds its result in unspecified order, so output
+differs between runs.
 
 array_agg, string_agg, json_agg, jsonb_agg, json_object_agg, xmlagg, and the SQL/JSON json_arrayagg
 and json_objectagg keep their input rows in the order they arrive, and without ORDER BY inside the
@@ -29073,6 +30314,9 @@ row := pool.QueryRow(ctx, "SELECT array_agg(tag ORDER BY tag) FROM post_tags WHE
 ## unordered-limit
 
 detects constant SQL LIMIT or FETCH without ORDER BY
+
+Why it matters: LIMIT without ORDER BY returns an arbitrary subset of rows that can change between
+runs.
 
 LIMIT and FETCH keep the first rows of a result, and PostgreSQL documents that without ORDER BY you
 get an unpredictable subset of the rows. A subquery written as (SELECT id FROM t WHERE ... LIMIT 1)
@@ -29141,6 +30385,8 @@ _, err := pool.Exec(ctx, "UPDATE orders SET address_id = (SELECT id FROM address
 
 detects constant SQL OFFSET without ORDER BY
 
+Why it matters: OFFSET without ORDER BY makes pages overlap or skip rows as the plan changes.
+
 OFFSET skips the first rows of a result, and PostgreSQL documents that without ORDER BY those rows
 come in an unspecified order, so each page is drawn from a different ordering and pages repeat or
 skip rows as plans, parallel workers, and data change. The rule reads compile-time constant SQL
@@ -29208,6 +30454,9 @@ rows, err := pool.Query(ctx, "SELECT id, name FROM users ORDER BY name, id LIMIT
 
 detects constant SQL row_number() or ntile() over a window with neither PARTITION BY nor ORDER BY
 
+Why it matters: row numbering over an unordered window assigns numbers arbitrarily, so results
+change between runs.
+
 row_number() OVER () and ntile(n) OVER () number the whole result in the order its rows arrive, and
 PostgreSQL leaves that order unspecified, so which row gets which number changes with plans,
 parallel workers, and data growth. Some code wants exactly that, such as giving each staged row a
@@ -29268,6 +30517,8 @@ rows, err := pool.Query(ctx, "SELECT row_number() OVER (ORDER BY created_at, id)
 ## unreachable-code
 
 detects statements that execution cannot reach
+
+Why it matters: code that execution cannot reach is dead and usually signals a logic error.
 
 Statements following an unconditional return, panic, terminating branch, infinite loop, or proven
 no-return call cannot execute. They often preserve stale work after a refactor or conceal
@@ -29336,6 +30587,9 @@ return
 ## unreachable-from-main
 
 detects exported functions, methods, types, fields, constants, and variables in internal packages that no main package reaches or uses
+
+Why it matters: exported code in an internal package that no main package reaches is dead and still
+has to be maintained.
 
 Code under an internal directory can only be imported from below its parent directory, so in an
 application module an exported function or method there that no main package can reach is dead, even
@@ -29432,6 +30686,9 @@ func Load() {}
 
 detects type switch cases that an earlier interface case always matches first
 
+Why it matters: a type case that an earlier interface case always matches never runs, which hides a
+logic error.
+
 A type switch tries its cases in source order. When an earlier case names an interface that a later
 case's type implements, every value of the later type matches the earlier case, so the later case
 never runs. case io.Reader before case *os.File, or before case io.ReadCloser, is the usual form;
@@ -29494,6 +30751,8 @@ case io.Reader:
 
 detects host and port formatting that breaks IPv6 addresses
 
+Why it matters: formatting host and port by hand breaks IPv6 addresses, which need brackets.
+
 Formatting an address as host:port with fmt.Sprintf does not add the brackets required around IPv6
 literals. The resulting address fails when passed to net.Dial and related APIs. net.JoinHostPort
 implements the grammar for IPv4, hostnames, and IPv6. Glippy adapts the standard Go hostport
@@ -29543,6 +30802,9 @@ net.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 ## unsafe-template-conversion
 
 detects non-constant values converted to html/template's trusted content types
+
+Why it matters: marking non-constant values as trusted template content bypasses escaping and
+enables injection.
 
 html/template escapes every value for the context it is written into, except values of its HTML,
 HTMLAttr, JS, JSStr, CSS, URL, and Srcset types, which it inserts unchanged because the program
@@ -29598,6 +30860,8 @@ data := map[string]any{"Bio": user.Bio}
 ## unscoped-delete-update
 
 detects constant SQL DELETE and UPDATE statements without a WHERE clause
+
+Why it matters: a DELETE or UPDATE without WHERE changes every row in the table.
 
 A DELETE or UPDATE without a WHERE clause changes every row of its table. It usually means a
 condition was dropped while the query was edited, and nothing fails until the statement runs against
@@ -29663,6 +30927,8 @@ _, err := conn.Exec(ctx, "DELETE FROM sessions WHERE expires_at < now()")
 
 detects json and xml encoding of channels, functions, and other unsupported types
 
+Why it matters: encoding an unsupported type fails at run time every time.
+
 encoding/json and encoding/xml cannot encode channels and functions, and encoding/json cannot encode
 maps whose keys are neither basic types nor text marshalers. Passing a value that is or reaches such
 a type through exported fields returns an error at run time every time. Staticcheck reports the same
@@ -29727,6 +30993,9 @@ json.Marshal(job)
 ## untagged-marshaled-field
 
 detects structs passed to a json, xml, yaml, toml, mapstructure or sqlx call that have an exported field without that codec's tag
+
+Why it matters: an untagged field takes its encoded name from Go, so renaming the field silently
+changes the format.
 
 encoding/json, encoding/xml and the other codecs fall back to the Go field name when a field has no
 tag, so renaming a Go field silently changes the wire or storage name, and the encoded names depend
@@ -29799,6 +31068,9 @@ json.Marshal(Order{ID: "1"})
 ## unused-identifier
 
 detects unexported functions, methods, types, fields, constants, and variables that nothing uses
+
+Why it matters: an unused unexported identifier is dead code that still costs reading and
+maintenance.
 
 An unexported function, method, type, struct field, constant, or package variable that nothing in
 its package or the package's tests uses is dead code. It still has to be read, compiled, and
@@ -29877,6 +31149,9 @@ func Run(raw string) int { return parse(raw) }
 
 detects internal interfaces nothing implements or uses and generic declarations never instantiated in the module
 
+Why it matters: an interface nothing implements or a generic never instantiated is dead code that
+still costs maintenance.
+
 Code under an internal directory can only be imported from below its parent directory, so linting
 that tree finds every use of it. An exported interface there that no type in the module implements
 and no code refers to, or an exported generic function or type that the module never instantiates,
@@ -29948,6 +31223,9 @@ func Map[T, U any](values []T, convert func(T) U) []U { ... } // never called
 
 detects discarded results from side-effect-free operations
 
+Why it matters: discarding the result of a side-effect-free operation makes the call useless and
+usually hides a mistake.
+
 Some standard functions and String or Error methods return their only useful effect as a value.
 Calling them as standalone statements discards that result and cannot accomplish the apparent
 operation. Glippy adapts the standard Go unusedresult analyzer with its authoritative default
@@ -29997,6 +31275,9 @@ text := fmt.Sprintf("%s", value)
 ## unused-struct-write
 
 detects writes to a field or element of a local struct or array copy that nothing reads
+
+Why it matters: writing to a copy that nothing reads has no effect and usually means the original
+was meant.
 
 Assigning a field of a struct value, or an element of an array value, changes only that copy. When
 nothing reads the copy afterwards, the write has no effect, which usually means the code meant to
@@ -30062,6 +31343,9 @@ items[0].Count = 0
 
 detects fmt.Errorf calls that wrap one value with %w but print an error cause with %v
 
+Why it matters: printing the cause with `%v` drops it from the chain, so `errors.Is` and `errors.As`
+cannot find it.
+
 fmt.Errorf("%w: %v", ErrInvalid, err) wraps the package's own sentinel and keeps the cause only as
 text, so errors.Is(result, ErrInvalid) holds but errors.Is and errors.As cannot reach the cause.
 That is often deliberate, to keep a dependency's errors out of a package's contract, and it is then
@@ -30120,6 +31404,9 @@ return fmt.Errorf("%w: %w", ErrInvalidDocument, err)
 ## unwrapped-error-format
 
 detects fmt.Errorf calls that format an error with %v or %s instead of %w
+
+Why it matters: formatting an error with `%v` or `%s` breaks the chain, so `errors.Is` and
+`errors.As` cannot match it.
 
 fmt.Errorf("load: %v", err) keeps the error's message but not the error: errors.Is and errors.As on
 the result no longer find it, so callers up the stack lose the difference between, say, a not-found
@@ -30182,6 +31469,9 @@ return fmt.Errorf("load config: %w", err)
 ## unwrapped-external-error
 
 detects errors from another package returned without added context
+
+Why it matters: an external error without context does not say which operation failed, which makes
+it hard to diagnose.
 
 return err, where err came straight from another package, hands the caller a message such as
 "connection refused" or "EOF" with no trace of which operation failed. Wrapping it, as in
@@ -30262,6 +31552,9 @@ if err != nil {
 
 detects a []any passed without ... to a ...any parameter that is forwarded
 
+Why it matters: without `...` the callee receives the whole slice as one argument instead of its
+elements.
+
 A []any passed to a ...any parameter without ... becomes a single argument, so the function receives
 a one-element slice holding the whole slice. When the function forwards its arguments with args...
 to another call, that call sees one value instead of the elements the caller collected, which is
@@ -30332,6 +31625,8 @@ func save(values []any) error { return query(insert, values...) }
 
 detects x = x op y, which is x op= y
 
+Why it matters: `x = x op y` is a longer form of `x op= y` and repeats the target, inviting typos.
+
 An assignment whose right side applies an arithmetic, bitwise or shift operator to the assigned
 operand itself, as in x = x * 2, says the same as the assignment operator form x *= 2, and x = x + 1
 and x = x - 1 are x++ and x--. The longer form repeats the operand, so a later edit can change one
@@ -30384,6 +31679,9 @@ total += price
 ## waitgroup-misuse
 
 detects WaitGroup.Add calls made inside launched goroutines
+
+Why it matters: calling `Add` inside the goroutine races with `Wait`, which can return before the
+work starts.
 
 Calling WaitGroup.Add with a positive delta from inside the goroutine being counted races with an
 outside Wait: the waiting goroutine may observe a zero count and return before Add executes. The
@@ -30472,6 +31770,8 @@ wg.Wait()
 
 detects WaitGroup operations that definitely make the counter negative
 
+Why it matters: a negative WaitGroup counter panics at run time.
+
 sync.WaitGroup panics when Add or Done makes its task counter negative. The rule follows directly
 initialized local WaitGroups through bounded control flow and reports only when every reaching
 counter state underflows.
@@ -30532,6 +31832,9 @@ group.Done()
 
 detects file system calls on paths that a tree walk reported
 
+Why it matters: the tree can change between the walk and the call, so a swapped symlink can lead
+outside the tree.
+
 filepath.Walk, filepath.WalkDir, and fs.WalkDir report a path after reading its directory, and the
 callback acts on it later. Anyone who can write to the tree can replace a directory with a symbolic
 link in between, so os.Open, os.Remove, os.Chmod, and the like follow the link out of the tree: a
@@ -30591,6 +31894,8 @@ root, err := os.OpenRoot(dir)
 
 detects uses of the DES, Triple DES and RC4 ciphers
 
+Why it matters: DES, Triple DES and RC4 are broken ciphers that no longer protect confidentiality.
+
 DES has a 56-bit key that can be searched exhaustively, Triple DES has a 64-bit block that Sweet32
 attacks exploit after a few dozen gigabytes, and NIST SP 800-131A Rev. 2 disallowed it for
 encryption after 2023, and RC4's keystream is biased enough that RFC 7465 prohibits it in TLS. This
@@ -30645,6 +31950,9 @@ block, err := aes.NewCipher(key)
 
 detects imports of the DES, RC4, MD4 and RIPEMD-160 packages
 
+Why it matters: the DES, RC4, MD4 and RIPEMD-160 packages provide broken primitives that no longer
+offer protection.
+
 crypto/des, crypto/rc4, golang.org/x/crypto/md4, and golang.org/x/crypto/ripemd160 provide only
 broken primitives. This restriction rule reports every import of them, including blank and dot
 imports, so that a codebase can keep the remaining legacy uses in reviewed, suppressed places, as
@@ -30698,6 +32006,8 @@ import "crypto/aes"
 ## weak-hash
 
 detects uses of the MD5 and SHA-1 hash functions
+
+Why it matters: MD5 and SHA-1 are broken for collision resistance and unsafe for security purposes.
 
 MD5 and SHA-1 are broken for collision resistance: an attacker can make two inputs with the same
 digest, so neither may protect signatures, certificates, or integrity checks against an attacker.
@@ -30759,6 +32069,9 @@ digest := sha256.Sum256(data)
 
 detects HMACs built directly on MD5 or SHA-1
 
+Why it matters: HMACs on MD5 or SHA-1 rest on broken hashes and fall short of current security
+requirements.
+
 hmac.New(md5.New, key) and hmac.New(sha1.New, key) build a message authentication code on a hash
 that is broken for collision resistance. HMAC does not rely on collision resistance, so these MACs
 are not broken: NIST SP 800-131A Rev. 2, the current revision, rates HMAC with SHA-1 and a key of at
@@ -30814,6 +32127,9 @@ mac := hmac.New(sha256.New, key)
 
 detects uses of the MD4 and RIPEMD-160 hash functions
 
+Why it matters: MD4 and RIPEMD-160 are weak or broken hashes that no longer provide adequate
+security.
+
 MD4 is broken for collision and preimage resistance, and RIPEMD-160, though not broken, has only an
 80-bit collision bound; golang.org/x/crypto deprecates both packages and says they are kept only for
 compatibility with legacy systems. This rule reports every package-qualified reference to md4.New
@@ -30868,6 +32184,8 @@ digest := sha256.New()
 
 detects RSA keys generated with fewer than 2048 bits
 
+Why it matters: RSA keys shorter than 2048 bits are too weak to resist current factoring attacks.
+
 NIST SP 800-131A Rev. 2 disallows RSA keys shorter than 2048 bits for generating signatures and for
 key establishment, because moduli of 1024 bits are within reach of a well-funded attacker. Go 1.24
 refuses keys below 1024 bits unless GODEBUG rsa1024min=0 is set, but still generates 1024-bit keys.
@@ -30920,6 +32238,8 @@ key, err := rsa.GenerateKey(rand.Reader, 2048)
 ## weak-signature-hash
 
 detects signatures generated over MD5 or SHA-1 digests
+
+Why it matters: signatures over MD5 or SHA-1 digests can be forged through hash collisions.
 
 A signature over an MD5 or SHA-1 digest is only as strong as the hash's collision resistance, which
 is broken: an attacker can prepare two documents with the same digest, get one signed, and present
@@ -30980,6 +32300,9 @@ signature, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
 ## window-without-order
 
 detects constant SQL order-dependent window functions over a window without ORDER BY, and last_value or nth_value over the default frame
+
+Why it matters: order-dependent window functions without ORDER BY return arbitrary values that
+change between runs.
 
 row_number, ntile, lag, lead, first_value, last_value, and nth_value depend on the order of rows in
 their window, and without ORDER BY in the window that order is unspecified, so `row_number() OVER
@@ -31052,6 +32375,9 @@ rows, err := pool.Query(ctx, "SELECT id, row_number() OVER (PARTITION BY custome
 ## wire-contract-out-of-date
 
 detects encoded struct fields and types that the committed wire contract does not record
+
+Why it matters: an outdated wire contract lets changes to encoded shapes slip through without
+review.
 
 A wire contract only protects the shape it records. This rule reports an encoded field of a recorded
 type that the contract does not list, a type marked //glippy:wire or matched by the packages option
@@ -31136,6 +32462,9 @@ glippy wire > wire.toml
 
 detects permission changes that make a file writable by every user
 
+Why it matters: an unsigned value converted to signed can be negative, so the modulo index panics
+for half of inputs.
+
 Chmod sets permission bits exactly, without the process umask, so a mode with the others-write bit
 (0o002) lets every local user and every process in a shared container change or replace the file.
 Drop the bit, or create the file with the mode you need. File creation calls such as os.WriteFile,
@@ -31193,6 +32522,8 @@ err := os.Chmod(path, 0o644)
 ## wrapped-unsigned-modulo-index
 
 detects x % n used as an index where x converts an unsigned value that can set the sign bit of the result
+
+Why it matters: a dedicated wrapper says what the code means without a magic argument.
 
 Converting an unsigned value to a signed integer type of the same or a smaller size keeps its bits,
 so int(hash.Sum64()) is negative whenever the top bit is set, which is half of all hashes. Go's
@@ -31252,6 +32583,9 @@ shard := shards[hasher.Sum64()%uint64(len(shards))]
 ## wrapper-function
 
 detects standard library calls that a dedicated wrapper already expresses
+
+Why it matters: an `io.Writer` must not modify the caller's buffer, which the caller may still reuse
+or share.
 
 Several standard library functions exist only to name a common argument: WaitGroup.Done is Add(-1),
 Buffer.Reset is Truncate(0), strings.Split is SplitN with -1, strings.ReplaceAll is Replace with -1,
@@ -31316,6 +32650,9 @@ wg.Done()
 ## write-only-state
 
 detects unexported struct fields and package variables that are assigned but never read
+
+Why it matters: a writer that is never finalized can leave buffered bytes or trailing framing
+unwritten.
 
 An unexported struct field or package variable can only be read by its own package and that
 package's tests. When those only ever assign it, the stored value has no effect: the writes are
@@ -31386,6 +32723,9 @@ func (c *client) fail() {}
 
 detects io.Writer implementations that modify the buffer they are given
 
+Why it matters: a literal on the left of a comparison reads backwards and adds nothing in Go, where
+`=` cannot slip in.
+
 io.Writer says Write must not modify the slice data, even temporarily, because the caller still owns
 it and may reuse or share it. Writing to an element of the buffer or appending to it, which can
 write into its spare capacity, breaks that contract. Staticcheck reports the same mistake as SA1023.
@@ -31442,6 +32782,8 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 ## writer-not-finalized
 
 detects successful output paths that omit required writer finalization
+
+Why it matters: a zero limit makes `FindAll` return no matches at all.
 
 Archive, compression, encoded, and multipart writers can buffer bytes or require trailing framing
 that is emitted only by Close. This rule follows exact standard-library writer acquisitions and
@@ -31514,6 +32856,8 @@ return writer.Close()
 
 detects equality comparisons that put a literal constant on the left
 
+Why it matters: a zero count makes the replacement call replace nothing.
+
 A Yoda condition such as if 42 == x puts the constant first. Languages where assignment is an
 expression use it to turn a mistyped if (x = 42) into a compile error, but Go rejects an assignment
 in a condition, so the order only makes the comparison harder to read. Write x == 42 instead.
@@ -31568,6 +32912,8 @@ if count == 0 { return }
 
 detects regexp FindAll calls whose zero limit returns no matches
 
+Why it matters: a zero limit makes FindAll return no matches at all, so the call does nothing.
+
 Regexp FindAll methods return at most n matches when n is nonnegative. A compile-time zero limit
 therefore always returns an empty result, while a negative limit requests every match.
 
@@ -31615,6 +32961,9 @@ matches := pattern.FindAllString(input, -1)
 ## zero-replace-count
 
 detects replacement calls whose zero count replaces nothing
+
+Why it matters: a replacement count of zero replaces nothing, so the call returns its input
+unchanged.
 
 strings.Replace and bytes.Replace interpret their final argument as the maximum number of
 replacements. A compile-time zero requests no replacements, so the call cannot perform the apparent

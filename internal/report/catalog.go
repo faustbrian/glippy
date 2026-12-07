@@ -61,6 +61,10 @@ func RuleDocumentationAnchor(ruleID string) string {
 
 func writeRuleMarkdown(output *strings.Builder, metadata rules.Metadata) {
 	fmt.Fprintf(output, "## %s\n\n%s\n\n", metadata.ID, metadata.Summary)
+	if metadata.Why != "" {
+		writeWrappedMarkdown(output, "", "", "Why it matters: " + metadata.Why + ".", 100)
+		output.WriteByte('\n')
+	}
 	writeWrappedMarkdown(output, "", "", metadata.Documentation, 100)
 	output.WriteByte('\n')
 	fmt.Fprintf(output, "- Default severity: `%s`\n", metadata.DefaultSeverity)

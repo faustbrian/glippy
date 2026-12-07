@@ -113,6 +113,7 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 				)
 			}
 			gutterWidth := 1
+			why := style.notes.take(diagnostic.RuleID)
 			relatedPositions := make([]source.Position, len(diagnostic.Related))
 			for index, related := range diagnostic.Related {
 				relatedPosition, valid := physicalRangePosition(
@@ -213,7 +214,8 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 						)
 					}
 				}
-				if len(diagnostic.Notes) > 0 ||
+				if why != "" ||
+					len(diagnostic.Notes) > 0 ||
 					diagnostic.Help != "" ||
 					len(diagnostic.Fixes) > 0 ||
 					len(diagnostic.WithheldFixes) > 0 {
@@ -254,7 +256,7 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 					"%s%s %s\n",
 					textLead(style, sourceFrames, gutterWidth),
 					style.paint(ansiCyan, "help:"),
-					safeHumanText(diagnostic.Help),
+					helpText(diagnostic.Help),
 				)
 			}
 			fixes := slices.Clone(diagnostic.Fixes)
@@ -299,6 +301,23 @@ func renderLintText(inputs []LintTextInput, sourceFrames bool, style textStyle) 
 						"fix[" + safeHumanText(fix.Name) + "] withheld:",
 					),
 					safeHumanText(fix.Message),
+				)
+			}
+			if why != "" {
+				lead := textLead(style, sourceFrames, gutterWidth)
+				fmt.Fprintf(
+					&output,
+					"%s%s %s\n",
+					lead,
+					style.bold("note:"),
+					safeHumanText(why),
+				)
+				fmt.Fprintf(
+					&output,
+					"%s%s for details run `glippy explain %s`\n",
+					lead,
+					style.paint(ansiCyan, "help:"),
+					safeHumanText(diagnostic.RuleID),
 				)
 			}
 		}
