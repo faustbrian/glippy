@@ -341,7 +341,7 @@ var ruleWhy = map[string]string{
 	"redundant-nil-check": "a length comparison already handles nil, so the extra nil check is noise",
 	"redundant-range-guard": "ranging over a nil slice or map runs zero iterations, so the nil check is unnecessary",
 	"redundant-slice-length": "`s[a:len(s)]` is the same as `s[a:]` and only adds noise",
-	"redundant-type-assertion": "asserting to the type the value already has is a no-op that suggests a misunderstanding",
+	"redundant-type-assertion": "asserting to the type the value already has fails only for nil, so it is leftover code or a disguised nil check",
 	"redundant-type-declaration": "a type or zero value the initializer already implies adds noise without changing behaviour",
 	"reflect-value-compare": "comparing `reflect.Value` structs compares their internals, not the values they hold, so results are wrong",
 	"regexp-compile-constant": "a constant pattern either always compiles or never does, so the error path is dead and `regexp.MustCompile` says so",

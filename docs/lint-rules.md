@@ -22429,8 +22429,8 @@ tail := values[1:]
 
 detects type assertions to the interface type the value already has
 
-Why it matters: asserting to the type the value already has is a no-op that suggests a
-misunderstanding.
+Why it matters: asserting to the type the value already has fails only for nil, so it is leftover
+code or a disguised nil check.
 
 Asserting a value to the interface type it already has can only fail when the value is nil. Such an
 assertion is usually left over from a time when the value had another type. When the intent is a nil

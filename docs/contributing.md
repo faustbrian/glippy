@@ -130,7 +130,7 @@ additionally use the exact `PackageFile` owned by that callback.
 
 Every rule has a why line in `internal/rulecatalog/why.go`, or `Why` in its
 metadata: one sentence saying why a finding matters, starting in lower case
-unless it starts with code or an acronym, at most 120 characters and without
+unless it starts with code or an acronym, at most 130 characters and without
 a closing period. A catalog test fails for a rule without one.
 
 A finding whose message names more than one place, such as an assignment and
