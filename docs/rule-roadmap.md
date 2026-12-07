@@ -531,6 +531,12 @@ DEVELOP-6422's `mutex-as-queue` is admitted to the nursery with no hits
 measured, see [record](research/mutex-as-queue-rule-admission-2026-12-04.md). Each candidate
 needs its own admission record before implementation.
 
+The candidates both surveys and the pedantic catalog audit left without a
+decision, or rejected for noise, zero hits or cost, are decided in the
+[survey candidate decisions](research/survey-candidate-decisions-2026-12-07.md):
+fourteen are admitted, mostly to restriction, and five are covered by
+existing rules or report correct code.
+
 ## Staticcheck Catch-Up Queue
 
 DEVELOP-6521 compared `staticcheck -list-checks` against the Staticcheck
