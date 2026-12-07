@@ -103,11 +103,11 @@ that the current build tags exclude is reported by both tools.
 
 Dead code is a maintainability problem, not incorrect behavior, and adding a
 rule to the default `correctness` preset is an adoption-affecting change under
-the [compatibility policy](../compatibility-policy.md). A curated profile is
-not a good home either: package-wide unused reports would flood the
-recommended, strict, and pedantic profiles in code that has never run U1000.
-The rule is admitted to the `restriction` preset, which is enabled rule by
-rule, so mono selects it by ID when it replaces U1000.
+the [compatibility policy](../compatibility-policy.md). A curated profile is not
+a good home either: package-wide unused reports would flood the recommended,
+strict, and pedantic profiles in code that has never run U1000. The rule is
+admitted to the `restriction` preset, which is enabled rule by rule, so the
+private application monorepo selects it by ID when it replaces U1000.
 
 ## Tier, Generated Files, Versions, And Suppressions
 

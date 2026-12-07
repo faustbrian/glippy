@@ -128,16 +128,16 @@ golib modules found 11 reports, none of them a defect:
   after the session is invalidated, two attempts. Deliberate.
 - `go-kafka/kafkatest/consumer.go:316`: a test helper polling a committed
   offset on a 100 ms ticker under a deadline. A poll, not a retry storm.
-- Location `locationmutation`, `shippingimport` and `sourcemutation`
+- Application A `locationmutation`, `shippingimport` and `sourcemutation`
   `postgres_store.go`: serializable transactions retried at once while
   `postgres.IsRetryable` holds, eight attempts, with a context check.
   Deliberate.
-- Track `legacymigrate/postgres_identity_target_store.go:179`: the same for
-  deadlocks and serialization failures. Deliberate.
-- Postal `address_validation.go:108`: a validation query retried at once
+- Application B `legacymigrate/postgres_identity_target_store.go:179`: the same
+  for deadlocks and serialization failures. Deliberate.
+- Application C `address_validation.go:108`: a validation query retried at once
   when the active dataset changed underneath it. Deliberate.
-- Track `carriers/ups/client.go:146`: a 429 retried after a fixed
-  10 seconds, five attempts. A wait for the rate-limit window; reading
+- Application B `carriers/.../client.go:146`: a 429 retried after a
+  fixed 10 seconds, five attempts. A wait for the rate-limit window; reading
   `Retry-After` would be better but the code is not wrong.
 
 The module load errors are the same as in the `unbounded-retry` record, and

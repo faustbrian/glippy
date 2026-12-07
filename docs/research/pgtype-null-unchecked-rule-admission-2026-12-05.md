@@ -58,26 +58,24 @@ a closure does not cover a read inside it.
 
 ## Hit Run
 
-A read-only run covered every module under `~/Developer/mono/apps` at
-`ae64a43e27` and every `~/Developer/golib` `go-*` module, with six
-modules unloadable as in earlier runs. The first run reported 54
-findings. Eleven of them read a value only after passing it to a
-validation helper such as `validTerminalTimestamp`,
-`validBackfillLifecycleTimestamp` or `validConvergenceTimestamp`, which
-checks `Valid`; an earlier call that receives the whole value now counts
-as a check. That run reported 43 findings. A rerun on 2026-12-06, with
-mono still at `ae64a43e27`, current golib modules and only `go-passkey`
-unloadable, reports 37 findings, 18 of them in tests. The six
-go-identity findings no longer appear on its current code, where two
-of the three files that held them are gone. None of the 37 is a
-defect:
+A read-only run covered every module in the private application monorepo at
+`ae64a43e27` and every `~/Developer/golib` `go-*` module, with six modules
+unloadable as in earlier runs. The first run reported 54 findings. Eleven of
+them read a value only after passing it to a validation helper such as
+`validTerminalTimestamp`, `validBackfillLifecycleTimestamp` or
+`validConvergenceTimestamp`, which checks `Valid`; an earlier call that receives
+the whole value now counts as a check. That run reported 43 findings. A rerun on
+2026-12-06, with the monorepo still at `ae64a43e27`, current golib modules and
+only `go-passkey` unloadable, reports 37 findings, 18 of them in tests. The six
+go-identity findings no longer appear on its current code, where two of the
+three files that held them are gone. None of the 37 is a defect:
 
 | Location | Classification |
 | --- | --- |
-| postal `adapter/outbound/postgres/cache.go` and `cache_boundaries_test.go` (8) | Intended. `checked_at` and `expires_at` are `NOT NULL` in `000016_create_cache_schema.sql`. |
-| postal `legacyimport/adapter/targetpostgres/run.go` (4) | Intended. `source_started_at`, `created_at` and `updated_at` are `NOT NULL` in the generated schema. |
-| postal `legacyimport/adapter/targetpostgres` tests (6) | Intended. Test assertions on rows the test inserted. |
-| ship `booking/adapter/evidence/postgres/store.go` (3) | Intended. `expires_at` and `created_at` are `NOT NULL` in `000002_retain_booking_evidence.sql`. |
+| application A, files 1 and 2 (8) | Intended. `checked_at` and `expires_at` are `NOT NULL` in `000016_create_cache_schema.sql`. |
+| application A, file 3 (4) | Intended. `source_started_at`, `created_at` and `updated_at` are `NOT NULL` in the generated schema. |
+| application A, tests beside file 3 (6) | Intended. Test assertions on rows the test inserted. |
+| application B, file 1 (3) | Intended. `expires_at` and `created_at` are `NOT NULL` in `000002_retain_booking_evidence.sql`. |
 | go-temporal `sql.go` and `range_test.go` (16) | Intended. The ranges come from a constructor that always sets `Valid`, after an explicit validity check on the wrapper. |
 
 ## Preset

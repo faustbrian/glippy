@@ -71,7 +71,7 @@ A read-only run over every module under the application monorepo's `apps`
 and the local `go-*` checkouts reported 13 production imports in the
 monorepo and 3 in golib, matching the survey's 13 / 3:
 
-- `time/tzdata` in 8 document templates and ship booking adapters, which
+- `time/tzdata` in 8 templates and booking adapters of two applications, which
   embed zone data so time zone conversion works in minimal images;
 - `github.com/jackc/pgx/v5/stdlib` in three non-test `testpostgres` helper
   packages and two `bootstrap` migrate commands; and

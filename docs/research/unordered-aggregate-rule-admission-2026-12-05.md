@@ -107,14 +107,13 @@ No fix is offered: the ORDER BY expression is program knowledge.
 
 ## Frequency, Cost, And Dogfood
 
-The read-only hit run covered the ten Go modules in `~/Developer/mono/apps`
-and the 138 `~/Developer/golib` go-* modules, test files included. Outside
-tests the query source helper finds 1,807 constant SQL texts there, 172 of
-them sqlc query constants.
-It reported nine calls, all in mono track integration tests, and none in
-golib or in production code. A second run after the window and SQL/JSON
-additions covered the ten mono modules and the 92 golib go-* module roots
-and reported the same nine calls:
+The read-only hit run covered the ten Go modules in the private application
+monorepo and the 138 `~/Developer/golib` go-* modules, test files included.
+Outside tests the query source helper finds 1,807 constant SQL texts there, 172
+of them sqlc query constants. It reported nine calls, all in an application's
+integration tests, and none in golib or in production code. A second run after
+the window and SQL/JSON additions covered the ten monorepo modules and the 92
+golib go-* module roots and reported the same nine calls:
 
 - `process_integration_test.go:734` builds a `jsonb_agg` diagnostic that is
   only logged;

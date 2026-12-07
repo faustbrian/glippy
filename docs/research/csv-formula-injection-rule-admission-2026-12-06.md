@@ -80,12 +80,11 @@ nothing for `request-csv-formula-injection` and 31 cells for
 | `go-jsonapi` and `go-jsonrpc` interoperability runners | 12 | decision IDs, case names and outcomes from the test matrix |
 
 None writes user data, so nothing is filed; this is why the broad form is
-opt-in. A first run also reported three `fmt.Sprintf("%.3f", ...)` cells;
-a leading numeric verb now counts as neutralized, since its output is a
-number. The Go applications in the monorepo only read CSV (Postal's
-GePosit decoder); the portal exports this ticket names are not written in
-these modules. Eight golib modules did not load because
-their local dependencies are out of step and were not checked:
+opt-in. A first run also reported three `fmt.Sprintf("%.3f", ...)` cells; a
+leading numeric verb now counts as neutralized, since its output is a number.
+The Go applications in the monorepo only read CSV; the portal exports this
+ticket names are not written in these modules. Eight golib modules did not load
+because their local dependencies are out of step and were not checked:
 `go-identity/apikey/postgres`, `go-identity/http/scim`,
 `go-identity/http/session`, `go-identity/oauth`, `go-identity/reference`,
 `go-identity/risk/postgres`, `go-library-tools/release/compatibility-consumer`,

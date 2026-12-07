@@ -76,30 +76,29 @@ documentation under the [compatibility policy](../compatibility-policy.md).
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the ten applications under the monorepo's `apps`
-directory and the ten `golib` modules with a main package found 330
-declaration reports: 154 types, 124 variables, 45 constants, and 7 fields.
-The applications hold 324 of them: track 130, postal 72, ship 50, location
-30, rate 29, document 11, and forex 2. In `golib`, `go-openrpc` has 3 and
-`glippy`, `go-library-tools`, and `go-queue` one each. Rooting the methods of
-types a public API exposes, including implementations of exposed interfaces,
-also lowers the function reports from 453 to 414 in the applications and from
-25 to 24 in `golib`; the removed reports were methods reached through those
-APIs.
+A read-only run over the ten applications under the monorepo's `apps` directory
+and the ten `golib` modules with a main package found 330 declaration reports:
+154 types, 124 variables, 45 constants, and 7 fields. The applications hold 324
+of them: application A 130, B 72, C 50, D 30, E 29, F 11, and G 2. In `golib`,
+`go-openrpc` has 3 and `glippy`, `go-library-tools`, and `go-queue` one each.
+Rooting the methods of types a public API exposes, including implementations of
+exposed interfaces, also lowers the function reports from 453 to 414 in the
+applications and from 25 to 24 in `golib`; the removed reports were methods
+reached through those APIs.
 
-Sampled reports are dead code: exported sentinel errors that nothing returns
-or compares, such as location's `ErrDiscoveryIdentityRetired` in each
+Sampled reports are dead code: exported sentinel errors that nothing returns or
+compares, such as application D's `ErrDiscoveryIdentityRetired` in each
 carrier's discovery store, and types whose only methods are themselves
-unreachable, such as location's legacy-import `Coordinator`. Two field
-reports remain, track's `CarrierEventStream.Carrier` and Glippy's
-`SourceMark.Offset`, both written but never read by reachable code. An
-earlier run reported a field set only through a struct conversion and a
-field of an elided-literal type; the contract now treats both as used. No
-defect was filed and no code was removed.
+unreachable, such as application D's legacy-import `Coordinator`. Two field
+reports remain, application A's `CarrierEventStream.Carrier` and Glippy's
+`SourceMark.Offset`, both written but never read by reachable code. An earlier
+run reported a field set only through a struct conversion and a field of an
+elided-literal type; the contract now treats both as used. No defect was filed
+and no code was removed.
 
-With the extension, the postal application takes 8.7 seconds with the rule
-selected; the declaration pass is one walk over syntax already loaded and is
-small next to building SSA for the whole program.
+With the extension, application B takes 8.7 seconds with the rule selected; the
+declaration pass is one walk over syntax already loaded and is small next to
+building SSA for the whole program.
 
 The extra work is one walk over the syntax of reachable functions and used
 declarations, after the RTA run the rule already performs.

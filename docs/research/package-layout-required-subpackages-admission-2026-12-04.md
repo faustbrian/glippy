@@ -107,17 +107,16 @@ No fix is offered. Creating a package is a design decision.
 ## Frequency, Cost, And Dogfood
 
 A read-only run used two layouts. On the ten Go applications in the private
-monorepo, each `apps/*/internal/{package}` required `domain` and
-`application`: 17 packages lacked both, 34 findings, mostly `bootstrap` and
-the flat packages of `mcp`. 18 of the 40 matching directories hold no Go
-files, including every bounded-context root such as `internal/forex`, and
-were not checked, which is the boundary above. On the 92 golib modules, each
-`github.com/faustbrian/{package}` module root required `docs` and
-`internal`: 38 roots lack `internal` and none lacks `docs`. These measure
-adoption cost, not defects; nothing is configured in the monorepo by this
-change. go-passkey's tests do not compile under the committed workspace
-(DEVELOP-6505), and go-scim and go-secret-store did not load offline in the
-local checkout.
+monorepo, each `apps/*/internal/{package}` required `domain` and `application`:
+17 packages lacked both, 34 findings, mostly `bootstrap` and the flat packages
+of one application. 18 of the 40 matching directories hold no Go files,
+including every bounded-context root such as `internal/<context>`, and were not
+checked, which is the boundary above. On the 92 golib modules, each
+`github.com/faustbrian/{package}` module root required `docs` and `internal`: 38
+roots lack `internal` and none lacks `docs`. These measure adoption cost, not
+defects; nothing is configured in the monorepo by this change. go-passkey's
+tests do not compile under the committed workspace (DEVELOP-6505), and go-scim
+and go-secret-store did not load offline in the local checkout.
 
 Each matching package with required subpackages costs one directory listing
 per layout. The editor cache digests subdirectory names for every source

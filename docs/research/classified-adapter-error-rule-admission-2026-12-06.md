@@ -5,12 +5,12 @@
 Whether a failed call to a carrier can be retried, must be failed, or has an
 unknown outcome decides booking correctness. A booking whose outcome is
 ambiguous must stay retryable and never be marked failed, and a permanent
-rejection must not be retried forever. Go errors carry no such class, so
-each adapter decides it with its own sentinels and status rules. A survey of
-the monorepo's ship, track and location adapters (DEVELOP-6367) found three
+rejection must not be retried forever. Go errors carry no such class, so each
+adapter decides it with its own sentinels and status rules. A survey of the
+monorepo's adapters in applications A, B and C (DEVELOP-6367) found three
 unrelated models and several misclassifications, filed as DEVELOP-6702 to
-DEVELOP-6706. The `outcome` package of go-retry now gives errors a closed
-class; this rule makes adapters use it.
+DEVELOP-6706. The `outcome` package of go-retry now gives errors a closed class;
+this rule makes adapters use it.
 
 ## Existing Coverage
 
@@ -63,10 +63,10 @@ diverging.
 ### Constructors
 
 `New` and `New<Upper>` functions that take no `context.Context` are not
-boundaries. Their errors are configuration failures raised before any call
-to the external party, which no outcome class describes. A constructor that
-takes a context may call the party, so it is checked. The first hit run
-reported 88 constructor returns in ship alone, all of that kind.
+boundaries. Their errors are configuration failures raised before any call to
+the external party, which no outcome class describes. A constructor that takes a
+context may call the party, so it is checked. The first hit run reported 88
+constructor returns in application A alone, all of that kind.
 
 ### Other boundaries not checked
 
@@ -136,16 +136,16 @@ and `glippy lint --config=<file> --only=resilience/classified-adapter-error
 
 | App | Governed tree | Reports | Files | Functions |
 | --- | --- | --- | --- | --- |
-| ship | `internal/ship/provider/...` | 933 | 86 | 187 |
-| track | `internal/carriers/...` | 247 | 71 | 22 |
-| location | `internal/carriers/...` | 653 | 87 | 35 |
+| A | carrier adapter packages | 933 | 86 | 187 |
+| B | carrier adapter packages | 247 | 71 | 22 |
+| C | carrier adapter packages | 653 | 87 | 35 |
 
-No adapter uses the outcome package yet, so every error return is reported;
-this is the migration's size, not a false-positive rate. Spot checks of the
-ship reports found only returns of `submission(...)`, which builds a
+No adapter uses the outcome package yet, so every error return is reported; this
+is the migration's size, not a false-positive rate. Spot checks of the
+application A reports found only returns of `submission(...)`, which builds a
 `provider.SubmissionError`, package sentinels, and wrapped transport errors:
-each is an error the caller classifies today through ship's own sentinels.
-Ship migrates first, in its own pull request.
+each is an error the caller classifies today through application A's own
+sentinels. Application A migrates first, in its own pull request.
 
 ## Preset
 

@@ -16,16 +16,15 @@ methods but checks loop placement only.
 
 ## Why Not gosec's Contract
 
-gosec reports any query built from a non-constant operand. In our code that
-is almost always an identifier: a schema name validated when a store is
+gosec reports any query built from a non-constant operand. In our code that is
+almost always an identifier: a schema name validated when a store is
 constructed, a table chosen from an allowlist, or a column list. Parameters
-cannot replace identifiers, so those reports have no fix. A text search of
-the non-test code in the monorepo applications and golib found 373 query
-calls whose SQL is built with `fmt.Sprintf` or `+`, and every one the hit run
-below did not report splices an identifier, for example
-`go-state-machine`'s `fmt.Sprintf("... FROM %s.state_machine_instances ...",
-store.schema)`, Track's legacy migration choosing among nine tables, and
-`go-identity`'s per-schema statements.
+cannot replace identifiers, so those reports have no fix. A text search of the
+non-test code in the monorepo applications and golib found 373 query calls whose
+SQL is built with `fmt.Sprintf` or `+`, and every one the hit run below did not
+report splices an identifier, for example `go-state-machine`'s `fmt.Sprintf("...
+FROM %s.state_machine_instances ...", store.schema)`, application A's legacy
+migration choosing among nine tables, and `go-identity`'s per-schema statements.
 
 ## Contract
 
@@ -113,8 +112,8 @@ wrapper receivers reports the same single finding:
 | Location | Classification |
 | --- | --- |
 | `go-migrations` `postgres/ledger_discovery.go`, `c.relname='` + `ledgerName(namespace)` + `'` | true positive by contract, not exploitable: the namespace passes identifier validation first; `$1` would be the cleaner form |
-| Track `track-legacy-migrate` integration test, two `CREATE ROLE ... PASSWORD '...'` | test DDL with hex passwords, which PostgreSQL does not accept as parameters |
-| Track `postgres` integration tests, two `ALTER TABLE ... CHECK (... '<ulid>')` | test DDL with generated IDs |
+| Application A `<app>-legacy-migrate` integration test, two `CREATE ROLE ... PASSWORD '...'` | test DDL with hex passwords, which PostgreSQL does not accept as parameters |
+| Application A `postgres` integration tests, two `ALTER TABLE ... CHECK (... '<ulid>')` | test DDL with generated IDs |
 
 Test files are exempt for that reason. No exploitable injection was found,
 so nothing is filed.
@@ -128,7 +127,7 @@ local dependencies are out of step, so they were not checked: `go-identity/apike
 `go-identity/risk/postgres`, `go-library-tools/release/compatibility-consumer`,
 and `go-passkey`.
 
-Cost probe: on Track, the largest application module, a warm run of
+Cost probe: on application A, the largest application module, a warm run of
 `glippy lint --only=sql-value-interpolation` took 1.2 to 1.6 seconds against 1.4 to 2.3
 seconds for `--only=yoda-condition` over the same packages, so the rule's
 cost is within run-to-run variation; package loading dominates. The rule builds fragments only for the query argument of a recognized database call, and follows each local variable through the assignments of one function.

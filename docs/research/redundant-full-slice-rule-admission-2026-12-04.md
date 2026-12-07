@@ -17,13 +17,12 @@ the brackets only suggest a copy or conversion that does not happen. This is the
 
 ## Existing Coverage
 
-The compiler accepts the expression. `go vet` does not report it, and
-gofmt's `-s` simplification only shortens `s[a:len(s)]` to `s[a:]`.
-Staticcheck has no check for a full slice of a slice. gocritic's `unslice`
-check, which is enabled by default, reports the same shape, and gocritic runs
-in the checkout, document, forex and rate applications. The other
-applications, the reusable modules and Glippy users have no such check, and
-no Glippy rule covers it.
+The compiler accepts the expression. `go vet` does not report it, and gofmt's
+`-s` simplification only shortens `s[a:len(s)]` to `s[a:]`. Staticcheck has no
+check for a full slice of a slice. gocritic's `unslice` check, which is enabled
+by default, reports the same shape, and gocritic runs in applications A, B, C
+and D. The other applications, the reusable modules and Glippy users have no
+such check, and no Glippy rule covers it.
 
 ## Contract
 

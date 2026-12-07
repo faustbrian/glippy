@@ -23,11 +23,10 @@ is never called from any function that holds a live `defer`, and gocritic's
 
 ## Existing Coverage
 
-The compiler, `go vet`, and Staticcheck accept the call. Glippy's
-`process-exit` restriction reports every exit, wherever it is.
-`gocritic` `exitAfterDefer` runs in four applications on the monorepo's
-golangci-lint floor, and the floor excludes location, where the one
-monorepo hit lives.
+The compiler, `go vet`, and Staticcheck accept the call. Glippy's `process-exit`
+restriction reports every exit, wherever it is. `gocritic` `exitAfterDefer` runs
+in four applications on the monorepo's golangci-lint floor, and the floor
+excludes application A, where the one monorepo hit lives.
 
 ## Contract
 
@@ -67,14 +66,13 @@ program decision.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over every module under the application monorepo's `apps`
-and the local `go-*` checkouts reported 1 production call in the monorepo
-and 31 in golib, plus 21 in tests, matching the survey's 1 / 31. Every
-production hit is in a `main` function, mostly golib examples. The sampled
-skipped calls stop a signal context, as in location's
-`location-provider-metadata`, go-international's generator, and Glippy's own
-release command. None drops a flush. All are real instances with low harm
-today; none is a defect.
+A read-only run over every module under the application monorepo's `apps` and
+the local `go-*` checkouts reported 1 production call in the monorepo and 31 in
+golib, plus 21 in tests, matching the survey's 1 / 31. Every production hit is
+in a `main` function, mostly golib examples. The sampled skipped calls stop a
+signal context, as in application A's provider metadata command,
+go-international's generator, and Glippy's own release command. None drops a
+flush. All are real instances with low harm today; none is a defect.
 
 The rule does one reachability pass over each function's blocks and one
 scan of their nodes. The focused benchmark is

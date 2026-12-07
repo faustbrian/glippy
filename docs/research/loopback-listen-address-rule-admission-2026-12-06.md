@@ -87,11 +87,10 @@ documents the intent at the site.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over the 10 application modules in the monorepo and all 253
-golib modules found no reports. Our services take their listen addresses
-from configuration; the loopback defaults in go-service and in mono's
-`ship` configuration are not constants passed to a listener in a main
-package, and go-service's examples and benchmarks pass loopback addresses
-through helpers.
+golib modules found no reports. Our services take their listen addresses from
+configuration; the loopback defaults in go-service and in an application's
+configuration are not constants passed to a listener in a main package, and
+go-service's examples and benchmarks pass loopback addresses through helpers.
 
 Eight golib modules reported load errors in that checkout because of
 in-progress cross-module changes. In `go-identity/oauth`,

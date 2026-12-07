@@ -90,15 +90,14 @@ The fix is withheld when a comment inside the literal would be lost.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the 12 Go modules of the private application monorepo
-at `ae64a43e27` and the 93 local `go-*` and Glippy modules reported 25
-literals: 18 in the ship and postal applications, of which 6 are in tests,
-and 7 in Glippy, `go-identity` and `go-oauth-server`. Every sampled hit is a
-whole-value copy between two types with identical fields, such as wire types
-built for JSON encoding, and the fix applies to each. Two modules did not
-load for reasons unrelated to the rule. Staticcheck v0.8.1 could not run on
-these modules because they require Go 1.27, so the comparison with
-Staticcheck rests on its own fixtures.
+A read-only run over the 12 Go modules of the private application monorepo at
+`ae64a43e27` and the 93 local `go-*` and Glippy modules reported 25 literals: 18
+in two applications, of which 6 are in tests, and 7 in Glippy, `go-identity` and
+`go-oauth-server`. Every sampled hit is a whole-value copy between two types
+with identical fields, such as wire types built for JSON encoding, and the fix
+applies to each. Two modules did not load for reasons unrelated to the rule.
+Staticcheck v0.8.1 could not run on these modules because they require Go 1.27,
+so the comparison with Staticcheck rests on its own fixtures.
 
 Each composite literal costs a walk over its elements. The focused
 benchmark is `BenchmarkStructLiteralConversionPackageAnalysis`.

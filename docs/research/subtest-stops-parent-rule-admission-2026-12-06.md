@@ -123,13 +123,12 @@ differently, and renaming it is a test decision.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the ten Go modules in `~/Developer/mono/apps` and
-the 92 `~/Developer/golib` go-* module roots, test files included,
-reported nothing for either rule. go-passkey's test package did not
-type-check in the local checkout and was not analyzed. Both repositories
-name the subtest parameter `t`, which shadows the parent and leaves no
-way to reach it by accident; the rules guard code that names it
-differently.
+A read-only run over the ten Go modules in the private application monorepo and
+the 92 `~/Developer/golib` go-* module roots, test files included, reported
+nothing for either rule. go-passkey's test package did not type-check in the
+local checkout and was not analyzed. Both repositories name the subtest
+parameter `t`, which shadows the parent and leaves no way to reach it by
+accident; the rules guard code that names it differently.
 
 Each file costs one walk, plus one walk of each `Run` literal.
 

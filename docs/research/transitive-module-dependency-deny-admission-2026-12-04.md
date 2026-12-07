@@ -2,11 +2,11 @@
 
 ## Defect
 
-`architecture/module-dependency-deny` reported only direct imports of a
-denied module. A module that a project has decided against still reaches the
-build through any dependency that imports it, and the rule said nothing. On
-the forex application, `golang.org/x/sys/unix` reaches the build through
-`go.opentelemetry.io/otel/sdk/resource`, which no forex file imports
+`architecture/module-dependency-deny` reported only direct imports of a denied
+module. A module that a project has decided against still reaches the build
+through any dependency that imports it, and the rule said nothing. On
+application A, `golang.org/x/sys/unix` reaches the build through
+`go.opentelemetry.io/otel/sdk/resource`, which no application A file imports
 directly. DEVELOP-6508 tracks it, with go.mod require and deny lists.
 
 ## Existing Coverage
@@ -119,23 +119,22 @@ dependency that brings it in.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run on the ten Go applications in the private monorepo and the
-92 golib modules denied `github.com/pkg/errors`, `github.com/golang/protobuf`,
+A read-only run on the ten Go applications in the private monorepo and the 92
+golib modules denied `github.com/pkg/errors`, `github.com/golang/protobuf`,
 `gopkg.in/yaml.v2`, `github.com/sirupsen/logrus` and `golang.org/x/exp`, all
-transitively. It reported 4 findings, all logrus through testcontainers:
-two in go-postgres's `postgrestest` package and two in postal's
-`postal-schema-manifest` command, which imports `postgrestest` in a
-production binary. These measure adoption cost; nothing is configured in
-the monorepo by this change. A probe denying `golang.org/x/sys` transitively
-on forex reported the otel resource chain from the ticket, which export data
-could not see. go-passkey's tests do not compile under the committed
-workspace (DEVELOP-6505), and go-scim did not load offline in the local
-checkout.
+transitively. It reported 4 findings, all logrus through testcontainers: two in
+go-postgres's `postgrestest` package and two in application B's
+`<app>-schema-manifest` command, which imports `postgrestest` in a production
+binary. These measure adoption cost; nothing is configured in the monorepo by
+this change. A probe denying `golang.org/x/sys` transitively on application A
+reported the otel resource chain from the ticket, which export data could not
+see. go-passkey's tests do not compile under the committed workspace
+(DEVELOP-6505), and go-scim did not load offline in the local checkout.
 
 The graph load added about half a second to a warm `glippy lint ./...` on
-the rate application, from about 1.3 to about 2 seconds. Each imported
-package costs one breadth-first search per transitive entry, remembered for
-the rest of the run.
+application C, from about 1.3 to about 2 seconds. Each imported package costs
+one breadth-first search per transitive entry, remembered for the rest of the
+run.
 
 ## Compatibility
 

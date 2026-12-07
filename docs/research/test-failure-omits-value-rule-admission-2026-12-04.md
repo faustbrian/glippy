@@ -95,12 +95,12 @@ sensitive value.
 ## Frequency, Cost, And Dogfood
 
 A syntactic prototype over the private application monorepo and the reusable
-`go-*` modules found 68 matches in 60 files. Running the implemented rule on
-two modules with complete type information reported 8 diagnostics: 5 in the
-track application and 3 in `go-cache`. All 8 are failures for unexpected
-leftover requests, records, identities, or targets whose contents would help
-diagnose the failure, and none guards a secret. Expect roughly 1 suppression in
-8 hits across a larger corpus, from the catch-up review's sample.
+`go-*` modules found 68 matches in 60 files. Running the implemented rule on two
+modules with complete type information reported 8 diagnostics: 5 in an
+application and 3 in `go-cache`. All 8 are failures for unexpected leftover
+requests, records, identities, or targets whose contents would help diagnose the
+failure, and none guards a secret. Expect roughly 1 suppression in 8 hits across
+a larger corpus, from the catch-up review's sample.
 
 The rule inspects only `if` statements, does constant work per condition plus
 one walk of the branch, and adds no package loading. The focused benchmark is

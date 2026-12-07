@@ -56,9 +56,9 @@ The octal `0o1000` bit is not `os.ModeSticky`, and `os.Chmod` drops it, so
 
 A read-only run over the 10 application modules in the monorepo and the 256
 golib modules, nested modules included, reported one finding before the test
-exemption: Postal's `evidencefile/store_test.go` sets a temporary directory
-to `0o777` to reproduce a writable Kubernetes `emptyDir` mount. That is a
-deliberate test setup, so test files are exempt. Production code has no
+exemption: an application's `evidencefile/store_test.go` sets a temporary
+directory to `0o777` to reproduce a writable Kubernetes `emptyDir` mount. That
+is a deliberate test setup, so test files are exempt. Production code has no
 finding; the rule is preventive.
 
 ## Preset

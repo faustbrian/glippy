@@ -61,12 +61,13 @@ injection beyond the `sql-value-interpolation` run over the same code:
 | Table or column name, or a column list from a helper | 43 | identifier |
 | Lock list `strings.Join(tables, ", ")` | 1 | identifiers |
 
-The `go-migrations` ledger name, already a `sql-value-interpolation`
-finding, is among the spliced text. The largest users are `go-identity`
-(368), `go-oauth-server` (109), Location (28), Track (26), `go-migrations`,
-`go-transactional-outbox`, `go-workflow`, and `go-state-machine`, which
-keep the schema configurable or pass prebuilt statements through a
-wrapper. The rule is opt-in because these are dynamic SQL by design.
+The `go-migrations` ledger name, already a `sql-value-interpolation` finding, is
+among the spliced text. The largest users are `go-identity` (368),
+`go-oauth-server` (109), application A (28), application B (26),
+`go-migrations`, `go-transactional-outbox`, `go-workflow`, and
+`go-state-machine`, which keep the schema configurable or pass prebuilt
+statements through a wrapper. The rule is opt-in because these are dynamic SQL
+by design.
 
 ## Preset
 

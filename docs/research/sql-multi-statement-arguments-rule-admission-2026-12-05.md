@@ -42,10 +42,10 @@ A `NamedArgs` or `StrictNamedArgs` value binds one argument per distinct
 protocol. A `QueryExecMode` held in a variable or returned by a call is
 unknown and skips the call.
 
-`database/sql` calls are not checked. The driver is chosen at run time,
-and SQLite drivers run several statements with arguments one after
-another. A wrapper is checked only when its declaring package imports
-pgx or pgxpool, which is how mono's applications reach the pool.
+`database/sql` calls are not checked. The driver is chosen at run time, and
+SQLite drivers run several statements with arguments one after another. A
+wrapper is checked only when its declaring package imports pgx or pgxpool, which
+is how the monorepo's applications reach the pool.
 
 ## Fixture
 
@@ -64,25 +64,24 @@ dollar-quoted body contains semicolons.
 
 ## False-Positive Boundary
 
-A connection whose configured default exec mode is the simple protocol
-accepts these calls. The rule cannot see that configuration, so such
-calls report; the record settles this by documenting it in the rule's
-known limitations and recommending the per-call
-`QueryExecModeSimpleProtocol` option, which states the intent where the
-query is sent. No code in mono or golib sets the simple protocol as the
-default; track and ship let a DSN's `default_query_exec_mode` choose
-it, and the hit run found no multi-statement call in either. A wrapper in a pgx-importing package that itself selects the
+A connection whose configured default exec mode is the simple protocol accepts
+these calls. The rule cannot see that configuration, so such calls report; the
+record settles this by documenting it in the rule's known limitations and
+recommending the per-call `QueryExecModeSimpleProtocol` option, which states the
+intent where the query is sent. No code in the monorepo or golib sets the simple
+protocol as the default; applications A and B let a DSN's
+`default_query_exec_mode` choose it, and the hit run found no multi-statement
+call in either. A wrapper in a pgx-importing package that itself selects the
 simple protocol would also report; the hit run found none.
 
 ## Hit Run
 
-A read-only run covered all 10 modules under `~/Developer/mono/apps`
-at `ae64a43e27` and all 92 `~/Developer/golib` `go-*` modules on
-2026-12-06. `go-passkey` did not load because its tests still use
-`go-authentication/v2`; every other module loaded. The run reported no
-findings. These mismatches fail on every call, so code that has run once
-is already correct; the rule's value is catching them before that first
-run, including in paths tests do not reach.
+A read-only run covered all 10 modules in the private application monorepo at
+`ae64a43e27` and all 92 `~/Developer/golib` `go-*` modules on 2026-12-06.
+`go-passkey` did not load because its tests still use `go-authentication/v2`;
+every other module loaded. The run reported no findings. These mismatches fail
+on every call, so code that has run once is already correct; the rule's value is
+catching them before that first run, including in paths tests do not reach.
 
 ## Preset
 
