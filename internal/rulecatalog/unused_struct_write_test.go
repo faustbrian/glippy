@@ -73,6 +73,7 @@ func GoodWrites(m map[int]int) {
 func (t *T1) GoodPointerReceiverWrite(v *T2) {
 	t.x = 13
 	v.y = 21
+	*t = T1{x: 14}
 }
 `
 

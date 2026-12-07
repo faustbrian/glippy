@@ -28729,6 +28729,8 @@ None.
 - A package that imports unsafe is skipped, as upstream, because pointer conversions can read a copy
   the analysis does not see.
 - For an array, a read of any element counts as reading the written one, as upstream.
+- Test files are not checked: tests often change a returned copy on purpose to prove that the
+  original is unaffected.
 
 ### Example: Update the element, not a copy
 
