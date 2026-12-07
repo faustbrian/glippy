@@ -93,6 +93,7 @@ var ruleWhy = map[string]string{
 	"discarded-error": "a discarded error silently hides a failed operation",
 	"discarded-pure-result": "discarding the only effect of a pure call means the call does nothing, which usually hides a bug",
 	"distinct-on-without-order-by": "without a matching ORDER BY, which row each group keeps is unpredictable",
+	"division-by-length": "an empty slice, map or string has length zero, so dividing by its length panics at run time",
 	"domain/constructor-only": "bypassing the constructor skips the invariants it enforces, such as a valid currency",
 	"domain/typed-identifier": "bare identifier types are interchangeable, so swapped IDs compile and become data bugs",
 	"dot-import": "a dot import hides where names come from, so readers cannot tell local and imported names apart",

@@ -1,0 +1,136 @@
+package rulecatalog_test
+
+import (
+	"go/ast"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+const divisionByLengthInput = `package sample
+
+type ring struct{ slots []int }
+
+var shared []int
+
+func average(values []int, total int) int {
+	return total / len(values)
+}
+
+func slot(r *ring, n int) int {
+	return r.slots[n % len(r.slots)]
+}
+
+func assign(names map[string]int, text string, n int) {
+	n /= len(names)
+	n %= len(text)
+}
+
+func global(n int) int {
+	return n % (len(shared))
+}
+
+func closure(values []int) func(int) int {
+	return func(n int) int { return n / len(values) }
+}
+
+func checked(values []int, total int) int {
+	if len(values) == 0 {
+		return 0
+	}
+	return total / len(values)
+}
+
+func positive(values []int, total int) int {
+	if len(values) > 0 {
+		return total / len(values)
+	}
+	return 0
+}
+
+func counted(values []int, total int) int {
+	n := len(values)
+	_ = n
+	return total / len(values)
+}
+
+func ranged(values []int) int {
+	total := 0
+	for index := range values {
+		total += index % len(values)
+	}
+	return total
+}
+
+func loop(values []int) {
+	for i := 0; i < len(values); i++ {
+		_ = i % len(values)
+	}
+}
+
+func array(fixed [4]int, pointer *[3]int, n int) int {
+	return n / len(fixed) + n % len(pointer) + n / len("text")
+}
+
+func floats(values []float64, total float64) float64 {
+	return total / float64(len(values))
+}
+
+func channel(updates chan int, n int) int {
+	return n / len(updates)
+}
+
+func call(next func() []int, n int) int {
+	return n / len(next())
+}
+
+func other(values, others []int, n int) int {
+	if len(others) == 0 {
+		return 0
+	}
+	return n / len(values)
+}
+
+func multiply(values []int, n int) int {
+	return n * len(values)
+}
+`
+
+func TestDivisionByLengthReportsUncheckedDivisors(t *testing.T) {
+	t.Parallel()
+
+	result := runOnePedanticRule(t, "division-by-length", divisionByLengthInput)
+	assertRuleRanges(
+		t,
+		divisionByLengthInput,
+		result,
+		"division-by-length",
+		"division-by-length",
+		[]string{
+			"total / len(values)",
+			"n % len(r.slots)",
+			"n /= len(names)",
+			"n %= len(text)",
+			"n % (len(shared))",
+			"n / len(values)",
+			"n / len(values)",
+		},
+	)
+	diagnostics := result.Files[0].Diagnostics
+	if diagnostics[0].Message !=
+		"total / len(values) panics with a division by zero when values is empty" ||
+		diagnostics[2].Message !=
+			"n /= len(names) panics with a division by zero when names is empty" ||
+		len(diagnostics[0].Fixes) != 0 {
+		t.Fatalf("division-by-length diagnostics = %#v", diagnostics)
+	}
+}
+
+func TestDivisionByLengthRejectsUnexpectedInput(t *testing.T) {
+	t.Parallel()
+
+	rule := rules.NewDivisionByLengthRule().(rules.TypesRule)
+	if _, err := rule.RunTypes(nil, &ast.FuncDecl{}); err == nil {
+		t.Fatal("division-by-length accepted a missing context")
+	}
+}

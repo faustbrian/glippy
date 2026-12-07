@@ -39,6 +39,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewCaseFoldedLiteralMismatchRule(),
 		rules.NewChannelUsedAfterCloseRule(),
 		rules.NewInclusiveLengthLoopRule(),
+		rules.NewDivisionByLengthRule(),
 		rules.NewCommentedOutCodeRule(),
 		rules.NewCompareForEqualRule(),
 		rules.NewConstantOrUnreadParameterRule(),
