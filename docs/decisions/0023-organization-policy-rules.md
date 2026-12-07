@@ -304,6 +304,10 @@ the upstream fixtures still pass unchanged:
   pointer-to-`http.Client` type comes from an enclosing slice, array or map and
   reports them at their opening brace, where go-analysis v1.4.0 panics on the
   missing type expression.
+- `http/client-timeout` checks a literal whose type is a type parameter, as an
+  element or written out, when every type in the parameter's type set is
+  `http.Client`, or every one is `*http.Client`, including an elided pointer
+  element of such a type parameter; go-analysis v1.4.0 skips them.
 
 Reason: identical code over an identical pass is the lowest-risk route to
 identical findings. A rewrite onto native facts would make every finding a new
