@@ -108,6 +108,7 @@ func (pooledValueEscapeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 					{
 						Range: putRange,
 						Message: "value returned to the pool here",
+						Label: "returned to the pool here",
 					},
 				},
 				Help: help,

@@ -432,7 +432,9 @@ func TestRunLintReportsBuiltInDuplicateCondition(t *testing.T) {
 		diagnostic.Range.End != repeated + len("first && second") ||
 		diagnostic.Related[0].Range.Start != first ||
 		diagnostic.Related[0].Range.End != first + len("first && second") ||
-		diagnostic.Related[0].Message != "first occurrence of this condition" {
+		diagnostic.Related[0].Message != "first occurrence of this condition" ||
+		diagnostic.Related[0].Label != "first checked here" ||
+		diagnostic.Label != "repeated here" {
 		t.Fatalf(
 			"Run(lint) ranges = %#v, related = %#v",
 			diagnostic.Range,

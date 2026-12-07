@@ -327,7 +327,8 @@ An ordinary diagnostic contains:
         "start": 15,
         "end": 20
       },
-      "message": "owning function"
+      "message": "owning function",
+      "label": "function declared here"
     }
   ],
   "notes": [
@@ -350,7 +351,9 @@ An ordinary diagnostic contains:
 }
 ```
 
-`severity` is `warn` or `error` for an emitted diagnostic. Fix safety is
+`label`, on the diagnostic for its primary range and on each related entry,
+is a short phrase saying why that span matters; it is omitted when the rule
+sets none. `severity` is `warn` or `error` for an emitted diagnostic. Fix safety is
 `safe`, `suggestion`, or `unsafe`. The report intentionally omits source
 snippets, edit replacement text, and suppressed diagnostic bodies.
 `targets` is omitted for ordinary single-selection and syntax-only analysis.

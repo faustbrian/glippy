@@ -227,7 +227,10 @@ failures remain fix-wide prerequisites.
 
 Lint accepts `--config=<path>` and
 `--reporter=text|short|json|github|sarif`. Text is the default and renders
-bounded physical-source frames with primary underlines. Under each finding it
+bounded physical-source frames with primary underlines. A rule may label a
+span with why it matters; the label follows the span's carets, and a related
+span with a label on a line of the frame is drawn there with `-` markers
+instead of being listed as a related location. Under each finding it
 names every fix with its safety, the flag that applies it and any import it
 needs, then shows the lines the fix changes: removed lines marked `-`, added
 lines marked `+`, and text inserted inside one line underlined with `~`. Each

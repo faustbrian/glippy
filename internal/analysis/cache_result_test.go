@@ -154,7 +154,14 @@ func TestPackageAnalyzerCacheEntryRestoresDiagnosticsAndFacts(t *testing.T) {
 			Path: path,
 			Digest: firstSource.Digest(),
 			Range: source.Range{Start: 0, End: 7},
-			Related: []rules.Related{},
+			Label: "cached here",
+			Related: []rules.Related{
+				{
+					Range: source.Range{Start: 0, End: 7},
+					Message: "context",
+					Label: "also here",
+				},
+			},
 			Notes: []string{"note"},
 			Fixes: []rules.Fix{
 				{

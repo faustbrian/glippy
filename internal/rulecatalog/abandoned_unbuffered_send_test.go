@@ -181,6 +181,7 @@ func shadowed(ctx context.Context, wait bool) int {
 				"give the channel a buffer of one, or make the goroutine's send select on the same cancellation" ||
 			len(diagnostic.Related) != 1 ||
 			diagnostic.Related[0].Message != "goroutine sends here" ||
+			diagnostic.Related[0].Label != "goroutine sends here" ||
 			diagnostic.Related[0].Range.Start != relatedStart ||
 			diagnostic.Related[0].Range.End != relatedStart + len(related[index]) ||
 			len(diagnostic.Fixes) != 0 {

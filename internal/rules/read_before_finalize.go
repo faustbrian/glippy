@@ -129,6 +129,7 @@ func (readBeforeFinalizeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Find
 							{
 								Range: finalizeRange,
 								Message: "writer finalized here, after the read",
+								Label: "finalized here, after the read",
 							},
 						},
 						Help: "close or flush the writer in an earlier statement, then read the buffer",

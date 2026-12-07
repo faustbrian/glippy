@@ -169,6 +169,7 @@ func (scope errorComparisonScope) binaryFindings(comparison *ast.BinaryExpr) ([]
 			comparison.Op,
 		),
 		Range: whole,
+		Label: "compared by identity here",
 		Help: "use errors.Is to match the sentinel through wrapping",
 	}
 	fix, err := errorsIsFix(ctx, scope.file, comparison, value, target)
@@ -210,6 +211,7 @@ func (scope errorComparisonScope) errorValueFindings(
 				comparison.Op,
 			),
 			Range: whole,
+			Label: "compared by identity here",
 			Help: "use errors.Is with the error you expect as its target",
 		},
 	}, nil
@@ -304,6 +306,7 @@ func (scope errorComparisonScope) switchCaseFinding(
 				"switch case %s compares the error by == and misses wrapped errors",
 				sentinel.Name(),
 			),
+			Label: "compared by identity here",
 			Help: "switch on true with case errors.Is(err, sentinel) instead",
 		}, true
 	}

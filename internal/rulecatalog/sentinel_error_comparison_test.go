@@ -293,6 +293,7 @@ func TestSentinelErrorComparisonReportsComparisonsThatMissWrapping(t *testing.T)
 			Start:diagnostic.Range.End]
 		if diagnostic.RuleID != "sentinel-error-comparison" ||
 			diagnostic.MessageKey != want[index].key ||
+			diagnostic.Label != "compared by identity here" ||
 			reported != want[index].text {
 			t.Fatalf(
 				"diagnostic[%d] = %s %q, want %s %q",
