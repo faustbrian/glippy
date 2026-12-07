@@ -154,6 +154,8 @@ var negative int = -0
 
 var truth bool = true
 
+var label string = "x"
+
 var boxed any = 0
 
 var flag any = false
@@ -168,7 +170,7 @@ func generic[T int | float64]() T {
 }
 
 func run() {
-	_, _, _, _, _, _, _, _, _, _, _ = inferred, one, named, converted, negative, truth, boxed, flag, first, second, generic[int]()
+	_, _, _, _, _, _, _, _, _, _, _, _ = inferred, one, named, converted, negative, truth, label, boxed, flag, first, second, generic[int]()
 }
 `
 	result := runOnePedanticRule(t, "redundant-type-declaration", input)
