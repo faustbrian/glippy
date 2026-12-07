@@ -26628,11 +26628,12 @@ are, such as gRPC's status.Error, are listed in ignore-calls, whose default hold
 ones. A return is not reported when control flow proves the returned variable nil there, because
 every path to it passes the false edge of err != nil or the true edge of err == nil with no write to
 err after; an assignment, a declaration or a range with = ends that proof, and only if, for and
-untagged switch conditions refine it. A variable whose address is taken or that a function literal
-assigns is not traced at all. Nor is a return after a deferred call that rewrites the named error
-from itself, as in err = wrap(err), or passes &err, as the deferred-wrap idiom does. The rule is
-modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not report the context errors, skips
-the proven-nil and deferred-wrap returns, and skips test files unless include-tests is set.
+untagged switch conditions refine it. A variable whose address is taken, that a function literal
+assigns, or that a function literal captures from outside is not traced at all, and case expressions
+of tagged switches do not refine. Nor is a return after a deferred call that rewrites the named
+error from itself, as in err = wrap(err), or passes &err, as the deferred-wrap idiom does. The rule
+is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not report the context errors,
+skips the proven-nil and deferred-wrap returns, and skips test files unless include-tests is set.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -26664,8 +26665,8 @@ None.
 - The latest assignment is found by source position, not by control flow, so an assignment in
   another branch can stand for the one that reaches the return.
 - Every other package counts as external, including packages of the same module.
-- Errors passed through a function's parameters, and error variables whose address is taken or that
-  a function literal assigns, are not traced.
+- Errors passed through a function's parameters, error variables whose address is taken or that a
+  function literal assigns, and variables a function literal captures from outside are not traced.
 - A configured ignore-calls list replaces the default list, so repeat the defaults to keep them.
 
 ### Example: Say which operation failed

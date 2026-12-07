@@ -91,12 +91,14 @@ such a call, including a bare return of a named error. Not reported:
   edge of `err != nil` and the true edge of `err == nil`, keeps that only
   while every path to the return agrees, and drops it at any write, an
   assignment, a declaration or a range with `=`. Only conditions of `if`,
-  `for` and untagged `switch` statements refine, and only the function's
+  `for` and untagged `switch` statements refine, never the case expressions
+of tagged switches, and only the function's
   own variables are proven. Calls that never return, such as `os.Exit` and
   `log.Fatal`, end their paths;
-- a return of a variable whose address is taken anywhere in the function or
-  that a function literal assigns: a pointer or a closure may write it, so,
-  like a parameter, it is not traced to an assignment;
+- a return of a variable whose address is taken anywhere in the function,
+  that a function literal assigns, or that a function literal captures from
+  outside: a pointer, a closure or another call of the literal may write
+  it, so, like a parameter, it is not traced to an assignment;
 - a return after a deferred call that rewrites the named error from itself,
   as in `err = fmt.Errorf("...: %w", err)`, or passes `&err`, as the
   deferred-wrap idiom does. A deferred `Close` stored into `err` or a
@@ -124,7 +126,11 @@ error, and a variable written by a call after its nil check: in an `if`
 body, an `else`, an `if` init, a loop body, a `switch` case, and a `goto`
 back to a label before the return. A variable last written by a range with
 `=`, or written in a closure such as a `sync.Once` callback, is a near miss:
-it is not traced.
+it is not traced, and so is a retry closure that returns a captured error
+after its nil check. A guard test checks every reported fixture
+independently: on the control-flow graph, some assignment from the call
+the message names must reach the return without a redefinition and
+without crossing the edge of a nil check that proves the variable nil.
 
 ### False-Positive Boundary
 

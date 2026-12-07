@@ -49,7 +49,7 @@ func (unwrappedExternalErrorRule) Metadata() Metadata {
 	return Metadata{
 		ID: "unwrapped-external-error",
 		Summary: "detects errors from another package returned without added context",
-		Documentation: "return err, where err came straight from another package, hands the caller a message such as \"connection refused\" or \"EOF\" with no trace of which operation failed. Wrapping it, as in fmt.Errorf(\"load invoice %d: %w\", id, err), keeps the error for errors.Is and errors.As and says where it happened. The rule reports a return of an error whose value is a call to a function or method of another package, directly, through a forwarded call such as return strconv.Atoi(s), or through the variable's latest assignment before the return, including a bare return of a named error. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and errors.New, errors.Unwrap and errors.Join are not reported, and neither are ctx.Err() and context.Cause, whose cancellation errors callers compare rather than read. Other constructors of errors meant to be returned as they are, such as gRPC's status.Error, are listed in ignore-calls, whose default holds a few well-known ones. A return is not reported when control flow proves the returned variable nil there, because every path to it passes the false edge of err != nil or the true edge of err == nil with no write to err after; an assignment, a declaration or a range with = ends that proof, and only if, for and untagged switch conditions refine it. A variable whose address is taken or that a function literal assigns is not traced at all. Nor is a return after a deferred call that rewrites the named error from itself, as in err = wrap(err), or passes &err, as the deferred-wrap idiom does. The rule is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not report the context errors, skips the proven-nil and deferred-wrap returns, and skips test files unless include-tests is set.",
+		Documentation: "return err, where err came straight from another package, hands the caller a message such as \"connection refused\" or \"EOF\" with no trace of which operation failed. Wrapping it, as in fmt.Errorf(\"load invoice %d: %w\", id, err), keeps the error for errors.Is and errors.As and says where it happened. The rule reports a return of an error whose value is a call to a function or method of another package, directly, through a forwarded call such as return strconv.Atoi(s), or through the variable's latest assignment before the return, including a bare return of a named error. Calls that wrap errors by name, such as fmt.Errorf and Wrap, and errors.New, errors.Unwrap and errors.Join are not reported, and neither are ctx.Err() and context.Cause, whose cancellation errors callers compare rather than read. Other constructors of errors meant to be returned as they are, such as gRPC's status.Error, are listed in ignore-calls, whose default holds a few well-known ones. A return is not reported when control flow proves the returned variable nil there, because every path to it passes the false edge of err != nil or the true edge of err == nil with no write to err after; an assignment, a declaration or a range with = ends that proof, and only if, for and untagged switch conditions refine it. A variable whose address is taken, that a function literal assigns, or that a function literal captures from outside is not traced at all, and case expressions of tagged switches do not refine. Nor is a return after a deferred call that rewrites the named error from itself, as in err = wrap(err), or passes &err, as the deferred-wrap idiom does. The rule is modeled on golangci-lint's wrapcheck; unlike wrapcheck it does not report the context errors, skips the proven-nil and deferred-wrap returns, and skips test files unless include-tests is set.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		Options: []OptionMetadata{
@@ -73,7 +73,7 @@ func (unwrappedExternalErrorRule) Metadata() Metadata {
 			"Test files are excluded by default; include-tests enables the rule for tests.",
 			"The latest assignment is found by source position, not by control flow, so an assignment in another branch can stand for the one that reaches the return.",
 			"Every other package counts as external, including packages of the same module.",
-			"Errors passed through a function's parameters, and error variables whose address is taken or that a function literal assigns, are not traced.",
+			"Errors passed through a function's parameters, error variables whose address is taken or that a function literal assigns, and variables a function literal captures from outside are not traced.",
 			"A configured ignore-calls list replaces the default list, so repeat the defaults to keep them.",
 		},
 		Examples: []Example{
@@ -211,7 +211,14 @@ func unwrappedReturnFinding(
 	if variable != nil {
 		// A variable a pointer or a closure may write is not traced, like a
 		// parameter: its latest assignment need not be what reaches here.
-		if proven[variable] || escaped[variable] {
+		// A variable declared outside the analysed function, captured by a
+		// function literal, is not traced either: other calls of the
+		// literal or its enclosing function may set it.
+		function := ctx.Function()
+		if proven[variable] ||
+			escaped[variable] ||
+			variable.Pos() < function.Pos() ||
+			variable.Pos() >= function.End() {
 			return nil, nil
 		}
 		source = latestAssignment(assignments[variable], returned.Pos())
@@ -398,6 +405,7 @@ func nilProofAtEntry(
 	escaped map[types.Object]bool,
 	function ast.Node,
 ) map[*cfg.Block]map[types.Object]bool {
+	taggedCases := taggedSwitchCases(function)
 	// The builder always creates the entry block, even for an empty body.
 	entry := make(map[*cfg.Block]map[types.Object]bool, len(graph.Blocks))
 	entry[graph.Blocks[0]] = map[types.Object]bool{}
@@ -414,7 +422,7 @@ func nilProofAtEntry(
 			edge := maps.Clone(out)
 			// Only the function's own variables are proven; a captured
 			// variable may change between calls.
-			if variable := nilOnEdge(info, block, index);
+			if variable := nilOnEdge(info, block, index, taggedCases);
 				variable != nil &&
 					!escaped[variable] &&
 					variable.Pos() >= function.Pos() &&
@@ -441,10 +449,35 @@ func nilProofAtEntry(
 	return entry
 }
 
+// taggedSwitchCases lists the case expressions of tagged switches in root,
+// which are compared with the tag rather than evaluated as conditions.
+func taggedSwitchCases(root ast.Node) map[ast.Expr]bool {
+	cases := make(map[ast.Expr]bool)
+	ast.Inspect(
+		root,
+		func(node ast.Node) bool {
+			if statement, ok := node.(*ast.SwitchStmt); ok && statement.Tag != nil {
+				for _, clause := range statement.Body.List {
+					for _, expression := range clause.(*ast.CaseClause).List {
+						cases[expression] = true
+					}
+				}
+			}
+			return true
+		},
+	)
+	return cases
+}
+
 // nilOnEdge returns the error variable that a conditional block's last node,
 // a comparison with nil, proves nil on its successor index: the false edge
 // of != and the true edge of ==.
-func nilOnEdge(info *types.Info, block *cfg.Block, successor int) types.Object {
+func nilOnEdge(
+	info *types.Info,
+	block *cfg.Block,
+	successor int,
+	taggedCases map[ast.Expr]bool,
+) types.Object {
 	// Only the conditions of if, for and untagged switch statements branch
 	// on their value.
 	if len(block.Succs) != 2 ||
@@ -457,6 +490,10 @@ func nilOnEdge(info *types.Info, block *cfg.Block, successor int) types.Object {
 	}
 	// The builder ends a branching block with its condition expression.
 	condition, _ := block.Nodes[len(block.Nodes) - 1].(ast.Expr)
+	if taggedCases[condition] {
+		// A tagged switch compares the case with its tag, not with true.
+		return nil
+	}
 	comparison, ok := ast.Unparen(condition).(*ast.BinaryExpr)
 	if !ok {
 		return nil

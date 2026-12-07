@@ -1,16 +1,19 @@
 package rulecatalog_test
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/cfg"
 
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
-func TestUnwrappedExternalErrorReportsBareExternalErrors(t *testing.T) {
-	t.Parallel()
-
-	input := `package sample
+// unwrappedReportedFixture holds every function the rule must report.
+const unwrappedReportedFixture = `package sample
 
 import (
 	"crypto/tls"
@@ -161,6 +164,16 @@ func switched(path string, flag bool) error {
 	return err
 }
 
+func taggedSwitch(path string, flag bool) error {
+	_, err := os.Stat(path)
+	switch flag {
+	case err != nil:
+		return fmt.Errorf("stat: %w", err)
+	}
+	// tagged
+	return err
+}
+
 func closeInto(file *os.File) (err error) {
 	defer func() {
 		err = file.Close()
@@ -180,6 +193,11 @@ func recovered(path string) (err error) {
 }
 
 `
+
+func TestUnwrappedExternalErrorReportsBareExternalErrors(t *testing.T) {
+	t.Parallel()
+
+	input := unwrappedReportedFixture
 	result := runOnePedanticRule(t, "unwrapped-external-error", input)
 	want := []struct {
 		after string
@@ -201,6 +219,7 @@ func recovered(path string) (err error) {
 		{"// jumped", "err", "os.Remove"},
 		{"// initialized", "err", "os.Remove"},
 		{"// switched", "err", "os.Remove"},
+		{"// tagged", "err", "os.Stat"},
 		{"// close", "file.Sync()", "os.Sync"},
 		{"// recover", "os.Remove(path)", "os.Remove"},
 	}
@@ -241,6 +260,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strconv"
 	"sync"
@@ -387,6 +407,18 @@ func captured(path string) error {
 	return err
 }
 
+func retried(request *http.Request, client *http.Client) error {
+	var err error
+	attempt := func() error {
+		_, err = client.Do(request)
+		if err != nil {
+			return fmt.Errorf("do: %w", err)
+		}
+		return err
+	}
+	return attempt()
+}
+
 func once(guard *sync.Once, path string) error {
 	var err error
 	guard.Do(func() { err = os.Remove(path) })
@@ -480,4 +512,232 @@ func TestUnwrappedExternalErrorHonorsIgnoreCalls(t *testing.T) {
 	if len(messages) != 1 || !strings.Contains(messages[0], "os.Stat") {
 		t.Fatalf("ignore-calls diagnostics = %q", messages)
 	}
+}
+
+// TestUnwrappedExternalErrorReportsOnlyLiveErrors is a guard independent of
+// the rule's own analysis: for every reported return of a variable, some
+// assignment from the call the message names must reach the return without
+// a redefinition and without passing the edge of a nil check that proves the
+// variable nil.
+func TestUnwrappedExternalErrorReportsOnlyLiveErrors(t *testing.T) {
+	t.Parallel()
+
+	result := runOnePedanticRule(t, "unwrapped-external-error", unwrappedReportedFixture)
+	fileSet := token.NewFileSet()
+	file, err := parser.ParseFile(fileSet, "sample.go", unwrappedReportedFixture, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		offset := diagnostic.Range.Start
+		function, returned := enclosingReturn(file, fileSet, offset)
+		if function == nil {
+			t.Fatalf("no return at %d", offset)
+		}
+		expression := unwrappedReportedFixture[diagnostic.Range.Start:diagnostic.Range.End]
+		if strings.Contains(expression, "(") {
+			// A call's own result is live at the return by construction.
+			continue
+		}
+		variable := expression
+		if expression == "return" {
+			variable = namedErrorResult(function)
+		}
+		callee := strings.TrimSuffix(
+			strings.TrimPrefix(diagnostic.Message, "returns the error from "),
+			" without saying which operation failed",
+		)
+		name := callee[strings.LastIndex(callee, ".") + 1:]
+		if !errorLiveAtReturn(function, returned, variable, name) {
+			t.Fatalf(
+				"%q at %d is attributed to %s, whose error is not live there",
+				expression,
+				offset,
+				callee,
+			)
+		}
+	}
+}
+
+// enclosingReturn returns the innermost function containing offset and the
+// return statement there.
+func enclosingReturn(
+	file *ast.File,
+	fileSet *token.FileSet,
+	offset int,
+) (ast.Node, *ast.ReturnStmt) {
+	position := fileSet.File(file.Pos()).Pos(offset)
+	var function ast.Node
+	var returned *ast.ReturnStmt
+	ast.Inspect(
+		file,
+		func(node ast.Node) bool {
+			if node == nil || position < node.Pos() || position >= node.End() {
+				return false
+			}
+			switch node := node.(type) {
+			case *ast.FuncDecl, *ast.FuncLit:
+				function = node
+			case *ast.ReturnStmt:
+				returned = node
+			}
+			return true
+		},
+	)
+	return function, returned
+}
+
+func functionBody(function ast.Node) *ast.BlockStmt {
+	if declaration, ok := function.(*ast.FuncDecl); ok {
+		return declaration.Body
+	}
+	return function.(*ast.FuncLit).Body
+}
+
+func namedErrorResult(function ast.Node) string {
+	var results *ast.FieldList
+	if declaration, ok := function.(*ast.FuncDecl); ok {
+		results = declaration.Type.Results
+	} else {
+		results = function.(*ast.FuncLit).Type.Results
+	}
+	last := results.List[len(results.List) - 1]
+	return last.Names[len(last.Names) - 1].Name
+}
+
+// errorLiveAtReturn searches the function's control-flow graph forward from
+// each assignment of variable from a call named name for a path to returned.
+func errorLiveAtReturn(function ast.Node, returned *ast.ReturnStmt, variable, name string) bool {
+	graph := cfg.New(
+		functionBody(function),
+		func(*ast.CallExpr) bool {
+			return true
+		},
+	)
+	writes := func(node ast.Node) bool {
+		written := false
+		ast.Inspect(
+			node,
+			func(inner ast.Node) bool {
+				switch inner := inner.(type) {
+				case *ast.FuncLit:
+					return false
+				case *ast.AssignStmt:
+					for _, target := range inner.Lhs {
+						identifier, ok := target.(*ast.Ident)
+						written = written ||
+							(ok && identifier.Name == variable)
+					}
+				case *ast.ValueSpec:
+					for _, identifier := range inner.Names {
+						written = written || identifier.Name == variable
+					}
+				}
+				return true
+			},
+		)
+		return written
+	}
+	assignsFromCall := func(node ast.Node) bool {
+		var values []ast.Expr
+		switch node := node.(type) {
+		case *ast.AssignStmt:
+			values = node.Rhs
+		case *ast.ValueSpec:
+			// The builder adds each var specification as its own node.
+			values = node.Values
+		}
+		if !writes(node) || len(values) != 1 {
+			return false
+		}
+		call, ok := ast.Unparen(values[0]).(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+		switch fun := ast.Unparen(call.Fun).(type) {
+		case *ast.SelectorExpr:
+			return fun.Sel.Name == name
+		case *ast.Ident:
+			return fun.Name == name
+		}
+		return false
+	}
+	type position struct {
+		block *cfg.Block
+		index int
+	}
+	var work []position
+	for _, block := range graph.Blocks {
+		for index, node := range block.Nodes {
+			if assignsFromCall(node) {
+				work = append(work, position{block, index + 1})
+			}
+		}
+	}
+	seen := make(map[position]bool)
+	for len(work) > 0 {
+		current := work[len(work) - 1]
+		work = work[:len(work) - 1]
+		if seen[current] {
+			continue
+		}
+		seen[current] = true
+		blocked := false
+		for _, node := range current.block.Nodes[current.index:] {
+			if node == returned {
+				return true
+			}
+			if writes(node) {
+				blocked = true
+				break
+			}
+		}
+		if blocked {
+			continue
+		}
+		for index, successor := range current.block.Succs {
+			if provesNil(current.block, index, variable) ||
+				rangeWrites(successor, variable) {
+				continue
+			}
+			work = append(work, position{successor, 0})
+		}
+	}
+	return false
+}
+
+// provesNil reports an if or for condition that makes variable nil on the
+// successor edge.
+func provesNil(block *cfg.Block, successor int, variable string) bool {
+	if len(block.Succs) != 2 ||
+		(block.Succs[0].Kind != cfg.KindIfThen && block.Succs[0].Kind != cfg.KindForBody) {
+		return false
+	}
+	comparison, ok := block.Nodes[len(block.Nodes) - 1].(*ast.BinaryExpr)
+	if !ok {
+		return false
+	}
+	identifier, isIdent := comparison.X.(*ast.Ident)
+	if !isIdent || identifier.Name != variable {
+		identifier, isIdent = comparison.Y.(*ast.Ident)
+		if !isIdent || identifier.Name != variable {
+			return false
+		}
+	}
+	return (comparison.Op == token.NEQ && successor == 1) ||
+		(comparison.Op == token.EQL && successor == 0)
+}
+
+func rangeWrites(block *cfg.Block, variable string) bool {
+	loop, ok := block.Stmt.(*ast.RangeStmt)
+	if !ok || block.Kind != cfg.KindRangeBody || loop.Tok != token.ASSIGN {
+		return false
+	}
+	for _, target := range []ast.Expr{loop.Key, loop.Value} {
+		if identifier, isIdent := target.(*ast.Ident);
+			isIdent && identifier.Name == variable {
+			return true
+		}
+	}
+	return false
 }
