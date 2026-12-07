@@ -93,12 +93,12 @@ No fix is offered; removing state may also remove the code that computes it.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over the ten applications under the monorepo's `apps`
-directory and all 139 `golib` modules found 15 reports. The applications
-have 8: three fields of checkout's bootstrap test harness, a `titleFont`
-field in document's Matkahuolto template data, three dependency fields of
-ship's pickup runtime that hold references nothing reads, and a test harness
-field in track. The `golib` modules have 7, among them Glippy's own
+A read-only run over the ten applications under the monorepo's `apps` directory
+and all 139 `golib` modules found 15 reports. The applications have 8: three
+fields of application A's bootstrap test harness, a `titleFont` field in a
+carrier template's data in application B, three dependency fields of application
+C's pickup runtime that hold references nothing reads, and a test harness field
+in application D. The `golib` modules have 7, among them Glippy's own
 `waitgroup-misuse` `indirect` field and parser and Unicode table fields in
 `go-ecma-regexp`. All are dead state and were left in place; no code was
 removed.
@@ -108,9 +108,9 @@ three decoded commitments in `go-verkle-tree`'s exported storage node type.
 Nothing in that module reads them, so they are recorded as a suspicion on the
 golib defect parent, DEVELOP-6419, in case a verification is missing.
 
-The postal application, the largest package set, takes 5.4 seconds with only
-this rule selected, most of it loading types. The rule walks each package's
-syntax three times and its recorded types once. The focused benchmark is
+Application E, the largest package set, takes 5.4 seconds with only this rule
+selected, most of it loading types. The rule walks each package's syntax three
+times and its recorded types once. The focused benchmark is
 `BenchmarkWriteOnlyStatePackageAnalysis`.
 
 ## Compatibility

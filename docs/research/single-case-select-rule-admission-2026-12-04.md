@@ -28,13 +28,12 @@ for {
 
 ## Existing Coverage
 
-This is Staticcheck S1000. The compiler and `go vet` accept the statement,
-and neither gofmt's `-s` simplifications nor the modernize adapter cover it.
+This is Staticcheck S1000. The compiler and `go vet` accept the statement, and
+neither gofmt's `-s` simplifications nor the modernize adapter cover it.
 golangci-lint's staticcheck linter, which includes the S checks, runs in the
-application monorepo's checkout, document, forex, identity, rate and ship
-applications and in one infrastructure module. The other applications, the
-reusable modules and Glippy users have no such check, and no Glippy rule
-covers it.
+application monorepo's applications A, B, C, D, E and F and in one
+infrastructure module. The other applications, the reusable modules and Glippy
+users have no such check, and no Glippy rule covers it.
 
 ## Contract
 

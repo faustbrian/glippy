@@ -128,11 +128,11 @@ so they supply none; their SQL is the `Prepare` call's.
 
 ## Wrapper Sources
 
-Most code in these trees does not call pgx directly. Mono's repositories
-declare their own interfaces that copy pgx's methods so tests can fake them,
-and golib's postgres packages pass concrete work types whose `Exec` and
-`Query` methods run the statement in the caller's transaction. The helper
-therefore also recognizes a method of any interface or concrete type,
+Most code in these trees does not call pgx directly. The private application
+monorepo's repositories declare their own interfaces that copy pgx's methods so
+tests can fake them, and golib's postgres packages pass concrete work types
+whose `Exec` and `Query` methods run the statement in the caller's transaction.
+The helper therefore also recognizes a method of any interface or concrete type,
 named or not, whose signature has the shape of a pgx or database/sql query
 method:
 
@@ -167,11 +167,11 @@ its findings do not change.
 
 ## sqlc
 
-Mono's location, postal, rate, ship, and track apps use sqlc. sqlc generates
-a `DBTX` interface and calls the queries through it, so call-site
-recognition does not see them. Two options were considered: (a) read the
-query constants sqlc writes into its generated Go files, or (b) lint the
-`.sql` files that `sqlc.yaml` or `sqlc.json` names.
+Applications A, B, C, D and E in the monorepo use sqlc. sqlc generates a `DBTX`
+interface and calls the queries through it, so call-site recognition does not
+see them. Two options were considered: (a) read the query constants sqlc writes
+into its generated Go files, or (b) lint the `.sql` files that `sqlc.yaml` or
+`sqlc.json` names.
 
 Glippy reads the generated constants (option a):
 
@@ -198,34 +198,34 @@ so rules offer no fix on sqlc constants.
 
 ## Measured Corpus
 
-The helper and scanner ran read-only over the ten Go modules in
-`~/Developer/mono/apps` and the 138 `~/Developer/golib` go-* modules through
-a throwaway census rule that was not committed. Counts exclude `_test.go`
-files unless stated.
+The helper and scanner ran read-only over the ten Go modules in the private
+application monorepo and the 138 `~/Developer/golib` go-* modules through a
+throwaway census rule that was not committed. Counts exclude `_test.go` files
+unless stated.
 
-| Source | mono | golib | total |
+| Source | monorepo | golib | total |
 | --- | --- | --- | --- |
 | Constant SQL at a pgx or database/sql call | 394 | 392 | 786 |
 | Constant SQL at a wrapper call | 237 | 612 | 849 |
 | sqlc query constants | 172 | 0 | 172 |
 | Non-constant SQL at a recognized or wrapper call | 112 | 360 | 472 |
 
-Without wrapper recognition, the helper finds 958 constant queries: 82% at
-call sites and 18% sqlc constants, or 70% and 30% in mono alone. With it,
-the helper finds 1,807: 43% at pgx and database/sql calls, 47% at wrappers,
-and 10% sqlc constants. Test files add 669 pgx and database/sql calls and 42
-wrapper calls in mono, and 60 and 46 in golib. The sqlc constants are in
-postal (65), ship (81), rate (13), track (10), and location (3).
+Without wrapper recognition, the helper finds 958 constant queries: 82% at call
+sites and 18% sqlc constants, or 70% and 30% in the monorepo alone. With it, the
+helper finds 1,807: 43% at pgx and database/sql calls, 47% at wrappers, and 10%
+sqlc constants. Test files add 669 pgx and database/sql calls and 42 wrapper
+calls in the monorepo, and 60 and 46 in golib. The sqlc constants are in
+application B (65), D (81), C (13), E (10), and A (3).
 
-In mono, 227 of the 237 wrapper calls go through repository-local
-interfaces and 10 through concrete types; in golib, 568 of the 612 go
-through concrete work types and 44 through interfaces. Outside tests, one
-constant SQL argument to a method with a query method's name remains
-unrecognized: go-passkey's `w.Query(bounded, p, sql, ...)` takes an extra
-parameter before the SQL. Every wrapper text outside tests is a SELECT,
-INSERT, UPDATE, DELETE, or `SET` statement; the few non-SQL strings, such as
-`page` and `boundary`, are labels passed to fakes in mono test files and scan
-as statements of another kind, which the content rules ignore.
+In the monorepo, 227 of the 237 wrapper calls go through repository-local
+interfaces and 10 through concrete types; in golib, 568 of the 612 go through
+concrete work types and 44 through interfaces. Outside tests, one constant SQL
+argument to a method with a query method's name remains unrecognized:
+go-passkey's `w.Query(bounded, p, sql, ...)` takes an extra parameter before the
+SQL. Every wrapper text outside tests is a SELECT, INSERT, UPDATE, DELETE, or
+`SET` statement; the few non-SQL strings, such as `page` and `boundary`, are
+labels passed to fakes in monorepo test files and scan as statements of another
+kind, which the content rules ignore.
 
 Across all 2,607 constant texts found, including tests and wrapper calls, the
 scanner reported no incomplete script, and every one of the 4,187 query

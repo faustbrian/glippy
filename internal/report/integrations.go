@@ -24,6 +24,9 @@ type IntegrationInput struct {
 	SourceProblems []analysis.PackageSourceProblem
 	Errors []Error
 	Registry *rules.Registry
+	// Fixes carries fix-mode outcomes so rejected fixes are reported at their
+	// positions in the original source version.
+	Fixes []LintFixTextInput
 }
 
 type integrationFinding struct {
@@ -329,6 +332,11 @@ func integrationFindings(input IntegrationInput) ([]integrationFinding, error) {
 			)
 		}
 	}
+	rejected, err := rejectedFixFindings(input.Fixes)
+	if err != nil {
+		return nil, err
+	}
+	findings = append(findings, rejected...)
 	mappedPackages, err := mapPackageDiagnostics(input.PackageDiagnostics)
 	if err != nil {
 		return nil, err
@@ -364,6 +372,59 @@ func integrationFindings(input IntegrationInput) ([]integrationFinding, error) {
 				file: byPath[problem.Path],
 			},
 		)
+	}
+	return findings, nil
+}
+
+func rejectedFixFindings(inputs []LintFixTextInput) ([]integrationFinding, error) {
+	ordered := slices.Clone(inputs)
+	sort.Slice(
+		ordered,
+		func(left, right int) bool {
+			return ordered[left].Outcome.Path < ordered[right].Outcome.Path
+		},
+	)
+	findings := make([]integrationFinding, 0)
+	for index, input := range ordered {
+		if input.File == nil {
+			return nil, fmt.Errorf(
+				"fix integration input %d has no original source file",
+				index,
+			)
+		}
+		if input.Outcome.Path != input.File.Path() ||
+			input.Outcome.SourceDigest != input.File.Digest() {
+			return nil, fmt.Errorf(
+				"fix integration source identity does not match %q",
+				input.Outcome.Path,
+			)
+		}
+		rejected := slices.Clone(input.Outcome.Rejected)
+		sort.Slice(
+			rejected,
+			func(left, right int) bool {
+				return compareFixRejection(rejected[left], rejected[right]) < 0
+			},
+		)
+		for _, item := range rejected {
+			range_ := item.Range
+			findings = append(
+				findings,
+				integrationFinding{
+					ruleID: "fix:" + string(item.Reason),
+					level: "warning",
+					message: fmt.Sprintf(
+						"rejected %s/%s fix: %s",
+						item.RuleID,
+						item.FixName,
+						item.Message,
+					),
+					path: input.Outcome.Path,
+					file: input.File,
+					range_: &range_,
+				},
+			)
+		}
 	}
 	return findings, nil
 }

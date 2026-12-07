@@ -79,8 +79,8 @@ An ORDER BY that leaves ties is accepted, which is a false negative.
 `last_value(x) OVER (PARTITION BY a ORDER BY b)` uses the default frame,
 which ends at the current row, so it returns the current row's last peer
 rather than the partition's last row, and `nth_value` returns NULL until the
-frame reaches the nth row. That is a different defect, not checked here, and
-is a candidate rule on DEVELOP-6629.
+frame reaches the nth row. Since 2026-12-06 the rule reports that too; see
+the default-frame section below.
 
 ## Preset
 
@@ -101,14 +101,13 @@ No fix is offered: the order to number by is program knowledge.
 
 ## Frequency, Cost, And Dogfood
 
-The read-only hit run covered the ten Go modules in `~/Developer/mono/apps`
-and the 138 `~/Developer/golib` go-* modules, test files included. Outside
-tests the query source helper finds 1,807 constant SQL texts there, 172 of
-them sqlc query constants.
-It reported nothing: no positional or ranking window function in these
-texts runs over an unordered window. The rule is preventive. go-passkey's and
-go-identity/oauth's test packages did not type-check in the local checkouts
-and were not analyzed.
+The read-only hit run covered the ten Go modules in the private application
+monorepo and the 138 `~/Developer/golib` go-* modules, test files included.
+Outside tests the query source helper finds 1,807 constant SQL texts there, 172
+of them sqlc query constants. It reported nothing: no positional or ranking
+window function in these texts runs over an unordered window. The rule is
+preventive. go-passkey's and go-identity/oauth's test packages did not
+type-check in the local checkouts and were not analyzed.
 
 Each call costs a walk along its window references, at most the number of
 named windows of its level.
@@ -117,3 +116,44 @@ named windows of its level.
 
 This is a new opt-in rule in the suspicious preset and does not change the
 default preset or any existing rule, so it is a minor change.
+
+## Default Frame, 2026-12-06
+
+DEVELOP-6710 extends the rule to a second defect in the same functions.
+Over a window with ORDER BY and no frame clause, the default frame is
+`RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`, so `last_value()`
+returns the current row's last peer instead of the partition's last row,
+and `nth_value(x, n)` is NULL until the nth row. The PostgreSQL
+documentation of window functions says these functions consider only the
+rows in the frame, which by default runs from the start of the partition
+through the current row's last peer, that this "is likely to give
+unhelpful results for last_value and sometimes also nth_value", and that a
+frame specification on the OVER clause redefines it.
+
+Contract: `last_value()`, and `nth_value()` unless its position is the
+number 1, possibly parenthesized, zero-padded or cast as in `01`, `(1)` or
+`1::int`, which the default frame always holds; a parameter such as `$1`
+is reported, over a window that has
+ORDER BY, directly or through the named windows it builds on, and no
+`ROWS`, `RANGE` or `GROUPS` frame clause in any of them. The SQL scanner
+now records a frame clause on each window. A frame that still ends at the
+current row, such as `ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`,
+is taken as intended. When the call's window refers to a named window,
+the help suggests the frame at the call site, `OVER (w ROWS BETWEEN
+UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)`, so a named window other
+calls share stays as it is.
+
+Fixture positives: `last_value` over a partitioned, ordered window,
+`nth_value(x, 2)` over a named ordered window, and `last_value` over a
+window that copies an ordered named window, `nth_value(x, $1)`, and an
+uppercase `LAST_VALUE`. Near misses: an explicit unbounded frame,
+`ROWS UNBOUNDED PRECEDING`, `nth_value` at `1`, `01`, `(1)`, `1::int` and
+`( 1 )::bigint`, `first_value` and `lag` over an ordered
+window, a frame in the named window, a frame added to a copied named
+window, and a frame that ends at the current row on purpose.
+
+A read-only run on 2026-12-06 over every module in the private application
+monorepo and golib, 268 modules including Glippy, finds no reports, so the
+extension is preventive. It stays in the rule's `suspicious` preset: a
+report always returns rows the query did not mean, and a frame that ends at
+the current row by design is written out.

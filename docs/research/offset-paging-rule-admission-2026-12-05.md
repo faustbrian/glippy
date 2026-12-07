@@ -71,9 +71,9 @@ last row's key instead of a page number.
 
 ## Frequency, Cost, And Dogfood
 
-The read-only hit run covered the ten Go modules in `~/Developer/mono/apps`
-and the 138 `~/Developer/golib` go-* modules, including the 172 sqlc query
-constants, test files included. It reported nothing: no constant query in
+The read-only hit run covered the ten Go modules in the private application
+monorepo and the 138 `~/Developer/golib` go-* modules, including the 172 sqlc
+query constants, test files included. It reported nothing: no constant query in
 these trees pages with a statement-level OFFSET. The rule documents the policy
 for projects that opt in.
 

@@ -109,15 +109,15 @@ golib modules, at any depth, with test files excluded, found two reports for
 
 | Location | Class |
 | --- | --- |
-| `mono/apps/mcp/internal/commodity/commodity.go:200` | intended: decompresses an embedded data bundle |
+| application A, file 1 | intended: decompresses an embedded data bundle |
 | `golib/go-ecma-regexp/internal/cmd/unicodegen/main.go:186` | intended: a developer-run code generator reads the entries of a Unicode data archive |
 
 `decompressed-request-body-without-limit` found no reports: no handler in the
-corpus decompresses a request body, and `mono/apps/document`, whose handlers
-read request bodies, rejects any `Content-Encoding` at
-`internal/adapter/httpapi/handler.go:220`. `mono/apps/forex` and
-`golib/go-http-client` already bound their decompressed reads, through a
-bounded read helper and a limited decompression body.
+corpus decompresses a request body, and application B, whose handlers read
+request bodies, rejects any `Content-Encoding` at
+`internal/adapter/httpapi/handler.go:220`. application C and
+`golib/go-http-client` already bound their decompressed reads, through a bounded
+read helper and a limited decompression body.
 
 Eight modules reported load errors in that checkout because of in-progress
 cross-module changes. In `go-identity/oauth`, `go-identity/http/scim`,

@@ -110,19 +110,19 @@ private application monorepo's applications and the reusable `go-*` modules,
 | --- | ---: | --- |
 | `go-calendar` | 31 | `MustDate` and `MustLocalDateTime` built from fields of an existing valid date |
 | `go-filesystem` | 5 | `MustParsePath` on joined or already valid paths, and `regexp.MustCompile` on a `QuoteMeta` pattern |
-| postal application | 4 | `filesystem.MustParsePath` on a prefix joined with a run identifier |
+| application A | 4 | `filesystem.MustParsePath` on a prefix joined with a run identifier |
 | `go-localized` | 2 | `language.MustParse` of a tag's own `String` output |
 | `go-measurement` | 2 | `decimal.MustParse` of `strconv.FormatUint` output |
-| location application | 1 | `openinghours.MustDate` with a computed day |
+| application B | 1 | `openinghours.MustDate` with a computed day |
 | `go-international` | 1 | `language.MustParseRegion` of a stored region code |
 | `go-oauth-server` | 1 | `netip.MustParsePrefix` over a literal list |
 | Glippy | 1 | `ControlFlowContext.MustUse`, a predicate, not a panic |
 
-One report is a naming false positive. The four postal calls depend on how
-run identifiers are validated and are the reviews the rule exists to prompt.
-The rest are safe by construction and need a one-line `// Panic:` comment
-each. An earlier draft also reported two `go-api-query` test helpers that
-fail through `testing.TB`, which led to the testing helper exclusion.
+One report is a naming false positive. The four application A calls depend on
+how run identifiers are validated and are the reviews the rule exists to prompt.
+The rest are safe by construction and need a one-line `// Panic:` comment each.
+An earlier draft also reported two `go-api-query` test helpers that fail through
+`testing.TB`, which led to the testing helper exclusion.
 
 Each file costs one walk over its function bodies plus one pass over its
 comments. The focused benchmark is

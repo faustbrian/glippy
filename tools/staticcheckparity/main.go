@@ -21,10 +21,11 @@
 // config prints the [lint.rules], rule options, and [[lint.overrides]]
 // tables that give Glippy the same check selection as the staticcheck.conf
 // files at or below DIR, merged from DIR down as Staticcheck merges them.
-// Settings Glippy needs no equivalent for, such as initialisms, are noted
-// on stderr; a setting it cannot express, such as a rule whose checks are
-// partly enabled or a per-directory http_status_code_whitelist, makes it
-// exit 1.
+// initialisms, dot_import_whitelist and http_status_code_whitelist become
+// rule options. Keys Staticcheck ignores are noted on stderr; a setting
+// Glippy cannot express, such as a rule whose checks are partly enabled or a
+// per-directory initialisms, dot_import_whitelist or
+// http_status_code_whitelist list, makes it exit 1.
 package main
 
 import (
@@ -317,7 +318,12 @@ func writeGlippyConfig(covers map[string][]string, target Target) (string, error
 	}
 	for _, rule := range sortedKeysOf(parityOptions) {
 		if _, compared := covers[rule]; compared {
-			fmt.Fprintf(&config, "\n[lint.rule-options.%q]\n%s", rule, parityOptions[rule])
+			fmt.Fprintf(
+				&config,
+				"\n[lint.rule-options.%q]\n%s",
+				rule,
+				parityOptions[rule],
+			)
 		}
 	}
 	path := filepath.Join(directory, "glippy.toml")

@@ -86,10 +86,10 @@ comparison is wrong is a program decision.
 
 The catch-up prototype found 80 case-folded switches and 6 case-folded
 comparisons over the private application monorepo and the reusable `go-*`
-modules, with no mismatched constant. Running the implemented rule on the
-location and ship applications, `go-openapi`, and `go-http-client` reported
-nothing. The rule is preventive: it has no current hits in our code and
-cannot produce a false positive within its contract.
+modules, with no mismatched constant. Running the implemented rule on
+applications A and B, `go-openapi`, and `go-http-client` reported nothing. The
+rule is preventive: it has no current hits in our code and cannot produce a
+false positive within its contract.
 
 Each visited node does constant work plus one pass over the constant's bytes,
 with no extra package loading. The focused benchmark is

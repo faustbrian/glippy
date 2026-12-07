@@ -97,23 +97,23 @@ No fix is offered. What the test should wait for is a test decision.
 
 ## Frequency, Cost, And Dogfood
 
-The survey counted 258 `time.Sleep` sites in test files with `rg`. A
-read-only run over the private application monorepo's applications and the
-reusable `go-*` modules first reported 82 test sites, 18 in the
-applications and 64 in the modules. A sample of 12 found six polling loops
-with a deadline, so the rule now skips sleeps inside polling loops, those
-with a condition or an early exit. The rerun reports 30 sites, 4 in the
-applications and 26 in the modules. A sample of nine of the 52 dropped sites
-were all polling loops with a deadline. Of the sites the narrower exemption
-kept, one paces a stress loop that races a limiter's reset and two pace a
-helper process's heartbeat, which needs a suppression. Of the six fixed waits in the sample, two wait for a goroutine
-to reach a state, the shape the rule targets: forex's RPC admission test
-sleeps 1.5 seconds before releasing a queued call, and go-lease's hardening
-test sleeps 30 milliseconds before reading a handle's state. Two measure
-elapsed time or latency, one lets a one-nanosecond context deadline pass, and
-one asserts that no extra subscription appears within a window. None is a
-confirmed defect, because none is known to fail; each is a slow or fragile
-test, which is why the rule is pedantic.
+The survey counted 258 `time.Sleep` sites in test files with `rg`. A read-only
+run over the private application monorepo's applications and the reusable `go-*`
+modules first reported 82 test sites, 18 in the applications and 64 in the
+modules. A sample of 12 found six polling loops with a deadline, so the rule now
+skips sleeps inside polling loops, those with a condition or an early exit. The
+rerun reports 30 sites, 4 in the applications and 26 in the modules. A sample of
+nine of the 52 dropped sites were all polling loops with a deadline. Of the
+sites the narrower exemption kept, one paces a stress loop that races a
+limiter's reset and two pace a helper process's heartbeat, which needs a
+suppression. Of the six fixed waits in the sample, two wait for a goroutine to
+reach a state, the shape the rule targets: an application's RPC admission test
+sleeps 1.5 seconds before releasing a queued call, and go-lease's hardening test
+sleeps 30 milliseconds before reading a handle's state. Two measure elapsed time
+or latency, one lets a one-nanosecond context deadline pass, and one asserts
+that no extra subscription appears within a window. None is a confirmed defect,
+because none is known to fail; each is a slow or fragile test, which is why the
+rule is pedantic.
 
 The rule walks each test file twice. The focused benchmark is
 `BenchmarkSleepInTestPackageAnalysis`.

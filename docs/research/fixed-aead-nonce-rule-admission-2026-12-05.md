@@ -124,10 +124,10 @@ with a fixed nonce reveals nothing new.
 ## Frequency And Classification
 
 A read-only run over the 10 application modules in the monorepo and the 256
-golib modules, nested modules included, reported nothing for either rule,
-before and after the split. The AEAD users, Track's notification codec and
-secret vault, Ship's evidence cipher, and `go-api-query`'s cursor, read a
-fresh nonce for every message with `io.ReadFull` from a random source. The
+golib modules, nested modules included, reported nothing for either rule, before
+and after the split. The AEAD users, application A's notification codec and
+secret vault, application B's evidence cipher, and `go-api-query`'s cursor, read
+a fresh nonce for every message with `io.ReadFull` from a random source. The
 rules are preventive.
 
 Eight golib modules did not load because their local dependencies are out
