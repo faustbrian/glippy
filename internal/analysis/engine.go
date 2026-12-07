@@ -412,7 +412,8 @@ func diagnosticForFinding(
 			)
 		}
 		seenWithheldFixes[fix.Name] = struct{}{}
-		if fix.Reason != rules.FixWithheldComments {
+		if fix.Reason != rules.FixWithheldComments &&
+			fix.Reason != rules.FixWithheldSemantics {
 			return rules.Diagnostic{}, fmt.Errorf(
 				"finding withheld fix %q has invalid reason %q",
 				fix.Name,

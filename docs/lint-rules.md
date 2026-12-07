@@ -67,6 +67,7 @@ the documented compatibility policy.
 - [context-grows-in-loop](#context-grows-in-loop)
 - [context-key](#context-key)
 - [context-not-first-parameter](#context-not-first-parameter)
+- [context-parameter-name](#context-parameter-name)
 - [context-todo](#context-todo)
 - [context/blocking-api-context](#contextblocking-api-context)
 - [context/no-background](#contextno-background)
@@ -161,7 +162,9 @@ the documented compatibility policy.
 - [foreign-package-variable-assignment](#foreign-package-variable-assignment)
 - [forwarded-for-trusted](#forwarded-for-trusted)
 - [fresh-error-comparison](#fresh-error-comparison)
+- [generic-package-name](#generic-package-name)
 - [generic-receiver-name](#generic-receiver-name)
+- [get-prefixed-getter](#get-prefixed-getter)
 - [global-logger-in-library](#global-logger-in-library)
 - [go-fix-inline](#go-fix-inline)
 - [goroutine-test-termination](#goroutine-test-termination)
@@ -191,6 +194,7 @@ the documented compatibility policy.
 - [if-else-chain](#if-else-chain)
 - [if-return-condition](#if-return-condition)
 - [ignored-append-result](#ignored-append-result)
+- [import-grouping](#import-grouping)
 - [impossible-comparison](#impossible-comparison)
 - [impossible-interface-nil-comparison](#impossible-interface-nil-comparison)
 - [impossible-platform-comparison](#impossible-platform-comparison)
@@ -403,6 +407,7 @@ the documented compatibility policy.
 - [server-ignores-sigterm](#server-ignores-sigterm)
 - [shadowed-error](#shadowed-error)
 - [shadowed-predeclared](#shadowed-predeclared)
+- [shadowed-variable](#shadowed-variable)
 - [shared-append-base](#shared-append-base)
 - [shared-unsafe-value-in-goroutines](#shared-unsafe-value-in-goroutines)
 - [short-result-last-index](#short-result-last-index)
@@ -437,6 +442,7 @@ the documented compatibility policy.
 - [string-pointer-parameter](#string-pointer-parameter)
 - [string-range-rune-conversion](#string-range-rune-conversion)
 - [string-rune-truncation](#string-rune-truncation)
+- [struct-allocation-form](#struct-allocation-form)
 - [struct-literal-conversion](#struct-literal-conversion)
 - [subsumed-condition](#subsumed-condition)
 - [subtest-stops-parent](#subtest-stops-parent)
@@ -504,6 +510,7 @@ the documented compatibility policy.
 - [unordered-limit](#unordered-limit)
 - [unordered-paging](#unordered-paging)
 - [unordered-row-numbering](#unordered-row-numbering)
+- [unprefixed-unexported-global](#unprefixed-unexported-global)
 - [unreachable-code](#unreachable-code)
 - [unreachable-from-main](#unreachable-from-main)
 - [unreachable-type-case](#unreachable-type-case)
@@ -4346,6 +4353,65 @@ func Fetch(id string, ctx context.Context) (Item, error)
 
 ```go
 func Fetch(ctx context.Context, id string) (Item, error)
+```
+
+## context-parameter-name
+
+detects context.Context parameters named context, which hide the context package
+
+Why it matters: a parameter named context hides the context package, so the body cannot derive or
+name a context.
+
+A parameter named context hides the context package for the whole function body, so the function
+cannot derive a child with context.WithTimeout or name context.Context without renaming the
+parameter first, and readers see context.Value and must check which context is meant. go-skills and
+the Go standard library name the parameter ctx; other names that describe a derivation, such as
+parent, are left alone, because the standard library itself uses them. This restriction rule reports
+a parameter of a function with a body whose name is context and whose type is context.Context.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `rename-to-ctx` (`safe`): rename the parameter and its uses to ctx
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Parameters of interface methods and function types are not reported, because they hide nothing.
+- The fix is offered only when the name ctx appears nowhere in the function and is not declared at
+  package level or imported under that name, so the rename cannot capture or be captured by another
+  ctx.
+
+### Example: Name the context ctx
+
+**Incorrect**
+
+```go
+func load(context context.Context) error {
+	return context.Err()
+}
+```
+
+**Correct**
+
+```go
+func load(ctx context.Context) error {
+	return ctx.Err()
+}
 ```
 
 ## context-todo
@@ -10411,6 +10477,67 @@ if errors.Is(err, ErrNotFound) {
 }
 ```
 
+## generic-package-name
+
+detects packages with names such as util, common or helpers that say nothing about their contents
+
+Why it matters: a name like util says nothing at each call site and gathers unrelated code with many
+importers.
+
+A package name is part of every use of its exported names, so util.Parse tells the reader nothing
+that parse or a package named for its subject would not. Code Review Comments, the Uber style guide
+and the Google style guide ask for package names that describe what the package provides, and name
+util, common, shared, helper and lib as names to avoid; such packages also tend to collect unrelated
+code and many importers. This restriction rule reports the package clause of a package whose name is
+one of names, once per package, in its first file that is neither a test nor generated. Names that
+only contain such a word, such as httputil, are not reported.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `names` (`strings`; optional, default `["base", "common", "helper", "helpers", "lib", "misc", "shared", "util", "utilities", "utility", "utils"]`): package
+  names that are reported
+
+### Known limitations
+
+- Only the exact names are matched; a name that contains one as a part, such as httputil or
+  commonpb, is not reported.
+- A package made only of test files is not reported.
+- No fix is offered because renaming a package changes every import of it.
+
+### Example: Name the package for what it provides
+
+**Incorrect**
+
+```go
+package util
+
+func ParseDuration(text string) (time.Duration, error)
+```
+
+**Correct**
+
+```go
+package durations
+
+func Parse(text string) (time.Duration, error)
+```
+
 ## generic-receiver-name
 
 detects method receivers named self, this or _
@@ -10463,6 +10590,65 @@ func (self *Client) Close() error { return self.conn.Close() }
 
 ```go
 func (c *Client) Close() error { return c.conn.Close() }
+```
+
+## get-prefixed-getter
+
+detects exported getter methods named GetX instead of X
+
+Why it matters: a Get prefix adds nothing to a getter, so callers read obj.GetOwner where obj.Owner
+says the same.
+
+Effective Go says it is neither idiomatic nor necessary to put Get into a getter's name: a getter
+for an owner field is called Owner, not GetOwner, and the Google style guide agrees. This
+restriction rule reports an exported method with no parameters and exactly one result whose name is
+Get followed by an upper-case letter. Names that Get starts as an ordinary word, such as Getaway,
+and methods named Get alone are not reported, nor is a method whose name an interface requires: one
+declared in the package or a package it imports, which the receiver type implements. It is opt-in
+because generated clients, such as protobuf code, and interfaces from other projects often fix such
+names.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only methods are reported; package-level functions named GetX usually fetch something rather than
+  read a field.
+- Only interfaces declared at package level in the package or a package it imports directly are
+  consulted; a method that satisfies an interface further away is reported.
+- Generated files, such as protobuf code with GetX accessors, are excluded.
+- No fix is offered because renaming an exported method breaks its callers.
+
+### Example: Name the getter after the field
+
+**Incorrect**
+
+```go
+func (a *Account) GetOwner() string { return a.owner }
+```
+
+**Correct**
+
+```go
+func (a *Account) Owner() string { return a.owner }
 ```
 
 ## global-logger-in-library
@@ -12418,6 +12604,74 @@ _ = append(items, value)
 
 ```go
 items = append(items, value)
+```
+
+## import-grouping
+
+detects import groups that mix standard-library and other imports, or put them out of order
+
+Why it matters: standard-library imports in their own first group show at a glance what a file
+depends on beyond Go.
+
+Code Review Comments, the Uber style guide and goimports separate standard-library imports from the
+rest with a blank line, and list them first. The Google style guide also separates the project's own
+packages from third-party ones, so the number of groups is a project choice, and glippy fmt keeps
+import groups as written. This restriction rule treats imports separated by a blank line, or in
+different import declarations, as different groups. It reports an import whose class differs from
+the first import of its group, and a group that comes after a group of a later class:
+standard-library imports first, then the others. When local-prefixes is set, imports under those
+paths form a third class that comes last, after third-party imports. A standard-library import is
+one whose first path element has no dot, as goimports decides.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `local-prefixes` (`strings`; optional, default `[]`): import path prefixes, such as the module
+  path, whose imports form their own last group
+
+### Known limitations
+
+- A group's class is the class of its first import; the imports after it that differ are reported as
+  mixed, not as out of order.
+- Imports are not checked for order within a group, which gofmt sorts.
+- Cgo's import "C" counts as a standard-library import.
+- No fix is offered: moving imports between groups also moves their comments, which is left to
+  goimports or the author.
+
+### Example: Put the standard library in its own first group
+
+**Incorrect**
+
+```go
+import (
+	"example.com/project/store"
+	"fmt"
+)
+```
+
+**Correct**
+
+```go
+import (
+	"fmt"
+
+	"example.com/project/store"
+)
 ```
 
 ## impossible-comparison
@@ -21040,7 +21294,9 @@ same. Effective Go and Go Code Review Comments ask names not to stutter, and rev
 reports it. The rule reports an exported package-level function or type whose name starts with the
 package name, in any letter case, followed by an upper-case letter or an underscore that starts a
 new word. It is an opt-in restriction rule because such names are often deliberate, such as adapter
-types named after their backend or product names that contain the package name.
+types named after their backend or product names that contain the package name. With constructors
+set it also reports a constructor named New followed by the package name, such as widget.NewWidget,
+which the Google style guide asks to call widget.New; revive does not report it.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -21060,10 +21316,13 @@ None.
 
 ### Configuration
 
-None.
+- `constructors` (`boolean`; optional, default `false`): also report a function named New followed
+  by the package name, such as widget.NewWidget
 
 ### Known limitations
 
+- With constructors set, only a function named exactly New and the package name, in any letter case,
+  is reported as a constructor; NewWidgetFrom is not.
 - Only package-level functions and types are checked, as in revive; methods, constants, and
   variables are not.
 - Files of package main and _test.go files are not checked, because nothing can import their
@@ -26381,6 +26640,82 @@ limit := limits.Max
 return min(value, limit)
 ```
 
+## shadowed-variable
+
+detects local variables that shadow a variable of an enclosing function scope still used later
+
+Why it matters: an inner variable with an outer one's name takes writes meant for it, so the outer
+value read later is stale.
+
+A declaration in an inner block with the name of a variable from an enclosing scope of the same
+function hides that variable for the rest of the block. Code that means to update the outer
+variable, as in count, ok := strconv.Atoi(text) inside an if, assigns the inner one instead, and the
+outer value read later is stale. GHC's -Wname-shadowing and go vet's shadow analyzer report this;
+vet's shadow is left out of the usual vet run because it also reports deliberate shadowing, which is
+why this is an opt-in restriction rule. Like shadow without its strict mode, the rule reports a
+short variable declaration, a var declaration or a range clause inside a function that declares a
+variable of identical type to one declared in an enclosing scope of the same function, including its
+parameters and results, when the outer variable is still used after the inner declaration.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Package-level variables are not counted as shadowed, because a local name for them is ordinary;
+  predeclared names belong to shadowed-predeclared.
+- Variables whose type implements error are left to shadowed-error, which reports the shadowing
+  shapes that leave an error stale.
+- Parameters of function literals, type switch bindings and declarations of a different type are not
+  reported, as in go vet's shadow.
+- A declaration that copies the outer variable, such as value := value, is not reported.
+- The outer variable counts as used later when any use follows the inner declaration in the source,
+  even on a path that cannot observe the inner one.
+- No fix is offered because choosing a new name, or turning the declaration into an assignment, is a
+  program decision.
+
+### Example: Assign to the outer variable
+
+**Incorrect**
+
+```go
+count := 0
+if text != "" {
+	count, err := strconv.Atoi(text)
+	_ = err
+}
+return count
+```
+
+**Correct**
+
+```go
+count := 0
+if text != "" {
+	var err error
+	count, err = strconv.Atoi(text)
+	_ = err
+}
+return count
+```
+
 ## shared-append-base
 
 detects two appends to the same base slice whose results are kept in different variables
@@ -28797,6 +29132,65 @@ if len(name) > maxName {
 	}
 	name = name[:cut]
 }
+```
+
+## struct-allocation-form
+
+detects a zero struct allocated with the spelling the project does not use, new(T) or &T{}
+
+Why it matters: one spelling for allocating a zero struct keeps zero and filled allocations easy to
+compare.
+
+new(T) and &T{} both allocate a zero T and return its address. The Uber style guide asks for &T{} so
+that zero and non-zero struct allocations look alike, while the Google style guide accepts either,
+so this restriction rule lets a project pick one. By default it reports new(T) for a struct type T
+and suggests &T{}; with prefer-new it reports an empty &T{} for a struct type and suggests new(T).
+Non-struct types are not reported, because &T{} does not exist for them.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`, `unary-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `rewrite-struct-allocation` (`safe`): rewrite the allocation in the preferred spelling
+
+### Configuration
+
+- `prefer-new` (`boolean`; optional, default `false`): report an empty &T{} and suggest new(T),
+  instead of the reverse
+
+### Known limitations
+
+- Only struct types, including named types, aliases and struct literals, are reported, and new with
+  a value argument, as in new(f()), is not; arrays, which also accept &T{}, are left alone, as are
+  type parameters.
+- A composite literal with any element is not an allocation of the zero value and is never reported.
+- No fix is offered inside the argument of len or cap, where one spelling can make the result a
+  constant and the other not, when the prefer-new fix would write new where the name means something
+  else, or when the expression contains a comment. In the header of an if, for or switch statement,
+  the fix to &T{} is parenthesized, which the parser needs.
+
+### Example: Allocate the zero struct with a composite literal
+
+**Incorrect**
+
+```go
+client := new(Client)
+```
+
+**Correct**
+
+```go
+client := &Client{}
 ```
 
 ## struct-literal-conversion
@@ -33050,6 +33444,63 @@ rows, err := pool.Query(ctx, "SELECT row_number() OVER (), id FROM orders")
 
 ```go
 rows, err := pool.Query(ctx, "SELECT row_number() OVER (ORDER BY created_at, id), id FROM orders")
+```
+
+## unprefixed-unexported-global
+
+detects unexported package-level variables and constants not prefixed with _
+
+Why it matters: without a prefix a use of a package-level name looks like a local, and a local can
+take its name.
+
+Package-level names are visible in every file of the package, so a local variable or parameter can
+silently take the name of one, and a reader cannot tell from a use which it is. The Uber style guide
+prefixes unexported package-level variables and constants with _, as in _defaultPort, so a use names
+its scope, and lets unexported error values use the err prefix instead. The Google style guide asks
+for no underscores in names, which is why this is an opt-in restriction rule. The rule reports an
+unexported package-level variable or constant whose name does not start with _, unless the name
+starts with err followed by an upper-case letter or nothing and its type implements error.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Test files are checked too, because their package-level names share the package scope.
+- Exported names, the blank identifier, functions and types are not reported, as in the Uber style
+  guide.
+- identifier-naming allows a leading underscore, so the two rules can be enabled together.
+- No fix is offered because renaming touches every use in the package.
+
+### Example: Prefix unexported globals with _
+
+**Incorrect**
+
+```go
+const defaultPort = 8080
+```
+
+**Correct**
+
+```go
+const _defaultPort = 8080
 ```
 
 ## unreachable-code
