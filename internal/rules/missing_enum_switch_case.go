@@ -17,10 +17,13 @@ func NewMissingEnumSwitchCaseRule() Rule {
 
 func (missingEnumSwitchCaseRule) Metadata() Metadata {
 	defaultSignifiesExhaustive := BooleanOption(false)
+	explicitExhaustiveSwitch := BooleanOption(false)
+	defaultCaseRequired := BooleanOption(false)
+	packageScopeOnly := BooleanOption(false)
 	return Metadata{
 		ID: "missing-enum-switch-case",
 		Summary: "detects switch statements that do not name every member of an enum",
-		Documentation: "Go has no enum declaration, so a new constant of a defined type silently falls through every switch that predates it. This restriction rule treats a defined integer, float, or string type with constants declared in its own scope as an enum and requires a switch on it to name every member, so adding a member fails each switch that does not handle it. A default clause does not count unless default-signifies-exhaustive is enabled. It follows nishanths/exhaustive v0.13.0 and honors its //exhaustive:ignore and //exhaustive:enforce-default-case-required directives.",
+		Documentation: "Go has no enum declaration, so a new constant of a defined type silently falls through every switch that predates it. This restriction rule treats a defined integer, float, or string type with constants declared in its own scope as an enum and requires a switch on it to name every member, so adding a member fails each switch that does not handle it. A default clause does not count unless default-signifies-exhaustive is enabled. It follows nishanths/exhaustive v0.13.0 and honors its //exhaustive:ignore, //exhaustive:enforce, //exhaustive:enforce-default-case-required and //exhaustive:ignore-default-case-required directives. Three opt-in modes match the upstream flags of the same names: explicit-exhaustive-switch checks only switches marked //exhaustive:enforce, default-case-required also requires a default clause in every checked switch unless it is marked //exhaustive:ignore-default-case-required, and package-scope-only treats only types declared at package scope as enums.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -28,21 +31,42 @@ func (missingEnumSwitchCaseRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategoryMaintainability},
 		Options: append(
-			[]OptionMetadata{
-				{
-					Name: "default-signifies-exhaustive",
-					Summary: "treat a switch with a default clause as exhaustive",
-					Kind: OptionBoolean,
-					Default: &defaultSignifiesExhaustive,
+			append(
+				[]OptionMetadata{
+					{
+						Name: "default-case-required",
+						Summary: "require a default clause in every checked switch unless it is marked //exhaustive:ignore-default-case-required",
+						Kind: OptionBoolean,
+						Default: &defaultCaseRequired,
+					},
+					{
+						Name: "default-signifies-exhaustive",
+						Summary: "treat a switch with a default clause as exhaustive",
+						Kind: OptionBoolean,
+						Default: &defaultSignifiesExhaustive,
+					},
+					{
+						Name: "explicit-exhaustive-switch",
+						Summary: "check only switches marked with an //exhaustive:enforce comment",
+						Kind: OptionBoolean,
+						Default: &explicitExhaustiveSwitch,
+					},
 				},
+				enumIgnoreOptions()...,
+			),
+			OptionMetadata{
+				Name: "package-scope-only",
+				Summary: "treat only types declared at package scope as enums, not types declared inside functions",
+				Kind: OptionBoolean,
+				Default: &packageScopeOnly,
 			},
-			enumIgnoreOptions()...,
 		),
 		KnownLimitations: []string{
 			"Only constant identifiers and package-qualified constants in case clauses count; literals and calls do not, as upstream.",
 			"Members of an enum declared in another package come from its type information, so an //exhaustive:ignore on that package's declarations is not visible; use ignore-enum-types or ignore-enum-members instead.",
 			"Unexported members are required only for enums declared in the switch's own package.",
-			"The explicit-exhaustive, default-case-required, and package-scope-only modes of the upstream analyzer are not provided.",
+			"The three modes apply to this rule only; missing-enum-map-key has no explicit-exhaustive-map or package-scope-only option.",
+			"An //exhaustive: directive above a labeled switch attaches to the label, not the switch, so it is not seen, as upstream.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -65,6 +89,9 @@ func (missingEnumSwitchCaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 		return nil, err
 	}
 	defaultSignifiesExhaustive, _ := ctx.BooleanOption("default-signifies-exhaustive")
+	explicitOnly, _ := ctx.BooleanOption("explicit-exhaustive-switch")
+	defaultCaseRequired, _ := ctx.BooleanOption("default-case-required")
+	packageScopeOnly, _ := ctx.BooleanOption("package-scope-only")
 	var findings []Finding
 	report := func(node ast.Node, key string, message string) error {
 		var range_ source.Range
@@ -110,7 +137,10 @@ func (missingEnumSwitchCaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 					invalidEnumDirectiveMessage(err),
 				)
 			}
-			if directives & enumIgnore != 0 || statement.Tag == nil || walkErr != nil {
+			if directives & enumIgnore != 0 ||
+				explicitOnly && directives & enumEnforce == 0 ||
+				statement.Tag == nil ||
+				walkErr != nil {
 				return walkErr == nil
 			}
 			tag := ctx.Info().Types[statement.Tag]
@@ -118,7 +148,9 @@ func (missingEnumSwitchCaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 				return true
 			}
 			entries, ok := composingEnumTypes(ctx, tag.Type)
-			if !ok || len(entries) == 0 {
+			if !ok ||
+				len(entries) == 0 ||
+				packageScopeOnly && !packageScopeEnums(entries) {
 				return true
 			}
 			checklist := newEnumChecklist(ctx, entries, ignoreTypes, ignoreMembers)
@@ -136,7 +168,10 @@ func (missingEnumSwitchCaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 				}
 			}
 			switch {
-			case !hasDefault && directives & enumEnforceDefaultRequired != 0:
+			case !hasDefault &&
+				(directives & enumEnforceDefaultRequired != 0 ||
+					defaultCaseRequired &&
+						directives & enumIgnoreDefaultRequired == 0):
 				walkErr = report(
 					statement,
 					"missing-default-case",
@@ -163,4 +198,15 @@ func (missingEnumSwitchCaseRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 		return nil, walkErr
 	}
 	return findings, nil
+}
+
+// packageScopeEnums reports whether every enum type is declared at its
+// package's scope rather than inside a function.
+func packageScopeEnums(entries []enumTypeMembers) bool {
+	for _, entry := range entries {
+		if entry.typeName.Parent() != entry.typeName.Pkg().Scope() {
+			return false
+		}
+	}
+	return true
 }

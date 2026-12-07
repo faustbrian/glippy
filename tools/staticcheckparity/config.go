@@ -38,13 +38,48 @@ var defaultStaticcheckConfig = staticcheckConfig{
 		"-ST1023",
 	},
 	Initialisms: []string{
-		"ACL", "API", "ASCII", "CPU", "CSS", "DNS",
-		"EOF", "GUID", "HTML", "HTTP", "HTTPS", "ID",
-		"IP", "JSON", "QPS", "RAM", "RPC", "SLA",
-		"SMTP", "SQL", "SSH", "TCP", "TLS", "TTL",
-		"UDP", "UI", "GID", "UID", "UUID", "URI",
-		"URL", "UTF8", "VM", "XML", "XMPP", "XSRF",
-		"XSS", "SIP", "RTP", "AMQP", "DB", "TS",
+		"ACL",
+		"API",
+		"ASCII",
+		"CPU",
+		"CSS",
+		"DNS",
+		"EOF",
+		"GUID",
+		"HTML",
+		"HTTP",
+		"HTTPS",
+		"ID",
+		"IP",
+		"JSON",
+		"QPS",
+		"RAM",
+		"RPC",
+		"SLA",
+		"SMTP",
+		"SQL",
+		"SSH",
+		"TCP",
+		"TLS",
+		"TTL",
+		"UDP",
+		"UI",
+		"GID",
+		"UID",
+		"UUID",
+		"URI",
+		"URL",
+		"UTF8",
+		"VM",
+		"XML",
+		"XMPP",
+		"XSRF",
+		"XSS",
+		"SIP",
+		"RTP",
+		"AMQP",
+		"DB",
+		"TS",
 	},
 	DotImportWhitelist: []string{
 		"simd/archsimd",
@@ -72,21 +107,27 @@ var listOptions = []listOption{
 		key: "dot_import_whitelist",
 		rule: "dot-import",
 		option: "allowed-imports",
-		values: func(config staticcheckConfig) []string { return config.DotImportWhitelist },
+		values: func(config staticcheckConfig) []string {
+			return config.DotImportWhitelist
+		},
 		normalize: distinctSorted,
 	},
 	{
 		key: "http_status_code_whitelist",
 		rule: "http-status-literal",
 		option: "allowed-codes",
-		values: func(config staticcheckConfig) []string { return config.HTTPStatusCodeWhitelist },
+		values: func(config staticcheckConfig) []string {
+			return config.HTTPStatusCodeWhitelist
+		},
 		normalize: statusCodes,
 	},
 	{
 		key: "initialisms",
 		rule: "identifier-naming",
 		option: "initialisms",
-		values: func(config staticcheckConfig) []string { return config.Initialisms },
+		values: func(config staticcheckConfig) []string {
+			return config.Initialisms
+		},
 		normalize: distinctSorted,
 	},
 }
@@ -310,7 +351,10 @@ func migrateConfig(root string, mapping []Check) (Migration, error) {
 		parent := effective(parentDirectory(directory))
 		for _, list := range listOptions {
 			if states[list.rule] &&
-				!slices.Equal(list.normalize(list.values(config)), rootLists[list.key]) {
+				!slices.Equal(
+					list.normalize(list.values(config)),
+					rootLists[list.key],
+				) {
 				migration.Unmigrated = append(
 					migration.Unmigrated,
 					label +

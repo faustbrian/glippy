@@ -73,7 +73,7 @@ local dependencies are out of step, so they were not checked: `go-identity/apike
 `go-identity/risk/postgres`, `go-library-tools/release/compatibility-consumer`,
 and `go-passkey`.
 
-Cost probe: on Track, the largest application module, a warm run of
+Cost probe: on application A, the largest application module, a warm run of
 `glippy lint --only=math-rand-token` took 1.2 to 1.6 seconds against 1.4 to 2.3
 seconds for `--only=yoda-condition` over the same packages, so the rule's
 cost is within run-to-run variation; package loading dominates. The rule looks only at index expressions whose index is a direct call.

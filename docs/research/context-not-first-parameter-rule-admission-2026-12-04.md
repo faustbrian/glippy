@@ -81,8 +81,8 @@ No fix is offered. Reordering parameters changes every caller.
 A read-only run over the private application monorepo's Go applications at
 `34d19cd7f0` and every module under the local `go-*` checkouts reported:
 
-- applications: 1 production hit, `executeBulkSplitWrite(client, ctx, ...)`
-  in ship's Bring provider, and 13 test hits;
+- applications: 1 production hit, `executeBulkSplitWrite(client, ctx, ...)` in a
+  carrier adapter, and 13 test hits;
 - libraries: 78 production hits and 60 test hits. The largest groups are
   `go-event-sourcing` (19), `go-openapi` (14), `go-authentication` (6), and
   `go-audit` (6). Sampled hits are wrapper helpers that take the dependency

@@ -45,16 +45,15 @@ contract. The rule cannot tell this apart from an oversight.
 
 ## Frequency And Classification
 
-A read-only run over the 266 modules found 121 reports in production code
-and 1 in a test. They follow the deliberate pattern of wrapping a
-package-owned error and printing the cause as text. In the calls checked,
-the `%w` operand is a package sentinel such as `ErrInvalidResponse` (31),
-`ErrDiscoveryInput` (14) or `ErrInvalidClientOptions` (8). By module: the
-track app's carrier clients and normalizers (52), the location app's
-carrier discovery stores and legacy import mappers (25), and golib's
-go-openapi, go-webhook, go-xsd, go-http-signature, go-merkle-patricia-trie,
-go-authorization, go-schema-registry, go-verkle-tree, go-http-client,
-go-money, go-wsdl and glippy. None was confirmed as a defect.
+A read-only run over the 266 modules found 121 reports in production code and 1
+in a test. They follow the deliberate pattern of wrapping a package-owned error
+and printing the cause as text. In the calls checked, the `%w` operand is a
+package sentinel such as `ErrInvalidResponse` (31), `ErrDiscoveryInput` (14) or
+`ErrInvalidClientOptions` (8). By module: application A's carrier clients and
+normalizers (52), application B's carrier discovery stores and legacy import
+mappers (25), and golib's go-openapi, go-webhook, go-xsd, go-http-signature,
+go-merkle-patricia-trie, go-authorization, go-schema-registry, go-verkle-tree,
+go-http-client, go-money, go-wsdl and glippy. None was confirmed as a defect.
 
 ## Preset
 

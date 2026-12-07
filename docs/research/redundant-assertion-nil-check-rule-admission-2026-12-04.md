@@ -24,13 +24,12 @@ cannot, and in the nested form it adds a level of indentation.
 
 ## Existing Coverage
 
-This is Staticcheck S1020. The compiler and `go vet` accept both forms.
-gofmt's `-s` simplification and Glippy's modernize adapter do not cover it.
-Glippy's `redundant-nil-check` covers nil checks implied by `len`, not by a
-type assertion. Staticcheck runs through golangci-lint in the checkout,
-document, forex, identity, postal, rate and ship applications, and through
-`make lint` in location and postal, so those applications already enforce
-S1020. The core, mcp and track applications, the reusable modules and Glippy
+This is Staticcheck S1020. The compiler and `go vet` accept both forms. gofmt's
+`-s` simplification and Glippy's modernize adapter do not cover it. Glippy's
+`redundant-nil-check` covers nil checks implied by `len`, not by a type
+assertion. Staticcheck runs through golangci-lint in applications A, B, C, D, E,
+F and G, and through `make lint` in applications H and E, so those applications
+already enforce S1020. Applications I, J and K, the reusable modules and Glippy
 users have no such check.
 
 ## Contract

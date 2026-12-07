@@ -16,3 +16,18 @@ func BadResult() (*Tx, error) { return &Tx{}, nil }
 type DB struct{}
 
 func (DB) Begin() (*Tx, error) { return &Tx{}, nil }
+
+// CtxTx has the pgx shape: Rollback and Commit take a context.
+type CtxTx struct{}
+
+func (*CtxTx) Rollback(ctx any) error { return nil }
+func (*CtxTx) Commit(ctx any) error   { return nil }
+
+func BeginCtx(ctx any) (*CtxTx, error) { return &CtxTx{}, nil }
+
+// Counter is a transaction handle of integer kind, so it can be incremented.
+type Counter int
+
+func (Counter) Rollback() error { return nil }
+
+func BeginCounter() (Counter, error) { return 0, nil }

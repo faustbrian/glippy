@@ -123,14 +123,14 @@ On the applications the two tools report exactly the same 453 positions:
 
 | Application | Hits |
 | --- | ---: |
-| `document` | 25 |
-| `forex` | 3 |
-| `location` | 24 |
-| `postal` | 180 |
-| `rate` | 68 |
-| `ship` | 24 |
-| `track` | 129 |
-| `checkout`, `identity`, `mcp` | 0 |
+| application A | 25 |
+| application B | 3 |
+| application C | 24 |
+| application D | 180 |
+| application E | 68 |
+| application F | 24 |
+| application G | 129 |
+| applications H, I and J | 0 |
 
 On `golib`, ten modules have a main package. The rule reports 25 positions,
 all of which `deadcode` also reports: `glippy` 16, `go-queue` 4,
@@ -140,20 +140,20 @@ reports 29 more in `go-openapi`, `go-international`, `go-wire`,
 that the module's public API calls, which this rule roots and `deadcode`
 does not. The rule never reports a position `deadcode` does not.
 
-The sampled hits are dead code rather than confirmed defects. The location
-application's original legacy-import `Coordinator`, for example, has been
-replaced by the online coordinator that `location-online-migrate` runs. One
-cluster is recorded as a suspicion on the location defect parent,
-DEVELOP-4875: the location candidate cache and its carrier policies are
-reached only from a probe script, so either the cache was never wired into
-the service or it is dead. No code was removed.
+The sampled hits are dead code rather than confirmed defects. Application C's
+original legacy-import `Coordinator`, for example, has been replaced by the
+online coordinator that its online migration command runs. One cluster is
+recorded as a suspicion on application C's defect parent, DEVELOP-4875: its
+candidate cache and its carrier policies are reached only from a probe script,
+so either the cache was never wired into the service or it is dead. No code was
+removed.
 
-Loading the whole program from source and building SSA dominates the cost:
-about eight seconds for the location application against about one second
-for the types tier alone. The rule runs only when selected by ID, so the
-default and curated profiles pay nothing. `glippy lint --fix` revalidates
-each fixed file with the full selection, so selecting this rule beside fixing
-rules repeats that cost per fixed file; run it in a separate check.
+Loading the whole program from source and building SSA dominates the cost: about
+eight seconds for application C against about one second for the types tier
+alone. The rule runs only when selected by ID, so the default and curated
+profiles pay nothing. `glippy lint --fix` revalidates each fixed file with the
+full selection, so selecting this rule beside fixing rules repeats that cost per
+fixed file; run it in a separate check.
 
 ## Compatibility
 

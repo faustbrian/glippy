@@ -38,6 +38,19 @@ func Store() {
 	m["a"] = 1
 }
 
+// StoreEach writes to a nil map inside a loop and a switch (SA5000).
+func StoreEach(keys []string) {
+	var m map[string]int
+	for _, key := range keys {
+		switch key {
+		case "":
+			m["empty"] = 1
+		default:
+			m[key] = 1
+		}
+	}
+}
+
 // Call passes a nil context (SA1012).
 func Call() {
 	use(nil)

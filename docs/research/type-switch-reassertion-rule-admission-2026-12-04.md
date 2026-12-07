@@ -18,12 +18,12 @@ If the case and the assertion drift apart, the repeated assertion panics.
 
 ## Existing Coverage
 
-This is Staticcheck S1034. The compiler and `go vet` accept the form.
-gofmt's `-s` simplification and Glippy's modernize adapter do not cover it,
-and no Glippy rule reports it. Staticcheck runs through golangci-lint in the
-checkout, document, forex, identity, postal, rate and ship applications, and
-through `make lint` in location and postal. The core, mcp and track
-applications, the reusable modules and Glippy users have no such check.
+This is Staticcheck S1034. The compiler and `go vet` accept the form. gofmt's
+`-s` simplification and Glippy's modernize adapter do not cover it, and no
+Glippy rule reports it. Staticcheck runs through golangci-lint in applications
+A, B, C, D, E, F and G, and through `make lint` in applications H and E.
+Applications I, J and K, the reusable modules and Glippy users have no such
+check.
 
 ## Contract
 

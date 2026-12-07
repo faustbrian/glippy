@@ -85,20 +85,18 @@ a loop that returns on 400 and 404 and so retries 422; and a loop whose
 `errors.Is` cancellation checks are false for the nil error of a 4xx
 response.
 
-Near misses: success below 500 except 429; the UPS shape that returns on
-any status but 429; a classification helper; a tagless `switch` that
-continues only on 5xx and 429; a tag `switch` whose `default` breaks out of
-it; a case computed by a helper; a loop without a status; the response, the
-status in an `if` init, and the status by `++` written again; an inner loop;
-a `goto`; a loop condition `status < 400`; a nil-response `continue`
-followed by a return below 500 except 429; a lookup table of retryable
-statuses; `retry := shouldRetry(response)`; a 4xx check on a response read
-before a later `Decode` attempt; an integer named `exitCode`; a remainder of
-the status; a `panic` on 4xx inside a labeled
-block; a `break` on 4xx; cases on parameters followed by the sample statuses;
-an `else if` that returns through a `default` case; a `switch` init that
-writes the status; ten sequential counter branches; and a retried 4xx in a
-`_test.go` file.
+Near misses: success below 500 except 429; a carrier's shape that returns on any
+status but 429; a classification helper; a tagless `switch` that continues only
+on 5xx and 429; a tag `switch` whose `default` breaks out of it; a case computed
+by a helper; a loop without a status; the response, the status in an `if` init,
+and the status by `++` written again; an inner loop; a `goto`; a loop condition
+`status < 400`; a nil-response `continue` followed by a return below 500 except
+429; a lookup table of retryable statuses; `retry := shouldRetry(response)`; a
+4xx check on a response read before a later `Decode` attempt; an integer named
+`exitCode`; a remainder of the status; a `panic` on 4xx inside a labeled block;
+a `break` on 4xx; cases on parameters followed by the sample statuses; an `else
+if` that returns through a `default` case; a `switch` init that writes the
+status; ten sequential counter branches; and a retried 4xx in a `_test.go` file.
 
 ## Fix
 
@@ -114,16 +112,16 @@ comment, and a project that relies on it does not enable this opt-in rule.
 
 A read-only run over the 10 application modules in the monorepo and all 253
 golib modules found no reports. A search of every hand-written loop that
-compares a status code found that the status-based retries stop on
-everything but 5xx and 429: the UPS tracking client, the Confluent schema
-registry provider and the go-service reference dependency.
+compares a status code found that the status-based retries stop on everything
+but 5xx and 429: a carrier tracking client, the Confluent schema registry
+provider and the go-service reference dependency.
 
-Two checkout adapters decide retries in a helper, which the rule does not
-follow: the Wix reference resolver retries every non-2xx lookup, and the
-Walley checkout gateway retries every non-2xx response, 4xx included. Both
-are bounded by a delay schedule. Whether a 404 there means a resource that
-is not created yet is not established, so they are recorded as open
-questions rather than defects.
+Two adapters in an application decide retries in a helper, which the rule does
+not follow: a platform reference resolver retries every non-2xx lookup, and a
+payment gateway retries every non-2xx response, 4xx included. Both are bounded
+by a delay schedule. Whether a 404 there means a resource that is not created
+yet is not established, so they are recorded as open questions rather than
+defects.
 
 The module load errors are the same as in the `unbounded-retry` record, and
 no module that failed to load has a retry loop.

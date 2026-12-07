@@ -133,17 +133,17 @@ name-based mapper changes the struct's tags.
 
 ## Frequency, Cost, And Dogfood
 
-The read-only hit run covered the ten Go modules in `~/Developer/mono/apps`
-and the 138 `~/Developer/golib` go-* modules, test files included. It
+The read-only hit run covered the ten Go modules in the private application
+monorepo and the 138 `~/Developer/golib` go-* modules, test files included. It
 reported nothing. Every constant query outside tests that contains `*` as a
-select item uses it inside a common table expression, a LATERAL subquery,
-or the source of an INSERT, with an explicit outer column list: go-sequencer's
-claim query, go-organization's directory role and domain proof queries, and
-mono checkout's parcel and method reordering statements. The `*` queries in
-test files are run with Exec, passed to plan logging, or used as tracer
-fixture text, and none is read by position. sqlc's own queries in postal, ship, rate, track, and location use
-`SELECT *` in their `.sql` files, which sqlc expands, so they are safe as the
-rule assumes. The rule is preventive.
+select item uses it inside a common table expression, a LATERAL subquery, or the
+source of an INSERT, with an explicit outer column list: go-sequencer's claim
+query, go-organization's directory role and domain proof queries, and
+application A's parcel and method reordering statements. The `*` queries in test
+files are run with Exec, passed to plan logging, or used as tracer fixture text,
+and none is read by position. sqlc's own queries in applications B, C, D, E and
+F use `SELECT *` in their `.sql` files, which sqlc expands, so they are safe as
+the rule assumes. The rule is preventive.
 
 The rule computes the enclosing path only for calls whose constant query
 text contains `*`, and then walks the enclosing function body once.

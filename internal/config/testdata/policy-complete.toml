@@ -21,6 +21,9 @@ idempotent-mutation-packages = ["example.com/service/internal/adapter/jsonrpc/..
 outbox-relay-packages = ["example.com/service/internal/outboxrelay"]
 typed-identifier-packages = ["example.com/service/internal/domain/..."]
 typed-identifier-allowed-packages = ["example.com/service/internal/domain/wire"]
+constructor-only-types = ["example.com/money.Amount"]
+constructor-only-packages = ["example.com/service/internal/domain/..."]
+constructor-only-allowed-packages = ["example.com/service/internal/adapter/wire/..."]
 backend-error-boundaries = ["example.com/service/api/..."]
 
 [[lint.policy.layers]]

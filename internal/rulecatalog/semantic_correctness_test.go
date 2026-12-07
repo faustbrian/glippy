@@ -3,7 +3,9 @@ package rulecatalog_test
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
@@ -332,6 +334,245 @@ fail:
 	result := runSemanticCorrectnessRules(t, input, []string{"nil-map-write"})
 	if count := countPackageDiagnostics(result); count != 6 {
 		t.Fatalf("nil-map-write count = %d, want 6; result = %#v", count, result)
+	}
+}
+
+func TestNilMapWriteFollowsLoopSwitchAndSelectBodies(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+func reported(items []string, value any, ready chan int, done chan struct{}) {
+	var inFor map[string]int
+	for index := 0; index < len(items); index++ {
+		inFor[items[index]] = index
+	}
+
+	var inRange map[string]int
+	for index, item := range items {
+		inRange[item] = index
+	}
+
+	var inLabeled map[string]int
+outer:
+	for _, item := range items {
+		for range items {
+			inLabeled[item] = 1
+			continue outer
+		}
+	}
+
+	var inSwitch map[string]int
+	switch len(items) {
+	case 0:
+		inSwitch["empty"] = 1
+	default:
+		inSwitch["full"] = 1
+	}
+
+	var inTypeSwitch map[string]int
+	switch value.(type) {
+	case string:
+		inTypeSwitch["string"] = 1
+	}
+
+	var inSelect map[string]int
+	select {
+	case received := <-ready:
+		inSelect["ready"] = received
+	case <-done:
+		inSelect["done"] = 1
+	}
+
+	var afterLoop map[string]int
+	for range items {
+	}
+	afterLoop["key"] = 1
+}
+
+func notReported(items []string, value any, ready chan map[string]int, other map[string]int) {
+	var assignedInBody map[string]int
+	for _, item := range items {
+		if assignedInBody == nil {
+			assignedInBody = make(map[string]int)
+		}
+		assignedInBody[item] = 1
+	}
+
+	var assignedLater map[string]int
+	for _, item := range items {
+		assignedLater[item] = 1
+		assignedLater = make(map[string]int)
+	}
+
+	var assignedInPost map[string]int
+	for index := 0; index < len(items); assignedInPost = make(map[string]int) {
+		assignedInPost[items[index]] = index
+		index++
+	}
+
+	var skipped map[string]int
+	for _, item := range items {
+		if skipped == nil {
+			continue
+		}
+		skipped[item] = 1
+	}
+
+	var assignedInCase map[string]int
+	switch len(items) {
+	case 0:
+		assignedInCase = make(map[string]int)
+		assignedInCase["empty"] = 1
+	}
+
+	var checkedInCase map[string]int
+	switch {
+	case checkedInCase == nil:
+		return
+	default:
+		checkedInCase["key"] = 1
+	}
+
+	var taggedSwitch map[string]int
+	switch taggedSwitch == nil {
+	case false:
+		taggedSwitch["key"] = 1
+	}
+
+	var fallenThrough map[string]int
+	switch len(items) {
+	case 0:
+		fallenThrough = make(map[string]int)
+		fallthrough
+	case 1:
+		fallenThrough["key"] = 1
+	}
+
+	var received map[string]int
+	select {
+	case received = <-ready:
+		received["key"] = 1
+	}
+
+	var afterAssigningLoop map[string]int
+	for range items {
+		afterAssigningLoop = make(map[string]int)
+	}
+	afterAssigningLoop["key"] = 1
+
+	switch typed := value.(type) {
+	case map[string]int:
+		typed["key"] = 1
+	}
+
+	for range items {
+		other["key"] = 1
+	}
+}
+`
+	result := runSemanticCorrectnessRules(t, input, []string{"nil-map-write"})
+	lines := make([]int, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			lines = append(
+				lines,
+				strings.Count(input[:diagnostic.Range.Start], "\n") + 1,
+			)
+		}
+	}
+	slices.Sort(lines)
+	want := []int{6, 11, 18, 26, 28, 34, 40, 42, 48}
+	if !slices.Equal(lines, want) {
+		t.Fatalf("nil-map-write lines = %v, want %v; result = %#v", lines, want, result)
+	}
+}
+
+func TestNilMapWriteFollowsClosuresIncrementsAndHiddenAssignments(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+type Set map[string]struct{}
+
+func (s *Set) Reset() { *s = Set{} }
+
+func load() []string { return nil }
+
+func fill(target *map[string]int) { *target = make(map[string]int) }
+
+func reported(keys []string) {
+	func() {
+		var inClosure map[string]int
+		inClosure["key"] = 1
+	}()
+
+	var incremented map[string]int
+	incremented["key"]++
+}
+
+var packageClosure = func() {
+	var inPackageClosure map[string]int
+	inPackageClosure["key"] = 1
+}
+
+func notReported(keys []string) {
+	var retried map[string]int
+again:
+	for _, key := range keys {
+		retried[key] = 1
+	}
+	if retried == nil {
+		retried = make(map[string]int)
+		keys = load()
+		goto again
+	}
+
+	var set Set
+	for _, key := range keys {
+		set.Reset()
+		set[key] = struct{}{}
+	}
+
+	var valued Set
+	reset := valued.Reset
+	reset()
+	valued["key"] = struct{}{}
+
+	made := make(map[string]int)
+	func() {
+		made["key"] = 1
+	}()
+
+	var assignedByClosure map[string]int
+	for _, key := range keys {
+		func() {
+			assignedByClosure = make(map[string]int)
+		}()
+		assignedByClosure[key] = 1
+	}
+
+	var addressed map[string]int
+	for _, key := range keys {
+		fill(&addressed)
+		addressed[key] = 1
+	}
+}
+`
+	result := runSemanticCorrectnessRules(t, input, []string{"nil-map-write"})
+	lines := make([]int, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			lines = append(
+				lines,
+				strings.Count(input[:diagnostic.Range.Start], "\n") + 1,
+			)
+		}
+	}
+	slices.Sort(lines)
+	want := []int{14, 18, 23}
+	if !slices.Equal(lines, want) {
+		t.Fatalf("nil-map-write lines = %v, want %v; result = %#v", lines, want, result)
 	}
 }
 
@@ -795,4 +1036,371 @@ func runSemanticCorrectnessRules(
 		t.Fatal(err)
 	}
 	return result
+}
+
+func TestInfiniteRecursionReportsSelfCallBeforeAnyExit(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "os"
+
+type T struct{ n int }
+
+func logged(x int) bool {
+	println(x)
+	return logged(x + 1)
+	return true
+}
+
+func corrupted(p *int, n int) {
+	x := 0
+	corrupted(&x, n-1)
+	if x != n {
+		panic("stack is corrupted")
+	}
+}
+
+func assigned(x int) int {
+	if x > 0 {
+		println(x)
+	}
+	y := assigned(x)
+	return y
+}
+
+func (t T) Value() { t.Value() }
+
+func (t T) Fresh() {
+	x := T{}
+	x.Fresh()
+}
+
+func guarded(x int) bool {
+	println(x)
+	if x > 10 {
+		return true
+	}
+	return guarded(x + 1)
+}
+
+func jumped(x int) bool {
+	if x > 10 {
+		goto done
+	}
+	return jumped(x + 1)
+done:
+	return true
+}
+
+func looped(n int) {
+	for range n {
+		println(n)
+	}
+	looped(n)
+}
+
+func selected(c chan int) {
+	select {
+	case <-c:
+	}
+	selected(c)
+}
+
+func exits(code int) {
+	os.Exit(code)
+	exits(code)
+}
+
+func panics() {
+	if true {
+		panic("stop")
+	}
+	panics()
+}
+
+func nested(x int) {
+	if x < 10 {
+		nested(x + 1)
+	} else {
+		panic("bailout")
+	}
+}
+
+func literal() {
+	run := func() bool { return true }
+	run()
+	literal()
+}
+
+func goroutine() { go goroutine() }
+
+func pair() (int, int) {
+	a, b := 1, pair2()
+	return a, b
+}
+
+func pair2() int { return 0 }
+
+func (t T) Other() {
+	if t.n == 0 {
+		return
+	}
+	t.Value()
+}
+
+func (t T) String() string {
+	return "{" + t.String() + "}"
+}
+
+func conditioned(x int) int {
+	if conditioned(x) > 0 {
+		println(x)
+	}
+	return 0
+}
+
+func fatalf(format string) {
+	println(format)
+	os.Exit(1)
+}
+
+func retry(n int) {
+	if n > 5 {
+		fatalf("gave up")
+	}
+	println(n)
+	retry(n + 1)
+}
+
+func shortCircuit(x int) bool {
+	return x > 10 && shortCircuit(x+1)
+}
+
+func deferred() {
+	defer deferred()
+}
+
+func branchOnly(x int) int {
+	if x > 0 {
+		return branchOnly(x - 1)
+	}
+	return 0
+}
+
+func switched(x int) int {
+	switch x {
+	case 0:
+		return 0
+	}
+	return switched(x - 1)
+}
+
+func loopReturn(values []int) int {
+	for _, value := range values {
+		if value > 0 {
+			return value
+		}
+	}
+	return loopReturn(values)
+}
+
+func loopBreak(values []int) int {
+	for _, value := range values {
+		if value > 0 {
+			break
+		}
+	}
+	return loopBreak(values)
+}
+
+func counted(n int) {
+	for i := 0; i < n; i++ {
+		println(i)
+	}
+	counted(n)
+}
+
+func typed(v any) {
+	switch v.(type) {
+	case int:
+		return
+	}
+	typed(v)
+}
+
+func argument(x int) int {
+	return add(argument(x), 1)
+}
+
+func add(a, b int) int { return a + b }
+
+type S struct{ jobs chan int }
+
+func (s *S) handle(int) {}
+
+func (s *S) worker() {
+	defer s.worker()
+	for {
+		s.handle(<-s.jobs)
+	}
+}
+
+func exiting(code int) {
+	defer exiting(code)
+	println(code)
+	os.Exit(code)
+}
+
+func deferredArgument(x int) int {
+	defer println(deferredArgument(x))
+	return 0
+}
+`
+	result := runSemanticCorrectnessRules(t, input, []string{"infinite-recursion"})
+	want := []string{
+		"logged(x + 1)",
+		"corrupted(&x, n-1)",
+		"assigned(x)",
+		"t.Value()",
+		"x.Fresh()",
+		"looped(n)",
+		"selected(c)",
+		"literal()",
+		"t.String()",
+		"conditioned(x)",
+		"deferred()",
+		"loopBreak(values)",
+		"counted(n)",
+		"argument(x)",
+		"deferredArgument(x)",
+	}
+	got := make([]string, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			got = append(got, input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("infinite recursion = %q, want %q", got, want)
+	}
+}
+
+func TestNaNComparisonReportsOrderedAndHeldNaN(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "math"
+
+var global = math.NaN()
+
+func direct(f float64) []bool {
+	return []bool{f == math.NaN(), f > math.NaN(), math.NaN() <= f, f != math.NaN()}
+}
+
+func held(f float64) bool {
+	x := math.NaN()
+	if true {
+		if f == x {
+			return true
+		}
+	}
+	return false
+}
+
+func declared(f float64) bool {
+	var x = math.NaN()
+	return x >= f
+}
+
+func reassigned(f float64) bool {
+	x := math.NaN()
+	x = f
+	return f == x
+}
+
+func addressed(f float64) bool {
+	x := math.NaN()
+	keep(&x)
+	return f == x
+}
+
+func incremented(f float64) bool {
+	x := math.NaN()
+	x++
+	return f == x
+}
+
+func ranged(f float64, values []float64) bool {
+	x := math.NaN()
+	for _, x = range values {
+	}
+	return f == x
+}
+
+func captured(f float64) bool {
+	x := math.NaN()
+	func() { x = 0 }()
+	return f == x
+}
+
+func later(f float64) bool {
+	var x float64
+	x = math.NaN()
+	return f == x
+}
+
+func split(f float64) bool {
+	x, y := math.NaN(), 1.0
+	return f == x && f == y
+}
+
+func pair(f float64) bool {
+	x, err := values()
+	_ = err
+	return f == x
+}
+
+func parameter(f, x float64) bool {
+	return f == x
+}
+
+func packageLevel(f float64) bool {
+	return f == global
+}
+
+func plus(f float64) bool {
+	return f+1 == f
+}
+
+func keep(*float64) {}
+
+func values() (float64, error) { return math.NaN(), nil }
+
+func called(f float64) bool {
+	return f == zero()
+}
+
+func zero() float64 { return 0 }
+`
+	result := runSemanticCorrectnessRules(t, input, []string{"nan-comparison"})
+	want := []string{
+		"f == math.NaN()",
+		"f > math.NaN()",
+		"math.NaN() <= f",
+		"f != math.NaN()",
+		"f == x",
+		"x >= f",
+		"f == x",
+	}
+	got := make([]string, 0)
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			got = append(got, input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("nan comparison = %q, want %q", got, want)
+	}
 }
