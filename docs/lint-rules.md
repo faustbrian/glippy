@@ -80,6 +80,7 @@ the documented compatibility policy.
 - [deferred-time-since](#deferred-time-since)
 - [deprecated-identifier-use](#deprecated-identifier-use)
 - [deprecated-ioutil](#deprecated-ioutil)
+- [dereferenced-new](#dereferenced-new)
 - [direct-panic](#direct-panic)
 - [discarded-error](#discarded-error)
 - [discarded-pure-result](#discarded-pure-result)
@@ -154,6 +155,7 @@ the documented compatibility policy.
 - [identical-operands](#identical-operands)
 - [identifier-naming](#identifier-naming)
 - [if-as-logical-operator](#if-as-logical-operator)
+- [if-else-chain](#if-else-chain)
 - [if-return-condition](#if-return-condition)
 - [ignored-append-result](#ignored-append-result)
 - [impossible-comparison](#impossible-comparison)
@@ -250,6 +252,7 @@ the documented compatibility policy.
 - [needless-blank-identifier](#needless-blank-identifier)
 - [negative-modulo-index](#negative-modulo-index)
 - [negative-search-bound](#negative-search-bound)
+- [nested-else-if](#nested-else-if)
 - [net-ip-bytes-equal](#net-ip-bytes-equal)
 - [network-call-in-transaction](#network-call-in-transaction)
 - [nil-context](#nil-context)
@@ -307,6 +310,7 @@ the documented compatibility policy.
 - [redundant-canonical-header-key](#redundant-canonical-header-key)
 - [redundant-closure](#redundant-closure)
 - [redundant-delete-guard](#redundant-delete-guard)
+- [redundant-dereference](#redundant-dereference)
 - [redundant-else](#redundant-else)
 - [redundant-full-slice](#redundant-full-slice)
 - [redundant-jump](#redundant-jump)
@@ -344,6 +348,7 @@ the documented compatibility policy.
 - [short-result-last-index](#short-result-last-index)
 - [shutdown-with-done-context](#shutdown-with-done-context)
 - [single-case-select](#single-case-select)
+- [single-case-switch](#single-case-switch)
 - [single-iteration-loop](#single-iteration-loop)
 - [sleep-in-test](#sleep-in-test)
 - [sort-wrapper-call](#sort-wrapper-call)
@@ -371,6 +376,7 @@ the documented compatibility policy.
 - [suspicious-string-conversion](#suspicious-string-conversion)
 - [swallowed-error](#swallowed-error)
 - [swapped-seek-arguments](#swapped-seek-arguments)
+- [switch-true](#switch-true)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
 - [tautological-comparison](#tautological-comparison)
 - [test-context-not-t-context](#test-context-not-t-context)
@@ -433,6 +439,7 @@ the documented compatibility policy.
 - [unused-result](#unused-result)
 - [unwrapped-error-cause](#unwrapped-error-cause)
 - [unwrapped-error-format](#unwrapped-error-format)
+- [verbose-assignment](#verbose-assignment)
 - [waitgroup-misuse](#waitgroup-misuse)
 - [waitgroup-negative-counter](#waitgroup-negative-counter)
 - [weak-hash](#weak-hash)
@@ -4785,6 +4792,57 @@ data, err := ioutil.ReadFile(path)
 
 ```go
 data, err := os.ReadFile(path)
+```
+
+## dereferenced-new
+
+detects *new(T), which is the zero value of T
+
+Dereferencing the result of new(T) at once yields the zero value of T, which a literal such as 0,
+"", false, T(nil) or T{} writes directly without the allocation. The rule reports *new(T) for basic,
+pointer, slice, map, interface, array and struct types, and its fix writes the zero value the way
+gocritic's newDeref check suggests it. A type parameter is not reported, because no literal names
+its zero value.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `star-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-zero-value` (`safe`): replace *new(T) with the zero value of T
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Channel and function types are not reported, as in gocritic.
+- Unlike gocritic, complex types and unsafe.Pointer are reported, as T(0) and T(nil).
+- A diagnostic has no fix when false or nil is shadowed at the expression, or when the expression
+  contains a comment.
+
+### Example: Write the zero value
+
+**Incorrect**
+
+```go
+var done = *new(bool)
+```
+
+**Correct**
+
+```go
+var done = false
 ```
 
 ## direct-panic
@@ -9418,6 +9476,70 @@ return false, nil
 
 ```go
 return found, nil
+```
+
+## if-else-chain
+
+detects if-else chains with two or more else branches
+
+An if statement followed by two or more else branches, such as if a {} else if b {} else {}, reads
+as a list of cases, which a tagless switch statement writes with less nesting and one keyword per
+case. The rule reports the first if of such a chain when no if in it has an initializer. A single
+else or a single else if is not reported. This is gocritic's ifElseChain check with its default
+minThreshold of 2.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A chain is skipped when any of its if statements has an initializer, as in gocritic, because a
+  switch has one initializer for all cases.
+- No fix is offered because rewriting to a switch must move comments and keep the branch bodies'
+  scopes.
+
+### Example: Use a tagless switch
+
+**Incorrect**
+
+```go
+if x == 0 {
+	return "zero"
+} else if x < 0 {
+	return "negative"
+} else {
+	return "positive"
+}
+```
+
+**Correct**
+
+```go
+switch {
+case x == 0:
+	return "zero"
+case x < 0:
+	return "negative"
+default:
+	return "positive"
+}
 ```
 
 ## if-return-condition
@@ -15307,6 +15429,65 @@ if !found {
 }
 ```
 
+## nested-else-if
+
+detects else { if cond { ... } }, which is else if cond { ... }
+
+An else block whose only statement is an if statement without its own else or initializer adds a
+level of nesting that else if expresses directly. The rule reports such an else block. It skips the
+balanced shape where the if branch also holds only an if statement, because there the nesting
+mirrors the other branch. This is gocritic's elseif check with its default skipBalanced setting.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `if-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- An inner if with an else branch or an initializer is not reported, as in gocritic, because folding
+  it changes how the chain reads.
+- No fix is offered because removing the braces must keep comments and statement ownership.
+
+### Example: Write else if
+
+**Incorrect**
+
+```go
+if ready {
+	start()
+} else {
+	if retry {
+		wait()
+	}
+}
+```
+
+**Correct**
+
+```go
+if ready {
+	start()
+} else if retry {
+	wait()
+}
+```
+
 ## net-ip-bytes-equal
 
 detects representation-sensitive net.IP comparisons
@@ -19030,6 +19211,59 @@ if _, ok := cache[key]; ok {
 delete(cache, key)
 ```
 
+## redundant-dereference
+
+detects (*p).f and (*p)[i], which Go dereferences itself
+
+Selecting a field of a struct pointer and indexing a pointer to an array dereference the pointer
+automatically, so (*p).f is p.f and (*p)[i] is p[i]. The rule reports the explicit dereference and
+its fix removes it, or removes one level of a double dereference. Calls of pointer-receiver methods
+through the dereference are skipped, as in gocritic's underef check with its default skipRecvDeref
+setting, and so are pointers to pointers and to interfaces, which the shorthand does not cover.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `selector-expr`, `index-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `remove-dereference` (`safe`): remove the explicit dereference
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Indexing is reported only for a pointer to an array type written without a defined pointer type,
+  as in gocritic.
+- A method selected through a defined pointer type is not reported, because the shorthand covers
+  only fields there.
+- Only the innermost dereference of a selector chain is reported, as in gocritic.
+- A diagnostic has no automatic fix when the dereference contains a comment.
+
+### Example: Let the selector dereference
+
+**Incorrect**
+
+```go
+(*config).Timeout = time.Second
+```
+
+**Correct**
+
+```go
+config.Timeout = time.Second
+```
+
 ## redundant-else
 
 detects else blocks after a branch that always terminates
@@ -21505,6 +21739,61 @@ for job := range jobs {
 }
 ```
 
+## single-case-switch
+
+detects switch statements with a single clause
+
+A switch or type switch with one case that lists one value is an if statement, or an if with a
+two-value type assertion, written with more structure than it needs; a switch with only a default
+clause is an unconditional block. The rule reports both, as gocritic's singleCaseSwitch check does.
+A switch whose clause breaks out of it is skipped, because an if statement cannot be the target of
+that break.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `switch-stmt`, `type-switch-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`, `complexity`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A clause that lists several values is not reported, as in gocritic.
+- Any labeled break in the clause skips the switch, even one that targets an inner statement.
+- No fix is offered because the rewrite to an if statement depends on the switch form.
+
+### Example: Use an if statement
+
+**Incorrect**
+
+```go
+switch v := value.(type) {
+case int:
+	return v
+}
+```
+
+**Correct**
+
+```go
+if v, ok := value.(int); ok {
+	return v
+}
+```
+
 ## single-iteration-loop
 
 detects loops that exit unconditionally after one iteration
@@ -23297,6 +23586,58 @@ file.Seek(io.SeekStart, 0)
 
 ```go
 file.Seek(0, io.SeekStart)
+```
+
+## switch-true
+
+detects switch true, which is a tagless switch
+
+A switch statement without a tag compares each case against true, so switch true { ... } spells out
+the default. The rule reports a switch whose tag is the predeclared true constant, and its fix
+removes the tag. This is gocritic's switchTrue check.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `switch-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `remove-true-tag` (`safe`): remove the true tag
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the predeclared true is reported; unlike gocritic, a tag naming a variable called true that
+  shadows it is not, because removing that tag changes the switch.
+- A parenthesized tag such as switch (true) is not reported, as in gocritic.
+
+### Example: Leave out the true tag
+
+**Incorrect**
+
+```go
+switch true {
+case x < 0:
+}
+```
+
+**Correct**
+
+```go
+switch {
+case x < 0:
+}
 ```
 
 ## sync-pool-non-pointer
@@ -27170,6 +27511,59 @@ return fmt.Errorf("load config: %v", err)
 
 ```go
 return fmt.Errorf("load config: %w", err)
+```
+
+## verbose-assignment
+
+detects x = x op y, which is x op= y
+
+An assignment whose right side applies an arithmetic, bitwise or shift operator to the assigned
+operand itself, as in x = x * 2, says the same as the assignment operator form x *= 2, and x = x + 1
+and x = x - 1 are x++ and x--. The longer form repeats the operand, so a later edit can change one
+copy and not the other. The rule reports such an assignment when the operand has no side effects,
+and its fix rewrites it to the operator form. This is gocritic's assignOp check.
+
+- Default severity: `warn`
+- Presets: `style`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `use-assignment-operator` (`safe`): rewrite the assignment with an assignment operator
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The operand must be spelled with the same source text on both sides and contain no call other than
+  a conversion, and no channel receive; gocritic compares the syntax trees, so operands that differ
+  only in spacing are reported there and not here. x = (x + y), with the right side in parentheses,
+  is not reported, as in gocritic.
+- Only the left operand of the right side is compared, so x = y + x is not reported.
+- A diagnostic has no automatic fix when the assignment contains a comment.
+
+### Example: Use the assignment operator
+
+**Incorrect**
+
+```go
+total = total + price
+```
+
+**Correct**
+
+```go
+total += price
 ```
 
 ## waitgroup-misuse
