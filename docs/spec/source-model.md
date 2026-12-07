@@ -85,6 +85,8 @@ and relative order MUST survive formatting. Their same-line relationship to
 both neighboring physical tokens MUST remain stable, as MUST their
 adjacent-line or blank-line relationship to the following token. Suppressions
 MUST preserve the adjacent-versus-blank distinction on both sides.
+A generated-file marker is a directive wherever it appears, but only a marker
+before the package clause marks the file as generated.
 Class-specific rules MAY permit canonical adjacent-versus-blank spacing before
 other directives. Build constraints SHOULD be parsed with
 `go/build/constraint` while retaining the original text independently.

@@ -259,9 +259,14 @@ package MUST own that file's analysis; test-only files MUST retain their
 test-variant owner. Dependency syntax MAY be loaded for declared fact or native
 package dependency work but MUST NOT implicitly make dependencies lint targets.
 
-Generated files MUST be excluded unless a rule explicitly opts in. A package
-with type errors MUST be excluded for a rule unless that types-tier or CFG-tier
-rule explicitly declares that it can operate on partial type information.
+Generated files MUST be excluded unless a rule explicitly opts in. A file is
+generated only when a `// Code generated ... DO NOT EDIT.` line comment
+appears before its package clause, as `go/ast.IsGenerated` defines it; the
+same text anywhere else in the file does not make it generated. Unlike
+`go/ast.IsGenerated`, a marker-shaped line inside a block comment does not
+count either. A package with type errors MUST be excluded for a rule unless
+that types-tier or CFG-tier rule explicitly declares that it can operate on
+partial type information.
 Lexical and syntax rules MUST NOT declare that policy. Invalid diagnostic-only
 source units MUST NOT be traversed. Every typed range endpoint MUST map through
 the package file set without logical `//line` adjustment to the callback's
