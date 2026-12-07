@@ -156,7 +156,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4009 | A function argument is overwritten before its first use | `overwritten-parameter` | covered |  |
 | SA4010 | The result of append will never be observed anywhere | `ignored-append-result`, `ineffective-assignment` | partial | Intended: ineffective-assignment reports the last append result that is never read, also where Staticcheck treats it as observable through a shared backing array, because the stored value itself is dead. An append whose result only feeds another unread append, as in s = append(s, 1); s = append(s, 1), is reported once, on the last one. |
 | SA4011 | Break statement with no effect. Did you mean to break out of an outer loop? | `ineffective-break` | covered |  |
-| SA4012 | Comparing a value against NaN even though no value is equal to NaN | `nan-comparison` | partial | A NaN held in a variable is followed only for a local whose single definition is math.NaN() and that is never written again anywhere, so a local reassigned after the comparison is left out. |
+| SA4012 | Comparing a value against NaN even though no value is equal to NaN | `nan-comparison` | covered |  |
 | SA4013 | Negating a boolean twice (!!b) is the same as writing b. This is either redundant, or a typo. | `double-negation` | covered |  |
 | SA4014 | An if/else if chain has repeated conditions and no side-effects; if the condition didn't match the first time, it won't match the second time, either | `duplicate-condition` | covered |  |
 | SA4015 | Calling functions like math.Ceil on floats converted from integers doesn't do anything useful | `pointless-integer-rounding` | covered |  |
@@ -177,7 +177,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA4030 | Ineffective attempt at generating random number | `invalid-random-bound` | covered |  |
 | SA4031 | Checking never-nil value against nil | `nilness`, `nil-function-comparison` | partial | Intended: nilness reports a never-nil value compared with nil wherever the comparison decides a branch. A comparison guarding an empty block, as in most of Staticcheck's test cases, is dropped from SSA and changes nothing, and a value merged from allocations on several paths is not tracked by nilness. |
 | SA4032 | Comparing runtime.GOOS or runtime.GOARCH against impossible value | `impossible-platform-comparison` | covered |  |
-| SA5000 | Assignment to nil map | `nil-map-write` | partial | Follows straight-line code, if branches, loop, switch and select bodies, and function literals, but not a copy of a nil map (n := m), a named result, or a map that a switch tag or case expression mentions. |
+| SA5000 | Assignment to nil map | `nil-map-write` | covered | Intended: a write that a branch on a comparison of definitely nil values skips, as after if m == nil { return }, is not reported, because it never runs and so cannot panic. Staticcheck reports it. |
 | SA5001 | Deferring Close before checking for a possible error | `defer-before-error-check`, `http-response-before-error` | covered |  |
 | SA5002 | The empty for loop ('for {}') spins and can block the scheduler | `empty-spin-loop` | partial | Reports all of Staticcheck's test cases. Intended: a call inside a type expression in the condition, such as the array length in for [len(arr)]int{} == x {}, counts as a possible change, so that loop is left out. |
 | SA5003 | Defers in infinite loops will never execute | `defer-in-infinite-loop` | covered |  |
@@ -293,4 +293,4 @@ as part of the module. Files above the directory are not read. Staticcheck's
 
 ## Summary
 
-Of 161 checks, 120 are covered, 27 partially covered, 0 gaps and 14 out of scope.
+Of 161 checks, 122 are covered, 25 partially covered, 0 gaps and 14 out of scope.

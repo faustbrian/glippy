@@ -19044,15 +19044,15 @@ Why it matters: NaN compares unequal to everything, including itself, so the com
 behaves as intended.
 
 IEEE floating-point NaN is unequal to every value, including itself, and every ordered comparison
-with it is false. Comparing against math.NaN(), or a local variable initialized from it and never
-changed, therefore produces a constant result instead of testing whether a value is NaN. Staticcheck
-reports the same defect as SA4012.
+with it is false. Comparing against math.NaN(), or a value that holds the result of one math.NaN()
+call on every path that reaches the comparison, therefore produces a constant result instead of
+testing whether a value is NaN. Staticcheck reports the same defect as SA4012.
 
 - Default severity: `warn`
 - Presets: `correctness`
 - Minimum Go: `1.25`
-- Analysis tier: types
-- Node interests: `binary-expr`
+- Analysis tier: SSA
+- Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -19070,8 +19070,9 @@ None.
 
 ### Known limitations
 
-- The rule reports only the directly proven syntax and type pattern documented above.
 - Generated files and packages with type errors are excluded.
+- A NaN converted to another floating-point type, a package-level variable, or a local whose address
+  is taken or that a function literal captures is not followed.
 
 ### Example: Preserve the intended behavior
 
@@ -19835,15 +19836,16 @@ detects writes to maps proven to remain nil
 Why it matters: writing to a nil map panics at run time.
 
 A declared map has a nil value until it is initialized. Assigning an entry through that nil map
-panics at runtime. This rule follows local declarations and assignments through straight-line code,
-if branches, the bodies of loops, switches and selects, and function literals, which start from
-their own state, and reports only writes whose map is still proven nil.
+panics at runtime. This rule reports a map write whose map is nil on every path that reaches it in
+SSA form, including through copies, named results, loops, switches and selects, and skips a write
+that a comparison of definitely nil values proves can never run. Staticcheck reports the same defect
+as SA5000.
 
 - Default severity: `warn`
 - Presets: `correctness`
 - Minimum Go: `1.25`
-- Analysis tier: types
-- Node interests: `file`
+- Analysis tier: SSA
+- Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -19862,12 +19864,10 @@ None.
 ### Known limitations
 
 - Generated files and packages with type errors are excluded.
-- A copy of a nil map, such as n := m followed by n[key] = 1, is not followed, so a write through
-  the copy is not reported.
-- A named result is not treated as nil, so a write to it before any assignment is not reported.
-- A map that a switch tag or case expression mentions is not reported anywhere in that switch,
-  because a case such as m == nil decides which clause runs.
-- A function literal does not know that the maps it captures are nil.
+- A map whose address is taken, or that a function literal captures, is held in memory rather than
+  in SSA registers, so it is not followed, in the literal or outside it.
+- A write that a branch on a comparison of definitely nil values skips, such as one after if m ==
+  nil { return }, is not reported, because it never runs; Staticcheck reports it.
 
 ### Example: Preserve the intended behavior
 
