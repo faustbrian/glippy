@@ -98,12 +98,21 @@ func TestRunLintAndCheckShortReporterOmitSourceFrames(t *testing.T) {
 				stderr.String(),
 			)
 		}
-		if stdout.String() != want {
+		expected := want
+		if command == "check" {
+			expected = strings.Replace(
+				want,
+				"apply with --fix",
+				"apply with glippy lint --fix",
+				1,
+			)
+		}
+		if stdout.String() != expected {
 			t.Fatalf(
 				"RunContext(%s short) output = %q, want %q",
 				command,
 				stdout.String(),
-				want,
+				expected,
 			)
 		}
 		if strings.Contains(stdout.String(), "value = value") {
