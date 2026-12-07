@@ -398,8 +398,9 @@ For an explicit analysis matrix it contains the strictly sorted target
 identities on which the exact diagnostic occurred. Identical cross-target
 diagnostics appear once with the union of identities.
 `withheld_fixes` is omitted when empty. It identifies a fix declared by the
-rule but not offered for this exact source and currently uses the stable
-`comments` reason when the transformation would discard comment ownership.
+rule but not offered for this exact source, with a stable reason: `comments`
+when the transformation would discard comment ownership, and `semantics` when
+it would change what the code means in that context.
 This is distinct from `rejected_fixes`: a withheld fix never entered transaction
 selection, while a rejected fix was selected and then refused by source,
 safety, conflict, or validation checks, or, for the `ambiguous` reason, was left

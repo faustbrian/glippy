@@ -18,17 +18,27 @@ func NewPackageNameStutterRule() Rule {
 }
 
 func (packageNameStutterRule) Metadata() Metadata {
+	constructors := BooleanOption(false)
 	return Metadata{
 		ID: "package-name-stutter",
 		Summary: "detects exported names that repeat the package name, as in pkg.PkgThing",
-		Documentation: "Other packages refer to an exported name through its package name, so a name that starts with the package name repeats it at every use: callers write parser.ParserCode where parser.Code says the same. Effective Go and Go Code Review Comments ask names not to stutter, and revive's exported rule reports it. The rule reports an exported package-level function or type whose name starts with the package name, in any letter case, followed by an upper-case letter or an underscore that starts a new word. It is an opt-in restriction rule because such names are often deliberate, such as adapter types named after their backend or product names that contain the package name.",
+		Documentation: "Other packages refer to an exported name through its package name, so a name that starts with the package name repeats it at every use: callers write parser.ParserCode where parser.Code says the same. Effective Go and Go Code Review Comments ask names not to stutter, and revive's exported rule reports it. The rule reports an exported package-level function or type whose name starts with the package name, in any letter case, followed by an upper-case letter or an underscore that starts a new word. It is an opt-in restriction rule because such names are often deliberate, such as adapter types named after their backend or product names that contain the package name. With constructors set it also reports a constructor named New followed by the package name, such as widget.NewWidget, which the Google style guide asks to call widget.New; revive does not report it.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireSyntax,
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryStyle},
+		Options: []OptionMetadata{
+			{
+				Name: "constructors",
+				Summary: "also report a function named New followed by the package name, such as widget.NewWidget",
+				Kind: OptionBoolean,
+				Default: &constructors,
+			},
+		},
 		KnownLimitations: []string{
+			"With constructors set, only a function named exactly New and the package name, in any letter case, is reported as a constructor; NewWidgetFrom is not.",
 			"Only package-level functions and types are checked, as in revive; methods, constants, and variables are not.",
 			"Files of package main and _test.go files are not checked, because nothing can import their declarations, as in revive.",
 			"A name equal to the package name, such as list.List, is not reported.",
@@ -53,9 +63,16 @@ func (packageNameStutterRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding,
 	if pkg == "main" || isTestFilePath(ctx.File().Path()) {
 		return nil, nil
 	}
+	constructors, _ := ctx.BooleanOption("constructors")
 	findings := make([]Finding, 0)
 	report := func(name *ast.Ident, kind string) error {
 		remainder, stutters := stutteringName(pkg, name.Name)
+		if constructors &&
+			kind == "func" &&
+			ast.IsExported(name.Name) &&
+			strings.EqualFold(name.Name, "New" + pkg) {
+			remainder, stutters = "New", true
+		}
 		if !stutters {
 			return nil
 		}

@@ -89,3 +89,21 @@ Each file costs one pass over its top-level declarations.
 
 A new rule in the opt-in `restriction` preset. It adds findings
 only for projects that enable it and ships in a minor release.
+
+## Addendum: Constructors Option For DEVELOP-6714
+
+Row B30 of the DEVELOP-6707 audit asked whether this rule covers the
+[expert guidance survey](go-expert-guidance-2026-12-04.md)'s stutter row,
+whose example is the Google style guide's `widget.NewWidget`. It does not:
+`NewWidget` does not start with the package name. Reporting it by default
+would break the rule's parity with revive, so a `constructors` option,
+off by default, adds it: an exported package-level function whose name is
+`New` followed by the package name, in any letter case, is reported with
+the suggestion `New`. Longer names such as `NewWidgetFrom` are not.
+
+A read-only textual scan of production files, outside package main and
+generated files, finds no such constructor in applications A–D and three
+in golib modules, each a package's main constructor, such as
+`queue.NewQueue`. All three are correct by the contract and none is a
+defect. No other part of the row needs a rule, so B30 is closed as
+covered by `package-name-stutter` with this option.
