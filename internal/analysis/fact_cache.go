@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -266,17 +267,9 @@ func packageFactEnvironmentDigest(
 	options PackageLoadOptions,
 	graph []*packages.Package,
 ) (cache.Digest, error) {
-	components := make(map[packageCacheComponentKey]cache.Component)
+	components := make(map[string]cache.Component)
 	add := func(component cache.Component) error {
-		key := packageCacheComponentKey{kind: component.Kind, identity: component.Identity}
-		if previous, found := components[key]; found && previous.Digest != component.Digest {
-			return fmt.Errorf(
-				"package fact cache component %s %q has conflicting digests",
-				component.Kind,
-				component.Identity,
-			)
-		}
-		components[key] = component
+		components[string(component.Kind) + "\x00" + component.Identity] = component
 		return nil
 	}
 	request, err := digestPackageCacheJSON(
@@ -316,24 +309,11 @@ func packageFactEnvironmentDigest(
 	if err := addPackageModuleComponents(add, options, graph); err != nil {
 		return cache.Digest{}, err
 	}
-	ordered := make([]cache.Component, 0, len(components))
-	for _, component := range components {
-		ordered = append(ordered, component)
-	}
-	sort.Slice(
-		ordered,
-		func(i, j int) bool {
-			if ordered[i].Kind != ordered[j].Kind {
-				return ordered[i].Kind < ordered[j].Kind
-			}
-			return ordered[i].Identity < ordered[j].Identity
-		},
-	)
 	var encoded []byte
-	for _, component := range ordered {
-		encoded = appendDigestField(encoded, string(component.Kind))
-		encoded = appendDigestField(encoded, component.Identity)
-		encoded = append(encoded, component.Digest[:]...)
+	for _, name := range slices.Sorted(maps.Keys(components)) {
+		encoded = appendDigestField(encoded, name)
+		digest := components[name].Digest
+		encoded = append(encoded, digest[:]...)
 	}
 	return cache.DigestOf(encoded), nil
 }
@@ -532,18 +512,11 @@ func (r *packageAnalyzerRule) restoreDependencyFacts(
 
 // restoreCachedDependencyFacts looks up every admitted dependency's facts
 // before any wave loads and returns, in plan order, the dependencies that
-// some analyzer still has to compute.
-//
-// Only a complete dependency is restored or stored: one whose every import
-// has its facts in the store by the time the dependency runs, from an
-// earlier complete dependency or from an empty entry for a package the
-// analyzer's filter rules out. A dependency whose import is a root, or is
-// missing from the schedule or ordered after it, runs with that import's
-// facts missing, so its facts depend on this run's schedule and not only
-// on the sources its key covers.
-//
-// A restored dependency is never loaded, so the per-wave source limits,
-// which bound what one wave holds in memory, do not count it.
+// some analyzer still has to compute. Only a complete dependency, as
+// packageFactCompleteness defines it, is restored or stored: an incomplete
+// one runs with an import's facts missing, so its facts depend on this run's
+// schedule and not only on the sources its key covers. A restored dependency
+// is never loaded, so the per-wave source limits do not count it.
 func restoreCachedDependencyFacts(
 	ctx context.Context,
 	plan packageFactPlan,
