@@ -39,10 +39,11 @@ type packageFactMetadata struct {
 	sources map[string]cache.Digest
 	imports map[string][]string
 	ids map[string]string
-	// stamps records, for each package, its source files' and directory's
-	// size and modification time, and moduleStamps the module files',
-	// taken before they were read, so a computed dependency is cached only
-	// when nothing it was keyed from changed before it was analyzed.
+	// stamps records each package's listed files' and directory's size and
+	// modification time, and moduleStamps those of the files the
+	// environment digest read; an edit after go list started is too recent,
+	// so a computed dependency is cached only when nothing it was keyed from
+	// changed before it was analyzed.
 	stamps map[string][]packageFactSourceStamp
 	moduleStamps []packageFactSourceStamp
 	// environment digests what every dependency's facts share: the go
@@ -511,8 +512,8 @@ func (r *packageAnalyzerRule) restoreDependencyFacts(
 // some analyzer still has to compute. Only a complete dependency, as
 // packageFactCompleteness defines it, is restored or stored: an incomplete
 // one runs with an import's facts missing, so its facts depend on this run's
-// schedule and not only on the sources its key covers. A restored dependency
-// is never loaded, so the per-wave source limits do not count it.
+// schedule and not only on the sources its key covers. A dependency restored
+// for every analyzer is not loaded, so per-wave source limits do not count it.
 func restoreCachedDependencyFacts(
 	ctx context.Context,
 	plan packageFactPlan,

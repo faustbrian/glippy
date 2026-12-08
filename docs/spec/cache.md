@@ -128,8 +128,8 @@ package, or for an environment file the whole run, is not keyed. Fact values
 are re-encoded on restore, because gob numbers types in the order a process
 first uses them. A write that conflicts with an existing entry leaves it in
 place when the entry holds the same facts or does not decode, and fails the
-run when it holds different facts. A restored dependency is never loaded, so
-per-wave source limits do not count it.
+run when it holds different facts. A dependency restored for every analyzer
+that admits it is not loaded, so per-wave source limits do not count it.
 
 Native types, control-flow, and SSA execution MAY use the same explicit cache
 identity. One native entry covers the complete selected native tier set for one
@@ -243,7 +243,8 @@ without a stable path MUST make the snapshot uncacheable; it MUST NOT disappear
 from a partial snapshot that could change warm-run analyzer behavior. The one
 exception is a dependency fact entry, which holds the importable snapshot that
 importers receive within a run, so a warm run sees the same facts a cold run
-hands on.
+hands on, and whose Gob values are re-encoded on restore rather than required
+to be canonical.
 
 One analyzer-package cache entry MUST bind its schema version, native rule ID,
 opaque package ID, package path, canonical diagnostics, and one fact snapshot
