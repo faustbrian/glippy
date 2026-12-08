@@ -403,7 +403,7 @@ go test ./benchmarks -run '^$' -bench '^BenchmarkPackagesLoadDependencySourceRet
 ```
 
 On 2026-12-08, with Go 1.27 on darwin/arm64 and `GOMAXPROCS=4`, comparing
-v1.8.0 with the change that defers the lossless index of files the Go parser
+main at 5f065c61 with the change that defers the lossless index of files the Go parser
 accepted, the retained heap fell from 892 MB to 296 MB, allocation from
 1.30 GB to 0.62 GB per load, and load time from 0.50-0.54 s to 0.35-0.37 s.
 On a large private application module, with 3.7 MB of its own Go source, the

@@ -516,8 +516,12 @@ func (f *File) NodeEnd(offset int) int {
 }
 
 // Pieces returns the ordered physical reconstruction ledger. It is derived
-// from the token ledger on each call rather than retained with it.
+// from the token ledger on each call rather than retained with it. A source
+// without the lossless index, such as a go.mod file, has no ledger.
 func (f *File) Pieces() []Piece {
+	if !f.indexed {
+		return []Piece{}
+	}
 	pieces, _ := buildPieces(f.bytes, f.index().tokens)
 	return pieces
 }

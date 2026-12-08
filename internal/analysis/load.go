@@ -559,6 +559,10 @@ type packageSourceCollector struct {
 	limits packageResourceLimits
 	bytes int64
 	deferSourceIndexing bool
+	// load and loadParsed build source units; tests replace them to observe
+	// which path the collector takes.
+	load func(string, []byte) (*source.File, error)
+	loadParsed func(string, []byte, *ast.File) (*source.File, error)
 }
 
 type packageResourceLimits struct {
@@ -584,6 +588,8 @@ func newPackageSourceCollector(
 		seen: make(map[string]sourceReservation),
 		limits: limits,
 		deferSourceIndexing: deferSourceIndexing,
+		load: source.Load,
+		loadParsed: source.LoadParsed,
 	}
 }
 
@@ -638,9 +644,9 @@ func (c *packageSourceCollector) parseFile(
 	var physical *source.File
 	var sourceErr error
 	if parseErr == nil {
-		physical, sourceErr = source.LoadParsed(filename, input, syntax)
+		physical, sourceErr = c.loadParsed(filename, input, syntax)
 	} else {
-		physical, sourceErr = source.Load(filename, input)
+		physical, sourceErr = c.load(filename, input)
 	}
 	c.add(filename, physical, sourceErr)
 	if physical == nil {

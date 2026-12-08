@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"fmt"
+	"go/ast"
 	"go/token"
 	"path/filepath"
 	"slices"
@@ -101,6 +102,50 @@ func TestPackageSourceCollectorCapturesRepeatedParseOnce(t *testing.T) {
 			retained,
 			found,
 			first,
+		)
+	}
+}
+
+func TestPackageSourceCollectorDefersCleanFilesAndSkipsCapturedPaths(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	collector := newPackageSourceCollector(defaultPackageResourceLimits(), false)
+	var eager, deferred []string
+	collector.load = func(path string, input []byte) (*source.File, error) {
+		eager = append(eager, filepath.Base(path))
+		return source.Load(path, input)
+	}
+	collector.loadParsed = func(
+		path string,
+		input []byte,
+		parsed *ast.File,
+	) (*source.File, error) {
+		deferred = append(deferred, filepath.Base(path))
+		return source.LoadParsed(path, input, parsed)
+	}
+	fileSet := token.NewFileSet()
+	inputs := []struct {
+		name string
+		input string
+	}{
+		{"clean.go", "package project\n"},
+		{"clean.go", "package project\n"},
+		{"broken.go", "package project\nfunc broken( {\n"},
+	}
+	for _, file := range inputs {
+		_, _ = collector.parseFile(
+			fileSet,
+			filepath.Join(directory, file.name),
+			[]byte(file.input),
+		)
+	}
+	if !slices.Equal(deferred, []string{"clean.go"}) ||
+		!slices.Equal(eager, []string{"broken.go"}) {
+		t.Fatalf(
+			"deferred loads %q and eager loads %q, want [clean.go] and [broken.go]",
+			deferred,
+			eager,
 		)
 	}
 }
