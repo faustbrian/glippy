@@ -121,7 +121,10 @@ func (reentrantLockRule) RunPackage(ctx *PackageContext) ([]PackageFinding, erro
 			},
 		)
 	}
-	summaries := reentrantSummaries(info, declarations, functions)
+	summaries, err := reentrantSummaries(ctx, info, declarations, functions)
+	if err != nil {
+		return nil, err
+	}
 	findings := make([]PackageFinding, 0)
 	for _, function := range functions {
 		if !function.file.Target() || !ctx.OwnsTarget(function.file) {
@@ -296,10 +299,11 @@ func reentrantReadLock(call *ast.CallExpr) bool {
 // reentrantSummaries computes, for each declared function, the mutexes it
 // locks itself or through direct calls of the package, to a fixed point.
 func reentrantSummaries(
+	ctx *PackageContext,
 	info *types.Info,
 	declarations map[types.Object]*ast.FuncDecl,
 	functions []reentrantFunction,
-) map[*ast.FuncDecl][]reentrantAcquisition {
+) (map[*ast.FuncDecl][]reentrantAcquisition, error) {
 	type callSite struct {
 		call *ast.CallExpr
 		callee *ast.FuncDecl
@@ -308,8 +312,31 @@ func reentrantSummaries(
 	direct := make(map[*ast.FuncDecl][]reentrantAcquisition)
 	calls := make(map[*ast.FuncDecl][]callSite)
 	order := make([]reentrantFunction, 0)
+	// A lifted receiver lock can only matter where a call's receiver prefix
+	// joined to it equals a lock held at that call, so it must be a whole
+	// trailing field chain of some held key. Without this bound a method
+	// that calls itself through a field of its own type, such as
+	// n.next.Walk() in Walk, lifts ever longer keys and never settles.
+	suffixes := make(map[string]bool)
+	hold := func(held []heldLock) {
+		for _, lock := range held {
+			for index := range len(lock.key) {
+				if index == 0 || lock.key[index - 1] == '.' {
+					suffixes[lock.key[index:]] = true
+				}
+			}
+		}
+	}
 	for _, function := range functions {
 		if function.declaration == nil {
+			lockWalker{
+				info: info,
+				mustHold: true,
+				acquire: func(heldLock, *ast.CallExpr, []heldLock) {},
+				call: func(_ *ast.CallExpr, held []heldLock) {
+					hold(held)
+				},
+			}.walk(function.body)
 			continue
 		}
 		order = append(order, function)
@@ -333,7 +360,8 @@ func reentrantSummaries(
 					},
 				)
 			},
-			call: func(call *ast.CallExpr, _ []heldLock) {
+			call: func(call *ast.CallExpr, held []heldLock) {
+				hold(held)
 				callee := lockOrderCallee(info, declarations, call)
 				if callee == nil {
 					return
@@ -349,7 +377,13 @@ func reentrantSummaries(
 	for declaration, acquisitions := range direct {
 		summaries[declaration] = acquisitions
 	}
+	useful := func(ref reentrantLockRef) bool {
+		return ref.global != nil || suffixes[ref.key]
+	}
 	for changed := true; changed; {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		changed = false
 		for _, function := range order {
 			declaration := function.declaration
@@ -363,7 +397,7 @@ func reentrantSummaries(
 						receiverCall,
 						function.receiver,
 					)
-					if !ok {
+					if !ok || !useful(lifted) {
 						continue
 					}
 					released := append(
@@ -378,7 +412,7 @@ func reentrantSummaries(
 							receiverCall,
 							function.receiver,
 						);
-							ok {
+							ok && useful(liftedRef) {
 							released = append(released, liftedRef)
 						}
 					}
@@ -406,7 +440,7 @@ func reentrantSummaries(
 			}
 		}
 	}
-	return summaries
+	return summaries, nil
 }
 
 // reentrantReleaseSpans returns, for a position in the function, the mutexes

@@ -108,6 +108,9 @@ func (exportedFunctionPanicsRule) RunPackage(ctx *PackageContext) ([]PackageFind
 		}
 	}
 	for changed := true; changed; {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		changed = false
 		for _, object := range order {
 			function := functions[object]

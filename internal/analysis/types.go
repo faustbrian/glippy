@@ -480,7 +480,7 @@ func runNativePackageRules(
 			if programValues != nil {
 				ruleContext = ruleContext.WithProgram(programViews, programValues)
 			}
-			ruleContext = ruleContext.WithWireTypes(wireTypes)
+			ruleContext = ruleContext.WithWireTypes(wireTypes).WithCancellation(ctx)
 			if len(wireTypes) > 0 {
 				names, found := constrainedTypes[pkg]
 				if !found {
