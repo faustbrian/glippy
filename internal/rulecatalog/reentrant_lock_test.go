@@ -540,3 +540,36 @@ func (n *node) HoldPeerInLiteral() {
 		t.Fatalf("reentrant-lock lines = %v, want %v (%v)", got, want, messages)
 	}
 }
+
+func TestReentrantLockSkipsFunctionsWithoutABody(t *testing.T) {
+	t.Parallel()
+
+	// A function implemented in assembly has a declaration but no body.
+	input := `package sample
+
+import "sync"
+
+type cache struct {
+	mu sync.Mutex
+}
+
+func external()
+
+func (c *cache) Get() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	external()
+}
+`
+	got, want, messages := runAnnotatedRule(
+		t,
+		"reentrant-lock",
+		map[string]string{
+			"sample.go": input,
+			"external.s": "#include \"textflag.h\"\n\nTEXT ·external(SB),NOSPLIT,$0-0\n\tRET\n",
+		},
+	)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("reentrant-lock lines = %v, want %v (%v)", got, want, messages)
+	}
+}

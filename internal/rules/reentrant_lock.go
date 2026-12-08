@@ -88,6 +88,11 @@ func (reentrantLockRule) RunPackage(ctx *PackageContext) ([]PackageFinding, erro
 				switch value := node.(type) {
 				case *ast.FuncDecl:
 					declarations[info.Defs[value.Name]] = value
+					if value.Body == nil {
+						// An assembly or linked function locks nothing
+						// that this rule can see.
+						return true
+					}
 					var receiver *types.Var
 					if value.Recv != nil && len(value.Recv.List[0].Names) == 1 {
 						receiver, _ = info.Defs[value.
