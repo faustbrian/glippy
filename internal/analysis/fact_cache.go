@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sort"
 	"time"
@@ -85,6 +86,7 @@ func loadPackageFactMetadata(
 		mode = packageFactGraphLoadMode
 		patterns = append(slices.Clone(dependencies), options.Patterns...)
 	}
+	listed := time.Now()
 	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
 	loaded, err := packages.Load(
 		&packages.Config{
@@ -143,10 +145,20 @@ func loadPackageFactMetadata(
 		// imports such a package, is never cached: its sources do not
 		// describe what was analyzed.
 		ok := len(pkg.Errors) == 0
-		// The directory's stamp changes when a file is added or removed.
+		// The directory's stamp changes when a file is added or removed;
+		// the other listed files can change which files are compiled.
+		// A stamp too close to the go list run cannot show a change made
+		// during it, so such a package is not keyed this run.
+		var stampPaths []string
 		if len(pkg.GoFiles) > 0 {
-			stamp, err := stampPackageFactSource(filepath.Dir(pkg.GoFiles[0]))
-			if err != nil {
+			stampPaths = append(stampPaths, filepath.Dir(pkg.GoFiles[0]))
+		}
+		stampPaths = append(stampPaths, pkg.GoFiles...)
+		stampPaths = append(stampPaths, pkg.IgnoredFiles...)
+		stampPaths = append(stampPaths, pkg.OtherFiles...)
+		for _, path := range stampPaths {
+			stamp, err := stampPackageFactSource(path)
+			if err != nil || racyPackageFactStamp(stamp, listed) {
 				ok = false
 			}
 			metadata.stamps[pkg.PkgPath] = append(metadata.stamps[pkg.PkgPath], stamp)
@@ -162,7 +174,7 @@ func loadPackageFactMetadata(
 				stamp, statErr := stampPackageFactSource(path)
 				var readErr error
 				contents, readErr = os.ReadFile(path)
-				if statErr != nil || readErr != nil {
+				if statErr != nil || readErr != nil || racyPackageFactStamp(stamp, listed) {
 					ok = false
 					continue
 				}
@@ -216,10 +228,19 @@ func loadPackageFactMetadata(
 		graph = append(graph, pkg)
 		for module := pkg.Module; module != nil; module = module.Replace {
 			if module.GoMod != "" {
+				directory := filepath.Dir(module.GoMod)
 				modules[module.GoMod] = struct{}{}
-				modules[filepath.Join(filepath.Dir(module.GoMod), "go.sum")] = struct{}{}
+				modules[filepath.Join(directory, "go.sum")] = struct{}{}
+				if module.Main {
+					modules[filepath.Join(directory, "vendor", "modules.txt")] = struct{}{}
+				}
 			}
 		}
+	}
+	if workspace := environmentValue(packageLoadEnvironment(options), "GOWORK"); workspace != "" &&
+		workspace != "off" {
+		modules[workspace] = struct{}{}
+		modules[workspace + ".sum"] = struct{}{}
 	}
 	// Taken before the environment digest reads the module files; a file
 	// that does not exist is stamped missing and must stay missing.
@@ -227,6 +248,9 @@ func loadPackageFactMetadata(
 		stamp, err := stampPackageFactSource(path)
 		if err != nil {
 			stamp = packageFactSourceStamp{path: path, missing: true}
+		}
+		if racyPackageFactStamp(stamp, listed) {
+			return metadata, nil
 		}
 		metadata.moduleStamps = append(metadata.moduleStamps, stamp)
 	}
@@ -322,6 +346,16 @@ func stampPackageFactSource(path string) (packageFactSourceStamp, error) {
 	return packageFactSourceStamp{path: path, size: info.Size(), modified: info.ModTime()}, nil
 }
 
+// packageFactStampGrace covers file systems whose modification times are
+// as coarse as two seconds.
+const packageFactStampGrace = 2 * time.Second
+
+// racyPackageFactStamp reports whether a file was modified so close to the
+// go list run that a later change might keep the same stamp.
+func racyPackageFactStamp(stamp packageFactSourceStamp, listed time.Time) bool {
+	return !stamp.missing && !stamp.modified.Before(listed.Add(-packageFactStampGrace))
+}
+
 // packageFactSourcesUnchanged reports whether every stamped file still has
 // its recorded size and modification time.
 func packageFactSourcesUnchanged(stamps []packageFactSourceStamp) bool {
@@ -387,49 +421,61 @@ type dependencyFactCacheEntry struct {
 	Snapshots [][]byte `json:"snapshots"`
 }
 
-// validateDependencyFactSnapshot checks a cached snapshot as far as is
+// canonicalDependencyFactSnapshot checks a cached snapshot as far as is
 // possible without the package's types, so that an entry an importer would
-// later reject is a miss instead.
-func validateDependencyFactSnapshot(
+// reject is a miss instead, and re-encodes its fact values in this process.
+// Gob numbers types in the order a process first uses them, so another
+// process may have written the same facts as different bytes.
+func canonicalDependencyFactSnapshot(
 	analyzer *goanalysis.Analyzer,
 	path string,
 	encoded []byte,
-) error {
+) ([]byte, error) {
 	snapshot, err := decodePackageFactSnapshot(encoded)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if snapshot.Analyzer != analyzer.Name || snapshot.PackagePath != path {
-		return fmt.Errorf("dependency fact snapshot identity is stale")
+		return nil, fmt.Errorf("dependency fact snapshot identity is stale")
 	}
 	if err := validateFactSnapshotOrder(snapshot); err != nil {
-		return err
+		return nil, err
 	}
 	typesByIdentity, err := declaredFactTypeIdentities(analyzer)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	validate := func(identity factTypeIdentity, value []byte) error {
+	canonical := func(identity factTypeIdentity, value []byte) ([]byte, error) {
 		type_, found := typesByIdentity[identity]
 		if !found {
-			return fmt.Errorf("fact snapshot contains undeclared type %s", identity)
+			return nil, fmt.Errorf("fact snapshot contains undeclared type %s", identity)
 		}
-		return validatePersistedFact(type_, value)
+		fact := reflect.New(type_.Elem()).Interface().(goanalysis.Fact)
+		if err := decodeFact(value, fact); err != nil {
+			return nil, fmt.Errorf("decode persisted fact %s: %w", type_, err)
+		}
+		return encodeFact(fact)
 	}
-	for _, persisted := range snapshot.PackageFacts {
-		if err := validate(persisted.Type, persisted.Value); err != nil {
-			return err
+	for index := range snapshot.PackageFacts {
+		persisted := &snapshot.PackageFacts[index]
+		if persisted.Value, err = canonical(persisted.Type, persisted.Value); err != nil {
+			return nil, err
 		}
 	}
-	for _, persisted := range snapshot.ObjectFacts {
+	for index := range snapshot.ObjectFacts {
+		persisted := &snapshot.ObjectFacts[index]
 		if persisted.Object.PackagePath != path {
-			return fmt.Errorf("fact snapshot object belongs to another package")
+			return nil, fmt.Errorf("fact snapshot object belongs to another package")
 		}
-		if err := validate(persisted.Type, persisted.Value); err != nil {
-			return err
+		if persisted.Value, err = canonical(persisted.Type, persisted.Value); err != nil {
+			return nil, err
 		}
 	}
-	return nil
+	result, err := json.Marshal(snapshot)
+	if err != nil {
+		return nil, fmt.Errorf("encode dependency fact snapshot: %w", err)
+	}
+	return result, nil
 }
 
 // restoreDependencyFacts puts a cached dependency's facts into the store
@@ -441,14 +487,14 @@ func (r *packageAnalyzerRule) restoreDependencyFacts(
 	path string,
 	metadataID string,
 	store *retainedPackageFactStore,
-) (restored bool, invalid bool, err error) {
+) (bool, error) {
 	encoded, found, err := plan.options.Store.Get(ctx, key)
 	if err != nil {
-		return false, false, fmt.Errorf("read dependency fact cache: %w", err)
+		return false, fmt.Errorf("read dependency fact cache: %w", err)
 	}
 	if !found {
 		statisticsFromContext(ctx).recordCacheLookup(false, false)
-		return false, false, nil
+		return false, nil
 	}
 	var entry dependencyFactCacheEntry
 	if json.Unmarshal(encoded, &entry) != nil ||
@@ -458,13 +504,15 @@ func (r *packageAnalyzerRule) restoreDependencyFacts(
 		entry.PackageID != metadataID ||
 		len(entry.Snapshots) != len(r.steps) {
 		statisticsFromContext(ctx).recordCacheLookup(false, true)
-		return false, true, nil
+		return false, nil
 	}
 	for index, step := range r.steps {
-		if validateDependencyFactSnapshot(step.original, path, entry.Snapshots[index]) != nil {
+		canonical, err := canonicalDependencyFactSnapshot(step.original, path, entry.Snapshots[index])
+		if err != nil {
 			statisticsFromContext(ctx).recordCacheLookup(false, true)
-			return false, true, nil
+			return false, nil
 		}
+		entry.Snapshots[index] = canonical
 	}
 	if err := store.put(
 		&retainedPackageFact{
@@ -476,10 +524,10 @@ func (r *packageAnalyzerRule) restoreDependencyFacts(
 		},
 	);
 		err != nil {
-		return false, false, err
+		return false, err
 	}
 	statisticsFromContext(ctx).recordCacheLookup(true, false)
-	return true, false, nil
+	return true, nil
 }
 
 // restoreCachedDependencyFacts looks up every admitted dependency's facts
@@ -514,7 +562,6 @@ func restoreCachedDependencyFacts(
 		run := &runs[index]
 		run.restored = make(map[string]struct{})
 		run.cacheKeys = make(map[string]cache.Key)
-		run.invalidKeys = make(map[cache.Key]struct{})
 		started := beginStatisticsMeasurement(statisticsFromContext(ctx))
 		completeness := &packageFactCompleteness{
 			imports: metadata.imports,
@@ -546,7 +593,7 @@ func restoreCachedDependencyFacts(
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", run.analyzer.metadata.ID, err)
 			}
-			restored, invalid, err := run.analyzer.rule.restoreDependencyFacts(
+			restored, err := run.analyzer.rule.restoreDependencyFacts(
 				ctx,
 				cachePlan,
 				key,
@@ -562,9 +609,6 @@ func restoreCachedDependencyFacts(
 				continue
 			}
 			run.cacheKeys[path] = key
-			if invalid {
-				run.invalidKeys[key] = struct{}{}
-			}
 			pending[path] = struct{}{}
 		}
 		addStatisticsMetric(&run.cost, finishStatisticsMeasurement(started))
@@ -671,7 +715,6 @@ func (r *packageAnalyzerRule) storeDependencyFacts(
 	key cache.Key,
 	path string,
 	store *retainedPackageFactStore,
-	replacesInvalid bool,
 ) error {
 	entries := store.byPath[path]
 	if len(entries) != 1 {
@@ -696,9 +739,10 @@ func (r *packageAnalyzerRule) storeDependencyFacts(
 		return nil
 	}
 	if err := plan.options.Store.Put(ctx, key, encoded); err != nil {
-		// The store keeps the first entry under a key, so an entry that
-		// failed validation stays a miss rather than becoming an error.
-		if replacesInvalid && errors.Is(err, cache.ErrConflict) {
+		// The store keeps the first entry under a key. Another process may
+		// have written the same facts first, with gob numbering their
+		// types differently, so a conflict leaves that entry in place.
+		if errors.Is(err, cache.ErrConflict) {
 			return nil
 		}
 		return fmt.Errorf("write dependency fact cache: %w", err)

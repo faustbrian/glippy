@@ -111,11 +111,19 @@ missing from the fact schedule, or is scheduled after its importer makes the
 importer incomplete, because the importer's facts would then depend on the
 run's schedule and not only on the sources its key covers. An import that the
 analyzer's dependency filter rules out is complete only when its own imports
-are, since importers still see those facts through it. Each digested file,
-each package directory and each module file is stamped with its size and
-modification time before it is read; a computed dependency is stored only
-when no stamp in its closure changed before it was analyzed. A restored
-dependency is never loaded, so per-wave source limits do not count it.
+are, since importers still see those facts through it.
+
+Each package's listed files and directory, and the module, workspace and
+vendor files, are stamped with their size and modification time. After the
+dependency waves, a computed dependency is stored, and becomes part of its
+importers' keys, only when no stamp in its closure has changed; until then it
+is uncacheable. A file modified within two seconds before the metadata go list
+run started is too recent for its stamp to show a later change: its package,
+or for a module file the whole run, is not keyed. Fact values are re-encoded
+on restore, because gob numbers types in the order a process first uses them,
+and a write that conflicts with another process's entry for the same key
+leaves that entry in place. A restored dependency is never loaded, so per-wave
+source limits do not count it.
 
 Native types, control-flow, and SSA execution MAY use the same explicit cache
 identity. One native entry covers the complete selected native tier set for one

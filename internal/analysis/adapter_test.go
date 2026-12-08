@@ -2132,6 +2132,7 @@ func TestAdaptAnalyzerRestoresDependencyFactsWithoutLoadingThem(t *testing.T) {
 		filepath.Join(root, "adapter.go"),
 		"package adapter\nimport _ \"example.com/adapter/mid\"\n",
 	)
+	ageFactCacheFixture(t, root)
 	options := adapterOptions("restored-dependency-facts")
 	options.Metadata.Requirement = rules.RequireTypes
 	options.ReadOnlyAudited = true
@@ -2227,6 +2228,94 @@ func TestAdaptAnalyzerRestoresDependencyFactsWithoutLoadingThem(t *testing.T) {
 	}
 }
 
+func TestAdaptAnalyzerDoesNotCacheDependencyFactsEditedDuringTheRun(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapter\n\ngo 1.26.0\n",
+	)
+	leafPath := filepath.Join(root, "leaf", "leaf.go")
+	writeTypesFixture(t, leafPath, "package leaf\ntype T int\nconst _greeting_ = \"hello\"\n")
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "mid", "mid.go"),
+		"package mid\nimport \"example.com/adapter/leaf\"\nvar V leaf.T\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "adapter.go"),
+		"package adapter\nimport _ \"example.com/adapter/mid\"\n",
+	)
+	ageFactCacheFixture(t, root)
+	// While analyzing leaf, the first run touches leaf's source, as an
+	// editor save during the run would.
+	touch := true
+	upstream := *pkgfactanalyzer.Analyzer
+	run := upstream.Run
+	upstream.Run = func(pass *goanalysis.Pass) (any, error) {
+		if touch && pass.Pkg.Path() == "example.com/adapter/leaf" {
+			edited := time.Now().Add(-30 * time.Minute)
+			if err := os.Chtimes(leafPath, edited, edited); err != nil {
+				return nil, err
+			}
+		}
+		return run(pass)
+	}
+	options := adapterOptions("dependency-facts-edited-during-run")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	adapted, err := analysis.AdaptAnalyzer(&upstream, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(adapted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	loads := func() uint64 {
+		t.Helper()
+		statistics := analysis.NewStatistics()
+		if _, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Preset: rules.PresetCorrectness,
+				Cache: packageAnalyzerCacheOptions(store),
+				Statistics: statistics,
+			},
+			packageAnalyzerCacheLoadOptions(root),
+		);
+			err != nil {
+			t.Fatal(err)
+		}
+		return statistics.Snapshot().PackageLoads.Calls
+	}
+	cold := loads()
+	touch = false
+	// Neither leaf nor mid, which imports it, may have been stored: the
+	// next run computes both again.
+	if warm := loads(); warm != cold {
+		t.Fatalf("package loads after an edit during the run = %d, want %d", warm, cold)
+	}
+	if warm := loads(); warm != cold - 1 {
+		t.Fatalf("package loads on the following run = %d, want %d", warm, cold - 1)
+	}
+}
+
 func TestAdaptAnalyzerDoesNotCacheDependencyFactsMissingARootsFacts(t *testing.T) {
 	t.Parallel()
 
@@ -2248,6 +2337,7 @@ func TestAdaptAnalyzerDoesNotCacheDependencyFactsMissingARootsFacts(t *testing.T
 	)
 	adapterPath := filepath.Join(root, "adapter.go")
 	writeTypesFixture(t, adapterPath, "package adapter\nimport _ \"example.com/adapter/mid\"\n")
+	ageFactCacheFixture(t, root)
 	options := adapterOptions("dependency-facts-missing-root")
 	options.Metadata.Requirement = rules.RequireTypes
 	options.ReadOnlyAudited = true
@@ -2310,6 +2400,25 @@ func TestAdaptAnalyzerDoesNotCacheDependencyFactsMissingARootsFacts(t *testing.T
 	}
 }
 
+// ageFactCacheFixture backdates every fixture file and directory, so the
+// dependency fact cache does not treat them as edited during the run.
+func ageFactCacheFixture(t *testing.T, root string) {
+	t.Helper()
+	old := time.Now().Add(-time.Hour)
+	if err := filepath.WalkDir(
+		root,
+		func(path string, _ os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			return os.Chtimes(path, old, old)
+		},
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+}
+
 type markedTypeFact struct {
 	Value string
 }
@@ -2348,6 +2457,7 @@ func TestAdaptAnalyzerDoesNotCacheFactsThroughAFilteredImport(t *testing.T) {
 	)
 	adapterPath := filepath.Join(root, "adapter.go")
 	writeTypesFixture(t, adapterPath, "package adapter\nimport _ \"example.com/adapter/d\"\n")
+	ageFactCacheFixture(t, root)
 	// The analyzer marks MarkedT types and marks every package that uses
 	// one, directly or through an import; d sees z's type only through y,
 	// which the dependency filter rules out.
@@ -2482,6 +2592,7 @@ func TestAdaptAnalyzerRestoresDependencyFactsWithTestVariants(t *testing.T) {
 		filepath.Join(root, "adapter_test.go"),
 		"package adapter\nimport \"testing\"\nfunc TestNothing(*testing.T) {}\n",
 	)
+	ageFactCacheFixture(t, root)
 	options := adapterOptions("test-variant-dependency-facts")
 	options.Metadata.Requirement = rules.RequireTypes
 	options.ReadOnlyAudited = true
@@ -2558,6 +2669,7 @@ func TestAdaptAnalyzerCachesDependencyFactsInVendorMode(t *testing.T) {
 		filepath.Join(root, "adapter.go"),
 		"package adapter\nimport _ \"example.com/adapter/dep\"\n",
 	)
+	ageFactCacheFixture(t, root)
 	options := adapterOptions("vendored-dependency-facts")
 	options.Metadata.Requirement = rules.RequireTypes
 	options.ReadOnlyAudited = true

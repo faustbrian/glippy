@@ -74,7 +74,7 @@ type packageFactRun struct {
 	// admitted dependency's computed facts are stored under.
 	restored map[string]struct{}
 	cacheKeys map[string]cache.Key
-	invalidKeys map[cache.Key]struct{}
+	computed []string
 	// cost sums the analyzer's own work across the shared pass, so its
 	// statistics cover preparation, its dependency runs and its roots.
 	cost StatisticsMetric
@@ -166,7 +166,6 @@ func runPackageFactGraphs(
 		if err != nil {
 			return nil, err
 		}
-		unchanged := make(map[string]bool)
 		for index := range runs {
 			run := &runs[index]
 			started := beginStatisticsMeasurement(statistics)
@@ -204,27 +203,34 @@ func runPackageFactGraphs(
 						err,
 					)
 				}
-				if key, cacheable := run.cacheKeys[path]; cacheable {
-					_, replacesInvalid := run.invalidKeys[key]
-					// The key holds the sources as digested before the waves;
-					// facts computed after any of them changed stay uncached.
-					if !metadata.closureUnchanged(path, unchanged) {
-						continue
-					}
-					if err := run.analyzer.rule.storeDependencyFacts(
-						ctx,
-						cachePlan,
-						key,
-						path,
-						run.store,
-						replacesInvalid,
-					);
-						err != nil {
-						return nil, fmt.Errorf("%s: %w", run.analyzer.metadata.ID, err)
-					}
+				if _, keyed := run.cacheKeys[path]; keyed {
+					run.computed = append(run.computed, path)
 				}
 			}
 			addStatisticsMetric(&run.cost, finishStatisticsMeasurement(started))
+		}
+	}
+	// The keys hold the sources as digested before the waves. A computed
+	// dependency is stored, and becomes part of its importers' keys, only
+	// when nothing in its closure changed since; until then it stays
+	// uncacheable, so no entry is keyed by bytes that were not analyzed.
+	unchanged := make(map[string]bool)
+	for index := range runs {
+		run := &runs[index]
+		for _, path := range run.computed {
+			if !metadata.closureUnchanged(path, unchanged) {
+				continue
+			}
+			if err := run.analyzer.rule.storeDependencyFacts(
+				ctx,
+				cachePlan,
+				run.cacheKeys[path],
+				path,
+				run.store,
+			);
+				err != nil {
+				return nil, fmt.Errorf("%s: %w", run.analyzer.metadata.ID, err)
+			}
 		}
 	}
 	loaded, rootOptions, err := loadPackageFactRoots(
