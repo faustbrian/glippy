@@ -124,7 +124,9 @@ package entries, only when no stamp in its closure has changed; until then it
 is uncacheable. A file whose modification time is
 not at least two seconds before the metadata go list run started, including
 one in the future, is too recent for its stamp to show a later change: its
-package, or for an environment file the whole run, is not keyed. Fact values
+package, or for an environment file the whole run, is not keyed. A cgo or
+SWIG output in the Go build cache is digested but not stamped: it is
+content-addressed, its inputs are stamped, and go list refreshes its time. Fact values
 are re-encoded on restore, because gob numbers types in the order a process
 first uses them. A write that conflicts with an existing entry leaves it in
 place when the entry holds the same facts or does not decode, and fails the

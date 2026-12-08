@@ -23,10 +23,7 @@ import (
 // dependencyFactCacheVersion versions the persisted dependency fact entry.
 const dependencyFactCacheVersion = 1
 
-// packageFactMetadata is what the dependency pass knows about each
-// dependency before it loads any of them: the compiled source size that
-// bounds a wave and, when the cache is on, a digest of the package's sources
-// and, through its imports' digests, of every source it depends on.
+// packageFactSourceStamp is one file's size and modification time.
 type packageFactSourceStamp struct {
 	path string
 	size int64
@@ -34,6 +31,10 @@ type packageFactSourceStamp struct {
 	missing bool
 }
 
+// packageFactMetadata is what the dependency pass knows about each
+// dependency before it loads any of them: the compiled source size that
+// bounds a wave and, when the cache is on, a digest of the package's sources
+// and, through its imports' digests, of every source it depends on.
 type packageFactMetadata struct {
 	sizes map[string]int64
 	sources map[string]cache.Digest
@@ -108,7 +109,9 @@ func loadPackageFactMetadata(
 	if err != nil {
 		return packageFactMetadata{}, fmt.Errorf("load package fact wave metadata: %w", err)
 	}
-	statisticsFromContext(ctx).recordPackageLoad(
+	statisticsFromContext(
+		ctx,
+	).recordPackageLoad(
 		started,
 		PackageLoadResult{Requirement: rules.RequireTypes, Packages: loaded},
 	)
@@ -120,10 +123,15 @@ func loadPackageFactMetadata(
 			for _, path := range pkg.CompiledGoFiles {
 				stamp, err := stampPackageFactSource(path)
 				if contents, found := options.Overlay[path]; found {
-					stamp, err = packageFactSourceStamp{size: int64(len(contents))}, nil
+					stamp, err = packageFactSourceStamp{
+						size: int64(len(contents)),
+					}, nil
 				}
 				if err != nil {
-					return packageFactMetadata{}, fmt.Errorf("size package fact source: %w", err)
+					return packageFactMetadata{}, fmt.Errorf(
+						"size package fact source: %w",
+						err,
+					)
 				}
 				metadata.sizes[pkg.PkgPath] += stamp.size
 			}
@@ -139,7 +147,10 @@ func loadPackageFactMetadata(
 			return digest, healthy[pkg], nil
 		}
 		if visiting[pkg] {
-			return cache.Digest{}, false, fmt.Errorf("package fact metadata has an import cycle at %q", pkg.ID)
+			return cache.Digest{}, false, fmt.Errorf(
+				"package fact metadata has an import cycle at %q",
+				pkg.ID,
+			)
 		}
 		visiting[pkg] = true
 		// A package with load errors or an unreadable source, or one that
@@ -171,13 +182,25 @@ func loadPackageFactMetadata(
 				stamp, statErr := stampPackageFactSource(path)
 				var readErr error
 				contents, readErr = os.ReadFile(path)
-				if statErr != nil || readErr != nil || racyPackageFactStamp(stamp, listed) {
+				// A cgo output in the build cache is content-addressed and
+				// stamped through its inputs; go list refreshes its time.
+				if !slices.Contains(pkg.GoFiles, path) && readErr == nil {
+					statErr, stamp = nil, packageFactSourceStamp{}
+				}
+				if statErr != nil ||
+					readErr != nil ||
+					racyPackageFactStamp(stamp, listed) {
 					// Still sized, so the package does not overfill a wave.
 					size += max(int64(len(contents)), stamp.size)
 					ok = false
 					continue
 				}
-				metadata.stamps[pkg.PkgPath] = append(metadata.stamps[pkg.PkgPath], stamp)
+				if stamp.path != "" {
+					metadata.stamps[pkg.PkgPath] = append(
+						metadata.stamps[pkg.PkgPath],
+						stamp,
+					)
+				}
 			}
 			size += int64(len(contents))
 			digest := cache.DigestOf(contents)
@@ -226,7 +249,8 @@ func loadPackageFactMetadata(
 	}
 	// A go.work that appears in a searched directory would change the
 	// module graph, so each searched path below the one found is stamped.
-	if goWork := environmentValue(packageLoadEnvironment(options), "GOWORK"); goWork == "" || goWork == "auto" {
+	if goWork := environmentValue(packageLoadEnvironment(options), "GOWORK");
+		goWork == "" || goWork == "auto" {
 		for current := options.Dir; ; current = filepath.Dir(current) {
 			candidate := filepath.Join(current, "go.work")
 			if slices.Contains(files, candidate) || filepath.Dir(current) == current {
@@ -263,7 +287,8 @@ func packageFactEnvironmentDigest(
 	var files []string
 	add := func(component cache.Component) error {
 		components[string(component.Kind) + "\x00" + component.Identity] = component
-		if (component.Kind == cache.ComponentModule || component.Kind == cache.ComponentWorkspace) &&
+		if (component.Kind == cache.ComponentModule ||
+			component.Kind == cache.ComponentWorkspace) &&
 			filepath.IsAbs(component.Identity) {
 			files = append(files, component.Identity)
 		}
@@ -292,7 +317,11 @@ func packageFactEnvironmentDigest(
 		return cache.Digest{}, nil, err
 	}
 	if err := add(
-		cache.Component{Kind: cache.ComponentBuildSelection, Identity: "request", Digest: request},
+		cache.Component{
+			Kind: cache.ComponentBuildSelection,
+			Identity: "request",
+			Digest: request,
+		},
 	);
 		err != nil {
 		return cache.Digest{}, nil, err
@@ -344,7 +373,9 @@ func packageFactSourcesUnchanged(stamps []packageFactSourceStamp) bool {
 			}
 			continue
 		}
-		if err != nil || current.size != stamp.size || !current.modified.Equal(stamp.modified) {
+		if err != nil ||
+			current.size != stamp.size ||
+			!current.modified.Equal(stamp.modified) {
 			return false
 		}
 	}
@@ -384,7 +415,11 @@ func (r *packageAnalyzerRule) dependencyFactCacheKey(
 			FormatterMode: plan.options.FormatterMode,
 			Components: []cache.Component{
 				{Kind: cache.ComponentSource, Identity: path, Digest: sources},
-				{Kind: cache.ComponentEnvironment, Identity: "go/packages", Digest: environment},
+				{
+					Kind: cache.ComponentEnvironment,
+					Identity: "go/packages",
+					Digest: environment,
+				},
 			},
 		},
 	)
@@ -423,7 +458,10 @@ func canonicalDependencyFactSnapshot(
 	canonical := func(identity factTypeIdentity, value []byte) ([]byte, error) {
 		type_, found := typesByIdentity[identity]
 		if !found {
-			return nil, fmt.Errorf("fact snapshot contains undeclared type %s", identity)
+			return nil, fmt.Errorf(
+				"fact snapshot contains undeclared type %s",
+				identity,
+			)
 		}
 		fact := reflect.New(type_.Elem()).Interface().(goanalysis.Fact)
 		if err := decodeFact(value, fact); err != nil {
@@ -484,7 +522,11 @@ func (r *packageAnalyzerRule) restoreDependencyFacts(
 		return false, nil
 	}
 	for index, step := range r.steps {
-		canonical, err := canonicalDependencyFactSnapshot(step.original, path, entry.Snapshots[index])
+		canonical, err := canonicalDependencyFactSnapshot(
+			step.original,
+			path,
+			entry.Snapshots[index],
+		)
 		if err != nil {
 			statisticsFromContext(ctx).recordCacheLookup(false, true)
 			return false, nil
@@ -711,7 +753,9 @@ func (r *packageAnalyzerRule) storeDependencyFacts(
 			return fmt.Errorf("write dependency fact cache: %w", getErr)
 		}
 		var entry dependencyFactCacheEntry
-		if !found || json.Unmarshal(existing, &entry) != nil || len(entry.Snapshots) != len(r.steps) {
+		if !found ||
+			json.Unmarshal(existing, &entry) != nil ||
+			len(entry.Snapshots) != len(r.steps) {
 			return nil
 		}
 		for index, step := range r.steps {
@@ -724,7 +768,11 @@ func (r *packageAnalyzerRule) storeDependencyFacts(
 				return nil
 			}
 			if !bytes.Equal(canonical, retained.snapshots[index]) {
-				return fmt.Errorf("dependency %q facts differ from the cached entry: %w", path, err)
+				return fmt.Errorf(
+					"dependency %q facts differ from the cached entry: %w",
+					path,
+					err,
+				)
 			}
 		}
 		return nil

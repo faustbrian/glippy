@@ -2213,7 +2213,12 @@ func TestAdaptAnalyzerRestoresDependencyFactsWithoutLoadingThem(t *testing.T) {
 			t.Fatal(err)
 		}
 		if message, loads := run(); message != `greeting="hello"` || loads > coldLoads {
-			t.Fatalf("after deleting %s message = %q, package loads = %d", entry, message, loads)
+			t.Fatalf(
+				"after deleting %s message = %q, package loads = %d",
+				entry,
+				message,
+				loads,
+			)
 		}
 	}
 	// An edit to mid alone recomputes mid on top of leaf's restored facts.
@@ -2225,11 +2230,19 @@ func TestAdaptAnalyzerRestoresDependencyFactsWithoutLoadingThem(t *testing.T) {
 	ageFactCacheFixture(t, root)
 	for _, want := range []uint64{coldLoads, coldLoads - 1} {
 		if message, loads := run(); message != `greeting="hello"` || loads != want {
-			t.Fatalf("after mid edit message = %q, package loads = %d, want %d", message, loads, want)
+			t.Fatalf(
+				"after mid edit message = %q, package loads = %d, want %d",
+				message,
+				loads,
+				want,
+			)
 		}
 		// The first run restores leaf and recomputes mid and the root.
 		if want == coldLoads && (last.Cache.Hits != 1 || last.Cache.Misses != 2) {
-			t.Fatalf("after mid edit cache = %+v, want leaf's hit and two misses", last.Cache)
+			t.Fatalf(
+				"after mid edit cache = %+v, want leaf's hit and two misses",
+				last.Cache,
+			)
 		}
 	}
 	// A corrupt cache costs one cold run and changes no finding.
@@ -2256,7 +2269,12 @@ func TestAdaptAnalyzerRestoresDependencyFactsWithoutLoadingThem(t *testing.T) {
 	ageFactCacheFixture(t, root)
 	for _, want := range []uint64{coldLoads, coldLoads - 1} {
 		if message, loads := run(); message != `greeting="hello"` || loads != want {
-			t.Fatalf("after go.mod change message = %q, package loads = %d, want %d", message, loads, want)
+			t.Fatalf(
+				"after go.mod change message = %q, package loads = %d, want %d",
+				message,
+				loads,
+				want,
+			)
 		}
 	}
 	// An edit to a dependency's own import invalidates the dependency too.
@@ -2264,7 +2282,12 @@ func TestAdaptAnalyzerRestoresDependencyFactsWithoutLoadingThem(t *testing.T) {
 	ageFactCacheFixture(t, root)
 	for _, want := range []uint64{coldLoads, coldLoads - 1} {
 		if message, loads := run(); message != `greeting="changed"` || loads != want {
-			t.Fatalf("edited message = %q, package loads = %d, want %d", message, loads, want)
+			t.Fatalf(
+				"edited message = %q, package loads = %d, want %d",
+				message,
+				loads,
+				want,
+			)
 		}
 	}
 }
@@ -2533,15 +2556,19 @@ func TestAdaptAnalyzerDoesNotCacheFactsThroughAFilteredImport(t *testing.T) {
 		Doc: "reports packages that use a marked type",
 		Run: func(pass *goanalysis.Pass) (any, error) {
 			for _, object := range pass.TypesInfo.Defs {
-				if named, ok := object.(*types.TypeName); ok &&
-					strings.HasPrefix(named.Name(), "Marked") {
-					pass.ExportObjectFact(named, &markedTypeFact{Value: "marked"})
+				if named, ok := object.(*types.TypeName);
+					ok && strings.HasPrefix(named.Name(), "Marked") {
+					pass.ExportObjectFact(
+						named,
+						&markedTypeFact{Value: "marked"},
+					)
 				}
 			}
 			saw := false
 			for _, value := range pass.TypesInfo.Types {
 				named, ok := value.Type.(*types.Named)
-				if ok && named.Obj().Pkg() != pass.Pkg &&
+				if ok &&
+					named.Obj().Pkg() != pass.Pkg &&
 					pass.ImportObjectFact(named.Obj(), new(markedTypeFact)) {
 					saw = true
 				}
@@ -2566,7 +2593,9 @@ func TestAdaptAnalyzerDoesNotCacheFactsThroughAFilteredImport(t *testing.T) {
 	options.ReadOnlyAudited = true
 	options.DependencyFactFilter = &analysis.AnalyzerDependencyFactFilter{
 		Identity: "exports-comment-v1",
-		PackageMayExport: func(sources []analysis.AnalyzerDependencyFactSource) (bool, error) {
+		PackageMayExport: func(
+			sources []analysis.AnalyzerDependencyFactSource,
+		) (bool, error) {
 			for _, source := range sources {
 				if bytes.Contains(source.Bytes, []byte("EXPORTS")) {
 					return true, nil

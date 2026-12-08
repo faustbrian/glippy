@@ -67,19 +67,26 @@ func TestRacyPackageFactStampMarksRecentAndFutureModifications(t *testing.T) {
 	t.Parallel()
 
 	listed := time.Now()
-	for _, test := range []struct {
-		modified time.Time
-		missing bool
-		want bool
-	}{
-		{modified: listed.Add(-time.Hour), want: false},
-		{modified: listed.Add(-time.Second), want: true},
-		{modified: listed.Add(time.Hour), want: true},
-		{missing: true, want: false},
-	} {
+	for _, test := range
+		[]struct {
+			modified time.Time
+			missing bool
+			want bool
+		}{
+			{modified: listed.Add(-time.Hour), want: false},
+			{modified: listed.Add(-time.Second), want: true},
+			{modified: listed.Add(time.Hour), want: true},
+			{missing: true, want: false},
+		} {
 		stamp := packageFactSourceStamp{modified: test.modified, missing: test.missing}
 		if got := racyPackageFactStamp(stamp, listed); got != test.want {
-			t.Errorf("racyPackageFactStamp(%v, missing=%t) = %t, want %t", test.modified, test.missing, got, test.want)
+			t.Errorf(
+				"racyPackageFactStamp(%v, missing=%t) = %t, want %t",
+				test.modified,
+				test.missing,
+				got,
+				test.want,
+			)
 		}
 	}
 }
@@ -133,16 +140,17 @@ func TestStoreDependencyFactsComparesFactsOnAWriteConflict(t *testing.T) {
 		}
 		return encoded
 	}
-	for _, test := range []struct {
-		name string
-		existing []byte
-		wantErr bool
-	}{
-		// Same facts in different bytes, as another process may write.
-		{name: "equal facts", existing: entry("other-id", empty)},
-		{name: "undecodable entry", existing: entry(path)},
-		{name: "different facts", existing: entry(path, different), wantErr: true},
-	} {
+	for _, test := range
+		[]struct {
+			name string
+			existing []byte
+			wantErr bool
+		}{
+			// Same facts in different bytes, as another process may write.
+			{name: "equal facts", existing: entry("other-id", empty)},
+			{name: "undecodable entry", existing: entry(path)},
+			{name: "different facts", existing: entry(path, different), wantErr: true},
+		} {
 		t.Run(
 			test.name,
 			func(t *testing.T) {
@@ -160,25 +168,36 @@ func TestStoreDependencyFactsComparesFactsOnAWriteConflict(t *testing.T) {
 					},
 				)
 				key := cache.Key(cache.DigestOf([]byte(test.name)))
-				if err := store.Put(context.Background(), key, test.existing); err != nil {
+				if err := store.Put(context.Background(), key, test.existing);
+					err != nil {
 					t.Fatal(err)
 				}
 				retained := newRetainedPackageFactStore()
 				if err := retained.put(
-					&retainedPackageFact{id: path, path: path, snapshots: [][]byte{empty}},
+					&retainedPackageFact{
+						id: path,
+						path: path,
+						snapshots: [][]byte{empty},
+					},
 				);
 					err != nil {
 					t.Fatal(err)
 				}
 				err = rule.storeDependencyFacts(
 					context.Background(),
-					&packageCachePlan{options: PackageCacheOptions{Store: store}},
+					&packageCachePlan{
+						options: PackageCacheOptions{Store: store},
+					},
 					key,
 					path,
 					retained,
 				)
 				if (err != nil) != test.wantErr {
-					t.Fatalf("storeDependencyFacts() error = %v, want error %t", err, test.wantErr)
+					t.Fatalf(
+						"storeDependencyFacts() error = %v, want error %t",
+						err,
+						test.wantErr,
+					)
 				}
 			},
 		)
@@ -188,7 +207,9 @@ func TestStoreDependencyFactsComparesFactsOnAWriteConflict(t *testing.T) {
 // factCacheGobWarmup takes the lowest gob type IDs in this test process, so
 // snapshotFact never gets the IDs a fresh process gives it.
 var factCacheGobWarmup = func() error {
-	type warmup struct{ A, B int }
+	type warmup struct {
+		A, B int
+	}
 	return gob.NewEncoder(io.Discard).Encode(warmup{})
 }()
 
@@ -203,16 +224,61 @@ func TestDependencyFactCacheAcceptsFactsEncodedByAnotherProcess(t *testing.T) {
 	// snapshotFact{Value: "same"} as a process that used gob for nothing
 	// else encodes it.
 	foreign := []byte{
-		0x23, 0x7f, 0x3, 0x1, 0x1, 0xc, 0x73, 0x6e, 0x61, 0x70, 0x73, 0x68, 0x6f, 0x74, 0x46,
-		0x61, 0x63, 0x74, 0x1, 0xff, 0x80, 0x0, 0x1, 0x1, 0x1, 0x5, 0x56, 0x61, 0x6c, 0x75,
-		0x65, 0x1, 0xc, 0x0, 0x0, 0x0, 0x9, 0xff, 0x80, 0x1, 0x4, 0x73, 0x61, 0x6d, 0x65, 0x0,
+		0x23,
+		0x7f,
+		0x3,
+		0x1,
+		0x1,
+		0xc,
+		0x73,
+		0x6e,
+		0x61,
+		0x70,
+		0x73,
+		0x68,
+		0x6f,
+		0x74,
+		0x46,
+		0x61,
+		0x63,
+		0x74,
+		0x1,
+		0xff,
+		0x80,
+		0x0,
+		0x1,
+		0x1,
+		0x1,
+		0x5,
+		0x56,
+		0x61,
+		0x6c,
+		0x75,
+		0x65,
+		0x1,
+		0xc,
+		0x0,
+		0x0,
+		0x0,
+		0x9,
+		0xff,
+		0x80,
+		0x1,
+		0x4,
+		0x73,
+		0x61,
+		0x6d,
+		0x65,
+		0x0,
 	}
 	local, err := encodeFact(&snapshotFact{Value: "same"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Equal(foreign, local) {
-		t.Fatal("this process encodes snapshotFact like a fresh process; the test needs different bytes")
+		t.Fatal(
+			"this process encodes snapshotFact like a fresh process; the test needs different bytes",
+		)
 	}
 	identities, err := declaredFactTypeIdentities(analyzer)
 	if err != nil {
@@ -240,7 +306,11 @@ func TestDependencyFactCacheAcceptsFactsEncodedByAnotherProcess(t *testing.T) {
 	}
 	canonical, err := canonicalDependencyFactSnapshot(analyzer, path, snapshot(foreign))
 	if err != nil || !bytes.Equal(canonical, snapshot(local)) {
-		t.Fatalf("canonicalDependencyFactSnapshot() = %q, %v; want this process's encoding", canonical, err)
+		t.Fatalf(
+			"canonicalDependencyFactSnapshot() = %q, %v; want this process's encoding",
+			canonical,
+			err,
+		)
 	}
 	// A write that meets the other process's entry for the same facts
 	// keeps it and succeeds.
@@ -286,6 +356,9 @@ func TestDependencyFactCacheAcceptsFactsEncodedByAnotherProcess(t *testing.T) {
 		retained,
 	);
 		err != nil {
-		t.Fatalf("storeDependencyFacts() = %v, want the other process's equal facts kept", err)
+		t.Fatalf(
+			"storeDependencyFacts() = %v, want the other process's equal facts kept",
+			err,
+		)
 	}
 }

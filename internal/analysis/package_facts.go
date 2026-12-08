@@ -97,7 +97,12 @@ func runPackageFactGraphs(
 	var metadata packageFactMetadata
 	if cachePlan != nil {
 		var err error
-		metadata, err = loadPackageFactMetadata(ctx, plan.dependencies, loadOptions, cachePlan)
+		metadata, err = loadPackageFactMetadata(
+			ctx,
+			plan.dependencies,
+			loadOptions,
+			cachePlan,
+		)
 		if err != nil {
 			return nil, err
 		}
