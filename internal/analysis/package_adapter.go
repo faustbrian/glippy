@@ -650,7 +650,7 @@ func (r *packageAnalyzerRule) runPackage(
 			}
 		}
 		stepSyntax := syntax
-		if r.compiledSSA && planned.original == buildssa.Analyzer {
+		if r.compiledSSA && isBuildSSA(planned.original) {
 			stepSyntax = pkg.Syntax
 		}
 		pass := &goanalysis.Pass{
@@ -728,6 +728,12 @@ func (r *packageAnalyzerRule) runPackage(
 			widened = diagnostic.End != diagnostic.Pos
 		}
 		position := pkg.Fset.PositionFor(diagnostic.Pos, false)
+		if _, editable := byPath[position.Filename];
+			r.compiledSSA && !r.compiledSyntax && !editable {
+			// Only buildssa saw the compiled files; a report about one of
+			// them has no editable source and was never made before.
+			continue
+		}
 		var file *source.File
 		var finding rules.Finding
 		if _, compiled := compiledOnly[position.Filename]; compiled {
@@ -1080,4 +1086,10 @@ func (r *packageAnalyzerRule) factProducingSteps() []bool {
 		}
 	}
 	return result
+}
+
+// isBuildSSA reports whether a step is buildssa, matched by its result type
+// so that a copy made for an analyzer factory counts too.
+func isBuildSSA(analyzer *goanalysis.Analyzer) bool {
+	return analyzer.ResultType == reflect.TypeFor[*buildssa.SSA]()
 }

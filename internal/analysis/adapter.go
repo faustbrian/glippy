@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	goanalysis "golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/analysis/passes/buildssa"
 
 	"github.com/faustbrian/glippy/internal/policy/importgraph"
 	"github.com/faustbrian/glippy/internal/rules"
@@ -126,8 +125,9 @@ type packageAnalyzerRule struct {
 	// builds the package from pass.Files and the type information of every
 	// compiled file, so with only the editable files a global declared in a
 	// cgo-processed file has no SSA member and the package initializer
-	// panics. The other steps keep the editable files, so their facts and
-	// findings do not change.
+	// panics. The other steps keep the editable files, so their facts do
+	// not change, and a report about a compiled file, which only the SSA
+	// could lead to, is dropped.
 	compiledSSA bool
 	// runBinding rebuilds the root Run from each run's options.
 	runBinding *AnalyzerRunBinding
@@ -638,7 +638,7 @@ func adaptAnalyzer(
 			dependencyFactFilter: dependencyFactFilter,
 			externalFactExecution: externalFactExecution,
 			runBinding: options.RunBinding,
-			compiledSSA: slices.Contains(plan, buildssa.Analyzer),
+			compiledSSA: slices.ContainsFunc(plan, isBuildSSA),
 		}
 	default:
 		return nil, fmt.Errorf(

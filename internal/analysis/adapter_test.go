@@ -22,6 +22,8 @@ import (
 	"time"
 
 	goanalysis "golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/ast/inspector"
+	inspect "golang.org/x/tools/go/analysis/passes/inspect"
 	"golang.org/x/tools/go/analysis/passes/buildssa"
 	atomicanalyzer "golang.org/x/tools/go/analysis/passes/atomic"
 	ctrlflowanalyzer "golang.org/x/tools/go/analysis/passes/ctrlflow"
@@ -3013,14 +3015,26 @@ func TestAdaptAnalyzerBuildsSSAFromCgoProcessedFiles(t *testing.T) {
 		"package adapter\nfunc Answer() int { return answer }\n",
 	)
 	built := 0
+	var inspected []string
 	analyzer := &goanalysis.Analyzer{
 		Name: "ssauser",
 		Doc: "builds the package's SSA form",
-		Requires: []*goanalysis.Analyzer{buildssa.Analyzer},
+		Requires: []*goanalysis.Analyzer{buildssa.Analyzer, inspect.Analyzer},
 		Run: func(pass *goanalysis.Pass) (any, error) {
 			if pass.ResultOf[buildssa.Analyzer].(*buildssa.SSA).Pkg != nil {
 				built++
 			}
+			// Steps other than buildssa, such as the inspector ctrlflow
+			// reads, keep only the editable files.
+			pass.ResultOf[inspect.Analyzer].(*inspector.Inspector).Preorder(
+				[]ast.Node{(*ast.File)(nil)},
+				func(node ast.Node) {
+					inspected = append(
+						inspected,
+						filepath.Base(pass.Fset.File(node.Pos()).Name()),
+					)
+				},
+			)
 			return nil, nil
 		},
 	}
@@ -3053,6 +3067,9 @@ func TestAdaptAnalyzerBuildsSSAFromCgoProcessedFiles(t *testing.T) {
 	}
 	if built != 1 {
 		t.Fatalf("SSA packages built = %d, want 1", built)
+	}
+	if !reflect.DeepEqual(inspected, []string{"adapter.go"}) {
+		t.Fatalf("inspected files = %q, want the editable files only", inspected)
 	}
 }
 
