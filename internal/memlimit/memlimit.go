@@ -23,8 +23,9 @@ const (
 	shareDenominator = 10
 )
 
-// unlimitedV1 is the smallest cgroup v1 memory.limit_in_bytes value that
-// means no limit; the kernel reports the page-aligned maximum int64.
+// unlimitedV1 is a threshold below every cgroup v1 memory.limit_in_bytes
+// value that means no limit: the kernel reports the maximum int64 rounded
+// down to its page size.
 const unlimitedV1 = int64(1) << 62
 
 // Limit returns the soft limit to set for the cgroup limit read from root,
@@ -95,7 +96,10 @@ func cgroupLimit(root fs.FS, membership []byte) (int64, bool, error) {
 // group outside the cgroup namespace root, shown as a path starting with "..",
 // has no visible ancestors, so it reports no limit.
 func tightestLimit(root fs.FS, mount, group, file string) (int64, bool, error) {
-	if group == ".." || strings.HasPrefix(group, "/..") || strings.HasPrefix(group, "../") {
+	if group == ".." ||
+		group == "/.." ||
+		strings.HasPrefix(group, "../") ||
+		strings.HasPrefix(group, "/../") {
 		return 0, false, nil
 	}
 	var limit int64
@@ -124,7 +128,7 @@ func readLimit(root fs.FS, name string) (int64, bool, error) {
 		return 0, false, nil
 	}
 	if err != nil {
-		return 0, false, fmt.Errorf("read %s: %w", name, err)
+		return 0, false, fmt.Errorf("read /%s: %w", name, err)
 	}
 	text := strings.TrimSpace(string(content))
 	if text == "max" {
@@ -132,7 +136,7 @@ func readLimit(root fs.FS, name string) (int64, bool, error) {
 	}
 	value, err := strconv.ParseInt(text, 10, 64)
 	if err != nil || value <= 0 {
-		return 0, false, fmt.Errorf("malformed memory limit %q in %s", text, name)
+		return 0, false, fmt.Errorf("malformed memory limit %q in /%s", text, name)
 	}
 	if value >= unlimitedV1 {
 		return 0, false, nil

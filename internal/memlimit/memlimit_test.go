@@ -97,6 +97,14 @@ func TestLimitReadsCgroups(t *testing.T) {
 			want: 800000000,
 			found: true,
 		},
+		"v2 top-level group whose name starts with two dots": {
+			files: map[string]string{
+				"proc/self/cgroup": "0::/..ci\n",
+				"sys/fs/cgroup/..ci/memory.max": "1000000000\n",
+			},
+			want: 800000000,
+			found: true,
+		},
 		"v2 group outside the namespace root has no visible limit": {
 			files: map[string]string{
 				"proc/self/cgroup": "0::/../outer\n",
@@ -167,7 +175,7 @@ func TestLimitRejectsMalformedCgroupFiles(t *testing.T) {
 				"proc/self/cgroup": &fstest.MapFile{Data: []byte("0::/\n")},
 				"sys/fs/cgroup/memory.max": &fstest.MapFile{Mode: fs.ModeDir},
 			},
-			want: "read sys/fs/cgroup/memory.max",
+			want: "read /sys/fs/cgroup/memory.max",
 		},
 		"overlong membership line": {
 			files: cgroupFS(
