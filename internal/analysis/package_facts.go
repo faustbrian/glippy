@@ -138,6 +138,7 @@ func runPackageFactGraphs(
 		for index := range runs {
 			run := &runs[index]
 			started := beginStatisticsMeasurement(statistics)
+			base := &packageCacheBaseMemo{}
 			for _, path := range dependencyWave {
 				if _, admitted := run.dependencies[path]; !admitted {
 					continue
@@ -152,6 +153,7 @@ func runPackageFactGraphs(
 					run.analyzer.severity,
 					run.store,
 					true,
+					base,
 				);
 					err != nil {
 					return nil, fmt.Errorf(
@@ -214,6 +216,7 @@ func (r *packageAnalyzerRule) runPackageFactRoots(
 	severity rules.Severity,
 	store *retainedPackageFactStore,
 ) ([]rules.Diagnostic, error) {
+	base := &packageCacheBaseMemo{}
 	rootsByID := make(map[string]*packages.Package, len(loaded.Packages))
 	for _, root := range loaded.Packages {
 		if root != nil {
@@ -291,6 +294,7 @@ func (r *packageAnalyzerRule) runPackageFactRoots(
 			severity,
 			store,
 			!eligible,
+			base,
 		)
 		if err != nil {
 			return nil, err
