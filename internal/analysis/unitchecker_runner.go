@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"bytes"
+	"maps"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -168,14 +169,14 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	if err != nil {
 		return nil, err
 	}
-	// Only overlays of sources the load retained reach go vet, so an unsaved
-	// buffer of an unrelated package cannot change what it builds.
-	overlay := make(map[string][]byte, len(request.LoadOptions.Overlay))
-	for path, contents := range request.LoadOptions.Overlay {
-		if _, retained := request.Sources.Lookup(path); retained {
-			overlay[path] = contents
-		}
+	vetPatterns, err := unitcheckerVetPatterns(
+		request.LoadOptions.Dir,
+		request.LoadOptions.Patterns,
+	)
+	if err != nil {
+		return nil, err
 	}
+	overlay := unitcheckerOverlay(request.LoadOptions, request.Sources, vetPatterns)
 	overlayPath, cleanup, err := writeUnitcheckerOverlay(overlay)
 	if err != nil {
 		return nil, err
@@ -193,13 +194,6 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	arguments = append(arguments, buildFlags...)
 	if overlayPath != "" {
 		arguments = append(arguments, "-overlay=" + overlayPath)
-	}
-	vetPatterns, err := unitcheckerVetPatterns(
-		request.LoadOptions.Dir,
-		request.LoadOptions.Patterns,
-	)
-	if err != nil {
-		return nil, err
 	}
 	arguments = append(arguments, vetPatterns...)
 	command := exec.CommandContext(ctx, r.goBinary, arguments...)
@@ -237,6 +231,66 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 		message = runErr.Error()
 	}
 	return nil, fmt.Errorf("run external %s analyzer: %s", request.Analyzer, message)
+}
+
+// unitcheckerOverlay returns the overlays go vet receives. go vet vets whole
+// directories, so a file it vets that the load did not retain, such as an
+// unsaved external test buffer beside a queried file, is dropped: the load
+// never saw it, and it must not change what go vet builds. Every other
+// overlay, including an unsaved dependency the load built from its buffer,
+// is kept. Patterns go vet resolves itself, such as import paths, keep every
+// overlay because their directories are unknown here.
+func unitcheckerOverlay(
+	options PackageLoadOptions,
+	sources PackageSourceSet,
+	vetPatterns []string,
+) map[string][]byte {
+	type vetted struct {
+		directory string
+		recursive bool
+	}
+	directories := make([]vetted, 0, len(vetPatterns))
+	for _, pattern := range vetPatterns {
+		recursive := pattern == "./..." || strings.HasSuffix(pattern, "/...")
+		relative := strings.TrimSuffix(strings.TrimSuffix(pattern, "..."), "/")
+		if relative == "" {
+			relative = "."
+		}
+		if relative != "." && !strings.HasPrefix(relative, "./") {
+			return maps.Clone(options.Overlay)
+		}
+		directories = append(
+			directories,
+			vetted{
+				directory: filepath.Join(options.Dir, relative),
+				recursive: recursive,
+			},
+		)
+	}
+	result := make(map[string][]byte, len(options.Overlay))
+	for path, contents := range options.Overlay {
+		if _, retained := sources.Lookup(path); !retained {
+			directory := filepath.Dir(path)
+			vettedHere := false
+			for _, candidate := range directories {
+				if directory == candidate.directory ||
+					(candidate.recursive &&
+						strings.HasPrefix(
+							directory,
+							candidate.directory +
+								string(filepath.Separator),
+						)) {
+					vettedHere = true
+					break
+				}
+			}
+			if vettedHere {
+				continue
+			}
+		}
+		result[path] = contents
+	}
+	return result
 }
 
 func unitcheckerVetPatterns(directory string, patterns []string) ([]string, error) {

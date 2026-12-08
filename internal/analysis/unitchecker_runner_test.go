@@ -2,6 +2,8 @@ package analysis
 
 import (
 	"context"
+	"slices"
+	"maps"
 	"encoding/json"
 	"errors"
 	"os"
@@ -376,7 +378,10 @@ func TestUnitcheckerFactAnalyzerRunnerRemovesOverlayFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unrelated := filepath.Join(root, "other", "other.go")
+	// A dependency buffer the load built from must reach go vet; an
+	// unretained file in the directory go vet vets must not.
+	dependency := filepath.Join(root, "other", "other.go")
+	sibling := filepath.Join(root, "sample_ext_test.go")
 	_, err = runner.RunPackageFactAnalyzer(
 		context.Background(),
 		PackageFactAnalyzerRequest{
@@ -386,10 +391,10 @@ func TestUnitcheckerFactAnalyzerRunnerRemovesOverlayFiles(t *testing.T) {
 				Dir: root,
 				Patterns: []string{"."},
 				Tests: true,
-				// Only the retained source's overlay reaches go vet.
 				Overlay: map[string][]byte{
 					path: []byte("package sample\n"),
-					unrelated: []byte("package other\n"),
+					dependency: []byte("package other\n"),
+					sibling: []byte("package sample_test\n"),
 				},
 				Env: append(
 					os.Environ(),
@@ -430,8 +435,10 @@ func TestUnitcheckerFactAnalyzerRunnerRemovesOverlayFiles(t *testing.T) {
 	}
 	if err := json.Unmarshal(manifest, &decoded);
 		err != nil ||
-			len(decoded.Replace) != 1 ||
-			filepath.Base(decoded.Replace[path]) != overlayReplacementName(path) {
+			len(decoded.Replace) != 2 ||
+			filepath.Base(decoded.Replace[path]) != overlayReplacementName(path) ||
+			filepath.Base(decoded.Replace[dependency]) !=
+				overlayReplacementName(dependency) {
 		t.Fatalf("overlay manifest = %s, %v", manifest, err)
 	}
 	if _, err := os.Stat(overlayPath); !errors.Is(err, os.ErrNotExist) {
@@ -730,5 +737,61 @@ func TestUnitcheckerFactAnalyzerRunnerReadsOverlaysAndReplaysThem(t *testing.T) 
 	write(path, overlaid)
 	if replayed := run(nil); !reflect.DeepEqual(replayed, overlayed) {
 		t.Fatalf("replayed diagnostics = %#v, want %#v", replayed, overlayed)
+	}
+}
+
+func TestUnitcheckerOverlayKeepsDirectoriesGoVetDoesNotVet(t *testing.T) {
+	t.Parallel()
+
+	options := PackageLoadOptions{
+		Dir: "/project",
+		Overlay: map[string][]byte{
+			"/project/app/app.go": []byte("a"),
+			"/project/app/app_ext_test.go": []byte("b"),
+			"/project/app/nested/nested.go": []byte("c"),
+			"/project/lib/lib.go": []byte("d"),
+		},
+	}
+	sources := PackageSourceSet{
+		paths: []string{"/project/app/app.go"},
+		files: map[string]*source.File{"/project/app/app.go": nil},
+	}
+	for _, test := range
+		[]struct {
+			patterns []string
+			want []string
+		}{
+			{
+				[]string{"./app"},
+				[]string{
+					"/project/app/app.go",
+					"/project/app/nested/nested.go",
+					"/project/lib/lib.go",
+				},
+			},
+			{
+				[]string{"./app/..."},
+				[]string{"/project/app/app.go", "/project/lib/lib.go"},
+			},
+			{[]string{"./..."}, []string{"/project/app/app.go"}},
+			{
+				[]string{"example.com/app"},
+				[]string{
+					"/project/app/app.go",
+					"/project/app/app_ext_test.go",
+					"/project/app/nested/nested.go",
+					"/project/lib/lib.go",
+				},
+			},
+		} {
+		got := slices.Sorted(maps.Keys(unitcheckerOverlay(options, sources, test.patterns)))
+		if !slices.Equal(got, test.want) {
+			t.Fatalf(
+				"unitcheckerOverlay(%q) = %q, want %q",
+				test.patterns,
+				got,
+				test.want,
+			)
+		}
 	}
 }

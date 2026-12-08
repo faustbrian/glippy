@@ -94,8 +94,10 @@ graph, then invokes the same Glippy executable as an exact upstream unitchecker
 through `go vet -json -p=2 -trimpath=false`. The command is serialized,
 cancellation-aware, offline and read-only under the package-loading policy, and
 bounded to 64 MiB stdout plus 1 MiB stderr. Temporary overlay files are
-task-owned and removed, and only overlays of sources the load retained reach
-go vet. Each replacement file is named by a digest of its original path. The
+task-owned and removed. go vet vets whole directories, so an overlaid file in a
+directory it vets that the load did not retain, such as an unsaved external
+test beside a queried file, is left out; every other overlay, including an
+unsaved dependency, reaches go vet. Each replacement file is named by a digest of its original path. The
 Go command caches a package's vet result keyed on contents and original names,
 not replacement names, so a later run can replay output that names an earlier
 run's replacement, and the digest maps it back to the retained source.
