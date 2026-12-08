@@ -151,6 +151,7 @@ func runPackageAnalysisWithOverlay(
 		Configuration: task.options.configurationDigest,
 		CGOEnabled: cgoEnabled,
 		FormatterMode: formatterCacheMode,
+		WholeRun: true,
 	}
 	result, runErr := analysis.RunPackages(ctx, registry, runOptions, loadOptions)
 	var pruneErr error

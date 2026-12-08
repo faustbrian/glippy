@@ -1,0 +1,412 @@
+package analysis
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"reflect"
+	"slices"
+	"time"
+
+	"golang.org/x/tools/go/packages"
+
+	"github.com/faustbrian/glippy/internal/cache"
+	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
+	"github.com/faustbrian/glippy/internal/rules"
+	"github.com/faustbrian/glippy/internal/source"
+)
+
+// packageRunCacheVersion versions the persisted whole-run entry.
+const packageRunCacheVersion = 1
+
+// packageRunCore is what a run's analysis produces before each file's
+// suppressions, file policy and syntax rules are applied: the diagnostics of
+// every typed tier and analyzer by file, and what the result assembly needs
+// to know about the load.
+type packageRunCore struct {
+	files []*source.File
+	byPath map[string][]rules.Diagnostic
+	abstentions []packageAbstention
+	packageIDsByPath map[string]string
+	importNames map[string]map[string]string
+	dotImports map[string]map[string][]string
+	moduleFilePaths []string
+}
+
+// packageRunCache keys a whole run before anything is loaded or
+// type-checked: one go list run over the requested patterns gives every
+// package's compiled sources and imports, and the key digests them all, so
+// a run whose sources, environment and configuration are unchanged restores
+// its analysis without loading.
+type packageRunCache struct {
+	plan *packageCachePlan
+	key cache.Key
+	stamps []packageFactSourceStamp
+}
+
+type packageRunCacheEntry struct {
+	Version int `json:"version"`
+	Sources []packageRunCacheSource `json:"sources"`
+	Problems []PackageSourceProblem `json:"problems"`
+	Files []string `json:"files"`
+	LoadDiagnostics []PackageDiagnostic `json:"loadDiagnostics"`
+	RootPackagePaths []string `json:"rootPackagePaths"`
+	DependencyPackagePaths []string `json:"dependencyPackagePaths"`
+	PackageIDsByPath map[string]string `json:"packageIDsByPath"`
+	ImportNames map[string]map[string]string `json:"importNames"`
+	DotImports map[string]map[string][]string `json:"dotImports"`
+	ModuleFilePaths []string `json:"moduleFilePaths"`
+	Abstentions []packageAbstention `json:"abstentions"`
+	Diagnostics []persistedDiagnostic `json:"diagnostics"`
+	DirectoryReads map[string]map[string]cache.Digest `json:"directoryReads"`
+}
+
+type packageRunCacheSource struct {
+	Path string `json:"path"`
+	Digest source.Digest `json:"digest"`
+}
+
+// preparePackageRunCache lists the run's package graph and builds its key.
+// It returns nil when the run cannot be keyed, which leaves the run
+// uncached; a file modified too recently to trust its stamp is one reason.
+func preparePackageRunCache(
+	ctx context.Context,
+	plan *packageCachePlan,
+	options PackageLoadOptions,
+) (*packageRunCache, error) {
+	if plan == nil || !plan.options.WholeRun || len(options.Patterns) == 0 {
+		return nil, nil
+	}
+	buildFlags, err := packageBuildFlags(options)
+	if err != nil {
+		return nil, err
+	}
+	listed := time.Now()
+	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
+	loaded, err := packages.Load(
+		&packages.Config{
+			Context: ctx,
+			Mode: packageFactGraphLoadMode | packages.NeedForTest,
+			Dir: options.Dir,
+			Env: packageLoadEnvironment(options),
+			BuildFlags: buildFlags,
+			Tests: options.Tests,
+			Overlay: cloneOverlay(options.Overlay),
+		},
+		options.Patterns...,
+	)
+	if contextErr := ctx.Err(); contextErr != nil {
+		return nil, contextErr
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load package run metadata: %w", err)
+	}
+	statisticsFromContext(
+		ctx,
+	).recordPackageLoad(
+		started,
+		PackageLoadResult{Requirement: rules.RequireTypes, Packages: loaded},
+	)
+	run := &packageRunCache{plan: plan}
+	var encoded []byte
+	var graph []*packages.Package
+	keyable := true
+	packages.Visit(
+		loaded,
+		nil,
+		func(pkg *packages.Package) {
+			graph = append(graph, pkg)
+			encoded = appendDigestField(encoded, pkg.ID)
+			encoded = appendDigestField(encoded, pkg.Name)
+			for _, path := range slices.Sorted(maps.Keys(pkg.Imports)) {
+				encoded = appendDigestField(
+					encoded,
+					path + "=" + pkg.Imports[path].ID,
+				)
+			}
+			paths := slices.Concat(pkg.GoFiles, pkg.IgnoredFiles, pkg.OtherFiles)
+			for _, path := range append(paths, pkg.CompiledGoFiles...) {
+				contents, found := options.Overlay[path]
+				if !found {
+					stamp, statErr := stampPackageFactSource(path)
+					var readErr error
+					contents, readErr = os.ReadFile(path)
+					if statErr != nil ||
+						readErr != nil ||
+						racyPackageFactStamp(stamp, listed) {
+						keyable = false
+						continue
+					}
+					run.stamps = append(run.stamps, stamp)
+				}
+				digest := cache.DigestOf(contents)
+				encoded = appendDigestField(encoded, path)
+				encoded = append(encoded, digest[:]...)
+			}
+		},
+	)
+	if !keyable {
+		return nil, nil
+	}
+	environment, files, err := packageFactEnvironmentDigest(options, graph)
+	if err != nil {
+		return nil, nil
+	}
+	for _, path := range files {
+		stamp, err := stampPackageFactSource(path)
+		if err != nil {
+			stamp = packageFactSourceStamp{path: path, missing: true}
+		}
+		if racyPackageFactStamp(stamp, listed) {
+			return nil, nil
+		}
+		run.stamps = append(run.stamps, stamp)
+	}
+	request, err := digestPackageCacheJSON(
+		struct {
+			Patterns []string
+			Tests bool
+			LoadDependencySyntax bool
+			LoadEffectFacts bool
+			LoadPurityFacts bool
+		}{
+			Patterns: sortedStrings(options.Patterns),
+			Tests: options.Tests,
+			LoadDependencySyntax: options.LoadDependencySyntax,
+			LoadEffectFacts: options.LoadEffectFacts,
+			LoadPurityFacts: options.LoadPurityFacts,
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	run.key, err = cache.BuildKey(
+		cache.KeyInput{
+			Namespace: "package-run-v1",
+			ToolVersion: plan.options.ToolVersion,
+			BuildGoVersion: plan.options.BuildGoVersion,
+			SourceGoVersion: plan.options.SourceGoVersion,
+			Configuration: plan.options.Configuration,
+			Rules: plan.rules,
+			BuildTags: options.BuildTags,
+			GOOS: options.GOOS,
+			GOARCH: options.GOARCH,
+			CGOEnabled: plan.options.CGOEnabled,
+			FormatterMode: plan.options.FormatterMode,
+			Components: []cache.Component{
+				{
+					Kind: cache.ComponentSource,
+					Identity: "package-graph",
+					Digest: cache.DigestOf(encoded),
+				},
+				{
+					Kind: cache.ComponentEnvironment,
+					Identity: "go/packages",
+					Digest: environment,
+				},
+				{
+					Kind: cache.ComponentBuildSelection,
+					Identity: "request",
+					Digest: request,
+				},
+			},
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return run, nil
+}
+
+// store persists a run's core, unless a stamped file changed after the
+// metadata read, when the result may describe sources the key does not.
+func (c *packageRunCache) store(
+	ctx context.Context,
+	result PackageResult,
+	core packageRunCore,
+) error {
+	if !packageFactSourcesUnchanged(c.stamps) {
+		return nil
+	}
+	entry := packageRunCacheEntry{
+		Version: packageRunCacheVersion,
+		Problems: result.SourceProblems,
+		LoadDiagnostics: result.LoadDiagnostics,
+		RootPackagePaths: result.RootPackagePaths,
+		DependencyPackagePaths: result.DependencyPackagePaths,
+		PackageIDsByPath: core.packageIDsByPath,
+		ImportNames: core.importNames,
+		DotImports: core.dotImports,
+		ModuleFilePaths: core.moduleFilePaths,
+		Abstentions: core.abstentions,
+		DirectoryReads: result.DirectoryReads,
+	}
+	for _, path := range result.Sources.Paths() {
+		file, _ := result.Sources.Lookup(path)
+		entry.Sources = append(
+			entry.Sources,
+			packageRunCacheSource{Path: path, Digest: file.Digest()},
+		)
+	}
+	for _, file := range core.files {
+		entry.Files = append(entry.Files, file.Path())
+		for _, diagnostic := range core.byPath[file.Path()] {
+			entry.Diagnostics = append(entry.Diagnostics, persistDiagnostic(diagnostic))
+		}
+	}
+	encoded, err := json.Marshal(entry)
+	if err != nil {
+		return fmt.Errorf("encode package run cache entry: %w", err)
+	}
+	if len(encoded) > cache.MaxEntrySize {
+		return nil
+	}
+	if err := c.plan.options.Store.Put(ctx, c.key, encoded); err != nil {
+		// The store keeps the first entry under a key; another process may
+		// have written this run's result first.
+		if errors.Is(err, cache.ErrConflict) {
+			return nil
+		}
+		return fmt.Errorf("write package run cache: %w", err)
+	}
+	statisticsFromContext(ctx).recordCacheWrite()
+	return nil
+}
+
+// restore returns the cached core and fills the load-derived fields of
+// result. Any problem with the entry, or a source or directory that no
+// longer matches it, is a miss.
+func (c *packageRunCache) restore(
+	ctx context.Context,
+	registry *rules.Registry,
+	selection []rules.Selection,
+	overlay map[string][]byte,
+	result *PackageResult,
+) (packageRunCore, bool, error) {
+	encoded, found, err := c.plan.options.Store.Get(ctx, c.key)
+	if err != nil {
+		return packageRunCore{}, false, fmt.Errorf("read package run cache: %w", err)
+	}
+	statistics := statisticsFromContext(ctx)
+	if !found {
+		statistics.recordCacheLookup(false, false)
+		return packageRunCore{}, false, nil
+	}
+	core, sources, entry, ok := c.decode(registry, selection, overlay, encoded)
+	if !ok {
+		statistics.recordCacheLookup(false, true)
+		return packageRunCore{}, false, nil
+	}
+	statistics.recordCacheLookup(true, false)
+	result.LoadDiagnostics = entry.LoadDiagnostics
+	result.SourceProblems = entry.Problems
+	result.Sources = sources
+	result.RootPackagePaths = entry.RootPackagePaths
+	result.DependencyPackagePaths = entry.DependencyPackagePaths
+	result.DirectoryReads = entry.DirectoryReads
+	return core, true, nil
+}
+
+func (c *packageRunCache) decode(
+	registry *rules.Registry,
+	selection []rules.Selection,
+	overlay map[string][]byte,
+	encoded []byte,
+) (packageRunCore, PackageSourceSet, packageRunCacheEntry, bool) {
+	var entry packageRunCacheEntry
+	if json.Unmarshal(encoded, &entry) != nil || entry.Version != packageRunCacheVersion {
+		return packageRunCore{}, PackageSourceSet{}, entry, false
+	}
+	for ruleID, directories := range entry.DirectoryReads {
+		if ruleID != packagelayout.Rule.ID {
+			return packageRunCore{}, PackageSourceSet{}, entry, false
+		}
+		for directory, expected := range directories {
+			if current, err := packagelayout.ListingDigest(directory);
+				err != nil || current != expected {
+				return packageRunCore{}, PackageSourceSet{}, entry, false
+			}
+		}
+	}
+	sources := PackageSourceSet{files: make(map[string]*source.File, len(entry.Sources))}
+	for _, recorded := range entry.Sources {
+		input, found := overlay[recorded.Path]
+		if !found {
+			var err error
+			if input, err = source.ReadFile(recorded.Path); err != nil {
+				return packageRunCore{}, PackageSourceSet{}, entry, false
+			}
+		}
+		file, err := source.Load(recorded.Path, input)
+		if file == nil ||
+			file.Digest() != recorded.Digest ||
+			(err != nil) !=
+				slices.ContainsFunc(
+					entry.Problems,
+					func(problem PackageSourceProblem) bool {
+						return problem.Path == recorded.Path
+					},
+				) {
+			return packageRunCore{}, PackageSourceSet{}, entry, false
+		}
+		sources.paths = append(sources.paths, recorded.Path)
+		sources.files[recorded.Path] = file
+	}
+	sources.problems = entry.Problems
+	active := make(map[string]rules.Selection, len(selection))
+	for _, selected := range selection {
+		active[selected.ID] = selected
+	}
+	core := packageRunCore{
+		byPath: make(map[string][]rules.Diagnostic),
+		abstentions: entry.Abstentions,
+		packageIDsByPath: entry.PackageIDsByPath,
+		importNames: entry.ImportNames,
+		dotImports: entry.DotImports,
+		moduleFilePaths: entry.ModuleFilePaths,
+	}
+	for _, path := range entry.Files {
+		file, found := sources.files[path]
+		if !found {
+			return packageRunCore{}, PackageSourceSet{}, entry, false
+		}
+		core.files = append(core.files, file)
+	}
+	for _, persisted := range entry.Diagnostics {
+		diagnostic, err := restorePersistedDiagnostic(persisted)
+		if err != nil {
+			return packageRunCore{}, PackageSourceSet{}, entry, false
+		}
+		selected, found := active[diagnostic.RuleID]
+		file, owned := sources.files[diagnostic.Path]
+		metadata, known := registry.Metadata(diagnostic.RuleID)
+		if !found || !owned || !known {
+			return packageRunCore{}, PackageSourceSet{}, entry, false
+		}
+		validated, err := diagnosticForFinding(
+			file,
+			metadata,
+			selected.Severity,
+			rules.Finding{
+				MessageKey: diagnostic.MessageKey,
+				Message: diagnostic.Message,
+				Range: diagnostic.Range,
+				Label: diagnostic.Label,
+				Related: diagnostic.Related,
+				Notes: diagnostic.Notes,
+				Help: diagnostic.Help,
+				Fixes: diagnostic.Fixes,
+				WithheldFixes: diagnostic.WithheldFixes,
+				WidenedFromPoint: diagnostic.WidenedFromPoint,
+			},
+		)
+		if err != nil || !reflect.DeepEqual(validated, diagnostic) {
+			return packageRunCore{}, PackageSourceSet{}, entry, false
+		}
+		core.byPath[diagnostic.Path] = append(core.byPath[diagnostic.Path], diagnostic)
+	}
+	return core, sources, entry, true
+}
