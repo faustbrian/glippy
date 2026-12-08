@@ -402,13 +402,13 @@ dependency file's deferred source index is outside it.
 go test ./benchmarks -run '^$' -bench '^BenchmarkPackagesLoadDependencySourceRetainedHeap$' -benchmem -benchtime=3x -count=3
 ```
 
-On 2026-12-08, with Go 1.27 on darwin/arm64 and `GOMAXPROCS=4`, deferring the
-lossless index of files the Go parser accepted took the retained heap from
-892 MB to 296 MB, allocation from 1.30 GB to 0.62 GB per load, and load time
-from 0.50-0.54 s to 0.41-0.45 s. On a large private application module, with
-3.7 MB of its own Go source, the same change took peak RSS under
-`/usr/bin/time -l` from 5.11 GB to 2.54 GB and wall time from 33.0 s to
-22.8 s, with identical findings.
+On 2026-12-08, with Go 1.27 on darwin/arm64 and `GOMAXPROCS=4`, comparing
+v1.8.0 with the change that defers the lossless index of files the Go parser
+accepted, the retained heap fell from 892 MB to 296 MB, allocation from
+1.30 GB to 0.62 GB per load, and load time from 0.50-0.54 s to 0.35-0.37 s.
+On a large private application module, with 3.7 MB of its own Go source, the
+same change took peak RSS under `/usr/bin/time -l` from 5.11 GB to 2.54 GB
+and wall time from 33.0 s to 21.2 s, with identical findings.
 
 ## Peak Resident Memory Probe
 
