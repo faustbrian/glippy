@@ -1474,7 +1474,9 @@ func TestAdaptAnalyzerDependencyFactFilterSkipsImpossibleExporters(t *testing.T)
 		{
 			name: "no variadic declaration",
 			dependency: "package dep\nconst Value = 1\n",
-			wantPackageLoads: 3,
+			// The main load, the schedule's go list graph, the candidate
+			// metadata and the root reload; no dependency wave.
+			wantPackageLoads: 4,
 		},
 		{
 			name: "variadic declaration",
@@ -2818,6 +2820,88 @@ func TestAdaptAnalyzerCachesDependencyFactsInVendorMode(t *testing.T) {
 	}
 	if loads[2] != loads[1] - 1 {
 		t.Fatalf("vendored package loads = %v, want the warm run to skip one wave", loads)
+	}
+}
+
+func TestAdaptAnalyzerRunsDependenciesExportDataDoesNotMention(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapter\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "leaf", "leaf.go"),
+		"package leaf\nimport \"fmt\"\nconst N = 1\nconst _greeting_ = \"hello\"\nvar _ = fmt.Sprint\n",
+	)
+	// mid's export data never mentions leaf: the constant is folded.
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "mid", "mid.go"),
+		"package mid\nimport \"example.com/adapter/leaf\"\nconst _mid_ = leaf.N\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "adapter.go"),
+		"package adapter\nimport _ \"example.com/adapter/mid\"\n",
+	)
+	ageFactCacheFixture(t, root)
+	options := adapterOptions("unmentioned-dependency-facts")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	adapted, err := analysis.AdaptAnalyzer(pkgfactanalyzer.Analyzer, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(adapted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	var loads []uint64
+	for _, cached := range []bool{false, true, true} {
+		statistics := analysis.NewStatistics()
+		runOptions := analysis.RunOptions{
+			Preset: rules.PresetCorrectness,
+			Statistics: statistics,
+		}
+		if cached {
+			runOptions.Cache = packageAnalyzerCacheOptions(store)
+		}
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			runOptions,
+			packageAnalyzerCacheLoadOptions(root),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// leaf's facts reach the root through mid, as go vet passes them.
+		if len(result.Files) != 1 ||
+			len(result.Files[0].Diagnostics) != 1 ||
+			result.Files[0].Diagnostics[0].Message != `greeting="hello" mid=1` {
+			t.Fatalf("RunPackages(cache=%t) = %#v", cached, result.Files)
+		}
+		loads = append(loads, statistics.Snapshot().PackageLoads.Calls)
+	}
+	// With the schedule complete, leaf and mid, which import fmt, are
+	// complete and the warm run skips their wave.
+	if loads[2] != loads[1] - 1 {
+		t.Fatalf("package loads = %v, want the warm run to skip one wave", loads)
 	}
 }
 

@@ -29,6 +29,7 @@ const packageFactWaveBytes int64 = 32 << 20
 type packageFactPlan struct {
 	dependencies []string
 	roots []string
+	rootPaths map[string]bool
 	owners map[string]string
 }
 
@@ -49,7 +50,18 @@ func preparePackageFactPlan(loaded PackageLoadResult) (packageFactPlan, error) {
 	for _, owned := range ownedFiles {
 		owners[owned.file.path] = owned.package_.ID
 	}
-	return packageFactPlan{dependencies: dependencies, roots: roots, owners: owners}, nil
+	rootPaths := make(map[string]bool, len(loaded.Packages))
+	for _, root := range loaded.Packages {
+		if root != nil && root.Types != nil {
+			rootPaths[root.Types.Path()] = true
+		}
+	}
+	return packageFactPlan{
+		dependencies: dependencies,
+		roots: roots,
+		rootPaths: rootPaths,
+		owners: owners,
+	}, nil
 }
 
 // packageFactWaves splits dependencies, in order, into waves of at most

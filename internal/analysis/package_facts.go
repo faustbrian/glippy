@@ -93,20 +93,13 @@ func runPackageFactGraphs(
 	analyzers []activePackageAnalyzer,
 ) ([][]rules.Diagnostic, error) {
 	statistics := statisticsFromContext(ctx)
-	// With a cache, the metadata stamps sources before the filters read them.
-	var metadata packageFactMetadata
-	if cachePlan != nil {
-		var err error
-		metadata, err = loadPackageFactMetadata(
-			ctx,
-			plan.dependencies,
-			loadOptions,
-			cachePlan,
-		)
-		if err != nil {
-			return nil, err
-		}
+	// The metadata stamps sources before the filters read them, and its
+	// go list graph completes the schedule read from export data.
+	metadata, err := loadPackageFactMetadata(ctx, plan.dependencies, loadOptions, cachePlan)
+	if err != nil {
+		return nil, err
 	}
+	plan.dependencies = expandPackageFactSchedule(plan, metadata)
 	runs := make([]packageFactRun, len(analyzers))
 	needed := make(map[string]struct{}, len(plan.dependencies))
 	for index, analyzer := range analyzers {
@@ -139,13 +132,6 @@ func runPackageFactGraphs(
 	for _, dependency := range plan.dependencies {
 		if _, found := needed[dependency]; found {
 			union = append(union, dependency)
-		}
-	}
-	if cachePlan == nil {
-		var err error
-		metadata, err = loadPackageFactMetadata(ctx, union, loadOptions, nil)
-		if err != nil {
-			return nil, err
 		}
 	}
 	pending, err := restoreCachedDependencyFacts(

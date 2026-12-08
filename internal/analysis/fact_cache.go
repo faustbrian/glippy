@@ -83,10 +83,9 @@ func loadPackageFactMetadata(
 	if err != nil {
 		return packageFactMetadata{}, err
 	}
-	mode := packageFactMetadataLoadMode
+	mode := packageFactGraphLoadMode
 	patterns := dependencies
 	if cachePlan != nil {
-		mode = packageFactGraphLoadMode
 		patterns = append(slices.Clone(dependencies), options.Patterns...)
 	}
 	listed := time.Now()
@@ -116,27 +115,30 @@ func loadPackageFactMetadata(
 		PackageLoadResult{Requirement: rules.RequireTypes, Packages: loaded},
 	)
 	if cachePlan == nil {
-		for _, pkg := range loaded {
-			if pkg == nil {
-				continue
-			}
-			for _, path := range pkg.CompiledGoFiles {
-				stamp, err := stampPackageFactSource(path)
-				if contents, found := options.Overlay[path]; found {
-					stamp, err = packageFactSourceStamp{
-						size: int64(len(contents)),
-					}, nil
+		var sizeErr error
+		packages.Visit(
+			loaded,
+			nil,
+			func(pkg *packages.Package) {
+				metadata.imports[pkg.PkgPath] = packageFactImportPaths(pkg)
+				for _, path := range pkg.CompiledGoFiles {
+					stamp, err := stampPackageFactSource(path)
+					if contents, found := options.Overlay[path]; found {
+						stamp, err = packageFactSourceStamp{
+							size: int64(len(contents)),
+						}, nil
+					}
+					if err != nil && sizeErr == nil {
+						sizeErr = fmt.Errorf(
+							"size package fact source: %w",
+							err,
+						)
+					}
+					metadata.sizes[pkg.PkgPath] += stamp.size
 				}
-				if err != nil {
-					return packageFactMetadata{}, fmt.Errorf(
-						"size package fact source: %w",
-						err,
-					)
-				}
-				metadata.sizes[pkg.PkgPath] += stamp.size
-			}
-		}
-		return metadata, nil
+			},
+		)
+		return metadata, sizeErr
 	}
 	digests := make(map[*packages.Package]cache.Digest)
 	healthy := make(map[*packages.Package]bool)
@@ -373,6 +375,44 @@ func packageFactSourcesUnchanged(stamps []packageFactSourceStamp) bool {
 		}
 	}
 	return true
+}
+
+// packageFactImportPaths returns the package paths a package imports, in
+// import-path order.
+func packageFactImportPaths(pkg *packages.Package) []string {
+	paths := make([]string, 0, len(pkg.Imports))
+	for _, path := range slices.Sorted(maps.Keys(pkg.Imports)) {
+		paths = append(paths, pkg.Imports[path].PkgPath)
+	}
+	return paths
+}
+
+// expandPackageFactSchedule adds to the dependency schedule every package
+// the go list graph shows a scheduled dependency importing, in dependency
+// order. Export data lists only the packages its types mention, so a
+// schedule read from it alone misses imports whose facts still flow on.
+func expandPackageFactSchedule(plan packageFactPlan, metadata packageFactMetadata) []string {
+	order := make([]string, 0, len(plan.dependencies))
+	state := make(map[string]bool)
+	var visit func(string)
+	visit = func(path string) {
+		if path == "C" || plan.rootPaths[path] {
+			return
+		}
+		if _, seen := state[path]; seen {
+			return
+		}
+		state[path] = false
+		for _, imported := range metadata.imports[path] {
+			visit(imported)
+		}
+		state[path] = true
+		order = append(order, path)
+	}
+	for _, path := range plan.dependencies {
+		visit(path)
+	}
+	return order
 }
 
 func appendDigestField(encoded []byte, value string) []byte {
