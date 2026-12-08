@@ -126,10 +126,8 @@ func packageFactSourceSizes(
 			sizes[pkg.PkgPath] += info.Size()
 		}
 	}
-	statisticsFromContext(ctx).recordPackageLoad(
-		started,
-		PackageLoadResult{Requirement: rules.RequireTypes, Packages: loaded},
-	)
+	metadata := PackageLoadResult{Requirement: rules.RequireTypes, Packages: loaded}
+	statisticsFromContext(ctx).recordPackageLoad(started, metadata)
 	return sizes, nil
 }
 
