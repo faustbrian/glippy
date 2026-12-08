@@ -64,34 +64,14 @@ func (r *packageAnalyzerRule) usesFacts() bool {
 	return false
 }
 
-func (r *packageAnalyzerRule) runPackageFactGraph(
-	ctx context.Context,
-	plan packageFactPlan,
-	retainedSources PackageSourceSet,
-	loadOptions PackageLoadOptions,
-	cachePlan *packageCachePlan,
-	metadata rules.Metadata,
-	severity rules.Severity,
-) ([]rules.Diagnostic, error) {
-	produced, err := runPackageFactGraphs(
-		ctx,
-		plan,
-		retainedSources,
-		loadOptions,
-		cachePlan,
-		[]activePackageAnalyzer{{rule: r, metadata: metadata, severity: severity}},
-	)
-	if err != nil {
-		return nil, err
-	}
-	return produced[0], nil
-}
-
 // packageFactRun is one fact analyzer's state in a shared fact pass.
 type packageFactRun struct {
 	analyzer activePackageAnalyzer
 	store *retainedPackageFactStore
 	dependencies map[string]struct{}
+	// cost sums the analyzer's own work across the shared pass, so its
+	// statistics cover preparation, its dependency runs and its roots.
+	cost StatisticsMetric
 }
 
 // runPackageFactGraphs runs every fact analyzer in one shared pass: each
@@ -106,9 +86,11 @@ func runPackageFactGraphs(
 	cachePlan *packageCachePlan,
 	analyzers []activePackageAnalyzer,
 ) ([][]rules.Diagnostic, error) {
+	statistics := statisticsFromContext(ctx)
 	runs := make([]packageFactRun, len(analyzers))
 	needed := make(map[string]struct{}, len(plan.dependencies))
 	for index, analyzer := range analyzers {
+		started := beginStatisticsMeasurement(statistics)
 		store := newRetainedPackageFactStore()
 		dependencies, err := analyzer.rule.prepareDependencyFactCandidates(
 			ctx,
@@ -121,15 +103,15 @@ func runPackageFactGraphs(
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", analyzer.metadata.ID, err)
 		}
-		runs[index] = packageFactRun{
-			analyzer: analyzer,
-			store: store,
-			dependencies: make(map[string]struct{}, len(dependencies)),
-		}
+		run := &runs[index]
+		run.analyzer = analyzer
+		run.store = store
+		run.dependencies = make(map[string]struct{}, len(dependencies))
 		for _, dependency := range dependencies {
-			runs[index].dependencies[dependency] = struct{}{}
+			run.dependencies[dependency] = struct{}{}
 			needed[dependency] = struct{}{}
 		}
+		addStatisticsMetric(&run.cost, finishStatisticsMeasurement(started))
 	}
 	// The plan lists dependencies before their importers, and the union
 	// keeps that order, so every analyzer still sees its imports' facts first.
@@ -139,7 +121,11 @@ func runPackageFactGraphs(
 			union = append(union, dependency)
 		}
 	}
-	for _, dependencyWave := range packageFactWaves(union) {
+	sizes, err := packageFactSourceSizes(ctx, union, loadOptions)
+	if err != nil {
+		return nil, err
+	}
+	for _, dependencyWave := range packageFactWaves(union, sizes) {
 		wave, waveOptions, byPath, err := loadPackageFactWave(
 			ctx,
 			dependencyWave,
@@ -149,7 +135,9 @@ func runPackageFactGraphs(
 		if err != nil {
 			return nil, err
 		}
-		for _, run := range runs {
+		for index := range runs {
+			run := &runs[index]
+			started := beginStatisticsMeasurement(statistics)
 			for _, path := range dependencyWave {
 				if _, admitted := run.dependencies[path]; !admitted {
 					continue
@@ -173,6 +161,7 @@ func runPackageFactGraphs(
 					)
 				}
 			}
+			addStatisticsMetric(&run.cost, finishStatisticsMeasurement(started))
 		}
 	}
 	loaded, rootOptions, err := loadPackageFactRoots(
@@ -185,8 +174,9 @@ func runPackageFactGraphs(
 		return nil, err
 	}
 	result := make([][]rules.Diagnostic, len(runs))
-	for index, run := range runs {
-		started := beginStatisticsMeasurement(statisticsFromContext(ctx))
+	for index := range runs {
+		run := &runs[index]
+		started := beginStatisticsMeasurement(statistics)
 		produced, err := run.analyzer.rule.runPackageFactRoots(
 			ctx,
 			plan,
@@ -197,9 +187,13 @@ func runPackageFactGraphs(
 			run.analyzer.severity,
 			run.store,
 		)
-		statisticsFromContext(
-			ctx,
-		).recordRule(run.analyzer.metadata.ID, run.analyzer.metadata.Requirement, started)
+		addStatisticsMetric(&run.cost, finishStatisticsMeasurement(started))
+		run.cost.Calls = 1
+		statistics.recordRuleMetric(
+			run.analyzer.metadata.ID,
+			run.analyzer.metadata.Requirement,
+			run.cost,
+		)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", run.analyzer.metadata.ID, err)
 		}

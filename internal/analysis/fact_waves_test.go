@@ -68,7 +68,7 @@ func TestPackageFactWavesAreBoundedAndOrdered(t *testing.T) {
 	for index := range dependencies {
 		dependencies[index] = fmt.Sprintf("example.com/dependency/%03d", index)
 	}
-	waves := packageFactWaves(dependencies)
+	waves := packageFactWaves(dependencies, nil)
 	if len(waves) != 3 ||
 		len(waves[0]) != packageFactWaveSize ||
 		len(waves[1]) != packageFactWaveSize ||
@@ -153,5 +153,22 @@ func TestPackageSourceSubsetGuardsReloadedFactRoots(t *testing.T) {
 	err = validateReloadedPackageFactSources(subset, sources(other, changed))
 	if err == nil || !strings.Contains(err.Error(), `"/m/root.go" changed`) {
 		t.Fatalf("changed digest error = %v", err)
+	}
+}
+
+func TestPackageFactWavesAreBoundedBySourceBytes(t *testing.T) {
+	t.Parallel()
+
+	dependencies := []string{"a", "b", "c", "huge", "d"}
+	sizes := map[string]int64{
+		"a": packageFactWaveBytes / 2,
+		"b": packageFactWaveBytes / 2,
+		"c": 1,
+		"huge": packageFactWaveBytes * 2,
+		"d": 1,
+	}
+	want := [][]string{{"a", "b"}, {"c"}, {"huge"}, {"d"}}
+	if got := packageFactWaves(dependencies, sizes); !reflect.DeepEqual(got, want) {
+		t.Fatalf("package fact waves = %q, want %q", got, want)
 	}
 }

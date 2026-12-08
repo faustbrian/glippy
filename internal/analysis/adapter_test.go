@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -5374,5 +5375,132 @@ func TestAdaptAnalyzerFactAnalyzersShareOneDependencyPass(t *testing.T) {
 	// analyzers.
 	if loads := statistics.Snapshot().PackageLoads.Calls; loads != 3 {
 		t.Fatalf("package loads = %d, want 3", loads)
+	}
+}
+
+func TestAdaptAnalyzerSharedPassRespectsEachDependencyFilter(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapter\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(t, filepath.Join(root, "a", "a.go"), "package a\nconst Value = 1\n")
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "b", "b.go"),
+		"package b\n// exporter\nconst Value = 2\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "adapter.go"),
+		"package adapter\nimport (\n\t_ \"example.com/adapter/a\"\n\t_ \"example.com/adapter/b\"\n)\n",
+	)
+	var mu sync.Mutex
+	ranOn := make(map[string][]string)
+	adapt := func(name string, filtered bool) rules.Rule {
+		t.Helper()
+		analyzer := &goanalysis.Analyzer{
+			Name: name,
+			Doc: "records its packages and reports the facts it imports",
+			Run: func(pass *goanalysis.Pass) (any, error) {
+				mu.Lock()
+				ranOn[name] = append(ranOn[name], pass.Pkg.Path())
+				mu.Unlock()
+				if pass.Pkg.Path() != "example.com/adapter" {
+					pass.ExportPackageFact(
+						&packageScopeFact{Value: pass.Pkg.Path()},
+					)
+					return nil, nil
+				}
+				for _, fact := range pass.AllPackageFacts() {
+					pass.ReportRangef(
+						pass.Files[0].Name,
+						"%s",
+						fact.Fact.(*packageScopeFact).Value,
+					)
+				}
+				return nil, nil
+			},
+			FactTypes: []goanalysis.Fact{new(packageScopeFact)},
+		}
+		options := adapterOptions(name + "-rule")
+		options.Metadata.Requirement = rules.RequireTypes
+		options.ReadOnlyAudited = true
+		if filtered {
+			options.DependencyFactFilter = &analysis.AnalyzerDependencyFactFilter{
+				Identity: "exporter-comment-v1",
+				PackageMayExport: func(
+					sources []analysis.AnalyzerDependencyFactSource,
+				) (bool, error) {
+					for _, source := range sources {
+						if bytes.Contains(
+							source.Bytes,
+							[]byte("// exporter"),
+						) {
+							return true, nil
+						}
+					}
+					return false, nil
+				},
+				Audited: true,
+			}
+		}
+		adapted, err := analysis.AdaptAnalyzer(analyzer, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return adapted
+	}
+	registry, err := rules.NewRegistry(adapt("filtered", true), adapt("open", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Preset: rules.PresetCorrectness},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var messages []string
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			messages = append(messages, diagnostic.RuleID + ": " + diagnostic.Message)
+		}
+	}
+	slices.Sort(messages)
+	want := []string{
+		"filtered-rule: example.com/adapter/b",
+		"open-rule: example.com/adapter/a",
+		"open-rule: example.com/adapter/b",
+	}
+	if !slices.Equal(messages, want) {
+		t.Fatalf("diagnostics = %q, want %q", messages, want)
+	}
+	// The filter keeps package a out of the filtered analyzer's runs, while
+	// the open analyzer runs on every package in dependency order.
+	if got := ranOn["filtered"];
+		!slices.Equal(got, []string{"example.com/adapter/b", "example.com/adapter"}) {
+		t.Fatalf("filtered analyzer ran on %q", got)
+	}
+	if got := ranOn["open"];
+		!slices.Equal(
+			got,
+			[]string{
+				"example.com/adapter/a",
+				"example.com/adapter/b",
+				"example.com/adapter",
+			},
+		) {
+		t.Fatalf("open analyzer ran on %q", got)
 	}
 }

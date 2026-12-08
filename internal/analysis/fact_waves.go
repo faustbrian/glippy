@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"go/types"
 	"slices"
 	"sort"
@@ -18,6 +19,11 @@ import (
 // from source together. Each wave costs a go list run, so larger waves are
 // faster; the loaded graph is released after each wave.
 const packageFactWaveSize = 64
+
+// packageFactWaveBytes bounds the compiled source one wave type-checks
+// together, as the SSA and purity waves are bounded, so heavy generated
+// dependencies cannot fill a wave.
+const packageFactWaveBytes int64 = 8 << 20
 
 type packageFactPlan struct {
 	dependencies []string
@@ -45,17 +51,79 @@ func preparePackageFactPlan(loaded PackageLoadResult) (packageFactPlan, error) {
 	return packageFactPlan{dependencies: dependencies, roots: roots, owners: owners}, nil
 }
 
-func packageFactWaves(dependencies []string) [][]string {
-	result := make(
-		[][]string,
-		0,
-		(len(dependencies) + packageFactWaveSize - 1) / packageFactWaveSize,
-	)
-	for start := 0; start < len(dependencies); start += packageFactWaveSize {
-		end := min(start + packageFactWaveSize, len(dependencies))
-		result = append(result, slices.Clone(dependencies[start:end]))
+// packageFactWaves splits dependencies, in order, into waves of at most
+// packageFactWaveSize packages and packageFactWaveBytes of compiled source;
+// a package larger than the byte bound forms a wave of its own.
+func packageFactWaves(dependencies []string, sizes map[string]int64) [][]string {
+	result := make([][]string, 0)
+	var wave []string
+	var bytes_ int64
+	for _, dependency := range dependencies {
+		size := sizes[dependency]
+		if len(wave) > 0 &&
+			(len(wave) == packageFactWaveSize || bytes_ + size > packageFactWaveBytes) {
+			result = append(result, wave)
+			wave, bytes_ = nil, 0
+		}
+		wave = append(wave, dependency)
+		bytes_ += size
+	}
+	if len(wave) > 0 {
+		result = append(result, wave)
 	}
 	return result
+}
+
+// packageFactSourceSizes returns the compiled source bytes of each
+// dependency, from package metadata, with overlays counted at their size.
+func packageFactSourceSizes(
+	ctx context.Context,
+	dependencies []string,
+	options PackageLoadOptions,
+) (map[string]int64, error) {
+	sizes := make(map[string]int64, len(dependencies))
+	if len(dependencies) == 0 {
+		return sizes, nil
+	}
+	buildFlags, err := packageBuildFlags(options)
+	if err != nil {
+		return nil, err
+	}
+	loaded, err := packages.Load(
+		&packages.Config{
+			Context: ctx,
+			Mode: packageFactMetadataLoadMode,
+			Dir: options.Dir,
+			Env: packageLoadEnvironment(options),
+			BuildFlags: buildFlags,
+			Tests: false,
+			Overlay: cloneOverlay(options.Overlay),
+		},
+		dependencies...,
+	)
+	if contextErr := ctx.Err(); contextErr != nil {
+		return nil, contextErr
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load package fact wave metadata: %w", err)
+	}
+	for _, pkg := range loaded {
+		if pkg == nil {
+			continue
+		}
+		for _, path := range pkg.CompiledGoFiles {
+			if overlaid, found := options.Overlay[path]; found {
+				sizes[pkg.PkgPath] += int64(len(overlaid))
+				continue
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				return nil, fmt.Errorf("measure package fact wave source: %w", err)
+			}
+			sizes[pkg.PkgPath] += info.Size()
+		}
+	}
+	return sizes, nil
 }
 
 func packageFactWaveLoadOptions(
