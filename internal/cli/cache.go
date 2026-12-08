@@ -151,7 +151,9 @@ func runPackageAnalysisWithOverlay(
 		Configuration: task.options.configurationDigest,
 		CGOEnabled: cgoEnabled,
 		FormatterMode: formatterCacheMode,
-		WholeRun: true,
+		// Editor runs reload incrementally with unsaved buffers, which a
+		// whole-run key would only miss on.
+		WholeRun: len(overlay) == 0 && runOptions.PackageSession == nil,
 	}
 	result, runErr := analysis.RunPackages(ctx, registry, runOptions, loadOptions)
 	var pruneErr error

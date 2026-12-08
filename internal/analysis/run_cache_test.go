@@ -50,7 +50,11 @@ func TestRunPackagesRestoresAnUnchangedRunWithoutLoading(t *testing.T) {
 	}
 	write("go.mod", "module example.com/adapter\n\ngo 1.26.0\n")
 	write("leaf/leaf.go", "package leaf\ntype T int\nconst _greeting_ = \"hello\"\n")
-	write("adapter.go", "package adapter\nimport _ \"example.com/adapter/leaf\"\n")
+	write(
+		"adapter.go",
+		"package adapter\nimport (\n\t_ \"embed\"\n\t_ \"example.com/adapter/leaf\"\n)\n//go:embed asset.txt\nvar asset string\n",
+	)
+	write("asset.txt", "asset\n")
 	backdate(t, root)
 	options := analysis.AnalyzerAdapterOptions{
 		Metadata: analysisMetadata("run-cache-facts", rules.NodeFile, false),
@@ -136,17 +140,47 @@ func TestRunPackagesRestoresAnUnchangedRunWithoutLoading(t *testing.T) {
 			warmLoads,
 		)
 	}
+	same := func(result, want analysis.PackageResult) bool {
+		return reflect.DeepEqual(result.Files, want.Files) &&
+			reflect.DeepEqual(result.RootPackagePaths, want.RootPackagePaths) &&
+			reflect.DeepEqual(
+				result.DependencyPackagePaths,
+				want.DependencyPackagePaths,
+			) &&
+			reflect.DeepEqual(result.LoadDiagnostics, want.LoadDiagnostics) &&
+			reflect.DeepEqual(result.SourceProblems, want.SourceProblems) &&
+			reflect.DeepEqual(result.DirectoryReads, want.DirectoryReads) &&
+			reflect.DeepEqual(result.Sources.Paths(), want.Sources.Paths())
+	}
 	for _, result := range []analysis.PackageResult{cold, warm} {
-		if !reflect.DeepEqual(result.Files, uncached.Files) ||
-			!reflect.DeepEqual(result.RootPackagePaths, uncached.RootPackagePaths) ||
-			!reflect.DeepEqual(result.Sources.Paths(), uncached.Sources.Paths()) {
+		if !same(result, uncached) {
 			t.Fatalf(
 				"cached result differs from an uncached run:\n%#v\n%#v",
-				result.Files,
-				uncached.Files,
+				result,
+				uncached,
 			)
 		}
 	}
+	// An embedded file is not a Go source, yet removing it fails the load;
+	// the cached run must report that too, and match an uncached run.
+	if err := os.Remove(filepath.Join(root, "asset.txt")); err != nil {
+		t.Fatal(err)
+	}
+	backdate(t, root)
+	missingUncached, _ := run(false)
+	missing, missingLoads := run(true)
+	if missingLoads == 1 ||
+		len(missingUncached.LoadDiagnostics) == 0 ||
+		!same(missing, missingUncached) {
+		t.Fatalf(
+			"after removing an embedded file package loads = %d, load diagnostics = %v, cached = %v",
+			missingLoads,
+			missingUncached.LoadDiagnostics,
+			missing.LoadDiagnostics,
+		)
+	}
+	write("asset.txt", "asset\n")
+	backdate(t, root)
 	// A dependency edit, backdated so the key and not the recent-edit rule
 	// decides, reruns the whole analysis with the new facts.
 	write("leaf/leaf.go", "package leaf\ntype T int\nconst _greeting_ = \"changed\"\n")
@@ -182,7 +216,10 @@ func TestRunPackagesRestoresAnUnchangedRunWithoutLoading(t *testing.T) {
 	}
 	// A file modified moments ago is too recent to key, so the run is not
 	// cached and still correct.
-	write("adapter.go", "package adapter\nimport _ \"example.com/adapter/leaf\"\n\nvar _ = 1\n")
+	write(
+		"adapter.go",
+		"package adapter\nimport (\n\t_ \"embed\"\n\t_ \"example.com/adapter/leaf\"\n)\n//go:embed asset.txt\nvar asset string\nvar _ = 1\n",
+	)
 	for range 2 {
 		recent, recentLoads := run(true)
 		if recentLoads == 1 || message(recent) != `greeting="changed"` {

@@ -137,9 +137,27 @@ func RunPackages(
 		registry,
 		nativeTypesSelection,
 	)
-	runCache, err := preparePackageRunCache(ctx, cachePlan, loadOptions)
-	if err != nil {
-		return result, err
+	// Rule metadata, such as which files a rule reports on, is part of the
+	// run's identity beside the selection's IDs, severities and options.
+	ruleMetadata := make([]rules.Metadata, 0, len(selection))
+	needsBuild := false
+	for _, selected := range selection {
+		metadata, _ := registry.Metadata(selected.ID)
+		ruleMetadata = append(ruleMetadata, metadata)
+		needsBuild = needsBuild || metadata.RequiresPackageBuild
+	}
+	var runCache *packageRunCache
+	if ruleIdentity, err := digestPackageCacheJSON(ruleMetadata); err == nil {
+		runCache, err = preparePackageRunCache(
+			ctx,
+			cachePlan,
+			loadOptions,
+			ruleIdentity,
+			needsBuild,
+		)
+		if err != nil {
+			return result, err
+		}
 	}
 	if runCache != nil {
 		core, restored, err := runCache.restore(
@@ -307,12 +325,10 @@ func RunPackages(
 	for _, work := range files {
 		core.files = append(core.files, work.source)
 	}
-	if runCache != nil {
-		if err := runCache.store(ctx, result, core); err != nil {
-			return result, err
-		}
-	}
-	return result, finishPackageResult(
+	// The entry records the analysis before the result is finished, and is
+	// stored only once finishing succeeds.
+	analyzed := result
+	if err := finishPackageResult(
 		ctx,
 		&result,
 		registry,
@@ -321,7 +337,16 @@ func RunPackages(
 		syntaxSelection,
 		moduleFileSelection,
 		loadOptions.Overlay,
-	)
+	);
+		err != nil {
+		return result, err
+	}
+	if runCache != nil {
+		if err := runCache.store(ctx, analyzed, core); err != nil {
+			return result, err
+		}
+	}
+	return result, nil
 }
 
 // finishPackageResult applies syntax rules, file policy and suppressions to

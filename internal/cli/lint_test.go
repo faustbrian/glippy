@@ -2166,28 +2166,40 @@ func TestRunLintCheckReportsInconsistentVendorManifest(t *testing.T) {
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOSUMDB", "off")
 	t.Setenv("GOWORK", "off")
+	t.Setenv("GLIPPY_CACHE_DIR", filepath.Join(t.TempDir(), "analysis-cache"))
 
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	exitCode := runLintCheck(
-		context.Background(),
-		lintInvocation{paths: []string{path}, reporter: glippyreport.Short},
-		&stdout,
-		&stderr,
-		newCLITypesRegistry(t),
-	)
-
-	if exitCode != ExitSourceError ||
-		stdout.Len() != 0 ||
-		!strings.Contains(stderr.String(), "inconsistent vendoring") ||
-		strings.Contains(stderr.String(), "missing go.sum") ||
-		strings.Contains(stderr.String(), "module lookup disabled") {
-		t.Fatalf(
-			"runLintCheck(inconsistent vendor) = exit %d, stdout %q, stderr %q",
-			exitCode,
-			stdout.String(),
-			stderr.String(),
+	// The same source error with the analysis cache off and on.
+	for _, cached := range []bool{false, true} {
+		if cached {
+			writePackageModuleModeFile(
+				t,
+				filepath.Join(root, ".glippy.toml"),
+				"version = 1\n\n[cache]\nenabled = true\n",
+			)
+		}
+		var stdout bytes.Buffer
+		var stderr bytes.Buffer
+		exitCode := runLintCheck(
+			context.Background(),
+			lintInvocation{paths: []string{path}, reporter: glippyreport.Short},
+			&stdout,
+			&stderr,
+			newCLITypesRegistry(t),
 		)
+
+		if exitCode != ExitSourceError ||
+			stdout.Len() != 0 ||
+			!strings.Contains(stderr.String(), "inconsistent vendoring") ||
+			strings.Contains(stderr.String(), "missing go.sum") ||
+			strings.Contains(stderr.String(), "module lookup disabled") {
+			t.Fatalf(
+				"runLintCheck(inconsistent vendor, cache %t) = exit %d, stdout %q, stderr %q",
+				cached,
+				exitCode,
+				stdout.String(),
+				stderr.String(),
+			)
+		}
 	}
 }
 
