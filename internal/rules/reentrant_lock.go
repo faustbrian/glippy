@@ -312,12 +312,21 @@ func reentrantSummaries(
 	direct := make(map[*ast.FuncDecl][]reentrantAcquisition)
 	calls := make(map[*ast.FuncDecl][]callSite)
 	order := make([]reentrantFunction, 0)
-	// A lifted receiver lock can only matter where it matches a lock held
-	// at a call, so a key longer than the longest held one never does.
-	// Without this bound a method that calls itself through a field of its
-	// own type, such as n.next.Walk() in Walk, lifts ever longer keys and
-	// never settles.
-	longest := 0
+	// A lifted receiver lock can only matter where a call's receiver prefix
+	// joined to it equals a lock held at that call, so it must be a whole
+	// trailing field chain of some held key. Without this bound a method
+	// that calls itself through a field of its own type, such as
+	// n.next.Walk() in Walk, lifts ever longer keys and never settles.
+	suffixes := make(map[string]bool)
+	hold := func(held []heldLock) {
+		for _, lock := range held {
+			for index := range len(lock.key) {
+				if index == 0 || lock.key[index - 1] == '.' {
+					suffixes[lock.key[index:]] = true
+				}
+			}
+		}
+	}
 	for _, function := range functions {
 		if function.declaration == nil {
 			lockWalker{
@@ -325,9 +334,7 @@ func reentrantSummaries(
 				mustHold: true,
 				acquire: func(heldLock, *ast.CallExpr, []heldLock) {},
 				call: func(_ *ast.CallExpr, held []heldLock) {
-					for _, lock := range held {
-						longest = max(longest, len(lock.key))
-					}
+					hold(held)
 				},
 			}.walk(function.body)
 			continue
@@ -354,9 +361,7 @@ func reentrantSummaries(
 				)
 			},
 			call: func(call *ast.CallExpr, held []heldLock) {
-				for _, lock := range held {
-					longest = max(longest, len(lock.key))
-				}
+				hold(held)
 				callee := lockOrderCallee(info, declarations, call)
 				if callee == nil {
 					return
@@ -373,7 +378,7 @@ func reentrantSummaries(
 		summaries[declaration] = acquisitions
 	}
 	useful := func(ref reentrantLockRef) bool {
-		return ref.global != nil || len(ref.key) <= longest
+		return ref.global != nil || suffixes[ref.key]
 	}
 	for changed := true; changed; {
 		if err := ctx.Err(); err != nil {

@@ -72,6 +72,10 @@ func Pairs(values ...any) { pair(values...) }
 	if _, err := (reentrantLockRule{}).RunPackage(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("reentrant-lock error = %v, want context.Canceled", err)
 	}
+	if _, err := (oddPairArgumentRule{}).RunPackage(ctx.WithProgram(nil, NewProgramValues()));
+		!errors.Is(err, context.Canceled) {
+		t.Fatalf("odd-pair-argument error = %v, want context.Canceled", err)
+	}
 	if _, err := (exportedFunctionPanicsRule{}).RunPackage(ctx);
 		!errors.Is(err, context.Canceled) {
 		t.Fatalf("exported-function-panics error = %v, want context.Canceled", err)

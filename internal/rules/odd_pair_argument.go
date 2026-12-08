@@ -68,7 +68,6 @@ func (oddPairArgumentRule) RunPackage(ctx *PackageContext) ([]PackageFinding, er
 		if store.done[dependency.PackageID()] || dependency.Info() == nil {
 			continue
 		}
-		store.done[dependency.PackageID()] = true
 		syntax := make([]*ast.File, 0, len(dependency.Files()))
 		for _, file := range dependency.Files() {
 			syntax = append(syntax, file.Syntax())
@@ -77,6 +76,7 @@ func (oddPairArgumentRule) RunPackage(ctx *PackageContext) ([]PackageFinding, er
 			store.lock.Unlock()
 			return nil, err
 		}
+		store.done[dependency.PackageID()] = true
 	}
 	syntax := make([]*ast.File, 0, len(ctx.Files()))
 	for _, file := range ctx.Files() {
