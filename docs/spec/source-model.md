@@ -46,6 +46,14 @@ If a native rule explicitly declares dependency-source access, its dependency
 files MUST retain the complete source model. Dependency source MUST NOT become
 a diagnostic or fix target under either representation.
 
+A source unit MAY build its complete model on first use instead of at load,
+so that files no consumer inspects stay as small as their bytes. Its parse
+state, source problems and metadata MUST still be known at load, and the
+deferred model MUST equal the one an eager load builds. The package loader
+defers the model only for files the Go parser has already accepted without
+error, where only an invalid build constraint could make the eager load
+report a problem, and it loads those eagerly.
+
 ## Physical Mapping
 
 All stored ranges MUST be half-open physical byte ranges within one source

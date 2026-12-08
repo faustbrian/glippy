@@ -600,21 +600,48 @@ func (c *packageSourceCollector) parseFile(
 			},
 		}
 	}
-	if !c.deferSourceIndexing {
-		physical, sourceErr := source.Load(filename, input)
-		c.add(filename, physical, sourceErr)
-		if physical == nil {
-			return nil, scanner.ErrorList{
-				&scanner.Error{
-					Pos: token.Position{Filename: filename, Line: 1, Column: 1},
-					Msg: sourceErr.Error(),
-				},
-			}
-		}
-	} else {
+	if c.deferSourceIndexing {
 		c.remember(filename, input)
+		return parser.ParseFile(
+			fileSet,
+			filename,
+			input,
+			parser.AllErrors | parser.ParseComments,
+		)
 	}
-	return parser.ParseFile(fileSet, filename, input, parser.AllErrors | parser.ParseComments)
+	if c.captured(filepath.Clean(filename)) {
+		// admit has already matched this path's digest, so the captured
+		// source is this input.
+		return parser.ParseFile(
+			fileSet,
+			filename,
+			input,
+			parser.AllErrors | parser.ParseComments,
+		)
+	}
+	syntax, parseErr := parser.ParseFile(
+		fileSet,
+		filename,
+		input,
+		parser.AllErrors | parser.ParseComments,
+	)
+	var physical *source.File
+	var sourceErr error
+	if parseErr == nil {
+		physical, sourceErr = source.LoadParsed(filename, input, syntax)
+	} else {
+		physical, sourceErr = source.Load(filename, input)
+	}
+	c.add(filename, physical, sourceErr)
+	if physical == nil {
+		return nil, scanner.ErrorList{
+			&scanner.Error{
+				Pos: token.Position{Filename: filename, Line: 1, Column: 1},
+				Msg: sourceErr.Error(),
+			},
+		}
+	}
+	return syntax, parseErr
 }
 
 func (c *packageSourceCollector) remember(filename string, input []byte) {

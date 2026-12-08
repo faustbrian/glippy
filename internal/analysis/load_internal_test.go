@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"fmt"
+	"go/token"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -63,6 +64,69 @@ func TestPackageSourceCollectorOrdersMultipleFatalSourceFailures(t *testing.T) {
 		": Go source is too large"
 	if err.Error() != want {
 		t.Fatalf("result() error = %q, want %q", err, want)
+	}
+}
+
+func TestPackageSourceCollectorCapturesRepeatedParseOnce(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "source.go")
+	input := []byte("package project\n\nvar value = 1\n")
+	collector := newPackageSourceCollector(defaultPackageResourceLimits(), false)
+	fileSet := token.NewFileSet()
+	for range 2 {
+		syntax, err := collector.parseFile(fileSet, path, input)
+		if err != nil || syntax == nil || syntax.Name.Name != "project" {
+			t.Fatalf("parseFile() = %v, %v, want the parsed package", syntax, err)
+		}
+	}
+	first, found := collector.files[path]
+	if !found || len(collector.files) != 1 {
+		t.Fatalf(
+			"collector captured %d sources, want one for %q",
+			len(collector.files),
+			path,
+		)
+	}
+	result, err := collector.result(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retained, found := result.Lookup(path)
+	if !found || retained != first || !retained.CanFormat() {
+		t.Fatalf(
+			"result() retained %p (found %t), want the first capture %p",
+			retained,
+			found,
+			first,
+		)
+	}
+}
+
+func TestPackageSourceCollectorKeepsParseErrorsAsProblems(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "source.go")
+	collector := newPackageSourceCollector(defaultPackageResourceLimits(), false)
+	syntax, err := collector.parseFile(
+		token.NewFileSet(),
+		path,
+		[]byte("package project\nfunc broken( {\n"),
+	)
+	if err == nil || syntax == nil {
+		t.Fatalf(
+			"parseFile() = %v, %v, want the partial syntax and its parse error",
+			syntax,
+			err,
+		)
+	}
+	result, err := collector.result(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	problems := result.Problems()
+	if len(problems) != 1 || problems[0].Path != path {
+		t.Fatalf("result() problems = %#v, want one problem for %q", problems, path)
 	}
 }
 
