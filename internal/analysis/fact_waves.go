@@ -89,6 +89,7 @@ func packageFactSourceSizes(
 	if err != nil {
 		return nil, err
 	}
+	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
 	loaded, err := packages.Load(
 		&packages.Config{
 			Context: ctx,
@@ -123,6 +124,10 @@ func packageFactSourceSizes(
 			sizes[pkg.PkgPath] += info.Size()
 		}
 	}
+	statisticsFromContext(ctx).recordPackageLoad(
+		started,
+		PackageLoadResult{Requirement: rules.RequireTypes, Packages: loaded},
+	)
 	return sizes, nil
 }
 

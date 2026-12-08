@@ -1446,9 +1446,9 @@ const _audience_ = "world"
 	if paths := result.Sources.Paths(); !reflect.DeepEqual(paths, []string{path}) {
 		t.Fatalf("retained reporter sources = %q, want only %q", paths, path)
 	}
-	if loads := statistics.Snapshot().PackageLoads.Calls; loads != 3 {
+	if loads := statistics.Snapshot().PackageLoads.Calls; loads != 4 {
 		t.Fatalf(
-			"package loads = %d, want initial, dependency wave, and reporter reload",
+			"package loads = %d, want initial, wave metadata, dependency wave, and reporter reload",
 			loads,
 		)
 	}
@@ -1481,7 +1481,7 @@ func TestAdaptAnalyzerDependencyFactFilterSkipsImpossibleExporters(t *testing.T)
 			dependency: "package dep\nfunc Wrap(values ...any) {}\n",
 			wantDependencyRuns: 1,
 			wantDiagnostics: 1,
-			wantPackageLoads: 4,
+			wantPackageLoads: 5,
 		},
 	}
 	for _, test := range tests {
@@ -5371,10 +5371,10 @@ func TestAdaptAnalyzerFactAnalyzersShareOneDependencyPass(t *testing.T) {
 		!slices.Equal(messages, want) {
 		t.Fatalf("diagnostics = %q, want %q", messages, want)
 	}
-	// The main load, one dependency wave and one root reload serve both
-	// analyzers.
-	if loads := statistics.Snapshot().PackageLoads.Calls; loads != 3 {
-		t.Fatalf("package loads = %d, want 3", loads)
+	// The main load, one wave metadata load, one dependency wave and one
+	// root reload serve both analyzers.
+	if loads := statistics.Snapshot().PackageLoads.Calls; loads != 4 {
+		t.Fatalf("package loads = %d, want 4", loads)
 	}
 }
 
