@@ -163,13 +163,16 @@ an `If`, it learns:
   dereference in that branch is reported with that reason. (`nilness`
   reports it too when it is certain; the dedupe above applies.)
 - The guard `g` did not fail (`err == nil` true, `err != nil` false, `ok`
-  true): every value `NilWithError(g)` takes the state its producer gives on
-  success. That is normally `NonNil`. For a comma-ok map read it is
-  `Unknown`, because the map may hold a nil value. For a comma-ok
-  `TypeAssert` to a concrete type it is `Unknown`, because the interface may
-  hold a typed nil; phase 2's deep nilability refines both. For a comma-ok
-  `TypeAssert` to an interface type it is `NonNil`, because a nil interface
-  never satisfies the assertion.
+  true): every value `NilWithError(g)` becomes `Unknown`, and every other
+  state is unchanged. The producer's success state is often `NonNil`, but
+  mapping to it would not be monotone: a passed check would lower
+  `NilWithError(g)` to `NonNil` while leaving the smaller `Unknown` where it
+  is, so the result could depend on solving order. Neither `Unknown` nor
+  `NonNil` ever reports, so the choice changes no finding, only an
+  explanation. `Unknown` is also the precise answer for a comma-ok map read,
+  where the map may hold a nil value, and for a comma-ok `TypeAssert` to a
+  concrete type, where the interface may hold a typed nil; phase 2's deep
+  nilability refines both.
 - The guard failed: every value `NilWithError(g)` becomes `MayNil` with origin
   "error was non-nil" or "ok was false".
 - A conjunction or disjunction is split into its SSA blocks, so `x != nil &&
@@ -376,10 +379,10 @@ ParamSummary  { Demands uint16; Reason uint8 }
 
 Only exported functions and methods get a fact, including methods with
 exported names on unexported types, since a value of an unexported type can
-escape through an exported function or an interface. `objectpath` covers
-exactly these; unexported package-level functions and functions local to
-another function have no path, are only called from inside their package,
-and need no fact. NilAway similarly limits export to sites reachable from
+escape through an exported function or an interface. `objectpath` gives all
+of these a path. Unexported package-level functions and functions local to
+another function are only called from inside their package and need no
+fact. NilAway similarly limits export to sites reachable from
 exported identifiers (`inference/inferred_map.go:170-232`).
 
 The package snapshot is the existing analyzer-package fact snapshot: sorted
@@ -479,7 +482,8 @@ analyzed code where its inferred summary is less precise than its documented
 contract, for example a function implemented in assembly.
 
 **Format.** Models are TOML files embedded in the binary, one file per module
-path (`std` for the standard library), under `internal/nilability/models/`.
+path (`std` for the standard library), under `internal/nilability/models/`;
+the example below shows three such files.
 Entry fields use the project contracts spelling where one exists, so a model
 entry and a contract entry read the same:
 
@@ -509,6 +513,16 @@ nil-results = [{ result = 0, state = "non-nil" }]
 symbol = "context.WithCancel"
 requires-non-nil = [0]
 
+[[globals]]
+symbol = "os.Stdout"
+state = "non-nil"   # read from phase 2, when global reads stop being Unknown
+```
+
+```toml
+schema = 1
+module = "github.com/stretchr/testify"
+versions = ">=1.8.0, <2.0.0"
+
 # Documented: "NoError asserts that a function returned no error"; require
 # calls t.FailNow on failure.
 [[functions]]
@@ -526,24 +540,28 @@ returns-only-if = [{ param = 0, state = "nil" }]
 symbol = "github.com/stretchr/testify/assert.NotNil"
 true-only-if = [{ param = 1, state = "non-nil" }]
 assumes-only-if = [{ param = 1, state = "non-nil" }]
+```
+
+```toml
+schema = 1
+module = "go.uber.org/zap"
+versions = ">=1.20.0, <2.0.0"
 
 # Documented: "Fatal logs a message at FatalLevel ... The logger then calls
 # os.Exit(1)".
 [[functions]]
 symbol = "go.uber.org/zap.Logger.Fatal"
 noreturn = true
-
-[[globals]]
-symbol = "os.Stdout"
-state = "non-nil"   # read from phase 2, when global reads stop being Unknown
 ```
 
 - `schema` is the format version. A binary rejects a schema it does not know
   in its own tests, so an unknown schema never reaches a run.
-- `module` and an optional `versions` semver range (third-party only) or `go`
-  range (standard library) select when a file applies. A file whose range
-  does not include the selected version is skipped, so its entries fall back
-  to the convention and `Unknown`, never to a wrong state.
+- `module` and a `versions` semver range, required for third-party files, or a
+  `go` range for the standard library select when a file applies. A file
+  whose range does not include the selected version is skipped and counted
+  in a statistic, so its entries fall back to the convention and `Unknown`,
+  never to a wrong state, and a new testify or zap release cannot fail a
+  run.
 - `symbol` uses the project contracts spelling: `package/path.Function` or
   `package/path.Type.Method`, the same for pointer and value receivers, or
   `package/path.Variable` for a global.
@@ -573,16 +591,21 @@ state = "non-nil"   # read from phase 2, when global reads stop being Unknown
   testify's nil checks see through a typed nil, so `NotNil` passing means `p`
   is not nil.
 - Method forms are separate entries with their own indexes: the
-  `require.Assertions`, `assert.Assertions` and `suite.Suite` methods take no
-  `t`, so their condition argument is one index lower.
+  `require.Assertions` and `assert.Assertions` methods take no `t`, so their
+  condition argument is one index lower. `suite.Suite` needs no entries of its
+  own: its `NoError`, `NotNil` and similar methods are promoted from the
+  embedded `*assert.Assertions` and `*require.Assertions`, so a call through a
+  suite resolves to those methods and their entries.
 - Every entry must cite in a comment the documented contract it encodes, or,
   when the documentation is silent, the implementation version it was checked
   against. A test resolves every standard-library symbol against the selected
   Go version and fails on a symbol that no longer exists or whose index is out
-  of range. Third-party symbols are resolved against the loaded packages the
-  same way project contracts are: a symbol in a loaded package must resolve
-  to an exact function, method or variable with valid indexes, or the run
-  fails; a symbol whose package is not loaded stays deferred.
+  of range. Third-party symbols are resolved against the loaded packages,
+  but unlike project contracts a mismatch never fails the run, because the
+  user does not control the models: an entry whose symbol is missing or whose
+  indexes do not fit the loaded signature is skipped, counted in a
+  statistic, and falls back to the convention and `Unknown`. A symbol whose
+  package is not loaded stays deferred.
 
 The phase 1 file holds the 40 to 60 standard-library entries the study listed:
 constructors returning `(T, error)`, always non-nil results such as
