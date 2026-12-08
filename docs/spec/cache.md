@@ -93,6 +93,30 @@ dependency-first. Location-only build-cache paths, unrelated process
 environment, and dependency export-file locations are not semantic identity;
 export bytes remain digested under package identity.
 
+Dependency facts are also cached under keys built from package metadata
+alone, so a warm run restores them before loading any dependency. One go list
+run over the dependencies and the requested patterns supplies each package's
+compiled sources, imports and module. A dependency's key digests its compiled
+source bytes and, recursively, its imports' digests, plus the rule and filter
+identity, the run's cache identities, and an environment digest of the go
+command environment, the overlay, the build request and every module's
+metadata, `go.mod` and `go.sum`. A package with list errors or an unreadable
+source, or one that imports such a package, is not keyed. When that identity
+cannot be built, for example in vendor mode without a main module, the
+dependency fact cache is off for the run; the run itself does not fail.
+
+Only a complete dependency is restored or stored: one whose every import
+has complete facts in the store when it runs. An import that is a root, is
+missing from the fact schedule, or is scheduled after its importer makes the
+importer incomplete, because the importer's facts would then depend on the
+run's schedule and not only on the sources its key covers. An import that the
+analyzer's dependency filter rules out is complete only when its own imports
+are, since importers still see those facts through it. Each digested file,
+each package directory and each module file is stamped with its size and
+modification time before it is read; a computed dependency is stored only
+when no stamp in its closure changed before it was analyzed. A restored
+dependency is never loaded, so per-wave source limits do not count it.
+
 Native types, control-flow, and SSA execution MAY use the same explicit cache
 identity. One native entry covers the complete selected native tier set for one
 error-free loaded graph and stores canonical diagnostics before suppression.

@@ -2507,7 +2507,7 @@ func TestAdaptAnalyzerRestoresDependencyFactsWithTestVariants(t *testing.T) {
 	loadOptions := packageAnalyzerCacheLoadOptions(root)
 	loadOptions.Tests = true
 	var results []analysis.PackageResult
-	var hits []uint64
+	var loads []uint64
 	for range 2 {
 		statistics := analysis.NewStatistics()
 		result, err := analysis.RunPackages(
@@ -2524,12 +2524,17 @@ func TestAdaptAnalyzerRestoresDependencyFactsWithTestVariants(t *testing.T) {
 			t.Fatal(err)
 		}
 		results = append(results, result)
-		hits = append(hits, statistics.Snapshot().Cache.Hits)
+		loads = append(loads, statistics.Snapshot().PackageLoads.Calls)
 	}
 	// The test variants' IDs are not go list patterns; the metadata load
-	// must still find the main module and restore the dependency's facts.
-	if !reflect.DeepEqual(results[1].Files, results[0].Files) || hits[1] <= hits[0] {
-		t.Fatalf("warm cache hits = %v; results equal = %t", hits, reflect.DeepEqual(results[1].Files, results[0].Files))
+	// must still find the main module and restore the dependency's facts,
+	// so the warm run skips the dependency wave.
+	if !reflect.DeepEqual(results[1].Files, results[0].Files) || loads[1] != loads[0] - 1 {
+		t.Fatalf(
+			"package loads = %v; results equal = %t",
+			loads,
+			reflect.DeepEqual(results[1].Files, results[0].Files),
+		)
 	}
 }
 

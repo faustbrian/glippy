@@ -75,7 +75,6 @@ type packageFactRun struct {
 	restored map[string]struct{}
 	cacheKeys map[string]cache.Key
 	invalidKeys map[cache.Key]struct{}
-	writes []dependencyFactWrite
 	// cost sums the analyzer's own work across the shared pass, so its
 	// statistics cover preparation, its dependency runs and its roots.
 	cost StatisticsMetric
@@ -94,6 +93,16 @@ func runPackageFactGraphs(
 	analyzers []activePackageAnalyzer,
 ) ([][]rules.Diagnostic, error) {
 	statistics := statisticsFromContext(ctx)
+	// With a cache, the metadata is read before the dependency filters read
+	// any source, so its stamps also catch an edit a filter decided on.
+	var metadata packageFactMetadata
+	if cachePlan != nil {
+		var err error
+		metadata, err = loadPackageFactMetadata(ctx, plan.dependencies, loadOptions, cachePlan)
+		if err != nil {
+			return nil, err
+		}
+	}
 	runs := make([]packageFactRun, len(analyzers))
 	needed := make(map[string]struct{}, len(plan.dependencies))
 	for index, analyzer := range analyzers {
@@ -128,9 +137,12 @@ func runPackageFactGraphs(
 			union = append(union, dependency)
 		}
 	}
-	metadata, err := loadPackageFactMetadata(ctx, union, loadOptions, cachePlan)
-	if err != nil {
-		return nil, err
+	if cachePlan == nil {
+		var err error
+		metadata, err = loadPackageFactMetadata(ctx, union, loadOptions, nil)
+		if err != nil {
+			return nil, err
+		}
 	}
 	pending, err := restoreCachedDependencyFacts(
 		ctx,
@@ -154,6 +166,7 @@ func runPackageFactGraphs(
 		if err != nil {
 			return nil, err
 		}
+		unchanged := make(map[string]bool)
 		for index := range runs {
 			run := &runs[index]
 			started := beginStatisticsMeasurement(statistics)
@@ -193,24 +206,25 @@ func runPackageFactGraphs(
 				}
 				if key, cacheable := run.cacheKeys[path]; cacheable {
 					_, replacesInvalid := run.invalidKeys[key]
-					write, err := run.analyzer.rule.storeDependencyFacts(
+					// The key holds the sources as digested before the waves;
+					// facts computed after any of them changed stay uncached.
+					if !metadata.closureUnchanged(path, unchanged) {
+						continue
+					}
+					if err := run.analyzer.rule.storeDependencyFacts(
+						ctx,
+						cachePlan,
 						key,
 						path,
 						run.store,
 						replacesInvalid,
-					)
-					if err != nil {
+					);
+						err != nil {
 						return nil, fmt.Errorf("%s: %w", run.analyzer.metadata.ID, err)
 					}
-					run.writes = append(run.writes, write)
 				}
 			}
 			addStatisticsMetric(&run.cost, finishStatisticsMeasurement(started))
-		}
-	}
-	if cachePlan != nil {
-		if err := writeDependencyFacts(ctx, cachePlan, runs, metadata); err != nil {
-			return nil, err
 		}
 	}
 	loaded, rootOptions, err := loadPackageFactRoots(

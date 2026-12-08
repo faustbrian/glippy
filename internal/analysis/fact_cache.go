@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"time"
@@ -28,15 +29,20 @@ type packageFactSourceStamp struct {
 	path string
 	size int64
 	modified time.Time
+	missing bool
 }
 
 type packageFactMetadata struct {
 	sizes map[string]int64
 	sources map[string]cache.Digest
 	imports map[string][]string
-	// stamps records each digested file's size and modification time,
-	// taken before it was read, so writes can tell that it changed since.
+	ids map[string]string
+	// stamps records, for each package, its source files' and directory's
+	// size and modification time, and moduleStamps the module files',
+	// taken before they were read, so a computed dependency is cached only
+	// when nothing it was keyed from changed before it was analyzed.
 	stamps map[string][]packageFactSourceStamp
+	moduleStamps []packageFactSourceStamp
 	// environment digests what every dependency's facts share: the go
 	// command environment, the overlay, the build request and every
 	// module's metadata, go.mod and go.sum. cacheable is false when that
@@ -63,6 +69,7 @@ func loadPackageFactMetadata(
 		sizes: make(map[string]int64, len(dependencies)),
 		sources: make(map[string]cache.Digest),
 		imports: make(map[string][]string),
+		ids: make(map[string]string),
 		stamps: make(map[string][]packageFactSourceStamp),
 	}
 	if len(dependencies) == 0 {
@@ -136,6 +143,14 @@ func loadPackageFactMetadata(
 		// imports such a package, is never cached: its sources do not
 		// describe what was analyzed.
 		ok := len(pkg.Errors) == 0
+		// The directory's stamp changes when a file is added or removed.
+		if len(pkg.GoFiles) > 0 {
+			stamp, err := stampPackageFactSource(filepath.Dir(pkg.GoFiles[0]))
+			if err != nil {
+				ok = false
+			}
+			metadata.stamps[pkg.PkgPath] = append(metadata.stamps[pkg.PkgPath], stamp)
+		}
 		var encoded []byte
 		encoded = appendDigestField(encoded, pkg.ID)
 		encoded = appendDigestField(encoded, pkg.PkgPath)
@@ -144,21 +159,14 @@ func loadPackageFactMetadata(
 		for _, path := range pkg.CompiledGoFiles {
 			contents, found := options.Overlay[path]
 			if !found {
-				info, statErr := os.Stat(path)
+				stamp, statErr := stampPackageFactSource(path)
 				var readErr error
 				contents, readErr = os.ReadFile(path)
 				if statErr != nil || readErr != nil {
 					ok = false
 					continue
 				}
-				metadata.stamps[pkg.PkgPath] = append(
-					metadata.stamps[pkg.PkgPath],
-					packageFactSourceStamp{
-						path: path,
-						size: info.Size(),
-						modified: info.ModTime(),
-					},
-				)
+				metadata.stamps[pkg.PkgPath] = append(metadata.stamps[pkg.PkgPath], stamp)
 			}
 			size += int64(len(contents))
 			digest := cache.DigestOf(contents)
@@ -184,10 +192,11 @@ func loadPackageFactMetadata(
 		}
 		digest := cache.DigestOf(encoded)
 		digests[pkg] = digest
-		healthy[pkg] = ok
 		visiting[pkg] = false
 		metadata.sizes[pkg.PkgPath] = size
 		metadata.imports[pkg.PkgPath] = importPaths
+		metadata.ids[pkg.PkgPath] = pkg.ID
+		healthy[pkg] = ok
 		if ok {
 			metadata.sources[pkg.PkgPath] = digest
 		}
@@ -202,8 +211,24 @@ func loadPackageFactMetadata(
 		}
 	}
 	graph := make([]*packages.Package, 0, len(digests))
+	modules := make(map[string]struct{})
 	for pkg := range digests {
 		graph = append(graph, pkg)
+		for module := pkg.Module; module != nil; module = module.Replace {
+			if module.GoMod != "" {
+				modules[module.GoMod] = struct{}{}
+				modules[filepath.Join(filepath.Dir(module.GoMod), "go.sum")] = struct{}{}
+			}
+		}
+	}
+	// Taken before the environment digest reads the module files; a file
+	// that does not exist is stamped missing and must stay missing.
+	for path := range modules {
+		stamp, err := stampPackageFactSource(path)
+		if err != nil {
+			stamp = packageFactSourceStamp{path: path, missing: true}
+		}
+		metadata.moduleStamps = append(metadata.moduleStamps, stamp)
 	}
 	environment, err := packageFactEnvironmentDigest(options, graph)
 	if err == nil {
@@ -287,6 +312,32 @@ func packageFactEnvironmentDigest(
 		encoded = append(encoded, component.Digest[:]...)
 	}
 	return cache.DigestOf(encoded), nil
+}
+
+func stampPackageFactSource(path string) (packageFactSourceStamp, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return packageFactSourceStamp{}, err
+	}
+	return packageFactSourceStamp{path: path, size: info.Size(), modified: info.ModTime()}, nil
+}
+
+// packageFactSourcesUnchanged reports whether every stamped file still has
+// its recorded size and modification time.
+func packageFactSourcesUnchanged(stamps []packageFactSourceStamp) bool {
+	for _, stamp := range stamps {
+		current, err := stampPackageFactSource(stamp.path)
+		if stamp.missing {
+			if !errors.Is(err, os.ErrNotExist) {
+				return false
+			}
+			continue
+		}
+		if err != nil || current.size != stamp.size || !current.modified.Equal(stamp.modified) {
+			return false
+		}
+	}
+	return true
 }
 
 func appendDigestField(encoded []byte, value string) []byte {
@@ -388,6 +439,7 @@ func (r *packageAnalyzerRule) restoreDependencyFacts(
 	plan *packageCachePlan,
 	key cache.Key,
 	path string,
+	metadataID string,
 	store *retainedPackageFactStore,
 ) (restored bool, invalid bool, err error) {
 	encoded, found, err := plan.options.Store.Get(ctx, key)
@@ -403,7 +455,7 @@ func (r *packageAnalyzerRule) restoreDependencyFacts(
 		entry.Version != dependencyFactCacheVersion ||
 		entry.RuleID != r.metadata.ID ||
 		entry.PackagePath != path ||
-		entry.PackageID == "" ||
+		entry.PackageID != metadataID ||
 		len(entry.Snapshots) != len(r.steps) {
 		statisticsFromContext(ctx).recordCacheLookup(false, true)
 		return false, true, nil
@@ -499,6 +551,7 @@ func restoreCachedDependencyFacts(
 				cachePlan,
 				key,
 				path,
+				metadata.ids[path],
 				run.store,
 			)
 			if err != nil {
@@ -580,31 +633,49 @@ func (c *packageFactCompleteness) available(path string) bool {
 	return result
 }
 
-// dependencyFactWrite is one computed dependency's cache entry, written
-// after the waves once its sources are known not to have changed.
-type dependencyFactWrite struct {
-	path string
-	key cache.Key
-	encoded []byte
-	replacesInvalid bool
+// closureUnchanged reports whether the module files, the package's sources
+// and directory, and those of everything it imports still match the stamps
+// taken before they were digested. memo holds this wave's answers.
+func (m packageFactMetadata) closureUnchanged(path string, memo map[string]bool) bool {
+	modules, checked := memo[""]
+	if !checked {
+		modules = packageFactSourcesUnchanged(m.moduleStamps)
+		memo[""] = modules
+	}
+	if !modules {
+		return false
+	}
+	var check func(string) bool
+	check = func(path string) bool {
+		if result, done := memo[path]; done {
+			return result
+		}
+		memo[path] = false
+		result := packageFactSourcesUnchanged(m.stamps[path])
+		for _, imported := range m.imports[path] {
+			if result && imported != "C" {
+				result = check(imported)
+			}
+		}
+		memo[path] = result
+		return result
+	}
+	return check(path)
 }
 
-// storeDependencyFacts marks the facts the pass just computed for one
-// dependency as cacheable under key, for importers' keys, and returns the
-// entry to write.
+// storeDependencyFacts persists the facts the pass just computed for one
+// dependency and marks them cacheable under key for importers' keys.
 func (r *packageAnalyzerRule) storeDependencyFacts(
+	ctx context.Context,
+	plan *packageCachePlan,
 	key cache.Key,
 	path string,
 	store *retainedPackageFactStore,
 	replacesInvalid bool,
-) (dependencyFactWrite, error) {
+) error {
 	entries := store.byPath[path]
 	if len(entries) != 1 {
-		return dependencyFactWrite{}, fmt.Errorf(
-			"dependency %q has %d retained fact entries",
-			path,
-			len(entries),
-		)
+		return fmt.Errorf("dependency %q has %d retained fact entries", path, len(entries))
 	}
 	retained := entries[0]
 	encoded, err := json.Marshal(
@@ -617,73 +688,21 @@ func (r *packageAnalyzerRule) storeDependencyFacts(
 		},
 	)
 	if err != nil {
-		return dependencyFactWrite{}, fmt.Errorf("encode dependency fact cache entry: %w", err)
+		return fmt.Errorf("encode dependency fact cache entry: %w", err)
 	}
 	retained.cacheKey = key
 	retained.cacheable = true
 	if len(encoded) > cache.MaxEntrySize {
-		encoded = nil
+		return nil
 	}
-	return dependencyFactWrite{
-		path: path,
-		key: key,
-		encoded: encoded,
-		replacesInvalid: replacesInvalid,
-	}, nil
-}
-
-// writeDependencyFacts writes the computed dependencies' entries, skipping
-// any whose sources, or whose imports' sources, changed on disk after the
-// metadata digested them: the waves may have analyzed the newer bytes,
-// which the key does not describe.
-func writeDependencyFacts(
-	ctx context.Context,
-	plan *packageCachePlan,
-	runs []packageFactRun,
-	metadata packageFactMetadata,
-) error {
-	unchanged := make(map[string]bool)
-	var check func(string) bool
-	check = func(path string) bool {
-		if result, done := unchanged[path]; done {
-			return result
+	if err := plan.options.Store.Put(ctx, key, encoded); err != nil {
+		// The store keeps the first entry under a key, so an entry that
+		// failed validation stays a miss rather than becoming an error.
+		if replacesInvalid && errors.Is(err, cache.ErrConflict) {
+			return nil
 		}
-		result := true
-		for _, stamp := range metadata.stamps[path] {
-			info, err := os.Stat(stamp.path)
-			if err != nil || info.Size() != stamp.size || !info.ModTime().Equal(stamp.modified) {
-				result = false
-				break
-			}
-		}
-		unchanged[path] = result
-		for _, imported := range metadata.imports[path] {
-			if !check(imported) {
-				result = false
-			}
-		}
-		unchanged[path] = result
-		return result
+		return fmt.Errorf("write dependency fact cache: %w", err)
 	}
-	for index := range runs {
-		for _, write := range runs[index].writes {
-			if write.encoded == nil || !check(write.path) {
-				continue
-			}
-			if err := plan.options.Store.Put(ctx, write.key, write.encoded); err != nil {
-				// The store keeps the first entry under a key, so an entry
-				// that failed validation stays a miss rather than an error.
-				if write.replacesInvalid && errors.Is(err, cache.ErrConflict) {
-					continue
-				}
-				return fmt.Errorf(
-					"%s: write dependency fact cache: %w",
-					runs[index].analyzer.metadata.ID,
-					err,
-				)
-			}
-			statisticsFromContext(ctx).recordCacheWrite()
-		}
-	}
+	statisticsFromContext(ctx).recordCacheWrite()
 	return nil
 }
