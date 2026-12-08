@@ -1,6 +1,7 @@
 package memlimit
 
 import (
+	"runtime/debug"
 	"io/fs"
 	"strings"
 	"testing"
@@ -69,21 +70,39 @@ func TestLimitReadsCgroups(t *testing.T) {
 				"sys/fs/cgroup/memory/memory.limit_in_bytes": "9223372036854771712\n",
 			},
 		},
-		"hybrid prefers a v2 limit": {
+		"systemd hybrid reads the v1 memory controller": {
 			files: map[string]string{
-				"proc/self/cgroup": "4:memory:/\n0::/\n",
-				"sys/fs/cgroup/memory.max": "1000000000\n",
-				"sys/fs/cgroup/memory/memory.limit_in_bytes": "500000000\n",
+				"proc/self/cgroup": "4:memory:/system.slice/ci.service\n0::/system.slice/ci.service\n",
+				"sys/fs/cgroup/unified/system.slice/ci.service/cgroup.procs": "1\n",
+				"sys/fs/cgroup/memory/system.slice/ci.service/memory.limit_in_bytes": "500000000\n",
+			},
+			want: 400000000,
+			found: true,
+		},
+		"v1 nested group takes the tightest ancestor": {
+			files: map[string]string{
+				"proc/self/cgroup": "4:memory:/ci/job\n",
+				"sys/fs/cgroup/memory/ci/job/memory.limit_in_bytes": "9223372036854771712\n",
+				"sys/fs/cgroup/memory/ci/memory.limit_in_bytes": "1000000000\n",
+				"sys/fs/cgroup/memory/memory.limit_in_bytes": "9223372036854771712\n",
 			},
 			want: 800000000,
 			found: true,
 		},
-		"hybrid without a v2 limit reads v1": {
+		"v2 group path with a colon": {
 			files: map[string]string{
-				"proc/self/cgroup": "4:memory:/\n0::/\n",
-				"sys/fs/cgroup/memory/memory.limit_in_bytes": "500000000\n",
+				"proc/self/cgroup": "0::/ci/job:1\n",
+				"sys/fs/cgroup/ci/job:1/memory.max": "1000000000\n",
 			},
-			want: 400000000,
+			want: 800000000,
+			found: true,
+		},
+		"v2 group outside the namespace root stays under the mount": {
+			files: map[string]string{
+				"proc/self/cgroup": "0::/../outer\n",
+				"sys/fs/cgroup/outer/memory.max": "1000000000\n",
+			},
+			want: 800000000,
 			found: true,
 		},
 		"no memory controller": {files: map[string]string{"proc/self/cgroup": "3:cpu:/\n"}},
@@ -261,9 +280,15 @@ func TestApplyReportsDetectionErrors(t *testing.T) {
 	}
 }
 
-func TestApplyLeavesHostProcessUnchanged(t *testing.T) {
-	// Apply reads the real host; on a host without a memory-limited cgroup it
-	// must not fail. On a limited Linux host it sets a positive limit.
+func TestApplyOnHostSetsAPositiveLimitOrNone(t *testing.T) {
+	previous := debug.SetMemoryLimit(-1)
+	t.Cleanup(
+		func() {
+			debug.SetMemoryLimit(previous)
+		},
+	)
+	// Apply reads the real host. Without a memory-limited cgroup it sets
+	// nothing; inside one it sets a positive limit.
 	limit, applied, err := Apply()
 	if err != nil || (applied && limit <= 0) {
 		t.Fatalf("Apply() = %d, %t, %v", limit, applied, err)

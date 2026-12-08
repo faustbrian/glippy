@@ -631,6 +631,23 @@ targets, project semantic contract files and effects, baseline status,
 suppression policy, and cache limits. The migration target is reported as unset
 until migration rules have an explicit target contract.
 
+## Memory Limit
+
+On Linux, when `GOMEMLIMIT` is unset, glippy reads the memory limit of its
+cgroup and gives the Go runtime a soft limit of 80% of it, so garbage
+collection works harder before the container's limit would kill the process.
+It reads cgroup v2 `memory.max` first, then the cgroup v1 memory controller's
+`memory.limit_in_bytes`, and takes the tightest limit on its own cgroup and the
+cgroups above it under the mount. The soft limit covers the memory of one
+glippy process; child processes, such as `go list`, are charged to the same
+cgroup but not counted in it. Near the limit, garbage collection can use up to
+about half of the CPU.
+
+Set `GOMEMLIMIT` to choose a limit yourself, or `GOMEMLIMIT=off` to turn the
+limit off; either skips cgroup detection. If a cgroup file cannot be read or
+holds a malformed value, glippy exits with code 6 and names the file; setting
+`GOMEMLIMIT` avoids that. Other systems are unchanged.
+
 ## Exit Codes
 
 | Code | Meaning |

@@ -14,9 +14,10 @@ import (
 	"strings"
 )
 
-// Share is the part of the container's memory limit given to the Go heap as
-// a soft limit. The rest covers memory outside the Go heap, such as stacks,
-// the binary and subprocesses' own accounting.
+// The soft limit is this share of the cgroup limit. The soft limit already
+// covers all memory the Go runtime of this process manages; the rest leaves
+// room for the binary, kernel memory and the other processes charged to the
+// same cgroup, such as go list, which the soft limit does not count.
 const (
 	shareNumerator = 8
 	shareDenominator = 10

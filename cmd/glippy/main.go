@@ -16,7 +16,11 @@ func main() {
 	// Inside a memory-limited Linux container, collect garbage before the
 	// container's limit kills the process.
 	if _, _, err := memlimit.Apply(); err != nil {
-		_, _ = fmt.Fprintf(os.Stderr, "glippy: set memory limit: %v\n", err)
+		_, _ = fmt.Fprintf(
+			os.Stderr,
+			"glippy: set memory limit: %v (set GOMEMLIMIT, or GOMEMLIMIT=off, to skip cgroup detection)\n",
+			err,
+		)
 		os.Exit(cli.ExitInternalError)
 	}
 	if analysis.RunUnitcheckerMode(os.Getenv(analysis.UnitcheckerModeEnvironment)) {
