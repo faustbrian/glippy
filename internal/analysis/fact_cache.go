@@ -182,11 +182,6 @@ func loadPackageFactMetadata(
 				stamp, statErr := stampPackageFactSource(path)
 				var readErr error
 				contents, readErr = os.ReadFile(path)
-				// A cgo output in the build cache is content-addressed and
-				// stamped through its inputs; go list refreshes its time.
-				if !slices.Contains(pkg.GoFiles, path) && readErr == nil {
-					statErr, stamp = nil, packageFactSourceStamp{}
-				}
 				if statErr != nil ||
 					readErr != nil ||
 					racyPackageFactStamp(stamp, listed) {
@@ -195,12 +190,10 @@ func loadPackageFactMetadata(
 					ok = false
 					continue
 				}
-				if stamp.path != "" {
-					metadata.stamps[pkg.PkgPath] = append(
-						metadata.stamps[pkg.PkgPath],
-						stamp,
-					)
-				}
+				metadata.stamps[pkg.PkgPath] = append(
+					metadata.stamps[pkg.PkgPath],
+					stamp,
+				)
 			}
 			size += int64(len(contents))
 			digest := cache.DigestOf(contents)
