@@ -150,8 +150,9 @@ Base states and the refinement below are solved as one fixed point. A
 `Phi`'s state depends on the refined state of each operand at the end of its
 edge, and in a loop that refined state can depend on the `Phi` itself, so the
 engine iterates base states, edge facts and `Phi` joins together, from
-`Bottom`, until no value changes. Refinement only lowers a state to a fixed
-value on an edge and joins only raise, so every step is monotone, and the
+`Bottom`, until no value changes. Each refinement maps states on an edge by
+a fixed monotone function, lowering some and raising others such as a failed
+check, and joins only raise, so every step is monotone, and the
 lattice's height of four bounds the rounds per `Phi`.
 
 **Refinement.** The engine then walks the dominator tree, as x/tools
@@ -593,9 +594,10 @@ noreturn = true
 - Method forms are separate entries with their own indexes: the
   `require.Assertions` and `assert.Assertions` methods take no `t`, so their
   condition argument is one index lower. `suite.Suite` needs no entries of its
-  own: its `NoError`, `NotNil` and similar methods are promoted from the
-  embedded `*assert.Assertions` and `*require.Assertions`, so a call through a
-  suite resolves to those methods and their entries.
+  own: it embeds `*assert.Assertions`, so `s.NoError` resolves to the
+  `assert.Assertions` method and its entry, and `s.Require().NoError` reaches
+  the `require.Assertions` method through `Require()`, which returns the
+  suite's unexported `*require.Assertions` field.
 - Every entry must cite in a comment the documented contract it encodes, or,
   when the documentation is silent, the implementation version it was checked
   against. A test resolves every standard-library symbol against the selected
