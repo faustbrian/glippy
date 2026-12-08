@@ -878,7 +878,7 @@ func TestDecodeUnitcheckerDiagnosticsMapsOverlayReplacements(t *testing.T) {
 		[]byte(encoded),
 		[]string{"external"},
 		sources,
-		overlayPaths(map[string][]byte{path: []byte(input)}),
+		replacementPaths(PackageSourceSet{}, map[string][]byte{path: []byte(input)}),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -888,6 +888,16 @@ func TestDecodeUnitcheckerDiagnosticsMapsOverlayReplacements(t *testing.T) {
 		diagnostics[0].Range != (source.Range{Start: 20, End: 25}) ||
 		diagnostics[0].SuggestedFixes[0].Edits[0].Path != path {
 		t.Fatalf("diagnostics = %#v", diagnostics)
+	}
+	// A later run without the overlay can replay the same cached output.
+	replayed, err := decodeUnitcheckerDiagnostics(
+		[]byte(encoded),
+		[]string{"external"},
+		sources,
+		replacementPaths(sources, nil),
+	)
+	if err != nil || len(replayed) != 1 || replayed[0].Path != path {
+		t.Fatalf("replayed diagnostics = %#v, %v", replayed, err)
 	}
 	for _, malformed := range
 		[]string{
@@ -978,5 +988,91 @@ func TestUnitcheckerFactAnalyzerRunnerRejectsExitOneWithoutPackageErrors(t *test
 	)
 	if err == nil || !strings.Contains(err.Error(), "analyzer panicked") {
 		t.Fatalf("RunPackageFactAnalyzer() error = %v", err)
+	}
+}
+
+func TestUnitcheckerFactAnalyzerRunnerKeepsDiagnosticsBesidePackageErrors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Glippy does not support Windows runtime execution")
+	}
+
+	root := t.TempDir()
+	path := filepath.Join(root, "sample.go")
+	input := "package sample\n\nfunc run() {}\n"
+	file, err := source.Load(path, []byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goBinary := filepath.Join(root, "go")
+	script := "#!/bin/sh\nprintf '{\"example.com/sample\":{\"printf\":[{\"posn\":\"%s:3:6\",\"message\":\"m\"}]}}' \"" +
+		path +
+		"\"\nexit 1\n"
+	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := NewUnitcheckerFactAnalyzerRunner(
+		UnitcheckerFactAnalyzerRunnerOptions{Executable: "/opt/glippy", GoBinary: goBinary},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagnostics, err := runner.RunPackageFactAnalyzer(
+		context.Background(),
+		PackageFactAnalyzerRequest{
+			Identity: UnitcheckerAnalyzersIdentity,
+			Analyzers: printfSelection,
+			PackageErrors: true,
+			LoadOptions: PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"."},
+				Tests: true,
+			},
+			Sources: PackageSourceSet{
+				paths: []string{path},
+				files: map[string]*source.File{path: file},
+			},
+		},
+	)
+	if err != nil || len(diagnostics) != 1 {
+		t.Fatalf("RunPackageFactAnalyzer() = %#v, %v", diagnostics, err)
+	}
+}
+
+func TestUnitcheckerAnalyzersRejectsInProcessOnlyAdapters(t *testing.T) {
+	t.Parallel()
+
+	adapted, err := AdaptAnalyzer(
+		&goanalysis.Analyzer{
+			Name: "external",
+			Doc: "runs externally",
+			Run: func(*goanalysis.Pass) (any, error) {
+				return nil, nil
+			},
+			FactTypes: []goanalysis.Fact{new(unitcheckerTestFact)},
+		},
+		AnalyzerAdapterOptions{
+			Metadata: unitcheckerTestMetadata("external-rule"),
+			ReadOnlyAudited: true,
+			ExternalFactExecution: &AnalyzerExternalFactExecution{
+				Identity: UnitcheckerAnalyzersIdentity,
+				Analyzer: "external",
+				Audited: true,
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapted.(*packageAnalyzerRule).compiledSyntax = true
+	registry, err := rules.NewRegistry(adapted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = UnitcheckerAnalyzers(
+		registry,
+		[]PackageFactAnalyzerSelection{{Rule: "external-rule", Analyzer: "external"}},
+	)
+	if err == nil || !strings.Contains(err.Error(), "in-process policy or compiled syntax") {
+		t.Fatalf("UnitcheckerAnalyzers() error = %v", err)
 	}
 }

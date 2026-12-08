@@ -98,11 +98,6 @@ func modernizeRule() (rules.Rule, error) {
 			},
 			SuggestedFixes: fixes,
 			ReadOnlyAudited: true,
-			ExternalFactExecution: &analysis.AnalyzerExternalFactExecution{
-				Identity: analysis.UnitcheckerAnalyzersIdentity,
-				Analyzer: "modernize",
-				Audited: true,
-			},
 			DependencyFactFilter: &analysis.AnalyzerDependencyFactFilter{
 				Identity: "modernize-newexpr-shape-v1",
 				PackageMayExport: func(

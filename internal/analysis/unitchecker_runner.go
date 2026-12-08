@@ -179,6 +179,12 @@ func UnitcheckerAnalyzers(
 				selection.Rule,
 			)
 		}
+		if adapted.policyFactory != nil || adapted.compiledSyntax {
+			return nil, fmt.Errorf(
+				"unitchecker rule %q needs in-process policy or compiled syntax",
+				selection.Rule,
+			)
+		}
 		if adapted.externalFactExecution.Analyzer != selection.Analyzer {
 			return nil, fmt.Errorf(
 				"unitchecker rule %q runs analyzer %q, not %q",
@@ -428,7 +434,7 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 		stdout.Bytes(),
 		analyzers,
 		request.Sources,
-		overlayPaths(request.LoadOptions.Overlay),
+		replacementPaths(request.Sources, request.LoadOptions.Overlay),
 	)
 	if decodeErr != nil {
 		return nil, decodeErr
@@ -440,7 +446,9 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	// status 1 is a failure, which only the load's own package errors explain.
 	var exitErr *exec.ExitError
 	if errors.As(runErr, &exitErr) && exitErr.ExitCode() == 1 && request.PackageErrors {
-		return []PackageFactAnalyzerDiagnostic{}, nil
+		// go vet skips the packages that failed to build and still reports
+		// the others, as the in-process adapter skips ill-typed packages.
+		return diagnostics, nil
 	}
 	message := strings.TrimSpace(stderr.String())
 	if message == "" {
@@ -548,15 +556,21 @@ func writeUnitcheckerOverlay(overlay map[string][]byte) (string, func(), error) 
 }
 
 // overlayReplacementName names an overlay replacement after its original
-// path, so a vet result the Go command cached in an earlier run, which names
-// that run's replacement directory, still maps back to the original.
+// path. The Go command keys a cached vet result on file contents, not names,
+// so a later run without the overlay can replay output that names an earlier
+// run's replacement; the name still maps back to the original.
 func overlayReplacementName(path string) string {
 	digest := sha256.Sum256([]byte(path))
 	return "glippy-overlay-" + hex.EncodeToString(digest[:]) + ".go"
 }
 
-func overlayPaths(overlay map[string][]byte) map[string]string {
-	result := make(map[string]string, len(overlay))
+// replacementPaths maps every replacement name a vet result can carry,
+// current or cached, back to its retained source path.
+func replacementPaths(sources PackageSourceSet, overlay map[string][]byte) map[string]string {
+	result := make(map[string]string, len(sources.paths) + len(overlay))
+	for _, path := range sources.paths {
+		result[overlayReplacementName(path)] = path
+	}
 	for path := range overlay {
 		result[overlayReplacementName(path)] = path
 	}

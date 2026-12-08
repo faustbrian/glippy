@@ -52,11 +52,6 @@ func goFixInlineRule() (rules.Rule, error) {
 				},
 			},
 			ReadOnlyAudited: true,
-			ExternalFactExecution: &analysis.AnalyzerExternalFactExecution{
-				Identity: analysis.UnitcheckerAnalyzersIdentity,
-				Analyzer: "inline",
-				Audited: true,
-			},
 			DependencyFactFilter: &analysis.AnalyzerDependencyFactFilter{
 				Identity: "go-fix-inline-directive-v1",
 				PackageMayExport: sourcesMarkGoFixInline,

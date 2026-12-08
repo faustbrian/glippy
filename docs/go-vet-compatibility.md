@@ -88,40 +88,44 @@ Run `go vet` in addition to Glippy when any unsupported analyzer is required.
 
 ## External Fact Execution
 
-The adapted analyzers whose facts cross packages run through an audited
-external boundary: `printf-arguments`, `unused-struct-write`, `modernize` and
-`go-fix-inline`. The CLI first releases its ordinary typed package graph, then
-invokes the same Glippy executable as an upstream unitchecker for all of them in
-one `go vet -json -p=2 -trimpath=false` command. A `-glippy.selection` flag
-names each rule and its resolved options, and the child rebuilds the same
-analyzer graphs the in-process adapter runs, without the build-ignored and
-non-Go files go vet passes, which the in-process adapter never sees. The Go
-command therefore analyzes each package once in dependency order, passes facts
-between packages in its own fact files, and caches each package's result in the
-Go build cache, keyed by the tool, the selection flag, the package's sources
+Two adapted analyzers whose facts cross packages run through an audited
+external boundary: `printf-arguments` and `unused-struct-write`. The CLI first
+releases its ordinary typed package graph, then invokes the same Glippy
+executable as an upstream unitchecker for both in one
+`go vet -json -p=2 -trimpath=false` command. A `-glippy.selection` flag names
+each rule and its resolved options, and the child rebuilds the same analyzer
+graphs the in-process adapter runs, without the build-ignored and non-Go files
+go vet passes, which the in-process adapter never sees. The Go command
+therefore analyzes each package once in dependency order, passes facts between
+packages in its own fact files, and caches each package's result in the Go
+build cache, keyed by the tool, the selection flag, the package's file contents
 and build settings, and its dependencies' results. A repeat run reuses
 unchanged packages; a new Glippy binary starts with a cold cache. `-trimpath`
 stays off because a cached result names absolute paths.
 
-`missing-sum-type-case` stays in-process: go vet analyzes a package's files in
-its test variant, whose scope also holds test-only types, and the rule lists a
-sealed interface's variants from that scope.
+go vet judges a package's non-test files in its test variant, whose scope also
+holds test-only declarations. That cannot change what these two rules report
+for a non-test file, but it can for scope-sensitive analyzers, so
+`modernize`, `go-fix-inline` and `missing-sum-type-case` stay in-process.
 
 The command is serialized, cancellation-aware, offline and read-only under the
 package-loading policy, and bounded to 64 MiB stdout plus 1 MiB stderr.
-Temporary overlay files are task-owned and removed; they are named after their
-original paths, so a cached result maps back to the original file. Decoded
-diagnostics are rebound to Glippy's exact retained source versions with their
-categories, related locations and help links, and with physical positions when
-a `//line` directive moves the printed ones. Dependency and ineligible
-generated-file diagnostics remain hidden, duplicate test variants collapse
+Temporary overlay files are task-owned and removed. Each replacement file is
+named by a digest of its original path, and the Go command keys cached results
+on file contents rather than names, so a result that names a replacement maps
+back to the retained source in any later run. Decoded diagnostics are rebound
+to Glippy's exact retained source versions with their categories, related
+locations and help links, and with physical positions when a `//line`
+directive moves the printed ones. Dependency and ineligible generated-file
+diagnostics remain hidden, duplicate test variants collapse
 deterministically, and suggested edits remain subject to the declared Glippy
-safety class and complete fix coordinator. An exit status other than zero fails
-the run unless the package load already reported errors. Internal callers
-without the executable runner retain the bounded in-process fact scheduler, and
-a test requires both paths to report the same diagnostics. This is not a
-generic vettool, runtime plugin, or external-analyzer API. The original
-decision and resource evidence are in
+safety class and complete fix coordinator. An exit status other than zero
+fails the run unless the package load already reported errors; then the
+packages that failed to build report nothing and the others report as usual,
+as in-process. Internal callers without the executable runner retain the
+bounded in-process fact scheduler, and a test requires both paths to report
+the same diagnostics. This is not a generic vettool, runtime plugin, or
+external-analyzer API. The original decision and resource evidence are in
 [`research/v0.5-printf-fact-execution-2026-08-19.md`](research/v0.5-printf-fact-execution-2026-08-19.md).
 
 ## Behavioral Differences

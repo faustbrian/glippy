@@ -83,6 +83,8 @@ func run(items []point, value shape.Shape) int {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The vet tool runs printf-arguments and unused-struct-write; the other
+	// fact rules stay in-process in both runs and check the merge.
 	external := []string{
 		"go-fix-inline",
 		"modernize",
