@@ -16,9 +16,11 @@ import (
 	"strconv"
 	"strings"
 
-	"golang.org/x/tools/go/analysis/passes/printf"
+	goanalysis "golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/unitchecker"
 
+	"github.com/faustbrian/glippy/internal/policy"
+	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
 
@@ -26,8 +28,17 @@ const (
 	// UnitcheckerModeEnvironment selects one hidden exact analyzer mode in the
 	// Glippy binary when it is invoked by the Go command as a vet tool.
 	UnitcheckerModeEnvironment = "GLIPPY_INTERNAL_UNITCHECKER"
-	// UnitcheckerPrintfIdentity is the versioned exact printf analyzer mode.
-	UnitcheckerPrintfIdentity = "printf-v1"
+	// UnitcheckerAnalyzersIdentity is the versioned mode that runs the
+	// selected fact-bearing analyzers, rebuilt from their rules and options.
+	UnitcheckerAnalyzersIdentity = "analyzers-v1"
+	// unitcheckerSelectionAnalyzer owns the flag that carries the selection.
+	// The flag is part of the go vet command line, so the Go command's vet
+	// cache keys every cached result on the exact selection and options.
+	unitcheckerSelectionAnalyzer = "glippy"
+	unitcheckerSelectionFlag = "selection"
+	// unitcheckerURLSeparator joins a diagnostic's URL to its category in the
+	// external process, because the go vet JSON output has no URL field.
+	unitcheckerURLSeparator = "\x00"
 	defaultUnitcheckerParallelism = 2
 	maximumUnitcheckerOutputBytes = 64 << 20
 	maximumUnitcheckerErrorBytes = 1 << 20
@@ -60,11 +71,19 @@ type unitcheckerJSONSuggestedFix struct {
 	Edits []unitcheckerJSONEdit `json:"edits"`
 }
 
+type unitcheckerJSONRelated struct {
+	Posn string `json:"posn"`
+	End string `json:"end"`
+	Message string `json:"message"`
+}
+
 type unitcheckerJSONDiagnostic struct {
+	Category string `json:"category"`
 	Posn string `json:"posn"`
 	End string `json:"end"`
 	Message string `json:"message"`
 	SuggestedFixes []unitcheckerJSONSuggestedFix `json:"suggested_fixes"`
+	Related []unitcheckerJSONRelated `json:"related"`
 }
 
 type boundedCommandBuffer struct {
@@ -72,14 +91,121 @@ type boundedCommandBuffer struct {
 	bytes.Buffer
 }
 
-// RunUnitcheckerMode dispatches one hidden exact analyzer mode. The selected
-// unitchecker owns process termination under the Go vet protocol.
-func RunUnitcheckerMode(mode string) bool {
-	if mode != UnitcheckerPrintfIdentity {
-		return false
+// RunUnitcheckerMode dispatches one hidden exact analyzer mode. It rebuilds
+// the analyzers named by the selection flag in arguments from registry, and
+// the unitchecker then owns process termination under the Go vet protocol.
+// The Go command also runs the tool without a selection, to read its flags
+// and version; only the selection analyzer exists then.
+func RunUnitcheckerMode(
+	mode string,
+	arguments []string,
+	registry func() (*rules.Registry, error),
+) (bool, error) {
+	if mode != UnitcheckerAnalyzersIdentity {
+		return false, nil
 	}
-	unitchecker.Main(printf.Analyzer)
-	return true
+	selections, err := unitcheckerSelectionArgument(arguments)
+	if err != nil {
+		return true, err
+	}
+	analyzers := make([]*goanalysis.Analyzer, 0, len(selections) + 1)
+	if len(selections) > 0 {
+		catalog, err := registry()
+		if err != nil {
+			return true, err
+		}
+		selected, err := UnitcheckerAnalyzers(catalog, selections)
+		if err != nil {
+			return true, err
+		}
+		analyzers = append(analyzers, selected...)
+	}
+	analyzers = append(analyzers, unitcheckerSelectionCarrier())
+	unitchecker.Main(analyzers...)
+	return true, nil
+}
+
+// unitcheckerSelectionCarrier is the analyzer that declares the selection
+// flag. It reads nothing and reports nothing.
+func unitcheckerSelectionCarrier() *goanalysis.Analyzer {
+	carrier := &goanalysis.Analyzer{
+		Name: unitcheckerSelectionAnalyzer,
+		Doc: "carries the Glippy analyzer selection",
+		Run: func(*goanalysis.Pass) (any, error) {
+			return nil, nil
+		},
+	}
+	carrier.Flags.String(unitcheckerSelectionFlag, "", "JSON analyzer selection")
+	return carrier
+}
+
+func unitcheckerSelectionArgument(arguments []string) ([]PackageFactAnalyzerSelection, error) {
+	prefix := "-" + unitcheckerSelectionAnalyzer + "." + unitcheckerSelectionFlag + "="
+	for _, argument := range arguments {
+		encoded, found := strings.CutPrefix(argument, prefix)
+		if !found {
+			continue
+		}
+		var selections []PackageFactAnalyzerSelection
+		if err := json.Unmarshal([]byte(encoded), &selections); err != nil {
+			return nil, fmt.Errorf("decode unitchecker selection: %w", err)
+		}
+		return selections, nil
+	}
+	return nil, nil
+}
+
+// UnitcheckerAnalyzers rebuilds each selected rule's analyzer graph with its
+// resolved options, as the in-process adapter runs it.
+func UnitcheckerAnalyzers(
+	registry *rules.Registry,
+	selections []PackageFactAnalyzerSelection,
+) ([]*goanalysis.Analyzer, error) {
+	result := make([]*goanalysis.Analyzer, 0, len(selections))
+	for _, selection := range selections {
+		rule, found := registry.Lookup(selection.Rule)
+		if !found {
+			return nil, fmt.Errorf(
+				"unitchecker selects unknown rule %q",
+				selection.Rule,
+			)
+		}
+		adapted, ok := rule.(*packageAnalyzerRule)
+		if !ok || adapted.externalFactExecution == nil {
+			return nil, fmt.Errorf(
+				"unitchecker rule %q has no external fact execution",
+				selection.Rule,
+			)
+		}
+		if adapted.externalFactExecution.Analyzer != selection.Analyzer {
+			return nil, fmt.Errorf(
+				"unitchecker rule %q runs analyzer %q, not %q",
+				selection.Rule,
+				adapted.externalFactExecution.Analyzer,
+				selection.Analyzer,
+			)
+		}
+		runtime, err := adapted.forRun(selection.Options, policy.Policy{})
+		if err != nil {
+			return nil, fmt.Errorf("unitchecker rule %q: %w", selection.Rule, err)
+		}
+		final := runtime.steps[len(runtime.steps) - 1]
+		root := *final.original
+		run := final.analyzer.Run
+		root.Run = func(pass *goanalysis.Pass) (any, error) {
+			carried := *pass
+			carried.Report = func(diagnostic goanalysis.Diagnostic) {
+				if diagnostic.URL != "" {
+					diagnostic.Category += unitcheckerURLSeparator +
+						diagnostic.URL
+				}
+				pass.Report(diagnostic)
+			}
+			return run(&carried)
+		}
+		result = append(result, &root)
+	}
+	return result, nil
 }
 
 func (b *boundedCommandBuffer) Write(input []byte) (int, error) {
@@ -140,12 +266,20 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if request.Identity != UnitcheckerPrintfIdentity || request.Analyzer != "printf" {
+	if request.Identity != UnitcheckerAnalyzersIdentity || len(request.Analyzers) == 0 {
 		return nil, fmt.Errorf(
-			"unsupported external fact analyzer %q (%q)",
-			request.Analyzer,
+			"unsupported external fact execution %q with %d analyzers",
 			request.Identity,
+			len(request.Analyzers),
 		)
+	}
+	selection, err := json.Marshal(request.Analyzers)
+	if err != nil {
+		return nil, fmt.Errorf("encode unitchecker selection: %w", err)
+	}
+	analyzers := make([]string, len(request.Analyzers))
+	for index, selected := range request.Analyzers {
+		analyzers[index] = selected.Analyzer
 	}
 	if !request.LoadOptions.Tests {
 		return nil, fmt.Errorf("unitchecker execution requires test variants")
@@ -176,6 +310,12 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 		"-json",
 		"-p=" + strconv.Itoa(r.parallelism),
 		"-vettool=" + r.executable,
+		"-" +
+			unitcheckerSelectionAnalyzer +
+			"." +
+			unitcheckerSelectionFlag +
+			"=" +
+			string(selection),
 	}
 	arguments = append(arguments, buildFlags...)
 	if overlayPath != "" {
@@ -202,7 +342,7 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	}
 	diagnostics, decodeErr := decodeUnitcheckerDiagnostics(
 		stdout.Bytes(),
-		request.Analyzer,
+		analyzers,
 		request.Sources,
 	)
 	if decodeErr != nil {
@@ -222,7 +362,11 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	if message == "" {
 		message = runErr.Error()
 	}
-	return nil, fmt.Errorf("run external %s analyzer: %s", request.Analyzer, message)
+	return nil, fmt.Errorf(
+		"run external %s analyzers: %s",
+		strings.Join(analyzers, ", "),
+		message,
+	)
 }
 
 func unitcheckerVetPatterns(directory string, patterns []string) ([]string, error) {
@@ -268,7 +412,7 @@ func unitcheckerEnvironment(options PackageLoadOptions) []string {
 			values[name] = value
 		}
 	}
-	values[UnitcheckerModeEnvironment] = UnitcheckerPrintfIdentity
+	values[UnitcheckerModeEnvironment] = UnitcheckerAnalyzersIdentity
 	names := make([]string, 0, len(values))
 	for name := range values {
 		names = append(names, name)
@@ -321,7 +465,7 @@ func writeUnitcheckerOverlay(overlay map[string][]byte) (string, func(), error) 
 
 func decodeUnitcheckerDiagnostics(
 	input []byte,
-	analyzer string,
+	analyzers []string,
 	sources PackageSourceSet,
 ) ([]PackageFactAnalyzerDiagnostic, error) {
 	if len(bytes.TrimSpace(input)) == 0 {
@@ -329,6 +473,7 @@ func decodeUnitcheckerDiagnostics(
 	}
 	type packageOutput struct {
 		path string
+		analyzer string
 		raw json.RawMessage
 	}
 	outputs := make([]packageOutput, 0)
@@ -339,22 +484,35 @@ func decodeUnitcheckerDiagnostics(
 			if errors.Is(err, io.EOF) {
 				break
 			}
-			return nil, fmt.Errorf("decode external %s diagnostics: %w", analyzer, err)
+			return nil, fmt.Errorf(
+				"decode external %s diagnostics: %w",
+				strings.Join(analyzers, ", "),
+				err,
+			)
 		}
 		for packagePath, packageAnalyzers := range packages {
-			raw, found := packageAnalyzers[analyzer]
-			if found {
-				outputs = append(
-					outputs,
-					packageOutput{path: packagePath, raw: raw},
-				)
+			for _, analyzer := range analyzers {
+				raw, found := packageAnalyzers[analyzer]
+				if found {
+					outputs = append(
+						outputs,
+						packageOutput{
+							path: packagePath,
+							analyzer: analyzer,
+							raw: raw,
+						},
+					)
+				}
 			}
 		}
 	}
 	sort.Slice(
 		outputs,
 		func(left, right int) bool {
-			return outputs[left].path < outputs[right].path
+			if outputs[left].path != outputs[right].path {
+				return outputs[left].path < outputs[right].path
+			}
+			return outputs[left].analyzer < outputs[right].analyzer
 		},
 	)
 	result := make([]PackageFactAnalyzerDiagnostic, 0)
@@ -364,21 +522,21 @@ func decodeUnitcheckerDiagnostics(
 		if err := json.Unmarshal(output.raw, &diagnostics); err != nil {
 			return nil, fmt.Errorf(
 				"decode external %s diagnostics for %q: %w",
-				analyzer,
+				output.analyzer,
 				output.path,
 				err,
 			)
 		}
 		for index, diagnostic := range diagnostics {
 			mapped, found, err := mapUnitcheckerDiagnostic(
-				analyzer,
+				output.analyzer,
 				diagnostic,
 				sources,
 			)
 			if err != nil {
 				return nil, fmt.Errorf(
 					"external %s diagnostic %d for %q: %w",
-					analyzer,
+					output.analyzer,
 					index,
 					output.path,
 					err,
@@ -410,6 +568,9 @@ func decodeUnitcheckerDiagnostics(
 			}
 			if result[left].Range.End != result[right].Range.End {
 				return result[left].Range.End < result[right].Range.End
+			}
+			if result[left].Analyzer != result[right].Analyzer {
+				return result[left].Analyzer < result[right].Analyzer
 			}
 			return result[left].Message < result[right].Message
 		},
@@ -477,13 +638,66 @@ func mapUnitcheckerDiagnostic(
 			Edits: edits,
 		}
 	}
+	var related []PackageFactAnalyzerRelated
+	for index, item := range diagnostic.Related {
+		relatedRange, err := unitcheckerRange(path, item.Posn, item.End, sources)
+		if err != nil {
+			return PackageFactAnalyzerDiagnostic{}, false, fmt.Errorf(
+				"related location %d: %w",
+				index,
+				err,
+			)
+		}
+		related = append(
+			related,
+			PackageFactAnalyzerRelated{Range: relatedRange, Message: item.Message},
+		)
+	}
+	category, url, _ := strings.Cut(diagnostic.Category, unitcheckerURLSeparator)
 	return PackageFactAnalyzerDiagnostic{
 		Analyzer: analyzer,
+		Category: category,
+		URL: url,
 		Path: path,
 		Range: range_,
 		Message: diagnostic.Message,
 		SuggestedFixes: fixes,
+		Related: related,
 	}, true, nil
+}
+
+// unitcheckerRange maps a related location's positions, which must lie in
+// the diagnostic's own retained source, to a physical range.
+func unitcheckerRange(
+	path string,
+	startPosition string,
+	endPosition string,
+	sources PackageSourceSet,
+) (source.Range, error) {
+	startPath, start, found, err := unitcheckerPosition(startPosition, sources)
+	if err != nil {
+		return source.Range{}, err
+	}
+	if !found || startPath != path {
+		return source.Range{}, fmt.Errorf("location belongs to another source file")
+	}
+	end := start
+	if endPosition != "" {
+		endPath, resolved, endFound, err := unitcheckerPosition(endPosition, sources)
+		if err != nil {
+			return source.Range{}, err
+		}
+		if !endFound || endPath != path {
+			return source.Range{}, fmt.Errorf("location belongs to another source file")
+		}
+		end = resolved
+	}
+	file, _ := sources.Lookup(path)
+	range_ := source.Range{Start: start, End: end}
+	if _, valid := file.Slice(range_); !valid {
+		return source.Range{}, fmt.Errorf("location maps to an invalid physical range")
+	}
+	return range_, nil
 }
 
 func unitcheckerPosition(position string, sources PackageSourceSet) (string, int, bool, error) {

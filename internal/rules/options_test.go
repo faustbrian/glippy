@@ -2,6 +2,7 @@ package rules_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/rules"
@@ -93,5 +94,34 @@ func TestValidateOptionValueRestrictsStringListsToChoices(t *testing.T) {
 	if err := rules.ValidateOptionValue(metadata, rules.StringsOption([]string{"anything"}));
 		err != nil {
 		t.Fatalf("ValidateOptionValue() unrestricted list error = %v", err)
+	}
+}
+
+func TestOptionSetJSONRoundTripsEveryKind(t *testing.T) {
+	t.Parallel()
+
+	options := rules.NewOptionSet(
+		map[string]rules.OptionValue{
+			"flag": rules.BooleanOption(true),
+			"count": rules.IntegerOption(-3),
+			"name": rules.StringOption("value"),
+			"names": rules.StringsOption([]string{"a", "b"}),
+		},
+	)
+	encoded, err := json.Marshal(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded rules.OptionSet
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(decoded.CanonicalBytes(), options.CanonicalBytes()) {
+		t.Fatalf("round trip of %s changed the option set", encoded)
+	}
+	for _, malformed := range []string{`[`, `{"x":{"kind":"float"}}`} {
+		if err := json.Unmarshal([]byte(malformed), &decoded); err == nil {
+			t.Fatalf("decoded malformed options %s", malformed)
+		}
 	}
 }

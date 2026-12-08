@@ -86,22 +86,31 @@ Glippy does not currently run these Go 1.27 default analyzers:
 
 Run `go vet` in addition to Glippy when any unsupported analyzer is required.
 
-## Exact Printf Fact Execution
+## External Fact Execution
 
-`printf` is the only adapted analyzer whose dependency facts run through an
-audited external boundary. The CLI first releases its ordinary typed package
-graph, then invokes the same Glippy executable as an exact upstream unitchecker
-through `go vet -json -p=2`. The command is serialized, cancellation-aware,
-offline and read-only under the package-loading policy, and bounded to 64 MiB
-stdout plus 1 MiB stderr. Temporary overlay files are task-owned and removed.
+The adapted analyzers whose facts cross packages run through an audited
+external boundary: `printf-arguments`, `unused-struct-write`, `modernize`,
+`go-fix-inline` and `missing-sum-type-case`. The CLI first releases its
+ordinary typed package graph, then invokes the same Glippy executable as an
+upstream unitchecker for all of them in one `go vet -json -p=2` command. A
+`-glippy.selection` flag names each rule and its resolved options, and the
+child rebuilds the same analyzer graphs the in-process adapter runs. The Go
+command therefore analyzes each package once in dependency order, passes facts
+between packages in its own fact files, and caches each package's result in
+the Go build cache keyed by the tool, the selection and every input. A repeat
+run reuses unchanged packages; a new Glippy binary starts with a cold cache.
 
-Decoded diagnostics are rebound to Glippy's exact retained source versions.
-Dependency and ineligible generated-file diagnostics remain hidden, duplicate
-test variants collapse deterministically, and suggested edits remain subject to
-the declared Glippy safety class and complete fix coordinator. Internal callers
-without the executable runner retain the bounded in-process fact scheduler.
-This is not a generic vettool, runtime plugin, or external-analyzer API. The
-decision and resource evidence are in
+The command is serialized, cancellation-aware, offline and read-only under
+the package-loading policy, and bounded to 64 MiB stdout plus 1 MiB stderr.
+Temporary overlay files are task-owned and removed. Decoded diagnostics are
+rebound to Glippy's exact retained source versions with their categories,
+related locations and help links. Dependency and ineligible generated-file
+diagnostics remain hidden, duplicate test variants collapse deterministically,
+and suggested edits remain subject to the declared Glippy safety class and
+complete fix coordinator. Internal callers without the executable runner
+retain the bounded in-process fact scheduler, and a test requires both paths
+to report the same diagnostics. This is not a generic vettool, runtime plugin,
+or external-analyzer API. The original decision and resource evidence are in
 [`research/v0.5-printf-fact-execution-2026-08-19.md`](research/v0.5-printf-fact-execution-2026-08-19.md).
 
 ## Behavioral Differences

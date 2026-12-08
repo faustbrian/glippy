@@ -1654,7 +1654,8 @@ func TestAdaptAnalyzerUsesAuditedExternalFactRunner(t *testing.T) {
 				return nil, err
 			}
 			if request.Identity != "externalfacts-v1" ||
-				request.Analyzer != "externalfacts" ||
+				len(request.Analyzers) != 1 ||
+				request.Analyzers[0].Analyzer != "externalfacts" ||
 				request.LoadOptions.Dir != root {
 				t.Fatalf("external request = %#v", request)
 			}

@@ -68,6 +68,11 @@ func missingSumTypeCaseRule() (rules.Rule, error) {
 				},
 			},
 			ReadOnlyAudited: true,
+			ExternalFactExecution: &analysis.AnalyzerExternalFactExecution{
+				Identity: analysis.UnitcheckerAnalyzersIdentity,
+				Analyzer: "sumtype",
+				Audited: true,
+			},
 			DependencyFactFilter: &analysis.AnalyzerDependencyFactFilter{
 				Identity: "sumtype-decl-directive-v1",
 				PackageMayExport: func(

@@ -32,7 +32,7 @@ func printfArgumentsRule() (rules.Rule, error) {
 			Categories: []rules.Category{rules.CategoryCorrectness},
 			KnownLimitations: []string{
 				"The rule follows the standard printf analyzer's recognized formatting functions and inferred wrappers.",
-				"The CLI isolates the exact upstream fact graph in one serialized same-binary unitchecker process; internal callers without that runner use the bounded in-process fact scheduler.",
+				"The CLI runs the exact upstream fact graph, with the other external fact rules, in one serialized same-binary go vet unitchecker command; internal callers without that runner use the bounded in-process fact scheduler.",
 				"The configurable upstream funcs flag is not exposed as a Glippy rule option in this release.",
 				"The non-constant-format repair is suggestion-only because adding %s may not reflect the caller's intended formatting contract.",
 			},
@@ -58,7 +58,7 @@ func printfArgumentsRule() (rules.Rule, error) {
 			Audited: true,
 		},
 		&analysis.AnalyzerExternalFactExecution{
-			Identity: analysis.UnitcheckerPrintfIdentity,
+			Identity: analysis.UnitcheckerAnalyzersIdentity,
 			Analyzer: "printf",
 			Audited: true,
 		},

@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	goanalysis "golang.org/x/tools/go/analysis"
+
+	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
 
@@ -54,7 +57,7 @@ func TestDecodeUnitcheckerDiagnosticsPreservesRangesAndFixes(t *testing.T) {
 	payload = append(payload, payload...)
 	diagnostics, err := decodeUnitcheckerDiagnostics(
 		payload,
-		"printf",
+		[]string{"printf"},
 		PackageSourceSet{paths: []string{path}, files: map[string]*source.File{path: file}},
 	)
 	if err != nil {
@@ -109,7 +112,7 @@ func TestUnitcheckerPositionRejectsColumnsBeyondPhysicalLine(t *testing.T) {
 func TestDecodeUnitcheckerDiagnosticsRejectsMalformedJSON(t *testing.T) {
 	t.Parallel()
 
-	_, err := decodeUnitcheckerDiagnostics([]byte("{"), "printf", PackageSourceSet{})
+	_, err := decodeUnitcheckerDiagnostics([]byte("{"), []string{"printf"}, PackageSourceSet{})
 	if err == nil || !strings.Contains(err.Error(), "decode external printf diagnostics") {
 		t.Fatalf("decodeUnitcheckerDiagnostics() error = %v", err)
 	}
@@ -164,8 +167,8 @@ func TestUnitcheckerFactAnalyzerRunnerUsesBoundedExactGoInvocation(t *testing.T)
 	diagnostics, err := runner.RunPackageFactAnalyzer(
 		context.Background(),
 		PackageFactAnalyzerRequest{
-			Identity: UnitcheckerPrintfIdentity,
-			Analyzer: "printf",
+			Identity: UnitcheckerAnalyzersIdentity,
+			Analyzers: printfSelection,
 			LoadOptions: PackageLoadOptions{
 				Dir: root,
 				Patterns: []string{"./..."},
@@ -196,7 +199,9 @@ func TestUnitcheckerFactAnalyzerRunnerUsesBoundedExactGoInvocation(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantArguments := "vet\n-json\n-p=2\n-vettool=/opt/glippy\n-mod=readonly\n-tags=integration\n./...\n"
+	wantArguments := "vet\n-json\n-p=2\n-vettool=/opt/glippy\n" +
+		printfSelectionArgument +
+		"\n-mod=readonly\n-tags=integration\n./...\n"
 	if string(arguments) != wantArguments {
 		t.Fatalf("arguments = %q, want %q", arguments, wantArguments)
 	}
@@ -204,7 +209,7 @@ func TestUnitcheckerFactAnalyzerRunnerUsesBoundedExactGoInvocation(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(environment) != UnitcheckerPrintfIdentity + "\n" {
+	if string(environment) != UnitcheckerAnalyzersIdentity + "\n" {
 		t.Fatalf("unitchecker environment = %q", environment)
 	}
 }
@@ -234,8 +239,8 @@ func TestUnitcheckerFactAnalyzerRunnerTranslatesFileQueryForGoVet(t *testing.T) 
 	_, err = runner.RunPackageFactAnalyzer(
 		context.Background(),
 		PackageFactAnalyzerRequest{
-			Identity: UnitcheckerPrintfIdentity,
-			Analyzer: "printf",
+			Identity: UnitcheckerAnalyzersIdentity,
+			Analyzers: printfSelection,
 			LoadOptions: PackageLoadOptions{
 				Dir: root,
 				Patterns: []string{
@@ -256,7 +261,9 @@ func TestUnitcheckerFactAnalyzerRunnerTranslatesFileQueryForGoVet(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "vet\n-json\n-p=2\n-vettool=/opt/glippy\n-mod=readonly\n.\n./existing\n./nested\n"
+	want := "vet\n-json\n-p=2\n-vettool=/opt/glippy\n" +
+		printfSelectionArgument +
+		"\n-mod=readonly\n.\n./existing\n./nested\n"
 	if string(arguments) != want {
 		t.Fatalf("arguments = %q, want %q", arguments, want)
 	}
@@ -293,8 +300,8 @@ func TestUnitcheckerFactAnalyzerRunnerDefersKnownPackageErrors(t *testing.T) {
 	diagnostics, err := runner.RunPackageFactAnalyzer(
 		context.Background(),
 		PackageFactAnalyzerRequest{
-			Identity: UnitcheckerPrintfIdentity,
-			Analyzer: "printf",
+			Identity: UnitcheckerAnalyzersIdentity,
+			Analyzers: printfSelection,
 			PackageErrors: true,
 			LoadOptions: PackageLoadOptions{
 				Dir: root,
@@ -329,8 +336,8 @@ func TestUnitcheckerFactAnalyzerRunnerHonorsCancellation(t *testing.T) {
 	_, err = runner.RunPackageFactAnalyzer(
 		ctx,
 		PackageFactAnalyzerRequest{
-			Identity: UnitcheckerPrintfIdentity,
-			Analyzer: "printf",
+			Identity: UnitcheckerAnalyzersIdentity,
+			Analyzers: printfSelection,
 			LoadOptions: PackageLoadOptions{
 				Dir: root,
 				Patterns: []string{"."},
@@ -369,8 +376,8 @@ func TestUnitcheckerFactAnalyzerRunnerRemovesOverlayFiles(t *testing.T) {
 	_, err = runner.RunPackageFactAnalyzer(
 		context.Background(),
 		PackageFactAnalyzerRequest{
-			Identity: UnitcheckerPrintfIdentity,
-			Analyzer: "printf",
+			Identity: UnitcheckerAnalyzersIdentity,
+			Analyzers: printfSelection,
 			LoadOptions: PackageLoadOptions{
 				Dir: root,
 				Patterns: []string{"."},
@@ -452,8 +459,8 @@ func TestUnitcheckerFactAnalyzerRunnerExecutesExactPrintfFacts(t *testing.T) {
 	diagnostics, err := runner.RunPackageFactAnalyzer(
 		context.Background(),
 		PackageFactAnalyzerRequest{
-			Identity: UnitcheckerPrintfIdentity,
-			Analyzer: "printf",
+			Identity: UnitcheckerAnalyzersIdentity,
+			Analyzers: printfSelection,
 			LoadOptions: PackageLoadOptions{
 				Dir: root,
 				Patterns: []string{"./app"},
@@ -487,5 +494,241 @@ func TestUnitcheckerFactAnalyzerRunnerExecutesExactPrintfFacts(t *testing.T) {
 	if len(diagnostics[1].SuggestedFixes) != 1 ||
 		diagnostics[1].SuggestedFixes[0].Message != "Insert \"%s\" format string" {
 		t.Fatalf("printf suggestion = %#v", diagnostics[1].SuggestedFixes)
+	}
+}
+
+var printfSelection = []PackageFactAnalyzerSelection{{Rule: "printf-arguments", Analyzer: "printf"}}
+
+const printfSelectionArgument = `-glippy.selection=[{"rule":"printf-arguments","analyzer":"printf","options":{}}]`
+
+func TestUnitcheckerSelectionArgumentDecodesOnlyTheSelectionFlag(t *testing.T) {
+	t.Parallel()
+
+	selections, err := unitcheckerSelectionArgument([]string{"-V=full"})
+	if err != nil || selections != nil {
+		t.Fatalf("selection without flag = %#v, %v", selections, err)
+	}
+	selections, err = unitcheckerSelectionArgument(
+		[]string{"-json", printfSelectionArgument, "vet.cfg"},
+	)
+	if err != nil || !reflect.DeepEqual(selections, printfSelection) {
+		t.Fatalf("selection = %#v, %v", selections, err)
+	}
+	if _, err := unitcheckerSelectionArgument([]string{"-glippy.selection=["}); err == nil {
+		t.Fatal("malformed selection decoded")
+	}
+}
+
+func TestRunUnitcheckerModeIgnoresOtherModes(t *testing.T) {
+	t.Parallel()
+
+	handled, err := RunUnitcheckerMode(
+		"",
+		nil,
+		func() (*rules.Registry, error) {
+			t.Fatal("registry built for another mode")
+			return nil, nil
+		},
+	)
+	if handled || err != nil {
+		t.Fatalf("RunUnitcheckerMode() = %t, %v", handled, err)
+	}
+	handled, err = RunUnitcheckerMode(
+		UnitcheckerAnalyzersIdentity,
+		[]string{"-glippy.selection=["},
+		nil,
+	)
+	if !handled || err == nil {
+		t.Fatalf("RunUnitcheckerMode(malformed) = %t, %v", handled, err)
+	}
+	failure := errors.New("no registry")
+	handled, err = RunUnitcheckerMode(
+		UnitcheckerAnalyzersIdentity,
+		[]string{printfSelectionArgument},
+		func() (*rules.Registry, error) {
+			return nil, failure
+		},
+	)
+	if !handled || !errors.Is(err, failure) {
+		t.Fatalf("RunUnitcheckerMode(registry failure) = %t, %v", handled, err)
+	}
+}
+
+func TestUnitcheckerAnalyzersRejectsSelectionsTheRegistryCannotRun(t *testing.T) {
+	t.Parallel()
+
+	inProcess, err := AdaptAnalyzer(
+		&goanalysis.Analyzer{
+			Name: "inprocess",
+			Doc: "has facts but no external execution",
+			Run: func(*goanalysis.Pass) (any, error) {
+				return nil, nil
+			},
+			FactTypes: []goanalysis.Fact{new(unitcheckerTestFact)},
+		},
+		AnalyzerAdapterOptions{
+			Metadata: unitcheckerTestMetadata("in-process"),
+			ReadOnlyAudited: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	external, err := AdaptAnalyzer(
+		&goanalysis.Analyzer{
+			Name: "external",
+			Doc: "runs externally",
+			Run: func(pass *goanalysis.Pass) (any, error) {
+				pass.Report(
+					goanalysis.Diagnostic{
+						Message: "seen",
+						URL: "https://example.com",
+					},
+				)
+				return nil, nil
+			},
+			FactTypes: []goanalysis.Fact{new(unitcheckerTestFact)},
+		},
+		AnalyzerAdapterOptions{
+			Metadata: unitcheckerTestMetadata("external-rule"),
+			ReadOnlyAudited: true,
+			ExternalFactExecution: &AnalyzerExternalFactExecution{
+				Identity: UnitcheckerAnalyzersIdentity,
+				Analyzer: "external",
+				Audited: true,
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(inProcess, external)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, selection := range
+		[]PackageFactAnalyzerSelection{
+			{Rule: "missing", Analyzer: "missing"},
+			{Rule: "in-process", Analyzer: "inprocess"},
+			{Rule: "external-rule", Analyzer: "other"},
+		} {
+		if _, err := UnitcheckerAnalyzers(
+			registry,
+			[]PackageFactAnalyzerSelection{selection},
+		);
+			err == nil {
+			t.Fatalf("UnitcheckerAnalyzers(%#v) succeeded", selection)
+		}
+	}
+	analyzers, err := UnitcheckerAnalyzers(
+		registry,
+		[]PackageFactAnalyzerSelection{{Rule: "external-rule", Analyzer: "external"}},
+	)
+	if err != nil || len(analyzers) != 1 || analyzers[0].Name != "external" {
+		t.Fatalf("UnitcheckerAnalyzers() = %#v, %v", analyzers, err)
+	}
+	var reported []goanalysis.Diagnostic
+	pass := &goanalysis.Pass{
+		Report: func(diagnostic goanalysis.Diagnostic) {
+			reported = append(reported, diagnostic)
+		},
+	}
+	if _, err := analyzers[0].Run(pass); err != nil {
+		t.Fatal(err)
+	}
+	if len(reported) != 1 ||
+		reported[0].Category != unitcheckerURLSeparator + "https://example.com" {
+		t.Fatalf("carried diagnostics = %#v", reported)
+	}
+}
+
+func TestDecodeUnitcheckerDiagnosticsCarriesCategoryURLAndRelated(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "sample.go")
+	input := "package sample\n\nvar value = 1\n"
+	file, err := source.Load(path, []byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := PackageSourceSet{
+		paths: []string{path},
+		files: map[string]*source.File{path: file},
+	}
+	encoded := `{"example.com/sample":{"external":[{"category":"kind` +
+		`\u0000https://example.com/doc","posn":"` +
+		path +
+		`:3:5","end":"` +
+		path +
+		`:3:10","message":"diagnostic","related":[{"posn":"` +
+		path +
+		`:1:1","end":"` +
+		path +
+		`:1:8","message":"here"}]}]}}`
+	diagnostics, err := decodeUnitcheckerDiagnostics(
+		[]byte(encoded),
+		[]string{"external"},
+		sources,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []PackageFactAnalyzerDiagnostic{
+		{
+			Analyzer: "external",
+			Category: "kind",
+			URL: "https://example.com/doc",
+			Path: path,
+			Range: source.Range{Start: 20, End: 25},
+			Message: "diagnostic",
+			SuggestedFixes: []PackageFactAnalyzerSuggestedFix{},
+			Related: []PackageFactAnalyzerRelated{
+				{Range: source.Range{Start: 0, End: 7}, Message: "here"},
+			},
+		},
+	}
+	if !reflect.DeepEqual(diagnostics, want) {
+		t.Fatalf("diagnostics = %#v, want %#v", diagnostics, want)
+	}
+	for _, related := range
+		[]string{
+			`{"posn":"/elsewhere.go:1:1","message":"x"}`,
+			`{"posn":"` + path + `:1:1","end":"/elsewhere.go:1:2","message":"x"}`,
+			`{"posn":"` + path + `:1:1","end":"` + path + `:9:9","message":"x"}`,
+		} {
+		malformed := `{"p":{"external":[{"posn":"` +
+			path +
+			`:3:5","message":"m","related":[` +
+			related +
+			`]}]}}`
+		if _, err := decodeUnitcheckerDiagnostics(
+			[]byte(malformed),
+			[]string{"external"},
+			sources,
+		);
+			err == nil {
+			t.Fatalf("related %s decoded", related)
+		}
+	}
+}
+
+type unitcheckerTestFact struct{}
+
+func (*unitcheckerTestFact) AFact() {}
+
+func unitcheckerTestMetadata(id string) rules.Metadata {
+	return rules.Metadata{
+		ID: id,
+		Summary: "tests external execution",
+		Documentation: "Tests external execution.",
+		DefaultSeverity: rules.SeverityWarn,
+		Presets: []rules.Preset{rules.PresetRestriction},
+		MinimumGoVersion: "1.21",
+		Requirement: rules.RequireTypes,
+		NodeInterests: []rules.NodeKind{rules.NodeFile},
+		Categories: []rules.Category{rules.CategoryCorrectness},
+		Examples: []rules.Example{
+			{Title: "Report it", Incorrect: "var x = 1", Correct: "var y = 1"},
+		},
 	}
 }

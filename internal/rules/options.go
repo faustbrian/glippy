@@ -2,6 +2,7 @@ package rules
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"sort"
@@ -204,4 +205,57 @@ func cloneOptionMetadata(options []OptionMetadata) []OptionMetadata {
 		}
 	}
 	return result
+}
+
+type encodedOptionValue struct {
+	Kind OptionKind `json:"kind"`
+	Boolean bool `json:"boolean,omitempty"`
+	Integer int64 `json:"integer,omitempty"`
+	Text string `json:"text,omitempty"`
+	Strings []string `json:"strings,omitempty"`
+}
+
+// MarshalJSON encodes the option set with each value's kind, so a separate
+// process can rebuild exactly the same set.
+func (s OptionSet) MarshalJSON() ([]byte, error) {
+	encoded := make(map[string]encodedOptionValue, len(s.values))
+	for name, value := range s.values {
+		encoded[name] = encodedOptionValue{
+			Kind: value.kind,
+			Boolean: value.boolean,
+			Integer: value.integer,
+			Text: value.text,
+			Strings: value.strings_,
+		}
+	}
+	return json.Marshal(encoded)
+}
+
+// UnmarshalJSON decodes an option set that MarshalJSON encoded.
+func (s *OptionSet) UnmarshalJSON(input []byte) error {
+	var encoded map[string]encodedOptionValue
+	if err := json.Unmarshal(input, &encoded); err != nil {
+		return fmt.Errorf("decode rule options: %w", err)
+	}
+	values := make(map[string]OptionValue, len(encoded))
+	for name, value := range encoded {
+		switch value.Kind {
+		case OptionBoolean, OptionInteger, OptionString, OptionStrings:
+		default:
+			return fmt.Errorf(
+				"decode rule option %q: unknown kind %q",
+				name,
+				value.Kind,
+			)
+		}
+		values[name] = OptionValue{
+			kind: value.Kind,
+			boolean: value.Boolean,
+			integer: value.Integer,
+			text: value.Text,
+			strings_: value.Strings,
+		}
+	}
+	*s = NewOptionSet(values)
+	return nil
 }

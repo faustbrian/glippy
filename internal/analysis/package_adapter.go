@@ -25,6 +25,7 @@ type activePackageAnalyzer struct {
 	rule *packageAnalyzerRule
 	metadata rules.Metadata
 	severity rules.Severity
+	options rules.OptionSet
 }
 
 func packageAnalyzersNeedFacts(
@@ -262,6 +263,8 @@ func runPackageFactAnalyzers(
 	tierStarted := beginStatisticsMeasurement(statistics)
 	defer statistics.recordTier(rules.RequireTypes, tierStarted)
 	diagnostics := make([]rules.Diagnostic, 0)
+	runner := packageFactAnalyzerRunnerFromContext(ctx)
+	external := make([]activePackageAnalyzer, 0, len(active))
 	for _, analyzer := range active {
 		if !analyzer.rule.usesFacts() {
 			return nil, fmt.Errorf(
@@ -269,30 +272,20 @@ func runPackageFactAnalyzers(
 				analyzer.metadata.ID,
 			)
 		}
-		ruleStarted := beginStatisticsMeasurement(statistics)
-		var produced []rules.Diagnostic
-		runner := packageFactAnalyzerRunnerFromContext(ctx)
 		if analyzer.rule.externalFactExecution != nil && runner != nil {
-			produced, err = analyzer.rule.runExternalFactAnalyzer(
-				ctx,
-				runner,
-				retainedSources,
-				loadOptions,
-				analyzer.metadata,
-				analyzer.severity,
-				packageErrors,
-			)
-		} else {
-			produced, err = analyzer.rule.runPackageFactGraph(
-				ctx,
-				plan,
-				retainedSources,
-				loadOptions,
-				cachePlan,
-				analyzer.metadata,
-				analyzer.severity,
-			)
+			external = append(external, analyzer)
+			continue
 		}
+		ruleStarted := beginStatisticsMeasurement(statistics)
+		produced, err := analyzer.rule.runPackageFactGraph(
+			ctx,
+			plan,
+			retainedSources,
+			loadOptions,
+			cachePlan,
+			analyzer.metadata,
+			analyzer.severity,
+		)
 		statistics.recordRule(
 			analyzer.metadata.ID,
 			analyzer.metadata.Requirement,
@@ -300,6 +293,30 @@ func runPackageFactAnalyzers(
 		)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", analyzer.metadata.ID, err)
+		}
+		diagnostics = append(diagnostics, produced...)
+	}
+	if len(external) > 0 {
+		// One go vet run executes every external analyzer, so the Go command
+		// schedules, caches and parallelizes them per package together.
+		started := beginStatisticsMeasurement(statistics)
+		produced, err := runExternalFactAnalyzers(
+			ctx,
+			runner,
+			external,
+			retainedSources,
+			loadOptions,
+			packageErrors,
+		)
+		for _, analyzer := range external {
+			statistics.recordRule(
+				analyzer.metadata.ID,
+				analyzer.metadata.Requirement,
+				started,
+			)
+		}
+		if err != nil {
+			return nil, err
 		}
 		diagnostics = append(diagnostics, produced...)
 	}
@@ -377,6 +394,7 @@ func preparePackageAnalyzers(
 				rule: adapted,
 				metadata: metadata,
 				severity: selected.Severity,
+				options: selected.Options,
 			},
 		)
 	}

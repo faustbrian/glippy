@@ -10,6 +10,7 @@ import (
 	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/cli"
 	"github.com/faustbrian/glippy/internal/memlimit"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
 )
 
 func main() {
@@ -23,7 +24,16 @@ func main() {
 		)
 		os.Exit(cli.ExitInternalError)
 	}
-	if analysis.RunUnitcheckerMode(os.Getenv(analysis.UnitcheckerModeEnvironment)) {
+	handled, err := analysis.RunUnitcheckerMode(
+		os.Getenv(analysis.UnitcheckerModeEnvironment),
+		os.Args[1:],
+		rulecatalog.NewRegistry,
+	)
+	if err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "glippy: run vet analyzers: %v\n", err)
+		os.Exit(cli.ExitInternalError)
+	}
+	if handled {
 		return
 	}
 	executable, err := os.Executable()
