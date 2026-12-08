@@ -209,6 +209,7 @@ func runPackageAnalyzers(
 				analyzer.severity,
 				nil,
 				graph,
+				false,
 			)
 			statistics.recordRule(
 				analyzer.metadata.ID,
@@ -484,6 +485,7 @@ func (r *packageAnalyzerRule) runPackage(
 	severity rules.Severity,
 	facts *analyzerFactSet,
 	graph *importgraph.Graph,
+	factsOnly bool,
 ) ([]rules.Diagnostic, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -546,9 +548,26 @@ func (r *packageAnalyzerRule) runPackage(
 	}
 	results := make(map[*goanalysis.Analyzer]any, len(r.steps))
 	upstream := make([]goanalysis.Diagnostic, 0)
+	var producesFacts []bool
+	if factsOnly {
+		producesFacts = r.factProducingSteps()
+	}
 	for stepIndex, planned := range r.steps {
 		if err := ctx.Err(); err != nil {
 			return nil, err
+		}
+		if factsOnly && !producesFacts[stepIndex] {
+			// The step cannot export facts and nothing that does needs its
+			// result, so a package analyzed only for its facts skips it, as
+			// the go/analysis checker does for dependencies. Its fact view
+			// still starts empty, as a run that exported nothing leaves it.
+			if facts != nil {
+				if err := facts.beginObjectFacts(planned.original, pkg);
+					err != nil {
+					return nil, err
+				}
+			}
+			continue
 		}
 		analyzer := planned.analyzer
 		// Admission keeps the graph from fact-bearing analyzers, the only
@@ -1027,4 +1046,23 @@ func packageAnalyzerModule(module *packages.Module, depth int) (*goanalysis.Modu
 		result.Error = &goanalysis.ModuleError{Err: module.Error.Err}
 	}
 	return result, nil
+}
+
+// factProducingSteps reports, for each step, whether it declares facts or is
+// a transitive prerequisite of a step that does. Only those steps affect the
+// facts a package exports to its importers.
+func (r *packageAnalyzerRule) factProducingSteps() []bool {
+	needed := make(map[*goanalysis.Analyzer]bool, len(r.steps))
+	result := make([]bool, len(r.steps))
+	for index := len(r.steps) - 1; index >= 0; index-- {
+		original := r.steps[index].original
+		if len(original.FactTypes) == 0 && !needed[original] {
+			continue
+		}
+		result[index] = true
+		for _, required := range original.Requires {
+			needed[required] = true
+		}
+	}
+	return result
 }
