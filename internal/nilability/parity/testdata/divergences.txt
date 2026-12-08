@@ -1,0 +1,10 @@
+# Deliberate differences between glippy and NilAway, one per line:
+#
+#   missed <file>:<line>#<index> <reason>
+#       glippy does not report this NilAway expectation.
+#   extra <file>:<line> <class> <reason>
+#       glippy reports a finding of this class where NilAway expects none.
+#
+# Paths are relative to testdata/fixtures/src. <index> is the expectation's 1-based
+# place in its want comment. The scoreboard counts these as diverged rather
+# than missed or extra, and fails on an entry that no longer applies.

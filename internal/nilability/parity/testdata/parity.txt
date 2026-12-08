@@ -1,0 +1,3 @@
+# Categories that have reached NilAway parity, one per line. The scoreboard
+# fails when a category listed here has a missed or extra finding again.
+# Add a category once the scoreboard reports its parity as "reached".
