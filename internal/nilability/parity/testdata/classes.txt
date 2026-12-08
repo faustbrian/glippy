@@ -1,10 +1,13 @@
-# Class overrides for expectations whose pattern names only the nil source,
-# or one step of a longer flow, so the rules in classify.go cannot tell which
-# class NilAway reports there. One per line:
+# Class overrides, one per line:
 #
 #   <file>:<line>#<index> <class>
 #
-# Each class is the consumer of the NilAway diagnostic the pattern matches.
+# A NilAway diagnostic is reported where its nil flow panics, and that
+# operation is the expectation's class. The rules in classify_test.go read
+# the class from the want pattern; this file lists the expectations whose
+# class differs from what the rules give, mostly patterns that name only the
+# nil source or an earlier step of the flow. The entries were derived from NilAway's own
+# diagnostics on these fixtures, run with the flags of its TestMain.
 anonymousfunction/argument_passing_explicitly.go:43#1 nil-field-access
 anonymousfunction/simple.go:43#1 nil-dereference
 anonymousfunction/simple.go:56#1 nil-dereference

@@ -9,13 +9,18 @@ package nilability
 type Class string
 
 const (
-	// Dereference is a pointer dereference.
+	// Dereference is a dereference of a nil pointer other than a field access
+	// or a method call, including indexing, slicing or ranging over a nil
+	// pointer to an array.
 	Dereference Class = "nil-dereference"
 	// FieldAccess is a field read or write through a nil pointer.
 	FieldAccess Class = "nil-field-access"
-	// MethodCall is a method called on a nil interface value.
+	// MethodCall is a method call on a nil receiver that panics: a method
+	// called through a nil interface value, or a value-receiver method called
+	// through a nil pointer.
 	MethodCall Class = "nil-method-call"
-	// SliceIndex is an index into a nil slice or a nil pointer to an array.
+	// SliceIndex is an index into a nil slice. Indexing, slicing or ranging
+	// over a nil pointer to an array is a Dereference.
 	SliceIndex Class = "nil-slice-index"
 	// MapWrite is a write into a nil map.
 	MapWrite Class = "nil-map-write"

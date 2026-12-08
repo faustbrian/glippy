@@ -51,7 +51,7 @@ func ReadExpectations(root string) ([]Expectation, error) {
 			if err != nil {
 				return err
 			}
-			found, err := readFileExpectations(path, filepath.ToSlash(relative))
+			found, err := readFileExpectations(root, path, filepath.ToSlash(relative))
 			if err != nil {
 				return err
 			}
@@ -65,7 +65,7 @@ func ReadExpectations(root string) ([]Expectation, error) {
 	return expectations, nil
 }
 
-func readFileExpectations(path, relative string) ([]Expectation, error) {
+func readFileExpectations(root, path, relative string) ([]Expectation, error) {
 	files := token.NewFileSet()
 	file, err := parser.ParseFile(
 		files,
@@ -86,13 +86,19 @@ func readFileExpectations(path, relative string) ([]Expectation, error) {
 			if !ok {
 				continue
 			}
-			line := files.Position(comment.Pos()).Line
+			// Like analysistest, honor //line directives: the expectation
+			// belongs to the file and line the directive names.
+			position := files.Position(comment.Pos())
+			target, err := expectationFile(root, path, relative, position.Filename)
+			if err != nil {
+				return nil, err
+			}
 			for index, pattern := range patterns {
 				expectations = append(
 					expectations,
 					Expectation{
-						File: relative,
-						Line: line,
+						File: target,
+						Line: position.Line,
 						Index: index + 1,
 						Pattern: pattern,
 					},
@@ -101,6 +107,30 @@ func readFileExpectations(path, relative string) ([]Expectation, error) {
 		}
 	}
 	return expectations, nil
+}
+
+// expectationFile returns the fixture path an expectation belongs to: the
+// file's own path, or the file a //line directive names, resolved against
+// the directory of the file holding the directive.
+func expectationFile(root, path, relative, positionFile string) (string, error) {
+	if positionFile == path {
+		return relative, nil
+	}
+	if !filepath.IsAbs(positionFile) {
+		positionFile = filepath.Join(filepath.Dir(path), positionFile)
+	}
+	target, err := filepath.Rel(root, positionFile)
+	if err != nil {
+		return "", err
+	}
+	if target == ".." || strings.HasPrefix(target, "../") {
+		return "", fmt.Errorf(
+			"%s: //line directive names %s, outside the fixture root",
+			relative,
+			positionFile,
+		)
+	}
+	return filepath.ToSlash(target), nil
 }
 
 // wantPatterns returns the patterns of a want comment, and false for any

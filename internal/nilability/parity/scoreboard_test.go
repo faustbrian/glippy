@@ -5,6 +5,8 @@
 package parity
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"os"
 	"path/filepath"
@@ -257,7 +259,9 @@ func TestReadExpectationsFollowsAnalysistest(t *testing.T) {
 		"\tprint() //want \"dereferenced\" \"sliced into\"\n" +
 		"\tprint() // No \"dereferenced\" wanted\n" +
 		"\tprint() // note // want `accessed field`\n" +
-		"}\n"
+		"}\n\n" +
+		"//line ../q/q.go:20\n" +
+		"func g() { print() } // want \"called\"\n"
 	if err := os.MkdirAll(filepath.Join(root, "go.uber.org", "p"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -277,6 +281,7 @@ func TestReadExpectationsFollowsAnalysistest(t *testing.T) {
 		{File: "go.uber.org/p/p.go", Line: 4, Index: 1, Pattern: "dereferenced"},
 		{File: "go.uber.org/p/p.go", Line: 4, Index: 2, Pattern: "sliced into"},
 		{File: "go.uber.org/p/p.go", Line: 6, Index: 1, Pattern: "accessed field"},
+		{File: "go.uber.org/q/q.go", Line: 20, Index: 1, Pattern: "called"},
 	}
 	if !slices.Equal(expectations, want) {
 		t.Fatalf("expectations = %+v, want %+v", expectations, want)
@@ -328,6 +333,37 @@ func TestClassifyAppliesOverridesAndRejectsStaleOnes(t *testing.T) {
 	};
 		!slices.Equal(classes, want) {
 		t.Fatalf("classes = %q, want %q", classes, want)
+	}
+}
+
+func TestManifestVerifyReportsEditedExtraAndMissingFiles(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0o644);
+			err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("kept.go", "kept")
+	write("edited.go", "edited")
+	write("extra.go", "extra")
+	digest := func(content string) string {
+		sum := sha256.Sum256([]byte(content))
+		return hex.EncodeToString(sum[:])
+	}
+	manifest := Manifest{
+		"kept.go": digest("kept"),
+		"edited.go": digest("original"),
+		"missing.go": digest("missing"),
+	}
+	want := []string{
+		"edited.go differs from its upstream copy",
+		"extra.go is not in the manifest",
+		"manifest lists missing.go, which is missing",
+	}
+	if got := manifest.Verify(root); !slices.Equal(got, want) {
+		t.Fatalf("Verify = %q, want %q", got, want)
 	}
 }
 
