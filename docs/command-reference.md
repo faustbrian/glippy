@@ -638,7 +638,10 @@ cgroup and gives the Go runtime a soft limit of 80% of it, so garbage
 collection works harder before the container's limit would kill the process.
 It reads cgroup v2 `memory.max` first, then the cgroup v1 memory controller's
 `memory.limit_in_bytes`, and takes the tightest limit on its own cgroup and the
-cgroups above it under the mount. The soft limit covers the memory of one
+cgroups above it under the mount. It does not read the mount table, so it
+assumes the cgroup mount shows the hierarchy from its root, as a private cgroup
+namespace or an ordinary container mount does; a cgroup outside the namespace
+root gets no limit. The soft limit covers the memory of one
 glippy process; child processes, such as `go list`, are charged to the same
 cgroup but not counted in it. Near the limit, garbage collection can use up to
 about half of the CPU.

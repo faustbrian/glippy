@@ -97,13 +97,12 @@ func TestLimitReadsCgroups(t *testing.T) {
 			want: 800000000,
 			found: true,
 		},
-		"v2 group outside the namespace root stays under the mount": {
+		"v2 group outside the namespace root has no visible limit": {
 			files: map[string]string{
 				"proc/self/cgroup": "0::/../outer\n",
 				"sys/fs/cgroup/outer/memory.max": "1000000000\n",
+				"sys/fs/cgroup/memory.max": "2000000000\n",
 			},
-			want: 800000000,
-			found: true,
 		},
 		"no memory controller": {files: map[string]string{"proc/self/cgroup": "3:cpu:/\n"}},
 		"no cgroup membership": {},
@@ -139,7 +138,7 @@ func TestLimitRejectsMalformedCgroupFiles(t *testing.T) {
 	}{
 		"membership line": {
 			files: cgroupFS(map[string]string{"proc/self/cgroup": "0:/\n"}),
-			want: "malformed cgroup membership line",
+			want: "malformed line \"0:/\" in /proc/self/cgroup",
 		},
 		"limit value": {
 			files: cgroupFS(
@@ -161,7 +160,7 @@ func TestLimitRejectsMalformedCgroupFiles(t *testing.T) {
 		},
 		"unreadable membership": {
 			files: fstest.MapFS{"proc/self/cgroup": &fstest.MapFile{Mode: fs.ModeDir}},
-			want: "read cgroup membership",
+			want: "read /proc/self/cgroup",
 		},
 		"unreadable limit": {
 			files: fstest.MapFS{
@@ -178,7 +177,7 @@ func TestLimitRejectsMalformedCgroupFiles(t *testing.T) {
 						"\n",
 				},
 			),
-			want: "read cgroup membership",
+			want: "read /proc/self/cgroup",
 		},
 	}
 	for name, test := range cases {

@@ -36,7 +36,7 @@ func Limit(root fs.FS) (int64, bool, error) {
 		return 0, false, nil
 	}
 	if err != nil {
-		return 0, false, fmt.Errorf("read cgroup membership: %w", err)
+		return 0, false, fmt.Errorf("read /proc/self/cgroup: %w", err)
 	}
 	limit, found, err := cgroupLimit(root, membership)
 	if err != nil || !found {
@@ -55,7 +55,7 @@ func cgroupLimit(root fs.FS, membership []byte) (int64, bool, error) {
 		fields := strings.SplitN(scanner.Text(), ":", 3)
 		if len(fields) != 3 {
 			return 0, false, fmt.Errorf(
-				"malformed cgroup membership line %q",
+				"malformed line %q in /proc/self/cgroup",
 				scanner.Text(),
 			)
 		}
@@ -69,7 +69,7 @@ func cgroupLimit(root fs.FS, membership []byte) (int64, bool, error) {
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return 0, false, fmt.Errorf("read cgroup membership: %w", err)
+		return 0, false, fmt.Errorf("read /proc/self/cgroup: %w", err)
 	}
 	if hasUnified {
 		limit, found, err := tightestLimit(root, "sys/fs/cgroup", unified, "memory.max")
@@ -84,10 +84,20 @@ func cgroupLimit(root fs.FS, membership []byte) (int64, bool, error) {
 }
 
 // tightestLimit reads file in the cgroup directory for group under mount and
-// in each ancestor up to the mount, and returns the smallest limit found. A
-// container usually mounts its own cgroup as the root, so a group path that
-// does not exist under the mount is read from the mount itself.
+// in each ancestor up to the mount, and returns the smallest limit found.
+//
+// It assumes the mount shows the hierarchy from the group path's root, which
+// holds for a private cgroup namespace and for a container whose cgroup is
+// mounted as the root, where only the mount root's own file exists. Without
+// reading /proc/self/mountinfo it can misread a same-named directory under a
+// mount whose root is a deeper cgroup, such as docker-in-docker on cgroup v1;
+// taking the smallest limit then only makes garbage collection run sooner. A
+// group outside the cgroup namespace root, shown as a path starting with "..",
+// has no visible ancestors, so it reports no limit.
 func tightestLimit(root fs.FS, mount, group, file string) (int64, bool, error) {
+	if group == ".." || strings.HasPrefix(group, "/..") || strings.HasPrefix(group, "../") {
+		return 0, false, nil
+	}
 	var limit int64
 	found := false
 	directory := path.Clean("/" + group)
