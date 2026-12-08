@@ -262,6 +262,8 @@ func runPackageFactAnalyzers(
 	tierStarted := beginStatisticsMeasurement(statistics)
 	defer statistics.recordTier(rules.RequireTypes, tierStarted)
 	diagnostics := make([]rules.Diagnostic, 0)
+	runner := packageFactAnalyzerRunnerFromContext(ctx)
+	inProcess := make([]activePackageAnalyzer, 0, len(active))
 	for _, analyzer := range active {
 		if !analyzer.rule.usesFacts() {
 			return nil, fmt.Errorf(
@@ -269,30 +271,20 @@ func runPackageFactAnalyzers(
 				analyzer.metadata.ID,
 			)
 		}
-		ruleStarted := beginStatisticsMeasurement(statistics)
-		var produced []rules.Diagnostic
-		runner := packageFactAnalyzerRunnerFromContext(ctx)
-		if analyzer.rule.externalFactExecution != nil && runner != nil {
-			produced, err = analyzer.rule.runExternalFactAnalyzer(
-				ctx,
-				runner,
-				retainedSources,
-				loadOptions,
-				analyzer.metadata,
-				analyzer.severity,
-				packageErrors,
-			)
-		} else {
-			produced, err = analyzer.rule.runPackageFactGraph(
-				ctx,
-				plan,
-				retainedSources,
-				loadOptions,
-				cachePlan,
-				analyzer.metadata,
-				analyzer.severity,
-			)
+		if analyzer.rule.externalFactExecution == nil || runner == nil {
+			inProcess = append(inProcess, analyzer)
+			continue
 		}
+		ruleStarted := beginStatisticsMeasurement(statistics)
+		produced, err := analyzer.rule.runExternalFactAnalyzer(
+			ctx,
+			runner,
+			retainedSources,
+			loadOptions,
+			analyzer.metadata,
+			analyzer.severity,
+			packageErrors,
+		)
 		statistics.recordRule(
 			analyzer.metadata.ID,
 			analyzer.metadata.Requirement,
@@ -302,6 +294,24 @@ func runPackageFactAnalyzers(
 			return nil, fmt.Errorf("%s: %w", analyzer.metadata.ID, err)
 		}
 		diagnostics = append(diagnostics, produced...)
+	}
+	if len(inProcess) > 0 {
+		// The in-process fact analyzers share one pass over the dependency
+		// waves and one reload of the roots.
+		produced, err := runPackageFactGraphs(
+			ctx,
+			plan,
+			retainedSources,
+			loadOptions,
+			cachePlan,
+			inProcess,
+		)
+		if err != nil {
+			return nil, err
+		}
+		for _, analyzerDiagnostics := range produced {
+			diagnostics = append(diagnostics, analyzerDiagnostics...)
+		}
 	}
 	return OrderDiagnostics(diagnostics), nil
 }

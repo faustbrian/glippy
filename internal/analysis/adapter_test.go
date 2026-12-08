@@ -5295,3 +5295,84 @@ func TestAdaptAnalyzerRejectsCachedResultAfterFixMappingChanges(t *testing.T) {
 		)
 	}
 }
+
+func TestAdaptAnalyzerFactAnalyzersShareOneDependencyPass(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapter\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(t, filepath.Join(root, "dep", "dep.go"), "package dep\nconst Value = 1\n")
+	rootPath := filepath.Join(root, "adapter.go")
+	writeTypesFixture(t, rootPath, "package adapter\nimport _ \"example.com/adapter/dep\"\n")
+	adapt := func(name string) rules.Rule {
+		t.Helper()
+		analyzer := &goanalysis.Analyzer{
+			Name: name,
+			Doc: "reports the package fact its dependency exported",
+			Run: func(pass *goanalysis.Pass) (any, error) {
+				if pass.Pkg.Path() == "example.com/adapter/dep" {
+					pass.ExportPackageFact(&packageScopeFact{Value: name})
+					return nil, nil
+				}
+				for _, imported := range pass.Pkg.Imports() {
+					fact := new(packageScopeFact)
+					if pass.ImportPackageFact(imported, fact) {
+						pass.ReportRangef(
+							pass.Files[0].Name,
+							"%s",
+							fact.Value,
+						)
+					}
+				}
+				return nil, nil
+			},
+			FactTypes: []goanalysis.Fact{new(packageScopeFact)},
+		}
+		options := adapterOptions(name + "-rule")
+		options.Metadata.Requirement = rules.RequireTypes
+		options.ReadOnlyAudited = true
+		adapted, err := analysis.AdaptAnalyzer(analyzer, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return adapted
+	}
+	registry, err := rules.NewRegistry(adapt("first"), adapt("second"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	statistics := analysis.NewStatistics()
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Preset: rules.PresetCorrectness, Statistics: statistics},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var messages []string
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			messages = append(messages, diagnostic.RuleID + ": " + diagnostic.Message)
+		}
+	}
+	slices.Sort(messages)
+	if want := []string{"first-rule: first", "second-rule: second"};
+		!slices.Equal(messages, want) {
+		t.Fatalf("diagnostics = %q, want %q", messages, want)
+	}
+	// The main load, one dependency wave and one root reload serve both
+	// analyzers.
+	if loads := statistics.Snapshot().PackageLoads.Calls; loads != 3 {
+		t.Fatalf("package loads = %d, want 3", loads)
+	}
+}
