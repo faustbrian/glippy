@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"fmt"
+	"go/ast"
+	"go/token"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -63,6 +65,135 @@ func TestPackageSourceCollectorOrdersMultipleFatalSourceFailures(t *testing.T) {
 		": Go source is too large"
 	if err.Error() != want {
 		t.Fatalf("result() error = %q, want %q", err, want)
+	}
+}
+
+// TestPackageSourceCollectorCapturesRepeatedParseOnce characterizes the
+// collector: a repeated parse of one path keeps its first capture.
+func TestPackageSourceCollectorCapturesRepeatedParseOnce(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "source.go")
+	input := []byte("package project\n\nvar value = 1\n")
+	collector := newPackageSourceCollector(defaultPackageResourceLimits(), false)
+	fileSet := token.NewFileSet()
+	for range 2 {
+		syntax, err := collector.parseFile(fileSet, path, input)
+		if err != nil || syntax == nil || syntax.Name.Name != "project" {
+			t.Fatalf("parseFile() = %v, %v, want the parsed package", syntax, err)
+		}
+	}
+	first, found := collector.files[path]
+	if !found || len(collector.files) != 1 {
+		t.Fatalf(
+			"collector captured %d sources, want one for %q",
+			len(collector.files),
+			path,
+		)
+	}
+	result, err := collector.result(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retained, found := result.Lookup(path)
+	if !found || retained != first || !retained.CanFormat() {
+		t.Fatalf(
+			"result() retained %p (found %t), want the first capture %p",
+			retained,
+			found,
+			first,
+		)
+	}
+}
+
+func TestPackageSourceCollectorDefersCleanFilesAndSkipsCapturedPaths(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	collector := newPackageSourceCollector(defaultPackageResourceLimits(), false)
+	var eager, deferred []string
+	collector.load = func(path string, input []byte) (*source.File, error) {
+		eager = append(eager, filepath.Base(path))
+		return source.Load(path, input)
+	}
+	collector.loadParsed = func(
+		path string,
+		input []byte,
+		parsed *ast.File,
+	) (*source.File, error) {
+		deferred = append(deferred, filepath.Base(path))
+		return source.LoadParsed(path, input, parsed)
+	}
+	fileSet := token.NewFileSet()
+	inputs := []struct {
+		name string
+		input string
+	}{
+		{"clean.go", "package project\n"},
+		{"clean.go", "package project\n"},
+		{"broken.go", "package project\nfunc broken( {\n"},
+	}
+	for _, file := range inputs {
+		_, _ = collector.parseFile(
+			fileSet,
+			filepath.Join(directory, file.name),
+			[]byte(file.input),
+		)
+	}
+	if !slices.Equal(deferred, []string{"clean.go"}) ||
+		!slices.Equal(eager, []string{"broken.go"}) {
+		t.Fatalf(
+			"deferred loads %q and eager loads %q, want [clean.go] and [broken.go]",
+			deferred,
+			eager,
+		)
+	}
+}
+
+func TestPackageSourceCollectorRejectsOversizedFileBeforeParsing(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "source.go")
+	input := []byte("package project\n" + strings.Repeat(" ", int(source.MaxFileSize)))
+	collector := newPackageSourceCollector(defaultPackageResourceLimits(), false)
+	fileSet := token.NewFileSet()
+	base := fileSet.Base()
+	syntax, err := collector.parseFile(fileSet, path, input)
+	if syntax != nil || err == nil || !strings.Contains(err.Error(), "Go source exceeds") {
+		t.Fatalf("parseFile() = %v, %v, want the size error and no syntax", syntax, err)
+	}
+	if fileSet.Base() != base {
+		t.Fatal("parseFile() parsed an oversized file before rejecting it")
+	}
+	if _, err := collector.result(false); !errors.Is(err, source.ErrTooLarge) {
+		t.Fatalf("result() error = %v, want ErrTooLarge", err)
+	}
+}
+
+func TestPackageSourceCollectorKeepsParseErrorsAsProblems(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "source.go")
+	collector := newPackageSourceCollector(defaultPackageResourceLimits(), false)
+	syntax, err := collector.parseFile(
+		token.NewFileSet(),
+		path,
+		[]byte("package project\nfunc broken( {\n"),
+	)
+	if err == nil || syntax == nil {
+		t.Fatalf(
+			"parseFile() = %v, %v, want the partial syntax and its parse error",
+			syntax,
+			err,
+		)
+	}
+	result, err := collector.result(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	problems := result.Problems()
+	if len(problems) != 1 || problems[0].Path != path {
+		t.Fatalf("result() problems = %#v, want one problem for %q", problems, path)
 	}
 }
 

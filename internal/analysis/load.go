@@ -559,6 +559,10 @@ type packageSourceCollector struct {
 	limits packageResourceLimits
 	bytes int64
 	deferSourceIndexing bool
+	// load and loadParsed build source units; tests replace them to observe
+	// which path the collector takes.
+	load func(string, []byte) (*source.File, error)
+	loadParsed func(string, []byte, *ast.File) (*source.File, error)
 }
 
 type packageResourceLimits struct {
@@ -584,6 +588,8 @@ func newPackageSourceCollector(
 		seen: make(map[string]sourceReservation),
 		limits: limits,
 		deferSourceIndexing: deferSourceIndexing,
+		load: source.Load,
+		loadParsed: source.LoadParsed,
 	}
 }
 
@@ -600,21 +606,58 @@ func (c *packageSourceCollector) parseFile(
 			},
 		}
 	}
-	if !c.deferSourceIndexing {
-		physical, sourceErr := source.Load(filename, input)
-		c.add(filename, physical, sourceErr)
-		if physical == nil {
-			return nil, scanner.ErrorList{
-				&scanner.Error{
-					Pos: token.Position{Filename: filename, Line: 1, Column: 1},
-					Msg: sourceErr.Error(),
-				},
-			}
-		}
-	} else {
+	if c.deferSourceIndexing {
 		c.remember(filename, input)
+		return parser.ParseFile(
+			fileSet,
+			filename,
+			input,
+			parser.AllErrors | parser.ParseComments,
+		)
 	}
-	return parser.ParseFile(fileSet, filename, input, parser.AllErrors | parser.ParseComments)
+	if c.captured(filepath.Clean(filename)) {
+		// admit has already matched this path's digest, so the captured
+		// source is this input.
+		return parser.ParseFile(
+			fileSet,
+			filename,
+			input,
+			parser.AllErrors | parser.ParseComments,
+		)
+	}
+	if err := source.ValidateSize(int64(len(input))); err != nil {
+		// Reject an oversized file before parsing it, as Load does.
+		c.add(filename, nil, err)
+		return nil, scanner.ErrorList{
+			&scanner.Error{
+				Pos: token.Position{Filename: filename, Line: 1, Column: 1},
+				Msg: err.Error(),
+			},
+		}
+	}
+	syntax, parseErr := parser.ParseFile(
+		fileSet,
+		filename,
+		input,
+		parser.AllErrors | parser.ParseComments,
+	)
+	var physical *source.File
+	var sourceErr error
+	if parseErr == nil {
+		physical, sourceErr = c.loadParsed(filename, input, syntax)
+	} else {
+		physical, sourceErr = c.load(filename, input)
+	}
+	c.add(filename, physical, sourceErr)
+	if physical == nil {
+		return nil, scanner.ErrorList{
+			&scanner.Error{
+				Pos: token.Position{Filename: filename, Line: 1, Column: 1},
+				Msg: sourceErr.Error(),
+			},
+		}
+	}
+	return syntax, parseErr
 }
 
 func (c *packageSourceCollector) remember(filename string, input []byte) {

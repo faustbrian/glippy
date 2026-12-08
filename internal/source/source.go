@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -169,18 +170,26 @@ type File struct {
 	path string
 	bytes []byte
 	digest Digest
-	fileSet *token.FileSet
-	tokenFile *token.File
-	syntax *ast.File
-	tokens []Token
-	pieces []Piece
-	trivia []Trivia
-	comments []Comment
-	directives []Directive
 	metadata Metadata
 	lineStarts []int
 	parseErr error
 	indexed bool
+	// lexical is the lossless index. LoadParsed leaves it nil and sets
+	// deferred instead, which builds it on first use, so a file nothing
+	// inspects never pays for it.
+	lexical *fileIndex
+	deferred func() *fileIndex
+}
+
+// fileIndex is the lossless lexical model of one physical source unit.
+type fileIndex struct {
+	fileSet *token.FileSet
+	tokenFile *token.File
+	syntax *ast.File
+	tokens []Token
+	trivia []Trivia
+	comments []Comment
+	directives []Directive
 }
 
 // Load constructs a physical source unit. Invalid Go returns the lossless
@@ -191,44 +200,157 @@ func Load(path string, input []byte) (*File, error) {
 	}
 	physical := bytes.Clone(input)
 	cleanPath := filepath.Clean(path)
-	fileSet := token.NewFileSet()
-	syntax, parseErr := parser.ParseFile(
-		fileSet,
-		cleanPath,
-		physical,
-		parser.ParseComments | parser.SkipObjectResolution,
-	)
-	tokenFile := parsedTokenFile(fileSet, syntax)
-	if tokenFile == nil {
+	index, metadata, loadErr := buildIndex(cleanPath, physical)
+	if index.tokenFile == nil {
 		return nil, errors.New("Go parser did not register the physical source file")
 	}
-
-	tokens, scanErr := scanTokens(tokenFile, physical)
-	pieces, ledgerErr := buildPieces(physical, tokens)
-	trivia := buildTrivia(physical, tokens)
-	comments := buildComments(tokens)
-	directives := classifyDirectives(tokens, syntax, tokenFile)
-	metadata := inspectMetadata(physical, tokens, directives)
-	directiveErr := validateDirectives(directives)
-	loadErr := errors.Join(parseErr, scanErr, ledgerErr, directiveErr)
-
 	return &File{
 		path: cleanPath,
 		bytes: physical,
 		digest: sha256.Sum256(physical),
-		fileSet: fileSet,
-		tokenFile: tokenFile,
-		syntax: syntax,
-		tokens: tokens,
-		pieces: pieces,
-		trivia: trivia,
-		comments: comments,
-		directives: directives,
+		lexical: &index,
 		metadata: metadata,
 		lineStarts: physicalLineStarts(physical),
 		parseErr: loadErr,
 		indexed: true,
 	}, loadErr
+}
+
+// LoadParsed constructs the same physical source unit as Load for input that
+// the caller has already parsed without error into parsed, with comments. It
+// defers the lossless index to first use, so source that no rule or reporter
+// inspects, such as dependency packages, keeps only its bytes, digest, line
+// starts and metadata.
+//
+// For input without a carriage return that the parser accepted, Load can
+// report an error only for an invalid build constraint: every scan and syntax
+// error is a parse error too. LoadParsed therefore returns Load's result
+// directly for an invalid build constraint and for any carriage return. A
+// carriage return can make Load fail where the parser succeeds, inside an
+// interpreted string or rune literal, and the parser strips it from comment
+// text that Load reads raw.
+func LoadParsed(path string, input []byte, parsed *ast.File) (*File, error) {
+	if parsed == nil {
+		return nil, errors.New("deferred source loading requires parsed syntax")
+	}
+	if bytes.IndexByte(input, '\r') >= 0 || !parsedConstraintsValid(parsed) {
+		return Load(path, input)
+	}
+	if err := ValidateSize(int64(len(input))); err != nil {
+		return nil, err
+	}
+	physical := bytes.Clone(input)
+	metadata := inspectNewlines(physical)
+	metadata.Generated = parsedGeneratedHeader(parsed)
+	file := &File{
+		path: filepath.Clean(path),
+		bytes: physical,
+		digest: sha256.Sum256(physical),
+		metadata: metadata,
+		lineStarts: physicalLineStarts(physical),
+		indexed: true,
+	}
+	// sync.OnceValue repeats a panic to every later caller, so a broken
+	// invariant can never leave readers with an empty index.
+	file.deferred = sync.OnceValue(file.buildDeferredIndex)
+	return file, nil
+}
+
+// index returns the lossless index, building a deferred one exactly once.
+func (f *File) index() *fileIndex {
+	if f.deferred != nil {
+		return f.deferred()
+	}
+	return f.lexical
+}
+
+// buildDeferredIndex builds the index LoadParsed skipped. LoadParsed admits
+// only input that Load accepts with the same metadata, so a failure here is
+// a broken invariant, not a property of the source.
+func (f *File) buildDeferredIndex() *fileIndex {
+	index, metadata, err := buildIndex(f.path, f.bytes)
+	if err != nil || index.tokenFile == nil {
+		panic(
+			fmt.Sprintf(
+				"source: deferred index of %s failed after a clean parse: %v",
+				f.path,
+				err,
+			),
+		)
+	}
+	if metadata != f.metadata {
+		panic(fmt.Sprintf("source: deferred index of %s changed its metadata", f.path))
+	}
+	return &index
+}
+
+func buildIndex(path string, physical []byte) (fileIndex, Metadata, error) {
+	fileSet := token.NewFileSet()
+	syntax, parseErr := parser.ParseFile(
+		fileSet,
+		path,
+		physical,
+		parser.ParseComments | parser.SkipObjectResolution,
+	)
+	tokenFile := parsedTokenFile(fileSet, syntax)
+	if tokenFile == nil {
+		return fileIndex{}, Metadata{}, parseErr
+	}
+	// Token, comment and trivia text all slice this one copy of the file.
+	text := string(physical)
+	tokens, scanErr := scanTokens(tokenFile, physical, text)
+	ledgerErr := ledgerError(physical, tokens)
+	directives := classifyDirectives(tokens, syntax, tokenFile)
+	index := fileIndex{
+		fileSet: fileSet,
+		tokenFile: tokenFile,
+		syntax: syntax,
+		tokens: tokens,
+		trivia: buildTrivia(physical, text, tokens),
+		comments: buildComments(tokens),
+		directives: directives,
+	}
+	metadata := inspectMetadata(physical, tokens, directives)
+	return index, metadata, errors.Join(
+		parseErr,
+		scanErr,
+		ledgerErr,
+		validateDirectives(directives),
+	)
+}
+
+// parsedConstraintsValid reports whether every build constraint comment in
+// parsed is valid, as validateDirectives requires.
+func parsedConstraintsValid(parsed *ast.File) bool {
+	for _, group := range parsed.Comments {
+		for _, comment := range group.List {
+			kind, found := directiveKind(comment.Text)
+			if !found || kind != DirectiveBuildConstraint {
+				continue
+			}
+			if _, err := constraint.Parse(comment.Text); err != nil {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// parsedGeneratedHeader reports what hasGeneratedHeader reports for the
+// lossless index of parsed: a generated-file marker before the package clause.
+func parsedGeneratedHeader(parsed *ast.File) bool {
+	for _, group := range parsed.Comments {
+		for _, comment := range group.List {
+			if comment.Slash >= parsed.Package {
+				return false
+			}
+			kind, found := directiveKind(comment.Text)
+			if found && kind == DirectiveGenerated {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // CaptureParsedBytes retains immutable bytes for source that the package
@@ -245,6 +367,7 @@ func CaptureParsedBytes(path string, input []byte) (*File, error) {
 		digest: sha256.Sum256(physical),
 		metadata: inspectMetadata(physical, nil, nil),
 		lineStarts: physicalLineStarts(physical),
+		lexical: &fileIndex{},
 	}, nil
 }
 
@@ -287,7 +410,7 @@ func LoadModuleFile(path string, input []byte, comments []Range) (*File, error) 
 		path: filepath.Clean(path),
 		bytes: physical,
 		digest: sha256.Sum256(physical),
-		directives: directives,
+		lexical: &fileIndex{directives: directives},
 		metadata: inspectMetadata(physical, nil, nil),
 		lineStarts: physicalLineStarts(physical),
 	}, nil
@@ -319,7 +442,7 @@ func (f *File) Bytes() []byte {
 
 // Tokens returns the physical token ledger.
 func (f *File) Tokens() []Token {
-	return slices.Clone(f.tokens)
+	return slices.Clone(f.index().tokens)
 }
 
 // TokensInRange returns the lexical tokens intersecting one valid physical
@@ -328,20 +451,21 @@ func (f *File) TokensInRange(range_ Range) ([]Token, bool) {
 	if f == nil || range_.Start < 0 || range_.End < range_.Start || range_.End > len(f.bytes) {
 		return nil, false
 	}
+	tokens := f.index().tokens
 	first := sort.Search(
-		len(f.tokens),
+		len(tokens),
 		func(index int) bool {
-			return f.tokens[index].Range.End > range_.Start
+			return tokens[index].Range.End > range_.Start
 		},
 	)
 	last := first +
 		sort.Search(
-			len(f.tokens) - first,
+			len(tokens) - first,
 			func(index int) bool {
-				return f.tokens[first + index].Range.Start >= range_.End
+				return tokens[first + index].Range.Start >= range_.End
 			},
 		)
-	return slices.Clone(f.tokens[first:last]), true
+	return slices.Clone(tokens[first:last]), true
 }
 
 // TokenRangeAtOffset returns the exact lexical token beginning at a physical
@@ -350,8 +474,9 @@ func (f *File) TokenRangeAtOffset(offset int) (Range, bool) {
 	if f == nil {
 		return Range{}, false
 	}
+	tokens := f.index().tokens
 	index, found := slices.BinarySearchFunc(
-		f.tokens,
+		tokens,
 		offset,
 		func(item Token, target int) int {
 			return item.Range.Start - target
@@ -360,7 +485,7 @@ func (f *File) TokenRangeAtOffset(offset int) (Range, bool) {
 	if !found {
 		return Range{}, false
 	}
-	return f.tokens[index].Range, true
+	return tokens[index].Range, true
 }
 
 // NodeEnd returns the physical end of a syntax node whose parsed end maps to
@@ -373,8 +498,9 @@ func (f *File) NodeEnd(offset int) int {
 	if f == nil {
 		return offset
 	}
+	tokens := f.index().tokens
 	index, _ := slices.BinarySearchFunc(
-		f.tokens,
+		tokens,
 		offset,
 		func(item Token, target int) int {
 			return item.Range.Start - target
@@ -383,35 +509,36 @@ func (f *File) NodeEnd(offset int) int {
 	if index == 0 {
 		return offset
 	}
-	if containing := f.tokens[index - 1].Range; containing.End > offset {
+	if containing := tokens[index - 1].Range; containing.End > offset {
 		return containing.End
 	}
 	return offset
 }
 
-// Pieces returns the ordered physical reconstruction ledger.
+// Pieces returns the ordered physical reconstruction ledger. It is derived
+// from the token ledger on each call rather than retained with it. A source
+// without the lossless index, such as a go.mod file, has no ledger.
 func (f *File) Pieces() []Piece {
-	result := make([]Piece, len(f.pieces))
-	for index, piece := range f.pieces {
-		result[index] = piece
-		result[index].Raw = bytes.Clone(piece.Raw)
+	if !f.indexed {
+		return []Piece{}
 	}
-	return result
+	pieces, _ := buildPieces(f.bytes, f.index().tokens)
+	return pieces
 }
 
 // Trivia returns exact physical token gaps in source order.
 func (f *File) Trivia() []Trivia {
-	return slices.Clone(f.trivia)
+	return slices.Clone(f.index().trivia)
 }
 
 // Comments returns exact source comments with stable per-file identities.
 func (f *File) Comments() []Comment {
-	return slices.Clone(f.comments)
+	return slices.Clone(f.index().comments)
 }
 
 // Directives returns classified directive comments in physical order.
 func (f *File) Directives() []Directive {
-	return slices.Clone(f.directives)
+	return slices.Clone(f.index().directives)
 }
 
 // Metadata returns physical file metadata.
@@ -467,12 +594,13 @@ func (f *File) ReadSyntaxView(read func(*token.FileSet, *ast.File) error) error 
 
 // RawToken returns the exact physical spelling of the token at position.
 func (f *File) RawToken(position token.Pos) (string, bool) {
-	if f == nil || f.tokenFile == nil {
+	if f == nil || f.index().tokenFile == nil {
 		return "", false
 	}
-	offset := f.tokenFile.Offset(position)
+	lexical := f.index()
+	offset := lexical.tokenFile.Offset(position)
 	index, found := slices.BinarySearchFunc(
-		f.tokens,
+		lexical.tokens,
 		offset,
 		func(item Token, target int) int {
 			return item.Range.Start - target
@@ -481,24 +609,25 @@ func (f *File) RawToken(position token.Pos) (string, bool) {
 	if !found {
 		return "", false
 	}
-	return f.tokens[index].Raw, true
+	return lexical.tokens[index].Raw, true
 }
 
 // PreviousSignificantToken returns the lexical token immediately before a
 // parsed position, ignoring comments and inserted semicolons.
 func (f *File) PreviousSignificantToken(position token.Pos) (Token, bool) {
-	if f == nil || !position.IsValid() || f.tokenFile == nil {
+	if f == nil || !position.IsValid() || f.index().tokenFile == nil {
 		return Token{}, false
 	}
-	offset := f.tokenFile.Offset(position)
+	tokens := f.index().tokens
+	offset := f.index().tokenFile.Offset(position)
 	index := sort.Search(
-		len(f.tokens),
+		len(tokens),
 		func(index int) bool {
-			return f.tokens[index].Range.Start >= offset
+			return tokens[index].Range.Start >= offset
 		},
 	)
 	for index--; index >= 0; index-- {
-		item := f.tokens[index]
+		item := tokens[index]
 		if item.Kind == token.COMMENT || item.Semicolon == SemicolonInserted {
 			continue
 		}
@@ -509,10 +638,10 @@ func (f *File) PreviousSignificantToken(position token.Pos) (Token, bool) {
 
 // PhysicalOffset maps a parsed position to the exact source byte offset.
 func (f *File) PhysicalOffset(position token.Pos) (int, bool) {
-	if !position.IsValid() || f.tokenFile == nil {
+	if !position.IsValid() || f.index().tokenFile == nil {
 		return 0, false
 	}
-	offset := f.tokenFile.Offset(position)
+	offset := f.index().tokenFile.Offset(position)
 	return offset, offset >= 0 && offset <= len(f.bytes)
 }
 
@@ -582,15 +711,16 @@ func ValidateEquivalent(before, after *File) error {
 	if before == nil || after == nil || !before.CanFormat() || !after.CanFormat() {
 		return errors.New("equivalence requires two valid source units")
 	}
+	beforeIndex, afterIndex := before.index(), after.index()
 	if before.metadata.HasBOM != after.metadata.HasBOM {
 		return errors.New("byte-order mark identity changed")
 	}
-	if !equivalentTokens(before.tokens, after.tokens) {
+	if !equivalentTokens(beforeIndex.tokens, afterIndex.tokens) {
 		return errors.New("normalized lexical tokens changed")
 	}
 	if !slices.EqualFunc(
-		before.comments,
-		after.comments,
+		beforeIndex.comments,
+		afterIndex.comments,
 		func(left, right Comment) bool {
 			return left.Raw == right.Raw
 		},
@@ -598,37 +728,45 @@ func ValidateEquivalent(before, after *File) error {
 		return errors.New("comment identity or ordering changed")
 	}
 	if !slices.Equal(
-		commentOwnershipFingerprint(before.tokens),
-		commentOwnershipFingerprint(after.tokens),
+		commentOwnershipFingerprint(beforeIndex.tokens),
+		commentOwnershipFingerprint(afterIndex.tokens),
 	) {
 		return errors.New("comment source ownership changed")
 	}
 	if !slices.EqualFunc(
-		before.directives,
-		after.directives,
+		beforeIndex.directives,
+		afterIndex.directives,
 		func(left, right Directive) bool {
 			return left.Kind == right.Kind && left.Raw == right.Raw
 		},
 	) {
 		return errors.New("directive identity or ordering changed")
 	}
-	beforeAnchors, err := directiveLineAnchors(before.bytes, before.tokens, before.directives)
+	beforeAnchors, err := directiveLineAnchors(
+		before.bytes,
+		beforeIndex.tokens,
+		beforeIndex.directives,
+	)
 	if err != nil {
 		return err
 	}
-	afterAnchors, err := directiveLineAnchors(after.bytes, after.tokens, after.directives)
+	afterAnchors, err := directiveLineAnchors(
+		after.bytes,
+		afterIndex.tokens,
+		afterIndex.directives,
+	)
 	if err != nil {
 		return err
 	}
-	if err := validateDirectiveAnchors(before.directives, beforeAnchors, afterAnchors);
+	if err := validateDirectiveAnchors(beforeIndex.directives, beforeAnchors, afterAnchors);
 		err != nil {
 		return err
 	}
-	beforeSyntax, err := syntaxFingerprint(before.syntax)
+	beforeSyntax, err := syntaxFingerprint(beforeIndex.syntax)
 	if err != nil {
 		return err
 	}
-	afterSyntax, err := syntaxFingerprint(after.syntax)
+	afterSyntax, err := syntaxFingerprint(afterIndex.syntax)
 	if err != nil {
 		return err
 	}
@@ -835,7 +973,8 @@ func parsedTokenFile(fileSet *token.FileSet, syntax *ast.File) *token.File {
 	return result
 }
 
-func scanTokens(file *token.File, input []byte) ([]Token, error) {
+// scanTokens scans input, whose string form is text; every Raw slices text.
+func scanTokens(file *token.File, input []byte, text string) ([]Token, error) {
 	var scanErrors scanner.ErrorList
 	var lexer scanner.Scanner
 	lexer.Init(
@@ -871,7 +1010,7 @@ func scanTokens(file *token.File, input []byte) ([]Token, error) {
 			Token{
 				Kind: kind,
 				Range: Range{Start: start, End: end},
-				Raw: string(input[start:end]),
+				Raw: text[start:end],
 				Semicolon: semicolon,
 			},
 		)
@@ -959,6 +1098,27 @@ func quotedEnd(input []byte, start int, quote byte) (int, error) {
 	return len(input), errors.New("unterminated quoted literal")
 }
 
+// ledgerError reports the error buildPieces reports for tokens, without
+// building the pieces.
+func ledgerError(input []byte, tokens []Token) error {
+	cursor := 0
+	for _, item := range tokens {
+		if item.Range.End < item.Range.Start ||
+			item.Range.End > len(input) ||
+			(item.Range.Start != item.Range.End && item.Range.Start < cursor) {
+			return fmt.Errorf(
+				"invalid or overlapping token range [%d,%d)",
+				item.Range.Start,
+				item.Range.End,
+			)
+		}
+		if item.Range.End > item.Range.Start {
+			cursor = item.Range.End
+		}
+	}
+	return nil
+}
+
 func buildPieces(input []byte, tokens []Token) ([]Piece, error) {
 	result := make([]Piece, 0, len(tokens) * 2 + 1)
 	cursor := 0
@@ -1015,7 +1175,7 @@ func physicalPiece(kind PieceKind, input []byte, start, end int) Piece {
 	}
 }
 
-func buildTrivia(input []byte, tokens []Token) []Trivia {
+func buildTrivia(input []byte, text string, tokens []Token) []Trivia {
 	result := make([]Trivia, 0, len(tokens) + 1)
 	appendGap := func(start, end int) {
 		if start == end {
@@ -1027,7 +1187,7 @@ func buildTrivia(input []byte, tokens []Token) []Trivia {
 				Trivia{
 					Kind: TriviaBOM,
 					Range: Range{Start: 0, End: 3},
-					Raw: string(input[:3]),
+					Raw: text[:3],
 				},
 			)
 			start = 3
@@ -1038,7 +1198,7 @@ func buildTrivia(input []byte, tokens []Token) []Trivia {
 				Trivia{
 					Kind: TriviaWhitespace,
 					Range: Range{Start: start, End: end},
-					Raw: string(input[start:end]),
+					Raw: text[start:end],
 				},
 			)
 		}
@@ -1240,6 +1400,13 @@ func validateDirectives(directives []Directive) error {
 }
 
 func inspectMetadata(input []byte, tokens []Token, directives []Directive) Metadata {
+	metadata := inspectNewlines(input)
+	metadata.Generated = hasGeneratedHeader(tokens, directives)
+	return metadata
+}
+
+// inspectNewlines returns the metadata that depends only on physical bytes.
+func inspectNewlines(input []byte) Metadata {
 	lf := 0
 	crlf := 0
 	for index, value := range input {
@@ -1265,7 +1432,6 @@ func inspectMetadata(input []byte, tokens []Token, directives []Directive) Metad
 		HasBOM: bytes.HasPrefix(input, []byte{0xef, 0xbb, 0xbf}),
 		Newlines: newlines,
 		FinalNewline: len(input) > 0 && input[len(input) - 1] == '\n',
-		Generated: hasGeneratedHeader(tokens, directives),
 	}
 }
 

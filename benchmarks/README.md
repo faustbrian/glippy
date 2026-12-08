@@ -18,6 +18,7 @@ go test -tags=glippy_runtime_probes -c \
 go test ./benchmarks -run '^$' -bench 'Benchmark(Scan|Parse|GoFormat|ASTInspect|InspectorBuildAndFilter|TypeCheck)$' -benchmem -count=5
 GOMAXPROCS=1 go test ./benchmarks -run '^$' -bench '^BenchmarkSyntaxRuleTraversalStrategies$' -benchmem -benchtime=500ms -count=7
 go test ./benchmarks -run '^$' -bench '^BenchmarkPackagesLoadSyntax(Cold|Warm)BuildCache$' -benchmem -benchtime=1x -count=3
+go test ./benchmarks -run '^$' -bench '^BenchmarkPackagesLoadDependencySourceRetainedHeap$' -benchmem -benchtime=3x -count=3
 GOMAXPROCS=1 go test ./benchmarks -run '^$' -bench '^BenchmarkPackageAnalyzerFactCache$' -benchmem -benchtime=1x -count=5
 GOMAXPROCS=1 go test ./benchmarks -run '^$' -bench '^BenchmarkNativeAnalysisResultCache$' -benchmem -benchtime=1x -count=5
 GOMAXPROCS=1 go test ./internal/cli -run '^$' -bench '^BenchmarkLSPWorkspaceUnrelatedDocumentChange$' -benchmem -benchtime=3x -count=3
@@ -386,6 +387,28 @@ gate for the reference host, not a stable CI threshold or a cross-platform
 performance claim. The 38.8-fold spread between the fastest and slowest fresh
 processes, and the contention-sensitive in-process timings, require an isolated
 runner and broader file-size corpus before a regression threshold can be set.
+
+## Dependency Source Retained Heap
+
+`BenchmarkPackagesLoadDependencySourceRetainedHeap` runs one typed package
+load with dependency syntax over `testdata/dependencies`, which imports
+`net/http`, and reports the heap that load still holds after garbage
+collection as `retained-B/op`. Nearly all of it belongs to standard-library
+dependency files, so growth in what the loader keeps for each dependency file
+shows up here. It measures the load only: analysis that later builds a
+dependency file's deferred source index is outside it.
+
+```sh
+go test ./benchmarks -run '^$' -bench '^BenchmarkPackagesLoadDependencySourceRetainedHeap$' -benchmem -benchtime=3x -count=3
+```
+
+On 2026-12-08, with Go 1.27 on darwin/arm64 and `GOMAXPROCS=4`, comparing
+main at 5f065c61 with the change that defers the lossless index of files the Go parser
+accepted, the retained heap fell from 892 MB to 296 MB, allocation from
+1.30 GB to 0.62 GB per load, and load time from 0.50-0.54 s to 0.35-0.37 s.
+On a large private application module, with 3.7 MB of its own Go source, the
+same change took peak RSS under `/usr/bin/time -l` from 5.11 GB to 2.54 GB
+and wall time from 33.0 s to 21.2 s, with identical findings.
 
 ## Peak Resident Memory Probe
 

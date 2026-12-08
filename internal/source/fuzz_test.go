@@ -2,6 +2,8 @@ package source_test
 
 import (
 	"bytes"
+	"go/parser"
+	"go/token"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/source"
@@ -53,6 +55,20 @@ func FuzzSourceLedgerReconstruction(f *testing.F) {
 					)
 				}
 			}
+			parsed, parseErr := parser.ParseFile(
+				token.NewFileSet(),
+				"fuzz.go",
+				input,
+				parser.AllErrors | parser.ParseComments,
+			)
+			if parseErr != nil {
+				return
+			}
+			deferred, err := source.LoadParsed("fuzz.go", input, parsed)
+			if deferred == nil {
+				t.Fatalf("LoadParsed() returned no source unit: %v", err)
+			}
+			assertSameSourceUnit(t, deferred, file)
 		},
 	)
 }
