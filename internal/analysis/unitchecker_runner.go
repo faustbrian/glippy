@@ -176,6 +176,9 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 		"-json",
 		"-p=" + strconv.Itoa(r.parallelism),
 		"-vettool=" + r.executable,
+		// Under -trimpath the vet cache would replay output that names
+		// another checkout's absolute paths.
+		"-trimpath=false",
 	}
 	arguments = append(arguments, buildFlags...)
 	if overlayPath != "" {
@@ -360,6 +363,17 @@ func decodeUnitcheckerDiagnostics(
 	result := make([]PackageFactAnalyzerDiagnostic, 0)
 	seen := make(map[string]struct{})
 	for _, output := range outputs {
+		var failure struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(output.raw, &failure) == nil && failure.Error != "" {
+			return nil, fmt.Errorf(
+				"external %s analyzer failed for %q: %s",
+				analyzer,
+				output.path,
+				failure.Error,
+			)
+		}
 		var diagnostics []unitcheckerJSONDiagnostic
 		if err := json.Unmarshal(output.raw, &diagnostics); err != nil {
 			return nil, fmt.Errorf(

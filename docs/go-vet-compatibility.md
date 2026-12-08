@@ -91,7 +91,8 @@ Run `go vet` in addition to Glippy when any unsupported analyzer is required.
 `printf` is the only adapted analyzer whose dependency facts run through an
 audited external boundary. The CLI first releases its ordinary typed package
 graph, then invokes the same Glippy executable as an exact upstream unitchecker
-through `go vet -json -p=2`. The command is serialized, cancellation-aware,
+through `go vet -json -p=2 -trimpath=false`, so a result the Go build cache
+replays never names another checkout's paths. The command is serialized, cancellation-aware,
 offline and read-only under the package-loading policy, and bounded to 64 MiB
 stdout plus 1 MiB stderr. Temporary overlay files are task-owned and removed.
 
