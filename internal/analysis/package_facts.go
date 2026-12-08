@@ -127,11 +127,19 @@ func runPackageFactGraphs(
 			union = append(union, dependency)
 		}
 	}
-	metadata, err := loadPackageFactMetadata(ctx, union, loadOptions)
+	metadata, err := loadPackageFactMetadata(ctx, plan, union, loadOptions, cachePlan)
 	if err != nil {
 		return nil, err
 	}
-	pending, err := restoreCachedDependencyFacts(ctx, runs, union, metadata, cachePlan, loadOptions)
+	pending, err := restoreCachedDependencyFacts(
+		ctx,
+		plan,
+		runs,
+		union,
+		metadata,
+		cachePlan,
+		loadOptions,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -156,12 +164,19 @@ func runPackageFactGraphs(
 				if _, restored := run.restored[path]; restored {
 					continue
 				}
+				// A dependency with a dependency fact key is cached under
+				// that key alone; the per-package entry keyed by the wave
+				// would rarely be read again.
+				packageCachePlan := cachePlan
+				if _, keyed := run.cacheKeys[path]; keyed {
+					packageCachePlan = nil
+				}
 				if _, err := run.analyzer.rule.runRetainedFactPackage(
 					ctx,
 					byPath[path],
 					wave,
 					waveOptions,
-					cachePlan,
+					packageCachePlan,
 					map[string]string{},
 					run.analyzer.severity,
 					run.store,

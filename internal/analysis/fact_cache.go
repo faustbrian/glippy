@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 
+	goanalysis "golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/cache"
@@ -19,31 +21,39 @@ const dependencyFactCacheVersion = 1
 
 // packageFactMetadata is what the dependency pass knows about each
 // dependency before it loads any of them: the compiled source size that
-// bounds a wave, and a digest of the package's sources and, through its
-// imports' digests, of every source it depends on.
+// bounds a wave and, when the cache is on, a digest of the package's sources
+// and, through its imports' digests, of every source it depends on.
 type packageFactMetadata struct {
 	sizes map[string]int64
 	sources map[string]cache.Digest
+	imports map[string][]string
 	// environment digests what every dependency's facts share: the go
 	// command environment, the overlay, the build request and every
-	// module's metadata, go.mod and go.sum.
+	// module's metadata, go.mod and go.sum. cacheable is false when that
+	// identity cannot be built, which turns the dependency fact cache off.
 	environment cache.Digest
+	cacheable bool
 }
 
 const packageFactGraphLoadMode = packageFactMetadataLoadMode |
 	packages.NeedDeps |
 	packages.NeedModule
 
-// loadPackageFactMetadata reads the dependency graph's file lists with one
-// go list run and digests every compiled source once.
+// loadPackageFactMetadata reads the dependency file lists with one go list
+// run. Without a cache it only sizes the dependencies; with one it also
+// lists the roots, so module identity sees the main module, and digests
+// every compiled source in the graph once.
 func loadPackageFactMetadata(
 	ctx context.Context,
+	plan packageFactPlan,
 	dependencies []string,
 	options PackageLoadOptions,
+	cachePlan *packageCachePlan,
 ) (packageFactMetadata, error) {
 	metadata := packageFactMetadata{
 		sizes: make(map[string]int64, len(dependencies)),
-		sources: make(map[string]cache.Digest, len(dependencies)),
+		sources: make(map[string]cache.Digest),
+		imports: make(map[string][]string),
 	}
 	if len(dependencies) == 0 {
 		return metadata, nil
@@ -52,18 +62,24 @@ func loadPackageFactMetadata(
 	if err != nil {
 		return packageFactMetadata{}, err
 	}
+	mode := packageFactMetadataLoadMode
+	patterns := dependencies
+	if cachePlan != nil {
+		mode = packageFactGraphLoadMode
+		patterns = append(slices.Clone(dependencies), plan.roots...)
+	}
 	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
 	loaded, err := packages.Load(
 		&packages.Config{
 			Context: ctx,
-			Mode: packageFactGraphLoadMode,
+			Mode: mode,
 			Dir: options.Dir,
 			Env: packageLoadEnvironment(options),
 			BuildFlags: buildFlags,
 			Tests: false,
 			Overlay: cloneOverlay(options.Overlay),
 		},
-		dependencies...,
+		patterns...,
 	)
 	if contextErr := ctx.Err(); contextErr != nil {
 		return packageFactMetadata{}, contextErr
@@ -75,21 +91,41 @@ func loadPackageFactMetadata(
 		started,
 		PackageLoadResult{Requirement: rules.RequireTypes, Packages: loaded},
 	)
-	var visit func(*packages.Package) (cache.Digest, bool, error)
-	visiting := make(map[*packages.Package]bool)
+	if cachePlan == nil {
+		for _, pkg := range loaded {
+			if pkg == nil {
+				continue
+			}
+			for _, path := range pkg.CompiledGoFiles {
+				if contents, found := options.Overlay[path]; found {
+					metadata.sizes[pkg.PkgPath] += int64(len(contents))
+					continue
+				}
+				info, err := os.Stat(path)
+				if err != nil {
+					return packageFactMetadata{}, fmt.Errorf("size package fact source: %w", err)
+				}
+				metadata.sizes[pkg.PkgPath] += info.Size()
+			}
+		}
+		return metadata, nil
+	}
 	digests := make(map[*packages.Package]cache.Digest)
-	broken := make(map[*packages.Package]bool)
+	healthy := make(map[*packages.Package]bool)
+	visiting := make(map[*packages.Package]bool)
+	var visit func(*packages.Package) (cache.Digest, bool, error)
 	visit = func(pkg *packages.Package) (cache.Digest, bool, error) {
 		if digest, done := digests[pkg]; done {
-			return digest, !broken[pkg], nil
+			return digest, healthy[pkg], nil
 		}
 		if visiting[pkg] {
 			return cache.Digest{}, false, fmt.Errorf("package fact metadata has an import cycle at %q", pkg.ID)
 		}
 		visiting[pkg] = true
-		// A package with load errors, or one that imports such a package,
-		// is never cached: its sources do not describe what was analyzed.
-		healthy := len(pkg.Errors) == 0
+		// A package with load errors or an unreadable source, or one that
+		// imports such a package, is never cached: its sources do not
+		// describe what was analyzed.
+		ok := len(pkg.Errors) == 0
 		var encoded []byte
 		encoded = appendDigestField(encoded, pkg.ID)
 		encoded = appendDigestField(encoded, pkg.PkgPath)
@@ -98,9 +134,11 @@ func loadPackageFactMetadata(
 		for _, path := range pkg.CompiledGoFiles {
 			contents, found := options.Overlay[path]
 			if !found {
-				contents, err = os.ReadFile(path)
-				if err != nil {
-					return cache.Digest{}, false, fmt.Errorf("read package fact source: %w", err)
+				var readErr error
+				contents, readErr = os.ReadFile(path)
+				if readErr != nil {
+					ok = false
+					continue
 				}
 			}
 			size += int64(len(contents))
@@ -113,24 +151,28 @@ func loadPackageFactMetadata(
 			imports = append(imports, path)
 		}
 		sort.Strings(imports)
+		importPaths := make([]string, 0, len(imports))
 		for _, path := range imports {
-			digest, cacheable, err := visit(pkg.Imports[path])
+			imported := pkg.Imports[path]
+			digest, importOK, err := visit(imported)
 			if err != nil {
 				return cache.Digest{}, false, err
 			}
-			healthy = healthy && cacheable
+			ok = ok && importOK
+			importPaths = append(importPaths, imported.PkgPath)
 			encoded = appendDigestField(encoded, path)
 			encoded = append(encoded, digest[:]...)
 		}
 		digest := cache.DigestOf(encoded)
 		digests[pkg] = digest
-		broken[pkg] = !healthy
+		healthy[pkg] = ok
 		visiting[pkg] = false
 		metadata.sizes[pkg.PkgPath] = size
-		if healthy {
+		metadata.imports[pkg.PkgPath] = importPaths
+		if ok {
 			metadata.sources[pkg.PkgPath] = digest
 		}
-		return digest, healthy, nil
+		return digest, ok, nil
 	}
 	for _, pkg := range loaded {
 		if pkg == nil {
@@ -144,9 +186,10 @@ func loadPackageFactMetadata(
 	for pkg := range digests {
 		graph = append(graph, pkg)
 	}
-	metadata.environment, err = packageFactEnvironmentDigest(options, graph)
-	if err != nil {
-		return packageFactMetadata{}, err
+	environment, err := packageFactEnvironmentDigest(options, graph)
+	if err == nil {
+		metadata.environment = environment
+		metadata.cacheable = true
 	}
 	return metadata, nil
 }
@@ -274,6 +317,51 @@ type dependencyFactCacheEntry struct {
 	Snapshots [][]byte `json:"snapshots"`
 }
 
+// validateDependencyFactSnapshot checks a cached snapshot as far as is
+// possible without the package's types, so that an entry an importer would
+// later reject is a miss instead.
+func validateDependencyFactSnapshot(
+	analyzer *goanalysis.Analyzer,
+	path string,
+	encoded []byte,
+) error {
+	snapshot, err := decodePackageFactSnapshot(encoded)
+	if err != nil {
+		return err
+	}
+	if snapshot.Analyzer != analyzer.Name || snapshot.PackagePath != path {
+		return fmt.Errorf("dependency fact snapshot identity is stale")
+	}
+	if err := validateFactSnapshotOrder(snapshot); err != nil {
+		return err
+	}
+	typesByIdentity, err := declaredFactTypeIdentities(analyzer)
+	if err != nil {
+		return err
+	}
+	validate := func(identity factTypeIdentity, value []byte) error {
+		type_, found := typesByIdentity[identity]
+		if !found {
+			return fmt.Errorf("fact snapshot contains undeclared type %s", identity)
+		}
+		return validatePersistedFact(type_, value)
+	}
+	for _, persisted := range snapshot.PackageFacts {
+		if err := validate(persisted.Type, persisted.Value); err != nil {
+			return err
+		}
+	}
+	for _, persisted := range snapshot.ObjectFacts {
+		if persisted.Object.PackagePath != path {
+			return fmt.Errorf("fact snapshot object belongs to another package")
+		}
+		if err := validate(persisted.Type, persisted.Value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // restoreDependencyFacts puts a cached dependency's facts into the store
 // without loading the package. Any problem with the entry is a miss.
 func (r *packageAnalyzerRule) restoreDependencyFacts(
@@ -302,8 +390,7 @@ func (r *packageAnalyzerRule) restoreDependencyFacts(
 		return false, true, nil
 	}
 	for index, step := range r.steps {
-		snapshot, err := decodePackageFactSnapshot(entry.Snapshots[index])
-		if err != nil || snapshot.Analyzer != step.original.Name || snapshot.PackagePath != path {
+		if validateDependencyFactSnapshot(step.original, path, entry.Snapshots[index]) != nil {
 			statisticsFromContext(ctx).recordCacheLookup(false, true)
 			return false, true, nil
 		}
@@ -327,14 +414,30 @@ func (r *packageAnalyzerRule) restoreDependencyFacts(
 // restoreCachedDependencyFacts looks up every admitted dependency's facts
 // before any wave loads and returns, in plan order, the dependencies that
 // some analyzer still has to compute.
+//
+// Only a complete dependency is restored or stored: one whose every import
+// has its facts in the store by the time the dependency runs, from an
+// earlier complete dependency or from an empty entry for a package the
+// analyzer's filter rules out. A dependency whose import is a root, or is
+// missing from the schedule or ordered after it, runs with that import's
+// facts missing, so its facts depend on this run's schedule and not only
+// on the sources its key covers.
+//
+// A restored dependency is never loaded, so the per-wave source limits,
+// which bound what one wave holds in memory, do not count it.
 func restoreCachedDependencyFacts(
 	ctx context.Context,
+	plan packageFactPlan,
 	runs []packageFactRun,
 	union []string,
 	metadata packageFactMetadata,
 	cachePlan *packageCachePlan,
 	loadOptions PackageLoadOptions,
 ) ([]string, error) {
+	scheduled := make(map[string]struct{}, len(plan.dependencies))
+	for _, path := range plan.dependencies {
+		scheduled[path] = struct{}{}
+	}
 	pending := make(map[string]struct{}, len(union))
 	for index := range runs {
 		run := &runs[index]
@@ -342,15 +445,20 @@ func restoreCachedDependencyFacts(
 		run.cacheKeys = make(map[string]cache.Key)
 		run.invalidKeys = make(map[cache.Key]struct{})
 		started := beginStatisticsMeasurement(statisticsFromContext(ctx))
+		complete := make(map[string]bool)
 		for _, path := range union {
 			if _, admitted := run.dependencies[path]; !admitted {
 				continue
 			}
-			sources, cacheable := metadata.sources[path]
-			if cachePlan == nil || !cacheable {
+			sources, digested := metadata.sources[path]
+			if cachePlan == nil ||
+				!metadata.cacheable ||
+				!digested ||
+				!importsComplete(metadata.imports[path], run.dependencies, scheduled, complete) {
 				pending[path] = struct{}{}
 				continue
 			}
+			complete[path] = true
 			key, err := run.analyzer.rule.dependencyFactCacheKey(
 				cachePlan,
 				loadOptions,
@@ -390,6 +498,33 @@ func restoreCachedDependencyFacts(
 		}
 	}
 	return ordered, nil
+}
+
+// importsComplete reports whether every import will have complete facts in
+// the store when the importer runs: an admitted import must already be
+// complete, and any other import must be a scheduled dependency the filter
+// ruled out, which holds an empty entry. cgo's pseudo-package C has no facts.
+func importsComplete(
+	imports []string,
+	admitted map[string]struct{},
+	scheduled map[string]struct{},
+	complete map[string]bool,
+) bool {
+	for _, path := range imports {
+		if path == "C" {
+			continue
+		}
+		if _, found := admitted[path]; found {
+			if !complete[path] {
+				return false
+			}
+			continue
+		}
+		if _, found := scheduled[path]; !found {
+			return false
+		}
+	}
+	return true
 }
 
 // storeDependencyFacts persists the facts the pass just computed for one
