@@ -372,6 +372,11 @@ func TestUnitcheckerFactAnalyzerRunnerRemovesOverlayFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, "sample.go")
+	retained, err := source.Load(path, []byte("package sample\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unrelated := filepath.Join(root, "other", "other.go")
 	_, err = runner.RunPackageFactAnalyzer(
 		context.Background(),
 		PackageFactAnalyzerRequest{
@@ -381,12 +386,20 @@ func TestUnitcheckerFactAnalyzerRunnerRemovesOverlayFiles(t *testing.T) {
 				Dir: root,
 				Patterns: []string{"."},
 				Tests: true,
-				Overlay: map[string][]byte{path: []byte("package sample\n")},
+				// Only the retained source's overlay reaches go vet.
+				Overlay: map[string][]byte{
+					path: []byte("package sample\n"),
+					unrelated: []byte("package other\n"),
+				},
 				Env: append(
 					os.Environ(),
 					"GLIPPY_TEST_ARGUMENTS=" + argumentsPath,
 					"GLIPPY_TEST_MANIFEST=" + filepath.Join(root, "manifest"),
 				),
+			},
+			Sources: PackageSourceSet{
+				paths: []string{path},
+				files: map[string]*source.File{path: retained},
 			},
 		},
 	)
@@ -528,9 +541,6 @@ func TestDecodeUnitcheckerDiagnosticsMapsOverlayReplacements(t *testing.T) {
 		files: map[string]*source.File{path: file},
 	}
 	name := overlayReplacementName(path)
-	if !strings.HasSuffix(name, "-sample_test.go") {
-		t.Fatalf("replacement name %q drops the original base name", name)
-	}
 	// The replacement directory belongs to an earlier run whose result the Go
 	// command cached; a later run without the overlay must still map it.
 	replacement := filepath.Join("/earlier/run", name)
@@ -585,7 +595,7 @@ func TestDecodeUnitcheckerDiagnosticsReportsAnalyzerFailures(t *testing.T) {
 	}
 }
 
-func TestUnitcheckerFactAnalyzerRunnerHandlesExitOneByPackageErrors(t *testing.T) {
+func TestUnitcheckerFactAnalyzerRunnerKeepsExitOneDiagnostics(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Glippy does not support Windows runtime execution")
 	}
@@ -610,32 +620,26 @@ func TestUnitcheckerFactAnalyzerRunnerHandlesExitOneByPackageErrors(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, packageErrors := range []bool{false, true} {
-		diagnostics, err := runner.RunPackageFactAnalyzer(
-			context.Background(),
-			PackageFactAnalyzerRequest{
-				Identity: UnitcheckerPrintfIdentity,
-				Analyzer: "printf",
-				PackageErrors: packageErrors,
-				LoadOptions: PackageLoadOptions{
-					Dir: root,
-					Patterns: []string{"."},
-					Tests: true,
-				},
-				Sources: PackageSourceSet{
-					paths: []string{path},
-					files: map[string]*source.File{path: file},
-				},
+	// go vet also exits 1 when a sibling package it vets, but the load did
+	// not include, fails to build; the decoded diagnostics still stand.
+	diagnostics, err := runner.RunPackageFactAnalyzer(
+		context.Background(),
+		PackageFactAnalyzerRequest{
+			Identity: UnitcheckerPrintfIdentity,
+			Analyzer: "printf",
+			LoadOptions: PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"."},
+				Tests: true,
 			},
-		)
-		// With -json the vet tool exits 0 when it reports; exit status 1 is a
-		// failure that only known package errors explain.
-		if packageErrors && (err != nil || len(diagnostics) != 1) {
-			t.Fatalf("with package errors: %#v, %v", diagnostics, err)
-		}
-		if !packageErrors && (err == nil || !strings.Contains(err.Error(), "vet failed")) {
-			t.Fatalf("without package errors: %#v, %v", diagnostics, err)
-		}
+			Sources: PackageSourceSet{
+				paths: []string{path},
+				files: map[string]*source.File{path: file},
+			},
+		},
+	)
+	if err != nil || len(diagnostics) != 1 {
+		t.Fatalf("RunPackageFactAnalyzer() = %#v, %v", diagnostics, err)
 	}
 }
 

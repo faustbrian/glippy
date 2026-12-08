@@ -168,7 +168,15 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	if err != nil {
 		return nil, err
 	}
-	overlayPath, cleanup, err := writeUnitcheckerOverlay(request.LoadOptions.Overlay)
+	// Only overlays of sources the load retained reach go vet, so an unsaved
+	// buffer of an unrelated package cannot change what it builds.
+	overlay := make(map[string][]byte, len(request.LoadOptions.Overlay))
+	for path, contents := range request.LoadOptions.Overlay {
+		if _, retained := request.Sources.Lookup(path); retained {
+			overlay[path] = contents
+		}
+	}
+	overlayPath, cleanup, err := writeUnitcheckerOverlay(overlay)
 	if err != nil {
 		return nil, err
 	}
@@ -209,7 +217,7 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 		stdout.Bytes(),
 		request.Analyzer,
 		request.Sources,
-		replacementPaths(request.Sources, request.LoadOptions.Overlay),
+		replacementPaths(request.Sources, overlay),
 	)
 	if decodeErr != nil {
 		return nil, decodeErr
@@ -217,11 +225,12 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	if runErr == nil {
 		return diagnostics, nil
 	}
-	// With -json the vet tool exits 0 when it reports diagnostics, so exit
-	// status 1 is a failure, which only the load's own package errors explain.
 	var exitErr *exec.ExitError
-	if errors.As(runErr, &exitErr) && exitErr.ExitCode() == 1 && request.PackageErrors {
+	if errors.As(runErr, &exitErr) && exitErr.ExitCode() == 1 && len(diagnostics) > 0 {
 		return diagnostics, nil
+	}
+	if errors.As(runErr, &exitErr) && exitErr.ExitCode() == 1 && request.PackageErrors {
+		return []PackageFactAnalyzerDiagnostic{}, nil
 	}
 	message := strings.TrimSpace(stderr.String())
 	if message == "" {
@@ -291,12 +300,12 @@ type unitcheckerOverlayFile struct {
 }
 
 // overlayReplacementName names an overlay replacement by a digest of its
-// original path and keeps the original base name. The Go command keys a
+// original path. The Go command keys a
 // cached vet result on file contents and original names, not replacement
 // names, so a later run without the overlay can replay output that names an
 // earlier run's replacement; the digest maps it back.
 func overlayReplacementName(path string) string {
-	return overlayReplacementPrefix + overlayPathDigest(path) + "-" + filepath.Base(path)
+	return overlayReplacementPrefix + overlayPathDigest(path) + ".go"
 }
 
 const overlayReplacementPrefix = "glippy-overlay-"
@@ -324,7 +333,7 @@ func replacementPaths(sources PackageSourceSet, overlay map[string][]byte) map[s
 func unitcheckerSourcePath(path string, overlays map[string]string) string {
 	path = filepath.Clean(path)
 	name, replaced := strings.CutPrefix(filepath.Base(path), overlayReplacementPrefix)
-	if replaced && len(name) > sha256.Size * 2 {
+	if replaced && len(name) == sha256.Size * 2 + len(".go") {
 		if original, found := overlays[name[:sha256.Size * 2]]; found {
 			return original
 		}
