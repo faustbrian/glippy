@@ -37,8 +37,14 @@ func (e Expectation) Key() string {
 // whose text starts with want, or holds "// want" after other text, is
 // followed by quoted regular expressions, one per expected diagnostic.
 func ReadExpectations(root string) ([]Expectation, error) {
+	// go/scanner resolves a relative //line filename against the directory of
+	// the file it scans, so an absolute root keeps both sides comparable.
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
 	var expectations []Expectation
-	err := filepath.WalkDir(
+	err = filepath.WalkDir(
 		root,
 		func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
@@ -110,16 +116,13 @@ func readFileExpectations(root, path, relative string) ([]Expectation, error) {
 }
 
 // expectationFile returns the fixture path an expectation belongs to: the
-// file's own path, or the file a //line directive names, resolved against
-// the directory of the file holding the directive.
+// file's own path, or the file a //line directive names, which go/scanner
+// has already resolved against the directory of the file holding it.
 func expectationFile(root, path, relative, positionFile string) (string, error) {
 	if positionFile == path {
 		return relative, nil
 	}
-	if !filepath.IsAbs(positionFile) {
-		positionFile = filepath.Join(filepath.Dir(path), positionFile)
-	}
-	target, err := filepath.Rel(root, positionFile)
+	target, err := filepath.Rel(root, filepath.Clean(positionFile))
 	if err != nil {
 		return "", err
 	}

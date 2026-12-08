@@ -273,7 +273,10 @@ func TestReadExpectationsFollowsAnalysistest(t *testing.T) {
 		err != nil {
 		t.Fatal(err)
 	}
-	expectations, err := ReadExpectations(root)
+	// A relative root, like the scoreboard's, exercises how relative
+	// //line filenames resolve.
+	t.Chdir(filepath.Dir(root))
+	expectations, err := ReadExpectations(filepath.Base(root))
 	if err != nil {
 		t.Fatal(err)
 	}
