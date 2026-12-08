@@ -55,6 +55,9 @@ jobs:
           test "${#packages[@]}" -gt 0
           go test "${packages[@]}" -count=1
           go test -race -p=1 "${packages[@]}" -count=1
+          # Print the NilAway parity scoreboard, which the run above
+          # verified without showing it.
+          go test ./internal/nilability/parity -run '^TestScoreboard$' -count=1 -v
           go vet "${packages[@]}"
           go mod tidy -diff
           (
