@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -176,6 +177,8 @@ func loadPackageFactMetadata(
 				var readErr error
 				contents, readErr = os.ReadFile(path)
 				if statErr != nil || readErr != nil || racyPackageFactStamp(stamp, listed) {
+					// Still sized, so the package does not overfill a wave.
+					size += max(int64(len(contents)), stamp.size)
 					ok = false
 					continue
 				}
@@ -224,28 +227,17 @@ func loadPackageFactMetadata(
 		}
 	}
 	graph := make([]*packages.Package, 0, len(digests))
-	modules := make(map[string]struct{})
 	for pkg := range digests {
 		graph = append(graph, pkg)
-		for module := pkg.Module; module != nil; module = module.Replace {
-			if module.GoMod != "" {
-				directory := filepath.Dir(module.GoMod)
-				modules[module.GoMod] = struct{}{}
-				modules[filepath.Join(directory, "go.sum")] = struct{}{}
-				if module.Main {
-					modules[filepath.Join(directory, "vendor", "modules.txt")] = struct{}{}
-				}
-			}
-		}
 	}
-	if workspace := environmentValue(packageLoadEnvironment(options), "GOWORK"); workspace != "" &&
-		workspace != "off" {
-		modules[workspace] = struct{}{}
-		modules[workspace + ".sum"] = struct{}{}
+	environment, files, err := packageFactEnvironmentDigest(options, graph)
+	if err != nil {
+		return metadata, nil
 	}
-	// Taken before the environment digest reads the module files; a file
-	// that does not exist is stamped missing and must stay missing.
-	for path := range modules {
+	// Stamp the module, workspace and vendor files the digest read. One
+	// changed after the go list run started is too recent, which turns the
+	// cache off; a file that does not exist must stay missing.
+	for _, path := range files {
 		stamp, err := stampPackageFactSource(path)
 		if err != nil {
 			stamp = packageFactSourceStamp{path: path, missing: true}
@@ -255,21 +247,25 @@ func loadPackageFactMetadata(
 		}
 		metadata.moduleStamps = append(metadata.moduleStamps, stamp)
 	}
-	environment, err := packageFactEnvironmentDigest(options, graph)
-	if err == nil {
-		metadata.environment = environment
-		metadata.cacheable = true
-	}
+	metadata.environment = environment
+	metadata.cacheable = true
 	return metadata, nil
 }
 
+// packageFactEnvironmentDigest digests what every dependency's facts share
+// and returns the module, workspace and vendor files it read.
 func packageFactEnvironmentDigest(
 	options PackageLoadOptions,
 	graph []*packages.Package,
-) (cache.Digest, error) {
+) (cache.Digest, []string, error) {
 	components := make(map[string]cache.Component)
+	var files []string
 	add := func(component cache.Component) error {
 		components[string(component.Kind) + "\x00" + component.Identity] = component
+		if (component.Kind == cache.ComponentModule || component.Kind == cache.ComponentWorkspace) &&
+			filepath.IsAbs(component.Identity) {
+			files = append(files, component.Identity)
+		}
 		return nil
 	}
 	request, err := digestPackageCacheJSON(
@@ -292,22 +288,22 @@ func packageFactEnvironmentDigest(
 		},
 	)
 	if err != nil {
-		return cache.Digest{}, err
+		return cache.Digest{}, nil, err
 	}
 	if err := add(
 		cache.Component{Kind: cache.ComponentBuildSelection, Identity: "request", Digest: request},
 	);
 		err != nil {
-		return cache.Digest{}, err
+		return cache.Digest{}, nil, err
 	}
 	if err := addPackageEnvironmentComponent(add, options); err != nil {
-		return cache.Digest{}, err
+		return cache.Digest{}, nil, err
 	}
 	if err := addPackageOverlayComponents(add, options.Overlay); err != nil {
-		return cache.Digest{}, err
+		return cache.Digest{}, nil, err
 	}
 	if err := addPackageModuleComponents(add, options, graph); err != nil {
-		return cache.Digest{}, err
+		return cache.Digest{}, nil, err
 	}
 	var encoded []byte
 	for _, name := range slices.Sorted(maps.Keys(components)) {
@@ -315,7 +311,7 @@ func packageFactEnvironmentDigest(
 		digest := components[name].Digest
 		encoded = append(encoded, digest[:]...)
 	}
-	return cache.DigestOf(encoded), nil
+	return cache.DigestOf(encoded), files, nil
 }
 
 func stampPackageFactSource(path string) (packageFactSourceStamp, error) {
@@ -541,7 +537,6 @@ func restoreCachedDependencyFacts(
 			admitted: run.dependencies,
 			scheduled: scheduled,
 			complete: make(map[string]bool),
-			filteredEpoch: -1,
 		}
 		for _, path := range union {
 			if _, admitted := run.dependencies[path]; !admitted {
@@ -555,7 +550,7 @@ func restoreCachedDependencyFacts(
 				pending[path] = struct{}{}
 				continue
 			}
-			completeness.markComplete(path)
+			completeness.complete[path] = true
 			key, err := run.analyzer.rule.dependencyFactCacheKey(
 				cachePlan,
 				loadOptions,
@@ -606,19 +601,15 @@ type packageFactCompleteness struct {
 	admitted map[string]struct{}
 	scheduled map[string]struct{}
 	complete map[string]bool
-	// filtered memoizes ruled-out dependencies for the current epoch; a
-	// result can only change when another dependency becomes complete.
 	filtered map[string]bool
-	epoch int
-	filteredEpoch int
-}
-
-func (c *packageFactCompleteness) markComplete(path string) {
-	c.complete[path] = true
-	c.epoch++
 }
 
 func (c *packageFactCompleteness) importsComplete(path string) bool {
+	c.filtered = make(map[string]bool)
+	return c.allAvailable(path)
+}
+
+func (c *packageFactCompleteness) allAvailable(path string) bool {
 	for _, imported := range c.imports[path] {
 		if !c.available(imported) {
 			return false
@@ -637,15 +628,11 @@ func (c *packageFactCompleteness) available(path string) bool {
 	if _, found := c.scheduled[path]; !found {
 		return false
 	}
-	if c.filteredEpoch != c.epoch {
-		c.filtered = make(map[string]bool)
-		c.filteredEpoch = c.epoch
-	}
 	if result, done := c.filtered[path]; done {
 		return result
 	}
 	c.filtered[path] = false
-	result := c.importsComplete(path)
+	result := c.allAvailable(path)
 	c.filtered[path] = result
 	return result
 }
@@ -712,13 +699,33 @@ func (r *packageAnalyzerRule) storeDependencyFacts(
 		return nil
 	}
 	if err := plan.options.Store.Put(ctx, key, encoded); err != nil {
-		// The store keeps the first entry under a key. Another process may
-		// have written the same facts first, with gob numbering their
-		// types differently, so a conflict leaves that entry in place.
-		if errors.Is(err, cache.ErrConflict) {
+		if !errors.Is(err, cache.ErrConflict) {
+			return fmt.Errorf("write dependency fact cache: %w", err)
+		}
+		// The store keeps the first entry under a key. Equal facts written
+		// by another process, or an undecodable entry, stay; different
+		// facts mean the key misses an input.
+		existing, found, getErr := plan.options.Store.Get(ctx, key)
+		if getErr != nil || !found {
+			return fmt.Errorf("write dependency fact cache: %w", err)
+		}
+		var entry dependencyFactCacheEntry
+		if json.Unmarshal(existing, &entry) != nil || len(entry.Snapshots) != len(r.steps) {
 			return nil
 		}
-		return fmt.Errorf("write dependency fact cache: %w", err)
+		for index, step := range r.steps {
+			canonical, canonicalErr := canonicalDependencyFactSnapshot(
+				step.original,
+				path,
+				entry.Snapshots[index],
+			)
+			if canonicalErr != nil {
+				return nil
+			}
+			if !bytes.Equal(canonical, retained.snapshots[index]) {
+				return fmt.Errorf("dependency %q facts differ from the cached entry: %w", path, err)
+			}
+		}
 	}
 	statisticsFromContext(ctx).recordCacheWrite()
 	return nil

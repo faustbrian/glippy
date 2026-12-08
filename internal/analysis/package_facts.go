@@ -93,8 +93,7 @@ func runPackageFactGraphs(
 	analyzers []activePackageAnalyzer,
 ) ([][]rules.Diagnostic, error) {
 	statistics := statisticsFromContext(ctx)
-	// With a cache, the metadata is read before the dependency filters read
-	// any source, so its stamps also catch an edit a filter decided on.
+	// With a cache, the metadata stamps sources before the filters read them.
 	var metadata packageFactMetadata
 	if cachePlan != nil {
 		var err error
@@ -177,9 +176,7 @@ func runPackageFactGraphs(
 				if _, restored := run.restored[path]; restored {
 					continue
 				}
-				// A dependency with a dependency fact key is cached under
-				// that key alone; the per-package entry keyed by the wave
-				// would rarely be read again.
+				// A keyed dependency skips the rarely reused wave entry.
 				packageCachePlan := cachePlan
 				if _, keyed := run.cacheKeys[path]; keyed {
 					packageCachePlan = nil
@@ -210,10 +207,8 @@ func runPackageFactGraphs(
 			addStatisticsMetric(&run.cost, finishStatisticsMeasurement(started))
 		}
 	}
-	// The keys hold the sources as digested before the waves. A computed
-	// dependency is stored, and becomes part of its importers' keys, only
-	// when nothing in its closure changed since; until then it stays
-	// uncacheable, so no entry is keyed by bytes that were not analyzed.
+	// A computed dependency is stored, and keys its importers' entries,
+	// only when nothing its key digested changed before it was analyzed.
 	unchanged := make(map[string]bool)
 	for index := range runs {
 		run := &runs[index]

@@ -2206,25 +2206,27 @@ func TestAdaptAnalyzerRestoresDependencyFactsWithoutLoadingThem(t *testing.T) {
 			)
 		}
 	}
-	// A go.mod change invalidates every dependency's facts.
+	// A go.mod change invalidates every dependency's facts, which are then
+	// cached again under the new key. The edits are backdated, so the keys
+	// and not the recent-edit rule decide.
 	writeTypesFixture(
 		t,
 		filepath.Join(root, "go.mod"),
 		"module example.com/adapter\n\ngo 1.26.0\n\n// changed\n",
 	)
-	if message, loads := run(); message != `greeting="hello"` || loads != coldLoads {
-		t.Fatalf("after go.mod change message = %q, package loads = %d", message, loads)
+	ageFactCacheFixture(t, root)
+	for _, want := range []uint64{coldLoads, coldLoads - 1} {
+		if message, loads := run(); message != `greeting="hello"` || loads != want {
+			t.Fatalf("after go.mod change message = %q, package loads = %d, want %d", message, loads, want)
+		}
 	}
 	// An edit to a dependency's own import invalidates the dependency too.
 	writeTypesFixture(t, leafPath, "package leaf\ntype T int\nconst _greeting_ = \"changed\"\n")
-	message, editedLoads := run()
-	if message != `greeting="changed"` || editedLoads != coldLoads {
-		t.Fatalf(
-			"edited message = %q, package loads = %d, want %d",
-			message,
-			editedLoads,
-			coldLoads,
-		)
+	ageFactCacheFixture(t, root)
+	for _, want := range []uint64{coldLoads, coldLoads - 1} {
+		if message, loads := run(); message != `greeting="changed"` || loads != want {
+			t.Fatalf("edited message = %q, package loads = %d, want %d", message, loads, want)
+		}
 	}
 }
 
@@ -2286,7 +2288,7 @@ func TestAdaptAnalyzerDoesNotCacheDependencyFactsEditedDuringTheRun(t *testing.T
 			}
 		},
 	)
-	loads := func() uint64 {
+	runWith := func(store *cache.Store) analysis.StatisticsSnapshot {
 		t.Helper()
 		statistics := analysis.NewStatistics()
 		if _, err := analysis.RunPackages(
@@ -2302,10 +2304,36 @@ func TestAdaptAnalyzerDoesNotCacheDependencyFactsEditedDuringTheRun(t *testing.T
 			err != nil {
 			t.Fatal(err)
 		}
-		return statistics.Snapshot().PackageLoads.Calls
+		return statistics.Snapshot()
 	}
-	cold := loads()
+	loads := func() uint64 {
+		t.Helper()
+		return runWith(store).PackageLoads.Calls
+	}
+	touched := runWith(store)
+	cold := touched.PackageLoads.Calls
 	touch = false
+	// The touched run writes nothing: leaf, mid, which imports it, and the
+	// root, keyed by mid's facts, all stay uncached. An untouched cold run
+	// with its own store writes all three.
+	other, err := cache.Open(filepath.Join(t.TempDir(), "other"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := other.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	if untouched := runWith(other); touched.Cache.Writes != 0 || untouched.Cache.Writes != 3 {
+		t.Fatalf(
+			"cache writes untouched = %d, touched = %d; want 3 and 0",
+			untouched.Cache.Writes,
+			touched.Cache.Writes,
+		)
+	}
 	// Neither leaf nor mid, which imports it, may have been stored: the
 	// next run computes both again.
 	if warm := loads(); warm != cold {

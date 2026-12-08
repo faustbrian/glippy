@@ -55,3 +55,24 @@ func TestPackageFactClosureUnchangedSeesEditsAnywhereInTheClosure(t *testing.T) 
 		t.Fatal("closureUnchanged() = true after go.sum appeared")
 	}
 }
+
+func TestRacyPackageFactStampMarksRecentAndFutureModifications(t *testing.T) {
+	t.Parallel()
+
+	listed := time.Now()
+	for _, test := range []struct {
+		modified time.Time
+		missing bool
+		want bool
+	}{
+		{modified: listed.Add(-time.Hour), want: false},
+		{modified: listed.Add(-time.Second), want: true},
+		{modified: listed.Add(time.Hour), want: true},
+		{missing: true, want: false},
+	} {
+		stamp := packageFactSourceStamp{modified: test.modified, missing: test.missing}
+		if got := racyPackageFactStamp(stamp, listed); got != test.want {
+			t.Errorf("racyPackageFactStamp(%v, missing=%t) = %t, want %t", test.modified, test.missing, got, test.want)
+		}
+	}
+}

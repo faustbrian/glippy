@@ -88,8 +88,8 @@ environment file or platform default from changing a reused result.
 The fact-bearing adapter consumer builds one canonical run manifest over the
 reachable loaded graph, then derives one key per adapted native rule and
 analyzer package. Package keys include the run manifest and each direct
-dependency package key, so imported package and object facts invalidate
-dependency-first. Location-only build-cache paths, unrelated process
+dependency's key, either its package key or its dependency fact key, so
+imported package and object facts invalidate dependency-first. Location-only build-cache paths, unrelated process
 environment, and dependency export-file locations are not semantic identity;
 export bytes remain digested under package identity.
 
@@ -99,8 +99,9 @@ run over the dependencies and the requested patterns supplies each package's
 compiled sources, imports and module. A dependency's key digests its compiled
 source bytes and, recursively, its imports' digests, plus the rule and filter
 identity, the run's cache identities, and an environment digest of the go
-command environment, the overlay, the build request and every module's
-metadata, `go.mod` and `go.sum`. A package with list errors or an unreadable
+command environment, the overlay, the build request, every module's
+metadata, `go.mod` and `go.sum`, and the workspace and vendor files the
+module identity reads. A package with list errors or an unreadable
 source, or one that imports such a package, is not keyed. When that identity
 cannot be built, for example in vendor mode without a main module, the
 dependency fact cache is off for the run; the run itself does not fail.
@@ -113,17 +114,19 @@ run's schedule and not only on the sources its key covers. An import that the
 analyzer's dependency filter rules out is complete only when its own imports
 are, since importers still see those facts through it.
 
-Each package's listed files and directory, and the module, workspace and
-vendor files, are stamped with their size and modification time. After the
-dependency waves, a computed dependency is stored, and becomes part of its
-importers' keys, only when no stamp in its closure has changed; until then it
-is uncacheable. A file modified within two seconds before the metadata go list
-run started is too recent for its stamp to show a later change: its package,
-or for a module file the whole run, is not keyed. Fact values are re-encoded
-on restore, because gob numbers types in the order a process first uses them,
-and a write that conflicts with another process's entry for the same key
-leaves that entry in place. A restored dependency is never loaded, so per-wave
-source limits do not count it.
+Each package's listed files and directory, and every file the environment
+digest reads, are stamped with their size and modification time. After the
+dependency waves, a computed dependency is stored, and can key the package
+entries of roots and of unkeyed importers, only when no stamp in its closure
+has changed; until then it is uncacheable. A file whose modification time is
+not at least two seconds before the metadata go list run started, including
+one in the future, is too recent for its stamp to show a later change: its
+package, or for an environment file the whole run, is not keyed. Fact values
+are re-encoded on restore, because gob numbers types in the order a process
+first uses them. A write that conflicts with an existing entry leaves it in
+place when the entry holds the same facts or does not decode, and fails the
+run when it holds different facts. A restored dependency is never loaded, so
+per-wave source limits do not count it.
 
 Native types, control-flow, and SSA execution MAY use the same explicit cache
 identity. One native entry covers the complete selected native tier set for one
