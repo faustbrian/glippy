@@ -32,9 +32,10 @@ type packageFactSourceStamp struct {
 }
 
 // packageFactMetadata is what the dependency pass knows about each
-// dependency before it loads any of them: the compiled source size that
-// bounds a wave and, when the cache is on, a digest of the package's sources
-// and, through its imports' digests, of every source it depends on.
+// dependency before it loads any of them: its imports, the compiled source
+// size that bounds a wave and, when the cache is on, a digest of the
+// package's sources and, through its imports' digests, of every source it
+// depends on.
 type packageFactMetadata struct {
 	sizes map[string]int64
 	sources map[string]cache.Digest
@@ -59,10 +60,10 @@ const packageFactGraphLoadMode = packageFactMetadataLoadMode |
 	packages.NeedDeps |
 	packages.NeedModule
 
-// loadPackageFactMetadata reads the dependency file lists with one go list
-// run. Without a cache it only sizes the dependencies; with one it also
-// lists the requested patterns, so module identity sees the main module,
-// and digests every compiled source in the graph once.
+// loadPackageFactMetadata reads the dependency graph with one go list run:
+// every package's imports, which complete the schedule, and its compiled
+// source size. With a cache it also lists the requested patterns, so module
+// identity sees the main module, and digests every compiled source once.
 func loadPackageFactMetadata(
 	ctx context.Context,
 	dependencies []string,
