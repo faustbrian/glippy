@@ -13,7 +13,8 @@ import (
 // BenchmarkPackagesLoadDependencySourceRetainedHeap reports the heap a typed
 // load with dependency syntax still holds after garbage collection. The
 // fixture imports net/http, so most of that heap belongs to standard-library
-// dependency files, whose source model no rule or reporter inspects.
+// dependency files. It measures the load only; analysis that later reads a
+// dependency file's index is outside it.
 func BenchmarkPackagesLoadDependencySourceRetainedHeap(b *testing.B) {
 	dir, err := filepath.Abs("testdata/dependencies")
 	if err != nil {
@@ -25,7 +26,7 @@ func BenchmarkPackagesLoadDependencySourceRetainedHeap(b *testing.B) {
 		Requirement: rules.RequireTypes,
 		LoadDependencySyntax: true,
 		ModuleMode: analysis.ModuleReadonly,
-		Env: typedProfileEnvironment(),
+		Env: append(typedProfileEnvironment(), "GOWORK=off"),
 	}
 	b.ReportAllocs()
 	var retained uint64

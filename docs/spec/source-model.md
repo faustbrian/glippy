@@ -47,14 +47,16 @@ files MUST retain the complete source model. Dependency source MUST NOT become
 a diagnostic or fix target under either representation.
 
 A source unit MAY build its complete model on first use instead of at load,
-so that files no consumer inspects stay as small as their bytes. Its parse
-state, source problems and metadata MUST still be known at load, and the
-deferred model MUST equal the one an eager load builds. The package loader
-defers the model only for files the Go parser has already accepted without
-error, where only an invalid build constraint could make the eager load
-report a problem. It loads a file eagerly when it has an invalid build
-constraint or contains a carriage return, because the parser strips
-carriage returns from comment text that the eager load reads raw.
+so that a file no consumer inspects keeps only its bytes, digest, line starts
+and metadata. Its parse state, source problems and metadata MUST still be
+known at load, and the deferred model MUST equal the one an eager load
+builds. The package loader defers the model only for files the Go parser has
+already accepted without error and that contain no carriage return. For those
+files only an invalid build constraint could make the eager load report a
+problem, so a file with one loads eagerly. A carriage return also loads
+eagerly: the eager load rejects one inside an interpreted string or rune
+literal that the parser accepts, and the parser strips carriage returns from
+comment text that the eager load reads raw.
 
 ## Physical Mapping
 

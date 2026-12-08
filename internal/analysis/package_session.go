@@ -2326,7 +2326,9 @@ func packageSessionBuildConstraints(file *source.File) []packageSessionBuildCons
 				result,
 				packageSessionBuildConstraint{
 					offset: directive.Range.Start,
-					raw: directive.Raw,
+					// Raw slices the whole file's text; a clone keeps
+					// the session entry from holding all of it.
+					raw: strings.Clone(directive.Raw),
 				},
 			)
 		}

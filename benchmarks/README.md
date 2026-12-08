@@ -18,6 +18,7 @@ go test -tags=glippy_runtime_probes -c \
 go test ./benchmarks -run '^$' -bench 'Benchmark(Scan|Parse|GoFormat|ASTInspect|InspectorBuildAndFilter|TypeCheck)$' -benchmem -count=5
 GOMAXPROCS=1 go test ./benchmarks -run '^$' -bench '^BenchmarkSyntaxRuleTraversalStrategies$' -benchmem -benchtime=500ms -count=7
 go test ./benchmarks -run '^$' -bench '^BenchmarkPackagesLoadSyntax(Cold|Warm)BuildCache$' -benchmem -benchtime=1x -count=3
+go test ./benchmarks -run '^$' -bench '^BenchmarkPackagesLoadDependencySourceRetainedHeap$' -benchmem -benchtime=3x -count=3
 GOMAXPROCS=1 go test ./benchmarks -run '^$' -bench '^BenchmarkPackageAnalyzerFactCache$' -benchmem -benchtime=1x -count=5
 GOMAXPROCS=1 go test ./benchmarks -run '^$' -bench '^BenchmarkNativeAnalysisResultCache$' -benchmem -benchtime=1x -count=5
 GOMAXPROCS=1 go test ./internal/cli -run '^$' -bench '^BenchmarkLSPWorkspaceUnrelatedDocumentChange$' -benchmem -benchtime=3x -count=3
@@ -393,8 +394,9 @@ runner and broader file-size corpus before a regression threshold can be set.
 load with dependency syntax over `testdata/dependencies`, which imports
 `net/http`, and reports the heap that load still holds after garbage
 collection as `retained-B/op`. Nearly all of it belongs to standard-library
-dependency files, so a source model that grows for files no rule or reporter
-inspects shows up here first.
+dependency files, so growth in what the loader keeps for each dependency file
+shows up here. It measures the load only: analysis that later builds a
+dependency file's deferred source index is outside it.
 
 ```sh
 go test ./benchmarks -run '^$' -bench '^BenchmarkPackagesLoadDependencySourceRetainedHeap$' -benchmem -benchtime=3x -count=3

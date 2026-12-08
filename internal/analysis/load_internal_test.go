@@ -111,9 +111,14 @@ func TestPackageSourceCollectorRejectsOversizedFileBeforeParsing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "source.go")
 	input := []byte("package project\n" + strings.Repeat(" ", int(source.MaxFileSize)))
 	collector := newPackageSourceCollector(defaultPackageResourceLimits(), false)
-	syntax, err := collector.parseFile(token.NewFileSet(), path, input)
+	fileSet := token.NewFileSet()
+	base := fileSet.Base()
+	syntax, err := collector.parseFile(fileSet, path, input)
 	if syntax != nil || err == nil || !strings.Contains(err.Error(), "Go source exceeds") {
 		t.Fatalf("parseFile() = %v, %v, want the size error and no syntax", syntax, err)
+	}
+	if fileSet.Base() != base {
+		t.Fatal("parseFile() parsed an oversized file before rejecting it")
 	}
 	if _, err := collector.result(false); !errors.Is(err, source.ErrTooLarge) {
 		t.Fatalf("result() error = %v, want ErrTooLarge", err)

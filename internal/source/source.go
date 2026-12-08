@@ -218,14 +218,17 @@ func Load(path string, input []byte) (*File, error) {
 
 // LoadParsed constructs the same physical source unit as Load for input that
 // the caller has already parsed without error into parsed, with comments. It
-// defers the lossless index to first use, which keeps source that no rule or
-// reporter inspects, such as dependency packages, as compact as its bytes.
+// defers the lossless index to first use, so source that no rule or reporter
+// inspects, such as dependency packages, keeps only its bytes, digest, line
+// starts and metadata.
 //
-// Load reports an error for such input only for an invalid build constraint,
-// because the parser already reports every scan and syntax error. LoadParsed
-// therefore returns Load's result directly when parsed has an invalid build
-// constraint, and also when input holds a carriage return, whose stripping
-// from parsed comment text would make the checks below differ from Load's.
+// For input without a carriage return that the parser accepted, Load can
+// report an error only for an invalid build constraint: every scan and syntax
+// error is a parse error too. LoadParsed therefore returns Load's result
+// directly for an invalid build constraint and for any carriage return. A
+// carriage return can make Load fail where the parser succeeds, inside an
+// interpreted string or rune literal, and the parser strips it from comment
+// text that Load reads raw.
 func LoadParsed(path string, input []byte, parsed *ast.File) (*File, error) {
 	if parsed == nil {
 		return nil, errors.New("deferred source loading requires parsed syntax")
