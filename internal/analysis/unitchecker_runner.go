@@ -556,23 +556,30 @@ func writeUnitcheckerOverlay(overlay map[string][]byte) (string, func(), error) 
 }
 
 // overlayReplacementName names an overlay replacement after its original
-// path. The Go command keys a cached vet result on file contents, not names,
-// so a later run without the overlay can replay output that names an earlier
-// run's replacement; the name still maps back to the original.
+// path and keeps the original base name, which analyzers may read, such as a
+// _test.go suffix. The Go command keys a cached vet result on file contents,
+// not names, so a later run without the overlay can replay output that names
+// an earlier run's replacement; the digest still maps it back.
 func overlayReplacementName(path string) string {
-	digest := sha256.Sum256([]byte(path))
-	return "glippy-overlay-" + hex.EncodeToString(digest[:]) + ".go"
+	return overlayReplacementPrefix + overlayPathDigest(path) + "-" + filepath.Base(path)
 }
 
-// replacementPaths maps every replacement name a vet result can carry,
-// current or cached, back to its retained source path.
+const overlayReplacementPrefix = "glippy-overlay-"
+
+func overlayPathDigest(path string) string {
+	digest := sha256.Sum256([]byte(path))
+	return hex.EncodeToString(digest[:])
+}
+
+// replacementPaths maps the path digest of every replacement a vet result
+// can name, current or cached, back to its retained source path.
 func replacementPaths(sources PackageSourceSet, overlay map[string][]byte) map[string]string {
 	result := make(map[string]string, len(sources.paths) + len(overlay))
 	for _, path := range sources.paths {
-		result[overlayReplacementName(path)] = path
+		result[overlayPathDigest(path)] = path
 	}
 	for path := range overlay {
-		result[overlayReplacementName(path)] = path
+		result[overlayPathDigest(path)] = path
 	}
 	return result
 }
@@ -581,8 +588,11 @@ func replacementPaths(sources PackageSourceSet, overlay map[string][]byte) map[s
 // including an overlay's replacement file.
 func unitcheckerSourcePath(path string, overlays map[string]string) string {
 	path = filepath.Clean(path)
-	if original, found := overlays[filepath.Base(path)]; found {
-		return original
+	name, replaced := strings.CutPrefix(filepath.Base(path), overlayReplacementPrefix)
+	if replaced && len(name) > sha256.Size * 2 {
+		if original, found := overlays[name[:sha256.Size * 2]]; found {
+			return original
+		}
 	}
 	return path
 }

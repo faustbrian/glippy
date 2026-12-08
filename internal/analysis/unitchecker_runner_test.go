@@ -1076,3 +1076,24 @@ func TestUnitcheckerAnalyzersRejectsInProcessOnlyAdapters(t *testing.T) {
 		t.Fatalf("UnitcheckerAnalyzers() error = %v", err)
 	}
 }
+
+func TestOverlayReplacementNameKeepsTheOriginalBaseName(t *testing.T) {
+	t.Parallel()
+
+	path := "/project/app/app_test.go"
+	name := overlayReplacementName(path)
+	if !strings.HasSuffix(name, "-app_test.go") {
+		t.Fatalf("replacement name %q drops the original base name", name)
+	}
+	mapped := unitcheckerSourcePath(
+		filepath.Join("/earlier/run", name),
+		replacementPaths(PackageSourceSet{paths: []string{path}}, nil),
+	)
+	if mapped != path {
+		t.Fatalf("replacement %q maps to %q, want %q", name, mapped, path)
+	}
+	if got := unitcheckerSourcePath("/x/glippy-overlay-short.go", nil);
+		got != "/x/glippy-overlay-short.go" {
+		t.Fatalf("short replacement-like name maps to %q", got)
+	}
+}

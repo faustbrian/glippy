@@ -95,7 +95,11 @@ func run(items []point, value shape.Shape) int {
 	for _, id := range external {
 		overrides[id] = rules.SeverityWarn
 	}
-	run := func(ctx context.Context) []rules.Diagnostic {
+	run := func(
+		ctx context.Context,
+		includeTests bool,
+		overlay map[string][]byte,
+	) []rules.Diagnostic {
 		t.Helper()
 		result, err := analysis.RunPackages(
 			ctx,
@@ -106,7 +110,9 @@ func run(items []point, value shape.Shape) int {
 				RuleOptions: map[string]rules.OptionSet{
 					"unused-struct-write": rules.NewOptionSet(
 						map[string]rules.OptionValue{
-							"include-tests": rules.BooleanOption(true),
+							"include-tests": rules.BooleanOption(
+								includeTests,
+							),
 						},
 					),
 				},
@@ -117,6 +123,7 @@ func run(items []point, value shape.Shape) int {
 				Patterns: []string{"./app"},
 				Tests: true,
 				ModuleMode: analysis.ModuleReadonly,
+				Overlay: overlay,
 				Env: append(
 					os.Environ(),
 					"GOWORK=off",
@@ -134,8 +141,9 @@ func run(items []point, value shape.Shape) int {
 		}
 		return diagnostics
 	}
-	inProcess := run(context.Background())
-	vetTool := run(analysis.WithPackageFactAnalyzerRunner(context.Background(), runner))
+	vetContext := analysis.WithPackageFactAnalyzerRunner(context.Background(), runner)
+	inProcess := run(context.Background(), true, nil)
+	vetTool := run(vetContext, true, nil)
 	seen := make(map[string]bool)
 	for _, diagnostic := range inProcess {
 		seen[diagnostic.RuleID] = true
@@ -155,5 +163,44 @@ func run(items []point, value shape.Shape) int {
 			vetTool,
 			inProcess,
 		)
+	}
+	// An overlaid test file keeps its name, so include-tests still hides it,
+	// and a later run without the overlay replays the cached result.
+	testPath := filepath.Join(root, "app", "app_test.go")
+	reportsTestFile := false
+	for _, diagnostic := range inProcess {
+		reportsTestFile = reportsTestFile || diagnostic.Path == testPath
+	}
+	if !reportsTestFile {
+		t.Fatalf(
+			"fixture reports nothing in %s with include-tests: %#v",
+			testPath,
+			inProcess,
+		)
+	}
+	overlay := map[string][]byte{testPath: []byte(files["app/app_test.go"])}
+	hidden := run(context.Background(), false, overlay)
+	for _, diagnostic := range hidden {
+		if diagnostic.Path == testPath {
+			t.Fatalf(
+				"in-process run reported a test file without include-tests: %#v",
+				diagnostic,
+			)
+		}
+	}
+	// The overlay run comes first, so the replay can only reuse its result.
+	for _, step := range
+		[]struct {
+			name string
+			overlay map[string][]byte
+		}{{"overlay", overlay}, {"replay", nil}} {
+		if got := run(vetContext, false, step.overlay); !reflect.DeepEqual(got, hidden) {
+			t.Fatalf(
+				"%s vet tool diagnostics = %#v\nin-process diagnostics = %#v",
+				step.name,
+				got,
+				hidden,
+			)
+		}
 	}
 }

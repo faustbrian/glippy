@@ -104,16 +104,19 @@ unchanged packages; a new Glippy binary starts with a cold cache. `-trimpath`
 stays off because a cached result names absolute paths.
 
 go vet judges a package's non-test files in its test variant, whose scope also
-holds test-only declarations. That cannot change what these two rules report
-for a non-test file, but it can for scope-sensitive analyzers, so
+holds test-only declarations. A `String`, `Error` or `Format` method declared in
+a test file can therefore change `printf-arguments`' verdict for a non-test
+file, exactly as it does under `go vet`; the in-process fallback judges the
+non-test variant. Scope-sensitive analyzers would differ more widely, so
 `modernize`, `go-fix-inline` and `missing-sum-type-case` stay in-process.
 
 The command is serialized, cancellation-aware, offline and read-only under the
 package-loading policy, and bounded to 64 MiB stdout plus 1 MiB stderr.
 Temporary overlay files are task-owned and removed. Each replacement file is
-named by a digest of its original path, and the Go command keys cached results
-on file contents rather than names, so a result that names a replacement maps
-back to the retained source in any later run. Decoded diagnostics are rebound
+named by a digest of its original path followed by its original base name,
+which analyzers may read, and the Go command keys cached results on file
+contents rather than names, so a result that names a replacement maps back to
+the retained source in any later run. Decoded diagnostics are rebound
 to Glippy's exact retained source versions with their categories, related
 locations and help links, and with physical positions when a `//line`
 directive moves the printed ones. Dependency and ineligible generated-file
@@ -124,7 +127,7 @@ fails the run unless the package load already reported errors; then the
 packages that failed to build report nothing and the others report as usual,
 as in-process. Internal callers without the executable runner retain the
 bounded in-process fact scheduler, and a test requires both paths to report
-the same diagnostics. This is not a generic vettool, runtime plugin, or
+the same diagnostics on a fixture without test-only methods. This is not a generic vettool, runtime plugin, or
 external-analyzer API. The original decision and resource evidence are in
 [`research/v0.5-printf-fact-execution-2026-08-19.md`](research/v0.5-printf-fact-execution-2026-08-19.md).
 
