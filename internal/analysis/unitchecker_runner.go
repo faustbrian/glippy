@@ -3,6 +3,8 @@ package analysis
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,9 +38,9 @@ const (
 	// cache keys every cached result on the exact selection and options.
 	unitcheckerSelectionAnalyzer = "glippy"
 	unitcheckerSelectionFlag = "selection"
-	// unitcheckerURLSeparator joins a diagnostic's URL to its category in the
-	// external process, because the go vet JSON output has no URL field.
-	unitcheckerURLSeparator = "\x00"
+	// unitcheckerCarrierSeparator joins a diagnostic's category to a JSON
+	// unitcheckerCarrier with the data the go vet JSON output cannot hold.
+	unitcheckerCarrierSeparator = "\x00"
 	defaultUnitcheckerParallelism = 2
 	maximumUnitcheckerOutputBytes = 64 << 20
 	maximumUnitcheckerErrorBytes = 1 << 20
@@ -194,18 +196,97 @@ func UnitcheckerAnalyzers(
 		run := final.analyzer.Run
 		root.Run = func(pass *goanalysis.Pass) (any, error) {
 			carried := *pass
+			// The in-process adapter passes no ignored or non-Go files, and
+			// some analyzers read them, so the vet tool must not either.
+			carried.IgnoredFiles = nil
+			carried.OtherFiles = nil
 			carried.Report = func(diagnostic goanalysis.Diagnostic) {
-				if diagnostic.URL != "" {
-					diagnostic.Category += unitcheckerURLSeparator +
-						diagnostic.URL
-				}
-				pass.Report(diagnostic)
+				pass.Report(carryUnitcheckerDiagnostic(pass.Fset, diagnostic))
 			}
 			return run(&carried)
 		}
 		result = append(result, &root)
 	}
 	return result, nil
+}
+
+// unitcheckerCarrier holds what the go vet JSON output loses: a diagnostic's
+// URL, and its physical positions when a //line directive moves the printed
+// ones, because the in-process adapter reports physical positions.
+type unitcheckerCarrier struct {
+	URL string `json:"url,omitempty"`
+	Physical *unitcheckerPhysical `json:"physical,omitempty"`
+}
+
+type unitcheckerPhysical struct {
+	unitcheckerPhysicalRange
+	Related []unitcheckerPhysicalRange `json:"related,omitempty"`
+	Edits []unitcheckerPhysicalRange `json:"edits,omitempty"`
+}
+
+type unitcheckerPhysicalRange struct {
+	Path string `json:"path"`
+	Start int `json:"start"`
+	End int `json:"end"`
+}
+
+func carryUnitcheckerDiagnostic(
+	fileSet *token.FileSet,
+	diagnostic goanalysis.Diagnostic,
+) goanalysis.Diagnostic {
+	carrier := unitcheckerCarrier{URL: diagnostic.URL}
+	physical := func(start, end token.Pos) unitcheckerPhysicalRange {
+		if !end.IsValid() {
+			end = start
+		}
+		position := fileSet.PositionFor(start, false)
+		return unitcheckerPhysicalRange{
+			Path: position.Filename,
+			Start: position.Offset,
+			End: fileSet.PositionFor(end, false).Offset,
+		}
+	}
+	moved := func(position token.Pos) bool {
+		return position.IsValid() &&
+			fileSet.PositionFor(position, false) != fileSet.PositionFor(position, true)
+	}
+	remapped := moved(diagnostic.Pos) || moved(diagnostic.End)
+	for _, related := range diagnostic.Related {
+		remapped = remapped || moved(related.Pos) || moved(related.End)
+	}
+	for _, fix := range diagnostic.SuggestedFixes {
+		for _, edit := range fix.TextEdits {
+			remapped = remapped || moved(edit.Pos) || moved(edit.End)
+		}
+	}
+	if remapped {
+		carrier.Physical = &unitcheckerPhysical{
+			unitcheckerPhysicalRange: physical(diagnostic.Pos, diagnostic.End),
+		}
+		for _, related := range diagnostic.Related {
+			carrier.Physical.Related = append(
+				carrier.Physical.Related,
+				physical(related.Pos, related.End),
+			)
+		}
+		for _, fix := range diagnostic.SuggestedFixes {
+			for _, edit := range fix.TextEdits {
+				carrier.Physical.Edits = append(
+					carrier.Physical.Edits,
+					physical(edit.Pos, edit.End),
+				)
+			}
+		}
+	}
+	if carrier.URL == "" && carrier.Physical == nil {
+		return diagnostic
+	}
+	encoded, err := json.Marshal(carrier)
+	if err != nil {
+		panic(fmt.Sprintf("encode unitchecker carrier: %v", err))
+	}
+	diagnostic.Category += unitcheckerCarrierSeparator + string(encoded)
+	return diagnostic
 }
 
 func (b *boundedCommandBuffer) Write(input []byte) (int, error) {
@@ -310,6 +391,9 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 		"-json",
 		"-p=" + strconv.Itoa(r.parallelism),
 		"-vettool=" + r.executable,
+		// Under -trimpath the vet cache would reuse output that names
+		// another checkout's absolute paths.
+		"-trimpath=false",
 		"-" +
 			unitcheckerSelectionAnalyzer +
 			"." +
@@ -344,6 +428,7 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 		stdout.Bytes(),
 		analyzers,
 		request.Sources,
+		overlayPaths(request.LoadOptions.Overlay),
 	)
 	if decodeErr != nil {
 		return nil, decodeErr
@@ -351,10 +436,9 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	if runErr == nil {
 		return diagnostics, nil
 	}
+	// With -json the vet tool exits 0 when it reports diagnostics, so exit
+	// status 1 is a failure, which only the load's own package errors explain.
 	var exitErr *exec.ExitError
-	if errors.As(runErr, &exitErr) && exitErr.ExitCode() == 1 && len(diagnostics) > 0 {
-		return diagnostics, nil
-	}
 	if errors.As(runErr, &exitErr) && exitErr.ExitCode() == 1 && request.PackageErrors {
 		return []PackageFactAnalyzerDiagnostic{}, nil
 	}
@@ -442,8 +526,8 @@ func writeUnitcheckerOverlay(overlay map[string][]byte) (string, func(), error) 
 	}
 	sort.Strings(paths)
 	replacements := make(map[string]string, len(paths))
-	for index, path := range paths {
-		replacement := filepath.Join(root, strconv.Itoa(index) + ".go")
+	for _, path := range paths {
+		replacement := filepath.Join(root, overlayReplacementName(path))
 		if err := os.WriteFile(replacement, overlay[path], 0o600); err != nil {
 			cleanup()
 			return "", nil, fmt.Errorf("write unitchecker overlay source: %w", err)
@@ -463,10 +547,37 @@ func writeUnitcheckerOverlay(overlay map[string][]byte) (string, func(), error) 
 	return path, cleanup, nil
 }
 
+// overlayReplacementName names an overlay replacement after its original
+// path, so a vet result the Go command cached in an earlier run, which names
+// that run's replacement directory, still maps back to the original.
+func overlayReplacementName(path string) string {
+	digest := sha256.Sum256([]byte(path))
+	return "glippy-overlay-" + hex.EncodeToString(digest[:]) + ".go"
+}
+
+func overlayPaths(overlay map[string][]byte) map[string]string {
+	result := make(map[string]string, len(overlay))
+	for path := range overlay {
+		result[overlayReplacementName(path)] = path
+	}
+	return result
+}
+
+// unitcheckerSourcePath maps a reported path back to its retained source,
+// including an overlay's replacement file.
+func unitcheckerSourcePath(path string, overlays map[string]string) string {
+	path = filepath.Clean(path)
+	if original, found := overlays[filepath.Base(path)]; found {
+		return original
+	}
+	return path
+}
+
 func decodeUnitcheckerDiagnostics(
 	input []byte,
 	analyzers []string,
 	sources PackageSourceSet,
+	overlays map[string]string,
 ) ([]PackageFactAnalyzerDiagnostic, error) {
 	if len(bytes.TrimSpace(input)) == 0 {
 		return []PackageFactAnalyzerDiagnostic{}, nil
@@ -532,6 +643,7 @@ func decodeUnitcheckerDiagnostics(
 				output.analyzer,
 				diagnostic,
 				sources,
+				overlays,
 			)
 			if err != nil {
 				return nil, fmt.Errorf(
@@ -582,53 +694,97 @@ func mapUnitcheckerDiagnostic(
 	analyzer string,
 	diagnostic unitcheckerJSONDiagnostic,
 	sources PackageSourceSet,
+	overlays map[string]string,
 ) (PackageFactAnalyzerDiagnostic, bool, error) {
-	path, start, found, err := unitcheckerPosition(diagnostic.Posn, sources)
-	if err != nil || !found {
-		return PackageFactAnalyzerDiagnostic{}, found, err
+	category, encodedCarrier, carried := strings.Cut(
+		diagnostic.Category,
+		unitcheckerCarrierSeparator,
+	)
+	var carrier unitcheckerCarrier
+	if carried {
+		if err := json.Unmarshal([]byte(encodedCarrier), &carrier); err != nil {
+			return PackageFactAnalyzerDiagnostic{}, false, fmt.Errorf(
+				"decode diagnostic carrier: %w",
+				err,
+			)
+		}
 	}
-	end := start
-	if diagnostic.End != "" {
-		endPath, resolved, endFound, err := unitcheckerPosition(diagnostic.End, sources)
+	// physicalRange resolves one carried physical range in the retained
+	// source at path.
+	physicalRange := func(path string, item unitcheckerPhysicalRange) (source.Range, error) {
+		if unitcheckerSourcePath(item.Path, overlays) != path {
+			return source.Range{}, fmt.Errorf("location belongs to another source file")
+		}
+		file, _ := sources.Lookup(path)
+		range_ := source.Range{Start: item.Start, End: item.End}
+		if _, valid := file.Slice(range_); !valid {
+			return source.Range{}, fmt.Errorf(
+				"location maps to an invalid physical range",
+			)
+		}
+		return range_, nil
+	}
+	var path string
+	var range_ source.Range
+	if carrier.Physical != nil {
+		path = unitcheckerSourcePath(carrier.Physical.Path, overlays)
+		if _, found := sources.Lookup(path); !found {
+			return PackageFactAnalyzerDiagnostic{}, false, nil
+		}
+		var err error
+		range_, err = physicalRange(path, carrier.Physical.unitcheckerPhysicalRange)
 		if err != nil {
 			return PackageFactAnalyzerDiagnostic{}, false, err
 		}
-		if !endFound || endPath != path {
-			return PackageFactAnalyzerDiagnostic{}, false, fmt.Errorf(
-				"diagnostic positions do not belong to one retained source",
-			)
+	} else {
+		var found bool
+		var err error
+		path, _, found, err = unitcheckerPosition(diagnostic.Posn, sources, overlays)
+		if err != nil || !found {
+			return PackageFactAnalyzerDiagnostic{}, found, err
 		}
-		end = resolved
-	}
-	file, _ := sources.Lookup(path)
-	range_ := source.Range{Start: start, End: end}
-	if _, valid := file.Slice(range_); !valid {
-		return PackageFactAnalyzerDiagnostic{}, false, fmt.Errorf(
-			"diagnostic maps to an invalid physical range",
+		range_, err = unitcheckerRange(
+			path,
+			diagnostic.Posn,
+			diagnostic.End,
+			sources,
+			overlays,
 		)
+		if err != nil {
+			return PackageFactAnalyzerDiagnostic{}, false, err
+		}
 	}
+	editIndex := 0
 	fixes := make([]PackageFactAnalyzerSuggestedFix, len(diagnostic.SuggestedFixes))
 	for fixIndex, suggested := range diagnostic.SuggestedFixes {
 		edits := make([]PackageFactAnalyzerEdit, len(suggested.Edits))
-		for editIndex, edit := range suggested.Edits {
-			editPath := filepath.Clean(edit.Filename)
-			if editPath != path {
+		for index, edit := range suggested.Edits {
+			item := unitcheckerPhysicalRange{
+				Path: edit.Filename,
+				Start: edit.Start,
+				End: edit.End,
+			}
+			if carrier.Physical != nil {
+				if editIndex >= len(carrier.Physical.Edits) {
+					return PackageFactAnalyzerDiagnostic{}, false, fmt.Errorf(
+						"diagnostic carrier lacks edit %d",
+						editIndex,
+					)
+				}
+				item = carrier.Physical.Edits[editIndex]
+			}
+			editIndex++
+			editRange, err := physicalRange(path, item)
+			if err != nil {
 				return PackageFactAnalyzerDiagnostic{}, false, fmt.Errorf(
-					"suggested fix %q edit %d belongs to another source file",
+					"suggested fix %q edit %d: %w",
 					suggested.Message,
-					editIndex,
+					index,
+					err,
 				)
 			}
-			editRange := source.Range{Start: edit.Start, End: edit.End}
-			if _, valid := file.Slice(editRange); !valid {
-				return PackageFactAnalyzerDiagnostic{}, false, fmt.Errorf(
-					"suggested fix %q edit %d maps to an invalid physical range",
-					suggested.Message,
-					editIndex,
-				)
-			}
-			edits[editIndex] = PackageFactAnalyzerEdit{
-				Path: editPath,
+			edits[index] = PackageFactAnalyzerEdit{
+				Path: path,
 				Range: editRange,
 				NewText: edit.New,
 			}
@@ -640,7 +796,25 @@ func mapUnitcheckerDiagnostic(
 	}
 	var related []PackageFactAnalyzerRelated
 	for index, item := range diagnostic.Related {
-		relatedRange, err := unitcheckerRange(path, item.Posn, item.End, sources)
+		var relatedRange source.Range
+		var err error
+		if carrier.Physical != nil {
+			if index >= len(carrier.Physical.Related) {
+				return PackageFactAnalyzerDiagnostic{}, false, fmt.Errorf(
+					"diagnostic carrier lacks related location %d",
+					index,
+				)
+			}
+			relatedRange, err = physicalRange(path, carrier.Physical.Related[index])
+		} else {
+			relatedRange, err = unitcheckerRange(
+				path,
+				item.Posn,
+				item.End,
+				sources,
+				overlays,
+			)
+		}
 		if err != nil {
 			return PackageFactAnalyzerDiagnostic{}, false, fmt.Errorf(
 				"related location %d: %w",
@@ -653,11 +827,10 @@ func mapUnitcheckerDiagnostic(
 			PackageFactAnalyzerRelated{Range: relatedRange, Message: item.Message},
 		)
 	}
-	category, url, _ := strings.Cut(diagnostic.Category, unitcheckerURLSeparator)
 	return PackageFactAnalyzerDiagnostic{
 		Analyzer: analyzer,
 		Category: category,
-		URL: url,
+		URL: carrier.URL,
 		Path: path,
 		Range: range_,
 		Message: diagnostic.Message,
@@ -673,8 +846,9 @@ func unitcheckerRange(
 	startPosition string,
 	endPosition string,
 	sources PackageSourceSet,
+	overlays map[string]string,
 ) (source.Range, error) {
-	startPath, start, found, err := unitcheckerPosition(startPosition, sources)
+	startPath, start, found, err := unitcheckerPosition(startPosition, sources, overlays)
 	if err != nil {
 		return source.Range{}, err
 	}
@@ -683,7 +857,11 @@ func unitcheckerRange(
 	}
 	end := start
 	if endPosition != "" {
-		endPath, resolved, endFound, err := unitcheckerPosition(endPosition, sources)
+		endPath, resolved, endFound, err := unitcheckerPosition(
+			endPosition,
+			sources,
+			overlays,
+		)
 		if err != nil {
 			return source.Range{}, err
 		}
@@ -700,7 +878,11 @@ func unitcheckerRange(
 	return range_, nil
 }
 
-func unitcheckerPosition(position string, sources PackageSourceSet) (string, int, bool, error) {
+func unitcheckerPosition(
+	position string,
+	sources PackageSourceSet,
+	overlays map[string]string,
+) (string, int, bool, error) {
 	lastColon := strings.LastIndexByte(position, ':')
 	if lastColon <= 0 {
 		return "", 0, false, fmt.Errorf("invalid position %q", position)
@@ -717,7 +899,7 @@ func unitcheckerPosition(position string, sources PackageSourceSet) (string, int
 	if err != nil || column < 1 {
 		return "", 0, false, fmt.Errorf("invalid position column in %q", position)
 	}
-	path := filepath.Clean(position[:previousColon])
+	path := unitcheckerSourcePath(position[:previousColon], overlays)
 	file, found := sources.Lookup(path)
 	if !found {
 		return path, 0, false, nil

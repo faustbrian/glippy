@@ -242,10 +242,12 @@ results after every serialized transaction.
 
 An admitted fact-bearing analyzer may declare one versioned audited external
 execution mode when exact in-process fact propagation cannot satisfy the
-recorded resource budget. The first and only such mode is `printf-v1`. The CLI
-runs native and fact-free adapted consumers first, releases their package graph,
-and invokes its own executable as the exact upstream `printf` unitchecker
-through `go vet -json -p=2`. One process-wide semaphore serializes this phase.
+recorded resource budget. The only such mode is `analyzers-v1`, which began as
+`printf-v1` and now also runs other audited fact rules. The CLI runs native and
+fact-free adapted consumers first, releases their package graph, and invokes its
+own executable as an upstream unitchecker for every rule in that mode, through
+one `go vet -json -p=2` command that names the rules and their options in a
+`-glippy.selection` flag. One process-wide semaphore serializes this phase.
 The runner inherits the loader's read-only, offline, local-toolchain, target,
 workspace, overlay, and cancellation policy; bounds stdout and stderr; and maps
 only exact retained root ranges and declared fixes back into the product result.

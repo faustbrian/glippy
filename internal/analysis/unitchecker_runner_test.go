@@ -2,6 +2,9 @@ package analysis
 
 import (
 	"context"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"encoding/json"
 	"errors"
 	"os"
@@ -59,6 +62,7 @@ func TestDecodeUnitcheckerDiagnosticsPreservesRangesAndFixes(t *testing.T) {
 		payload,
 		[]string{"printf"},
 		PackageSourceSet{paths: []string{path}, files: map[string]*source.File{path: file}},
+		nil,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -103,6 +107,7 @@ func TestUnitcheckerPositionRejectsColumnsBeyondPhysicalLine(t *testing.T) {
 	_, _, _, err = unitcheckerPosition(
 		path + ":1:16",
 		PackageSourceSet{paths: []string{path}, files: map[string]*source.File{path: file}},
+		nil,
 	)
 	if err == nil || !strings.Contains(err.Error(), "position column is outside") {
 		t.Fatalf("unitcheckerPosition() error = %v", err)
@@ -112,7 +117,12 @@ func TestUnitcheckerPositionRejectsColumnsBeyondPhysicalLine(t *testing.T) {
 func TestDecodeUnitcheckerDiagnosticsRejectsMalformedJSON(t *testing.T) {
 	t.Parallel()
 
-	_, err := decodeUnitcheckerDiagnostics([]byte("{"), []string{"printf"}, PackageSourceSet{})
+	_, err := decodeUnitcheckerDiagnostics(
+		[]byte("{"),
+		[]string{"printf"},
+		PackageSourceSet{},
+		nil,
+	)
 	if err == nil || !strings.Contains(err.Error(), "decode external printf diagnostics") {
 		t.Fatalf("decodeUnitcheckerDiagnostics() error = %v", err)
 	}
@@ -150,7 +160,7 @@ func TestUnitcheckerFactAnalyzerRunnerUsesBoundedExactGoInvocation(t *testing.T)
 		UnitcheckerModeEnvironment +
 		"\" > \"$GLIPPY_TEST_ENVIRONMENT\"\n" +
 		"printf '{\"example.com/sample\":{\"printf\":[{\"posn\":\"%s:2:6\",\"end\":\"%s:2:9\",\"message\":\"external diagnostic\"}]}}' \"$GLIPPY_TEST_SOURCE\" \"$GLIPPY_TEST_SOURCE\"\n" +
-		"exit 1\n"
+		"exit 0\n"
 	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +209,7 @@ func TestUnitcheckerFactAnalyzerRunnerUsesBoundedExactGoInvocation(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantArguments := "vet\n-json\n-p=2\n-vettool=/opt/glippy\n" +
+	wantArguments := "vet\n-json\n-p=2\n-vettool=/opt/glippy\n-trimpath=false\n" +
 		printfSelectionArgument +
 		"\n-mod=readonly\n-tags=integration\n./...\n"
 	if string(arguments) != wantArguments {
@@ -261,7 +271,7 @@ func TestUnitcheckerFactAnalyzerRunnerTranslatesFileQueryForGoVet(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "vet\n-json\n-p=2\n-vettool=/opt/glippy\n" +
+	want := "vet\n-json\n-p=2\n-vettool=/opt/glippy\n-trimpath=false\n" +
 		printfSelectionArgument +
 		"\n-mod=readonly\n.\n./existing\n./nested\n"
 	if string(arguments) != want {
@@ -637,7 +647,8 @@ func TestUnitcheckerAnalyzersRejectsSelectionsTheRegistryCannotRun(t *testing.T)
 		t.Fatal(err)
 	}
 	if len(reported) != 1 ||
-		reported[0].Category != unitcheckerURLSeparator + "https://example.com" {
+		reported[0].Category !=
+			unitcheckerCarrierSeparator + `{"url":"https://example.com"}` {
 		t.Fatalf("carried diagnostics = %#v", reported)
 	}
 }
@@ -656,7 +667,7 @@ func TestDecodeUnitcheckerDiagnosticsCarriesCategoryURLAndRelated(t *testing.T) 
 		files: map[string]*source.File{path: file},
 	}
 	encoded := `{"example.com/sample":{"external":[{"category":"kind` +
-		`\u0000https://example.com/doc","posn":"` +
+		`\u0000{\"url\":\"https://example.com/doc\"}","posn":"` +
 		path +
 		`:3:5","end":"` +
 		path +
@@ -669,6 +680,7 @@ func TestDecodeUnitcheckerDiagnosticsCarriesCategoryURLAndRelated(t *testing.T) 
 		[]byte(encoded),
 		[]string{"external"},
 		sources,
+		nil,
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -705,6 +717,7 @@ func TestDecodeUnitcheckerDiagnosticsCarriesCategoryURLAndRelated(t *testing.T) 
 			[]byte(malformed),
 			[]string{"external"},
 			sources,
+			nil,
 		);
 			err == nil {
 			t.Fatalf("related %s decoded", related)
@@ -730,5 +743,240 @@ func unitcheckerTestMetadata(id string) rules.Metadata {
 		Examples: []rules.Example{
 			{Title: "Report it", Incorrect: "var x = 1", Correct: "var y = 1"},
 		},
+	}
+}
+
+func TestUnitcheckerCarrierKeepsPhysicalPositionsUnderLineDirectives(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "generated.go")
+	input := "package sample\n\n//line grammar.y:40\nvar value = 1\n"
+	fileSet := token.NewFileSet()
+	syntax, err := parser.ParseFile(fileSet, path, input, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	specification := syntax.Decls[0].(*ast.GenDecl).Specs[0].(*ast.ValueSpec)
+	name := specification.Names[0]
+	start := strings.Index(input, "value")
+	carried := carryUnitcheckerDiagnostic(
+		fileSet,
+		goanalysis.Diagnostic{
+			Pos: name.Pos(),
+			End: name.End(),
+			Category: "kind",
+			Message: "diagnostic",
+			Related: []goanalysis.RelatedInformation{
+				{Pos: name.Pos(), Message: "here"},
+			},
+			SuggestedFixes: []goanalysis.SuggestedFix{
+				{
+					Message: "rename",
+					TextEdits: []goanalysis.TextEdit{
+						{
+							Pos: name.Pos(),
+							End: name.End(),
+							NewText: []byte("other"),
+						},
+					},
+				},
+			},
+		},
+	)
+	file, err := source.Load(path, []byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := PackageSourceSet{
+		paths: []string{path},
+		files: map[string]*source.File{path: file},
+	}
+	adjusted := fileSet.Position(name.Pos()).String()
+	encoded, err := json.Marshal(
+		map[string]map[string][]unitcheckerJSONDiagnostic{
+			"example.com/sample": {
+				"external": {
+					{
+						Category: carried.Category,
+						Posn: adjusted,
+						End: adjusted,
+						Message: "diagnostic",
+						SuggestedFixes: []unitcheckerJSONSuggestedFix{
+							{
+								Message: "rename",
+								Edits: []unitcheckerJSONEdit{
+									{
+										Filename: "grammar.y",
+										Start: start,
+										End: start + 5,
+										New: "other",
+									},
+								},
+							},
+						},
+						Related: []unitcheckerJSONRelated{
+							{Posn: adjusted, Message: "here"},
+						},
+					},
+				},
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagnostics, err := decodeUnitcheckerDiagnostics(
+		encoded,
+		[]string{"external"},
+		sources,
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := source.Range{Start: start, End: start + len("value")}
+	if len(diagnostics) != 1 ||
+		diagnostics[0].Category != "kind" ||
+		diagnostics[0].Range != want ||
+		diagnostics[0].Related[0].Range != (source.Range{Start: start, End: start}) ||
+		diagnostics[0].SuggestedFixes[0].Edits[0].Range != want {
+		t.Fatalf("diagnostics = %#v", diagnostics)
+	}
+	unmoved := carryUnitcheckerDiagnostic(
+		fileSet,
+		goanalysis.Diagnostic{Pos: syntax.Package, Category: "kind", Message: "plain"},
+	)
+	if unmoved.Category != "kind" {
+		t.Fatalf("unmoved diagnostic category = %q", unmoved.Category)
+	}
+}
+
+func TestDecodeUnitcheckerDiagnosticsMapsOverlayReplacements(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "sample.go")
+	input := "package sample\n\nvar value = 1\n"
+	file, err := source.Load(path, []byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := PackageSourceSet{
+		paths: []string{path},
+		files: map[string]*source.File{path: file},
+	}
+	// The replacement directory belongs to an earlier run whose result the Go
+	// command cached; only the file name identifies the original.
+	replacement := filepath.Join("/earlier/run", overlayReplacementName(path))
+	encoded := `{"p":{"external":[{"posn":"` +
+		replacement +
+		`:3:5","end":"` +
+		replacement +
+		`:3:10","message":"m","suggested_fixes":[{"message":"f","edits":[{"filename":"` +
+		replacement +
+		`","start":20,"end":25,"new":"x"}]}]}]}}`
+	diagnostics, err := decodeUnitcheckerDiagnostics(
+		[]byte(encoded),
+		[]string{"external"},
+		sources,
+		overlayPaths(map[string][]byte{path: []byte(input)}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(diagnostics) != 1 ||
+		diagnostics[0].Path != path ||
+		diagnostics[0].Range != (source.Range{Start: 20, End: 25}) ||
+		diagnostics[0].SuggestedFixes[0].Edits[0].Path != path {
+		t.Fatalf("diagnostics = %#v", diagnostics)
+	}
+	for _, malformed := range
+		[]string{
+			`{"p":{"external":[{"category":"k\u0000{","posn":"` +
+				path +
+				`:3:5","message":"m"}]}}`,
+			`{"p":{"external":[{"category":"k\u0000{\"physical\":{\"path\":\"` +
+				path +
+				`\",\"start\":20,\"end\":25}}","posn":"` +
+				path +
+				`:3:5","message":"m",` +
+				`"related":[{"posn":"` +
+				path +
+				`:1:1","message":"r"}]}]}}`,
+			`{"p":{"external":[{"category":"k\u0000{\"physical\":{\"path\":\"` +
+				path +
+				`\",\"start\":20,\"end\":99}}","posn":"` +
+				path +
+				`:3:5","message":"m"}]}}`,
+			`{"p":{"external":[{"posn":"` +
+				path +
+				`:3:5","message":"m","suggested_fixes":` +
+				`[{"message":"f","edits":[{"filename":"/other.go","start":0,"end":1}]}]}]}}`,
+			`{"p":{"external":[{"category":"k\u0000{\"physical\":{\"path\":\"` +
+				path +
+				`\",\"start\":20,\"end\":25}}","posn":"` +
+				path +
+				`:3:5","message":"m",` +
+				`"suggested_fixes":[{"message":"f","edits":[{"filename":"x","start":0,"end":1}]}]}]}}`,
+		} {
+		if _, err := decodeUnitcheckerDiagnostics(
+			[]byte(malformed),
+			[]string{"external"},
+			sources,
+			nil,
+		);
+			err == nil {
+			t.Fatalf("decoded %s", malformed)
+		}
+	}
+	carriedElsewhere := `{"p":{"external":[{"category":"k\u0000{\"physical\":{\"path\":\"/x/y.cgo1.go\",` +
+		`\"start\":0,\"end\":1}}","posn":"` +
+		path +
+		`:3:5","message":"m"}]}}`
+	diagnostics, err = decodeUnitcheckerDiagnostics(
+		[]byte(carriedElsewhere),
+		[]string{"external"},
+		sources,
+		nil,
+	)
+	if err != nil || len(diagnostics) != 0 {
+		t.Fatalf("diagnostic in an unretained physical file = %#v, %v", diagnostics, err)
+	}
+}
+
+func TestUnitcheckerFactAnalyzerRunnerRejectsExitOneWithoutPackageErrors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Glippy does not support Windows runtime execution")
+	}
+
+	root := t.TempDir()
+	goBinary := filepath.Join(root, "go")
+	if err := os.WriteFile(
+		goBinary,
+		[]byte("#!/bin/sh\nprintf '%s\\n' 'analyzer panicked' >&2\nexit 1\n"),
+		0o700,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	runner, err := NewUnitcheckerFactAnalyzerRunner(
+		UnitcheckerFactAnalyzerRunnerOptions{Executable: "/opt/glippy", GoBinary: goBinary},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = runner.RunPackageFactAnalyzer(
+		context.Background(),
+		PackageFactAnalyzerRequest{
+			Identity: UnitcheckerAnalyzersIdentity,
+			Analyzers: printfSelection,
+			LoadOptions: PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"."},
+				Tests: true,
+			},
+		},
+	)
+	if err == nil || !strings.Contains(err.Error(), "analyzer panicked") {
+		t.Fatalf("RunPackageFactAnalyzer() error = %v", err)
 	}
 }

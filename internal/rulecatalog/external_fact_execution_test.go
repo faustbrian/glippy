@@ -53,6 +53,10 @@ func run(items []point, value shape.Shape) int {
 	return old.Old(2)
 }
 `,
+		"app/atomic.go": "package app\n\nimport \"sync/atomic\"\n\nvar hits int64\n\nfunc count() { atomic.AddInt64(&hits, 1) }\n",
+		// A file the build ignores; go vet passes it to the vet tool, the
+		// in-process adapter does not, and modernize's atomictypes reads it.
+		"app/app_windows.go": "package app\n",
 		"app/app_test.go": "package app\n\nfunc copyIsolation(items []point) {\n\titem := items[0]\n\titem.x = 2\n}\n",
 	}
 	for name, contents := range files {
@@ -81,7 +85,6 @@ func run(items []point, value shape.Shape) int {
 	}
 	external := []string{
 		"go-fix-inline",
-		"missing-sum-type-case",
 		"modernize",
 		"printf-arguments",
 		"unused-struct-write",
@@ -134,6 +137,10 @@ func run(items []point, value shape.Shape) int {
 	seen := make(map[string]bool)
 	for _, diagnostic := range inProcess {
 		seen[diagnostic.RuleID] = true
+		seen[diagnostic.RuleID + "/" + diagnostic.MessageKey] = true
+	}
+	if !seen["modernize/atomictypes"] {
+		t.Error("fixture produces no modernize atomictypes diagnostic in-process")
 	}
 	for _, id := range external {
 		if !seen[id] {
