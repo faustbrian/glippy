@@ -502,6 +502,31 @@ func packagesByTypePath(packages_ []*packages.Package) (map[string]*packages.Pac
 	return result, nil
 }
 
+// packageCacheBaseMemo holds one rule's cache base key for one load. The
+// key digests the export data of the load's whole graph, so it is computed
+// once per load instead of once for every package in it.
+type packageCacheBaseMemo struct {
+	done bool
+	key cache.Key
+	ok bool
+}
+
+func (m *packageCacheBaseMemo) get(
+	r *packageAnalyzerRule,
+	loaded PackageLoadResult,
+	loadOptions PackageLoadOptions,
+	plan *packageCachePlan,
+) (cache.Key, bool) {
+	if plan == nil {
+		return cache.Key{}, false
+	}
+	if !m.done {
+		m.key, m.ok = r.packageCacheBaseKey(loaded, loadOptions, plan)
+		m.done = true
+	}
+	return m.key, m.ok
+}
+
 func (r *packageAnalyzerRule) runRetainedFactPackage(
 	ctx context.Context,
 	pkg *packages.Package,
@@ -512,6 +537,7 @@ func (r *packageAnalyzerRule) runRetainedFactPackage(
 	severity rules.Severity,
 	store *retainedPackageFactStore,
 	factsOnly bool,
+	base *packageCacheBaseMemo,
 ) ([]rules.Diagnostic, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -539,7 +565,7 @@ func (r *packageAnalyzerRule) runRetainedFactPackage(
 	if err != nil {
 		return nil, err
 	}
-	baseKey, baseCacheable := r.packageCacheBaseKey(loaded, loadOptions, cachePlan)
+	baseKey, baseCacheable := base.get(r, loaded, loadOptions, cachePlan)
 	key, packageCacheable := r.packageCacheKey(
 		pkg,
 		cachePlan,
