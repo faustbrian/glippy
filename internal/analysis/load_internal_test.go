@@ -67,6 +67,8 @@ func TestPackageSourceCollectorOrdersMultipleFatalSourceFailures(t *testing.T) {
 	}
 }
 
+// TestPackageSourceCollectorCapturesRepeatedParseOnce characterizes the
+// collector: a repeated parse of one path keeps its first capture.
 func TestPackageSourceCollectorCapturesRepeatedParseOnce(t *testing.T) {
 	t.Parallel()
 
@@ -100,6 +102,21 @@ func TestPackageSourceCollectorCapturesRepeatedParseOnce(t *testing.T) {
 			found,
 			first,
 		)
+	}
+}
+
+func TestPackageSourceCollectorRejectsOversizedFileBeforeParsing(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "source.go")
+	input := []byte("package project\n" + strings.Repeat(" ", int(source.MaxFileSize)))
+	collector := newPackageSourceCollector(defaultPackageResourceLimits(), false)
+	syntax, err := collector.parseFile(token.NewFileSet(), path, input)
+	if syntax != nil || err == nil || !strings.Contains(err.Error(), "Go source exceeds") {
+		t.Fatalf("parseFile() = %v, %v, want the size error and no syntax", syntax, err)
+	}
+	if _, err := collector.result(false); !errors.Is(err, source.ErrTooLarge) {
+		t.Fatalf("result() error = %v, want ErrTooLarge", err)
 	}
 }
 

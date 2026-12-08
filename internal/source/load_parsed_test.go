@@ -2,6 +2,7 @@ package source_test
 
 import (
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -225,19 +226,34 @@ func TestLoadParsedPanicsWhenSyntaxDoesNotDescribeInput(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				defer func() {
-					recovered := recover()
-					message, _ := recovered.(string)
+				// Every reader, not only the first, sees the broken invariant.
+				for _, read := range
+					[]func(){
+						func() {
+							file.Tokens()
+						},
+						func() {
+							file.Comments()
+						},
+					} {
+					message := recoveredPanic(read)
 					if !strings.Contains(message, test.want) {
 						t.Fatalf(
-							"Tokens() panic = %v, want %q",
-							recovered,
+							"deferred index panic = %q, want %q",
+							message,
 							test.want,
 						)
 					}
-				}()
-				file.Tokens()
+				}
 			},
 		)
 	}
+}
+
+func recoveredPanic(read func()) (message string) {
+	defer func() {
+		message = fmt.Sprint(recover())
+	}()
+	read()
+	return ""
 }

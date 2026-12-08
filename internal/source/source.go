@@ -174,11 +174,11 @@ type File struct {
 	lineStarts []int
 	parseErr error
 	indexed bool
-	// lexical is the lossless index. LoadParsed defers building it until
-	// first use, so a file nothing inspects never pays for it.
-	lexical fileIndex
-	deferIndex bool
-	indexOnce sync.Once
+	// lexical is the lossless index. LoadParsed leaves it nil and sets
+	// deferred instead, which builds it on first use, so a file nothing
+	// inspects never pays for it.
+	lexical *fileIndex
+	deferred func() *fileIndex
 }
 
 // fileIndex is the lossless lexical model of one physical source unit.
@@ -208,7 +208,7 @@ func Load(path string, input []byte) (*File, error) {
 		path: cleanPath,
 		bytes: physical,
 		digest: sha256.Sum256(physical),
-		lexical: index,
+		lexical: &index,
 		metadata: metadata,
 		lineStarts: physicalLineStarts(physical),
 		parseErr: loadErr,
@@ -239,29 +239,32 @@ func LoadParsed(path string, input []byte, parsed *ast.File) (*File, error) {
 	physical := bytes.Clone(input)
 	metadata := inspectNewlines(physical)
 	metadata.Generated = parsedGeneratedHeader(parsed)
-	return &File{
+	file := &File{
 		path: filepath.Clean(path),
 		bytes: physical,
 		digest: sha256.Sum256(physical),
 		metadata: metadata,
 		lineStarts: physicalLineStarts(physical),
 		indexed: true,
-		deferIndex: true,
-	}, nil
+	}
+	// sync.OnceValue repeats a panic to every later caller, so a broken
+	// invariant can never leave readers with an empty index.
+	file.deferred = sync.OnceValue(file.buildDeferredIndex)
+	return file, nil
 }
 
 // index returns the lossless index, building a deferred one exactly once.
 func (f *File) index() *fileIndex {
-	if f.deferIndex {
-		f.indexOnce.Do(f.buildDeferredIndex)
+	if f.deferred != nil {
+		return f.deferred()
 	}
-	return &f.lexical
+	return f.lexical
 }
 
 // buildDeferredIndex builds the index LoadParsed skipped. LoadParsed admits
 // only input that Load accepts with the same metadata, so a failure here is
 // a broken invariant, not a property of the source.
-func (f *File) buildDeferredIndex() {
+func (f *File) buildDeferredIndex() *fileIndex {
 	index, metadata, err := buildIndex(f.path, f.bytes)
 	if err != nil || index.tokenFile == nil {
 		panic(
@@ -275,7 +278,7 @@ func (f *File) buildDeferredIndex() {
 	if metadata != f.metadata {
 		panic(fmt.Sprintf("source: deferred index of %s changed its metadata", f.path))
 	}
-	f.lexical = index
+	return &index
 }
 
 func buildIndex(path string, physical []byte) (fileIndex, Metadata, error) {
@@ -290,7 +293,9 @@ func buildIndex(path string, physical []byte) (fileIndex, Metadata, error) {
 	if tokenFile == nil {
 		return fileIndex{}, Metadata{}, parseErr
 	}
-	tokens, scanErr := scanTokens(tokenFile, physical)
+	// Token, comment and trivia text all slice this one copy of the file.
+	text := string(physical)
+	tokens, scanErr := scanTokens(tokenFile, physical, text)
 	ledgerErr := ledgerError(physical, tokens)
 	directives := classifyDirectives(tokens, syntax, tokenFile)
 	index := fileIndex{
@@ -298,7 +303,7 @@ func buildIndex(path string, physical []byte) (fileIndex, Metadata, error) {
 		tokenFile: tokenFile,
 		syntax: syntax,
 		tokens: tokens,
-		trivia: buildTrivia(physical, tokens),
+		trivia: buildTrivia(physical, text, tokens),
 		comments: buildComments(tokens),
 		directives: directives,
 	}
@@ -359,6 +364,7 @@ func CaptureParsedBytes(path string, input []byte) (*File, error) {
 		digest: sha256.Sum256(physical),
 		metadata: inspectMetadata(physical, nil, nil),
 		lineStarts: physicalLineStarts(physical),
+		lexical: &fileIndex{},
 	}, nil
 }
 
@@ -401,7 +407,7 @@ func LoadModuleFile(path string, input []byte, comments []Range) (*File, error) 
 		path: filepath.Clean(path),
 		bytes: physical,
 		digest: sha256.Sum256(physical),
-		lexical: fileIndex{directives: directives},
+		lexical: &fileIndex{directives: directives},
 		metadata: inspectMetadata(physical, nil, nil),
 		lineStarts: physicalLineStarts(physical),
 	}, nil
@@ -960,7 +966,8 @@ func parsedTokenFile(fileSet *token.FileSet, syntax *ast.File) *token.File {
 	return result
 }
 
-func scanTokens(file *token.File, input []byte) ([]Token, error) {
+// scanTokens scans input, whose string form is text; every Raw slices text.
+func scanTokens(file *token.File, input []byte, text string) ([]Token, error) {
 	var scanErrors scanner.ErrorList
 	var lexer scanner.Scanner
 	lexer.Init(
@@ -972,9 +979,6 @@ func scanTokens(file *token.File, input []byte) ([]Token, error) {
 		scanner.ScanComments,
 	)
 
-	// Every Raw slices one shared copy of the input instead of holding its
-	// own allocation.
-	text := string(input)
 	result := make([]Token, 0, len(input) / 4)
 	for {
 		position, kind, literal := lexer.Scan()
@@ -1164,8 +1168,7 @@ func physicalPiece(kind PieceKind, input []byte, start, end int) Piece {
 	}
 }
 
-func buildTrivia(input []byte, tokens []Token) []Trivia {
-	text := string(input)
+func buildTrivia(input []byte, text string, tokens []Token) []Trivia {
 	result := make([]Trivia, 0, len(tokens) + 1)
 	appendGap := func(start, end int) {
 		if start == end {

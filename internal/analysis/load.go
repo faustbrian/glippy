@@ -619,6 +619,16 @@ func (c *packageSourceCollector) parseFile(
 			parser.AllErrors | parser.ParseComments,
 		)
 	}
+	if err := source.ValidateSize(int64(len(input))); err != nil {
+		// Reject an oversized file before parsing it, as Load does.
+		c.add(filename, nil, err)
+		return nil, scanner.ErrorList{
+			&scanner.Error{
+				Pos: token.Position{Filename: filename, Line: 1, Column: 1},
+				Msg: err.Error(),
+			},
+		}
+	}
 	syntax, parseErr := parser.ParseFile(
 		fileSet,
 		filename,

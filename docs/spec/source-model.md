@@ -52,7 +52,9 @@ state, source problems and metadata MUST still be known at load, and the
 deferred model MUST equal the one an eager load builds. The package loader
 defers the model only for files the Go parser has already accepted without
 error, where only an invalid build constraint could make the eager load
-report a problem, and it loads those eagerly.
+report a problem. It loads a file eagerly when it has an invalid build
+constraint or contains a carriage return, because the parser strips
+carriage returns from comment text that the eager load reads raw.
 
 ## Physical Mapping
 

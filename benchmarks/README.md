@@ -387,6 +387,27 @@ performance claim. The 38.8-fold spread between the fastest and slowest fresh
 processes, and the contention-sensitive in-process timings, require an isolated
 runner and broader file-size corpus before a regression threshold can be set.
 
+## Dependency Source Retained Heap
+
+`BenchmarkPackagesLoadDependencySourceRetainedHeap` runs one typed package
+load with dependency syntax over `testdata/dependencies`, which imports
+`net/http`, and reports the heap that load still holds after garbage
+collection as `retained-B/op`. Nearly all of it belongs to standard-library
+dependency files, so a source model that grows for files no rule or reporter
+inspects shows up here first.
+
+```sh
+go test ./benchmarks -run '^$' -bench '^BenchmarkPackagesLoadDependencySourceRetainedHeap$' -benchmem -benchtime=3x -count=3
+```
+
+On 2026-12-08, with Go 1.27 on darwin/arm64 and `GOMAXPROCS=4`, deferring the
+lossless index of files the Go parser accepted took the retained heap from
+892 MB to 296 MB, allocation from 1.30 GB to 0.62 GB per load, and load time
+from 0.50-0.54 s to 0.41-0.45 s. On a large private application module, with
+3.7 MB of its own Go source, the same change took peak RSS under
+`/usr/bin/time -l` from 5.11 GB to 2.54 GB and wall time from 33.0 s to
+22.8 s, with identical findings.
+
 ## Peak Resident Memory Probe
 
 `peak-rss.sh` builds one current-tree binary and keeps the build plus measured

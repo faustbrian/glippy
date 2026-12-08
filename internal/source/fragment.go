@@ -115,9 +115,10 @@ func LoadFragment(path string, kind FragmentKind, input []byte) (*Fragment, erro
 
 	physicalSet := token.NewFileSet()
 	physicalFile := physicalSet.AddFile(cleanPath, -1, len(physical))
-	tokens, scanErr := scanTokens(physicalFile, physical)
+	text := string(physical)
+	tokens, scanErr := scanTokens(physicalFile, physical, text)
 	pieces, ledgerErr := buildPieces(physical, tokens)
-	trivia := buildTrivia(physical, tokens)
+	trivia := buildTrivia(physical, text, tokens)
 	comments := buildComments(tokens)
 	directives := classifyFragmentDirectives(tokens, parsed, tokenFile, len(wrapper.prefix))
 	metadata := inspectMetadata(physical, tokens, directives)
