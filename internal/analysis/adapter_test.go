@@ -10,6 +10,7 @@ import (
 	"go/token"
 	"go/types"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	goanalysis "golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/buildssa"
 	atomicanalyzer "golang.org/x/tools/go/analysis/passes/atomic"
 	ctrlflowanalyzer "golang.org/x/tools/go/analysis/passes/ctrlflow"
 	pkgfactanalyzer "golang.org/x/tools/go/analysis/passes/pkgfact"
@@ -2983,6 +2985,74 @@ func TestAdaptAnalyzerNeverSchedulesARootAsADependency(t *testing.T) {
 				results[0].Files,
 			)
 		}
+	}
+}
+
+func TestAdaptAnalyzerBuildsSSAFromCgoProcessedFiles(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("cc"); err != nil {
+		t.Skip("cgo needs a C compiler")
+	}
+	// The package's initializer assigns a global declared in a file that
+	// cgo processes; buildssa needs that compiled file to build it.
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapter\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "native.go"),
+		"package adapter\n// int answer(void) { return 42; }\nimport \"C\"\nvar answer = int(C.answer())\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "adapter.go"),
+		"package adapter\nfunc Answer() int { return answer }\n",
+	)
+	built := 0
+	analyzer := &goanalysis.Analyzer{
+		Name: "ssauser",
+		Doc: "builds the package's SSA form",
+		Requires: []*goanalysis.Analyzer{buildssa.Analyzer},
+		Run: func(pass *goanalysis.Pass) (any, error) {
+			if pass.ResultOf[buildssa.Analyzer].(*buildssa.SSA).Pkg != nil {
+				built++
+			}
+			return nil, nil
+		},
+	}
+	options := adapterOptions("cgo-ssa")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	adapted, err := analysis.AdaptAnalyzer(analyzer, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(adapted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadOptions := packageAnalyzerCacheLoadOptions(root)
+	loadOptions.Env = append(
+		os.Environ(),
+		"CGO_ENABLED=1",
+		"GOENV=off",
+		"GOCACHE=" + filepath.Join(t.TempDir(), "gocache"),
+	)
+	if _, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Preset: rules.PresetCorrectness},
+		loadOptions,
+	);
+		err != nil {
+		t.Fatalf("RunPackages() error = %v", err)
+	}
+	if built != 1 {
+		t.Fatalf("SSA packages built = %d, want 1", built)
 	}
 }
 

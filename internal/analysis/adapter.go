@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	goanalysis "golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/buildssa"
 
 	"github.com/faustbrian/glippy/internal/policy/importgraph"
 	"github.com/faustbrian/glippy/internal/rules"
@@ -630,6 +631,12 @@ func adaptAnalyzer(
 			dependencyFactFilter: dependencyFactFilter,
 			externalFactExecution: externalFactExecution,
 			runBinding: options.RunBinding,
+			// buildssa builds the package from pass.Files and the type
+			// information of every compiled file, so it needs them all,
+			// including cgo-processed ones; with only the editable files a
+			// global declared in a cgo file has no SSA member and the
+			// package initializer panics.
+			compiledSyntax: slices.Contains(plan, buildssa.Analyzer),
 		}
 	default:
 		return nil, fmt.Errorf(
