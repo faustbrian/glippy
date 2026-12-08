@@ -21,9 +21,11 @@ import (
 const packageFactWaveSize = 64
 
 // packageFactWaveBytes bounds the compiled source one wave type-checks
-// together, as the SSA and purity waves are bounded, so heavy generated
-// dependencies cannot fill a wave.
-const packageFactWaveBytes int64 = 8 << 20
+// together, so heavy generated dependencies cannot fill a wave. Fact waves
+// hold only dependencies loaded for facts, so the bound is looser than the
+// SSA and purity waves' 8 MiB: on a large private module 32 MiB kept peak
+// memory level with 8 MiB and with no byte bound, at the speed of either.
+const packageFactWaveBytes int64 = 32 << 20
 
 type packageFactPlan struct {
 	dependencies []string
