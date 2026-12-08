@@ -502,3 +502,90 @@ func TestDecodeUnitcheckerDiagnosticsReportsAnalyzerFailures(t *testing.T) {
 		t.Fatalf("decodeUnitcheckerDiagnostics() error = %v", err)
 	}
 }
+
+func TestUnitcheckerFactAnalyzerRunnerReportsEachCheckoutUnderTrimpath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Glippy does not support Windows runtime execution")
+	}
+
+	workingDirectory, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable := filepath.Join(t.TempDir(), "glippy")
+	build := exec.Command("go", "build", "-o", executable, "./cmd/glippy")
+	build.Dir = filepath.Clean(filepath.Join(workingDirectory, "..", ".."))
+	build.Env = append(os.Environ(), "GOWORK=off")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build Glippy vettool: %v: %s", err, output)
+	}
+	runner, err := NewUnitcheckerFactAnalyzerRunner(
+		UnitcheckerFactAnalyzerRunnerOptions{Executable: executable},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two checkouts with identical content share one build cache, with
+	// -trimpath in GOFLAGS, which drops the package directory from the vet
+	// cache key; the second run must still report its own files.
+	cache := t.TempDir()
+	input := "package app\n\nimport \"fmt\"\n\nfunc run() { fmt.Printf(\"%d\", \"text\") }\n"
+	for _, name := range []string{"first", "second"} {
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		root = filepath.Join(root, name)
+		path := filepath.Join(root, "app", "app.go")
+		for file, contents := range
+			map[string]string{
+				filepath.Join(
+					root,
+					"go.mod",
+				): "module example.com/trimmed\n\ngo 1.25\n",
+				path: input,
+			} {
+			if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(contents), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		file, err := source.Load(path, []byte(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		diagnostics, err := runner.RunPackageFactAnalyzer(
+			context.Background(),
+			PackageFactAnalyzerRequest{
+				Identity: UnitcheckerPrintfIdentity,
+				Analyzer: "printf",
+				LoadOptions: PackageLoadOptions{
+					Dir: root,
+					Patterns: []string{"./app"},
+					Tests: true,
+					ModuleMode: ModuleReadonly,
+					Env: append(
+						os.Environ(),
+						"GOWORK=off",
+						"GOENV=off",
+						"CGO_ENABLED=0",
+						"GOFLAGS=-trimpath",
+						"GOCACHE=" + cache,
+					),
+				},
+				Sources: PackageSourceSet{
+					paths: []string{path},
+					files: map[string]*source.File{path: file},
+				},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(diagnostics) != 1 || diagnostics[0].Path != path {
+			t.Fatalf("%s checkout diagnostics = %#v", name, diagnostics)
+		}
+	}
+}
