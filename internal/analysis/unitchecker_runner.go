@@ -2,10 +2,7 @@ package analysis
 
 import (
 	"bytes"
-	"maps"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -169,15 +166,7 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	if err != nil {
 		return nil, err
 	}
-	vetPatterns, err := unitcheckerVetPatterns(
-		request.LoadOptions.Dir,
-		request.LoadOptions.Patterns,
-	)
-	if err != nil {
-		return nil, err
-	}
-	overlay := unitcheckerOverlay(request.LoadOptions, request.Sources, vetPatterns)
-	overlayPath, cleanup, err := writeUnitcheckerOverlay(overlay)
+	overlayPath, cleanup, err := writeUnitcheckerOverlay(request.LoadOptions.Overlay)
 	if err != nil {
 		return nil, err
 	}
@@ -195,6 +184,13 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	if overlayPath != "" {
 		arguments = append(arguments, "-overlay=" + overlayPath)
 	}
+	vetPatterns, err := unitcheckerVetPatterns(
+		request.LoadOptions.Dir,
+		request.LoadOptions.Patterns,
+	)
+	if err != nil {
+		return nil, err
+	}
 	arguments = append(arguments, vetPatterns...)
 	command := exec.CommandContext(ctx, r.goBinary, arguments...)
 	command.Dir = request.LoadOptions.Dir
@@ -211,7 +207,6 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 		stdout.Bytes(),
 		request.Analyzer,
 		request.Sources,
-		replacementPaths(request.Sources, overlay),
 	)
 	if decodeErr != nil {
 		return nil, decodeErr
@@ -231,66 +226,6 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 		message = runErr.Error()
 	}
 	return nil, fmt.Errorf("run external %s analyzer: %s", request.Analyzer, message)
-}
-
-// unitcheckerOverlay returns the overlays go vet receives. go vet vets whole
-// directories, so a file it vets that the load did not retain, such as an
-// unsaved external test buffer beside a queried file, is dropped: the load
-// never saw it, and it must not change what go vet builds. Every other
-// overlay, including an unsaved dependency the load built from its buffer,
-// is kept. Patterns go vet resolves itself, such as import paths, keep every
-// overlay because their directories are unknown here.
-func unitcheckerOverlay(
-	options PackageLoadOptions,
-	sources PackageSourceSet,
-	vetPatterns []string,
-) map[string][]byte {
-	type vetted struct {
-		directory string
-		recursive bool
-	}
-	directories := make([]vetted, 0, len(vetPatterns))
-	for _, pattern := range vetPatterns {
-		recursive := pattern == "./..." || strings.HasSuffix(pattern, "/...")
-		relative := strings.TrimSuffix(strings.TrimSuffix(pattern, "..."), "/")
-		if relative == "" {
-			relative = "."
-		}
-		if relative != "." && !strings.HasPrefix(relative, "./") {
-			return maps.Clone(options.Overlay)
-		}
-		directories = append(
-			directories,
-			vetted{
-				directory: filepath.Join(options.Dir, relative),
-				recursive: recursive,
-			},
-		)
-	}
-	result := make(map[string][]byte, len(options.Overlay))
-	for path, contents := range options.Overlay {
-		if _, retained := sources.Lookup(path); !retained {
-			directory := filepath.Dir(path)
-			vettedHere := false
-			for _, candidate := range directories {
-				if directory == candidate.directory ||
-					(candidate.recursive &&
-						strings.HasPrefix(
-							directory,
-							candidate.directory +
-								string(filepath.Separator),
-						)) {
-					vettedHere = true
-					break
-				}
-			}
-			if vettedHere {
-				continue
-			}
-		}
-		result[path] = contents
-	}
-	return result
 }
 
 func unitcheckerVetPatterns(directory string, patterns []string) ([]string, error) {
@@ -349,52 +284,6 @@ func unitcheckerEnvironment(options PackageLoadOptions) []string {
 	return result
 }
 
-type unitcheckerOverlayFile struct {
-	Replace map[string]string
-}
-
-// overlayReplacementName names an overlay replacement by a digest of its
-// original path. The Go command keys a
-// cached vet result on file contents and original names, not replacement
-// names, so a later run without the overlay can replay output that names an
-// earlier run's replacement; the digest maps it back.
-func overlayReplacementName(path string) string {
-	return overlayReplacementPrefix + overlayPathDigest(path) + ".go"
-}
-
-const overlayReplacementPrefix = "glippy-overlay-"
-
-func overlayPathDigest(path string) string {
-	digest := sha256.Sum256([]byte(path))
-	return hex.EncodeToString(digest[:])
-}
-
-// replacementPaths maps the path digest of every replacement a vet result can
-// name, current or cached, back to its retained source path.
-func replacementPaths(sources PackageSourceSet, overlay map[string][]byte) map[string]string {
-	result := make(map[string]string, len(sources.paths) + len(overlay))
-	for _, path := range sources.paths {
-		result[overlayPathDigest(path)] = path
-	}
-	for path := range overlay {
-		result[overlayPathDigest(path)] = path
-	}
-	return result
-}
-
-// unitcheckerSourcePath maps a reported path back to its retained source,
-// including an overlay's replacement file.
-func unitcheckerSourcePath(path string, overlays map[string]string) string {
-	path = filepath.Clean(path)
-	name, replaced := strings.CutPrefix(filepath.Base(path), overlayReplacementPrefix)
-	if replaced && len(name) == sha256.Size * 2 + len(".go") {
-		if original, found := overlays[name[:sha256.Size * 2]]; found {
-			return original
-		}
-	}
-	return path
-}
-
 func writeUnitcheckerOverlay(overlay map[string][]byte) (string, func(), error) {
 	if len(overlay) == 0 {
 		return "", func() {}, nil
@@ -412,17 +301,15 @@ func writeUnitcheckerOverlay(overlay map[string][]byte) (string, func(), error) 
 	}
 	sort.Strings(paths)
 	replacements := make(map[string]string, len(paths))
-	for _, path := range paths {
-		replacement := filepath.Join(root, overlayReplacementName(path))
+	for index, path := range paths {
+		replacement := filepath.Join(root, strconv.Itoa(index) + ".go")
 		if err := os.WriteFile(replacement, overlay[path], 0o600); err != nil {
 			cleanup()
 			return "", nil, fmt.Errorf("write unitchecker overlay source: %w", err)
 		}
 		replacements[path] = replacement
 	}
-	// The Go command reads only the Replace field of an overlay file and
-	// silently ignores any other shape.
-	encoded, err := json.Marshal(unitcheckerOverlayFile{Replace: replacements})
+	encoded, err := json.Marshal(replacements)
 	if err != nil {
 		cleanup()
 		return "", nil, fmt.Errorf("encode unitchecker overlay: %w", err)
@@ -439,7 +326,6 @@ func decodeUnitcheckerDiagnostics(
 	input []byte,
 	analyzer string,
 	sources PackageSourceSet,
-	overlays map[string]string,
 ) ([]PackageFactAnalyzerDiagnostic, error) {
 	if len(bytes.TrimSpace(input)) == 0 {
 		return []PackageFactAnalyzerDiagnostic{}, nil
@@ -502,7 +388,6 @@ func decodeUnitcheckerDiagnostics(
 				analyzer,
 				diagnostic,
 				sources,
-				overlays,
 			)
 			if err != nil {
 				return nil, fmt.Errorf(
@@ -550,19 +435,14 @@ func mapUnitcheckerDiagnostic(
 	analyzer string,
 	diagnostic unitcheckerJSONDiagnostic,
 	sources PackageSourceSet,
-	overlays map[string]string,
 ) (PackageFactAnalyzerDiagnostic, bool, error) {
-	path, start, found, err := unitcheckerPosition(diagnostic.Posn, sources, overlays)
+	path, start, found, err := unitcheckerPosition(diagnostic.Posn, sources)
 	if err != nil || !found {
 		return PackageFactAnalyzerDiagnostic{}, found, err
 	}
 	end := start
 	if diagnostic.End != "" {
-		endPath, resolved, endFound, err := unitcheckerPosition(
-			diagnostic.End,
-			sources,
-			overlays,
-		)
+		endPath, resolved, endFound, err := unitcheckerPosition(diagnostic.End, sources)
 		if err != nil {
 			return PackageFactAnalyzerDiagnostic{}, false, err
 		}
@@ -584,7 +464,7 @@ func mapUnitcheckerDiagnostic(
 	for fixIndex, suggested := range diagnostic.SuggestedFixes {
 		edits := make([]PackageFactAnalyzerEdit, len(suggested.Edits))
 		for editIndex, edit := range suggested.Edits {
-			editPath := unitcheckerSourcePath(edit.Filename, overlays)
+			editPath := filepath.Clean(edit.Filename)
 			if editPath != path {
 				return PackageFactAnalyzerDiagnostic{}, false, fmt.Errorf(
 					"suggested fix %q edit %d belongs to another source file",
@@ -620,11 +500,7 @@ func mapUnitcheckerDiagnostic(
 	}, true, nil
 }
 
-func unitcheckerPosition(
-	position string,
-	sources PackageSourceSet,
-	overlays map[string]string,
-) (string, int, bool, error) {
+func unitcheckerPosition(position string, sources PackageSourceSet) (string, int, bool, error) {
 	lastColon := strings.LastIndexByte(position, ':')
 	if lastColon <= 0 {
 		return "", 0, false, fmt.Errorf("invalid position %q", position)
@@ -641,7 +517,7 @@ func unitcheckerPosition(
 	if err != nil || column < 1 {
 		return "", 0, false, fmt.Errorf("invalid position column in %q", position)
 	}
-	path := unitcheckerSourcePath(position[:previousColon], overlays)
+	path := filepath.Clean(position[:previousColon])
 	file, found := sources.Lookup(path)
 	if !found {
 		return path, 0, false, nil
