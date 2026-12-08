@@ -522,7 +522,12 @@ func (n *node) Again() {
 	select {
 	case result := <-done:
 		if !reflect.DeepEqual(result.got, result.want) {
-			t.Fatalf("reentrant-lock lines = %v, want %v (%v)", result.got, result.want, result.messages)
+			t.Fatalf(
+				"reentrant-lock lines = %v, want %v (%v)",
+				result.got,
+				result.want,
+				result.messages,
+			)
 		}
 	case <-time.After(time.Minute):
 		t.Fatal("reentrant-lock did not finish on a self-referential method")
