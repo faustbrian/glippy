@@ -69,6 +69,12 @@ type packageFactRun struct {
 	analyzer activePackageAnalyzer
 	store *retainedPackageFactStore
 	dependencies map[string]struct{}
+	// restored holds the admitted dependencies whose facts came from the
+	// cache before any wave loaded, and cacheKeys the key each other
+	// admitted dependency's computed facts are stored under.
+	restored map[string]struct{}
+	cacheKeys map[string]cache.Key
+	computed []string
 	// cost sums the analyzer's own work across the shared pass, so its
 	// statistics cover preparation, its dependency runs and its roots.
 	cost StatisticsMetric
@@ -87,6 +93,20 @@ func runPackageFactGraphs(
 	analyzers []activePackageAnalyzer,
 ) ([][]rules.Diagnostic, error) {
 	statistics := statisticsFromContext(ctx)
+	// With a cache, the metadata stamps sources before the filters read them.
+	var metadata packageFactMetadata
+	if cachePlan != nil {
+		var err error
+		metadata, err = loadPackageFactMetadata(
+			ctx,
+			plan.dependencies,
+			loadOptions,
+			cachePlan,
+		)
+		if err != nil {
+			return nil, err
+		}
+	}
 	runs := make([]packageFactRun, len(analyzers))
 	needed := make(map[string]struct{}, len(plan.dependencies))
 	for index, analyzer := range analyzers {
@@ -121,11 +141,26 @@ func runPackageFactGraphs(
 			union = append(union, dependency)
 		}
 	}
-	sizes, err := packageFactSourceSizes(ctx, union, loadOptions)
+	if cachePlan == nil {
+		var err error
+		metadata, err = loadPackageFactMetadata(ctx, union, loadOptions, nil)
+		if err != nil {
+			return nil, err
+		}
+	}
+	pending, err := restoreCachedDependencyFacts(
+		ctx,
+		plan,
+		runs,
+		union,
+		metadata,
+		cachePlan,
+		loadOptions,
+	)
 	if err != nil {
 		return nil, err
 	}
-	for _, dependencyWave := range packageFactWaves(union, sizes) {
+	for _, dependencyWave := range packageFactWaves(pending, metadata.sizes) {
 		wave, waveOptions, byPath, err := loadPackageFactWave(
 			ctx,
 			dependencyWave,
@@ -143,12 +178,20 @@ func runPackageFactGraphs(
 				if _, admitted := run.dependencies[path]; !admitted {
 					continue
 				}
+				if _, restored := run.restored[path]; restored {
+					continue
+				}
+				// A keyed dependency skips the rarely reused wave entry.
+				packageCachePlan := cachePlan
+				if _, keyed := run.cacheKeys[path]; keyed {
+					packageCachePlan = nil
+				}
 				if _, err := run.analyzer.rule.runRetainedFactPackage(
 					ctx,
 					byPath[path],
 					wave,
 					waveOptions,
-					cachePlan,
+					packageCachePlan,
 					map[string]string{},
 					run.analyzer.severity,
 					run.store,
@@ -162,8 +205,32 @@ func runPackageFactGraphs(
 						err,
 					)
 				}
+				if _, keyed := run.cacheKeys[path]; keyed {
+					run.computed = append(run.computed, path)
+				}
 			}
 			addStatisticsMetric(&run.cost, finishStatisticsMeasurement(started))
+		}
+	}
+	// A computed dependency is stored, and keys its importers' entries,
+	// only when nothing its key digested changed before it was analyzed.
+	unchanged := make(map[string]bool)
+	for index := range runs {
+		run := &runs[index]
+		for _, path := range run.computed {
+			if !metadata.closureUnchanged(path, unchanged) {
+				continue
+			}
+			if err := run.analyzer.rule.storeDependencyFacts(
+				ctx,
+				cachePlan,
+				run.cacheKeys[path],
+				path,
+				run.store,
+			);
+				err != nil {
+				return nil, fmt.Errorf("%s: %w", run.analyzer.metadata.ID, err)
+			}
 		}
 	}
 	loaded, rootOptions, err := loadPackageFactRoots(

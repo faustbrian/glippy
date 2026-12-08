@@ -24,10 +24,12 @@ unrelated digest for the values delivered to the rule callback.
 
 A consumer MUST add one named, digested component for every applicable source,
 module file, workspace file, overlay, package/build selection, result-changing
-environment input, dependency export, and imported fact. Component identity
-MUST distinguish different paths, packages, environment fields, and fact
-producers. A consumer MUST NOT use the cache until it can enumerate every input
-capable of changing its result.
+environment input, dependency export, and imported fact. A dependency fact key
+covers its dependency exports and imported facts through the digest of the
+sources that produce them, as described below. Component identity MUST
+distinguish different paths, packages, environment fields, and fact producers.
+A consumer MUST NOT use the cache until it can enumerate every input capable of
+changing its result.
 
 The key schema is `glippy-cache-key-v1`. Fields are length-prefixed before hashing
 with SHA-256. Unordered build tags, rules, and components are canonicalized
@@ -88,10 +90,46 @@ environment file or platform default from changing a reused result.
 The fact-bearing adapter consumer builds one canonical run manifest over the
 reachable loaded graph, then derives one key per adapted native rule and
 analyzer package. Package keys include the run manifest and each direct
-dependency package key, so imported package and object facts invalidate
-dependency-first. Location-only build-cache paths, unrelated process
+dependency's key, either its package key or its dependency fact key, so
+imported package and object facts invalidate dependency-first. Location-only build-cache paths, unrelated process
 environment, and dependency export-file locations are not semantic identity;
 export bytes remain digested under package identity.
+
+Dependency facts are also cached under keys built from package metadata
+alone, so a warm run restores them before loading any dependency. One go list
+run over the dependencies and the requested patterns supplies each package's
+compiled sources, imports and module. A dependency's key digests its compiled
+source bytes and, recursively, its imports' digests, plus the rule and filter
+identity, the run's cache identities, and an environment digest of the go
+command environment, the overlay, the build request, every module's
+metadata, `go.mod` and `go.sum`, and the workspace and vendor files the
+module identity reads. A package with list errors or an unreadable
+source, or one that imports such a package, is not keyed. When that identity
+cannot be built, for example in vendor mode without a main module, the
+dependency fact cache is off for the run; the run itself does not fail.
+
+Only a complete dependency is restored or stored: one whose every import
+has complete facts in the store when it runs. An import that is a root, is
+missing from the fact schedule, or is scheduled after its importer makes the
+importer incomplete, because the importer's facts would then depend on the
+run's schedule and not only on the sources its key covers. An import that the
+analyzer's dependency filter rules out is complete only when its own imports
+are, since importers still see those facts through it.
+
+Each package's listed files and directory, and every file the environment
+digest reads, and each searched directory's absent `go.work`, are stamped with
+their size and modification time. After the
+dependency waves, a computed dependency is stored, and can key the roots'
+package entries, only when no stamp in its closure has changed; until then it
+is uncacheable. A file whose modification time is
+not at least two seconds before the metadata go list run started, including
+one in the future, is too recent for its stamp to show a later change: its
+package, or for an environment file the whole run, is not keyed. Fact values
+are re-encoded on restore, because gob numbers types in the order a process
+first uses them. A write that conflicts with an existing entry leaves it in
+place when the entry holds the same facts or does not decode, and fails the
+run when it holds different facts. A dependency restored for every analyzer
+that admits it is not loaded, so per-wave source limits do not count it.
 
 Native types, control-flow, and SSA execution MAY use the same explicit cache
 identity. One native entry covers the complete selected native tier set for one
@@ -202,7 +240,11 @@ Decoding MUST require exact canonical JSON, declared fact types, canonical Gob
 values, sorted unique records, and resolvable package-owned object paths before
 merging any value. A different existing value MUST be a conflict. An object
 without a stable path MUST make the snapshot uncacheable; it MUST NOT disappear
-from a partial snapshot that could change warm-run analyzer behavior.
+from a partial snapshot that could change warm-run analyzer behavior. The one
+exception is a dependency fact entry, which holds the importable snapshot that
+importers receive within a run, so a warm run sees the same facts a cold run
+hands on, and whose Gob values are re-encoded on restore rather than required
+to be canonical.
 
 One analyzer-package cache entry MUST bind its schema version, native rule ID,
 opaque package ID, package path, canonical diagnostics, and one fact snapshot

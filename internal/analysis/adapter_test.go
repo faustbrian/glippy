@@ -2111,6 +2111,716 @@ func TestAdaptAnalyzerCachesPackageFactsAcrossIndependentLoads(t *testing.T) {
 	}
 }
 
+func TestAdaptAnalyzerRestoresDependencyFactsWithoutLoadingThem(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapter\n\ngo 1.26.0\n",
+	)
+	leafPath := filepath.Join(root, "leaf", "leaf.go")
+	writeTypesFixture(t, leafPath, "package leaf\ntype T int\nconst _greeting_ = \"hello\"\n")
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "mid", "mid.go"),
+		"package mid\nimport \"example.com/adapter/leaf\"\nvar V leaf.T\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "adapter.go"),
+		"package adapter\nimport _ \"example.com/adapter/mid\"\n",
+	)
+	ageFactCacheFixture(t, root)
+	options := adapterOptions("restored-dependency-facts")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	adapted, err := analysis.AdaptAnalyzer(pkgfactanalyzer.Analyzer, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(adapted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cacheRoot := filepath.Join(t.TempDir(), "cache")
+	store, err := cache.Open(cacheRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	var last analysis.StatisticsSnapshot
+	run := func() (string, uint64) {
+		t.Helper()
+		statistics := analysis.NewStatistics()
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Preset: rules.PresetCorrectness,
+				Cache: packageAnalyzerCacheOptions(store),
+				Statistics: statistics,
+			},
+			packageAnalyzerCacheLoadOptions(root),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 1 {
+			t.Fatalf("RunPackages() = %#v", result)
+		}
+		last = statistics.Snapshot()
+		return result.Files[0].Diagnostics[0].Message, last.PackageLoads.Calls
+	}
+	message, coldLoads := run()
+	if message != `greeting="hello"` {
+		t.Fatalf("cold message = %q", message)
+	}
+	// The warm run restores both dependencies' facts from the cache, so it
+	// skips the dependency wave the cold run loaded.
+	message, warmLoads := run()
+	if message != `greeting="hello"` || warmLoads != coldLoads - 1 {
+		t.Fatalf(
+			"warm message = %q, package loads = %d, want %d",
+			message,
+			warmLoads,
+			coldLoads - 1,
+		)
+	}
+	// Deleting any one entry costs at most a wave and changes no finding.
+	var entries []string
+	if err := filepath.WalkDir(
+		cacheRoot,
+		func(path string, entry os.DirEntry, err error) error {
+			if err == nil && entry.Type().IsRegular() {
+				entries = append(entries, path)
+			}
+			return err
+		},
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if err := os.Remove(entry); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if message, loads := run(); message != `greeting="hello"` || loads > coldLoads {
+			t.Fatalf(
+				"after deleting %s message = %q, package loads = %d",
+				entry,
+				message,
+				loads,
+			)
+		}
+	}
+	// An edit to mid alone recomputes mid on top of leaf's restored facts.
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "mid", "mid.go"),
+		"package mid\nimport \"example.com/adapter/leaf\"\nvar V leaf.T\nvar W = 1\n",
+	)
+	ageFactCacheFixture(t, root)
+	for _, want := range []uint64{coldLoads, coldLoads - 1} {
+		if message, loads := run(); message != `greeting="hello"` || loads != want {
+			t.Fatalf(
+				"after mid edit message = %q, package loads = %d, want %d",
+				message,
+				loads,
+				want,
+			)
+		}
+		// The first run restores leaf and recomputes mid and the root.
+		if want == coldLoads && (last.Cache.Hits != 1 || last.Cache.Misses != 2) {
+			t.Fatalf(
+				"after mid edit cache = %+v, want leaf's hit and two misses",
+				last.Cache,
+			)
+		}
+	}
+	// A corrupt cache costs one cold run and changes no finding.
+	corruptPackageAnalyzerCache(t, cacheRoot)
+	for _, want := range []uint64{coldLoads, coldLoads - 1} {
+		message, loads := run()
+		if message != `greeting="hello"` || loads != want {
+			t.Fatalf(
+				"after corruption message = %q, package loads = %d, want %d",
+				message,
+				loads,
+				want,
+			)
+		}
+	}
+	// A go.mod change invalidates every dependency's facts, which are then
+	// cached again under the new key. The edits are backdated, so the keys
+	// and not the recent-edit rule decide.
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapter\n\ngo 1.26.0\n\n// changed\n",
+	)
+	ageFactCacheFixture(t, root)
+	for _, want := range []uint64{coldLoads, coldLoads - 1} {
+		if message, loads := run(); message != `greeting="hello"` || loads != want {
+			t.Fatalf(
+				"after go.mod change message = %q, package loads = %d, want %d",
+				message,
+				loads,
+				want,
+			)
+		}
+	}
+	// An edit to a dependency's own import invalidates the dependency too.
+	writeTypesFixture(t, leafPath, "package leaf\ntype T int\nconst _greeting_ = \"changed\"\n")
+	ageFactCacheFixture(t, root)
+	for _, want := range []uint64{coldLoads, coldLoads - 1} {
+		if message, loads := run(); message != `greeting="changed"` || loads != want {
+			t.Fatalf(
+				"edited message = %q, package loads = %d, want %d",
+				message,
+				loads,
+				want,
+			)
+		}
+	}
+}
+
+func TestAdaptAnalyzerDoesNotCacheDependencyFactsEditedDuringTheRun(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapter\n\ngo 1.26.0\n",
+	)
+	leafPath := filepath.Join(root, "leaf", "leaf.go")
+	writeTypesFixture(t, leafPath, "package leaf\ntype T int\nconst _greeting_ = \"hello\"\n")
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "mid", "mid.go"),
+		"package mid\nimport \"example.com/adapter/leaf\"\nvar V leaf.T\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "adapter.go"),
+		"package adapter\nimport _ \"example.com/adapter/mid\"\n",
+	)
+	ageFactCacheFixture(t, root)
+	// While analyzing leaf, the first run touches leaf's source, as an
+	// editor save during the run would.
+	touch := true
+	upstream := *pkgfactanalyzer.Analyzer
+	run := upstream.Run
+	upstream.Run = func(pass *goanalysis.Pass) (any, error) {
+		if touch && pass.Pkg.Path() == "example.com/adapter/leaf" {
+			edited := time.Now().Add(-30 * time.Minute)
+			if err := os.Chtimes(leafPath, edited, edited); err != nil {
+				return nil, err
+			}
+		}
+		return run(pass)
+	}
+	options := adapterOptions("dependency-facts-edited-during-run")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	adapted, err := analysis.AdaptAnalyzer(&upstream, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(adapted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	runWith := func(store *cache.Store) analysis.StatisticsSnapshot {
+		t.Helper()
+		statistics := analysis.NewStatistics()
+		if _, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Preset: rules.PresetCorrectness,
+				Cache: packageAnalyzerCacheOptions(store),
+				Statistics: statistics,
+			},
+			packageAnalyzerCacheLoadOptions(root),
+		);
+			err != nil {
+			t.Fatal(err)
+		}
+		return statistics.Snapshot()
+	}
+	loads := func() uint64 {
+		t.Helper()
+		return runWith(store).PackageLoads.Calls
+	}
+	touched := runWith(store)
+	cold := touched.PackageLoads.Calls
+	touch = false
+	// The touched run writes nothing: leaf, mid, which imports it, and the
+	// root, keyed by mid's facts, all stay uncached. An untouched cold run
+	// with its own store writes all three.
+	other, err := cache.Open(filepath.Join(t.TempDir(), "other"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := other.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	if untouched := runWith(other); touched.Cache.Writes != 0 || untouched.Cache.Writes != 3 {
+		t.Fatalf(
+			"cache writes untouched = %d, touched = %d; want 3 and 0",
+			untouched.Cache.Writes,
+			touched.Cache.Writes,
+		)
+	}
+	// Neither leaf nor mid, which imports it, may have been stored: the
+	// next run computes both again.
+	if warm := loads(); warm != cold {
+		t.Fatalf("package loads after an edit during the run = %d, want %d", warm, cold)
+	}
+	if warm := loads(); warm != cold - 1 {
+		t.Fatalf("package loads on the following run = %d, want %d", warm, cold - 1)
+	}
+}
+
+func TestAdaptAnalyzerDoesNotCacheDependencyFactsMissingARootsFacts(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapter\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "leaf", "leaf.go"),
+		"package leaf\ntype T int\nconst _greeting_ = \"hello\"\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "mid", "mid.go"),
+		"package mid\nimport \"example.com/adapter/leaf\"\nvar V leaf.T\n",
+	)
+	adapterPath := filepath.Join(root, "adapter.go")
+	writeTypesFixture(t, adapterPath, "package adapter\nimport _ \"example.com/adapter/mid\"\n")
+	ageFactCacheFixture(t, root)
+	options := adapterOptions("dependency-facts-missing-root")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	adapted, err := analysis.AdaptAnalyzer(pkgfactanalyzer.Analyzer, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(adapted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	run := func(cached bool, patterns ...string) string {
+		t.Helper()
+		runOptions := analysis.RunOptions{Preset: rules.PresetCorrectness}
+		if cached {
+			runOptions.Cache = packageAnalyzerCacheOptions(store)
+		}
+		loadOptions := packageAnalyzerCacheLoadOptions(root)
+		loadOptions.Patterns = patterns
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			runOptions,
+			loadOptions,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		messages := ""
+		for _, file := range result.Files {
+			if file.Path != adapterPath {
+				continue
+			}
+			for _, diagnostic := range file.Diagnostics {
+				messages += diagnostic.Message + "\n"
+			}
+		}
+		return messages
+	}
+	// With leaf a root, mid runs before leaf has facts. Its facts must not
+	// answer a later run in which leaf is a dependency that runs first.
+	run(true, ".", "./leaf")
+	want := run(false, ".")
+	if want != "greeting=\"hello\"\n" {
+		t.Fatalf("uncached message = %q", want)
+	}
+	if got := run(true, "."); got != want {
+		t.Fatalf("cached message = %q, want %q as without a cache", got, want)
+	}
+}
+
+// ageFactCacheFixture backdates every fixture file and directory, so the
+// dependency fact cache does not treat them as edited during the run.
+func ageFactCacheFixture(t *testing.T, root string) {
+	t.Helper()
+	old := time.Now().Add(-time.Hour)
+	if err := filepath.WalkDir(
+		root,
+		func(path string, _ os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			return os.Chtimes(path, old, old)
+		},
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+}
+
+type markedTypeFact struct {
+	Value string
+}
+
+func (*markedTypeFact) AFact() {}
+
+type sawMarkedFact struct {
+	Value string
+}
+
+func (*sawMarkedFact) AFact() {}
+
+func TestAdaptAnalyzerDoesNotCacheFactsThroughAFilteredImport(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapter\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "z", "z.go"),
+		"package z\n// EXPORTS\ntype MarkedT int\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "y", "y.go"),
+		"package y\nimport \"example.com/adapter/z\"\ntype Holder struct{ V z.MarkedT }\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "d", "d.go"),
+		"package d\n// EXPORTS\nimport \"example.com/adapter/y\"\nvar W y.Holder\nvar X = W.V\n",
+	)
+	adapterPath := filepath.Join(root, "adapter.go")
+	writeTypesFixture(t, adapterPath, "package adapter\nimport _ \"example.com/adapter/d\"\n")
+	ageFactCacheFixture(t, root)
+	// The analyzer marks MarkedT types and marks every package that uses
+	// one, directly or through an import; d sees z's type only through y,
+	// which the dependency filter rules out.
+	analyzer := &goanalysis.Analyzer{
+		Name: "markedtypes",
+		Doc: "reports packages that use a marked type",
+		Run: func(pass *goanalysis.Pass) (any, error) {
+			for _, object := range pass.TypesInfo.Defs {
+				if named, ok := object.(*types.TypeName);
+					ok && strings.HasPrefix(named.Name(), "Marked") {
+					pass.ExportObjectFact(
+						named,
+						&markedTypeFact{Value: "marked"},
+					)
+				}
+			}
+			saw := false
+			for _, value := range pass.TypesInfo.Types {
+				named, ok := value.Type.(*types.Named)
+				if ok &&
+					named.Obj().Pkg() != pass.Pkg &&
+					pass.ImportObjectFact(named.Obj(), new(markedTypeFact)) {
+					saw = true
+				}
+			}
+			for _, imported := range pass.Pkg.Imports() {
+				if pass.ImportPackageFact(imported, new(sawMarkedFact)) {
+					saw = true
+				}
+			}
+			if saw {
+				pass.ExportPackageFact(&sawMarkedFact{Value: "saw"})
+				if pass.Pkg.Name() == "adapter" {
+					pass.Reportf(pass.Files[0].Package, "saw marked")
+				}
+			}
+			return nil, nil
+		},
+		FactTypes: []goanalysis.Fact{new(markedTypeFact), new(sawMarkedFact)},
+	}
+	options := adapterOptions("filtered-import-facts")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	options.DependencyFactFilter = &analysis.AnalyzerDependencyFactFilter{
+		Identity: "exports-comment-v1",
+		PackageMayExport: func(
+			sources []analysis.AnalyzerDependencyFactSource,
+		) (bool, error) {
+			for _, source := range sources {
+				if bytes.Contains(source.Bytes, []byte("EXPORTS")) {
+					return true, nil
+				}
+			}
+			return false, nil
+		},
+		Audited: true,
+	}
+	adapted, err := analysis.AdaptAnalyzer(analyzer, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(adapted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	run := func(cached bool, patterns ...string) string {
+		t.Helper()
+		runOptions := analysis.RunOptions{Preset: rules.PresetCorrectness}
+		if cached {
+			runOptions.Cache = packageAnalyzerCacheOptions(store)
+		}
+		loadOptions := packageAnalyzerCacheLoadOptions(root)
+		loadOptions.Patterns = patterns
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			runOptions,
+			loadOptions,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		messages := ""
+		for _, file := range result.Files {
+			if file.Path != adapterPath {
+				continue
+			}
+			for _, diagnostic := range file.Diagnostics {
+				messages += diagnostic.Message + "\n"
+			}
+		}
+		return messages
+	}
+	// With z a root, d runs before z has facts. Its facts must not answer
+	// a later run in which z is a dependency that runs first.
+	run(true, ".", "./z")
+	want := run(false, ".")
+	if want != "saw marked\n" {
+		t.Fatalf("uncached message = %q", want)
+	}
+	if got := run(true, "."); got != want {
+		t.Fatalf("cached message = %q, want %q as without a cache", got, want)
+	}
+}
+
+func TestAdaptAnalyzerRestoresDependencyFactsWithTestVariants(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapter\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "dep", "dep.go"),
+		"package dep\nconst _greeting_ = \"hello\"\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "adapter.go"),
+		"package adapter\nimport _ \"example.com/adapter/dep\"\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "adapter_test.go"),
+		"package adapter\nimport \"testing\"\nfunc TestNothing(*testing.T) {}\n",
+	)
+	ageFactCacheFixture(t, root)
+	options := adapterOptions("test-variant-dependency-facts")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	adapted, err := analysis.AdaptAnalyzer(pkgfactanalyzer.Analyzer, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(adapted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	loadOptions := packageAnalyzerCacheLoadOptions(root)
+	loadOptions.Tests = true
+	var results []analysis.PackageResult
+	var loads []uint64
+	for range 2 {
+		statistics := analysis.NewStatistics()
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Preset: rules.PresetCorrectness,
+				Cache: packageAnalyzerCacheOptions(store),
+				Statistics: statistics,
+			},
+			loadOptions,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		results = append(results, result)
+		loads = append(loads, statistics.Snapshot().PackageLoads.Calls)
+	}
+	// The test variants' IDs are not go list patterns; the metadata load
+	// must still find the main module and restore the dependency's facts,
+	// so the warm run skips the dependency wave.
+	if !reflect.DeepEqual(results[1].Files, results[0].Files) || loads[1] != loads[0] - 1 {
+		t.Fatalf(
+			"package loads = %v; results equal = %t",
+			loads,
+			reflect.DeepEqual(results[1].Files, results[0].Files),
+		)
+	}
+}
+
+func TestAdaptAnalyzerCachesDependencyFactsInVendorMode(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapter\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(t, filepath.Join(root, "vendor", "modules.txt"), "")
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "dep", "dep.go"),
+		"package dep\nconst _greeting_ = \"hello\"\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "adapter.go"),
+		"package adapter\nimport _ \"example.com/adapter/dep\"\n",
+	)
+	ageFactCacheFixture(t, root)
+	options := adapterOptions("vendored-dependency-facts")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	adapted, err := analysis.AdaptAnalyzer(pkgfactanalyzer.Analyzer, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(adapted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	loadOptions := packageAnalyzerCacheLoadOptions(root)
+	loadOptions.ModuleMode = analysis.ModuleVendor
+	loads := make([]uint64, 0, 3)
+	for _, cached := range []bool{false, true, true} {
+		statistics := analysis.NewStatistics()
+		runOptions := analysis.RunOptions{
+			Preset: rules.PresetCorrectness,
+			Statistics: statistics,
+		}
+		if cached {
+			runOptions.Cache = packageAnalyzerCacheOptions(store)
+		}
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			runOptions,
+			loadOptions,
+		)
+		if err != nil {
+			t.Fatalf("RunPackages(cache=%t) error = %v", cached, err)
+		}
+		if len(result.Files) != 1 ||
+			len(result.Files[0].Diagnostics) != 1 ||
+			result.Files[0].Diagnostics[0].Message != `greeting="hello"` {
+			t.Fatalf("RunPackages(cache=%t) = %#v", cached, result)
+		}
+		loads = append(loads, statistics.Snapshot().PackageLoads.Calls)
+	}
+	if loads[2] != loads[1] - 1 {
+		t.Fatalf("vendored package loads = %v, want the warm run to skip one wave", loads)
+	}
+}
+
 func TestAdaptAnalyzerDoesNotCacheUnsupportedLocalObjectFacts(t *testing.T) {
 	t.Parallel()
 
