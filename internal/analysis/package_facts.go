@@ -75,6 +75,7 @@ type packageFactRun struct {
 	restored map[string]struct{}
 	cacheKeys map[string]cache.Key
 	invalidKeys map[cache.Key]struct{}
+	writes []dependencyFactWrite
 	// cost sums the analyzer's own work across the shared pass, so its
 	// statistics cover preparation, its dependency runs and its roots.
 	cost StatisticsMetric
@@ -127,7 +128,7 @@ func runPackageFactGraphs(
 			union = append(union, dependency)
 		}
 	}
-	metadata, err := loadPackageFactMetadata(ctx, plan, union, loadOptions, cachePlan)
+	metadata, err := loadPackageFactMetadata(ctx, union, loadOptions, cachePlan)
 	if err != nil {
 		return nil, err
 	}
@@ -192,20 +193,24 @@ func runPackageFactGraphs(
 				}
 				if key, cacheable := run.cacheKeys[path]; cacheable {
 					_, replacesInvalid := run.invalidKeys[key]
-					if err := run.analyzer.rule.storeDependencyFacts(
-						ctx,
-						cachePlan,
+					write, err := run.analyzer.rule.storeDependencyFacts(
 						key,
 						path,
 						run.store,
 						replacesInvalid,
-					);
-						err != nil {
+					)
+					if err != nil {
 						return nil, fmt.Errorf("%s: %w", run.analyzer.metadata.ID, err)
 					}
+					run.writes = append(run.writes, write)
 				}
 			}
 			addStatisticsMetric(&run.cost, finishStatisticsMeasurement(started))
+		}
+	}
+	if cachePlan != nil {
+		if err := writeDependencyFacts(ctx, cachePlan, runs, metadata); err != nil {
+			return nil, err
 		}
 	}
 	loaded, rootOptions, err := loadPackageFactRoots(

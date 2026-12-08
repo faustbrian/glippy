@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"time"
 
 	goanalysis "golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/packages"
@@ -23,10 +24,19 @@ const dependencyFactCacheVersion = 1
 // dependency before it loads any of them: the compiled source size that
 // bounds a wave and, when the cache is on, a digest of the package's sources
 // and, through its imports' digests, of every source it depends on.
+type packageFactSourceStamp struct {
+	path string
+	size int64
+	modified time.Time
+}
+
 type packageFactMetadata struct {
 	sizes map[string]int64
 	sources map[string]cache.Digest
 	imports map[string][]string
+	// stamps records each digested file's size and modification time,
+	// taken before it was read, so writes can tell that it changed since.
+	stamps map[string][]packageFactSourceStamp
 	// environment digests what every dependency's facts share: the go
 	// command environment, the overlay, the build request and every
 	// module's metadata, go.mod and go.sum. cacheable is false when that
@@ -41,11 +51,10 @@ const packageFactGraphLoadMode = packageFactMetadataLoadMode |
 
 // loadPackageFactMetadata reads the dependency file lists with one go list
 // run. Without a cache it only sizes the dependencies; with one it also
-// lists the roots, so module identity sees the main module, and digests
-// every compiled source in the graph once.
+// lists the requested patterns, so module identity sees the main module,
+// and digests every compiled source in the graph once.
 func loadPackageFactMetadata(
 	ctx context.Context,
-	plan packageFactPlan,
 	dependencies []string,
 	options PackageLoadOptions,
 	cachePlan *packageCachePlan,
@@ -54,6 +63,7 @@ func loadPackageFactMetadata(
 		sizes: make(map[string]int64, len(dependencies)),
 		sources: make(map[string]cache.Digest),
 		imports: make(map[string][]string),
+		stamps: make(map[string][]packageFactSourceStamp),
 	}
 	if len(dependencies) == 0 {
 		return metadata, nil
@@ -66,7 +76,7 @@ func loadPackageFactMetadata(
 	patterns := dependencies
 	if cachePlan != nil {
 		mode = packageFactGraphLoadMode
-		patterns = append(slices.Clone(dependencies), plan.roots...)
+		patterns = append(slices.Clone(dependencies), options.Patterns...)
 	}
 	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
 	loaded, err := packages.Load(
@@ -134,12 +144,21 @@ func loadPackageFactMetadata(
 		for _, path := range pkg.CompiledGoFiles {
 			contents, found := options.Overlay[path]
 			if !found {
+				info, statErr := os.Stat(path)
 				var readErr error
 				contents, readErr = os.ReadFile(path)
-				if readErr != nil {
+				if statErr != nil || readErr != nil {
 					ok = false
 					continue
 				}
+				metadata.stamps[pkg.PkgPath] = append(
+					metadata.stamps[pkg.PkgPath],
+					packageFactSourceStamp{
+						path: path,
+						size: info.Size(),
+						modified: info.ModTime(),
+					},
+				)
 			}
 			size += int64(len(contents))
 			digest := cache.DigestOf(contents)
@@ -445,7 +464,13 @@ func restoreCachedDependencyFacts(
 		run.cacheKeys = make(map[string]cache.Key)
 		run.invalidKeys = make(map[cache.Key]struct{})
 		started := beginStatisticsMeasurement(statisticsFromContext(ctx))
-		complete := make(map[string]bool)
+		completeness := &packageFactCompleteness{
+			imports: metadata.imports,
+			admitted: run.dependencies,
+			scheduled: scheduled,
+			complete: make(map[string]bool),
+			filteredEpoch: -1,
+		}
 		for _, path := range union {
 			if _, admitted := run.dependencies[path]; !admitted {
 				continue
@@ -454,11 +479,11 @@ func restoreCachedDependencyFacts(
 			if cachePlan == nil ||
 				!metadata.cacheable ||
 				!digested ||
-				!importsComplete(metadata.imports[path], run.dependencies, scheduled, complete) {
+				!completeness.importsComplete(path) {
 				pending[path] = struct{}{}
 				continue
 			}
-			complete[path] = true
+			completeness.markComplete(path)
 			key, err := run.analyzer.rule.dependencyFactCacheKey(
 				cachePlan,
 				loadOptions,
@@ -500,46 +525,86 @@ func restoreCachedDependencyFacts(
 	return ordered, nil
 }
 
-// importsComplete reports whether every import will have complete facts in
-// the store when the importer runs: an admitted import must already be
-// complete, and any other import must be a scheduled dependency the filter
-// ruled out, which holds an empty entry. cgo's pseudo-package C has no facts.
-func importsComplete(
-	imports []string,
-	admitted map[string]struct{},
-	scheduled map[string]struct{},
-	complete map[string]bool,
-) bool {
-	for _, path := range imports {
-		if path == "C" {
-			continue
-		}
-		if _, found := admitted[path]; found {
-			if !complete[path] {
-				return false
-			}
-			continue
-		}
-		if _, found := scheduled[path]; !found {
+// packageFactCompleteness decides, in schedule order, which dependencies
+// will have complete facts in the store when an importer runs: an admitted
+// dependency once it ran with complete imports, and a scheduled dependency
+// the filter ruled out, which holds an empty entry, when its own imports
+// are complete, because importers still see its imports' facts through it.
+// cgo's pseudo-package C has no facts.
+type packageFactCompleteness struct {
+	imports map[string][]string
+	admitted map[string]struct{}
+	scheduled map[string]struct{}
+	complete map[string]bool
+	// filtered memoizes ruled-out dependencies for the current epoch; a
+	// result can only change when another dependency becomes complete.
+	filtered map[string]bool
+	epoch int
+	filteredEpoch int
+}
+
+func (c *packageFactCompleteness) markComplete(path string) {
+	c.complete[path] = true
+	c.epoch++
+}
+
+func (c *packageFactCompleteness) importsComplete(path string) bool {
+	for _, imported := range c.imports[path] {
+		if !c.available(imported) {
 			return false
 		}
 	}
 	return true
 }
 
-// storeDependencyFacts persists the facts the pass just computed for one
-// dependency and marks them cacheable under key for importers' keys.
+func (c *packageFactCompleteness) available(path string) bool {
+	if path == "C" {
+		return true
+	}
+	if _, found := c.admitted[path]; found {
+		return c.complete[path]
+	}
+	if _, found := c.scheduled[path]; !found {
+		return false
+	}
+	if c.filteredEpoch != c.epoch {
+		c.filtered = make(map[string]bool)
+		c.filteredEpoch = c.epoch
+	}
+	if result, done := c.filtered[path]; done {
+		return result
+	}
+	c.filtered[path] = false
+	result := c.importsComplete(path)
+	c.filtered[path] = result
+	return result
+}
+
+// dependencyFactWrite is one computed dependency's cache entry, written
+// after the waves once its sources are known not to have changed.
+type dependencyFactWrite struct {
+	path string
+	key cache.Key
+	encoded []byte
+	replacesInvalid bool
+}
+
+// storeDependencyFacts marks the facts the pass just computed for one
+// dependency as cacheable under key, for importers' keys, and returns the
+// entry to write.
 func (r *packageAnalyzerRule) storeDependencyFacts(
-	ctx context.Context,
-	plan *packageCachePlan,
 	key cache.Key,
 	path string,
 	store *retainedPackageFactStore,
 	replacesInvalid bool,
-) error {
+) (dependencyFactWrite, error) {
 	entries := store.byPath[path]
 	if len(entries) != 1 {
-		return fmt.Errorf("dependency %q has %d retained fact entries", path, len(entries))
+		return dependencyFactWrite{}, fmt.Errorf(
+			"dependency %q has %d retained fact entries",
+			path,
+			len(entries),
+		)
 	}
 	retained := entries[0]
 	encoded, err := json.Marshal(
@@ -552,21 +617,73 @@ func (r *packageAnalyzerRule) storeDependencyFacts(
 		},
 	)
 	if err != nil {
-		return fmt.Errorf("encode dependency fact cache entry: %w", err)
+		return dependencyFactWrite{}, fmt.Errorf("encode dependency fact cache entry: %w", err)
 	}
 	retained.cacheKey = key
 	retained.cacheable = true
 	if len(encoded) > cache.MaxEntrySize {
-		return nil
+		encoded = nil
 	}
-	if err := plan.options.Store.Put(ctx, key, encoded); err != nil {
-		// The store keeps the first entry under a key, so an entry that
-		// failed validation stays a miss rather than becoming an error.
-		if replacesInvalid && errors.Is(err, cache.ErrConflict) {
-			return nil
+	return dependencyFactWrite{
+		path: path,
+		key: key,
+		encoded: encoded,
+		replacesInvalid: replacesInvalid,
+	}, nil
+}
+
+// writeDependencyFacts writes the computed dependencies' entries, skipping
+// any whose sources, or whose imports' sources, changed on disk after the
+// metadata digested them: the waves may have analyzed the newer bytes,
+// which the key does not describe.
+func writeDependencyFacts(
+	ctx context.Context,
+	plan *packageCachePlan,
+	runs []packageFactRun,
+	metadata packageFactMetadata,
+) error {
+	unchanged := make(map[string]bool)
+	var check func(string) bool
+	check = func(path string) bool {
+		if result, done := unchanged[path]; done {
+			return result
 		}
-		return fmt.Errorf("write dependency fact cache: %w", err)
+		result := true
+		for _, stamp := range metadata.stamps[path] {
+			info, err := os.Stat(stamp.path)
+			if err != nil || info.Size() != stamp.size || !info.ModTime().Equal(stamp.modified) {
+				result = false
+				break
+			}
+		}
+		unchanged[path] = result
+		for _, imported := range metadata.imports[path] {
+			if !check(imported) {
+				result = false
+			}
+		}
+		unchanged[path] = result
+		return result
 	}
-	statisticsFromContext(ctx).recordCacheWrite()
+	for index := range runs {
+		for _, write := range runs[index].writes {
+			if write.encoded == nil || !check(write.path) {
+				continue
+			}
+			if err := plan.options.Store.Put(ctx, write.key, write.encoded); err != nil {
+				// The store keeps the first entry under a key, so an entry
+				// that failed validation stays a miss rather than an error.
+				if write.replacesInvalid && errors.Is(err, cache.ErrConflict) {
+					continue
+				}
+				return fmt.Errorf(
+					"%s: write dependency fact cache: %w",
+					runs[index].analyzer.metadata.ID,
+					err,
+				)
+			}
+			statisticsFromContext(ctx).recordCacheWrite()
+		}
+	}
 	return nil
 }

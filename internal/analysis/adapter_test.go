@@ -2310,6 +2310,229 @@ func TestAdaptAnalyzerDoesNotCacheDependencyFactsMissingARootsFacts(t *testing.T
 	}
 }
 
+type markedTypeFact struct {
+	Value string
+}
+
+func (*markedTypeFact) AFact() {}
+
+type sawMarkedFact struct {
+	Value string
+}
+
+func (*sawMarkedFact) AFact() {}
+
+func TestAdaptAnalyzerDoesNotCacheFactsThroughAFilteredImport(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapter\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "z", "z.go"),
+		"package z\n// EXPORTS\ntype MarkedT int\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "y", "y.go"),
+		"package y\nimport \"example.com/adapter/z\"\ntype Holder struct{ V z.MarkedT }\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "d", "d.go"),
+		"package d\n// EXPORTS\nimport \"example.com/adapter/y\"\nvar W y.Holder\nvar X = W.V\n",
+	)
+	adapterPath := filepath.Join(root, "adapter.go")
+	writeTypesFixture(t, adapterPath, "package adapter\nimport _ \"example.com/adapter/d\"\n")
+	// The analyzer marks MarkedT types and marks every package that uses
+	// one, directly or through an import; d sees z's type only through y,
+	// which the dependency filter rules out.
+	analyzer := &goanalysis.Analyzer{
+		Name: "markedtypes",
+		Doc: "reports packages that use a marked type",
+		Run: func(pass *goanalysis.Pass) (any, error) {
+			for _, object := range pass.TypesInfo.Defs {
+				if named, ok := object.(*types.TypeName); ok &&
+					strings.HasPrefix(named.Name(), "Marked") {
+					pass.ExportObjectFact(named, &markedTypeFact{Value: "marked"})
+				}
+			}
+			saw := false
+			for _, value := range pass.TypesInfo.Types {
+				named, ok := value.Type.(*types.Named)
+				if ok && named.Obj().Pkg() != pass.Pkg &&
+					pass.ImportObjectFact(named.Obj(), new(markedTypeFact)) {
+					saw = true
+				}
+			}
+			for _, imported := range pass.Pkg.Imports() {
+				if pass.ImportPackageFact(imported, new(sawMarkedFact)) {
+					saw = true
+				}
+			}
+			if saw {
+				pass.ExportPackageFact(&sawMarkedFact{Value: "saw"})
+				if pass.Pkg.Name() == "adapter" {
+					pass.Reportf(pass.Files[0].Package, "saw marked")
+				}
+			}
+			return nil, nil
+		},
+		FactTypes: []goanalysis.Fact{new(markedTypeFact), new(sawMarkedFact)},
+	}
+	options := adapterOptions("filtered-import-facts")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	options.DependencyFactFilter = &analysis.AnalyzerDependencyFactFilter{
+		Identity: "exports-comment-v1",
+		PackageMayExport: func(sources []analysis.AnalyzerDependencyFactSource) (bool, error) {
+			for _, source := range sources {
+				if bytes.Contains(source.Bytes, []byte("EXPORTS")) {
+					return true, nil
+				}
+			}
+			return false, nil
+		},
+		Audited: true,
+	}
+	adapted, err := analysis.AdaptAnalyzer(analyzer, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(adapted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	run := func(cached bool, patterns ...string) string {
+		t.Helper()
+		runOptions := analysis.RunOptions{Preset: rules.PresetCorrectness}
+		if cached {
+			runOptions.Cache = packageAnalyzerCacheOptions(store)
+		}
+		loadOptions := packageAnalyzerCacheLoadOptions(root)
+		loadOptions.Patterns = patterns
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			runOptions,
+			loadOptions,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		messages := ""
+		for _, file := range result.Files {
+			if file.Path != adapterPath {
+				continue
+			}
+			for _, diagnostic := range file.Diagnostics {
+				messages += diagnostic.Message + "\n"
+			}
+		}
+		return messages
+	}
+	// With z a root, d runs before z has facts. Its facts must not answer
+	// a later run in which z is a dependency that runs first.
+	run(true, ".", "./z")
+	want := run(false, ".")
+	if want != "saw marked\n" {
+		t.Fatalf("uncached message = %q", want)
+	}
+	if got := run(true, "."); got != want {
+		t.Fatalf("cached message = %q, want %q as without a cache", got, want)
+	}
+}
+
+func TestAdaptAnalyzerRestoresDependencyFactsWithTestVariants(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapter\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "dep", "dep.go"),
+		"package dep\nconst _greeting_ = \"hello\"\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "adapter.go"),
+		"package adapter\nimport _ \"example.com/adapter/dep\"\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "adapter_test.go"),
+		"package adapter\nimport \"testing\"\nfunc TestNothing(*testing.T) {}\n",
+	)
+	options := adapterOptions("test-variant-dependency-facts")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	adapted, err := analysis.AdaptAnalyzer(pkgfactanalyzer.Analyzer, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(adapted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	loadOptions := packageAnalyzerCacheLoadOptions(root)
+	loadOptions.Tests = true
+	var results []analysis.PackageResult
+	var hits []uint64
+	for range 2 {
+		statistics := analysis.NewStatistics()
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Preset: rules.PresetCorrectness,
+				Cache: packageAnalyzerCacheOptions(store),
+				Statistics: statistics,
+			},
+			loadOptions,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		results = append(results, result)
+		hits = append(hits, statistics.Snapshot().Cache.Hits)
+	}
+	// The test variants' IDs are not go list patterns; the metadata load
+	// must still find the main module and restore the dependency's facts.
+	if !reflect.DeepEqual(results[1].Files, results[0].Files) || hits[1] <= hits[0] {
+		t.Fatalf("warm cache hits = %v; results equal = %t", hits, reflect.DeepEqual(results[1].Files, results[0].Files))
+	}
+}
+
 func TestAdaptAnalyzerCachesDependencyFactsInVendorMode(t *testing.T) {
 	t.Parallel()
 
