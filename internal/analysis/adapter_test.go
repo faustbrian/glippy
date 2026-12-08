@@ -2193,6 +2193,40 @@ func TestAdaptAnalyzerRestoresDependencyFactsWithoutLoadingThem(t *testing.T) {
 			coldLoads - 1,
 		)
 	}
+	// Deleting any one entry costs at most a wave and changes no finding.
+	var entries []string
+	if err := filepath.WalkDir(
+		cacheRoot,
+		func(path string, entry os.DirEntry, err error) error {
+			if err == nil && entry.Type().IsRegular() {
+				entries = append(entries, path)
+			}
+			return err
+		},
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if err := os.Remove(entry); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if message, _ := run(); message != `greeting="hello"` {
+			t.Fatalf("after deleting %s message = %q", entry, message)
+		}
+	}
+	// An edit to mid alone recomputes mid on top of leaf's restored facts.
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "mid", "mid.go"),
+		"package mid\nimport \"example.com/adapter/leaf\"\nvar V leaf.T\nvar W = 1\n",
+	)
+	ageFactCacheFixture(t, root)
+	for _, want := range []uint64{coldLoads, coldLoads - 1} {
+		if message, loads := run(); message != `greeting="hello"` || loads != want {
+			t.Fatalf("after mid edit message = %q, package loads = %d, want %d", message, loads, want)
+		}
+	}
 	// A corrupt cache costs one cold run and changes no finding.
 	corruptPackageAnalyzerCache(t, cacheRoot)
 	for _, want := range []uint64{coldLoads, coldLoads - 1} {
