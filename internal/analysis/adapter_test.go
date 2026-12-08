@@ -14,6 +14,7 @@ import (
 	"reflect"
 	"sort"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -2316,6 +2317,82 @@ func Run() { dep.T{}.Die() }
 		diagnostic.Range != (source.Range{Start: start, End: start + len("Run")}) ||
 		diagnostic.Message != "imported no-return fact" {
 		t.Fatalf("object fact diagnostic = %#v", diagnostic)
+	}
+}
+
+func TestAdaptAnalyzerRunsOnlyFactStepsOnDependencies(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapter\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "leaf", "leaf.go"),
+		"package leaf\nfunc Die() { panic(\"stop\") }\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "dep", "dep.go"),
+		"package dep\nimport \"example.com/adapter/leaf\"\nfunc Die() { leaf.Die() }\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "adapter.go"),
+		"package adapter\n\nimport \"example.com/adapter/dep\"\n\nfunc Run() { dep.Die() }\n",
+	)
+	var ranOn []string
+	analyzer := &goanalysis.Analyzer{
+		Name: "factstepconsumer",
+		Doc: "records the packages it runs on and reports a proven no-return",
+		Run: func(pass *goanalysis.Pass) (any, error) {
+			ranOn = append(ranOn, pass.Pkg.Path())
+			object, _ := pass.Pkg.Scope().Lookup("Run").(*types.Func)
+			cfgs := pass.ResultOf[ctrlflowanalyzer.Analyzer].(*ctrlflowanalyzer.CFGs)
+			if object != nil && cfgs.NoReturn(object) {
+				pass.ReportRangef(
+					pass.Files[0].Name,
+					"no-return proven through dependencies",
+				)
+			}
+			return nil, nil
+		},
+		Requires: []*goanalysis.Analyzer{ctrlflowanalyzer.Analyzer},
+	}
+	options := adapterOptions("fact-step-consumer")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	adapted, err := analysis.AdaptAnalyzer(analyzer, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(adapted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Preset: rules.PresetCorrectness},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The dependencies still export the no-return facts the root needs, but
+	// the step without facts runs only on the root it reports on.
+	if !slices.Equal(ranOn, []string{"example.com/adapter"}) {
+		t.Fatalf("analyzer ran on %q, want only the root", ranOn)
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 1 {
+		t.Fatalf("RunPackages() = %#v", result)
 	}
 }
 

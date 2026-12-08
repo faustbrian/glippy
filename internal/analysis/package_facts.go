@@ -186,6 +186,7 @@ func (r *packageAnalyzerRule) runPackageFactGraph(
 			owners,
 			severity,
 			store,
+			!eligible,
 		)
 		if err != nil {
 			return nil, err
@@ -233,6 +234,7 @@ func (r *packageAnalyzerRule) packageCacheKey(
 	base cache.Key,
 	baseCacheable bool,
 	dependencyKeys map[string]cache.Key,
+	factsOnly bool,
 ) (cache.Key, bool) {
 	if plan == nil || !baseCacheable {
 		return cache.Key{}, false
@@ -265,9 +267,15 @@ func (r *packageAnalyzerRule) packageCacheKey(
 			},
 		)
 	}
+	// A facts-only entry holds no diagnostics, so it must never answer a run
+	// that reports on the package.
+	namespace := "typed-analyzer-v2:"
+	if factsOnly {
+		namespace = "typed-analyzer-facts-v2:"
+	}
 	key, err := cache.BuildKey(
 		cache.KeyInput{
-			Namespace: "typed-analyzer-v2:" +
+			Namespace: namespace +
 				r.metadata.ID +
 				":" +
 				r.filePolicyIdentity() +

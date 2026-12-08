@@ -261,6 +261,7 @@ func (r *packageAnalyzerRule) runPackageFactWave(
 			map[string]string{},
 			severity,
 			store,
+			true,
 		);
 			err != nil {
 			return err
@@ -445,6 +446,7 @@ func (r *packageAnalyzerRule) runRetainedFactPackage(
 	owners map[string]string,
 	severity rules.Severity,
 	store *retainedPackageFactStore,
+	factsOnly bool,
 ) ([]rules.Diagnostic, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -480,6 +482,7 @@ func (r *packageAnalyzerRule) runRetainedFactPackage(
 		baseKey,
 		baseCacheable && dependenciesCacheable,
 		dependencyKeys,
+		factsOnly,
 	)
 	statistics := statisticsFromContext(ctx)
 	invalidHit := false
@@ -518,6 +521,7 @@ func (r *packageAnalyzerRule) runRetainedFactPackage(
 			severity,
 			facts,
 			nil,
+			factsOnly,
 		)
 		if err != nil {
 			return nil, err
