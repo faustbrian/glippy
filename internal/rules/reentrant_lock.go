@@ -308,8 +308,24 @@ func reentrantSummaries(
 	direct := make(map[*ast.FuncDecl][]reentrantAcquisition)
 	calls := make(map[*ast.FuncDecl][]callSite)
 	order := make([]reentrantFunction, 0)
+	// A lifted receiver lock can only matter where it matches a lock held
+	// at a call, so a key longer than the longest held one never does.
+	// Without this bound a method that calls itself through a field of its
+	// own type, such as n.next.Walk() in Walk, lifts ever longer keys and
+	// never settles.
+	longest := 0
 	for _, function := range functions {
 		if function.declaration == nil {
+			lockWalker{
+				info: info,
+				mustHold: true,
+				acquire: func(heldLock, *ast.CallExpr, []heldLock) {},
+				call: func(_ *ast.CallExpr, held []heldLock) {
+					for _, lock := range held {
+						longest = max(longest, len(lock.key))
+					}
+				},
+			}.walk(function.body)
 			continue
 		}
 		order = append(order, function)
@@ -333,7 +349,10 @@ func reentrantSummaries(
 					},
 				)
 			},
-			call: func(call *ast.CallExpr, _ []heldLock) {
+			call: func(call *ast.CallExpr, held []heldLock) {
+				for _, lock := range held {
+					longest = max(longest, len(lock.key))
+				}
 				callee := lockOrderCallee(info, declarations, call)
 				if callee == nil {
 					return
@@ -349,6 +368,9 @@ func reentrantSummaries(
 	for declaration, acquisitions := range direct {
 		summaries[declaration] = acquisitions
 	}
+	useful := func(ref reentrantLockRef) bool {
+		return ref.global != nil || len(ref.key) <= longest
+	}
 	for changed := true; changed; {
 		changed = false
 		for _, function := range order {
@@ -363,7 +385,7 @@ func reentrantSummaries(
 						receiverCall,
 						function.receiver,
 					)
-					if !ok {
+					if !ok || !useful(lifted) {
 						continue
 					}
 					released := append(
@@ -378,7 +400,7 @@ func reentrantSummaries(
 							receiverCall,
 							function.receiver,
 						);
-							ok {
+							ok && useful(liftedRef) {
 							released = append(released, liftedRef)
 						}
 					}

@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
@@ -470,5 +471,60 @@ func TestReentrantLockRejectsMissingContext(t *testing.T) {
 	rule := rules.NewReentrantLockRule().(rules.PackageRule)
 	if _, err := rule.RunPackage(nil); err == nil {
 		t.Fatal("reentrant-lock accepted a missing context")
+	}
+}
+
+func TestReentrantLockSettlesOnMethodsReachedThroughTheirOwnType(t *testing.T) {
+	t.Parallel()
+
+	// Walk calls itself through next, so each round of summaries could lift
+	// Walk's lock one field further; the rule must still finish.
+	input := `package sample
+
+import "sync"
+
+type node struct {
+	mu   sync.Mutex
+	next *node
+	kids []*node
+}
+
+func (n *node) Walk() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.next != nil {
+		n.next.Walk()
+	}
+	for _, kid := range n.kids {
+		kid.Walk()
+	}
+}
+
+func (n *node) Again() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.Walk() //@ diag still reported
+}
+`
+	type outcome struct {
+		got, want []string
+		messages map[string]string
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		got, want, messages := runAnnotatedRule(
+			t,
+			"reentrant-lock",
+			map[string]string{"sample.go": input},
+		)
+		done <- outcome{got, want, messages}
+	}()
+	select {
+	case result := <-done:
+		if !reflect.DeepEqual(result.got, result.want) {
+			t.Fatalf("reentrant-lock lines = %v, want %v (%v)", result.got, result.want, result.messages)
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("reentrant-lock did not finish on a self-referential method")
 	}
 }
