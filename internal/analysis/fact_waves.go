@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"go/types"
 	"slices"
 	"sort"
@@ -74,61 +73,6 @@ func packageFactWaves(dependencies []string, sizes map[string]int64) [][]string 
 		result = append(result, wave)
 	}
 	return result
-}
-
-// packageFactSourceSizes returns the compiled source bytes of each
-// dependency, from package metadata, with overlays counted at their size.
-func packageFactSourceSizes(
-	ctx context.Context,
-	dependencies []string,
-	options PackageLoadOptions,
-) (map[string]int64, error) {
-	sizes := make(map[string]int64, len(dependencies))
-	if len(dependencies) == 0 {
-		return sizes, nil
-	}
-	buildFlags, err := packageBuildFlags(options)
-	if err != nil {
-		return nil, err
-	}
-	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
-	loaded, err := packages.Load(
-		&packages.Config{
-			Context: ctx,
-			Mode: packageFactMetadataLoadMode,
-			Dir: options.Dir,
-			Env: packageLoadEnvironment(options),
-			BuildFlags: buildFlags,
-			Tests: false,
-			Overlay: cloneOverlay(options.Overlay),
-		},
-		dependencies...,
-	)
-	if contextErr := ctx.Err(); contextErr != nil {
-		return nil, contextErr
-	}
-	if err != nil {
-		return nil, fmt.Errorf("load package fact wave metadata: %w", err)
-	}
-	for _, pkg := range loaded {
-		if pkg == nil {
-			continue
-		}
-		for _, path := range pkg.CompiledGoFiles {
-			if overlaid, found := options.Overlay[path]; found {
-				sizes[pkg.PkgPath] += int64(len(overlaid))
-				continue
-			}
-			info, err := os.Stat(path)
-			if err != nil {
-				return nil, fmt.Errorf("measure package fact wave source: %w", err)
-			}
-			sizes[pkg.PkgPath] += info.Size()
-		}
-	}
-	metadata := PackageLoadResult{Requirement: rules.RequireTypes, Packages: loaded}
-	statisticsFromContext(ctx).recordPackageLoad(started, metadata)
-	return sizes, nil
 }
 
 func packageFactWaveLoadOptions(

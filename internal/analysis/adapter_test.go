@@ -2111,6 +2111,113 @@ func TestAdaptAnalyzerCachesPackageFactsAcrossIndependentLoads(t *testing.T) {
 	}
 }
 
+func TestAdaptAnalyzerRestoresDependencyFactsWithoutLoadingThem(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/adapter\n\ngo 1.26.0\n",
+	)
+	leafPath := filepath.Join(root, "leaf", "leaf.go")
+	writeTypesFixture(t, leafPath, "package leaf\ntype T int\nconst _greeting_ = \"hello\"\n")
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "mid", "mid.go"),
+		"package mid\nimport \"example.com/adapter/leaf\"\nvar V leaf.T\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "adapter.go"),
+		"package adapter\nimport _ \"example.com/adapter/mid\"\n",
+	)
+	options := adapterOptions("restored-dependency-facts")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	adapted, err := analysis.AdaptAnalyzer(pkgfactanalyzer.Analyzer, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(adapted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cacheRoot := filepath.Join(t.TempDir(), "cache")
+	store, err := cache.Open(cacheRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	run := func() (string, uint64) {
+		t.Helper()
+		statistics := analysis.NewStatistics()
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Preset: rules.PresetCorrectness,
+				Cache: packageAnalyzerCacheOptions(store),
+				Statistics: statistics,
+			},
+			packageAnalyzerCacheLoadOptions(root),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 1 {
+			t.Fatalf("RunPackages() = %#v", result)
+		}
+		return result.Files[0].Diagnostics[0].Message,
+			statistics.Snapshot().PackageLoads.Calls
+	}
+	message, coldLoads := run()
+	if message != `greeting="hello"` {
+		t.Fatalf("cold message = %q", message)
+	}
+	// The warm run restores both dependencies' facts from the cache, so it
+	// skips the dependency wave the cold run loaded.
+	message, warmLoads := run()
+	if message != `greeting="hello"` || warmLoads != coldLoads - 1 {
+		t.Fatalf(
+			"warm message = %q, package loads = %d, want %d",
+			message,
+			warmLoads,
+			coldLoads - 1,
+		)
+	}
+	// A corrupt cache costs one cold run and changes no finding.
+	corruptPackageAnalyzerCache(t, cacheRoot)
+	for _, want := range []uint64{coldLoads, coldLoads - 1} {
+		message, loads := run()
+		if message != `greeting="hello"` || loads != want {
+			t.Fatalf(
+				"after corruption message = %q, package loads = %d, want %d",
+				message,
+				loads,
+				want,
+			)
+		}
+	}
+	// An edit to a dependency's own import invalidates the dependency too.
+	writeTypesFixture(t, leafPath, "package leaf\ntype T int\nconst _greeting_ = \"changed\"\n")
+	message, editedLoads := run()
+	if message != `greeting="changed"` || editedLoads != coldLoads {
+		t.Fatalf(
+			"edited message = %q, package loads = %d, want %d",
+			message,
+			editedLoads,
+			coldLoads,
+		)
+	}
+}
+
 func TestAdaptAnalyzerDoesNotCacheUnsupportedLocalObjectFacts(t *testing.T) {
 	t.Parallel()
 

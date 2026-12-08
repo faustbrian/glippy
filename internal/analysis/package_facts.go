@@ -69,6 +69,12 @@ type packageFactRun struct {
 	analyzer activePackageAnalyzer
 	store *retainedPackageFactStore
 	dependencies map[string]struct{}
+	// restored holds the admitted dependencies whose facts came from the
+	// cache before any wave loaded, and cacheKeys the key each other
+	// admitted dependency's computed facts are stored under.
+	restored map[string]struct{}
+	cacheKeys map[string]cache.Key
+	invalidKeys map[cache.Key]struct{}
 	// cost sums the analyzer's own work across the shared pass, so its
 	// statistics cover preparation, its dependency runs and its roots.
 	cost StatisticsMetric
@@ -121,11 +127,15 @@ func runPackageFactGraphs(
 			union = append(union, dependency)
 		}
 	}
-	sizes, err := packageFactSourceSizes(ctx, union, loadOptions)
+	metadata, err := loadPackageFactMetadata(ctx, union, loadOptions)
 	if err != nil {
 		return nil, err
 	}
-	for _, dependencyWave := range packageFactWaves(union, sizes) {
+	pending, err := restoreCachedDependencyFacts(ctx, runs, union, metadata, cachePlan, loadOptions)
+	if err != nil {
+		return nil, err
+	}
+	for _, dependencyWave := range packageFactWaves(pending, metadata.sizes) {
 		wave, waveOptions, byPath, err := loadPackageFactWave(
 			ctx,
 			dependencyWave,
@@ -141,6 +151,9 @@ func runPackageFactGraphs(
 			base := &packageCacheBaseMemo{}
 			for _, path := range dependencyWave {
 				if _, admitted := run.dependencies[path]; !admitted {
+					continue
+				}
+				if _, restored := run.restored[path]; restored {
 					continue
 				}
 				if _, err := run.analyzer.rule.runRetainedFactPackage(
@@ -161,6 +174,20 @@ func runPackageFactGraphs(
 						run.analyzer.metadata.ID,
 						err,
 					)
+				}
+				if key, cacheable := run.cacheKeys[path]; cacheable {
+					_, replacesInvalid := run.invalidKeys[key]
+					if err := run.analyzer.rule.storeDependencyFacts(
+						ctx,
+						cachePlan,
+						key,
+						path,
+						run.store,
+						replacesInvalid,
+					);
+						err != nil {
+						return nil, fmt.Errorf("%s: %w", run.analyzer.metadata.ID, err)
+					}
 				}
 			}
 			addStatisticsMetric(&run.cost, finishStatisticsMeasurement(started))
