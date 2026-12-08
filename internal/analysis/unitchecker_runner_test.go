@@ -2,6 +2,9 @@ package analysis
 
 import (
 	"context"
+	"net/url"
+	"fmt"
+	"encoding/base64"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -670,7 +673,10 @@ func TestUnitcheckerAnalyzersRejectsSelectionsTheRegistryCannotRun(t *testing.T)
 	}
 	if len(reported) != 1 ||
 		reported[0].Category !=
-			unitcheckerCarrierSeparator + `{"url":"https://example.com"}` {
+			unitcheckerCarrierSeparator +
+				base64.RawURLEncoding.EncodeToString(
+					[]byte(`{"url":"https://example.com"}`),
+				) {
 		t.Fatalf("carried diagnostics = %#v", reported)
 	}
 }
@@ -688,8 +694,9 @@ func TestDecodeUnitcheckerDiagnosticsCarriesCategoryURLAndRelated(t *testing.T) 
 		paths: []string{path},
 		files: map[string]*source.File{path: file},
 	}
-	encoded := `{"example.com/sample":{"external":[{"category":"kind` +
-		`\u0000{\"url\":\"https://example.com/doc\"}","posn":"` +
+	encoded := `{"example.com/sample":{"external":[{"category":"` +
+		carriedCategory("kind", `{"url":"https://example.com/doc"}`) +
+		`","posn":"` +
 		path +
 		`:3:5","end":"` +
 		path +
@@ -771,7 +778,9 @@ func unitcheckerTestMetadata(id string) rules.Metadata {
 func TestUnitcheckerCarrierKeepsPhysicalPositionsUnderLineDirectives(t *testing.T) {
 	t.Parallel()
 
-	path := filepath.Join(t.TempDir(), "generated.go")
+	// A percent sign in the path must not break the vet tool's parse of
+	// the category as a URL fragment.
+	path := filepath.Join(t.TempDir(), "50%off", "generated.go")
 	input := "package sample\n\n//line grammar.y:40\nvar value = 1\n"
 	fileSet := token.NewFileSet()
 	syntax, err := parser.ParseFile(fileSet, path, input, parser.ParseComments)
@@ -812,6 +821,9 @@ func TestUnitcheckerCarrierKeepsPhysicalPositionsUnderLineDirectives(t *testing.
 	sources := PackageSourceSet{
 		paths: []string{path},
 		files: map[string]*source.File{path: file},
+	}
+	if _, err := url.Parse("#" + carried.Category); err != nil {
+		t.Fatalf("carried category is not a valid URL fragment: %v", err)
 	}
 	adjusted := fileSet.Position(name.Pos()).String()
 	encoded, err := json.Marshal(
@@ -921,34 +933,44 @@ func TestDecodeUnitcheckerDiagnosticsMapsOverlayReplacements(t *testing.T) {
 	if err != nil || len(replayed) != 1 || replayed[0].Path != path {
 		t.Fatalf("replayed diagnostics = %#v, %v", replayed, err)
 	}
+	physical := func(end int) string {
+		return carriedCategory(
+			"k",
+			fmt.Sprintf(`{"physical":{"path":%q,"start":20,"end":%d}}`, path, end),
+		)
+	}
 	for _, malformed := range
 		[]string{
-			`{"p":{"external":[{"category":"k\u0000{","posn":"` +
+			`{"p":{"external":[{"category":"k\u0000!!","posn":"` +
 				path +
 				`:3:5","message":"m"}]}}`,
-			`{"p":{"external":[{"category":"k\u0000{\"physical\":{\"path\":\"` +
+			`{"p":{"external":[{"category":"` +
+				carriedCategory("k", "{") +
+				`","posn":"` +
 				path +
-				`\",\"start\":20,\"end\":25}}","posn":"` +
+				`:3:5","message":"m"}]}}`,
+			`{"p":{"external":[{"category":"` +
+				physical(25) +
+				`","posn":"` +
 				path +
-				`:3:5","message":"m",` +
-				`"related":[{"posn":"` +
+				`:3:5","message":"m","related":[{"posn":"` +
 				path +
 				`:1:1","message":"r"}]}]}}`,
-			`{"p":{"external":[{"category":"k\u0000{\"physical\":{\"path\":\"` +
-				path +
-				`\",\"start\":20,\"end\":99}}","posn":"` +
+			`{"p":{"external":[{"category":"` +
+				physical(99) +
+				`","posn":"` +
 				path +
 				`:3:5","message":"m"}]}}`,
 			`{"p":{"external":[{"posn":"` +
 				path +
 				`:3:5","message":"m","suggested_fixes":` +
 				`[{"message":"f","edits":[{"filename":"/other.go","start":0,"end":1}]}]}]}}`,
-			`{"p":{"external":[{"category":"k\u0000{\"physical\":{\"path\":\"` +
+			`{"p":{"external":[{"category":"` +
+				physical(25) +
+				`","posn":"` +
 				path +
-				`\",\"start\":20,\"end\":25}}","posn":"` +
-				path +
-				`:3:5","message":"m",` +
-				`"suggested_fixes":[{"message":"f","edits":[{"filename":"x","start":0,"end":1}]}]}]}}`,
+				`:3:5","message":"m","suggested_fixes":[{"message":"f","edits":[{"filename":"x",` +
+				`"start":0,"end":1}]}]}]}}`,
 		} {
 		if _, err := decodeUnitcheckerDiagnostics(
 			[]byte(malformed),
@@ -960,8 +982,9 @@ func TestDecodeUnitcheckerDiagnosticsMapsOverlayReplacements(t *testing.T) {
 			t.Fatalf("decoded %s", malformed)
 		}
 	}
-	carriedElsewhere := `{"p":{"external":[{"category":"k\u0000{\"physical\":{\"path\":\"/x/y.cgo1.go\",` +
-		`\"start\":0,\"end\":1}}","posn":"` +
+	carriedElsewhere := `{"p":{"external":[{"category":"` +
+		carriedCategory("k", `{"physical":{"path":"/x/y.cgo1.go","start":0,"end":1}}`) +
+		`","posn":"` +
 		path +
 		`:3:5","message":"m"}]}}`
 	diagnostics, err = decodeUnitcheckerDiagnostics(
@@ -1132,4 +1155,10 @@ func TestDecodeUnitcheckerDiagnosticsReportsAnalyzerFailures(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "invalid URL escape") {
 		t.Fatalf("decodeUnitcheckerDiagnostics() error = %v", err)
 	}
+}
+
+// carriedCategory returns a vet JSON category, escaped for a JSON string
+// literal, that carries carrier the way the vet tool child does.
+func carriedCategory(category, carrier string) string {
+	return category + `\u0000` + base64.RawURLEncoding.EncodeToString([]byte(carrier))
 }

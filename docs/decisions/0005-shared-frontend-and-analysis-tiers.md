@@ -242,8 +242,8 @@ results after every serialized transaction.
 
 An admitted fact-bearing analyzer may declare one versioned audited external
 execution mode when exact in-process fact propagation cannot satisfy the
-recorded resource budget. The only such mode is `analyzers-v1`, which began as
-`printf-v1` and now also runs `unused-struct-write`. The CLI runs native and
+recorded resource budget. The only such mode is `analyzers-v1`, which replaced
+`printf-v1` and names its rules and options in a flag; it runs `printf` only. The CLI runs native and
 fact-free adapted consumers first, releases their package graph, and invokes its
 own executable as an upstream unitchecker for every rule in that mode, through
 one `go vet -json -p=2` command that names the rules and their options in a
@@ -286,9 +286,9 @@ walks; a secondary index requires new representative benchmark evidence.
 Fact-bearing adapted analyzers now have opt-in dependency-first cache reuse.
 Heterogeneous per-path package configuration remains separate tier-runner work;
 typed fix execution deliberately bypasses Glippy's persistent analysis cache so
-validation cannot accept a stale package result. The rules that run through the
-go vet tool are the exception: the Go build cache, keyed on file contents,
-serves their fix validation runs too. Types-only requests do not
+validation cannot accept a stale package result. `printf-arguments`, which runs
+through the go vet tool, is the exception: the Go build cache, keyed on file
+contents, serves its fix validation runs too. Types-only requests do not
 construct CFG or SSA, and CFG-only requests do not construct SSA.
 
 Reporter-visible typed package ASTs and physical source models use separate

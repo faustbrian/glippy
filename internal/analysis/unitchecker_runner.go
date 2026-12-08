@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -291,7 +292,10 @@ func carryUnitcheckerDiagnostic(
 	if err != nil {
 		panic(fmt.Sprintf("encode unitchecker carrier: %v", err))
 	}
-	diagnostic.Category += unitcheckerCarrierSeparator + string(encoded)
+	// unitchecker parses the category as a URL fragment, which rejects a
+	// stray percent sign, so the carrier travels base64-encoded.
+	diagnostic.Category += unitcheckerCarrierSeparator +
+		base64.RawURLEncoding.EncodeToString(encoded)
 	return diagnostic
 }
 
@@ -743,7 +747,14 @@ func mapUnitcheckerDiagnostic(
 	)
 	var carrier unitcheckerCarrier
 	if carried {
-		if err := json.Unmarshal([]byte(encodedCarrier), &carrier); err != nil {
+		decoded, err := base64.RawURLEncoding.DecodeString(encodedCarrier)
+		if err != nil {
+			return PackageFactAnalyzerDiagnostic{}, false, fmt.Errorf(
+				"decode diagnostic carrier: %w",
+				err,
+			)
+		}
+		if err := json.Unmarshal(decoded, &carrier); err != nil {
 			return PackageFactAnalyzerDiagnostic{}, false, fmt.Errorf(
 				"decode diagnostic carrier: %w",
 				err,

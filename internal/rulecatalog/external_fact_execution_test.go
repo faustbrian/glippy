@@ -73,18 +73,34 @@ func run(items []point, value shape.Shape) int {
 	if output, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build Glippy vettool: %v: %s", err, output)
 	}
-	runner, err := analysis.NewUnitcheckerFactAnalyzerRunner(
+	vetTool, err := analysis.NewUnitcheckerFactAnalyzerRunner(
 		analysis.UnitcheckerFactAnalyzerRunnerOptions{Executable: executable},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Count the vet tool calls, so a run that silently stayed in-process
+	// cannot pass the comparisons below.
+	vetCalls := 0
+	runner := countingFactRunner{
+		run: func(
+			ctx context.Context,
+			request analysis.PackageFactAnalyzerRequest,
+		) ([]analysis.PackageFactAnalyzerDiagnostic, error) {
+			if len(request.Analyzers) != 1 ||
+				request.Analyzers[0].Rule != "printf-arguments" {
+				t.Fatalf("vet tool request = %#v", request.Analyzers)
+			}
+			vetCalls++
+			return vetTool.RunPackageFactAnalyzer(ctx, request)
+		},
+	}
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The vet tool runs printf-arguments and unused-struct-write; the other
-	// fact rules stay in-process in both runs and check the merge.
+	// The vet tool runs printf-arguments; the other fact rules stay
+	// in-process in both runs and check the merge.
 	external := []string{
 		"go-fix-inline",
 		"modernize",
@@ -142,72 +158,74 @@ func run(items []point, value shape.Shape) int {
 		return diagnostics
 	}
 	vetContext := analysis.WithPackageFactAnalyzerRunner(context.Background(), runner)
-	inProcess := run(context.Background(), true, nil)
-	vetTool := run(vetContext, true, nil)
+	compare := func(
+		name string,
+		includeTests bool,
+		overlay map[string][]byte,
+	) []rules.Diagnostic {
+		t.Helper()
+		before := vetCalls
+		want := run(context.Background(), includeTests, overlay)
+		got := run(vetContext, includeTests, overlay)
+		if vetCalls != before + 1 {
+			t.Fatalf("%s run made %d vet tool calls, want 1", name, vetCalls - before)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf(
+				"%s vet tool diagnostics = %#v\nin-process diagnostics = %#v",
+				name,
+				got,
+				want,
+			)
+		}
+		return want
+	}
+	inProcess := compare("disk", true, nil)
 	seen := make(map[string]bool)
 	for _, diagnostic := range inProcess {
 		seen[diagnostic.RuleID] = true
 		seen[diagnostic.RuleID + "/" + diagnostic.MessageKey] = true
 	}
 	if !seen["modernize/atomictypes"] {
-		t.Error("fixture produces no modernize atomictypes diagnostic in-process")
+		t.Error("fixture produces no modernize atomictypes diagnostic")
 	}
 	for _, id := range external {
 		if !seen[id] {
-			t.Errorf("fixture produces no %s diagnostic in-process", id)
+			t.Errorf("fixture produces no %s diagnostic", id)
 		}
 	}
-	if !reflect.DeepEqual(vetTool, inProcess) {
-		t.Fatalf(
-			"vet tool diagnostics = %#v\nin-process diagnostics = %#v",
-			vetTool,
-			inProcess,
-		)
-	}
-	// The overlay holds a dead write that is not on disk, shifted by two
+	// The overlay holds a printf misuse that is not on disk, shifted by two
 	// lines, so the vet tool can only match in-process by reading it.
 	testPath := filepath.Join(root, "app", "app_test.go")
 	overlaid := []byte(
-		"package app\n\n\n\nfunc copyIsolation(items []point) {\n\titem := items[0]\n\titem.x = 2\n}\n",
+		"package app\n\nimport \"example.com/external/wrapped\"\n\n\n\n" +
+			"func copyIsolation() {\n\twrapped.Warnf(\"%d\", \"text\")\n}\n",
 	)
 	overlay := map[string][]byte{testPath: overlaid}
-	reportsTestFile := func(diagnostics []rules.Diagnostic) bool {
-		for _, diagnostic := range diagnostics {
-			if diagnostic.Path == testPath {
-				return true
-			}
-		}
-		return false
+	reportsTestFile := false
+	for _, diagnostic := range compare("overlay", true, overlay) {
+		reportsTestFile = reportsTestFile ||
+			(diagnostic.Path == testPath && diagnostic.RuleID == "printf-arguments")
 	}
-	shown := run(context.Background(), true, overlay)
-	if !reportsTestFile(shown) {
-		t.Fatalf("in-process overlay run reports nothing in %s: %#v", testPath, shown)
-	}
-	// Without include-tests the overlaid file must keep its _test.go name.
-	hidden := run(context.Background(), false, overlay)
-	if reportsTestFile(hidden) {
-		t.Fatalf("in-process run reported a test file without include-tests: %#v", hidden)
-	}
-	for _, step := range
-		[]struct {
-			includeTests bool
-			want []rules.Diagnostic
-		}{{true, shown}, {false, hidden}} {
-		if got := run(vetContext, step.includeTests, overlay);
-			!reflect.DeepEqual(got, step.want) {
-			t.Fatalf(
-				"overlay vet tool diagnostics (include-tests %t) = %#v\nin-process diagnostics = %#v",
-				step.includeTests,
-				got,
-				step.want,
-			)
-		}
+	if !reportsTestFile {
+		t.Fatalf("overlay run reports no printf-arguments diagnostic in %s", testPath)
 	}
 	// With the same bytes on disk the Go build cache replays the overlay
 	// run's output, which names the replacement file.
 	writeFixture(t, testPath, string(overlaid))
-	if got := run(vetContext, true, nil);
-		!reflect.DeepEqual(got, run(context.Background(), true, nil)) {
-		t.Fatalf("replayed vet tool diagnostics = %#v", got)
-	}
+	compare("replay", true, nil)
+}
+
+type countingFactRunner struct {
+	run func(
+		context.Context,
+		analysis.PackageFactAnalyzerRequest,
+	) ([]analysis.PackageFactAnalyzerDiagnostic, error)
+}
+
+func (r countingFactRunner) RunPackageFactAnalyzer(
+	ctx context.Context,
+	request analysis.PackageFactAnalyzerRequest,
+) ([]analysis.PackageFactAnalyzerDiagnostic, error) {
+	return r.run(ctx, request)
 }

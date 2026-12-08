@@ -58,11 +58,6 @@ func unusedStructWriteRule() (rules.Rule, error) {
 				},
 			},
 			ReadOnlyAudited: true,
-			ExternalFactExecution: &analysis.AnalyzerExternalFactExecution{
-				Identity: analysis.UnitcheckerAnalyzersIdentity,
-				Analyzer: "unusedwrite",
-				Audited: true,
-			},
 			RunBinding: &analysis.AnalyzerRunBinding{
 				Options: []string{unusedStructWriteIncludeTestsOption},
 				Build: unusedStructWriteRun,
