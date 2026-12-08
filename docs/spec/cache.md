@@ -24,10 +24,12 @@ unrelated digest for the values delivered to the rule callback.
 
 A consumer MUST add one named, digested component for every applicable source,
 module file, workspace file, overlay, package/build selection, result-changing
-environment input, dependency export, and imported fact. Component identity
-MUST distinguish different paths, packages, environment fields, and fact
-producers. A consumer MUST NOT use the cache until it can enumerate every input
-capable of changing its result.
+environment input, dependency export, and imported fact. A dependency fact key
+covers its dependency exports and imported facts through the digest of the
+sources that produce them, as described below. Component identity MUST
+distinguish different paths, packages, environment fields, and fact producers.
+A consumer MUST NOT use the cache until it can enumerate every input capable of
+changing its result.
 
 The key schema is `glippy-cache-key-v1`. Fields are length-prefixed before hashing
 with SHA-256. Unordered build tags, rules, and components are canonicalized
@@ -115,10 +117,11 @@ analyzer's dependency filter rules out is complete only when its own imports
 are, since importers still see those facts through it.
 
 Each package's listed files and directory, and every file the environment
-digest reads, are stamped with their size and modification time. After the
-dependency waves, a computed dependency is stored, and can key the package
-entries of roots and of unkeyed importers, only when no stamp in its closure
-has changed; until then it is uncacheable. A file whose modification time is
+digest reads, and each searched directory's absent `go.work`, are stamped with
+their size and modification time. After the
+dependency waves, a computed dependency is stored, and can key the roots'
+package entries, only when no stamp in its closure has changed; until then it
+is uncacheable. A file whose modification time is
 not at least two seconds before the metadata go list run started, including
 one in the future, is too recent for its stamp to show a later change: its
 package, or for an environment file the whole run, is not keyed. Fact values
@@ -237,7 +240,10 @@ Decoding MUST require exact canonical JSON, declared fact types, canonical Gob
 values, sorted unique records, and resolvable package-owned object paths before
 merging any value. A different existing value MUST be a conflict. An object
 without a stable path MUST make the snapshot uncacheable; it MUST NOT disappear
-from a partial snapshot that could change warm-run analyzer behavior.
+from a partial snapshot that could change warm-run analyzer behavior. The one
+exception is a dependency fact entry, which holds the importable snapshot that
+importers receive within a run, so a warm run sees the same facts a cold run
+hands on.
 
 One analyzer-package cache entry MUST bind its schema version, native rule ID,
 opaque package ID, package path, canonical diagnostics, and one fact snapshot

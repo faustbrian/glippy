@@ -1,10 +1,14 @@
 package analysis
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/faustbrian/glippy/internal/cache"
 )
 
 func TestPackageFactClosureUnchangedSeesEditsAnywhereInTheClosure(t *testing.T) {
@@ -74,5 +78,106 @@ func TestRacyPackageFactStampMarksRecentAndFutureModifications(t *testing.T) {
 		if got := racyPackageFactStamp(stamp, listed); got != test.want {
 			t.Errorf("racyPackageFactStamp(%v, missing=%t) = %t, want %t", test.modified, test.missing, got, test.want)
 		}
+	}
+}
+
+func TestStoreDependencyFactsComparesFactsOnAWriteConflict(t *testing.T) {
+	t.Parallel()
+
+	rule, analyzer := packageAnalyzerCacheTestRule()
+	const path = "example.com/dep"
+	empty, err := encodeEmptyPackageFactSnapshot(analyzer, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identities, err := declaredFactTypeIdentities(analyzer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var identity factTypeIdentity
+	for found := range identities {
+		identity = found
+	}
+	value, err := encodeFact(&snapshotFact{Value: "different"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	different, err := json.Marshal(
+		packageFactSnapshot{
+			Version: factSnapshotVersion,
+			Analyzer: analyzer.Name,
+			PackagePath: path,
+			PackageFacts: []persistedFact{{Type: identity, Value: value}},
+			ObjectFacts: []persistedObjectFact{},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := func(packageID string, snapshots ...[]byte) []byte {
+		t.Helper()
+		encoded, err := json.Marshal(
+			dependencyFactCacheEntry{
+				Version: dependencyFactCacheVersion,
+				RuleID: rule.metadata.ID,
+				PackageID: packageID,
+				PackagePath: path,
+				Snapshots: snapshots,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return encoded
+	}
+	for _, test := range []struct {
+		name string
+		existing []byte
+		wantErr bool
+	}{
+		// Same facts in different bytes, as another process may write.
+		{name: "equal facts", existing: entry("other-id", empty)},
+		{name: "undecodable entry", existing: entry(path)},
+		{name: "different facts", existing: entry(path, different), wantErr: true},
+	} {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(
+					func() {
+						if err := store.Close(); err != nil {
+							t.Error(err)
+						}
+					},
+				)
+				key := cache.Key(cache.DigestOf([]byte(test.name)))
+				if err := store.Put(context.Background(), key, test.existing); err != nil {
+					t.Fatal(err)
+				}
+				retained := newRetainedPackageFactStore()
+				if err := retained.put(
+					&retainedPackageFact{id: path, path: path, snapshots: [][]byte{empty}},
+				);
+					err != nil {
+					t.Fatal(err)
+				}
+				err = rule.storeDependencyFacts(
+					context.Background(),
+					&packageCachePlan{options: PackageCacheOptions{Store: store}},
+					key,
+					path,
+					retained,
+				)
+				if (err != nil) != test.wantErr {
+					t.Fatalf("storeDependencyFacts() error = %v, want error %t", err, test.wantErr)
+				}
+			},
+		)
 	}
 }

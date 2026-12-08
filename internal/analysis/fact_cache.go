@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"sort"
 	"time"
 
 	goanalysis "golang.org/x/tools/go/analysis"
@@ -118,15 +117,14 @@ func loadPackageFactMetadata(
 				continue
 			}
 			for _, path := range pkg.CompiledGoFiles {
+				stamp, err := stampPackageFactSource(path)
 				if contents, found := options.Overlay[path]; found {
-					metadata.sizes[pkg.PkgPath] += int64(len(contents))
-					continue
+					stamp, err = packageFactSourceStamp{size: int64(len(contents))}, nil
 				}
-				info, err := os.Stat(path)
 				if err != nil {
 					return packageFactMetadata{}, fmt.Errorf("size package fact source: %w", err)
 				}
-				metadata.sizes[pkg.PkgPath] += info.Size()
+				metadata.sizes[pkg.PkgPath] += stamp.size
 			}
 		}
 		return metadata, nil
@@ -147,17 +145,13 @@ func loadPackageFactMetadata(
 		// imports such a package, is never cached: its sources do not
 		// describe what was analyzed.
 		ok := len(pkg.Errors) == 0
-		// The directory's stamp changes when a file is added or removed;
-		// the other listed files can change which files are compiled.
-		// A stamp too close to the go list run cannot show a change made
-		// during it, so such a package is not keyed this run.
-		var stampPaths []string
+		// The directory's stamp changes when a file is added or removed, and
+		// the other listed files can change which files are compiled. A
+		// stamp too recent to show a change made during this run unkeys it.
+		stampPaths := slices.Concat(pkg.GoFiles, pkg.IgnoredFiles, pkg.OtherFiles)
 		if len(pkg.GoFiles) > 0 {
 			stampPaths = append(stampPaths, filepath.Dir(pkg.GoFiles[0]))
 		}
-		stampPaths = append(stampPaths, pkg.GoFiles...)
-		stampPaths = append(stampPaths, pkg.IgnoredFiles...)
-		stampPaths = append(stampPaths, pkg.OtherFiles...)
 		for _, path := range stampPaths {
 			stamp, err := stampPackageFactSource(path)
 			if err != nil || racyPackageFactStamp(stamp, listed) {
@@ -189,13 +183,8 @@ func loadPackageFactMetadata(
 			encoded = appendDigestField(encoded, path)
 			encoded = append(encoded, digest[:]...)
 		}
-		imports := make([]string, 0, len(pkg.Imports))
-		for path := range pkg.Imports {
-			imports = append(imports, path)
-		}
-		sort.Strings(imports)
-		importPaths := make([]string, 0, len(imports))
-		for _, path := range imports {
+		importPaths := make([]string, 0, len(pkg.Imports))
+		for _, path := range slices.Sorted(maps.Keys(pkg.Imports)) {
 			imported := pkg.Imports[path]
 			digest, importOK, err := visit(imported)
 			if err != nil {
@@ -233,6 +222,17 @@ func loadPackageFactMetadata(
 	environment, files, err := packageFactEnvironmentDigest(options, graph)
 	if err != nil {
 		return metadata, nil
+	}
+	// A go.work that appears in a searched directory would change the
+	// module graph, so each searched path below the one found is stamped.
+	if goWork := environmentValue(packageLoadEnvironment(options), "GOWORK"); goWork == "" || goWork == "auto" {
+		for current := options.Dir; ; current = filepath.Dir(current) {
+			candidate := filepath.Join(current, "go.work")
+			if slices.Contains(files, candidate) || filepath.Dir(current) == current {
+				break
+			}
+			files = append(files, candidate)
+		}
 	}
 	// Stamp the module, workspace and vendor files the digest read. One
 	// changed after the go list run started is too recent, which turns the
@@ -397,11 +397,9 @@ type dependencyFactCacheEntry struct {
 	Snapshots [][]byte `json:"snapshots"`
 }
 
-// canonicalDependencyFactSnapshot checks a cached snapshot as far as is
-// possible without the package's types, so that an entry an importer would
-// reject is a miss instead, and re-encodes its fact values in this process.
-// Gob numbers types in the order a process first uses them, so another
-// process may have written the same facts as different bytes.
+// canonicalDependencyFactSnapshot checks a cached snapshot without types, so
+// an entry an importer would reject is a miss, and re-encodes its facts here:
+// gob numbers types in each process's first-use order.
 func canonicalDependencyFactSnapshot(
 	analyzer *goanalysis.Analyzer,
 	path string,
@@ -441,9 +439,11 @@ func canonicalDependencyFactSnapshot(
 	for index := range snapshot.ObjectFacts {
 		persisted := &snapshot.ObjectFacts[index]
 		if persisted.Object.PackagePath != path {
-			return nil, fmt.Errorf("fact snapshot object belongs to another package")
+			err = fmt.Errorf("fact snapshot object belongs to another package")
+		} else {
+			persisted.Value, err = canonical(persisted.Type, persisted.Value)
 		}
-		if persisted.Value, err = canonical(persisted.Type, persisted.Value); err != nil {
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -706,11 +706,11 @@ func (r *packageAnalyzerRule) storeDependencyFacts(
 		// by another process, or an undecodable entry, stay; different
 		// facts mean the key misses an input.
 		existing, found, getErr := plan.options.Store.Get(ctx, key)
-		if getErr != nil || !found {
-			return fmt.Errorf("write dependency fact cache: %w", err)
+		if getErr != nil {
+			return fmt.Errorf("write dependency fact cache: %w", getErr)
 		}
 		var entry dependencyFactCacheEntry
-		if json.Unmarshal(existing, &entry) != nil || len(entry.Snapshots) != len(r.steps) {
+		if !found || json.Unmarshal(existing, &entry) != nil || len(entry.Snapshots) != len(r.steps) {
 			return nil
 		}
 		for index, step := range r.steps {
@@ -726,6 +726,7 @@ func (r *packageAnalyzerRule) storeDependencyFacts(
 				return fmt.Errorf("dependency %q facts differ from the cached entry: %w", path, err)
 			}
 		}
+		return nil
 	}
 	statisticsFromContext(ctx).recordCacheWrite()
 	return nil
