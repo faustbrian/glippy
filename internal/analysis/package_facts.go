@@ -10,7 +10,6 @@ import (
 	"go/token"
 	"go/types"
 	"reflect"
-	"runtime/debug"
 	"sort"
 	"strings"
 
@@ -65,41 +64,105 @@ func (r *packageAnalyzerRule) usesFacts() bool {
 	return false
 }
 
-func (r *packageAnalyzerRule) runPackageFactGraph(
+// packageFactRun is one fact analyzer's state in a shared fact pass.
+type packageFactRun struct {
+	analyzer activePackageAnalyzer
+	store *retainedPackageFactStore
+	dependencies map[string]struct{}
+	// cost sums the analyzer's own work across the shared pass, so its
+	// statistics cover preparation, its dependency runs and its roots.
+	cost StatisticsMetric
+}
+
+// runPackageFactGraphs runs every fact analyzer in one shared pass: each
+// dependency wave and the roots are loaded once for all of them, and each
+// analyzer runs on the packages its own dependency filter admits. It returns
+// each analyzer's diagnostics in the order given.
+func runPackageFactGraphs(
 	ctx context.Context,
 	plan packageFactPlan,
 	retainedSources PackageSourceSet,
 	loadOptions PackageLoadOptions,
 	cachePlan *packageCachePlan,
-	metadata rules.Metadata,
-	severity rules.Severity,
-) ([]rules.Diagnostic, error) {
-	store := newRetainedPackageFactStore()
-	dependencies, err := r.prepareDependencyFactCandidates(
-		ctx,
-		plan.dependencies,
-		retainedSources,
-		loadOptions,
-		cachePlan,
-		store,
-	)
+	analyzers []activePackageAnalyzer,
+) ([][]rules.Diagnostic, error) {
+	statistics := statisticsFromContext(ctx)
+	runs := make([]packageFactRun, len(analyzers))
+	needed := make(map[string]struct{}, len(plan.dependencies))
+	for index, analyzer := range analyzers {
+		started := beginStatisticsMeasurement(statistics)
+		store := newRetainedPackageFactStore()
+		dependencies, err := analyzer.rule.prepareDependencyFactCandidates(
+			ctx,
+			plan.dependencies,
+			retainedSources,
+			loadOptions,
+			cachePlan,
+			store,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", analyzer.metadata.ID, err)
+		}
+		run := &runs[index]
+		run.analyzer = analyzer
+		run.store = store
+		run.dependencies = make(map[string]struct{}, len(dependencies))
+		for _, dependency := range dependencies {
+			run.dependencies[dependency] = struct{}{}
+			needed[dependency] = struct{}{}
+		}
+		addStatisticsMetric(&run.cost, finishStatisticsMeasurement(started))
+	}
+	// The plan lists dependencies before their importers, and the union
+	// keeps that order, so every analyzer still sees its imports' facts first.
+	union := make([]string, 0, len(needed))
+	for _, dependency := range plan.dependencies {
+		if _, found := needed[dependency]; found {
+			union = append(union, dependency)
+		}
+	}
+	sizes, err := packageFactSourceSizes(ctx, union, loadOptions)
 	if err != nil {
 		return nil, err
 	}
-	for _, dependencyWave := range packageFactWaves(dependencies) {
-		if err := r.runPackageFactWave(
+	for _, dependencyWave := range packageFactWaves(union, sizes) {
+		wave, waveOptions, byPath, err := loadPackageFactWave(
 			ctx,
 			dependencyWave,
 			retainedSources,
 			loadOptions,
-			cachePlan,
-			severity,
-			store,
-		);
-			err != nil {
+		)
+		if err != nil {
 			return nil, err
 		}
-		debug.FreeOSMemory()
+		for index := range runs {
+			run := &runs[index]
+			started := beginStatisticsMeasurement(statistics)
+			for _, path := range dependencyWave {
+				if _, admitted := run.dependencies[path]; !admitted {
+					continue
+				}
+				if _, err := run.analyzer.rule.runRetainedFactPackage(
+					ctx,
+					byPath[path],
+					wave,
+					waveOptions,
+					cachePlan,
+					map[string]string{},
+					run.analyzer.severity,
+					run.store,
+					true,
+				);
+					err != nil {
+					return nil, fmt.Errorf(
+						"%s: %w",
+						run.analyzer.metadata.ID,
+						err,
+					)
+				}
+			}
+			addStatisticsMetric(&run.cost, finishStatisticsMeasurement(started))
+		}
 	}
 	loaded, rootOptions, err := loadPackageFactRoots(
 		ctx,
@@ -110,6 +173,47 @@ func (r *packageAnalyzerRule) runPackageFactGraph(
 	if err != nil {
 		return nil, err
 	}
+	result := make([][]rules.Diagnostic, len(runs))
+	for index := range runs {
+		run := &runs[index]
+		started := beginStatisticsMeasurement(statistics)
+		produced, err := run.analyzer.rule.runPackageFactRoots(
+			ctx,
+			plan,
+			loaded,
+			rootOptions,
+			cachePlan,
+			run.analyzer.metadata,
+			run.analyzer.severity,
+			run.store,
+		)
+		addStatisticsMetric(&run.cost, finishStatisticsMeasurement(started))
+		run.cost.Calls = 1
+		statistics.recordRuleMetric(
+			run.analyzer.metadata.ID,
+			run.analyzer.metadata.Requirement,
+			run.cost,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", run.analyzer.metadata.ID, err)
+		}
+		result[index] = produced
+	}
+	return result, nil
+}
+
+// runPackageFactRoots runs the analyzer on the reloaded roots, reporting on
+// the eligible ones and keeping the facts of the others their importers need.
+func (r *packageAnalyzerRule) runPackageFactRoots(
+	ctx context.Context,
+	plan packageFactPlan,
+	loaded PackageLoadResult,
+	rootOptions PackageLoadOptions,
+	cachePlan *packageCachePlan,
+	metadata rules.Metadata,
+	severity rules.Severity,
+	store *retainedPackageFactStore,
+) ([]rules.Diagnostic, error) {
 	rootsByID := make(map[string]*packages.Package, len(loaded.Packages))
 	for _, root := range loaded.Packages {
 		if root != nil {

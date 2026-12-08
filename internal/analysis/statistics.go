@@ -173,7 +173,18 @@ func (s *Statistics) recordRule(
 	if s == nil {
 		return
 	}
-	measured := finishStatisticsMeasurement(started)
+	s.recordRuleMetric(id, requirement, finishStatisticsMeasurement(started))
+}
+
+// recordRuleMetric adds an already measured cost to one rule.
+func (s *Statistics) recordRuleMetric(
+	id string,
+	requirement rules.Requirement,
+	measured StatisticsMetric,
+) {
+	if s == nil {
+		return
+	}
 	s.mu.Lock()
 	entry := s.rules[id]
 	entry.ID = id

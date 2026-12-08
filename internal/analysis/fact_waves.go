@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"go/types"
 	"slices"
 	"sort"
@@ -14,7 +15,17 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const packageFactWaveSize = 8
+// packageFactWaveSize bounds how many dependency packages one wave loads
+// from source together. Each wave costs a go list run, so larger waves are
+// faster; the loaded graph is released after each wave.
+const packageFactWaveSize = 64
+
+// packageFactWaveBytes bounds the compiled source one wave type-checks
+// together, so heavy generated dependencies cannot fill a wave. Fact waves
+// hold only dependencies loaded for facts, so the bound is looser than the
+// SSA and purity waves' 8 MiB: on a large private module 32 MiB kept peak
+// memory level with 8 MiB and with no byte bound, at the speed of either.
+const packageFactWaveBytes int64 = 32 << 20
 
 type packageFactPlan struct {
 	dependencies []string
@@ -42,17 +53,84 @@ func preparePackageFactPlan(loaded PackageLoadResult) (packageFactPlan, error) {
 	return packageFactPlan{dependencies: dependencies, roots: roots, owners: owners}, nil
 }
 
-func packageFactWaves(dependencies []string) [][]string {
-	result := make(
-		[][]string,
-		0,
-		(len(dependencies) + packageFactWaveSize - 1) / packageFactWaveSize,
-	)
-	for start := 0; start < len(dependencies); start += packageFactWaveSize {
-		end := min(start + packageFactWaveSize, len(dependencies))
-		result = append(result, slices.Clone(dependencies[start:end]))
+// packageFactWaves splits dependencies, in order, into waves of at most
+// packageFactWaveSize packages and packageFactWaveBytes of compiled source;
+// a package larger than the byte bound forms a wave of its own.
+func packageFactWaves(dependencies []string, sizes map[string]int64) [][]string {
+	result := make([][]string, 0)
+	var wave []string
+	var bytes_ int64
+	for _, dependency := range dependencies {
+		size := sizes[dependency]
+		if len(wave) > 0 &&
+			(len(wave) == packageFactWaveSize || bytes_ + size > packageFactWaveBytes) {
+			result = append(result, wave)
+			wave, bytes_ = nil, 0
+		}
+		wave = append(wave, dependency)
+		bytes_ += size
+	}
+	if len(wave) > 0 {
+		result = append(result, wave)
 	}
 	return result
+}
+
+// packageFactSourceSizes returns the compiled source bytes of each
+// dependency, from package metadata, with overlays counted at their size.
+func packageFactSourceSizes(
+	ctx context.Context,
+	dependencies []string,
+	options PackageLoadOptions,
+) (map[string]int64, error) {
+	sizes := make(map[string]int64, len(dependencies))
+	if len(dependencies) == 0 {
+		return sizes, nil
+	}
+	buildFlags, err := packageBuildFlags(options)
+	if err != nil {
+		return nil, err
+	}
+	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
+	loaded, err := packages.Load(
+		&packages.Config{
+			Context: ctx,
+			Mode: packageFactMetadataLoadMode,
+			Dir: options.Dir,
+			Env: packageLoadEnvironment(options),
+			BuildFlags: buildFlags,
+			Tests: false,
+			Overlay: cloneOverlay(options.Overlay),
+		},
+		dependencies...,
+	)
+	if contextErr := ctx.Err(); contextErr != nil {
+		return nil, contextErr
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load package fact wave metadata: %w", err)
+	}
+	for _, pkg := range loaded {
+		if pkg == nil {
+			continue
+		}
+		for _, path := range pkg.CompiledGoFiles {
+			if overlaid, found := options.Overlay[path]; found {
+				sizes[pkg.PkgPath] += int64(len(overlaid))
+				continue
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				return nil, fmt.Errorf("measure package fact wave source: %w", err)
+			}
+			sizes[pkg.PkgPath] += info.Size()
+		}
+	}
+	statisticsFromContext(ctx).recordPackageLoad(
+		started,
+		PackageLoadResult{Requirement: rules.RequireTypes, Packages: loaded},
+	)
+	return sizes, nil
 }
 
 func packageFactWaveLoadOptions(
@@ -208,18 +286,17 @@ func validateReloadedPackageFactSources(
 	return nil
 }
 
-func (r *packageAnalyzerRule) runPackageFactWave(
+// loadPackageFactWave loads one dependency wave from source, with the
+// packages outside it read from export data.
+func loadPackageFactWave(
 	ctx context.Context,
 	dependencyWave []string,
 	retainedSources PackageSourceSet,
 	loadOptions PackageLoadOptions,
-	cachePlan *packageCachePlan,
-	severity rules.Severity,
-	store *retainedPackageFactStore,
-) error {
+) (PackageLoadResult, PackageLoadOptions, map[string]*packages.Package, error) {
 	waveOptions, sourceLimits, err := packageFactWaveLoadOptions(loadOptions, retainedSources)
 	if err != nil {
-		return err
+		return PackageLoadResult{}, PackageLoadOptions{}, nil, err
 	}
 	waveOptions.Patterns = dependencyWave
 	waveOptions.Requirement = rules.RequireTypes
@@ -231,7 +308,7 @@ func (r *packageAnalyzerRule) runPackageFactWave(
 	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
 	wave, err := LoadPackages(ctx, waveOptions)
 	if err != nil {
-		return fmt.Errorf(
+		return PackageLoadResult{}, PackageLoadOptions{}, nil, fmt.Errorf(
 			"load package fact wave after retained roots within %d-file/%d-byte source limits: %w",
 			sourceLimits.maxSourceFiles,
 			sourceLimits.maxSourceBytes,
@@ -240,34 +317,22 @@ func (r *packageAnalyzerRule) runPackageFactWave(
 	}
 	if err := validatePackageFactWaveSources(retainedSources, wave.Sources, sourceLimits);
 		err != nil {
-		return err
+		return PackageLoadResult{}, PackageLoadOptions{}, nil, err
 	}
 	statisticsFromContext(ctx).recordPackageLoad(started, wave)
 	byPath, err := packagesByTypePath(wave.Packages)
 	if err != nil {
-		return err
+		return PackageLoadResult{}, PackageLoadOptions{}, nil, err
 	}
 	for _, path := range dependencyWave {
-		pkg := byPath[path]
-		if pkg == nil {
-			return fmt.Errorf("package fact wave omitted %q", path)
-		}
-		if _, err := r.runRetainedFactPackage(
-			ctx,
-			pkg,
-			wave,
-			waveOptions,
-			cachePlan,
-			map[string]string{},
-			severity,
-			store,
-			true,
-		);
-			err != nil {
-			return err
+		if byPath[path] == nil {
+			return PackageLoadResult{}, PackageLoadOptions{}, nil, fmt.Errorf(
+				"package fact wave omitted %q",
+				path,
+			)
 		}
 	}
-	return nil
+	return wave, waveOptions, byPath, nil
 }
 
 type retainedPackageFact struct {
