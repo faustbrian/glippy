@@ -86,9 +86,10 @@ join at a control-flow merge (an SSA `Phi`) is the least upper bound:
 - `MayNil` absorbs everything.
 - Joining operands that are `NilWithError(g_k)` on some edges and `NonNil`,
   `Unknown` or `Bottom` on the others gives `NilWithError(g)` only when one
-  guard `Phi` `g` in the same block has `g_k` on exactly the edges whose
-  operand is `NilWithError(g_k)`, and, on every other edge, an operand that
-  cannot fail: a `nil` error or a `true` bool. So
+  guard `Phi` `g` in the same block has `g_k` on every edge whose operand is
+  `NilWithError(g_k)`. Its operands on the other edges do not matter: on
+  those edges the value is not nil-with-error, so whatever the guard holds
+  there, a passed check still means the value is not nil. So
   `if c { r = cached } else { r, err = fetch() }; if err != nil { return }; r.X`
   is guarded by the error `Phi`, and the check refines `r`.
 - Any other join that involves `NilWithError` is `MayNil`. A guard that does
@@ -127,13 +128,14 @@ base state from its defining instruction:
 | Static call result | The callee's summary for that result, instantiated at the call (see [Function Summaries](#function-summaries)) |
 | Map `Lookup` without comma-ok, element nil-capable | `MayNil` (origin: map read), except under the range-key rule below |
 | `Extract 0` of a comma-ok map `Lookup` or `TypeAssert` | `NilWithError(ok)` with that `Extract 1` as guard (origin: map miss or failed assertion) |
+| Static call result whose callee is guarded by a result it forwards | See `NilWithError` under [Function Summaries](#function-summaries) |
 | `TypeAssert` without comma-ok to a nil-capable type | `Unknown`: a failed assertion panics, so the result is whatever the interface held |
 | Parameter or receiver | `MayNil` with origin "parameter j", used only to compute demands and `FromParams` results |
 | `Phi` | Join of its edges, each taken at the end of its predecessor |
 | `ChangeType`, `ChangeInterface`, `Convert` | State of the operand |
 | `MakeInterface` of a nil-capable value | `NonNil` for the interface itself; the held value is not tracked in phase 1 |
 | Field or global read, phase 2 | The field or global summary |
-| Anything else in phase 1: `Load` (including of address-taken or captured locals), `Field`, `Index`, `Next`, `UnOp <-` (receive), builtin results, field and global reads, interface method and function-value call results | `Unknown` |
+| Anything else in phase 1: `Load` (including of address-taken or captured locals), `Field`, `Index`, `Next`, `UnOp <-` (receive), builtin results, field and global reads, function-value call results, and interface method results outside the convention under [Callees with no summary](#function-summaries) | `Unknown` |
 
 A call to an instance of a generic function uses the summary of its origin
 `*types.Func`.
@@ -144,9 +146,13 @@ reports it (`assertion/function/assertiontree/parse_expr_producer.go:417-475`,
 `assertion/function/assertiontree/backprop_util.go:818-832`); see divergence
 N5.
 
-Base states of `Phi`s in loops are solved by iterating over the function's
-`Phi`s until none changes, from `Bottom`. The equations are monotone and the
-lattice has height four, so this ends after at most four rounds per `Phi`.
+Base states and the refinement below are solved as one fixed point. A
+`Phi`'s state depends on the refined state of each operand at the end of its
+edge, and in a loop that refined state can depend on the `Phi` itself, so the
+engine iterates base states, edge facts and `Phi` joins together, from
+`Bottom`, until no value changes. Refinement only lowers a state to a fixed
+value on an edge and joins only raise, so every step is monotone, and the
+lattice's height of four bounds the rounds per `Phi`.
 
 **Refinement.** The engine then walks the dominator tree, as x/tools
 `nilness` does, carrying facts learned from branch edges. On an edge out of
@@ -159,9 +165,11 @@ an `If`, it learns:
 - The guard `g` did not fail (`err == nil` true, `err != nil` false, `ok`
   true): every value `NilWithError(g)` takes the state its producer gives on
   success. That is normally `NonNil`. For a comma-ok map read it is
-  `Unknown`, because the map may hold a nil value, and for a comma-ok
-  `TypeAssert` it is `Unknown`, because the interface may hold a typed nil;
-  phase 2's deep nilability refines both.
+  `Unknown`, because the map may hold a nil value. For a comma-ok
+  `TypeAssert` to a concrete type it is `Unknown`, because the interface may
+  hold a typed nil; phase 2's deep nilability refines both. For a comma-ok
+  `TypeAssert` to an interface type it is `NonNil`, because a nil interface
+  never satisfies the assertion.
 - The guard failed: every value `NilWithError(g)` becomes `MayNil` with origin
   "error was non-nil" or "ok was false".
 - A conjunction or disjunction is split into its SSA blocks, so `x != nil &&
@@ -234,7 +242,8 @@ A summary records, for one function or method:
 - **Results.** For each nil-capable result `i`, one of:
   - `NonNil` or `Unknown`;
   - `FromParams(S, floor)`: nil only if one of the parameters in the set `S`
-    is nil, where `floor` is `NonNil` or `Unknown`. At a call, the result is
+    is nil, where `floor` is `NonNil` or `Unknown`. `S` may include the
+    receiver. At a call, the result is
     `floor` joined with the states of the arguments in `S`. A variadic
     parameter in `S` contributes the join of its elements when the call
     builds the slice in place, and `Unknown` otherwise.
@@ -258,7 +267,13 @@ A summary records, for one function or method:
     `false`, or is `Unknown`, which is assumed to fail as `Unknown` is assumed
     non-nil. So `if err != nil { return nil, err }` contributes
     `NilWithError(1)`, because `err` is refined to non-nil on that edge.
-    Otherwise it contributes `MayNil`.
+  - A value that is still `NilWithError(g)` at the `Return` contributes
+    `NilWithError(e)` when the value of result `e` at that `Return` is `g`
+    itself, or a `Phi`, `ChangeType`, `ChangeInterface` or `MakeInterface` of
+    `g` that carries `g` on every edge where the value is nil-with-error. This
+    covers forwarded guards: `return g()`, `x, err := g(); return x, err`, and
+    a wrapper that returns `v, ok` from a comma-ok read.
+  - Any other value that may be nil contributes `MayNil`.
   - The result is the join of all contributions. A result still at `Bottom`,
     because the function never returns normally, is recorded as `NonNil`.
 
@@ -320,8 +335,11 @@ it. NilAway skips functions above 500 CFG blocks
 instructions because the forward walk is linear in them (divergence N4).
 
 **Callees with no summary.** A static callee with no summary, model or
-contract follows NilAway's convention for error- and ok-returning functions
-(`assertion/function/assertiontree/parse_expr_producer.go:576-586`): when
+contract, and every interface method called through `Invoke` (whose dynamic
+callee is unknown in phase 1), follows NilAway's convention for error- and
+ok-returning functions, which NilAway applies to any `*types.Func` including
+interface methods
+(`assertion/function/assertiontree/parse_expr_producer.go:550-586`): when
 its last result is an `error` or a `bool`, every other nil-capable result is
 `NilWithError(last)`; otherwise its results are `Unknown` and its parameters
 have no demands. So `u, _ := thirdparty.Parse(s)` is reported even before the
@@ -351,6 +369,8 @@ FunctionNilability {
   Params   []ParamSummary   // index = parameter index
 }
 ResultSummary { State uint8; Guard int8; Params uint64; Floor uint8; Reason uint8 }
+// Params: bit 0 is the receiver, bit j+1 is parameter j. A function with
+// more than 63 parameters gets Unknown instead of FromParams.
 ParamSummary  { Demands uint16; Reason uint8 }
 ```
 
@@ -406,7 +426,7 @@ package, the cutoff key:
 
 ```text
 factDigest(P) = SHA-256 of P's canonical nilability snapshot
-apiDigest(P)  = SHA-256 of P's export data
+apiDigest(P)  = SHA-256 of P's API fingerprint (below)
 closure(P)    = digest over sorted (path, factDigest(I), apiDigest(I),
                 closure(I)) for every direct import I of P
 cutoffKey(P)  = digest of (rule identity, run identities, environment
@@ -414,6 +434,13 @@ cutoffKey(P)  = digest of (rule identity, run identities, environment
                 and source digests, closure(P))
 ```
 
+The API fingerprint is position-free, unlike export data, which records
+positions and so would change on any line shift. It is the canonical encoding
+of every exported package-level object and every method and field reachable
+from one, sorted by `objectpath`, each with its kind and its type written with
+package paths in place of names and no positions, its method set, and the
+value of each constant. The engine produces it while analyzing `P`, from
+`P`'s `types.Package`, in the same step that produces the facts.
 `factDigest` and `apiDigest` are stored with the facts, so a restored package
 supplies them without being loaded. Lookup for a dependency `P`, in import
 order:
@@ -461,7 +488,8 @@ schema = 1
 module = "std"
 go = ">=1.22"   # Go versions the entries were checked against
 
-# Implementation: every return of a nil *URL carries a non-nil error.
+# Undocumented; checked against the go1.27 implementation: every return of a
+# nil *URL carries a non-nil error.
 [[functions]]
 symbol = "net/url.Parse"
 nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
@@ -481,11 +509,26 @@ nil-results = [{ result = 0, state = "non-nil" }]
 symbol = "context.WithCancel"
 requires-non-nil = [0]
 
-# testify: returns normally only when err is nil.
+# Documented: "NoError asserts that a function returned no error"; require
+# calls t.FailNow on failure.
 [[functions]]
 symbol = "github.com/stretchr/testify/require.NoError"
 returns-only-if = [{ param = 1, state = "nil" }]
 
+# Same assertion through require.Assertions: no t, so the error is param 0.
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.NoError"
+returns-only-if = [{ param = 0, state = "nil" }]
+
+# Documented: "NotNil asserts that the specified object is not nil"; assert
+# returns whether it passed and continues on failure.
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.NotNil"
+true-only-if = [{ param = 1, state = "non-nil" }]
+assumes-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "Fatal logs a message at FatalLevel ... The logger then calls
+# os.Exit(1)".
 [[functions]]
 symbol = "go.uber.org/zap.Logger.Fatal"
 noreturn = true
@@ -508,15 +551,38 @@ state = "non-nil"   # read from phase 2, when global reads stop being Unknown
   `NilWithError`. `nil-results` states are `non-nil`, `may-nil`, `unknown`
   and `from-params` (with `params`).
 - `requires-non-nil` and `receiver-requires-non-nil` add a demand.
-- `noreturn` marks a call that never returns, and `returns-only-if` marks a
-  call that returns normally only when an argument is `nil`, `non-nil`,
-  `true` or `false`. After such a call, the engine refines that argument as if
-  it had been checked. This covers testify's `require.NoError`, `NotNil`,
-  `True` and similar assertions, which NilAway handles with a hook table
-  (`hook/split_blocks_on.go:370-473`).
-- Every entry must cite the documented contract it encodes in a comment. A
-  test resolves every standard-library symbol against the selected Go version
-  and fails on a symbol that no longer exists or whose index is out of range.
+- `noreturn` marks a call that never returns.
+- `returns-only-if` marks a call that returns normally only when an argument
+  is `nil`, `non-nil`, `true` or `false`, such as testify's `require.NoError`,
+  `NotNil` and `True`. After the call, the engine refines that argument as if
+  it had been checked.
+- `true-only-if` marks a bool-returning call whose result is true only when
+  the condition holds, such as `assert.NoError`. Used as a condition,
+  `if assert.NoError(t, err) { ... }` refines the argument on the true edge.
+- `assumes-only-if` marks a call that continues on failure, such as the
+  `assert` functions, but after which the engine still refines as if the
+  condition held when its result is discarded. This is deliberately unsound:
+  a test that fails the assertion and then dereferences has already failed.
+  NilAway makes the same choice, applying its split-block table to both
+  `assert` and `require` (`hook/split_blocks_on.go:403-438`) and its
+  conditional table to bool-returning `assert` calls
+  (`hook/replace_conditional.go:106-117`), so this is not a divergence.
+- The argument a condition names is often converted to `interface{}` at the
+  call, as in `require.NotNil(t, p)`. When the argument is a `MakeInterface`
+  or `ChangeInterface`, the refinement also applies to its operand `p`.
+  testify's nil checks see through a typed nil, so `NotNil` passing means `p`
+  is not nil.
+- Method forms are separate entries with their own indexes: the
+  `require.Assertions`, `assert.Assertions` and `suite.Suite` methods take no
+  `t`, so their condition argument is one index lower.
+- Every entry must cite in a comment the documented contract it encodes, or,
+  when the documentation is silent, the implementation version it was checked
+  against. A test resolves every standard-library symbol against the selected
+  Go version and fails on a symbol that no longer exists or whose index is out
+  of range. Third-party symbols are resolved against the loaded packages the
+  same way project contracts are: a symbol in a loaded package must resolve
+  to an exact function, method or variable with valid indexes, or the run
+  fails; a symbol whose package is not loaded stays deferred.
 
 The phase 1 file holds the 40 to 60 standard-library entries the study listed:
 constructors returning `(T, error)`, always non-nil results such as
@@ -535,7 +601,8 @@ forking (divergence N8).
 **Project contracts.** The existing project contracts file
 (`docs/spec/project-contracts.md`) is the override channel. Its `nil-error`
 relation is reused as is. The nilability child adds the `nil-results`,
-`requires-non-nil`, `receiver-requires-non-nil` and `returns-only-if` fields
+`requires-non-nil`, `receiver-requires-non-nil`, `returns-only-if`,
+`true-only-if` and `assumes-only-if` fields
 to the same function entries, with the meanings above:
 
 ```toml
@@ -668,7 +735,7 @@ PR.
 | N6 | Undetermined producers of error-guarded results are assumed non-nil (`inference/engine.go:256-278`) | Such results are `Unknown` and the explanation says so | Same findings; clearer explanation |
 | N7 | Slices are nilable by default (`annotation/map.go:335-352`) | Slices are `NonNil`; a nil slice cannot cause a nil-dereference panic | Fewer false positives |
 | N8 | Library behavior is hard-coded regular-expression tables (`hook/assume_return.go:133-209` and the other `hook/` tables) | Versioned TOML models, overridable through project contracts | Same coverage, changeable without a fork |
-| N9 | `errors.As(err, &target)` and out-parameter calls such as `json.Unmarshal(data, &v)` refine the target (`hook/replace_conditional.go:94-118`, `hook/error_return.go:72-99`) | Loads from address-taken locals are `Unknown` in phase 1, so these targets are never reported and need no model | Same findings in phase 1; revisit when phase 2 tracks locals through memory |
+| N9 | `errors.As(err, &target)` and out-parameter calls such as `json.Unmarshal(data, &v)` refine the target (`hook/replace_conditional.go:94-118`, `hook/error_return.go:72-99`) | Loads from address-taken locals are `Unknown` in phase 1, so these targets are never reported and need no model | Fewer reports in phase 1, since NilAway can still report a target it did not refine; revisit when phase 2 tracks locals through memory |
 | N10 | In a concrete-type switch arm, assertions on the bound variable move to the operand (`assertion/function/assertiontree/backprop.go:559-609`), so the arm reports when the operand may be nil | The bound variable is `Unknown` in concrete arms | Fewer reports; a typed nil stored in an interface goes unreported until phase 2's deep nilability |
 | N11 | Field reads on a trackable receiver are tracked within one function (`assertion/function/assertiontree/parse_expr_producer.go:231-235`), so `x.f = nil; x.f.g()` can report | Field reads are `Unknown` until phase 2 | Possible fewer true positives in phase 1; not yet confirmed by tracing to a trigger, so the labeled comparison decides whether phase 1 needs local field tracking |
 
