@@ -94,9 +94,16 @@ func constantWidth(ctx *TypesContext, expression ast.Expr) (int64, bool) {
 	if !literalIntegerExpression(ctx, initializers, expression, map[*types.Const]bool{}) {
 		return 0, false
 	}
-	// Such an expression in a well-typed package is always an exact integer
-	// constant.
-	width, _ := constant.Int64Val(ctx.Info().Types[expression].Value)
+	// The literals can still form a float or complex constant, such as the
+	// 1 in 1 - x for a float64 x.
+	value := constant.ToInt(ctx.Info().Types[expression].Value)
+	if value.Kind() != constant.Int {
+		return 0, false
+	}
+	width, exact := constant.Int64Val(value)
+	if !exact {
+		return 0, false
+	}
 	switch width {
 	case 8, 16, 32, 64:
 		return width, true

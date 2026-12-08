@@ -140,6 +140,11 @@ func lengths(c uint32, d uint64, e uint, width int, local counter, lookups []fun
 		48 - bits.LeadingZeros32(c),
 	}
 }
+
+// An integer literal in a float subtraction is a float constant.
+func ratio(x float64) float64 {
+	return 1 - x
+}
 `
 	result := runOnePedanticRule(t, "mismatched-bit-width", input)
 	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
