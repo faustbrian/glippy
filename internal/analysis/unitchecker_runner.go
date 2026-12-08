@@ -517,6 +517,10 @@ func unitcheckerEnvironment(options PackageLoadOptions) []string {
 	return result
 }
 
+type unitcheckerOverlayFile struct {
+	Replace map[string]string
+}
+
 func writeUnitcheckerOverlay(overlay map[string][]byte) (string, func(), error) {
 	if len(overlay) == 0 {
 		return "", func() {}, nil
@@ -542,7 +546,9 @@ func writeUnitcheckerOverlay(overlay map[string][]byte) (string, func(), error) 
 		}
 		replacements[path] = replacement
 	}
-	encoded, err := json.Marshal(replacements)
+	// The Go command reads only the Replace field of an overlay file and
+	// ignores any other shape without an error.
+	encoded, err := json.Marshal(unitcheckerOverlayFile{Replace: replacements})
 	if err != nil {
 		cleanup()
 		return "", nil, fmt.Errorf("encode unitchecker overlay: %w", err)
@@ -653,6 +659,17 @@ func decodeUnitcheckerDiagnostics(
 	result := make([]PackageFactAnalyzerDiagnostic, 0)
 	seen := make(map[string]struct{})
 	for _, output := range outputs {
+		var failure struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(output.raw, &failure) == nil && failure.Error != "" {
+			return nil, fmt.Errorf(
+				"external %s analyzer failed for %q: %s",
+				output.analyzer,
+				output.path,
+				failure.Error,
+			)
+		}
 		var diagnostics []unitcheckerJSONDiagnostic
 		if err := json.Unmarshal(output.raw, &diagnostics); err != nil {
 			return nil, fmt.Errorf(

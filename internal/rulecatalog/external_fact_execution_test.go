@@ -57,7 +57,7 @@ func run(items []point, value shape.Shape) int {
 		// A file the build ignores; go vet passes it to the vet tool, the
 		// in-process adapter does not, and modernize's atomictypes reads it.
 		"app/app_windows.go": "package app\n",
-		"app/app_test.go": "package app\n\nfunc copyIsolation(items []point) {\n\titem := items[0]\n\titem.x = 2\n}\n",
+		"app/app_test.go": "package app\n\nfunc copyIsolation(items []point) {\n\t_ = items\n}\n",
 	}
 	for name, contents := range files {
 		writeFixture(t, filepath.Join(root, name), contents)
@@ -164,43 +164,50 @@ func run(items []point, value shape.Shape) int {
 			inProcess,
 		)
 	}
-	// An overlaid test file keeps its name, so include-tests still hides it,
-	// and a later run without the overlay replays the cached result.
+	// The overlay holds a dead write that is not on disk, shifted by two
+	// lines, so the vet tool can only match in-process by reading it.
 	testPath := filepath.Join(root, "app", "app_test.go")
-	reportsTestFile := false
-	for _, diagnostic := range inProcess {
-		reportsTestFile = reportsTestFile || diagnostic.Path == testPath
-	}
-	if !reportsTestFile {
-		t.Fatalf(
-			"fixture reports nothing in %s with include-tests: %#v",
-			testPath,
-			inProcess,
-		)
-	}
-	overlay := map[string][]byte{testPath: []byte(files["app/app_test.go"])}
-	hidden := run(context.Background(), false, overlay)
-	for _, diagnostic := range hidden {
-		if diagnostic.Path == testPath {
-			t.Fatalf(
-				"in-process run reported a test file without include-tests: %#v",
-				diagnostic,
-			)
+	overlaid := []byte(
+		"package app\n\n\n\nfunc copyIsolation(items []point) {\n\titem := items[0]\n\titem.x = 2\n}\n",
+	)
+	overlay := map[string][]byte{testPath: overlaid}
+	reportsTestFile := func(diagnostics []rules.Diagnostic) bool {
+		for _, diagnostic := range diagnostics {
+			if diagnostic.Path == testPath {
+				return true
+			}
 		}
+		return false
 	}
-	// The overlay run comes first, so the replay can only reuse its result.
+	shown := run(context.Background(), true, overlay)
+	if !reportsTestFile(shown) {
+		t.Fatalf("in-process overlay run reports nothing in %s: %#v", testPath, shown)
+	}
+	// Without include-tests the overlaid file must keep its _test.go name.
+	hidden := run(context.Background(), false, overlay)
+	if reportsTestFile(hidden) {
+		t.Fatalf("in-process run reported a test file without include-tests: %#v", hidden)
+	}
 	for _, step := range
 		[]struct {
-			name string
-			overlay map[string][]byte
-		}{{"overlay", overlay}, {"replay", nil}} {
-		if got := run(vetContext, false, step.overlay); !reflect.DeepEqual(got, hidden) {
+			includeTests bool
+			want []rules.Diagnostic
+		}{{true, shown}, {false, hidden}} {
+		if got := run(vetContext, step.includeTests, overlay);
+			!reflect.DeepEqual(got, step.want) {
 			t.Fatalf(
-				"%s vet tool diagnostics = %#v\nin-process diagnostics = %#v",
-				step.name,
+				"overlay vet tool diagnostics (include-tests %t) = %#v\nin-process diagnostics = %#v",
+				step.includeTests,
 				got,
-				hidden,
+				step.want,
 			)
 		}
+	}
+	// With the same bytes on disk the Go build cache replays the overlay
+	// run's output, which names the replacement file.
+	writeFixture(t, testPath, string(overlaid))
+	if got := run(vetContext, true, nil);
+		!reflect.DeepEqual(got, run(context.Background(), true, nil)) {
+		t.Fatalf("replayed vet tool diagnostics = %#v", got)
 	}
 }

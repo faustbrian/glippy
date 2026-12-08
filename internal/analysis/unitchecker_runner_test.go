@@ -370,7 +370,11 @@ func TestUnitcheckerFactAnalyzerRunnerRemovesOverlayFiles(t *testing.T) {
 	goBinary := filepath.Join(root, "go")
 	if err := os.WriteFile(
 		goBinary,
-		[]byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >\"$GLIPPY_TEST_ARGUMENTS\"\n"),
+		[]byte(
+			"#!/bin/sh\nprintf '%s\\n' \"$@\" >\"$GLIPPY_TEST_ARGUMENTS\"\n" +
+				"for argument in \"$@\"; do case \"$argument\" in -overlay=*) " +
+				"cp \"${argument#-overlay=}\" \"$GLIPPY_TEST_MANIFEST\";; esac; done\n",
+		),
 		0o700,
 	);
 		err != nil {
@@ -393,7 +397,11 @@ func TestUnitcheckerFactAnalyzerRunnerRemovesOverlayFiles(t *testing.T) {
 				Patterns: []string{"."},
 				Tests: true,
 				Overlay: map[string][]byte{path: []byte("package sample\n")},
-				Env: append(os.Environ(), "GLIPPY_TEST_ARGUMENTS=" + argumentsPath),
+				Env: append(
+					os.Environ(),
+					"GLIPPY_TEST_ARGUMENTS=" + argumentsPath,
+					"GLIPPY_TEST_MANIFEST=" + filepath.Join(root, "manifest"),
+				),
 			},
 		},
 	)
@@ -413,6 +421,20 @@ func TestUnitcheckerFactAnalyzerRunnerRemovesOverlayFiles(t *testing.T) {
 	}
 	if overlayPath == "" {
 		t.Fatalf("unitchecker arguments have no overlay: %q", arguments)
+	}
+	manifest, err := os.ReadFile(filepath.Join(root, "manifest"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The Go command decodes only this shape; it ignores any other.
+	var decoded struct {
+		Replace map[string]string
+	}
+	if err := json.Unmarshal(manifest, &decoded);
+		err != nil ||
+			len(decoded.Replace) != 1 ||
+			filepath.Base(decoded.Replace[path]) != overlayReplacementName(path) {
+		t.Fatalf("overlay manifest = %s, %v", manifest, err)
 	}
 	if _, err := os.Stat(overlayPath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unitchecker overlay still exists: %v", err)
@@ -1095,5 +1117,19 @@ func TestOverlayReplacementNameKeepsTheOriginalBaseName(t *testing.T) {
 	if got := unitcheckerSourcePath("/x/glippy-overlay-short.go", nil);
 		got != "/x/glippy-overlay-short.go" {
 		t.Fatalf("short replacement-like name maps to %q", got)
+	}
+}
+
+func TestDecodeUnitcheckerDiagnosticsReportsAnalyzerFailures(t *testing.T) {
+	t.Parallel()
+
+	_, err := decodeUnitcheckerDiagnostics(
+		[]byte(`{"example.com/p":{"printf":{"error":"invalid URL escape"}}}`),
+		[]string{"printf"},
+		PackageSourceSet{},
+		nil,
+	)
+	if err == nil || !strings.Contains(err.Error(), "invalid URL escape") {
+		t.Fatalf("decodeUnitcheckerDiagnostics() error = %v", err)
 	}
 }
