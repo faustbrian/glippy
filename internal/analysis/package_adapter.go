@@ -13,6 +13,7 @@ import (
 	"sort"
 
 	goanalysis "golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/buildssa"
 	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/policy"
@@ -648,10 +649,14 @@ func (r *packageAnalyzerRule) runPackage(
 				return facts.allPackageFacts(planned.original, pkg.Types)
 			}
 		}
+		stepSyntax := syntax
+		if r.compiledSSA && planned.original == buildssa.Analyzer {
+			stepSyntax = pkg.Syntax
+		}
 		pass := &goanalysis.Pass{
 			Analyzer: &analyzer,
 			Fset: pkg.Fset,
-			Files: syntax,
+			Files: stepSyntax,
 			Pkg: pkg.Types,
 			TypesInfo: pkg.TypesInfo,
 			TypesSizes: pkg.TypesSizes,
