@@ -73,7 +73,10 @@ func (oddPairArgumentRule) RunPackage(ctx *PackageContext) ([]PackageFinding, er
 		for _, file := range dependency.Files() {
 			syntax = append(syntax, file.Syntax())
 		}
-		store.learn(dependency.Info(), syntax)
+		if err := store.learn(ctx, dependency.Info(), syntax); err != nil {
+			store.lock.Unlock()
+			return nil, err
+		}
 	}
 	syntax := make([]*ast.File, 0, len(ctx.Files()))
 	for _, file := range ctx.Files() {
@@ -81,7 +84,10 @@ func (oddPairArgumentRule) RunPackage(ctx *PackageContext) ([]PackageFinding, er
 	}
 	// Learning is idempotent, so a package that is also a dependency of an
 	// earlier one only repeats what the store already holds.
-	store.learn(ctx.Info(), syntax)
+	if err := store.learn(ctx, ctx.Info(), syntax); err != nil {
+		store.lock.Unlock()
+		return nil, err
+	}
 	facts := store.snapshot()
 	store.lock.Unlock()
 
@@ -153,7 +159,7 @@ func pairFunctionKey(function *types.Func) string {
 
 // learn records the pair parameters of one package's functions, repeating
 // until calls between its own functions add nothing new.
-func (s *pairFactStore) learn(info *types.Info, files []*ast.File) {
+func (s *pairFactStore) learn(ctx *PackageContext, info *types.Info, files []*ast.File) error {
 	declarations := make([]*ast.FuncDecl, 0)
 	for _, file := range files {
 		if file == nil {
@@ -166,6 +172,9 @@ func (s *pairFactStore) learn(info *types.Info, files []*ast.File) {
 		}
 	}
 	for changed := true; changed; {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		changed = false
 		for _, declaration := range declarations {
 			function, ok := info.Defs[declaration.Name].(*types.Func)
@@ -184,6 +193,7 @@ func (s *pairFactStore) learn(info *types.Info, files []*ast.File) {
 			}
 		}
 	}
+	return nil
 }
 
 // pairParameters returns the indices of the declaration's slice parameters

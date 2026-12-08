@@ -121,7 +121,10 @@ func (reentrantLockRule) RunPackage(ctx *PackageContext) ([]PackageFinding, erro
 			},
 		)
 	}
-	summaries := reentrantSummaries(info, declarations, functions)
+	summaries, err := reentrantSummaries(ctx, info, declarations, functions)
+	if err != nil {
+		return nil, err
+	}
 	findings := make([]PackageFinding, 0)
 	for _, function := range functions {
 		if !function.file.Target() || !ctx.OwnsTarget(function.file) {
@@ -296,10 +299,11 @@ func reentrantReadLock(call *ast.CallExpr) bool {
 // reentrantSummaries computes, for each declared function, the mutexes it
 // locks itself or through direct calls of the package, to a fixed point.
 func reentrantSummaries(
+	ctx *PackageContext,
 	info *types.Info,
 	declarations map[types.Object]*ast.FuncDecl,
 	functions []reentrantFunction,
-) map[*ast.FuncDecl][]reentrantAcquisition {
+) (map[*ast.FuncDecl][]reentrantAcquisition, error) {
 	type callSite struct {
 		call *ast.CallExpr
 		callee *ast.FuncDecl
@@ -372,6 +376,9 @@ func reentrantSummaries(
 		return ref.global != nil || len(ref.key) <= longest
 	}
 	for changed := true; changed; {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		changed = false
 		for _, function := range order {
 			declaration := function.declaration
@@ -428,7 +435,7 @@ func reentrantSummaries(
 			}
 		}
 	}
-	return summaries
+	return summaries, nil
 }
 
 // reentrantReleaseSpans returns, for a position in the function, the mutexes

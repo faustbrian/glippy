@@ -2,6 +2,7 @@
 package rules
 
 import (
+	"context"
 	"maps"
 	"fmt"
 	"go/ast"
@@ -396,6 +397,7 @@ type PackageContext struct {
 	wireTypes []contracts.WireType
 	constrainedTypes map[string]bool
 	build PackageBuild
+	cancel context.Context
 }
 
 // packageProgram is the whole-load view shared by every package callback of
@@ -770,6 +772,26 @@ func (c *PackageContext) WithProgram(
 	copied := *c
 	copied.program = &packageProgram{packages: slices.Clone(packages), values: values}
 	return &copied
+}
+
+// WithCancellation returns a copy of the context that reports the run's
+// cancellation through Err.
+func (c *PackageContext) WithCancellation(ctx context.Context) *PackageContext {
+	if c == nil {
+		return nil
+	}
+	copied := *c
+	copied.cancel = ctx
+	return &copied
+}
+
+// Err reports why the run was cancelled, or nil while it continues. A rule
+// whose package-wide analysis can run long checks it between rounds.
+func (c *PackageContext) Err() error {
+	if c == nil || c.cancel == nil {
+		return nil
+	}
+	return c.cancel.Err()
 }
 
 // WithWireTypes returns a copy of the context that carries the configured
