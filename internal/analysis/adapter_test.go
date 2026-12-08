@@ -2156,6 +2156,7 @@ func TestAdaptAnalyzerRestoresDependencyFactsWithoutLoadingThem(t *testing.T) {
 			}
 		},
 	)
+	var last analysis.StatisticsSnapshot
 	run := func() (string, uint64) {
 		t.Helper()
 		statistics := analysis.NewStatistics()
@@ -2175,8 +2176,8 @@ func TestAdaptAnalyzerRestoresDependencyFactsWithoutLoadingThem(t *testing.T) {
 		if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 1 {
 			t.Fatalf("RunPackages() = %#v", result)
 		}
-		return result.Files[0].Diagnostics[0].Message,
-			statistics.Snapshot().PackageLoads.Calls
+		last = statistics.Snapshot()
+		return result.Files[0].Diagnostics[0].Message, last.PackageLoads.Calls
 	}
 	message, coldLoads := run()
 	if message != `greeting="hello"` {
@@ -2211,8 +2212,8 @@ func TestAdaptAnalyzerRestoresDependencyFactsWithoutLoadingThem(t *testing.T) {
 		if err := os.Remove(entry); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
-		if message, _ := run(); message != `greeting="hello"` {
-			t.Fatalf("after deleting %s message = %q", entry, message)
+		if message, loads := run(); message != `greeting="hello"` || loads > coldLoads {
+			t.Fatalf("after deleting %s message = %q, package loads = %d", entry, message, loads)
 		}
 	}
 	// An edit to mid alone recomputes mid on top of leaf's restored facts.
@@ -2225,6 +2226,10 @@ func TestAdaptAnalyzerRestoresDependencyFactsWithoutLoadingThem(t *testing.T) {
 	for _, want := range []uint64{coldLoads, coldLoads - 1} {
 		if message, loads := run(); message != `greeting="hello"` || loads != want {
 			t.Fatalf("after mid edit message = %q, package loads = %d, want %d", message, loads, want)
+		}
+		// The first run restores leaf and recomputes mid and the root.
+		if want == coldLoads && (last.Cache.Hits != 1 || last.Cache.Misses != 2) {
+			t.Fatalf("after mid edit cache = %+v, want leaf's hit and two misses", last.Cache)
 		}
 	}
 	// A corrupt cache costs one cold run and changes no finding.
