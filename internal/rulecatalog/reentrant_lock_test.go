@@ -555,10 +555,17 @@ type cache struct {
 
 func external()
 
-func (c *cache) Get() {
+func (c *cache) Len() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return 0
+}
+
+func (c *cache) Get() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	external()
+	return c.Len() //@ diag still reported beside a body-less function
 }
 `
 	got, want, messages := runAnnotatedRule(
