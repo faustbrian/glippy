@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"go/constant"
 	"fmt"
 	"go/ast"
 	"go/token"
@@ -33,6 +34,7 @@ func (nilnessRule) Metadata() Metadata {
 			"Functions defined in build-constrained or GOOS/GOARCH-suffixed files do not export return-state relationships because an unloaded platform or tag variant may have a different contract.",
 			"Return relationships require explicit results with exact nil, definitely non-nil allocation forms, errors.New, or fmt.Errorf. Exact static same-arity delegation may reuse a selected local-source relationship through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive results, &*x expressions, unknown error construction, aliases, and conflicting returns remain unknown.",
 			"Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not represented faithfully in SSA.",
+			"An index of a slice proven nil is not reported where a dominating length check of the same variable, such as len(s) > 0, shows the slice is not empty, since that code cannot run.",
 			"Code after a testing.TB method call that never returns, such as Fatal, FailNow or SkipNow, is not reported, even when the value is a type that embeds testing.TB and overrides the method to return.",
 			"Generated files and packages with type errors are excluded.",
 			"An impossible return-state comparison in a _test.go file is treated as an intentional contract assertion when its only branch action is an exact testing failure-reporting method with side-effect-free receiver and arguments.",
@@ -123,7 +125,229 @@ func (nilnessRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	return dropUnreachableFindings(ctx, findings)
+	findings, err = dropUnreachableFindings(ctx, findings)
+	if err != nil {
+		return nil, err
+	}
+	return dropLengthCheckedIndexes(ctx, findings)
+}
+
+// dropLengthCheckedIndexes removes "index of nil slice" findings where a
+// dominating length check, such as `len(s) > 0 && s[0] == 1`, shows the
+// slice is not empty. A nil slice has length zero, so that code cannot run.
+// The slice in the check and in the index are matched by the variable they
+// name in source, since SSA gives every use of a constant nil its own value.
+func dropLengthCheckedIndexes(ctx *SSAContext, findings []Finding) ([]Finding, error) {
+	indexed := false
+	for _, finding := range findings {
+		indexed = indexed || finding.Message == "index of nil slice"
+	}
+	if !indexed || ctx.Syntax() == nil || ctx.Info() == nil {
+		return findings, nil
+	}
+	// variables maps the position of each `len(x)` call's parenthesis and
+	// each `x[i]` bracket to the variable x names.
+	variables := make(map[token.Pos]types.Object)
+	ast.Inspect(
+		ctx.Syntax(),
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.CallExpr:
+				if function, isIdent := node.Fun.(*ast.Ident);
+					isIdent && len(node.Args) == 1 {
+					if builtin, isBuiltin := ctx.
+						Info().
+						Uses[function].(*types.Builtin);
+						isBuiltin && builtin.Name() == "len" {
+						if variable := namedVariable(
+							ctx.Info(),
+							node.Args[0],
+						);
+							variable != nil {
+							variables[node.Lparen] = variable
+						}
+					}
+				}
+			case *ast.IndexExpr:
+				if variable := namedVariable(ctx.Info(), node.X); variable != nil {
+					variables[node.Lbrack] = variable
+				}
+			}
+			return true
+		},
+	)
+	filename := ctx.FileSet().PositionFor(ctx.Function().Pos(), false).Filename
+	checked := make(map[int]bool)
+	for _, block := range ctx.Function().Blocks {
+		for _, instruction := range block.Instrs {
+			index, isIndex := instruction.(*ssa.IndexAddr)
+			if !isIndex ||
+				!index.Pos().IsValid() ||
+				ctx.FileSet().PositionFor(index.Pos(), false).Filename != filename {
+				continue
+			}
+			variable := variables[index.Pos()]
+			if variable == nil || !lengthPositive(block, variable, variables) {
+				continue
+			}
+			range_, err := ctx.TokenRange(index.Pos())
+			if err != nil {
+				return nil, err
+			}
+			checked[range_.Start] = true
+		}
+	}
+	kept := findings[:0]
+	for _, finding := range findings {
+		if finding.Message == "index of nil slice" && checked[finding.Range.Start] {
+			continue
+		}
+		kept = append(kept, finding)
+	}
+	return kept, nil
+}
+
+// namedVariable returns the local variable or parameter an expression names.
+func namedVariable(info *types.Info, expression ast.Expr) types.Object {
+	ident, isIdent := ast.Unparen(expression).(*ast.Ident)
+	if !isIdent {
+		return nil
+	}
+	variable, isVar := info.Uses[ident].(*types.Var)
+	if !isVar || variable.Parent() == nil || variable.Parent() == variable.Pkg().Scope() {
+		return nil
+	}
+	return variable
+}
+
+// lengthPositive reports whether the branches that lead to block show that
+// variable has at least one element: each block on its dominator chain
+// that is entered only from a branch contributes what that branch's
+// condition says. A variable reassigned between the check and the index
+// is not a concern for the slices nilness reports, which are proven nil.
+func lengthPositive(
+	block *ssa.BasicBlock,
+	variable types.Object,
+	variables map[token.Pos]types.Object,
+) bool {
+	type edge struct {
+		cond ssa.Value
+		truth bool
+	}
+	var edges []edge
+	for current := block; current.Idom() != nil; current = current.Idom() {
+		if len(current.Preds) != 1 {
+			continue
+		}
+		pred := current.Preds[0]
+		branch, isIf := pred.Instrs[len(pred.Instrs) - 1].(*ssa.If)
+		if !isIf {
+			continue
+		}
+		edges = append(edges, edge{cond: branch.Cond, truth: pred.Succs[0] == current})
+	}
+	positive := make(map[types.Object]bool)
+	// Two passes let an equality of lengths use a fact from either order.
+	for range 2 {
+		for index := len(edges) - 1; index >= 0; index-- {
+			for _, implied := range
+				impliedNonEmpty(
+					edges[index].cond,
+					edges[index].truth,
+					positive,
+					variables,
+				) {
+				positive[implied] = true
+			}
+		}
+	}
+	return positive[variable]
+}
+
+// impliedNonEmpty lists the variables a branch condition with the given
+// truth shows to be non-empty.
+func impliedNonEmpty(
+	cond ssa.Value,
+	truth bool,
+	positive map[types.Object]bool,
+	variables map[token.Pos]types.Object,
+) []types.Object {
+	switch cond := cond.(type) {
+	case *ssa.UnOp:
+		if cond.Op == token.NOT {
+			return impliedNonEmpty(cond.X, !truth, positive, variables)
+		}
+	case *ssa.BinOp:
+		op := cond.Op
+		if !truth {
+			negated, ok := map[token.Token]token.Token{
+				token.GTR: token.LEQ,
+				token.GEQ: token.LSS,
+				token.LSS: token.GEQ,
+				token.LEQ: token.GTR,
+				token.EQL: token.NEQ,
+				token.NEQ: token.EQL,
+			}[op]
+			if !ok {
+				return nil
+			}
+			op = negated
+		}
+		left, right := lengthVariable(cond.X, variables), lengthVariable(cond.Y, variables)
+		if left != nil && right != nil {
+			switch {
+			case op != token.EQL:
+			case positive[right]:
+				return []types.Object{left}
+			case positive[left]:
+				return []types.Object{right}
+			}
+			return nil
+		}
+		variable, bound, mirrored := left, cond.Y, false
+		if variable == nil {
+			variable, bound, mirrored = right, cond.X, true
+		}
+		constant_, isConst := bound.(*ssa.Const)
+		if variable == nil ||
+			!isConst ||
+			constant_.Value == nil ||
+			constant_.Value.Kind() != constant.Int {
+			return nil
+		}
+		if mirrored {
+			op = map[token.Token]token.Token{
+				token.GTR: token.LSS,
+				token.GEQ: token.LEQ,
+				token.LSS: token.GTR,
+				token.LEQ: token.GEQ,
+				token.EQL: token.EQL,
+				token.NEQ: token.NEQ,
+			}[op]
+		}
+		value, exact := constant.Int64Val(constant_.Value)
+		if !exact {
+			return nil
+		}
+		if op == token.GTR && value >= 0 ||
+			(op == token.GEQ || op == token.EQL) && value >= 1 {
+			return []types.Object{variable}
+		}
+	}
+	return nil
+}
+
+// lengthVariable returns the variable a `len(x)` call value names, or nil.
+func lengthVariable(value ssa.Value, variables map[token.Pos]types.Object) types.Object {
+	call, isCall := value.(*ssa.Call)
+	if !isCall {
+		return nil
+	}
+	if builtin, isBuiltin := call.Call.Value.(*ssa.Builtin);
+		!isBuiltin || builtin.Name() != "len" {
+		return nil
+	}
+	return variables[call.Pos()]
 }
 
 // dropUnreachableFindings removes findings in code that follows an interface
