@@ -32,6 +32,7 @@ the IDs. A row changes or goes only with the same evidence that added it.
 | N22 | When a call's only argument is a call to an error- or ok-returning function, as in `checkError(f())`, no triggers are added for the parameters (`assertion/function/assertiontree/root_assertion_node.go:632-643`, a temporary suppression, and `:676-684`), so neither false nor true positives of the form are reported | The forwarded value's guard is the inner call's error, which the outer call's error check does not refine, so a dereference after that check is reported | More findings for the `f(g())` form: true positives NilAway suppresses, and false positives where the outer call forwards the inner guard. Gap for the false positives, closed by DEVELOP-7075 |
 | N23 | Without `GroupErrorMessages` (`config/config.go:48`), which its fixtures run without, one dereference that several nil sources reach gives one diagnostic per source | One finding per dereference, whose explanation names up to four sources | Fewer findings for the same defects; each dereference is still reported once. Deliberate |
 | N24 | A map read keyed by a recomputed index (`m[len(s)-1]`, `m[x.f]`, `m[string(b)]`) or through a field or global map is one access path with an earlier read (`assertion/function/assertiontree/parse_expr_producer.go:425-469`) | A read repeats an earlier one only for the same map value and an equal constant, SSA value or global load, so these forms are fresh reads | More findings: false positives where nothing changed between the accesses. Gap, closed by DEVELOP-7079 |
+| N25 | `nilable(...)` and `nonnil(...)` doc comments declare parameters, results and fields nilable or non-nil (`annotation/map.go:402`) | Annotation comments are not read; project contracts declare what inference cannot, as the design note's precedence says | Fewer findings where only an annotation makes a value nilable. Deliberate |
 
 ## Engine Test Cases
 
@@ -46,5 +47,5 @@ convention for unsummarized error-returning callees, in
 and N13 are pinned by the model tests. N14 and N16 are pinned by their
 entries in the parity scoreboard's `divergences.txt`, which fails on an entry
 that no longer applies, and N15 by
-`TestNilnessSkipsCodeAfterInterfaceCallsThatNeverReturn`. N18, N19, N20, N22 and N23 are pinned by
+`TestNilnessSkipsCodeAfterInterfaceCallsThatNeverReturn`. N18, N19, N20, N22, N23 and N25 are pinned by
 their entries in `divergences.txt`, and N24 by its case.
