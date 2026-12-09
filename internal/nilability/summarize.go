@@ -558,7 +558,13 @@ func (f *flow) returnOutcomes(block *ssa.BasicBlock, ret *ssa.Return, truth bool
 			if edgeFacts == nil || other(edge) {
 				continue
 			}
+			// Every instruction of the block runs between the edge and the
+			// return; stepping a Phi does nothing.
 			current := edgeFacts.clone()
+			for _, instruction := range
+				f.instructions(block)[:len(f.instructions(block)) - 1] {
+				f.step(instruction, current)
+			}
 			f.refineCondition(edge, truth, current, ret.Pos())
 			outcomes = append(outcomes, current)
 		}

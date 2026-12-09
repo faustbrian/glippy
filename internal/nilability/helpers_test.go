@@ -33,6 +33,11 @@ func sometimes(ctx Context, c bool) bool {
 }
 func use(ctx Context) { ctx.Done() }
 func usable(ctx Context, err error) bool { return ctx != nil && err == nil }
+func ready(ctx Context, a, b bool) bool {
+	ok := a && b
+	ctx.Done()
+	return ok
+}
 func either(ctx Context, other Context) bool { return ctx != nil || other != nil }
 func silentUsable(fail bool) {
 	var ctx Context
@@ -181,7 +186,15 @@ func reportedSometimes() {
 	for name, want := range
 		map[string]struct {
 			trueOnlyIf, falseOnlyIf int
-		}{"provided": {1, 0}, "missing": {0, 1}, "isNil": {0, 1}, "sometimes": {0, 0}} {
+		}{
+			"provided": {1, 0},
+			"missing": {0, 1},
+			"isNil": {0, 1},
+			"sometimes": {0, 0},
+			"usable": {1, 0},
+			"either": {0, 0},
+			"ready": {1, 1},
+		} {
 		summary := summaryOf(t, solved, pkg, name)
 		for _, condition := range append(summary.TrueOnlyIf, summary.FalseOnlyIf...) {
 			if condition !=
