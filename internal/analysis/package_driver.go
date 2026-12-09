@@ -200,6 +200,14 @@ func RunPackages(
 			)
 		}
 	}
+	// The go vet process an external fact analyzer runs needs only the
+	// load options, so it starts now and runs while the packages load.
+	if runner, ok := packageFactAnalyzerRunnerFromContext(ctx).(*unitcheckerFactAnalyzerRunner);
+		ok &&
+			runCache != nil &&
+			selectsExternalFactAnalyzer(registry, packageAnalyzerSelection) {
+		defer runner.prefetchPackageFactAnalyzer(ctx, loadOptions)()
+	}
 	// After a change, a run reuses the rule results of the roots the change
 	// did not reach. It still loads every root and derives every fact, so
 	// what the others are analyzed with does not depend on the reuse.
@@ -760,4 +768,17 @@ func dotImportExports(pkg *packages.Package) map[string][]string {
 		}
 	}
 	return result
+}
+
+// selectsExternalFactAnalyzer reports whether a selected rule runs its
+// analyzer in an external process.
+func selectsExternalFactAnalyzer(registry *rules.Registry, selection []rules.Selection) bool {
+	return slices.ContainsFunc(
+		selection,
+		func(selected rules.Selection) bool {
+			rule, _ := registry.Lookup(selected.ID)
+			adapted, ok := rule.(*packageAnalyzerRule)
+			return ok && adapted.externalFactExecution != nil
+		},
+	)
 }

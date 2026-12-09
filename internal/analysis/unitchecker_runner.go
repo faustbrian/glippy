@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/tools/go/analysis/passes/printf"
 	"golang.org/x/tools/go/analysis/unitchecker"
@@ -46,6 +47,9 @@ type unitcheckerFactAnalyzerRunner struct {
 	goBinary string
 	parallelism int
 	semaphore chan struct{}
+	mu sync.Mutex
+	// pending holds started go vet processes by their arguments.
+	pending map[string]*unitcheckerRun
 }
 
 type unitcheckerJSONEdit struct {
@@ -153,58 +157,28 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	if err := validatePackageOverlay(request.LoadOptions.Overlay); err != nil {
 		return nil, err
 	}
+	arguments, err := r.vetArguments(request.LoadOptions)
+	if err != nil {
+		return nil, err
+	}
+	run := r.claim(arguments, request.LoadOptions)
+	if run == nil {
+		run = r.start(ctx, arguments, request.LoadOptions)
+	}
 	select {
-	case r.semaphore <- struct{}{}:
-		defer func() {
-			<-r.semaphore
-		}()
+	case <-run.done:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-
-	buildFlags, err := packageBuildFlags(request.LoadOptions)
-	if err != nil {
-		return nil, err
-	}
-	overlayPath, cleanup, err := writeUnitcheckerOverlay(request.LoadOptions.Overlay)
-	if err != nil {
-		return nil, err
-	}
-	defer cleanup()
-	arguments := []string{
-		"vet",
-		"-json",
-		"-p=" + strconv.Itoa(r.parallelism),
-		"-vettool=" + r.executable,
-		// Under -trimpath the vet cache would replay output that names
-		// another checkout's absolute paths.
-		"-trimpath=false",
-	}
-	arguments = append(arguments, buildFlags...)
-	if overlayPath != "" {
-		arguments = append(arguments, "-overlay=" + overlayPath)
-	}
-	vetPatterns, err := unitcheckerVetPatterns(
-		request.LoadOptions.Dir,
-		request.LoadOptions.Patterns,
-	)
-	if err != nil {
-		return nil, err
-	}
-	arguments = append(arguments, vetPatterns...)
-	command := exec.CommandContext(ctx, r.goBinary, arguments...)
-	command.Dir = request.LoadOptions.Dir
-	command.Env = unitcheckerEnvironment(request.LoadOptions)
-	stdout := &boundedCommandBuffer{limit: maximumUnitcheckerOutputBytes}
-	stderr := &boundedCommandBuffer{limit: maximumUnitcheckerErrorBytes}
-	command.Stdout = stdout
-	command.Stderr = stderr
-	runErr := command.Run()
 	if contextErr := ctx.Err(); contextErr != nil {
 		return nil, contextErr
 	}
+	if run.setupErr != nil {
+		return nil, run.setupErr
+	}
+	stdout, stderr, runErr := run.stdout, run.stderr, run.err
 	diagnostics, decodeErr := decodeUnitcheckerDiagnostics(
-		stdout.Bytes(),
+		stdout,
 		request.Analyzer,
 		request.Sources,
 	)
@@ -221,11 +195,164 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	if errors.As(runErr, &exitErr) && exitErr.ExitCode() == 1 && request.PackageErrors {
 		return []PackageFactAnalyzerDiagnostic{}, nil
 	}
-	message := strings.TrimSpace(stderr.String())
+	message := strings.TrimSpace(string(stderr))
 	if message == "" {
 		message = runErr.Error()
 	}
 	return nil, fmt.Errorf("run external %s analyzer: %s", request.Analyzer, message)
+}
+
+// unitcheckerRun is one go vet process, started ahead of its request or by
+// it.
+type unitcheckerRun struct {
+	key string
+	done chan struct{}
+	stdout []byte
+	stderr []byte
+	err error
+	setupErr error
+}
+
+// prefetchPackageFactAnalyzer starts the go vet process a later request
+// with the same load options would run, so it runs while the packages load.
+// The request claims its output. The returned release drops an unclaimed
+// process at the end of the run, so a later run never reads its output.
+func (r *unitcheckerFactAnalyzerRunner) prefetchPackageFactAnalyzer(
+	ctx context.Context,
+	options PackageLoadOptions,
+) func() {
+	if !options.Tests || len(options.Overlay) != 0 {
+		return func() {}
+	}
+	arguments, err := r.vetArguments(options)
+	if err != nil {
+		return func() {}
+	}
+	key := unitcheckerRunKey(arguments, options)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, started := r.pending[key]; started {
+		return func() {}
+	}
+	if r.pending == nil {
+		r.pending = make(map[string]*unitcheckerRun)
+	}
+	run := r.start(ctx, arguments, options)
+	r.pending[key] = run
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.pending[key] == run {
+			delete(r.pending, key)
+		}
+	}
+}
+
+// claim takes the started process with these arguments, if any.
+func (r *unitcheckerFactAnalyzerRunner) claim(
+	arguments []string,
+	options PackageLoadOptions,
+) *unitcheckerRun {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	key := unitcheckerRunKey(arguments, options)
+	run := r.pending[key]
+	delete(r.pending, key)
+	return run
+}
+
+func unitcheckerRunKey(arguments []string, options PackageLoadOptions) string {
+	return strings.Join(
+		append(
+			append([]string{options.Dir}, arguments...),
+			unitcheckerEnvironment(options)...,
+		),
+		"\x00",
+	)
+}
+
+// vetArguments returns the go vet arguments for a load, without an overlay,
+// which start writes.
+func (r *unitcheckerFactAnalyzerRunner) vetArguments(options PackageLoadOptions) ([]string, error) {
+	buildFlags, err := packageBuildFlags(options)
+	if err != nil {
+		return nil, err
+	}
+	arguments := []string{
+		"vet",
+		"-json",
+		"-p=" + strconv.Itoa(r.parallelism),
+		"-vettool=" + r.executable,
+		// Under -trimpath the vet cache would replay output that names
+		// another checkout's absolute paths.
+		"-trimpath=false",
+	}
+	arguments = append(arguments, buildFlags...)
+	vetPatterns, err := unitcheckerVetPatterns(options.Dir, options.Patterns)
+	if err != nil {
+		return nil, err
+	}
+	return append(arguments, vetPatterns...), nil
+}
+
+// start runs one go vet process in the background, one at a time.
+func (r *unitcheckerFactAnalyzerRunner) start(
+	ctx context.Context,
+	arguments []string,
+	options PackageLoadOptions,
+) *unitcheckerRun {
+	run := &unitcheckerRun{done: make(chan struct{})}
+	go func() {
+		defer close(run.done)
+		select {
+		case r.semaphore <- struct{}{}:
+			defer func() {
+				<-r.semaphore
+			}()
+		case <-ctx.Done():
+			run.setupErr = ctx.Err()
+			return
+		}
+		overlayPath, cleanup, err := writeUnitcheckerOverlay(options.Overlay)
+		if err != nil {
+			run.setupErr = err
+			return
+		}
+		defer cleanup()
+		full := slices.Clone(arguments)
+		if overlayPath != "" {
+			// The overlay flag goes before the patterns.
+			full = slices.Insert(
+				full,
+				vetFlagCount(arguments),
+				"-overlay=" + overlayPath,
+			)
+		}
+		command := exec.CommandContext(ctx, r.goBinary, full...)
+		command.Dir = options.Dir
+		command.Env = unitcheckerEnvironment(options)
+		stdout := &boundedCommandBuffer{limit: maximumUnitcheckerOutputBytes}
+		stderr := &boundedCommandBuffer{limit: maximumUnitcheckerErrorBytes}
+		command.Stdout = stdout
+		command.Stderr = stderr
+		run.err = command.Run()
+		run.stdout = stdout.Bytes()
+		run.stderr = stderr.Bytes()
+	}()
+	return run
+}
+
+// vetFlagCount returns how many of the arguments are go vet flags, which
+// come before the patterns.
+func vetFlagCount(arguments []string) int {
+	count := 0
+	for _, argument := range arguments {
+		if argument != "vet" && !strings.HasPrefix(argument, "-") {
+			break
+		}
+		count++
+	}
+	return count
 }
 
 func unitcheckerVetPatterns(directory string, patterns []string) ([]string, error) {

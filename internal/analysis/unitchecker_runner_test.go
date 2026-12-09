@@ -589,3 +589,76 @@ func TestUnitcheckerFactAnalyzerRunnerReportsEachCheckoutUnderTrimpath(t *testin
 		}
 	}
 }
+
+// TestUnitcheckerPrefetchRunsGoVetOncePerRun covers starting go vet ahead
+// of its request: the request takes the started process instead of running
+// another, and once a run releases an unclaimed process, a later request runs
+// go vet anew rather than reading the old output.
+func TestUnitcheckerPrefetchRunsGoVetOncePerRun(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Glippy does not support Windows runtime execution")
+	}
+
+	root := t.TempDir()
+	path := filepath.Join(root, "sample.go")
+	input := []byte("package sample\nfunc run() {}\n")
+	file, err := source.Load(path, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invocations := filepath.Join(root, "invocations")
+	goBinary := filepath.Join(root, "go")
+	script := "#!/bin/sh\necho run >> \"$GLIPPY_TEST_INVOCATIONS\"\nprintf '{}'\n"
+	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := NewUnitcheckerFactAnalyzerRunner(
+		UnitcheckerFactAnalyzerRunnerOptions{Executable: "/opt/glippy", GoBinary: goBinary},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"./..."},
+		Tests: true,
+		ModuleMode: ModuleReadonly,
+		Env: append(os.Environ(), "GLIPPY_TEST_INVOCATIONS=" + invocations),
+	}
+	request := PackageFactAnalyzerRequest{
+		Identity: UnitcheckerPrintfIdentity,
+		Analyzer: "printf",
+		LoadOptions: options,
+		Sources: PackageSourceSet{
+			paths: []string{path},
+			files: map[string]*source.File{path: file},
+		},
+	}
+	count := func() int {
+		t.Helper()
+		contents, err := os.ReadFile(invocations)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return strings.Count(string(contents), "run")
+	}
+	unitchecker := runner.(*unitcheckerFactAnalyzerRunner)
+	release := unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
+	if _, err := runner.RunPackageFactAnalyzer(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if got := count(); got != 1 {
+		t.Fatalf("a prefetched request ran go vet %d times, want once", got)
+	}
+	// An unclaimed process is dropped when its run ends.
+	release = unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
+	time.Sleep(200 * time.Millisecond)
+	release()
+	if _, err := runner.RunPackageFactAnalyzer(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(); got != 3 {
+		t.Fatalf("after a released prefetch go vet ran %d times, want 3", got)
+	}
+}
