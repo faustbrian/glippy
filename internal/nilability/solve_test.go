@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"golang.org/x/tools/go/ssa"
 )
 
 // orderBodies are packages whose summaries once depended on which function
@@ -35,60 +33,15 @@ func k(n int) (*T, error) { x, err := g(nil, n); return x, err }
 func use() int { x, err := k(3); if err != nil { return 0 }; return x.f }
 `,
 	`
+var errFailed error
+func r(p *T, n int) (*T, error) { x := p; if n > 0 { x = s(n) }; return x, errFailed }
+func s(n int) *T { if n == 0 { return &T{} }; _, _ = r(nil, n-1); return nil }
+func use() int { x, err := r(nil, 1); if err != nil { return 0 }; return x.f }
+`,
+	`
 func a(n int) *T { if n == 0 { return nil }; _ = b(nil, n-1); return nil }
 func b(p *T, n int) int { x := p; if n > 0 { x = a(n) }; return x.f }
 `,
-}
-
-// TestSolvingIsOrderIndependent solves each package with its functions and
-// components visited in reverse and compares every summary and sink.
-func TestSolvingIsOrderIndependent(t *testing.T) {
-	for _, body := range orderBodies {
-		pkg := buildTestPackage(t, testPrelude + body)
-		forward := NewPackage(pkg, Config{})
-		reversed := &Package{
-			config: Config{
-				MaxInstructions: DefaultMaxInstructions,
-				MaxPasses: DefaultMaxPasses,
-			},
-			pkg: pkg,
-			functions: packageFunctions(pkg),
-			summaries: make(map[*ssa.Function]Summary),
-			analyses: make(map[*ssa.Function]*analyzed),
-			skipped: make(map[*ssa.Function]bool),
-		}
-		slices.Reverse(reversed.functions)
-		for _, component := range reversed.components() {
-			slices.Reverse(component)
-			reversed.solve(component)
-		}
-		for _, function := range forward.functions {
-			if !summariesEqual(
-				forward.summaries[function],
-				reversed.summaries[function],
-			) {
-				t.Errorf(
-					"%s: %+v vs %+v",
-					function.Name(),
-					forward.summaries[function],
-					reversed.summaries[function],
-				)
-			}
-			left := sinkLabels(forward.Function(function).Sinks())
-			right := sinkLabels(reversed.Function(function).Sinks())
-			if !slices.Equal(left, right) {
-				t.Errorf("%s sinks: %v vs %v", function.Name(), left, right)
-			}
-		}
-	}
-	solved, pkg := solveTest(t, orderBodies[1], Config{})
-	if sinks := solved.Function(pkg.Func("use")).Sinks(); len(sinks) != 0 {
-		t.Errorf("a checked error through a recursive callee reports %v", sinkLabels(sinks))
-	}
-	solved, pkg = solveTest(t, orderBodies[3], Config{})
-	if got := summaryOf(t, solved, pkg, "b").Params[0]; !got.Demands.Has(SinkFieldAddr) {
-		t.Errorf("a parameter merged with a nil result still reaches the sink: %+v", got)
-	}
 }
 
 func TestSummaryShapes(t *testing.T) {

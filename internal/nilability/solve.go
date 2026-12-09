@@ -137,9 +137,9 @@ func (p *Package) localCallees(function *ssa.Function) []*ssa.Function {
 }
 
 // solve iterates one component from Bottom until no summary changes. Each
-// new summary is joined with the previous one, so summaries only rise and
-// the component reaches the least fixed point whatever order its functions
-// are visited in. A function over the instruction limit is not analyzed,
+// round recomputes every member from the previous round's summaries, and
+// each new summary is joined with the previous one, so summaries only rise
+// and the result does not depend on the order of the component's members. A function over the instruction limit is not analyzed,
 // and neither is a component that has not settled within the pass limit. A
 // single function that does not call itself needs only one pass, since all
 // its callees are already solved.
@@ -163,24 +163,35 @@ func (p *Package) solve(component []*ssa.Function) {
 			p.giveUp(component)
 			return
 		}
+		// Every member is recomputed from the previous round's summaries,
+		// and the round's results are written only after all of them, so
+		// no member sees another's update within a round and the order of
+		// the component's members cannot change the outcome.
 		changed := false
+		nexts := make(map[*ssa.Function]Summary, len(component))
+		exceeded := make([]*ssa.Function, 0)
 		for _, function := range component {
 			if p.skipped[function] {
 				continue
 			}
 			result := analyze(function, p)
 			if result.flow.exceeded {
-				p.statistics.NotSettled++
-				p.giveUp([]*ssa.Function{function})
-				changed = true
+				exceeded = append(exceeded, function)
 				continue
 			}
-			next := joinSummaries(p.summaries[function], summarize(result))
+			nexts[function] = joinSummaries(p.summaries[function], summarize(result))
+			p.analyses[function] = result
+		}
+		for function, next := range nexts {
 			if !summariesEqual(next, p.summaries[function]) {
 				p.summaries[function] = next
 				changed = true
 			}
-			p.analyses[function] = result
+		}
+		if len(exceeded) > 0 {
+			p.statistics.NotSettled += len(exceeded)
+			p.giveUp(exceeded)
+			changed = true
 		}
 		single := len(component) == 1 &&
 			!slices.Contains(p.localCallees(component[0]), component[0])

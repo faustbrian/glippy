@@ -98,9 +98,12 @@ func (f *flow) returnContribution(ret *ssa.Return, index int, current *facts) Re
 		if f.guardFails(ret.Results[guard], current) ||
 			(state.State == NilWithError &&
 				stripConversions(ret.Results[guard]) == state.Guard) {
+			// The value's parameters stay on the result, so a return that
+			// was FromParams while a callee was still rising only grows.
 			return Result{
 				State: ResultNilWithError,
 				Guard: guard,
+				Params: state.params,
 				reasons: reasonSet(0).with(ReturnsGuardedByError),
 			}
 		}
