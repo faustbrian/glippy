@@ -63,6 +63,10 @@ type flow struct {
 	// repeats maps a map read to an earlier read of, or write to, the same
 	// map with the same key that it repeats.
 	repeats map[*ssa.Lookup]ssa.Instruction
+	// fieldSources maps a load of a struct field to the value it reads:
+	// the value an earlier store put there, or an earlier load's, when
+	// nothing that could change the field runs between (divergence N11).
+	fieldSources map[*ssa.UnOp]ssa.Value
 }
 
 func newFlow(function *ssa.Function, resolver Resolver) *flow {
@@ -93,6 +97,7 @@ func newFlow(function *ssa.Function, resolver Resolver) *flow {
 	f.order = f.reversePostorder()
 	f.dominators()
 	f.repeats = f.repeatedLookups()
+	f.fieldSources = f.localFieldSources()
 	f.computeFacts()
 	f.computeGuards()
 	f.solve()
@@ -359,6 +364,12 @@ const maxRepeatSpan = 256
 // reaching to's block, count whole; from's block counts after from and to's
 // block before to, or whole when a path returns to it without passing from.
 func (f *flow) writesBetween(from, to ssa.Instruction) bool {
+	return f.writesBetweenBy(from, to, mayWrite)
+}
+
+// writesBetweenBy is writesBetween with the predicate that decides what
+// counts as a write.
+func (f *flow) writesBetweenBy(from, to ssa.Instruction, mayWrite func(ssa.Instruction) bool) bool {
 	fromBlock, toBlock := from.Block(), to.Block()
 	writes := func(block *ssa.BasicBlock, start, end int) bool {
 		for _, instruction := range
@@ -659,6 +670,10 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		return f.callResult(value, 0, current)
 	case *ssa.Extract:
 		return f.extract(value, current)
+	case *ssa.UnOp:
+		if source, forwarded := f.fieldSources[value]; forwarded {
+			return f.lookup(source, current)
+		}
 	case *ssa.Lookup:
 		if _, keyed := f.rangeKeys[value]; keyed {
 			return Value{State: Unknown}
@@ -937,8 +952,12 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 	case *ssa.UnOp:
 		if cond.Op == token.NOT {
 			f.refineCondition(cond.X, !truth, current, pos)
+			return
 		}
-		return
+		// A field load that reads a stored condition branches on it.
+		if source, forwarded := f.fieldSources[cond]; forwarded {
+			f.refineCondition(source, truth, current, pos)
+		}
 	case *ssa.ChangeType:
 		// A conversion to a named bool type, such as flag(ok).
 		f.refineCondition(cond.X, truth, current, pos)
@@ -973,6 +992,11 @@ func (f *flow) refineNil(
 			current.setNonNil(operand)
 		}
 	}
+	if load, isLoad := operand.(*ssa.UnOp); isLoad {
+		if source, forwarded := f.fieldSources[load]; forwarded {
+			f.refineNil(source, isNil, current, pos, throughInterface)
+		}
+	}
 	switch converted := operand.(type) {
 	case *ssa.ChangeType:
 		f.refineNil(converted.X, isNil, current, pos, throughInterface)
@@ -989,6 +1013,12 @@ func (f *flow) refineNil(
 // and fails when false. A true ok from a comma-ok assertion to an interface
 // type also makes its value non-nil, since a nil interface matches no type.
 func (f *flow) refineBool(value ssa.Value, truth bool, current *facts, pos token.Pos) {
+	// A field load that reads a stored value refines that value too.
+	if load, isLoad := value.(*ssa.UnOp); isLoad {
+		if source, forwarded := f.fieldSources[load]; forwarded {
+			f.refineBool(source, truth, current, pos)
+		}
+	}
 	if !truth {
 		current.fail(value, Origin{Kind: GuardFailed, Pos: pos})
 		return

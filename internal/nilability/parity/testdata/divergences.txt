@@ -24,50 +24,6 @@ missed go.uber.org/errorreturn/errorreturn.go:47#1 N3: glippy reports the nil at
 missed go.uber.org/errorreturn/errorreturn.go:47#2 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 missed go.uber.org/errorreturn/errorreturn.go:47#3 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 missed go.uber.org/errorreturn/errorreturn.go:47#4 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
-missed go.uber.org/errorreturn/errorreturn.go:562#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:563#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:564#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:565#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:582#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:583#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:584#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:601#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:602#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:604#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:622#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:624#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:641#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:642#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:643#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:644#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:662#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:664#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:681#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:682#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:683#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:684#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:708#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:709#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:710#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:711#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:730#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:731#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:732#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:751#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:752#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:754#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:774#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:776#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:795#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:796#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:797#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:798#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:818#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:820#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:839#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:840#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:841#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
-missed go.uber.org/errorreturn/errorreturn.go:842#1 N11: the dereferenced value was stored in a struct field, which phase 1 does not track
 missed go.uber.org/errorreturn/errorreturn2.go:398#1 N19: the fixture marks this as a NilAway false positive; the result is always non-nil
 missed go.uber.org/errorreturn/errorreturn2.go:403#1 N19: the fixture marks this as a NilAway false positive; the result is always non-nil
 missed go.uber.org/errorreturn/typeswitch/shadownil/shadownil.go:19#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it

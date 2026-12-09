@@ -396,7 +396,7 @@ func TestFlowUntrackedValues(t *testing.T) {
 	cases := map[string]string{
 		"slices are never nil (N7)": `func f() int { var s []int; return len(append(s, 1)) + s[0] }`,
 		"address-taken locals are unknown (N9)": `func fill(p **T) {}; func f() int { var p *T; fill(&p); return p.f }`,
-		"field reads are unknown (N11)": `func f(v *T) int { if v == nil { return 0 }; v.next = nil; return v.next.f }`,
+		"field reads after a call are unknown (N11)": `func g(*T) {}; func f(v *T) int { if v == nil { return 0 }; v.next = nil; g(v); return v.next.f }`,
 		"loads are unknown": `func f(p **T) int { if p == nil { return 0 }; return (*p).f }`,
 	}
 	for name, body := range cases {

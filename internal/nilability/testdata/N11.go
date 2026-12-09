@@ -1,17 +1,73 @@
-// N11: field reads are Unknown until phase 2, so a field set to nil and read
-// back in the same function is not reported. NilAway tracks field selector
-// paths within one function.
+// N11: a struct field is tracked within one function. A load of a field
+// reads what the nearest dominating store or load of that field on the
+// same object gave, unless something that could change the field runs
+// between. A call counts as such a write unless the object is a local
+// allocation whose address never escapes. NilAway assumes calls never
+// change fields.
 package p
 
 type T struct {
 	f int
 	next *T
+	err error
 }
 
-func silentFieldRead(value *T) int {
+func reportedStoredNil(value *T) int {
 	if value == nil {
 		return 0
 	}
 	value.next = nil
 	return value.next.f
+}
+
+func reportedLocal() int {
+	local := &T{}
+	local.next = nil
+	noop()
+	return local.next.f
+}
+
+func silentCallBetween(value *T, change func(*T)) int {
+	if value == nil {
+		return 0
+	}
+	value.next = nil
+	change(value)
+	return value.next.f
+}
+
+func silentOtherObject(left, right *T) int {
+	if left == nil || right == nil {
+		return 0
+	}
+	left.next = nil
+	right.next = &T{}
+	return right.next.f
+}
+
+func silentDistinctLocals() int {
+	left, right := &T{}, &T{}
+	left.next = nil
+	right.next = &T{}
+	return right.next.f
+}
+
+// left may be right, so the store to left.next may have changed right.next,
+// which is then Unknown rather than the earlier non-nil value.
+func silentMaybeSameObject(left, right *T) int {
+	if left == nil || right == nil {
+		return 0
+	}
+	right.next = &T{}
+	left.next = nil
+	return right.next.f
+}
+
+func noop() {}
+
+func reportedDistinctLocals() int {
+	left, right := &T{}, &T{}
+	right.next = nil
+	left.next = &T{}
+	return right.next.f
 }

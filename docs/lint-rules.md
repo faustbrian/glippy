@@ -20260,7 +20260,8 @@ None.
 
 ### Known limitations
 
-- Values loaded from memory, such as struct fields, globals, slice and map elements other than a
+- Values loaded from memory, such as struct fields other than one stored or read earlier in the same
+  function with nothing between that could change it, globals, slice and map elements other than a
   direct map read, and locals whose address is taken, are not tracked, so a nil stored there and
   read back is not reported.
 - A function value or interface method whose implementation is not known statically is assumed to

@@ -29,7 +29,7 @@ func (nilFlowRule) Metadata() Metadata {
 		RequiresNilabilityFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
-			"Values loaded from memory, such as struct fields, globals, slice and map elements other than a direct map read, and locals whose address is taken, are not tracked, so a nil stored there and read back is not reported.",
+			"Values loaded from memory, such as struct fields other than one stored or read earlier in the same function with nothing between that could change it, globals, slice and map elements other than a direct map read, and locals whose address is taken, are not tracked, so a nil stored there and read back is not reported.",
 			"A function value or interface method whose implementation is not known statically is assumed to return a value that is not nil, unless it follows the error or comma-ok convention.",
 			"Functions over 20,000 SSA instructions, and call-graph components that do not settle in 64 passes, are not analyzed.",
 			"A dereference the compiler inserts with no position of its own, other than a value-receiver method call or method value through a pointer and a range over a function, is not reported.",

@@ -329,10 +329,12 @@ A summary records, for one function or method:
   summarized the same way from its initializer and every store in the
   declaring package. Other packages read these facts; a store from another
   package into a demanded field is checked against the demand at that store.
-  Until phase 2, field and global reads are `Unknown`. NilAway replaces the
-  producer of every field assignment with "never nil"
-  (`accumulation/analyzer.go:113-127`, upstream issue 339), but it still
-  tracks field selector paths within one function; see divergence N11.
+  Within one function, a field load reads what the nearest dominating store
+  or load of that field on the same object gave, unless something that
+  could change the field runs between (divergence N11); otherwise field
+  and global reads stay `Unknown` until the field and global summaries
+  land. NilAway replaces the producer of every field assignment with
+  "never nil" (`accumulation/analyzer.go:113-127`, upstream issue 339).
 
 **Solving.** Within a package, the engine builds the static call graph from
 SSA static callees, including calls to anonymous functions defined in the
@@ -818,8 +820,6 @@ least as many as NilAway.
   four-origin cap are design values. The first engine child measures the
   largest functions in the corpus and adjusts them before the rule leaves the
   nursery.
-- Whether N11 costs real findings, and so whether phase 1 needs field tracking
-  within one function, is settled by the labeled comparison.
 - The cutoff key adds one store lookup per dependency that misses its
   metadata key. Whether DEVELOP-6886 adopts it for every fact rule or only for
   this engine is that ticket's decision; this note only requires it for the
