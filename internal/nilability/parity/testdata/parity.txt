@@ -11,3 +11,4 @@ errorreturn
 simpleflow
 nilcheck
 multipleassignment
+namedreturn
