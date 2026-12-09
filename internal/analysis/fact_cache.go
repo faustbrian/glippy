@@ -40,6 +40,7 @@ type packageFactMetadata struct {
 	// packages holds the listed graph by import path, which the
 	// dependency fact filters read instead of listing it again.
 	packages map[string]*packages.Package
+	locations goSourceLocations
 	sizes map[string]int64
 	sources map[string]cache.Digest
 	imports map[string][]string
@@ -197,6 +198,7 @@ func loadPackageFactMetadata(
 	if err != nil {
 		locations = goSourceLocations{roots: make([]string, 4)}
 	}
+	metadata.locations = locations
 	digests := make(map[*packages.Package]cache.Digest)
 	healthy := make(map[*packages.Package]bool)
 	visiting := make(map[*packages.Package]bool)

@@ -709,13 +709,14 @@ func readGoSourceLocations(
 // immutable reports whether a file is in the module cache or the Go root,
 // which never change in place, so its size and time identify it.
 func (l goSourceLocations) immutable(path string) bool {
-	return slices.ContainsFunc(
-		l.roots[:2],
-		func(root string) bool {
-			return root != "" &&
-				strings.HasPrefix(path, root + string(filepath.Separator))
-		},
-	)
+	return len(l.roots) == 4 &&
+		slices.ContainsFunc(
+			l.roots[:2],
+			func(root string) bool {
+				return root != "" &&
+					strings.HasPrefix(path, root + string(filepath.Separator))
+			},
+		)
 }
 
 // generated reports whether a file is an output the go command wrote into
@@ -725,6 +726,9 @@ func (l goSourceLocations) immutable(path string) bool {
 // refreshes an output's time when it reuses it, so neither is stamped. A
 // cache program names outputs itself.
 func (l goSourceLocations) generated(path string) bool {
+	if len(l.roots) != 4 {
+		return false
+	}
 	relative, err := filepath.Rel(l.roots[2], path)
 	return l.roots[2] != "" &&
 		l.roots[3] == "" &&
