@@ -504,6 +504,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewUnusedInterfaceOrGenericRule(),
 		rules.NewSingleInstantiationGenericRule(),
 		rules.NewSingleImplementationInterfaceRule(),
+		rules.NewHiddenSumTypeRule(),
 		rules.NewSingleProductFactoryRule(),
 		rules.NewExportedFunctionPanicsRule(),
 		rules.NewWaitGroupNegativeCounterRule(),

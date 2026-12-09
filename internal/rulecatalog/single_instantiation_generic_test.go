@@ -215,6 +215,7 @@ func TestModuleRuleMetadata(t *testing.T) {
 			{"single-implementation-interface", true},
 			{"single-product-factory", false},
 			{"exported-function-panics", false},
+			{"hidden-sum-type", true},
 		} {
 		metadata, found := registry.Metadata(test.id)
 		if !found ||
@@ -243,6 +244,7 @@ func TestModuleRulesRejectMissingContext(t *testing.T) {
 			rules.NewSingleImplementationInterfaceRule(),
 			rules.NewSingleProductFactoryRule(),
 			rules.NewExportedFunctionPanicsRule(),
+			rules.NewHiddenSumTypeRule(),
 		} {
 		packageRule := rule.(rules.PackageRule)
 		if findings, err := packageRule.RunPackage(nil); err == nil || findings != nil {

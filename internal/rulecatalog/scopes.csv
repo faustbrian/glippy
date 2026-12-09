@@ -165,6 +165,7 @@ goroutine-without-recover,package,reads its own package and the exported API of 
 grow-only-package-state,package,reads its own package and the exported API of its imports
 hand-quoted-string-verb,package,reads its own package and the exported API of its imports
 hardcoded-credential,package,reads its own package and the exported API of its imports
+hidden-sum-type,run,reads every package in the run or directories outside its own package
 host-header-url,package,reads its own package and the exported API of its imports
 http-canonical-header-key,package,reads its own package and the exported API of its imports
 http-dir-root,package,reads its own package and the exported API of its imports

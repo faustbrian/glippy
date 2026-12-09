@@ -170,6 +170,7 @@ var ruleWhy = map[string]string{
 	"grow-only-package-state": "package state that is only ever added to grows for the life of the process and leaks memory",
 	"hand-quoted-string-verb": "a quote or newline inside the value prints ambiguously, where %q escapes it",
 	"hardcoded-credential": "a credential in source is readable from the repository, history and binary, and needs a release to rotate",
+	"hidden-sum-type": "nothing stops a value from carrying another state's fields, such as a completed payment with an error",
 	"host-header-url": "the Host header is client-chosen, so links built from it can point users at an attacker's site",
 	"http-canonical-header-key": "direct map access skips canonicalization, so a noncanonical key misses values set via `Header.Set`",
 	"http-dir-root": "serving `http.Dir` at `/` lets any client read every file the process can read, including secrets",

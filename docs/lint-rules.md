@@ -175,6 +175,7 @@ the documented compatibility policy.
 - [grow-only-package-state](#grow-only-package-state)
 - [hand-quoted-string-verb](#hand-quoted-string-verb)
 - [hardcoded-credential](#hardcoded-credential)
+- [hidden-sum-type](#hidden-sum-type)
 - [host-header-url](#host-header-url)
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-dir-root](#http-dir-root)
@@ -11348,6 +11349,87 @@ const apiToken = "tk_9f8a7b6c5d4e3f2a1b0c"
 
 ```go
 apiToken := os.Getenv("API_TOKEN")
+```
+
+## hidden-sum-type
+
+detects structs whose status field decides which of their optional fields are set
+
+Why it matters: nothing stops a value from carrying another state's fields, such as a completed
+payment with an error.
+
+A payment that is pending, completed with a transaction ID or failed with an error is a sum type: in
+Rust it is an enum, so a completed payment with an error cannot exist. In Go it is often a struct
+with a status field and optional fields, and nothing stops a value with both. This restriction rule
+reads every write and guarded read of a module's structs. A discriminator is a field of a named
+string or integer type with at least two constants in its package, or a string field whose name ends
+in kind, type, typ, status, state, op, operation, phase, mode, outcome or variant. The rule reports
+a struct when the code sets one field for one constant discriminator value but builds values with
+another without it, sets a second field the other way round, and never sets both for one value. It
+suggests a sealed interface with one type per value, which missing-sum-type-case then checks, or
+separate types.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: intersection
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Evidence comes from non-test files of the struct's own module. A field counts as absent for a
+  value only in a composite literal with that value, in a local variable built from a literal or
+  zero declaration that never escapes by pointer, or where the code assigns the field its zero
+  value; a value completed by another function, such as a constructor's caller, counts as built
+  without the fields that function sets.
+- Writes are ordered by position and branches by if, switch and select clauses and by branches that
+  end in return, break, continue, goto or panic. A variable written in a loop it outlives counts as
+  changing out of sight. Only variables, not deeper selector paths, are followed.
+- Only the packages in the load count, so lint the whole module: a partial load can miss the writes
+  and reads that keep a struct from being reported, or that report it. Loads that do not include
+  every test variant, such as file= queries from editors, and modules with a type error in any
+  package report nothing.
+- A struct that deliberately keeps one flat shape, for example for a wire format or a database row,
+  is reported; that is why this is a restriction rule.
+- No fix is offered because splitting a type is a design decision.
+
+### Example: Give each status its own type
+
+**Incorrect**
+
+```go
+type Payment struct {
+	Status        string
+	TransactionID *string
+	Error         *string
+}
+
+Payment{Status: "completed", TransactionID: &id}
+Payment{Status: "failed", Error: &message}
+```
+
+**Correct**
+
+```go
+//sumtype:decl
+type Payment interface{ isPayment() }
+
+type Completed struct{ TransactionID string }
+type Failed struct{ Error string }
 ```
 
 ## host-header-url
