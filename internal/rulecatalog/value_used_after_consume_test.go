@@ -16,8 +16,11 @@ const valueConsumeResource = `package sample
 
 import (
 	"database/sql"
+	"compress/gzip"
+	"io"
 	"mime/multipart"
 	"os"
+	"sync"
 )
 
 type resource struct{ name string }
@@ -49,6 +52,9 @@ var keep *resource
 var _ = sql.ErrNoRows
 var _ = os.Args
 var _ = multipart.ErrMessageTooLarge
+var _ = gzip.BestSpeed
+var _ sync.Mutex
+var _ io.Reader
 `
 
 func TestValueUsedAfterConsumeReportsUsesOfConsumedValues(t *testing.T) {
@@ -273,10 +279,118 @@ func closure() func() {
 		_ = value.Close()
 	}
 }
+
+type iter struct{ items []int; pos int; finished bool }
+
+func (it *iter) Next() bool {
+	if it.pos >= len(it.items) {
+		it.finished = true
+		return false
+	}
+	it.pos++
+	return true
+}
+func (it *iter) Value() int { return it.items[it.pos - 1] }
+func (*iter) Close() error { return nil }
+
+func iterate(it *iter) (total int) {
+	for it.Next() {
+		total += it.Value()
+	}
+	return total
+}
+
+func repeatedEffects() {
+	value, _ := open()
+	closeIt(value)
+	closeIt(value)
+	other, _ := open()
+	other.Shutdown()
+	other.Shutdown()
+	(other).Close()
+	if (other) != nil {
+		return
+	}
+}
+
+func reused(pool *sync.Pool) {
+	zw := gzip.NewWriter(nil)
+	_ = zw.Close()
+	zw.Reset(nil)
+	_, _ = zw.Write(nil)
+	_ = zw.Close()
+	pool.Put(zw)
+}
 `
 	result := runValueUsedAfterConsume(t, "sample.go", input, nil)
 	if diagnostics := result.Files[0].Diagnostics; len(diagnostics) != 0 {
 		t.Fatalf("value-used-after-consume diagnostics = %#v", diagnostics)
+	}
+}
+
+func TestValueUsedAfterConsumeCoversContractsInterfacesAndCaptures(t *testing.T) {
+	t.Parallel()
+
+	input := valueConsumeResource +
+		`
+func finish(*resource) {}
+
+func afterContract() {
+	value, _ := open()
+	finish(value)
+	_ = value.Peek()
+}
+
+func afterInterfaceClose(body io.ReadCloser) {
+	_ = body.Close()
+	_, _ = body.Read(nil)
+}
+
+func captured() func() string {
+	value, _ := open()
+	_ = value.Close()
+	return func() string { return value.Peek() }
+}
+
+type session struct{ isClosed bool }
+
+func (s *session) End() { s.isClosed = true }
+func (*session) Query() {}
+
+func afterPrefixedField(current *session) {
+	current.End()
+	current.Query()
+}
+`
+	set, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"example.com/valueconsume.finish\"\ncloses = [0]\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := runValueUsedAfterConsumeWithContracts(t, "sample.go", input, nil, set)
+	want := []string{"value.Peek()\n}", "body.Read", "value.Peek() }", "current.Query"}
+	diagnostics := result.Files[0].Diagnostics
+	if len(diagnostics) != len(want) {
+		t.Fatalf("value-used-after-consume diagnostics = %#v", diagnostics)
+	}
+	for index, text := range want {
+		start := strings.Index(input, text)
+		if diagnostics[index].Range.Start != start {
+			t.Fatalf(
+				"diagnostic[%d] = %#v, want start %d",
+				index,
+				diagnostics[index],
+				start,
+			)
+		}
 	}
 }
 
@@ -335,6 +449,17 @@ func runValueUsedAfterConsume(
 	options map[string]rules.OptionValue,
 ) analysis.PackageResult {
 	t.Helper()
+	return runValueUsedAfterConsumeWithContracts(t, name, input, options, contracts.Set{})
+}
+
+func runValueUsedAfterConsumeWithContracts(
+	t testing.TB,
+	name string,
+	input string,
+	options map[string]rules.OptionValue,
+	contractSet contracts.Set,
+) analysis.PackageResult {
+	t.Helper()
 	root := t.TempDir()
 	writeFixture(
 		t,
@@ -369,7 +494,7 @@ func runValueUsedAfterConsume(
 			Dir: root,
 			Patterns: []string{"."},
 			ModuleMode: analysis.ModuleReadonly,
-			Contracts: contracts.Set{},
+			Contracts: contractSet,
 			Tests: name != "sample.go",
 		},
 	)

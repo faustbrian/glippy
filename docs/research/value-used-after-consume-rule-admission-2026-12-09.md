@@ -34,10 +34,11 @@ method:
 - a `Close() error` method, unless the effect facts prove it a no-op;
 - a method named in the `consuming-methods` option as
   `import/path.Type.Method`;
-- a same-package pointer-receiver method that assigns `true` to a bool
-  field of its receiver named `closed`, `completed`, `committed`,
+- a same-package pointer-receiver method that assigns `true`, in a
+  top-level statement of its body, to a bool field of its receiver named `closed`, `completed`, `committed`,
   `disposed`, `finished`, `released`, `shutdown`, `stopped` or `submitted`,
-  with an optional `is` prefix.
+  with an optional `is` prefix. An assignment inside a branch, such as an
+  iterator's `Next` marking its last call, does not count.
 
 A call of a consuming method on the value, a method whose receiver the
 effect facts prove closed, or a helper whose parameter the effect facts or
@@ -46,8 +47,10 @@ path where all reaching states are consumed is reported at the reference,
 with the consuming call as the related location when there is one: a
 method call, a field read, an argument, a return, a store or a capture.
 
-Not uses: a comparison with nil, a repeated consuming call, assignment
-to the variable, `Name() string` and `Err() error` methods, which stay
+Not uses: a comparison with nil, a repeated consuming call, including a
+helper or method with a proven close effect, assignment to the variable,
+`(*sync.Pool).Put`, a `Reset` call, which stops tracking because compress
+writers and similar types document it for reuse, `Name() string` and `Err() error` methods, which stay
 valid after `Close` on files and iterators, and a multipart writer's
 `Boundary` and `FormDataContentType`. Deferred consuming calls do not
 consume at the defer statement. A branch join of consumed and live
@@ -63,12 +66,16 @@ operations and transfers.
 Positives with fixtures: a method call, a field read, an argument and a
 return after `Close`, a parameter closed by a helper with a close effect,
 a receiver whose method closes it, an inferred `Submit` that sets
-`submitted`, a configured consuming method, and a use after both branches
-close. Near misses with fixtures: use before close, a deferred close,
+`submitted`, a configured consuming method, a use after both branches
+close, a helper with a `closes` contract, an `io.ReadCloser` parameter, a
+capture in a function literal, and an `isClosed` field. Near misses with
+fixtures: use before close, a deferred close,
 close on one branch, a nil check and a repeated close, reacquisition, a
 per-iteration value, a close in a goroutine, a `false` assignment, a
 method that is not configured, `Name`, `Err` and `FormDataContentType`
-after close, a `consumed` start-once guard, a function literal, and a
+after close, a `consumed` start-once guard, an iterator whose `Next` sets
+`finished` in a branch, repeated helper and receiver closes, parenthesized
+uses, `Reset` before a write, a pool `Put`, a function literal, and a
 test file without `include-tests`.
 
 ## Frequency And Classification
