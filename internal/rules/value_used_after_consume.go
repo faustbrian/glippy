@@ -19,21 +19,22 @@ var closedStateFields = map[string]struct{}{
 	"closed": {},
 	"completed": {},
 	"committed": {},
-	"consumed": {},
 	"disposed": {},
-	"done": {},
 	"finished": {},
 	"released": {},
 	"shutdown": {},
-	"spent": {},
 	"stopped": {},
 	"submitted": {},
 }
 
 // valuesValidAfterClose lists methods documented to work after Close: a
-// closed file keeps its name, and Rows.Err reports the iteration error after
-// Rows.Close.
-var valuesValidAfterClose = map[string]struct{}{"os.File.Name": {}, "database/sql.Rows.Err": {}}
+// multipart writer keeps its boundary. Name() string and Err() error methods
+// are accepted on every type, because a closed file keeps its name and an
+// iterator reports its error after Close.
+var valuesValidAfterClose = map[string]struct{}{
+	"mime/multipart.Writer.Boundary": {},
+	"mime/multipart.Writer.FormDataContentType": {},
+}
 
 // NewValueUsedAfterConsumeRule constructs the general use-after-consume rule.
 func NewValueUsedAfterConsumeRule() Rule {
@@ -42,13 +43,20 @@ func NewValueUsedAfterConsumeRule() Rule {
 
 func (valueUsedAfterConsumeRule) Metadata() Metadata {
 	none := StringsOption(nil)
+	includeTests := BooleanOption(false)
 	return Metadata{
 		ID: "value-used-after-consume",
 		Summary: "reports any use of a local value after a call consumed it",
-		Documentation: "Rust rejects a value used after it moved, or a resource used after it was dropped; Go accepts both. The rule treats a call as consuming a local variable or parameter when it calls the value's io.Closer Close method, a method listed in consuming-methods, a same-package method that sets a closed, done, released or similar bool field of its receiver to true, a method whose receiver the effect facts prove closed, or a helper whose parameter the effect facts or a closes contract prove closed. Any later reference to the value on a path where every reaching state is consumed is reported: a method call, a field read, passing it on, returning it or storing it. Comparing it with nil, a repeated consuming call and reassignment are not uses.",
+		Documentation: "Rust rejects a value used after it moved, or a resource used after it was dropped; Go accepts both. The rule treats a call as consuming a local variable or parameter when it calls the value's io.Closer Close method, a method listed in consuming-methods, a same-package method that sets a closed, released, committed or similar bool field of its receiver to true, a method whose receiver the effect facts prove closed, or a helper whose parameter the effect facts or a closes contract prove closed. Any later reference to the value on a path where every reaching state is consumed is reported: a method call, a field read, passing it on, returning it or storing it. Comparing it with nil, a repeated consuming call and reassignment are not uses.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		Options: []OptionMetadata{
+			{
+				Name: "include-tests",
+				Summary: "report uses in files whose base name ends in _test.go, which often check closed-state behavior on purpose",
+				Kind: OptionBoolean,
+				Default: &includeTests,
+			},
 			{
 				Name: consumingMethodsOption,
 				Summary: "methods that consume their receiver, written import/path.Type.Method, such as example.com/orders.Order.Submit",
@@ -65,7 +73,7 @@ func (valueUsedAfterConsumeRule) Metadata() Metadata {
 			"A branch join of consumed and live states, an alias, an escape, a goroutine capture, an unknown helper or a reassignment stops tracking instead of guessing.",
 			"Closed-state inference reads same-package method bodies only. A method in another package consumes its receiver only through consuming-methods or a proven receiver close effect.",
 			"Deferred consuming calls run at return and do not consume the value at the defer statement.",
-			"Close on a resource is often tolerant of later use, and tests check closed-state errors on purpose, so the rule is opt-in. os.File.Name and sql.Rows.Err stay valid after Close and are not reported. It overlaps resource-used-after-close, which reports only a curated set of I/O operations.",
+			"Close on a resource is often tolerant of later use, so the rule is opt-in. Name() string and Err() error methods, and a multipart writer's boundary, stay valid after Close and are not reported. Test files, which check closed-state errors on purpose, are skipped unless include-tests is set. It overlaps resource-used-after-close, which reports only a curated set of I/O operations.",
 		},
 		Examples: []Example{
 			{
@@ -82,6 +90,10 @@ func (valueUsedAfterConsumeRule) RunControlFlow(ctx *ControlFlowContext) ([]Find
 		return nil, fmt.Errorf(
 			"value-used-after-consume requires a complete control-flow context",
 		)
+	}
+	if include, _ := ctx.BooleanOption("include-tests");
+		!include && isTestFilePath(ctx.File().Path()) {
+		return nil, nil
 	}
 	consumer := newValueConsumer(ctx)
 	objects, acquisitions, opened := consumableCandidates(ctx, consumer.consumable)
@@ -307,6 +319,14 @@ func (c *valueConsumer) observes(call *ast.CallExpr, object types.Object) bool {
 		return false
 	}
 	_, valid := valuesValidAfterClose[methodSymbol(method.Origin())]
+	signature := method.Signature()
+	if signature.Params().Len() == 0 && signature.Results().Len() == 1 {
+		result := signature.Results().At(0).Type()
+		valid = valid ||
+			method.Name() == "Name" &&
+				types.Identical(result, types.Typ[types.String]) ||
+			method.Name() == "Err" && isErrorType(result)
+	}
 	return valid || c.consumes(call, object)
 }
 

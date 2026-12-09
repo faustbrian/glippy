@@ -16,6 +16,7 @@ const valueConsumeResource = `package sample
 
 import (
 	"database/sql"
+	"mime/multipart"
 	"os"
 )
 
@@ -47,6 +48,7 @@ func (ticket) Show() {}
 var keep *resource
 var _ = sql.ErrNoRows
 var _ = os.Args
+var _ = multipart.ErrMessageTooLarge
 `
 
 func TestValueUsedAfterConsumeReportsUsesOfConsumedValues(t *testing.T) {
@@ -114,6 +116,7 @@ func bothBranches(left bool) {
 `
 	result := runValueUsedAfterConsume(
 		t,
+		"sample.go",
 		input,
 		map[string]rules.OptionValue{
 			"consuming-methods": rules.StringsOption(
@@ -241,7 +244,27 @@ func standardObservers(path string) (string, error) {
 	_ = file.Close()
 	var rows *sql.Rows
 	_ = rows.Close()
-	return file.Name(), rows.Err()
+	var form *multipart.Writer
+	_ = form.Close()
+	var named namedResource
+	_ = named.Close()
+	return file.Name() + form.FormDataContentType() + named.Name(), rows.Err()
+}
+
+type namedResource struct{ started bool }
+
+func (*namedResource) Close() error { return nil }
+func (*namedResource) Name() string { return "" }
+func (r *namedResource) Start() { r.started = true }
+
+type starter struct{ consumed bool }
+
+func (s *starter) Start() { s.consumed = true }
+func (*starter) Run() {}
+
+func startOnce(value *starter) {
+	value.Start()
+	value.Run()
 }
 
 func closure() func() {
@@ -251,9 +274,35 @@ func closure() func() {
 	}
 }
 `
-	result := runValueUsedAfterConsume(t, input, nil)
+	result := runValueUsedAfterConsume(t, "sample.go", input, nil)
 	if diagnostics := result.Files[0].Diagnostics; len(diagnostics) != 0 {
 		t.Fatalf("value-used-after-consume diagnostics = %#v", diagnostics)
+	}
+}
+
+func TestValueUsedAfterConsumeSkipsTestsUnlessIncluded(t *testing.T) {
+	t.Parallel()
+
+	input := valueConsumeResource +
+		`
+func closedBehavior() {
+	value, _ := open()
+	_ = value.Close()
+	_ = value.Peek()
+}
+`
+	skipped := runValueUsedAfterConsume(t, "sample_test.go", input, nil)
+	if diagnostics := skipped.Files[0].Diagnostics; len(diagnostics) != 0 {
+		t.Fatalf("test file diagnostics = %#v", diagnostics)
+	}
+	included := runValueUsedAfterConsume(
+		t,
+		"sample_test.go",
+		input,
+		map[string]rules.OptionValue{"include-tests": rules.BooleanOption(true)},
+	)
+	if diagnostics := included.Files[0].Diagnostics; len(diagnostics) != 1 {
+		t.Fatalf("included test file diagnostics = %#v", diagnostics)
 	}
 }
 
@@ -265,8 +314,9 @@ func TestValueUsedAfterConsumeMetadata(t *testing.T) {
 	if metadata.ID != "value-used-after-consume" ||
 		len(metadata.Presets) != 1 ||
 		metadata.Presets[0] != rules.PresetRestriction ||
-		len(metadata.Options) != 1 ||
-		metadata.Options[0].Name != "consuming-methods" ||
+		len(metadata.Options) != 2 ||
+		metadata.Options[0].Name != "include-tests" ||
+		metadata.Options[1].Name != "consuming-methods" ||
 		metadata.Requirement != rules.RequireControlFlow {
 		t.Fatalf("value-used-after-consume metadata = %#v", metadata)
 	}
@@ -280,6 +330,7 @@ func TestValueUsedAfterConsumeMetadata(t *testing.T) {
 
 func runValueUsedAfterConsume(
 	t testing.TB,
+	name string,
 	input string,
 	options map[string]rules.OptionValue,
 ) analysis.PackageResult {
@@ -290,7 +341,10 @@ func runValueUsedAfterConsume(
 		filepath.Join(root, "go.mod"),
 		"module example.com/valueconsume\n\ngo 1.25.0\n",
 	)
-	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	writeFixture(t, filepath.Join(root, name), input)
+	if name != "sample.go" {
+		writeFixture(t, filepath.Join(root, "sample.go"), "package sample\n")
+	}
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)
@@ -316,13 +370,18 @@ func runValueUsedAfterConsume(
 			Patterns: []string{"."},
 			ModuleMode: analysis.ModuleReadonly,
 			Contracts: contracts.Set{},
+			Tests: name != "sample.go",
 		},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Files) != 1 {
-		t.Fatalf("value-used-after-consume result = %#v", result)
+	for _, file := range result.Files {
+		if filepath.Base(file.Path) == name {
+			result.Files = []analysis.Result{file}
+			return result
+		}
 	}
+	t.Fatalf("value-used-after-consume result = %#v", result)
 	return result
 }

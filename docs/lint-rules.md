@@ -35425,9 +35425,9 @@ state.
 Rust rejects a value used after it moved, or a resource used after it was dropped; Go accepts both.
 The rule treats a call as consuming a local variable or parameter when it calls the value's
 io.Closer Close method, a method listed in consuming-methods, a same-package method that sets a
-closed, done, released or similar bool field of its receiver to true, a method whose receiver the
-effect facts prove closed, or a helper whose parameter the effect facts or a closes contract prove
-closed. Any later reference to the value on a path where every reaching state is consumed is
+closed, released, committed or similar bool field of its receiver to true, a method whose receiver
+the effect facts prove closed, or a helper whose parameter the effect facts or a closes contract
+prove closed. Any later reference to the value on a path where every reaching state is consumed is
 reported: a method call, a field read, passing it on, returning it or storing it. Comparing it with
 nil, a repeated consuming call and reassignment are not uses.
 
@@ -35449,6 +35449,8 @@ None.
 
 ### Configuration
 
+- `include-tests` (`boolean`; optional, default `false`): report uses in files whose base name ends
+  in _test.go, which often check closed-state behavior on purpose
 - `consuming-methods` (`strings`; optional, default `[]`): methods that consume their receiver,
   written import/path.Type.Method, such as example.com/orders.Order.Submit
 
@@ -35461,10 +35463,10 @@ None.
 - Closed-state inference reads same-package method bodies only. A method in another package consumes
   its receiver only through consuming-methods or a proven receiver close effect.
 - Deferred consuming calls run at return and do not consume the value at the defer statement.
-- Close on a resource is often tolerant of later use, and tests check closed-state errors on
-  purpose, so the rule is opt-in. os.File.Name and sql.Rows.Err stay valid after Close and are not
-  reported. It overlaps resource-used-after-close, which reports only a curated set of I/O
-  operations.
+- Close on a resource is often tolerant of later use, so the rule is opt-in. Name() string and Err()
+  error methods, and a multipart writer's boundary, stay valid after Close and are not reported.
+  Test files, which check closed-state errors on purpose, are skipped unless include-tests is set.
+  It overlaps resource-used-after-close, which reports only a curated set of I/O operations.
 
 ### Example: Do not use a value after the call that consumes it
 
