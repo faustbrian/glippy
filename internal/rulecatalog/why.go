@@ -303,6 +303,7 @@ var ruleWhy = map[string]string{
 	"new-map-instead-of-clear": "allocating a fresh map throws away the old map's buckets, which clear would reuse",
 	"nil-context": "a nil context panics in callees that read its deadline, values or cancellation",
 	"nil-error-wrap": "wrapping a nil error produces a non-nil error, so success is reported as a failure",
+	"nil-flow": "a value that may be nil reaching a dereference, field access or method call panics at run time",
 	"nil-function-comparison": "a declared function is never nil, so the comparison is constant and the check is dead",
 	"nil-map-write": "writing to a nil map panics at run time",
 	"nil-nil-return": "callers that trust a nil error dereference the nil value and panic",

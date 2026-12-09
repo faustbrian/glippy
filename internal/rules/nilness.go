@@ -283,7 +283,12 @@ func addDominatedReturnStateFindings(
 		var finding Finding
 		switch instruction := reference.(type) {
 		case *ssa.UnOp:
-			if state != NilStateNil || instruction.Op != token.MUL {
+			// A load the compiler inserted, such as the receiver of a
+			// value-receiver method call, has no position; x/tools
+			// nilness skips those too.
+			if state != NilStateNil ||
+				instruction.Op != token.MUL ||
+				!instruction.Pos().IsValid() {
 				continue
 			}
 			range_, err := ctx.TokenRange(instruction.Pos())

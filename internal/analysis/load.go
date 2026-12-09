@@ -33,6 +33,9 @@ const (
 	ModuleReadonly ModuleMode = "readonly"
 	// ModuleVendor loads dependencies from the selected vendor tree.
 	ModuleVendor ModuleMode = "vendor"
+	// ModuleGOPATH loads packages in GOPATH mode, with modules turned off,
+	// for test fixtures laid out as a GOPATH, such as NilAway's.
+	ModuleGOPATH ModuleMode = "gopath"
 	// DefaultMaxPackages bounds the complete package graph retained by one
 	// typed analysis load.
 	DefaultMaxPackages = 10_000
@@ -936,7 +939,7 @@ func packageBuildFlags(options PackageLoadOptions) ([]string, error) {
 	if mode == "" {
 		mode = ModuleReadonly
 	}
-	if mode != ModuleReadonly && mode != ModuleVendor {
+	if mode != ModuleReadonly && mode != ModuleVendor && mode != ModuleGOPATH {
 		return nil, fmt.Errorf("unsupported package module mode %q", mode)
 	}
 	tags := slices.Clone(options.BuildTags)
@@ -947,7 +950,10 @@ func packageBuildFlags(options PackageLoadOptions) ([]string, error) {
 	}
 	slices.Sort(tags)
 	tags = slices.Compact(tags)
-	flags := []string{"-mod=" + string(mode)}
+	var flags []string
+	if mode != ModuleGOPATH {
+		flags = append(flags, "-mod=" + string(mode))
+	}
 	if len(tags) > 0 {
 		flags = append(flags, "-tags=" + strings.Join(tags, ","))
 	}
@@ -981,6 +987,9 @@ func packageLoadEnvironment(options PackageLoadOptions) []string {
 		replacements["GOSUMDB"] = "off"
 		replacements["GOTOOLCHAIN"] = "local"
 		replacements["GOVCS"] = "off"
+	}
+	if options.ModuleMode == ModuleGOPATH {
+		replacements["GO111MODULE"] = "off"
 	}
 	if options.GOOS != "" {
 		replacements["GOOS"] = options.GOOS
