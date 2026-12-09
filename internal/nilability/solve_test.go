@@ -1,6 +1,12 @@
 package nilability
 
 import (
+	"golang.org/x/tools/go/ssa/ssautil"
+	"golang.org/x/tools/go/ssa"
+	"go/token"
+	"go/parser"
+	"go/importer"
+	"go/ast"
 	"fmt"
 	"go/types"
 	"slices"
@@ -281,5 +287,31 @@ func large(p *T, n int) *T {
 	}
 	if stats := solved.Statistics(); stats != (Statistics{TooLarge: 1}) {
 		t.Errorf("statistics = %+v", stats)
+	}
+}
+
+func TestInstructionCountIgnoresDebugReferences(t *testing.T) {
+	source := testPrelude + "func f(p *T) int { x := p.f; y := x + 1; return y }\n"
+	counts := make([]int, 0, 2)
+	for _, mode := range []ssa.BuilderMode{0, ssa.GlobalDebug} {
+		fileSet := token.NewFileSet()
+		file, err := parser.ParseFile(fileSet, "p.go", source, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg, _, err := ssautil.BuildPackage(
+			&types.Config{Importer: importer.Default()},
+			fileSet,
+			types.NewPackage("example.com/p", "p"),
+			[]*ast.File{file},
+			mode,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		counts = append(counts, instructionCount(pkg.Func("f")))
+	}
+	if counts[0] != counts[1] {
+		t.Errorf("instruction counts %v differ between build modes", counts)
 	}
 }

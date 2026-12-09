@@ -1183,7 +1183,8 @@ func NewNilabilityPackages(effects EffectFacts) *NilabilityPackages {
 	}
 }
 
-func (n *NilabilityPackages) get(pkg *ssa.Package) *nilability.Package {
+// Package returns the solved nilability analysis of one SSA package.
+func (n *NilabilityPackages) Package(pkg *ssa.Package) *nilability.Package {
 	if solved, found := n.packages[pkg]; found {
 		return solved
 	}
@@ -1220,7 +1221,7 @@ func (c *SSAContext) nilabilityPackage() *nilability.Package {
 	if c.nilability == nil {
 		c.nilability = NewNilabilityPackages(c.effects)
 	}
-	return c.nilability.get(c.ssaPackage)
+	return c.nilability.Package(c.ssaPackage)
 }
 
 // PureCall reports whether a call has no side effects, so that discarding its
