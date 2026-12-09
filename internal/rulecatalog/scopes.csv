@@ -1,0 +1,556 @@
+rule,scope,reason
+abandoned-unbuffered-send,package,reads its own package and the exported API of its imports
+ack-before-effects,package,reads its own package and the exported API of its imports
+add-date-month-overflow,package,reads its own package and the exported API of its imports
+almost-swapped,package,reads its own package and the exported API of its imports
+always-true-filter,package,reads its own package and the exported API of its imports
+api/backend-error-boundary,closure,policy analyzer built from configuration; may follow imports
+api/forbidden-call,closure,policy analyzer built from configuration; may follow imports
+api/interface-naming,closure,policy analyzer built from configuration; may follow imports
+api/interface-placement,closure,policy analyzer built from configuration; may follow imports
+append-no-values,package,reads its own package and the exported API of its imports
+append-result-to-other-slice,package,reads its own package and the exported API of its imports
+append-to-nonzero-length-make,package,reads its own package and the exported API of its imports
+approximate-math-constant,file,reads only the file it reports on
+architecture/forbidden-type-in-package,closure,policy analyzer built from configuration; may follow imports
+architecture/import-boundary,closure,policy analyzer built from configuration; may follow imports
+architecture/module-dependency-deny,closure,policy analyzer built from configuration; may follow imports
+architecture/module-require,package,reads the go.mod file of its own module
+architecture/module-require-deny,package,reads the go.mod file of its own module
+architecture/package-layout,run,reads every package in the run or directories outside its own package
+assertion-library-import,package,reads its own package and the exported API of its imports
+atomic-update-assignment,package,reads its own package and the exported API of its imports
+bad-bit-mask,package,reads its own package and the exported API of its imports
+benchmark-n-assignment,package,reads its own package and the exported API of its imports
+benchmark-n-in-loop,package,reads its own package and the exported API of its imports
+bidirectional-control-character,file,reads only the file it reports on
+blank-error-discard,package,reads its own package and the exported API of its imports
+blank-import-in-library,file,reads only the file it reports on
+block-padding,file,reads only the file it reports on
+branches-sharing-code,package,reads its own package and the exported API of its imports
+broad-interface-parameter,package,reads its own package and the exported API of its imports
+buffer-string-conversion,package,reads its own package and the exported API of its imports
+bufio-reader-in-loop,package,reads its own package and the exported API of its imports
+busy-select-loop,file,reads only the file it reports on
+byte-rune-index-mix,package,reads its own package and the exported API of its imports
+call-without-context,package,reads its own package and the exported API of its imports
+callee-drops-context,closure,reads declarations and bodies of the packages the package imports
+capitalized-local-name,package,reads its own package and the exported API of its imports
+case-folded-literal-mismatch,package,reads its own package and the exported API of its imports
+changed-wire-tag,package,reads its own package and the exported API of its imports
+changed-wire-type,package,reads its own package and the exported API of its imports
+channel-buffer-size,package,reads its own package and the exported API of its imports
+channel-parameter-direction,package,reads its own package and the exported API of its imports
+channel-used-after-close,closure,control flow or SSA can use what callees in dependencies do
+check-then-insert-race,closure,control flow or SSA can use what callees in dependencies do
+client-ip-header,package,reads its own package and the exported API of its imports
+closed-channel-spin,package,reads its own package and the exported API of its imports
+command-injection,package,reads its own package and the exported API of its imports
+comment-missing-space,file,reads only the file it reports on
+comment-sentence-end,file,reads only the file it reports on
+commented-out-code,file,reads only the file it reports on
+compare-for-equal,package,reads its own package and the exported API of its imports
+conflicting-framing-headers,package,reads its own package and the exported API of its imports
+constant-negative-zero,package,reads its own package and the exported API of its imports
+constant-or-unread-parameter,package,reads its own package and the exported API of its imports
+context-background,package,reads its own package and the exported API of its imports
+context-cancel-leak,closure,reads dependency syntax or effect facts
+context-grows-in-loop,package,reads its own package and the exported API of its imports
+context-key,package,reads its own package and the exported API of its imports
+context-not-first-parameter,package,reads its own package and the exported API of its imports
+context-parameter-name,package,reads its own package and the exported API of its imports
+context-todo,package,reads its own package and the exported API of its imports
+context/blocking-api-context,closure,policy analyzer built from configuration; may follow imports
+context/no-background,closure,policy analyzer built from configuration; may follow imports
+context/no-stored-context,closure,policy analyzer built from configuration; may follow imports
+contradictory-condition,package,reads its own package and the exported API of its imports
+copied-buffer,package,reads its own package and the exported API of its imports
+copied-lock,package,reads its own package and the exported API of its imports
+copy-into-empty-slice,package,reads its own package and the exported API of its imports
+cross-origin-bypass-pattern,package,reads its own package and the exported API of its imports
+csv-formula-injection,package,reads its own package and the exported API of its imports
+dangerous-remove-all,closure,control flow or SSA can use what callees in dependencies do
+database-call-without-context,package,reads its own package and the exported API of its imports
+database-call-without-context-variant,package,reads its own package and the exported API of its imports
+database-pool-cap-unset,package,reads its own package and the exported API of its imports
+database-pool-per-call,closure,reads dependency syntax or effect facts
+database-pool-per-request,closure,reads dependency syntax or effect facts
+date-format-in-server-zone,package,reads its own package and the exported API of its imports
+debug-endpoint-exposed,package,reads its own package and the exported API of its imports
+debug-endpoint-import,package,reads its own package and the exported API of its imports
+decompressed-request-body-without-limit,package,reads its own package and the exported API of its imports
+decompression-without-limit,package,reads its own package and the exported API of its imports
+deep-equal-errors,package,reads its own package and the exported API of its imports
+default-case-position,file,reads only the file it reports on
+defer-before-error-check,package,reads its own package and the exported API of its imports
+defer-before-parallel-subtests,package,reads its own package and the exported API of its imports
+defer-in-infinite-loop,closure,reads dependency syntax or effect facts
+defer-in-loop,file,reads only the file it reports on
+deferred-function-not-called,package,reads its own package and the exported API of its imports
+deferred-lock,package,reads its own package and the exported API of its imports
+deferred-time-since,package,reads its own package and the exported API of its imports
+deprecated-identifier-use,closure,reads declarations and bodies of the packages the package imports
+deprecated-ioutil,package,reads its own package and the exported API of its imports
+dereferenced-new,package,reads its own package and the exported API of its imports
+direct-panic,package,reads its own package and the exported API of its imports
+discarded-error,package,reads its own package and the exported API of its imports
+discarded-pure-result,closure,reads dependency syntax or effect facts
+distinct-on-without-order-by,package,reads its own package and the exported API of its imports
+division-by-length,package,reads its own package and the exported API of its imports
+domain/constructor-only,closure,policy analyzer built from configuration; may follow imports
+domain/typed-identifier,closure,policy analyzer built from configuration; may follow imports
+dot-import,file,reads only the file it reports on
+double-comparison,package,reads its own package and the exported API of its imports
+double-negation,file,reads only the file it reports on
+dropped-context-cancellation,package,reads its own package and the exported API of its imports
+duplicate-build-constraint,file,reads only the file it reports on
+duplicate-call-argument,package,reads its own package and the exported API of its imports
+duplicate-condition,file,reads only the file it reports on
+duplicate-cutset-character,package,reads its own package and the exported API of its imports
+duplicate-import,file,reads only the file it reports on
+duplicated-sentinel-error,package,reads its own package and the exported API of its imports
+duration-times-duration,package,reads its own package and the exported API of its imports
+duration-unit-suffix,package,reads its own package and the exported API of its imports
+dynamic-regexp,package,reads its own package and the exported API of its imports
+elaborate-sleep,package,reads its own package and the exported API of its imports
+embed-drops-dotfiles,package,reads its own package and the exported API of its imports
+embedded-field-in-exported-struct,package,reads its own package and the exported API of its imports
+embedded-mutex,package,reads its own package and the exported API of its imports
+empty-branch,file,reads only the file it reports on
+empty-critical-section,package,reads its own package and the exported API of its imports
+empty-deprecation-notice,file,reads only the file it reports on
+empty-spin-loop,package,reads its own package and the exported API of its imports
+encoding-tag-option,package,reads its own package and the exported API of its imports
+errgroup-parent-context,package,reads its own package and the exported API of its imports
+errgroup-without-limit,package,reads its own package and the exported API of its imports
+error-message-match,package,reads its own package and the exported API of its imports
+error-not-last-result,package,reads its own package and the exported API of its imports
+error-string-format,package,reads its own package and the exported API of its imports
+error-type-assertion,package,reads its own package and the exported API of its imports
+error-variable-prefix,package,reads its own package and the exported API of its imports
+errors-as-target,package,reads its own package and the exported API of its imports
+errors-is-arguments,package,reads its own package and the exported API of its imports
+errors-new-sprintf,package,reads its own package and the exported API of its imports
+escaped-regexp-literal,package,reads its own package and the exported API of its imports
+exact-suffix-as-cutset,package,reads its own package and the exported API of its imports
+excessive-nesting,file,reads only the file it reports on
+exec-cmd-reused,closure,control flow or SSA can use what callees in dependencies do
+exec-command-shell-string,package,reads its own package and the exported API of its imports
+exec-env-replaced,package,reads its own package and the exported API of its imports
+exec-output-after-redirect,package,reads its own package and the exported API of its imports
+exec-pipe-run,package,reads its own package and the exported API of its imports
+exec-start-not-waited,closure,control flow or SSA can use what callees in dependencies do
+exit-after-defer,closure,control flow or SSA can use what callees in dependencies do
+exported-api-documentation,file,reads only the file it reports on
+exported-function-panics,package,reads its own package and the exported API of its imports
+exposed-internal-collection,package,reads its own package and the exported API of its imports
+failed-type-assertion-value,closure,control flow or SSA can use what callees in dependencies do
+failure-prefix-in-wrap,package,reads its own package and the exported API of its imports
+finalizer-captures-object,closure,control flow or SSA can use what callees in dependencies do
+fixed-aead-nonce,package,reads its own package and the exported API of its imports
+fixed-aead-nonce-local,package,reads its own package and the exported API of its imports
+flag-dereferenced-at-definition,package,reads its own package and the exported API of its imports
+flag-outside-main,package,reads its own package and the exported API of its imports
+for-true-loop,package,reads its own package and the exported API of its imports
+foreign-package-variable-assignment,package,reads its own package and the exported API of its imports
+forwarded-for-trusted,package,reads its own package and the exported API of its imports
+fresh-error-comparison,package,reads its own package and the exported API of its imports
+generic-package-name,package,reads its own package and the exported API of its imports
+generic-receiver-name,package,reads its own package and the exported API of its imports
+get-prefixed-getter,package,reads its own package and the exported API of its imports
+global-logger-in-library,package,reads its own package and the exported API of its imports
+go-fix-inline,closure,reads analyzer facts that dependencies export
+goroutine-test-termination,closure,control flow or SSA can use what callees in dependencies do
+goroutine-without-recover,package,reads its own package and the exported API of its imports
+grow-only-package-state,package,reads its own package and the exported API of its imports
+hand-quoted-string-verb,package,reads its own package and the exported API of its imports
+hardcoded-credential,package,reads its own package and the exported API of its imports
+host-header-url,package,reads its own package and the exported API of its imports
+http-canonical-header-key,package,reads its own package and the exported API of its imports
+http-dir-root,package,reads its own package and the exported API of its imports
+http-error-without-return,package,reads its own package and the exported API of its imports
+http-method-literal,package,reads its own package and the exported API of its imports
+http-response-before-error,package,reads its own package and the exported API of its imports
+http-response-body-not-closed,closure,reads dependency syntax or effect facts
+http-response-body-not-drained,closure,control flow or SSA can use what callees in dependencies do
+http-response-body-used-after-close,closure,reads dependency syntax or effect facts
+http-response-status-not-checked,closure,control flow or SSA can use what callees in dependencies do
+http-server-timeout,package,reads its own package and the exported API of its imports
+http-status-literal,package,reads its own package and the exported API of its imports
+http/client-timeout,closure,policy analyzer built from configuration; may follow imports
+http/no-default-client,closure,policy analyzer built from configuration; may follow imports
+idempotency-key-per-attempt,package,reads its own package and the exported API of its imports
+identical-branches,file,reads only the file it reports on
+identical-operands,package,reads its own package and the exported API of its imports
+identifier-naming,file,reads only the file it reports on
+identity-operation,package,reads its own package and the exported API of its imports
+if-as-logical-operator,package,reads its own package and the exported API of its imports
+if-else-chain,file,reads only the file it reports on
+if-return-condition,package,reads its own package and the exported API of its imports
+ignored-append-result,package,reads its own package and the exported API of its imports
+import-grouping,file,reads only the file it reports on
+impossible-comparison,package,reads its own package and the exported API of its imports
+impossible-interface-nil-comparison,closure,reads dependency syntax or effect facts
+impossible-platform-comparison,package,reads its own package and the exported API of its imports
+impossible-type-assertion,package,reads its own package and the exported API of its imports
+in-place-file-rewrite,package,reads its own package and the exported API of its imports
+inclusive-length-loop,package,reads its own package and the exported API of its imports
+inconsistent-receiver-name,package,reads its own package and the exported API of its imports
+increment-decrement,file,reads only the file it reports on
+index-at-length,package,reads its own package and the exported API of its imports
+index-for-contains,package,reads its own package and the exported API of its imports
+ineffective-array-omitempty,package,reads its own package and the exported API of its imports
+ineffective-assignment,closure,control flow or SSA can use what callees in dependencies do
+ineffective-bitwise-operation,package,reads its own package and the exported API of its imports
+ineffective-break,file,reads only the file it reports on
+ineffective-copy,file,reads only the file it reports on
+ineffective-recover,package,reads its own package and the exported API of its imports
+ineffective-sort-conversion,package,reads its own package and the exported API of its imports
+ineffective-url-query-mutation,package,reads its own package and the exported API of its imports
+ineffective-value-receiver-assignment,package,reads its own package and the exported API of its imports
+inefficient-io-string-write,package,reads its own package and the exported API of its imports
+inefficient-string-comparison,package,reads its own package and the exported API of its imports
+infinite-recursion,closure,control flow or SSA can use what callees in dependencies do
+insecure-cookie,package,reads its own package and the exported API of its imports
+integer-division-before-conversion,package,reads its own package and the exported API of its imports
+interrupt-without-sigterm,package,reads its own package and the exported API of its imports
+invalid-binary-write,package,reads its own package and the exported API of its imports
+invalid-build-constraint,file,reads only the file it reports on
+invalid-directive,file,reads only the file it reports on
+invalid-flag-name,package,reads its own package and the exported API of its imports
+invalid-listen-address,package,reads its own package and the exported API of its imports
+invalid-random-bound,package,reads its own package and the exported API of its imports
+invalid-regexp,package,reads its own package and the exported API of its imports
+invalid-slog-arguments,package,reads its own package and the exported API of its imports
+invalid-strconv-argument,package,reads its own package and the exported API of its imports
+invalid-struct-tag,package,reads its own package and the exported API of its imports
+invalid-template,package,reads its own package and the exported API of its imports
+invalid-test-signature,package,reads its own package and the exported API of its imports
+invalid-time-parse-layout,package,reads its own package and the exported API of its imports
+invalid-unmarshal-target,package,reads its own package and the exported API of its imports
+invalid-url,package,reads its own package and the exported API of its imports
+invalid-utf8-cutset,package,reads its own package and the exported API of its imports
+invisible-character-literal,file,reads only the file it reports on
+json-number-precision-loss,package,reads its own package and the exported API of its imports
+leaked-guarded-state,package,reads its own package and the exported API of its imports
+legacy-octal-literal,file,reads only the file it reports on
+lifecycle/cleanup-ownership,closure,policy analyzer built from configuration; may follow imports
+lifecycle/lock-across-call,closure,policy analyzer built from configuration; may follow imports
+lifecycle/no-constructor-goroutine,closure,policy analyzer built from configuration; may follow imports
+lifecycle/no-global-goroutine,closure,policy analyzer built from configuration; may follow imports
+lifecycle/no-init,closure,policy analyzer built from configuration; may follow imports
+lifecycle/no-process-control,closure,policy analyzer built from configuration; may follow imports
+lifecycle/transaction-rollback,closure,policy analyzer built from configuration; may follow imports
+lifecycle/unbounded-goroutine-fanout,closure,policy analyzer built from configuration; may follow imports
+listen-all-interfaces,package,reads its own package and the exported API of its imports
+literal-division-truncates-to-zero,package,reads its own package and the exported API of its imports
+local-module-replace,package,reads its own package and the exported API of its imports
+lock-held-across-blocking-call,closure,reads dependency syntax or effect facts
+lock-not-released,closure,control flow or SSA can use what callees in dependencies do
+lock-order-inversion,package,reads its own package and the exported API of its imports
+log-and-return-error,package,reads its own package and the exported API of its imports
+loop-capture,package,reads its own package and the exported API of its imports
+loop-condition-unchanged,closure,control flow or SSA can use what callees in dependencies do
+loopback-listen-address,package,reads its own package and the exported API of its imports
+lost-map-value-update,package,reads its own package and the exported API of its imports
+malformed-generated-header,file,reads only the file it reports on
+manual-append-loop,package,reads its own package and the exported API of its imports
+manual-bit-length,package,reads its own package and the exported API of its imports
+manual-copy-loop,package,reads its own package and the exported API of its imports
+manual-half-rounding,package,reads its own package and the exported API of its imports
+manual-hypot,package,reads its own package and the exported API of its imports
+manual-min-max,package,reads its own package and the exported API of its imports
+manual-slide-loop,package,reads its own package and the exported API of its imports
+manual-trim,package,reads its own package and the exported API of its imports
+map-key-conversion-not-inlined,closure,control flow or SSA can use what callees in dependencies do
+map-order-hash,package,reads its own package and the exported API of its imports
+map-order-output,package,reads its own package and the exported API of its imports
+marshal-without-exported-fields,package,reads its own package and the exported API of its imports
+math-rand-token,package,reads its own package and the exported API of its imports
+math-rand-use,package,reads its own package and the exported API of its imports
+math-rand-v1-import,file,reads only the file it reports on
+messaging/outbox-only,closure,policy analyzer built from configuration; may follow imports
+method-only-type-parameter,package,reads its own package and the exported API of its imports
+misaligned-atomic-field,package,reads its own package and the exported API of its imports
+mismatched-bit-width,package,reads its own package and the exported API of its imports
+missing-enum-map-key,package,reads its own package and the exported API of its imports
+missing-enum-switch-case,package,reads its own package and the exported API of its imports
+missing-root-cas,closure,reads declarations and bodies of the packages the package imports
+missing-sum-type-case,closure,policy analyzer built from configuration; may follow imports
+missing-test-helper-call,package,reads its own package and the exported API of its imports
+missing-tzdata,closure,reads declarations and bodies of the packages the package imports
+misspelled-word,file,reads only the file it reports on
+mixed-atomic-access,package,reads its own package and the exported API of its imports
+mixed-receiver-type,package,reads its own package and the exported API of its imports
+modernize,closure,reads analyzer facts that dependencies export
+modulo-by-one,package,reads its own package and the exported API of its imports
+money/no-float-amount,closure,policy analyzer built from configuration; may follow imports
+month-as-minutes-layout,package,reads its own package and the exported API of its imports
+must-use-result,closure,reads dependency syntax or effect facts
+mutex-as-queue,package,reads its own package and the exported API of its imports
+naked-return-in-long-function,file,reads only the file it reports on
+nan-comparison,closure,control flow or SSA can use what callees in dependencies do
+narrowing-integer-conversion,closure,control flow or SSA can use what callees in dependencies do
+needless-blank-identifier,package,reads its own package and the exported API of its imports
+negative-modulo-index,package,reads its own package and the exported API of its imports
+negative-search-bound,package,reads its own package and the exported API of its imports
+nested-else-if,file,reads only the file it reports on
+net-ip-bytes-equal,package,reads its own package and the exported API of its imports
+network-call-in-transaction,closure,reads dependency syntax or effect facts
+new-map-instead-of-clear,package,reads its own package and the exported API of its imports
+nil-context,package,reads its own package and the exported API of its imports
+nil-error-wrap,closure,reads dependency syntax or effect facts
+nil-function-comparison,package,reads its own package and the exported API of its imports
+nil-map-write,closure,control flow or SSA can use what callees in dependencies do
+nil-nil-return,package,reads its own package and the exported API of its imports
+nilness,closure,reads dependency syntax or effect facts
+non-idempotent-retry,package,reads its own package and the exported API of its imports
+non-octal-file-mode,package,reads its own package and the exported API of its imports
+non-slice-sort,package,reads its own package and the exported API of its imports
+non-strict-sort-comparator,package,reads its own package and the exported API of its imports
+numcpu-parallelism,package,reads its own package and the exported API of its imports
+observability/dynamic-label-name,closure,policy analyzer built from configuration; may follow imports
+observability/high-cardinality-label,closure,policy analyzer built from configuration; may follow imports
+obsolete-timer-drain,package,reads its own package and the exported API of its imports
+odd-pair-argument,closure,reads declarations and bodies of the packages the package imports
+offset-paging,package,reads its own package and the exported API of its imports
+once-cached-context-error,package,reads its own package and the exported API of its imports
+once-cached-error,package,reads its own package and the exported API of its imports
+open-redirect,package,reads its own package and the exported API of its imports
+os-filesystem-in-test,package,reads its own package and the exported API of its imports
+overlapping-encoder-slices,closure,control flow or SSA can use what callees in dependencies do
+oversized-shift,package,reads its own package and the exported API of its imports
+overwritten-error,closure,control flow or SSA can use what callees in dependencies do
+overwritten-parameter,closure,control flow or SSA can use what callees in dependencies do
+package-comment,package,reads its own package and the exported API of its imports
+package-level-cobra-command,package,reads its own package and the exported API of its imports
+package-name-stutter,file,reads only the file it reports on
+paging-order-without-tiebreaker,package,reads its own package and the exported API of its imports
+panicking-sync-once,package,reads its own package and the exported API of its imports
+parallel-test-assigns-package-variable,package,reads its own package and the exported API of its imports
+parallel-test-mutates-process-state,package,reads its own package and the exported API of its imports
+parse-without-location,package,reads its own package and the exported API of its imports
+partial-read,package,reads its own package and the exported API of its imports
+partially-tagged-struct,file,reads only the file it reports on
+partially-typed-const-group,package,reads its own package and the exported API of its imports
+path-traversal,package,reads its own package and the exported API of its imports
+path-traversal-flow,package,reads its own package and the exported API of its imports
+permissive-file-mode,package,reads its own package and the exported API of its imports
+persisted-iota-enum,closure,reads declarations and bodies of the packages the package imports
+pgtype-null-unchecked,closure,control flow or SSA can use what callees in dependencies do
+pgx-batch-not-closed,closure,reads dependency syntax or effect facts
+pgx-batch-result-count,closure,control flow or SSA can use what callees in dependencies do
+pgx-conn-not-released,closure,reads dependency syntax or effect facts
+pgx-listen-on-pool,package,reads its own package and the exported API of its imports
+pgx-rows-not-closed,closure,reads dependency syntax or effect facts
+pointer-receiver-on-reference-type,package,reads its own package and the exported API of its imports
+pointer-to-reference-field-or-result,package,reads its own package and the exported API of its imports
+pointer-to-reference-type,package,reads its own package and the exported API of its imports
+pointless-integer-rounding,package,reads its own package and the exported API of its imports
+pooled-value-escape,package,reads its own package and the exported API of its imports
+preallocatable-slice,package,reads its own package and the exported API of its imports
+predictable-temp-file,package,reads its own package and the exported API of its imports
+print-of-sprintf,package,reads its own package and the exported API of its imports
+printf-arguments,closure,reads analyzer facts that dependencies export
+process-exit,package,reads its own package and the exported API of its imports
+promoted-json-marshaler,package,reads its own package and the exported API of its imports
+query-in-loop,package,reads its own package and the exported API of its imports
+read-before-finalize,package,reads its own package and the exported API of its imports
+read-error-before-data,package,reads its own package and the exported API of its imports
+redirect-header-propagation,package,reads its own package and the exported API of its imports
+redundant-assertion-nil-check,package,reads its own package and the exported API of its imports
+redundant-bool-comparison,package,reads its own package and the exported API of its imports
+redundant-canonical-header-key,package,reads its own package and the exported API of its imports
+redundant-closure,package,reads its own package and the exported API of its imports
+redundant-delete-guard,package,reads its own package and the exported API of its imports
+redundant-dereference,package,reads its own package and the exported API of its imports
+redundant-else,file,reads only the file it reports on
+redundant-full-slice,package,reads its own package and the exported API of its imports
+redundant-jump,file,reads only the file it reports on
+redundant-loop-variable-copy,package,reads its own package and the exported API of its imports
+redundant-make-argument,package,reads its own package and the exported API of its imports
+redundant-map-access-guard,package,reads its own package and the exported API of its imports
+redundant-nil-check,package,reads its own package and the exported API of its imports
+redundant-range-guard,package,reads its own package and the exported API of its imports
+redundant-slice-length,package,reads its own package and the exported API of its imports
+redundant-type-assertion,package,reads its own package and the exported API of its imports
+redundant-type-declaration,package,reads its own package and the exported API of its imports
+reentrant-lock,package,reads its own package and the exported API of its imports
+reflect-deep-equal-in-test,package,reads its own package and the exported API of its imports
+reflect-value-compare,package,reads its own package and the exported API of its imports
+regexp-compile-constant,package,reads its own package and the exported API of its imports
+regexp-compile-in-loop,package,reads its own package and the exported API of its imports
+relative-path-in-service,package,reads its own package and the exported API of its imports
+request-context-in-goroutine,package,reads its own package and the exported API of its imports
+request-csv-formula-injection,package,reads its own package and the exported API of its imports
+request-forgery,package,reads its own package and the exported API of its imports
+request-template-conversion,package,reads its own package and the exported API of its imports
+resilience/classified-adapter-error,closure,policy analyzer built from configuration; may follow imports
+resilience/idempotent-consumer,closure,policy analyzer built from configuration; may follow imports
+resilience/idempotent-mutation,closure,policy analyzer built from configuration; may follow imports
+reslice-append-alias,package,reads its own package and the exported API of its imports
+resource-not-closed,closure,reads dependency syntax or effect facts
+resource-used-after-close,closure,reads dependency syntax or effect facts
+retried-request-body-reused,package,reads its own package and the exported API of its imports
+retry-on-client-error,package,reads its own package and the exported API of its imports
+retry-without-backoff,package,reads its own package and the exported API of its imports
+reversed-search-arguments,package,reads its own package and the exported API of its imports
+safety/no-mutable-global,closure,policy analyzer built from configuration; may follow imports
+security/no-unsafe,closure,policy analyzer built from configuration; may follow imports
+security/sensitive-sink,closure,policy analyzer built from configuration; may follow imports
+select-star-by-position,package,reads its own package and the exported API of its imports
+self-assignment,package,reads its own package and the exported API of its imports
+sentinel-error-comparison,package,reads its own package and the exported API of its imports
+separator-joined-errors,package,reads its own package and the exported API of its imports
+server-ignores-sigterm,package,reads its own package and the exported API of its imports
+shadowed-error,package,reads its own package and the exported API of its imports
+shadowed-predeclared,package,reads its own package and the exported API of its imports
+shadowed-variable,package,reads its own package and the exported API of its imports
+shared-append-base,package,reads its own package and the exported API of its imports
+shared-unsafe-value-in-goroutines,package,reads its own package and the exported API of its imports
+short-result-last-index,package,reads its own package and the exported API of its imports
+shutdown-with-done-context,package,reads its own package and the exported API of its imports
+single-argument-path-join,package,reads its own package and the exported API of its imports
+single-case-select,package,reads its own package and the exported API of its imports
+single-case-switch,file,reads only the file it reports on
+single-implementation-interface,run,reads every package in the run or directories outside its own package
+single-instantiation-generic,run,reads every package in the run or directories outside its own package
+single-iteration-loop,package,reads its own package and the exported API of its imports
+single-product-factory,package,reads its own package and the exported API of its imports
+sleep-in-test,package,reads its own package and the exported API of its imports
+slog-mixed-arguments,package,reads its own package and the exported API of its imports
+sort-wrapper-call,package,reads its own package and the exported API of its imports
+split-declaration-assignment,package,reads its own package and the exported API of its imports
+sprint-of-literal,package,reads its own package and the exported API of its imports
+sprintf-concatenation,package,reads its own package and the exported API of its imports
+sprintf-for-conversion,package,reads its own package and the exported API of its imports
+sprintf-of-stringer,package,reads its own package and the exported API of its imports
+sql-multi-statement-arguments,package,reads its own package and the exported API of its imports
+sql-placeholder-mismatch,package,reads its own package and the exported API of its imports
+sql-string-building,package,reads its own package and the exported API of its imports
+sql-transaction-not-committed,closure,reads dependency syntax or effect facts
+sql-transaction-not-completed,closure,reads dependency syntax or effect facts
+sql-transaction-used-after-completion,closure,reads dependency syntax or effect facts
+sql-value-interpolation,package,reads its own package and the exported API of its imports
+ssh-insecure-host-key,package,reads its own package and the exported API of its imports
+ssh-stateful-public-key-callback,package,reads its own package and the exported API of its imports
+stale-element-pointer,closure,control flow or SSA can use what callees in dependencies do
+standard-library-version,package,reads its own package and the exported API of its imports
+standard-method-signature,package,reads its own package and the exported API of its imports
+statement-outside-transaction,closure,reads dependency syntax or effect facts
+static-worker-pool,package,reads its own package and the exported API of its imports
+string-concat-in-loop,package,reads its own package and the exported API of its imports
+string-pointer-parameter,package,reads its own package and the exported API of its imports
+string-range-rune-conversion,package,reads its own package and the exported API of its imports
+string-rune-truncation,package,reads its own package and the exported API of its imports
+struct-allocation-form,package,reads its own package and the exported API of its imports
+struct-literal-conversion,package,reads its own package and the exported API of its imports
+subsumed-condition,package,reads its own package and the exported API of its imports
+subtest-stops-parent,package,reads its own package and the exported API of its imports
+subtest-uses-parent-test,package,reads its own package and the exported API of its imports
+suspicious-map-literal-key,package,reads its own package and the exported API of its imports
+suspicious-range,package,reads its own package and the exported API of its imports
+suspicious-string-conversion,package,reads its own package and the exported API of its imports
+swallowed-error,closure,control flow or SSA can use what callees in dependencies do
+swapped-seek-arguments,package,reads its own package and the exported API of its imports
+switch-true,package,reads its own package and the exported API of its imports
+sync-pool-non-pointer,package,reads its own package and the exported API of its imports
+tautological-comparison,package,reads its own package and the exported API of its imports
+temporary-variable-swap,package,reads its own package and the exported API of its imports
+test-context-not-t-context,package,reads its own package and the exported API of its imports
+test-failure-omits-value,package,reads its own package and the exported API of its imports
+test-os-call-not-t-method,package,reads its own package and the exported API of its imports
+test-pairing,package,reads its own package and the exported API of its imports
+testing-goroutine-call,package,reads its own package and the exported API of its imports
+text-template-response,package,reads its own package and the exported API of its imports
+time-duration-unit,package,reads its own package and the exported API of its imports
+time-equality,package,reads its own package and the exported API of its imports
+time-key-or-struct-equality,package,reads its own package and the exported API of its imports
+time-layout,package,reads its own package and the exported API of its imports
+time-since,package,reads its own package and the exported API of its imports
+time-until,package,reads its own package and the exported API of its imports
+timer-channel-len,package,reads its own package and the exported API of its imports
+timer-reset-result,closure,control flow or SSA can use what callees in dependencies do
+timing-unsafe-mac-compare,package,reads its own package and the exported API of its imports
+timing-unsafe-secret-compare,package,reads its own package and the exported API of its imports
+tls-insecure-skip-verify,package,reads its own package and the exported API of its imports
+tls-verify-peer-resumption,package,reads its own package and the exported API of its imports
+tls-weak-cipher-suite,package,reads its own package and the exported API of its imports
+tls-weak-version,package,reads its own package and the exported API of its imports
+too-many-lines,file,reads only the file it reports on
+too-many-parameters,file,reads only the file it reports on
+too-many-results,file,reads only the file it reports on
+type-switch-reassertion,package,reads its own package and the exported API of its imports
+typed-nil-error-return,closure,control flow or SSA can use what callees in dependencies do
+unbounded-body-read,package,reads its own package and the exported API of its imports
+unbounded-retry,package,reads its own package and the exported API of its imports
+unbuffered-signal-channel,package,reads its own package and the exported API of its imports
+uncancellable-loop,package,reads its own package and the exported API of its imports
+uncatchable-signal,package,reads its own package and the exported API of its imports
+unchecked-csv-writer-error,closure,reads dependency syntax or effect facts
+unchecked-file-close,package,reads its own package and the exported API of its imports
+unchecked-index-bound,package,reads its own package and the exported API of its imports
+unchecked-last-index,package,reads its own package and the exported API of its imports
+unchecked-rows-error,closure,reads dependency syntax or effect facts
+unchecked-scanner-error,closure,reads dependency syntax or effect facts
+unchecked-split-index,package,reads its own package and the exported API of its imports
+unchecked-type-assertion,package,reads its own package and the exported API of its imports
+unchecked-writer-error,closure,reads dependency syntax or effect facts
+unconditional-message-ack,package,reads its own package and the exported API of its imports
+undocumented-must-call,package,reads its own package and the exported API of its imports
+unescaped-like-pattern,package,reads its own package and the exported API of its imports
+unescaped-url-segment,package,reads its own package and the exported API of its imports
+unexported-return,package,reads its own package and the exported API of its imports
+unix-time-unit-mismatch,package,reads its own package and the exported API of its imports
+unlock-without-lock,closure,control flow or SSA can use what callees in dependencies do
+unnamed-same-type-results,package,reads its own package and the exported API of its imports
+unnecessary-conversion,package,reads its own package and the exported API of its imports
+unnecessary-format,package,reads its own package and the exported API of its imports
+unnecessary-sprintf,package,reads its own package and the exported API of its imports
+unordered-aggregate,package,reads its own package and the exported API of its imports
+unordered-limit,package,reads its own package and the exported API of its imports
+unordered-paging,package,reads its own package and the exported API of its imports
+unordered-row-numbering,package,reads its own package and the exported API of its imports
+unprefixed-unexported-global,package,reads its own package and the exported API of its imports
+unreachable-code,closure,reads dependency syntax or effect facts
+unreachable-from-main,run,reads every package in the run or directories outside its own package
+unreachable-type-case,package,reads its own package and the exported API of its imports
+unsafe-host-port,package,reads its own package and the exported API of its imports
+unsafe-template-conversion,package,reads its own package and the exported API of its imports
+unscoped-delete-update,package,reads its own package and the exported API of its imports
+unsupported-marshal,package,reads its own package and the exported API of its imports
+unsynchronized-goroutine-read,package,reads its own package and the exported API of its imports
+untagged-marshaled-field,package,reads its own package and the exported API of its imports
+unused-identifier,package,reads its own package and the exported API of its imports
+unused-interface-or-generic,run,reads every package in the run or directories outside its own package
+unused-result,package,reads its own package and the exported API of its imports
+unused-struct-write,closure,reads analyzer facts that dependencies export
+unwrapped-error-cause,package,reads its own package and the exported API of its imports
+unwrapped-error-format,package,reads its own package and the exported API of its imports
+unwrapped-external-error,closure,control flow or SSA can use what callees in dependencies do
+value-signal-channel,package,reads its own package and the exported API of its imports
+variadic-any-slice-not-spread,package,reads its own package and the exported API of its imports
+verbose-assignment,package,reads its own package and the exported API of its imports
+viper-global-instance,package,reads its own package and the exported API of its imports
+waitgroup-misuse,package,reads its own package and the exported API of its imports
+waitgroup-negative-counter,closure,control flow or SSA can use what callees in dependencies do
+walk-path-race,package,reads its own package and the exported API of its imports
+weak-cipher,package,reads its own package and the exported API of its imports
+weak-crypto-import,file,reads only the file it reports on
+weak-hash,package,reads its own package and the exported API of its imports
+weak-hmac,package,reads its own package and the exported API of its imports
+weak-legacy-hash,package,reads its own package and the exported API of its imports
+weak-rsa-key,package,reads its own package and the exported API of its imports
+weak-signature-hash,package,reads its own package and the exported API of its imports
+window-without-order,package,reads its own package and the exported API of its imports
+wire-contract-out-of-date,package,reads its own package and the exported API of its imports
+world-writable-chmod,package,reads its own package and the exported API of its imports
+wrap-verb-position,package,reads its own package and the exported API of its imports
+wrapped-unsigned-modulo-index,package,reads its own package and the exported API of its imports
+wrapper-function,package,reads its own package and the exported API of its imports
+write-only-state,package,reads its own package and the exported API of its imports
+writer-modifies-buffer,closure,control flow or SSA can use what callees in dependencies do
+writer-not-finalized,closure,reads dependency syntax or effect facts
+yoda-condition,package,reads its own package and the exported API of its imports
+zero-regexp-match-limit,package,reads its own package and the exported API of its imports
+zero-replace-count,package,reads its own package and the exported API of its imports
