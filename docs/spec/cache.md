@@ -81,7 +81,7 @@ authoritative.
 ## Current Boundary
 
 Fact-bearing typed `go/analysis` execution is the first integrated consumer.
-It is opt-in through a caller-owned store and explicit tool, build-toolchain,
+It is on by default for the CLI and uses a caller-owned store and explicit tool, build-toolchain,
 source-language, configuration, rule-option, cgo, and formatter identities.
 Cache-enabled package loading MUST also receive explicit GOOS and GOARCH,
 `GOENV=off`, and an exact `CGO_ENABLED` value. This prevents an unrecorded Go

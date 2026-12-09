@@ -3935,6 +3935,10 @@ goarch = "amd64"
 [[analysis.targets]]
 goos = "darwin"
 goarch = "arm64"
+
+# The statistics below count an uncached load.
+[cache]
+enabled = false
 `,
 	)
 	var stdout bytes.Buffer

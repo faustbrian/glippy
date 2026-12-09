@@ -94,6 +94,42 @@ needs machine diagnostics, replace the final command with:
 Preserve the command's exit status when uploading the report. A JSON document
 with `complete: false` is not a successful partial check.
 
+## Keeping The Analysis Cache Between Runs
+
+Glippy keeps typed analysis results in a cache, on by default, so a run
+whose sources did not change restores its findings instead of analyzing
+again, and a run after an edit reanalyzes only the packages the edit reached.
+Every entry is keyed by the Glippy build, the Go toolchain, the configuration
+and the exact sources it describes, and each read is checked against a digest,
+so a stale or damaged entry is only a miss. A CI job gains from the cache when
+it keeps the cache directory between runs. Point `GLIPPY_CACHE_DIR` at a
+directory outside the project and save it with the runner's cache:
+
+```yaml
+      - name: Restore the Glippy analysis cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/glippy-cache
+          key: glippy-${{ runner.os }}-v1.2.0-${{ github.sha }}
+          restore-keys: |
+            glippy-${{ runner.os }}-v1.2.0-
+      - name: Check formatting and lint
+        working-directory: project
+        env:
+          GLIPPY_CACHE_DIR: ${{ runner.temp }}/glippy-cache
+        run: "$RUNNER_TEMP/glippy check ./..."
+```
+
+The key ends with the commit so each run saves its own state, and the restore
+prefix picks the newest earlier state for the same Glippy version. Glippy
+prunes the directory to `cache.max-entries` and `cache.max-bytes` after each
+run. Keep the Glippy version in the key: a new release cannot use the old
+entries, and starting from an empty directory avoids restoring them. On other
+runners, the same applies: keep one directory per Glippy version, set
+`GLIPPY_CACHE_DIR` to it, and never place it inside the project, which Glippy
+refuses. Turn the cache off with `[cache]` `enabled = false` when a job must
+always analyze from scratch.
+
 ## Incremental Pull-request Adoption
 
 Repositories with existing findings can initially fetch full history and gate

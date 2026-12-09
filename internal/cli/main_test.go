@@ -13,5 +13,16 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
-	os.Exit(m.Run())
+	// The analysis cache is on by default; tests keep it out of the user's
+	// cache directory.
+	cacheRoot, err := os.MkdirTemp("", "glippy-cli-test-cache-*")
+	if err != nil {
+		panic(err)
+	}
+	if err := os.Setenv("GLIPPY_CACHE_DIR", cacheRoot); err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(cacheRoot)
+	os.Exit(code)
 }
