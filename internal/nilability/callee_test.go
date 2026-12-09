@@ -233,7 +233,7 @@ func (t *T) use() {}
 			[]string{accessed + ":may-nil"},
 		},
 		{"variadic non-nil", `func f() int { return join(&T{}, &T{}).f }`, nil},
-		{"variadic empty", `func f() int { return join().f }`, nil},
+		{"variadic empty is unknown", `func f() int { return join().f }`, nil},
 		{"variadic spread", `func f(ps []*T) int { return join(ps...).f }`, nil},
 		{
 			"may-nil callee",
@@ -481,7 +481,7 @@ func idOrUnknown(p *T) *T { return p }
 		map[string]State{
 			`func f(ps []*T) int { return join(ps...).f }`: Unknown,
 			`func f() int { return join(&T{}, &T{}).f }`: NonNil,
-			`func f() int { return join().f }`: NonNil,
+			`func f() int { return join().f }`: Unknown,
 			`func f() int { return idOrUnknown(&T{}).f }`: Unknown,
 		} {
 		result := analyzeFunction(t, decls + body, resolver)

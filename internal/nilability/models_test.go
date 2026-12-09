@@ -286,6 +286,7 @@ func f(m map[string]*T) int { n := 0; for k := range m { evict(m, k); n += m[k].
 		"a call through another reference": `type cache struct{ items map[string]*T }
 func (c *cache) evict(k string) { delete(c.items, k) }
 func f(c *cache) int { n := 0; items := c.items; for k := range items { c.evict(k); n += items[k].f }; return n }`,
+		"a channel handoff": `func f(m map[string]*T, ch chan string, done chan bool) int { n := 0; for k := range m { ch <- k; <-done; n += m[k].f }; return n }`,
 		"clear": `func f(m map[string]*T) int { n := 0; for k := range m { clear(m); n += m[k].f }; return n }`,
 		"a merged map": `func f(a, b map[string]*T) int { m := a; if c { m = b }; n := 0; for k := range m { n += m[k].f }; return n }`,
 	}
@@ -322,6 +323,7 @@ func TestVariadicMustBeBuiltInPlace(t *testing.T) {
 		map[string]State{
 			`func f() int { var ps [2]*T; return join(ps[:]...).f }`: Unknown,
 			`func f() int { var ps [2]*T; ps[0] = &T{}; return join(ps[:]...).f }`: Unknown,
+			`func f() int { var ps [2]*T; if c { ps[0] = &T{}; ps[1] = &T{} }; return join(ps[:]...).f }`: Unknown,
 			`func f() int { return join(&T{}, &T{}).f }`: NonNil,
 		} {
 		result := analyzeFunction(t, decls + body, resolver)

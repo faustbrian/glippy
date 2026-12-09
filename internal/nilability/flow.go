@@ -562,12 +562,8 @@ func (f *flow) argumentState(common *ssa.CallCommon, param int, current *facts) 
 }
 
 // variadicState joins the elements of a variadic slice that the call
-// builds in place: a slice of a fresh array whose elements are stored just
-// before the call. No arguments give Bottom, so only the floor remains.
+// builds in place, and is Unknown for any other slice.
 func (f *flow) variadicState(argument ssa.Value, current *facts) Value {
-	if constant, isConst := argument.(*ssa.Const); isConst && constant.IsNil() {
-		return Value{}
-	}
 	elements, inPlace := inPlaceElements(argument)
 	if !inPlace {
 		return Value{State: Unknown}
@@ -580,16 +576,17 @@ func (f *flow) variadicState(argument ssa.Value, current *facts) Value {
 }
 
 // inPlaceElements returns the values a call stores into a variadic slice it
-// builds in place: the whole of a fresh array, every element stored once at
-// a constant index, and nothing else using the array. Any other slice, such
-// as one of a local array the code filled itself, is not in place.
+// builds in place: the builder's varargs array, sliced whole, every element
+// stored once at a constant index just before the call, and nothing else
+// using the array. Any other slice, such as a local array the code filled
+// itself, or no arguments at all, is not in place.
 func inPlaceElements(argument ssa.Value) ([]ssa.Value, bool) {
 	slice, isSlice := argument.(*ssa.Slice)
 	if !isSlice || slice.Low != nil || slice.High != nil || slice.Max != nil {
 		return nil, false
 	}
 	array, isAlloc := slice.X.(*ssa.Alloc)
-	if !isAlloc {
+	if !isAlloc || array.Comment != "varargs" {
 		return nil, false
 	}
 	arrayType, isArray := derefType(array.Type()).Underlying().(*types.Array)

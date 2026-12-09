@@ -235,8 +235,8 @@ func isNilConst(value ssa.Value) bool {
 // same map value (divergence N5). Such a read cannot miss while nothing
 // writes the map, and a write can go through another reference to the same
 // map, so the rule holds only in a function with no map update, no call
-// other than len and cap, and no go or defer statement, and never for a map
-// that is itself a Phi.
+// other than len and cap, no go or defer statement and no channel
+// operation, and never for a map that is itself a Phi.
 func rangeKeyLookups(function *ssa.Function) map[*ssa.Lookup]struct{} {
 	found := make(map[*ssa.Lookup]struct{})
 	if mayWriteMaps(function) {
@@ -277,8 +277,14 @@ func mayWriteMaps(function *ssa.Function) bool {
 	for _, block := range function.Blocks {
 		for _, instruction := range block.Instrs {
 			switch user := instruction.(type) {
-			case *ssa.MapUpdate, *ssa.Go, *ssa.Defer:
+			case *ssa.MapUpdate, *ssa.Go, *ssa.Defer, *ssa.Send, *ssa.Select:
+				// A channel operation can hand control to a goroutine that
+				// writes the map.
 				return true
+			case *ssa.UnOp:
+				if user.Op == token.ARROW {
+					return true
+				}
 			case *ssa.Call:
 				builtin, isBuiltin := user.Call.Value.(*ssa.Builtin)
 				if !isBuiltin ||
