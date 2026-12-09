@@ -38,7 +38,10 @@ method:
   top-level statement of its body, to a bool field of its receiver named `closed`, `completed`, `committed`,
   `disposed`, `finished`, `released`, `shutdown`, `stopped` or `submitted`,
   with an optional `is` prefix. An assignment inside a branch, such as an
-  iterator's `Next` marking its last call, does not count.
+  iterator's `Next` marking its last call, does not count, and neither
+  does one after an earlier statement that can return, such as a
+  validation error that leaves the value usable. An earlier guard that
+  returns when the same field is already set is allowed.
 
 A call of a consuming method on the value, a method whose receiver the
 effect facts prove closed, or a helper whose parameter the effect facts or
@@ -74,7 +77,8 @@ close on one branch, a nil check and a repeated close, reacquisition, a
 per-iteration value, a close in a goroutine, a `false` assignment, a
 method that is not configured, `Name`, `Err` and `FormDataContentType`
 after close, a `consumed` start-once guard, an iterator whose `Next` sets
-`finished` in a branch, repeated helper and receiver closes, parenthesized
+`finished` in a branch, a `Commit` that can fail before setting
+`committed`, repeated helper and receiver closes, parenthesized
 uses, `Reset` before a write, a pool `Put`, a function literal, and a
 test file without `include-tests`.
 

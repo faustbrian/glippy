@@ -553,6 +553,42 @@ func contractEffectDescription(function contracts.Function) string {
 		}
 		effects = append(effects, "returns-alias=" + strings.Join(values, ","))
 	}
+	if len(function.NilResults) != 0 {
+		values := make([]string, len(function.NilResults))
+		for index, result := range function.NilResults {
+			values[index] = fmt.Sprintf("%d:%s", result.Result, result.State)
+			if len(result.Params) != 0 {
+				params := make([]string, len(result.Params))
+				for param, value := range result.Params {
+					params[param] = strconv.Itoa(value)
+				}
+				values[index] += "(" + strings.Join(params, ",") + ")"
+			}
+		}
+		effects = append(effects, "nil-results=" + strings.Join(values, ","))
+	}
+	effects = appendContractIndices(effects, "requires-non-nil", function.RequiresNonNil)
+	if function.ReceiverRequiresNonNil {
+		effects = append(effects, "receiver-requires-non-nil")
+	}
+	for _, conditions := range
+		[]struct {
+			name string
+			values []contracts.ParamCondition
+		}{
+			{name: "returns-only-if", values: function.ReturnsOnlyIf},
+			{name: "true-only-if", values: function.TrueOnlyIf},
+			{name: "assumes-only-if", values: function.AssumesOnlyIf},
+		} {
+		if len(conditions.values) == 0 {
+			continue
+		}
+		values := make([]string, len(conditions.values))
+		for index, condition := range conditions.values {
+			values[index] = fmt.Sprintf("%d:%s", condition.Param, condition.State)
+		}
+		effects = append(effects, conditions.name + "=" + strings.Join(values, ","))
+	}
 	return strings.Join(effects, "; ")
 }
 

@@ -13,6 +13,7 @@ import (
 	"sort"
 
 	"github.com/faustbrian/glippy/internal/cache"
+	"github.com/faustbrian/glippy/internal/nilability/models"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -289,11 +290,17 @@ func nativeRuleSnapshots(
 	return snapshots, nil
 }
 
+// nativeEffectCacheDigests binds the effect facts and the embedded
+// nilability library models, so a binary whose models differ never reuses a
+// native result.
 func nativeEffectCacheDigests(facts *nativeEffectFacts) map[string]cache.Digest {
-	if facts == nil {
-		return map[string]cache.Digest{}
+	digests := map[string]cache.Digest{
+		"nilability-models-v1": cache.Digest(models.EmbeddedDigest()),
 	}
-	return map[string]cache.Digest{"native-effects-v23": facts.digest()}
+	if facts != nil {
+		digests["native-effects-v23"] = facts.digest()
+	}
+	return digests
 }
 
 func nativeSourceOwners(loaded PackageLoadResult) (map[string]string, error) {

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -130,20 +131,47 @@ func preparePackageRunCache(
 	var encoded []byte
 	var graph []*packages.Package
 	keyable := true
-	readOnlyRoots, err := goEnvironmentPaths(ctx, options, "GOROOT", "GOMODCACHE")
+	roots, err := goEnvironmentPaths(
+		ctx,
+		options,
+		"GOROOT",
+		"GOMODCACHE",
+		"GOCACHE",
+		"GOCACHEPROG",
+	)
 	if err != nil {
 		return nil, nil
 	}
-	// A file in the module cache or the Go root never changes in place, so
-	// its size and time identify it without reading it.
-	immutable := func(path string) bool {
+	for index, root := range roots[:3] {
+		if root != "" {
+			roots[index] = filepath.Clean(root)
+		}
+	}
+	under := func(path string, roots ...string) bool {
 		return slices.ContainsFunc(
-			readOnlyRoots,
+			roots,
 			func(root string) bool {
 				return root != "" &&
 					strings.HasPrefix(path, root + string(filepath.Separator))
 			},
 		)
+	}
+	// A file in the module cache or the Go root never changes in place, so
+	// its size and time identify it without reading it.
+	immutable := func(path string) bool {
+		return under(path, roots[0], roots[1])
+	}
+	// An output the go command writes into its disk build cache, such as a
+	// test main, is named hh/<sha256>-d after a digest of its contents, so
+	// its path identifies it. The cache's directories change with every
+	// build, and the go command refreshes an output's time when it reuses
+	// it, so neither is stamped. A cache program names outputs itself.
+	generated := func(path string) bool {
+		relative, err := filepath.Rel(roots[2], path)
+		return roots[2] != "" &&
+			roots[3] == "" &&
+			err == nil &&
+			cacheOutputPath.MatchString(filepath.ToSlash(relative))
 	}
 	stamp := func(path string, required bool) (packageFactSourceStamp, bool) {
 		current, err := stampPackageFactSource(path)
@@ -219,7 +247,7 @@ func preparePackageRunCache(
 					paths = append(paths, path)
 				}
 			}
-			if len(pkg.GoFiles) > 0 {
+			if len(pkg.GoFiles) > 0 && !generated(pkg.GoFiles[0]) {
 				if _, ok := stamp(filepath.Dir(pkg.GoFiles[0]), true); !ok {
 					keyable = false
 				}
@@ -229,6 +257,9 @@ func preparePackageRunCache(
 				if contents, found := options.Overlay[path]; found {
 					digest := cache.DigestOf(contents)
 					encoded = append(encoded, digest[:]...)
+					continue
+				}
+				if generated(path) {
 					continue
 				}
 				current, ok := stamp(path, true)
@@ -634,6 +665,10 @@ func (c *packageRunCache) decode(
 	}
 	return core, sources, entry, true
 }
+
+// cacheOutputPath matches an output of the go command's disk build cache,
+// relative to the cache directory.
+var cacheOutputPath = regexp.MustCompile(`^[0-9a-f]{2}/[0-9a-f]{64}-d$`)
 
 // goEnvironmentPaths asks the go command the run uses for settings.
 func goEnvironmentPaths(
