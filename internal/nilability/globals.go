@@ -257,9 +257,15 @@ func (p *Package) globalState(stores []*ssa.Store, initialized bool) (Value, boo
 			return Value{}, false
 		}
 		stored := p.Function(function).At(store.Val, store)
+		// A nil literal that is nil-with-error only because it travels
+		// beside a failing error stays nilable once stored: the store keeps
+		// the nil whatever the caller does with the error.
+		literal := stored.kinds & (1 << LiteralNil) != 0
 		if _, _, onlyParameters := onlyParameterOrigins(stored);
-			onlyParameters || stored.State == NilWithError {
+			onlyParameters || stored.State == NilWithError && !literal {
 			stored = Value{State: Unknown}
+		} else if stored.State == NilWithError {
+			stored = Value{State: MayNil}
 		}
 		state = Join(state, Value{State: stored.State})
 	}

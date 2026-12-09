@@ -60,6 +60,43 @@ func silentCheckedAcquire(mode int) int {
 	}
 	return value.f
 }
+func newError(i int) error { return failure{} }
+func retry(n int) (*T, error) {
+	value := &T{}
+	err := check(n)
+	for i := 0; i < n; i++ {
+		value, err = nil, newError(i)
+	}
+	return value, err
+}
+func constructed(mode int) (*T, error) {
+	err := check(mode)
+	if err != nil {
+		return nil, err
+	}
+	var value *T
+	switch mode {
+	case 0:
+		err = newError(mode)
+	default:
+		value = &T{}
+	}
+	return value, err
+}
+var current *T
+func reload(mode int) error {
+	var next *T
+	var err error
+	switch mode {
+	case 0:
+		err = errDraining
+	default:
+		next = &T{}
+	}
+	current = next
+	return err
+}
+func reportedReloaded() int { return current.f }
 func silentChecked(mode int) int {
 	var value *T
 	var err error
@@ -93,7 +130,12 @@ func reportedLeak(mode int) int {
 `
 	solved, pkg := solveTest(t, body, Config{})
 	for name, want := range
-		map[string]ResultState{"acquire": ResultNilWithError, "acquireLeak": ResultMayNil} {
+		map[string]ResultState{
+			"acquire": ResultNilWithError,
+			"acquireLeak": ResultMayNil,
+			"retry": ResultNilWithError,
+			"constructed": ResultNilWithError,
+		} {
 		if got := summaryOf(t, solved, pkg, name).Results[0].State; got != want {
 			t.Errorf("%s result = %v, want %v", name, got, want)
 		}
@@ -103,6 +145,7 @@ func reportedLeak(mode int) int {
 			"silentChecked": false,
 			"silentCheckedAcquire": false,
 			"reportedLeak": true,
+			"reportedReloaded": true,
 		} {
 		sinks := solved.Function(pkg.Func(name)).Sinks()
 		if got := len(sinks) != 0; got != reported {

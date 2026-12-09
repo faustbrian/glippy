@@ -99,6 +99,19 @@ func silentConstructedTarget(fail bool) int {
 	}
 	return len(err.Error())
 }
+func maybeError(fail bool) error {
+	if fail {
+		return failure{}
+	}
+	return nil
+}
+func reportedCallTarget(fail bool) int {
+	err := result(fail)
+	if !is(err, maybeError(fail)) {
+		return 0
+	}
+	return len(err.Error())
+}
 func reportedUnknownTarget(fail bool) int {
 	err := result(fail)
 	if !is(err, errUnset) {
@@ -133,6 +146,7 @@ func reportedUnknownTarget(fail bool) int {
 			"silentSentinelTarget": false,
 			"silentConstructedTarget": false,
 			"reportedUnknownTarget": true,
+			"reportedCallTarget": true,
 		} {
 		sinks := solved.Function(pkg.Func(name)).Sinks()
 		if got := len(sinks) != 0; got != reported {

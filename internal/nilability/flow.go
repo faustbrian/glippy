@@ -430,17 +430,25 @@ func (f *flow) writesBetweenBy(from, to ssa.Instruction, mayWrite func(ssa.Instr
 }
 
 // guardFailsOn reports whether a guard fails on an edge: an error that is
-// non-nil there, or a false constant ok.
+// non-nil there, or not yet solved, or a false constant ok.
 func (f *flow) guardFailsOn(guard ssa.Value, edgeFacts *facts) bool {
 	if constant, isConst := guard.(*ssa.Const); isConst {
 		return constant.Value != nil && constant.Value.String() == "false"
 	}
-	return nilCapable(guard.Type()) && f.lookup(guard, edgeFacts).State == NonNil
+	if !nilCapable(guard.Type()) {
+		return false
+	}
+	// Bottom counts too: an operand defined later in the visiting order
+	// rises to its final state, and failing it keeps the join monotone. At
+	// the fixed point Bottom marks only code that is not reached.
+	state := f.lookup(guard, edgeFacts).State
+	return state == Bottom || state == NonNil
 }
 
 // knownNonNil reports whether a value is non-nil by its definition alone:
-// an allocation, a conversion to an interface, a non-nil constant, or a read
-// of a package variable whose state is non-nil. Edge conditions are fixed
+// an allocation, a conversion to an interface, a non-nil constant, a call
+// whose single result is summarized as non-nil, or a read of a package
+// variable whose state is non-nil. Edge conditions are fixed
 // before the flow is solved, so they cannot use solved states.
 func (f *flow) knownNonNil(value ssa.Value) bool {
 	switch value := value.(type) {

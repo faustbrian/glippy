@@ -100,6 +100,14 @@ join at a control-flow merge (an SSA `Phi`) is the least upper bound:
   is one, else the guard Phi. A value that both rules could guard, or a
   loop whose guard does not settle, can therefore stay nilable after a
   check; DEVELOP-7022 tracks sets of alternative guards to close that gap.
+- A `MayNil` operand on an edge where the guard's operand fails, an error
+  that is `NonNil` there or a `false` ok, counts as `NilWithError(g)` on
+  that edge: the value is nil there only beside a failing guard. A `Phi`
+  with no guarded operand whose nil-constant operands all arrive beside a
+  known non-nil operand of an error `Phi` in the same block takes that
+  `Phi` as its guard, so `var v *T; switch { case a: err = ErrFull; case b:
+  v, err = make() }` is guarded by the error. A guard operand that is still
+  `Bottom` counts as failing, which keeps the join monotone.
 - Any other join that involves `NilWithError` is `MayNil`. A guard that does
   not dominate the merge is never kept.
 
