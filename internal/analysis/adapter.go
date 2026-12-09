@@ -16,7 +16,6 @@ import (
 	goanalysis "golang.org/x/tools/go/analysis"
 
 	"github.com/faustbrian/glippy/internal/policy/importgraph"
-	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
@@ -1449,19 +1448,12 @@ func AnalyzerRuleMayReadFacts(rule rules.Rule) bool {
 
 // AnalyzerRuleReadsDirectories reports whether an adapted analyzer rule's
 // result carries directory listings, which no package's sources cover. A
-// policy rule is judged by the analyzer it builds from an empty policy.
+// policy rule's analyzer is admitted from its empty policy with the result
+// type every runtime instance must keep.
 func AnalyzerRuleReadsDirectories(rule rules.Rule) bool {
 	adapted, ok := rule.(*packageAnalyzerRule)
 	if !ok {
 		return false
 	}
-	resultType := adapted.analyzer.ResultType
-	if adapted.policyFactory != nil {
-		analyzer, err := adapted.policyFactory(policy.Policy{})
-		if err != nil {
-			return true
-		}
-		resultType = analyzer.ResultType
-	}
-	return recordsDirectoryReads(resultType)
+	return recordsDirectoryReads(adapted.analyzer.ResultType)
 }

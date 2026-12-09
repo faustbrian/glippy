@@ -1,6 +1,9 @@
 package rules
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestRegistryWithScopesSetsAndValidatesScopes(t *testing.T) {
 	t.Parallel()
@@ -46,8 +49,9 @@ func TestRegistryRefusesAnInvalidDeclaredScope(t *testing.T) {
 	t.Parallel()
 
 	rule := scopedRule{contextKeyRule{}}
-	if _, err := NewRegistry(rule); err == nil {
-		t.Fatal("NewRegistry() accepted an unknown scope")
+	if _, err := NewRegistry(rule);
+		err == nil || !strings.Contains(err.Error(), "unknown scope") {
+		t.Fatalf("NewRegistry() error = %v, want an unknown scope", err)
 	}
 }
 
