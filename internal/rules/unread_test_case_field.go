@@ -22,7 +22,7 @@ func (unreadTestCaseFieldRule) Metadata() Metadata {
 	return Metadata{
 		ID: unreadTestCaseFieldID,
 		Summary: "detects case-table fields that a test sets and never reads",
-		Documentation: "A table-driven test lists its cases as struct values. When a field, such as the expected result want or a per-case assert function, is set in the table but never read, the test never checks it and passes whatever the code does; the reader sees an expected value and assumes it is compared. The rule reports a field that a slice, array or map literal in a test function sets, when the table's struct type is anonymous or declared in a _test.go file and every use of the table and its cases is one it can follow, and none of them reads the field.",
+		Documentation: "A table-driven test lists its cases as struct values. When a field, such as the expected result want or a per-case assert function, is set in the table but never read, the test never checks it and passes whatever the code does; the reader sees an expected value and assumes it is compared. The rule reports a field that a slice, array or map literal in a function in a _test.go file sets, when the table's struct type is anonymous or declared in a _test.go file and every use of the table and its cases is one it can follow, and none of them reads the field.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -30,9 +30,9 @@ func (unreadTestCaseFieldRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl},
 		Categories: []Category{CategorySuspicious},
 		KnownLimitations: []string{
-			"The rule follows only a table bound to a local variable, or ranged over directly, in the test function that declares it. The table may be ranged over with :=, indexed, or passed to len or cap; a case may have its fields read, have them assigned, or be copied to another local variable of the case type that is used the same way, including inside closures such as t.Run bodies. Any other use, such as passing the table or a case to a helper, calling a method on a case, taking its address, comparing or converting it, or storing it in another value, means its fields may be read elsewhere, so the table is not reported.",
+			"The rule follows only a table bound to a local variable with := or var, or ranged over directly, in the function that declares it. The table may be ranged over with :=, indexed, or passed to len or cap; a case may have its fields read, have them assigned, or be copied to another local variable of the case type, other than a closure's named result, that is used the same way, including inside closures such as t.Run bodies. Any other use, such as passing the table or a case to a helper, calling a method on a case, taking its address, comparing or converting it, or storing it in another value, means its fields may be read elsewhere, so the table is not reported.",
 			"Tables declared at package level or returned by a helper are not checked.",
-			"Embedded fields and blank fields are not reported, and neither are struct types declared outside _test.go files, whose fields belong to the code under test.",
+			"Embedded fields and blank fields are not reported, and neither are named struct types declared outside _test.go files, whose fields belong to the code under test; an alias of an anonymous struct counts as anonymous.",
 			"No fix is offered, because whether to check the field or delete it is a test decision.",
 		},
 		Examples: []Example{
@@ -59,6 +59,9 @@ func (unreadTestCaseFieldRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 	info := ctx.Info()
 	parents := make(map[ast.Node]ast.Node)
 	uses := make(map[types.Object][]*ast.Ident)
+	// A closure's named results leave it through a bare return, which names
+	// no variable, so a case copied into one is not followed.
+	results := make(map[types.Object]bool)
 	var stack []ast.Node
 	ast.Inspect(
 		declaration.Body,
@@ -71,6 +74,13 @@ func (unreadTestCaseFieldRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 				parents[node] = stack[len(stack) - 1]
 			}
 			stack = append(stack, node)
+			if literal, ok := node.(*ast.FuncLit); ok && literal.Type.Results != nil {
+				for _, field := range literal.Type.Results.List {
+					for _, name := range field.Names {
+						results[info.Defs[name]] = true
+					}
+				}
+			}
 			if identifier, ok := node.(*ast.Ident); ok && info.Uses[identifier] != nil {
 				uses[info.Uses[identifier]] = append(
 					uses[info.Uses[identifier]],
@@ -98,6 +108,7 @@ func (unreadTestCaseFieldRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 				body: declaration.Body,
 				parents: parents,
 				uses: uses,
+				results: results,
 				read: make(map[int]bool),
 				seen: make(map[types.Object]bool),
 			}
@@ -160,6 +171,7 @@ type caseTableTracker struct {
 	body *ast.BlockStmt
 	parents map[ast.Node]ast.Node
 	uses map[types.Object][]*ast.Ident
+	results map[types.Object]bool
 	read map[int]bool
 	seen map[types.Object]bool
 	escaped bool
@@ -303,11 +315,15 @@ func (t *caseTableTracker) boundVariable(target ast.Expr) types.Object {
 	return t.info.Uses[identifier]
 }
 
-// local reports whether a variable is declared inside the test function,
-// so every use of it is in the walked body.
+// local reports whether a variable is declared inside the function, so
+// every use of it is in the walked body, and is not a closure's named
+// result.
 func (t *caseTableTracker) local(object types.Object) bool {
 	_, variable := object.(*types.Var)
-	return variable && object.Pos() >= t.body.Pos() && object.Pos() < t.body.End()
+	return variable &&
+		!t.results[object] &&
+		object.Pos() >= t.body.Pos() &&
+		object.Pos() < t.body.End()
 }
 
 // tableCaseStruct returns the struct type of a slice, array or map literal's

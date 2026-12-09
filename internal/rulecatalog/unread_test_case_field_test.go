@@ -216,6 +216,22 @@ func TestEscapes(t *testing.T) {
 		var x, y = c, c
 		use(x.in, y.in)
 	}
+	for _, tc := range []pair{{in: "a", want: "b"}} {
+		pick := func() (c pair) {
+			c = tc
+			return
+		}
+		got := pick()
+		use(got.in == got.want)
+	}
+	for _, tc := range []pair{{in: "a", want: "b"}} {
+		deferred := func() (c pair) {
+			defer func() { c = tc }()
+			return pair{}
+		}
+		got := deferred()
+		use(got.in == got.want)
+	}
 	two, three := []pair{{in: "a", want: "b"}}, 3
 	use(two, three)
 	var four, five = []pair{{in: "a", want: "b"}}, 5

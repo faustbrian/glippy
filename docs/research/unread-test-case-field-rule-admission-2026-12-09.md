@@ -30,11 +30,12 @@ No other Glippy rule, `go vet` or Staticcheck check reports it.
 
 ## Contract
 
-In a test function in a `_test.go` file the rule reports a slice, array or
+In a function in a `_test.go` file the rule reports a slice, array or
 map literal whose elements or values are a struct type, or pointers to it,
 when:
 
-- the struct is anonymous, or named and declared in a `_test.go` file;
+- the struct is anonymous, possibly through an alias, or named and
+  declared in a `_test.go` file;
 - a field of the struct, other than an embedded or blank field, is set by
   a keyed or positional element of the literal;
 - every use of the table and its cases is one the rule follows, and none
@@ -43,15 +44,18 @@ when:
 The rule follows a whitelist of uses and treats anything else as a place
 where every field may be read:
 
-- the literal is ranged over directly, or bound with `:=`, `=` or `var` to
-  a single local variable of the function;
+- the literal is ranged over directly, or bound with `:=` or `var` to a
+  single local variable of the function; a variable that is assigned the
+  table later with `=` counts as escaping;
 - that variable is ranged over with `:=` or without a value, indexed, or
   passed to `len` or `cap`;
 - a case, the range value, an indexed element or a copy of either, has
   its fields selected, which reads them, or assigned, which does not; the
   selected field's value may then go anywhere;
 - a case is copied with `:=`, `=` or `var` to another single local
-  variable of the case type, whose uses are followed the same way.
+  variable of the case type, whose uses are followed the same way; a
+  closure's named result is not such a variable, since a bare `return`
+  hands it on without naming it.
 
 Uses inside closures, such as a `t.Run` body, count like any other. A field
 used only to name a subtest is read. Passing a case or the table to a

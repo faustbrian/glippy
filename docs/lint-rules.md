@@ -34479,9 +34479,9 @@ code does.
 A table-driven test lists its cases as struct values. When a field, such as the expected result want
 or a per-case assert function, is set in the table but never read, the test never checks it and
 passes whatever the code does; the reader sees an expected value and assumes it is compared. The
-rule reports a field that a slice, array or map literal in a test function sets, when the table's
-struct type is anonymous or declared in a _test.go file and every use of the table and its cases is
-one it can follow, and none of them reads the field.
+rule reports a field that a slice, array or map literal in a function in a _test.go file sets, when
+the table's struct type is anonymous or declared in a _test.go file and every use of the table and
+its cases is one it can follow, and none of them reads the field.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -34505,16 +34505,17 @@ None.
 
 ### Known limitations
 
-- The rule follows only a table bound to a local variable, or ranged over directly, in the test
-  function that declares it. The table may be ranged over with :=, indexed, or passed to len or cap;
-  a case may have its fields read, have them assigned, or be copied to another local variable of the
-  case type that is used the same way, including inside closures such as t.Run bodies. Any other
-  use, such as passing the table or a case to a helper, calling a method on a case, taking its
-  address, comparing or converting it, or storing it in another value, means its fields may be read
-  elsewhere, so the table is not reported.
+- The rule follows only a table bound to a local variable with := or var, or ranged over directly,
+  in the function that declares it. The table may be ranged over with :=, indexed, or passed to len
+  or cap; a case may have its fields read, have them assigned, or be copied to another local
+  variable of the case type, other than a closure's named result, that is used the same way,
+  including inside closures such as t.Run bodies. Any other use, such as passing the table or a case
+  to a helper, calling a method on a case, taking its address, comparing or converting it, or
+  storing it in another value, means its fields may be read elsewhere, so the table is not reported.
 - Tables declared at package level or returned by a helper are not checked.
-- Embedded fields and blank fields are not reported, and neither are struct types declared outside
-  _test.go files, whose fields belong to the code under test.
+- Embedded fields and blank fields are not reported, and neither are named struct types declared
+  outside _test.go files, whose fields belong to the code under test; an alias of an anonymous
+  struct counts as anonymous.
 - No fix is offered, because whether to check the field or delete it is a test decision.
 
 ### Example: Compare the expected value
