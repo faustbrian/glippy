@@ -18,6 +18,7 @@ import (
 func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 	sources := make(map[*ssa.UnOp]ssa.Value)
 	escaped := make(map[*ssa.Alloc]bool)
+	f.globalReassigned = make(map[*ssa.UnOp]struct{})
 	var accesses, globalAccesses []ssa.Instruction
 	resolve := func(value ssa.Value) ssa.Value {
 		for range maxForwarding {
@@ -138,6 +139,18 @@ func (f *flow) globalSource(
 			return true
 		}
 		if f.writesBetweenBy(earlier, load, writes) {
+			others := func(instruction ssa.Instruction) bool {
+				if store, isStore := instruction.(*ssa.Store);
+					isStore && store.Addr == global {
+					return false
+				}
+				return writes(instruction)
+			}
+			if !f.writesBetweenBy(earlier, load, others) {
+				// Only stores to the variable itself ran between, as in a
+				// lazy initialization, so the package state does not apply.
+				f.globalReassigned[load] = struct{}{}
+			}
 			return nil, false
 		}
 		if store, isStore := earlier.(*ssa.Store); isStore {

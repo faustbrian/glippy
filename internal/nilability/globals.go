@@ -128,16 +128,26 @@ func (p *Package) solveGlobals() {
 }
 
 // maxGlobalPasses bounds how often package variable states are computed
-// again. States only rise, so a chain of variables initialized from one
-// another settles within its length.
+// again. A state only moves from Unknown, while what it reads is not yet
+// known, to a settled state, so a chain of variables initialized from one
+// another settles within its length; a longer chain stays Unknown.
 const maxGlobalPasses = 4
 
-// globalState joins what the package stores into a variable, starting from
-// nil when initialization does not store into it.
+// globalState joins what the package stores into a variable. Its zero
+// value counts as nil only when the package never stores into it; a
+// variable that is stored outside initialization, such as one set in main,
+// is assumed to be set before it is read, so its zero value counts as
+// Unknown. A stored value whose only nil origins are the storing
+// function's parameters, as in a setter, depends on its callers and counts
+// as Unknown, and so does a value guarded by an error, which the storing
+// function checks after the store.
 func (p *Package) globalState(stores []*ssa.Store, initialized bool) (Value, bool) {
 	state := Value{}
-	if !initialized {
+	switch {
+	case len(stores) == 0:
 		state = Value{State: MayNil}
+	case !initialized:
+		state = Value{State: Unknown}
 	}
 	for _, store := range stores {
 		function := store.Parent()
@@ -145,8 +155,9 @@ func (p *Package) globalState(stores []*ssa.Store, initialized bool) (Value, boo
 			return Value{}, false
 		}
 		stored := p.Function(function).At(store.Val, store)
-		if stored.State == NilWithError {
-			stored.State = MayNil
+		if _, _, onlyParameters := onlyParameterOrigins(stored);
+			onlyParameters || stored.State == NilWithError {
+			stored = Value{State: Unknown}
 		}
 		state = Join(state, Value{State: stored.State})
 	}

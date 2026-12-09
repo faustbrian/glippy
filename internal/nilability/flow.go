@@ -67,6 +67,10 @@ type flow struct {
 	// the value an earlier store put there, or an earlier load's, when
 	// nothing that could change the field runs between (divergence N11).
 	fieldSources map[*ssa.UnOp]ssa.Value
+	// globalReassigned holds loads of a package variable that only direct
+	// stores to it may have changed since an earlier access, as after a
+	// lazy initialization; they are Unknown rather than the package state.
+	globalReassigned map[*ssa.UnOp]struct{}
 }
 
 func newFlow(function *ssa.Function, resolver Resolver) *flow {
@@ -674,10 +678,13 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		if source, forwarded := f.fieldSources[value]; forwarded {
 			return f.lookup(source, current)
 		}
+		if _, reassigned := f.globalReassigned[value]; reassigned {
+			return Value{State: Unknown}
+		}
 		if global, isGlobal := value.X.(*ssa.Global); isGlobal && value.Op == token.MUL {
 			if globals, resolves := f.resolver.(globalResolver); resolves {
 				if state, known := globals.GlobalState(global); known {
-					if state.State <= NonNil {
+					if !state.Nilable() {
 						return Value{State: state.State}
 					}
 					return Value{
