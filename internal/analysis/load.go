@@ -114,6 +114,9 @@ type PackageLoadResult struct {
 	Diagnostics []PackageDiagnostic
 	Sources PackageSourceSet
 	effectFacts *nativeEffectFacts
+	// rootEffects is true when effectFacts also hold the roots' facts, which
+	// the tiers then use instead of analyzing the roots again.
+	rootEffects bool
 	// wireTypes are the configured wire-contract types that package rules
 	// compare with the loaded source.
 	wireTypes []contracts.WireType
@@ -389,6 +392,7 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 		Diagnostics: diagnostics,
 		Sources: sources,
 		effectFacts: effects,
+		rootEffects: effects != nil && options.rootEffectLayer,
 		wireTypes: options.Contracts.WireTypes(),
 		builds: newPackageBuildMemo(),
 	}, nil

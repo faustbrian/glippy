@@ -73,7 +73,7 @@ func RunSSA(
 	}
 	noReturns := newNoReturnAnalysis(ctx, ssaInputs, loaded.effectFacts)
 	effects := cloneNativeEffectFacts(loaded.effectFacts)
-	if loaded.effectFacts != nil {
+	if loaded.effectFacts != nil && !loaded.rootEffects {
 		returnStates := newReturnStateAnalysis(ctx, ssaInputs, effects, noReturns)
 		returnStates.buildAll()
 		effects.addReturnStates(returnStates)
