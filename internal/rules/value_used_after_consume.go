@@ -1,0 +1,430 @@
+package rules
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"sort"
+	"strings"
+)
+
+const consumingMethodsOption = "consuming-methods"
+
+type valueUsedAfterConsumeRule struct{}
+
+// closedStateFields are the bool receiver fields whose assignment to true
+// marks a same-package method as ending its receiver's life.
+var closedStateFields = map[string]struct{}{
+	"closed": {},
+	"completed": {},
+	"committed": {},
+	"consumed": {},
+	"disposed": {},
+	"done": {},
+	"finished": {},
+	"released": {},
+	"shutdown": {},
+	"spent": {},
+	"stopped": {},
+	"submitted": {},
+}
+
+// valuesValidAfterClose lists methods documented to work after Close: a
+// closed file keeps its name, and Rows.Err reports the iteration error after
+// Rows.Close.
+var valuesValidAfterClose = map[string]struct{}{"os.File.Name": {}, "database/sql.Rows.Err": {}}
+
+// NewValueUsedAfterConsumeRule constructs the general use-after-consume rule.
+func NewValueUsedAfterConsumeRule() Rule {
+	return valueUsedAfterConsumeRule{}
+}
+
+func (valueUsedAfterConsumeRule) Metadata() Metadata {
+	none := StringsOption(nil)
+	return Metadata{
+		ID: "value-used-after-consume",
+		Summary: "reports any use of a local value after a call consumed it",
+		Documentation: "Rust rejects a value used after it moved, or a resource used after it was dropped; Go accepts both. The rule treats a call as consuming a local variable or parameter when it calls the value's io.Closer Close method, a method listed in consuming-methods, a same-package method that sets a closed, done, released or similar bool field of its receiver to true, a method whose receiver the effect facts prove closed, or a helper whose parameter the effect facts or a closes contract prove closed. Any later reference to the value on a path where every reaching state is consumed is reported: a method call, a field read, passing it on, returning it or storing it. Comparing it with nil, a repeated consuming call and reassignment are not uses.",
+		DefaultSeverity: SeverityWarn,
+		Presets: []Preset{PresetRestriction},
+		Options: []OptionMetadata{
+			{
+				Name: consumingMethodsOption,
+				Summary: "methods that consume their receiver, written import/path.Type.Method, such as example.com/orders.Order.Submit",
+				Kind: OptionStrings,
+				Default: &none,
+			},
+		},
+		MinimumGoVersion: "1.25",
+		Requirement: RequireControlFlow,
+		RequiresEffectFacts: true,
+		Categories: []Category{CategoryCorrectness, CategorySafety},
+		KnownLimitations: []string{
+			"Only local variables and parameters are tracked; fields, package variables and values reached through a pointer are not.",
+			"A branch join of consumed and live states, an alias, an escape, a goroutine capture, an unknown helper or a reassignment stops tracking instead of guessing.",
+			"Closed-state inference reads same-package method bodies only. A method in another package consumes its receiver only through consuming-methods or a proven receiver close effect.",
+			"Deferred consuming calls run at return and do not consume the value at the defer statement.",
+			"Close on a resource is often tolerant of later use, and tests check closed-state errors on purpose, so the rule is opt-in. os.File.Name and sql.Rows.Err stay valid after Close and are not reported. It overlaps resource-used-after-close, which reports only a curated set of I/O operations.",
+		},
+		Examples: []Example{
+			{
+				Title: "Do not use a value after the call that consumes it",
+				Incorrect: "batch := writer.NewBatch()\nbatch.Add(item)\nif err := batch.Submit(); err != nil { return err }\nbatch.Add(next)",
+				Correct: "batch := writer.NewBatch()\nbatch.Add(item)\nbatch.Add(next)\nreturn batch.Submit()",
+			},
+		},
+	}
+}
+
+func (valueUsedAfterConsumeRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding, error) {
+	if ctx == nil || ctx.Body() == nil || ctx.Graph() == nil || ctx.Info() == nil {
+		return nil, fmt.Errorf(
+			"value-used-after-consume requires a complete control-flow context",
+		)
+	}
+	consumer := newValueConsumer(ctx)
+	objects, acquisitions, opened := consumer.candidates()
+	analysis := runResourceUseAnalysis(
+		ctx,
+		objects,
+		acquisitions,
+		opened,
+		&consumeSpec{consumes: consumer.consumes, observes: consumer.observes},
+	)
+	if !analysis.complete {
+		return nil, nil
+	}
+	findings := make([]Finding, 0, len(analysis.issues))
+	for _, issue := range analysis.issues {
+		finding, err := consumeFinding(ctx, issue)
+		if err != nil {
+			return nil, err
+		}
+		findings = append(findings, finding)
+	}
+	return findings, nil
+}
+
+func consumeFinding(ctx *ControlFlowContext, issue resourceUseIssue) (Finding, error) {
+	range_, err := ctx.Range(issue.use)
+	if err != nil {
+		return Finding{}, err
+	}
+	finding := Finding{
+		MessageKey: "value-used-after-consume",
+		Message: fmt.Sprintf("%q is used after a call consumed it", issue.object.Name()),
+		Range: range_,
+		Help: "use the value before the consuming call, or use what that call returned",
+	}
+	if issue.close != nil {
+		consumeRange, rangeErr := ctx.Range(issue.close)
+		if rangeErr != nil {
+			return Finding{}, rangeErr
+		}
+		finding.Related = []Related{{Range: consumeRange, Message: "consumed here"}}
+	}
+	return finding, nil
+}
+
+type valueConsumer struct {
+	ctx *ControlFlowContext
+	configured map[string]struct{}
+	inferred map[*types.Func]struct{}
+	consumableTypes map[types.Type]bool
+}
+
+func newValueConsumer(ctx *ControlFlowContext) *valueConsumer {
+	configured := make(map[string]struct{})
+	methods, _ := ctx.StringsOption(consumingMethodsOption)
+	for _, method := range methods {
+		configured[method] = struct{}{}
+	}
+	return &valueConsumer{
+		ctx: ctx,
+		configured: configured,
+		inferred: closedStateMethods(ctx),
+		consumableTypes: make(map[types.Type]bool),
+	}
+}
+
+// closedStateMethods finds the package's pointer-receiver methods that set a
+// closed-state bool field of their receiver to true.
+func closedStateMethods(ctx *ControlFlowContext) map[*types.Func]struct{} {
+	build := func() any {
+		return collectClosedStateMethods(ctx.Info(), ctx.PackageSyntax())
+	}
+	result, _ := ctx.PackageSyntax().memoized(
+		"value-used-after-consume/closed-state",
+		build,
+	).(map[*types.Func]struct{})
+	return result
+}
+
+func collectClosedStateMethods(info *types.Info, syntax *PackageSyntax) map[*types.Func]struct{} {
+	result := make(map[*types.Func]struct{})
+	for index := range syntax.Len() {
+		for _, declaration := range syntax.At(index).Decls {
+			function, _ := declaration.(*ast.FuncDecl)
+			if function == nil ||
+				function.Body == nil ||
+				function.Recv == nil ||
+				len(function.Recv.List) != 1 ||
+				len(function.Recv.List[0].Names) != 1 {
+				continue
+			}
+			if _, pointer := function.Recv.List[0].Type.(*ast.StarExpr); !pointer {
+				continue
+			}
+			receiver := info.Defs[function.Recv.List[0].Names[0]]
+			method, _ := info.Defs[function.Name].(*types.Func)
+			if receiver != nil &&
+				method != nil &&
+				setsClosedState(info, function.Body, receiver) {
+				result[method] = struct{}{}
+			}
+		}
+	}
+	return result
+}
+
+func setsClosedState(info *types.Info, body *ast.BlockStmt, receiver types.Object) bool {
+	found := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if _, nested := node.(*ast.FuncLit); nested || found {
+				return false
+			}
+			assignment, _ := node.(*ast.AssignStmt)
+			if assignment == nil ||
+				assignment.Tok != token.ASSIGN ||
+				len(assignment.Lhs) != len(assignment.Rhs) {
+				return true
+			}
+			for index, target := range assignment.Lhs {
+				selector, _ := ast.Unparen(target).(*ast.SelectorExpr)
+				value, _ := ast.Unparen(assignment.Rhs[index]).(*ast.Ident)
+				if selector == nil ||
+					value == nil ||
+					info.Uses[value] != types.Universe.Lookup("true") ||
+					directObject(info, selector.X) != receiver {
+					continue
+				}
+				name := strings.TrimPrefix(strings.ToLower(selector.Sel.Name), "is")
+				if _, closed := closedStateFields[name]; closed {
+					found = true
+				}
+			}
+			return !found
+		},
+	)
+	return found
+}
+
+// methodSymbol names a method import/path.Type.Method by its receiver's
+// named type, or returns "" for a method without one.
+func methodSymbol(method *types.Func) string {
+	signature, _ := method.Type().(*types.Signature)
+	if signature == nil || signature.Recv() == nil {
+		return ""
+	}
+	receiver := types.Unalias(signature.Recv().Type())
+	if pointer, ok := receiver.(*types.Pointer); ok {
+		receiver = types.Unalias(pointer.Elem())
+	}
+	named, _ := receiver.(*types.Named)
+	if named == nil || named.Obj().Pkg() == nil {
+		return ""
+	}
+	return named.Obj().Pkg().Path() + "." + named.Obj().Name() + "." + method.Name()
+}
+
+func (c *valueConsumer) consumingMethod(method *types.Func, receiver types.Type) bool {
+	if method == nil {
+		return false
+	}
+	method = method.Origin()
+	if _, found := c.configured[methodSymbol(method)]; found {
+		return true
+	}
+	if _, found := c.inferred[method]; found {
+		return true
+	}
+	signature, _ := method.Type().(*types.Signature)
+	return method.Name() == "Close" &&
+		signature != nil &&
+		signature.Params().Len() == 0 &&
+		signature.Results().Len() == 1 &&
+		isErrorType(signature.Results().At(0).Type()) &&
+		!c.ctx.NoOpCloser(receiver)
+}
+
+func (c *valueConsumer) consumable(type_ types.Type) bool {
+	if known, found := c.consumableTypes[type_]; found {
+		return known
+	}
+	result := c.hasConsumingMethod(type_)
+	c.consumableTypes[type_] = result
+	return result
+}
+
+func (c *valueConsumer) hasConsumingMethod(type_ types.Type) bool {
+	methods := types.NewMethodSet(type_)
+	if _, pointer := type_.Underlying().(*types.Pointer);
+		!pointer && !types.IsInterface(type_) {
+		methods = types.NewMethodSet(types.NewPointer(type_))
+	}
+	for index := range methods.Len() {
+		method, _ := methods.At(index).Obj().(*types.Func)
+		if c.consumingMethod(method, type_) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *valueConsumer) selectedMethod(call *ast.CallExpr, object types.Object) *types.Func {
+	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if selector == nil || directObject(c.ctx.Info(), selector.X) != object {
+		return nil
+	}
+	selection := c.ctx.Info().Selections[selector]
+	if selection == nil || selection.Kind() != types.MethodVal {
+		return nil
+	}
+	method, _ := selection.Obj().(*types.Func)
+	return method
+}
+
+func (c *valueConsumer) consumes(call *ast.CallExpr, object types.Object) bool {
+	return c.consumingMethod(c.selectedMethod(call, object), object.Type())
+}
+
+func (c *valueConsumer) observes(call *ast.CallExpr, object types.Object) bool {
+	method := c.selectedMethod(call, object)
+	if method == nil {
+		return false
+	}
+	_, valid := valuesValidAfterClose[methodSymbol(method.Origin())]
+	return valid || c.consumes(call, object)
+}
+
+// candidates returns the consumable locals declared in the function body,
+// each acquired by its declaring statement, and its consumable parameters,
+// which start open.
+func (c *valueConsumer) candidates() (
+	[]types.Object,
+	map[ast.Node]map[types.Object]struct{},
+	map[types.Object]struct{},
+) {
+	info := c.ctx.Info()
+	objects := make([]types.Object, 0)
+	acquisitions := make(map[ast.Node]map[types.Object]struct{})
+	opened := make(map[types.Object]struct{})
+	add := func(node ast.Node, identifier *ast.Ident) {
+		object, _ := info.Defs[identifier].(*types.Var)
+		if object == nil || identifier.Name == "_" || !c.consumable(object.Type()) {
+			return
+		}
+		objects = append(objects, object)
+		if node == nil {
+			opened[object] = struct{}{}
+			return
+		}
+		if acquisitions[node] == nil {
+			acquisitions[node] = make(map[types.Object]struct{})
+		}
+		acquisitions[node][object] = struct{}{}
+	}
+	var parameters *ast.FieldList
+	switch function := c.ctx.Function().(type) {
+	case *ast.FuncDecl:
+		parameters = function.Type.Params
+	case *ast.FuncLit:
+		parameters = function.Type.Params
+	}
+	if parameters != nil {
+		for _, field := range parameters.List {
+			for _, name := range field.Names {
+				add(nil, name)
+			}
+		}
+	}
+	ast.Inspect(
+		c.ctx.Body(),
+		func(node ast.Node) bool {
+			switch statement := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.AssignStmt:
+				if statement.Tok == token.DEFINE {
+					for _, target := range statement.Lhs {
+						if identifier, ok := target.(*ast.Ident); ok {
+							add(statement, identifier)
+						}
+					}
+				}
+			case *ast.ValueSpec:
+				// The control-flow graph holds each var spec as its own node.
+				for _, name := range statement.Names {
+					add(statement, name)
+				}
+			}
+			return true
+		},
+	)
+	sort.Slice(
+		objects,
+		func(left, right int) bool {
+			return objects[left].Pos() < objects[right].Pos()
+		},
+	)
+	return objects, acquisitions, opened
+}
+
+// consumedUse returns the first reference to object in one CFG node that
+// counts as a use of a consumed value.
+func (b *resourceUseBuilder) consumedUse(node ast.Node, object types.Object) ast.Node {
+	var use ast.Node
+	info := b.ctx.Info()
+	ast.PreorderStack(
+		node,
+		nil,
+		func(current ast.Node, stack []ast.Node) bool {
+			identifier, _ := current.(*ast.Ident)
+			if use != nil ||
+				identifier == nil ||
+				info.Uses[identifier] != object ||
+				len(stack) == 0 {
+				return use == nil
+			}
+			switch parent := stack[len(stack) - 1].(type) {
+			case *ast.AssignStmt:
+				for _, target := range parent.Lhs {
+					if target == identifier {
+						return false
+					}
+				}
+			case *ast.BinaryExpr:
+				if (parent.Op == token.EQL || parent.Op == token.NEQ) &&
+					(isNilIdentifier(info, parent.X) ||
+						isNilIdentifier(info, parent.Y)) {
+					return false
+				}
+			case *ast.SelectorExpr:
+				if len(stack) > 1 {
+					call, _ := stack[len(stack) - 2].(*ast.CallExpr)
+					if call != nil &&
+						call.Fun == parent &&
+						b.consume.observes(call, object) {
+						return false
+					}
+				}
+			}
+			use = identifier
+			return false
+		},
+	)
+	return use
+}
