@@ -33,10 +33,14 @@ The rule reports, at its name, a function or method with a body that:
   nothing;
 - takes a `*testing.T`, `*testing.B`, `*testing.F` or `testing.TB`
   parameter;
-- returns nothing; and
-- has no failure path by the analysis `never-failing-test` uses, cannot
-  skip, and calls no `TempDir`, `Setenv`, `Chdir` or `ArtifactDir`, which
-  fail when the environment does.
+- returns nothing;
+- has no failure path by the analysis `never-failing-test` uses, made
+  stricter: every in-package function or method the helper calls is
+  followed, with or without a testing value, and any other call, to
+  another package or through a function value, counts as able to fail;
+  and
+- cannot skip, and calls no `TempDir`, `Setenv`, `Chdir` or `ArtifactDir`,
+  which fail when the environment does.
 
 Helpers in non-test files, such as a `testutil` package, are checked too.
 
@@ -44,7 +48,10 @@ Helpers in non-test files, such as a `testutil` package, are checked too.
 
 Each has a fixture: a helper that calls `t.Errorf`; one that skips, as a
 `requireDocker` helper does; one that calls `t.Chdir`; one that returns a
-`bool` its caller may check; one that passes `t` to an assertion library;
+`bool` its caller may check; one that passes `t` to an assertion library or to an in-package helper
+that takes an interface; one that fails through a harness method; one that
+calls an in-package `must` that panics; one that calls
+`regexp.MustCompile`;
 one that calls a body-less function with `t`; a name such as `checklist`
 whose prefix is not followed by an upper-case letter; and an assertion-named
 function without a testing parameter. Positive fixtures cover a helper that
@@ -56,7 +63,9 @@ bare `Must`, and a helper in a non-test file.
 A reported helper either fails to report a mismatch or is misnamed. A
 helper that only sets up state, such as `mustSeed(t, db)` without a
 failure path, is reported although it asserts nothing; renaming it, or
-failing on a setup error, resolves the finding. Results are excluded
+failing on a setup error, resolves the finding. A helper that calls
+anything outside the package is not reported, so the rule misses helpers
+that format a message with `fmt` before logging it. Results are excluded
 because a `checkX` helper that returns a `bool` leaves the failure to its
 caller.
 

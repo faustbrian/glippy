@@ -23,7 +23,7 @@ func (neverFailingTestRule) Metadata() Metadata {
 	return Metadata{
 		ID: neverFailingTestID,
 		Summary: "detects tests and subtests that have no path to a failure",
-		Documentation: "A test that never calls Error, Fatal or Fail, directly or through a helper, passes whatever the code under test returns: it only shows that the code compiles and does not panic or hang. Coding agents often write such tests, with names that promise a check the body never makes, and mutation testing reports every mutant in the code they run as surviving. This is the Go form of PHPUnit's risky tests and jest's expect-expect. A test whose body only assigns to the blank identifier, such as var _ Interface = (*Type)(nil), gets its own message: the compiler already checks it, so it belongs at package level. Some tests rely on an oracle outside the testing API, the race detector, a panic in the code under test, or the test timeout; this rule is in the opt-in restriction preset so those can be suppressed with the reason.",
+		Documentation: "A test that never calls Error, Fatal or Fail, directly or through a helper, passes whatever the code under test returns: it only shows that the code compiles and does not panic or hang. Coding agents often write such tests, with names that promise a check the body never makes, and mutation testing reports every mutant in the code they run as surviving. This is the Go form of PHPUnit's risky tests and jest's expect-expect. A test whose body only declares or assigns to the blank identifier, such as var _ Interface = (*Type)(nil), and runs nothing that can fail at run time, such as a call, a type assertion or an index, gets its own message: the compiler already checks it, so it belongs at package level. Some tests rely on an oracle outside the testing API, the race detector, a panic in the code under test, or the test timeout; this rule is in the opt-in restriction preset so those can be suppressed with the reason.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -31,8 +31,8 @@ func (neverFailingTestRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl},
 		Categories: []Category{CategorySuspicious, CategoryMaintainability},
 		KnownLimitations: []string{
-			"A test or subtest can fail when its body, including function literals in it, calls Error, Errorf, Fail, FailNow, Fatal or Fatalf on a testing value, calls panic, os.Exit, log.Fatal or log.Panic, or passes a testing value anywhere other than to an in-package function that cannot fail, such as an assertion library, a mock controller, a struct, or a function value. In-package functions that receive a testing value are followed, and so are named functions passed to Run, Cleanup and Fuzz; a recursive helper is assumed to fail.",
-			"Functions the test calls without a testing value are not followed, so a test that relies on an in-package helper which panics on a mismatch is reported.",
+			"A test or subtest can fail when its body, including function literals in it, calls Error, Errorf, Fail, FailNow, Fatal or Fatalf on a testing value, calls panic, os.Exit, log.Fatal or log.Panic, reads a function-typed variable or field declared outside the body, such as a closure the parent test built, or passes a testing value anywhere other than to an in-package function whose parameter is a testing type and which cannot fail, such as an assertion library, a helper taking an interface, a mock controller, a struct, or a conversion. In-package functions that receive a testing value, named functions passed to Run, Cleanup and Fuzz, and in-package methods of a struct with a testing field, such as a harness, are followed; a recursive helper is assumed to fail.",
+			"Other functions the test calls are not followed, so a test that relies on an in-package helper which panics on a mismatch, but receives no testing value, is reported.",
 			"TempDir, Setenv, Chdir and ArtifactDir fail only when the environment does, so they do not count as a check.",
 			"Only Test functions in _test.go files and the function literals they pass to t.Run are checked; a subtest is reported only when its test can fail, so a test with no failure path is reported once. Tests that start with an unconditional skip are left to unconditionally-skipped-test.",
 			"No fix is offered, because what the test should check is a test decision.",
@@ -63,7 +63,7 @@ func (neverFailingTestRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 		return nil, nil
 	}
 	info := ctx.Info()
-	paths := newTestFailureAnalysis(ctx)
+	paths := newTestFailureAnalysis(ctx, false)
 	if unconditionalSkip(info, declaration.Body) != nil {
 		return nil, nil
 	}

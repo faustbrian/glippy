@@ -19870,8 +19870,9 @@ A test that never calls Error, Fatal or Fail, directly or through a helper, pass
 under test returns: it only shows that the code compiles and does not panic or hang. Coding agents
 often write such tests, with names that promise a check the body never makes, and mutation testing
 reports every mutant in the code they run as surviving. This is the Go form of PHPUnit's risky tests
-and jest's expect-expect. A test whose body only assigns to the blank identifier, such as var _
-Interface = (*Type)(nil), gets its own message: the compiler already checks it, so it belongs at
+and jest's expect-expect. A test whose body only declares or assigns to the blank identifier, such
+as var _ Interface = (*Type)(nil), and runs nothing that can fail at run time, such as a call, a
+type assertion or an index, gets its own message: the compiler already checks it, so it belongs at
 package level. Some tests rely on an oracle outside the testing API, the race detector, a panic in
 the code under test, or the test timeout; this rule is in the opt-in restriction preset so those can
 be suppressed with the reason.
@@ -19900,12 +19901,14 @@ None.
 
 - A test or subtest can fail when its body, including function literals in it, calls Error, Errorf,
   Fail, FailNow, Fatal or Fatalf on a testing value, calls panic, os.Exit, log.Fatal or log.Panic,
-  or passes a testing value anywhere other than to an in-package function that cannot fail, such as
-  an assertion library, a mock controller, a struct, or a function value. In-package functions that
-  receive a testing value are followed, and so are named functions passed to Run, Cleanup and Fuzz;
-  a recursive helper is assumed to fail.
-- Functions the test calls without a testing value are not followed, so a test that relies on an
-  in-package helper which panics on a mismatch is reported.
+  reads a function-typed variable or field declared outside the body, such as a closure the parent
+  test built, or passes a testing value anywhere other than to an in-package function whose
+  parameter is a testing type and which cannot fail, such as an assertion library, a helper taking
+  an interface, a mock controller, a struct, or a conversion. In-package functions that receive a
+  testing value, named functions passed to Run, Cleanup and Fuzz, and in-package methods of a struct
+  with a testing field, such as a harness, are followed; a recursive helper is assumed to fail.
+- Other functions the test calls are not followed, so a test that relies on an in-package helper
+  which panics on a mismatch, but receives no testing value, is reported.
 - TempDir, Setenv, Chdir and ArtifactDir fail only when the environment does, so they do not count
   as a check.
 - Only Test functions in _test.go files and the function literals they pass to t.Run are checked; a
@@ -20426,8 +20429,10 @@ None.
   checkX helper that returns a bool.
 - A helper that can skip the test, or that calls TempDir, Setenv, Chdir or ArtifactDir, which fail
   when the environment does, is not reported, so a requireDocker helper that skips is left alone.
-- The failure-path analysis is the one never-failing-test describes: a testing value passed to an
-  assertion library or anywhere outside the package counts as able to fail.
+- The analysis is never-failing-test's, made stricter: every in-package function or method the
+  helper calls is followed, with or without a testing value, and any other call, such as one to
+  another package or through a function value, counts as able to fail, so a helper that fails
+  through a harness method or a panicking callee is not reported.
 - Helpers in non-test files, such as a testutil package, are checked too.
 - No fix is offered, because the missing check is a test decision.
 

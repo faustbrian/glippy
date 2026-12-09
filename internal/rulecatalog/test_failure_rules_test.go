@@ -45,6 +45,27 @@ var holder suite
 
 func compute() (int, error) { return 1, nil }
 
+func identity[T any](value T) T { return value }
+
+type label string
+
+func (label) String() string { return "label" }
+
+func noteAll(values ...testing.TB) {
+	for _, value := range values {
+		value.Log("noted")
+	}
+}
+
+var (
+	anyValue any = square{}
+	ready = make(chan int)
+	numbers = []int{1, 2}
+	pointer = new(int)
+	divisor = 1
+	box = &struct{ n int }{}
+)
+
 func TestDiscards(t *testing.T) {
 	_, _ = compute()
 }
@@ -58,6 +79,27 @@ func TestCompileOnly(t *testing.T) {
 	var shape *square
 	var _ func(float64) = shape.Scale
 	var _ = func() (int, error) { return compute() }
+	var _ = identity[int]
+	var _ = square{}.Area
+}
+
+func TestAssertion(t *testing.T) { _ = anyValue.(Shape) }
+
+func TestReceive(t *testing.T) { _ = <-ready }
+
+func TestIndex(t *testing.T) { _ = numbers[1] }
+
+func TestSliced(t *testing.T) { _ = numbers[1:] }
+
+func TestDeref(t *testing.T) { _ = *pointer }
+
+func TestDivide(t *testing.T) { _ = 1 / divisor }
+
+func TestFieldDeref(t *testing.T) { _ = box.n }
+
+func TestValueMethod(t *testing.T) {
+	var shape *square
+	var _ = shape.Area
 }
 
 func TestEmpty(t *testing.T) {}
@@ -87,6 +129,8 @@ func TestLogs(t *testing.T) {
 	_ = t.TempDir()
 	logOnly(t, got)
 	logOnly(t, got)
+	noteAll(t)
+	_ = square{}.Area() + float64(len(label("x").String()))
 	logf := t.Logf
 	logf("done")
 	holder.t.Log("x")
@@ -105,6 +149,14 @@ func TestRaceOnly(t *testing.T) {
 		close(done)
 	}()
 	<-done
+}
+
+func TestTimeoutOnly(t *testing.T) {
+	done := make(chan struct{})
+	go close(done)
+	select {
+	case <-done:
+	}
 }
 
 func smokeSub(t *testing.T) { _, _ = compute() }
@@ -143,6 +195,14 @@ func TestSubtests(t *testing.T) {
 		[]testFailureDiagnostic{
 			{"never-failing-test", "TestDiscards", 0},
 			{"compile-only-test", "TestCompileOnly", 0},
+			{"never-failing-test", "TestAssertion", 0},
+			{"never-failing-test", "TestReceive", 0},
+			{"never-failing-test", "TestIndex", 0},
+			{"never-failing-test", "TestSliced", 0},
+			{"never-failing-test", "TestDeref", 0},
+			{"never-failing-test", "TestDivide", 0},
+			{"never-failing-test", "TestFieldDeref", 0},
+			{"never-failing-test", "TestValueMethod", 0},
 			{"never-failing-test", "TestEmpty", 0},
 			{"never-failing-test", "TestLocalType", 0},
 			{"never-failing-test", "TestNamedVar", 0},
@@ -150,6 +210,7 @@ func TestSubtests(t *testing.T) {
 			{"never-failing-test", "TestLoop", 0},
 			{"never-failing-test", "TestLogs", 0},
 			{"never-failing-test", "TestRaceOnly", 0},
+			{"never-failing-test", "TestTimeoutOnly", 0},
 			{"never-failing-test", "TestNamedSmokeSubtest", 0},
 			{"never-failing-test", `t.Run("smoke"`, len("t.Run")},
 			{"compile-only-test", `t.Run("compile"`, len("t.Run")},
@@ -165,7 +226,7 @@ func TestSubtests(t *testing.T) {
 			"TestCompileOnly only checks what the compiler already checks: its body assigns to the blank identifier and runs nothing" ||
 		diagnostics[1].Help !=
 			"move the compile-time assertions to package level, such as var _ Interface = (*Type)(nil), and delete the test" ||
-		!strings.HasPrefix(diagnostics[10].Message, "this subtest has no path") ||
+		!strings.HasPrefix(diagnostics[19].Message, "this subtest has no path") ||
 		len(diagnostics[0].Fixes) != 0 {
 		t.Fatalf("never-failing-test diagnostics = %#v", diagnostics)
 	}
@@ -187,7 +248,21 @@ import (
 
 type harness struct{ t *testing.T }
 
-func (h harness) check() { h.t.Error("x") }
+func (h *harness) check() { h.t.Error("x") }
+
+type reporter interface{ Errorf(string, ...any) }
+
+func checkEqual(r reporter, got, want int) {
+	if got != want {
+		r.Errorf("got %d, want %d", got, want)
+	}
+}
+
+func checkAnonymous(r interface{ Errorf(string, ...any) }) { r.Errorf("x") }
+
+type runner struct{ run func() }
+
+var hook = func() {}
 
 func compute() (int, error) { return 1, nil }
 
@@ -247,7 +322,35 @@ func TestMethodValue(t *testing.T) {
 	report("x")
 }
 
-func TestStruct(t *testing.T) { harness{t: t}.check() }
+func TestStruct(t *testing.T) {
+	h := harness{t: t}
+	h.check()
+}
+
+func TestReporter(t *testing.T) { checkEqual(t, 1, 1) }
+
+func TestAnonymousReporter(t *testing.T) { checkAnonymous(t) }
+
+func TestHook(t *testing.T) { hook() }
+
+func TestRunnerField(t *testing.T) {
+	r := runner{run: func() {}}
+	r.run()
+}
+
+func TestCapturedClosure(t *testing.T) {
+	equal := func(got, want int) {
+		if got != want {
+			t.Errorf("got %d, want %d", got, want)
+		}
+	}
+	t.Run("one", func(t *testing.T) { equal(1, 1) })
+}
+
+func TestCapturedHarness(t *testing.T) {
+	h := &harness{t: t}
+	t.Run("one", func(t *testing.T) { h.check() })
+}
 
 func TestNamedSubtest(t *testing.T) { t.Run("x", checkSub) }
 
@@ -308,6 +411,7 @@ func TestNonFailingAssertionHelperReportsHelpersThatCannotFail(t *testing.T) {
 	input := `package sample
 
 import (
+	"regexp"
 	"testing"
 
 	"example.com/testfailure/assertlib"
@@ -341,6 +445,40 @@ func assertDelegates(t *testing.T) { assertlib.Equal(t, 1, 1) }
 func assertStubbed(t *testing.T) { assertStub(t) }
 
 func checklist(t *testing.T) {}
+
+type fixture struct {
+	t *testing.T
+	rows map[int]bool
+}
+
+func (f *fixture) fail(format string, args ...any) { f.t.Fatalf(format, args...) }
+
+func (f *fixture) requireRow(t *testing.T, id int) {
+	t.Helper()
+	if !f.rows[id] {
+		f.fail("row %d missing", id)
+	}
+}
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func mustSucceed(t *testing.T, err error) { must(err) }
+
+func assertCompiles(t *testing.T) { _ = regexp.MustCompile("a") }
+
+type reporter interface{ Errorf(string, ...any) }
+
+func checkEqual(r reporter, got, want int) {
+	if got != want {
+		r.Errorf("got %d, want %d", got, want)
+	}
+}
+
+func assertTotal(t *testing.T, got int) { checkEqual(t, got, 30) }
 
 func assertNoTesting(value int) {}
 

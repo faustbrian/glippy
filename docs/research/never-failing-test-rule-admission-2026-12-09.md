@@ -38,15 +38,20 @@ body, including the function literals in it, has one when it:
   `*log.Logger` methods;
 - passes a testing value, a `*testing.T`, `*testing.B`, `*testing.F` or
   `testing.TB` variable or field, anywhere other than as the receiver of a
-  method call or as an argument to an in-package function that has no
-  failure path; this covers assertion libraries, mock controllers, structs
-  and conversions;
+  method call or as an argument to an in-package function whose parameter
+  is a testing type and which has no failure path; this covers assertion
+  libraries, helpers that take an interface of their own, mock controllers,
+  structs and conversions;
+- reads a variable or field of function type declared outside the body,
+  such as a closure the parent test built and a subtest calls, or a
+  package-level hook;
 - uses a failure method, `Run`, `Cleanup` or `Fuzz` as a method value; or
 - passes a named function to `Run`, `Cleanup` or `Fuzz` that has a failure
   path, or any function value the rule cannot follow.
 
-The rule follows in-package functions that receive a testing value and
-named functions passed to `Run`, `Cleanup` and `Fuzz`. A function without a
+The rule follows in-package functions that receive a testing value, named
+functions passed to `Run`, `Cleanup` and `Fuzz`, and in-package methods of
+a struct with a testing field, such as a harness a subtest calls. A function without a
 body, from another package, or already on the current chain of followed
 calls counts as able to fail.
 
@@ -60,30 +65,42 @@ The rule leaves alone a test whose first statement, after any
 environment does, so they do not count as a check.
 
 A body that only declares and assigns to the blank identifier, with named
-zero values for method values and without calling anything outside
-function literals, gets the message that the compiler already checks it,
-with the help to move the assertions to package level. Every other report
+zero values for method values, gets the message that the compiler already
+checks it, with the help to move the assertions to package level, when
+nothing outside function literals can fail at run time: no call other than
+a conversion, type assertion, channel receive, index, slice, dereference,
+division, or selector through a pointer, such as a value method of a nil
+pointer. Such a check panics at package level, so it keeps the general
+message. Every other report
 says the test passes unless the code panics.
 
 ## Near Misses
 
-Each has a fixture: a test that calls `t.Errorf`; an in-package helper that
-calls `t.Fatal`, directly and through another helper; an assertion library
-in another package; `panic`, `os.Exit`, `log.Fatal` and `log.Panicf`; a
-closure that fails; a method value of `t.Errorf`; a testing value placed in
-a struct; a named subtest that fails; a subtest from another package, from
-a function variable, and from a call's result; a named cleanup that panics;
-a recursive helper; a conversion to `testing.TB`; `t` passed to
+Each has a fixture: a test that calls `t.Errorf`; an in-package helper
+that calls `t.Fatal`, directly and through another helper; an assertion
+library in another package; `panic`, `os.Exit`, `log.Fatal` and
+`log.Panicf`; a closure that fails, called by the test or by a subtest; a
+harness method a subtest calls; helpers that take a named or an anonymous
+interface instead of a testing type; a package-level hook and a function
+field; a method value of `t.Errorf`; a testing value placed in a struct; a
+named subtest that fails; a subtest from another package, from a function
+variable, and from a call's result; a named cleanup that panics; a
+recursive helper; a conversion to `testing.TB`; `t` passed to
 `fmt.Sprint`; a leading skip; `TestMain`, `Testable`, a two-parameter
-`TestTwo`, a benchmark, a fuzz target, a helper, and a `Test` function in a
-non-test file.
+`TestTwo`, a benchmark, a fuzz target, a helper, and a `Test` function in
+a non-test file.
 
-Positive fixtures cover discarded results, a compile-only body, an empty
-test, a test that only logs, calls `TempDir`, uses `t.Logf` as a method
-value, reads a testing field and runs a logging subtest, a goroutine
-race-only test, a test whose only subtest is a named non-failing function,
-local declarations and loops, and subtests that do not fail beside one that
-does, including a compile-only subtest and a nested one.
+Positive fixtures cover discarded results; a compile-only body with a
+generic instantiation and method values; bodies that assign a type
+assertion, a channel receive, an index, a slice, a dereference, a
+division, a field through a pointer or a value method of a nil pointer to
+the blank identifier; an empty test; a test that only logs, calls
+`TempDir`, uses `t.Logf` as a method value, passes `t` to a variadic
+`testing.TB` helper, reads a testing field and runs a logging subtest; a
+goroutine race-only test and a timeout-only test; a test whose only
+subtest is a named non-failing function; local declarations and loops; and
+subtests that do not fail beside one that does, including a compile-only
+subtest and a nested one.
 
 ## False-Positive Boundary
 

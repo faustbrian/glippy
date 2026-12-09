@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 )
 
@@ -42,10 +43,16 @@ var testingSkipMethods = map[string]bool{"Skip": true, "SkipNow": true, "Skipf":
 var testingBodyMethods = map[string]bool{"Cleanup": true, "Fuzz": true, "Run": true}
 
 // testFailureAnalysis decides whether test bodies can fail. It follows
-// function literals and the in-package functions a testing value is passed
-// to, and treats every other place a testing value goes as able to fail.
+// function literals, the in-package functions a testing value is passed to,
+// and the in-package methods of types that hold a testing value, and treats
+// every other place a testing value goes, and every call through a function
+// value declared outside the body, as able to fail. In strict mode, used for
+// helpers, it also follows every in-package call and treats every call it
+// cannot follow as able to fail, so a panicking callee counts.
 type testFailureAnalysis struct {
 	info *types.Info
+	package_ *types.Package
+	strict bool
 	declarations map[*types.Func]*ast.FuncDecl
 	outcomes map[*types.Func]testOutcome
 	active map[*types.Func]bool
@@ -53,7 +60,7 @@ type testFailureAnalysis struct {
 
 // newTestFailureAnalysis needs the package syntax, which the types tier
 // always provides, to find the in-package functions it follows.
-func newTestFailureAnalysis(ctx *TypesContext) *testFailureAnalysis {
+func newTestFailureAnalysis(ctx *TypesContext, strict bool) *testFailureAnalysis {
 	build := func() any {
 		declarations := make(map[*types.Func]*ast.FuncDecl)
 		syntax := ctx.PackageSyntax()
@@ -76,6 +83,8 @@ func newTestFailureAnalysis(ctx *TypesContext) *testFailureAnalysis {
 	).(map[*types.Func]*ast.FuncDecl)
 	return &testFailureAnalysis{
 		info: ctx.Info(),
+		package_: ctx.Package(),
+		strict: strict,
 		declarations: declarations,
 		outcomes: make(map[*types.Func]testOutcome),
 		active: make(map[*types.Func]bool),
@@ -101,6 +110,9 @@ func (a *testFailureAnalysis) body(body *ast.BlockStmt) testOutcome {
 			case *ast.Ident, *ast.SelectorExpr:
 				if a.testingValue(value.(ast.Expr)) {
 					outcome.merge(a.use(stack))
+				}
+				if a.outsideFunctionValue(value.(ast.Expr), body) {
+					outcome.fails = true
 				}
 			}
 			return true
@@ -132,8 +144,12 @@ func (a *testFailureAnalysis) function(object types.Object) testOutcome {
 	return outcome
 }
 
-// call classifies a call that can end the test by itself.
+// call classifies a call that can end the test by itself. Calls through
+// function values are classified by outsideFunctionValue.
 func (a *testFailureAnalysis) call(call *ast.CallExpr) testOutcome {
+	if a.info.Types[call.Fun].IsType() {
+		return testOutcome{}
+	}
 	if builtin, ok := a.info.Uses[calleeIdentifier(call.Fun)].(*types.Builtin); ok {
 		return testOutcome{fails: builtin.Name() == "panic"}
 	}
@@ -146,8 +162,10 @@ func (a *testFailureAnalysis) call(call *ast.CallExpr) testOutcome {
 	}
 	name, ok := testingMethod(function)
 	switch {
+	case !ok && function.Pkg() == a.package_ && (a.strict || holdsTestingValue(function)):
+		return a.function(function)
 	case !ok:
-		return testOutcome{}
+		return testOutcome{fails: a.strict}
 	case testingFailureMethods[name]:
 		return testOutcome{fails: true}
 	case testingSkipMethods[name]:
@@ -185,9 +203,69 @@ func (a *testFailureAnalysis) use(stack []ast.Node) testOutcome {
 		name := parent.Sel.Name
 		return testOutcome{fails: testingFailureMethods[name] || testingBodyMethods[name]}
 	case *ast.CallExpr:
+		// Followed only when the parameter is itself a testing type: a
+		// helper that takes an interface of its own calls methods the
+		// analysis cannot tell from a failure.
+		signature, _ := a.info.TypeOf(parent.Fun).Underlying().(*types.Signature)
+		if signature == nil {
+			// A conversion, such as testing.TB(t).
+			return testOutcome{fails: true}
+		}
+		parameters := signature.Params()
+		last := parameters.Len() - 1
+		index := min(slices.Index(parent.Args, value.(ast.Expr)), last)
+		parameter := parameters.At(index).Type()
+		if signature.Variadic() && index == last {
+			parameter = parameter.(*types.Slice).Elem()
+		}
+		if testingContextType(parameter) == "" {
+			return testOutcome{fails: true}
+		}
 		return a.function(restrictionCallObject(a.info, parent))
 	}
 	return testOutcome{fails: true}
+}
+
+// outsideFunctionValue reports whether the expression reads a variable or
+// field of function type declared outside the body, whose function the
+// analysis cannot see, such as a closure the parent test built.
+func (a *testFailureAnalysis) outsideFunctionValue(expression ast.Expr, body *ast.BlockStmt) bool {
+	var variable *types.Var
+	if identifier, ok := expression.(*ast.Ident); ok {
+		variable, _ = a.info.Uses[identifier].(*types.Var)
+	} else if selection := a.info.Selections[expression.(*ast.SelectorExpr)];
+		selection != nil && selection.Kind() == types.FieldVal {
+		variable = selection.Obj().(*types.Var)
+	}
+	if variable == nil {
+		return false
+	}
+	_, function := variable.Type().Underlying().(*types.Signature)
+	return function && (variable.Pos() < body.Pos() || variable.Pos() >= body.End())
+}
+
+// holdsTestingValue reports whether a method's receiver is a struct with a
+// testing value field, such as a test harness, whose methods can fail the
+// test without being passed one.
+func holdsTestingValue(function *types.Func) bool {
+	receiver := function.Type().(*types.Signature).Recv()
+	if receiver == nil {
+		return false
+	}
+	type_ := receiver.Type()
+	if pointer, ok := type_.Underlying().(*types.Pointer); ok {
+		type_ = pointer.Elem()
+	}
+	structure, ok := type_.Underlying().(*types.Struct)
+	if !ok {
+		return false
+	}
+	for field := range structure.Fields() {
+		if testingContextType(field.Type()) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // testingValue reports whether the expression is a use of a variable or a
@@ -284,7 +362,7 @@ func unconditionalSkip(info *types.Info, body *ast.BlockStmt) *ast.CallExpr {
 }
 
 // compileOnlyBody reports whether a body only declares or assigns to the
-// blank identifier without calling anything, apart from t.Parallel, so it
+// blank identifier without running anything, apart from t.Parallel, so it
 // checks nothing at run time that the compiler did not already check.
 func compileOnlyBody(info *types.Info, body *ast.BlockStmt) bool {
 	if len(body.List) == 0 {
@@ -326,29 +404,61 @@ func compileOnlyBody(info *types.Info, body *ast.BlockStmt) bool {
 		default:
 			return false
 		}
-		if callsAnything(info, statement) {
+		if runsAnything(info, statement) {
 			return false
 		}
 	}
 	return true
 }
 
-// callsAnything reports whether the node calls a function, not counting
-// conversions or calls inside function literals, which do not run.
-func callsAnything(info *types.Info, node ast.Node) bool {
+// runsAnything reports whether the node does work that can fail at run
+// time: a call other than a conversion, a type assertion, a channel
+// receive, an index, slice or dereference of a value, a division, or a
+// selector through a pointer, such as a value method of a nil pointer.
+// Function literals do not run.
+func runsAnything(info *types.Info, node ast.Node) bool {
 	found := false
 	ast.Inspect(
 		node,
 		func(child ast.Node) bool {
-			if _, literal := child.(*ast.FuncLit); literal {
+			switch value := child.(type) {
+			case *ast.FuncLit:
 				return false
-			}
-			call, _ := child.(*ast.CallExpr)
-			if call != nil && !info.Types[call.Fun].IsType() {
+			case *ast.CallExpr:
+				found = !info.Types[value.Fun].IsType()
+			case *ast.TypeAssertExpr, *ast.SliceExpr:
 				found = true
+			case *ast.IndexExpr:
+				// Instantiating a generic function, as f[int], runs nothing.
+				found = !info.Types[value].IsType() &&
+					!isSignature(info.TypeOf(value.X))
+			case *ast.StarExpr:
+				found = !info.Types[value].IsType()
+			case *ast.UnaryExpr:
+				found = value.Op == token.ARROW
+			case *ast.BinaryExpr:
+				found = value.Op == token.QUO || value.Op == token.REM
+			case *ast.SelectorExpr:
+				found = indirectSelection(info.Selections[value])
 			}
 			return !found
 		},
 	)
 	return found
+}
+
+// indirectSelection reports whether a selection dereferences a pointer, so
+// it panics when the pointer is nil. Selection.Indirect also reports true
+// for a method with a pointer receiver, which dereferences nothing
+// (go.dev/issue/8353), so that case is excluded.
+func indirectSelection(selection *types.Selection) bool {
+	if selection == nil || !selection.Indirect() {
+		return false
+	}
+	if selection.Kind() == types.FieldVal {
+		return true
+	}
+	receiver := selection.Obj().Type().(*types.Signature).Recv().Type()
+	_, pointer := receiver.Underlying().(*types.Pointer)
+	return !pointer
 }
