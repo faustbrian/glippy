@@ -56,6 +56,16 @@ func nilabilityFindings(t *testing.T) []Finding {
 	selection, err := registry.ResolveOptions(
 		rules.ResolveOptions{
 			Presets: []rules.Preset{rules.PresetNursery, rules.PresetSuspicious},
+			// NilAway reports plain map reads, and divergence N34 records
+			// that nil-flow does so only with map-reads, so parity is
+			// scored with it on.
+			RuleOptions: map[string]rules.OptionSet{
+				"nil-flow": rules.NewOptionSet(
+					map[string]rules.OptionValue{
+						"map-reads": rules.BooleanOption(true),
+					},
+				),
+			},
 		},
 	)
 	if err != nil {

@@ -36,6 +36,7 @@ var reasonNames = [...]string{
 	FollowsConvention: "follows-convention",
 	DeclaredByModel: "declared-by-model",
 	ReturnsPackageVariable: "returns-package-variable",
+	ReturnsMapMiss: "returns-map-miss",
 }
 
 func (r Reason) String() string {

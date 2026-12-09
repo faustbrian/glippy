@@ -10,8 +10,15 @@ return target.Host // url.Parse returns a nil *URL with its error
 ```
 
 ```go
-return clients[name].Do(request) // a missing key reads a nil client
+client, ok := clients[name]
+if !ok {
+	log.Printf("unknown client %q", name) // falls through with a nil client
+}
+return client.Do(request)
 ```
+
+A plain map read without comma-ok, such as `clients[name].Do(request)`, is
+reported only with the `map-reads` option; divergence N34 records why.
 
 The nil comes from a nil literal, a map read, a failed type assertion, a
 result used after its error was discarded or not checked, or a function whose
@@ -51,7 +58,7 @@ reports.
 
 Positive and nearby negative cases are in `internal/rules/nil_flow_test.go`,
 and the parity scoreboard in `internal/nilability/parity` scores the rule
-with `nilness` against NilAway's fixtures. Deliberate differences from NilAway
+with `nilness`, and with `map-reads` on, against NilAway's fixtures. Deliberate differences from NilAway
 are rows in [nilability-divergences.md](nilability-divergences.md).
 
 ## False Positives

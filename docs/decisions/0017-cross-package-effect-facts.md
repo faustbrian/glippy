@@ -225,6 +225,10 @@ result that returns a package variable that may be nil, so the nilability
 fact schema becomes 3, the active schema 25 and the cache component
 `native-effects-v25`.
 
+A comma-ok map miss returned by a function gets its own result reason code,
+apart from a plain map read, so the nilability fact schema becomes 4, the
+active schema 26 and the cache component `native-effects-v26`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

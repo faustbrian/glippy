@@ -257,3 +257,49 @@ func TestOnlyDiscardedGuard(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyMapRead(t *testing.T) {
+	capped := Value{State: MayNil}
+	for index := range maxOrigins {
+		capped = capped.withOrigin(
+			Origin{Kind: CalleeResult, Index: index, Reason: ReturnsMapRead},
+		)
+	}
+	read := Value{State: MayNil}.withOrigin(Origin{Kind: MapRead})
+	returned := Value{
+		State: MayNil,
+	}.withOrigin(Origin{Kind: CalleeResult, Reason: ReturnsMapRead})
+	for name, test := range
+		map[string]struct {
+			value Value
+			want bool
+		}{
+			"plain map read": {read, true},
+			"callee returning a map read": {returned, true},
+			"both": {Join(read, returned), true},
+			"callee returning a nil literal": {
+				Value{
+					State: MayNil,
+				}.withOrigin(Origin{Kind: CalleeResult, Reason: ReturnsNilLiteral}),
+				false,
+			},
+			"comma-ok miss": {
+				Value{State: MayNil}.withOrigin(Origin{Kind: MapMiss}),
+				false,
+			},
+			"cut origin list": {capped, false},
+			"no origin": {Value{State: MayNil}, false},
+			"joined with a nil literal": {
+				read.withOrigin(Origin{Kind: LiteralNil}),
+				false,
+			},
+			"nil-with-error": {
+				Value{State: NilWithError}.withOrigin(Origin{Kind: MapRead}),
+				false,
+			},
+		} {
+		if got := test.value.OnlyMapRead(); got != test.want {
+			t.Errorf("%s: OnlyMapRead() = %v, want %v", name, got, test.want)
+		}
+	}
+}
