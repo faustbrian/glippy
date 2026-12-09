@@ -7,6 +7,8 @@ import (
 	"go/types"
 	"sort"
 	"strings"
+
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 const consumingMethodsOption = "consuming-methods"
@@ -47,7 +49,7 @@ func (valueUsedAfterConsumeRule) Metadata() Metadata {
 	return Metadata{
 		ID: "value-used-after-consume",
 		Summary: "reports any use of a local value after a call consumed it",
-		Documentation: "Rust rejects a value used after it moved, or a resource used after it was dropped; Go accepts both. The rule treats a call as consuming a local variable or parameter when it calls the value's io.Closer Close method, a method listed in consuming-methods, a same-package method that sets a closed, released, committed or similar bool field of its receiver to true, a method whose receiver the effect facts prove closed, or a helper whose parameter the effect facts or a closes contract prove closed. Any later reference to the value on a path where every reaching state is consumed is reported: a method call, a field read, passing it on, returning it or storing it. Comparing it with nil, a repeated consuming call and reassignment are not uses.",
+		Documentation: "Rust rejects a value used after it moved, or a resource used after it was dropped; Go accepts both. The rule treats a call as consuming a local variable or parameter when it calls the value's io.Closer Close method, a method listed in consuming-methods, a same-package method whose body sets a closed, released, committed or similar bool field of its receiver to true in a top-level statement, a method whose receiver the effect facts prove closed, or a helper whose parameter the effect facts or a closes contract prove closed. Any later reference to the value on a path where every reaching state is consumed is reported: a method call, a field read, passing it on, returning it or storing it. Comparing it with nil, a repeated consuming call, reassignment and putting it in a sync.Pool are not uses, and a Reset call, which compress writers and similar types document for reuse, stops tracking.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		Options: []OptionMetadata{
@@ -96,14 +98,13 @@ func (valueUsedAfterConsumeRule) RunControlFlow(ctx *ControlFlowContext) ([]Find
 		return nil, nil
 	}
 	consumer := newValueConsumer(ctx)
+	spec := &consumeSpec{
+		consumes: consumer.consumes,
+		observes: consumer.observes,
+		reopens: consumer.reopens,
+	}
 	objects, acquisitions, opened := consumableCandidates(ctx, consumer.consumable)
-	analysis := runResourceUseAnalysis(
-		ctx,
-		objects,
-		acquisitions,
-		opened,
-		&consumeSpec{consumes: consumer.consumes, observes: consumer.observes},
-	)
+	analysis := runResourceUseAnalysis(ctx, objects, acquisitions, opened, spec)
 	if !analysis.complete {
 		return nil, nil
 	}
@@ -200,38 +201,33 @@ func collectClosedStateMethods(info *types.Info, syntax *PackageSyntax) map[*typ
 	return result
 }
 
+// setsClosedState reports a top-level body statement that assigns true to
+// a closed-state field of the receiver. An assignment nested in a branch
+// marks only some calls, such as an iterator's Next on its last call.
 func setsClosedState(info *types.Info, body *ast.BlockStmt, receiver types.Object) bool {
-	found := false
-	ast.Inspect(
-		body,
-		func(node ast.Node) bool {
-			if _, nested := node.(*ast.FuncLit); nested || found {
-				return false
+	for _, statement := range body.List {
+		assignment, _ := statement.(*ast.AssignStmt)
+		if assignment == nil ||
+			assignment.Tok != token.ASSIGN ||
+			len(assignment.Lhs) != len(assignment.Rhs) {
+			continue
+		}
+		for index, target := range assignment.Lhs {
+			selector, _ := ast.Unparen(target).(*ast.SelectorExpr)
+			value, _ := ast.Unparen(assignment.Rhs[index]).(*ast.Ident)
+			if selector == nil ||
+				value == nil ||
+				info.Uses[value] != types.Universe.Lookup("true") ||
+				directObject(info, selector.X) != receiver {
+				continue
 			}
-			assignment, _ := node.(*ast.AssignStmt)
-			if assignment == nil ||
-				assignment.Tok != token.ASSIGN ||
-				len(assignment.Lhs) != len(assignment.Rhs) {
+			name := strings.TrimPrefix(strings.ToLower(selector.Sel.Name), "is")
+			if _, closed := closedStateFields[name]; closed {
 				return true
 			}
-			for index, target := range assignment.Lhs {
-				selector, _ := ast.Unparen(target).(*ast.SelectorExpr)
-				value, _ := ast.Unparen(assignment.Rhs[index]).(*ast.Ident)
-				if selector == nil ||
-					value == nil ||
-					info.Uses[value] != types.Universe.Lookup("true") ||
-					directObject(info, selector.X) != receiver {
-					continue
-				}
-				name := strings.TrimPrefix(strings.ToLower(selector.Sel.Name), "is")
-				if _, closed := closedStateFields[name]; closed {
-					found = true
-				}
-			}
-			return !found
-		},
-	)
-	return found
+		}
+	}
+	return false
 }
 
 // methodSymbol names a method import/path.Type.Method by its receiver's
@@ -313,7 +309,20 @@ func (c *valueConsumer) consumes(call *ast.CallExpr, object types.Object) bool {
 	return c.consumingMethod(c.selectedMethod(call, object), object.Type())
 }
 
+// observes reports a call that may reference a consumed object without
+// using it: a repeated consuming call, a Reset that reuses it, a pool Put, or
+// an accessor that stays valid after Close.
 func (c *valueConsumer) observes(call *ast.CallExpr, object types.Object) bool {
+	if c.consumes(call, object) ||
+		c.reopens(call, object) ||
+		receiverGuaranteesResourceClose(c.ctx, call, object) ||
+		helperGuaranteesResourceClose(c.ctx, call, object) {
+		return true
+	}
+	if function := typeutil.StaticCallee(c.ctx.Info(), call);
+		function != nil && function.FullName() == "(*sync.Pool).Put" {
+		return true
+	}
 	method := c.selectedMethod(call, object)
 	if method == nil {
 		return false
@@ -327,7 +336,14 @@ func (c *valueConsumer) observes(call *ast.CallExpr, object types.Object) bool {
 				types.Identical(result, types.Typ[types.String]) ||
 			method.Name() == "Err" && isErrorType(result)
 	}
-	return valid || c.consumes(call, object)
+	return valid
+}
+
+// reopens reports a Reset method call, which compress and other standard
+// library writers document as the way to reuse a closed value.
+func (c *valueConsumer) reopens(call *ast.CallExpr, object types.Object) bool {
+	method := c.selectedMethod(call, object)
+	return method != nil && method.Name() == "Reset"
 }
 
 // consumableCandidates returns the consumable locals declared in the
@@ -418,10 +434,19 @@ func (b *resourceUseBuilder) consumedUse(node ast.Node, object types.Object) ast
 				len(stack) == 0 {
 				return use == nil
 			}
-			switch parent := stack[len(stack) - 1].(type) {
+			child := ast.Node(identifier)
+			depth := len(stack) - 1
+			for depth > 0 {
+				if _, paren := stack[depth].(*ast.ParenExpr); !paren {
+					break
+				}
+				child = stack[depth]
+				depth--
+			}
+			switch parent := stack[depth].(type) {
 			case *ast.AssignStmt:
 				for _, target := range parent.Lhs {
-					if target == identifier {
+					if target == child {
 						return false
 					}
 				}
@@ -431,9 +456,13 @@ func (b *resourceUseBuilder) consumedUse(node ast.Node, object types.Object) ast
 						isNilIdentifier(info, parent.Y)) {
 					return false
 				}
+			case *ast.CallExpr:
+				if b.consume.observes(parent, object) {
+					return false
+				}
 			case *ast.SelectorExpr:
-				if len(stack) > 1 {
-					call, _ := stack[len(stack) - 2].(*ast.CallExpr)
+				if depth > 0 {
+					call, _ := stack[depth - 1].(*ast.CallExpr)
 					if call != nil &&
 						call.Fun == parent &&
 						b.consume.observes(call, object) {

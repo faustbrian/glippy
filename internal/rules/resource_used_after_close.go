@@ -55,6 +55,9 @@ type resourceUseBuilder struct {
 type consumeSpec struct {
 	consumes func(*ast.CallExpr, types.Object) bool
 	observes func(*ast.CallExpr, types.Object) bool
+	// reopens, when set, reports a call that makes a consumed value usable
+	// again, so tracking stops.
+	reopens func(*ast.CallExpr, types.Object) bool
 	// restores, when set, reports that the branch of cond taken when it
 	// evaluates to whenTrue leaves object unconsumed, such as the error
 	// branch of a call that fails without consuming its input.
@@ -479,6 +482,15 @@ func (b *resourceUseBuilder) callEffects(node ast.Node, object types.Object) []r
 		}
 		if method := resourceMethodName(b.ctx.Info(), call, object); method != "" {
 			if b.consume != nil {
+				if b.consume.reopens != nil && b.consume.reopens(call, object) {
+					result = append(
+						result,
+						resourceCallEffect{
+							kind: resourceCallUnknown,
+							call: call,
+						},
+					)
+				}
 				continue
 			}
 			if _, operational := closedResourceOperationNames[method]; operational {
