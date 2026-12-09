@@ -2080,7 +2080,8 @@ func rebuildPackageSessionEffectFacts(
 		}
 	}
 	if options.LoadNilabilityFacts {
-		if err := addNilabilityFacts(ctx, selected, facts); err != nil {
+		if err := addNilabilityFacts(ctx, selected, facts, recordedNoReturn(facts));
+			err != nil {
 			return nil, err
 		}
 	}

@@ -89,14 +89,16 @@ func RunSSA(
 			}
 		}
 		// The linted packages summarize each other too, so a call between
-		// them reads the callee's summary.
+		// them reads the callee's summary, seeing the same no-return calls
+		// as the rule tier, including the linted packages' own.
 		if slices.ContainsFunc(
 			activeRules,
 			func(active activeSSARule) bool {
 				return active.metadata.RequiresNilabilityFacts
 			},
 		) {
-			if err := addNilabilityFacts(ctx, ssaInputs, effects); err != nil {
+			if err := addNilabilityFacts(ctx, ssaInputs, effects, noReturns.noReturn);
+				err != nil {
 				return nil, err
 			}
 		}

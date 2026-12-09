@@ -203,3 +203,70 @@ func TestRunSSASummarizesLintedPackagesForEachOther(t *testing.T) {
 		)
 	}
 }
+
+// TestLintedSummariesSeeLintedNoReturnHelpers checks that a linted package's
+// summary sees a no-return helper of its own, as the rule tier does.
+func TestLintedSummariesSeeLintedNoReturnHelpers(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "a", "a.go"),
+		"package a\n\nimport \"os\"\n\ntype T struct{ F int }\n\nvar m map[string]*T\n\nfunc fail() { os.Exit(1) }\n\nfunc MustGet(k string) *T {\n\tt := m[k]\n\tif t == nil {\n\t\tfail()\n\t}\n\treturn t\n}\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "b", "b.go"),
+		"package b\n\nimport \"example.com/project/a\"\n\nfunc Use() int { return a.MustGet(\"x\").F }\n",
+	)
+	loaded, err := analysis.LoadPackages(
+		context.Background(),
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			Requirement: rules.RequireSSA,
+			LoadEffectFacts: true,
+			LoadNilabilityFacts: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reported := -1
+	metadata := ssaMetadata("linted-no-return")
+	metadata.RequiresEffectFacts = true
+	metadata.RequiresNilabilityFacts = true
+	rule := ssaRule{
+		metadata: metadata,
+		run: func(ctx *rules.SSAContext) ([]rules.Finding, error) {
+			if ctx.Function().Name() == "Use" {
+				reported = len(ctx.Nilability().Sinks())
+			}
+			return nil, nil
+		},
+	}
+	registry, err := rules.NewRegistry(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(rules.PresetCorrectness, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := analysis.RunSSA(context.Background(), loaded, registry, selection);
+		err != nil {
+		t.Fatal(err)
+	}
+	if reported != 0 {
+		t.Errorf(
+			"Use reports %d sinks for a result checked before a linted no-return helper",
+			reported,
+		)
+	}
+}

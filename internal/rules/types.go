@@ -1205,8 +1205,11 @@ func (c *SSAContext) Nilability() nilability.Function {
 	return c.nilabilityPackage().Function(c.function)
 }
 
-// NilabilitySummary returns a function's nilability summary after contract
-// and model precedence, and reports whether one exists.
+// NilabilitySummary returns a function's nilability summary and reports
+// whether one exists: the solved summary of a function of this package, a
+// dependency's fact, or the convention for error- and ok-returning
+// functions. Project contract and library model declarations take
+// precedence once the analysis supplies them; it does not yet.
 func (c *SSAContext) NilabilitySummary(function *types.Func) (nilability.Summary, bool) {
 	return c.nilabilityPackage().Summary(function)
 }

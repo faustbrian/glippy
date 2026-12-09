@@ -95,7 +95,6 @@ func TestNilabilityFactsBindTheEffectDigest(t *testing.T) {
 func TestNilabilityVariantsJoin(t *testing.T) {
 	t.Parallel()
 
-	facts := newNativeEffectFacts()
 	pkg := types.NewPackage("example.com/project/dep", "dep")
 	signature := types.NewSignatureType(
 		nil,
@@ -120,16 +119,29 @@ func TestNilabilityVariantsJoin(t *testing.T) {
 			},
 		},
 	)
-	if err := facts.addNilability(function, nonNil); err != nil {
-		t.Fatal(err)
-	}
-	if err := facts.addNilability(function, mayNil); err != nil {
-		t.Fatal(err)
-	}
-	summary, _ := facts.Nilability(function)
-	if summary.Results[0].State != nilability.ResultMayNil ||
-		summary.Results[0].Reason != nilability.ReturnsNilLiteral {
-		t.Errorf("joined variants = %+v", summary.Results[0])
+	mapRead, _ := nilability.NewFact(
+		nilability.Summary{
+			Results: []nilability.Result{
+				{State: nilability.ResultMayNil, Reason: nilability.ReturnsMapRead},
+			},
+		},
+	)
+	for _, order := range
+		[][]nilability.FunctionNilability{
+			{nonNil, mapRead, mayNil},
+			{mayNil, mapRead, nonNil},
+		} {
+		facts := newNativeEffectFacts()
+		for _, fact := range order {
+			if err := facts.addNilability(function, fact); err != nil {
+				t.Fatal(err)
+			}
+		}
+		summary, _ := facts.Nilability(function)
+		if summary.Results[0].State != nilability.ResultMayNil ||
+			summary.Results[0].Reason != nilability.ReturnsNilLiteral {
+			t.Errorf("joined variants = %+v", summary.Results[0])
+		}
 	}
 }
 
@@ -145,7 +157,7 @@ func TestNilabilityFactsSeeNoReturnCalls(t *testing.T) {
 	writePurityInternalFile(
 		t,
 		filepath.Join(root, "dep", "dep.go"),
-		"package dep\n\nimport \"log\"\n\ntype T struct{ F int }\n\nvar m map[string]*T\n\nfunc MustLoad(k string) *T {\n\tt := m[k]\n\tif t == nil {\n\t\tlog.Fatalf(\"missing %s\", k)\n\t}\n\treturn t\n}\n",
+		"package dep\n\nimport (\n\t\"log\"\n\t\"os\"\n)\n\ntype T struct{ F int }\n\nvar m map[string]*T\n\nfunc stop() { os.Exit(1) }\n\nfunc MustLoad(k string) *T {\n\tt := m[k]\n\tif t == nil {\n\t\tlog.Fatalf(\"missing %s\", k)\n\t}\n\treturn t\n}\n\nfunc MustFind(k string) *T {\n\tt := m[k]\n\tif t == nil {\n\t\tstop()\n\t}\n\treturn t\n}\n",
 	)
 	writePurityInternalFile(
 		t,
@@ -166,8 +178,15 @@ func TestNilabilityFactsSeeNoReturnCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	dep := loaded.Packages[0].Imports["example.com/project/dep"]
-	summary, found := loaded.effectFacts.Nilability(purityInternalFunction(dep, "MustLoad"))
-	if !found || summary.Results[0].State == nilability.ResultMayNil {
-		t.Errorf("a result checked before log.Fatalf = %+v, %t", summary, found)
+	for _, name := range []string{"MustLoad", "MustFind"} {
+		summary, found := loaded.effectFacts.Nilability(purityInternalFunction(dep, name))
+		if !found || summary.Results[0].State == nilability.ResultMayNil {
+			t.Errorf(
+				"%s: a result checked before a no-return call = %+v, %t",
+				name,
+				summary,
+				found,
+			)
+		}
 	}
 }

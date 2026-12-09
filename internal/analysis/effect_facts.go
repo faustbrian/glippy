@@ -1416,7 +1416,13 @@ func loadNativeEffectFacts(
 			}
 		}
 		if options.LoadNilabilityFacts {
-			if err := addNilabilityFacts(ctx, layers[index], facts); err != nil {
+			if err := addNilabilityFacts(
+				ctx,
+				layers[index],
+				facts,
+				recordedNoReturn(facts),
+			);
+				err != nil {
 				return nil, err
 			}
 		}

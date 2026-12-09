@@ -21,16 +21,20 @@ import (
 // facts of the packages before it. This is phase 1 of the design note's
 // Facts And Cache section: the facts are bound into the native effects
 // digest, and the per-package cache bridge is a separate step.
+//
+// noReturn tells which calls never return, so their blocks end as they do in
+// the rule tier's SSA.
 func addNilabilityFacts(
 	ctx context.Context,
 	packages_ []*packages.Package,
 	facts *nativeEffectFacts,
+	noReturn func(*types.Func) bool,
 ) error {
 	for _, wave := range purityWaves(packages_) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		for _, ssaPackage := range buildNilabilityWave(wave, facts) {
+		for _, ssaPackage := range buildNilabilityWave(wave, noReturn) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -57,16 +61,12 @@ func addNilabilityFacts(
 // order, with their imports created from export data. Like the rule tier's
 // SSA, calls to functions known never to return end their blocks, so a
 // dependency is summarized the same way as when it is linted.
-func buildNilabilityWave(wave []*packages.Package, facts *nativeEffectFacts) []*ssa.Package {
+func buildNilabilityWave(wave []*packages.Package, noReturn func(*types.Func) bool) []*ssa.Package {
 	if len(wave) == 0 {
 		return nil
 	}
 	program := ssa.NewProgram(wave[0].Fset, ssa.BuilderMode(0))
-	program.SetNoReturn(
-		func(function *types.Func) bool {
-			return isAuthoritativeNoReturn(function) || facts.noReturn(function)
-		},
-	)
+	program.SetNoReturn(noReturn)
 	created := make(map[*types.Package]bool)
 	built := make([]*ssa.Package, 0, len(wave))
 	for _, pkg := range wave {
@@ -187,5 +187,14 @@ func writeNilabilityDigest(f *nativeEffectFacts, digest hash.Hash, scratch []byt
 		binary.BigEndian.PutUint64(scratch, uint64(len(encoded)))
 		_, _ = digest.Write(scratch)
 		_, _ = digest.Write(encoded)
+	}
+}
+
+// recordedNoReturn is the no-return predicate of the dependency layers: the
+// authoritative functions and those the facts record, which each layer adds
+// before its nilability facts.
+func recordedNoReturn(facts *nativeEffectFacts) func(*types.Func) bool {
+	return func(function *types.Func) bool {
+		return isAuthoritativeNoReturn(function) || facts.noReturn(function)
 	}
 }
