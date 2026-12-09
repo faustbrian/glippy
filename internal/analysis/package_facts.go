@@ -107,6 +107,7 @@ func runPackageFactGraphs(
 		store := newRetainedPackageFactStore()
 		dependencies, err := analyzer.rule.prepareDependencyFactCandidates(
 			ctx,
+			metadata.packages,
 			plan.dependencies,
 			retainedSources,
 			loadOptions,

@@ -24,6 +24,7 @@ const packageFactMetadataLoadMode = packages.NeedName |
 
 func (r *packageAnalyzerRule) prepareDependencyFactCandidates(
 	ctx context.Context,
+	graph map[string]*packages.Package,
 	dependencies []string,
 	retainedSources PackageSourceSet,
 	options PackageLoadOptions,
@@ -33,46 +34,14 @@ func (r *packageAnalyzerRule) prepareDependencyFactCandidates(
 	if r == nil || r.dependencyFactFilter == nil || len(dependencies) == 0 {
 		return slices.Clone(dependencies), nil
 	}
-	buildFlags, err := packageBuildFlags(options)
-	if err != nil {
-		return nil, err
-	}
 	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
-	loaded, err := packages.Load(
-		&packages.Config{
-			Context: ctx,
-			Mode: packageFactMetadataLoadMode,
-			Dir: options.Dir,
-			Env: packageLoadEnvironment(options),
-			BuildFlags: buildFlags,
-			Tests: false,
-			Overlay: cloneOverlay(options.Overlay),
-		},
-		dependencies...,
-	)
-	if contextErr := ctx.Err(); contextErr != nil {
-		return nil, contextErr
-	}
-	if err != nil {
-		return nil, fmt.Errorf("load package fact candidate metadata: %w", err)
-	}
-	if err := validatePackageGraphLimit(loaded, resolvedMaxPackages(options)); err != nil {
-		return nil, err
-	}
-	byPath := make(map[string]*packages.Package, len(loaded))
-	for _, pkg := range loaded {
-		if pkg == nil || pkg.ID == "" || pkg.PkgPath == "" {
-			return nil, fmt.Errorf(
-				"package fact candidate metadata contains an unidentified package",
-			)
+	loaded := make([]*packages.Package, 0, len(dependencies))
+	byPath := make(map[string]*packages.Package, len(dependencies))
+	for _, path := range dependencies {
+		if pkg := graph[path]; pkg != nil {
+			loaded = append(loaded, pkg)
+			byPath[path] = pkg
 		}
-		if _, duplicate := byPath[pkg.PkgPath]; duplicate {
-			return nil, fmt.Errorf(
-				"package fact candidate metadata repeats path %q",
-				pkg.PkgPath,
-			)
-		}
-		byPath[pkg.PkgPath] = pkg
 	}
 	limits, err := resolvePackageResourceLimits(options)
 	if err != nil {

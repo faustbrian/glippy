@@ -37,6 +37,9 @@ type packageFactSourceStamp struct {
 // package's sources and, through its imports' digests, of every source it
 // depends on.
 type packageFactMetadata struct {
+	// packages holds the listed graph by import path, which the
+	// dependency fact filters read instead of listing it again.
+	packages map[string]*packages.Package
 	sizes map[string]int64
 	sources map[string]cache.Digest
 	imports map[string][]string
@@ -73,6 +76,7 @@ func loadPackageFactMetadata(
 	cachePlan *packageCachePlan,
 ) (packageFactMetadata, error) {
 	metadata := packageFactMetadata{
+		packages: make(map[string]*packages.Package),
 		sizes: make(map[string]int64, len(dependencies)),
 		sources: make(map[string]cache.Digest),
 		imports: make(map[string][]string),
@@ -123,6 +127,7 @@ func loadPackageFactMetadata(
 			loaded,
 			nil,
 			func(pkg *packages.Package) {
+				metadata.packages[pkg.PkgPath] = pkg
 				metadata.imports[pkg.PkgPath] = packageFactImportPaths(pkg)
 				for _, path := range pkg.CompiledGoFiles {
 					stamp, err := stampPackageFactSource(path)
@@ -188,6 +193,10 @@ func loadPackageFactMetadata(
 		moduleDigests[identity] = moduleDigestResult{cache.DigestOf(encoded), err}
 		return cache.DigestOf(encoded), err
 	}
+	locations, err := readGoSourceLocations(ctx, options)
+	if err != nil {
+		locations = goSourceLocations{roots: make([]string, 4)}
+	}
 	digests := make(map[*packages.Package]cache.Digest)
 	healthy := make(map[*packages.Package]bool)
 	visiting := make(map[*packages.Package]bool)
@@ -203,6 +212,7 @@ func loadPackageFactMetadata(
 			)
 		}
 		visiting[pkg] = true
+		metadata.packages[pkg.PkgPath] = pkg
 		// A package with load errors or an unreadable source, or one that
 		// imports such a package, is never cached: its sources do not
 		// describe what was analyzed.
@@ -233,6 +243,26 @@ func loadPackageFactMetadata(
 		var size int64
 		for _, path := range pkg.CompiledGoFiles {
 			contents, found := options.Overlay[path]
+			// Files the go command keeps unchanged are identified without
+			// reading them, as the whole-run cache does.
+			if !found && (locations.immutable(path) || locations.generated(path)) {
+				stamp, err := stampPackageFactSource(path)
+				if err != nil {
+					ok = false
+					continue
+				}
+				size += stamp.size
+				encoded = appendDigestField(encoded, path)
+				if locations.immutable(path) {
+					encoded = fmt.Appendf(
+						encoded,
+						"%d:%d",
+						stamp.size,
+						stamp.modified.UnixNano(),
+					)
+				}
+				continue
+			}
 			if !found {
 				stamp, statErr := stampPackageFactSource(path)
 				var readErr error
