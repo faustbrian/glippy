@@ -939,6 +939,10 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 			f.refineCondition(cond.X, !truth, current, pos)
 		}
 		return
+	case *ssa.ChangeType:
+		// A conversion to a named bool type, such as flag(ok).
+		f.refineCondition(cond.X, truth, current, pos)
+		return
 	case *ssa.Call:
 		if callee, known := f.resolver.Resolve(&cond.Call); known && truth {
 			f.applyConditions(&cond.Call, callee.Summary.TrueOnlyIf, current, pos)
