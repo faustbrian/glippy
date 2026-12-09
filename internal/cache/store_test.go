@@ -719,3 +719,60 @@ func TestStoreRefusesAnEscapingShardSymlink(t *testing.T) {
 		t.Fatalf("escaping shard wrote outside the cache root: %#v", entries)
 	}
 }
+
+// TestStoreTreatsTornEntriesAsMisses covers what an unsynced entry can look
+// like after a crash: zeros, a cut or zeroed payload, an empty file, or
+// another key's envelope. Each is a miss that the next Put replaces, never a
+// wrong payload.
+func TestStoreTreatsTornEntriesAsMisses(t *testing.T) {
+	t.Parallel()
+
+	payload := []byte("the payload of a cache entry")
+	input := testKeyInput()
+	key, err := BuildKey(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.Namespace = "another"
+	other, err := BuildKey(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded := encodeEntry(key, payload)
+	zeroedPayload := bytes.Clone(encoded)
+	clear(zeroedPayload[headerSize:])
+	for name, torn := range
+		map[string][]byte{
+			"zeros": make([]byte, len(encoded)),
+			"zeroed payload": zeroedPayload,
+			"half the payload": encoded[:headerSize + len(payload) / 2],
+			"empty": {},
+			"another key's envelope": encodeEntry(other, payload),
+		} {
+		root := t.TempDir()
+		store, err := Open(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Put(context.Background(), key, payload); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, entryName(key)), torn, 0o600);
+			err != nil {
+			t.Fatal(err)
+		}
+		if got, found, err := store.Get(context.Background(), key); err != nil || found {
+			t.Errorf("%s: Get() = %q, %t, %v; want a miss", name, got, found, err)
+		}
+		if err := store.Put(context.Background(), key, payload); err != nil {
+			t.Errorf("%s: Put() = %v", name, err)
+		}
+		if got, found, err := store.Get(context.Background(), key);
+			err != nil || !found || !bytes.Equal(got, payload) {
+			t.Errorf("%s: repaired Get() = %q, %t, %v", name, got, found, err)
+		}
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
