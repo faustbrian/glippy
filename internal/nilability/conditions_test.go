@@ -90,6 +90,15 @@ func silentSentinelTarget(fail bool) int {
 	}
 	return len(err.Error())
 }
+func newError() error { return failure{} }
+func silentConstructedTarget(fail bool) int {
+	err := result(fail)
+	target := newError()
+	if !is(err, target) {
+		return 0
+	}
+	return len(err.Error())
+}
 func reportedUnknownTarget(fail bool) int {
 	err := result(fail)
 	if !is(err, errUnset) {
@@ -120,7 +129,11 @@ func reportedUnknownTarget(fail bool) int {
 		},
 	)
 	for name, reported := range
-		map[string]bool{"silentSentinelTarget": false, "reportedUnknownTarget": true} {
+		map[string]bool{
+			"silentSentinelTarget": false,
+			"silentConstructedTarget": false,
+			"reportedUnknownTarget": true,
+		} {
 		sinks := solved.Function(pkg.Func(name)).Sinks()
 		if got := len(sinks) != 0; got != reported {
 			t.Errorf(
