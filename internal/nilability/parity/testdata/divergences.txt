@@ -140,3 +140,23 @@ extra go.uber.org/nilcheck/nonconditionalflow.go:190 nil-dereference N26: each c
 extra go.uber.org/nilcheck/nonconditionalflow.go:315 nil-slice-index N19: the fixture marks this as a NilAway false negative; s is empty here
 extra go.uber.org/nilcheck/nonconditionalflow.go:327 nil-slice-index N19: the fixture marks this as a NilAway false negative; s is empty here
 extra go.uber.org/nilcheck/nonconditionalflow.go:343 nil-slice-index N27: equal lengths do not make s non-empty, and s is empty here
+missed go.uber.org/multipleassignment/multipleassignment.go:138#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/multipleassignment/multipleassignment.go:138#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/multipleassignment/multipleassignment.go:139#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/multipleassignment/multipleassignment.go:139#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/multipleassignment/multipleassignment.go:241#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/multipleassignment/multipleassignment.go:241#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/multipleassignment/multipleassignment.go:264#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/multipleassignment/multipleassignment.go:264#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/multipleassignment/multipleassignment.go:159#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/multipleassignment/multipleassignment.go:159#2 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/multipleassignment/multipleassignment.go:163#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/multipleassignment/multipleassignment.go:163#2 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/multipleassignment/multipleassignment.go:167#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/multipleassignment/multipleassignment.go:167#2 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/multipleassignment/multipleassignment.go:173 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/multipleassignment/multipleassignment.go:174 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/multipleassignment/multipleassignment.go:175 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/multipleassignment/multipleassignment.go:177 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/multipleassignment/multipleassignment.go:178 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/multipleassignment/multipleassignment.go:179 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
