@@ -597,6 +597,14 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 	f.applyConditions(&call.Call, callee.Summary.ReturnsOnlyIf, current, call.Pos())
 	if !hasUses(call) {
 		f.applyConditions(&call.Call, callee.Summary.AssumesOnlyIf, current, call.Pos())
+		for _, condition := range callee.Summary.AssumesOnlyIf {
+			if argument := argumentFor(&call.Call, condition.Param); argument != nil {
+				if current.assumed == nil {
+					current.assumed = make(map[ssa.Value]struct{})
+				}
+				current.assumed[argument] = struct{}{}
+			}
+		}
 	}
 }
 

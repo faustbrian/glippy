@@ -1,6 +1,9 @@
 package nilability
 
-import "testing"
+import (
+	"go/types"
+	"testing"
+)
 
 // TestNilCheckHelpers covers conditions inferred for functions that return
 // one bool: a parameter non-nil at every return that can give true, or
@@ -265,5 +268,65 @@ func TestDeclaredKeepsInferredFalseConditions(t *testing.T) {
 	}.apply(inferred)
 	if len(declared.FalseOnlyIf) != 1 || len(declared.TrueOnlyIf) != 1 {
 		t.Errorf("declared summary = %+v / %+v", declared.TrueOnlyIf, declared.FalseOnlyIf)
+	}
+}
+
+// TestMustHelperWrappers covers helpers that rely on another call to stop
+// on a non-nil error: a wrapper of a modeled require.NoError and a chained
+// check infer their condition, while a wrapper of a discarded assertion,
+// which only assumes the error is nil, does not.
+func TestMustHelperWrappers(t *testing.T) {
+	body := `
+type TB interface{ FailNow() }
+func requireNoError(t TB, err error) {}
+func assertNoError(t TB, err error) bool { return err == nil }
+func mustOK(t TB, err error) { requireNoError(t, err) }
+func assumed(t TB, err error) { assertNoError(t, err) }
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+func must2(err error) { check(err) }
+`
+	solved, pkg := solveTest(
+		t,
+		body,
+		Config{
+			Declared: func(function *types.Func) (Declared, bool) {
+				switch function.Name() {
+				case "requireNoError":
+					return Declared{
+						ReturnsOnlyIf: []Condition{
+							{Param: 1, Holds: ConditionNil},
+						},
+					}, true
+				case "assertNoError":
+					return Declared{
+						AssumesOnlyIf: []Condition{
+							{Param: 1, Holds: ConditionNil},
+						},
+					}, true
+				}
+				return Declared{}, false
+			},
+		},
+	)
+	for name, want := range
+		map[string][]Condition{
+			"mustOK": {{Param: 1, Holds: ConditionNil, Inferred: true}},
+			"must2": {{Param: 0, Holds: ConditionNil, Inferred: true}},
+			"assumed": nil,
+		} {
+		got := summaryOf(t, solved, pkg, name).ReturnsOnlyIf
+		inferred := make([]Condition, 0, len(got))
+		for _, condition := range got {
+			if condition.Inferred {
+				inferred = append(inferred, condition)
+			}
+		}
+		if len(inferred) != len(want) || len(want) > 0 && inferred[0] != want[0] {
+			t.Errorf("%s returns-only-if = %+v, want %+v", name, inferred, want)
+		}
 	}
 }

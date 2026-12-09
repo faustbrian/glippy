@@ -21,6 +21,10 @@ type facts struct {
 	passed map[ssa.Value]struct{}
 	// failed holds guards known to have failed, with the origin to add.
 	failed map[ssa.Value]Origin
+	// assumed holds values whose checkedNil fact a library model's
+	// assumption gave, such as a discarded testify assertion, which may not
+	// hold.
+	assumed map[ssa.Value]struct{}
 }
 
 func (f *facts) clone() *facts {
@@ -29,6 +33,7 @@ func (f *facts) clone() *facts {
 		checkedNil: maps.Clone(f.checkedNil),
 		passed: maps.Clone(f.passed),
 		failed: maps.Clone(f.failed),
+		assumed: maps.Clone(f.assumed),
 	}
 }
 
@@ -44,6 +49,7 @@ func (f *facts) setNonNil(value ssa.Value) {
 
 func (f *facts) setCheckedNil(value ssa.Value, pos token.Pos) {
 	delete(f.nonNil, value)
+	delete(f.assumed, value)
 	if f.checkedNil == nil {
 		f.checkedNil = make(map[ssa.Value]token.Pos)
 	}

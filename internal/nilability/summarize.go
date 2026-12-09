@@ -500,10 +500,11 @@ func (f *flow) returnConditions() []Condition {
 		}
 		returns++
 		for param := range checkedNil {
-			// Only a direct comparison counts: a fact assumed from a
-			// discarded library-model assertion may not hold.
-			pos, checked := current.checkedNil[param]
-			if !checked || !comparedWithNilAt(param, pos) {
+			// A fact assumed from a discarded library-model assertion may
+			// not hold; a comparison or a callee's returns-only-if does.
+			_, checked := current.checkedNil[param]
+			_, assumed := current.assumed[param]
+			if !checked || assumed {
 				delete(checkedNil, param)
 			}
 		}
