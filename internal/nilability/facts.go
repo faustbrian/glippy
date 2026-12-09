@@ -70,8 +70,10 @@ func (f *facts) fail(guard ssa.Value, origin Origin) {
 
 // apply maps value's definition state through the facts. Each mapping is
 // monotone in the definition state, so solving definitions to a fixed point
-// through it stays monotone.
-func (f *facts) apply(value ssa.Value, state Value) Value {
+// through it stays monotone. guards are the value's alternative guards: a
+// NilWithError value is Unknown once any of them passed, and MayNil once one
+// failed and none passed.
+func (f *facts) apply(value ssa.Value, state Value, guards guardSet) Value {
 	if _, nonNil := f.nonNil[value]; nonNil {
 		return Value{State: NonNil}
 	}
@@ -83,13 +85,45 @@ func (f *facts) apply(value ssa.Value, state Value) Value {
 	if state.State != NilWithError {
 		return state
 	}
-	if origin, failed := f.failed[state.Guard]; failed {
-		state.State = MayNil
-		state.Guard = nil
-		return state.withOrigin(origin)
+	if len(guards) == 0 {
+		guards = guardSet{state.Guard}
 	}
-	if _, passed := f.passed[state.Guard]; passed {
+	if f.passedAny(guards) {
 		return Value{State: Unknown}
 	}
+	for _, guard := range guards {
+		if origin, failed := f.failed[guard]; failed {
+			state.State = MayNil
+			state.Guard = nil
+			return state.withOrigin(origin)
+		}
+	}
 	return state
+}
+
+func (f *facts) passedAny(guards guardSet) bool {
+	for _, guard := range guards {
+		if _, passed := f.passed[guard]; passed {
+			return true
+		}
+	}
+	return false
+}
+
+// decided reports whether the facts settle a value's state without its
+// guard: it is non-nil, compared with nil, or one of its guards passed or
+// failed.
+func (f *facts) decided(value ssa.Value, guards guardSet) bool {
+	if _, nonNil := f.nonNil[value]; nonNil {
+		return true
+	}
+	if _, checked := f.checkedNil[value]; checked {
+		return true
+	}
+	for _, guard := range guards {
+		if _, failed := f.failed[guard]; failed {
+			return true
+		}
+	}
+	return f.passedAny(guards)
 }

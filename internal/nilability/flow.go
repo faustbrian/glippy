@@ -31,9 +31,13 @@ type flow struct {
 	// on each outgoing edge, by block index and successor index.
 	entry []*facts
 	exit [][]*facts
-	// guards holds the guard each value carries when it is NilWithError,
-	// fixed from the program's structure before solving.
-	guards map[ssa.Value]ssa.Value
+	// guards holds, for each value that can be NilWithError, the guards any
+	// one of which proves it non-nil when passed, fixed from the program's
+	// structure before solving.
+	guards map[ssa.Value]guardSet
+	// narrowed holds the Phis whose candidates have been seeded by a
+	// constraining edge; from then on their sets only shrink.
+	narrowed map[*ssa.Phi]bool
 	// exceeded reports that solving hit maxSolvePasses.
 	exceeded bool
 	params map[*ssa.Parameter]int
@@ -43,7 +47,8 @@ func newFlow(function *ssa.Function) *flow {
 	f := &flow{
 		function: function,
 		defs: make(map[ssa.Value]Value),
-		guards: make(map[ssa.Value]ssa.Value),
+		guards: make(map[ssa.Value]guardSet),
+		narrowed: make(map[*ssa.Phi]bool),
 		entry: make([]*facts, len(function.Blocks)),
 		exit: make([][]*facts, len(function.Blocks)),
 		params: make(map[*ssa.Parameter]int, len(function.Params)),
@@ -60,8 +65,8 @@ func newFlow(function *ssa.Function) *flow {
 	}
 	f.order = f.reversePostorder()
 	f.dominators()
-	f.computeGuards()
 	f.computeFacts()
+	f.computeGuards()
 	f.solve()
 	return f
 }
@@ -314,7 +319,7 @@ func (f *flow) lookup(value ssa.Value, current *facts) Value {
 		}
 		return Value{State: NonNil}
 	}
-	return current.apply(value, f.base(value))
+	return current.apply(value, f.base(value), f.guards[value])
 }
 
 // base returns the state of a value at its definition.
@@ -463,163 +468,6 @@ func (f *flow) refineBool(value ssa.Value, truth bool, current *facts, pos token
 	}
 }
 
-// maxGuardPasses bounds the passes that settle Phi guards. A Phi guard
-// that still changes after it is dropped, so that Phi is MayNil when its
-// operands may be nil.
-const maxGuardPasses = 8
-
-// computeGuards fixes the guard each value carries when it is NilWithError:
-// a comma-ok result's ok, a conversion's operand's guard, and for a Phi a
-// guard chosen from its operands' guards. Passes in reverse postorder repeat
-// until no guard changes, so a loop Phi also sees the guards of operands on
-// its back edges. Fixing the guards from structure before solving keeps the
-// Phi join monotone: it never switches guard as operands rise from Bottom.
-func (f *flow) computeGuards() {
-	for pass := 1; ; pass++ {
-		changed := f.assignGuards()
-		if len(changed) == 0 {
-			return
-		}
-		if pass == maxGuardPasses {
-			for _, value := range changed {
-				delete(f.guards, value)
-			}
-			return
-		}
-	}
-}
-
-// assignGuards runs one pass over the reachable blocks and returns the
-// values whose guard changed.
-func (f *flow) assignGuards() []ssa.Value {
-	changed := make([]ssa.Value, 0)
-	for _, block := range f.order {
-		for _, instruction := range block.Instrs {
-			var guard ssa.Value
-			switch typed := instruction.(type) {
-			case *ssa.Extract:
-				guard = commaOkGuard(typed)
-			case *ssa.ChangeType:
-				guard = f.guards[typed.X]
-			case *ssa.ChangeInterface:
-				guard = f.guards[typed.X]
-			case *ssa.Convert:
-				guard = f.guards[typed.X]
-			case *ssa.Phi:
-				guard = f.phiGuard(typed)
-			}
-			value, isValue := instruction.(ssa.Value)
-			if !isValue || f.guards[value] == guard {
-				continue
-			}
-			changed = append(changed, value)
-			if guard == nil {
-				delete(f.guards, value)
-			} else {
-				f.guards[value] = guard
-			}
-		}
-	}
-	return changed
-}
-
-// commaOkGuard returns the ok guarding result 0 of a comma-ok map read or
-// type assertion, or nil.
-func commaOkGuard(extract *ssa.Extract) ssa.Value {
-	if extract.Index != 0 {
-		return nil
-	}
-	switch tuple := extract.Tuple.(type) {
-	case *ssa.Lookup:
-		if tuple.CommaOk {
-			return extractOf(tuple, 1)
-		}
-	case *ssa.TypeAssert:
-		if tuple.CommaOk {
-			return extractOf(tuple, 1)
-		}
-	}
-	return nil
-}
-
-// phiGuard chooses a Phi's guard: the operands' one shared guard when it
-// strictly dominates the merge, else a guard Phi in the same block that
-// carries each operand's guard on its edge.
-func (f *flow) phiGuard(phi *ssa.Phi) ssa.Value {
-	edges := make(map[int]ssa.Value)
-	var shared ssa.Value
-	for index, edge := range phi.Edges {
-		if guard := f.guards[edge]; guard != nil {
-			if len(edges) > 0 && guard != shared {
-				shared = nil
-			} else if len(edges) == 0 {
-				shared = guard
-			}
-			edges[index] = guard
-		}
-	}
-	if len(edges) == 0 {
-		return nil
-	}
-	if shared != nil && f.guardDominates(shared, phi.Block()) {
-		return shared
-	}
-	return guardPhi(phi, edges)
-}
-
-// joinPhi joins a Phi's operands, each under the facts on its own edge.
-// Operands that are NilWithError on some edges and NonNil, Unknown or Bottom
-// on the rest join to NilWithError under the Phi's fixed guard, provided
-// each operand's guard is the one that guard expects on its edge; anything
-// else that may be nil makes the Phi MayNil.
-func (f *flow) joinPhi(phi *ssa.Phi) Value {
-	joined := Value{}
-	guard := f.guards[phi]
-	consistent, guarded, mayNil := guard != nil, false, false
-	block := phi.Block()
-	seen := make(map[*ssa.BasicBlock]int)
-	for index, edge := range phi.Edges {
-		pred := block.Preds[index]
-		occurrence := seen[pred]
-		seen[pred]++
-		edgeFacts := f.nthEdgeFacts(pred, block, occurrence)
-		if edgeFacts == nil {
-			continue
-		}
-		state := f.lookup(edge, edgeFacts)
-		switch state.State {
-		case NilWithError:
-			// Once guards settle, an operand always carries the guard its
-			// edge expects; this only matters for a guard dropped because it
-			// did not settle.
-			guarded = true
-			consistent = consistent && state.Guard == expectedGuard(guard, phi, index)
-		case MayNil:
-			mayNil = true
-		}
-		joined = Join(joined, state)
-	}
-	if mayNil || !guarded {
-		return joined
-	}
-	if consistent {
-		joined.State, joined.Guard = NilWithError, guard
-	} else {
-		joined.State, joined.Guard = MayNil, nil
-	}
-	return joined
-}
-
-// expectedGuard returns the guard an operand on edge index must carry for a
-// Phi guarded by guard: the guard Phi's operand on that edge, or the shared
-// guard itself.
-func expectedGuard(guard ssa.Value, phi *ssa.Phi, index int) ssa.Value {
-	if guardPhi, isPhi := guard.(*ssa.Phi); isPhi && guardPhi.Block() == phi.Block() {
-		return guardPhi.Edges[index]
-	}
-	return guard
-}
-
 // nthEdgeFacts returns the facts on the occurrence-th edge from pred to
 // block, or nil when that edge is not live or pred is unreachable.
 func (f *flow) nthEdgeFacts(pred, block *ssa.BasicBlock, occurrence int) *facts {
@@ -651,31 +499,6 @@ func (f *flow) guardDominates(guard ssa.Value, block *ssa.BasicBlock) bool {
 		return true
 	}
 	return instruction.Block() != block && f.dominates(instruction.Block(), block)
-}
-
-// guardPhi finds a Phi in phi's block whose operand on each guarded edge is
-// that edge's guard.
-func guardPhi(phi *ssa.Phi, guards map[int]ssa.Value) ssa.Value {
-	for _, instruction := range phi.Block().Instrs {
-		candidate, isPhi := instruction.(*ssa.Phi)
-		if !isPhi {
-			break
-		}
-		if candidate == phi {
-			continue
-		}
-		matches := true
-		for index, guard := range guards {
-			if candidate.Edges[index] != guard {
-				matches = false
-				break
-			}
-		}
-		if matches {
-			return candidate
-		}
-	}
-	return nil
 }
 
 // at returns value's state just before instruction at, replaying at's block

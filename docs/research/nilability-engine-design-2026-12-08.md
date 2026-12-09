@@ -92,6 +92,17 @@ join at a control-flow merge (an SSA `Phi`) is the least upper bound:
   there, a passed check still means the value is not nil. So
   `if c { r = cached } else { r, err = fetch() }; if err != nil { return }; r.X`
   is guarded by the error `Phi`, and the check refines `r`.
+- Joining operands that are `NilWithError(g)` with one shared guard `g` on
+  every such edge keeps `NilWithError(g)` when `g` strictly dominates the
+  merge, so a check of `g` after the merge still refines the value.
+- A value can satisfy both rules at once, as in `r, ok := m[k]; if c { r, ok
+  = cached, true }; if !ok { return }; r.X`, where both the shared `ok` and
+  the `ok` Phi guard `r`. The engine therefore keeps a set of alternative
+  guards per value, any one of which, passed, refines it. The sets are fixed
+  from the program's structure before solving: each Phi starts from every
+  candidate and keeps those that every edge agrees with, ignoring edges
+  whose facts already settle the operand, until no set shrinks. Fixed sets
+  keep the join monotone.
 - Any other join that involves `NilWithError` is `MayNil`. A guard that does
   not dominate the merge is never kept.
 

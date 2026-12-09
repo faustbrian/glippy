@@ -2,6 +2,7 @@ package nilability
 
 import (
 	"fmt"
+	"maps"
 	"go/ast"
 	"go/importer"
 	"go/parser"
@@ -684,10 +685,163 @@ func TestFlowPhiOperandMustCarryTheExpectedGuard(t *testing.T) {
 	// Give the Phi the entry ok as its guard, which its back edge does not
 	// carry, as if its guard had not settled.
 	entryOK := header.Edges[0].(*ssa.Extract)
-	solved.guards[header] = extractOf(entryOK.Tuple, 1)
+	solved.guards[header] = guardSet{extractOf(entryOK.Tuple, 1)}
 	solved.defs = make(map[ssa.Value]Value)
 	solved.solve()
 	if got := solved.at(header, access); got.State != MayNil {
 		t.Errorf("a Phi operand with an unexpected guard gives %+v", got)
 	}
+}
+
+// TestGuardShapes checks the guard sets over small CFG shapes: each solves
+// within its limit, reaches the same definitions whatever the block order,
+// is a fixed point, and refines as expected.
+func TestGuardShapes(t *testing.T) {
+	cases := []struct {
+		name, body string
+		want []string
+	}{
+		{
+			"a loop that clears ok without reassigning v",
+			`func f(m map[int]*T) int {
+	s := 0
+	v, ok := m[0]
+	for ok {
+		s += v.f
+		if s > 9 {
+			ok = false
+		} else {
+			v, ok = m[s]
+		}
+	}
+	return s
+}`,
+			nil,
+		},
+		{
+			"the same loop with a statement after the branch",
+			`func f(m map[int]*T) int {
+	s := 0
+	v, ok := m[0]
+	for ok {
+		s += v.f
+		if s > 9 {
+			ok = false
+		} else {
+			v, ok = m[s]
+		}
+		s++
+	}
+	return s
+}`,
+			nil,
+		},
+		{
+			"a loop that sets ok without reassigning v",
+			`func f(m map[int]*T) int {
+	s := 0
+	v, ok := m[0]
+	for ok {
+		s += v.f
+		if s > 9 {
+			ok = true
+		} else {
+			v, ok = m[s]
+		}
+		if s > 20 {
+			return s
+		}
+	}
+	return s
+}`,
+			nil,
+		},
+		{
+			"a guard Phi checked after a shared guard merge",
+			`func f(m map[int]*T) int { r, ok := m[1]; if c { r, ok = cached, true }; if !ok { return 0 }; return r.f }`,
+			nil,
+		},
+		{
+			"reassignment in both branches",
+			`func f(m map[int]*T) int { v, ok := m[0]; if c { v, ok = m[1] } else { v, ok = m[2] }; if ok { return v.f }; return 0 }`,
+			nil,
+		},
+		{
+			"nested loops",
+			`func f(m map[int]*T, n int) int {
+	s := 0
+	v, ok := m[0]
+	for i := 0; i < n; i++ {
+		for ok {
+			s += v.f
+			v, ok = m[s]
+		}
+		v, ok = m[i]
+	}
+	return s
+}`,
+			nil,
+		},
+		{
+			"a pointer conversion keeps its operand's guard",
+			`type P *T
+func f(m map[int]*T) int { v, ok := m[0]; var p P; if c { p = P(v) } else { p = P(&T{}) }; if ok { return p.f }; return 0 }`,
+			nil,
+		},
+		{
+			"an interface conversion keeps its operand's guard",
+			`type J interface{ I; N() }
+func f(a any) {
+	x, ok := a.(J)
+	var i I
+	if c {
+		i = x
+	} else {
+		i = &T{}
+	}
+	if ok {
+		i.M()
+	}
+}`,
+			nil,
+		},
+		{
+			"checking a guard that is not the value's",
+			`func f(m map[int]*T) int { v, ok := m[0]; w, found := m[1]; if c { v = w; println(found) }; if ok { return v.f }; return 0 }`,
+			[]string{field + ":may-nil"},
+		},
+	}
+	for _, test := range cases {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				sinks, solved := analyzeTest(t, test.body)
+				expectSinks(t, sinks, test.want...)
+				final := maps.Clone(solved.defs)
+				solved.solve()
+				if !defsEqual(final, solved.defs) {
+					t.Error("solving again changed a definition")
+				}
+				order := solved.order
+				solved.order = slices.Clone(order)
+				slices.Reverse(solved.order[1:])
+				solved.defs = make(map[ssa.Value]Value)
+				solved.solve()
+				solved.order = order
+				if solved.exceeded || !defsEqual(final, solved.defs) {
+					t.Error("the definitions depend on the block order")
+				}
+			},
+		)
+	}
+}
+
+func defsEqual(left, right map[ssa.Value]Value) bool {
+	return maps.EqualFunc(
+		left,
+		right,
+		func(a, b Value) bool {
+			return a.Equal(b)
+		},
+	)
 }
