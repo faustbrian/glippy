@@ -13,6 +13,7 @@ import (
 var assertionConditions = map[string]string{
 	"Nil": "nil",
 	"NotNil": "non-nil",
+	"NotEmpty": "non-nil",
 	"NoError": "nil",
 	"Error": "non-nil",
 	"EqualError": "non-nil",
@@ -53,6 +54,7 @@ func thirdPartyModels() map[string]string {
 			"SugaredLogger.Fatal",
 			"SugaredLogger.Fatalf",
 			"SugaredLogger.Fatalw",
+			"SugaredLogger.Fatalln",
 		} {
 		models["go.uber.org/zap." + name] = "noreturn"
 	}

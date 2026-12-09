@@ -71,3 +71,11 @@ func Falsef(t TestingT, value bool, msg string, args ...interface{}) bool { retu
 func (a *Assertions) False(value bool, msgAndArgs ...interface{}) bool { return true }
 
 func (a *Assertions) Falsef(value bool, msg string, args ...interface{}) bool { return true }
+
+func NotEmpty(t TestingT, object interface{}, msgAndArgs ...interface{}) bool { return true }
+
+func NotEmptyf(t TestingT, object interface{}, msg string, args ...interface{}) bool { return true }
+
+func (a *Assertions) NotEmpty(object interface{}, msgAndArgs ...interface{}) bool { return true }
+
+func (a *Assertions) NotEmptyf(object interface{}, msg string, args ...interface{}) bool { return true }

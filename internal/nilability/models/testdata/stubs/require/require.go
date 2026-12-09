@@ -4,6 +4,7 @@ package require
 
 type TestingT interface {
 	Errorf(format string, args ...interface{})
+	FailNow()
 }
 
 type Assertions struct{ t TestingT }
@@ -71,3 +72,11 @@ func Falsef(t TestingT, value bool, msg string, args ...interface{}) {}
 func (a *Assertions) False(value bool, msgAndArgs ...interface{}) {}
 
 func (a *Assertions) Falsef(value bool, msg string, args ...interface{}) {}
+
+func NotEmpty(t TestingT, object interface{}, msgAndArgs ...interface{}) {}
+
+func NotEmptyf(t TestingT, object interface{}, msg string, args ...interface{}) {}
+
+func (a *Assertions) NotEmpty(object interface{}, msgAndArgs ...interface{}) {}
+
+func (a *Assertions) NotEmptyf(object interface{}, msg string, args ...interface{}) {}

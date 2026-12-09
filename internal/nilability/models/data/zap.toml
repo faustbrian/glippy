@@ -30,3 +30,9 @@ noreturn = true
 [[functions]]
 symbol = "go.uber.org/zap.SugaredLogger.Fatalw"
 noreturn = true
+
+# Documented: "Fatalln logs a message at [FatalLevel] and calls os.Exit."
+# Added in v1.22.0, so older versions skip this entry.
+[[functions]]
+symbol = "go.uber.org/zap.SugaredLogger.Fatalln"
+noreturn = true

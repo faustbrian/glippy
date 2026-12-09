@@ -15,3 +15,5 @@ func (s *SugaredLogger) Fatal(args ...interface{}) {}
 func (s *SugaredLogger) Fatalf(template string, args ...interface{}) {}
 
 func (s *SugaredLogger) Fatalw(msg string, keysAndValues ...interface{}) {}
+
+func (s *SugaredLogger) Fatalln(args ...interface{}) {}
