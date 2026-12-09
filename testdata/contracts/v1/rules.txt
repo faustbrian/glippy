@@ -500,7 +500,6 @@ unchecked-split-index	default=warn	presets=nursery	tier=types	fixes=none
 unchecked-type-assertion	default=warn	presets=restriction	tier=types	fixes=none
 unchecked-writer-error	default=warn	presets=correctness	tier=control-flow	fixes=none
 unconditional-message-ack	default=warn	presets=restriction	tier=types	fixes=none
-unconditionally-skipped-test	default=warn	presets=restriction	tier=types	fixes=none
 undocumented-must-call	default=warn	presets=restriction	tier=types	fixes=none
 unescaped-like-pattern	default=warn	presets=suspicious	tier=types	fixes=none
 unescaped-url-segment	default=warn	presets=restriction	tier=types	fixes=none

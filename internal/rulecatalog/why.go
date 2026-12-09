@@ -564,5 +564,4 @@ var ruleWhy = map[string]string{
 	"global-logger-in-library": "a library logging through the default logger decides output for every program and cannot be given a logger",
 	"never-failing-test": "a test that cannot fail passes whatever the code does, so it checks nothing its name promises",
 	"non-failing-assertion-helper": "every test that relies on an assertion helper which cannot fail passes whatever the code does",
-	"unconditionally-skipped-test": "a test that always skips never runs, so the code it covered goes untested without anyone noticing",
 }

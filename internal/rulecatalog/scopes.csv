@@ -501,7 +501,6 @@ unchecked-split-index,package,reads its own package and the exported API of its 
 unchecked-type-assertion,package,reads its own package and the exported API of its imports
 unchecked-writer-error,closure,reads dependency syntax or effect facts
 unconditional-message-ack,package,reads its own package and the exported API of its imports
-unconditionally-skipped-test,package,reads its own package and the exported API of its imports
 undocumented-must-call,package,reads its own package and the exported API of its imports
 unescaped-like-pattern,package,reads its own package and the exported API of its imports
 unescaped-url-segment,package,reads its own package and the exported API of its imports

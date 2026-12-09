@@ -103,6 +103,8 @@ func TestAssertion(t *testing.T) { _ = anyValue.(Shape) }
 
 func TestReceive(t *testing.T) { _ = <-ready }
 
+func TestReceiveStatement(t *testing.T) { <-ready }
+
 func TestIndex(t *testing.T) { _ = numbers[1] }
 
 func TestSliced(t *testing.T) { _ = numbers[1:] }
@@ -222,6 +224,7 @@ func TestSubtests(t *testing.T) {
 			{"compile-only-test", "TestCompileOnly", 0},
 			{"never-failing-test", "TestAssertion", 0},
 			{"never-failing-test", "TestReceive", 0},
+			{"never-failing-test", "TestReceiveStatement", 0},
 			{"never-failing-test", "TestIndex", 0},
 			{"never-failing-test", "TestSliced", 0},
 			{"never-failing-test", "TestDeref", 0},
@@ -648,87 +651,6 @@ func TestUses(t *testing.T) { assertFails(t) }
 	}
 }
 
-func TestUnconditionallySkippedTestReportsLeadingSkips(t *testing.T) {
-	t.Parallel()
-
-	input := `package sample
-
-import "testing"
-
-var ready = make(chan struct{})
-
-var hook = func() {}
-
-func TestSkip(t *testing.T) {
-	t.Skip("flaky")
-	t.Error("never runs")
-}
-
-func TestParallelSkip(t *testing.T) {
-	t.Parallel()
-	t.Skipf("broken until %d", 2027)
-}
-
-func TestSkipNow(t *testing.T) { t.SkipNow() }
-
-func TestShort(t *testing.T) {
-	if testing.Short() {
-		t.Skip("short")
-	}
-}
-
-func TestLaterSkip(t *testing.T) {
-	_ = 1
-	t.Skip("later")
-}
-
-func TestReceives(t *testing.T) {
-	<-ready
-	t.Skip("later")
-}
-
-func TestHook(t *testing.T) {
-	hook()
-	t.Skip("later")
-}
-
-func TestLogFirst(t *testing.T) {
-	t.Log("x")
-	t.Skip("later")
-}
-
-func TestOnlyParallel(t *testing.T) { t.Parallel() }
-
-func TestSubtestSkip(t *testing.T) {
-	t.Run("x", func(t *testing.T) { t.Skip("later") })
-}
-
-func BenchmarkSkip(b *testing.B) { b.Skip("later") }
-`
-	result := runTestFailureRules(
-		t,
-		"unconditionally-skipped-test",
-		map[string]string{"sample_test.go": input},
-	)
-	assertTestFailureDiagnostics(
-		t,
-		input,
-		result,
-		[]testFailureDiagnostic{
-			{"unconditionally-skipped-test", `t.Skip("flaky")`, 0},
-			{"unconditionally-skipped-test", `t.Skipf("broken until %d", 2027)`, 0},
-			{"unconditionally-skipped-test", "t.SkipNow()", 0},
-		},
-	)
-	diagnostic := result.Files[0].Diagnostics[0]
-	if diagnostic.Message !=
-		"TestSkip always skips: its first statement is a skip, so the test never runs" ||
-		diagnostic.Help !=
-			"fix or delete the test, or skip only under the condition that keeps it from running" {
-		t.Fatalf("unconditionally-skipped-test diagnostic = %#v", diagnostic)
-	}
-}
-
 func TestTestFailureRulesRequireTypes(t *testing.T) {
 	t.Parallel()
 
@@ -736,7 +658,6 @@ func TestTestFailureRulesRequireTypes(t *testing.T) {
 		[]rules.Rule{
 			rules.NewNeverFailingTestRule(),
 			rules.NewNonFailingAssertionHelperRule(),
-			rules.NewUnconditionallySkippedTestRule(),
 		} {
 		typed := rule.(rules.TypesRule)
 		if findings, err := typed.RunTypes(nil, nil); err == nil || findings != nil {
