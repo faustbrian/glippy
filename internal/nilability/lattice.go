@@ -187,10 +187,19 @@ func (v Value) withOrigin(origin Origin) Value {
 }
 
 // mergeOrigins returns the union of two origin lists, sorted and cut to
-// maxOrigins. It never aliases its inputs.
+// maxOrigins. Origin lists are never changed in place, so an operand that
+// already is the union is returned as it is, which saves the allocation
+// solving would otherwise make on every join.
 func mergeOrigins(left, right []Origin) []Origin {
-	if len(left) == 0 && len(right) == 0 {
+	switch {
+	case len(left) == 0 && len(right) == 0:
 		return nil
+	case len(right) == 0 && sortedOrigins(left):
+		return left
+	case len(left) == 0 && sortedOrigins(right):
+		return right
+	case slices.Equal(left, right) && sortedOrigins(left):
+		return left
 	}
 	merged := make([]Origin, 0, len(left) + len(right))
 	merged = append(merged, left...)
@@ -201,6 +210,19 @@ func mergeOrigins(left, right []Origin) []Origin {
 		merged = merged[:maxOrigins]
 	}
 	return slices.Clip(merged)
+}
+
+// sortedOrigins reports whether a list is already in merged form.
+func sortedOrigins(origins []Origin) bool {
+	if len(origins) > maxOrigins {
+		return false
+	}
+	for index := 1; index < len(origins); index++ {
+		if compareOrigins(origins[index - 1], origins[index]) >= 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func compareOrigins(left, right Origin) int {

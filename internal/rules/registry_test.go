@@ -115,6 +115,19 @@ func TestRegistryValidatesPackageWideRuleMetadata(t *testing.T) {
 	if _, err := rules.NewRegistry(metadataRule{metadata: purity}); err != nil {
 		t.Fatalf("NewRegistry() purity metadata error = %v", err)
 	}
+	nilable := validMetadata("nilability-facts")
+	nilable.Requirement = rules.RequireSSA
+	nilable.NodeInterests = nil
+	nilable.RequiresNilabilityFacts = true
+	if _, err := rules.NewRegistry(metadataRule{metadata: nilable});
+		err == nil ||
+			!strings.Contains(err.Error(), "nilability facts require effect facts") {
+		t.Fatalf("NewRegistry() nilability without effect facts error = %v", err)
+	}
+	nilable.RequiresEffectFacts = true
+	if _, err := rules.NewRegistry(metadataRule{metadata: nilable}); err != nil {
+		t.Fatalf("NewRegistry() nilability metadata error = %v", err)
+	}
 }
 
 func TestRegistryValidatesAndOrdersNativeRuleMetadata(t *testing.T) {

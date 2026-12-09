@@ -55,6 +55,9 @@ type PackageLoadOptions struct {
 	// LoadPurityFacts also derives purity facts for the selected-module
 	// dependencies. It requires LoadEffectFacts.
 	LoadPurityFacts bool
+	// LoadNilabilityFacts also derives nilability summaries for the
+	// selected-module dependencies. It requires LoadEffectFacts.
+	LoadNilabilityFacts bool
 	BuildTags []string
 	ModuleMode ModuleMode
 	Env []string
@@ -309,6 +312,9 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 	}
 	if options.LoadPurityFacts && !options.LoadEffectFacts {
 		return PackageLoadResult{}, fmt.Errorf("purity facts require effect facts")
+	}
+	if options.LoadNilabilityFacts && !options.LoadEffectFacts {
+		return PackageLoadResult{}, fmt.Errorf("nilability facts require effect facts")
 	}
 	patterns, limits, buildFlags, err := preparePackageLoadRequest(options)
 	if err != nil {

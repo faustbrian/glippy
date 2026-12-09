@@ -1,0 +1,272 @@
+package analysis_test
+
+import (
+	"context"
+	"go/types"
+	"path/filepath"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/nilability"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+const nilabilityDependencySource = `package dep
+
+type T struct{ F int }
+
+func Get(ok bool) *T {
+	if ok {
+		return &T{}
+	}
+	return nil
+}
+
+func Load() (*T, error) { return &T{}, nil }
+
+func Must(t *T) int { return t.F }
+
+func hidden() *T { return nil }
+`
+
+const nilabilityRootSource = `package project
+
+import "example.com/project/dep"
+
+func inspect() int { return dep.Get(false).F }
+
+func checked() int {
+	t, err := dep.Load()
+	if err != nil {
+		return 0
+	}
+	return t.F + dep.Must(nil)
+}
+`
+
+func writeNilabilityFixture(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(t, filepath.Join(root, "dep", "dep.go"), nilabilityDependencySource)
+	writeTypesFixture(t, filepath.Join(root, "project.go"), nilabilityRootSource)
+	return root
+}
+
+// TestRunSSAExposesNilability checks that the SSA rule context reaches the
+// nilability analysis of its function and the summaries of a selected-module
+// dependency, computed at load time.
+func TestRunSSAExposesNilability(t *testing.T) {
+	t.Parallel()
+
+	loaded, err := analysis.LoadPackages(
+		context.Background(),
+		analysis.PackageLoadOptions{
+			Dir: writeNilabilityFixture(t),
+			Patterns: []string{"."},
+			Requirement: rules.RequireSSA,
+			LoadEffectFacts: true,
+			LoadNilabilityFacts: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sinks := make(map[string][]nilability.SinkKind)
+	summaries := make(map[string]nilability.ResultState)
+	metadata := ssaMetadata("package-nilability")
+	metadata.RequiresEffectFacts = true
+	metadata.RequiresNilabilityFacts = true
+	rule := ssaRule{
+		metadata: metadata,
+		run: func(ctx *rules.SSAContext) ([]rules.Finding, error) {
+			name := ctx.Function().Name()
+			for _, sink := range ctx.Nilability().Sinks() {
+				sinks[name] = append(sinks[name], sink.Kind)
+			}
+			if ctx.Nilability() != ctx.Nilability() {
+				t.Error("the analysis of one function was computed twice")
+			}
+			dep := ctx.Package().Imports()[0]
+			for _, function := range []string{"Get", "Load", "Must"} {
+				object := dep.Scope().Lookup(function).(*types.Func)
+				summary, found := ctx.NilabilitySummary(object)
+				if !found {
+					t.Errorf("no summary for dep.%s", function)
+					continue
+				}
+				if len(summary.Results) > 0 {
+					summaries[function] = summary.Results[0].State
+				}
+			}
+			return nil, nil
+		},
+	}
+	registry, err := rules.NewRegistry(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(rules.PresetCorrectness, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := analysis.RunSSA(context.Background(), loaded, registry, selection);
+		err != nil {
+		t.Fatal(err)
+	}
+	if summaries["Get"] != nilability.ResultMayNil ||
+		summaries["Load"] != nilability.ResultNonNil {
+		t.Errorf("dependency summaries = %v", summaries)
+	}
+	if len(sinks["inspect"]) != 1 || sinks["inspect"][0] != nilability.SinkFieldAddr {
+		t.Errorf("inspect sinks = %v", sinks["inspect"])
+	}
+	if len(sinks["checked"]) != 1 || sinks["checked"][0] != nilability.SinkDemandedParam {
+		t.Errorf("checked sinks = %v", sinks["checked"])
+	}
+}
+
+func TestLoadPackagesRejectsNilabilityWithoutEffects(t *testing.T) {
+	t.Parallel()
+
+	_, err := analysis.LoadPackages(
+		context.Background(),
+		analysis.PackageLoadOptions{
+			Dir: t.TempDir(),
+			Patterns: []string{"."},
+			Requirement: rules.RequireSSA,
+			LoadNilabilityFacts: true,
+		},
+	)
+	if err == nil || err.Error() != "nilability facts require effect facts" {
+		t.Fatalf("LoadPackages() error = %v", err)
+	}
+}
+
+// TestRunSSASummarizesLintedPackagesForEachOther checks that a linted
+// package reads another linted package's summary, not only a dependency's.
+func TestRunSSASummarizesLintedPackagesForEachOther(t *testing.T) {
+	t.Parallel()
+
+	root := writeNilabilityFixture(t)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "user", "user.go"),
+		"package user\n\nimport \"example.com/project/dep\"\n\nfunc Use() int { return dep.Get(false).F }\n",
+	)
+	loaded, err := analysis.LoadPackages(
+		context.Background(),
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			Requirement: rules.RequireSSA,
+			LoadEffectFacts: true,
+			LoadNilabilityFacts: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reported := 0
+	metadata := ssaMetadata("linted-nilability")
+	metadata.RequiresEffectFacts = true
+	metadata.RequiresNilabilityFacts = true
+	rule := ssaRule{
+		metadata: metadata,
+		run: func(ctx *rules.SSAContext) ([]rules.Finding, error) {
+			if ctx.Function().Name() == "Use" {
+				reported += len(ctx.Nilability().Sinks())
+			}
+			return nil, nil
+		},
+	}
+	registry, err := rules.NewRegistry(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(rules.PresetCorrectness, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := analysis.RunSSA(context.Background(), loaded, registry, selection);
+		err != nil {
+		t.Fatal(err)
+	}
+	if reported != 1 {
+		t.Errorf(
+			"Use reports %d sinks for a nil result of another linted package, want 1",
+			reported,
+		)
+	}
+}
+
+// TestLintedSummariesSeeLintedNoReturnHelpers checks that a linted package's
+// summary sees a no-return helper of its own, as the rule tier does.
+func TestLintedSummariesSeeLintedNoReturnHelpers(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "a", "a.go"),
+		"package a\n\nimport \"os\"\n\ntype T struct{ F int }\n\nvar m map[string]*T\n\nfunc fail() { os.Exit(1) }\n\nfunc MustGet(k string) *T {\n\tt := m[k]\n\tif t == nil {\n\t\tfail()\n\t}\n\treturn t\n}\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "b", "b.go"),
+		"package b\n\nimport \"example.com/project/a\"\n\nfunc Use() int { return a.MustGet(\"x\").F }\n",
+	)
+	loaded, err := analysis.LoadPackages(
+		context.Background(),
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			Requirement: rules.RequireSSA,
+			LoadEffectFacts: true,
+			LoadNilabilityFacts: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reported := -1
+	metadata := ssaMetadata("linted-no-return")
+	metadata.RequiresEffectFacts = true
+	metadata.RequiresNilabilityFacts = true
+	rule := ssaRule{
+		metadata: metadata,
+		run: func(ctx *rules.SSAContext) ([]rules.Finding, error) {
+			if ctx.Function().Name() == "Use" {
+				reported = len(ctx.Nilability().Sinks())
+			}
+			return nil, nil
+		},
+	}
+	registry, err := rules.NewRegistry(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(rules.PresetCorrectness, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := analysis.RunSSA(context.Background(), loaded, registry, selection);
+		err != nil {
+		t.Fatal(err)
+	}
+	if reported != 0 {
+		t.Errorf(
+			"Use reports %d sinks for a result checked before a linted no-return helper",
+			reported,
+		)
+	}
+}

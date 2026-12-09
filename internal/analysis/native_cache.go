@@ -41,6 +41,7 @@ type nativeRuleSnapshot struct {
 	RequiresDependencySyntax bool `json:"requiresDependencySyntax"`
 	RequiresEffectFacts bool `json:"requiresEffectFacts"`
 	RequiresPurityFacts bool `json:"requiresPurityFacts,omitempty"`
+	RequiresNilabilityFacts bool `json:"requiresNilabilityFacts,omitempty"`
 	RequiresPackageBuild bool `json:"requiresPackageBuild,omitempty"`
 	RunOnGenerated bool `json:"runOnGenerated"`
 	RunDespiteTypeErrors bool `json:"runDespiteTypeErrors"`
@@ -278,6 +279,7 @@ func nativeRuleSnapshots(
 			RequiresDependencySyntax: metadata.RequiresDependencySyntax,
 			RequiresEffectFacts: metadata.RequiresEffectFacts,
 			RequiresPurityFacts: metadata.RequiresPurityFacts,
+			RequiresNilabilityFacts: metadata.RequiresNilabilityFacts,
 			RequiresPackageBuild: metadata.RequiresPackageBuild,
 			RunOnGenerated: metadata.RunOnGenerated,
 			RunDespiteTypeErrors: metadata.RunDespiteTypeErrors,
@@ -298,7 +300,7 @@ func nativeEffectCacheDigests(facts *nativeEffectFacts) map[string]cache.Digest 
 		"nilability-models-v1": cache.Digest(models.EmbeddedDigest()),
 	}
 	if facts != nil {
-		digests["native-effects-v23"] = facts.digest()
+		digests["native-effects-v24"] = facts.digest()
 	}
 	return digests
 }

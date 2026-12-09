@@ -252,3 +252,34 @@ func withValue() int { x, err := g(&T{}, 1); if err != nil { return 0 }; return 
 		)
 	}
 }
+
+func TestOverLimitMemberOfACycle(t *testing.T) {
+	body := `
+func small(p *T, n int) *T { if n == 0 { return p }; return large(p, n-1) }
+func large(p *T, n int) *T {
+	q := p
+	if n > 1 { q = &T{f: n} }
+	if n > 2 { q = &T{f: n + 1} }
+	if n > 3 { q = &T{f: n + 2} }
+	if n > 4 { q = &T{f: n + 3} }
+	return small(q, n-1)
+}
+`
+	pkg := buildTestPackage(t, testPrelude + body)
+	limit := instructionCount(pkg.Func("small")) + 1
+	if instructionCount(pkg.Func("large")) <= limit {
+		t.Fatal("the fixture's large function is not over the limit")
+	}
+	solved := NewPackage(pkg, Config{MaxInstructions: limit})
+	large := summaryOf(t, solved, pkg, "large").Results[0]
+	if large.State != ResultUnknown || large.Reason != ExceedsLimit {
+		t.Errorf("the over-limit member = %+v", large)
+	}
+	if got := summaryOf(t, solved, pkg, "small").Results[0];
+		got.State != ResultFromParams || got.Floor != Unknown {
+		t.Errorf("its analyzed peer, which may return the over-limit result, is %+v", got)
+	}
+	if stats := solved.Statistics(); stats != (Statistics{TooLarge: 1}) {
+		t.Errorf("statistics = %+v", stats)
+	}
+}

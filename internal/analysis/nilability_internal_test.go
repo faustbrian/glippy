@@ -1,0 +1,194 @@
+package analysis
+
+import (
+	"context"
+	"slices"
+	"go/types"
+	"path/filepath"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/nilability"
+	"golang.org/x/tools/go/types/objectpath"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+func TestNilabilityFactsBindTheEffectDigest(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writePurityInternalFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	writePurityInternalFile(
+		t,
+		filepath.Join(root, "dep", "dep.go"),
+		"package dep\n\ntype T struct{ F int }\n\nfunc Get() *T { return nil }\n\nfunc (T) Method() *T { return &T{} }\n\ntype inner struct{}\n\nfunc (inner) Exported() *T { return nil }\n\nfunc (inner) hidden() *T { return nil }\n\nfunc New() any { return inner{} }\n",
+	)
+	writePurityInternalFile(
+		t,
+		filepath.Join(root, "user", "user.go"),
+		"package user\n\nimport \"example.com/project/dep\"\n\nfunc Use() int { return dep.Get().F }\n",
+	)
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"./user"},
+		Requirement: rules.RequireSSA,
+		LoadEffectFacts: true,
+		LoadNilabilityFacts: true,
+	}
+	loaded, err := LoadPackages(context.Background(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := loaded.effectFacts
+	dep := loaded.Packages[0].Imports["example.com/project/dep"]
+	get := purityInternalFunction(dep, "Get")
+	summary, found := facts.Nilability(get)
+	if !found || summary.Results[0].State != nilability.ResultMayNil {
+		t.Fatalf("dep.Get summary = %+v, %t", summary, found)
+	}
+	named := dep.Types.Scope().Lookup("T").Type().(*types.Named)
+	if summary, found := facts.Nilability(named.Method(0));
+		!found || summary.Results[0].State != nilability.ResultNonNil {
+		t.Errorf("method T.Method across loads = %+v, %t", summary, found)
+	}
+	identities := make([]string, 0, len(facts.nilability))
+	for identity := range facts.nilability {
+		identities = append(identities, identity)
+	}
+	slices.Sort(identities)
+	want := []string{
+		"example.com/project/dep\x00Get",
+		"example.com/project/dep\x00New",
+		"example.com/project/dep\x00T.M0",
+		"example.com/project/dep\x00inner.M0",
+	}
+	if !slices.Equal(identities, want) {
+		t.Errorf("facts for %q, want %q", identities, want)
+	}
+	if _, found := cloneNativeEffectFacts(facts).Nilability(get); !found {
+		t.Error("cloning lost a nilability fact")
+	}
+	before := facts.digest()
+	identity, _ := nilabilityIdentity(get, new(objectpath.Encoder))
+	changed, err := nilability.NewFact(
+		nilability.Summary{Results: []nilability.Result{{State: nilability.ResultNonNil}}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts.nilability[identity] = changed
+	if facts.digest() == before {
+		t.Error("a changed summary kept the effect digest")
+	}
+	without := newNativeEffectFacts()
+	if without.digest() == before {
+		t.Error("nilability facts do not reach the effect digest")
+	}
+	var missing *nativeEffectFacts
+	if _, found := missing.Nilability(get); found {
+		t.Error("missing facts reported a summary")
+	}
+}
+
+func TestNilabilityVariantsJoin(t *testing.T) {
+	t.Parallel()
+
+	pkg := types.NewPackage("example.com/project/dep", "dep")
+	signature := types.NewSignatureType(
+		nil,
+		nil,
+		nil,
+		nil,
+		types.NewTuple(types.NewParam(0, pkg, "", types.NewPointer(types.Typ[types.Int]))),
+		false,
+	)
+	function := types.NewFunc(0, pkg, "Get", signature)
+	pkg.Scope().Insert(function)
+	nonNil, _ := nilability.NewFact(
+		nilability.Summary{Results: []nilability.Result{{State: nilability.ResultNonNil}}},
+	)
+	mayNil, _ := nilability.NewFact(
+		nilability.Summary{
+			Results: []nilability.Result{
+				{
+					State: nilability.ResultMayNil,
+					Reason: nilability.ReturnsNilLiteral,
+				},
+			},
+		},
+	)
+	mapRead, _ := nilability.NewFact(
+		nilability.Summary{
+			Results: []nilability.Result{
+				{State: nilability.ResultMayNil, Reason: nilability.ReturnsMapRead},
+			},
+		},
+	)
+	for _, order := range
+		[][]nilability.FunctionNilability{
+			{nonNil, mapRead, mayNil},
+			{mayNil, mapRead, nonNil},
+		} {
+		facts := newNativeEffectFacts()
+		for _, fact := range order {
+			if err := facts.addNilability(function, fact, new(objectpath.Encoder));
+				err != nil {
+				t.Fatal(err)
+			}
+		}
+		summary, _ := facts.Nilability(function)
+		if summary.Results[0].State != nilability.ResultMayNil ||
+			summary.Results[0].Reason != nilability.ReturnsNilLiteral {
+			t.Errorf("joined variants = %+v", summary.Results[0])
+		}
+	}
+}
+
+func TestNilabilityFactsSeeNoReturnCalls(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writePurityInternalFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	writePurityInternalFile(
+		t,
+		filepath.Join(root, "dep", "dep.go"),
+		"package dep\n\nimport (\n\t\"log\"\n\t\"os\"\n)\n\ntype T struct{ F int }\n\nvar m map[string]*T\n\nfunc stop() { os.Exit(1) }\n\nfunc MustLoad(k string) *T {\n\tt := m[k]\n\tif t == nil {\n\t\tlog.Fatalf(\"missing %s\", k)\n\t}\n\treturn t\n}\n\nfunc MustFind(k string) *T {\n\tt := m[k]\n\tif t == nil {\n\t\tstop()\n\t}\n\treturn t\n}\n",
+	)
+	writePurityInternalFile(
+		t,
+		filepath.Join(root, "user", "user.go"),
+		"package user\n\nimport \"example.com/project/dep\"\n\nfunc Use() int { return dep.MustLoad(\"a\").F }\n",
+	)
+	loaded, err := LoadPackages(
+		context.Background(),
+		PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./user"},
+			Requirement: rules.RequireSSA,
+			LoadEffectFacts: true,
+			LoadNilabilityFacts: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep := loaded.Packages[0].Imports["example.com/project/dep"]
+	for _, name := range []string{"MustLoad", "MustFind"} {
+		summary, found := loaded.effectFacts.Nilability(purityInternalFunction(dep, name))
+		if !found || summary.Results[0].State == nilability.ResultMayNil {
+			t.Errorf(
+				"%s: a result checked before a no-return call = %+v, %t",
+				name,
+				summary,
+				found,
+			)
+		}
+	}
+}
