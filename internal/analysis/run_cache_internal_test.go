@@ -495,11 +495,10 @@ func TestPackageRunCacheStoresWhenTheBuildCacheChanges(t *testing.T) {
 		cache.DigestOf([]byte("rules")),
 		false,
 	)
-	if err != nil || edited == nil || edited.key == runCache.key {
-		t.Fatalf(
-			"an edit of a module inside the build cache kept the run key: %v, %v",
-			edited,
-			err,
-		)
+	if err != nil || edited == nil {
+		t.Fatalf("preparePackageRunCache() after the edit = %v, %v", edited, err)
+	}
+	if edited.key == runCache.key {
+		t.Fatal("an edit of a module inside the build cache kept the run key")
 	}
 }
