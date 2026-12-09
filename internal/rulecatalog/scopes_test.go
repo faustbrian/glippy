@@ -42,14 +42,30 @@ func TestCatalogDeclaresEveryRuleScopeWithinWhatItReads(t *testing.T) {
 	}
 }
 
+// closureProgramReaders are the package rules with dependency syntax whose
+// findings were audited to depend only on packages their package imports,
+// though they read the whole load to find them. Other such rules may read
+// unrelated packages of the run and so must be run-scoped.
+var closureProgramReaders = map[string]string{
+	"callee-drops-context": "learns context facts of callees, which are imported",
+	"deprecated-identifier-use": "collects deprecations of the objects a package uses",
+	"odd-pair-argument": "memoizes facts of called functions on demand",
+	"persisted-iota-enum": "maps package IDs to modules for enum types the package uses",
+}
+
 // minimumScope is the narrowest scope a rule could have, judged from the
 // inputs its kind and metadata give it.
 func minimumScope(rule rules.Rule, metadata rules.Metadata) rules.Scope {
 	_, syntax := rule.(rules.SyntaxRule)
 	_, syntaxFile := rule.(rules.SyntaxFileRule)
+	_, packageRule := rule.(rules.PackageRule)
 	_, controlFlow := rule.(rules.ControlFlowRule)
 	_, ssa := rule.(rules.SSARule)
+	_, audited := closureProgramReaders[metadata.ID]
 	switch {
+	case analysis.AnalyzerRuleReadsDirectories(rule),
+		packageRule && metadata.RequiresDependencySyntax && !audited:
+		return rules.ScopeRun
 	case metadata.RequiresDependencySyntax ||
 		metadata.RequiresEffectFacts ||
 		metadata.RequiresPurityFacts ||

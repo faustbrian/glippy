@@ -16,6 +16,7 @@ import (
 	goanalysis "golang.org/x/tools/go/analysis"
 
 	"github.com/faustbrian/glippy/internal/policy/importgraph"
+	"github.com/faustbrian/glippy/internal/policy"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
@@ -1429,8 +1430,8 @@ var _ rules.SyntaxFileRule = (*analyzerRule)(nil)
 
 // AnalyzerRuleMayReadFacts reports whether an adapted analyzer rule may read
 // facts its dependencies export, which ties its findings to their sources:
-// one of its analyzers declares facts, or its analyzers are built from each
-// run's configuration and so are not known in advance.
+// one of its analyzers declares facts, or its analyzers come from a factory
+// and are not known before a run.
 func AnalyzerRuleMayReadFacts(rule rules.Rule) bool {
 	adapted, ok := rule.(*packageAnalyzerRule)
 	if !ok {
@@ -1444,4 +1445,23 @@ func AnalyzerRuleMayReadFacts(rule rules.Rule) bool {
 				return len(step.original.FactTypes) != 0
 			},
 		)
+}
+
+// AnalyzerRuleReadsDirectories reports whether an adapted analyzer rule's
+// result carries directory listings, which no package's sources cover. A
+// policy rule is judged by the analyzer it builds from an empty policy.
+func AnalyzerRuleReadsDirectories(rule rules.Rule) bool {
+	adapted, ok := rule.(*packageAnalyzerRule)
+	if !ok {
+		return false
+	}
+	resultType := adapted.analyzer.ResultType
+	if adapted.policyFactory != nil {
+		analyzer, err := adapted.policyFactory(policy.Policy{})
+		if err != nil {
+			return true
+		}
+		resultType = analyzer.ResultType
+	}
+	return recordsDirectoryReads(resultType)
 }

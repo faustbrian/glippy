@@ -37,10 +37,10 @@ call-without-context,package,reads its own package and the exported API of its i
 callee-drops-context,closure,reads declarations and bodies of the packages the package imports
 capitalized-local-name,package,reads its own package and the exported API of its imports
 case-folded-literal-mismatch,package,reads its own package and the exported API of its imports
-changed-wire-tag,package,reads its own package and the exported API of its imports
-changed-wire-type,package,reads its own package and the exported API of its imports
+changed-wire-tag,package,reads the configured contracts and its build-excluded files
+changed-wire-type,package,reads the configured contracts and its build-excluded files
 channel-buffer-size,package,reads its own package and the exported API of its imports
-channel-parameter-direction,package,reads its own package and the exported API of its imports
+channel-parameter-direction,package,reads the names of its build-excluded and test files
 channel-used-after-close,closure,control flow or SSA can use what callees in dependencies do
 check-then-insert-race,closure,control flow or SSA can use what callees in dependencies do
 client-ip-header,package,reads its own package and the exported API of its imports
@@ -113,7 +113,7 @@ duration-times-duration,package,reads its own package and the exported API of it
 duration-unit-suffix,package,reads its own package and the exported API of its imports
 dynamic-regexp,package,reads its own package and the exported API of its imports
 elaborate-sleep,package,reads its own package and the exported API of its imports
-embed-drops-dotfiles,package,reads its own package and the exported API of its imports
+embed-drops-dotfiles,package,lists the directories its embed patterns match
 embedded-field-in-exported-struct,package,reads its own package and the exported API of its imports
 embedded-mutex,package,reads its own package and the exported API of its imports
 empty-branch,file,reads only the file it reports on
@@ -244,7 +244,7 @@ lifecycle/transaction-rollback,closure,policy analyzer built from configuration;
 lifecycle/unbounded-goroutine-fanout,closure,policy analyzer built from configuration; may follow imports
 listen-all-interfaces,package,reads its own package and the exported API of its imports
 literal-division-truncates-to-zero,package,reads its own package and the exported API of its imports
-local-module-replace,package,reads its own package and the exported API of its imports
+local-module-replace,package,reads the replace directives of its go.mod or go.work
 lock-held-across-blocking-call,closure,reads dependency syntax or effect facts
 lock-not-released,closure,control flow or SSA can use what callees in dependencies do
 lock-order-inversion,package,reads its own package and the exported API of its imports
@@ -275,10 +275,10 @@ misaligned-atomic-field,package,reads its own package and the exported API of it
 mismatched-bit-width,package,reads its own package and the exported API of its imports
 missing-enum-map-key,package,reads its own package and the exported API of its imports
 missing-enum-switch-case,package,reads its own package and the exported API of its imports
-missing-root-cas,closure,reads declarations and bodies of the packages the package imports
+missing-root-cas,run,turns itself off when any package of the run has type errors
 missing-sum-type-case,closure,policy analyzer built from configuration; may follow imports
 missing-test-helper-call,package,reads its own package and the exported API of its imports
-missing-tzdata,closure,reads declarations and bodies of the packages the package imports
+missing-tzdata,run,turns itself off when any package of the run has type errors
 misspelled-word,file,reads only the file it reports on
 mixed-atomic-access,package,reads its own package and the exported API of its imports
 mixed-receiver-type,package,reads its own package and the exported API of its imports
@@ -543,7 +543,7 @@ weak-legacy-hash,package,reads its own package and the exported API of its impor
 weak-rsa-key,package,reads its own package and the exported API of its imports
 weak-signature-hash,package,reads its own package and the exported API of its imports
 window-without-order,package,reads its own package and the exported API of its imports
-wire-contract-out-of-date,package,reads its own package and the exported API of its imports
+wire-contract-out-of-date,package,reads the configured contracts and its build-excluded files
 world-writable-chmod,package,reads its own package and the exported API of its imports
 wrap-verb-position,package,reads its own package and the exported API of its imports
 wrapped-unsigned-modulo-index,package,reads its own package and the exported API of its imports

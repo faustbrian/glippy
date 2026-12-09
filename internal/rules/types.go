@@ -237,11 +237,12 @@ type Scope string
 const (
 	// ScopeFile rules read only the file they report on.
 	ScopeFile Scope = "file"
-	// ScopePackage rules read their own package and the exported API of
-	// the packages it imports.
+	// ScopePackage rules read their own package: its files, test variants
+	// and build inputs such as embedded files and module files, plus the
+	// type information of the packages it imports, transitively.
 	ScopePackage Scope = "package"
-	// ScopeClosure rules also read what imported packages declare or do
-	// beyond their exported API, such as function bodies or facts.
+	// ScopeClosure rules also read what imported packages do beyond their
+	// type information, such as function bodies or facts.
 	ScopeClosure Scope = "closure"
 	// ScopeRun rules read other packages of the run, or files outside the
 	// package sources.
