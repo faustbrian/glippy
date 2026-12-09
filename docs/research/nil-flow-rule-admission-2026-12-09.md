@@ -35,13 +35,18 @@ The rule reports each sink the nilability engine lists for a function, as
 `Consumer API` in the design note describes, at the operation that panics.
 Its message key is the operation's class from `internal/nilability/class.go`,
 so the NilAway parity scoreboard matches findings to NilAway's expectations
-by line and class. A load the compiler inserted to call a value-receiver
-method through a pointer has no position; the rule reports it at the call, as
-a method call.
+by line and class. An argument to a demanded parameter takes the class of the
+most specific operation the callee performs with it. A load the compiler
+inserted to call a value-receiver method through a pointer has no position;
+the rule reports it at the call, as a method call, and one inserted for a
+method value at the method value. A range over a function calls it at the
+range expression. A sink with no position and none of these shapes is not
+reported.
 
 The rule leaves a dereference of a value proven nil to `nilness`: it skips a
-sink at the position where `nilness` reports a dereference. The two rules
-report the same panic only once when both are enabled.
+sink where `nilness` reports a dereference, including through its error-return
+relationships. The two rules report the same panic once when both are
+enabled, and nil-flow alone does not report a value proven nil.
 
 Positive and nearby negative cases are in `internal/rules/nil_flow_test.go`,
 and the parity scoreboard in `internal/nilability/parity` scores the rule
@@ -69,4 +74,6 @@ The engine's cost is measured in DEVELOP-6969: on a large private
 application module the engine adds about 15 % warm wall time and 17 % peak
 memory, over the budget of 10 % and 5 %. That gap must close before the rule
 leaves the nursery. The rule itself adds a `nilness` run per function that
-has a sink.
+has a sink. On NilAway's fixtures, about 1,200 expectations over 33
+categories, it reports about 400 findings with `nilness`; the frequency on
+real code is measured with the false-positive rate above.

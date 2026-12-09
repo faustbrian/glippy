@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
@@ -102,7 +103,10 @@ func fixturePath(root, path string) (string, error) {
 	}
 	relative, err := filepath.Rel(root, path)
 	if err != nil {
-		return "", fmt.Errorf("finding outside the fixtures: %w", err)
+		return "", err
+	}
+	if relative == ".." || strings.HasPrefix(relative, ".." + string(filepath.Separator)) {
+		return "", fmt.Errorf("finding in %s is outside the fixtures", path)
 	}
 	return filepath.ToSlash(relative), nil
 }

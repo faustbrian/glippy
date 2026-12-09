@@ -135,7 +135,7 @@ func result() int { return find(false).F }
 func argument() int { return read(find(false)) }
 `,
 	)
-	want := []string{"nil-flow nil-field-access:F", "nil-flow nil-dereference:("}
+	want := []string{"nil-flow nil-field-access:F", "nil-flow nil-field-access:("}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("diagnostics = %#v, want %#v", got, want)
 	}
@@ -148,7 +148,10 @@ func TestNilFlowSkipsCheckedValuesAndLeavesProvenNilToNilness(t *testing.T) {
 		t,
 		`package sample
 
-import "net/url"
+import (
+	"errors"
+	"net/url"
+)
 
 type T struct{ F int }
 
@@ -179,9 +182,24 @@ func proven() int {
 	var value *T
 	return value.F
 }
+
+func get(ok bool) (*int, error) {
+	if ok {
+		return new(int), nil
+	}
+	return nil, errors.New("missing")
+}
+
+func failed() int {
+	value, err := get(false)
+	if err != nil {
+		return *value
+	}
+	return 0
+}
 `,
 	)
-	want := []string{"nilness nilderef:F"}
+	want := []string{"nilness nilderef:F", "nilness nilderef:*"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("diagnostics = %#v, want %#v", got, want)
 	}
@@ -202,5 +220,112 @@ func load(values map[string]*int) int {
 	)
 	if len(got) != 0 {
 		t.Fatalf("diagnostics in a generated file = %#v", got)
+	}
+}
+
+func TestNilFlowPlacesInsertedLoadsAndOtherOperations(t *testing.T) {
+	t.Parallel()
+
+	got := runNilFlow(
+		t,
+		`package sample
+
+type T struct{ F int }
+
+func (T) Value() int { return 0 }
+
+type List struct{}
+
+func (List) All(ok bool) func(func(int) bool) {
+	if ok {
+		return func(func(int) bool) {}
+	}
+	return nil
+}
+
+func methodValue(values map[string]*T) func() int {
+	return values["a"].Value
+}
+
+func rangeFunc(list List) {
+	for range list.All(false) {
+	}
+}
+
+func callValue(values map[string]func()) {
+	values["b"]()
+}
+
+func closeChannel(values map[string]chan int) {
+	close(values["c"])
+}
+
+func store(values map[string]*int) {
+	*values["d"] = 1
+}
+`,
+	)
+	want := []string{
+		"nil-flow nil-dereference:Value",
+		"nil-flow nil-dereference:(",
+		"nil-flow nil-dereference:(",
+		"nil-flow nil-dereference:(",
+		"nil-flow nil-dereference:*",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("diagnostics = %#v, want %#v", got, want)
+	}
+}
+
+func TestNilFlowExplainsTheOriginAndHonorsSuppressions(t *testing.T) {
+	t.Parallel()
+
+	root, path := writeNilnessModule(
+		t,
+		`package sample
+
+type T struct{ F int }
+
+func find(values map[string]*T) int {
+	value := values["a"]
+	return value.F
+}
+
+func waived(values map[string]*T) int {
+	//glippy:ignore nil-flow -- fixture
+	return values["b"].F
+}
+`,
+	)
+	registry, err := rules.NewRegistry(rules.NewNilFlowRule())
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Presets: []rules.Preset{rules.PresetNursery}},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 1 {
+		t.Fatalf("files = %#v, want one diagnostic", result.Files)
+	}
+	diagnostic := result.Files[0].Diagnostics[0]
+	source, found := result.Sources.Lookup(path)
+	if !found {
+		t.Fatalf("RunPackages() did not retain %q", path)
+	}
+	if len(diagnostic.Related) == 0 {
+		t.Fatalf("diagnostic %#v explains nothing", diagnostic)
+	}
+	origin, valid := source.Slice(diagnostic.Related[0].Range)
+	if !valid || origin != "[" {
+		t.Errorf("first related span = %q, want the map read", origin)
+	}
+	if diagnostic.Message == "" || diagnostic.Related[0].Message == "" {
+		t.Errorf("diagnostic %#v has an empty message", diagnostic)
 	}
 }
