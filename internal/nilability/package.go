@@ -36,6 +36,7 @@ func (d Declared) apply(base Summary) Summary {
 		NoReturn: base.NoReturn || d.NoReturn,
 		ReturnsOnlyIf: append(base.ReturnsOnlyIf, d.ReturnsOnlyIf...),
 		TrueOnlyIf: append(base.TrueOnlyIf, d.TrueOnlyIf...),
+		FalseOnlyIf: base.FalseOnlyIf,
 		NilErrorOnlyIf: append(base.NilErrorOnlyIf, d.NilErrorOnlyIf...),
 		AssumesOnlyIf: append(base.AssumesOnlyIf, d.AssumesOnlyIf...),
 	}

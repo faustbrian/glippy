@@ -279,6 +279,11 @@ type Condition struct {
 	// parameter WhenNonNil is not nil.
 	Conditional bool
 	WhenNonNil int
+	// Inferred marks a condition the engine inferred from the function's
+	// body rather than one a model or contract declares. It refines only
+	// the argument itself, never a value converted into an empty interface
+	// parameter, since the body saw only the interface.
+	Inferred bool
 }
 
 // ConditionState is a state named by a library model condition.
@@ -300,9 +305,10 @@ const (
 
 // Summary is everything the engine knows about one function: its results,
 // its receiver and parameter demands, and for modeled functions the
-// conditions a call establishes. Only Results, Receiver and Params are
-// inferred and exported as facts; the rest come from library models and
-// project contracts.
+// conditions a call establishes. Results, Receiver, Params, the parameters
+// nil whenever the function returns and, for a function returning one bool,
+// the nil conditions its result implies are inferred and exported as facts;
+// the rest come from library models and project contracts.
 type Summary struct {
 	Results []Result
 	Receiver Param
@@ -313,6 +319,12 @@ type Summary struct {
 	ReturnsOnlyIf []Condition
 	// TrueOnlyIf lists conditions that hold when the call returns true.
 	TrueOnlyIf []Condition
+	// FalseOnlyIf lists conditions that hold when the call returns false.
+	// Only inferred summaries have them.
+	FalseOnlyIf []Condition
+	// analyzed marks a summary made from at least one analysis, whose
+	// inferred conditions a join intersects rather than replaces.
+	analyzed bool
 	// NilErrorOnlyIf lists conditions that hold when the call's final error
 	// result is nil.
 	NilErrorOnlyIf []Condition

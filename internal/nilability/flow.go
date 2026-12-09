@@ -4,6 +4,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"maps"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -596,7 +597,21 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 	}
 	f.applyConditions(&call.Call, callee.Summary.ReturnsOnlyIf, current, call.Pos())
 	if !hasUses(call) {
+		// Everything the assumption compares nil, through conversions and
+		// forwarded loads included, is assumed rather than checked.
+		before := maps.Clone(current.checkedNil)
 		f.applyConditions(&call.Call, callee.Summary.AssumesOnlyIf, current, call.Pos())
+		// A value checked before the assumption keeps its fact as it was:
+		// genuine if it was, assumed if an earlier assumption made it.
+		for value := range current.checkedNil {
+			if _, existed := before[value]; existed {
+				continue
+			}
+			if current.assumed == nil {
+				current.assumed = make(map[ssa.Value]struct{})
+			}
+			current.assumed[value] = struct{}{}
+		}
 	}
 }
 
@@ -625,7 +640,8 @@ func (f *flow) applyConditions(
 		}
 		switch condition.Holds {
 		case ConditionNil, ConditionNonNil:
-			through := emptyInterfaceParam(common, condition.Param)
+			through := !condition.Inferred &&
+				emptyInterfaceParam(common, condition.Param)
 			f.refineNil(
 				argument,
 				condition.Holds == ConditionNil,
@@ -1107,8 +1123,22 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 		f.refineCondition(cond.X, truth, current, pos)
 		return
 	case *ssa.Call:
-		if callee, known := f.resolver.Resolve(&cond.Call); known && truth {
-			f.applyConditions(&cond.Call, callee.Summary.TrueOnlyIf, current, pos)
+		if callee, known := f.resolver.Resolve(&cond.Call); known {
+			if truth {
+				f.applyConditions(
+					&cond.Call,
+					callee.Summary.TrueOnlyIf,
+					current,
+					pos,
+				)
+			} else {
+				f.applyConditions(
+					&cond.Call,
+					callee.Summary.FalseOnlyIf,
+					current,
+					pos,
+				)
+			}
 		}
 	}
 	f.refineBool(cond, truth, current, pos)

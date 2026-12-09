@@ -10,7 +10,7 @@ import (
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it.
-const FactSchema = 4
+const FactSchema = 5
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
@@ -27,6 +27,27 @@ type ParamSummary struct {
 	Reason uint8
 }
 
+// ConditionKind says when an inferred condition holds.
+type ConditionKind uint8
+
+const (
+	// WhenFalse holds when the function's bool result is false.
+	WhenFalse ConditionKind = iota
+	// WhenTrue holds when the function's bool result is true.
+	WhenTrue
+	// WhenReturns holds whenever the function returns normally.
+	WhenReturns
+	maxConditionKind
+)
+
+// ConditionSummary is the fact form of one inferred condition: parameter
+// Param, or the receiver at -1, is non-nil when the function's bool result
+// is false or true, or is nil whenever the function returns.
+type ConditionSummary struct {
+	Kind ConditionKind
+	Param int8
+}
+
 // FunctionNilability is the per-function fact: a summary with no position,
 // pointer, type string or located reason in it, so it stays the same when
 // lines move.
@@ -35,6 +56,9 @@ type FunctionNilability struct {
 	Results []ResultSummary
 	Receiver ParamSummary
 	Params []ParamSummary
+	// Conditions are the inferred conditions, sorted by kind and then by
+	// parameter. WhenFalse and WhenTrue need exactly one result.
+	Conditions []ConditionSummary
 }
 
 // AFact marks FunctionNilability as an object fact.
@@ -71,6 +95,34 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 	for index, param := range summary.Params {
 		fact.Params[index] = paramFact(param)
 	}
+	for _, list := range
+		[]struct {
+			kind ConditionKind
+			holds ConditionState
+			conditions []Condition
+		}{
+			{WhenFalse, ConditionNonNil, summary.FalseOnlyIf},
+			{WhenTrue, ConditionNonNil, summary.TrueOnlyIf},
+			{WhenReturns, ConditionNil, summary.ReturnsOnlyIf},
+		} {
+		for _, condition := range list.conditions {
+			if !condition.Inferred {
+				continue
+			}
+			if condition.Holds != list.holds ||
+				condition.Param < -1 ||
+				condition.Param > 127 {
+				return FunctionNilability{}, fmt.Errorf(
+					"nilability condition on parameter %d cannot be a fact",
+					condition.Param,
+				)
+			}
+			fact.Conditions = append(
+				fact.Conditions,
+				ConditionSummary{Kind: list.kind, Param: int8(condition.Param)},
+			)
+		}
+	}
 	if err := fact.validate(); err != nil {
 		return FunctionNilability{}, err
 	}
@@ -83,7 +135,10 @@ func paramFact(param Param) ParamSummary {
 
 // Summary converts the fact back to the summary it was made from.
 func (f FunctionNilability) Summary() Summary {
+	// A fact holds the conditions of an analysis, so joining it with another
+	// variant's intersects them.
 	summary := Summary{
+		analyzed: true,
 		Results: make([]Result, len(f.Results)),
 		Receiver: Param{
 			Demands: Demands(f.Receiver.Demands),
@@ -104,6 +159,22 @@ func (f FunctionNilability) Summary() Summary {
 		summary.Params[index] = Param{
 			Demands: Demands(param.Demands),
 			Reason: Reason(param.Reason),
+		}
+	}
+	for _, condition := range f.Conditions {
+		entry := Condition{
+			Param: int(condition.Param),
+			Holds: ConditionNonNil,
+			Inferred: true,
+		}
+		switch condition.Kind {
+		case WhenTrue:
+			summary.TrueOnlyIf = append(summary.TrueOnlyIf, entry)
+		case WhenFalse:
+			summary.FalseOnlyIf = append(summary.FalseOnlyIf, entry)
+		case WhenReturns:
+			entry.Holds = ConditionNil
+			summary.ReturnsOnlyIf = append(summary.ReturnsOnlyIf, entry)
 		}
 	}
 	return summary
@@ -181,6 +252,31 @@ func (f FunctionNilability) validate() error {
 			)
 		}
 	}
+	for index, condition := range f.Conditions {
+		if int(condition.Param) < -1 || int(condition.Param) >= len(f.Params) {
+			return fmt.Errorf(
+				"nilability condition %d names a parameter the function lacks",
+				index,
+			)
+		}
+		if condition.Kind >= maxConditionKind {
+			return fmt.Errorf("nilability condition %d has an invalid kind", index)
+		}
+		if condition.Kind != WhenReturns && len(f.Results) != 1 {
+			return fmt.Errorf("nilability condition %d needs exactly one result", index)
+		}
+		if index > 0 {
+			previous := f.Conditions[index - 1]
+			if previous.Kind > condition.Kind ||
+				previous.Kind == condition.Kind &&
+					previous.Param >= condition.Param {
+				return fmt.Errorf(
+					"nilability conditions are not sorted at %d",
+					index,
+				)
+			}
+		}
+	}
 	params := append([]ParamSummary{f.Receiver}, f.Params...)
 	for index, param := range params {
 		if param.Demands &^ validDemands != 0 {
@@ -211,6 +307,10 @@ func (f *FunctionNilability) MarshalBinary() ([]byte, error) {
 	encoded = binary.AppendUvarint(encoded, uint64(len(f.Params)))
 	for _, param := range f.Params {
 		encoded = appendParam(encoded, param)
+	}
+	encoded = binary.AppendUvarint(encoded, uint64(len(f.Conditions)))
+	for _, condition := range f.Conditions {
+		encoded = append(encoded, byte(condition.Kind), byte(condition.Param))
 	}
 	return encoded, nil
 }
@@ -244,6 +344,15 @@ func (f *FunctionNilability) UnmarshalBinary(data []byte) error {
 	decoded.Params = make([]ParamSummary, 0, params)
 	for range params {
 		decoded.Params = append(decoded.Params, reader.param())
+	}
+	conditions := reader.count()
+	for range conditions {
+		kind := ConditionKind(reader.byte())
+		param := int8(reader.byte())
+		decoded.Conditions = append(
+			decoded.Conditions,
+			ConditionSummary{Kind: kind, Param: param},
+		)
 	}
 	if reader.err != nil {
 		return reader.err
