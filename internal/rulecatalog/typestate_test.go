@@ -83,11 +83,31 @@ func methodReuse(order Order[Paid]) string {
 	return order.ID()
 }
 
+func stray() Order[Shipped] {
+	var log []string
+	_ = log
+	return Order[Shipped]{}
+}
+
+type holder struct{ order *Order[Paid] }
+
+func pointers(order Order[Paid], into *holder, shared *Order[Pending]) {
+	into.order = &order
+	_ = holder{order: new(Order[Paid])}
+	var other *Order[Paid]
+	_ = other
+	_ = shared
+}
+
 func perState(draft Draft) Published {
 	published := Publish(draft)
 	_ = draft.text
 	return published
 }
+
+func NewDraft() Draft { return Draft{} }
+
+func strayPublished() Published { return Published{text: "x"} }
 
 func deferredAndAsync(first, second Order[Paid]) {
 	defer Ship(first)
@@ -153,7 +173,15 @@ func reusedError(order Order[Pending]) error {
 		"the new state this transition returns is discarded @ Ship(paid)",
 		"the new state this transition returns is discarded @ order.Cancel()",
 		`"order" is used after a transition consumed it @ order`,
+		"a typestate value is built without its transition @ Order[Shipped]{}",
+		"a typestate value is passed by pointer @ *Order[Pending]",
+		"a pointer to a typestate value is stored @ into.order",
+		"a typestate value is taken by pointer @ &order",
+		"a pointer to a typestate value is stored @ new(Order[Paid])",
+		"a typestate value is taken by pointer @ new(Order[Paid])",
+		"a typestate value is held by pointer @ *Order[Paid]",
 		`"draft" is used after a transition consumed it @ draft`,
+		`a typestate value is built without its transition @ Published{text: "x"}`,
 		"the new state this transition returns is discarded @ Ship(first)",
 		"the new state this transition returns is discarded @ Ship(second)",
 		`"review" is used after a transition consumed it @ review`,
@@ -253,6 +281,29 @@ func convertCache(cache Cache[int]) Cache[string] {
 	_ = cache.source
 	return converted
 }
+
+func NewMany(ids []string) []Order[Pending] {
+	result := make([]Order[Pending], 0, len(ids))
+	build := func(id string) Order[Pending] { return Order[Pending]{id: id} }
+	for _, id := range ids {
+		result = append(result, build(id))
+	}
+	return result
+}
+
+type Lot[S, T any] struct{ item T }
+
+func Sell[T any](lot Lot[Pending, T]) Lot[Paid, T] { return Lot[Paid, T]{item: lot.item} }
+
+func NewLot[T any](item T) Lot[Pending, T] { return Lot[Pending, T]{item: item} }
+
+type Note[T any] struct{ text T }
+type Sent[T any] struct{ text T }
+
+//glippy:transition
+func Send(note Note[string]) Sent[string] { return Sent[string]{text: note.text} }
+
+func NewNote() Note[string] { return Note[string]{} }
 `
 	result := runTypestate(t, input)
 	for _, diagnostic := range result.Files[0].Diagnostics {
@@ -291,13 +342,14 @@ func TestTypestateInfersTransitionsAcrossPackages(t *testing.T) {
 
 import "example.com/orders"
 
-func checkout(order orders.Order[orders.Pending]) (orders.Order[orders.Shipped], error) {
+func checkout(order orders.Order[orders.Pending]) orders.Order[orders.Shipped] {
 	paid, err := orders.Pay(order, 1)
 	if err != nil {
-		return orders.Order[orders.Shipped]{}, err
+		return orders.Order[orders.Shipped]{}
 	}
 	_ = order.ID()
-	return orders.Ship(paid), nil
+	_ = orders.Order[orders.Paid]{}
+	return orders.Ship(paid)
 }
 `
 	result := runTypestateFiles(
@@ -318,7 +370,11 @@ func checkout(order orders.Order[orders.Pending]) (orders.Order[orders.Shipped],
 			)
 		}
 	}
-	want := []string{`"order" is used after a transition consumed it @ order`}
+	want := []string{
+		"a typestate value is built without its transition @ orders.Order[orders.Shipped]{}",
+		`"order" is used after a transition consumed it @ order`,
+		"a typestate value is built without its transition @ orders.Order[orders.Paid]{}",
+	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf(
 			"typestate diagnostics =\n%s\nwant:\n%s",
