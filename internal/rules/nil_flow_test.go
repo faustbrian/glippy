@@ -575,6 +575,21 @@ func asserted(x any) int {
 	return byAssertion.f
 }
 
+func lookup(fail bool) *T {
+	if fail {
+		return nil
+	}
+	return &T{}
+}
+
+func withCallee(fail bool) int {
+	byCallee := lookup(fail)
+	if !fail {
+		byCallee, _ = load(fail)
+	}
+	return byCallee.f
+}
+
 func joined(fail bool) int {
 	var byJoin *T
 	if !fail {
@@ -612,7 +627,13 @@ func joined(fail bool) int {
 		operand := strings.TrimSuffix(fields[len(fields) - 1], ".")
 		got[operand] = strings.Contains(diagnostic.Message, ask)
 	}
-	want := map[string]bool{"byCall": true, "byMap": true, "byAssertion": true, "byJoin": false}
+	want := map[string]bool{
+		"byCall": true,
+		"byMap": true,
+		"byAssertion": true,
+		"byJoin": false,
+		"byCallee": false,
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("asks for the invariant = %v, want %v", got, want)
 	}

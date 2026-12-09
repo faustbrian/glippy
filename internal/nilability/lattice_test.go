@@ -319,3 +319,23 @@ func TestDiscardedGuard(t *testing.T) {
 		t.Error("a value without a discarded guard is reported as one")
 	}
 }
+
+func TestDiscardedGuardPairsOriginsByPosition(t *testing.T) {
+	discarded := Value{State: MayNil}.
+		withOrigin(Origin{Kind: CalleeResult, Pos: 10}).
+		withOrigin(Origin{Kind: ErrorDiscarded, Pos: 10})
+	if !discarded.DiscardedGuard() || !discarded.OnlyDiscardedGuard() {
+		t.Error("a discarded call result is not paired with its discard")
+	}
+	joined := discarded.withOrigin(Origin{Kind: CalleeResult, Pos: 20})
+	if joined.DiscardedGuard() || joined.OnlyDiscardedGuard() {
+		t.Error("another call's nil result joined with a discard asks for an invariant")
+	}
+	full := discarded
+	for index := range maxOrigins {
+		full = full.withOrigin(Origin{Kind: ErrorDiscarded, Pos: token.Pos(30 + index)})
+	}
+	if full.DiscardedGuard() {
+		t.Error("a cut origin list does not fail closed")
+	}
+}
