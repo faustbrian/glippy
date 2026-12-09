@@ -20272,9 +20272,10 @@ None.
 - A plain map read without comma-ok, a write into one such as m[a][b] = v, and a callee result whose
   only nil evidence is one, is not reported by default, because in measured code almost every such
   read was guaranteed by an invariant the engine does not track, such as keys taken from the same
-  map or an entry created first. A result passed on through a further call, or stored in a package
-  variable, is still reported. map-reads reports them all. A comma-ok read whose miss reaches the
-  use, directly or through a callee, is always reported.
+  map or an entry created first. A callee that also returns nil beside an error, or returns a
+  parameter, stays reported, and so does a result passed on through a further call or stored in a
+  package variable. map-reads reports them all. A comma-ok read whose miss reaches the use, directly
+  or through a callee, is always reported.
 - Values loaded from memory are tracked only for a struct field stored or read earlier in the same
   function with nothing between that could change it, and for a package variable of the package's
   own, whose state joins every value the package stores into it. Globals of other packages, function

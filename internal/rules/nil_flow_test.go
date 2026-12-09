@@ -519,11 +519,20 @@ func nested(m map[string]map[string]int) { m["a"]["b"] = 1 }
 func viaMiss(m map[string]*T) int { return missed(m).f }
 
 func viaMixed(m map[string]*T) int { return mixed(m, "").f }
+
+func viaGlobal() int { return fallback.f }
 `
 	got := runNilFlowFile(t, "sample.go", source, nil)
-	want := []string{"nil-flow nil-field-access:f", "nil-flow nil-field-access:f"}
+	want := []string{
+		"nil-flow nil-field-access:f",
+		"nil-flow nil-field-access:f",
+		"nil-flow nil-field-access:f",
+	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("default diagnostics = %v, want the miss and the mixed callee", got)
+		t.Fatalf(
+			"default diagnostics = %v, want the miss, the mixed callee and the global",
+			got,
+		)
 	}
 	enabled := runNilFlowFile(t, "sample.go", source, mapReadsOn())
 	if !slices.Contains(enabled, "nil-flow nil-map-write:[") {
