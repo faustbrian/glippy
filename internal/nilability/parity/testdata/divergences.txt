@@ -121,7 +121,7 @@ missed go.uber.org/nilcheck/nonconditionalflow.go:43#1 N25: only a nilable annot
 missed go.uber.org/nilcheck/nonconditionalflow.go:57#1 N25: only a nilable annotation comment makes this value nilable
 missed go.uber.org/nilcheck/nonconditionalflow.go:67#1 N25: only a nilable annotation comment makes this value nilable
 missed go.uber.org/nilcheck/nonconditionalflow.go:69#1 N25: only a nilable annotation comment makes this value nilable
-missed go.uber.org/nilcheck/nonconditionalflow.go:72#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/nilcheck/nonconditionalflow.go:72#1 N19: the fixture marks this as a NilAway false positive; v is non-nil here
 missed go.uber.org/nilcheck/nonconditionalflow.go:78#1 N25: only a nilable annotation comment makes this value nilable
 missed go.uber.org/nilcheck/nonconditionalflow.go:80#1 N25: only a nilable annotation comment makes this value nilable
 missed go.uber.org/nilcheck/nonconditionalflow.go:95#1 N25: only a nilable annotation comment makes this value nilable
@@ -133,10 +133,10 @@ missed go.uber.org/nilcheck/nonconditionalflow.go:257#1 N25: only a nilable anno
 missed go.uber.org/nilcheck/nonconditionalflow.go:262#1 N25: only a nilable annotation comment makes this value nilable
 missed go.uber.org/nilcheck/nonconditionalflow.go:266#1 N25: only a nilable annotation comment makes this value nilable
 missed go.uber.org/nilcheck/nonconditionalflow.go:271#1 N25: only a nilable annotation comment makes this value nilable
-extra go.uber.org/nilcheck/nonconditionalflow.go:55 nil-dereference N26: each call of retNil is a separate result, and retNil always returns nil
-extra go.uber.org/nilcheck/nonconditionalflow.go:103 nil-dereference N26: each call of retNil is a separate result, and retNil always returns nil
-extra go.uber.org/nilcheck/nonconditionalflow.go:144 nil-dereference N26: each call of retNil is a separate result, and retNil always returns nil
-extra go.uber.org/nilcheck/nonconditionalflow.go:190 nil-dereference N26: each call of retNil is a separate result, and retNil always returns nil
+extra go.uber.org/nilcheck/nonconditionalflow.go:55 nil-dereference N26: each call of retNil is a separate result; retNil always returns nil, so this dereference cannot run
+extra go.uber.org/nilcheck/nonconditionalflow.go:103 nil-dereference N26: each call of retNil is a separate result; retNil always returns nil, so this dereference cannot run
+extra go.uber.org/nilcheck/nonconditionalflow.go:144 nil-dereference N26: each call of retNil is a separate result; retNil always returns nil, so this dereference cannot run
+extra go.uber.org/nilcheck/nonconditionalflow.go:190 nil-dereference N26: each call of retNil is a separate result; retNil always returns nil, so this dereference cannot run
 extra go.uber.org/nilcheck/nonconditionalflow.go:315 nil-slice-index N19: the fixture marks this as a NilAway false negative; s is empty here
 extra go.uber.org/nilcheck/nonconditionalflow.go:327 nil-slice-index N19: the fixture marks this as a NilAway false negative; s is empty here
 extra go.uber.org/nilcheck/nonconditionalflow.go:343 nil-slice-index N27: equal lengths do not make s non-empty, and s is empty here

@@ -20531,7 +20531,8 @@ None.
 - Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not
   represented faithfully in SSA.
 - An index of a slice proven nil is not reported where a dominating length check of the same
-  variable, such as len(s) > 0, shows the slice is not empty, since that code cannot run.
+  variable and value, such as len(s) > 0 or len(s) != 0, shows the slice is not empty, since that
+  code cannot run.
 - Code after a testing.TB method call that never returns, such as Fatal, FailNow or SkipNow, is not
   reported, even when the value is a type that embeds testing.TB and overrides the method to return.
 - Generated files and packages with type errors are excluded.

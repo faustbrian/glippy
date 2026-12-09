@@ -34,7 +34,7 @@ func (nilnessRule) Metadata() Metadata {
 			"Functions defined in build-constrained or GOOS/GOARCH-suffixed files do not export return-state relationships because an unloaded platform or tag variant may have a different contract.",
 			"Return relationships require explicit results with exact nil, definitely non-nil allocation forms, errors.New, or fmt.Errorf. Exact static same-arity delegation may reuse a selected local-source relationship through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive results, &*x expressions, unknown error construction, aliases, and conflicting returns remain unknown.",
 			"Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not represented faithfully in SSA.",
-			"An index of a slice proven nil is not reported where a dominating length check of the same variable, such as len(s) > 0, shows the slice is not empty, since that code cannot run.",
+			"An index of a slice proven nil is not reported where a dominating length check of the same variable and value, such as len(s) > 0 or len(s) != 0, shows the slice is not empty, since that code cannot run.",
 			"Code after a testing.TB method call that never returns, such as Fatal, FailNow or SkipNow, is not reported, even when the value is a type that embeds testing.TB and overrides the method to return.",
 			"Generated files and packages with type errors are excluded.",
 			"An impossible return-state comparison in a _test.go file is treated as an intentional contract assertion when its only branch action is an exact testing failure-reporting method with side-effect-free receiver and arguments.",
@@ -135,8 +135,9 @@ func (nilnessRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 // dropLengthCheckedIndexes removes "index of nil slice" findings where a
 // dominating length check, such as `len(s) > 0 && s[0] == 1`, shows the
 // slice is not empty. A nil slice has length zero, so that code cannot run.
-// The slice in the check and in the index are matched by the variable they
-// name in source, since SSA gives every use of a constant nil its own value.
+// The check and the index must name the same variable in source and read
+// the same SSA value, or both a nil constant, which SSA gives every use its
+// own copy of.
 func dropLengthCheckedIndexes(ctx *SSAContext, findings []Finding) ([]Finding, error) {
 	indexed := false
 	for _, finding := range findings {
@@ -187,7 +188,7 @@ func dropLengthCheckedIndexes(ctx *SSAContext, findings []Finding) ([]Finding, e
 				continue
 			}
 			variable := variables[index.Pos()]
-			if variable == nil || !lengthPositive(block, variable, variables) {
+			if variable == nil || !lengthPositive(block, variable, index.X, variables) {
 				continue
 			}
 			range_, err := ctx.TokenRange(index.Pos())
@@ -221,13 +222,16 @@ func namedVariable(info *types.Info, expression ast.Expr) types.Object {
 }
 
 // lengthPositive reports whether the branches that lead to block show that
-// variable has at least one element: each block on its dominator chain
-// that is entered only from a branch contributes what that branch's
-// condition says. A variable reassigned between the check and the index
-// is not a concern for the slices nilness reports, which are proven nil.
+// slice, the value the index reads through variable, has at least one
+// element: each block on its dominator chain that is entered only from a
+// branch contributes what that branch's condition says. A fact counts only
+// for the same variable and the same SSA value, or two nil constants, so a
+// variable reassigned after its length check is not covered. An SSA
+// value's length cannot change, and the check's block dominates the index.
 func lengthPositive(
 	block *ssa.BasicBlock,
 	variable types.Object,
+	slice ssa.Value,
 	variables map[token.Pos]types.Object,
 ) bool {
 	type edge struct {
@@ -246,7 +250,7 @@ func lengthPositive(
 		}
 		edges = append(edges, edge{cond: branch.Cond, truth: pred.Succs[0] == current})
 	}
-	positive := make(map[types.Object]bool)
+	positive := make(map[types.Object][]ssa.Value)
 	// Two passes let an equality of lengths use a fact from either order.
 	for range 2 {
 		for index := len(edges) - 1; index >= 0; index-- {
@@ -257,21 +261,54 @@ func lengthPositive(
 					positive,
 					variables,
 				) {
-				positive[implied] = true
+				positive[implied.variable] = append(
+					positive[implied.variable],
+					implied.value,
+				)
 			}
 		}
 	}
-	return positive[variable]
+	return knownNonEmpty(positive, nonEmpty{variable: variable, value: slice})
 }
 
-// impliedNonEmpty lists the variables a branch condition with the given
-// truth shows to be non-empty.
+// nonEmpty is a slice value, read through a variable, with an element.
+type nonEmpty struct {
+	variable types.Object
+	value ssa.Value
+}
+
+func knownNonEmpty(positive map[types.Object][]ssa.Value, slice nonEmpty) bool {
+	for _, known := range positive[slice.variable] {
+		if sameSlice(known, slice.value) {
+			return true
+		}
+	}
+	return false
+}
+
+// sameSlice reports whether two values are the same slice: one SSA value,
+// or two nil constants of identical type.
+func sameSlice(left, right ssa.Value) bool {
+	if left == right {
+		return true
+	}
+	leftConst, leftIsConst := left.(*ssa.Const)
+	rightConst, rightIsConst := right.(*ssa.Const)
+	return leftIsConst &&
+		rightIsConst &&
+		leftConst.IsNil() &&
+		rightConst.IsNil() &&
+		types.Identical(leftConst.Type(), rightConst.Type())
+}
+
+// impliedNonEmpty lists the slices a branch condition with the given truth
+// shows to be non-empty.
 func impliedNonEmpty(
 	cond ssa.Value,
 	truth bool,
-	positive map[types.Object]bool,
+	positive map[types.Object][]ssa.Value,
 	variables map[token.Pos]types.Object,
-) []types.Object {
+) []nonEmpty {
 	switch cond := cond.(type) {
 	case *ssa.UnOp:
 		if cond.Op == token.NOT {
@@ -293,23 +330,24 @@ func impliedNonEmpty(
 			}
 			op = negated
 		}
-		left, right := lengthVariable(cond.X, variables), lengthVariable(cond.Y, variables)
-		if left != nil && right != nil {
+		left, leftFound := lengthOperand(cond.X, variables)
+		right, rightFound := lengthOperand(cond.Y, variables)
+		if leftFound && rightFound {
 			switch {
 			case op != token.EQL:
-			case positive[right]:
-				return []types.Object{left}
-			case positive[left]:
-				return []types.Object{right}
+			case knownNonEmpty(positive, right):
+				return []nonEmpty{left}
+			case knownNonEmpty(positive, left):
+				return []nonEmpty{right}
 			}
 			return nil
 		}
-		variable, bound, mirrored := left, cond.Y, false
-		if variable == nil {
-			variable, bound, mirrored = right, cond.X, true
+		operand, bound, mirrored := left, cond.Y, false
+		if !leftFound {
+			operand, bound, mirrored = right, cond.X, true
 		}
 		constant_, isConst := bound.(*ssa.Const)
-		if variable == nil ||
+		if !leftFound && !rightFound ||
 			!isConst ||
 			constant_.Value == nil ||
 			constant_.Value.Kind() != constant.Int {
@@ -329,25 +367,34 @@ func impliedNonEmpty(
 		if !exact {
 			return nil
 		}
+		// A length is never negative, so len != 0 means at least one.
 		if op == token.GTR && value >= 0 ||
-			(op == token.GEQ || op == token.EQL) && value >= 1 {
-			return []types.Object{variable}
+			(op == token.GEQ || op == token.EQL) && value >= 1 ||
+			op == token.NEQ && value == 0 {
+			return []nonEmpty{operand}
 		}
 	}
 	return nil
 }
 
-// lengthVariable returns the variable a `len(x)` call value names, or nil.
-func lengthVariable(value ssa.Value, variables map[token.Pos]types.Object) types.Object {
+// lengthOperand returns the slice a `len(x)` call value measures, with the
+// variable x names. A map's or channel's length can change, so only slices
+// count.
+func lengthOperand(value ssa.Value, variables map[token.Pos]types.Object) (nonEmpty, bool) {
 	call, isCall := value.(*ssa.Call)
-	if !isCall {
-		return nil
+	if !isCall || len(call.Call.Args) != 1 {
+		return nonEmpty{}, false
 	}
 	if builtin, isBuiltin := call.Call.Value.(*ssa.Builtin);
 		!isBuiltin || builtin.Name() != "len" {
-		return nil
+		return nonEmpty{}, false
 	}
-	return variables[call.Pos()]
+	argument := call.Call.Args[0]
+	if _, isSlice := argument.Type().Underlying().(*types.Slice); !isSlice {
+		return nonEmpty{}, false
+	}
+	variable := variables[call.Pos()]
+	return nonEmpty{variable: variable, value: argument}, variable != nil
 }
 
 // dropUnreachableFindings removes findings in code that follows an interface

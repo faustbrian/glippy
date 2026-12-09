@@ -1256,6 +1256,36 @@ func unchecked(i int) int {
 	}
 	return 0
 }
+
+func notEmpty() int {
+	var s []int
+	if len(s) != 0 && s[0] == 1 {
+		return 1
+	}
+	if len(s) == 0 {
+		return 0
+	}
+	return s[0]
+}
+
+func reassigned(s []int) int {
+	if len(s) > 0 {
+		s = nil
+		return s[0]
+	}
+	return 0
+}
+
+func mapLength(m map[int]int) int {
+	var s []int
+	if len(m) > 0 {
+		clear(m)
+		if len(s) == len(m) {
+			return s[0]
+		}
+	}
+	return 0
+}
 `,
 	)
 	registry, err := rules.NewDefaultRegistry()
@@ -1289,7 +1319,7 @@ func unchecked(i int) int {
 			lines = append(lines, position.Line)
 		}
 	}
-	if want := []int{19, 22}; !reflect.DeepEqual(lines, want) {
+	if want := []int{19, 22, 42, 52}; !reflect.DeepEqual(lines, want) {
 		t.Fatalf("index of nil slice lines = %v, want %v", lines, want)
 	}
 }
