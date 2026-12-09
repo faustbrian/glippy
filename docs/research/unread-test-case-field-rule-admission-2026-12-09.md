@@ -121,15 +121,14 @@ decision.
 The survey's name-based prototype found 3 hits in Golib and 2 in the
 private application monorepo. A read-only typed run over 249 Golib
 modules, glippy included, and the ten modules of the private application
-monorepo reports 7 fields; seven Golib modules did not load because of
+monorepo reports 5 fields; seven Golib modules did not load because of
 unresolved local dependencies.
 
-The first typed run reported 15. Eight were false positives where the case
-value left the package without being a direct argument: commands returned
-by a planner function passed to a generic process manager in
+The first typed design, which tracked where case values could leave the
+package, reported 15, and 8 were false positives: commands returned by a
+planner function passed to a generic process manager in
 go-event-sourcing, and fixtures marshaled to JSON inside a manifest struct
-in go-library-tools. The rule now follows every type that can reach the
-case struct, and each shape has a fixture.
+in go-library-tools. The whitelist reports none of those.
 
 Of the 4 Golib reports:
 
@@ -140,14 +139,14 @@ Of the 4 Golib reports:
   closure never needs, and a `name` field in the semver tests of go-queue
   and go-wire that no subtest uses.
 
-Of the 3 private reports, 1 is a real defect: a `want` outcome that is set
-for every row and never compared, while the assertion below the loop
-checks hard-coded indexes and misses one row's outcome. The other 2 are a
-`reason` field that documents each known difference and is never read;
-a comment would carry it without looking like an expectation. The
-survey's second private defect, a per-case `assert func(*testing.T)`, is
-declared but never set in the table, so the rule does not report it; it is
-an unused field rather than an unread expectation.
+The private report is a real defect: a `want` outcome that is set for every
+row and never compared, while the assertion below the loop checks
+hard-coded indexes and misses one row's outcome. The earlier design also
+reported a `reason` field that documents known differences in a
+package-level table; the whitelist does not check package-level tables.
+The survey's second private defect, a per-case `assert func(*testing.T)`,
+is declared but never set in the table, so the rule does not report it; it
+is an unused field rather than an unread expectation.
 
 ## Compatibility
 
