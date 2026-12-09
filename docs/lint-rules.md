@@ -34481,8 +34481,9 @@ or a per-case assert function, is set in the table but never read, the test neve
 passes whatever the code does; the reader sees an expected value and assumes it is compared. The
 rule reports a field of a struct type declared in a _test.go file, anonymous or named, that a slice,
 array or map literal in a test file sets, when no selector anywhere in the package reads the field
-and no value of the struct leaves the selectors' view, such as by being passed to a function from
-another package, converted to an interface, or compared whole.
+and no value that can reach the struct leaves the selectors' view, such as by being passed to a
+function from another package, converted to an interface, compared whole, or carried out inside
+another struct, a function or a generic type.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -34509,12 +34510,13 @@ None.
 - A read is any selector of the field anywhere in the package, other than as the target of a plain
   assignment, so a read in a helper, a method or a closure counts, including a field used only to
   name a subtest.
-- The struct is left alone when any value of it, a pointer to it, or a slice, array or map of it is
-  used anywhere other than to select a field or method, to index, range, dereference or take its
-  address, to assign or return it as the same type, to place it in a literal of the same type, or to
-  pass it to len, cap, append, copy or delete or to an in-package function whose parameter has the
-  same type. Code that receives it otherwise, such as cmp.Diff, fmt or a generic helper, may read
-  every field.
+- The struct is left alone when any value whose type can reach it, such as a pointer, slice, array,
+  map or channel of it, a struct with a field of it, a function that takes or returns it, or a
+  generic type instantiated with it, is used anywhere other than to select a field or method, to
+  index, range, dereference or take its address, to assign or return it as the same type, to place
+  it in a literal of the same type, or to pass it to len, cap, append, copy or delete or to an
+  in-package function whose parameter has the same type. Code that receives it otherwise, such as
+  cmp.Diff, fmt or a generic helper, may read every field.
 - Embedded fields and blank fields are not reported, and neither are struct types declared outside
   _test.go files, whose fields belong to the code under test.
 - No fix is offered, because whether to check the field or delete it is a test decision.

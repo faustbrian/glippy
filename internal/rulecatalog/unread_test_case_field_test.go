@@ -124,7 +124,9 @@ func TestUnreadTestCaseFieldIgnoresFieldsThatMayBeRead(t *testing.T) {
 	input := `package sample
 
 import (
+	"encoding/json"
 	"fmt"
+	"sync"
 	"testing"
 )
 
@@ -161,6 +163,21 @@ type embeddingCase struct {
 }
 
 type holder struct{ cases []methodCase }
+
+type treeCase struct {
+	in string
+	children []treeCase
+}
+
+type plannedCase struct{ in, want string }
+
+type rowCase struct{ name, reason string }
+
+type manifest struct{ Rows []rowCase }
+
+type genericCase struct{ in, want string }
+
+type box[T any] struct{ value T }
 
 type pair struct{ value pairedCase }
 
@@ -223,6 +240,22 @@ func TestEscapes(t *testing.T) {
 	cases := make(chan sentCase, 1)
 	for _, tc := range []sentCase{{in: "a", want: "a"}} {
 		cases <- tc
+	}
+}
+
+func TestTree(t *testing.T) {
+	for _, tc := range []treeCase{{in: "a"}} {
+		t.Log(tc.in, len(tc.children))
+	}
+}
+
+func TestLeavesInsideOtherTypes(t *testing.T) {
+	plan := sync.OnceValue(func() []plannedCase { return []plannedCase{{in: "a", want: "a"}} })
+	t.Log(len(plan()))
+	t.Log(fmt.Sprint(box[[]genericCase]{value: []genericCase{{in: "a", want: "a"}}}))
+	encoded, err := json.Marshal(manifest{Rows: []rowCase{{name: "a", reason: "b"}}})
+	if err != nil {
+		t.Fatal(err, encoded)
 	}
 }
 
