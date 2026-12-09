@@ -1,0 +1,320 @@
+package nilability
+
+import (
+	"math/bits"
+)
+
+// ResultState is a function result's place in the summary order: Bottom <
+// NonNil < Unknown < FromParams < NilWithError < MayNil.
+type ResultState uint8
+
+const (
+	// ResultBottom is a result no normal return has reached yet.
+	ResultBottom ResultState = iota
+	// ResultNonNil is a result never nil on a normal return.
+	ResultNonNil
+	// ResultUnknown is a result the engine assumes not nil.
+	ResultUnknown
+	// ResultFromParams is a result nil only when one of the parameters in
+	// Result.Params is nil.
+	ResultFromParams
+	// ResultNilWithError is a result nil only when result Result.Guard fails.
+	ResultNilWithError
+	// ResultMayNil is a result that can be nil.
+	ResultMayNil
+)
+
+var resultStateNames = [...]string{
+	"bottom",
+	"non-nil",
+	"unknown",
+	"from-params",
+	"nil-with-error",
+	"may-nil",
+}
+
+func (s ResultState) String() string {
+	if int(s) < len(resultStateNames) {
+		return resultStateNames[s]
+	}
+	return "invalid"
+}
+
+// Reason is a position-free code that names the kind of evidence for a result
+// or demand. It never says where the evidence is, so a fact stays the same
+// when lines move.
+type Reason uint8
+
+const (
+	// ReasonNone is the reason of a result or parameter with nothing to say.
+	ReasonNone Reason = iota
+	// ReturnsNilLiteral is a result that returns the nil constant.
+	ReturnsNilLiteral
+	// ReturnsMapRead is a result that returns a map read.
+	ReturnsMapRead
+	// ReturnsFailedAssertion is a result that returns a failed comma-ok type
+	// assertion.
+	ReturnsFailedAssertion
+	// ReturnsCheckedNil is a result that returns a value just compared equal
+	// to nil.
+	ReturnsCheckedNil
+	// ReturnsCalleeResult is a result that returns a callee's nilable result.
+	ReturnsCalleeResult
+	// ReturnsGuardedByError is a result nil only alongside a failing error or
+	// ok result.
+	ReturnsGuardedByError
+	// ReturnsParameter is a result nil only when a parameter is nil.
+	ReturnsParameter
+	// DereferencesParameter is a parameter the function reaches a sink with.
+	DereferencesParameter
+	// PassesToDemandedParameter is a parameter the function passes on to a
+	// callee parameter that has a demand.
+	PassesToDemandedParameter
+	// ExceedsLimit is a function the engine did not analyze because it is
+	// larger than its limits.
+	ExceedsLimit
+	// FollowsConvention is a result of an unsummarized callee whose last
+	// result is an error or a bool.
+	FollowsConvention
+	// DeclaredByModel is a result or demand a library model or project
+	// contract declares.
+	DeclaredByModel
+	maxReason
+)
+
+// resultReasonPriority picks a result's reason code from the evidence the
+// solver saw, by a fixed priority, after solving.
+var resultReasonPriority = []Reason{
+	DeclaredByModel,
+	ExceedsLimit,
+	ReturnsNilLiteral,
+	ReturnsMapRead,
+	ReturnsFailedAssertion,
+	ReturnsCheckedNil,
+	ReturnsCalleeResult,
+	ReturnsGuardedByError,
+	ReturnsParameter,
+	FollowsConvention,
+}
+
+// The reason and sink-kind bitsets are 16 bits wide.
+var (
+	_ [16 - maxReason]struct{}
+	_ [16 - maxSinkKind]struct{}
+)
+
+// reasonSet holds the reasons seen while solving. It only grows, so carrying
+// it does not affect termination.
+type reasonSet uint16
+
+func (s reasonSet) with(reason Reason) reasonSet {
+	if reason == ReasonNone {
+		return s
+	}
+	return s | 1 << reason
+}
+
+func (s reasonSet) pick(priority []Reason) Reason {
+	for _, reason := range priority {
+		if s & (1 << reason) != 0 {
+			return reason
+		}
+	}
+	return ReasonNone
+}
+
+// Result summarizes one result of a function.
+type Result struct {
+	State ResultState
+	// Guard is the index of the error or final bool result that guards a
+	// ResultNilWithError result.
+	Guard int
+	// Params holds the parameters of a ResultFromParams result: bit 0 is the
+	// receiver and bit j+1 is parameter j.
+	Params uint64
+	// Floor is NonNil or Unknown for a ResultFromParams result: the state of
+	// the result when every parameter in Params is non-nil.
+	Floor State
+	// Reason is the result's reason code, chosen after solving.
+	Reason Reason
+	// reasons is the evidence seen while solving.
+	reasons reasonSet
+}
+
+// JoinResult returns the least upper bound of two result summaries.
+func JoinResult(left, right Result) Result {
+	if left.State == ResultBottom {
+		return right
+	}
+	if right.State == ResultBottom {
+		return left
+	}
+	reasons := left.reasons | right.reasons
+	if left.State == ResultNilWithError &&
+		right.State == ResultNilWithError &&
+		left.Guard != right.Guard {
+		return Result{State: ResultMayNil, reasons: reasons}
+	}
+	if left.State == ResultFromParams && right.State == ResultFromParams {
+		return Result{
+			State: ResultFromParams,
+			Params: left.Params | right.Params,
+			Floor: max(left.Floor, right.Floor),
+			reasons: reasons,
+		}
+	}
+	if left.State == ResultFromParams && right.State <= ResultUnknown {
+		left.Floor = max(left.Floor, resultFloor(right.State))
+		left.reasons = reasons
+		return left
+	}
+	if right.State == ResultFromParams && left.State <= ResultUnknown {
+		right.Floor = max(right.Floor, resultFloor(left.State))
+		right.reasons = reasons
+		return right
+	}
+	winner := left
+	if right.State > left.State {
+		winner = right
+	}
+	if winner.State == ResultNilWithError {
+		return Result{State: ResultNilWithError, Guard: winner.Guard, reasons: reasons}
+	}
+	return Result{State: winner.State, reasons: reasons}
+}
+
+// resultFloor maps a result at or below Unknown to the value state it stands
+// for, as the floor of a FromParams result.
+func resultFloor(state ResultState) State {
+	switch state {
+	case ResultNonNil:
+		return NonNil
+	case ResultUnknown:
+		return Unknown
+	}
+	return Bottom
+}
+
+// SinkKind names an operation that panics on a nil operand.
+type SinkKind uint8
+
+const (
+	// SinkLoad is a pointer load.
+	SinkLoad SinkKind = iota + 1
+	// SinkStore is a store through a pointer.
+	SinkStore
+	// SinkFieldAddr is the address of a field through a pointer.
+	SinkFieldAddr
+	// SinkIndexAddr is the address of an element through a pointer to an
+	// array.
+	SinkIndexAddr
+	// SinkSlice is a slice of a pointer to an array.
+	SinkSlice
+	// SinkCallValue is a call of a function value.
+	SinkCallValue
+	// SinkInvoke is an interface method call.
+	SinkInvoke
+	// SinkMapUpdate is a write into a map.
+	SinkMapUpdate
+	// SinkClose is a close of a channel.
+	SinkClose
+	// SinkDemandedParam is an argument passed to a callee parameter or
+	// receiver with a demand.
+	SinkDemandedParam
+	maxSinkKind
+)
+
+// Demands is a set of sink kinds a function reaches with a parameter not
+// refined to non-nil. An empty set means the function tolerates nil there.
+type Demands uint16
+
+// Has reports whether kind is in the set.
+func (d Demands) Has(kind SinkKind) bool {
+	return d & (1 << kind) != 0
+}
+
+// With returns the set with kind added.
+func (d Demands) With(kind SinkKind) Demands {
+	return d | 1 << kind
+}
+
+// Param summarizes one parameter or the receiver.
+type Param struct {
+	Demands Demands
+	Reason Reason
+}
+
+// Condition is an argument state that a modeled call establishes.
+type Condition struct {
+	// Param is the parameter index, with -1 for the receiver.
+	Param int
+	// Holds is the state the argument has when the condition holds.
+	Holds ConditionState
+}
+
+// ConditionState is a state named by a library model condition.
+type ConditionState uint8
+
+const (
+	// ConditionNil means the argument is nil.
+	ConditionNil ConditionState = iota + 1
+	// ConditionNonNil means the argument is not nil.
+	ConditionNonNil
+	// ConditionTrue means the argument is true.
+	ConditionTrue
+	// ConditionFalse means the argument is false.
+	ConditionFalse
+)
+
+// Summary is everything the engine knows about one function: its results,
+// its receiver and parameter demands, and for modeled functions the
+// conditions a call establishes. Only Results, Receiver and Params are
+// inferred and exported as facts; the rest come from library models and
+// project contracts.
+type Summary struct {
+	Results []Result
+	Receiver Param
+	Params []Param
+	// NoReturn marks a call that never returns.
+	NoReturn bool
+	// ReturnsOnlyIf lists conditions that hold whenever the call returns.
+	ReturnsOnlyIf []Condition
+	// TrueOnlyIf lists conditions that hold when the call returns true.
+	TrueOnlyIf []Condition
+	// AssumesOnlyIf lists conditions assumed after the call when its result
+	// is discarded.
+	AssumesOnlyIf []Condition
+}
+
+// Param returns the summary of parameter index, or of the receiver for -1.
+func (s Summary) Param(index int) Param {
+	if index == -1 {
+		return s.Receiver
+	}
+	if index < 0 || index >= len(s.Params) {
+		return Param{}
+	}
+	return s.Params[index]
+}
+
+// paramBit returns the FromParams bit of parameter index, or of the receiver
+// for -1. It reports false for a parameter past the last bit, 62; a result
+// that depends on one is Unknown instead.
+func paramBit(index int) (uint64, bool) {
+	if index < -1 || index > 62 {
+		return 0, false
+	}
+	return uint64(1) << (index + 1), true
+}
+
+// paramIndexes lists the parameter indexes in a FromParams set, with -1 for
+// the receiver.
+func paramIndexes(set uint64) []int {
+	indexes := make([]int, 0, bits.OnesCount64(set))
+	for set != 0 {
+		bit := bits.TrailingZeros64(set)
+		indexes = append(indexes, bit - 1)
+		set &^= 1 << bit
+	}
+	return indexes
+}
