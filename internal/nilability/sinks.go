@@ -56,6 +56,110 @@ func callSinks(common *ssa.CallCommon) []rawSink {
 	return nil
 }
 
+// argumentFor returns the argument a call passes to parameter param of the
+// called method or function, with -1 for the receiver, or nil when there is
+// none. A method expression such as (*T).M calls a thunk whose first
+// parameter is the receiver, and a bound method value such as t.M calls a
+// closure that holds the receiver in its first binding.
+func argumentFor(common *ssa.CallCommon, param int) ssa.Value {
+	if common.IsInvoke() {
+		if param == -1 {
+			return common.Value
+		}
+		if param >= 0 && param < len(common.Args) {
+			return common.Args[param]
+		}
+		return nil
+	}
+	offset := 0
+	if callee := common.StaticCallee(); callee != nil && isMethod(callee) {
+		if closure, bound := common.Value.(*ssa.MakeClosure);
+			bound && callee.Signature.Recv() == nil {
+			if param == -1 {
+				if len(closure.Bindings) == 0 {
+					return nil
+				}
+				return closure.Bindings[0]
+			}
+			offset = 0
+		} else {
+			offset = 1
+		}
+	}
+	if param == -1 {
+		if offset == 0 || len(common.Args) == 0 {
+			return nil
+		}
+		return common.Args[0]
+	}
+	if param >= 0 && param + offset < len(common.Args) {
+		return common.Args[param + offset]
+	}
+	return nil
+}
+
+// isMethod reports whether an SSA function is a method or stands for one: a
+// method expression thunk or a bound method wrapper has no receiver in its
+// own signature, but its object is the method.
+func isMethod(function *ssa.Function) bool {
+	if function.Signature.Recv() != nil {
+		return true
+	}
+	object, isFunc := function.Object().(*types.Func)
+	if !isFunc {
+		return false
+	}
+	signature, _ := object.Type().(*types.Signature)
+	return signature != nil && signature.Recv() != nil
+}
+
+// calleeSignature returns the signature that summary parameter indexes refer
+// to: the method's own, without the receiver, for thunks and bound methods.
+func calleeSignature(common *ssa.CallCommon) *types.Signature {
+	if callee := common.StaticCallee(); callee != nil && isMethod(callee) {
+		if object, isFunc := callee.Object().(*types.Func); isFunc {
+			if signature, _ := object.Type().(*types.Signature); signature != nil {
+				return signature
+			}
+		}
+	}
+	return common.Signature()
+}
+
+// demandSinks lists the arguments a call passes to callee parameters or a
+// receiver with a demand. They are sinks but refine nothing: a demand says
+// the callee may dereference the parameter, not that it always does.
+func demandSinks(instruction ssa.Instruction, resolver Resolver) []demandSink {
+	call, isCall := instruction.(ssa.CallInstruction)
+	if !isCall {
+		return nil
+	}
+	common := call.Common()
+	callee, known := resolver.Resolve(common)
+	if !known {
+		return nil
+	}
+	sinks := make([]demandSink, 0)
+	for param := -1; param < len(callee.Summary.Params); param++ {
+		argument := argumentFor(common, param)
+		if callee.Summary.Param(param).Demands == 0 || argument == nil {
+			continue
+		}
+		sinks = append(
+			sinks,
+			demandSink{operand: argument, callee: callee.Object, param: param},
+		)
+	}
+	return sinks
+}
+
+// demandSink is an argument passed to a demanded parameter.
+type demandSink struct {
+	operand ssa.Value
+	callee *types.Func
+	param int
+}
+
 // nilCapable reports whether values of a type can be nil in a way that
 // panics: pointers, interfaces, maps, channels, functions and unsafe
 // pointers. Slices are nil-capable in Go, but a nil slice cannot cause a nil

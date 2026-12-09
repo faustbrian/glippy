@@ -75,7 +75,7 @@ func analyzeTest(t *testing.T, body string) ([]testSink, *flow) {
 	if function == nil {
 		t.Fatal("no function f")
 	}
-	solved := newFlow(function)
+	solved := newFlow(function, testResolver{})
 	if solved.exceeded {
 		t.Fatal("the fixed point exceeded its visit limit")
 	}
@@ -145,7 +145,7 @@ func TestFlowNilLiteralAndParameters(t *testing.T) {
 		if method.Name() != "g" {
 			continue
 		}
-		receiver := newFlow(solved.function.Prog.FuncValue(method))
+		receiver := newFlow(solved.function.Prog.FuncValue(method), testResolver{})
 		value := receiver.function.Params[0]
 		access := receiver.function.Blocks[0].Instrs[0]
 		if got := receiver.at(value, access);

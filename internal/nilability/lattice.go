@@ -87,7 +87,9 @@ type Origin struct {
 	Index int
 	// Reason is the callee's reason code for CalleeResult.
 	Reason Reason
-	// Pos is set only for origins in the current function.
+	// Pos is set only for origins in the current function. The nil
+	// constant has no position in SSA, so a literal nil origin has none; the
+	// sink's step locates the use.
 	Pos token.Pos
 }
 

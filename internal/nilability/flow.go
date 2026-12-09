@@ -7,6 +7,22 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// Callee is what the flow analysis knows about the target of a call.
+type Callee struct {
+	// Summary is the callee's summary after contract and model precedence.
+	Summary Summary
+	// Object is the called function, for origins and explanations; it is nil
+	// for an anonymous function.
+	Object *types.Func
+}
+
+// Resolver finds the summary of a call's target. It reports false when the
+// target is unknown, such as a call of a function value, so the call's
+// results are Unknown and its parameters have no demands.
+type Resolver interface {
+	Resolve(call *ssa.CallCommon) (Callee, bool)
+}
+
 // maxSolvePasses bounds the passes over a function's blocks while solving
 // definitions. The lattice has finite height, so this only stops a defect
 // from hanging a run; a function that reaches it is treated as not analyzed.
@@ -19,6 +35,7 @@ const maxSolvePasses = 128
 // changed.
 type flow struct {
 	function *ssa.Function
+	resolver Resolver
 	// defs holds the state of each instruction value at its definition.
 	defs map[ssa.Value]Value
 	// order lists the reachable blocks in reverse postorder.
@@ -39,9 +56,10 @@ type flow struct {
 	params map[*ssa.Parameter]int
 }
 
-func newFlow(function *ssa.Function) *flow {
+func newFlow(function *ssa.Function, resolver Resolver) *flow {
 	f := &flow{
 		function: function,
+		resolver: resolver,
 		defs: make(map[ssa.Value]Value),
 		guards: make(map[ssa.Value]ssa.Value),
 		entry: make([]*facts, len(function.Blocks)),
@@ -263,9 +281,9 @@ func (f *flow) successorFacts(block *ssa.BasicBlock, end *facts) []*facts {
 		return edges
 	}
 	whenTrue := end.clone()
-	f.refineCondition(branch.Cond, true, whenTrue, branch.Pos())
+	f.refineCondition(branch.Cond, true, whenTrue, conditionPos(branch.Cond))
 	whenFalse := end.clone()
-	f.refineCondition(branch.Cond, false, whenFalse, branch.Pos())
+	f.refineCondition(branch.Cond, false, whenFalse, conditionPos(branch.Cond))
 	edges[0], edges[1] = whenTrue, whenFalse
 	return edges
 }
@@ -340,8 +358,7 @@ func (f *flow) base(value ssa.Value) Value {
 }
 
 // define returns the base state of an instruction value, given the facts
-// just before it. Call results are Unknown until callee summaries are
-// resolved.
+// just before it.
 func (f *flow) define(value ssa.Value, current *facts) Value {
 	switch value := value.(type) {
 	case *ssa.Alloc,
@@ -354,8 +371,10 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		*ssa.IndexAddr,
 		*ssa.Slice:
 		return Value{State: NonNil}
+	case *ssa.Call:
+		return f.callResult(value, 0, current)
 	case *ssa.Extract:
-		return f.extract(value)
+		return f.extract(value, current)
 	case *ssa.Lookup:
 		return Value{State: MayNil}.withOrigin(Origin{Kind: MapRead, Pos: value.Pos()})
 	case *ssa.ChangeType:
@@ -371,8 +390,10 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 	return Value{State: Unknown}
 }
 
-func (f *flow) extract(value *ssa.Extract) Value {
+func (f *flow) extract(value *ssa.Extract, current *facts) Value {
 	switch tuple := value.Tuple.(type) {
+	case *ssa.Call:
+		return f.callResult(tuple, value.Index, current)
 	case *ssa.Lookup:
 		if value.Index == 0 && tuple.CommaOk {
 			return f.guarded(tuple, Origin{Kind: MapMiss, Pos: tuple.Pos()})
@@ -396,6 +417,110 @@ func (f *flow) guarded(tuple ssa.Value, origin Origin) Value {
 	}
 	value.Guard = guard
 	return value
+}
+
+// callResult instantiates result index of the callee's summary at a call:
+// FromParams joins the floor with the arguments' states, NilWithError is
+// guarded by the call's own result, and a discarded guard makes the result
+// MayNil.
+func (f *flow) callResult(call *ssa.Call, index int, current *facts) Value {
+	callee, known := f.resolver.Resolve(&call.Call)
+	if !known || index >= len(callee.Summary.Results) {
+		return Value{State: Unknown}
+	}
+	result := callee.Summary.Results[index]
+	origin := Origin{
+		Kind: CalleeResult,
+		Callee: callee.Object,
+		Index: index,
+		Reason: result.Reason,
+		Pos: call.Pos(),
+	}
+	switch result.State {
+	case ResultBottom:
+		return Value{}
+	case ResultNonNil:
+		return Value{State: NonNil}
+	case ResultUnknown:
+		return Value{State: Unknown}
+	case ResultFromParams:
+		state := Value{State: result.Floor}
+		for _, param := range paramIndexes(result.Params) {
+			state = Join(state, f.argumentState(&call.Call, param, current))
+		}
+		return state
+	case ResultNilWithError:
+		guard := extractOf(call, result.Guard)
+		if guard == nil || !hasUses(guard) {
+			return Value{State: MayNil}.withOrigin(origin).withOrigin(
+				Origin{Kind: ErrorDiscarded, Pos: call.Pos()},
+			)
+		}
+		return Value{State: NilWithError, Guard: guard}.withOrigin(origin)
+	}
+	return Value{State: MayNil}.withOrigin(origin)
+}
+
+// argumentState returns the state of the argument passed to parameter param
+// (-1 for the receiver). A variadic parameter is Unknown until the library
+// model layer joins arguments built in place.
+func (f *flow) argumentState(common *ssa.CallCommon, param int, current *facts) Value {
+	argument := argumentFor(common, param)
+	signature := calleeSignature(common)
+	if argument == nil || (signature.Variadic() && param == signature.Params().Len() - 1) {
+		return Value{State: Unknown}
+	}
+	return f.lookup(argument, current)
+}
+
+// callGuard returns the guard of result index of a call: its own error or
+// ok result when the summary is NilWithError, and for FromParams the one
+// guard the arguments in the set share, since the result is then nil only
+// when such an argument is. It returns nil otherwise.
+func (f *flow) callGuard(call *ssa.Call, index int) ssa.Value {
+	callee, known := f.resolver.Resolve(&call.Call)
+	if !known || index >= len(callee.Summary.Results) {
+		return nil
+	}
+	result := callee.Summary.Results[index]
+	switch result.State {
+	case ResultNilWithError:
+		return extractOf(call, result.Guard)
+	case ResultFromParams:
+		var shared ssa.Value
+		for _, param := range paramIndexes(result.Params) {
+			argument := argumentFor(&call.Call, param)
+			if argument == nil {
+				continue
+			}
+			guard := f.guards[argument]
+			if guard == nil {
+				continue
+			}
+			if shared != nil && guard != shared {
+				return nil
+			}
+			shared = guard
+		}
+		return shared
+	}
+	return nil
+}
+
+// conditionPos returns a position for a branch condition, for the origins
+// its refinement adds: the comparison or negation, or the call whose ok
+// result is tested. An If instruction has no position of its own.
+func conditionPos(cond ssa.Value) token.Pos {
+	switch cond := cond.(type) {
+	case *ssa.UnOp:
+		if cond.Pos().IsValid() {
+			return cond.Pos()
+		}
+		return conditionPos(cond.X)
+	case *ssa.Extract:
+		return cond.Tuple.Pos()
+	}
+	return cond.Pos()
 }
 
 // refineCondition applies what the branch on cond being truth teaches.
@@ -499,6 +624,11 @@ func (f *flow) assignGuards() []ssa.Value {
 			switch typed := instruction.(type) {
 			case *ssa.Extract:
 				guard = commaOkGuard(typed)
+				if call, isCall := typed.Tuple.(*ssa.Call); isCall && guard == nil {
+					guard = f.callGuard(call, typed.Index)
+				}
+			case *ssa.Call:
+				guard = f.callGuard(typed, 0)
 			case *ssa.ChangeType:
 				guard = f.guards[typed.X]
 			case *ssa.ChangeInterface:
