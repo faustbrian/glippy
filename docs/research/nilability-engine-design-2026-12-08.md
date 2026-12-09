@@ -491,7 +491,7 @@ entry and a contract entry read the same:
 ```toml
 schema = 1
 module = "std"
-go = ">=1.22"   # Go versions the entries were checked against
+go = ">=1.25"   # Go versions the entries were checked against
 
 # Undocumented; checked against the go1.27 implementation: every return of a
 # nil *URL carries a non-nil error.

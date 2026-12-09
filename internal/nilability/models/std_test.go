@@ -441,7 +441,15 @@ var stdProbes = map[string]stdProbe{
 			nonNilWithoutError(
 				t,
 				func() (any, error) {
-					return closedResponse(client.Get("http://example.invalid/"))
+					request, err := http.NewRequest(
+						http.MethodGet,
+						"http://example.invalid/",
+						nil,
+					)
+					if err != nil {
+						return nil, err
+					}
+					return closedResponse(client.Do(request))
 				},
 			)
 		},
@@ -1153,8 +1161,8 @@ var (
 	probeSink any
 )
 
-// probeDB opens a database whose connections begin transactions but fail
-// every query.
+// probeDB opens a database whose connections begin transactions, answer
+// "empty query" with no rows, and fail every other query.
 func probeDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db := sql.OpenDB(probeConnector{})
