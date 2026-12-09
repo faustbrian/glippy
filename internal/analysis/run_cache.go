@@ -130,20 +130,30 @@ func preparePackageRunCache(
 	var encoded []byte
 	var graph []*packages.Package
 	keyable := true
-	readOnlyRoots, err := goEnvironmentPaths(ctx, options, "GOROOT", "GOMODCACHE")
+	roots, err := goEnvironmentPaths(ctx, options, "GOROOT", "GOMODCACHE", "GOCACHE")
 	if err != nil {
 		return nil, nil
 	}
-	// A file in the module cache or the Go root never changes in place, so
-	// its size and time identify it without reading it.
-	immutable := func(path string) bool {
+	under := func(path string, roots ...string) bool {
 		return slices.ContainsFunc(
-			readOnlyRoots,
+			roots,
 			func(root string) bool {
 				return root != "" &&
 					strings.HasPrefix(path, root + string(filepath.Separator))
 			},
 		)
+	}
+	// A file in the module cache or the Go root never changes in place, so
+	// its size and time identify it without reading it.
+	immutable := func(path string) bool {
+		return under(path, roots[0], roots[1])
+	}
+	// A file the go command generates into its build cache, such as a test
+	// main, is named by a digest of its contents, so its path identifies it.
+	// The cache's directories change with every build, and the go command
+	// refreshes a file's time when it reuses it, so neither is stamped.
+	generated := func(path string) bool {
+		return under(path, roots[2])
 	}
 	stamp := func(path string, required bool) (packageFactSourceStamp, bool) {
 		current, err := stampPackageFactSource(path)
@@ -219,7 +229,7 @@ func preparePackageRunCache(
 					paths = append(paths, path)
 				}
 			}
-			if len(pkg.GoFiles) > 0 {
+			if len(pkg.GoFiles) > 0 && !generated(pkg.GoFiles[0]) {
 				if _, ok := stamp(filepath.Dir(pkg.GoFiles[0]), true); !ok {
 					keyable = false
 				}
@@ -229,6 +239,9 @@ func preparePackageRunCache(
 				if contents, found := options.Overlay[path]; found {
 					digest := cache.DigestOf(contents)
 					encoded = append(encoded, digest[:]...)
+					continue
+				}
+				if generated(path) {
 					continue
 				}
 				current, ok := stamp(path, true)
