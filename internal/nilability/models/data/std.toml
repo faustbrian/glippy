@@ -1,3 +1,367 @@
+# Nilability models for the standard library. Every entry quotes the
+# documented contract it encodes or, where the documentation is silent, names
+# the implementation it was checked against. A nil-error relation whose guard
+# is a bool, as in a comma-ok method, reads "error nil" as the guard being
+# true. Every implementation claim below that names go1.27 also holds in
+# go1.25, so the file applies from go1.25.
 schema = 1
 module = "std"
-go = ">=1.22"
+go = ">=1.25"
+
+# Results that are never nil.
+
+# Documented: "Each call to New returns a distinct error value".
+[[functions]]
+symbol = "errors.New"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Documented: "returns the string as a value that satisfies error".
+[[functions]]
+symbol = "fmt.Errorf"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Documented: "MustCompile is like Compile but panics if the expression cannot
+# be parsed."
+[[functions]]
+symbol = "regexp.MustCompile"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Documented: "Background returns a non-nil, empty Context."
+[[functions]]
+symbol = "context.Background"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Documented: "TODO returns a non-nil, empty Context."
+[[functions]]
+symbol = "context.TODO"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Documented: "The returned context is always non-nil; it defaults to the
+# background context."
+[[functions]]
+symbol = "net/http.Request.Context"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Documented: "QueryRow always returns a non-nil value."
+[[functions]]
+symbol = "database/sql.DB.QueryRow"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Documented: "QueryRowContext always returns a non-nil value."
+[[functions]]
+symbol = "database/sql.DB.QueryRowContext"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Documented: "QueryRow always returns a non-nil value."
+[[functions]]
+symbol = "database/sql.Tx.QueryRow"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Documented: "NewDecoder returns a new decoder that reads from r."
+[[functions]]
+symbol = "encoding/json.NewDecoder"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Documented: "NewEncoder returns a new encoder that writes to w."
+[[functions]]
+symbol = "encoding/json.NewEncoder"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Documented: "NewBuffer creates and initializes a new Buffer".
+[[functions]]
+symbol = "bytes.NewBuffer"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Documented: "NewReader returns a new Reader reading from s."
+[[functions]]
+symbol = "strings.NewReader"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Documented: "NewReader returns a new Reader whose buffer has the default
+# size." Checked against go1.27: an argument that is already a large enough
+# *bufio.Reader is returned as is, and a nil one panics first.
+[[functions]]
+symbol = "bufio.NewReader"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Documented: "NewServeMux allocates and returns a new ServeMux."
+[[functions]]
+symbol = "net/http.NewServeMux"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Derived contexts: a nil parent panics.
+
+# Documented on the package: "Do not pass a nil Context". Checked against
+# go1.27: WithCancel panics "cannot create context from nil parent" and
+# returns a new context and cancel function otherwise.
+[[functions]]
+symbol = "context.WithCancel"
+requires-non-nil = [0]
+nil-results = [{ result = 0, state = "non-nil" }, { result = 1, state = "non-nil" }]
+
+# Documented: "WithCancelCause behaves like WithCancel".
+[[functions]]
+symbol = "context.WithCancelCause"
+requires-non-nil = [0]
+nil-results = [{ result = 0, state = "non-nil" }, { result = 1, state = "non-nil" }]
+
+# Documented: WithTimeout returns WithDeadline(parent, ...). Checked against
+# go1.27: WithDeadline panics on a nil parent like WithCancel.
+[[functions]]
+symbol = "context.WithTimeout"
+requires-non-nil = [0]
+nil-results = [{ result = 0, state = "non-nil" }, { result = 1, state = "non-nil" }]
+
+# Documented on the package: "Do not pass a nil Context". Checked against
+# go1.27: WithDeadline panics "cannot create context from nil parent".
+[[functions]]
+symbol = "context.WithDeadline"
+requires-non-nil = [0]
+nil-results = [{ result = 0, state = "non-nil" }, { result = 1, state = "non-nil" }]
+
+# Documented: "The provided key must be comparable". Checked against go1.27:
+# WithValue panics on a nil parent and on a nil key.
+[[functions]]
+symbol = "context.WithValue"
+requires-non-nil = [0, 1]
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Documented: "WithoutCancel returns a derived context". Checked against
+# go1.27: it panics "cannot create context from nil parent".
+[[functions]]
+symbol = "context.WithoutCancel"
+requires-non-nil = [0]
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# Results that follow their arguments.
+
+# Documented: "Join returns nil if every value in errs is nil." NilAway
+# assumes non-nil instead; divergence N1.
+[[functions]]
+symbol = "errors.Join"
+nil-results = [{ result = 0, state = "from-params", params = [0] }]
+
+# Documented: Must "panics if the error is non-nil"; it returns t otherwise.
+[[functions]]
+symbol = "text/template.Must"
+nil-results = [{ result = 0, state = "from-params", params = [0] }]
+
+# Documented: Must "panics if the error is non-nil"; it returns t otherwise.
+[[functions]]
+symbol = "html/template.Must"
+nil-results = [{ result = 0, state = "from-params", params = [0] }]
+
+# Documented: "If i is a nil interface value, TypeOf returns nil."
+[[functions]]
+symbol = "reflect.TypeOf"
+nil-results = [{ result = 0, state = "from-params", params = [0] }]
+
+# Documented: "Otherwise, Unwrap returns nil."
+[[functions]]
+symbol = "errors.Unwrap"
+nil-results = [{ result = 0, state = "may-nil" }]
+
+# Results that are nil exactly when the error is not.
+
+# Undocumented; checked against go1.27: every return of a nil *URL carries a
+# non-nil error, and a nil error comes with a non-nil *URL.
+[[functions]]
+symbol = "net/url.Parse"
+nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
+
+# Undocumented; checked against go1.27 like Parse.
+[[functions]]
+symbol = "net/url.ParseRequestURI"
+nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
+
+# Documented: "NewRequest wraps NewRequestWithContext". Checked against
+# go1.27: every error return has a nil *Request.
+[[functions]]
+symbol = "net/http.NewRequest"
+nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
+
+# Documented: "NewRequestWithContext returns a Request suitable for use with
+# Client.Do"; a nil ctx is an error, not a panic. Checked against go1.27:
+# every error return has a nil *Request.
+[[functions]]
+symbol = "net/http.NewRequestWithContext"
+nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
+
+# Documented: Get is a wrapper around DefaultClient.Get; "When err is nil,
+# resp always contains a non-nil resp.Body."
+[[functions]]
+symbol = "net/http.Get"
+nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
+
+# Documented: "If the returned error is nil, the Response will contain a
+# non-nil Body". Checked against go1.27: an error return has a nil
+# *Response except for a CheckRedirect failure, whose Response is non-nil
+# with a closed Body; the error is non-nil there too.
+[[functions]]
+symbol = "net/http.Client.Do"
+nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
+
+# Documented: "If successful, methods on the returned file can be used for
+# reading ... If there is an error, it will be of type *PathError."
+[[functions]]
+symbol = "os.Open"
+nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil", when-error-non-nil = "nil" }]
+
+# Documented: "If successful, methods on the returned File can be used for
+# I/O ... If there is an error, it will be of type *PathError."
+[[functions]]
+symbol = "os.Create"
+nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil", when-error-non-nil = "nil" }]
+
+# Documented: "If successful, methods on the returned File can be used for
+# I/O. If there is an error, it will be of type *PathError."
+[[functions]]
+symbol = "os.OpenFile"
+nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil", when-error-non-nil = "nil" }]
+
+# Undocumented; checked against go1.27: an unknown driver or a failing
+# connector returns a nil *DB with the error.
+[[functions]]
+symbol = "database/sql.Open"
+nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
+
+# Documented: "BeginTx starts a transaction." Checked against go1.27: every
+# error return has a nil *Tx.
+[[functions]]
+symbol = "database/sql.DB.BeginTx"
+nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
+
+# Documented: "QueryContext executes a query that returns rows". Checked
+# against go1.27: every error return has a nil *Rows.
+[[functions]]
+symbol = "database/sql.DB.QueryContext"
+nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
+
+# Documented: "Dial connects to the address on the named network." Checked
+# against go1.27: every error return has a nil Conn.
+[[functions]]
+symbol = "net.Dial"
+nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
+
+# Documented: Compile "returns, if successful, a Regexp object".
+[[functions]]
+symbol = "regexp.Compile"
+nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
+
+# Comma-ok methods: the guard is the final bool.
+
+# Documented: "Load returns the value stored in the map for a key, or nil if
+# no value is present." A stored nil is returned with ok true.
+[[functions]]
+symbol = "sync.Map.Load"
+nil-error = [{ value = 0, error = 1, when-error-non-nil = "nil" }]
+
+# Documented: "returning the previous value if any. The loaded result
+# reports whether the key was present."
+[[functions]]
+symbol = "sync.Map.LoadAndDelete"
+nil-error = [{ value = 0, error = 1, when-error-non-nil = "nil" }]
+
+# Arguments that must not be nil.
+
+# Documented: "As panics if target is not a non-nil pointer".
+[[functions]]
+symbol = "errors.As"
+requires-non-nil = [1]
+
+# Undocumented; checked against go1.27: DefaultServeMux panics "http: nil
+# handler".
+[[functions]]
+symbol = "net/http.Handle"
+requires-non-nil = [1]
+
+# Undocumented; checked against go1.27: DefaultServeMux panics "http: nil
+# handler".
+[[functions]]
+symbol = "net/http.HandleFunc"
+requires-non-nil = [1]
+
+# Undocumented; checked against go1.27: Notify panics "os/signal: Notify
+# using nil channel".
+[[functions]]
+symbol = "os/signal.Notify"
+requires-non-nil = [0]
+
+# Documented: Copy calls src.WriteTo(dst), dst.ReadFrom(src) or reads src and
+# writes dst. Checked against go1.27: a nil src panics, and a nil dst panics
+# once there is data to write.
+[[functions]]
+symbol = "io.Copy"
+requires-non-nil = [0, 1]
+
+# Calls that never return.
+
+# Documented: "The program terminates immediately; deferred functions are not
+# run."
+[[functions]]
+symbol = "os.Exit"
+noreturn = true
+
+# Documented: "Fatal is equivalent to Print followed by a call to os.Exit(1)."
+[[functions]]
+symbol = "log.Fatal"
+noreturn = true
+
+# Documented: "Fatalf is equivalent to Printf followed by a call to
+# os.Exit(1)."
+[[functions]]
+symbol = "log.Fatalf"
+noreturn = true
+
+# Documented: "Goexit terminates the goroutine that calls it."
+[[functions]]
+symbol = "runtime.Goexit"
+noreturn = true
+
+# Documented on T: "FailNow marks the function as having failed and stops its
+# execution by calling runtime.Goexit".
+[[functions]]
+symbol = "testing.TB.FailNow"
+noreturn = true
+
+# Documented on T: "Fatal is equivalent to Log followed by FailNow."
+[[functions]]
+symbol = "testing.TB.Fatal"
+noreturn = true
+
+# Documented on T: "Fatalf is equivalent to Logf followed by FailNow."
+[[functions]]
+symbol = "testing.TB.Fatalf"
+noreturn = true
+
+# Documented on T: "SkipNow marks the test as having been skipped and stops
+# its execution by calling runtime.Goexit."
+[[functions]]
+symbol = "testing.TB.SkipNow"
+noreturn = true
+
+# Documented on T: "Skip is equivalent to Log followed by SkipNow."
+[[functions]]
+symbol = "testing.TB.Skip"
+noreturn = true
+
+# Documented on T: "Skipf is equivalent to Logf followed by SkipNow."
+[[functions]]
+symbol = "testing.TB.Skipf"
+noreturn = true
+
+# Globals.
+
+# Documented: "Stdin, Stdout, and Stderr are open Files pointing to the
+# standard input, standard output, and standard error file descriptors."
+[[globals]]
+symbol = "os.Stdin"
+state = "non-nil"
+
+[[globals]]
+symbol = "os.Stdout"
+state = "non-nil"
+
+[[globals]]
+symbol = "os.Stderr"
+state = "non-nil"
