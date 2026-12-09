@@ -520,6 +520,7 @@ unsafe-template-conversion,package,reads its own package and the exported API of
 unscoped-delete-update,package,reads its own package and the exported API of its imports
 unsupported-marshal,package,reads its own package and the exported API of its imports
 unsynchronized-goroutine-read,package,reads its own package and the exported API of its imports
+unsynchronized-shared-state,package,reads its own package and the exported API of its imports
 untagged-marshaled-field,package,reads its own package and the exported API of its imports
 unused-identifier,package,reads its own package and the exported API of its imports
 unused-interface-or-generic,run,reads every package in the run or directories outside its own package

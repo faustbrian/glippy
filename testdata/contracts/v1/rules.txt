@@ -519,6 +519,7 @@ unsafe-template-conversion	default=warn	presets=restriction	tier=types	fixes=non
 unscoped-delete-update	default=warn	presets=suspicious	tier=types	fixes=none
 unsupported-marshal	default=warn	presets=suspicious	tier=types	fixes=none
 unsynchronized-goroutine-read	default=warn	presets=suspicious	tier=types	fixes=none
+unsynchronized-shared-state	default=warn	presets=nursery	tier=types	fixes=none
 untagged-marshaled-field	default=warn	presets=restriction	tier=types	fixes=none
 unused-identifier	default=warn	presets=restriction	tier=types	fixes=none
 unused-interface-or-generic	default=warn	presets=restriction	tier=types	fixes=none

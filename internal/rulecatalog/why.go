@@ -517,6 +517,7 @@ var ruleWhy = map[string]string{
 	"unscoped-delete-update": "a DELETE or UPDATE without WHERE changes every row in the table",
 	"unsupported-marshal": "encoding an unsupported type fails at run time every time",
 	"unsynchronized-goroutine-read": "the read races with the goroutine's write, so it may see the old value or a torn one",
+	"unsynchronized-shared-state": "accesses that nothing orders race, so updates can be lost and reads can see stale or torn values",
 	"untagged-marshaled-field": "an untagged field takes its encoded name from Go, so renaming the field silently changes the format",
 	"unused-identifier": "an unused unexported identifier is dead code that still costs reading and maintenance",
 	"unused-interface-or-generic": "an interface nothing implements or a generic never instantiated is dead code that still costs maintenance",
