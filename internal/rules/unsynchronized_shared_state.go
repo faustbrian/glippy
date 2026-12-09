@@ -56,14 +56,14 @@ type sharedStateKey struct {
 	path string
 }
 
-// sharedStateAccess is one use of a key; replace marks the target of a
-// plain = assignment, and object is the variable or field it names.
+// sharedStateAccess is one use of a key; object is the variable or field
+// it names, and localMap marks a write that only changes a local map's
+// elements.
 type sharedStateAccess struct {
 	key sharedStateKey
 	node ast.Expr
 	object types.Object
 	write bool
-	replace bool
 	localMap bool
 }
 
@@ -105,7 +105,11 @@ func (unsynchronizedSharedStateRule) RunTypes(ctx *TypesContext, node ast.Node) 
 	findings := make([]Finding, 0)
 	reported := make(map[sharedStateKey]bool)
 	for index, site := range sites {
-		parent := sharedStateParentAccesses(info, node, site)
+		left, err := sharedStateLeftToGoroutineRead(ctx, node, site)
+		if err != nil {
+			return nil, err
+		}
+		parent := sharedStateParentAccesses(info, site, left)
 		for _, access := range site.accesses {
 			if reported[access.key] ||
 				atomics[access.object] && !unsharedCopy(info, access.node) {
@@ -393,7 +397,6 @@ func sharedStateAccesses(
 ) []sharedStateAccess {
 	accesses := make([]sharedStateAccess, 0)
 	written := make(map[ast.Expr]bool)
-	replaced := make(map[ast.Expr]bool)
 	skipped := make(map[ast.Expr]bool)
 	// A change to an element of a map writes the map. For a local map it
 	// is marked, because shared-unsafe-value-in-goroutines reports it
@@ -425,7 +428,6 @@ func sharedStateAccesses(
 					left = ast.Unparen(left)
 					written[left] = node.Tok != token.DEFINE
 					mapWrite(left)
-					replaced[left] = node.Tok == token.ASSIGN
 					skipped[left] = node.Tok == token.DEFINE
 				}
 			case *ast.IncDecStmt:
@@ -465,7 +467,6 @@ func sharedStateAccesses(
 						object: object,
 						write: written[expression],
 						localMap: localMaps[expression],
-						replace: replaced[expression],
 					},
 				)
 			}
@@ -547,25 +548,50 @@ func sharedStateAtomicObjects(ctx *TypesContext) map[types.Object]bool {
 	return ctx.memoized(key, build).(map[types.Object]bool)
 }
 
+// sharedStateLeftToGoroutineRead returns the variables for which
+// unsynchronized-goroutine-read reports the go statement of a site, found
+// by running its own analysis, so this rule does not report the race
+// between that goroutine and the starting function again.
+func sharedStateLeftToGoroutineRead(
+	ctx *TypesContext,
+	function ast.Node,
+	site sharedStateSite,
+) (map[*types.Var]bool, error) {
+	left := make(map[*types.Var]bool)
+	if _, ok := site.statement.(*ast.GoStmt); !ok {
+		return left, nil
+	}
+	writes := goroutineWrites(ctx.Info(), function, site.literal)
+	findings, err := racingReads(ctx, writes, site.following)
+	if err != nil {
+		return nil, err
+	}
+	for _, finding := range findings {
+		for variable, write := range writes {
+			if writeRange, err := ctx.Range(write);
+				err == nil && writeRange == finding.Related[0].Range {
+				left[variable] = true
+			}
+		}
+	}
+	return left, nil
+}
+
 // sharedStateParentAccesses lists the accesses the starting function makes
 // in the simple statements right after a start, before the first call
 // other than a conversion or a quiet builtin, channel operation or other
-// statement. A plain local variable that the goroutine writes and that
-// unsynchronized-goroutine-read sees read here is left to that rule.
+// statement, except uses of the variables left to
+// unsynchronized-goroutine-read.
 func sharedStateParentAccesses(
 	info *types.Info,
-	function ast.Node,
 	site sharedStateSite,
+	left map[*types.Var]bool,
 ) []sharedStateAccess {
-	reported := make(map[*types.Var]ast.Node)
-	if _, ok := site.statement.(*ast.GoStmt); ok {
-		reported = goroutineWrites(info, function, site.literal)
-	}
 	keys := make(map[*types.Var]bool)
 	for _, access := range site.accesses {
 		keys[access.key.root] = true
 	}
-	found := make([]sharedStateAccess, 0)
+	accesses := make([]sharedStateAccess, 0)
 scan:
 	for _, statement := range site.following {
 		switch statement.(type) {
@@ -580,33 +606,20 @@ scan:
 		if sharedStateOrders(info, statement) {
 			break
 		}
-		found = append(
-			found,
+		for _, access := range
 			sharedStateAccesses(
 				info,
 				statement,
 				func(variable *types.Var) bool {
 					return keys[variable]
 				},
-			)...,
-		)
+			) {
+			if access.key.path != "" || !left[access.key.root] {
+				accesses = append(accesses, access)
+			}
+		}
 		if _, ok := statement.(*ast.ReturnStmt); ok {
 			break
-		}
-	}
-	// unsynchronized-goroutine-read reports the race on a variable it
-	// records once the starting function reads it here, so no use of that
-	// variable, not even one replacing it with =, is reported again.
-	read := make(map[*types.Var]bool)
-	for _, access := range found {
-		if access.key.path == "" && reported[access.key.root] != nil && !access.replace {
-			read[access.key.root] = true
-		}
-	}
-	accesses := make([]sharedStateAccess, 0)
-	for _, access := range found {
-		if access.key.path != "" || !read[access.key.root] {
-			accesses = append(accesses, access)
 		}
 	}
 	return accesses

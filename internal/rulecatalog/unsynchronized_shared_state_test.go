@@ -510,7 +510,8 @@ func TestUnsynchronizedSharedStateRejectsUnexpectedInput(t *testing.T) {
 func TestUnsynchronizedSharedStateReportsRangeFailures(t *testing.T) {
 	t.Parallel()
 
-	input := "package p\n\nfunc f() {\n\tcount := 0\n\tfor range 2 {\n\t\tgo func() { count++ }()\n\t}\n}\n"
+	input := "package p\n\nfunc f() {\n\tcount := 0\n\tfor range 2 {\n\t\tgo func() { count++ }()\n\t}\n}\n\n" +
+		"func g() int {\n\tcount := 0\n\tgo func() { count++ }()\n\treturn count\n}\n"
 	fileSet := token.NewFileSet()
 	file, err := parser.ParseFile(fileSet, "a.go", input, 0)
 	if err != nil {
@@ -543,8 +544,11 @@ func TestUnsynchronizedSharedStateReportsRangeFailures(t *testing.T) {
 		nil,
 	)
 	rule := rules.NewUnsynchronizedSharedStateRule().(rules.TypesRule)
-	if findings, err := rule.RunTypes(context, file.Decls[0]); err == nil {
-		t.Fatalf("RunTypes() = %#v, want a range error", findings)
+	// f fails at its own finding, g at the goroutine read analysis.
+	for _, declaration := range file.Decls {
+		if findings, err := rule.RunTypes(context, declaration); err == nil {
+			t.Fatalf("RunTypes() = %#v, want a range error", findings)
+		}
 	}
 }
 
@@ -615,6 +619,7 @@ func TestUnsynchronizedSharedStateReportsEachRaceOnceWithOtherRules(t *testing.T
 	input := `package sample
 
 import (
+	"fmt"
 	"net/http"
 	"sync"
 )
@@ -698,6 +703,26 @@ func parentLen() int {
 	}()
 	return len(seen)
 }
+
+func replacedThenPrinted() {
+	count := 0
+	go func() {
+		count++
+	}()
+	count = 5
+	fmt.Println(count)
+}
+
+func replacedThenTested() {
+	count := 0
+	go func() {
+		count++
+	}()
+	count = 0
+	if count > 0 {
+		return
+	}
+}
 `
 	got := make([]string, 0)
 	for _, ruleID := range
@@ -714,15 +739,17 @@ func parentLen() int {
 	}
 	// Each function has one race, so the three rules together report it once.
 	want := []string{
-		"unsynchronized-goroutine-read:13",
-		"unsynchronized-goroutine-read:22",
-		"unsynchronized-goroutine-read:31",
-		"shared-unsafe-value-in-goroutines:54",
-		"shared-unsafe-value-in-goroutines:62",
-		"unsynchronized-shared-state:37",
-		"unsynchronized-shared-state:45",
-		"unsynchronized-shared-state:74",
-		"unsynchronized-shared-state:83",
+		"unsynchronized-goroutine-read:14",
+		"unsynchronized-goroutine-read:23",
+		"unsynchronized-goroutine-read:32",
+		"unsynchronized-goroutine-read:95",
+		"unsynchronized-goroutine-read:104",
+		"shared-unsafe-value-in-goroutines:55",
+		"shared-unsafe-value-in-goroutines:63",
+		"unsynchronized-shared-state:38",
+		"unsynchronized-shared-state:46",
+		"unsynchronized-shared-state:75",
+		"unsynchronized-shared-state:84",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("findings = %v, want %v", got, want)

@@ -13,10 +13,11 @@ pointer, lose updates and can tear multi-word values. This record admits
 
 - `unsynchronized-goroutine-read` reports a plain local variable that a
   goroutine started by a `go` statement writes and the starting function
-  reads straight afterwards. The new rule leaves exactly the uses that rule
-  reports to it, by asking the same write analysis, so a write that rule
-  drops, such as one after a call named `Do`, or a variable declared in an
-  enclosing function, is still reported here.
+  reads straight afterwards. For each `go` statement the new rule runs
+  that rule's own analysis and leaves the race between the goroutine and
+  the starting function on every variable it reports to it. A write that
+  rule drops, such as one after a call named `Do`, or a variable declared
+  in an enclosing function, is still reported here.
 - `shared-unsafe-value-in-goroutines` reports changes to maps, builders,
   buffers and random sources held in local variables and parameters by
   goroutines that `go` statements start, in a loop or against another
@@ -71,11 +72,12 @@ A site's write conflicts with:
   statements (assignments, increments, expression statements,
   declarations, and a final `return`) right after the start, before the
   first one holding a call other than a conversion or a quiet builtin, or
-  a channel operation. When `unsynchronized-goroutine-read` records the
-  goroutine's write of a plain local variable and these statements read
-  it, as in `count++` or `results = append(results, v)`, that rule reports
-  the race and every parent use of the variable is left to it. A parent
-  that only replaces the variable with `=` is reported here.
+  a channel operation. Uses of a variable that
+  `unsynchronized-goroutine-read` reports for the same `go` statement are
+  left to it, wherever its read is, as in `count++`,
+  `results = append(results, v)` or `count = 5` followed by
+  `fmt.Println(count)`. A parent that only replaces the variable with `=`
+  is reported here.
 
 A site's read conflicts with a write of the same key by another site or by
 the starting function under the same conditions. The rule reports the
@@ -117,8 +119,9 @@ two starts, a goroutine that waits on a group, and a cross-rule fixture assertin
 that an append collector, `count = count + 1`, `count++`, a plain
 replacement, a read after `http.Client.Do`, a local map in a `go` loop,
 a local map shared by two `go` statements, a local map in a `WaitGroup.Go`
-loop and a parent `len` of a local map each get exactly one finding from
-the three neighboring rules together.
+loop, a parent `len` of a local map, and a replacement followed by a
+read in a call or an `if` condition each get exactly one finding from the
+three neighboring rules together.
 
 ## Frequency And Classification
 
