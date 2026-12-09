@@ -227,7 +227,7 @@ func (f *flow) dominators() {
 // repeatedLookups maps each map read to the nearest earlier read of, or
 // write to, the same map with the same key that dominates it, when nothing
 // that could change the map or the key runs on any path between the two
-// (divergence N5). The later read then gives the earlier read's value, or
+// (divergence N17). The later read then gives the earlier read's value, or
 // the value written.
 func (f *flow) repeatedLookups() map[*ssa.Lookup]ssa.Instruction {
 	repeats := make(map[*ssa.Lookup]ssa.Instruction)
@@ -257,9 +257,18 @@ func (f *flow) repeatedLookups() map[*ssa.Lookup]ssa.Instruction {
 						!f.dominates(earlier.Block(), access.Block()) {
 						continue
 					}
-					// Only the nearest such access is tried, so a read costs
-					// one search of the blocks between.
-					if !f.writesBetween(earlier, access) {
+					// Only the nearest such access is tried. A global key is
+					// loaded before each access, so nothing may write between
+					// the earlier load and this access either.
+					from := earlier
+					if load, isLoad := key.(*ssa.UnOp);
+						isLoad && key != access.Index {
+						from = load
+						if !f.precedes(load, access.Index.(*ssa.UnOp)) {
+							break
+						}
+					}
+					if !f.writesBetween(from, access) {
 						repeats[access] = earlier
 					}
 					break
@@ -291,7 +300,7 @@ func mapAccess(instruction ssa.Instruction) (ssa.Value, ssa.Value) {
 // sameKey reports whether two map keys are the same value: one SSA value of
 // a type whose values equal themselves, equal constants, or loads of the
 // same global. A constant is never NaN, so constants of any type compare.
-// writesBetween rules out a store to the global between the two loads.
+// The caller rules out a write to the global between the two loads.
 func sameKey(left, right ssa.Value) bool {
 	leftConst, leftIsConst := left.(*ssa.Const)
 	rightConst, rightIsConst := right.(*ssa.Const)
@@ -318,94 +327,89 @@ func sameKey(left, right ssa.Value) bool {
 	return isGlobal && rightLoad.X == global
 }
 
+// precedes reports whether from runs before to on every path to to: it
+// comes first in the same block, or its block dominates to's.
+func (f *flow) precedes(from, to ssa.Instruction) bool {
+	if from.Block() == to.Block() {
+		return instructionIndex(from) < instructionIndex(to)
+	}
+	return f.dominates(from.Block(), to.Block())
+}
+
+func instructionIndex(instruction ssa.Instruction) int {
+	for index, candidate := range instruction.Block().Instrs {
+		if candidate == instruction {
+			return index
+		}
+	}
+	return -1
+}
+
 // writesBetween reports whether an instruction that could change a map or a
-// global key may run after from and before to: a map write, a store, a call
-// other than len and cap, or a goroutine, defer or channel operation, which
-// can hand control to code that writes. A block on a cycle through either
-// end counts whole.
+// global key may run after from and before to, where from runs before to on
+// every path to it: a map write, a store, a call other than len and cap, or
+// a goroutine, defer or channel operation, which can hand control to code
+// that writes. A path that comes back through from's block runs from again,
+// so only blocks reachable from from's block without passing it again, and
+// reaching to's block, count whole; from's block counts after from and to's
+// block before to, or whole when a path returns to it without passing from.
 func (f *flow) writesBetween(from, to ssa.Instruction) bool {
 	fromBlock, toBlock := from.Block(), to.Block()
-	position := func(instruction ssa.Instruction) int {
-		for index, candidate := range instruction.Block().Instrs {
-			if candidate == instruction {
-				return index
-			}
-		}
-		return -1
-	}
 	writes := func(block *ssa.BasicBlock, start, end int) bool {
 		for _, instruction := range
-			f.instructions(block)[start:min(end, f.ends[block.Index])] {
+			f.instructions(
+				block,
+			)[min(start, f.ends[block.Index]):min(end, f.ends[block.Index])] {
 			if mayWrite(instruction) {
 				return true
 			}
 		}
 		return false
 	}
-	start, end := position(from) + 1, position(to)
-	if fromBlock == toBlock && !f.onCycle(fromBlock) {
-		return start > end || writes(fromBlock, start, end)
+	start, end := instructionIndex(from) + 1, instructionIndex(to)
+	if fromBlock == toBlock {
+		return writes(fromBlock, start, end)
 	}
-	reached := f.reachableFrom(fromBlock)
-	reaching := f.reaching(toBlock)
-	for _, block := range f.order {
-		if !reached[block.Index] || !reaching[block.Index] {
-			continue
-		}
-		if writes(block, 0, len(block.Instrs)) {
-			return true
-		}
-	}
-	return writes(fromBlock, start, len(fromBlock.Instrs)) || writes(toBlock, 0, end)
-}
-
-// reachableFrom marks the blocks reachable over live edges from block's
-// successors.
-func (f *flow) reachableFrom(block *ssa.BasicBlock) []bool {
 	reached := make([]bool, len(f.function.Blocks))
 	var pending []*ssa.BasicBlock
-	push := func(from *ssa.BasicBlock) {
-		for index, successor := range from.Succs {
-			if f.live(from, index) && !reached[successor.Index] {
+	for index, successor := range fromBlock.Succs {
+		if f.live(fromBlock, index) && successor != fromBlock && !reached[successor.Index] {
+			reached[successor.Index] = true
+			pending = append(pending, successor)
+		}
+	}
+	for len(pending) > 0 {
+		block := pending[len(pending) - 1]
+		pending = pending[:len(pending) - 1]
+		for index, successor := range block.Succs {
+			if f.live(block, index) &&
+				successor != fromBlock &&
+				!reached[successor.Index] {
 				reached[successor.Index] = true
 				pending = append(pending, successor)
 			}
 		}
 	}
-	push(block)
+	// Walk back from to's block through reached blocks only.
+	between := make([]bool, len(f.function.Blocks))
+	pending = append(pending[:0], toBlock)
 	for len(pending) > 0 {
-		next := pending[len(pending) - 1]
+		block := pending[len(pending) - 1]
 		pending = pending[:len(pending) - 1]
-		push(next)
-	}
-	return reached
-}
-
-// reaching marks the blocks from which block's predecessors are reachable
-// over live edges.
-func (f *flow) reaching(block *ssa.BasicBlock) []bool {
-	reached := make([]bool, len(f.function.Blocks))
-	var pending []*ssa.BasicBlock
-	push := func(to *ssa.BasicBlock) {
-		for _, pred := range f.livePreds(to) {
-			if !reached[pred.Index] {
-				reached[pred.Index] = true
+		for _, pred := range block.Preds {
+			if reached[pred.Index] && !between[pred.Index] {
+				between[pred.Index] = true
 				pending = append(pending, pred)
 			}
 		}
 	}
-	push(block)
-	for len(pending) > 0 {
-		next := pending[len(pending) - 1]
-		pending = pending[:len(pending) - 1]
-		push(next)
+	for _, block := range f.order {
+		if between[block.Index] && writes(block, 0, len(block.Instrs)) {
+			return true
+		}
 	}
-	return reached
-}
-
-// onCycle reports whether block can reach itself.
-func (f *flow) onCycle(block *ssa.BasicBlock) bool {
-	return f.reachableFrom(block)[block.Index]
+	return writes(fromBlock, start, len(fromBlock.Instrs)) ||
+		!between[toBlock.Index] && writes(toBlock, 0, end)
 }
 
 // mayWrite reports whether an instruction could change a map or a global.

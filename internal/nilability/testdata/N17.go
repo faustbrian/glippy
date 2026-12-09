@@ -71,3 +71,32 @@ func reportedInLoop(m map[string]*T, keys []string) int {
 	}
 	return total
 }
+
+func reportedGlobalChangedBeforeCheck(m map[string]*T) int {
+	k := key
+	key = "other"
+	if m[k] == nil {
+		return 0
+	}
+	return m[key].f
+}
+
+func reportedGlobalChangedAfterLoad(m map[string]*T) int {
+	k := key
+	if m[key] == nil {
+		return 0
+	}
+	key = k + "x"
+	return m[key].f
+}
+
+func silentLoopGuard(m map[string]*T, keys []string) int {
+	total := 0
+	for _, k := range keys {
+		if m[k] == nil {
+			continue
+		}
+		println(m[k].f)
+	}
+	return total
+}
