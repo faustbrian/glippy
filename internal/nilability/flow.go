@@ -625,7 +625,8 @@ func (f *flow) applyConditions(
 		}
 		switch condition.Holds {
 		case ConditionNil, ConditionNonNil:
-			through := emptyInterfaceParam(common, condition.Param)
+			through := !condition.Inferred &&
+				emptyInterfaceParam(common, condition.Param)
 			f.refineNil(
 				argument,
 				condition.Holds == ConditionNil,
@@ -1107,8 +1108,22 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 		f.refineCondition(cond.X, truth, current, pos)
 		return
 	case *ssa.Call:
-		if callee, known := f.resolver.Resolve(&cond.Call); known && truth {
-			f.applyConditions(&cond.Call, callee.Summary.TrueOnlyIf, current, pos)
+		if callee, known := f.resolver.Resolve(&cond.Call); known {
+			if truth {
+				f.applyConditions(
+					&cond.Call,
+					callee.Summary.TrueOnlyIf,
+					current,
+					pos,
+				)
+			} else {
+				f.applyConditions(
+					&cond.Call,
+					callee.Summary.FalseOnlyIf,
+					current,
+					pos,
+				)
+			}
 		}
 	}
 	f.refineBool(cond, truth, current, pos)

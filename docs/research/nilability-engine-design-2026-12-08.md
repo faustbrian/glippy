@@ -332,6 +332,16 @@ A summary records, for one function or method:
   priority, so it does not affect termination. `returns-map-miss` names a
   comma-ok miss, and `returns-map-read`, a plain read, comes last, so a
   result carries it only when plain map reads are its only evidence.
+- **Nil-check helpers.** For a function whose only result is a `bool`, the
+  summary also lists the parameters that are non-nil at every normal return
+  that can give `true`, and at every one that can give `false`, found by
+  refining each return as if its value were that one. A call then refines
+  its arguments on the matching branch, as for
+  `func provided(ctx context.Context) bool { return ctx != nil }`. These
+  conditions start from the first analysis and only shrink while a
+  component is solved, they are part of the fact, and an inferred one
+  refines only the argument itself, never a value converted into an empty
+  interface parameter, since the body saw only the interface.
 - **Phase 2, fields and globals.** Field and global summaries are separate
   facts on the field or variable object, owned by its declaring package. A
   field is `MayNil` when the declaring package stores a value that may be nil

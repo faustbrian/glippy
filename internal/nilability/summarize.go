@@ -37,6 +37,8 @@ func summarize(result *analyzed) Summary {
 			summary.Results[index] = JoinResult(summary.Results[index], contribution)
 		}
 	}
+	summary.TrueOnlyIf, summary.FalseOnlyIf = result.flow.boolConditions()
+	summary.analyzed = true
 	for index, value := range summary.Results {
 		if value.State == ResultBottom {
 			// A function that never returns normally.
@@ -290,7 +292,28 @@ func joinSummaries(left, right Summary) Summary {
 	for index := range joined.Params {
 		joined.Params[index] = joinParams(left.Params[index], right.Params[index])
 	}
+	// Inferred conditions shrink as solving goes on: the first analysis
+	// gives them, and each later one keeps only those it confirms, so a
+	// recursive component still settles.
+	joined.analyzed = left.analyzed || right.analyzed
+	if left.analyzed {
+		joined.TrueOnlyIf = intersectConditions(left.TrueOnlyIf, right.TrueOnlyIf)
+		joined.FalseOnlyIf = intersectConditions(left.FalseOnlyIf, right.FalseOnlyIf)
+	} else {
+		joined.TrueOnlyIf, joined.FalseOnlyIf = right.TrueOnlyIf, right.FalseOnlyIf
+	}
 	return joined
+}
+
+// intersectConditions returns the conditions in both sorted lists.
+func intersectConditions(left, right []Condition) []Condition {
+	var both []Condition
+	for _, condition := range left {
+		if slices.Contains(right, condition) {
+			both = append(both, condition)
+		}
+	}
+	return both
 }
 
 // joinParams unites two demand sets. A direct dereference outranks passing
@@ -309,7 +332,9 @@ func joinParams(left, right Param) Param {
 func summariesEqual(left, right Summary) bool {
 	return slices.Equal(left.Results, right.Results) &&
 		left.Receiver == right.Receiver &&
-		slices.Equal(left.Params, right.Params)
+		slices.Equal(left.Params, right.Params) &&
+		slices.Equal(left.TrueOnlyIf, right.TrueOnlyIf) &&
+		slices.Equal(left.FalseOnlyIf, right.FalseOnlyIf)
 }
 
 // pickReasons sets each result's reason code from the evidence seen while
@@ -352,4 +377,89 @@ func comparedWithNilAt(param *ssa.Parameter, pos token.Pos) bool {
 		}
 	}
 	return false
+}
+
+// boolConditions infers, for a function whose only result is a bool, which
+// parameters are non-nil whenever it returns true and whenever it returns
+// false, as for helpers such as `func isNil(v any) bool { return v == nil }`
+// or `func provided(ctx context.Context) bool { return ctx != nil }`. Each
+// normal return that can give the value is refined as if the result were
+// that value; a parameter that is non-nil at all of them gives a condition.
+// A value no return can give gives no condition.
+func (f *flow) boolConditions() (trueOnlyIf, falseOnlyIf []Condition) {
+	results := f.function.Signature.Results()
+	if results.Len() != 1 || !isBoolean(results.At(0).Type()) || len(f.params) == 0 {
+		return nil, nil
+	}
+	for _, truth := range []bool{true, false} {
+		nonNil := make(map[*ssa.Parameter]bool)
+		for param := range f.params {
+			if nilCapable(param.Type()) {
+				nonNil[param] = true
+			}
+		}
+		returns := 0
+		for _, block := range f.order {
+			instructions := f.instructions(block)
+			if len(instructions) == 0 {
+				continue
+			}
+			ret, isReturn := instructions[len(instructions) - 1].(*ssa.Return)
+			if !isReturn || f.entry[block.Index] == nil {
+				continue
+			}
+			value := ret.Results[0]
+			if constant, isConst := value.(*ssa.Const);
+				isConst &&
+					constant.Value != nil &&
+					(constant.Value.String() == "true") != truth {
+				continue
+			}
+			current := f.entry[block.Index].clone()
+			for _, instruction := range instructions[:len(instructions) - 1] {
+				f.step(instruction, current)
+			}
+			f.refineCondition(value, truth, current, ret.Pos())
+			returns++
+			for param := range nonNil {
+				if f.lookup(param, current).State != NonNil {
+					delete(nonNil, param)
+				}
+			}
+		}
+		if returns == 0 {
+			continue
+		}
+		conditions := make([]Condition, 0, len(nonNil))
+		for param := range nonNil {
+			conditions = append(
+				conditions,
+				Condition{
+					Param: f.params[param],
+					Holds: ConditionNonNil,
+					Inferred: true,
+				},
+			)
+		}
+		slices.SortFunc(
+			conditions,
+			func(left, right Condition) int {
+				return left.Param - right.Param
+			},
+		)
+		if len(conditions) == 0 {
+			conditions = nil
+		}
+		if truth {
+			trueOnlyIf = conditions
+		} else {
+			falseOnlyIf = conditions
+		}
+	}
+	return trueOnlyIf, falseOnlyIf
+}
+
+func isBoolean(type_ types.Type) bool {
+	basic, isBasic := type_.Underlying().(*types.Basic)
+	return isBasic && basic.Info() & types.IsBoolean != 0
 }
