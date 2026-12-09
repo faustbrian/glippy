@@ -108,3 +108,13 @@ func silentConvertedStruct(u *U) int {
 	(*V)(u).next = &T{}
 	return u.next.f
 }
+
+func silentEscapesThroughContainerCopy() int {
+	inner := &T{}
+	box := &Box{}
+	box.t = inner
+	inner.next = nil
+	copied := *box
+	change(copied.t)
+	return inner.next.f
+}

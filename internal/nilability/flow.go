@@ -1195,7 +1195,8 @@ func (f *flow) joinPhi(phi *ssa.Phi) Value {
 			// a FromParams result whose arguments' guards conflict; it is
 			// then not guarded by the Phi's guard.
 			guarded = true
-			consistent = consistent && state.Guard == expectedGuard(guard, phi, index)
+			consistent = consistent &&
+				state.Guard == f.canonical(expectedGuard(guard, phi, index))
 		case MayNil:
 			mayNil = true
 		}

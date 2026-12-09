@@ -433,6 +433,30 @@ func TestFlowGuardPhis(t *testing.T) {
 			nil,
 		},
 		{
+			"a guard stored in a field and loaded back on one edge",
+			`type H struct {
+	v  *T
+	ok bool
+}
+
+func f(m map[int]*T) int {
+	o := &H{}
+	var r *T
+	var ok bool
+	if c {
+		o.v, o.ok = m[1]
+		r, ok = o.v, o.ok
+	} else {
+		r, ok = m[2]
+	}
+	if !ok {
+		return 0
+	}
+	return r.f
+}`,
+			nil,
+		},
+		{
 			"different guards through a guard phi",
 			`func f(m map[int]*T) int {
 	var r *T

@@ -144,12 +144,7 @@ func mayWriteField(
 		}
 		// Code elsewhere can reach only objects whose address escaped.
 		if allocation, isAlloc := base.(*ssa.Alloc); isAlloc {
-			escapes_, known := escaped[allocation]
-			if !known {
-				escapes_ = escapes(allocation, 0)
-				escaped[allocation] = escapes_
-			}
-			if !escapes_ {
+			if !escapes(allocation, 0, escaped) {
 				return false
 			}
 		}
@@ -207,44 +202,38 @@ func sameStructUnderlying(left, right types.Type) bool {
 // loaded back from other objects.
 const maxEscapeDepth = 4
 
-// escapes reports whether code outside this function, or a goroutine,
-// defer or closure, could reach an allocation.
-func escapes(allocation *ssa.Alloc, depth int) bool {
-	return addressEscapes(allocation, depth)
+// escapes reports whether an allocation may be reached by code other than
+// this function's own field reads and writes. It is a whitelist: the
+// allocation is local only if every use of its address is the base of a
+// field address that is only loaded or stored through, a store of a new
+// whole value, a load of the whole object or a debug reference, and every
+// local allocation it is stored into is a container used only as a field
+// address base whose fields are stored, or loaded when they hold no
+// pointers. Anything else, including a whole load of such a container,
+// escapes.
+func escapes(allocation *ssa.Alloc, depth int, memo map[*ssa.Alloc]bool) bool {
+	if result, known := memo[allocation]; known {
+		return result
+	}
+	result := allocationEscapes(allocation, depth, memo)
+	// A result cut short by the depth bound is conservative, so it is safe
+	// to remember too.
+	memo[allocation] = result
+	return result
 }
 
-// addressEscapes reports whether a value that is the address of a local
-// allocation lets it escape. Reading and writing the fields it points to,
-// copying the object, and storing the address into a field of a local
-// allocation that does not escape, where every value loaded back from that
-// field is checked the same way, are the only uses that keep it local.
-func addressEscapes(address ssa.Value, depth int) bool {
-	if depth > maxEscapeDepth || address.Referrers() == nil {
+func allocationEscapes(allocation *ssa.Alloc, depth int, memo map[*ssa.Alloc]bool) bool {
+	if depth > maxEscapeDepth || allocation.Referrers() == nil {
 		return true
 	}
-	for _, user := range *address.Referrers() {
+	for _, user := range *allocation.Referrers() {
 		switch user := user.(type) {
 		case *ssa.FieldAddr:
-			if user.Referrers() == nil {
+			if !onlyLoadedOrStored(user, true) {
 				return true
 			}
-			for _, access := range *user.Referrers() {
-				switch access := access.(type) {
-				case *ssa.UnOp:
-					if access.Op != token.MUL {
-						return true
-					}
-				case *ssa.Store:
-					if access.Addr != user {
-						return true
-					}
-				case *ssa.DebugRef:
-				default:
-					return true
-				}
-			}
 		case *ssa.Store:
-			if user.Addr == address {
+			if user.Addr == allocation {
 				continue
 			}
 			container, isField := user.Addr.(*ssa.FieldAddr)
@@ -253,8 +242,8 @@ func addressEscapes(address ssa.Value, depth int) bool {
 			}
 			owner, isAlloc := container.X.(*ssa.Alloc)
 			if !isAlloc ||
-				escapes(owner, depth + 1) ||
-				loadedBackEscapes(owner, container.Field, depth + 1) {
+				owner == allocation ||
+				!containerLocal(owner, container.Field, depth + 1, memo) {
 				return true
 			}
 		case *ssa.UnOp:
@@ -269,20 +258,127 @@ func addressEscapes(address ssa.Value, depth int) bool {
 	return false
 }
 
-// loadedBackEscapes reports whether a value loaded from field index of a
-// local allocation, which may be an address stored there, escapes.
-func loadedBackEscapes(owner *ssa.Alloc, index int, depth int) bool {
+// containerLocal reports whether a local allocation that holds another
+// allocation's address in field keeps it local: its address is only a
+// field address base, whose fields are stored or loaded, a pointer loaded
+// from field being only a field address base itself, and the container
+// does not escape.
+func containerLocal(owner *ssa.Alloc, field int, depth int, memo map[*ssa.Alloc]bool) bool {
+	if owner.Referrers() == nil || escapes(owner, depth, memo) {
+		return false
+	}
 	for _, user := range *owner.Referrers() {
-		address, isField := user.(*ssa.FieldAddr)
-		if !isField || address.Field != index || address.Referrers() == nil {
-			continue
+		switch user := user.(type) {
+		case *ssa.FieldAddr:
+			// Only the field that holds the address can give it back.
+			if !onlyLoadedOrStored(user, user.Field != field) {
+				return false
+			}
+		case *ssa.Store:
+			if user.Addr != owner {
+				return false
+			}
+		case *ssa.UnOp:
+			// A whole load of the container copies the address it holds,
+			// so it keeps it local only when the copy is not used.
+			if user.Op != token.MUL || !unused(user) {
+				return false
+			}
+		case *ssa.DebugRef:
+		default:
+			return false
 		}
-		for _, access := range *address.Referrers() {
-			if load, isLoad := access.(*ssa.UnOp);
-				isLoad && addressEscapes(load, depth) {
+	}
+	return true
+}
+
+// unused reports whether a value has no uses other than debug references.
+func unused(value ssa.Value) bool {
+	if value.Referrers() == nil {
+		return false
+	}
+	for _, user := range *value.Referrers() {
+		if _, isDebug := user.(*ssa.DebugRef); !isDebug {
+			return false
+		}
+	}
+	return true
+}
+
+// onlyLoadedOrStored reports whether a field address is only stored
+// through or loaded, and, unless pointers may be loaded, only loaded when
+// the field holds no pointers.
+func onlyLoadedOrStored(address *ssa.FieldAddr, pointersMayBeLoaded bool) bool {
+	if address.Referrers() == nil {
+		return false
+	}
+	for _, access := range *address.Referrers() {
+		switch access := access.(type) {
+		case *ssa.UnOp:
+			if access.Op != token.MUL {
+				return false
+			}
+			// A pointer loaded from a container may be the address it
+			// holds, so every use of the loaded value must be whitelisted
+			// too: the base of a field address that is only loaded or
+			// stored through.
+			if !pointersMayBeLoaded &&
+				holdsPointers(access.Type()) &&
+				!onlyFieldBase(access) {
+				return false
+			}
+		case *ssa.Store:
+			if access.Addr != address {
+				return false
+			}
+		case *ssa.DebugRef:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// onlyFieldBase reports whether every use of a value is the base of a field
+// address that is only loaded or stored through, a dereference whose copy
+// is not used, or a debug reference.
+func onlyFieldBase(value ssa.Value) bool {
+	if value.Referrers() == nil {
+		return false
+	}
+	for _, user := range *value.Referrers() {
+		switch user := user.(type) {
+		case *ssa.FieldAddr:
+			if !onlyLoadedOrStored(user, true) {
+				return false
+			}
+		case *ssa.UnOp:
+			// Dereferencing it without using the copy, as in `_ = *p`.
+			if user.Op != token.MUL || !unused(user) {
+				return false
+			}
+		case *ssa.DebugRef:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// holdsPointers reports whether a value of a type can hold an address.
+func holdsPointers(type_ types.Type) bool {
+	switch underlying := type_.Underlying().(type) {
+	case *types.Basic:
+		return underlying.Kind() == types.UnsafePointer
+	case *types.Struct:
+		for field := range underlying.Fields() {
+			if holdsPointers(field.Type()) {
 				return true
 			}
 		}
+		return false
+	case *types.Array:
+		return holdsPointers(underlying.Elem())
 	}
-	return false
+	return true
 }
