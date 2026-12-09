@@ -324,6 +324,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewPagingOrderWithoutTiebreakerRule(),
 		rules.NewResourceUsedAfterCloseRule(),
 		rules.NewValueUsedAfterConsumeRule(),
+		rules.NewTypestateRule(),
 		rules.NewRedundantDeleteGuardRule(),
 		rules.NewRedundantElseRule(),
 		rules.NewRedundantFullSliceRule(),

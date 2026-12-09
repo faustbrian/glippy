@@ -51,7 +51,7 @@ func (mustUseResultRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding, err
 	if ctx == nil || ctx.Body() == nil || ctx.Info() == nil {
 		return nil, fmt.Errorf("must-use-result requires a complete control-flow context")
 	}
-	ignored := collectIgnoredMustUseCalls(ctx)
+	ignored := collectIgnoredResults(ctx, ctx.MustUse)
 	findings := make([]Finding, 0, len(ignored))
 	for _, candidate := range ignored {
 		range_, err := ctx.Range(candidate.call)
@@ -74,7 +74,12 @@ func (mustUseResultRule) RunControlFlow(ctx *ControlFlowContext) ([]Finding, err
 	return findings, nil
 }
 
-func collectIgnoredMustUseCalls(ctx *ControlFlowContext) []ignoredMustUseCall {
+// collectIgnoredResults finds calls in the function body that discard a
+// result required reports as one that must be used.
+func collectIgnoredResults(
+	ctx *ControlFlowContext,
+	required func(*ast.CallExpr, int) bool,
+) []ignoredMustUseCall {
 	result := make([]ignoredMustUseCall, 0)
 	ast.Inspect(
 		ctx.Body(),
@@ -85,15 +90,34 @@ func collectIgnoredMustUseCalls(ctx *ControlFlowContext) []ignoredMustUseCall {
 			switch node := node.(type) {
 			case *ast.ExprStmt:
 				if call, _ := ast.Unparen(node.X).(*ast.CallExpr); call != nil {
-					result = appendIgnoredMustUseCall(ctx, result, call, nil)
+					result = appendIgnoredMustUseCall(
+						ctx,
+						required,
+						result,
+						call,
+						nil,
+					)
 				}
 			case *ast.GoStmt:
-				result = appendIgnoredMustUseCall(ctx, result, node.Call, nil)
+				result = appendIgnoredMustUseCall(
+					ctx,
+					required,
+					result,
+					node.Call,
+					nil,
+				)
 			case *ast.DeferStmt:
-				result = appendIgnoredMustUseCall(ctx, result, node.Call, nil)
+				result = appendIgnoredMustUseCall(
+					ctx,
+					required,
+					result,
+					node.Call,
+					nil,
+				)
 			case *ast.AssignStmt:
 				result = appendIgnoredMustUseAssignments(
 					ctx,
+					required,
 					result,
 					node.Lhs,
 					node.Rhs,
@@ -105,6 +129,7 @@ func collectIgnoredMustUseCalls(ctx *ControlFlowContext) []ignoredMustUseCall {
 				}
 				result = appendIgnoredMustUseAssignments(
 					ctx,
+					required,
 					result,
 					left,
 					node.Values,
@@ -118,6 +143,7 @@ func collectIgnoredMustUseCalls(ctx *ControlFlowContext) []ignoredMustUseCall {
 
 func appendIgnoredMustUseAssignments(
 	ctx *ControlFlowContext,
+	required func(*ast.CallExpr, int) bool,
 	result []ignoredMustUseCall,
 	left []ast.Expr,
 	right []ast.Expr,
@@ -136,7 +162,7 @@ func appendIgnoredMustUseAssignments(
 				ignored = append(ignored, index)
 			}
 		}
-		return appendIgnoredMustUseCall(ctx, result, call, ignored)
+		return appendIgnoredMustUseCall(ctx, required, result, call, ignored)
 	}
 	if len(right) != len(left) {
 		return result
@@ -149,13 +175,14 @@ func appendIgnoredMustUseAssignments(
 		if call == nil || callResultCount(ctx.Info(), call) != 1 {
 			continue
 		}
-		result = appendIgnoredMustUseCall(ctx, result, call, []int{0})
+		result = appendIgnoredMustUseCall(ctx, required, result, call, []int{0})
 	}
 	return result
 }
 
 func appendIgnoredMustUseCall(
 	ctx *ControlFlowContext,
+	required func(*ast.CallExpr, int) bool,
 	result []ignoredMustUseCall,
 	call *ast.CallExpr,
 	candidates []int,
@@ -172,7 +199,7 @@ func appendIgnoredMustUseCall(
 	}
 	ignored := make([]int, 0, len(candidates))
 	for _, index := range candidates {
-		if index >= 0 && index < count && ctx.MustUse(call, index) {
+		if index >= 0 && index < count && required(call, index) {
 			ignored = append(ignored, index)
 		}
 	}

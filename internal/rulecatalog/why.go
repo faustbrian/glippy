@@ -479,6 +479,7 @@ var ruleWhy = map[string]string{
 	"too-many-results": "many results make calls hard to read and suggest the values belong in a struct",
 	"type-switch-reassertion": "re-asserting the switched value to the case type repeats work the type switch already did",
 	"typed-nil-error-return": "a nil concrete pointer returned as `error` is a non-nil interface, so `err != nil` checks see a failure",
+	"typestate": "reusing a typestate value after its transition, or discarding the new state, breaks the state its type promises",
 	"unbounded-body-read": "reading a body without a limit lets a large or malicious request exhaust memory",
 	"unbounded-retry": "a retry loop with no limit or cancellation can spin forever and never give up on a dead dependency",
 	"unbuffered-signal-channel": "`signal.Notify` does not block, so an unbuffered channel can miss signals",

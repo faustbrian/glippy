@@ -492,6 +492,7 @@ the documented compatibility policy.
 - [too-many-results](#too-many-results)
 - [type-switch-reassertion](#type-switch-reassertion)
 - [typed-nil-error-return](#typed-nil-error-return)
+- [typestate](#typestate)
 - [unbounded-body-read](#unbounded-body-read)
 - [unbounded-retry](#unbounded-retry)
 - [unbuffered-signal-channel](#unbuffered-signal-channel)
@@ -32196,6 +32197,107 @@ return problem
 ```go
 if problem != nil { return problem }
 return nil
+```
+
+## typestate
+
+reports reuse and discarded results of typestate values
+
+Why it matters: reusing a typestate value after its transition, or discarding the new state, breaks
+the state its type promises.
+
+The typestate pattern encodes an object's state in its type, so a call that is wrong for the current
+state does not compile. In Go the state is a phantom type parameter, one that no field uses, of a
+generic struct such as Order[S any], and each transition is a function or method that takes the
+value in one state and returns it in another: func Pay(o Order[Pending], p Payment) (Order[Paid],
+error) and func Ship(o Order[Paid]) Order[Shipped]. Ship(pending) is then a compile error. Go has no
+moves, so a transition's input stays usable and its result can be dropped, and this rule reports
+both. A value passed to a transition stays usable, so it can be read again or transitioned twice;
+any use of it on a path where every reaching state passed it to a transition is reported, except on
+the branch where the transition's error result is not nil, because a failed transition keeps the old
+state. A transition result that is discarded loses the new state. Transitions are inferred: a
+function or method with a value input of a generic type T[A] and a result T[B], where A and B differ
+in a phantom parameter, is a transition when T has at least one. Separate per-state types, such as
+PendingOrder and PaidOrder, are covered by a //glippy:transition line in the doc comment of a
+same-package function or method; its input is a value receiver of a named type, else the first
+parameter that is a value of a named non-interface type, else a pointer receiver, and its non-error
+results of named types are the new states.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- //glippy:transition is read from the package being analyzed; a directive-marked transition in
+  another package is not known there, while inferred generic transitions are known in every package.
+- Reuse is tracked for local variables and parameters only, as value-used-after-consume tracks them;
+  a branch join of consumed and live states, an alias or an unknown helper stops tracking. Only an
+  if condition comparing the transition's own error variable with nil restores the old state, and
+  only when that transition is the if's init or an earlier statement of the same list; switch
+  statements do not restore.
+
+### Example: Model each state as a type argument and each transition as a function
+
+**Incorrect**
+
+```go
+type Order struct{ id string; paid, shipped bool }
+
+func (o *Order) Ship() error {
+	if !o.paid { return errNotPaid }
+	o.shipped = true
+	return nil
+}
+```
+
+**Correct**
+
+```go
+type Pending struct{}
+type Paid struct{}
+type Shipped struct{}
+
+type Order[S any] struct{ id string }
+
+func Pay(o Order[Pending], p Payment) (Order[Paid], error)
+func Ship(o Order[Paid]) Order[Shipped]
+```
+
+### Example: Use the value a transition returns, not its input
+
+**Incorrect**
+
+```go
+paid, err := Pay(order, payment)
+if err != nil { return err }
+log(order.ID())
+return Ship(paid)
+```
+
+**Correct**
+
+```go
+paid, err := Pay(order, payment)
+if err != nil { return err }
+log(paid.ID())
+return Ship(paid)
 ```
 
 ## unbounded-body-read
