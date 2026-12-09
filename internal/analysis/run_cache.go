@@ -288,6 +288,7 @@ func preparePackageRunCache(
 			MaxPackages int
 			MaxSourceFiles int
 			MaxSourceBytes int64
+			Contracts cache.Digest
 		}{
 			Patterns: sortedStrings(options.Patterns),
 			Tests: options.Tests,
@@ -297,6 +298,7 @@ func preparePackageRunCache(
 			MaxPackages: options.MaxPackages,
 			MaxSourceFiles: options.MaxSourceFiles,
 			MaxSourceBytes: options.MaxSourceBytes,
+			Contracts: cache.DigestOf(options.Contracts.CanonicalBytes()),
 		},
 	)
 	if err != nil {
