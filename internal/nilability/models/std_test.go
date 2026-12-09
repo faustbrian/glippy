@@ -15,6 +15,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -141,20 +142,6 @@ var stdProbes = map[string]stdProbe{
 					bufio.NewReader((*bufio.Reader)(nil))
 				},
 			)
-		},
-	},
-	"bufio.NewScanner": {
-		"0:non-nil",
-		func(t *testing.T) {
-			nonNil(t, bufio.NewScanner(nil))
-		},
-	},
-	"time.NewTicker": {
-		"0:non-nil",
-		func(t *testing.T) {
-			ticker := time.NewTicker(time.Hour)
-			defer ticker.Stop()
-			nonNil(t, ticker)
 		},
 	},
 	"net/http.NewServeMux": {
@@ -421,6 +408,14 @@ var stdProbes = map[string]stdProbe{
 					return http.Get("unsupported://host")
 				},
 			)
+			server := httptest.NewServer(http.NotFoundHandler())
+			defer server.Close()
+			nonNilWithoutError(
+				t,
+				func() (any, error) {
+					return closedResponse(http.Get(server.URL))
+				},
+			)
 		},
 	},
 	"net/http.Client.Do": {
@@ -431,6 +426,22 @@ var stdProbes = map[string]stdProbe{
 				"Client.Do",
 				func() (any, error) {
 					return new(http.Client).Do(new(http.Request))
+				},
+			)
+			client := &http.Client{
+				Transport: roundTripper(
+					func(*http.Request) (*http.Response, error) {
+						return &http.Response{
+							StatusCode: http.StatusOK,
+							Body: http.NoBody,
+						}, nil
+					},
+				),
+			}
+			nonNilWithoutError(
+				t,
+				func() (any, error) {
+					return closedResponse(client.Get("http://example.invalid/"))
 				},
 			)
 		},
@@ -484,6 +495,12 @@ var stdProbes = map[string]stdProbe{
 					return os.OpenFile(missing, os.O_RDONLY, 0)
 				},
 			)
+			nonNilWithoutError(
+				t,
+				func() (any, error) {
+					return closed(os.OpenFile(os.DevNull, os.O_RDONLY, 0))
+				},
+			)
 		},
 	},
 	"database/sql.Open": {
@@ -496,6 +513,16 @@ var stdProbes = map[string]stdProbe{
 					return sql.Open("glippy-unregistered-driver", "")
 				},
 			)
+			nonNilWithoutError(
+				t,
+				func() (any, error) {
+					db, err := sql.Open(probeDriverName, "")
+					if err == nil {
+						err = db.Close()
+					}
+					return db, err
+				},
+			)
 		},
 	},
 	"database/sql.DB.BeginTx": {
@@ -506,6 +533,16 @@ var stdProbes = map[string]stdProbe{
 				"DB.BeginTx",
 				func() (any, error) {
 					return probeDB(t).BeginTx(canceled(), nil)
+				},
+			)
+			nonNilWithoutError(
+				t,
+				func() (any, error) {
+					tx, err := probeDB(t).BeginTx(context.Background(), nil)
+					if err == nil {
+						err = tx.Rollback()
+					}
+					return tx, err
 				},
 			)
 		},
@@ -522,6 +559,18 @@ var stdProbes = map[string]stdProbe{
 					).QueryContext(context.Background(), "failing query")
 				},
 			)
+			nonNilWithoutError(
+				t,
+				func() (any, error) {
+					rows, err := probeDB(
+						t,
+					).QueryContext(context.Background(), "empty query")
+					if err == nil {
+						err = rows.Close()
+					}
+					return rows, err
+				},
+			)
 		},
 	},
 	"net.Dial": {
@@ -532,6 +581,23 @@ var stdProbes = map[string]stdProbe{
 				"net.Dial",
 				func() (any, error) {
 					return net.Dial("unknown-network", "")
+				},
+			)
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				_ = listener.Close()
+			}()
+			nonNilWithoutError(
+				t,
+				func() (any, error) {
+					connection, err := net.Dial("tcp", listener.Addr().String())
+					if err == nil {
+						err = connection.Close()
+					}
+					return connection, err
 				},
 			)
 		},
@@ -692,6 +758,39 @@ var stdProbes = map[string]stdProbe{
 		"noreturn",
 		func(t *testing.T) {
 			noReturnInProcess(t, "testing.TB.Fatalf")
+		},
+	},
+	"testing.TB.SkipNow": {
+		"noreturn",
+		func(t *testing.T) {
+			noReturnInSubtest(
+				t,
+				func(tb testing.TB) {
+					tb.SkipNow()
+				},
+			)
+		},
+	},
+	"testing.TB.Skip": {
+		"noreturn",
+		func(t *testing.T) {
+			noReturnInSubtest(
+				t,
+				func(tb testing.TB) {
+					tb.Skip("probe")
+				},
+			)
+		},
+	},
+	"testing.TB.Skipf": {
+		"noreturn",
+		func(t *testing.T) {
+			noReturnInSubtest(
+				t,
+				func(tb testing.TB) {
+					tb.Skipf("probe")
+				},
+			)
 		},
 	},
 	"os.Stdin": {
@@ -1007,6 +1106,35 @@ func closed(file *os.File, err error) (any, error) {
 	return file, err
 }
 
+func closedResponse(response *http.Response, err error) (any, error) {
+	if err == nil {
+		err = response.Body.Close()
+	}
+	return response, err
+}
+
+type roundTripper func(*http.Request) (*http.Response, error)
+
+func (r roundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	return r(request)
+}
+
+// noReturnInSubtest checks that a call which skips a subtest stops it.
+func noReturnInSubtest(t *testing.T, call func(testing.TB)) {
+	t.Helper()
+	returned := false
+	t.Run(
+		"probe",
+		func(t *testing.T) {
+			call(t)
+			returned = true
+		},
+	)
+	if returned {
+		t.Error("call returned")
+	}
+}
+
 func canceled() context.Context {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -1053,6 +1181,39 @@ func (probeDriver) Open(string) (driver.Conn, error) {
 }
 
 type probeConn struct{}
+
+const probeDriverName = "glippy-nilability-probe"
+
+func init() {
+	sql.Register(probeDriverName, probeDriver{})
+}
+
+// QueryContext answers "empty query" with no rows and leaves every other
+// query to Prepare, which fails.
+func (probeConn) QueryContext(
+	_ context.Context,
+	query string,
+	_ []driver.NamedValue,
+) (driver.Rows, error) {
+	if query == "empty query" {
+		return probeRows{}, nil
+	}
+	return nil, driver.ErrSkip
+}
+
+type probeRows struct{}
+
+func (probeRows) Columns() []string {
+	return nil
+}
+
+func (probeRows) Close() error {
+	return nil
+}
+
+func (probeRows) Next([]driver.Value) error {
+	return io.EOF
+}
 
 var errProbeQuery = errors.New("probe query fails")
 

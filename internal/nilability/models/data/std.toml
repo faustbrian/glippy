@@ -2,10 +2,11 @@
 # documented contract it encodes or, where the documentation is silent, names
 # the implementation it was checked against. A nil-error relation whose guard
 # is a bool, as in a comma-ok method, reads "error nil" as the guard being
-# true.
+# true. Every implementation claim below that names go1.27 also holds in
+# go1.25, so the file applies from go1.25.
 schema = 1
 module = "std"
-go = ">=1.22"
+go = ">=1.25"
 
 # Results that are never nil.
 
@@ -81,17 +82,6 @@ nil-results = [{ result = 0, state = "non-nil" }]
 # *bufio.Reader is returned as is, and a nil one panics first.
 [[functions]]
 symbol = "bufio.NewReader"
-nil-results = [{ result = 0, state = "non-nil" }]
-
-# Documented: "NewScanner returns a new Scanner to read from r."
-[[functions]]
-symbol = "bufio.NewScanner"
-nil-results = [{ result = 0, state = "non-nil" }]
-
-# Documented: "NewTicker returns a new Ticker"; a duration that is not
-# positive panics.
-[[functions]]
-symbol = "time.NewTicker"
 nil-results = [{ result = 0, state = "non-nil" }]
 
 # Documented: "NewServeMux allocates and returns a new ServeMux."
@@ -342,6 +332,22 @@ noreturn = true
 # Documented on T: "Fatalf is equivalent to Logf followed by FailNow."
 [[functions]]
 symbol = "testing.TB.Fatalf"
+noreturn = true
+
+# Documented on T: "SkipNow marks the test as having been skipped and stops
+# its execution by calling runtime.Goexit."
+[[functions]]
+symbol = "testing.TB.SkipNow"
+noreturn = true
+
+# Documented on T: "Skip is equivalent to Log followed by SkipNow."
+[[functions]]
+symbol = "testing.TB.Skip"
+noreturn = true
+
+# Documented on T: "Skipf is equivalent to Logf followed by SkipNow."
+[[functions]]
+symbol = "testing.TB.Skipf"
 noreturn = true
 
 # Globals.

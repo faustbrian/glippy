@@ -731,9 +731,8 @@ suppression with the same reason on the line glippy reports.
 ## Divergence Policy
 
 A deliberate difference from NilAway is recorded before the code that makes
-it is merged. Each one gets a row in the table below, which moves to a
-standalone `docs/research/nilability-divergences.md` when the first engine
-child lands, with:
+it is merged. Each one gets a row in
+[nilability-divergences.md](nilability-divergences.md), with:
 
 - an ID (`N1`, `N2`, and so on) that code comments and tests cite;
 - NilAway's behavior, with file:line at the pinned version;
@@ -749,9 +748,6 @@ fixed or added as a row in the PR that finds it. Changing or removing a row
 needs the same evidence as adding one. When the pinned NilAway version
 changes, the rows are rechecked and their file:line references updated in one
 PR.
-
-The table now lives in
-[nilability-divergences.md](nilability-divergences.md).
 
 ## Budgets
 
