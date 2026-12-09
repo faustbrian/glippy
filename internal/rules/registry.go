@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/version"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -104,6 +105,27 @@ func (r *Registry) WithWhy(lines map[string]string) (*Registry, error) {
 			return nil, fmt.Errorf("%s: %w", id, err)
 		}
 		entry.metadata.Why = line
+		entries[id] = entry
+	}
+	return &Registry{ids: slices.Clone(r.ids), entries: entries}, nil
+}
+
+// WithScopes returns a copy of the registry with each rule's Scope taken
+// from scopes. It rejects a scope for an unknown rule, for a rule that
+// already declares one, and a value that is not a Scope.
+func (r *Registry) WithScopes(scopes map[string]Scope) (*Registry, error) {
+	entries := maps.Clone(r.entries)
+	for id, scope := range scopes {
+		entry, found := entries[id]
+		switch {
+		case !found:
+			return nil, fmt.Errorf("scope for unknown rule %q", id)
+		case entry.metadata.Scope != "":
+			return nil, fmt.Errorf("%s: scope is already set", id)
+		case !scope.Within(ScopeRun):
+			return nil, fmt.Errorf("%s: unknown scope %q", id, scope)
+		}
+		entry.metadata.Scope = scope
 		entries[id] = entry
 	}
 	return &Registry{ids: slices.Clone(r.ids), entries: entries}, nil
@@ -626,6 +648,9 @@ func validateMetadata(metadata Metadata, packageWide bool) error {
 	}
 	if strings.TrimSpace(metadata.Summary) == "" {
 		return fmt.Errorf("%s: summary is required", metadata.ID)
+	}
+	if metadata.Scope != "" && !metadata.Scope.Within(ScopeRun) {
+		return fmt.Errorf("%s: unknown scope %q", metadata.ID, metadata.Scope)
 	}
 	if metadata.Why != "" {
 		if err := validateWhy(metadata.Why); err != nil {
