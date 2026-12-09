@@ -29,6 +29,8 @@ the IDs. A row changes or goes only with the same evidence that added it.
 row under `internal/nilability/testdata`, named after the ID. In each file,
 functions named `silent...` must produce no sink and functions named
 `reported...` at least one. N1, N5, N7, N9, N10 and N11 have a case. N2 and
-N3 concern the fact format and where a demand reports, and N4 and N6 the
-summary solver; they get cases with the layers that implement them. N8, N12
+N3 concern the fact format and where a demand reports. The summary solver
+pins N4 in `TestSummaryRecursion` and `TestSummaryLimits`, and N6, the
+convention for unsummarized error-returning callees, in
+`TestSummaryPrecedence`. N8, N12
 and N13 are pinned by the model tests.
