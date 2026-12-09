@@ -678,7 +678,7 @@ declare results and non-nil parameters and receivers. A nilable parameter
 has no declaration, since its nilability comes from its callers. A field
 that nothing in its package stores into can only be declared, so contracts
 gain field declarations in DEVELOP-7093; globals, deep forms and call-site
-annotations have no declaration for now (divergence N25).
+annotations have no project declaration for now (divergence N25).
 
 ## Consumer API
 
