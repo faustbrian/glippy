@@ -19902,11 +19902,14 @@ None.
 - A test or subtest can fail when its body, including function literals in it, calls Error, Errorf,
   Fail, FailNow, Fatal or Fatalf on a testing value, calls panic, os.Exit, log.Fatal or log.Panic,
   reads a function-typed variable or field declared outside the body, such as a closure the parent
-  test built, or passes a testing value anywhere other than to an in-package function whose
-  parameter is a testing type and which cannot fail, such as an assertion library, a helper taking
-  an interface, a mock controller, a struct, or a conversion. In-package functions that receive a
-  testing value, named functions passed to Run, Cleanup and Fuzz, and in-package methods of a struct
-  with a testing field, such as a harness, are followed; a recursive helper is assumed to fail.
+  test built, calls anything with a receiver or argument read from a local variable declared outside
+  the body, other than one of a basic type, such as an assertion object or harness a subtest
+  captures from its parent, or passes a testing value anywhere other than to an in-package function
+  whose declared parameter, before any instantiation, is a testing type and which cannot fail, such
+  as an assertion library, a helper taking an interface, a mock controller, a struct, or a
+  conversion. In-package functions that receive a testing value, named functions passed to Run,
+  Cleanup and Fuzz, and in-package methods of a struct with a testing field, such as a harness, are
+  followed; a recursive helper is assumed to fail.
 - Other functions the test calls are not followed, so a test that relies on an in-package helper
   which panics on a mismatch, but receives no testing value, is reported.
 - TempDir, Setenv, Chdir and ArtifactDir fail only when the environment does, so they do not count

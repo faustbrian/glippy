@@ -106,7 +106,7 @@ func (a *testFailureAnalysis) body(body *ast.BlockStmt) testOutcome {
 			stack = append(stack, node)
 			switch value := node.(type) {
 			case *ast.CallExpr:
-				outcome.merge(a.call(value))
+				outcome.merge(a.call(value, body))
 			case *ast.Ident, *ast.SelectorExpr:
 				if a.testingValue(value.(ast.Expr)) {
 					outcome.merge(a.use(stack))
@@ -146,7 +146,7 @@ func (a *testFailureAnalysis) function(object types.Object) testOutcome {
 
 // call classifies a call that can end the test by itself. Calls through
 // function values are classified by outsideFunctionValue.
-func (a *testFailureAnalysis) call(call *ast.CallExpr) testOutcome {
+func (a *testFailureAnalysis) call(call *ast.CallExpr, body *ast.BlockStmt) testOutcome {
 	if a.info.Types[call.Fun].IsType() {
 		return testOutcome{}
 	}
@@ -154,6 +154,11 @@ func (a *testFailureAnalysis) call(call *ast.CallExpr) testOutcome {
 		return testOutcome{fails: builtin.Name() == "panic"}
 	}
 	function, _ := restrictionCallObject(a.info, call).(*types.Func)
+	if a.passesCapturedValue(call, body) {
+		// Only an in-package callee can be followed; anything else, such
+		// as an assertion object built from the parent's t, may fail.
+		return a.function(function)
+	}
 	if function == nil {
 		return testOutcome{}
 	}
@@ -206,7 +211,17 @@ func (a *testFailureAnalysis) use(stack []ast.Node) testOutcome {
 		// Followed only when the parameter is itself a testing type: a
 		// helper that takes an interface of its own calls methods the
 		// analysis cannot tell from a failure.
-		signature, _ := a.info.TypeOf(parent.Fun).Underlying().(*types.Signature)
+		// A generic function's own signature keeps its type parameters, so a
+		// parameter constrained by an interface of its own is not mistaken
+		// for the testing type it is instantiated with.
+		callee := a.info.TypeOf(parent.Fun)
+		if function, ok := restrictionCallObject(a.info, parent).(*types.Func); ok {
+			callee = function.Origin().Type()
+		}
+		if callee == nil {
+			return testOutcome{fails: true}
+		}
+		signature, _ := callee.Underlying().(*types.Signature)
 		if signature == nil {
 			// A conversion, such as testing.TB(t).
 			return testOutcome{fails: true}
@@ -224,6 +239,52 @@ func (a *testFailureAnalysis) use(stack []ast.Node) testOutcome {
 		return a.function(restrictionCallObject(a.info, parent))
 	}
 	return testOutcome{fails: true}
+}
+
+// passesCapturedValue reports whether a call's receiver or an argument is
+// rooted in a local variable declared outside the body, such as an
+// assertion object or harness a subtest captures from its parent test.
+// Testing values are classified by use, and package variables and values
+// of basic types cannot carry a failure.
+func (a *testFailureAnalysis) passesCapturedValue(call *ast.CallExpr, body *ast.BlockStmt) bool {
+	operands := slices.Clone(call.Args)
+	if selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
+		operands = append(operands, selector.X)
+	}
+	for _, operand := range operands {
+		variable, _ := a.info.Uses[operandRoot(operand)].(*types.Var)
+		if variable == nil ||
+			variable.Parent() == variable.Pkg().Scope() ||
+			variable.Pos() >= body.Pos() && variable.Pos() < body.End() ||
+			testingContextType(variable.Type()) != "" {
+			continue
+		}
+		if _, basic := variable.Type().Underlying().(*types.Basic); !basic {
+			return true
+		}
+	}
+	return false
+}
+
+// operandRoot returns the variable an operand is read from, through
+// selectors, indexes, dereferences and address-of, or nil.
+func operandRoot(expression ast.Expr) *ast.Ident {
+	for {
+		switch value := ast.Unparen(expression).(type) {
+		case *ast.Ident:
+			return value
+		case *ast.SelectorExpr:
+			expression = value.X
+		case *ast.IndexExpr:
+			expression = value.X
+		case *ast.StarExpr:
+			expression = value.X
+		case *ast.UnaryExpr:
+			expression = value.X
+		default:
+			return nil
+		}
+	}
 }
 
 // outsideFunctionValue reports whether the expression at the top of the

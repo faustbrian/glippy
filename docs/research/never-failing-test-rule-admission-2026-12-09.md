@@ -38,13 +38,18 @@ body, including the function literals in it, has one when it:
   `*log.Logger` methods;
 - passes a testing value, a `*testing.T`, `*testing.B`, `*testing.F` or
   `testing.TB` variable or field, anywhere other than as the receiver of a
-  method call or as an argument to an in-package function whose parameter
-  is a testing type and which has no failure path; this covers assertion
+  method call or as an argument to an in-package function whose declared
+  parameter, before any instantiation, is a testing type and which has no
+  failure path; this covers assertion
   libraries, helpers that take an interface of their own, mock controllers,
   structs and conversions;
 - reads a variable or field of function type declared outside the body,
   such as a closure the parent test built and a subtest calls, or a
   package-level hook;
+- calls anything with a receiver or argument read from a local variable
+  declared outside the body, other than one of a basic type, such as an
+  assertion object built with `assert.New(t)` or a harness that a subtest
+  captures from its parent; an in-package callee is followed instead;
 - uses a failure method, `Run`, `Cleanup` or `Fuzz` as a method value; or
 - passes a named function to `Run`, `Cleanup` or `Fuzz` that has a failure
   path, or any function value the rule cannot follow.
@@ -80,9 +85,12 @@ Each has a fixture: a test that calls `t.Errorf`; an in-package helper
 that calls `t.Fatal`, directly and through another helper; an assertion
 library in another package; `panic`, `os.Exit`, `log.Fatal` and
 `log.Panicf`; a closure that fails, called by the test or by a subtest; a
-harness method a subtest calls; helpers that take a named or an anonymous
-interface instead of a testing type; a package-level hook and a function
-field; a method value of `t.Errorf`; a testing value placed in a struct; a
+harness method a subtest calls, directly, one field deeper, or through an
+index, a dereference or an address; an assertion object from another
+package that a subtest captures; helpers that take a named or an anonymous
+interface instead of a testing type, and a generic helper constrained by
+one; a package-level hook and a function field; a method value of
+`t.Errorf`; a testing value placed in a struct or appended to a slice; a
 named subtest that fails; a subtest from another package, from a function
 variable, and from a call's result; a named cleanup that panics; a
 recursive helper; a conversion to `testing.TB`; `t` passed to
@@ -96,11 +104,12 @@ assertion, a channel receive, an index, a slice, a dereference, a
 division, a field through a pointer or a value method of a nil pointer to
 the blank identifier; an empty test; a test that only logs, calls
 `TempDir`, uses `t.Logf` as a method value, passes `t` to a variadic
-`testing.TB` helper, reads a testing field and runs a logging subtest; a
-goroutine race-only test and a timeout-only test; a test whose only
-subtest is a named non-failing function; local declarations and loops; and
-subtests that do not fail beside one that does, including a compile-only
-subtest and a nested one.
+`testing.TB` helper, formats a package variable, reads a testing field and
+runs a logging subtest; a goroutine race-only test and a timeout-only
+test; a test whose only subtest is a named non-failing function; local
+declarations and loops; and subtests that do not fail beside one that
+does, including a compile-only subtest, a nested one, and one that only
+passes a captured string.
 
 ## False-Positive Boundary
 

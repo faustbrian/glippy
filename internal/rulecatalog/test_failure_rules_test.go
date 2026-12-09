@@ -22,6 +22,12 @@ func Equal(t testing.TB, got, want any) {
 }
 
 func Sub(t *testing.T) {}
+
+type Assertions struct{ t testing.TB }
+
+func New(t testing.TB) *Assertions { return &Assertions{t: t} }
+
+func (a *Assertions) Equal(got, want any) { Equal(a.t, got, want) }
 `
 
 func TestNeverFailingTestReportsTestsWithoutAFailurePath(t *testing.T) {
@@ -29,7 +35,11 @@ func TestNeverFailingTestReportsTestsWithoutAFailurePath(t *testing.T) {
 
 	input := `package sample
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 type Shape interface{ Area() float64 }
 
@@ -133,6 +143,7 @@ func TestLogs(t *testing.T) {
 	logOnly(t, got)
 	noteAll(t)
 	_ = options{now: nil}
+	_ = fmt.Sprint(pointer)
 	_ = square{}.Area() + float64(len(label("x").String()))
 	logf := t.Logf
 	logf("done")
@@ -183,6 +194,8 @@ func TestSubtests(t *testing.T) {
 		t.Run("inner smoke", func(t *testing.T) {})
 	})
 	t.Run("skipped", func(t *testing.T) { t.Skip("later") })
+	name := "basic"
+	t.Run("captured basic", func(t *testing.T) { _ = strings.ToUpper(name) })
 	t.Run("named", smokeSub)
 }
 `
@@ -218,6 +231,7 @@ func TestSubtests(t *testing.T) {
 			{"never-failing-test", `t.Run("smoke"`, len("t.Run")},
 			{"compile-only-test", `t.Run("compile"`, len("t.Run")},
 			{"never-failing-test", `t.Run("inner smoke"`, len("t.Run")},
+			{"never-failing-test", `t.Run("captured basic"`, len("t.Run")},
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics
@@ -262,6 +276,16 @@ func checkEqual(r reporter, got, want int) {
 }
 
 func checkAnonymous(r interface{ Errorf(string, ...any) }) { r.Errorf("x") }
+
+func checkGeneric[R reporter](r R, got, want int) {
+	if got != want {
+		r.Errorf("got %d, want %d", got, want)
+	}
+}
+
+type deep struct{ h *harness }
+
+func (d deep) check() { d.h.check() }
 
 type runner struct{ run func() }
 
@@ -348,6 +372,30 @@ func TestCapturedClosure(t *testing.T) {
 		}
 	}
 	t.Run("one", func(t *testing.T) { equal(1, 1) })
+}
+
+func TestGenericReporter(t *testing.T) { checkGeneric(t, 1, 1) }
+
+func TestCapturedLibrary(t *testing.T) {
+	is := assertlib.New(t)
+	t.Run("one", func(t *testing.T) { is.Equal(1, 1) })
+}
+
+func TestCapturedDeepHarness(t *testing.T) {
+	d := deep{h: &harness{t: t}}
+	t.Run("one", func(t *testing.T) { d.check() })
+}
+
+func checkThrough(h *harness) { h.check() }
+
+func TestCapturedOperands(t *testing.T) {
+	cases := []*harness{{t: t}}
+	pointer := &harness{t: t}
+	value := harness{t: t}
+	t.Run("index", func(t *testing.T) { cases[0].check() })
+	t.Run("deref", func(t *testing.T) { (*pointer).check() })
+	t.Run("address", func(t *testing.T) { checkThrough(&value) })
+	_ = append([]testing.TB{}, t)
 }
 
 func TestCapturedHarness(t *testing.T) {
