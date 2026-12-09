@@ -18,7 +18,8 @@ const (
 	// ResultFromParams is a result nil only when one of the parameters in
 	// Result.Params is nil.
 	ResultFromParams
-	// ResultNilWithError is a result nil only when result Result.Guard fails.
+	// ResultNilWithError is a result nil only when result Result.Guard fails
+	// or a parameter in Result.Params is nil.
 	ResultNilWithError
 	// ResultMayNil is a result that can be nil.
 	ResultMayNil

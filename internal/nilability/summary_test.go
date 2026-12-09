@@ -122,6 +122,7 @@ func resultSample() []Result {
 			Guard: 2,
 			reasons: reasonSet(0).with(ReturnsGuardedByError),
 		},
+		{State: ResultNilWithError, Guard: 1, Params: 0b100},
 		{State: ResultMayNil},
 	}
 }

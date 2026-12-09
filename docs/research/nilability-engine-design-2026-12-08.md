@@ -381,7 +381,7 @@ location in it.
 
 ```text
 FunctionNilability {
-  Schema   uint8            // 1
+  Schema   uint8            // 2
   Results  []ResultSummary  // index = result index
   Receiver ParamSummary     // zero for functions
   Params   []ParamSummary   // index = parameter index
