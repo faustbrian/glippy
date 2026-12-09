@@ -40,6 +40,9 @@ type packageRunCore struct {
 	// effectLayers identifies the packages the effect layers loaded, which
 	// the roots' direct imports choose; facts come only from those.
 	effectLayers cache.Digest
+	// directoryReads holds, by package ID and rule, the directory listings
+	// each package's findings rest on.
+	directoryReads map[string]map[string]map[string]cache.Digest
 }
 
 // packageRunEmbeds keeps what a package's embed patterns left out when the

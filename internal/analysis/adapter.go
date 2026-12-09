@@ -1454,15 +1454,3 @@ func AnalyzerRuleMayReadFacts(rule rules.Rule) bool {
 			},
 		)
 }
-
-// AnalyzerRuleReadsDirectories reports whether an adapted analyzer rule's
-// result carries directory listings, which no package's sources cover. A
-// policy rule's analyzer is admitted from its empty policy with the result
-// type every runtime instance must keep.
-func AnalyzerRuleReadsDirectories(rule rules.Rule) bool {
-	adapted, ok := rule.(*packageAnalyzerRule)
-	if !ok {
-		return false
-	}
-	return recordsDirectoryReads(adapted.analyzer.ResultType)
-}

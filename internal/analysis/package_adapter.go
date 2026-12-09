@@ -718,7 +718,7 @@ func (r *packageAnalyzerRule) runPackage(
 		}
 		if stepIndex == len(r.steps) - 1 {
 			upstream = reported
-			recordDirectoryReads(ctx, r.metadata.ID, result)
+			recordDirectoryReads(ctx, r.metadata.ID, pkg.ID, result)
 		}
 		results[planned.original] = result
 	}

@@ -10,6 +10,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/cache"
+	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
@@ -257,6 +258,7 @@ func (r *packageRootReuse) merge(
 	registry *rules.Registry,
 	selection []rules.Selection,
 	overlay map[string][]byte,
+	result *PackageResult,
 	core *packageRunCore,
 ) error {
 	loaded := make(map[string]*source.File, len(core.files))
@@ -271,9 +273,23 @@ func (r *packageRootReuse) merge(
 	}
 	restored := make(map[string]bool)
 	for _, entry := range r.entries {
-		cached, _, _, ok := c.decode(registry, selection, overlay, entry)
+		cached, _, stored, ok := c.decode(registry, selection, overlay, entry)
 		if !ok {
 			return errors.New("a reused root result no longer decodes")
+		}
+		// A root's directory listings are not in its key, so each is
+		// listed again, and the run's result keeps them.
+		if !listingsUnchanged(stored.DirectoryReads) {
+			return errors.New("a directory a reused root read lists differently")
+		}
+		for ruleID, listings := range stored.DirectoryReads {
+			if result.DirectoryReads == nil {
+				result.DirectoryReads = make(map[string]map[string]cache.Digest)
+			}
+			if result.DirectoryReads[ruleID] == nil {
+				result.DirectoryReads[ruleID] = make(map[string]cache.Digest)
+			}
+			maps.Copy(result.DirectoryReads[ruleID], listings)
 		}
 		// Which local packages the effect layers load follows from every
 		// root's direct imports, not from one root's closure.
@@ -309,8 +325,7 @@ func (c *packageRunCache) storeRoots(
 	core packageRunCore,
 	groups []packageRootGroup,
 ) error {
-	if len(result.DirectoryReads) > 0 ||
-		len(result.LoadDiagnostics) > 0 ||
+	if len(result.LoadDiagnostics) > 0 ||
 		len(result.SourceProblems) > 0 ||
 		!c.storable(result) {
 		return nil
@@ -357,11 +372,26 @@ func (c *packageRunCache) storeRoots(
 		}
 	}
 	for index, group := range groups {
+		// The group keeps the directory listings its packages' findings
+		// rest on.
+		var reads map[string]map[string]cache.Digest
+		for _, id := range group.members {
+			for ruleID, listings := range core.directoryReads[id] {
+				if reads == nil {
+					reads = make(map[string]map[string]cache.Digest)
+				}
+				if reads[ruleID] == nil {
+					reads[ruleID] = make(map[string]cache.Digest)
+				}
+				maps.Copy(reads[ruleID], listings)
+			}
+		}
 		encoded, err := encodePackageRunEntry(
 			PackageResult{
 				Sources: sources[index],
 				SourceProblems: []PackageSourceProblem{},
 				LoadDiagnostics: []PackageDiagnostic{},
+				DirectoryReads: reads,
 			},
 			cores[index],
 		)
@@ -380,4 +410,21 @@ func (c *packageRunCache) storeRoots(
 		statisticsFromContext(ctx).recordCacheWrite()
 	}
 	return nil
+}
+
+// listingsUnchanged reports whether every directory a stored result read
+// still lists the same.
+func listingsUnchanged(reads map[string]map[string]cache.Digest) bool {
+	for ruleID, listings := range reads {
+		if ruleID != packagelayout.Rule.ID {
+			return false
+		}
+		for directory, recorded := range listings {
+			current, err := packagelayout.ListingDigest(directory)
+			if err != nil || current != recorded {
+				return false
+			}
+		}
+	}
+	return true
 }

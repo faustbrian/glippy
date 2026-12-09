@@ -37,10 +37,12 @@ func recordsDirectoryReads(resultType reflect.Type) bool {
 
 type directoryReadsContextKey struct{}
 
-// directoryReadsRecorder collects the directory reads of one package run.
+// directoryReadsRecorder collects the directory reads of one package run,
+// by rule and by the package whose pass read them.
 type directoryReadsRecorder struct {
 	mu sync.Mutex
 	reads map[string]map[string]cache.Digest
+	byPackage map[string]map[string]map[string]cache.Digest
 }
 
 func withDirectoryReads(ctx context.Context, recorder *directoryReadsRecorder) context.Context {
@@ -49,7 +51,7 @@ func withDirectoryReads(ctx context.Context, recorder *directoryReadsRecorder) c
 
 // recordDirectoryReads adds a final analyzer result's directory reads to the
 // run's recorder, when the result carries them and a run records them.
-func recordDirectoryReads(ctx context.Context, ruleID string, result any) {
+func recordDirectoryReads(ctx context.Context, ruleID, packageID string, result any) {
 	carrier, carries := result.(DirectoryReadsResult)
 	if !carries {
 		return
@@ -68,6 +70,30 @@ func recordDirectoryReads(ctx context.Context, ruleID string, result any) {
 		recorder.reads[ruleID] = make(map[string]cache.Digest)
 	}
 	maps.Copy(recorder.reads[ruleID], reads)
+	if recorder.byPackage == nil {
+		recorder.byPackage = make(map[string]map[string]map[string]cache.Digest)
+	}
+	if recorder.byPackage[packageID] == nil {
+		recorder.byPackage[packageID] = make(map[string]map[string]cache.Digest)
+	}
+	if recorder.byPackage[packageID][ruleID] == nil {
+		recorder.byPackage[packageID][ruleID] = make(map[string]cache.Digest)
+	}
+	maps.Copy(recorder.byPackage[packageID][ruleID], reads)
+}
+
+// packageSnapshot returns the reads recorded so far, by package and rule.
+func (r *directoryReadsRecorder) packageSnapshot() map[string]map[string]map[string]cache.Digest {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	result := make(map[string]map[string]map[string]cache.Digest, len(r.byPackage))
+	for packageID, byRule := range r.byPackage {
+		result[packageID] = make(map[string]map[string]cache.Digest, len(byRule))
+		for ruleID, reads := range byRule {
+			result[packageID][ruleID] = maps.Clone(reads)
+		}
+	}
+	return result
 }
 
 // snapshot returns the reads recorded so far, by rule.

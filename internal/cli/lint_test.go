@@ -9935,3 +9935,113 @@ func TestRunLintWholeRunCacheFollowsPackageLayoutListings(t *testing.T) {
 		t.Fatalf("output after removing it = %q, cache = %#v", output, statistics.Cache)
 	}
 }
+
+func TestRunLintReusedRootsFollowTheirPackageLayoutListings(t *testing.T) {
+	root := t.TempDir()
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/layout\n\ngo 1.26.0\n",
+	)
+	configurationPath := filepath.Join(root, ".glippy.toml")
+	configuration := "version = 1\n[lint]\npresets = []\n\n[lint.rules]\n" +
+		"\"architecture/package-layout\" = \"warn\"\n\n" +
+		"[[lint.policy.package-layouts]]\npattern = \"example.com/layout/{package}\"\n" +
+		"required-subpackages = [\"domain\"]\n"
+	writeChangedCLIFile(t, configurationPath, configuration + "\n[cache]\nenabled = true\n")
+	names := []string{"billing", "catalog", "orders", "users"}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(root, name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeChangedCLIFile(
+			t,
+			filepath.Join(root, name, name + ".go"),
+			"package " + name + "\n\n" + body,
+		)
+	}
+	for _, name := range names {
+		write(name, "const Value = 1\n")
+	}
+	old := time.Now().Add(-time.Hour)
+	backdate := func() {
+		t.Helper()
+		if err := filepath.WalkDir(
+			root,
+			func(path string, _ os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				return os.Chtimes(path, old, old)
+			},
+		);
+			err != nil {
+			t.Fatal(err)
+		}
+	}
+	backdate()
+	t.Setenv("GLIPPY_CACHE_DIR", filepath.Join(t.TempDir(), "analysis-cache"))
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The notes name the configuration file, which differs between the
+	// cached and uncached runs.
+	withoutNotes := func(output string) string {
+		var kept []string
+		for _, line := range strings.Split(output, "\n") {
+			if !strings.Contains(line, ".toml") {
+				kept = append(kept, line)
+			}
+		}
+		return strings.Join(kept, "\n")
+	}
+	lint := func(path string) (string, glippyreport.LintStatistics) {
+		t.Helper()
+		var stdout bytes.Buffer
+		var stderr bytes.Buffer
+		runLintCheck(
+			context.Background(),
+			lintInvocation{
+				configPath: path,
+				paths: []string{filepath.Join(root, "...")},
+				reporter: glippyreport.Short,
+				statistics: lintStatisticsJSON,
+			},
+			&stdout,
+			&stderr,
+			registry,
+		)
+		var statistics glippyreport.LintStatistics
+		if err := json.Unmarshal(stderr.Bytes(), &statistics); err != nil {
+			t.Fatalf("decode statistics: %v; stderr %q", err, stderr.String())
+		}
+		return withoutNotes(stdout.String()), statistics
+	}
+	uncachedPath := filepath.Join(t.TempDir(), "uncached.toml")
+	writeChangedCLIFile(t, uncachedPath, configuration)
+	fresh := func() string {
+		t.Helper()
+		output, _ := lint(uncachedPath)
+		return output
+	}
+	lint(configurationPath)
+	// An edit of orders reuses the other roots, with their findings.
+	write("orders", "const Value = 2\n")
+	backdate()
+	output, statistics := lint(configurationPath)
+	if output != fresh() || statistics.Cache.Hits < 3 || strings.Count(output, "domain") != 4 {
+		t.Fatalf("after editing orders: output %q, cache %#v", output, statistics.Cache)
+	}
+	// A reused root whose directory changed lists it again and reruns.
+	if err := os.Mkdir(filepath.Join(root, "users", "domain"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write("orders", "const Value = 3\n")
+	backdate()
+	output, _ = lint(configurationPath)
+	if output != fresh() || strings.Count(output, "domain") != 3 {
+		t.Fatalf("after adding users/domain: output %q", output)
+	}
+}

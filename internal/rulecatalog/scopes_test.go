@@ -63,8 +63,7 @@ func minimumScope(rule rules.Rule, metadata rules.Metadata) rules.Scope {
 	_, ssa := rule.(rules.SSARule)
 	_, audited := closureProgramReaders[metadata.ID]
 	switch {
-	case analysis.AnalyzerRuleReadsDirectories(rule),
-		packageRule && metadata.RequiresDependencySyntax && !audited:
+	case packageRule && metadata.RequiresDependencySyntax && !audited:
 		return rules.ScopeRun
 	case metadata.RequiresDependencySyntax ||
 		metadata.RequiresEffectFacts ||
