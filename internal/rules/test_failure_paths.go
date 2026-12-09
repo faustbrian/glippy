@@ -53,25 +53,40 @@ type testFailureAnalysis struct {
 	info *types.Info
 	package_ *types.Package
 	strict bool
-	declarations map[*types.Func]*ast.FuncDecl
+	declarations packageDeclarations
 	outcomes map[*types.Func]testOutcome
 	active map[*types.Func]bool
+}
+
+// packageDeclarations indexes a package's function declarations, and
+// whether each is in a _test.go file, where test helpers live.
+type packageDeclarations struct {
+	bodies map[*types.Func]*ast.FuncDecl
+	inTests map[*types.Func]bool
 }
 
 // newTestFailureAnalysis needs the package syntax, which the types tier
 // always provides, to find the in-package functions it follows.
 func newTestFailureAnalysis(ctx *TypesContext, strict bool) *testFailureAnalysis {
 	build := func() any {
-		declarations := make(map[*types.Func]*ast.FuncDecl)
+		declarations := packageDeclarations{
+			bodies: make(map[*types.Func]*ast.FuncDecl),
+			inTests: make(map[*types.Func]bool),
+		}
 		syntax := ctx.PackageSyntax()
 		for index := range syntax.Len() {
-			for _, declaration := range syntax.At(index).Decls {
+			file := syntax.At(index)
+			inTest := isTestFilePath(
+				ctx.fileSet.PositionFor(file.Package, false).Filename,
+			)
+			for _, declaration := range file.Decls {
 				function, _ := declaration.(*ast.FuncDecl)
 				if function == nil {
 					continue
 				}
 				if object, ok := ctx.Info().Defs[function.Name].(*types.Func); ok {
-					declarations[object] = function
+					declarations.bodies[object] = function
+					declarations.inTests[object] = inTest
 				}
 			}
 		}
@@ -80,7 +95,7 @@ func newTestFailureAnalysis(ctx *TypesContext, strict bool) *testFailureAnalysis
 	declarations := ctx.PackageSyntax().memoized(
 		"test-failure-declarations",
 		build,
-	).(map[*types.Func]*ast.FuncDecl)
+	).(packageDeclarations)
 	return &testFailureAnalysis{
 		info: ctx.Info(),
 		package_: ctx.Package(),
@@ -93,7 +108,7 @@ func newTestFailureAnalysis(ctx *TypesContext, strict bool) *testFailureAnalysis
 
 // body returns what a function body, including the function literals in
 // it, can do to its test.
-func (a *testFailureAnalysis) body(function *ast.FuncType, body *ast.BlockStmt) testOutcome {
+func (a *testFailureAnalysis) body(body *ast.BlockStmt) testOutcome {
 	var outcome testOutcome
 	var stack []ast.Node
 	ast.Inspect(
@@ -111,10 +126,14 @@ func (a *testFailureAnalysis) body(function *ast.FuncType, body *ast.BlockStmt) 
 				if a.testingValue(value.(ast.Expr)) {
 					outcome.merge(a.use(stack))
 				}
-				if a.outsideFunctionValue(stack, body) ||
-					a.capturedReach(value.(ast.Expr), function, body) {
+				if a.outsideFunctionValue(stack, body) {
 					outcome.fails = true
 				}
+			case *ast.TypeAssertExpr:
+				// An assertion helper that asserts a type without the
+				// comma-ok form fails the test by panicking.
+				outcome.fails = outcome.fails ||
+					a.strict && value.Type != nil && !commaOk(stack)
 			}
 			return true
 		},
@@ -134,12 +153,12 @@ func (a *testFailureAnalysis) function(object types.Object) testOutcome {
 	if outcome, found := a.outcomes[function]; found {
 		return outcome
 	}
-	declaration := a.declarations[function]
+	declaration := a.declarations.bodies[function]
 	if declaration == nil || declaration.Body == nil || a.active[function] {
 		return testOutcome{fails: true}
 	}
 	a.active[function] = true
-	outcome := a.body(declaration.Type, declaration.Body)
+	outcome := a.body(declaration.Body)
 	delete(a.active, function)
 	a.outcomes[function] = outcome
 	return outcome
@@ -154,16 +173,25 @@ func (a *testFailureAnalysis) call(call *ast.CallExpr) testOutcome {
 	if builtin, ok := a.info.Uses[calleeIdentifier(call.Fun)].(*types.Builtin); ok {
 		return testOutcome{fails: builtin.Name() == "panic"}
 	}
-	function, _ := restrictionCallObject(a.info, call).(*types.Func)
+	function, _ := objectOfExpression(a.info, genericCallee(call.Fun)).(*types.Func)
 	if function == nil {
-		return testOutcome{}
+		// A function value: a closure in the body is walked with it, and
+		// one from outside is classified by outsideFunctionValue.
+		return testOutcome{fails: a.strict}
 	}
-	if processExitFunction(function) || logPanicFunction(function) {
+	if processExitFunction(function) ||
+		logPanicFunction(function) ||
+		exactPackageFunction(function, "runtime", "Goexit") {
 		return testOutcome{fails: true}
 	}
 	name, ok := testingMethod(function)
 	switch {
-	case !ok && function.Pkg() == a.package_ && a.strict:
+	case !ok &&
+		function.Pkg() == a.package_ &&
+		(a.strict || a.declarations.inTests[function.Origin()]):
+		// Helpers in test files are followed whatever they receive, so a
+		// helper that panics on a mismatch counts; code under test is
+		// followed only for assertion helpers.
 		return a.function(function)
 	case !ok:
 		return testOutcome{fails: a.strict}
@@ -251,10 +279,10 @@ func (a *testFailureAnalysis) calleeParameters(call *ast.CallExpr) ([]types.Type
 	if function != nil {
 		callee = function.Origin().Type()
 	}
-	if callee == nil {
-		return nil, false, false
+	var signature *types.Signature
+	if callee != nil {
+		signature, _ = callee.Underlying().(*types.Signature)
 	}
-	signature, _ := callee.Underlying().(*types.Signature)
 	if signature == nil {
 		return nil, false, false
 	}
@@ -274,56 +302,6 @@ func (a *testFailureAnalysis) methodExpression(call *ast.CallExpr) bool {
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	selection := a.info.Selections[selector]
 	return selection != nil && selection.Kind() == types.MethodExpr
-}
-
-// capturedReach reports whether the expression reads a local variable
-// declared outside the function, not one of its own parameters, whose type can reach a testing value, such as an
-// assertion object, suite or harness a subtest captures from its parent
-// test. The analysis cannot see what such a value does, so it counts as
-// able to fail. Testing values are classified by use, and a variable whose
-// type holds only basic values, as most table cases do, is exempt.
-func (a *testFailureAnalysis) capturedReach(
-	expression ast.Expr,
-	function *ast.FuncType,
-	body *ast.BlockStmt,
-) bool {
-	identifier, ok := expression.(*ast.Ident)
-	if !ok {
-		return false
-	}
-	variable, _ := a.info.Uses[identifier].(*types.Var)
-	return variable != nil &&
-		!variable.IsField() &&
-		variable.Parent() != variable.Pkg().Scope() &&
-		(variable.Pos() < function.Pos() || variable.Pos() >= body.End()) &&
-		testingContextType(variable.Type()) == "" &&
-		mayHoldTestingValue(variable.Type(), make(map[types.Type]bool))
-}
-
-// mayHoldTestingValue reports whether a value of the type can lead to a
-// testing value: pointers, interfaces, functions, channels and maps may, and
-// structs, arrays and slices may when an element or field does.
-func mayHoldTestingValue(type_ types.Type, visited map[types.Type]bool) bool {
-	if visited[type_] {
-		return false
-	}
-	visited[type_] = true
-	switch value := type_.Underlying().(type) {
-	case *types.Struct:
-		for field := range value.Fields() {
-			if mayHoldTestingValue(field.Type(), visited) {
-				return true
-			}
-		}
-		return false
-	case *types.Array:
-		return mayHoldTestingValue(value.Elem(), visited)
-	case *types.Slice:
-		return mayHoldTestingValue(value.Elem(), visited)
-	case *types.Basic:
-		return false
-	}
-	return true
 }
 
 // outsideFunctionValue reports whether the expression at the top of the
@@ -382,6 +360,32 @@ func logPanicFunction(function *types.Func) bool {
 	return function.Pkg() != nil &&
 		function.Pkg().Path() == "log" &&
 		strings.HasPrefix(function.Name(), "Panic")
+}
+
+// commaOk reports whether the type assertion at the top of the stack is
+// the single value of a two-target assignment or declaration, which does
+// not panic.
+func commaOk(stack []ast.Node) bool {
+	switch parent := stack[len(stack) - 2].(type) {
+	case *ast.AssignStmt:
+		return len(parent.Lhs) == 2
+	case *ast.ValueSpec:
+		return len(parent.Names) == 2
+	}
+	return false
+}
+
+// genericCallee strips an explicit instantiation, as in f[int](x), from a
+// call's function.
+func genericCallee(expression ast.Expr) ast.Expr {
+	switch value := ast.Unparen(expression).(type) {
+	case *ast.IndexExpr:
+		return value.X
+	case *ast.IndexListExpr:
+		return value.X
+	default:
+		return value
+	}
 }
 
 func objectOfExpression(info *types.Info, expression ast.Expr) types.Object {
@@ -506,7 +510,7 @@ func runsAnything(info *types.Info, node ast.Node) bool {
 			case *ast.FuncLit:
 				return false
 			case *ast.CallExpr:
-				found = !info.Types[value.Fun].IsType()
+				found = !info.Types[value.Fun].IsType() || sliceToArray(info, value)
 			case *ast.TypeAssertExpr, *ast.SliceExpr:
 				found = true
 			case *ast.IndexExpr:
@@ -542,4 +546,18 @@ func indirectSelection(selection *types.Selection) bool {
 	receiver := selection.Obj().Type().(*types.Signature).Recv().Type()
 	_, pointer := receiver.Underlying().(*types.Pointer)
 	return !pointer
+}
+
+// sliceToArray reports whether a conversion turns a slice into an array or
+// a pointer to an array, which panics when the slice is too short.
+func sliceToArray(info *types.Info, conversion *ast.CallExpr) bool {
+	if _, slice := info.TypeOf(conversion.Args[0]).Underlying().(*types.Slice); !slice {
+		return false
+	}
+	target := info.TypeOf(conversion.Fun).Underlying()
+	if pointer, ok := target.(*types.Pointer); ok {
+		target = pointer.Elem().Underlying()
+	}
+	_, array := target.(*types.Array)
+	return array
 }

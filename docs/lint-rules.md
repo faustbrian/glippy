@@ -19861,7 +19861,7 @@ return resp.Body.Close()
 
 ## never-failing-test
 
-detects tests and subtests that have no path to a failure
+detects tests that have no path to a failure
 
 Why it matters: a test that cannot fail passes whatever the code does, so it checks nothing its name
 promises.
@@ -19899,23 +19899,25 @@ None.
 
 ### Known limitations
 
-- A test or subtest can fail when its body, including function literals in it, calls Error, Errorf,
-  Fail, FailNow, Fatal or Fatalf on a testing value, calls panic, os.Exit, log.Fatal or log.Panic,
-  reads a function-typed variable or field declared outside the body, such as a closure the parent
-  test built, reads a local variable declared outside the function whose type can reach a testing
-  value, through a pointer, interface, function, channel or map, such as an assertion object, suite
-  or harness a subtest captures from its parent, or passes a testing value anywhere other than to an
-  in-package function whose declared parameter, before any instantiation, is a testing type and
+- A test can fail when its body, including function literals in it, calls Error, Errorf, Fail,
+  FailNow, Fatal or Fatalf on a testing value, as a method or a method expression, calls panic,
+  os.Exit, runtime.Goexit, log.Fatal or log.Panic, reads a function-typed variable or field declared
+  outside the body, such as a package-level hook, or passes a testing value anywhere other than to
+  an in-package function whose declared parameter, before any instantiation, is a testing type and
   which cannot fail, such as an assertion library, a helper taking an interface, a mock controller,
-  a struct, or a conversion. In-package functions that receive a testing value, and named functions
-  passed to Run, Cleanup and Fuzz are followed; a recursive helper is assumed to fail.
-- Other functions the test calls are not followed, so a test that relies on an in-package helper
-  which panics on a mismatch, but receives no testing value, is reported.
+  a struct, or a conversion. Functions and methods declared in _test.go files are followed whatever
+  they receive, in-package functions in other files are followed when they receive a testing value,
+  and named functions passed to Run, Cleanup and Fuzz are followed; a recursive helper is assumed to
+  fail.
+- Code under test is not followed unless it receives a testing value, so a test whose only oracle is
+  a panic in the code under test, a third-party logger's Fatal, the race detector or the timeout is
+  reported; suppress it with the reason.
 - TempDir, Setenv, Chdir and ArtifactDir fail only when the environment does, so they do not count
   as a check.
-- Only Test functions in _test.go files and the function literals they pass to t.Run are checked; a
-  subtest is reported only when its test can fail, so a test with no failure path is reported once.
-  Tests that start with an unconditional skip are left to unconditionally-skipped-test.
+- Only Test functions in _test.go files are checked. A test counts as able to fail when any of its
+  subtests can, and subtests are not reported on their own, because whether a subtest fails through
+  state it captures from its parent test cannot be decided reliably. Tests that start with an
+  unconditional skip are left to unconditionally-skipped-test.
 - No fix is offered, because what the test should check is a test decision.
 
 ### Example: Check the result the test computes
@@ -20433,8 +20435,9 @@ None.
   when the environment does, is not reported, so a requireDocker helper that skips is left alone.
 - The analysis is never-failing-test's, made stricter: every in-package function or method the
   helper calls is followed, with or without a testing value, and any other call, such as one to
-  another package or through a function value, counts as able to fail, so a helper that fails
-  through a harness method or a panicking callee is not reported.
+  another package or through a function value, counts as able to fail, as does a type assertion
+  without the comma-ok form, so a helper that fails through a harness method or a panicking callee
+  is not reported.
 - Helpers in non-test files, such as a testutil package, are checked too.
 - No fix is offered, because the missing check is a test decision.
 

@@ -36,9 +36,10 @@ The rule reports, at its name, a function or method with a body that:
 - returns nothing;
 - has no failure path by the analysis `never-failing-test` uses, made
   stricter: every in-package function or method the helper calls is
-  followed, with or without a testing value, and any other call, to
-  another package or through a function value, counts as able to fail;
-  and
+  followed, with or without a testing value, including explicit generic
+  instantiations, any other call, to another package or through a
+  function value, counts as able to fail, and so does a type assertion
+  without the comma-ok form; and
 - cannot skip, and calls no `TempDir`, `Setenv`, `Chdir` or `ArtifactDir`,
   which fail when the environment does.
 
@@ -50,13 +51,16 @@ Each has a fixture: a helper that calls `t.Errorf`; one that skips, as a
 `requireDocker` helper does; one that calls `t.Chdir`; one that returns a
 `bool` its caller may check; one that passes `t` to an assertion library or to an in-package helper
 that takes an interface; one that fails through a harness method; one that
-calls an in-package `must` that panics; one that calls
+calls an in-package `must` that panics, directly or through an explicit
+instantiation with one or two type arguments; one that calls a function
+value; one that asserts a type without comma-ok; one that calls
 `regexp.MustCompile`;
 one that calls a body-less function with `t`; a name such as `checklist`
 whose prefix is not followed by an upper-case letter; and an assertion-named
 function without a testing parameter. Positive fixtures cover a helper that
 logs instead of failing, an empty helper with a `testing.TB`, a method, a
-bare `Must`, and a helper in a non-test file.
+bare `Must`, helpers that only assert types in the comma-ok form or a type
+switch, and a helper in a non-test file.
 
 ## False-Positive Boundary
 

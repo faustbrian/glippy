@@ -37,7 +37,6 @@ func TestNeverFailingTestReportsTestsWithoutAFailurePath(t *testing.T) {
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 )
 
@@ -113,6 +112,10 @@ func TestDeref(t *testing.T) { _ = *pointer }
 func TestDivide(t *testing.T) { _ = 1 / divisor }
 
 func TestFieldDeref(t *testing.T) { _ = box.n }
+
+func TestSliceToArray(t *testing.T) { _ = [2]int(numbers) }
+
+func TestSliceToArrayPointer(t *testing.T) { _ = (*[2]int)(numbers) }
 
 func TestValueMethod(t *testing.T) {
 	var shape *square
@@ -204,14 +207,6 @@ func TestSubtests(t *testing.T) {
 		t.Run("inner smoke", func(t *testing.T) {})
 	})
 	t.Run("skipped", func(t *testing.T) { t.Skip("later") })
-	name := "basic"
-	t.Run("captured basic", func(t *testing.T) { _ = strings.ToUpper(name) })
-	tc := struct{ in string }{in: "x"}
-	names := [1]string{"a"}
-	root := tree{name: "root"}
-	t.Run("captured case", func(t *testing.T) {
-		_ = strings.ToUpper(tc.in + names[0] + root.name)
-	})
 	t.Run("named", smokeSub)
 }
 `
@@ -234,6 +229,8 @@ func TestSubtests(t *testing.T) {
 			{"never-failing-test", "TestDeref", 0},
 			{"never-failing-test", "TestDivide", 0},
 			{"never-failing-test", "TestFieldDeref", 0},
+			{"never-failing-test", "TestSliceToArray", 0},
+			{"never-failing-test", "TestSliceToArrayPointer", 0},
 			{"never-failing-test", "TestValueMethod", 0},
 			{"never-failing-test", "TestEmpty", 0},
 			{"never-failing-test", "TestMethodExpression", 0},
@@ -245,11 +242,6 @@ func TestSubtests(t *testing.T) {
 			{"never-failing-test", "TestRaceOnly", 0},
 			{"never-failing-test", "TestTimeoutOnly", 0},
 			{"never-failing-test", "TestNamedSmokeSubtest", 0},
-			{"never-failing-test", `t.Run("smoke"`, len("t.Run")},
-			{"compile-only-test", `t.Run("compile"`, len("t.Run")},
-			{"never-failing-test", `t.Run("inner smoke"`, len("t.Run")},
-			{"never-failing-test", `t.Run("captured basic"`, len("t.Run")},
-			{"never-failing-test", `t.Run("captured case"`, len("t.Run")},
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics
@@ -261,7 +253,6 @@ func TestSubtests(t *testing.T) {
 			"TestCompileOnly only checks what the compiler already checks: its body assigns to the blank identifier and runs nothing" ||
 		diagnostics[1].Help !=
 			"move the compile-time assertions to package level, such as var _ Interface = (*Type)(nil), and delete the test" ||
-		!strings.HasPrefix(diagnostics[20].Message, "this subtest has no path") ||
 		len(diagnostics[0].Fixes) != 0 {
 		t.Fatalf("never-failing-test diagnostics = %#v", diagnostics)
 	}
@@ -276,6 +267,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"testing"
 
 	"example.com/testfailure/assertlib"
@@ -300,10 +292,6 @@ func checkGeneric[R reporter](r R, got, want int) {
 		r.Errorf("got %d, want %d", got, want)
 	}
 }
-
-type deep struct{ h *harness }
-
-func (d deep) check() { d.h.check() }
 
 type runner struct{ run func() }
 
@@ -394,50 +382,36 @@ func TestCapturedClosure(t *testing.T) {
 
 func TestGenericReporter(t *testing.T) { checkGeneric(t, 1, 1) }
 
-func TestCapturedLibrary(t *testing.T) {
-	is := assertlib.New(t)
-	t.Run("one", func(t *testing.T) { is.Equal(1, 1) })
+func expectEqual(got, want int) {
+	if got != want {
+		panic(fmt.Sprintf("got %d, want %d", got, want))
+	}
 }
 
-func TestCapturedDeepHarness(t *testing.T) {
-	d := deep{h: &harness{t: t}}
-	t.Run("one", func(t *testing.T) { d.check() })
+func fatalUnless(ok bool) {
+	if !ok {
+		log.Fatal("mismatch")
+	}
 }
 
-func checkThrough(h *harness) { h.check() }
+type expected int
 
-func TestCapturedOperands(t *testing.T) {
-	cases := []*harness{{t: t}}
-	pointer := &harness{t: t}
-	value := harness{t: t}
-	t.Run("index", func(t *testing.T) { cases[0].check() })
-	t.Run("deref", func(t *testing.T) { (*pointer).check() })
-	t.Run("address", func(t *testing.T) { checkThrough(&value) })
-	_ = append([]testing.TB{}, t)
+func (e expected) check(got int) {
+	if got != int(e) {
+		panic("mismatch")
+	}
 }
 
-type accessorSuite struct{ t *testing.T }
+func TestPanickingHelper(t *testing.T) { expectEqual(1, 1) }
 
-func (s *accessorSuite) Require() *assertlib.Assertions { return assertlib.New(s.t) }
+func TestFatalHelper(t *testing.T) { fatalUnless(true) }
 
-func TestSuiteAccessor(t *testing.T) {
-	s := &accessorSuite{t: t}
-	t.Run("one", func(t *testing.T) { s.Require().Equal(1, 1) })
-}
+func TestHelperMethod(t *testing.T) { expected(3).check(3) }
 
-func TestAlias(t *testing.T) {
-	is := assertlib.New(t)
-	t.Run("one", func(t *testing.T) {
-		a := is
-		a.Equal(1, 1)
-	})
-}
-
-func TestMethodExpressionFails(t *testing.T) { (*testing.T).FailNow(t) }
-
-func TestCapturedHarness(t *testing.T) {
-	h := &harness{t: t}
-	t.Run("one", func(t *testing.T) { h.check() })
+func TestGoexit(t *testing.T) {
+	if got, _ := compute(); got != 1 {
+		runtime.Goexit()
+	}
 }
 
 func TestNamedSubtest(t *testing.T) { t.Run("x", checkSub) }
@@ -568,6 +542,41 @@ func checkEqual(r reporter, got, want int) {
 
 func assertTotal(t *testing.T, got int) { checkEqual(t, got, 30) }
 
+func mustEqual[T comparable](got, want T) {
+	if got != want {
+		panic("mismatch")
+	}
+}
+
+func assertCount(t *testing.T, got int) { mustEqual[int64](int64(got), 3) }
+
+func assertThroughValue(t *testing.T, got int) {
+	equal := func(a, b int) {}
+	equal(got, 3)
+}
+
+func discard(string) {}
+
+func assertString(t *testing.T, value any) { discard(value.(string)) }
+
+func mustPair[A, B comparable](a A, b B) {
+	if any(a) == any(b) {
+		panic("equal")
+	}
+}
+
+func assertPair(t *testing.T) { mustPair[int, string](1, "a") }
+
+func checkString(t *testing.T, value any) {
+	_, _ = value.(string)
+	switch value.(type) {
+	}
+}
+
+func verifyKind(t *testing.T, value any) {
+	var _, _ = value.(string)
+}
+
 func assertNoTesting(value int) {}
 
 func TestUses(t *testing.T) { assertFails(t) }
@@ -600,6 +609,8 @@ func TestUses(t *testing.T) { assertFails(t) }
 			{"non-failing-assertion-helper", "checkNothing", 0},
 			{"non-failing-assertion-helper", "verifyState", 0},
 			{"non-failing-assertion-helper", "Must", 0},
+			{"non-failing-assertion-helper", "checkString", 0},
+			{"non-failing-assertion-helper", "verifyKind", 0},
 		},
 	)
 	if len(library.Diagnostics) != 1 ||

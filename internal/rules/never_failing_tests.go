@@ -3,7 +3,6 @@ package rules
 import (
 	"fmt"
 	"go/ast"
-	"go/types"
 )
 
 const (
@@ -13,8 +12,8 @@ const (
 
 type neverFailingTestRule struct{}
 
-// NewNeverFailingTestRule constructs the restriction rule for tests and
-// subtests that have no path to a failure.
+// NewNeverFailingTestRule constructs the restriction rule for tests that
+// have no path to a failure.
 func NewNeverFailingTestRule() Rule {
 	return neverFailingTestRule{}
 }
@@ -22,7 +21,7 @@ func NewNeverFailingTestRule() Rule {
 func (neverFailingTestRule) Metadata() Metadata {
 	return Metadata{
 		ID: neverFailingTestID,
-		Summary: "detects tests and subtests that have no path to a failure",
+		Summary: "detects tests that have no path to a failure",
 		Documentation: "A test that never calls Error, Fatal or Fail, directly or through a helper, passes whatever the code under test returns: it only shows that the code compiles and does not panic or hang. Coding agents often write such tests, with names that promise a check the body never makes, and mutation testing reports every mutant in the code they run as surviving. This is the Go form of PHPUnit's risky tests and jest's expect-expect. A test whose body only declares or assigns to the blank identifier, such as var _ Interface = (*Type)(nil), and runs nothing that can fail at run time, such as a call, a type assertion or an index, gets its own message: the compiler already checks it, so it belongs at package level. Some tests rely on an oracle outside the testing API, the race detector, a panic in the code under test, or the test timeout; this rule is in the opt-in restriction preset so those can be suppressed with the reason.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
@@ -31,10 +30,10 @@ func (neverFailingTestRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl},
 		Categories: []Category{CategorySuspicious, CategoryMaintainability},
 		KnownLimitations: []string{
-			"A test or subtest can fail when its body, including function literals in it, calls Error, Errorf, Fail, FailNow, Fatal or Fatalf on a testing value, calls panic, os.Exit, log.Fatal or log.Panic, reads a function-typed variable or field declared outside the body, such as a closure the parent test built, reads a local variable declared outside the function whose type can reach a testing value, through a pointer, interface, function, channel or map, such as an assertion object, suite or harness a subtest captures from its parent, or passes a testing value anywhere other than to an in-package function whose declared parameter, before any instantiation, is a testing type and which cannot fail, such as an assertion library, a helper taking an interface, a mock controller, a struct, or a conversion. In-package functions that receive a testing value, and named functions passed to Run, Cleanup and Fuzz are followed; a recursive helper is assumed to fail.",
-			"Other functions the test calls are not followed, so a test that relies on an in-package helper which panics on a mismatch, but receives no testing value, is reported.",
+			"A test can fail when its body, including function literals in it, calls Error, Errorf, Fail, FailNow, Fatal or Fatalf on a testing value, as a method or a method expression, calls panic, os.Exit, runtime.Goexit, log.Fatal or log.Panic, reads a function-typed variable or field declared outside the body, such as a package-level hook, or passes a testing value anywhere other than to an in-package function whose declared parameter, before any instantiation, is a testing type and which cannot fail, such as an assertion library, a helper taking an interface, a mock controller, a struct, or a conversion. Functions and methods declared in _test.go files are followed whatever they receive, in-package functions in other files are followed when they receive a testing value, and named functions passed to Run, Cleanup and Fuzz are followed; a recursive helper is assumed to fail.",
+			"Code under test is not followed unless it receives a testing value, so a test whose only oracle is a panic in the code under test, a third-party logger's Fatal, the race detector or the timeout is reported; suppress it with the reason.",
 			"TempDir, Setenv, Chdir and ArtifactDir fail only when the environment does, so they do not count as a check.",
-			"Only Test functions in _test.go files and the function literals they pass to t.Run are checked; a subtest is reported only when its test can fail, so a test with no failure path is reported once. Tests that start with an unconditional skip are left to unconditionally-skipped-test.",
+			"Only Test functions in _test.go files are checked. A test counts as able to fail when any of its subtests can, and subtests are not reported on their own, because whether a subtest fails through state it captures from its parent test cannot be decided reliably. Tests that start with an unconditional skip are left to unconditionally-skipped-test.",
 			"No fix is offered, because what the test should check is a test decision.",
 		},
 		Examples: []Example{
@@ -67,60 +66,15 @@ func (neverFailingTestRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 	if unconditionalSkip(info, declaration.Body) != nil {
 		return nil, nil
 	}
-	if !paths.body(declaration.Type, declaration.Body).fails {
-		return neverFailingFinding(
-			ctx,
-			declaration.Name,
-			declaration.Name.Name,
-			declaration.Body,
-		)
+	if paths.body(declaration.Body).fails {
+		return nil, nil
 	}
-	findings := make([]Finding, 0)
-	var findingErr error
-	ast.Inspect(
-		declaration.Body,
-		func(node ast.Node) bool {
-			call, _ := node.(*ast.CallExpr)
-			if findingErr != nil || call == nil || len(call.Args) != 2 {
-				return findingErr == nil
-			}
-			literal, _ := ast.Unparen(call.Args[1]).(*ast.FuncLit)
-			function, _ := restrictionCallObject(info, call).(*types.Func)
-			if literal == nil || function == nil || !subtestRun(function) {
-				return true
-			}
-			if unconditionalSkip(info, literal.Body) != nil ||
-				paths.body(literal.Type, literal.Body).fails {
-				return true
-			}
-			found, err := neverFailingFinding(
-				ctx,
-				call.Fun,
-				"this subtest",
-				literal.Body,
-			)
-			findings = append(findings, found...)
-			findingErr = err
-			return false
-		},
-	)
-	return findings, findingErr
+	return neverFailingFinding(ctx, declaration)
 }
 
-// subtestRun reports whether the function is (*testing.T).Run.
-func subtestRun(function *types.Func) bool {
-	name, ok := testingMethod(function)
-	receiver := function.Type().(*types.Signature).Recv()
-	return ok && name == "Run" && testingContextType(receiver.Type()) == "T"
-}
-
-func neverFailingFinding(
-	ctx *TypesContext,
-	at ast.Node,
-	name string,
-	body *ast.BlockStmt,
-) ([]Finding, error) {
-	range_, err := ctx.Range(at)
+func neverFailingFinding(ctx *TypesContext, declaration *ast.FuncDecl) ([]Finding, error) {
+	name := declaration.Name.Name
+	range_, err := ctx.Range(declaration.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +85,7 @@ func neverFailingFinding(
 		Range: range_,
 		Help: "check the results the test computes, or suppress the finding with the reason when the race detector, a panic or the timeout is the test's oracle",
 	}
-	if compileOnlyBody(ctx.Info(), body) {
+	if compileOnlyBody(ctx.Info(), declaration.Body) {
 		finding.MessageKey = compileOnlyTestKey
 		finding.Message = name +
 			" only checks what the compiler already checks: its body assigns to the blank identifier and runs nothing"

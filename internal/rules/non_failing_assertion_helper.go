@@ -29,7 +29,7 @@ func (nonFailingAssertionHelperRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"A helper that returns a result is not reported, because its caller may check the result, as with a checkX helper that returns a bool.",
 			"A helper that can skip the test, or that calls TempDir, Setenv, Chdir or ArtifactDir, which fail when the environment does, is not reported, so a requireDocker helper that skips is left alone.",
-			"The analysis is never-failing-test's, made stricter: every in-package function or method the helper calls is followed, with or without a testing value, and any other call, such as one to another package or through a function value, counts as able to fail, so a helper that fails through a harness method or a panicking callee is not reported.",
+			"The analysis is never-failing-test's, made stricter: every in-package function or method the helper calls is followed, with or without a testing value, and any other call, such as one to another package or through a function value, counts as able to fail, as does a type assertion without the comma-ok form, so a helper that fails through a harness method or a panicking callee is not reported.",
 			"Helpers in non-test files, such as a testutil package, are checked too.",
 			"No fix is offered, because the missing check is a test decision.",
 		},
@@ -57,7 +57,7 @@ func (nonFailingAssertionHelperRule) RunTypes(ctx *TypesContext, node ast.Node) 
 		!hasTestingParameter(ctx, declaration.Type) {
 		return nil, nil
 	}
-	outcome := newTestFailureAnalysis(ctx, true).body(declaration.Type, declaration.Body)
+	outcome := newTestFailureAnalysis(ctx, true).body(declaration.Body)
 	if outcome.fails || outcome.setupFails || outcome.skips {
 		return nil, nil
 	}

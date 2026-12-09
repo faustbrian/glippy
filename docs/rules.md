@@ -514,7 +514,7 @@ rule by its ID in `[lint.rules]`.
 | [`missing-tzdata`](lint-rules.md#missing-tzdata) | none | none | detects main programs that reach time.LoadLocation without embedding time/tzdata |
 | [`narrowing-integer-conversion`](lint-rules.md#narrowing-integer-conversion) | none | none | detects integer conversions that can wrap because nothing proves the value fits |
 | [`negative-modulo-index`](lint-rules.md#negative-modulo-index) | none | none | detects x % n used as an index or slice bound where the signed x is not known to be non-negative |
-| [`never-failing-test`](lint-rules.md#never-failing-test) | none | none | detects tests and subtests that have no path to a failure |
+| [`never-failing-test`](lint-rules.md#never-failing-test) | none | none | detects tests that have no path to a failure |
 | [`nil-nil-return`](lint-rules.md#nil-nil-return) | none | none | detects return nil, nil from functions that return a nillable value and an error |
 | [`non-idempotent-retry`](lint-rules.md#non-idempotent-retry) | none | none | detects retried POST and PATCH requests without an idempotency key |
 | [`odd-pair-argument`](lint-rules.md#odd-pair-argument) | none | none | detects odd-length slices passed to parameters that must hold pairs |
