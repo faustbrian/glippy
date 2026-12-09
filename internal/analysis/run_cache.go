@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
+	"os/exec"
 	"strings"
 	"path/filepath"
 	"reflect"
@@ -122,6 +122,10 @@ func preparePackageRunCache(
 	var encoded []byte
 	var graph []*packages.Package
 	keyable := true
+	readOnlyRoots, err := goEnvironmentPaths(ctx, options, "GOROOT", "GOMODCACHE")
+	if err != nil {
+		return nil, nil
+	}
 	stamp := func(path string, required bool) (packageFactSourceStamp, bool) {
 		current, err := stampPackageFactSource(path)
 		if err != nil {
@@ -173,10 +177,20 @@ func preparePackageRunCache(
 			}
 			// A file in the module cache or the Go root never changes in
 			// place, so its size and time identify it without reading it.
-			immutable := pkg.Module == nil ||
-				pkg.Module.Version != "" &&
-					pkg.Module.Replace == nil &&
-					!pkg.Module.Main
+			// A file in the module cache or the Go root never changes in
+			// place, so its size and time identify it without reading it.
+			immutable := func(path string) bool {
+				for _, root := range readOnlyRoots {
+					if root != "" &&
+						strings.HasPrefix(
+							path,
+							root + string(filepath.Separator),
+						) {
+						return true
+					}
+				}
+				return false
+			}
 			paths := slices.Concat(
 				pkg.GoFiles,
 				pkg.IgnoredFiles,
@@ -205,7 +219,7 @@ func preparePackageRunCache(
 					keyable = false
 					continue
 				}
-				if immutable {
+				if immutable(path) {
 					encoded = fmt.Appendf(
 						encoded,
 						"%d:%d",
@@ -214,12 +228,11 @@ func preparePackageRunCache(
 					)
 					continue
 				}
-				contents, err := os.ReadFile(path)
+				digest, err := digestPackageCacheFile(path)
 				if err != nil {
 					keyable = false
 					continue
 				}
-				digest := cache.DigestOf(contents)
 				encoded = append(encoded, digest[:]...)
 			}
 		},
@@ -318,6 +331,14 @@ func (c *packageRunCache) store(
 ) error {
 	if !packageFactSourcesUnchanged(c.stamps) {
 		return nil
+	}
+	// The key lists packages but never builds them, so it cannot see a
+	// load that failed while compiling; such a run is not stored. A cgo
+	// boundary diagnostic follows from the sources and is kept.
+	for _, diagnostic := range result.LoadDiagnostics {
+		if !diagnostic.IsCgoBoundary() {
+			return nil
+		}
 	}
 	entry := packageRunCacheEntry{
 		Version: packageRunCacheVersion,
@@ -560,4 +581,34 @@ func (c *packageRunCache) decode(
 		core.byPath[diagnostic.Path] = append(core.byPath[diagnostic.Path], diagnostic)
 	}
 	return core, sources, entry, true
+}
+
+// goEnvironmentPaths asks the go command the run uses for directory
+// settings, as cleaned absolute paths.
+func goEnvironmentPaths(
+	ctx context.Context,
+	options PackageLoadOptions,
+	names ...string,
+) ([]string, error) {
+	command := exec.CommandContext(ctx, "go", append([]string{"env"}, names...)...)
+	command.Dir = options.Dir
+	command.Env = packageLoadEnvironment(options)
+	output, err := command.Output()
+	if err != nil {
+		return nil, fmt.Errorf("read go environment: %w", err)
+	}
+	paths := strings.Split(strings.TrimSpace(string(output)), "\n")
+	if len(paths) != len(names) {
+		return nil, fmt.Errorf(
+			"read go environment: got %d values for %d names",
+			len(paths),
+			len(names),
+		)
+	}
+	for index, path := range paths {
+		if path != "" {
+			paths[index] = filepath.Clean(path)
+		}
+	}
+	return paths, nil
 }

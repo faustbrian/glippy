@@ -214,6 +214,23 @@ func TestRunPackagesRestoresAnUnchangedRunWithoutLoading(t *testing.T) {
 			reflect.DeepEqual(recovered.Files, edited.Files),
 		)
 	}
+	// A run whose load failed is never stored: the key lists packages but
+	// does not build them, so it cannot tell a failure from success.
+	write("broken.go", "package adapter\nvar _ = undefined\n")
+	backdate(t, root)
+	for range 2 {
+		failed, failedLoads := run(true)
+		if failedLoads == 1 || len(failed.LoadDiagnostics) == 0 {
+			t.Fatalf(
+				"failed load package loads = %d, load diagnostics = %v",
+				failedLoads,
+				failed.LoadDiagnostics,
+			)
+		}
+	}
+	if err := os.Remove(filepath.Join(root, "broken.go")); err != nil {
+		t.Fatal(err)
+	}
 	// A file modified moments ago is too recent to key, so the run is not
 	// cached and still correct.
 	write(

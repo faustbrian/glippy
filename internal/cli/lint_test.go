@@ -9811,3 +9811,107 @@ func TestRunLintFixAppliesOneFixAndReportsAnAmbiguousOneInTheSameFile(t *testing
 		t.Fatalf("runLintFix(mixed) source = %q, want %q", got, want)
 	}
 }
+
+func TestRunLintWholeRunCacheFollowsPackageLayoutListings(t *testing.T) {
+	root := t.TempDir()
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/layout\n\ngo 1.26.0\n",
+	)
+	configurationPath := filepath.Join(root, ".glippy.toml")
+	writeChangedCLIFile(
+		t,
+		configurationPath,
+		"version = 1\n[lint]\npresets = []\n\n[lint.rules]\n" +
+			"\"architecture/package-layout\" = \"warn\"\n\n" +
+			"[[lint.policy.package-layouts]]\npattern = \"example.com/layout/{package}\"\n" +
+			"required-subpackages = [\"domain\"]\n\n[cache]\nenabled = true\n",
+	)
+	if err := os.MkdirAll(filepath.Join(root, "orders"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "orders", "orders.go"),
+		"package orders\n\nconst Value = 1\n",
+	)
+	old := time.Now().Add(-time.Hour)
+	if err := filepath.WalkDir(
+		root,
+		func(path string, _ os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			return os.Chtimes(path, old, old)
+		},
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GLIPPY_CACHE_DIR", filepath.Join(t.TempDir(), "analysis-cache"))
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lint := func() (string, glippyreport.LintStatistics) {
+		t.Helper()
+		var stdout bytes.Buffer
+		var stderr bytes.Buffer
+		runLintCheck(
+			context.Background(),
+			lintInvocation{
+				configPath: configurationPath,
+				paths: []string{filepath.Join(root, "...")},
+				reporter: glippyreport.Short,
+				statistics: lintStatisticsJSON,
+			},
+			&stdout,
+			&stderr,
+			registry,
+		)
+		var statistics glippyreport.LintStatistics
+		if err := json.Unmarshal(stderr.Bytes(), &statistics); err != nil {
+			t.Fatalf("decode statistics: %v; stderr %q", err, stderr.String())
+		}
+		return stdout.String(), statistics
+	}
+	missing, _ := lint()
+	if !strings.Contains(missing, "domain") {
+		t.Fatalf("cold output = %q, want the missing domain subpackage", missing)
+	}
+	if output, statistics := lint(); output != missing || statistics.Cache.Hits == 0 {
+		t.Fatalf("warm output = %q, cache = %#v", output, statistics.Cache)
+	}
+	// A new subdirectory changes the listing package-layout read, with no Go
+	// source changed: the run reruns instead of restoring the old finding.
+	domain := filepath.Join(root, "orders", "domain")
+	if err := os.Mkdir(domain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(root, "orders"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	present, _ := lint()
+	if present == missing || strings.Contains(present, "domain") {
+		t.Fatalf("output with the subpackage = %q, want the finding gone", present)
+	}
+	// That result is cached under its own listing.
+	if output, statistics := lint(); output != present || statistics.Cache.Hits == 0 {
+		t.Fatalf(
+			"warm output with the subpackage = %q, cache = %#v",
+			output,
+			statistics.Cache,
+		)
+	}
+	// Removing it again restores the first result from the cache.
+	if err := os.Remove(domain); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(root, "orders"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if output, statistics := lint(); output != missing || statistics.Cache.Hits == 0 {
+		t.Fatalf("output after removing it = %q, cache = %#v", output, statistics.Cache)
+	}
+}
