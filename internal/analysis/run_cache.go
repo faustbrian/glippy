@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -130,9 +131,21 @@ func preparePackageRunCache(
 	var encoded []byte
 	var graph []*packages.Package
 	keyable := true
-	roots, err := goEnvironmentPaths(ctx, options, "GOROOT", "GOMODCACHE", "GOCACHE")
+	roots, err := goEnvironmentPaths(
+		ctx,
+		options,
+		"GOROOT",
+		"GOMODCACHE",
+		"GOCACHE",
+		"GOCACHEPROG",
+	)
 	if err != nil {
 		return nil, nil
+	}
+	for index, root := range roots[:3] {
+		if root != "" {
+			roots[index] = filepath.Clean(root)
+		}
 	}
 	under := func(path string, roots ...string) bool {
 		return slices.ContainsFunc(
@@ -148,12 +161,17 @@ func preparePackageRunCache(
 	immutable := func(path string) bool {
 		return under(path, roots[0], roots[1])
 	}
-	// A file the go command generates into its build cache, such as a test
-	// main, is named by a digest of its contents, so its path identifies it.
-	// The cache's directories change with every build, and the go command
-	// refreshes a file's time when it reuses it, so neither is stamped.
+	// An output the go command writes into its disk build cache, such as a
+	// test main, is named hh/<sha256>-d after a digest of its contents, so
+	// its path identifies it. The cache's directories change with every
+	// build, and the go command refreshes an output's time when it reuses
+	// it, so neither is stamped. A cache program names outputs itself.
 	generated := func(path string) bool {
-		return under(path, roots[2])
+		relative, err := filepath.Rel(roots[2], path)
+		return roots[2] != "" &&
+			roots[3] == "" &&
+			err == nil &&
+			cacheOutputPath.MatchString(filepath.ToSlash(relative))
 	}
 	stamp := func(path string, required bool) (packageFactSourceStamp, bool) {
 		current, err := stampPackageFactSource(path)
@@ -647,6 +665,10 @@ func (c *packageRunCache) decode(
 	}
 	return core, sources, entry, true
 }
+
+// cacheOutputPath matches an output of the go command's disk build cache,
+// relative to the cache directory.
+var cacheOutputPath = regexp.MustCompile(`^[0-9a-f]{2}/[0-9a-f]{64}-d$`)
 
 // goEnvironmentPaths asks the go command the run uses for settings.
 func goEnvironmentPaths(

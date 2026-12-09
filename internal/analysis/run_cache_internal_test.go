@@ -346,8 +346,13 @@ func TestPackageRunCacheKeysEveryInputAndStoresUnderRecordedListings(t *testing.
 func TestPackageRunCacheStoresWhenTheBuildCacheChanges(t *testing.T) {
 	t.Parallel()
 
-	root := t.TempDir()
 	buildCache := t.TempDir()
+	// A module inside the build cache is still keyed by content: only the
+	// cache's own outputs are known by their names.
+	root := filepath.Join(buildCache, "module")
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for path, contents := range
 		map[string]string{
 			"go.mod": "module example.com/tested\n\ngo 1.26.0\n",
@@ -398,7 +403,13 @@ func TestPackageRunCacheStoresWhenTheBuildCacheChanges(t *testing.T) {
 		Patterns: []string{"."},
 		Tests: true,
 		ModuleMode: ModuleReadonly,
-		Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off", "GOCACHE=" + buildCache),
+		Env: append(
+			os.Environ(),
+			"CGO_ENABLED=0",
+			"GOENV=off",
+			"GOCACHE=" + buildCache + "/",
+			"GOCACHEPROG=",
+		),
 		GOOS: "linux",
 		GOARCH: "amd64",
 	}
@@ -421,6 +432,9 @@ func TestPackageRunCacheStoresWhenTheBuildCacheChanges(t *testing.T) {
 			func(path string, _ os.DirEntry, err error) error {
 				if err != nil {
 					return err
+				}
+				if path == root {
+					return filepath.SkipDir
 				}
 				return os.Chtimes(path, when, when)
 			},
@@ -447,7 +461,7 @@ func TestPackageRunCacheStoresWhenTheBuildCacheChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, entry := range entries {
-		if entry.IsDir() {
+		if entry.IsDir() && entry.Name() != "module" {
 			if err := os.WriteFile(
 				filepath.Join(buildCache, entry.Name(), "new-d"),
 				nil,
@@ -465,5 +479,27 @@ func TestPackageRunCacheStoresWhenTheBuildCacheChanges(t *testing.T) {
 	}
 	if _, found, err := store.Get(context.Background(), runCache.key); err != nil || !found {
 		t.Fatalf("store after a build-cache change: found = %t, err = %v", found, err)
+	}
+	source := filepath.Join(root, "tested.go")
+	if err := os.WriteFile(source, []byte("package tested // edit\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(source, old, old); err != nil {
+		t.Fatal(err)
+	}
+	age(old)
+	edited, err := preparePackageRunCache(
+		context.Background(),
+		plan,
+		options,
+		cache.DigestOf([]byte("rules")),
+		false,
+	)
+	if err != nil || edited == nil || edited.key == runCache.key {
+		t.Fatalf(
+			"an edit of a module inside the build cache kept the run key: %v, %v",
+			edited,
+			err,
+		)
 	}
 }
