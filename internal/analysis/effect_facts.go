@@ -1289,7 +1289,10 @@ func loadNativeEffectFacts(
 	}
 	facts.addContracts(resolved)
 	prefixes := effectModulePrefixes(roots)
-	if len(prefixes) == 0 {
+	// Roots outside any module, such as a file the go command builds as
+	// command-line-arguments, have no local imports, but in root-layer
+	// mode their own facts still come from here.
+	if len(prefixes) == 0 && !options.rootEffectLayer {
 		return facts, nil
 	}
 	seen := make(map[string]struct{})

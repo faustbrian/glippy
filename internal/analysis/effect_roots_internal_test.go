@@ -140,3 +140,47 @@ func Add(a, b int) int { return a + b }
 		t.Errorf("every package as a root with tests:\n%#v\nwant\n%#v", got, want)
 	}
 }
+
+// TestEffectFactsCoverRootsOutsideAModule covers a root the go command
+// builds as command-line-arguments, which has no module: the tiers rely on
+// the root layer for its facts, so the layer must still analyze it.
+func TestEffectFactsCoverRootsOutsideAModule(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for path, contents := range
+		map[string]string{
+			"go.mod": "module example.com/m\n\ngo 1.26.0\n",
+			"m.go": "package m\n",
+			"tools/gen.go": "//go:build ignore\n\npackage main\n\nfunc fail() { panic(\"stop\") }\n\nfunc main() { fail() }\n",
+		} {
+		full := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loaded, err := LoadPackages(
+		context.Background(),
+		PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"file=" + filepath.Join(root, "tools", "gen.go")},
+			Requirement: rules.RequireSSA,
+			LoadEffectFacts: true,
+			Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off"),
+			rootEffectLayer: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loaded.rootEffects || len(loaded.effectFacts.noReturns) == 0 {
+		t.Fatalf(
+			"root effects = %t, no-returns = %v; want the root's fail()",
+			loaded.rootEffects,
+			loaded.effectFacts.noReturns,
+		)
+	}
+}
