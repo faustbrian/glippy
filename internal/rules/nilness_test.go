@@ -1224,3 +1224,102 @@ func crossFile(tb testing.TB) {
 		t.Fatalf("nilness lines = %v, want %v", lines, want)
 	}
 }
+
+func TestNilnessSkipsIndexesALengthCheckGuards(t *testing.T) {
+	t.Parallel()
+
+	root, path := writeNilnessModule(
+		t,
+		`package sample
+
+func checked(i int) int {
+	var s []int
+	if len(s) > 0 && s[0] == 1 {
+		return 1
+	}
+	if 0 < len(s) && s[i] == 1 {
+		return 2
+	}
+	if !(len(s) <= 0) && s[0] == 1 {
+		return 3
+	}
+	return 0
+}
+
+func unchecked(i int) int {
+	var s, t []int
+	if len(t) > 0 && s[0] == 1 {
+		return 1
+	}
+	if len(s) >= 0 && s[0] == 1 {
+		return 2
+	}
+	return 0
+}
+
+func notEmpty() int {
+	var s []int
+	if len(s) != 0 && s[0] == 1 {
+		return 1
+	}
+	if len(s) == 0 {
+		return 0
+	}
+	return s[0]
+}
+
+func reassigned(s []int) int {
+	if len(s) > 0 {
+		s = nil
+		return s[0]
+	}
+	return 0
+}
+
+func mapLength(m map[int]int) int {
+	var s []int
+	if len(m) > 0 {
+		clear(m)
+		if len(s) == len(m) {
+			return s[0]
+		}
+	}
+	return 0
+}
+`,
+	)
+	registry, err := rules.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Preset: rules.PresetSuspicious},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, found := result.Sources.Lookup(path)
+	if !found {
+		t.Fatalf("RunPackages() did not retain %q", path)
+	}
+	var lines []int
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			if diagnostic.RuleID != "nilness" ||
+				diagnostic.Message != "index of nil slice" {
+				continue
+			}
+			position, valid := source.Position(diagnostic.Range.Start)
+			if !valid {
+				t.Fatalf("diagnostic %#v has no position", diagnostic)
+			}
+			lines = append(lines, position.Line)
+		}
+	}
+	if want := []int{19, 22, 42, 52}; !reflect.DeepEqual(lines, want) {
+		t.Fatalf("index of nil slice lines = %v, want %v", lines, want)
+	}
+}
