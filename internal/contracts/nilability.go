@@ -116,6 +116,11 @@ func normalizeNilability(function *Function, raw NilabilityDeclaration, source S
 			},
 			{name: "true-only-if", input: raw.TrueOnlyIf, output: &function.TrueOnlyIf},
 			{
+				name: "nil-error-only-if",
+				input: raw.NilErrorOnlyIf,
+				output: &function.NilErrorOnlyIf,
+			},
+			{
 				name: "assumes-only-if",
 				input: raw.AssumesOnlyIf,
 				output: &function.AssumesOnlyIf,
@@ -235,10 +240,12 @@ func normalizeConditions(
 			state = ConditionTrue
 		case "false":
 			state = ConditionFalse
+		case "pointee-non-nil":
+			state = ConditionPointeeNonNil
 		default:
 			return nil, sourceError(
 				source,
-				"%s entry %d state must be nil, non-nil, true or false",
+				"%s entry %d state must be nil, non-nil, true, false or pointee-non-nil",
 				name,
 				index + 1,
 			)
@@ -368,6 +375,14 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 			contract.Symbol,
 		)
 	}
+	if len(contract.NilErrorOnlyIf) != 0 &&
+		(results.Len() == 0 || !isError(results.At(results.Len() - 1).Type())) {
+		return sourceError(
+			contract.Source,
+			"function symbol %q declares nil-error-only-if but its final result is not an error",
+			contract.Symbol,
+		)
+	}
 	if len(contract.TrueOnlyIf) != 0 && (results.Len() != 1 || !isBool(results.At(0).Type())) {
 		return sourceError(
 			contract.Source,
@@ -382,6 +397,7 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 		}{
 			{name: "returns-only-if", values: contract.ReturnsOnlyIf},
 			{name: "true-only-if", values: contract.TrueOnlyIf},
+			{name: "nil-error-only-if", values: contract.NilErrorOnlyIf},
 			{name: "assumes-only-if", values: contract.AssumesOnlyIf},
 		} {
 		for _, condition := range conditions.values {
@@ -391,7 +407,10 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 			}
 			boolean := condition.State == ConditionTrue ||
 				condition.State == ConditionFalse
-			if boolean && !isBool(type_) || !boolean && !nilabilityCapable(type_) {
+			pointee := condition.State == ConditionPointeeNonNil
+			if boolean && !isBool(type_) ||
+				pointee && !pointerOrAny(type_) ||
+				!boolean && !pointee && !nilabilityCapable(type_) {
 				return sourceError(
 					contract.Source,
 					"function symbol %q %s parameter %d cannot hold its state",
@@ -470,6 +489,7 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 			function.ReceiverRequiresNonNil ||
 			len(function.ReturnsOnlyIf) != 0 ||
 			len(function.TrueOnlyIf) != 0 ||
+			len(function.NilErrorOnlyIf) != 0 ||
 			len(function.AssumesOnlyIf) != 0 {
 			declaring = append(declaring, function)
 		}
@@ -477,7 +497,18 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 	if len(declaring) == 0 {
 		return encoded
 	}
-	encoded = append(encoded, "nilability-v1"...)
+	// A snapshot without nil-error-only-if keeps its version 1 identity.
+	outParameters := slices.ContainsFunc(
+		declaring,
+		func(function Function) bool {
+			return len(function.NilErrorOnlyIf) != 0
+		},
+	)
+	if outParameters {
+		encoded = append(encoded, "nilability-v2"...)
+	} else {
+		encoded = append(encoded, "nilability-v1"...)
+	}
 	encoded = binary.AppendUvarint(encoded, uint64(len(declaring)))
 	for _, function := range declaring {
 		encoded = appendString(encoded, function.Symbol)
@@ -489,12 +520,15 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 		}
 		encoded = appendIndices(encoded, function.RequiresNonNil)
 		encoded = appendBool(encoded, function.ReceiverRequiresNonNil)
-		for _, conditions := range
-			[][]ParamCondition{
-				function.ReturnsOnlyIf,
-				function.TrueOnlyIf,
-				function.AssumesOnlyIf,
-			} {
+		lists := [][]ParamCondition{
+			function.ReturnsOnlyIf,
+			function.TrueOnlyIf,
+			function.AssumesOnlyIf,
+		}
+		if outParameters {
+			lists = append(lists, function.NilErrorOnlyIf)
+		}
+		for _, conditions := range lists {
 			encoded = binary.AppendUvarint(encoded, uint64(len(conditions)))
 			for _, condition := range conditions {
 				encoded = binary.AppendUvarint(encoded, uint64(condition.Param))
@@ -513,6 +547,7 @@ func cloneNilability(function *Function) {
 	function.RequiresNonNil = slices.Clone(function.RequiresNonNil)
 	function.ReturnsOnlyIf = slices.Clone(function.ReturnsOnlyIf)
 	function.TrueOnlyIf = slices.Clone(function.TrueOnlyIf)
+	function.NilErrorOnlyIf = slices.Clone(function.NilErrorOnlyIf)
 	function.AssumesOnlyIf = slices.Clone(function.AssumesOnlyIf)
 }
 
@@ -543,7 +578,25 @@ func (c Condition) String() string {
 		return "true"
 	case ConditionFalse:
 		return "false"
+	case ConditionPointeeNonNil:
+		return "pointee-non-nil"
 	default:
 		return fmt.Sprintf("Condition(%d)", c)
 	}
+}
+
+// pointerOrAny reports whether a parameter can carry an out-parameter: a
+// pointer, or an empty interface that holds one, as in json.Unmarshal.
+func pointerOrAny(type_ types.Type) bool {
+	switch underlying := type_.Underlying().(type) {
+	case *types.Pointer:
+		return true
+	case *types.Interface:
+		return underlying.Empty()
+	}
+	return false
+}
+
+func isError(type_ types.Type) bool {
+	return types.Identical(type_, types.Universe.Lookup("error").Type())
 }

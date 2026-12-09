@@ -178,14 +178,17 @@ assumes-only-if = [{ param = 1, state = "non-nil" }]
 | `receiver-requires-non-nil` | The method's receiver must not be nil when `true` |
 | `returns-only-if` | The call returns normally only when each listed parameter is `nil`, `non-nil`, `true`, or `false` |
 | `true-only-if` | The call's single `bool` result is true only when each listed condition holds |
+| `nil-error-only-if` | The call's final `error` result is nil only when each listed condition holds |
 | `assumes-only-if` | The call continues when a listed condition fails, but analysis assumes the condition after it |
 
 `params` MUST be present exactly when the state is `from-params`. The `value`
 result of a `nil-error` relation MUST NOT also appear in `nil-results`, and a
 result or parameter MUST NOT repeat within one field. `nil-results` and each
-condition list MUST contain at most 64 entries. `nil` and `non-nil` conditions
-MUST name nil-capable parameters, and `true` and `false` conditions `bool`
-parameters. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
+condition list MUST contain at most 64 entries. `nil-error-only-if` MUST name a
+function whose final result is `error`. `nil` and `non-nil` conditions
+MUST name nil-capable parameters, `true` and `false` conditions `bool`
+parameters, and `pointee-non-nil` conditions, which say the value the
+parameter points to is not nil, pointer or empty interface parameters. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
 a function returning exactly one `bool`. `receiver-requires-non-nil = false`
 does not assert an effect.
 

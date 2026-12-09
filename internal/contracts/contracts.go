@@ -109,6 +109,9 @@ const (
 	ConditionNonNil
 	ConditionTrue
 	ConditionFalse
+	// ConditionPointeeNonNil means the value the parameter points to is not
+	// nil, as for an out-parameter the call fills.
+	ConditionPointeeNonNil
 )
 
 // ParamCondition states that one parameter holds one condition.
@@ -145,6 +148,9 @@ type Function struct {
 	ReturnsOnlyIf []ParamCondition
 	// TrueOnlyIf lists conditions that hold whenever the bool result is true.
 	TrueOnlyIf []ParamCondition
+	// NilErrorOnlyIf lists conditions that hold whenever the call's final
+	// error result is nil.
+	NilErrorOnlyIf []ParamCondition
 	// AssumesOnlyIf lists conditions assumed after a call whose result is
 	// discarded, although the call continues when they fail.
 	AssumesOnlyIf []ParamCondition
@@ -161,6 +167,7 @@ func (f Function) HasNilability() bool {
 		f.ReceiverRequiresNonNil ||
 		len(f.ReturnsOnlyIf) != 0 ||
 		len(f.TrueOnlyIf) != 0 ||
+		len(f.NilErrorOnlyIf) != 0 ||
 		len(f.AssumesOnlyIf) != 0
 }
 
@@ -259,6 +266,7 @@ type functionDocument struct {
 	ReceiverRequiresNonNil bool `toml:"receiver-requires-non-nil"`
 	ReturnsOnlyIf []ConditionDeclaration `toml:"returns-only-if"`
 	TrueOnlyIf []ConditionDeclaration `toml:"true-only-if"`
+	NilErrorOnlyIf []ConditionDeclaration `toml:"nil-error-only-if"`
 	AssumesOnlyIf []ConditionDeclaration `toml:"assumes-only-if"`
 }
 
@@ -274,6 +282,7 @@ type NilabilityDeclaration struct {
 	ReceiverRequiresNonNil bool `toml:"receiver-requires-non-nil"`
 	ReturnsOnlyIf []ConditionDeclaration `toml:"returns-only-if"`
 	TrueOnlyIf []ConditionDeclaration `toml:"true-only-if"`
+	NilErrorOnlyIf []ConditionDeclaration `toml:"nil-error-only-if"`
 	AssumesOnlyIf []ConditionDeclaration `toml:"assumes-only-if"`
 }
 
@@ -284,8 +293,8 @@ type NilResultDeclaration struct {
 	Params []int `toml:"params"`
 }
 
-// ConditionDeclaration is one returns-only-if, true-only-if or
-// assumes-only-if entry as written in TOML.
+// ConditionDeclaration is one returns-only-if, true-only-if,
+// nil-error-only-if or assumes-only-if entry as written in TOML.
 type ConditionDeclaration struct {
 	Param int `toml:"param"`
 	State string `toml:"state"`
@@ -653,6 +662,7 @@ func normalizeFunction(raw functionDocument, source Source) (Function, error) {
 			ReceiverRequiresNonNil: raw.ReceiverRequiresNonNil,
 			ReturnsOnlyIf: raw.ReturnsOnlyIf,
 			TrueOnlyIf: raw.TrueOnlyIf,
+			NilErrorOnlyIf: raw.NilErrorOnlyIf,
 			AssumesOnlyIf: raw.AssumesOnlyIf,
 		},
 		source,

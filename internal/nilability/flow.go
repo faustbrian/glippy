@@ -73,6 +73,9 @@ type flow struct {
 	// earlier store's, if the earlier access is a store, and each store's
 	// between.
 	globalReassigned map[*ssa.UnOp][]ssa.Value
+	// locals maps a load of an address-taken local to what it reads
+	// (divergence N9).
+	locals map[*ssa.UnOp]localSource
 }
 
 func newFlow(function *ssa.Function, resolver Resolver) *flow {
@@ -104,6 +107,7 @@ func newFlow(function *ssa.Function, resolver Resolver) *flow {
 	f.dominators()
 	f.repeats = f.repeatedLookups()
 	f.fieldSources = f.localFieldSources()
+	f.locals = f.localSources()
 	f.computeFacts()
 	f.computeGuards()
 	f.solve()
@@ -679,6 +683,9 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 	case *ssa.UnOp:
 		if source, forwarded := f.fieldSources[value]; forwarded {
 			return f.lookup(source, current)
+		}
+		if source, local := f.locals[value]; local {
+			return f.localState(value, source, current)
 		}
 		if reaching, reassigned := f.globalReassigned[value]; reassigned {
 			// The read gives one of the reaching values; it is Unknown

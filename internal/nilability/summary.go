@@ -279,6 +279,9 @@ const (
 	ConditionTrue
 	// ConditionFalse means the argument is false.
 	ConditionFalse
+	// ConditionPointeeNonNil means the value the argument points to is not
+	// nil, as for an out-parameter the call fills.
+	ConditionPointeeNonNil
 )
 
 // Summary is everything the engine knows about one function: its results,
@@ -296,6 +299,9 @@ type Summary struct {
 	ReturnsOnlyIf []Condition
 	// TrueOnlyIf lists conditions that hold when the call returns true.
 	TrueOnlyIf []Condition
+	// NilErrorOnlyIf lists conditions that hold when the call's final error
+	// result is nil.
+	NilErrorOnlyIf []Condition
 	// AssumesOnlyIf lists conditions assumed after the call when its result
 	// is discarded.
 	AssumesOnlyIf []Condition

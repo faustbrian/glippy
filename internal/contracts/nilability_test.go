@@ -41,6 +41,7 @@ func TestParseFilesNormalizesNilabilityFields(t *testing.T) {
 		ReceiverRequiresNonNil: true,
 		ReturnsOnlyIf: []ParamCondition{{Param: 1, State: ConditionNil}},
 		TrueOnlyIf: []ParamCondition{{Param: 0, State: ConditionNonNil}},
+		NilErrorOnlyIf: []ParamCondition{},
 		AssumesOnlyIf: []ParamCondition{{Param: 2, State: ConditionTrue}},
 		Source: got.Source,
 	}
@@ -166,7 +167,7 @@ func TestParseFilesRejectsInvalidNilabilityFields(t *testing.T) {
 			{
 				"unknown condition",
 				`returns-only-if = [{ param = 0, state = "maybe" }]`,
-				"nil, non-nil, true or false",
+				"nil, non-nil, true, false or pointee-non-nil",
 			},
 			{
 				"negative condition",

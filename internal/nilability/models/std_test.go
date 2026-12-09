@@ -1,6 +1,7 @@
 package models
 
 import (
+	"io/fs"
 	"bufio"
 	"bytes"
 	"context"
@@ -657,7 +658,7 @@ var stdProbes = map[string]stdProbe{
 		},
 	},
 	"errors.As": {
-		"requires=1",
+		"requires=1 true-only-if=1:pointee-non-nil",
 		func(t *testing.T) {
 			panics(
 				t,
@@ -665,6 +666,14 @@ var stdProbes = map[string]stdProbe{
 					errors.As(io.EOF, nilKey)
 				},
 			)
+			var target *fs.PathError
+			if errors.As(io.EOF, &target) || target != nil {
+				t.Error("a miss set the target")
+			}
+			wrapped := fmt.Errorf("wrapped: %w", &fs.PathError{Op: "open"})
+			if !errors.As(wrapped, &target) || target == nil {
+				t.Error("a match left the target nil")
+			}
 		},
 	},
 	"net/http.Handle": {

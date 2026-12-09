@@ -112,6 +112,7 @@ func declaredNilability(source models.Declared) (nilability.Declared, bool) {
 			}{
 				{param.ReturnsOnlyIf, &declared.ReturnsOnlyIf},
 				{param.TrueOnlyIf, &declared.TrueOnlyIf},
+				{param.NilErrorOnlyIf, &declared.NilErrorOnlyIf},
 				{param.AssumesOnlyIf, &declared.AssumesOnlyIf},
 			} {
 			if entry.condition != nil {
@@ -187,6 +188,8 @@ func conditionState(condition contracts.Condition) nilability.ConditionState {
 		return nilability.ConditionTrue
 	case contracts.ConditionFalse:
 		return nilability.ConditionFalse
+	case contracts.ConditionPointeeNonNil:
+		return nilability.ConditionPointeeNonNil
 	}
 	// Contracts and models are validated when they are parsed.
 	panic(fmt.Sprintf("nilability condition %d is not valid", condition))
