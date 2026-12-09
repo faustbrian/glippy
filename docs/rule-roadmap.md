@@ -515,7 +515,7 @@ admitted, and the survey's syntax estimates before.
 | 7 | `duplicate-subtest-name` | suspicious | 0 |
 | 8 | `single-case-table` | restriction | 4 |
 | 9 | `test-never-reaches-package` | restriction | not measured |
-| 10 | `unconditionally-skipped-test` | restriction | 0 |
+| 10 | `unconditionally-skipped-test` | restriction | 0; admitted, see [record](research/unconditionally-skipped-test-rule-admission-2026-12-09.md) |
 
 ## Expert Guidance Queue
 
