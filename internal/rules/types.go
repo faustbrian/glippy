@@ -2,6 +2,7 @@
 package rules
 
 import (
+	"github.com/faustbrian/glippy/internal/nilability"
 	"context"
 	"maps"
 	"fmt"
@@ -209,6 +210,12 @@ type Metadata struct {
 	// interface-result typedness, for the linted packages as well as their
 	// selected-module dependencies. It requires RequiresEffectFacts.
 	RequiresPurityFacts bool
+	// RequiresNilabilityFacts derives the nilability summaries of the
+	// exported functions of the selected-module dependencies and of the
+	// linted packages, and resolves the library models and project
+	// contracts that take precedence over them, so the SSA context's
+	// nilability analysis sees them. It requires RequiresEffectFacts.
+	RequiresNilabilityFacts bool
 	// RequiresPackageBuild gives package rules the package's build facts,
 	// which the analysis computes only for rules that ask for them.
 	RequiresPackageBuild bool
@@ -1094,11 +1101,15 @@ type EffectFacts interface {
 	OwnedHTTPResponseResult(*types.Func, int) bool
 	Pure(*types.Func) bool
 	Typedness(*types.Func) (TypednessSummary, bool)
+	Nilability(*types.Func) (nilability.Summary, bool)
+	NilabilityDeclared(*types.Func) (nilability.Declared, bool)
 }
 
 // SSAContext binds one source function or package initializer to its shared SSA
 // program, typed package, and exact immutable physical source.
 type SSAContext struct {
+	nilability *NilabilityPackages
+	noReturn func(*types.Func) bool
 	typesContext *TypesContext
 	program *ssa.Program
 	ssaPackage *ssa.Package
@@ -1154,6 +1165,77 @@ func (c *SSAContext) Typedness(function *types.Func) (TypednessSummary, bool) {
 		return TypednessSummary{}, false
 	}
 	return c.effects.Typedness(function)
+}
+
+// NilabilityPackages computes the nilability analysis of each SSA package
+// once, on first use, and shares it between every rule and function of the
+// run. It is not safe for concurrent use.
+type NilabilityPackages struct {
+	effects EffectFacts
+	packages map[*ssa.Package]*nilability.Package
+}
+
+// NewNilabilityPackages returns an empty cache whose analyses read
+// dependency summaries from effects.
+func NewNilabilityPackages(effects EffectFacts) *NilabilityPackages {
+	return &NilabilityPackages{
+		effects: effects,
+		packages: make(map[*ssa.Package]*nilability.Package),
+	}
+}
+
+// Package returns the solved nilability analysis of one SSA package.
+func (n *NilabilityPackages) Package(pkg *ssa.Package) *nilability.Package {
+	if solved, found := n.packages[pkg]; found {
+		return solved
+	}
+	config := nilability.Config{}
+	if n.effects != nil {
+		config.Dependency = n.effects.Nilability
+		config.Declared = n.effects.NilabilityDeclared
+	}
+	solved := nilability.NewPackage(pkg, config)
+	n.packages[pkg] = solved
+	return solved
+}
+
+// UseNoReturn sets the predicate the SSA program used to end blocks after
+// calls that never return.
+func (c *SSAContext) UseNoReturn(noReturn func(*types.Func) bool) {
+	c.noReturn = noReturn
+}
+
+// NoReturn reports whether a call of function never returns, by the
+// predicate the SSA program was built with. SSA applies it only to static
+// calls; rules use it for interface method calls.
+func (c *SSAContext) NoReturn(function *types.Func) bool {
+	return c != nil && c.noReturn != nil && function != nil && c.noReturn(function)
+}
+
+// UseNilability makes the context share one nilability analysis per package.
+func (c *SSAContext) UseNilability(packages *NilabilityPackages) {
+	c.nilability = packages
+}
+
+// Nilability returns the nilability analysis of the context's function,
+// computed once per package and shared by every rule in the run.
+func (c *SSAContext) Nilability() nilability.Function {
+	return c.nilabilityPackage().Function(c.function)
+}
+
+// NilabilitySummary returns a function's nilability summary and reports
+// whether one exists: what project contracts and library models declare,
+// over the solved summary of a function of this package, a dependency's
+// fact, or the convention for error- and ok-returning functions.
+func (c *SSAContext) NilabilitySummary(function *types.Func) (nilability.Summary, bool) {
+	return c.nilabilityPackage().Summary(function)
+}
+
+func (c *SSAContext) nilabilityPackage() *nilability.Package {
+	if c.nilability == nil {
+		c.nilability = NewNilabilityPackages(c.effects)
+	}
+	return c.nilability.Package(c.ssaPackage)
 }
 
 // PureCall reports whether a call has no side effects, so that discarding its

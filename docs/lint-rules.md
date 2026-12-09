@@ -175,6 +175,7 @@ the documented compatibility policy.
 - [grow-only-package-state](#grow-only-package-state)
 - [hand-quoted-string-verb](#hand-quoted-string-verb)
 - [hardcoded-credential](#hardcoded-credential)
+- [hidden-sum-type](#hidden-sum-type)
 - [host-header-url](#host-header-url)
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-dir-root](#http-dir-root)
@@ -307,13 +308,16 @@ the documented compatibility policy.
 - [nested-else-if](#nested-else-if)
 - [net-ip-bytes-equal](#net-ip-bytes-equal)
 - [network-call-in-transaction](#network-call-in-transaction)
+- [never-failing-test](#never-failing-test)
 - [new-map-instead-of-clear](#new-map-instead-of-clear)
 - [nil-context](#nil-context)
 - [nil-error-wrap](#nil-error-wrap)
+- [nil-flow](#nil-flow)
 - [nil-function-comparison](#nil-function-comparison)
 - [nil-map-write](#nil-map-write)
 - [nil-nil-return](#nil-nil-return)
 - [nilness](#nilness)
+- [non-failing-assertion-helper](#non-failing-assertion-helper)
 - [non-idempotent-retry](#non-idempotent-retry)
 - [non-octal-file-mode](#non-octal-file-mode)
 - [non-slice-sort](#non-slice-sort)
@@ -508,6 +512,7 @@ the documented compatibility policy.
 - [unchecked-type-assertion](#unchecked-type-assertion)
 - [unchecked-writer-error](#unchecked-writer-error)
 - [unconditional-message-ack](#unconditional-message-ack)
+- [unconditionally-skipped-test](#unconditionally-skipped-test)
 - [undocumented-must-call](#undocumented-must-call)
 - [unescaped-like-pattern](#unescaped-like-pattern)
 - [unescaped-url-segment](#unescaped-url-segment)
@@ -526,11 +531,13 @@ the documented compatibility policy.
 - [unreachable-code](#unreachable-code)
 - [unreachable-from-main](#unreachable-from-main)
 - [unreachable-type-case](#unreachable-type-case)
+- [unread-test-case-field](#unread-test-case-field)
 - [unsafe-host-port](#unsafe-host-port)
 - [unsafe-template-conversion](#unsafe-template-conversion)
 - [unscoped-delete-update](#unscoped-delete-update)
 - [unsupported-marshal](#unsupported-marshal)
 - [unsynchronized-goroutine-read](#unsynchronized-goroutine-read)
+- [unsynchronized-shared-state](#unsynchronized-shared-state)
 - [untagged-marshaled-field](#untagged-marshaled-field)
 - [unused-identifier](#unused-identifier)
 - [unused-interface-or-generic](#unused-interface-or-generic)
@@ -11350,6 +11357,87 @@ const apiToken = "tk_9f8a7b6c5d4e3f2a1b0c"
 apiToken := os.Getenv("API_TOKEN")
 ```
 
+## hidden-sum-type
+
+detects structs whose status field decides which of their optional fields are set
+
+Why it matters: nothing stops a value from carrying another state's fields, such as a completed
+payment with an error.
+
+A payment that is pending, completed with a transaction ID or failed with an error is a sum type: in
+Rust it is an enum, so a completed payment with an error cannot exist. In Go it is often a struct
+with a status field and optional fields, and nothing stops a value with both. This restriction rule
+reads every write and guarded read of a module's structs. A discriminator is a field of a named
+string or integer type with at least two constants in its package, or a string field whose name ends
+in kind, type, typ, status, state, op, operation, phase, mode, outcome or variant. The rule reports
+a struct when the code sets one field for one constant discriminator value but builds values with
+another without it, sets a second field the other way round, and never sets both for one value. It
+suggests a sealed interface with one type per value, which missing-sum-type-case then checks, or
+separate types.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: intersection
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Evidence comes from non-test files of the struct's own module. A field counts as absent for a
+  value only in a composite literal with that value, in a local variable built from a literal or
+  zero declaration that never escapes by pointer, or where the code assigns the field its zero
+  value; a value completed by another function, such as a constructor's caller, counts as built
+  without the fields that function sets.
+- Writes are ordered by position and branches by if, switch and select clauses and by branches that
+  end in return, break, continue, goto or panic. A variable written in a loop it outlives counts as
+  changing out of sight. Only variables, not deeper selector paths, are followed.
+- Only the packages in the load count, so lint the whole module: a partial load can miss the writes
+  and reads that keep a struct from being reported, or that report it. Loads that do not include
+  every test variant, such as file= queries from editors, and modules with a type error in any
+  package report nothing.
+- A struct that deliberately keeps one flat shape, for example for a wire format or a database row,
+  is reported; that is why this is a restriction rule.
+- No fix is offered because splitting a type is a design decision.
+
+### Example: Give each status its own type
+
+**Incorrect**
+
+```go
+type Payment struct {
+	Status        string
+	TransactionID *string
+	Error         *string
+}
+
+Payment{Status: "completed", TransactionID: &id}
+Payment{Status: "failed", Error: &message}
+```
+
+**Correct**
+
+```go
+//sumtype:decl
+type Payment interface{ isPayment() }
+
+type Completed struct{ TransactionID string }
+type Failed struct{ Error string }
+```
+
 ## host-header-url
 
 detects absolute URLs built from the request's Host or X-Forwarded-Host header
@@ -19858,6 +19946,90 @@ if err != nil { return err }
 return resp.Body.Close()
 ```
 
+## never-failing-test
+
+detects tests that have no path to a failure
+
+Why it matters: a test that cannot fail passes whatever the code does, so it checks nothing its name
+promises.
+
+A test that never calls Error, Fatal or Fail, directly or through a helper, passes whatever the code
+under test returns: it only shows that the code compiles and does not panic or hang. Coding agents
+often write such tests, with names that promise a check the body never makes, and mutation testing
+reports every mutant in the code they run as surviving. This is the Go form of PHPUnit's risky tests
+and jest's expect-expect. A test whose body only declares or assigns to the blank identifier, such
+as var _ Interface = (*Type)(nil), and runs nothing that can fail at run time, such as a call, a
+type assertion or an index, gets its own message: the compiler already checks it, so it belongs at
+package level. Some tests rely on an oracle outside the testing API, the race detector, a panic in
+the code under test, or the test timeout; this rule is in the opt-in restriction preset so those can
+be suppressed with the reason.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A test can fail when its body, including function literals in it, calls Error, Errorf, Fail,
+  FailNow, Fatal or Fatalf on a testing value, as a method or a method expression, calls panic,
+  os.Exit, runtime.Goexit, log.Fatal or log.Panic, calls a function value, such as a table field, a
+  closure assigned to a variable or a method value, or a method of an interface other than the
+  testing package's, since which function runs is not known, reads a function-typed variable or
+  field declared outside the body, such as a package-level hook, or passes a testing value anywhere
+  other than to an in-package function whose declared parameter, before any instantiation, is a
+  testing type and which cannot fail, such as an assertion library, a helper taking an interface, a
+  mock controller, a struct, or a conversion. Functions and methods declared in _test.go files are
+  followed whatever they receive, in-package functions in other files are followed when they receive
+  a testing value, and named functions passed to Run, Cleanup and Fuzz are followed; a recursive
+  helper is assumed to fail.
+- Code under test is not followed unless it receives a testing value, so a test whose only oracle is
+  a panic in the code under test, a third-party logger's Fatal, the race detector or the timeout is
+  reported; suppress it with the reason.
+- TempDir, Setenv, Chdir and ArtifactDir fail only when the environment does, so they do not count
+  as a check.
+- Only Test functions in _test.go files are checked. A test counts as able to fail when any of its
+  subtests can, and subtests are not reported on their own, because whether a subtest fails through
+  state it captures from its parent test cannot be decided reliably. Tests that start with an
+  unconditional skip are left to unconditionally-skipped-test.
+- No fix is offered, because what the test should check is a test decision.
+
+### Example: Check the result the test computes
+
+**Incorrect**
+
+```go
+func TestTotal(t *testing.T) {
+	_, _ = Total(items)
+}
+```
+
+**Correct**
+
+```go
+func TestTotal(t *testing.T) {
+	got, err := Total(items)
+	if err != nil || got != 30 {
+		t.Fatalf("Total() = %d, %v, want 30", got, err)
+	}
+}
+```
+
 ## new-map-instead-of-clear
 
 detects local maps replaced with a new empty map where clear would empty them in place
@@ -20048,6 +20220,121 @@ if err == nil { return fmt.Errorf("operation: %w", err) }
 
 ```go
 if err != nil { return fmt.Errorf("operation: %w", err) }
+```
+
+## nil-flow
+
+detects values that may be nil reaching an operation that panics on nil
+
+Why it matters: a value that may be nil reaching a dereference, field access or method call panics
+at run time.
+
+Follows where a value may be nil: a nil literal, a map read, a failed type assertion, a result used
+after its error was discarded or not checked, or a function whose summary says it may return nil. It
+reports the operation that panics when the value is nil: a dereference, a field access, a method
+call through an interface or a value-receiver method called through a pointer, a call of a function
+value, a write into a map, closing a channel, or an argument to a parameter that the callee
+dereferences. Each finding explains the steps from where the nil comes from to where it panics. When
+the only nil comes from an error or ok result discarded with _ in the same function, the finding
+stands whatever invariant the code relies on and asks for that invariant: if the call, map read or
+assertion cannot fail, suppress the finding with the reason. Function summaries cross packages, and
+library models and project contracts declare what the summaries cannot infer. A dereference of a
+value proven nil is left to the nilness rule.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `discarded-errors-in-tests` (`boolean`; optional, default `false`): report call results that may
+  be nil only because their error or ok result was discarded, in files whose base name ends in
+  _test.go
+- `map-reads` (`boolean`; optional, default `false`): report values that may be nil only because
+  they are plain map reads without comma-ok, or callee results that return one
+
+### Known limitations
+
+- In test files, a call result that may be nil only because the error or ok result guarding it was
+  discarded is not reported by default: a nil there panics and fails the test, which is a test
+  failure rather than a production bug. Such a result joined with another call's nil result is
+  skipped too. A comma-ok map read or type assertion whose ok was discarded is still reported.
+  discarded-errors-in-tests reports them all.
+- A plain map read without comma-ok, a write into one such as m[a][b] = v, and a callee result whose
+  only nil evidence is one, is not reported by default, because in measured code almost every such
+  read was guaranteed by an invariant the engine does not track, such as keys taken from the same
+  map or an entry created first. A callee that also returns nil beside an error, or returns a
+  parameter, stays reported, and so does a result passed on through a further call or stored in a
+  package variable. map-reads reports them all. A comma-ok read whose miss reaches the use, directly
+  or through a callee, is always reported.
+- Values loaded from memory are tracked only for a struct field stored or read earlier in the same
+  function with nothing between that could change it, and for a package variable of the package's
+  own, whose state joins every value the package stores into it. Globals of other packages, function
+  variables, and slice and map elements other than a direct map read are not tracked. A local whose
+  address is taken is tracked within its function until a call that its address escaped to, other
+  than one a library model or contract says fills it.
+- A function value or interface method whose implementation is not known statically is assumed to
+  return a value that is not nil, unless it follows the error or comma-ok convention.
+- Functions over 20,000 SSA instructions, and call-graph components that do not settle in 64 passes,
+  are not analyzed, and the other functions of such a component keep summaries made without package
+  variable states.
+- A dereference the compiler inserts with no position of its own, other than a value-receiver method
+  call or method value through a pointer and a range over a function, is not reported.
+- A dereference that nilness reports as proven nil is left to nilness, so nil-flow alone does not
+  report it.
+- Generated files and packages with type errors are excluded.
+
+### Example: Check the error before using the result
+
+**Incorrect**
+
+```go
+target, _ := url.Parse(raw)
+return target.Host
+```
+
+**Correct**
+
+```go
+target, err := url.Parse(raw)
+if err != nil {
+	return "", err
+}
+return target.Host, nil
+```
+
+### Example: Return when a comma-ok map read misses
+
+**Incorrect**
+
+```go
+client, ok := clients[name]
+if !ok {
+	log.Printf("unknown client %q", name)
+}
+return client.Do(request)
+```
+
+**Correct**
+
+```go
+client, ok := clients[name]
+if !ok {
+	return nil, errUnknownClient
+}
+return client.Do(request)
 ```
 
 ## nil-function-comparison
@@ -20270,6 +20557,11 @@ None.
   unknown.
 - Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not
   represented faithfully in SSA.
+- An index of a slice proven nil is not reported where a dominating length check of the same
+  variable and value, such as len(s) > 0 or len(s) != 0, shows the slice is not empty, since that
+  code cannot run.
+- Code after a testing.TB method call that never returns, such as Fatal, FailNow or SkipNow, is not
+  reported, even when the value is a type that embeds testing.TB and overrides the method to return.
 - Generated files and packages with type errors are excluded.
 - An impossible return-state comparison in a _test.go file is treated as an intentional contract
   assertion when its only branch action is an exact testing failure-reporting method with
@@ -20307,6 +20599,79 @@ if channel == nil { use(channel) }
 ```go
 channel := make(chan int)
 use(channel)
+```
+
+## non-failing-assertion-helper
+
+detects assertion helpers that can never fail the test
+
+Why it matters: every test that relies on an assertion helper which cannot fail passes whatever the
+code does.
+
+A helper named like an assertion, such as assertEqual or requireNoError, tells every test that calls
+it that a mismatch fails the test. When its body has no path to a failure, such as a comparison
+whose t.Errorf was dropped or a helper that returns nothing, every test that relies on it passes
+whatever the code does. The rule checks functions and methods whose names start with assert,
+require, must, check, expect or verify followed by an upper-case letter or nothing, that take a
+*testing.T, *testing.B, *testing.F or testing.TB parameter and return nothing, with the same
+failure-path analysis as never-failing-test.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A helper that returns a result is not reported, because its caller may check the result, as with a
+  checkX helper that returns a bool.
+- A helper that can skip the test, or that calls TempDir, Setenv, Chdir or ArtifactDir, which fail
+  when the environment does, is not reported, so a requireDocker helper that skips is left alone.
+- The analysis is never-failing-test's, made stricter: every in-package function or method the
+  helper calls is followed, with or without a testing value, and any other call, such as one to
+  another package or through a function value, counts as able to fail, as does a type assertion
+  without the comma-ok form, so a helper that fails through a harness method or a panicking callee
+  is not reported.
+- Helpers in non-test files, such as a testutil package, are checked too.
+- No fix is offered, because the missing check is a test decision.
+
+### Example: Report the mismatch
+
+**Incorrect**
+
+```go
+func assertEqual(t *testing.T, got, want int) {
+	t.Helper()
+	if got != want {
+		t.Logf("got %d, want %d", got, want)
+	}
+}
+```
+
+**Correct**
+
+```go
+func assertEqual(t *testing.T, got, want int) {
+	t.Helper()
+	if got != want {
+		t.Errorf("got %d, want %d", got, want)
+	}
+}
 ```
 
 ## non-idempotent-retry
@@ -33388,6 +33753,68 @@ valkeystream.WithRunFunc(func(ctx context.Context, task core.TaskMessage) error 
 })
 ```
 
+## unconditionally-skipped-test
+
+detects tests that always skip
+
+Why it matters: a test that always skips never runs, so the code it covered goes untested without
+anyone noticing.
+
+A test whose first statement, after any t.Parallel call, is t.Skip, t.Skipf or t.SkipNow never runs
+its body. go test reports it as skipped only with -v, so a test quarantined while it was flaky or
+unfinished is easily forgotten and the code it covered goes untested. Delete the test, fix it, or
+skip it only under the condition that makes it unable to run, such as a missing service. A
+deliberate quarantine can stay with a suppression that says why and until when.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only Test functions in _test.go files are checked, not subtests, benchmarks or fuzz targets, and
+  only a skip that is the first statement after t.Parallel calls; a skip behind a constant condition
+  or after other statements is not reported.
+- No fix is offered, because whether to delete, fix or keep the test is a test decision.
+
+### Example: Skip only when the test cannot run
+
+**Incorrect**
+
+```go
+func TestUpload(t *testing.T) {
+	t.Skip("flaky")
+	upload(t)
+}
+```
+
+**Correct**
+
+```go
+func TestUpload(t *testing.T) {
+	if os.Getenv("STORAGE_URL") == "" {
+		t.Skip("STORAGE_URL is not set")
+	}
+	upload(t)
+}
+```
+
 ## undocumented-must-call
 
 detects runtime Must calls without a Panic: comment
@@ -34582,6 +35009,86 @@ case io.Reader:
 }
 ```
 
+## unread-test-case-field
+
+detects case-table fields that a test sets and never reads
+
+Why it matters: an expected value that is set and never compared lets the test pass whatever the
+code does.
+
+A table-driven test lists its cases as struct values. When a field, such as the expected result want
+or a per-case assert function, is set in the table but never read, the test never checks it and
+passes whatever the code does; the reader sees an expected value and assumes it is compared. The
+rule reports a field that a slice, array or map literal in a function in a _test.go file sets, when
+the table's struct type is anonymous or declared in a _test.go file and every use of the table and
+its cases is one it can follow, and none of them reads the field.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rule follows only a table bound to a local variable with := or var, or ranged over directly,
+  in the function that declares it. The table may be ranged over with :=, indexed, or passed to len
+  or cap; a case may have its fields read, have them assigned, or be copied to another local
+  variable of the case type, other than a closure's named result, that is used the same way,
+  including inside closures such as t.Run bodies. Any other use, such as passing the table or a case
+  to a helper, calling a method on a case, taking its address, comparing or converting it, or
+  storing it in another value, means its fields may be read elsewhere, so the table is not reported.
+- Tables declared at package level or returned by a helper are not checked.
+- Embedded fields and blank fields are not reported, and neither are named struct types declared
+  outside _test.go files, whose fields belong to the code under test; an alias of an anonymous
+  struct counts as anonymous.
+- No fix is offered, because whether to check the field or delete it is a test decision.
+
+### Example: Compare the expected value
+
+**Incorrect**
+
+```go
+tests := []struct {
+	in   string
+	want int
+}{{"a", 1}}
+for _, tt := range tests {
+	if _, err := Parse(tt.in); err != nil {
+		t.Fatal(err)
+	}
+}
+```
+
+**Correct**
+
+```go
+tests := []struct {
+	in   string
+	want int
+}{{"a", 1}}
+for _, tt := range tests {
+	got, err := Parse(tt.in)
+	if err != nil || got != tt.want {
+		t.Fatalf("Parse(%q) = %d, %v, want %d", tt.in, got, err, tt.want)
+	}
+}
+```
+
 ## unsafe-host-port
 
 detects host and port formatting that breaks IPv6 addresses
@@ -34897,6 +35404,93 @@ var wait sync.WaitGroup
 wait.Go(func() { result = compute() })
 wait.Wait()
 return result
+```
+
+## unsynchronized-shared-state
+
+detects variables and fields that one goroutine writes and another uses with no lock, channel, atomic or join between them
+
+Why it matters: accesses that nothing orders race, so updates can be lost and reads can see stale or
+torn values.
+
+Two goroutines that access the same variable or field, where at least one access is a write and
+nothing orders them, are a data race: the program may read a stale or torn value, lose an update
+such as counter++, and the race detector reports it only when a test happens to run both at once.
+The rule follows each function literal started by a go statement or passed to the Go method of
+sync.WaitGroup or errgroup.Group. It reports a captured variable, a package variable, or a field
+reached through one of them, such as s.count where s is a captured pointer, when that goroutine
+writes it with an assignment, an assignment operator, ++ or --, and either another such goroutine of
+the same function uses it, the same goroutine is started in a loop around which the variable is
+declared, or the starting function uses it in the simple statements right after the start, before
+any call or channel operation. A read by the goroutine is reported the same way when another
+goroutine or the starting function writes the value. A goroutine counts as synchronized, and is
+ignored, when it holds any channel operation, select, close, range over a channel, sync/atomic call,
+a call of a method named Lock, RLock, TryLock or TryRLock, or a Wait, Do, Acquire or TryAcquire
+method of a sync or golang.org/x/sync type. Two starts are ordered when the starting function makes
+such an operation between them, and a loop is when its body makes one; the loop header does not
+count. Taking an address, calling a method on a value and writing an element of a slice are not
+writes; an assignment, increment, delete or clear of a map element writes the map. Uses by the
+starting function of a plain local variable that unsynchronized-goroutine-read already reports are
+left to it, fields and package variables updated through sync/atomic elsewhere in the package are
+left to mixed-atomic-access, and changes to a map variable of the analyzed function by goroutines
+that go statements start, in a loop or against another go statement's goroutine, are left to
+shared-unsafe-value-in-goroutines. Protect the value with a mutex held around every access, pass it
+over a channel, use a sync/atomic type, or wait for the goroutines before using it.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only function literals started in the analyzed function are followed; go f(x), goroutines started
+  elsewhere and accesses in called functions are not.
+- Any synchronizing operation anywhere in a goroutine marks it synchronized, even when it does not
+  order the reported access.
+- A wait hidden in another function call, or two starts in branches that cannot both run, is not
+  seen, so such code is reported.
+- A goroutine started in a loop counts as started on every iteration even when a return or break
+  right after the go statement means it starts once.
+- Accesses are matched by root variable and field path; s.f and t.f are different even when s and t
+  point to the same value, and a write of s does not conflict with a use of s.f.
+- No fix is offered because the right synchronization is a design decision.
+
+### Example: Guard a counter shared by goroutines
+
+**Incorrect**
+
+```go
+for range items {
+	wait.Go(func() { processed++ })
+}
+```
+
+**Correct**
+
+```go
+for range items {
+	wait.Go(func() {
+		mutex.Lock()
+		defer mutex.Unlock()
+		processed++
+	})
+}
 ```
 
 ## untagged-marshaled-field

@@ -270,13 +270,13 @@ func (s *Store) Put(ctx context.Context, key Key, payload []byte) (resultErr err
 		}
 	}()
 	encoded := encodeEntry(key, payload)
+	// The entry is not synced: its envelope carries a digest of the
+	// payload, so one a crash leaves torn reads as corrupt, which is a miss
+	// that the next Put replaces. Syncing every small entry dominated runs
+	// that write many of them.
 	if _, err := file.Write(encoded); err != nil {
 		_ = file.Close()
 		return fmt.Errorf("write cache temporary entry: %w", err)
-	}
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		return fmt.Errorf("sync cache temporary entry: %w", err)
 	}
 	if err := file.Close(); err != nil {
 		return fmt.Errorf("close cache temporary entry: %w", err)

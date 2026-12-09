@@ -1,7 +1,9 @@
 package nilability
 
 import (
+	"strings"
 	"fmt"
+	"maps"
 	"go/ast"
 	"go/importer"
 	"go/parser"
@@ -22,7 +24,9 @@ func (t *T) M() {}
 
 type I interface{ M() }
 
+// cached is set outside initialization, so its state is Unknown.
 var cached *T
+func setCached() { cached = &T{} }
 var c bool
 `
 
@@ -74,7 +78,7 @@ func analyzeTest(t *testing.T, body string) ([]testSink, *flow) {
 	if function == nil {
 		t.Fatal("no function f")
 	}
-	solved := newFlow(function)
+	solved := newFlow(function, testResolver{})
 	if solved.exceeded {
 		t.Fatal("the fixed point exceeded its visit limit")
 	}
@@ -131,7 +135,13 @@ func TestFlowNilLiteralAndParameters(t *testing.T) {
 	expectSinks(t, sinks, field + ":may-nil", field + ":may-nil")
 	for index, sink := range sinks {
 		if len(sink.value.Origins) != 1 ||
-			sink.value.Origins[0] != (Origin{Kind: Parameter, Index: index}) {
+			sink.value.Origins[0] !=
+				(Origin{
+					Kind: Parameter,
+					Index: index,
+					Pos: sink.value.Origins[0].Pos,
+				}) ||
+			!sink.value.Origins[0].Pos.IsValid() {
 			t.Errorf("sink %d origins = %v", index, sink.value.Origins)
 		}
 	}
@@ -144,12 +154,14 @@ func TestFlowNilLiteralAndParameters(t *testing.T) {
 		if method.Name() != "g" {
 			continue
 		}
-		receiver := newFlow(solved.function.Prog.FuncValue(method))
+		receiver := newFlow(solved.function.Prog.FuncValue(method), testResolver{})
 		value := receiver.function.Params[0]
 		access := receiver.function.Blocks[0].Instrs[0]
 		if got := receiver.at(value, access);
 			got.State != MayNil ||
-				got.Origins[0] != (Origin{Kind: Parameter, Index: -1}) {
+				got.Origins[0].Kind != Parameter ||
+				got.Origins[0].Index != -1 ||
+				!got.Origins[0].Pos.IsValid() {
 			t.Errorf("receiver state = %+v", got)
 		}
 	}
@@ -243,6 +255,47 @@ func TestFlowMapReads(t *testing.T) {
 	if !hasOrigin(result[0], GuardFailed) {
 		t.Error("a failed ok must be named")
 	}
+}
+
+func TestFlowOkComparisonsAndPresentKeys(t *testing.T) {
+	for _, guard := range
+		[]string{
+			"ok == true",
+			"ok != false",
+			"true == ok",
+			"false != ok",
+			"!(ok == false)",
+		} {
+		result, _ := analyzeTest(
+			t,
+			"func f(m map[int]*T) int { v, ok := m[1]; if " +
+				guard +
+				" { return v.f }; return 0 }",
+		)
+		expectSinks(t, result)
+	}
+	result, _ := analyzeTest(
+		t,
+		`func f(m map[int]*T) int { v, ok := m[1]; if ok == false { return v.f }; return 0 }`,
+	)
+	expectSinks(t, result, field + ":may-nil")
+	// The compared bool can be a nil comparison or of a named bool type.
+	result, _ = analyzeTest(
+		t,
+		`func f(m map[int]*T) int { p := m[1]; if (p != nil) == true { return p.f }; return 0 }`,
+	)
+	expectSinks(t, result)
+	result, _ = analyzeTest(
+		t,
+		`type flag bool
+func f(m map[int]*T) int { v, ok := m[1]; if flag(ok) == true { return v.f }; return 0 }`,
+	)
+	expectSinks(t, result)
+	// A present key means the map itself is not nil.
+	result, _ = analyzeTest(t, `func f(m map[int]*T) { _, ok := m[1]; if ok { m[2] = nil } }`)
+	expectSinks(t, result)
+	result, _ = analyzeTest(t, `func f(m map[int]*T) { _, ok := m[1]; if !ok { m[2] = nil } }`)
+	expectSinks(t, result, "map-update:may-nil")
 }
 
 func TestFlowOtherSinks(t *testing.T) {
@@ -345,7 +398,7 @@ func TestFlowUntrackedValues(t *testing.T) {
 	cases := map[string]string{
 		"slices are never nil (N7)": `func f() int { var s []int; return len(append(s, 1)) + s[0] }`,
 		"address-taken locals are unknown (N9)": `func fill(p **T) {}; func f() int { var p *T; fill(&p); return p.f }`,
-		"field reads are unknown (N11)": `func f(v *T) int { if v == nil { return 0 }; v.next = nil; return v.next.f }`,
+		"field reads after a call are unknown (N11)": `func g(*T) {}; func f(v *T) int { if v == nil { return 0 }; v.next = nil; g(v); return v.next.f }`,
 		"loads are unknown": `func f(p **T) int { if p == nil { return 0 }; return (*p).f }`,
 	}
 	for name, body := range cases {
@@ -365,7 +418,65 @@ func TestFlowGuardPhis(t *testing.T) {
 		want []string
 	}{
 		{
-			"a guard that does not dominate the merge is dropped",
+			"one guard phi covers both edges",
+			`func f(m map[int]*T) int {
+	var r *T
+	var ok bool
+	if c {
+		r, ok = cached, true
+	} else {
+		r, ok = m[1]
+	}
+	if !ok {
+		return 0
+	}
+	return r.f
+}`,
+			nil,
+		},
+		{
+			"a guard stored in a field and loaded back on one edge",
+			`type H struct {
+	v  *T
+	ok bool
+}
+
+func f(m map[int]*T) int {
+	o := &H{}
+	var r *T
+	var ok bool
+	if c {
+		o.v, o.ok = m[1]
+		r, ok = o.v, o.ok
+	} else {
+		r, ok = m[2]
+	}
+	if !ok {
+		return 0
+	}
+	return r.f
+}`,
+			nil,
+		},
+		{
+			"different guards through a guard phi",
+			`func f(m map[int]*T) int {
+	var r *T
+	var ok bool
+	if c {
+		r, ok = m[1]
+	} else {
+		r, ok = m[2]
+	}
+	if !ok {
+		return 0
+	}
+	return r.f
+}`,
+			nil,
+		},
+		{
+			"a nested failed guard makes the merge may-nil",
 			`func f(m map[int]*T) int {
 	var r *T
 	if c {
@@ -484,9 +595,47 @@ func TestFlowFactsHoldOnlyWhereTheyDominate(t *testing.T) {
 			nil,
 		},
 		{
-			"a loop Phi of different ok guards is may-nil without a guard Phi",
+			"a comma-ok loop guarded by its own ok",
 			"func f(m map[int]*T) int { s := 0; v, ok := m[0]; for ok { s += v.f; v, ok = m[s] }; return s }",
-			[]string{field + ":may-nil"},
+			nil,
+		},
+		{
+			"a comma-ok loop with another Phi sharing the entry guard",
+			`func f(m map[int]*T) int {
+	var first bool
+	s := 0
+	v, ok := m[0]
+	first = ok
+	for ok {
+		s += v.f
+		first = s > 3
+		v, ok = m[s]
+	}
+	if first {
+		println()
+	}
+	return s
+}`,
+			nil,
+		},
+		{
+			"a loop Phi whose back edge is a guarded merge",
+			`func f(m map[int]*T) int {
+	s := 0
+	v, ok := m[0]
+	for ok {
+		s += v.f
+		w, found := m[s]
+		if c {
+			v = w
+		} else {
+			v = &T{}
+		}
+		ok = found
+	}
+	return s
+}`,
+			nil,
 		},
 		{
 			"comma-ok in a loop",
@@ -589,4 +738,206 @@ func f(v any) {
 		}
 	}
 	t.Fatal("no call of g")
+}
+
+func TestFlowPhiOperandMustCarryTheExpectedGuard(t *testing.T) {
+	_, solved := analyzeTest(
+		t,
+		"func f(m map[int]*T) int { s := 0; v, ok := m[0]; for ok { s += v.f; v, ok = m[s] }; return s }",
+	)
+	var access *ssa.FieldAddr
+	var header *ssa.Phi
+	for _, block := range solved.function.Blocks {
+		for _, instruction := range block.Instrs {
+			if found, isAccess := instruction.(*ssa.FieldAddr); isAccess {
+				access = found
+				header, _ = found.X.(*ssa.Phi)
+			}
+		}
+	}
+	if header == nil {
+		t.Fatal("the access does not read a loop Phi")
+	}
+	// Give the Phi the entry ok as its guard, which its back edge does not
+	// carry, as if its guard had not settled.
+	entryOK := header.Edges[0].(*ssa.Extract)
+	solved.guards[header] = extractOf(entryOK.Tuple, 1)
+	solved.defs = make(map[ssa.Value]Value)
+	solved.solve()
+	if got := solved.at(header, access); got.State != MayNil {
+		t.Errorf("a Phi operand with an unexpected guard gives %+v", got)
+	}
+}
+
+// TestGuardShapes checks Phi guards over small CFG shapes: each solves within
+// its limit, reaches the same definitions whatever the block order, is a
+// fixed point, and refines as expected. Cases marked DEVELOP-7022 pin known
+// precision gaps of one guard per value: they report although the value is
+// checked.
+func TestGuardShapes(t *testing.T) {
+	cases := []struct {
+		name, body string
+		want []string
+	}{
+		{
+			"a loop that clears ok without reassigning v (DEVELOP-7022)",
+			`func f(m map[int]*T) int {
+	s := 0
+	v, ok := m[0]
+	for ok {
+		s += v.f
+		if s > 9 {
+			ok = false
+		} else {
+			v, ok = m[s]
+		}
+	}
+	return s
+}`,
+			[]string{field + ":may-nil"},
+		},
+		{
+			"the same loop with a statement after the branch (DEVELOP-7022)",
+			`func f(m map[int]*T) int {
+	s := 0
+	v, ok := m[0]
+	for ok {
+		s += v.f
+		if s > 9 {
+			ok = false
+		} else {
+			v, ok = m[s]
+		}
+		s++
+	}
+	return s
+}`,
+			[]string{field + ":may-nil"},
+		},
+		{
+			"a loop that sets ok without reassigning v (DEVELOP-7022)",
+			`func f(m map[int]*T) int {
+	s := 0
+	v, ok := m[0]
+	for ok {
+		s += v.f
+		if s > 9 {
+			ok = true
+		} else {
+			v, ok = m[s]
+		}
+		if s > 20 {
+			return s
+		}
+	}
+	return s
+}`,
+			[]string{field + ":may-nil"},
+		},
+		{
+			"a guard Phi checked after a shared guard merge (DEVELOP-7022)",
+			`func f(m map[int]*T) int { r, ok := m[1]; if c { r, ok = cached, true }; if !ok { return 0 }; return r.f }`,
+			[]string{field + ":nil-with-error"},
+		},
+		{
+			"reassignment in both branches",
+			`func f(m map[int]*T) int { v, ok := m[0]; if c { v, ok = m[1] } else { v, ok = m[2] }; if ok { return v.f }; return 0 }`,
+			nil,
+		},
+		{
+			"nested loops",
+			`func f(m map[int]*T, n int) int {
+	s := 0
+	v, ok := m[0]
+	for i := 0; i < n; i++ {
+		for ok {
+			s += v.f
+			v, ok = m[s]
+		}
+		v, ok = m[i]
+	}
+	return s
+}`,
+			nil,
+		},
+		{
+			"a pointer conversion keeps its operand's guard",
+			`type P *T
+func f(m map[int]*T) int { v, ok := m[0]; var p P; if c { p = P(v) } else { p = P(&T{}) }; if ok { return p.f }; return 0 }`,
+			nil,
+		},
+		{
+			"an interface conversion keeps its operand's guard",
+			`type J interface{ I; N() }
+func f(a any) {
+	x, ok := a.(J)
+	var i I
+	if c {
+		i = x
+	} else {
+		i = &T{}
+	}
+	if ok {
+		i.M()
+	}
+}`,
+			nil,
+		},
+		{
+			"checking a guard that is not the value's",
+			`func f(m map[int]*T) int { v, ok := m[0]; w, found := m[1]; if c { v = w; println(found) }; if ok { return v.f }; return 0 }`,
+			[]string{field + ":may-nil"},
+		},
+	}
+	for _, test := range cases {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				sinks, solved := analyzeTest(t, test.body)
+				expectSinks(t, sinks, test.want...)
+				final := maps.Clone(solved.defs)
+				solved.solve()
+				if !defsEqual(final, solved.defs) {
+					t.Error("solving again changed a definition")
+				}
+				order := solved.order
+				solved.order = slices.Clone(order)
+				slices.Reverse(solved.order[1:])
+				solved.defs = make(map[ssa.Value]Value)
+				solved.solve()
+				solved.order = order
+				if solved.exceeded || !defsEqual(final, solved.defs) {
+					t.Error("the definitions depend on the block order")
+				}
+			},
+		)
+	}
+}
+
+func defsEqual(left, right map[ssa.Value]Value) bool {
+	return maps.EqualFunc(
+		left,
+		right,
+		func(a, b Value) bool {
+			return a.Equal(b)
+		},
+	)
+}
+
+func TestFlowRepeatedMapReadSpanIsBounded(t *testing.T) {
+	body := func(branches int) string {
+		var source strings.Builder
+		source.WriteString(
+			"func f(m map[string]*T, n int) int {\n\tif m[\"k\"] == nil {\n\t\treturn 0\n\t}\n",
+		)
+		for index := range branches {
+			fmt.Fprintf(&source, "\tif n == %d {\n\t\tn++\n\t}\n", index)
+		}
+		source.WriteString("\treturn m[\"k\"].f\n}\n")
+		return source.String()
+	}
+	near, _ := analyzeTest(t, body(10))
+	expectSinks(t, near)
+	far, _ := analyzeTest(t, body(maxRepeatSpan))
+	expectSinks(t, far, "field:may-nil")
 }

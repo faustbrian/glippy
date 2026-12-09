@@ -578,6 +578,7 @@ func contractEffectDescription(function contracts.Function) string {
 		}{
 			{name: "returns-only-if", values: function.ReturnsOnlyIf},
 			{name: "true-only-if", values: function.TrueOnlyIf},
+			{name: "nil-error-only-if", values: function.NilErrorOnlyIf},
 			{name: "assumes-only-if", values: function.AssumesOnlyIf},
 		} {
 		if len(conditions.values) == 0 {
@@ -586,6 +587,12 @@ func contractEffectDescription(function contracts.Function) string {
 		values := make([]string, len(conditions.values))
 		for index, condition := range conditions.values {
 			values[index] = fmt.Sprintf("%d:%s", condition.Param, condition.State)
+			if condition.WhenNonNil != nil {
+				values[index] += fmt.Sprintf(
+					"(when-non-nil=%d)",
+					*condition.WhenNonNil,
+				)
+			}
 		}
 		effects = append(effects, conditions.name + "=" + strings.Join(values, ","))
 	}

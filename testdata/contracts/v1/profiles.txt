@@ -415,6 +415,7 @@ rule nil-error-wrap: warn (profile strict)
 rule nil-function-comparison: warn (profile strict)
 rule nil-map-write: warn (profile strict)
 rule nilness: warn (profile strict)
+rule non-failing-assertion-helper: warn (profile strict)
 rule non-octal-file-mode: warn (profile strict)
 rule non-slice-sort: warn (profile strict)
 rule non-strict-sort-comparator: warn (profile strict)
@@ -545,6 +546,7 @@ rule unlock-without-lock: warn (profile strict)
 rule unordered-paging: warn (profile strict)
 rule unreachable-code: warn (profile strict)
 rule unreachable-type-case: warn (profile strict)
+rule unread-test-case-field: warn (profile strict)
 rule unsafe-host-port: warn (profile strict)
 rule unscoped-delete-update: warn (profile strict)
 rule unsupported-marshal: warn (profile strict)
@@ -570,8 +572,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/317
-type errors: enabled rules eligible=5/317
+generated files: readable; writes refused; enabled rules eligible=6/319
+type errors: enabled rules eligible=5/319
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -792,6 +794,7 @@ rule nil-error-wrap: warn (profile pedantic)
 rule nil-function-comparison: warn (profile pedantic)
 rule nil-map-write: warn (profile pedantic)
 rule nilness: warn (profile pedantic)
+rule non-failing-assertion-helper: warn (profile pedantic)
 rule non-octal-file-mode: warn (profile pedantic)
 rule non-slice-sort: warn (profile pedantic)
 rule non-strict-sort-comparator: warn (profile pedantic)
@@ -937,6 +940,7 @@ rule unnecessary-sprintf: warn (profile pedantic)
 rule unordered-paging: warn (profile pedantic)
 rule unreachable-code: warn (profile pedantic)
 rule unreachable-type-case: warn (profile pedantic)
+rule unread-test-case-field: warn (profile pedantic)
 rule unsafe-host-port: warn (profile pedantic)
 rule unscoped-delete-update: warn (profile pedantic)
 rule unsupported-marshal: warn (profile pedantic)
@@ -962,8 +966,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/348
-type errors: enabled rules eligible=5/348
+generated files: readable; writes refused; enabled rules eligible=6/350
+type errors: enabled rules eligible=5/350
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

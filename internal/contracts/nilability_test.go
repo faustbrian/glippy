@@ -41,6 +41,7 @@ func TestParseFilesNormalizesNilabilityFields(t *testing.T) {
 		ReceiverRequiresNonNil: true,
 		ReturnsOnlyIf: []ParamCondition{{Param: 1, State: ConditionNil}},
 		TrueOnlyIf: []ParamCondition{{Param: 0, State: ConditionNonNil}},
+		NilErrorOnlyIf: []ParamCondition{},
 		AssumesOnlyIf: []ParamCondition{{Param: 2, State: ConditionTrue}},
 		Source: got.Source,
 	}
@@ -106,6 +107,39 @@ symbol = "example.com/project/config.Lookup"
 			)
 		}
 	}
+	if !bytes.Contains(base, []byte("nilability-v1")) {
+		t.Fatal("a snapshot without nil-error-only-if left nilability version 1")
+	}
+	outParameter := parse(
+		nilabilityContract +
+			`nil-error-only-if = [{ param = 1, state = "pointee-non-nil" }]
+`,
+	)
+	if !bytes.Contains(outParameter, []byte("nilability-v2")) ||
+		bytes.Equal(base, outParameter) {
+		t.Fatal("nil-error-only-if is not bound into a version 2 identity")
+	}
+	conditional := parse(
+		strings.Replace(
+			nilabilityContract,
+			`true-only-if = [{ param = 0, state = "non-nil" }]`,
+			`true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 1 }]`,
+			1,
+		),
+	)
+	otherWhen := parse(
+		strings.Replace(
+			nilabilityContract,
+			`true-only-if = [{ param = 0, state = "non-nil" }]`,
+			`true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 2 }]`,
+			1,
+		),
+	)
+	if !bytes.Contains(conditional, []byte("nilability-v2")) ||
+		bytes.Equal(base, conditional) ||
+		bytes.Equal(conditional, otherWhen) {
+		t.Fatal("when-non-nil is not bound into a version 2 identity")
+	}
 	plain := `version = 1
 [[functions]]
 symbol = "example.com/project/config.Lookup"
@@ -138,6 +172,11 @@ func TestParseFilesRejectsInvalidNilabilityFields(t *testing.T) {
 				"must list params",
 			},
 			{
+				"from-all-params without params",
+				`nil-results = [{ result = 0, state = "from-all-params" }]`,
+				"must list params",
+			},
+			{
 				"params without from-params",
 				`nil-results = [{ result = 0, state = "non-nil", params = [0] }]`,
 				"must list params",
@@ -166,7 +205,22 @@ func TestParseFilesRejectsInvalidNilabilityFields(t *testing.T) {
 			{
 				"unknown condition",
 				`returns-only-if = [{ param = 0, state = "maybe" }]`,
-				"nil, non-nil, true or false",
+				"nil, non-nil, true, false or pointee-non-nil",
+			},
+			{
+				"when-non-nil outside true-only-if",
+				`returns-only-if = [{ param = 0, state = "nil", when-non-nil = 1 }]`,
+				"when-non-nil must name another parameter",
+			},
+			{
+				"when-non-nil on itself",
+				`true-only-if = [{ param = 0, state = "nil", when-non-nil = 0 }]`,
+				"when-non-nil must name another parameter",
+			},
+			{
+				"when-non-nil on a bool state",
+				`true-only-if = [{ param = 0, state = "true", when-non-nil = 1 }]`,
+				"when-non-nil must name another parameter",
 			},
 			{
 				"negative condition",
@@ -256,6 +310,27 @@ func TestResolveValidatesNilabilityAgainstSignatures(t *testing.T) {
 		),
 	)
 	package_.Scope().Insert(check)
+	// func Match(err error, n int, v any, target error) bool
+	errorType := types.Universe.Lookup("error").Type()
+	match := types.NewFunc(
+		token.NoPos,
+		package_,
+		"Match",
+		types.NewSignatureType(
+			nil,
+			nil,
+			nil,
+			types.NewTuple(
+				variable(errorType),
+				variable(types.Typ[types.Int]),
+				variable(types.NewInterfaceType(nil, nil)),
+				variable(errorType),
+			),
+			types.NewTuple(variable(boolean)),
+			false,
+		),
+	)
+	package_.Scope().Insert(match)
 
 	for _, test := range
 		[]struct {
@@ -320,6 +395,72 @@ func TestResolveValidatesNilabilityAgainstSignatures(t *testing.T) {
 				"F",
 				`true-only-if = [{ param = 0, state = "nil" }]`,
 				"does not return one bool",
+			},
+			{
+				"when-non-nil out of range",
+				"Check",
+				`true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 1 }]`,
+				"parameter index 1 exceeds",
+			},
+			{
+				"when-non-nil not nil-capable",
+				"Match",
+				`true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 1 }]`,
+				"when-non-nil parameter 1 is not a nil-capable",
+			},
+			{
+				"when-non-nil empty interface",
+				"Match",
+				`true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 2 }]`,
+				"when-non-nil parameter 2 is not a nil-capable",
+			},
+			{
+				"valid when-non-nil",
+				"Match",
+				`true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 3 }]`,
+				"",
+			},
+			{
+				"valid from-all-params",
+				"F",
+				`nil-results = [{ result = 0, state = "from-all-params", params = [0] }]`,
+				"",
+			},
+			{
+				"valid out-parameters",
+				"F",
+				"nil-error-only-if = [{ param = 0, state = \"pointee-non-nil\" }]",
+				"",
+			},
+			{
+				"valid true-only-if out-parameter",
+				"Check",
+				`true-only-if = [{ param = 0, state = "pointee-non-nil" }]`,
+				"",
+			},
+			{
+				"nil-error-only-if without error result",
+				"Check",
+				`nil-error-only-if = [{ param = 0, state = "pointee-non-nil" }]`,
+				"final result is not an error",
+			},
+			{
+				"nil-error-only-if with a nil state",
+				"F",
+				`nil-error-only-if = [{ param = 0, state = "non-nil" }]`,
+				"cannot use state non-nil",
+			},
+			{
+				"pointee-non-nil in returns-only-if",
+				"F",
+				`returns-only-if = [{ param = 0, state = "pointee-non-nil" }]`,
+				"cannot use state pointee-non-nil",
+			},
+			{
+				"pointee-non-nil on a non-pointer",
+				"F",
+				`nil-error-only-if = [{ param = 1, state = "pointee-non-nil" }]`,
+				"parameter 1 cannot hold its state",
 			},
 			{
 				"nil condition on non-nil-capable",

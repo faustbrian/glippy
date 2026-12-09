@@ -280,6 +280,7 @@ func packageSessionIdentity(
 		LoadDependencySyntax bool
 		LoadEffectFacts bool
 		LoadPurityFacts bool
+		LoadNilabilityFacts bool
 		BuildTags []string
 		ModuleMode ModuleMode
 		Environment []string
@@ -301,6 +302,7 @@ func packageSessionIdentity(
 			LoadDependencySyntax: options.LoadDependencySyntax,
 			LoadEffectFacts: options.LoadEffectFacts,
 			LoadPurityFacts: options.LoadPurityFacts,
+			LoadNilabilityFacts: options.LoadNilabilityFacts,
 			BuildTags: tags,
 			ModuleMode: options.ModuleMode,
 			Environment: packageLoadEnvironment(options),
@@ -1033,6 +1035,7 @@ func packageSessionImportLoadOptions(
 	selected.LoadDependencySyntax = false
 	selected.LoadEffectFacts = false
 	selected.LoadPurityFacts = false
+	selected.LoadNilabilityFacts = false
 	return selected
 }
 
@@ -2003,6 +2006,12 @@ func rebuildPackageSessionEffectFacts(
 		return nil, fmt.Errorf("resolve incremental project semantic contracts: %w", err)
 	}
 	facts.addContracts(resolved)
+	if options.LoadNilabilityFacts {
+		facts.contracts = resolved
+		if facts.models, err = resolveNilabilityModels(ctx, options, roots); err != nil {
+			return nil, err
+		}
+	}
 	prefixes := effectModulePrefixes(roots)
 	selected := make([]*packages.Package, 0, len(freshByID))
 	seen := make(map[string]struct{})
@@ -2073,6 +2082,12 @@ func rebuildPackageSessionEffectFacts(
 	facts.addResultStates(returnStates)
 	if options.LoadPurityFacts {
 		if err := addPurityFacts(ctx, selected, facts, true); err != nil {
+			return nil, err
+		}
+	}
+	if options.LoadNilabilityFacts {
+		if err := addNilabilityFacts(ctx, selected, facts, recordedNoReturn(facts));
+			err != nil {
 			return nil, err
 		}
 	}

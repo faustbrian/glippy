@@ -164,6 +164,7 @@ goroutine-without-recover	default=warn	presets=restriction	tier=types	fixes=none
 grow-only-package-state	default=warn	presets=restriction	tier=types	fixes=none
 hand-quoted-string-verb	default=warn	presets=restriction	tier=types	fixes=none
 hardcoded-credential	default=warn	presets=restriction	tier=types	fixes=none
+hidden-sum-type	default=warn	presets=restriction	tier=types	fixes=none
 host-header-url	default=warn	presets=restriction	tier=types	fixes=none
 http-canonical-header-key	default=warn	presets=suspicious	tier=types	fixes=none
 http-dir-root	default=warn	presets=restriction	tier=types	fixes=none
@@ -296,13 +297,16 @@ negative-search-bound	default=warn	presets=suspicious	tier=types	fixes=none
 nested-else-if	default=warn	presets=style	tier=syntax	fixes=none
 net-ip-bytes-equal	default=warn	presets=correctness	tier=types	fixes=suggestion
 network-call-in-transaction	default=warn	presets=performance	tier=control-flow	fixes=none
+never-failing-test	default=warn	presets=restriction	tier=types	fixes=none
 new-map-instead-of-clear	default=warn	presets=performance	tier=types	fixes=safe
 nil-context	default=warn	presets=correctness	tier=types	fixes=none
 nil-error-wrap	default=warn	presets=suspicious	tier=ssa	fixes=none
+nil-flow	default=warn	presets=nursery	tier=ssa	fixes=none
 nil-function-comparison	default=warn	presets=correctness	tier=types	fixes=none
 nil-map-write	default=warn	presets=correctness	tier=ssa	fixes=none
 nil-nil-return	default=warn	presets=restriction	tier=types	fixes=none
 nilness	default=warn	presets=suspicious	tier=ssa	fixes=none
+non-failing-assertion-helper	default=warn	presets=suspicious	tier=types	fixes=none
 non-idempotent-retry	default=warn	presets=restriction	tier=types	fixes=none
 non-octal-file-mode	default=warn	presets=suspicious	tier=types	fixes=suggestion
 non-slice-sort	default=warn	presets=correctness	tier=types	fixes=none
@@ -497,6 +501,7 @@ unchecked-split-index	default=warn	presets=nursery	tier=types	fixes=none
 unchecked-type-assertion	default=warn	presets=restriction	tier=types	fixes=none
 unchecked-writer-error	default=warn	presets=correctness	tier=control-flow	fixes=none
 unconditional-message-ack	default=warn	presets=restriction	tier=types	fixes=none
+unconditionally-skipped-test	default=warn	presets=restriction	tier=types	fixes=none
 undocumented-must-call	default=warn	presets=restriction	tier=types	fixes=none
 unescaped-like-pattern	default=warn	presets=suspicious	tier=types	fixes=none
 unescaped-url-segment	default=warn	presets=restriction	tier=types	fixes=none
@@ -515,11 +520,13 @@ unprefixed-unexported-global	default=warn	presets=restriction	tier=types	fixes=n
 unreachable-code	default=warn	presets=correctness	tier=control-flow	fixes=suggestion
 unreachable-from-main	default=warn	presets=restriction	tier=types	fixes=none
 unreachable-type-case	default=warn	presets=suspicious	tier=types	fixes=none
+unread-test-case-field	default=warn	presets=suspicious	tier=types	fixes=none
 unsafe-host-port	default=warn	presets=correctness	tier=types	fixes=suggestion
 unsafe-template-conversion	default=warn	presets=restriction	tier=types	fixes=none
 unscoped-delete-update	default=warn	presets=suspicious	tier=types	fixes=none
 unsupported-marshal	default=warn	presets=suspicious	tier=types	fixes=none
 unsynchronized-goroutine-read	default=warn	presets=suspicious	tier=types	fixes=none
+unsynchronized-shared-state	default=warn	presets=nursery	tier=types	fixes=none
 untagged-marshaled-field	default=warn	presets=restriction	tier=types	fixes=none
 unused-identifier	default=warn	presets=restriction	tier=types	fixes=none
 unused-interface-or-generic	default=warn	presets=restriction	tier=types	fixes=none

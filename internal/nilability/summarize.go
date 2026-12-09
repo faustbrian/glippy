@@ -1,0 +1,583 @@
+package nilability
+
+import (
+	"go/token"
+	"go/types"
+	"slices"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// summarize computes a function's summary from its analysis, as the design
+// note's Function Summaries section gives it: each result joins what every
+// normal return contributes, and each parameter has the demands the
+// analysis found.
+func summarize(result *analyzed) Summary {
+	function := result.flow.function
+	signature := function.Signature
+	summary := Summary{
+		Results: make([]Result, signature.Results().Len()),
+		Params: make([]Param, signature.Params().Len()),
+	}
+	for _, block := range result.flow.order {
+		instructions := result.flow.instructions(block)
+		if len(instructions) == 0 {
+			continue
+		}
+		ret, isReturn := instructions[len(instructions) - 1].(*ssa.Return)
+		if !isReturn {
+			continue
+		}
+		current := result.flow.entry[block.Index].clone()
+		for _, instruction := range instructions[:len(instructions) - 1] {
+			result.flow.step(instruction, current)
+		}
+		for index := range summary.Results {
+			contribution := result.flow.returnContribution(ret, index, current)
+			summary.Results[index] = JoinResult(summary.Results[index], contribution)
+		}
+	}
+	// A deferred call may recover a panic and return normally from any
+	// path, so a function that defers infers no conditions.
+	if !hasDefer(function) {
+		summary.TrueOnlyIf, summary.FalseOnlyIf = result.flow.boolConditions()
+		summary.ReturnsOnlyIf = result.flow.returnConditions()
+	}
+	summary.analyzed = true
+	for index, value := range summary.Results {
+		if value.State == ResultBottom {
+			// A function that never returns normally.
+			summary.Results[index] = Result{State: ResultNonNil}
+		}
+	}
+	for param, demands := range result.demands {
+		reason := PassesToDemandedParameter
+		if result.direct[param] {
+			reason = DereferencesParameter
+		}
+		entry := Param{Demands: demands, Reason: reason}
+		switch {
+		case param == -1:
+			summary.Receiver = entry
+		case param >= 0 && param < len(summary.Params):
+			summary.Params[param] = entry
+		}
+	}
+	return summary
+}
+
+// returnContribution returns what one Return contributes to result index.
+func (f *flow) returnContribution(ret *ssa.Return, index int, current *facts) Result {
+	value := ret.Results[index]
+	if _, typeParam := value.Type().(*types.TypeParam); typeParam {
+		return Result{State: ResultUnknown}
+	}
+	if !nilCapable(value.Type()) {
+		return Result{State: ResultNonNil}
+	}
+	state := f.lookup(value, current)
+	switch state.State {
+	case Bottom:
+		return Result{}
+	case NonNil:
+		return Result{State: ResultNonNil}
+	case Unknown:
+		return Result{State: ResultUnknown}
+	}
+	if params, overflow, only := onlyParameterOrigins(state); only {
+		if overflow {
+			return Result{
+				State: ResultUnknown,
+				reasons: reasonSet(0).with(ReturnsParameter),
+			}
+		}
+		floor := NonNil
+		if state.Assumed {
+			floor = Unknown
+		}
+		return Result{
+			State: ResultFromParams,
+			Params: params,
+			Floor: floor,
+			reasons: reasonSet(0).with(ReturnsParameter),
+		}
+	}
+	for _, guard := range guardResults(ret.Parent().Signature, index) {
+		if f.guardFails(ret.Results[guard], current) ||
+			(state.State == NilWithError &&
+				f.canonical(stripConversions(ret.Results[guard])) == state.Guard) {
+			// The value's parameters stay on the result, so a return that
+			// was FromParams while a callee was still rising only grows.
+			return Result{
+				State: ResultNilWithError,
+				Guard: guard,
+				Params: state.params,
+				reasons: reasonSet(0).with(ReturnsGuardedByError),
+			}
+		}
+	}
+	if state.kinds == 1 << LiteralNil {
+		if result, found := f.nilForNilParameter(current); found {
+			return result
+		}
+	}
+	return Result{State: ResultMayNil, reasons: originReasons(state.kinds)}
+}
+
+// nilForNilParameter returns what a return of the nil literal contributes
+// where a parameter is known to be nil, as in `if err == nil { return nil }`:
+// the result is nil only when that parameter is, so it is FromParams of it.
+// The parameter with the lowest index is used; any one is exact. Only a
+// direct comparison with nil counts: a fact from a library model's
+// assumption, such as a discarded testify assertion, may not hold.
+func (f *flow) nilForNilParameter(current *facts) (Result, bool) {
+	best, found := 0, false
+	for param, index := range f.params {
+		pos, checked := current.checkedNil[param]
+		if !checked || !comparedWithNilAt(param, pos) {
+			continue
+		}
+		if !found || index < best {
+			best, found = index, true
+		}
+	}
+	if !found {
+		return Result{}, false
+	}
+	bit, fits := paramBit(best)
+	if !fits {
+		return Result{}, false
+	}
+	return Result{
+		State: ResultFromParams,
+		Params: bit,
+		Floor: NonNil,
+		reasons: reasonSet(0).with(ReturnsParameter),
+	}, true
+}
+
+// guardResults lists the results that can guard result index: every other
+// result of the built-in error type, and a final bool result.
+func guardResults(signature *types.Signature, index int) []int {
+	results := signature.Results()
+	guards := make([]int, 0, 1)
+	for candidate := range results.Len() {
+		if candidate == index {
+			continue
+		}
+		type_ := results.At(candidate).Type()
+		if types.Identical(type_, types.Universe.Lookup("error").Type()) ||
+			(candidate == results.Len() - 1 &&
+				types.Identical(type_.Underlying(), types.Typ[types.Bool])) {
+			guards = append(guards, candidate)
+		}
+	}
+	return guards
+}
+
+// guardFails reports whether a returned guard is known to fail at the
+// return: an error that is non-nil or Unknown, which is assumed non-nil,
+// or a bool that is false or not known to be true.
+func (f *flow) guardFails(guard ssa.Value, current *facts) bool {
+	if nilCapable(guard.Type()) {
+		// Bottom counts too: a callee still rising from Bottom will be at
+		// least NonNil, so treating it as failing keeps the contribution
+		// monotone while a component is solved.
+		return f.lookup(guard, current).State <= Unknown
+	}
+	if constant, isConst := guard.(*ssa.Const); isConst {
+		return constant.Value != nil && constant.Value.String() == "false"
+	}
+	_, passed := current.passed[guard]
+	return !passed
+}
+
+// stripConversions returns the value a chain of conversions starts from.
+func stripConversions(value ssa.Value) ssa.Value {
+	for {
+		switch converted := value.(type) {
+		case *ssa.ChangeType:
+			value = converted.X
+		case *ssa.ChangeInterface:
+			value = converted.X
+		case *ssa.MakeInterface:
+			value = converted.X
+		default:
+			return value
+		}
+	}
+}
+
+// originReasons maps the kinds of a nilable value's origins, including
+// those past the origin cap, to result reason codes.
+func originReasons(kinds uint16) reasonSet {
+	reasons := reasonSet(0)
+	for kind, reason := range
+		map[OriginKind]Reason{
+			LiteralNil: ReturnsNilLiteral,
+			MapRead: ReturnsMapRead,
+			MapMiss: ReturnsMapMiss,
+			FailedAssertion: ReturnsFailedAssertion,
+			CheckedNil: ReturnsCheckedNil,
+			CalleeResult: ReturnsCalleeResult,
+			ErrorDiscarded: ReturnsCalleeResult,
+			Global: ReturnsPackageVariable,
+			Unassigned: ReturnsNilLiteral,
+			OutParameter: ReturnsCalleeResult,
+		} {
+		if kinds & (1 << kind) != 0 {
+			reasons = reasons.with(reason)
+		}
+	}
+	return reasons
+}
+
+// bottomSummary is a summary that every result and demand starts from.
+func bottomSummary(function *ssa.Function) Summary {
+	return Summary{
+		Results: make([]Result, function.Signature.Results().Len()),
+		Params: make([]Param, function.Signature.Params().Len()),
+	}
+}
+
+// unknownSummary is the summary of a function nothing is known about.
+func unknownSummary(signature *types.Signature) Summary {
+	summary := Summary{
+		Results: make([]Result, signature.Results().Len()),
+		Params: make([]Param, signature.Params().Len()),
+	}
+	for index := range summary.Results {
+		summary.Results[index] = Result{State: ResultUnknown}
+	}
+	return summary
+}
+
+// convention gives a function with no summary NilAway's convention: when
+// its last result is an error or a bool, every other nil-capable result is
+// nil only when that result fails. It reports false otherwise, so the
+// caller treats the function as unknown.
+func convention(function *types.Func) (Summary, bool) {
+	signature, _ := function.Type().(*types.Signature)
+	if signature == nil {
+		return Summary{}, false
+	}
+	results := signature.Results()
+	last := results.Len() - 1
+	if last < 1 {
+		return Summary{}, false
+	}
+	lastType := results.At(last).Type()
+	if !types.Identical(lastType, types.Universe.Lookup("error").Type()) &&
+		!types.Identical(lastType.Underlying(), types.Typ[types.Bool]) {
+		return Summary{}, false
+	}
+	summary := unknownSummary(signature)
+	for index := range last {
+		if nilCapable(results.At(index).Type()) {
+			summary.Results[index] = Result{
+				State: ResultNilWithError,
+				Guard: last,
+				Reason: FollowsConvention,
+			}
+		}
+	}
+	return summary, true
+}
+
+// joinSummaries joins two summaries of one function entry by entry.
+func joinSummaries(left, right Summary) Summary {
+	joined := Summary{
+		Results: make([]Result, len(left.Results)),
+		Receiver: joinParams(left.Receiver, right.Receiver),
+		Params: make([]Param, len(left.Params)),
+	}
+	for index := range joined.Results {
+		joined.Results[index] = JoinResult(left.Results[index], right.Results[index])
+	}
+	for index := range joined.Params {
+		joined.Params[index] = joinParams(left.Params[index], right.Params[index])
+	}
+	// Inferred conditions shrink as solving goes on: the first analysis
+	// gives them, and each later one keeps only those it confirms, so a
+	// recursive component still settles.
+	joined.analyzed = left.analyzed || right.analyzed
+	if left.analyzed {
+		joined.TrueOnlyIf = intersectConditions(left.TrueOnlyIf, right.TrueOnlyIf)
+		joined.FalseOnlyIf = intersectConditions(left.FalseOnlyIf, right.FalseOnlyIf)
+		joined.ReturnsOnlyIf = intersectConditions(left.ReturnsOnlyIf, right.ReturnsOnlyIf)
+	} else {
+		joined.TrueOnlyIf, joined.FalseOnlyIf = right.TrueOnlyIf, right.FalseOnlyIf
+		joined.ReturnsOnlyIf = right.ReturnsOnlyIf
+	}
+	return joined
+}
+
+// intersectConditions returns the conditions in both sorted lists.
+func intersectConditions(left, right []Condition) []Condition {
+	var both []Condition
+	for _, condition := range left {
+		if slices.Contains(right, condition) {
+			both = append(both, condition)
+		}
+	}
+	return both
+}
+
+// joinParams unites two demand sets. A direct dereference outranks passing
+// the parameter on as the reason.
+func joinParams(left, right Param) Param {
+	joined := Param{Demands: left.Demands | right.Demands, Reason: left.Reason}
+	if joined.Reason != DereferencesParameter {
+		joined.Reason = right.Reason
+	}
+	if joined.Reason == ReasonNone {
+		joined.Reason = left.Reason
+	}
+	return joined
+}
+
+func summariesEqual(left, right Summary) bool {
+	return slices.Equal(left.Results, right.Results) &&
+		left.Receiver == right.Receiver &&
+		slices.Equal(left.Params, right.Params) &&
+		slices.Equal(left.TrueOnlyIf, right.TrueOnlyIf) &&
+		slices.Equal(left.FalseOnlyIf, right.FalseOnlyIf) &&
+		slices.Equal(left.ReturnsOnlyIf, right.ReturnsOnlyIf)
+}
+
+// pickReasons sets each result's reason code from the evidence seen while
+// solving, by a fixed priority.
+func pickReasons(summary Summary) Summary {
+	for index, result := range summary.Results {
+		if result.Reason == ReasonNone {
+			summary.Results[index].Reason = result.reasons.pick(resultReasonPriority)
+		}
+	}
+	return summary
+}
+
+// JoinSummaries joins two summaries of one function, such as the facts of
+// two variants of its package, so the result holds for both. A result's
+// reason code is picked by the fixed priority from the operands whose state
+// it keeps, so the join does not depend on which variant comes first.
+func JoinSummaries(left, right Summary) Summary {
+	joined := joinSummaries(left, right)
+	for index, result := range joined.Results {
+		reasons := reasonSet(0)
+		for _, operand := range []Result{left.Results[index], right.Results[index]} {
+			if operand.State == result.State {
+				reasons = reasons.with(operand.Reason)
+			}
+		}
+		joined.Results[index].Reason = reasons.pick(resultReasonPriority)
+		joined.Results[index].reasons = 0
+	}
+	return joined
+}
+
+// comparedWithNilAt reports whether a direct comparison of param with nil at
+// pos established that it is nil.
+func comparedWithNilAt(param *ssa.Parameter, pos token.Pos) bool {
+	for _, user := range referrers(param) {
+		comparison, isBinOp := user.(*ssa.BinOp)
+		if isBinOp && comparison.Pos() == pos && comparedWithNil(comparison) == param {
+			return true
+		}
+	}
+	return false
+}
+
+// boolConditions infers, for a function whose only result is a bool, which
+// parameters are non-nil whenever it returns true and whenever it returns
+// false, as for helpers such as `func isNil(v any) bool { return v == nil }`
+// or `func provided(ctx context.Context) bool { return ctx != nil }`. Each
+// normal return that can give the value is refined as if the result were
+// that value; a parameter that is non-nil at all of them gives a condition.
+// A value no return can give gives no condition.
+func (f *flow) boolConditions() (trueOnlyIf, falseOnlyIf []Condition) {
+	results := f.function.Signature.Results()
+	if results.Len() != 1 || !isBoolean(results.At(0).Type()) || len(f.params) == 0 {
+		return nil, nil
+	}
+	for _, truth := range []bool{true, false} {
+		nonNil := make(map[*ssa.Parameter]bool)
+		for param, index := range f.params {
+			if nilCapable(param.Type()) && conditionParam(index) {
+				nonNil[param] = true
+			}
+		}
+		returns := 0
+		for _, block := range f.order {
+			instructions := f.instructions(block)
+			if len(instructions) == 0 {
+				continue
+			}
+			ret, isReturn := instructions[len(instructions) - 1].(*ssa.Return)
+			if !isReturn || f.entry[block.Index] == nil {
+				continue
+			}
+			for _, outcome := range f.returnOutcomes(block, ret, truth) {
+				returns++
+				for param := range nonNil {
+					if f.lookup(param, outcome).State != NonNil {
+						delete(nonNil, param)
+					}
+				}
+			}
+		}
+		if returns == 0 {
+			continue
+		}
+		conditions := make([]Condition, 0, len(nonNil))
+		for param := range nonNil {
+			conditions = append(
+				conditions,
+				Condition{
+					Param: f.params[param],
+					Holds: ConditionNonNil,
+					Inferred: true,
+				},
+			)
+		}
+		slices.SortFunc(
+			conditions,
+			func(left, right Condition) int {
+				return left.Param - right.Param
+			},
+		)
+		if len(conditions) == 0 {
+			conditions = nil
+		}
+		if truth {
+			trueOnlyIf = conditions
+		} else {
+			falseOnlyIf = conditions
+		}
+	}
+	return trueOnlyIf, falseOnlyIf
+}
+
+func isBoolean(type_ types.Type) bool {
+	basic, isBasic := type_.Underlying().(*types.Basic)
+	return isBasic && basic.Info() & types.IsBoolean != 0
+}
+
+// returnConditions infers which parameters are nil whenever the function
+// returns normally, as for helpers such as
+// `func check(err error) { if err != nil { panic(err) } }` or a test's
+// `must(t, err)` that calls t.Fatal: a parameter compared equal to nil on
+// every path to a normal return gives a condition. A
+// function with no normal return gives none; its NoReturn says more.
+func (f *flow) returnConditions() []Condition {
+	checkedNil := make(map[*ssa.Parameter]bool)
+	for param, index := range f.params {
+		if nilCapable(param.Type()) && conditionParam(index) {
+			checkedNil[param] = true
+		}
+	}
+	returns := 0
+	for _, block := range f.order {
+		instructions := f.instructions(block)
+		if len(instructions) == 0 || f.entry[block.Index] == nil {
+			continue
+		}
+		if _, isReturn := instructions[len(instructions) - 1].(*ssa.Return); !isReturn {
+			continue
+		}
+		current := f.entry[block.Index].clone()
+		for _, instruction := range instructions[:len(instructions) - 1] {
+			f.step(instruction, current)
+		}
+		returns++
+		for param := range checkedNil {
+			// A fact assumed from a discarded library-model assertion may
+			// not hold; a comparison or a callee's returns-only-if does.
+			_, checked := current.checkedNil[param]
+			_, assumed := current.assumed[param]
+			if !checked || assumed {
+				delete(checkedNil, param)
+			}
+		}
+	}
+	if returns == 0 || len(checkedNil) == 0 {
+		return nil
+	}
+	conditions := make([]Condition, 0, len(checkedNil))
+	for param := range checkedNil {
+		conditions = append(
+			conditions,
+			Condition{Param: f.params[param], Holds: ConditionNil, Inferred: true},
+		)
+	}
+	slices.SortFunc(
+		conditions,
+		func(left, right Condition) int {
+			return left.Param - right.Param
+		},
+	)
+	return conditions
+}
+
+func hasDefer(function *ssa.Function) bool {
+	for _, block := range function.Blocks {
+		for _, instruction := range block.Instrs {
+			if _, isDefer := instruction.(*ssa.Defer); isDefer {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// conditionParam reports whether a fact can name the parameter at index in
+// a condition, whose parameter field is one signed byte.
+func conditionParam(index int) bool {
+	return index >= -1 && index <= 127
+}
+
+// returnOutcomes returns the facts at a return of a bool that can give
+// truth, refined as if it did. A result Phi in the returning block, as
+// `a && b` and `a || b` build, is taken edge by edge, each from the facts
+// on its edge; an edge whose operand is the other constant gives nothing.
+func (f *flow) returnOutcomes(block *ssa.BasicBlock, ret *ssa.Return, truth bool) []*facts {
+	other := func(value ssa.Value) bool {
+		constant, isConst := value.(*ssa.Const)
+		return isConst &&
+			constant.Value != nil &&
+			(constant.Value.String() == "true") != truth
+	}
+	value := ret.Results[0]
+	if phi, isPhi := value.(*ssa.Phi); isPhi && phi.Block() == block {
+		outcomes := make([]*facts, 0, len(phi.Edges))
+		seen := make(map[*ssa.BasicBlock]int)
+		for index, edge := range phi.Edges {
+			pred := block.Preds[index]
+			occurrence := seen[pred]
+			seen[pred]++
+			edgeFacts := f.nthEdgeFacts(pred, block, occurrence)
+			if edgeFacts == nil || other(edge) {
+				continue
+			}
+			// Every instruction of the block runs between the edge and the
+			// return; stepping a Phi does nothing.
+			current := edgeFacts.clone()
+			for _, instruction := range
+				f.instructions(block)[:len(f.instructions(block)) - 1] {
+				f.step(instruction, current)
+			}
+			f.refineCondition(edge, truth, current, ret.Pos())
+			outcomes = append(outcomes, current)
+		}
+		return outcomes
+	}
+	if other(value) {
+		return nil
+	}
+	instructions := f.instructions(block)
+	current := f.entry[block.Index].clone()
+	for _, instruction := range instructions[:len(instructions) - 1] {
+		f.step(instruction, current)
+	}
+	f.refineCondition(value, truth, current, ret.Pos())
+	return []*facts{current}
+}

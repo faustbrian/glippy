@@ -223,3 +223,119 @@ func TestJoinOfNilWithErrorGuards(t *testing.T) {
 		t.Errorf("origins of both guards were not kept: %+v", both)
 	}
 }
+
+func TestOnlyDiscardedGuard(t *testing.T) {
+	discarded := func(kinds ...OriginKind) Value {
+		value := Value{State: MayNil}.withOrigin(Origin{Kind: ErrorDiscarded})
+		for _, kind := range kinds {
+			value = value.withOrigin(Origin{Kind: kind})
+		}
+		return value
+	}
+	for name, test := range
+		map[string]struct {
+			value Value
+			want bool
+		}{
+			"discarded result": {discarded(CalleeResult), true},
+			"discarded out-parameter": {discarded(OutParameter), true},
+			"joined with a nil literal": {discarded(CalleeResult, LiteralNil), false},
+			"discarded map ok": {discarded(MapMiss), false},
+			"discarded assertion ok": {discarded(FailedAssertion), false},
+			"joined with a parameter": {discarded(Parameter), false},
+			"without a discard": {
+				Value{State: MayNil}.withOrigin(Origin{Kind: CalleeResult}),
+				false,
+			},
+			"nil-with-error": {
+				Value{State: NilWithError}.withOrigin(Origin{Kind: ErrorDiscarded}),
+				false,
+			},
+		} {
+		if got := test.value.OnlyDiscardedGuard(); got != test.want {
+			t.Errorf("%s: OnlyDiscardedGuard() = %v, want %v", name, got, test.want)
+		}
+	}
+}
+
+func TestOnlyMapRead(t *testing.T) {
+	capped := Value{State: MayNil}
+	for index := range maxOrigins {
+		capped = capped.withOrigin(
+			Origin{Kind: CalleeResult, Index: index, Reason: ReturnsMapRead},
+		)
+	}
+	read := Value{State: MayNil}.withOrigin(Origin{Kind: MapRead})
+	returned := Value{
+		State: MayNil,
+	}.withOrigin(Origin{Kind: CalleeResult, Reason: ReturnsMapRead})
+	for name, test := range
+		map[string]struct {
+			value Value
+			want bool
+		}{
+			"plain map read": {read, true},
+			"callee returning a map read": {returned, true},
+			"both": {Join(read, returned), true},
+			"callee returning a nil literal": {
+				Value{
+					State: MayNil,
+				}.withOrigin(Origin{Kind: CalleeResult, Reason: ReturnsNilLiteral}),
+				false,
+			},
+			"comma-ok miss": {
+				Value{State: MayNil}.withOrigin(Origin{Kind: MapMiss}),
+				false,
+			},
+			"cut origin list": {capped, false},
+			"no origin": {Value{State: MayNil}, false},
+			"joined with a nil literal": {
+				read.withOrigin(Origin{Kind: LiteralNil}),
+				false,
+			},
+			"nil-with-error": {
+				Value{State: NilWithError}.withOrigin(Origin{Kind: MapRead}),
+				false,
+			},
+		} {
+		if got := test.value.OnlyMapRead(); got != test.want {
+			t.Errorf("%s: OnlyMapRead() = %v, want %v", name, got, test.want)
+		}
+	}
+}
+
+func TestDiscardedGuard(t *testing.T) {
+	discarded := Value{State: MayNil}.withOrigin(Origin{Kind: ErrorDiscarded})
+	if !discarded.withOrigin(Origin{Kind: CalleeResult}).DiscardedGuard() ||
+		!discarded.withOrigin(Origin{Kind: MapMiss}).DiscardedGuard() {
+		t.Error("a discarded guard is not reported")
+	}
+	if discarded.withOrigin(Origin{Kind: LiteralNil}).DiscardedGuard() ||
+		discarded.withOrigin(Origin{Kind: Parameter}).DiscardedGuard() {
+		t.Error("a discard joined with another nil source asks for an invariant")
+	}
+	if (Value{State: MayNil}.withOrigin(Origin{Kind: LiteralNil})).DiscardedGuard() ||
+		(Value{State: NonNil}).DiscardedGuard() {
+		t.Error("a value without a discarded guard is reported as one")
+	}
+}
+
+func TestDiscardedGuardPairsOriginsByPosition(t *testing.T) {
+	discarded := Value{State: MayNil}.
+		withOrigin(Origin{Kind: CalleeResult, Pos: 10}).
+		withOrigin(Origin{Kind: ErrorDiscarded, Pos: 10})
+	if !discarded.DiscardedGuard() || !discarded.OnlyDiscardedGuard() {
+		t.Error("a discarded call result is not paired with its discard")
+	}
+	joined := discarded.withOrigin(Origin{Kind: CalleeResult, Pos: 20})
+	if joined.DiscardedGuard() || joined.OnlyDiscardedGuard() {
+		t.Error("another call's nil result joined with a discard asks for an invariant")
+	}
+	full := discarded
+	for index := range maxOrigins {
+		full = full.withOrigin(Origin{Kind: ErrorDiscarded, Pos: token.Pos(30 + index)})
+	}
+	if full.DiscardedGuard() {
+		t.Error("a cut origin list does not fail closed")
+	}
+}

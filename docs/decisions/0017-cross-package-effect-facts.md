@@ -211,6 +211,28 @@ fact. `http-response-body-not-closed` starts the caller's obligation at such a c
 Parameter summaries do not record whether a helper closes a response's body,
 so a call that receives the response counts as a possible close.
 
+The 2026-12-09 nilability engine advances the active schema to 24 and the
+cache component to `native-effects-v24`. When a selected rule declares
+`RequiresNilabilityFacts`, the selected-module dependencies' and the linted
+packages' exported functions and methods get nilability summaries, with the
+library models and project contracts taking precedence, keyed by package path and
+`objectpath`, and the digest binds each summary's canonical encoding, as phase
+1 of the nilability design note's Facts And Cache section requires. Package
+variants join their summaries. Only rules that declare the flag pay for it.
+
+Package variable states in summaries add a result reason code for a
+result that returns a package variable that may be nil, so the nilability
+fact schema becomes 3, the active schema 25 and the cache component
+`native-effects-v25`.
+
+A comma-ok map miss returned by a function gets its own result reason code,
+apart from a plain map read, so the nilability fact schema becomes 4, the
+active schema 26 and the cache component `native-effects-v26`.
+
+Inferred nil-check and must-helper conditions are part of the nilability
+fact, so its schema becomes 5, the active schema 27 and the cache component
+`native-effects-v27`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

@@ -1,0 +1,236 @@
+package nilability
+
+import (
+	"fmt"
+	"go/types"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// Default limits from the design note, to be adjusted by measurement.
+const (
+	DefaultMaxInstructions = 20000
+	DefaultMaxPasses = 64
+)
+
+// Declared is what a project contract or library model declares for one
+// function, already merged with contracts ahead of models. An index it does
+// not name is left to the next source.
+type Declared struct {
+	Results map[int]Result
+	// Params holds parameter entries by index, with -1 for the receiver.
+	Params map[int]Param
+	NoReturn bool
+	ReturnsOnlyIf []Condition
+	TrueOnlyIf []Condition
+	NilErrorOnlyIf []Condition
+	AssumesOnlyIf []Condition
+}
+
+// apply replaces the entries the declaration names in base.
+func (d Declared) apply(base Summary) Summary {
+	summary := Summary{
+		Results: append([]Result(nil), base.Results...),
+		Receiver: base.Receiver,
+		Params: append([]Param(nil), base.Params...),
+		NoReturn: base.NoReturn || d.NoReturn,
+		ReturnsOnlyIf: append(base.ReturnsOnlyIf, d.ReturnsOnlyIf...),
+		TrueOnlyIf: append(base.TrueOnlyIf, d.TrueOnlyIf...),
+		FalseOnlyIf: base.FalseOnlyIf,
+		NilErrorOnlyIf: append(base.NilErrorOnlyIf, d.NilErrorOnlyIf...),
+		AssumesOnlyIf: append(base.AssumesOnlyIf, d.AssumesOnlyIf...),
+	}
+	for index, result := range d.Results {
+		if index >= 0 && index < len(summary.Results) {
+			result.Reason = DeclaredByModel
+			summary.Results[index] = result
+		}
+	}
+	for index, param := range d.Params {
+		param.Reason = DeclaredByModel
+		switch {
+		case index == -1:
+			summary.Receiver = param
+		case index >= 0 && index < len(summary.Params):
+			summary.Params[index] = param
+		}
+	}
+	return summary
+}
+
+// Config supplies what the engine does not infer from the package itself.
+type Config struct {
+	// Dependency returns the summary of a function outside the package, from
+	// its package's facts. Nil means no dependency is summarized.
+	Dependency func(*types.Func) (Summary, bool)
+	// Declared returns what a project contract or library model declares
+	// for a function. Nil means nothing is declared.
+	Declared func(*types.Func) (Declared, bool)
+	// MaxInstructions and MaxPasses default to the design note's limits.
+	MaxInstructions int
+	MaxPasses int
+}
+
+// Statistics counts the functions the engine did not analyze.
+type Statistics struct {
+	// TooLarge counts functions over the instruction limit.
+	TooLarge int
+	// NotSettled counts functions in call-graph components that did not
+	// settle within the pass limit.
+	NotSettled int
+}
+
+// Package holds the solved summaries of one SSA package and the analyses
+// of its functions, computed once and shared by every rule. It is not safe
+// for concurrent use: Function caches analyses as it makes them.
+type Package struct {
+	config Config
+	pkg *ssa.Package
+	functions []*ssa.Function
+	summaries map[*ssa.Function]Summary
+	analyses map[*ssa.Function]*analyzed
+	// skipped holds the functions over a limit, which are not analyzed.
+	skipped map[*ssa.Function]bool
+	statistics Statistics
+	// globals holds the state of each package variable of this package,
+	// computed after the summaries are solved (see globals.go).
+	globals map[*ssa.Global]Value
+	// globalReaders holds the functions that read a package variable whose
+	// state is nil or non-nil, and readersOf the readers of each variable.
+	globalReaders map[*ssa.Function]bool
+	readersOf map[*ssa.Global][]*ssa.Function
+}
+
+// NewPackage solves the summaries of every function of pkg: the static call
+// graph's strongly connected components are visited callees first, and
+// each component is iterated from Bottom until no summary changes.
+func NewPackage(pkg *ssa.Package, config Config) *Package {
+	if config.MaxInstructions <= 0 {
+		config.MaxInstructions = DefaultMaxInstructions
+	}
+	if config.MaxPasses <= 0 {
+		config.MaxPasses = DefaultMaxPasses
+	}
+	p := &Package{
+		config: config,
+		pkg: pkg,
+		functions: packageFunctions(pkg),
+		summaries: make(map[*ssa.Function]Summary),
+		analyses: make(map[*ssa.Function]*analyzed),
+		skipped: make(map[*ssa.Function]bool),
+	}
+	components := p.components()
+	for _, component := range components {
+		p.solve(component)
+	}
+	p.solveWithGlobals(components)
+	return p
+}
+
+// Statistics returns what the engine skipped.
+func (p *Package) Statistics() Statistics {
+	return p.statistics
+}
+
+// Function returns the analysis of one function of the package, under the
+// solved summaries.
+func (p *Package) Function(function *ssa.Function) Function {
+	if origin := function.Origin(); origin != nil {
+		function = origin
+	}
+	if result, found := p.analyses[function]; found {
+		return result
+	}
+	if p.skipped[function] {
+		// Every value of a function over a limit is Unknown.
+		return &analyzed{flow: &flow{function: function, exceeded: true}}
+	}
+	result := analyze(function, p)
+	p.analyses[function] = result
+	return result
+}
+
+// Summary returns a function's summary after contract and model precedence,
+// and reports whether one exists: a solved summary for a function of this
+// package, a dependency fact, a declaration, or the convention for error-
+// and ok-returning functions.
+func (p *Package) Summary(function *types.Func) (Summary, bool) {
+	if function == nil {
+		return Summary{}, false
+	}
+	if origin := function.Origin(); origin != nil {
+		function = origin
+	}
+	var base Summary
+	found := false
+	if local := p.pkg.Prog.FuncValue(function);
+		local != nil && local.Pkg == p.pkg && local.Blocks != nil {
+		base, found = p.summaries[local]
+	}
+	if !found && p.config.Dependency != nil {
+		base, found = p.config.Dependency(function)
+	}
+	if !found {
+		base, found = convention(function)
+	}
+	if p.config.Declared != nil {
+		if declared, declares := p.config.Declared(function); declares {
+			if !found {
+				base = unknownSummary(function.Type().(*types.Signature))
+			}
+			return declared.apply(base), true
+		}
+	}
+	return base, found
+}
+
+// Resolve implements Resolver for analyses within the package.
+func (p *Package) Resolve(call *ssa.CallCommon) (Callee, bool) {
+	if call.IsInvoke() {
+		summary, found := p.Summary(call.Method)
+		return Callee{Summary: summary, Object: call.Method}, found
+	}
+	callee := call.StaticCallee()
+	if callee == nil {
+		return Callee{}, false
+	}
+	if origin := callee.Origin(); origin != nil {
+		callee = origin
+	}
+	object, _ := callee.Object().(*types.Func)
+	if object == nil {
+		// An anonymous function of this package.
+		summary, found := p.summaries[callee]
+		return Callee{Summary: summary}, found
+	}
+	summary, found := p.Summary(object)
+	return Callee{Summary: summary, Object: object}, found
+}
+
+// Export is one fact a package exports: the summary of an exported function
+// or method, after contract and model precedence.
+type Export struct {
+	Object *types.Func
+	Fact FunctionNilability
+}
+
+// Export lists the facts of the package's exported functions and methods,
+// including methods with exported names on unexported types, since a value
+// of such a type can escape. Other functions are only called from inside
+// the package and need no fact.
+func (p *Package) Export() ([]Export, error) {
+	exports := make([]Export, 0)
+	for _, function := range p.functions {
+		object, isFunc := function.Object().(*types.Func)
+		if !isFunc || !object.Exported() || function.Parent() != nil {
+			continue
+		}
+		summary, _ := p.Summary(object)
+		fact, err := NewFact(summary)
+		if err != nil {
+			return nil, fmt.Errorf("nilability fact of %s: %w", object.FullName(), err)
+		}
+		exports = append(exports, Export{Object: object, Fact: fact})
+	}
+	return exports, nil
+}

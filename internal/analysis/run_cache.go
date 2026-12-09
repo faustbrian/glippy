@@ -316,6 +316,7 @@ func preparePackageRunCache(
 			LoadDependencySyntax bool
 			LoadEffectFacts bool
 			LoadPurityFacts bool
+			LoadNilabilityFacts bool
 			MaxPackages int
 			MaxSourceFiles int
 			MaxSourceBytes int64
@@ -326,6 +327,7 @@ func preparePackageRunCache(
 			LoadDependencySyntax: options.LoadDependencySyntax,
 			LoadEffectFacts: options.LoadEffectFacts,
 			LoadPurityFacts: options.LoadPurityFacts,
+			LoadNilabilityFacts: options.LoadNilabilityFacts,
 			MaxPackages: options.MaxPackages,
 			MaxSourceFiles: options.MaxSourceFiles,
 			MaxSourceBytes: options.MaxSourceBytes,

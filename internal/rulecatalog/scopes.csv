@@ -165,6 +165,7 @@ goroutine-without-recover,package,reads its own package and the exported API of 
 grow-only-package-state,package,reads its own package and the exported API of its imports
 hand-quoted-string-verb,package,reads its own package and the exported API of its imports
 hardcoded-credential,package,reads its own package and the exported API of its imports
+hidden-sum-type,run,reads every package in the run or directories outside its own package
 host-header-url,package,reads its own package and the exported API of its imports
 http-canonical-header-key,package,reads its own package and the exported API of its imports
 http-dir-root,package,reads its own package and the exported API of its imports
@@ -297,13 +298,16 @@ negative-search-bound,package,reads its own package and the exported API of its 
 nested-else-if,file,reads only the file it reports on
 net-ip-bytes-equal,package,reads its own package and the exported API of its imports
 network-call-in-transaction,closure,reads dependency syntax or effect facts
+never-failing-test,package,reads its own package and the exported API of its imports
 new-map-instead-of-clear,package,reads its own package and the exported API of its imports
 nil-context,package,reads its own package and the exported API of its imports
 nil-error-wrap,closure,reads dependency syntax or effect facts
+nil-flow,closure,reads dependency syntax or effect facts
 nil-function-comparison,package,reads its own package and the exported API of its imports
 nil-map-write,closure,control flow or SSA can use what callees in dependencies do
 nil-nil-return,package,reads its own package and the exported API of its imports
 nilness,closure,reads dependency syntax or effect facts
+non-failing-assertion-helper,package,reads its own package and the exported API of its imports
 non-idempotent-retry,package,reads its own package and the exported API of its imports
 non-octal-file-mode,package,reads its own package and the exported API of its imports
 non-slice-sort,package,reads its own package and the exported API of its imports
@@ -498,6 +502,7 @@ unchecked-split-index,package,reads its own package and the exported API of its 
 unchecked-type-assertion,package,reads its own package and the exported API of its imports
 unchecked-writer-error,closure,reads dependency syntax or effect facts
 unconditional-message-ack,package,reads its own package and the exported API of its imports
+unconditionally-skipped-test,package,reads its own package and the exported API of its imports
 undocumented-must-call,package,reads its own package and the exported API of its imports
 unescaped-like-pattern,package,reads its own package and the exported API of its imports
 unescaped-url-segment,package,reads its own package and the exported API of its imports
@@ -516,11 +521,13 @@ unprefixed-unexported-global,package,reads its own package and the exported API 
 unreachable-code,closure,reads dependency syntax or effect facts
 unreachable-from-main,run,reads every package in the run or directories outside its own package
 unreachable-type-case,package,reads its own package and the exported API of its imports
+unread-test-case-field,package,reads its own package and the exported API of its imports
 unsafe-host-port,package,reads its own package and the exported API of its imports
 unsafe-template-conversion,package,reads its own package and the exported API of its imports
 unscoped-delete-update,package,reads its own package and the exported API of its imports
 unsupported-marshal,package,reads its own package and the exported API of its imports
 unsynchronized-goroutine-read,package,reads its own package and the exported API of its imports
+unsynchronized-shared-state,package,reads its own package and the exported API of its imports
 untagged-marshaled-field,package,reads its own package and the exported API of its imports
 unused-identifier,package,reads its own package and the exported API of its imports
 unused-interface-or-generic,run,reads every package in the run or directories outside its own package

@@ -18,7 +18,8 @@ const (
 	// ResultFromParams is a result nil only when one of the parameters in
 	// Result.Params is nil.
 	ResultFromParams
-	// ResultNilWithError is a result nil only when result Result.Guard fails.
+	// ResultNilWithError is a result nil only when result Result.Guard fails
+	// or a parameter in Result.Params is nil.
 	ResultNilWithError
 	// ResultMayNil is a result that can be nil.
 	ResultMayNil
@@ -79,6 +80,12 @@ const (
 	// DeclaredByModel is a result or demand a library model or project
 	// contract declares.
 	DeclaredByModel
+	// ReturnsPackageVariable is a result that returns a package variable
+	// that may be nil.
+	ReturnsPackageVariable
+	// ReturnsMapMiss is a result that returns the value of a comma-ok map
+	// read whose ok may be false.
+	ReturnsMapMiss
 	maxReason
 )
 
@@ -88,24 +95,28 @@ var resultReasonPriority = []Reason{
 	DeclaredByModel,
 	ExceedsLimit,
 	ReturnsNilLiteral,
-	ReturnsMapRead,
+	ReturnsMapMiss,
 	ReturnsFailedAssertion,
 	ReturnsCheckedNil,
 	ReturnsCalleeResult,
+	ReturnsPackageVariable,
 	ReturnsGuardedByError,
 	ReturnsParameter,
 	FollowsConvention,
+	// Last, so a result keeps it only when plain map reads are its only
+	// evidence, which nil-flow's map-reads option relies on.
+	ReturnsMapRead,
 }
 
-// The reason and sink-kind bitsets are 16 bits wide.
+// The reason bitset is 32 bits wide and the sink-kind bitset 16.
 var (
-	_ [16 - maxReason]struct{}
+	_ [32 - maxReason]struct{}
 	_ [16 - maxSinkKind]struct{}
 )
 
 // reasonSet holds the reasons seen while solving. It only grows, so carrying
 // it does not affect termination.
-type reasonSet uint16
+type reasonSet uint32
 
 func (s reasonSet) with(reason Reason) reasonSet {
 	if reason == ReasonNone {
@@ -129,12 +140,17 @@ type Result struct {
 	// Guard is the index of the error or final bool result that guards a
 	// ResultNilWithError result.
 	Guard int
-	// Params holds the parameters of a ResultFromParams result: bit 0 is the
-	// receiver and bit j+1 is parameter j.
+	// Params holds the parameters of a ResultFromParams result, and of a
+	// ResultNilWithError result that is also nil when one of them is: bit 0
+	// is the receiver and bit j+1 is parameter j.
 	Params uint64
 	// Floor is NonNil or Unknown for a ResultFromParams result: the state of
 	// the result when every parameter in Params is non-nil.
 	Floor State
+	// AllParams makes a ResultFromParams result nil only when every
+	// parameter in Params is nil, each element of a variadic one counted,
+	// as for errors.Join. It is declared by models and contracts only.
+	AllParams bool
 	// Reason is the result's reason code, chosen after solving.
 	Reason Reason
 	// reasons is the evidence seen while solving.
@@ -178,7 +194,16 @@ func JoinResult(left, right Result) Result {
 		winner = right
 	}
 	if winner.State == ResultNilWithError {
-		return Result{State: ResultNilWithError, Guard: winner.Guard, reasons: reasons}
+		// NilWithError keeps the parameters of a FromParams or NilWithError
+		// operand: the result is nil when its guard fails or one of them is
+		// nil, so a nil argument still makes it MayNil at a call.
+		params := left.Params | right.Params
+		return Result{
+			State: ResultNilWithError,
+			Guard: winner.Guard,
+			Params: params,
+			reasons: reasons,
+		}
 	}
 	return Result{State: winner.State, reasons: reasons}
 }
@@ -250,6 +275,15 @@ type Condition struct {
 	Param int
 	// Holds is the state the argument has when the condition holds.
 	Holds ConditionState
+	// Conditional makes the condition hold only when the argument for
+	// parameter WhenNonNil is not nil.
+	Conditional bool
+	WhenNonNil int
+	// Inferred marks a condition the engine inferred from the function's
+	// body rather than one a model or contract declares. It refines only
+	// the argument itself, never a value converted into an empty interface
+	// parameter, since the body saw only the interface.
+	Inferred bool
 }
 
 // ConditionState is a state named by a library model condition.
@@ -264,13 +298,17 @@ const (
 	ConditionTrue
 	// ConditionFalse means the argument is false.
 	ConditionFalse
+	// ConditionPointeeNonNil means the value the argument points to is not
+	// nil, as for an out-parameter the call fills.
+	ConditionPointeeNonNil
 )
 
 // Summary is everything the engine knows about one function: its results,
 // its receiver and parameter demands, and for modeled functions the
-// conditions a call establishes. Only Results, Receiver and Params are
-// inferred and exported as facts; the rest come from library models and
-// project contracts.
+// conditions a call establishes. Results, Receiver, Params, the parameters
+// nil whenever the function returns and, for a function returning one bool,
+// the nil conditions its result implies are inferred and exported as facts;
+// the rest come from library models and project contracts.
 type Summary struct {
 	Results []Result
 	Receiver Param
@@ -281,6 +319,15 @@ type Summary struct {
 	ReturnsOnlyIf []Condition
 	// TrueOnlyIf lists conditions that hold when the call returns true.
 	TrueOnlyIf []Condition
+	// FalseOnlyIf lists conditions that hold when the call returns false.
+	// Only inferred summaries have them.
+	FalseOnlyIf []Condition
+	// analyzed marks a summary made from at least one analysis, whose
+	// inferred conditions a join intersects rather than replaces.
+	analyzed bool
+	// NilErrorOnlyIf lists conditions that hold when the call's final error
+	// result is nil.
+	NilErrorOnlyIf []Condition
 	// AssumesOnlyIf lists conditions assumed after the call when its result
 	// is discarded.
 	AssumesOnlyIf []Condition
@@ -295,6 +342,12 @@ func (s Summary) Param(index int) Param {
 		return Param{}
 	}
 	return s.Params[index]
+}
+
+// ParamBit returns the FromParams bit of parameter index, or of the
+// receiver for -1, and reports false when the summary format has none.
+func ParamBit(index int) (uint64, bool) {
+	return paramBit(index)
 }
 
 // paramBit returns the FromParams bit of parameter index, or of the receiver

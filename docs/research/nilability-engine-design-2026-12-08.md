@@ -92,6 +92,22 @@ join at a control-flow merge (an SSA `Phi`) is the least upper bound:
   there, a passed check still means the value is not nil. So
   `if c { r = cached } else { r, err = fetch() }; if err != nil { return }; r.X`
   is guarded by the error `Phi`, and the check refines `r`.
+- Joining operands that are `NilWithError(g)` with one shared guard `g` on
+  every such edge keeps `NilWithError(g)` when `g` strictly dominates the
+  merge, so a check of `g` after the merge still refines the value.
+- Each value keeps one guard, fixed from the program's structure before
+  solving, so the join is monotone: the shared dominating guard when there
+  is one, else the guard Phi. A value that both rules could guard, or a
+  loop whose guard does not settle, can therefore stay nilable after a
+  check; DEVELOP-7022 tracks sets of alternative guards to close that gap.
+- A `MayNil` operand on an edge where the guard's operand fails, an error
+  that is `NonNil` there or a `false` ok, counts as `NilWithError(g)` on
+  that edge: the value is nil there only beside a failing guard. A `Phi`
+  with no guarded operand whose nil-constant operands all arrive beside a
+  known non-nil operand of an error `Phi` in the same block takes that
+  `Phi` as its guard, so `var v *T; switch { case a: err = ErrFull; case b:
+  v, err = make() }` is guarded by the error. A guard operand that is still
+  `Bottom` counts as failing, which keeps the join monotone.
 - Any other join that involves `NilWithError` is `MayNil`. A guard that does
   not dominate the merge is never kept.
 
@@ -135,7 +151,8 @@ base state from its defining instruction:
 | `ChangeType`, `ChangeInterface`, `Convert` | State of the operand |
 | `MakeInterface` of a nil-capable value | `NonNil` for the interface itself; the held value is not tracked in phase 1 |
 | Field or global read, phase 2 | The field or global summary |
-| Anything else in phase 1: `Load` (including of address-taken or captured locals), `Field`, `Index`, `Next`, `UnOp <-` (receive), builtin results, field and global reads, function-value call results, and interface method results outside the convention under [Callees with no summary](#function-summaries) | `Unknown` |
+| `Load` of an address-taken local | Its zero value, the nearest dominating store or load, or what a call with a `pointee-non-nil` condition leaves there, unless something that could change it runs between (divergence N9) |
+| Anything else in phase 1: other `Load`s, `Field`, `Index`, `Next`, `UnOp <-` (receive), builtin results, field and global reads, function-value call results, and interface method results outside the convention under [Callees with no summary](#function-summaries) | `Unknown` |
 
 A call to an instance of a generic function uses the summary of its origin
 `*types.Func`.
@@ -258,7 +275,13 @@ A summary records, for one function or method:
   Results are ordered `Bottom < NonNil < Unknown < FromParams < NilWithError
   < MayNil`, with `FromParams(S1)` joined with `FromParams(S2)` being
   `FromParams(S1 ∪ S2)` and `NilWithError(e1)` joined with
-  `NilWithError(e2)`, `e1 != e2`, being `MayNil`.
+  `NilWithError(e2)`, `e1 != e2`, being `MayNil`. `NilWithError(e)`
+  joined with `FromParams(S)` is `NilWithError(e)` that keeps `S`: the
+  result is nil when `e` fails or a parameter in `S` is nil, and at a
+  call the guarded value is joined with the arguments in `S`. Dropping
+  `S` would let a nil argument fall from `MayNil` to `NilWithError` as a
+  callee rises from `FromParams` to `NilWithError` during solving, which
+  is not monotone and makes summaries depend on visiting order.
 
   The engine computes a result from the function's own refined states at
   each normal `Return`:
@@ -277,6 +300,15 @@ A summary records, for one function or method:
     `g` that carries `g` on every edge where the value is nil-with-error. This
     covers forwarded guards: `return g()`, `x, err := g(); return x, err`, and
     a wrapper that returns `v, ok` from a comma-ok read.
+  - The nil literal returned where a parameter is nil by a direct comparison
+    with nil, as in an error wrapper's `if err == nil { return nil }`,
+    contributes `FromParams` over that parameter with a `NonNil` floor,
+    since that `Return` runs only when the parameter is nil. A fact from a
+    library model's assumption does not count. This contribution is tried
+    after `NilWithError`, so in a recursive component it can fall from
+    `NilWithError` to `FromParams` as a guard rises from `Bottom`; the join
+    of each round's summary with the last keeps the solve terminating and
+    sound, at the cost of keeping `NilWithError` in that case.
   - Any other value that may be nil contributes `MayNil`.
   - The result is the join of all contributions. A result still at `Bottom`,
     because the function never returns normally, is recorded as `NonNil`.
@@ -297,7 +329,25 @@ A summary records, for one function or method:
   `dereferences-parameter` and `passes-to-demanded-parameter`. A code names
   the kind of evidence, not where it is, so a fact stays the same when lines
   move. The code is chosen after solving, from the final state, by a fixed
-  priority, so it does not affect termination.
+  priority, so it does not affect termination. `returns-map-miss` names a
+  comma-ok miss, and `returns-map-read`, a plain read, comes last, so a
+  result carries it only when plain map reads are its only evidence.
+- **Nil-check and must helpers.** Every function's summary lists the
+  parameters compared equal to nil on every path to a normal return, as for
+  `func check(err error) { if err != nil { panic(err) } }`, so a call
+  refines that argument to nil after it returns. For a function whose only
+  result is a `bool`, the
+  summary also lists the parameters that are non-nil at every normal return
+  that can give `true`, and at every one that can give `false`, found by
+  refining each return as if its value were that one. A call then refines
+  its arguments on the matching branch, as for
+  `func provided(ctx context.Context) bool { return ctx != nil }`. These
+  conditions start from the first analysis and only shrink while a
+  component is solved, they are part of the fact, and an inferred one
+  refines only the argument itself, never a value converted into an empty
+  interface parameter, since the body saw only the interface. A function
+  that defers a call infers none, since a deferred recover can return
+  normally from any path.
 - **Phase 2, fields and globals.** Field and global summaries are separate
   facts on the field or variable object, owned by its declaring package. A
   field is `MayNil` when the declaring package stores a value that may be nil
@@ -306,10 +356,17 @@ A summary records, for one function or method:
   summarized the same way from its initializer and every store in the
   declaring package. Other packages read these facts; a store from another
   package into a demanded field is checked against the demand at that store.
-  Until phase 2, field and global reads are `Unknown`. NilAway replaces the
-  producer of every field assignment with "never nil"
-  (`accumulation/analyzer.go:113-127`, upstream issue 339), but it still
-  tracks field selector paths within one function; see divergence N11.
+  Within one function, a field load reads what the nearest dominating store
+  or load of that field on the same object gave, unless something that
+  could change the field runs between (divergence N11); otherwise field
+  reads stay `Unknown` until the field summaries land. A package variable
+  of the package's own gets its state after the summaries are solved, from
+  every store the package makes into it and nil when initialization does
+  not store into it. The components that read a variable with a known state
+  are then solved again with it, callees first, and the states computed
+  again, for at most two rounds, so summaries carry the states of the
+  variables they read (divergence N29). NilAway replaces the producer of every field assignment with
+  "never nil" (`accumulation/analyzer.go:113-127`, upstream issue 339).
 
 **Solving.** Within a package, the engine builds the static call graph from
 SSA static callees, including calls to anonymous functions defined in the
@@ -367,14 +424,15 @@ location in it.
 
 ```text
 FunctionNilability {
-  Schema   uint8            // 1
+  Schema   uint8            // 2
   Results  []ResultSummary  // index = result index
   Receiver ParamSummary     // zero for functions
   Params   []ParamSummary   // index = parameter index
 }
 ResultSummary { State uint8; Guard int8; Params uint64; Floor uint8; Reason uint8 }
-// Params: bit 0 is the receiver, bit j+1 is parameter j. A function with
-// more than 63 parameters gets Unknown instead of FromParams.
+// Params: bit 0 is the receiver, bit j+1 is parameter j, for FromParams
+// and for a NilWithError that keeps parameters. A function with more than
+// 63 parameters gets Unknown instead of FromParams.
 ParamSummary  { Demands uint16; Reason uint8 }
 ```
 
@@ -590,7 +648,10 @@ noreturn = true
   call, as in `require.NotNil(t, p)`. When the argument is a `MakeInterface`
   or `ChangeInterface`, the refinement also applies to its operand `p`.
   testify's nil checks see through a typed nil, so `NotNil` passing means `p`
-  is not nil.
+  is not nil. This holds only for a parameter of type `any`, which testify
+  checks by reflection. A parameter of another interface type, such as the
+  `error` of `require.Error`, is compared with nil directly, and a typed nil
+  passes that comparison, so the operand of its conversion is not refined.
 - Method forms are separate entries with their own indexes: the
   `require.Assertions` and `assert.Assertions` methods take no `t`, so their
   condition argument is one index lower. `suite.Suite` needs no entries of its
@@ -612,7 +673,8 @@ noreturn = true
 The phase 1 file holds the 40 to 60 standard-library entries the study listed:
 constructors returning `(T, error)`, always non-nil results such as
 `errors.New`, `fmt.Errorf` and `regexp.MustCompile`, comma-ok methods such as
-`sync.Map.Load`, and the `os.Std*` globals. Third-party files start with the
+`sync.Map.Load`, and the `os.Std*` globals. Phase 2 may grow it to 70
+entries, starting with `errors.Is`. Third-party files start with the
 testify assertions and logger `Fatal` methods. The digest of all model files
 is part of the rule identity, so a binary with different models never reuses
 facts.
@@ -646,8 +708,12 @@ project contract, library model, inferred summary, the convention for
 error- and ok-returning callees, then `Unknown`. A contract replaces the whole
 result or parameter entry it names and leaves other indexes to the next
 source. Explicit `//nilable`-style annotations in source are not supported;
-NilAway reads them (`annotation/map.go:402`), but here they would duplicate the
-contracts channel.
+NilAway reads them (`annotation/map.go:227-331` and `:402-666`). Contracts
+declare results and non-nil parameters and receivers. A nilable parameter
+has no declaration, since its nilability comes from its callers. A field
+that nothing in its package stores into can only be declared, so contracts
+gain field declarations in DEVELOP-7093; globals, deep forms and call-site
+annotations have no project declaration for now (divergence N25).
 
 ## Consumer API
 
@@ -787,8 +853,6 @@ least as many as NilAway.
   four-origin cap are design values. The first engine child measures the
   largest functions in the corpus and adjusts them before the rule leaves the
   nursery.
-- Whether N11 costs real findings, and so whether phase 1 needs field tracking
-  within one function, is settled by the labeled comparison.
 - The cutoff key adds one store lookup per dependency that misses its
   metadata key. Whether DEVELOP-6886 adopts it for every fact rule or only for
   this engine is that ticket's decision; this note only requires it for the

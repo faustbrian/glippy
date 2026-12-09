@@ -1,0 +1,483 @@
+package nilability
+
+import (
+	"go/token"
+	"go/types"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// localFieldSources finds, for each load of a struct field, the value it
+// reads within this function: the value the nearest dominating store to
+// the same field of the same object put there, or the source of the
+// nearest dominating load of it, when nothing that could change that field
+// runs between (divergence N11). Two field addresses name the same field
+// when they use the same field of the same struct type on bases that
+// resolve to the same value through earlier forwarded loads; distinct
+// allocations never share a field.
+func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
+	sources := make(map[*ssa.UnOp]ssa.Value)
+	escaped := make(map[*ssa.Alloc]bool)
+	f.globalReassigned = make(map[*ssa.UnOp][]ssa.Value)
+	var accesses, globalAccesses []ssa.Instruction
+	resolve := func(value ssa.Value) ssa.Value {
+		for range maxForwarding {
+			load, isLoad := value.(*ssa.UnOp)
+			if !isLoad {
+				return value
+			}
+			source, forwarded := sources[load]
+			if !forwarded {
+				return value
+			}
+			value = source
+		}
+		return value
+	}
+	for _, block := range f.order {
+		for _, instruction := range f.instructions(block) {
+			switch access := instruction.(type) {
+			case *ssa.Store:
+				switch access.Addr.(type) {
+				case *ssa.FieldAddr:
+					accesses = append(accesses, access)
+				case *ssa.Global:
+					globalAccesses = append(globalAccesses, access)
+				}
+			case *ssa.UnOp:
+				if global, isGlobal := access.X.(*ssa.Global);
+					isGlobal && access.Op == token.MUL {
+					if source, found := f.globalSource(
+						access,
+						global,
+						globalAccesses,
+						resolve,
+					);
+						found {
+						sources[access] = source
+					}
+					globalAccesses = append(globalAccesses, access)
+					continue
+				}
+				address, isField := access.X.(*ssa.FieldAddr)
+				if access.Op != token.MUL || !isField {
+					continue
+				}
+				base := resolve(address.X)
+				for index := len(accesses) - 1; index >= 0; index-- {
+					earlier := accesses[index]
+					earlierAddress := fieldAddress(earlier)
+					if !sameField(earlierAddress, address) ||
+						resolve(earlierAddress.X) != base ||
+						!f.dominates(earlier.Block(), access.Block()) {
+						continue
+					}
+					// Only the nearest such access is tried, as for map reads.
+					writes := func(instruction ssa.Instruction) bool {
+						return mayWriteField(
+							instruction,
+							address,
+							base,
+							resolve,
+							escaped,
+						)
+					}
+					if !f.writesBetweenBy(earlier, access, writes) {
+						if store, isStore := earlier.(*ssa.Store); isStore {
+							sources[access] = store.Val
+						} else {
+							sources[access] = resolve(
+								earlier.(*ssa.UnOp),
+							)
+						}
+					}
+					break
+				}
+				accesses = append(accesses, access)
+			}
+		}
+	}
+	return sources
+}
+
+// globalSource finds what a load of a package variable reads within this
+// function: the value the nearest dominating store to it put there, or the
+// source of the nearest dominating load of it, when nothing that could
+// change it runs between. A store to it, a store through a pointer that is
+// not a field or element address or a local allocation, and a call,
+// goroutine, defer or channel operation can change it.
+func (f *flow) globalSource(
+	load *ssa.UnOp,
+	global *ssa.Global,
+	accesses []ssa.Instruction,
+	resolve func(ssa.Value) ssa.Value,
+) (ssa.Value, bool) {
+	for index := len(accesses) - 1; index >= 0; index-- {
+		earlier := accesses[index]
+		var target ssa.Value
+		switch access := earlier.(type) {
+		case *ssa.Store:
+			target = access.Addr
+		case *ssa.UnOp:
+			target = access.X
+		}
+		if target != global || !f.dominates(earlier.Block(), load.Block()) {
+			continue
+		}
+		writes := func(instruction ssa.Instruction) bool {
+			store, isStore := instruction.(*ssa.Store)
+			if !isStore {
+				_, isMapUpdate := instruction.(*ssa.MapUpdate)
+				return !isMapUpdate && mayWrite(instruction)
+			}
+			switch store.Addr.(type) {
+			case *ssa.FieldAddr, *ssa.IndexAddr, *ssa.Alloc:
+				return false
+			case *ssa.Global:
+				return store.Addr == global
+			}
+			return true
+		}
+		if f.writesBetweenBy(earlier, load, writes) {
+			// Only stores to the variable itself may have run between, as
+			// in a lazy initialization: the read gives one of their values
+			// or the earlier store's, so the package state does not apply.
+			// An earlier read is left out: a check of it, as in a lazy
+			// initialization, does not hold where the paths merge.
+			var reaching []ssa.Value
+			if store, isStore := earlier.(*ssa.Store); isStore {
+				reaching = []ssa.Value{store.Val}
+			}
+			others := func(instruction ssa.Instruction) bool {
+				if store, isStore := instruction.(*ssa.Store);
+					isStore && store.Addr == global {
+					reaching = append(reaching, store.Val)
+					return false
+				}
+				return writes(instruction)
+			}
+			if !f.writesBetweenBy(earlier, load, others) {
+				f.globalReassigned[load] = reaching
+			}
+			return nil, false
+		}
+		if store, isStore := earlier.(*ssa.Store); isStore {
+			return store.Val, true
+		}
+		return resolve(earlier.(*ssa.UnOp)), true
+	}
+	return nil, false
+}
+
+// canonical returns the value a chain of forwarded loads, of fields or
+// of address-taken locals, reads, or value itself, so a guard stored and
+// loaded back is the same guard.
+func (f *flow) canonical(value ssa.Value) ssa.Value {
+	for range maxForwarding {
+		source, forwarded := f.forwardedSource(value)
+		if !forwarded {
+			return value
+		}
+		value = source
+	}
+	return value
+}
+
+// forwardedSource returns the value a load reads, when it is a load of a
+// field or of an address-taken local that reads a stored or loaded value.
+func (f *flow) forwardedSource(value ssa.Value) (ssa.Value, bool) {
+	load, isLoad := value.(*ssa.UnOp)
+	if !isLoad {
+		return nil, false
+	}
+	if source, forwarded := f.fieldSources[load]; forwarded {
+		return source, true
+	}
+	if source, local := f.locals[load]; local && source.value != nil {
+		return source.value, true
+	}
+	return nil, false
+}
+
+// maxForwarding bounds how many forwarded loads one resolution follows.
+const maxForwarding = 32
+
+// fieldAddress returns the field address a store writes or a load reads.
+func fieldAddress(instruction ssa.Instruction) *ssa.FieldAddr {
+	switch access := instruction.(type) {
+	case *ssa.Store:
+		address, _ := access.Addr.(*ssa.FieldAddr)
+		return address
+	case *ssa.UnOp:
+		address, _ := access.X.(*ssa.FieldAddr)
+		return address
+	}
+	return nil
+}
+
+// sameField reports whether two field addresses select the same field of
+// the same struct type.
+func sameField(left, right *ssa.FieldAddr) bool {
+	return left != nil &&
+		right != nil &&
+		left.Field == right.Field &&
+		types.Identical(left.X.Type(), right.X.Type())
+}
+
+// mayWriteField reports whether an instruction could change the field that
+// address selects on base: a store to the same field of an object that may
+// be base, a store through a pointer of the field's type that is not a
+// field address, a call other than len and cap, or a goroutine, defer or
+// channel operation.
+func mayWriteField(
+	instruction ssa.Instruction,
+	address *ssa.FieldAddr,
+	base ssa.Value,
+	resolve func(ssa.Value) ssa.Value,
+	escaped map[*ssa.Alloc]bool,
+) bool {
+	store, isStore := instruction.(*ssa.Store)
+	if !isStore {
+		if _, isMapUpdate := instruction.(*ssa.MapUpdate); isMapUpdate {
+			return false
+		}
+		// Code elsewhere can reach only objects whose address escaped.
+		if allocation, isAlloc := base.(*ssa.Alloc); isAlloc {
+			if !escapes(allocation, 0, escaped) {
+				return false
+			}
+		}
+		return mayWrite(instruction)
+	}
+	target, isField := store.Addr.(*ssa.FieldAddr)
+	if !isField {
+		// A store through any other pointer may overwrite the whole object
+		// or the field. A local allocation is fresh memory, so a store into
+		// it changes only an object that is it or may point into it.
+		other, isAlloc := store.Addr.(*ssa.Alloc)
+		if !isAlloc {
+			return true
+		}
+		switch base.(type) {
+		case *ssa.Alloc, *ssa.Parameter:
+			return other == base
+		}
+		return true
+	}
+	if target.Field != address.Field ||
+		!sameStructUnderlying(target.X.Type(), address.X.Type()) {
+		// A store to a field that holds a struct or an array by value may
+		// hold the tracked object.
+		switch store.Val.Type().Underlying().(type) {
+		case *types.Struct, *types.Array:
+			return true
+		}
+		return false
+	}
+	other := resolve(target.X)
+	if other == base {
+		return true
+	}
+	_, baseAllocated := base.(*ssa.Alloc)
+	_, otherAllocated := other.(*ssa.Alloc)
+	return !(baseAllocated && otherAllocated)
+}
+
+// sameStructUnderlying reports whether two struct pointer types point to
+// structs with identical fields, ignoring tags, so a conversion between
+// them shares the fields' memory.
+func sameStructUnderlying(left, right types.Type) bool {
+	leftPointer, leftIsPointer := left.Underlying().(*types.Pointer)
+	rightPointer, rightIsPointer := right.Underlying().(*types.Pointer)
+	return leftIsPointer &&
+		rightIsPointer &&
+		types.IdenticalIgnoreTags(
+			leftPointer.Elem().Underlying(),
+			rightPointer.Elem().Underlying(),
+		)
+}
+
+// maxEscapeDepth bounds how deep escapes follows addresses stored into and
+// loaded back from other objects.
+const maxEscapeDepth = 4
+
+// escapes reports whether an allocation may be reached by code other than
+// this function's own field reads and writes. It is a whitelist: the
+// allocation is local only if every use of its address is the base of a
+// field address that is only loaded or stored through, a store of a new
+// whole value, a load of the whole object or a debug reference, and every
+// local allocation it is stored into is a container used only as a field
+// address base whose fields are stored, or loaded when they hold no
+// pointers. Anything else, including a whole load of such a container,
+// escapes.
+func escapes(allocation *ssa.Alloc, depth int, memo map[*ssa.Alloc]bool) bool {
+	if result, known := memo[allocation]; known {
+		return result
+	}
+	result := allocationEscapes(allocation, depth, memo)
+	// A result cut short by the depth bound is conservative, so it is safe
+	// to remember too.
+	memo[allocation] = result
+	return result
+}
+
+func allocationEscapes(allocation *ssa.Alloc, depth int, memo map[*ssa.Alloc]bool) bool {
+	if depth > maxEscapeDepth || allocation.Referrers() == nil {
+		return true
+	}
+	for _, user := range *allocation.Referrers() {
+		switch user := user.(type) {
+		case *ssa.FieldAddr:
+			if !onlyLoadedOrStored(user, true) {
+				return true
+			}
+		case *ssa.Store:
+			if user.Addr == allocation {
+				continue
+			}
+			container, isField := user.Addr.(*ssa.FieldAddr)
+			if !isField {
+				return true
+			}
+			owner, isAlloc := container.X.(*ssa.Alloc)
+			if !isAlloc ||
+				owner == allocation ||
+				!containerLocal(owner, container.Field, depth + 1, memo) {
+				return true
+			}
+		case *ssa.UnOp:
+			if user.Op != token.MUL {
+				return true
+			}
+		case *ssa.DebugRef:
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// containerLocal reports whether a local allocation that holds another
+// allocation's address in field keeps it local: its address is only a
+// field address base, whose fields are stored or loaded, a pointer loaded
+// from field being only a field address base itself, and the container
+// does not escape.
+func containerLocal(owner *ssa.Alloc, field int, depth int, memo map[*ssa.Alloc]bool) bool {
+	if owner.Referrers() == nil || escapes(owner, depth, memo) {
+		return false
+	}
+	for _, user := range *owner.Referrers() {
+		switch user := user.(type) {
+		case *ssa.FieldAddr:
+			// Only the field that holds the address can give it back.
+			if !onlyLoadedOrStored(user, user.Field != field) {
+				return false
+			}
+		case *ssa.Store:
+			if user.Addr != owner {
+				return false
+			}
+		case *ssa.UnOp:
+			// A whole load of the container copies the address it holds,
+			// so it keeps it local only when the copy is not used.
+			if user.Op != token.MUL || !unused(user) {
+				return false
+			}
+		case *ssa.DebugRef:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// unused reports whether a value has no uses other than debug references.
+func unused(value ssa.Value) bool {
+	if value.Referrers() == nil {
+		return false
+	}
+	for _, user := range *value.Referrers() {
+		if _, isDebug := user.(*ssa.DebugRef); !isDebug {
+			return false
+		}
+	}
+	return true
+}
+
+// onlyLoadedOrStored reports whether a field address is only stored
+// through or loaded, and, unless pointers may be loaded, only loaded when
+// the field holds no pointers.
+func onlyLoadedOrStored(address *ssa.FieldAddr, pointersMayBeLoaded bool) bool {
+	if address.Referrers() == nil {
+		return false
+	}
+	for _, access := range *address.Referrers() {
+		switch access := access.(type) {
+		case *ssa.UnOp:
+			if access.Op != token.MUL {
+				return false
+			}
+			// A pointer loaded from a container may be the address it
+			// holds, so every use of the loaded value must be whitelisted
+			// too: the base of a field address that is only loaded or
+			// stored through.
+			if !pointersMayBeLoaded &&
+				holdsPointers(access.Type()) &&
+				!onlyFieldBase(access) {
+				return false
+			}
+		case *ssa.Store:
+			if access.Addr != address {
+				return false
+			}
+		case *ssa.DebugRef:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// onlyFieldBase reports whether every use of a value is the base of a field
+// address that is only loaded or stored through, a dereference whose copy
+// is not used, or a debug reference.
+func onlyFieldBase(value ssa.Value) bool {
+	if value.Referrers() == nil {
+		return false
+	}
+	for _, user := range *value.Referrers() {
+		switch user := user.(type) {
+		case *ssa.FieldAddr:
+			if !onlyLoadedOrStored(user, true) {
+				return false
+			}
+		case *ssa.UnOp:
+			// Dereferencing it without using the copy, as in `_ = *p`.
+			if user.Op != token.MUL || !unused(user) {
+				return false
+			}
+		case *ssa.DebugRef:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// holdsPointers reports whether a value of a type can hold an address.
+func holdsPointers(type_ types.Type) bool {
+	switch underlying := type_.Underlying().(type) {
+	case *types.Basic:
+		return underlying.Kind() == types.UnsafePointer
+	case *types.Struct:
+		for field := range underlying.Fields() {
+			if holdsPointers(field.Type()) {
+				return true
+			}
+		}
+		return false
+	case *types.Array:
+		return holdsPointers(underlying.Elem())
+	}
+	return true
+}

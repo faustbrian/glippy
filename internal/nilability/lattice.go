@@ -71,6 +71,12 @@ const (
 	Field
 	// Global is a package variable read. Phase 2.
 	Global
+	// Unassigned is the zero value of an address-taken local that nothing
+	// stored to.
+	Unassigned
+	// OutParameter is what a call left in a local it fills as an
+	// out-parameter, which is set only when the call succeeds.
+	OutParameter
 	maxOriginKind
 )
 
@@ -87,7 +93,9 @@ type Origin struct {
 	Index int
 	// Reason is the callee's reason code for CalleeResult.
 	Reason Reason
-	// Pos is set only for origins in the current function.
+	// Pos is set only for origins in the current function. The nil
+	// constant has no position in SSA, so a literal nil origin has none; the
+	// sink's step locates the use.
 	Pos token.Pos
 }
 
@@ -119,7 +127,8 @@ type Value struct {
 
 // Join returns the least upper bound of two values at a control-flow merge of
 // the same SSA value. Joining NilWithError values with different guards gives
-// MayNil; a Phi that merges different guards is resolved by joinPhi instead.
+// MayNil; a Phi whose operands have different guards can keep NilWithError
+// through a guard Phi, which the flow analysis resolves.
 func Join(left, right Value) Value {
 	if left.State == Bottom {
 		return right
@@ -171,6 +180,72 @@ func (v Value) Nilable() bool {
 	return v.State == MayNil || v.State == NilWithError
 }
 
+// OnlyMapRead reports whether the value may be nil only because it is a
+// plain map read without comma-ok, or a callee result that returns one.
+func (v Value) OnlyMapRead() bool {
+	mapRead := uint16(1) << MapRead
+	callee := uint16(1) << CalleeResult
+	if v.State != MayNil || v.kinds &^ (mapRead | callee) != 0 || v.kinds == 0 {
+		return false
+	}
+	if v.kinds & callee == 0 {
+		return true
+	}
+	if len(v.Origins) >= maxOrigins {
+		// The origin list is cut, so a callee result may be missing.
+		return false
+	}
+	for _, origin := range v.Origins {
+		if origin.Kind == CalleeResult && origin.Reason != ReturnsMapRead {
+			return false
+		}
+	}
+	return true
+}
+
+// DiscardedGuard reports whether the value may be nil only because the
+// error or ok result guarding it was discarded: each call result,
+// out-parameter, comma-ok map read or type assertion it may be is one whose
+// own guard was discarded at the same position, and it has no other nil
+// source.
+func (v Value) DiscardedGuard() bool {
+	return v.onlyDiscarded(
+		1 << CalleeResult | 1 << OutParameter | 1 << MapMiss | 1 << FailedAssertion,
+	)
+}
+
+// OnlyDiscardedGuard reports whether the value may be nil only because the
+// error or ok result guarding a call's result, or an out-parameter it
+// fills, was discarded at that call.
+func (v Value) OnlyDiscardedGuard() bool {
+	return v.State == MayNil && v.onlyDiscarded(1 << CalleeResult | 1 << OutParameter)
+}
+
+// onlyDiscarded reports whether every origin of the value is a discarded
+// guard or a source of one of the given kinds paired with a discarded guard
+// at its position. A cut origin list fails closed.
+func (v Value) onlyDiscarded(sources uint16) bool {
+	discarded := uint16(1) << ErrorDiscarded
+	if !v.Nilable() || v.kinds & discarded == 0 || v.kinds &^ (sources | discarded) != 0 {
+		return false
+	}
+	if len(v.Origins) >= maxOrigins {
+		return false
+	}
+	paired := make(map[token.Pos]bool, len(v.Origins))
+	for _, origin := range v.Origins {
+		if origin.Kind == ErrorDiscarded {
+			paired[origin.Pos] = true
+		}
+	}
+	for _, origin := range v.Origins {
+		if origin.Kind != ErrorDiscarded && !paired[origin.Pos] {
+			return false
+		}
+	}
+	return true
+}
+
 // withOrigin returns v with one more origin.
 func (v Value) withOrigin(origin Origin) Value {
 	v.Origins = mergeOrigins(v.Origins, []Origin{origin})
@@ -184,10 +259,19 @@ func (v Value) withOrigin(origin Origin) Value {
 }
 
 // mergeOrigins returns the union of two origin lists, sorted and cut to
-// maxOrigins. It never aliases its inputs.
+// maxOrigins. Origin lists are never changed in place, so an operand that
+// already is the union is returned as it is, which saves the allocation
+// solving would otherwise make on every join.
 func mergeOrigins(left, right []Origin) []Origin {
-	if len(left) == 0 && len(right) == 0 {
+	switch {
+	case len(left) == 0 && len(right) == 0:
 		return nil
+	case len(right) == 0 && sortedOrigins(left):
+		return left
+	case len(left) == 0 && sortedOrigins(right):
+		return right
+	case slices.Equal(left, right) && sortedOrigins(left):
+		return left
 	}
 	merged := make([]Origin, 0, len(left) + len(right))
 	merged = append(merged, left...)
@@ -198,6 +282,19 @@ func mergeOrigins(left, right []Origin) []Origin {
 		merged = merged[:maxOrigins]
 	}
 	return slices.Clip(merged)
+}
+
+// sortedOrigins reports whether a list is already in merged form.
+func sortedOrigins(origins []Origin) bool {
+	if len(origins) > maxOrigins {
+		return false
+	}
+	for index := 1; index < len(origins); index++ {
+		if compareOrigins(origins[index - 1], origins[index]) >= 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func compareOrigins(left, right Origin) int {

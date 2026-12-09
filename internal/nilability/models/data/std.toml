@@ -135,11 +135,12 @@ nil-results = [{ result = 0, state = "non-nil" }]
 
 # Results that follow their arguments.
 
-# Documented: "Join returns nil if every value in errs is nil." NilAway
-# assumes non-nil instead; divergence N1.
+# Documented: "Join returns nil if every value in errs is nil", and wraps
+# the non-nil ones otherwise, so one non-nil argument makes it non-nil.
+# NilAway assumes non-nil instead; divergence N1.
 [[functions]]
 symbol = "errors.Join"
-nil-results = [{ result = 0, state = "from-params", params = [0] }]
+nil-results = [{ result = 0, state = "from-all-params", params = [0] }]
 
 # Documented: Must "panics if the error is non-nil"; it returns t otherwise.
 [[functions]]
@@ -264,10 +265,23 @@ nil-error = [{ value = 0, error = 1, when-error-non-nil = "nil" }]
 
 # Arguments that must not be nil.
 
-# Documented: "As panics if target is not a non-nil pointer".
+# Documented: "As panics if target is not a non-nil pointer", and "if one is
+# found, sets target to that error value and returns true", which a nil err
+# never is. When it returns false it leaves target as it was.
 [[functions]]
 symbol = "errors.As"
 requires-non-nil = [1]
+true-only-if = [
+	{ param = 0, state = "non-nil" },
+	{ param = 1, state = "pointee-non-nil" },
+]
+
+# Documented: "Is reports whether any error in err's tree matches target",
+# and a nil err matches only a nil target, so a true result means err is
+# not nil whenever target is not nil.
+[[functions]]
+symbol = "errors.Is"
+true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 1 }]
 
 # Undocumented; checked against go1.27: DefaultServeMux panics "http: nil
 # handler".

@@ -117,6 +117,13 @@ func RunPackages(
 			return metadata.RequiresPurityFacts
 		},
 	)
+	loadOptions.LoadNilabilityFacts = slices.ContainsFunc(
+		selection,
+		func(selected rules.Selection) bool {
+			metadata, _ := registry.Metadata(selected.ID)
+			return metadata.RequiresNilabilityFacts
+		},
+	)
 	if err := validatePackageOverlay(loadOptions.Overlay); err != nil {
 		return result, err
 	}

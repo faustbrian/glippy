@@ -104,6 +104,20 @@ func RunSSA(
 	if err != nil {
 		return nil, err
 	}
+	// The linted packages summarize each other too, so a call between them
+	// reads the callee's summary. Each package's facts come from the same
+	// analysis its rules use, solved once, so packages run in import order
+	// and each exports its facts before its importers are solved.
+	exportNilability := loaded.effectFacts != nil &&
+		slices.ContainsFunc(
+			activeRules,
+			func(active activeSSARule) bool {
+				return active.metadata.RequiresNilabilityFacts
+			},
+		)
+	if exportNilability {
+		ssaInputs = importOrder(ssaInputs)
+	}
 	for _, wave := range ssaPackageWaves(ssaInputs, sourceBytesByPackage) {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -116,6 +130,7 @@ func RunSSA(
 			mode,
 			noReturn,
 			effects,
+			exportNilability,
 		)
 		if err != nil {
 			return nil, err
@@ -188,6 +203,7 @@ func runSSAPackageWave(
 	mode ssa.BuilderMode,
 	noReturn func(*types.Func) bool,
 	effects *nativeEffectFacts,
+	exportNilability bool,
 ) ([]rules.Diagnostic, error) {
 	program, ssaPackages := ssautil.Packages(packages_, mode)
 	if len(ssaPackages) != len(packages_) {
@@ -215,7 +231,9 @@ func runSSAPackageWave(
 			program,
 			filesByPackage[pkg],
 			activeRules,
+			noReturn,
 			effects,
+			exportNilability,
 		)
 		if err != nil {
 			return nil, err
@@ -232,9 +250,19 @@ func runSSAProgramPackage(
 	program *ssa.Program,
 	files []typedPackageFile,
 	activeRules []activeSSARule,
+	noReturn func(*types.Func) bool,
 	effects *nativeEffectFacts,
+	exportNilability bool,
 ) ([]rules.Diagnostic, error) {
 	functionMap := sourceSSAFunctions(program, ssaPackage, pkg)
+	// Every rule and function of the package shares one nilability analysis.
+	nilabilityPackages := rules.NewNilabilityPackages(effects)
+	if exportNilability {
+		if err := effects.addPackageNilability(nilabilityPackages.Package(ssaPackage));
+			err != nil {
+			return nil, err
+		}
+	}
 	statistics := statisticsFromContext(ctx)
 	diagnostics := make([]rules.Diagnostic, 0)
 	packageSyntax := rules.NewPackageSyntax(pkg.Syntax)
@@ -275,6 +303,8 @@ func runSSAProgramPackage(
 				syntax,
 				effects,
 			)
+			ruleContext.UseNilability(nilabilityPackages)
+			ruleContext.UseNoReturn(noReturn)
 			ruleStarted := beginStatisticsMeasurement(statistics)
 			findings, err := active.rule.RunSSA(ruleContext)
 			statistics.recordRule(
@@ -532,4 +562,33 @@ func sourceSSAFunctions(
 		}
 	}
 	return functions
+}
+
+// importOrder orders packages so that each follows the packages it reaches
+// through imports, including through packages outside the list, keeping the
+// given order otherwise.
+func importOrder(packages_ []*packages.Package) []*packages.Package {
+	selected := make(map[*packages.Package]bool, len(packages_))
+	for _, pkg := range packages_ {
+		selected[pkg] = true
+	}
+	ordered := make([]*packages.Package, 0, len(packages_))
+	visited := make(map[*packages.Package]bool)
+	var visit func(*packages.Package)
+	visit = func(pkg *packages.Package) {
+		if pkg == nil || visited[pkg] {
+			return
+		}
+		visited[pkg] = true
+		for _, path := range sortedImportPaths(pkg) {
+			visit(pkg.Imports[path])
+		}
+		if selected[pkg] {
+			ordered = append(ordered, pkg)
+		}
+	}
+	for _, pkg := range packages_ {
+		visit(pkg)
+	}
+	return ordered
 }
