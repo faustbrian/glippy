@@ -12,10 +12,12 @@ import (
 const maxGlobalRounds = 2
 
 // solveWithGlobals computes the states of package variables and solves
-// again, callees first, every component that reads a known variable or
-// calls a function whose summary changed, so summaries carry the states of
-// the variables they read. Solving can change what is stored into a
-// variable, so the states are computed again after each round, for at most
+// again, callees first, every component that reads a variable whose state
+// is nil or non-nil or calls a function whose summary changed, so
+// summaries carry the states of the variables they read. Solving can
+// change what is stored into a variable, so when a summary changed the
+// states are computed again, and the next round solves only the readers of
+// variables whose state changed and their callers, for at most
 // maxGlobalRounds rounds. A component with a function over a limit keeps
 // its summaries.
 func (p *Package) solveWithGlobals(components [][]*ssa.Function) {
@@ -84,19 +86,6 @@ func (p *Package) needsSolving(
 		}
 	}
 	return needed
-}
-
-// globalsEqual reports whether two sets of package variable states agree.
-func globalsEqual(left, right map[*ssa.Global]Value) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for global, state := range left {
-		if right[global].State != state.State {
-			return false
-		}
-	}
-	return true
 }
 
 // globalResolver gives the state of a package variable, for a resolver that
