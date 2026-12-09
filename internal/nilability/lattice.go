@@ -119,7 +119,8 @@ type Value struct {
 
 // Join returns the least upper bound of two values at a control-flow merge of
 // the same SSA value. Joining NilWithError values with different guards gives
-// MayNil; a Phi that merges different guards is resolved by joinPhi instead.
+// MayNil; a Phi whose operands have different guards can keep NilWithError
+// through a guard Phi, which the flow analysis resolves.
 func Join(left, right Value) Value {
 	if left.State == Bottom {
 		return right

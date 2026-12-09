@@ -365,7 +365,41 @@ func TestFlowGuardPhis(t *testing.T) {
 		want []string
 	}{
 		{
-			"a guard that does not dominate the merge is dropped",
+			"one guard phi covers both edges",
+			`func f(m map[int]*T) int {
+	var r *T
+	var ok bool
+	if c {
+		r, ok = cached, true
+	} else {
+		r, ok = m[1]
+	}
+	if !ok {
+		return 0
+	}
+	return r.f
+}`,
+			nil,
+		},
+		{
+			"different guards through a guard phi",
+			`func f(m map[int]*T) int {
+	var r *T
+	var ok bool
+	if c {
+		r, ok = m[1]
+	} else {
+		r, ok = m[2]
+	}
+	if !ok {
+		return 0
+	}
+	return r.f
+}`,
+			nil,
+		},
+		{
+			"a nested failed guard makes the merge may-nil",
 			`func f(m map[int]*T) int {
 	var r *T
 	if c {
@@ -484,9 +518,47 @@ func TestFlowFactsHoldOnlyWhereTheyDominate(t *testing.T) {
 			nil,
 		},
 		{
-			"a loop Phi of different ok guards is may-nil without a guard Phi",
+			"a comma-ok loop guarded by its own ok",
 			"func f(m map[int]*T) int { s := 0; v, ok := m[0]; for ok { s += v.f; v, ok = m[s] }; return s }",
-			[]string{field + ":may-nil"},
+			nil,
+		},
+		{
+			"a comma-ok loop with another Phi sharing the entry guard",
+			`func f(m map[int]*T) int {
+	var first bool
+	s := 0
+	v, ok := m[0]
+	first = ok
+	for ok {
+		s += v.f
+		first = s > 3
+		v, ok = m[s]
+	}
+	if first {
+		println()
+	}
+	return s
+}`,
+			nil,
+		},
+		{
+			"a loop Phi whose back edge is a guarded merge",
+			`func f(m map[int]*T) int {
+	s := 0
+	v, ok := m[0]
+	for ok {
+		s += v.f
+		w, found := m[s]
+		if c {
+			v = w
+		} else {
+			v = &T{}
+		}
+		ok = found
+	}
+	return s
+}`,
+			nil,
 		},
 		{
 			"comma-ok in a loop",
@@ -589,4 +661,33 @@ func f(v any) {
 		}
 	}
 	t.Fatal("no call of g")
+}
+
+func TestFlowPhiOperandMustCarryTheExpectedGuard(t *testing.T) {
+	_, solved := analyzeTest(
+		t,
+		"func f(m map[int]*T) int { s := 0; v, ok := m[0]; for ok { s += v.f; v, ok = m[s] }; return s }",
+	)
+	var access *ssa.FieldAddr
+	var header *ssa.Phi
+	for _, block := range solved.function.Blocks {
+		for _, instruction := range block.Instrs {
+			if found, isAccess := instruction.(*ssa.FieldAddr); isAccess {
+				access = found
+				header, _ = found.X.(*ssa.Phi)
+			}
+		}
+	}
+	if header == nil {
+		t.Fatal("the access does not read a loop Phi")
+	}
+	// Give the Phi the entry ok as its guard, which its back edge does not
+	// carry, as if its guard had not settled.
+	entryOK := header.Edges[0].(*ssa.Extract)
+	solved.guards[header] = extractOf(entryOK.Tuple, 1)
+	solved.defs = make(map[ssa.Value]Value)
+	solved.solve()
+	if got := solved.at(header, access); got.State != MayNil {
+		t.Errorf("a Phi operand with an unexpected guard gives %+v", got)
+	}
 }
