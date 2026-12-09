@@ -1134,3 +1134,69 @@ func writeNilnessModuleFile(t testing.TB, filename string, source string) (strin
 	}
 	return root, path
 }
+
+func TestNilnessSkipsCodeAfterInterfaceCallsThatNeverReturn(t *testing.T) {
+	t.Parallel()
+
+	root, path := writeNilnessModule(
+		t,
+		`package sample
+
+import "testing"
+
+func fatal(tb testing.TB) {
+	var pointer *int
+	tb.Fatal("stop")
+	_ = *pointer
+}
+
+func skip(tb testing.TB, stop bool) {
+	var pointer *int
+	if stop {
+		tb.SkipNow()
+	}
+	_ = *pointer
+}
+
+func logged(tb testing.TB) {
+	var pointer *int
+	tb.Log("continue")
+	_ = *pointer
+}
+`,
+	)
+	registry, err := rules.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Preset: rules.PresetSuspicious},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 || result.Files[0].Path != path {
+		t.Fatalf("RunPackages() files = %#v", result.Files)
+	}
+	source, found := result.Sources.Lookup(path)
+	if !found {
+		t.Fatalf("RunPackages() did not retain %q", path)
+	}
+	var lines []int
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.RuleID != "nilness" {
+			continue
+		}
+		position, valid := source.Position(diagnostic.Range.Start)
+		if !valid {
+			t.Fatalf("diagnostic %#v has no position", diagnostic)
+		}
+		lines = append(lines, position.Line)
+	}
+	if want := []int{16, 22}; !reflect.DeepEqual(lines, want) {
+		t.Fatalf("nilness lines = %v, want %v", lines, want)
+	}
+}

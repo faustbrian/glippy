@@ -8,3 +8,13 @@
 # Paths are relative to testdata/fixtures/src. <index> is the expectation's 1-based
 # place in its want comment. The scoreboard counts these as diverged rather
 # than missed or extra, and fails on an entry that no longer applies.
+extra go.uber.org/abnormalflow/abnormalflow.go:114 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
+extra go.uber.org/abnormalflow/abnormalflow.go:118 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
+extra go.uber.org/abnormalflow/abnormalflow.go:122 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
+extra go.uber.org/abnormalflow/abnormalflow.go:126 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
+extra go.uber.org/abnormalflow/abnormalflow.go:130 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
+extra go.uber.org/abnormalflow/abnormalflow.go:286 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
+extra go.uber.org/abnormalflow/abnormalflow.go:292 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
+extra go.uber.org/abnormalflow/abnormalflow.go:298 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
+extra go.uber.org/abnormalflow/abnormalflow.go:304 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
+extra go.uber.org/abnormalflow/abnormalflow.go:310 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap

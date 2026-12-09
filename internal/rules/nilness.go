@@ -33,6 +33,7 @@ func (nilnessRule) Metadata() Metadata {
 			"Functions defined in build-constrained or GOOS/GOARCH-suffixed files do not export return-state relationships because an unloaded platform or tag variant may have a different contract.",
 			"Return relationships require explicit results with exact nil, definitely non-nil allocation forms, errors.New, or fmt.Errorf. Exact static same-arity delegation may reuse a selected local-source relationship through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive results, &*x expressions, unknown error construction, aliases, and conflicting returns remain unknown.",
 			"Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not represented faithfully in SSA.",
+			"Code after an interface method call that never returns, such as testing.TB.Fatal, is not reported; SSA ends control flow only after static calls that never return.",
 			"Generated files and packages with type errors are excluded.",
 			"An impossible return-state comparison in a _test.go file is treated as an intentional contract assertion when its only branch action is an exact testing failure-reporting method with side-effect-free receiver and arguments.",
 		},
@@ -118,7 +119,78 @@ func (nilnessRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 			},
 		)
 	}
-	return appendReturnStateFindings(ctx, findings)
+	findings, err = appendReturnStateFindings(ctx, findings)
+	if err != nil {
+		return nil, err
+	}
+	return dropUnreachableFindings(ctx, findings)
+}
+
+// dropUnreachableFindings removes findings in code that follows an interface
+// method call that never returns, such as testing.TB.Fatal. SSA cuts the
+// control flow only after static calls that never return, so x/tools nilness
+// would otherwise report a nil value in code that cannot run.
+func dropUnreachableFindings(ctx *SSAContext, findings []Finding) ([]Finding, error) {
+	if len(findings) == 0 {
+		return findings, nil
+	}
+	function := ctx.Function()
+	ends := make([]int, len(function.Blocks))
+	cut := false
+	for index, block := range function.Blocks {
+		ends[index] = len(block.Instrs)
+		for position, instruction := range block.Instrs {
+			call, isCall := instruction.(*ssa.Call)
+			if isCall && call.Call.IsInvoke() && ctx.NoReturn(call.Call.Method) {
+				ends[index] = position + 1
+				cut = true
+				break
+			}
+		}
+	}
+	if !cut {
+		return findings, nil
+	}
+	reached := make([]bool, len(function.Blocks))
+	if len(function.Blocks) > 0 {
+		pending := []*ssa.BasicBlock{function.Blocks[0]}
+		reached[0] = true
+		for len(pending) > 0 {
+			block := pending[len(pending) - 1]
+			pending = pending[:len(pending) - 1]
+			if ends[block.Index] < len(block.Instrs) {
+				continue
+			}
+			for _, successor := range block.Succs {
+				if !reached[successor.Index] {
+					reached[successor.Index] = true
+					pending = append(pending, successor)
+				}
+			}
+		}
+	}
+	live := make(map[int]bool)
+	for index, block := range function.Blocks {
+		for position, instruction := range block.Instrs {
+			if !instruction.Pos().IsValid() {
+				continue
+			}
+			range_, err := ctx.TokenRange(instruction.Pos())
+			if err != nil {
+				return nil, err
+			}
+			runs := reached[index] && position < ends[index]
+			live[range_.Start] = live[range_.Start] || runs
+		}
+	}
+	kept := findings[:0]
+	for _, finding := range findings {
+		if runs, known := live[finding.Range.Start]; known && !runs {
+			continue
+		}
+		kept = append(kept, finding)
+	}
+	return kept, nil
 }
 
 func appendReturnStateFindings(ctx *SSAContext, findings []Finding) ([]Finding, error) {

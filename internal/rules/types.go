@@ -1109,6 +1109,7 @@ type EffectFacts interface {
 // program, typed package, and exact immutable physical source.
 type SSAContext struct {
 	nilability *NilabilityPackages
+	noReturn func(*types.Func) bool
 	typesContext *TypesContext
 	program *ssa.Program
 	ssaPackage *ssa.Package
@@ -1196,6 +1197,19 @@ func (n *NilabilityPackages) Package(pkg *ssa.Package) *nilability.Package {
 	solved := nilability.NewPackage(pkg, config)
 	n.packages[pkg] = solved
 	return solved
+}
+
+// UseNoReturn sets the predicate the SSA program used to end blocks after
+// calls that never return.
+func (c *SSAContext) UseNoReturn(noReturn func(*types.Func) bool) {
+	c.noReturn = noReturn
+}
+
+// NoReturn reports whether a call of function never returns, by the
+// predicate the SSA program was built with. SSA applies it only to static
+// calls; rules use it for interface method calls.
+func (c *SSAContext) NoReturn(function *types.Func) bool {
+	return c != nil && c.noReturn != nil && function != nil && c.noReturn(function)
 }
 
 // UseNilability makes the context share one nilability analysis per package.
