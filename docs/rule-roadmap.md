@@ -328,9 +328,7 @@ returns `T[B]` is an inferred transition; a `//glippy:transition` doc line
 marks transitions between separate per-state types. A value passed to a
 transition is consumed, except on the branch where the transition's own
 error is not nil. The rule also reports a discarded transition result,
-through `must-use-result`'s collector, a composite literal of a state type
-outside the type package's transitions and the constructors of states no
-transition produces, and a state value taken or stored by pointer.
+through `must-use-result`'s collector.
 
 The pedantic track now also admits `empty-branch`, `manual-min-max`, and
 `redundant-type-declaration`. These rules retain narrow syntax or exact-type

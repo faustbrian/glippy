@@ -560,7 +560,7 @@ rule by its ID in `[lint.rules]`.
 | [`time-equality`](lint-rules.md#time-equality) | none | suggestion | detects == and != on time.Time values |
 | [`time-key-or-struct-equality`](lint-rules.md#time-key-or-struct-equality) | none | none | detects map keys and struct or array comparisons that contain a time.Time |
 | [`timing-unsafe-secret-compare`](lint-rules.md#timing-unsafe-secret-compare) | none | none | detects values named like secrets compared with ==, bytes.Equal, or strings.EqualFold |
-| [`typestate`](lint-rules.md#typestate) | none | none | reports reuse, discard, stray construction and pointers of typestate values |
+| [`typestate`](lint-rules.md#typestate) | none | none | reports reuse and discarded results of typestate values |
 | [`unbounded-body-read`](lint-rules.md#unbounded-body-read) | none | none | detects HTTP bodies read without a size limit |
 | [`unbounded-retry`](lint-rules.md#unbounded-retry) | none | none | detects retry loops with no attempt limit and no cancellation check |
 | [`unchecked-index-bound`](lint-rules.md#unchecked-index-bound) | none | none | detects a strings or bytes search result used as a slice bound, directly, plus a constant, or through a variable, without a check for -1 |
