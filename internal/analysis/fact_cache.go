@@ -42,16 +42,18 @@ type packageFactMetadata struct {
 	imports map[string][]string
 	ids map[string]string
 	// stamps records each package's listed files' and directory's size and
-	// modification time, and moduleStamps those of the files the
-	// environment digest read; an edit after go list started is too recent,
+	// modification time, and moduleStamps those of the module, workspace and
+	// vendor files the digests read; an edit after go list started is too recent,
 	// so a computed dependency is cached only when nothing it was keyed from
 	// changed before it was analyzed.
 	stamps map[string][]packageFactSourceStamp
 	moduleStamps []packageFactSourceStamp
 	// environment digests what every dependency's facts share: the go
-	// command environment, the overlay, the build request and every
-	// module's metadata, go.mod and go.sum. cacheable is false when that
-	// identity cannot be built, which turns the dependency fact cache off.
+	// command environment, the overlay, the build request, the main
+	// modules' metadata, go.mod and go.sum, and the workspace and vendor
+	// files. A dependency's own module is part of its source digest.
+	// cacheable is false when that identity cannot be built, which turns
+	// the dependency fact cache off.
 	environment cache.Digest
 	cacheable bool
 }
@@ -144,11 +146,31 @@ func loadPackageFactMetadata(
 	// A dependency's own module, with its go.mod and go.sum, is part of its
 	// source digest rather than of the digest every key shares, so a run
 	// whose graph holds other modules still meets the same keys.
-	moduleDigests := make(map[*packages.Module]cache.Digest)
+	// go/packages decodes a module once per package, so modules are
+	// memoized by what identifies them.
+	type moduleDigestResult struct {
+		digest cache.Digest
+		err error
+	}
+	moduleDigests := make(map[string]moduleDigestResult)
 	var moduleFiles []string
 	moduleDigest := func(module *packages.Module) (cache.Digest, error) {
-		if digest, found := moduleDigests[module]; found || module == nil || module.Main {
-			return digest, nil
+		if module == nil || module.Main {
+			return cache.Digest{}, nil
+		}
+		identity := fmt.Sprint(module.Path, "@", module.Version, "|", module.GoMod)
+		for replace := module.Replace; replace != nil; replace = replace.Replace {
+			identity += fmt.Sprint(
+				"=>",
+				replace.Path,
+				"@",
+				replace.Version,
+				"|",
+				replace.GoMod,
+			)
+		}
+		if result, found := moduleDigests[identity]; found {
+			return result.digest, result.err
 		}
 		var encoded []byte
 		err := addPackageModuleComponent(
@@ -163,8 +185,8 @@ func loadPackageFactMetadata(
 			module,
 			make(map[*packages.Module]struct{}),
 		)
-		moduleDigests[module] = cache.DigestOf(encoded)
-		return moduleDigests[module], err
+		moduleDigests[identity] = moduleDigestResult{cache.DigestOf(encoded), err}
+		return cache.DigestOf(encoded), err
 	}
 	digests := make(map[*packages.Package]cache.Digest)
 	healthy := make(map[*packages.Package]bool)

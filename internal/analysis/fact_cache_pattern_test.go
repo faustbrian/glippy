@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sync"
 	"testing"
@@ -68,15 +69,16 @@ func TestRunPackagesKeepsDependencyFactsAcrossNarrowerPatterns(t *testing.T) {
 			}
 		},
 	)
-	lint := func(pattern string) {
+	lint := func(pattern string, cached ...bool) analysis.PackageResult {
 		t.Helper()
-		if _, err := analysis.RunPackages(
+		runOptions := analysis.RunOptions{Preset: rules.PresetCorrectness}
+		if len(cached) == 0 {
+			runOptions.Cache = packageAnalyzerCacheOptions(store)
+		}
+		result, err := analysis.RunPackages(
 			context.Background(),
 			registry,
-			analysis.RunOptions{
-				Preset: rules.PresetCorrectness,
-				Cache: packageAnalyzerCacheOptions(store),
-			},
+			runOptions,
 			analysis.PackageLoadOptions{
 				Dir: root,
 				Patterns: []string{pattern},
@@ -85,18 +87,26 @@ func TestRunPackagesKeepsDependencyFactsAcrossNarrowerPatterns(t *testing.T) {
 				GOOS: runtime.GOOS,
 				GOARCH: runtime.GOARCH,
 			},
-		);
-			err != nil {
+		)
+		if err != nil {
 			t.Fatal(err)
 		}
+		return result
 	}
 	lint("./...")
 	if analyzed["example.com/one"] != 1 {
 		t.Fatalf("the full run analyzed one %d times, want 1", analyzed["example.com/one"])
 	}
-	lint("./a")
+	restored := lint("./a")
 	if analyzed["example.com/one"] != 1 {
 		t.Fatalf("the narrower run analyzed one again: %v", analyzed)
+	}
+	if uncached := lint("./a", false); !reflect.DeepEqual(restored.Files, uncached.Files) {
+		t.Fatalf(
+			"restored facts changed the findings:\n%#v\n%#v",
+			restored.Files,
+			uncached.Files,
+		)
 	}
 	// The dependency's own go.mod is still part of its key.
 	writeTypesFixture(
@@ -106,9 +116,9 @@ func TestRunPackagesKeepsDependencyFactsAcrossNarrowerPatterns(t *testing.T) {
 	)
 	backdate(t, root)
 	lint("./a")
-	if analyzed["example.com/one"] != 2 {
+	if analyzed["example.com/one"] != 3 {
 		t.Fatalf(
-			"after editing one's go.mod it was analyzed %d times, want 2",
+			"after editing one's go.mod it was analyzed %d times, want 3",
 			analyzed["example.com/one"],
 		)
 	}
