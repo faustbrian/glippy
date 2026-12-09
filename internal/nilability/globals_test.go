@@ -29,6 +29,13 @@ func take(p **T) {}
 func clear() { reset = nil }
 func load() (*T, error) { if c { return nil, errFailed }; return &T{}, nil }
 func SetLogger(l *T) { logger = l }
+var db *T
+func setup() { db = &T{} }
+func silentStoredOutsideInit() int { return db.f }
+func reportedNilThenMaybeSet() int { cache = nil; if c { cache = &T{} }; return cache.f }
+var conn *T
+func open() { conn = &T{} }
+func reportedReadThenMaybeNil() int { if conn == nil { return 0 }; if c { conn = nil }; return conn.f }
 func dropCache() { cache = nil }
 
 type failed struct{}
@@ -62,6 +69,9 @@ func silentUnknownJoinedWithParameter(p *T) int { x := p; if c { x = opaque }; r
 			"silentSetter": false,
 			"silentGuardedInit": false,
 			"silentLazy": false,
+			"silentStoredOutsideInit": false,
+			"reportedNilThenMaybeSet": true,
+			"reportedReadThenMaybeNil": true,
 			"silentUnknownJoinedWithParameter": false,
 		} {
 		function := pkg.Func(name)

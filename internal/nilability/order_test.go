@@ -90,6 +90,7 @@ func solveInOrder(pkg *ssa.Package, target int, order []*ssa.Function) *Package 
 		}
 		solved.solve(component)
 	}
+	solved.solveGlobals()
 	return solved
 }
 
