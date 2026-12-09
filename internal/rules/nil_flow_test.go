@@ -190,6 +190,23 @@ func get(ok bool) (*int, error) {
 	return nil, errors.New("missing")
 }
 
+func (T) Value() int { return 0 }
+
+func failedMethod() int {
+	value, err := getT(false)
+	if err != nil {
+		return value.Value()
+	}
+	return 0
+}
+
+func getT(ok bool) (*T, error) {
+	if ok {
+		return &T{}, nil
+	}
+	return nil, errors.New("missing")
+}
+
 func failed() int {
 	value, err := get(false)
 	if err != nil {
@@ -199,7 +216,7 @@ func failed() int {
 }
 `,
 	)
-	want := []string{"nilness nilderef:F", "nilness nilderef:*"}
+	want := []string{"nilness nilderef:F", "nil-flow nil-method-call:(", "nilness nilderef:*"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("diagnostics = %#v, want %#v", got, want)
 	}
@@ -248,7 +265,8 @@ func methodValue(values map[string]*T) func() int {
 }
 
 func rangeFunc(list List) {
-	for range list.All(false) {
+	all := list.All(false)
+	for range all {
 	}
 }
 
@@ -267,7 +285,7 @@ func store(values map[string]*int) {
 	)
 	want := []string{
 		"nil-flow nil-dereference:Value",
-		"nil-flow nil-dereference:(",
+		"nil-flow nil-dereference:range",
 		"nil-flow nil-dereference:(",
 		"nil-flow nil-dereference:(",
 		"nil-flow nil-dereference:*",

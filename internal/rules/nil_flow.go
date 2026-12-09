@@ -33,7 +33,7 @@ func (nilFlowRule) Metadata() Metadata {
 			"A function value or interface method whose implementation is not known statically is assumed to return a value that is not nil, unless it follows the error or comma-ok convention.",
 			"Functions over 20,000 SSA instructions, and call-graph components that do not settle in 64 passes, are not analyzed.",
 			"A dereference the compiler inserts with no position of its own, other than a value-receiver method call or method value through a pointer and a range over a function, is not reported.",
-			"A dereference of a value proven nil is reported only by nilness, so nil-flow alone does not report it.",
+			"A dereference that nilness reports as proven nil is left to nilness, so nil-flow alone does not report it.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -157,6 +157,15 @@ func nilFlowSite(ctx *SSAContext, sink nilability.Sink) (token.Pos, nilability.C
 				if len(referrer.Bindings) > 0 && referrer.Bindings[0] == load {
 					return referrer.Pos(), nilability.Dereference, nil
 				}
+			}
+		}
+	}
+	if call, isCall := sink.Instr.(ssa.CallInstruction); isCall {
+		for _, argument := range call.Common().Args {
+			yield, isClosure := argument.(*ssa.MakeClosure)
+			if isClosure &&
+				yield.Fn.(*ssa.Function).Synthetic == "range-over-func yield" {
+				return yield.Fn.Pos(), class, nil
 			}
 		}
 	}

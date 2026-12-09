@@ -46,7 +46,8 @@ reported.
 The rule leaves a dereference of a value proven nil to `nilness`: it skips a
 sink where `nilness` reports a dereference, including through its error-return
 relationships. The two rules report the same panic once when both are
-enabled, and nil-flow alone does not report a value proven nil.
+enabled, and nil-flow alone does not report a dereference that `nilness`
+reports.
 
 Positive and nearby negative cases are in `internal/rules/nil_flow_test.go`,
 and the parity scoreboard in `internal/nilability/parity` scores the rule

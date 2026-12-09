@@ -20269,8 +20269,8 @@ None.
   are not analyzed.
 - A dereference the compiler inserts with no position of its own, other than a value-receiver method
   call or method value through a pointer and a range over a function, is not reported.
-- A dereference of a value proven nil is reported only by nilness, so nil-flow alone does not report
-  it.
+- A dereference that nilness reports as proven nil is left to nilness, so nil-flow alone does not
+  report it.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Check the error before using the result
