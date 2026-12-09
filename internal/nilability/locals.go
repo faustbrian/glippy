@@ -37,7 +37,7 @@ func (f *flow) localSources() map[*ssa.UnOp]localSource {
 		for _, instruction := range f.instructions(block) {
 			switch access := instruction.(type) {
 			case *ssa.Alloc:
-				if nilCapable(derefType(access.Type())) {
+				if trackedLocal(access) {
 					accesses = append(accesses, access)
 				}
 			case *ssa.Store:
@@ -50,9 +50,7 @@ func (f *flow) localSources() map[*ssa.UnOp]localSource {
 				}
 			case *ssa.UnOp:
 				local, isAlloc := access.X.(*ssa.Alloc)
-				if access.Op != token.MUL ||
-					!isAlloc ||
-					!nilCapable(derefType(local.Type())) {
+				if access.Op != token.MUL || !isAlloc || !trackedLocal(local) {
 					continue
 				}
 				if source, found := f.localSource(access, local, accesses, escaped);
@@ -203,4 +201,12 @@ func (s localSource) guard() ssa.Value {
 		return extract
 	}
 	return nil
+}
+
+// trackedLocal reports whether loads of a local are forwarded: a
+// nil-capable one, or a bool that can hold a comma-ok guard.
+func trackedLocal(local *ssa.Alloc) bool {
+	element := derefType(local.Type())
+	basic, isBasic := element.Underlying().(*types.Basic)
+	return nilCapable(element) || isBasic && basic.Info() & types.IsBoolean != 0
 }

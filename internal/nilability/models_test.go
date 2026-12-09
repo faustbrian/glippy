@@ -158,6 +158,10 @@ func TestDivergences(t *testing.T) {
 			Params: []Param{{}},
 			TrueOnlyIf: []Condition{{Param: 0, Holds: ConditionPointeeNonNil}},
 		},
+		"asAny": {
+			Params: []Param{{}},
+			TrueOnlyIf: []Condition{{Param: 0, Holds: ConditionPointeeNonNil}},
+		},
 		"decode": {
 			Params: []Param{{}},
 			NilErrorOnlyIf: []Condition{{Param: 0, Holds: ConditionPointeeNonNil}},

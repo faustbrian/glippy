@@ -112,3 +112,41 @@ func silentLoadChecked() int {
 	}
 	return value.f
 }
+
+func asAny(target any) bool { return false }
+
+func silentAsThroughInterface(other *T) int {
+	var value *T
+	if asAny(&value) {
+		return value.f
+	}
+	return other.f
+}
+
+func reportedAsThroughInterfaceDiscarded() int {
+	var value *T
+	asAny(&value)
+	return value.f
+}
+
+func silentCommaOkThroughCapturedOk(m map[string]*T) int {
+	var value *T
+	var ok bool
+	defer func() { _, _ = value, ok }()
+	value, ok = m["k"]
+	if !ok {
+		return 0
+	}
+	return value.f
+}
+
+func silentAssertionThroughCapturedOk(x any) int {
+	var value *T
+	var ok bool
+	defer func() { _, _ = value, ok }()
+	value, ok = x.(*T)
+	if !ok {
+		return 0
+	}
+	return value.f
+}

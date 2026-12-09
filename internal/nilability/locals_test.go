@@ -49,6 +49,19 @@ func silentCheckedThroughCapturedError(fail bool) (err error) {
 	return nil
 }
 func silentDeferredSet() int { return deferredSet().f }
+func lookupPair(m map[string]*T) (value *T, ok bool) {
+	read := func() { _, _ = value, ok }
+	_ = read
+	value, ok = m["k"]
+	return
+}
+func silentCallerChecksLookupPair(m map[string]*T) int {
+	value, ok := lookupPair(m)
+	if !ok {
+		return 0
+	}
+	return value.f
+}
 func silentCallerChecksCapturedPair(fail bool) int {
 	conn, err := capturedPair(fail)
 	if err != nil {
@@ -63,6 +76,7 @@ func silentCallerChecksCapturedPair(fail bool) int {
 			"deferredSet": ResultUnknown,
 			"deferredClear": ResultUnknown,
 			"capturedPair": ResultNilWithError,
+			"lookupPair": ResultNilWithError,
 		} {
 		if got := summaryOf(t, solved, pkg, name).Results[0].State; got != want {
 			t.Errorf("%s result = %v, want %v", name, got, want)
@@ -73,6 +87,7 @@ func silentCallerChecksCapturedPair(fail bool) int {
 			"silentCheckedThroughCapturedError",
 			"silentDeferredSet",
 			"silentCallerChecksCapturedPair",
+			"silentCallerChecksLookupPair",
 		} {
 		if sinks := solved.Function(pkg.Func(name)).Sinks(); len(sinks) != 0 {
 			t.Errorf("%s: %v", name, sinkLabels(sinks))
