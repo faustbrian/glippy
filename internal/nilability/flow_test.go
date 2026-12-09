@@ -685,7 +685,7 @@ func TestFlowPhiOperandMustCarryTheExpectedGuard(t *testing.T) {
 	// Give the Phi the entry ok as its guard, which its back edge does not
 	// carry, as if its guard had not settled.
 	entryOK := header.Edges[0].(*ssa.Extract)
-	solved.guards[header] = guardSet{extractOf(entryOK.Tuple, 1)}
+	solved.guards[header] = extractOf(entryOK.Tuple, 1)
 	solved.defs = make(map[ssa.Value]Value)
 	solved.solve()
 	if got := solved.at(header, access); got.State != MayNil {
@@ -693,16 +693,18 @@ func TestFlowPhiOperandMustCarryTheExpectedGuard(t *testing.T) {
 	}
 }
 
-// TestGuardShapes checks the guard sets over small CFG shapes: each solves
-// within its limit, reaches the same definitions whatever the block order,
-// is a fixed point, and refines as expected.
+// TestGuardShapes checks Phi guards over small CFG shapes: each solves within
+// its limit, reaches the same definitions whatever the block order, is a
+// fixed point, and refines as expected. Cases marked DEVELOP-7022 pin known
+// precision gaps of one guard per value: they report although the value is
+// checked.
 func TestGuardShapes(t *testing.T) {
 	cases := []struct {
 		name, body string
 		want []string
 	}{
 		{
-			"a loop that clears ok without reassigning v",
+			"a loop that clears ok without reassigning v (DEVELOP-7022)",
 			`func f(m map[int]*T) int {
 	s := 0
 	v, ok := m[0]
@@ -716,10 +718,10 @@ func TestGuardShapes(t *testing.T) {
 	}
 	return s
 }`,
-			nil,
+			[]string{field + ":may-nil"},
 		},
 		{
-			"the same loop with a statement after the branch",
+			"the same loop with a statement after the branch (DEVELOP-7022)",
 			`func f(m map[int]*T) int {
 	s := 0
 	v, ok := m[0]
@@ -734,10 +736,10 @@ func TestGuardShapes(t *testing.T) {
 	}
 	return s
 }`,
-			nil,
+			[]string{field + ":may-nil"},
 		},
 		{
-			"a loop that sets ok without reassigning v",
+			"a loop that sets ok without reassigning v (DEVELOP-7022)",
 			`func f(m map[int]*T) int {
 	s := 0
 	v, ok := m[0]
@@ -754,12 +756,12 @@ func TestGuardShapes(t *testing.T) {
 	}
 	return s
 }`,
-			nil,
+			[]string{field + ":may-nil"},
 		},
 		{
-			"a guard Phi checked after a shared guard merge",
+			"a guard Phi checked after a shared guard merge (DEVELOP-7022)",
 			`func f(m map[int]*T) int { r, ok := m[1]; if c { r, ok = cached, true }; if !ok { return 0 }; return r.f }`,
-			nil,
+			[]string{field + ":nil-with-error"},
 		},
 		{
 			"reassignment in both branches",
