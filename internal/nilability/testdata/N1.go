@@ -4,6 +4,12 @@
 // model does for errors.Join.
 package p
 
+var c bool
+
+type failure struct{}
+
+func (*failure) Error() string { return "failure" }
+
 func join(errs ...error) error { return nil }
 
 func reportedJoinOfNils() string {
@@ -11,10 +17,23 @@ func reportedJoinOfNils() string {
 	return err.Error()
 }
 
-func silentCheckedJoin(first, second error) string {
-	err := join(first, second)
+func silentCheckedJoin() string {
+	var first error
+	if c {
+		first = &failure{}
+	}
+	err := join(first, nil)
 	if err == nil {
 		return ""
 	}
+	return err.Error()
+}
+
+func reportedUncheckedJoin() string {
+	var first error
+	if c {
+		first = &failure{}
+	}
+	err := join(first, nil)
 	return err.Error()
 }

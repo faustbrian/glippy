@@ -232,11 +232,16 @@ func isNilConst(value ssa.Value) bool {
 }
 
 // rangeKeyLookups finds the map reads keyed by the key of a range over the
-// same map value, where nothing in the function may write the map: no map
-// update, no delete or clear, and no call that receives the map. Such a read
-// cannot miss (divergence N5).
+// same map value (divergence N5). Such a read cannot miss while nothing
+// writes the map, and a write can go through another reference to the same
+// map, so the rule holds only in a function with no map update, no call
+// other than len and cap, and no go or defer statement, and never for a map
+// that is itself a Phi.
 func rangeKeyLookups(function *ssa.Function) map[*ssa.Lookup]struct{} {
 	found := make(map[*ssa.Lookup]struct{})
+	if mayWriteMaps(function) {
+		return found
+	}
 	for _, block := range function.Blocks {
 		for _, instruction := range block.Instrs {
 			lookup, isLookup := instruction.(*ssa.Lookup)
@@ -246,7 +251,7 @@ func rangeKeyLookups(function *ssa.Function) map[*ssa.Lookup]struct{} {
 			if _, isMap := lookup.X.Type().Underlying().(*types.Map); !isMap {
 				continue
 			}
-			if rangedKey(lookup) && !mapWritten(lookup.X) {
+			if _, isPhi := lookup.X.(*ssa.Phi); !isPhi && rangedKey(lookup) {
 				found[lookup] = struct{}{}
 			}
 		}
@@ -267,19 +272,20 @@ func rangedKey(lookup *ssa.Lookup) bool {
 	return isRange && iteration.X == lookup.X
 }
 
-func mapWritten(mapValue ssa.Value) bool {
-	for _, referrer := range referrers(mapValue) {
-		switch user := referrer.(type) {
-		case *ssa.Lookup, *ssa.Range, *ssa.DebugRef, *ssa.BinOp:
-		case ssa.CallInstruction:
-			builtin, isBuiltin := user.Common().Value.(*ssa.Builtin)
-			if !isBuiltin || builtin.Name() != "len" {
+// mayWriteMaps reports whether anything in a function could write a map.
+func mayWriteMaps(function *ssa.Function) bool {
+	for _, block := range function.Blocks {
+		for _, instruction := range block.Instrs {
+			switch user := instruction.(type) {
+			case *ssa.MapUpdate, *ssa.Go, *ssa.Defer:
 				return true
+			case *ssa.Call:
+				builtin, isBuiltin := user.Call.Value.(*ssa.Builtin)
+				if !isBuiltin ||
+					(builtin.Name() != "len" && builtin.Name() != "cap") {
+					return true
+				}
 			}
-		default:
-			// A map update, or an escape into another value that could be
-			// written.
-			return true
 		}
 	}
 	return false

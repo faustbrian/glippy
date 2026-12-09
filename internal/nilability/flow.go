@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"go/constant"
 	"go/token"
 	"go/types"
 
@@ -88,8 +89,8 @@ func newFlow(function *ssa.Function, resolver Resolver) *flow {
 	f.rangeKeys = rangeKeyLookups(function)
 	f.order = f.reversePostorder()
 	f.dominators()
-	f.computeGuards()
 	f.computeFacts()
+	f.computeGuards()
 	f.solve()
 	return f
 }
@@ -316,8 +317,11 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 }
 
 // applyConditions refines a call's arguments by the conditions a library
-// model declares for it. A nil check in a model sees through a conversion
-// to an interface, so the converted operand is refined too.
+// model declares for it. A parameter of type any, such as testify's object
+// argument, is checked by reflection, which sees through a typed nil, so the
+// operand converted to it is refined too. A parameter of another interface
+// type, such as error, is compared with nil directly and a typed nil passes,
+// so its operand is not.
 func (f *flow) applyConditions(
 	common *ssa.CallCommon,
 	conditions []Condition,
@@ -331,7 +335,14 @@ func (f *flow) applyConditions(
 		}
 		switch condition.Holds {
 		case ConditionNil, ConditionNonNil:
-			f.refineNil(argument, condition.Holds == ConditionNil, current, pos, true)
+			through := emptyInterfaceParam(common, condition.Param)
+			f.refineNil(
+				argument,
+				condition.Holds == ConditionNil,
+				current,
+				pos,
+				through,
+			)
 		case ConditionTrue, ConditionFalse:
 			f.refineCondition(argument, condition.Holds == ConditionTrue, current, pos)
 		}
@@ -557,30 +568,70 @@ func (f *flow) variadicState(argument ssa.Value, current *facts) Value {
 	if constant, isConst := argument.(*ssa.Const); isConst && constant.IsNil() {
 		return Value{}
 	}
-	slice, isSlice := argument.(*ssa.Slice)
-	if !isSlice {
-		return Value{State: Unknown}
-	}
-	array, isAlloc := slice.X.(*ssa.Alloc)
-	if !isAlloc {
+	elements, inPlace := inPlaceElements(argument)
+	if !inPlace {
 		return Value{State: Unknown}
 	}
 	state := Value{}
-	for _, referrer := range referrers(array) {
-		element, isElement := referrer.(*ssa.IndexAddr)
-		if !isElement {
-			if referrer != slice {
-				return Value{State: Unknown}
-			}
-			continue
-		}
-		for _, use := range referrers(element) {
-			if store, isStore := use.(*ssa.Store); isStore && store.Addr == element {
-				state = Join(state, f.lookup(store.Val, current))
-			}
-		}
+	for _, element := range elements {
+		state = Join(state, f.lookup(element, current))
 	}
 	return state
+}
+
+// inPlaceElements returns the values a call stores into a variadic slice it
+// builds in place: the whole of a fresh array, every element stored once at
+// a constant index, and nothing else using the array. Any other slice, such
+// as one of a local array the code filled itself, is not in place.
+func inPlaceElements(argument ssa.Value) ([]ssa.Value, bool) {
+	slice, isSlice := argument.(*ssa.Slice)
+	if !isSlice || slice.Low != nil || slice.High != nil || slice.Max != nil {
+		return nil, false
+	}
+	array, isAlloc := slice.X.(*ssa.Alloc)
+	if !isAlloc {
+		return nil, false
+	}
+	arrayType, isArray := derefType(array.Type()).Underlying().(*types.Array)
+	if !isArray {
+		return nil, false
+	}
+	elements := make([]ssa.Value, arrayType.Len())
+	for _, referrer := range referrers(array) {
+		switch user := referrer.(type) {
+		case *ssa.DebugRef:
+		case *ssa.Slice:
+			if user != slice {
+				return nil, false
+			}
+		case *ssa.IndexAddr:
+			index, isConst := user.Index.(*ssa.Const)
+			if !isConst {
+				return nil, false
+			}
+			position, exact := constant.Int64Val(index.Value)
+			stores := referrers(user)
+			if !exact ||
+				position < 0 ||
+				position >= int64(len(elements)) ||
+				len(stores) != 1 {
+				return nil, false
+			}
+			store, isStore := stores[0].(*ssa.Store)
+			if !isStore || store.Addr != user || elements[position] != nil {
+				return nil, false
+			}
+			elements[position] = store.Val
+		default:
+			return nil, false
+		}
+	}
+	for _, element := range elements {
+		if element == nil {
+			return nil, false
+		}
+	}
+	return elements, true
 }
 
 // callGuard returns the guard of result index of a call: its own error or
@@ -805,7 +856,16 @@ func commaOkGuard(extract *ssa.Extract) ssa.Value {
 func (f *flow) phiGuard(phi *ssa.Phi) ssa.Value {
 	edges := make(map[int]ssa.Value)
 	var shared ssa.Value
+	seen := make(map[*ssa.BasicBlock]int)
 	for index, edge := range phi.Edges {
+		pred := phi.Block().Preds[index]
+		occurrence := seen[pred]
+		seen[pred]++
+		if f.nthEdgeFacts(pred, phi.Block(), occurrence) == nil {
+			// A dead edge, such as one after a call that never returns,
+			// imposes no guard.
+			continue
+		}
 		if guard := f.guards[edge]; guard != nil {
 			if len(edges) > 0 && guard != shared {
 				shared = nil
@@ -955,4 +1015,21 @@ func (f *flow) at(value ssa.Value, at ssa.Instruction) Value {
 	}
 	// at follows a call that never returns.
 	return Value{}
+}
+
+// emptyInterfaceParam reports whether parameter param of a call's callee has
+// an empty interface type.
+func emptyInterfaceParam(common *ssa.CallCommon, param int) bool {
+	signature := calleeSignature(common)
+	if param < 0 || param >= signature.Params().Len() {
+		return false
+	}
+	parameter := signature.Params().At(param).Type()
+	if signature.Variadic() && param == signature.Params().Len() - 1 {
+		if slice, isSlice := parameter.(*types.Slice); isSlice {
+			parameter = slice.Elem()
+		}
+	}
+	iface, isInterface := parameter.Underlying().(*types.Interface)
+	return isInterface && iface.Empty()
 }

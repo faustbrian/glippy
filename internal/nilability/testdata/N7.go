@@ -3,10 +3,15 @@
 // it. NilAway makes slices nilable by default.
 package p
 
+var c bool
+
 func silentNilSlice() int {
 	var values []int
-	total := len(values)
-	for _, value := range values {
+	if c {
+		values = []int{1}
+	}
+	total := len(values) + values[0]
+	for _, value := range values[1:] {
 		total += value
 	}
 	return total + len(append(values, 1))
