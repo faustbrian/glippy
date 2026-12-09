@@ -75,6 +75,7 @@ The engine's cost is measured in DEVELOP-6969: on a large private
 application module the engine adds about 15 % warm wall time and 17 % peak
 memory, over the budget of 10 % and 5 %. That gap must close before the rule
 leaves the nursery. The rule itself adds a `nilness` run per function that
-has a sink. On NilAway's fixtures, about 1,200 expectations over 33
-categories, it reports about 400 findings with `nilness`; the frequency on
-real code is measured with the false-positive rate above.
+has a sink. On NilAway's fixtures, 1,206 expectations over 32
+categories, it reports 719 findings together with `nilness`, of which 403
+match an expectation; the frequency on real code is measured with the
+false-positive rate above.
