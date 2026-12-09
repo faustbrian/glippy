@@ -112,6 +112,27 @@ func TestPackageRunCacheSkipsStoreWhenEmbedExclusionsChange(t *testing.T) {
 	) {
 		t.Fatal("stored a result after an embed exclusion appeared")
 	}
+	// A stamped file rewritten during the run, even with an old time,
+	// leaves the run unstored too.
+	if stored(
+		func() {
+			goMod := filepath.Join(root, "go.mod")
+			if err := os.WriteFile(
+				goMod,
+				[]byte("module example.com/embeds\n\ngo 1.26.0\n\n// changed\n"),
+				0o600,
+			);
+				err != nil {
+				t.Fatal(err)
+			}
+			earlier := old.Add(-time.Minute)
+			if err := os.Chtimes(goMod, earlier, earlier); err != nil {
+				t.Fatal(err)
+			}
+		},
+	) {
+		t.Fatal("stored a result after go.mod changed")
+	}
 	if !stored(func() {}) {
 		t.Fatal("did not store an unchanged run")
 	}
