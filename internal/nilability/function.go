@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"go/token"
 	"go/types"
 
 	"golang.org/x/tools/go/ssa"
@@ -110,7 +111,7 @@ func (a *analyzed) check(
 		return
 	}
 	if value.State == NilWithError {
-		value = value.withOrigin(Origin{Kind: ErrorUnchecked, Pos: value.Guard.Pos()})
+		value = value.withOrigin(Origin{Kind: ErrorUnchecked, Pos: guardPos(value.Guard)})
 	}
 	a.sinks = append(
 		a.sinks,
@@ -131,4 +132,13 @@ func (a *analyzed) At(value ssa.Value, at ssa.Instruction) Value {
 
 func (a *analyzed) Sinks() []Sink {
 	return a.sinks
+}
+
+// guardPos returns where a guard comes from: the call or comma-ok
+// expression whose result it is, since an Extract has no position.
+func guardPos(guard ssa.Value) token.Pos {
+	if extract, isExtract := guard.(*ssa.Extract); isExtract {
+		return extract.Tuple.Pos()
+	}
+	return guard.Pos()
 }

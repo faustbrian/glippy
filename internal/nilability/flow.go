@@ -281,9 +281,9 @@ func (f *flow) successorFacts(block *ssa.BasicBlock, end *facts) []*facts {
 		return edges
 	}
 	whenTrue := end.clone()
-	f.refineCondition(branch.Cond, true, whenTrue, branch.Pos())
+	f.refineCondition(branch.Cond, true, whenTrue, conditionPos(branch.Cond))
 	whenFalse := end.clone()
-	f.refineCondition(branch.Cond, false, whenFalse, branch.Pos())
+	f.refineCondition(branch.Cond, false, whenFalse, conditionPos(branch.Cond))
 	edges[0], edges[1] = whenTrue, whenFalse
 	return edges
 }
@@ -466,29 +466,61 @@ func (f *flow) callResult(call *ssa.Call, index int, current *facts) Value {
 // model layer joins arguments built in place.
 func (f *flow) argumentState(common *ssa.CallCommon, param int, current *facts) Value {
 	argument := argumentFor(common, param)
-	signature := common.Signature()
+	signature := calleeSignature(common)
 	if argument == nil || (signature.Variadic() && param == signature.Params().Len() - 1) {
 		return Value{State: Unknown}
 	}
 	return f.lookup(argument, current)
 }
 
-// callGuard returns the guard of a call result whose summary is
-// NilWithError, or nil.
-func (f *flow) callGuard(extract *ssa.Extract) ssa.Value {
-	call, isCall := extract.Tuple.(*ssa.Call)
-	if !isCall {
-		return nil
-	}
+// callGuard returns the guard of result index of a call: its own error or
+// ok result when the summary is NilWithError, and for FromParams the one
+// guard the arguments in the set share, since the result is then nil only
+// when such an argument is. It returns nil otherwise.
+func (f *flow) callGuard(call *ssa.Call, index int) ssa.Value {
 	callee, known := f.resolver.Resolve(&call.Call)
-	if !known || extract.Index >= len(callee.Summary.Results) {
+	if !known || index >= len(callee.Summary.Results) {
 		return nil
 	}
-	result := callee.Summary.Results[extract.Index]
-	if result.State != ResultNilWithError {
-		return nil
+	result := callee.Summary.Results[index]
+	switch result.State {
+	case ResultNilWithError:
+		return extractOf(call, result.Guard)
+	case ResultFromParams:
+		var shared ssa.Value
+		for _, param := range paramIndexes(result.Params) {
+			argument := argumentFor(&call.Call, param)
+			if argument == nil {
+				continue
+			}
+			guard := f.guards[argument]
+			if guard == nil {
+				continue
+			}
+			if shared != nil && guard != shared {
+				return nil
+			}
+			shared = guard
+		}
+		return shared
 	}
-	return extractOf(call, result.Guard)
+	return nil
+}
+
+// conditionPos returns a position for a branch condition, for the origins
+// its refinement adds: the comparison or negation, or the call whose ok
+// result is tested. An If instruction has no position of its own.
+func conditionPos(cond ssa.Value) token.Pos {
+	switch cond := cond.(type) {
+	case *ssa.UnOp:
+		if cond.Pos().IsValid() {
+			return cond.Pos()
+		}
+		return conditionPos(cond.X)
+	case *ssa.Extract:
+		return cond.Tuple.Pos()
+	}
+	return cond.Pos()
 }
 
 // refineCondition applies what the branch on cond being truth teaches.
@@ -592,9 +624,11 @@ func (f *flow) assignGuards() []ssa.Value {
 			switch typed := instruction.(type) {
 			case *ssa.Extract:
 				guard = commaOkGuard(typed)
-				if guard == nil {
-					guard = f.callGuard(typed)
+				if call, isCall := typed.Tuple.(*ssa.Call); isCall && guard == nil {
+					guard = f.callGuard(call, typed.Index)
 				}
+			case *ssa.Call:
+				guard = f.callGuard(typed, 0)
 			case *ssa.ChangeType:
 				guard = f.guards[typed.X]
 			case *ssa.ChangeInterface:

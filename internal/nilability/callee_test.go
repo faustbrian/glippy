@@ -72,6 +72,10 @@ func lookup() (*T, bool) { return nil, false }
 `
 
 var guardedFetch = testResolver{
+	"id": {
+		Results: []Result{{State: ResultFromParams, Params: 0b10, Floor: NonNil}},
+		Params: []Param{{}},
+	},
 	"fetch": {Results: []Result{{State: ResultNilWithError, Guard: 1}, {State: ResultMayNil}}},
 	"lookup": {
 		Results: []Result{{State: ResultNilWithError, Guard: 1}, {State: ResultUnknown}},
@@ -131,6 +135,13 @@ func TestCalleeErrorGuards(t *testing.T) {
 		{
 			"error guard Phi",
 			`func f() int { var r *T; var err error; if c { r = cached } else { r, err = fetch() }; if err != nil { return 0 }; return r.f }`,
+			nil,
+			0,
+		},
+		{
+			"a wrapped result keeps its error guard",
+			`func id(p *T) *T { return p }
+func f() int { x, err := fetch(); var y *T; if c { y = id(x) } else { y = &T{} }; if err != nil { return 0 }; return y.f }`,
 			nil,
 			0,
 		},
@@ -312,8 +323,8 @@ func TestExplain(t *testing.T) {
 		texts = append(texts, step.Text)
 	}
 	want := []string{
+		"result 0 of example.com/p.fetch may be nil",
 		"the error or ok result that guards the value was discarded",
-		"result 0 of example.com/p.fetch may be nil (none)",
 		"the value is used to access a field",
 	}
 	if !slices.Equal(texts, want) {
@@ -324,5 +335,160 @@ func TestExplain(t *testing.T) {
 	}
 	if Reason(200).String() != "invalid" || SinkKind(0).String() != "invalid" {
 		t.Error("unexpected names for invalid codes")
+	}
+}
+
+func TestExplainPositionsAndDemands(t *testing.T) {
+	unchecked := analyzeFunction(
+		t,
+		fetchDecl + `func f() (int, error) { x, err := fetch(); return x.f, err }`,
+		guardedFetch,
+	)
+	failed := analyzeFunction(
+		t,
+		fetchDecl +
+			`func f() int { x, err := fetch(); if err != nil { return x.f }; return 0 }`,
+		guardedFetch,
+	)
+	for name, result := range map[string]*analyzed{"unchecked": unchecked, "failed": failed} {
+		sinks := result.Sinks()
+		if len(sinks) != 1 {
+			t.Fatalf("%s sinks = %v", name, sinkLabels(sinks))
+		}
+		for _, step := range result.Explain(sinks[0]).Steps {
+			if step.Pos == token.NoPos {
+				t.Errorf("%s step %q has no position", name, step.Text)
+			}
+		}
+	}
+	resolver := testResolver{
+		"T.use": {Receiver: Param{Demands: Demands(0).With(SinkFieldAddr)}},
+	}
+	result := analyzeFunction(
+		t,
+		`func (t *T) use() {}
+func f() { var t *T; t.use() }`,
+		resolver,
+	)
+	steps := result.Explain(result.Sinks()[0]).Steps
+	if last := steps[len(steps) - 1].Text;
+		last !=
+			"the value is passed to the receiver of (*example.com/p.T).use, which must not be nil" {
+		t.Errorf("demand step = %q", last)
+	}
+}
+
+func TestCalleeArgumentMapping(t *testing.T) {
+	resolver := testResolver{
+		"T.put": {Params: []Param{{Demands: Demands(0).With(SinkLoad)}}},
+		"T.use": {Receiver: Param{Demands: Demands(0).With(SinkFieldAddr)}},
+		"T.pick": {
+			Results: []Result{{State: ResultFromParams, Params: 0b10, Floor: NonNil}},
+			Params: []Param{{}},
+		},
+		"I.M": {Receiver: Param{Demands: Demands(0).With(SinkInvoke)}},
+	}
+	decls := `
+func (t *T) put(p *T) {}
+func (t *T) use() {}
+func (t *T) pick(p *T) *T { return p }
+`
+	demanded := "passed to a parameter that must not be nil:may-nil"
+	cases := []struct {
+		name, body string
+		want []string
+	}{
+		{
+			"method expression parameter",
+			`func f() { t := &T{}; (*T).put(t, nil) }`,
+			[]string{demanded},
+		},
+		{
+			"method expression receiver is not a parameter",
+			`func f() { var t *T; (*T).put(t, &T{}) }`,
+			nil,
+		},
+		{
+			"method expression receiver demand",
+			`func f() { (*T).use(nil) }`,
+			[]string{demanded},
+		},
+		{
+			"method expression result",
+			`func f() int { return (*T).pick(&T{}, nil).f }`,
+			[]string{accessed + ":may-nil"},
+		},
+		{
+			"method expression result non-nil",
+			`func f() int { return (*T).pick(nil, &T{}).f }`,
+			nil,
+		},
+		{
+			"bound method receiver demand",
+			`func f() { var t *T; g := t.use; g() }`,
+			[]string{demanded},
+		},
+		{
+			"bound method parameter",
+			`func f() { t := &T{}; g := t.put; g(nil) }`,
+			[]string{demanded},
+		},
+	}
+	for _, test := range cases {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				got := sinkLabels(
+					analyzeFunction(t, decls + test.body, resolver).Sinks(),
+				)
+				if !slices.Equal(got, test.want) {
+					t.Errorf("sinks = %v, want %v", got, test.want)
+				}
+			},
+		)
+	}
+	// An invoke call passes its receiver as the call value.
+	invoke := analyzeFunction(t, `func f() { var i I; i.M() }`, resolver).Sinks()
+	if got := sinkLabels(invoke);
+		!slices.Equal(got, []string{"used to call a method:may-nil", demanded}) {
+		t.Errorf("invoke sinks = %v", got)
+	}
+}
+
+func TestCalleeResultStates(t *testing.T) {
+	resolver := testResolver{
+		"join": {
+			Results: []Result{{State: ResultFromParams, Params: 0b10, Floor: NonNil}},
+			Params: []Param{{}},
+		},
+		"idOrUnknown": {
+			Results: []Result{{State: ResultFromParams, Params: 0b10, Floor: Unknown}},
+			Params: []Param{{}},
+		},
+	}
+	decls := `
+func join(ps ...*T) *T { return nil }
+func idOrUnknown(p *T) *T { return p }
+`
+	for body, want := range
+		map[string]State{
+			`func f() int { return join(&T{}, nil).f }`: Unknown,
+			`func f() int { return idOrUnknown(&T{}).f }`: Unknown,
+		} {
+		result := analyzeFunction(t, decls + body, resolver)
+		for _, block := range result.flow.function.Blocks {
+			for _, instruction := range block.Instrs {
+				if access, ok := instruction.(*ssa.FieldAddr); ok {
+					if got := result.At(access.X, access).State; got != want {
+						t.Errorf(
+							"%s: result is %s, want %s",
+							body,
+							got,
+							want,
+						)
+					}
+				}
+			}
+		}
 	}
 }

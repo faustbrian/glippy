@@ -56,8 +56,11 @@ func callSinks(common *ssa.CallCommon) []rawSink {
 	return nil
 }
 
-// argumentFor returns the argument a call passes to parameter param, with -1
-// for the receiver, or nil when there is none.
+// argumentFor returns the argument a call passes to parameter param of the
+// called method or function, with -1 for the receiver, or nil when there is
+// none. A method expression such as (*T).M calls a thunk whose first
+// parameter is the receiver, and a bound method value such as t.M calls a
+// closure that holds the receiver in its first binding.
 func argumentFor(common *ssa.CallCommon, param int) ssa.Value {
 	if common.IsInvoke() {
 		if param == -1 {
@@ -69,8 +72,19 @@ func argumentFor(common *ssa.CallCommon, param int) ssa.Value {
 		return nil
 	}
 	offset := 0
-	if callee := common.StaticCallee(); callee != nil && callee.Signature.Recv() != nil {
-		offset = 1
+	if callee := common.StaticCallee(); callee != nil && isMethod(callee) {
+		if closure, bound := common.Value.(*ssa.MakeClosure);
+			bound && callee.Signature.Recv() == nil {
+			if param == -1 {
+				if len(closure.Bindings) == 0 {
+					return nil
+				}
+				return closure.Bindings[0]
+			}
+			offset = 0
+		} else {
+			offset = 1
+		}
 	}
 	if param == -1 {
 		if offset == 0 || len(common.Args) == 0 {
@@ -82,6 +96,34 @@ func argumentFor(common *ssa.CallCommon, param int) ssa.Value {
 		return common.Args[param + offset]
 	}
 	return nil
+}
+
+// isMethod reports whether an SSA function is a method or stands for one: a
+// method expression thunk or a bound method wrapper has no receiver in its
+// own signature, but its object is the method.
+func isMethod(function *ssa.Function) bool {
+	if function.Signature.Recv() != nil {
+		return true
+	}
+	object, isFunc := function.Object().(*types.Func)
+	if !isFunc {
+		return false
+	}
+	signature, _ := object.Type().(*types.Signature)
+	return signature != nil && signature.Recv() != nil
+}
+
+// calleeSignature returns the signature that summary parameter indexes refer
+// to: the method's own, without the receiver, for thunks and bound methods.
+func calleeSignature(common *ssa.CallCommon) *types.Signature {
+	if callee := common.StaticCallee(); callee != nil && isMethod(callee) {
+		if object, isFunc := callee.Object().(*types.Func); isFunc {
+			if signature, _ := object.Type().(*types.Signature); signature != nil {
+				return signature
+			}
+		}
+	}
+	return common.Signature()
 }
 
 // demandSinks lists the arguments a call passes to callee parameters or a

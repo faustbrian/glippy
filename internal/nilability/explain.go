@@ -66,11 +66,17 @@ func (k SinkKind) String() string {
 
 func (a *analyzed) Explain(sink Sink) Explanation {
 	steps := make([]Step, 0, maxSteps)
-	for _, origin := range sink.Value.Origins {
-		if len(steps) == maxSteps - 1 {
-			break
+	// Sources come first and qualifiers such as a discarded or unchecked
+	// guard after them.
+	for _, qualifiers := range []bool{false, true} {
+		for _, origin := range sink.Value.Origins {
+			if isQualifier(origin.Kind) == qualifiers && len(steps) < maxSteps - 1 {
+				steps = append(
+					steps,
+					Step{Text: originText(origin), Pos: origin.Pos},
+				)
+			}
 		}
-		steps = append(steps, Step{Text: originText(origin), Pos: origin.Pos})
 	}
 	text := "the value is " + sink.Kind.String()
 	if sink.Kind == SinkDemandedParam && sink.Callee != nil {
@@ -107,6 +113,9 @@ func originText(origin Origin) string {
 		if origin.Callee != nil {
 			name = origin.Callee.FullName()
 		}
+		if origin.Reason == ReasonNone {
+			return fmt.Sprintf("result %d of %s may be nil", origin.Index, name)
+		}
 		return fmt.Sprintf(
 			"result %d of %s may be nil (%s)",
 			origin.Index,
@@ -128,4 +137,8 @@ func paramName(index int) string {
 		return "the receiver"
 	}
 	return fmt.Sprintf("parameter %d", index)
+}
+
+func isQualifier(kind OriginKind) bool {
+	return kind == ErrorDiscarded || kind == ErrorUnchecked || kind == GuardFailed
 }
