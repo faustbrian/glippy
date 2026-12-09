@@ -609,6 +609,7 @@ var stdProbes = map[string]stdProbe{
 				t,
 				"regexp.Compile",
 				func() (any, error) {
+					//glippy:ignore invalid-regexp -- the probe needs a pattern Compile rejects
 					return regexp.Compile("(")
 				},
 			)
@@ -735,6 +736,7 @@ var stdProbes = map[string]stdProbe{
 					returned <- false
 				}()
 				runtime.Goexit()
+				//glippy:ignore unreachable-code -- the probe proves Goexit never returns here
 				returned <- true
 			}()
 			if <-returned {
