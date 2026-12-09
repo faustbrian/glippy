@@ -143,11 +143,12 @@ No fix is offered. What a test should check is a test decision.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over 249 Golib modules, glippy included, and the ten
-modules of the private application monorepo reports 45 tests, as the
-survey's syntax prototype did, with no new false-positive class. Seven
+modules of the private application monorepo reports 44 tests, one fewer
+than the survey's syntax prototype, which also reported one subtest, with
+no new false-positive class. Seven
 Golib modules did not load because of unresolved local dependencies.
 
-Of the 32 Golib reports:
+Of the 31 Golib reports:
 
 - 3 are real defects, where the name promises a check that is missing:
   go-money's `TestCancellationPropagatesFromEveryBoundedArithmeticStage`
@@ -163,9 +164,8 @@ Of the 32 Golib reports:
   tests duplicated across glippy and go-analysis, coverage padding in
   go-json-schema, go-wsdl and go-circuit-breaker, and no-op receivers in
   go-kafka and go-retry.
-- 3 rely on an oracle outside the testing API: a race-detector test in
-  go-settings, a benchmark environment log in glippy, and a subtest in
-  go-analysis that runs `main()`.
+- 2 rely on an oracle outside the testing API: a race-detector test in
+  go-settings and a benchmark environment log in glippy.
 
 In the private application monorepo, 11 reports are compile-time contract
 tests, all with the compile-only message, and 2 run a command's `main()`

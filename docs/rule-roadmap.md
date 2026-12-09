@@ -484,7 +484,7 @@ admitted, and the survey's syntax estimates before.
 
 | # | Candidate | Preset | Hits |
 | ---: | --- | --- | --- |
-| 1 | `never-failing-test` | restriction | 45, 3 real defects; admitted, see [record](research/never-failing-test-rule-admission-2026-12-09.md) |
+| 1 | `never-failing-test` | restriction | 44, 3 real defects; admitted, see [record](research/never-failing-test-rule-admission-2026-12-09.md) |
 | 2 | `tautological-test-assertion` | suspicious | 0 |
 | 3 | `unread-test-case-field` | suspicious | 5 |
 | 4 | `error-path-silent-pass` | restriction | 55 |
