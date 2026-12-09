@@ -228,10 +228,17 @@ func (p *Package) giveUp(functions []*ssa.Function) {
 	}
 }
 
+// instructionCount counts a function's instructions for the size limit,
+// leaving out debug references, so the limit does not depend on whether
+// the SSA was built in debug mode.
 func instructionCount(function *ssa.Function) int {
 	count := 0
 	for _, block := range function.Blocks {
-		count += len(block.Instrs)
+		for _, instruction := range block.Instrs {
+			if _, debug := instruction.(*ssa.DebugRef); !debug {
+				count++
+			}
+		}
 	}
 	return count
 }

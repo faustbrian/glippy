@@ -561,27 +561,28 @@ func sourceSSAFunctions(
 	return functions
 }
 
-// importOrder orders packages so that each follows the packages it imports,
-// keeping the given order otherwise.
+// importOrder orders packages so that each follows the packages it reaches
+// through imports, including through packages outside the list, keeping the
+// given order otherwise.
 func importOrder(packages_ []*packages.Package) []*packages.Package {
 	selected := make(map[*packages.Package]bool, len(packages_))
 	for _, pkg := range packages_ {
 		selected[pkg] = true
 	}
 	ordered := make([]*packages.Package, 0, len(packages_))
-	visited := make(map[*packages.Package]bool, len(packages_))
+	visited := make(map[*packages.Package]bool)
 	var visit func(*packages.Package)
 	visit = func(pkg *packages.Package) {
-		if visited[pkg] {
+		if pkg == nil || visited[pkg] {
 			return
 		}
 		visited[pkg] = true
 		for _, path := range sortedImportPaths(pkg) {
-			if imported := pkg.Imports[path]; selected[imported] {
-				visit(imported)
-			}
+			visit(pkg.Imports[path])
 		}
-		ordered = append(ordered, pkg)
+		if selected[pkg] {
+			ordered = append(ordered, pkg)
+		}
 	}
 	for _, pkg := range packages_ {
 		visit(pkg)
