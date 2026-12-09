@@ -71,7 +71,11 @@ const (
 	Field
 	// Global is a package variable read. Phase 2.
 	Global
+	maxOriginKind
 )
+
+// Value.kinds is a 16-bit set of origin kinds.
+var _ [16 - maxOriginKind]struct{}
 
 // Origin is one piece of evidence for a value's nilability.
 type Origin struct {
@@ -91,7 +95,9 @@ type Origin struct {
 // small. A design value; see the design note's open questions.
 const maxOrigins = 4
 
-// Value is the nilability of one SSA value at one point.
+// Value is the nilability of one SSA value at one point. Origins, kinds,
+// params and overflow are set only through withOrigin and Join, so they
+// stay consistent, and a value that cannot be nil carries none of them.
 type Value struct {
 	State State
 	// Guard is the guarding error or ok value for NilWithError.

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/gob"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -72,7 +73,12 @@ func TestFactRejectsInvalidSummaries(t *testing.T) {
 				{State: ResultNilWithError, Guard: 256},
 			},
 		},
-		"negative guard": {Results: []Result{{State: ResultNilWithError, Guard: -1}, {}}},
+		"negative guard": {
+			Results: []Result{
+				{State: ResultNonNil},
+				{State: ResultNilWithError, Guard: -256},
+			},
+		},
 		"floor without parameters": {
 			Results: []Result{{State: ResultNonNil, Floor: Unknown}},
 		},
@@ -194,8 +200,9 @@ func TestFactDecodingRejectsOversizedDemands(t *testing.T) {
 	data = binary.AppendUvarint(data, 1 << 16)
 	data = append(data, 0, 0)
 	var decoded FunctionNilability
-	if err := decoded.UnmarshalBinary(data); err == nil {
-		t.Error("decoded receiver demands past 16 bits")
+	if err := decoded.UnmarshalBinary(data);
+		err == nil || !strings.Contains(err.Error(), "demands overflow") {
+		t.Errorf("decoded receiver demands past 16 bits: %v", err)
 	}
 }
 
