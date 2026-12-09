@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"go/token"
 	"go/types"
 	"slices"
 
@@ -108,7 +109,44 @@ func (f *flow) returnContribution(ret *ssa.Return, index int, current *facts) Re
 			}
 		}
 	}
+	if state.kinds == 1 << LiteralNil {
+		if result, found := f.nilForNilParameter(current); found {
+			return result
+		}
+	}
 	return Result{State: ResultMayNil, reasons: originReasons(state.kinds)}
+}
+
+// nilForNilParameter returns what a return of the nil literal contributes
+// where a parameter is known to be nil, as in `if err == nil { return nil }`:
+// the result is nil only when that parameter is, so it is FromParams of it.
+// The parameter with the lowest index is used; any one is exact. Only a
+// direct comparison with nil counts: a fact from a library model's
+// assumption, such as a discarded testify assertion, may not hold.
+func (f *flow) nilForNilParameter(current *facts) (Result, bool) {
+	best, found := 0, false
+	for param, index := range f.params {
+		pos, checked := current.checkedNil[param]
+		if !checked || !comparedWithNilAt(param, pos) {
+			continue
+		}
+		if !found || index < best {
+			best, found = index, true
+		}
+	}
+	if !found {
+		return Result{}, false
+	}
+	bit, fits := paramBit(best)
+	if !fits {
+		return Result{}, false
+	}
+	return Result{
+		State: ResultFromParams,
+		Params: bit,
+		Floor: NonNil,
+		reasons: reasonSet(0).with(ReturnsParameter),
+	}, true
 }
 
 // guardResults lists the results that can guard result index: every other
@@ -299,4 +337,16 @@ func JoinSummaries(left, right Summary) Summary {
 		joined.Results[index].reasons = 0
 	}
 	return joined
+}
+
+// comparedWithNilAt reports whether a direct comparison of param with nil at
+// pos established that it is nil.
+func comparedWithNilAt(param *ssa.Parameter, pos token.Pos) bool {
+	for _, user := range referrers(param) {
+		comparison, isBinOp := user.(*ssa.BinOp)
+		if isBinOp && comparison.Pos() == pos && comparedWithNil(comparison) == param {
+			return true
+		}
+	}
+	return false
 }

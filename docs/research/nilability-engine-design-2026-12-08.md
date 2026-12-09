@@ -291,6 +291,15 @@ A summary records, for one function or method:
     `g` that carries `g` on every edge where the value is nil-with-error. This
     covers forwarded guards: `return g()`, `x, err := g(); return x, err`, and
     a wrapper that returns `v, ok` from a comma-ok read.
+  - The nil literal returned where a parameter is nil by a direct comparison
+    with nil, as in an error wrapper's `if err == nil { return nil }`,
+    contributes `FromParams` over that parameter with a `NonNil` floor,
+    since that `Return` runs only when the parameter is nil. A fact from a
+    library model's assumption does not count. This contribution is tried
+    after `NilWithError`, so in a recursive component it can fall from
+    `NilWithError` to `FromParams` as a guard rises from `Bottom`; the join
+    of each round's summary with the last keeps the solve terminating and
+    sound, at the cost of keeping `NilWithError` in that case.
   - Any other value that may be nil contributes `MayNil`.
   - The result is the join of all contributions. A result still at `Bottom`,
     because the function never returns normally, is recorded as `NonNil`.
