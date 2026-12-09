@@ -92,6 +92,14 @@ join at a control-flow merge (an SSA `Phi`) is the least upper bound:
   there, a passed check still means the value is not nil. So
   `if c { r = cached } else { r, err = fetch() }; if err != nil { return }; r.X`
   is guarded by the error `Phi`, and the check refines `r`.
+- Joining operands that are `NilWithError(g)` with one shared guard `g` on
+  every such edge keeps `NilWithError(g)` when `g` strictly dominates the
+  merge, so a check of `g` after the merge still refines the value.
+- Each value keeps one guard, fixed from the program's structure before
+  solving, so the join is monotone: the shared dominating guard when there
+  is one, else the guard Phi. A value that both rules could guard, or a
+  loop whose guard does not settle, can therefore stay nilable after a
+  check; DEVELOP-7022 tracks sets of alternative guards to close that gap.
 - Any other join that involves `NilWithError` is `MayNil`. A guard that does
   not dominate the merge is never kept.
 
