@@ -516,3 +516,75 @@ func TestRunSSAOrdersThroughUnlintedPackages(t *testing.T) {
 		)
 	}
 }
+
+// TestRunSSAOrdersThroughTestCopies checks that an external test package
+// that imports a helper recompiled for the test reads the helper's summary.
+// The recompiled copy is not linted, so its facts come from the load's
+// dependency layers rather than from the linted helper.
+func TestRunSSAOrdersThroughTestCopies(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "store", "store.go"),
+		"package store\n\ntype T struct{ F int }\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "store", "store_test.go"),
+		"package store_test\n\nimport (\n\t\"testing\"\n\n\t\"example.com/project/storetest\"\n)\n\nfunc use() int { return storetest.New().F }\n\nfunc TestUse(t *testing.T) { _ = use }\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "storetest", "storetest.go"),
+		"package storetest\n\nimport \"example.com/project/store\"\n\nfunc New() *store.T { return nil }\n",
+	)
+	loaded, err := analysis.LoadPackages(
+		context.Background(),
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			Requirement: rules.RequireSSA,
+			Tests: true,
+			LoadEffectFacts: true,
+			LoadNilabilityFacts: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reported := -1
+	metadata := ssaMetadata("ordered-through-test-copies")
+	metadata.RequiresEffectFacts = true
+	metadata.RequiresNilabilityFacts = true
+	rule := ssaRule{
+		metadata: metadata,
+		run: func(ctx *rules.SSAContext) ([]rules.Finding, error) {
+			if ctx.Function().Name() == "use" {
+				reported = len(ctx.Nilability().Sinks())
+			}
+			return nil, nil
+		},
+	}
+	registry, err := rules.NewRegistry(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(rules.PresetCorrectness, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := analysis.RunSSA(context.Background(), loaded, registry, selection);
+		err != nil {
+		t.Fatal(err)
+	}
+	if reported != 1 {
+		t.Errorf("use reports %d sinks for a nil result of a test helper, want 1", reported)
+	}
+}
