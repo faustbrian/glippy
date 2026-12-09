@@ -429,6 +429,36 @@ func (f *flow) writesBetweenBy(from, to ssa.Instruction, mayWrite func(ssa.Instr
 		!between[toBlock.Index] && writes(toBlock, 0, end)
 }
 
+// knownNonNil reports whether a value is non-nil by its definition alone:
+// an allocation, a conversion to an interface, a non-nil constant, or a read
+// of a package variable whose state is non-nil. Edge conditions are fixed
+// before the flow is solved, so they cannot use solved states.
+func (f *flow) knownNonNil(value ssa.Value) bool {
+	switch value := value.(type) {
+	case *ssa.Alloc,
+		*ssa.MakeMap,
+		*ssa.MakeChan,
+		*ssa.MakeClosure,
+		*ssa.MakeSlice,
+		*ssa.MakeInterface:
+		return true
+	case *ssa.Const:
+		return !value.IsNil()
+	case *ssa.ChangeInterface:
+		return f.knownNonNil(value.X)
+	case *ssa.UnOp:
+		global, isGlobal := value.X.(*ssa.Global)
+		if value.Op != token.MUL || !isGlobal {
+			return false
+		}
+		if globals, resolves := f.resolver.(globalResolver); resolves {
+			state, known := globals.GlobalState(global)
+			return known && state.State == NonNil
+		}
+	}
+	return false
+}
+
 // mayWrite reports whether an instruction could change a map or a global.
 func mayWrite(instruction ssa.Instruction) bool {
 	switch instruction := instruction.(type) {
@@ -562,6 +592,12 @@ func (f *flow) applyConditions(
 		argument := argumentFor(common, condition.Param)
 		if argument == nil {
 			continue
+		}
+		if condition.Conditional {
+			when := argumentFor(common, condition.WhenNonNil)
+			if when == nil || !f.knownNonNil(when) {
+				continue
+			}
 		}
 		switch condition.Holds {
 		case ConditionNil, ConditionNonNil:

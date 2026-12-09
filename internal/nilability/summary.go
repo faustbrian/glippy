@@ -265,6 +265,10 @@ type Condition struct {
 	Param int
 	// Holds is the state the argument has when the condition holds.
 	Holds ConditionState
+	// Conditional makes the condition hold only when the argument for
+	// parameter WhenNonNil is not nil.
+	Conditional bool
+	WhenNonNil int
 }
 
 // ConditionState is a state named by a library model condition.

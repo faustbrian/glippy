@@ -125,6 +125,10 @@ func declaredNilability(source models.Declared) (nilability.Declared, bool) {
 				)
 			}
 		}
+		if when := param.TrueOnlyIfWhenNonNil; when != nil {
+			last := &declared.TrueOnlyIf[len(declared.TrueOnlyIf) - 1]
+			last.Conditional, last.WhenNonNil = true, *when
+		}
 	}
 	return declared, true
 }

@@ -658,7 +658,7 @@ var stdProbes = map[string]stdProbe{
 		},
 	},
 	"errors.As": {
-		"requires=1 true-only-if=1:pointee-non-nil",
+		"requires=1 true-only-if=0:non-nil true-only-if=1:pointee-non-nil",
 		func(t *testing.T) {
 			panics(
 				t,
@@ -673,6 +673,20 @@ var stdProbes = map[string]stdProbe{
 			wrapped := fmt.Errorf("wrapped: %w", &fs.PathError{Op: "open"})
 			if !errors.As(wrapped, &target) || target == nil {
 				t.Error("a match left the target nil")
+			}
+			if errors.As(nil, &target) {
+				t.Error("errors.As matched a nil error")
+			}
+		},
+	},
+	"errors.Is": {
+		"true-only-if=0:non-nil(when-non-nil=1)",
+		func(t *testing.T) {
+			if errors.Is(nil, io.EOF) {
+				t.Error("a nil error matched a non-nil target")
+			}
+			if !errors.Is(nil, nil) {
+				t.Error("a nil error did not match a nil target")
 			}
 		},
 	},
@@ -975,8 +989,8 @@ func TestStandardLibraryModelsResolve(t *testing.T) {
 		t.Fatalf("Resolve() bound %d entries, want %d", resolved.Len(), want)
 	}
 	count := len(file.Functions) + len(file.Globals)
-	if count < 40 || count > 60 {
-		t.Fatalf("std file has %d entries, want 40 to 60", count)
+	if count < 40 || count > 70 {
+		t.Fatalf("std file has %d entries, want 40 to 70", count)
 	}
 }
 
@@ -1050,6 +1064,12 @@ func describe(function contracts.Function) string {
 					condition.State,
 				),
 			)
+			if condition.WhenNonNil != nil {
+				parts[len(parts) - 1] += fmt.Sprintf(
+					"(when-non-nil=%d)",
+					*condition.WhenNonNil,
+				)
+			}
 		}
 	}
 	return strings.Join(parts, " ")

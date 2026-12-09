@@ -647,7 +647,8 @@ noreturn = true
 The phase 1 file holds the 40 to 60 standard-library entries the study listed:
 constructors returning `(T, error)`, always non-nil results such as
 `errors.New`, `fmt.Errorf` and `regexp.MustCompile`, comma-ok methods such as
-`sync.Map.Load`, and the `os.Std*` globals. Third-party files start with the
+`sync.Map.Load`, and the `os.Std*` globals. Phase 2 may grow it to 70
+entries, starting with `errors.Is`. Third-party files start with the
 testify assertions and logger `Fatal` methods. The digest of all model files
 is part of the rule identity, so a binary with different models never reuses
 facts.

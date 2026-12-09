@@ -250,7 +250,25 @@ func normalizeConditions(
 				index + 1,
 			)
 		}
-		result[index] = ParamCondition{Param: raw.Param, State: state}
+		if raw.WhenNonNil != nil {
+			when := *raw.WhenNonNil
+			nilState := state == ConditionNil || state == ConditionNonNil
+			if when < 0 || when == raw.Param || !nilState || name != "true-only-if" {
+				return nil, sourceError(
+					source,
+					"%s entry %d when-non-nil must name another parameter of a " +
+						"true-only-if nil or non-nil condition",
+					name,
+					index + 1,
+				)
+			}
+			raw.WhenNonNil = &when
+		}
+		result[index] = ParamCondition{
+			Param: raw.Param,
+			State: state,
+			WhenNonNil: raw.WhenNonNil,
+		}
 	}
 	sort.Slice(
 		result,
@@ -405,6 +423,21 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 			if err != nil {
 				return err
 			}
+			if condition.WhenNonNil != nil {
+				when, err := parameter(conditions.name, *condition.WhenNonNil)
+				if err != nil {
+					return err
+				}
+				if !nilabilityCapable(when) {
+					return sourceError(
+						contract.Source,
+						"function symbol %q %s when-non-nil parameter %d is not nil-capable",
+						contract.Symbol,
+						conditions.name,
+						*condition.WhenNonNil,
+					)
+				}
+			}
 			boolean := condition.State == ConditionTrue ||
 				condition.State == ConditionFalse
 			pointee := condition.State == ConditionPointeeNonNil
@@ -513,14 +546,10 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 	if len(declaring) == 0 {
 		return encoded
 	}
-	// A snapshot without nil-error-only-if keeps its version 1 identity.
-	outParameters := slices.ContainsFunc(
-		declaring,
-		func(function Function) bool {
-			return len(function.NilErrorOnlyIf) != 0
-		},
-	)
-	if outParameters {
+	// A snapshot without nil-error-only-if or when-non-nil keeps its
+	// version 1 identity.
+	version2 := slices.ContainsFunc(declaring, usesVersion2)
+	if version2 {
 		encoded = append(encoded, "nilability-v2"...)
 	} else {
 		encoded = append(encoded, "nilability-v1"...)
@@ -541,7 +570,7 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 			function.TrueOnlyIf,
 			function.AssumesOnlyIf,
 		}
-		if outParameters {
+		if version2 {
 			lists = append(lists, function.NilErrorOnlyIf)
 		}
 		for _, conditions := range lists {
@@ -549,6 +578,13 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 			for _, condition := range conditions {
 				encoded = binary.AppendUvarint(encoded, uint64(condition.Param))
 				encoded = append(encoded, byte(condition.State))
+				if version2 {
+					when := uint64(0)
+					if condition.WhenNonNil != nil {
+						when = uint64(*condition.WhenNonNil) + 1
+					}
+					encoded = binary.AppendUvarint(encoded, when)
+				}
 			}
 		}
 	}
@@ -615,4 +651,18 @@ func pointerOrAny(type_ types.Type) bool {
 
 func isError(type_ types.Type) bool {
 	return types.Identical(type_, types.Universe.Lookup("error").Type())
+}
+
+// usesVersion2 reports whether a function declares a nilability field that
+// version 1 of the identity cannot encode.
+func usesVersion2(function Function) bool {
+	if len(function.NilErrorOnlyIf) != 0 {
+		return true
+	}
+	return slices.ContainsFunc(
+		function.TrueOnlyIf,
+		func(condition ParamCondition) bool {
+			return condition.WhenNonNil != nil
+		},
+	)
 }

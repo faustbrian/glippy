@@ -119,6 +119,27 @@ symbol = "example.com/project/config.Lookup"
 		bytes.Equal(base, outParameter) {
 		t.Fatal("nil-error-only-if is not bound into a version 2 identity")
 	}
+	conditional := parse(
+		strings.Replace(
+			nilabilityContract,
+			`true-only-if = [{ param = 0, state = "non-nil" }]`,
+			`true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 1 }]`,
+			1,
+		),
+	)
+	otherWhen := parse(
+		strings.Replace(
+			nilabilityContract,
+			`true-only-if = [{ param = 0, state = "non-nil" }]`,
+			`true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 2 }]`,
+			1,
+		),
+	)
+	if !bytes.Contains(conditional, []byte("nilability-v2")) ||
+		bytes.Equal(base, conditional) ||
+		bytes.Equal(conditional, otherWhen) {
+		t.Fatal("when-non-nil is not bound into a version 2 identity")
+	}
 	plain := `version = 1
 [[functions]]
 symbol = "example.com/project/config.Lookup"
@@ -180,6 +201,21 @@ func TestParseFilesRejectsInvalidNilabilityFields(t *testing.T) {
 				"unknown condition",
 				`returns-only-if = [{ param = 0, state = "maybe" }]`,
 				"nil, non-nil, true, false or pointee-non-nil",
+			},
+			{
+				"when-non-nil outside true-only-if",
+				`returns-only-if = [{ param = 0, state = "nil", when-non-nil = 1 }]`,
+				"when-non-nil must name another parameter",
+			},
+			{
+				"when-non-nil on itself",
+				`true-only-if = [{ param = 0, state = "nil", when-non-nil = 0 }]`,
+				"when-non-nil must name another parameter",
+			},
+			{
+				"when-non-nil on a bool state",
+				`true-only-if = [{ param = 0, state = "true", when-non-nil = 1 }]`,
+				"when-non-nil must name another parameter",
 			},
 			{
 				"negative condition",
@@ -333,6 +369,12 @@ func TestResolveValidatesNilabilityAgainstSignatures(t *testing.T) {
 				"F",
 				`true-only-if = [{ param = 0, state = "nil" }]`,
 				"does not return one bool",
+			},
+			{
+				"when-non-nil not nil-capable",
+				"Check",
+				`true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 1 }]`,
+				"parameter index 1 exceeds",
 			},
 			{
 				"valid out-parameters",

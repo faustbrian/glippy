@@ -114,10 +114,13 @@ const (
 	ConditionPointeeNonNil
 )
 
-// ParamCondition states that one parameter holds one condition.
+// ParamCondition states that one parameter holds one condition. When
+// WhenNonNil is set, the condition holds only when that parameter is not
+// nil, as for errors.Is, which is true for a nil error and a nil target.
 type ParamCondition struct {
 	Param int
 	State Condition
+	WhenNonNil *int
 }
 
 // ReturnAlias states that one result aliases one argument.
@@ -298,6 +301,7 @@ type NilResultDeclaration struct {
 type ConditionDeclaration struct {
 	Param int `toml:"param"`
 	State string `toml:"state"`
+	WhenNonNil *int `toml:"when-non-nil"`
 }
 
 // NilErrorDeclaration is one nil-error relationship as written in TOML.
