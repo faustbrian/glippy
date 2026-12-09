@@ -359,6 +359,40 @@ func genericChannel[C ~chan int](jobs C, s *server) {
 	}
 }
 
+var cache = map[string]int{}
+
+func packageMap(keys []string) {
+	var wait sync.WaitGroup
+	for _, key := range keys {
+		wait.Go(func() {
+			cache[key] = len(key)
+		})
+	}
+	wait.Wait()
+}
+
+type registry struct {
+	entries map[string]int
+	order []string
+}
+
+func fieldMap(r *registry, key string) int {
+	go func() {
+		delete(r.entries, key)
+		clear(r.order)
+	}()
+	return len(r.entries)
+}
+
+func localMap(keys []string) {
+	seen := map[string]bool{}
+	for _, key := range keys {
+		go func() {
+			seen[key] = true
+		}()
+	}
+}
+
 func nestedLiteral(s *server) {
 	go func() {
 		defer func() { s.hits = 2 }()
@@ -396,7 +430,9 @@ func TestUnsynchronizedSharedStateReportsRaces(t *testing.T) {
 			"298:handled",
 			"307:handled",
 			"316:s.inner.total",
-			"350:s.hits",
+			"353:cache",
+			"366:r.entries",
+			"384:s.hits",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics

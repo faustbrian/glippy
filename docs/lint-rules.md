@@ -34808,12 +34808,13 @@ ignored, when it holds any channel operation, select, close, range over a channe
 a call of a method named Lock, RLock, TryLock or TryRLock, or a Wait, Do, Acquire or TryAcquire
 method of a sync or golang.org/x/sync type. Two starts are ordered when the starting function makes
 such an operation between them, and a loop is when its body makes one; the loop header does not
-count. Taking an address, calling a method on a value and writing an element of a slice or map are
-not writes. Uses by the starting function of a plain local variable that
+count. Taking an address, calling a method on a value and writing an element of a slice are not
+writes; an assignment, increment, delete or clear of an element of a map held in a field or package
+variable writes the map. Uses by the starting function of a plain local variable that
 unsynchronized-goroutine-read already reports are left to it, fields and package variables updated
-through sync/atomic elsewhere in the package are left to mixed-atomic-access, and map changes are
-left to shared-unsafe-value-in-goroutines. Protect the value with a mutex held around every access,
-pass it over a channel, use a sync/atomic type, or wait for the goroutines before using it.
+through sync/atomic elsewhere in the package are left to mixed-atomic-access, and changes to local
+maps are left to shared-unsafe-value-in-goroutines. Protect the value with a mutex held around every
+access, pass it over a channel, use a sync/atomic type, or wait for the goroutines before using it.
 
 - Default severity: `warn`
 - Presets: `nursery`

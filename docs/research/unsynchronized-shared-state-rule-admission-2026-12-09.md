@@ -18,9 +18,10 @@ pointer, lose updates and can tear multi-word values. This record admits
   drops, such as one after a call named `Do`, or a variable declared in an
   enclosing function, is still reported here.
 - `shared-unsafe-value-in-goroutines` reports changes to maps, builders,
-  buffers and random sources by concurrent goroutines. The new rule does
-  not count map or slice element writes as writes, so it does not repeat
-  those findings.
+  buffers and random sources held in local variables and parameters by
+  concurrent goroutines. The new rule counts element changes only of maps
+  held in fields and package variables, which that rule does not track,
+  so it does not repeat those findings.
 - `mixed-atomic-access` reports fields and package variables used both
   atomically and directly. A goroutine that makes any sync/atomic call is
   ignored by the new rule, and so is any field or package variable whose
@@ -48,8 +49,12 @@ An access is a use of a variable declared outside the site, a package
 variable, or a chain of field selections rooted at one, such as `s.count`
 or `s.inner.total`. It is a write when it is the target of `=`, an
 assignment operator, `++` or `--`. Taking an address, calling a method on
-the value, and writing an element of a slice or map are not writes; the
-element write still reads the slice or map variable. Accesses in nested
+the value, and writing an element of a slice are not writes; the element
+write still reads the slice variable. An assignment, increment, `delete`
+or `clear` of an element of a map held in a field or package variable is
+a write of the map. Element changes of a local map are left to
+`shared-unsafe-value-in-goroutines`, which tracks only local variables and
+parameters. Accesses in nested
 literals of the site do not count.
 
 A site's write conflicts with:
@@ -89,14 +94,17 @@ a `go` loop, and two goroutines writing one field when a third, nested
 literal also writes it in a deferred call, a parent replacing a counter
 with `=`, a parent read after a goroutine that calls `http.Client.Do`, a
 variable of an enclosing function, a loop over a channel, a three-clause
-loop, two starts inside a `select` case, and an `errgroup.Group.Go` loop. Near misses with fixtures: a mutex around every
+loop, two starts inside a `select` case, an `errgroup.Group.Go` loop, a
+package map written in a loop, and a field map changed with `delete`
+against a parent read. Near misses with fixtures: a mutex around every
 access, a channel handoff, sync/atomic functions and types, a
 `WaitGroup.Wait` between two starts and inside a loop, `sync.Once`, a
 variable declared per iteration, slice element writes, variables local to
 the goroutine, a plain local read left to the other rule, parent accesses
 after a call or inside a block, readers only, a goroutine that receives
 from a context or ranges over a channel, `go f()`, other `Go` methods, and
-a parent scan stopped by a receive, a parent increment that
+a parent scan stopped by a receive, a local map left to
+`shared-unsafe-value-in-goroutines`, a parent increment that
 `unsynchronized-goroutine-read` reports, a field updated atomically in
 another method, a range over a generic channel, an `errgroup` wait between
 two starts, and a goroutine that waits on a group.
@@ -111,6 +119,22 @@ counter incremented by goroutines started in a `WaitGroup.Go` loop is
 reported by the same binary and invocation, so the empty result is a
 measurement and not a disabled rule. The fixtures are the evidence for the
 contract; the rule is preventive.
+
+Recall was measured by seeding five races into copies of two golib
+modules, `go-hedge` and `go-bulkhead`, each using the module's own types:
+
+| Seed | Shape | Reported | `go test -race` |
+| --- | --- | --- | --- |
+| S1 | a captured counter that two goroutines add to, joined by a `WaitGroup` | yes, against the other goroutine | race |
+| S2 | a field incremented through a shared `*Report` in a `WaitGroup.Go` loop | yes, against the loop | race |
+| S3 | a package-level map incremented from goroutines in a `WaitGroup.Go` loop | yes, against the loop | race |
+| S4 | a plain captured counter incremented by `go` statements in a loop with `wait.Add` and `defer wait.Done()` | yes, against the loop | race |
+| S5 | a package variable a goroutine writes and the caller returns straight away | yes, against the caller's read | race |
+
+All five are caught, and the race detector reports each of them when a
+test runs the seeded function, so recall on these shapes is five of five.
+The run found S3 only after map element changes of package variables and
+fields became writes; before that change the rule missed it.
 
 ## Presets
 
