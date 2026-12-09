@@ -1,0 +1,116 @@
+# Unsynchronized Shared State Rule Admission, 2026-12-09
+
+## Candidate
+
+Rust rejects shared mutable access without synchronization at compile
+time. Go accepts it, and the race detector reports it only when a test
+happens to run both accesses at once. Two goroutines that each run
+`count++` on a captured variable, or write a field reached through a shared
+pointer, lose updates and can tear multi-word values. This record admits
+`unsynchronized-shared-state` to the nursery preset.
+
+## Existing Coverage
+
+- `unsynchronized-goroutine-read` reports a plain local variable that a
+  goroutine writes and the starting function reads straight afterwards.
+  The new rule leaves those reads to it.
+- `shared-unsafe-value-in-goroutines` reports changes to maps, builders,
+  buffers and random sources by concurrent goroutines. The new rule does
+  not count map or slice element writes as writes, so it does not repeat
+  those findings.
+- `mixed-atomic-access` reports fields used both atomically and directly.
+  A goroutine that makes any sync/atomic call is ignored by the new rule.
+- `copied-lock` and `check-then-insert-race` cover lock copies and
+  check-then-act on maps.
+
+None of them reports a variable, package variable or field written by one
+goroutine and used by another goroutine of the same function.
+
+## Contract
+
+The rule visits function declarations and literals. A site is a function
+literal that the function starts with a `go` statement or passes to the
+`Go` method of `sync.WaitGroup` or `errgroup.Group`, outside nested
+function literals. A site is synchronized, and ignored, when its body,
+nested literals included, holds a channel send or receive, `select`,
+`close`, `range` over a channel, a sync/atomic call, a call of a method
+named `Lock`, `RLock`, `TryLock` or `TryRLock`, or a `Wait`, `Do`,
+`Acquire` or `TryAcquire` method of a `sync` or `golang.org/x/sync` type.
+That covers a mutex held around the accesses, channel handoff, atomics,
+`sync.Once` and a goroutine that itself waits.
+
+An access is a use of a variable declared outside the site, a package
+variable, or a chain of field selections rooted at one, such as `s.count`
+or `s.inner.total`. It is a write when it is the target of `=`, an
+assignment operator, `++` or `--`. Taking an address, calling a method on
+the value, and writing an element of a slice or map are not writes; the
+element write still reads the slice or map variable. Accesses in nested
+literals of the site do not count.
+
+A site's write conflicts with:
+
+- the same site when it sits in a loop, the variable is declared outside
+  that loop, and the loop body, outside function literals, makes none of
+  the synchronizing operations above, such as `wait.Wait()`;
+- an access with the same key in another unsynchronized site of the same
+  function, unless the function makes a synchronizing operation between
+  the two sites;
+- an access with the same key by the starting function in the simple
+  statements (assignments, increments, expression statements,
+  declarations, and a final `return`) right after the start, before the
+  first one holding a call other than a conversion or a quiet builtin, or
+  a channel operation. A read of a plain local variable there is left to
+  `unsynchronized-goroutine-read`.
+
+A site's read conflicts with a write of the same key by another site or by
+the starting function under the same conditions. The rule reports the
+first conflicting access of each key once per function, with the other
+access or the loop as a related span.
+
+Positives with fixtures: a captured counter in a `WaitGroup.Go` loop, a
+field written and read by two goroutines, a package variable written by a
+goroutine and the starting function, a nested field read by the starting
+function, a goroutine read against a parent write, an append to a field in
+a `go` loop, and two goroutines writing one field when a third, nested
+literal also writes it in a deferred call. Near misses with fixtures: a mutex around every
+access, a channel handoff, sync/atomic functions and types, a
+`WaitGroup.Wait` between two starts and inside a loop, `sync.Once`, a
+variable declared per iteration, slice element writes, variables local to
+the goroutine, a plain local read left to the other rule, parent accesses
+after a call or inside a block, readers only, a goroutine that receives
+from a context or ranges over a channel, `go f()`, other `Go` methods, and
+a parent scan stopped by a receive.
+
+## Frequency And Classification
+
+A read-only run over 259 modules, the golib modules, glippy itself and
+the ten application modules of the private application monorepo, reports
+no findings, so no false positives were recorded. Seven golib modules did
+not load because of type errors in their own code. A probe module with a
+counter incremented by goroutines started in a `WaitGroup.Go` loop is
+reported by the same binary and invocation, so the empty result is a
+measurement and not a disabled rule. The fixtures are the evidence for the
+contract; the rule is preventive.
+
+## Presets
+
+The rule follows only syntactic synchronization in the starting function
+and its goroutines. A wait inside another function, or two starts in
+branches that cannot both run, is not seen, and such code is reported.
+That makes it correct but possibly noisy, so it starts in the nursery
+preset.
+
+## Tier, Generated Files, Versions, And Suppressions
+
+The rule needs types and visits function declarations and literals. It
+skips generated files and packages with type errors, supports Go 1.25 and
+later, and honors ordinary suppressions.
+
+## Fix
+
+None. A mutex, a channel, an atomic type or a join are all valid repairs.
+
+## Compatibility
+
+The rule is a new nursery rule. Profiles that enable the nursery preset
+gain it.
