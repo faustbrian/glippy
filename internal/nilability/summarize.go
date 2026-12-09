@@ -416,22 +416,12 @@ func (f *flow) boolConditions() (trueOnlyIf, falseOnlyIf []Condition) {
 			if !isReturn || f.entry[block.Index] == nil {
 				continue
 			}
-			value := ret.Results[0]
-			if constant, isConst := value.(*ssa.Const);
-				isConst &&
-					constant.Value != nil &&
-					(constant.Value.String() == "true") != truth {
-				continue
-			}
-			current := f.entry[block.Index].clone()
-			for _, instruction := range instructions[:len(instructions) - 1] {
-				f.step(instruction, current)
-			}
-			f.refineCondition(value, truth, current, ret.Pos())
-			returns++
-			for param := range nonNil {
-				if f.lookup(param, current).State != NonNil {
-					delete(nonNil, param)
+			for _, outcome := range f.returnOutcomes(block, ret, truth) {
+				returns++
+				for param := range nonNil {
+					if f.lookup(param, outcome).State != NonNil {
+						delete(nonNil, param)
+					}
 				}
 			}
 		}
@@ -543,4 +533,45 @@ func hasDefer(function *ssa.Function) bool {
 // a condition, whose parameter field is one signed byte.
 func conditionParam(index int) bool {
 	return index >= -1 && index <= 127
+}
+
+// returnOutcomes returns the facts at a return of a bool that can give
+// truth, refined as if it did. A result Phi in the returning block, as
+// `a && b` and `a || b` build, is taken edge by edge, each from the facts
+// on its edge; an edge whose operand is the other constant gives nothing.
+func (f *flow) returnOutcomes(block *ssa.BasicBlock, ret *ssa.Return, truth bool) []*facts {
+	other := func(value ssa.Value) bool {
+		constant, isConst := value.(*ssa.Const)
+		return isConst &&
+			constant.Value != nil &&
+			(constant.Value.String() == "true") != truth
+	}
+	value := ret.Results[0]
+	if phi, isPhi := value.(*ssa.Phi); isPhi && phi.Block() == block {
+		outcomes := make([]*facts, 0, len(phi.Edges))
+		seen := make(map[*ssa.BasicBlock]int)
+		for index, edge := range phi.Edges {
+			pred := block.Preds[index]
+			occurrence := seen[pred]
+			seen[pred]++
+			edgeFacts := f.nthEdgeFacts(pred, block, occurrence)
+			if edgeFacts == nil || other(edge) {
+				continue
+			}
+			current := edgeFacts.clone()
+			f.refineCondition(edge, truth, current, ret.Pos())
+			outcomes = append(outcomes, current)
+		}
+		return outcomes
+	}
+	if other(value) {
+		return nil
+	}
+	instructions := f.instructions(block)
+	current := f.entry[block.Index].clone()
+	for _, instruction := range instructions[:len(instructions) - 1] {
+		f.step(instruction, current)
+	}
+	f.refineCondition(value, truth, current, ret.Pos())
+	return []*facts{current}
 }

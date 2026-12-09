@@ -32,6 +32,32 @@ func sometimes(ctx Context, c bool) bool {
 	return ctx != nil
 }
 func use(ctx Context) { ctx.Done() }
+func usable(ctx Context, err error) bool { return ctx != nil && err == nil }
+func either(ctx Context, other Context) bool { return ctx != nil || other != nil }
+func silentUsable(fail bool) {
+	var ctx Context
+	if c {
+		ctx = impl{}
+	}
+	var err error
+	if fail {
+		err = failure{}
+	}
+	if !usable(ctx, err) {
+		return
+	}
+	use(ctx)
+}
+func reportedEither() {
+	var ctx Context
+	if c {
+		ctx = impl{}
+	}
+	if !either(ctx, impl{}) {
+		return
+	}
+	use(ctx)
+}
 func check(err error) {
 	if err != nil {
 		panic(err)
@@ -210,6 +236,8 @@ func reportedSometimes() {
 			"reportedPointerThroughInterface": true,
 			"reportedSometimes": true,
 			"silentChecked": false,
+			"silentUsable": false,
+			"reportedEither": true,
 			"reportedSometimesChecked": true,
 		} {
 		sinks := solved.Function(pkg.Func(name)).Sinks()
