@@ -134,7 +134,7 @@ func (a *testFailureAnalysis) function(object types.Object) testOutcome {
 
 // call classifies a call that can end the test by itself.
 func (a *testFailureAnalysis) call(call *ast.CallExpr) testOutcome {
-	if builtin, ok := a.info.Uses[calleeIdent(call)].(*types.Builtin); ok {
+	if builtin, ok := a.info.Uses[calleeIdentifier(call.Fun)].(*types.Builtin); ok {
 		return testOutcome{fails: builtin.Name() == "panic"}
 	}
 	function, _ := restrictionCallObject(a.info, call).(*types.Func)
@@ -225,11 +225,6 @@ func logPanicFunction(function *types.Func) bool {
 		strings.HasPrefix(function.Name(), "Panic")
 }
 
-func calleeIdent(call *ast.CallExpr) *ast.Ident {
-	identifier, _ := ast.Unparen(call.Fun).(*ast.Ident)
-	return identifier
-}
-
 func objectOfExpression(info *types.Info, expression ast.Expr) types.Object {
 	switch value := expression.(type) {
 	case *ast.Ident:
@@ -303,9 +298,12 @@ func compileOnlyBody(info *types.Info, body *ast.BlockStmt) bool {
 				declaration.Tok != token.VAR && declaration.Tok != token.CONST {
 				return false
 			}
+			// A named zero value, such as var handler *Handler for a
+			// method value, only feeds the blank assignments.
 			for _, spec := range declaration.Specs {
-				for _, name := range spec.(*ast.ValueSpec).Names {
-					if name.Name != "_" {
+				value := spec.(*ast.ValueSpec)
+				for _, name := range value.Names {
+					if name.Name != "_" && len(value.Values) != 0 {
 						return false
 					}
 				}
@@ -336,12 +334,15 @@ func compileOnlyBody(info *types.Info, body *ast.BlockStmt) bool {
 }
 
 // callsAnything reports whether the node calls a function, not counting
-// conversions.
+// conversions or calls inside function literals, which do not run.
 func callsAnything(info *types.Info, node ast.Node) bool {
 	found := false
 	ast.Inspect(
 		node,
 		func(child ast.Node) bool {
+			if _, literal := child.(*ast.FuncLit); literal {
+				return false
+			}
 			call, _ := child.(*ast.CallExpr)
 			if call != nil && !info.Types[call.Fun].IsType() {
 				found = true

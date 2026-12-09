@@ -37,6 +37,8 @@ type square struct{}
 
 func (square) Area() float64 { return 1 }
 
+func (*square) Scale(float64) {}
+
 type suite struct{ t *testing.T }
 
 var holder suite
@@ -53,6 +55,9 @@ func TestCompileOnly(t *testing.T) {
 	_ = compute
 	const _ = 1
 	_ = Shape(square{})
+	var shape *square
+	var _ func(float64) = shape.Scale
+	var _ = func() (int, error) { return compute() }
 }
 
 func TestEmpty(t *testing.T) {}
