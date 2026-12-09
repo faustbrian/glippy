@@ -690,7 +690,7 @@ func addPackageExportComponents(
 			}
 		}
 		if pkg.ExportFile != "" {
-			digest, err := digestPackageCacheFile(pkg.ExportFile)
+			digest, err := exportFileDigest(pkg.ExportFile)
 			if err != nil {
 				return err
 			}
@@ -815,4 +815,19 @@ func findPackageCacheWorkspace(directory string) string {
 			return ""
 		}
 	}
+}
+
+// exportFileDigest identifies a package's export data. The go command
+// writes it into its disk build cache, named hh/<sha256>-d after a digest
+// of its contents, so such a name identifies it without reading it; export
+// data from anywhere else, such as a cache program, is read.
+func exportFileDigest(path string) (cache.Digest, error) {
+	name := filepath.ToSlash(
+		filepath.Join(filepath.Base(filepath.Dir(path)), filepath.Base(path)),
+	)
+	if cacheOutputPath.MatchString(name) &&
+		strings.HasPrefix(filepath.Base(path), filepath.Base(filepath.Dir(path))) {
+		return cache.DigestOf([]byte("build-cache-output:" + filepath.Base(path))), nil
+	}
+	return digestPackageCacheFile(path)
 }
