@@ -17,6 +17,7 @@ import (
 // allocations never share a field.
 func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 	sources := make(map[*ssa.UnOp]ssa.Value)
+	escaped := make(map[*ssa.Alloc]bool)
 	var accesses []ssa.Instruction
 	resolve := func(value ssa.Value) ssa.Value {
 		for range maxForwarding {
@@ -55,11 +56,12 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 					}
 					// Only the nearest such access is tried, as for map reads.
 					writes := func(instruction ssa.Instruction) bool {
-						return f.mayWriteField(
+						return mayWriteField(
 							instruction,
 							address,
 							base,
 							resolve,
+							escaped,
 						)
 					}
 					if !f.writesBetweenBy(earlier, access, writes) {
@@ -110,11 +112,12 @@ func sameField(left, right *ssa.FieldAddr) bool {
 // be base, a store through a pointer of the field's type that is not a
 // field address, a call other than len and cap, or a goroutine, defer or
 // channel operation.
-func (f *flow) mayWriteField(
+func mayWriteField(
 	instruction ssa.Instruction,
 	address *ssa.FieldAddr,
 	base ssa.Value,
 	resolve func(ssa.Value) ssa.Value,
+	escaped map[*ssa.Alloc]bool,
 ) bool {
 	store, isStore := instruction.(*ssa.Store)
 	if !isStore {
@@ -122,8 +125,15 @@ func (f *flow) mayWriteField(
 			return false
 		}
 		// Code elsewhere can reach only objects whose address escaped.
-		if allocation, isAlloc := base.(*ssa.Alloc); isAlloc && !escapes(allocation, 0) {
-			return false
+		if allocation, isAlloc := base.(*ssa.Alloc); isAlloc {
+			escapes_, known := escaped[allocation]
+			if !known {
+				escapes_ = escapes(allocation, 0)
+				escaped[allocation] = escapes_
+			}
+			if !escapes_ {
+				return false
+			}
 		}
 		return mayWrite(instruction)
 	}
