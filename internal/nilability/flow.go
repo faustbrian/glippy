@@ -894,17 +894,24 @@ func (f *flow) someArgumentNonNil(call *ssa.Call, params uint64, current *facts)
 				continue
 			}
 			for _, element := range elements {
-				if f.lookup(element, current).State == NonNil {
+				if nonNilOrUnsolved(f.lookup(element, current).State) {
 					return true
 				}
 			}
 			continue
 		}
-		if f.lookup(argument, current).State == NonNil {
+		if nonNilOrUnsolved(f.lookup(argument, current).State) {
 			return true
 		}
 	}
 	return false
+}
+
+// nonNilOrUnsolved reports whether a state is NonNil, or Bottom, which a
+// value still rising to its final state has; counting it keeps the result
+// monotone, and at the fixed point Bottom marks only unreached code.
+func nonNilOrUnsolved(state State) bool {
+	return state == Bottom || state == NonNil
 }
 
 // argumentState returns the state of the argument passed to parameter param

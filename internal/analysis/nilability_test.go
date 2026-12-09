@@ -295,12 +295,21 @@ func TestRunSSAAppliesModelsAndContracts(t *testing.T) {
 
 import (
 	"errors"
+	"fmt"
 	"net/url"
 
 	"example.com/project/dep"
 )
 
 func joined() string { return errors.Join(nil, nil).Error() }
+
+func joinedNonNil(fail bool) string {
+	var other error
+	if fail {
+		other = errors.New("failed")
+	}
+	return errors.Join(fmt.Errorf("wrapped: %w", other), other).Error()
+}
 
 func parsed() string {
 	u, err := url.Parse("x")
@@ -363,7 +372,7 @@ func declared() int { return dep.Fresh().F }
 		err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]int{"joined": 1, "parsed": 0, "declared": 1}
+	want := map[string]int{"joined": 1, "joinedNonNil": 0, "parsed": 0, "declared": 1}
 	for name, count := range want {
 		if sinks[name] != count {
 			t.Errorf(
