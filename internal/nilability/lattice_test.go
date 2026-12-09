@@ -89,8 +89,15 @@ func TestJoinTracksAssumed(t *testing.T) {
 	if !joined.Assumed || joined.State != MayNil {
 		t.Errorf("got %+v, want an assumed may-nil", joined)
 	}
-	if bits, only := onlyParameterOrigins(joined); !only || bits != paramBit(0) {
-		t.Errorf("parameter origins = %b %v", bits, only)
+	if bits, overflow, only := onlyParameterOrigins(joined); !only || overflow || bits != 0b10 {
+		t.Errorf("parameter origins = %b %v %v", bits, overflow, only)
+	}
+	right := Join(
+		Value{State: Unknown},
+		Value{State: MayNil}.withOrigin(Origin{Kind: Parameter, Index: 1}),
+	)
+	if bits, _, only := onlyParameterOrigins(right); !only || bits != 0b100 {
+		t.Errorf("right parameter origins = %b %v", bits, only)
 	}
 }
 
@@ -112,20 +119,30 @@ func TestOriginsAreCappedAndOrdered(t *testing.T) {
 			t.Errorf("origin %d = %+v, want parameter %d", index + 1, origin, index)
 		}
 	}
-	if _, only := onlyParameterOrigins(value); only {
+	if _, _, only := onlyParameterOrigins(value); only {
 		t.Error("a literal nil origin is not parameter-only")
 	}
 	parameters := Value{State: MayNil}
 	for index := range 6 {
 		parameters = parameters.withOrigin(Origin{Kind: Parameter, Index: index})
 	}
-	bits, only := onlyParameterOrigins(parameters)
-	if !only || bits != 0b1111110 {
+	bits, overflow, only := onlyParameterOrigins(parameters)
+	if !only || overflow || bits != 0b1111110 {
 		t.Errorf(
 			"parameter bits = %b %v, want every parameter past the origin cap",
 			bits,
 			only,
 		)
+	}
+	// A field origin sorts after parameters and falls off the capped list,
+	// but the value is still not parameter-only.
+	withField := parameters.withOrigin(Origin{Kind: Field})
+	if _, _, only := onlyParameterOrigins(withField); only {
+		t.Error("a field origin past the cap was treated as parameter-only")
+	}
+	beyond := Value{State: MayNil}.withOrigin(Origin{Kind: Parameter, Index: 63})
+	if _, overflow, only := onlyParameterOrigins(beyond); !only || !overflow {
+		t.Error("parameter 63 has no summary bit and must overflow")
 	}
 }
 
@@ -149,5 +166,60 @@ func TestOriginOrderIsDeterministic(t *testing.T) {
 func TestStateNames(t *testing.T) {
 	if MayNil.String() != "may-nil" || State(9).String() != "invalid" {
 		t.Error("unexpected state names")
+	}
+}
+
+// latticeSample is a small domain of values covering every state, two guards
+// and parameter, literal and field origins.
+func latticeSample() []Value {
+	first, second := testGuard(1), testGuard(2)
+	parameter := Value{State: MayNil}.withOrigin(Origin{Kind: Parameter, Index: 0})
+	return []Value{
+		{},
+		{State: NonNil},
+		{State: Unknown},
+		Value{
+			State: NilWithError,
+			Guard: first,
+		}.withOrigin(Origin{Kind: CalleeResult, Index: 0}),
+		Value{State: NilWithError, Guard: second}.withOrigin(Origin{Kind: MapMiss}),
+		parameter,
+		parameter.withOrigin(Origin{Kind: Parameter, Index: 1}),
+		Value{State: MayNil}.withOrigin(Origin{Kind: LiteralNil, Pos: 7}),
+		Value{State: MayNil}.withOrigin(Origin{Kind: Field}),
+	}
+}
+
+func TestJoinIsALattice(t *testing.T) {
+	sample := latticeSample()
+	for _, a := range sample {
+		if !Join(a, a).Equal(a) {
+			t.Errorf("Join(%+v, itself) = %+v", a, Join(a, a))
+		}
+		for _, b := range sample {
+			ab := Join(a, b)
+			if !ab.Equal(Join(b, a)) {
+				t.Errorf("Join not commutative for %+v, %+v", a, b)
+			}
+			if !Join(a, ab).Equal(ab) || !Join(b, ab).Equal(ab) {
+				t.Errorf("Join(%+v, %+v) = %+v is not an upper bound", a, b, ab)
+			}
+			for _, c := range sample {
+				if !Join(ab, c).Equal(Join(a, Join(b, c))) {
+					t.Errorf("Join not associative for %+v, %+v, %+v", a, b, c)
+				}
+			}
+		}
+	}
+}
+
+func TestJoinOfNilWithErrorGuards(t *testing.T) {
+	sample := latticeSample()
+	both := Join(sample[3], sample[4])
+	if both.State != MayNil || both.Guard != nil {
+		t.Errorf("different guards joined to %+v", both)
+	}
+	if len(both.Origins) != 2 || both.kinds != 1 << CalleeResult | 1 << MapMiss {
+		t.Errorf("origins of both guards were not kept: %+v", both)
 	}
 }

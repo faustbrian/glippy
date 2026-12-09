@@ -101,9 +101,14 @@ type Value struct {
 	// Assumed reports that an Unknown value was joined into this one, so a
 	// result derived from parameters has an Unknown floor.
 	Assumed bool
+	// kinds holds every origin kind joined into the value, uncapped, so the
+	// origin cap cannot hide a non-parameter origin.
+	kinds uint16
 	// params holds the summary bit of every parameter origin, uncapped, so a
 	// result derived from more than maxOrigins parameters keeps them all.
 	params uint64
+	// overflow reports a parameter origin past the last summary bit.
+	overflow bool
 }
 
 // Join returns the least upper bound of two values at a control-flow merge of
@@ -116,38 +121,31 @@ func Join(left, right Value) Value {
 	if right.State == Bottom {
 		return left
 	}
-	assumed := left.Assumed || right.Assumed || left.State == Unknown || right.State == Unknown
-	switch {
-	case left.State == MayNil || right.State == MayNil:
-		return Value{
-			State: MayNil,
-			Origins: mergeOrigins(left.Origins, right.Origins),
-			Assumed: assumed,
-			params: left.params | right.params,
-		}
-	case left.State == NilWithError && right.State == NilWithError:
-		state := NilWithError
-		if left.Guard != right.Guard {
-			state = MayNil
-		}
-		joined := Value{
-			State: state,
-			Origins: mergeOrigins(left.Origins, right.Origins),
-			Assumed: assumed,
-			params: left.params | right.params,
-		}
-		if state == NilWithError {
-			joined.Guard = left.Guard
-		}
-		return joined
-	case left.State == NilWithError:
-		left.Assumed = assumed
-		return left
-	case right.State == NilWithError:
-		right.Assumed = assumed
-		return right
+	if !left.Nilable() && !right.Nilable() {
+		// Unknown already says the value was assumed.
+		return Value{State: max(left.State, right.State)}
 	}
-	return Value{State: max(left.State, right.State), Assumed: assumed}
+	joined := Value{
+		State: max(left.State, right.State),
+		Origins: mergeOrigins(left.Origins, right.Origins),
+		Assumed: left.Assumed ||
+			right.Assumed ||
+			left.State == Unknown ||
+			right.State == Unknown,
+		kinds: left.kinds | right.kinds,
+		params: left.params | right.params,
+		overflow: left.overflow || right.overflow,
+	}
+	switch {
+	case joined.State == MayNil:
+	case left.State == NilWithError && right.State == NilWithError && left.Guard != right.Guard:
+		joined.State = MayNil
+	case left.State == NilWithError:
+		joined.Guard = left.Guard
+	default:
+		joined.Guard = right.Guard
+	}
+	return joined
 }
 
 // Equal reports whether two values are identical, origins included.
@@ -155,7 +153,9 @@ func (v Value) Equal(other Value) bool {
 	return v.State == other.State &&
 		v.Guard == other.Guard &&
 		v.Assumed == other.Assumed &&
+		v.kinds == other.kinds &&
 		v.params == other.params &&
+		v.overflow == other.overflow &&
 		slices.Equal(v.Origins, other.Origins)
 }
 
@@ -168,8 +168,11 @@ func (v Value) Nilable() bool {
 // withOrigin returns v with one more origin.
 func (v Value) withOrigin(origin Origin) Value {
 	v.Origins = mergeOrigins(v.Origins, []Origin{origin})
+	v.kinds |= 1 << origin.Kind
 	if origin.Kind == Parameter {
-		v.params |= paramBit(origin.Index)
+		bit, ok := paramBit(origin.Index)
+		v.params |= bit
+		v.overflow = v.overflow || !ok
 	}
 	return v
 }
@@ -208,16 +211,13 @@ func funcKey(function *types.Func) string {
 	return function.FullName()
 }
 
-// onlyParameterOrigins reports whether every origin of a nilable value is a
-// parameter of the analyzed function, and returns their summary bits.
-func onlyParameterOrigins(value Value) (uint64, bool) {
-	if value.params == 0 {
-		return 0, false
+// onlyParameterOrigins reports whether every origin of a nilable value,
+// including those past the origin cap, is a parameter of the analyzed
+// function, and returns their summary bits. overflow reports a parameter that
+// has no summary bit.
+func onlyParameterOrigins(value Value) (bits uint64, overflow bool, only bool) {
+	if value.kinds != 1 << Parameter {
+		return 0, false, false
 	}
-	for _, origin := range value.Origins {
-		if origin.Kind != Parameter {
-			return 0, false
-		}
-	}
-	return value.params, true
+	return value.params, value.overflow, true
 }

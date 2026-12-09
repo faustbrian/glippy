@@ -97,6 +97,12 @@ var resultReasonPriority = []Reason{
 	FollowsConvention,
 }
 
+// The reason and sink-kind bitsets are 16 bits wide.
+var (
+	_ [16 - maxReason]struct{}
+	_ [16 - maxSinkKind]struct{}
+)
+
 // reasonSet holds the reasons seen while solving. It only grows, so carrying
 // it does not affect termination.
 type reasonSet uint16
@@ -135,10 +141,6 @@ type Result struct {
 	reasons reasonSet
 }
 
-func resultRank(state ResultState) int {
-	return int(state)
-}
-
 // JoinResult returns the least upper bound of two result summaries.
 func JoinResult(left, right Result) Result {
 	if left.State == ResultBottom {
@@ -162,27 +164,35 @@ func JoinResult(left, right Result) Result {
 		}
 	}
 	if left.State == ResultFromParams && right.State <= ResultUnknown {
-		left.Floor = max(left.Floor, State(right.State))
+		left.Floor = max(left.Floor, resultFloor(right.State))
 		left.reasons = reasons
 		return left
 	}
 	if right.State == ResultFromParams && left.State <= ResultUnknown {
-		right.Floor = max(right.Floor, State(left.State))
+		right.Floor = max(right.Floor, resultFloor(left.State))
 		right.reasons = reasons
 		return right
 	}
 	winner := left
-	if resultRank(right.State) > resultRank(left.State) {
+	if right.State > left.State {
 		winner = right
 	}
-	switch winner.State {
-	case ResultNilWithError:
+	if winner.State == ResultNilWithError {
 		return Result{State: ResultNilWithError, Guard: winner.Guard, reasons: reasons}
-	case ResultFromParams:
-		winner.reasons = reasons
-		return winner
 	}
 	return Result{State: winner.State, reasons: reasons}
+}
+
+// resultFloor maps a result at or below Unknown to the value state it stands
+// for, as the floor of a FromParams result.
+func resultFloor(state ResultState) State {
+	switch state {
+	case ResultNonNil:
+		return NonNil
+	case ResultUnknown:
+		return Unknown
+	}
+	return Bottom
 }
 
 // SinkKind names an operation that panics on a nil operand.
@@ -287,17 +297,14 @@ func (s Summary) Param(index int) Param {
 	return s.Params[index]
 }
 
-// paramOverflow marks a parameter that has no FromParams bit. A result that
-// depends on it is Unknown instead.
-const paramOverflow = uint64(1) << 63
-
 // paramBit returns the FromParams bit of parameter index, or of the receiver
-// for -1.
-func paramBit(index int) uint64 {
-	if index < -1 || index + 1 >= 63 {
-		return paramOverflow
+// for -1. It reports false for a parameter past the last bit, 62; a result
+// that depends on one is Unknown instead.
+func paramBit(index int) (uint64, bool) {
+	if index < -1 || index > 62 {
+		return 0, false
 	}
-	return uint64(1) << (index + 1)
+	return uint64(1) << (index + 1), true
 }
 
 // paramIndexes lists the parameter indexes in a FromParams set, with -1 for

@@ -84,13 +84,72 @@ func TestReasonsArePickedByPriority(t *testing.T) {
 }
 
 func TestParamBits(t *testing.T) {
-	if paramBit(-1) != 1 || paramBit(0) != 2 || paramBit(61) != 1 << 62 {
-		t.Error("unexpected parameter bits")
+	for index, want := range map[int]uint64{-1: 1, 0: 2, 61: 1 << 62, 62: 1 << 63} {
+		if bit, ok := paramBit(index); !ok || bit != want {
+			t.Errorf("paramBit(%d) = %b %v, want %b", index, bit, ok, want)
+		}
 	}
-	if paramBit(62) != paramOverflow || paramBit(-2) != paramOverflow {
-		t.Error("parameters past the fact's range must overflow")
+	for _, index := range []int{-2, 63} {
+		if _, ok := paramBit(index); ok {
+			t.Errorf("parameter %d has no summary bit", index)
+		}
 	}
 	if got := paramIndexes(0b1011); !slices.Equal(got, []int{-1, 0, 2}) {
 		t.Errorf("paramIndexes = %v", got)
+	}
+}
+
+func resultSample() []Result {
+	return []Result{
+		{},
+		{State: ResultNonNil, reasons: reasonSet(0).with(ReturnsNilLiteral)},
+		{State: ResultUnknown},
+		{State: ResultFromParams, Params: 0b10, Floor: NonNil},
+		{
+			State: ResultFromParams,
+			Params: 0b101,
+			Floor: Unknown,
+			reasons: reasonSet(0).with(ReturnsParameter),
+		},
+		{State: ResultNilWithError, Guard: 1},
+		{
+			State: ResultNilWithError,
+			Guard: 2,
+			reasons: reasonSet(0).with(ReturnsGuardedByError),
+		},
+		{State: ResultMayNil},
+	}
+}
+
+func TestJoinResultIsALattice(t *testing.T) {
+	sample := resultSample()
+	for _, a := range sample {
+		if JoinResult(a, a) != a {
+			t.Errorf("JoinResult(%+v, itself) = %+v", a, JoinResult(a, a))
+		}
+		for _, b := range sample {
+			ab := JoinResult(a, b)
+			if ab != JoinResult(b, a) {
+				t.Errorf("JoinResult not commutative for %+v, %+v", a, b)
+			}
+			if JoinResult(a, ab) != ab || JoinResult(b, ab) != ab {
+				t.Errorf(
+					"JoinResult(%+v, %+v) = %+v is not an upper bound",
+					a,
+					b,
+					ab,
+				)
+			}
+			for _, c := range sample {
+				if JoinResult(ab, c) != JoinResult(a, JoinResult(b, c)) {
+					t.Errorf(
+						"JoinResult not associative for %+v, %+v, %+v",
+						a,
+						b,
+						c,
+					)
+				}
+			}
+		}
 	}
 }
