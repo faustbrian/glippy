@@ -302,6 +302,7 @@ never-failing-test,package,reads its own package and the exported API of its imp
 new-map-instead-of-clear,package,reads its own package and the exported API of its imports
 nil-context,package,reads its own package and the exported API of its imports
 nil-error-wrap,closure,reads dependency syntax or effect facts
+nil-flow,closure,reads dependency syntax or effect facts
 nil-function-comparison,package,reads its own package and the exported API of its imports
 nil-map-write,closure,control flow or SSA can use what callees in dependencies do
 nil-nil-return,package,reads its own package and the exported API of its imports

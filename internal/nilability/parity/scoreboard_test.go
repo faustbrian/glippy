@@ -19,14 +19,6 @@ import (
 
 const fixtureRoot = "testdata/fixtures/src"
 
-// nilabilityFindings returns glippy's nil-safety findings on the fixtures. No
-// rule reports a nilability class yet; the first rule built on the engine
-// reports its findings here, and the scoreboard starts counting matches.
-func nilabilityFindings(t *testing.T) []Finding {
-	t.Helper()
-	return nil
-}
-
 // TestScoreboard scores glippy's nil-safety findings against NilAway's
 // fixtures and prints matched, missed and extra counts per category. It fails
 // when a fixture or a data file is inconsistent, or when a category in the

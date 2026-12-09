@@ -64,6 +64,41 @@ func (nilnessRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 		ctx.FileSet() == nil {
 		return nil, fmt.Errorf("nilness requires a complete SSA context")
 	}
+	diagnostics, err := nilnessDiagnostics(ctx)
+	if err != nil {
+		return nil, err
+	}
+	findings := make([]Finding, 0, len(diagnostics))
+	for _, diagnostic := range diagnostics {
+		if len(diagnostic.Related) != 0 || len(diagnostic.SuggestedFixes) != 0 {
+			return nil, fmt.Errorf("x/tools nilness diagnostic contract changed")
+		}
+		range_, err := nilnessDiagnosticRange(ctx, diagnostic)
+		if err != nil {
+			return nil, err
+		}
+		if !validNilnessCategory(diagnostic.Category) {
+			return nil, fmt.Errorf(
+				"x/tools nilness returned unknown category %q",
+				diagnostic.Category,
+			)
+		}
+		findings = append(
+			findings,
+			Finding{
+				MessageKey: diagnostic.Category,
+				Message: diagnostic.Message,
+				Range: range_,
+				Help: "run `glippy explain nilness` for the rule contract and limitations",
+			},
+		)
+	}
+	return appendReturnStateFindings(ctx, findings)
+}
+
+// nilnessDiagnostics runs the x/tools nilness analyzer over the context's
+// function.
+func nilnessDiagnostics(ctx *SSAContext) ([]goanalysis.Diagnostic, error) {
 	if len(nilness.Analyzer.Requires) != 1 ||
 		nilness.Analyzer.Requires[0] != buildssa.Analyzer {
 		return nil, fmt.Errorf("x/tools nilness prerequisite contract changed")
@@ -93,32 +128,7 @@ func (nilnessRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 		return nil, fmt.Errorf("x/tools nilness returned an unexpected result")
 	}
 
-	findings := make([]Finding, 0, len(diagnostics))
-	for _, diagnostic := range diagnostics {
-		if len(diagnostic.Related) != 0 || len(diagnostic.SuggestedFixes) != 0 {
-			return nil, fmt.Errorf("x/tools nilness diagnostic contract changed")
-		}
-		range_, err := nilnessDiagnosticRange(ctx, diagnostic)
-		if err != nil {
-			return nil, err
-		}
-		if !validNilnessCategory(diagnostic.Category) {
-			return nil, fmt.Errorf(
-				"x/tools nilness returned unknown category %q",
-				diagnostic.Category,
-			)
-		}
-		findings = append(
-			findings,
-			Finding{
-				MessageKey: diagnostic.Category,
-				Message: diagnostic.Message,
-				Range: range_,
-				Help: "run `glippy explain nilness` for the rule contract and limitations",
-			},
-		)
-	}
-	return appendReturnStateFindings(ctx, findings)
+	return diagnostics, nil
 }
 
 func appendReturnStateFindings(ctx *SSAContext, findings []Finding) ([]Finding, error) {

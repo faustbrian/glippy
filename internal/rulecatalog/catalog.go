@@ -223,6 +223,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewNeedlessBlankIdentifierRule(),
 		rules.NewMixedAtomicAccessRule(),
 		rules.NewUncheckedSplitIndexRule(),
+		rules.NewNilFlowRule(),
 		rules.NewUncheckedIndexBoundRule(),
 		rules.NewNegativeSearchBoundRule(),
 		rules.NewNilContextRule(),
