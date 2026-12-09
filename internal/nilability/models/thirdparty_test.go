@@ -1,0 +1,150 @@
+package models
+
+import (
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+// assertionConditions gives the condition each modeled testify assertion
+// checks, as its documentation states.
+var assertionConditions = map[string]string{
+	"Nil": "nil",
+	"NotNil": "non-nil",
+	"NoError": "nil",
+	"Error": "non-nil",
+	"EqualError": "non-nil",
+	"ErrorContains": "non-nil",
+	"True": "true",
+	"False": "false",
+}
+
+// thirdPartyModels derives the model each third-party entry must decode
+// to, independently of the data files.
+func thirdPartyModels() map[string]string {
+	models := map[string]string{}
+	for name, state := range assertionConditions {
+		for _, suffix := range []string{"", "f"} {
+			for _, receiver := range []string{"", "Assertions."} {
+				param := "1"
+				if receiver != "" {
+					param = "0"
+				}
+				condition := param + ":" + state
+				models["github.com/stretchr/testify/assert." +
+					receiver +
+					name +
+					suffix] = "true-only-if=" +
+						condition +
+						" assumes-only-if=" +
+						condition
+				models["github.com/stretchr/testify/require." +
+					receiver +
+					name +
+					suffix] = "returns-only-if=" + condition
+			}
+		}
+	}
+	for _, name := range
+		[]string{
+			"Logger.Fatal",
+			"SugaredLogger.Fatal",
+			"SugaredLogger.Fatalf",
+			"SugaredLogger.Fatalw",
+		} {
+		models["go.uber.org/zap." + name] = "noreturn"
+	}
+	return models
+}
+
+// TestThirdPartyModels pins every third-party entry to its model and
+// resolves it against stubs of the module's signatures.
+func TestThirdPartyModels(t *testing.T) {
+	t.Parallel()
+
+	library, err := Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := thirdPartyModels()
+	got := map[string]string{}
+	for _, file := range library.Files() {
+		if file.Module == StandardLibrary {
+			continue
+		}
+		for _, function := range file.Functions {
+			got[function.Symbol] = describe(function)
+		}
+		if len(file.Globals) != 0 {
+			t.Errorf("%s models globals, which no probe covers", file.Path)
+		}
+	}
+	for _, symbol := range slices.Sorted(maps.Keys(got)) {
+		if want[symbol] != got[symbol] {
+			t.Errorf("%s model = %q, want %q", symbol, got[symbol], want[symbol])
+		}
+	}
+	for _, symbol := range slices.Sorted(maps.Keys(want)) {
+		if _, found := got[symbol]; !found {
+			t.Errorf("no model for %s", symbol)
+		}
+	}
+
+	stubs := []struct {
+		path, stub, module, version string
+	}{
+		{
+			"github.com/stretchr/testify/assert",
+			"assert",
+			"github.com/stretchr/testify",
+			"v1.11.1",
+		},
+		{
+			"github.com/stretchr/testify/require",
+			"require",
+			"github.com/stretchr/testify",
+			"v1.11.1",
+		},
+		{"go.uber.org/zap", "zap", "go.uber.org/zap", "v1.27.0"},
+	}
+	environment := Environment{GoVersion: "go1.27.4"}
+	for _, stub := range stubs {
+		source, err := os.ReadFile(
+			filepath.Join("testdata", "stubs", stub.stub, stub.stub + ".go"),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		environment.Packages = append(
+			environment.Packages,
+			Package{
+				Types: check(t, stub.path, string(source)),
+				Module: stub.module,
+				Version: stub.version,
+			},
+		)
+	}
+	resolved := library.Resolve(environment)
+	if resolved.Statistics() != (Statistics{}) || resolved.Len() != len(want) {
+		t.Fatalf(
+			"Resolve() bound %d of %d entries with %+v",
+			resolved.Len(),
+			len(want),
+			resolved.Statistics(),
+		)
+	}
+
+	for index := range environment.Packages {
+		environment.Packages[index].Version = "v2.0.0"
+	}
+	if outside := library.Resolve(environment);
+		outside.Len() != 0 || outside.Statistics().SkippedFiles != 2 {
+		t.Fatalf(
+			"Resolve() at v2.0.0 bound %d entries with %+v, want both files skipped",
+			outside.Len(),
+			outside.Statistics(),
+		)
+	}
+}
