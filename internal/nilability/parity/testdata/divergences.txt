@@ -18,3 +18,4 @@ extra go.uber.org/abnormalflow/abnormalflow.go:292 nil-dereference N14: the fixt
 extra go.uber.org/abnormalflow/abnormalflow.go:298 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
 extra go.uber.org/abnormalflow/abnormalflow.go:304 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
 extra go.uber.org/abnormalflow/abnormalflow.go:310 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
+missed go.uber.org/functioncontracts/functioncontracts.go:189#1 N18: the line follows a dereference of the same nil variable, which always panics

@@ -108,7 +108,41 @@ func (f *flow) returnContribution(ret *ssa.Return, index int, current *facts) Re
 			}
 		}
 	}
+	if state.kinds == 1 << LiteralNil {
+		if result, found := f.nilForNilParameter(current); found {
+			return result
+		}
+	}
 	return Result{State: ResultMayNil, reasons: originReasons(state.kinds)}
+}
+
+// nilForNilParameter returns what a return of the nil literal contributes
+// where a parameter is known to be nil, as in `if err == nil { return nil }`:
+// the result is nil only when that parameter is, so it is FromParams of it.
+// The parameter with the lowest index is used; any one is exact.
+func (f *flow) nilForNilParameter(current *facts) (Result, bool) {
+	best, found := 0, false
+	for param, index := range f.params {
+		if _, checked := current.checkedNil[param]; !checked {
+			continue
+		}
+		if !found || index < best {
+			best, found = index, true
+		}
+	}
+	if !found {
+		return Result{}, false
+	}
+	bit, fits := paramBit(best)
+	if !fits {
+		return Result{}, false
+	}
+	return Result{
+		State: ResultFromParams,
+		Params: bit,
+		Floor: NonNil,
+		reasons: reasonSet(0).with(ReturnsParameter),
+	}, true
 }
 
 // guardResults lists the results that can guard result index: every other

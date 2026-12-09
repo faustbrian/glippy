@@ -45,6 +45,9 @@ func mapRead(m map[int]*T) *T { return m[1] }
 func nilWithNilError() (*T, error) { return nil, nil }
 func never() *T { panic("no") }
 func slice() []int { return nil }
+func wrap(err error) error { if err == nil { return nil }; return failed{} }
+func wrapOther(p *T, err error) error { if err == nil { return nil }; return failed{} }
+func wrapInverted(err error) error { if err != nil { return nil }; return errFailed }
 type failed struct{}
 func (failed) Error() string { return "" }
 var errFailed error = failed{}
@@ -89,6 +92,19 @@ var errFailed error = failed{}
 		"nilWithNilError": {State: ResultMayNil, Reason: ReturnsNilLiteral},
 		"never": {State: ResultNonNil},
 		"slice": {State: ResultNonNil},
+		"wrap": {
+			State: ResultFromParams,
+			Params: 0b10,
+			Floor: NonNil,
+			Reason: ReturnsParameter,
+		},
+		"wrapOther": {
+			State: ResultFromParams,
+			Params: 0b100,
+			Floor: NonNil,
+			Reason: ReturnsParameter,
+		},
+		"wrapInverted": {State: ResultMayNil, Reason: ReturnsNilLiteral},
 	}
 	for name, want := range cases {
 		got := summaryOf(t, solved, pkg, name).Results[0]
