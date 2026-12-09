@@ -323,6 +323,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewUnorderedLimitRule(),
 		rules.NewPagingOrderWithoutTiebreakerRule(),
 		rules.NewResourceUsedAfterCloseRule(),
+		rules.NewValueUsedAfterConsumeRule(),
 		rules.NewRedundantDeleteGuardRule(),
 		rules.NewRedundantElseRule(),
 		rules.NewRedundantFullSliceRule(),

@@ -529,6 +529,7 @@ unwrapped-error-cause,package,reads its own package and the exported API of its 
 unwrapped-error-format,package,reads its own package and the exported API of its imports
 unwrapped-external-error,closure,control flow or SSA can use what callees in dependencies do
 value-signal-channel,package,reads its own package and the exported API of its imports
+value-used-after-consume,closure,reads dependency syntax or effect facts
 variadic-any-slice-not-spread,package,reads its own package and the exported API of its imports
 verbose-assignment,package,reads its own package and the exported API of its imports
 viper-global-instance,package,reads its own package and the exported API of its imports

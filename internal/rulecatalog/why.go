@@ -526,6 +526,7 @@ var ruleWhy = map[string]string{
 	"unwrapped-error-format": "formatting an error with `%v` or `%s` breaks the chain, so `errors.Is` and `errors.As` cannot match it",
 	"unwrapped-external-error": "an external error without context does not say which operation failed, which makes it hard to diagnose",
 	"value-signal-channel": "a channel that only signals hides that intent behind values nobody reads; chan struct{} states it",
+	"value-used-after-consume": "a value used after the call that ended its life reads a closed, spent or stale state",
 	"variadic-any-slice-not-spread": "without `...` the callee receives the whole slice as one argument instead of its elements",
 	"verbose-assignment": "`x = x op y` is a longer form of `x op= y` and repeats the target, inviting typos",
 	"waitgroup-misuse": "calling `Add` inside the goroutine races with `Wait`, which can return before the work starts",

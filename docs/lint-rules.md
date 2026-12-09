@@ -539,6 +539,7 @@ the documented compatibility policy.
 - [unwrapped-error-format](#unwrapped-error-format)
 - [unwrapped-external-error](#unwrapped-external-error)
 - [value-signal-channel](#value-signal-channel)
+- [value-used-after-consume](#value-used-after-consume)
 - [variadic-any-slice-not-spread](#variadic-any-slice-not-spread)
 - [verbose-assignment](#verbose-assignment)
 - [viper-global-instance](#viper-global-instance)
@@ -35412,6 +35413,81 @@ go func() {
 	work()
 }()
 <-done
+```
+
+## value-used-after-consume
+
+reports any use of a local value after a call consumed it
+
+Why it matters: a value used after the call that ended its life reads a closed, spent or stale
+state.
+
+Rust rejects a value used after it moved, or a resource used after it was dropped; Go accepts both.
+The rule treats a call as consuming a local variable or parameter when it calls the value's
+io.Closer Close method, a method listed in consuming-methods, a same-package method whose body sets
+a closed, released, committed or similar bool field of its receiver to true in a top-level
+statement, a method whose receiver the effect facts prove closed, or a helper whose parameter the
+effect facts or a closes contract prove closed. Any later reference to the value on a path where
+every reaching state is consumed is reported: a method call, a field read, passing it on, returning
+it or storing it. Comparing it with nil, a repeated consuming call, reassignment and putting it in a
+sync.Pool are not uses, and a Reset call, which compress writers and similar types document for
+reuse, stops tracking.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): report uses in files whose base name ends
+  in _test.go, which often check closed-state behavior on purpose
+- `consuming-methods` (`strings`; optional, default `[]`): methods that consume their receiver,
+  written import/path.Type.Method, such as example.com/orders.Order.Submit
+
+### Known limitations
+
+- Only local variables and parameters are tracked; fields, package variables and values reached
+  through a pointer are not.
+- A branch join of consumed and live states, an alias, an escape, a goroutine capture, an unknown
+  helper or a reassignment stops tracking instead of guessing.
+- Closed-state inference reads same-package method bodies only. A method in another package consumes
+  its receiver only through consuming-methods or a proven receiver close effect.
+- Deferred consuming calls run at return and do not consume the value at the defer statement.
+- Close on a resource is often tolerant of later use, so the rule is opt-in. Name() string and Err()
+  error methods, and a multipart writer's boundary, stay valid after Close and are not reported.
+  Test files, which check closed-state errors on purpose, are skipped unless include-tests is set.
+  It overlaps resource-used-after-close, which reports only a curated set of I/O operations.
+
+### Example: Do not use a value after the call that consumes it
+
+**Incorrect**
+
+```go
+batch := writer.NewBatch()
+batch.Add(item)
+if err := batch.Submit(); err != nil { return err }
+batch.Add(next)
+```
+
+**Correct**
+
+```go
+batch := writer.NewBatch()
+batch.Add(item)
+batch.Add(next)
+return batch.Submit()
 ```
 
 ## variadic-any-slice-not-spread
