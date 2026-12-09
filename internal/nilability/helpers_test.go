@@ -32,6 +32,37 @@ func sometimes(ctx Context, c bool) bool {
 	return ctx != nil
 }
 func use(ctx Context) { ctx.Done() }
+func usable(ctx Context, err error) bool { return ctx != nil && err == nil }
+func ready(ctx Context, a, b bool) bool {
+	ok := a && b
+	ctx.Done()
+	return ok
+}
+func either(ctx Context, other Context) bool { return ctx != nil || other != nil }
+func silentUsable(fail bool) {
+	var ctx Context
+	if c {
+		ctx = impl{}
+	}
+	var err error
+	if fail {
+		err = failure{}
+	}
+	if !usable(ctx, err) {
+		return
+	}
+	use(ctx)
+}
+func reportedEither() {
+	var ctx Context
+	if c {
+		ctx = impl{}
+	}
+	if !either(ctx, impl{}) {
+		return
+	}
+	use(ctx)
+}
 func check(err error) {
 	if err != nil {
 		panic(err)
@@ -155,7 +186,15 @@ func reportedSometimes() {
 	for name, want := range
 		map[string]struct {
 			trueOnlyIf, falseOnlyIf int
-		}{"provided": {1, 0}, "missing": {0, 1}, "isNil": {0, 1}, "sometimes": {0, 0}} {
+		}{
+			"provided": {1, 0},
+			"missing": {0, 1},
+			"isNil": {0, 1},
+			"sometimes": {0, 0},
+			"usable": {1, 0},
+			"either": {0, 0},
+			"ready": {1, 1},
+		} {
 		summary := summaryOf(t, solved, pkg, name)
 		for _, condition := range append(summary.TrueOnlyIf, summary.FalseOnlyIf...) {
 			if condition !=
@@ -210,6 +249,8 @@ func reportedSometimes() {
 			"reportedPointerThroughInterface": true,
 			"reportedSometimes": true,
 			"silentChecked": false,
+			"silentUsable": false,
+			"reportedEither": true,
 			"reportedSometimesChecked": true,
 		} {
 		sinks := solved.Function(pkg.Func(name)).Sinks()
