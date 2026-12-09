@@ -43,7 +43,7 @@ func runCacheRunner(
 	root string,
 	cacheRoot string,
 	mode analysis.ModuleMode,
-) func(cached bool) (analysis.PackageResult, uint64) {
+) func(cached bool, session ...*analysis.PackageSession) (analysis.PackageResult, uint64) {
 	t.Helper()
 	options := analysis.AnalyzerAdapterOptions{
 		Metadata: analysisMetadata("run-cache-facts", rules.NodeFile, false),
@@ -69,12 +69,18 @@ func runCacheRunner(
 			}
 		},
 	)
-	run := func(cached bool) (analysis.PackageResult, uint64) {
+	run := func(
+		cached bool,
+		session ...*analysis.PackageSession,
+	) (analysis.PackageResult, uint64) {
 		t.Helper()
 		statistics := analysis.NewStatistics()
 		runOptions := analysis.RunOptions{
 			Preset: rules.PresetCorrectness,
 			Statistics: statistics,
+		}
+		if len(session) > 0 {
+			runOptions.PackageSession = session[0]
 		}
 		if cached {
 			runOptions.Cache = &analysis.PackageCacheOptions{
@@ -154,6 +160,10 @@ func TestRunPackagesRestoresAnUnchangedRunWithoutLoading(t *testing.T) {
 			coldLoads,
 			warmLoads,
 		)
+	}
+	// A package session keeps its own loaded packages, so it always loads.
+	if _, loads := run(true, analysis.NewPackageSession()); loads == 1 {
+		t.Fatal("a package session run restored the whole run")
 	}
 	same := func(result, want analysis.PackageResult) bool {
 		return reflect.DeepEqual(result.Files, want.Files) &&

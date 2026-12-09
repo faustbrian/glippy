@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/glippy/internal/cache"
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
 )
 
@@ -116,31 +117,45 @@ func TestPackageRunCacheSkipsStoreWhenEmbedExclusionsChange(t *testing.T) {
 	}
 }
 
-// TestPackageRunCacheKeysLoadLimitsAndStoresUnderRecordedListings covers two
-// key inputs: a load limit changes the run key, and a result is filed under
-// the directory listings it recorded, so a stale listing is never found
-// under the current one.
-func TestPackageRunCacheKeysLoadLimitsAndStoresUnderRecordedListings(t *testing.T) {
+// TestPackageRunCacheKeysEveryInputAndStoresUnderRecordedListings covers
+// the key's inputs, each of which changes the run key, and a result filed
+// under the directory listings it recorded, so a stale listing is never
+// found under the current one.
+func TestPackageRunCacheKeysEveryInputAndStoresUnderRecordedListings(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
 	for path, contents := range
 		map[string]string{
 			"go.mod": "module example.com/limits\n\ngo 1.26.0\n",
-			"limits.go": "package limits\n",
+			"limits.go": "package limits\nimport \"embed\"\n//go:embed assets\nvar assets embed.FS\n",
+			"assets/a.txt": "a\n",
 		} {
-		if err := os.WriteFile(filepath.Join(root, path), []byte(contents), 0o600);
-			err != nil {
+		full := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(contents), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	old := time.Now().Add(-time.Hour)
-	for _, path := range
-		[]string{root, filepath.Join(root, "go.mod"), filepath.Join(root, "limits.go")} {
-		if err := os.Chtimes(path, old, old); err != nil {
+	backdate := func() {
+		t.Helper()
+		if err := filepath.WalkDir(
+			root,
+			func(path string, _ os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				return os.Chtimes(path, old, old)
+			},
+		);
+			err != nil {
 			t.Fatal(err)
 		}
 	}
+	backdate()
 	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
 	if err != nil {
 		t.Fatal(err)
@@ -163,32 +178,87 @@ func TestPackageRunCacheKeysLoadLimitsAndStoresUnderRecordedListings(t *testing.
 			WholeRun: true,
 		},
 	}
-	prepare := func(maxSourceFiles int) *packageRunCache {
+	set, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"example.com/limits.Stop\"\nnoreturn = true\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type input struct {
+		options PackageLoadOptions
+		rules cache.Digest
+		needsBuild bool
+	}
+	base := input{
+		options: PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: ModuleReadonly,
+			Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off"),
+			GOOS: "linux",
+			GOARCH: "amd64",
+		},
+		rules: cache.DigestOf([]byte("rules")),
+		needsBuild: true,
+	}
+	prepare := func(in input) *packageRunCache {
 		t.Helper()
 		runCache, err := preparePackageRunCache(
 			context.Background(),
 			plan,
-			PackageLoadOptions{
-				Dir: root,
-				Patterns: []string{"."},
-				ModuleMode: ModuleReadonly,
-				Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off"),
-				GOOS: "linux",
-				GOARCH: "amd64",
-				MaxSourceFiles: maxSourceFiles,
-			},
-			cache.DigestOf([]byte("rules")),
-			false,
+			in.options,
+			in.rules,
+			in.needsBuild,
 		)
 		if err != nil || runCache == nil {
 			t.Fatalf("preparePackageRunCache() = %v, %v", runCache, err)
 		}
 		return runCache
 	}
-	runCache := prepare(0)
-	if prepare(1).key == runCache.key {
-		t.Fatal("a different source file limit kept the run key")
+	runCache := prepare(base)
+	for name, change := range
+		map[string]func(
+			*input,
+		){
+			"rule metadata": func(in *input) {
+				in.rules = cache.DigestOf([]byte("other rules"))
+			},
+			"source file limit": func(in *input) {
+				in.options.MaxSourceFiles = 1
+			},
+			"contracts": func(in *input) {
+				in.options.Contracts = set
+			},
+			"tests": func(in *input) {
+				in.options.Tests = true
+			},
+		} {
+		changed := base
+		change(&changed)
+		if prepare(changed).key == runCache.key {
+			t.Errorf("changing the %s kept the run key", name)
+		}
 	}
+	// What an embed pattern leaves out is part of the package build facts.
+	hidden := filepath.Join(root, "assets", ".hidden")
+	if err := os.WriteFile(hidden, []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	backdate()
+	if prepare(base).key == runCache.key {
+		t.Error("a new embed exclusion kept the run key")
+	}
+	if err := os.Remove(hidden); err != nil {
+		t.Fatal(err)
+	}
+	backdate()
 	stale := PackageResult{
 		DirectoryReads: map[string]map[string]cache.Digest{
 			packagelayout.Rule.ID: {root: cache.DigestOf([]byte("stale listing"))},

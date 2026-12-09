@@ -645,7 +645,7 @@ func goEnvironmentPaths(
 	command.Dir = options.Dir
 	command.Env = packageLoadEnvironment(options)
 	output, err := command.Output()
-	paths := strings.Split(strings.TrimSpace(string(output)), "\n")
+	paths := strings.Split(strings.TrimSuffix(string(output), "\n"), "\n")
 	if err != nil || len(paths) != len(names) {
 		return nil, fmt.Errorf("read go environment %v: %v", names, err)
 	}

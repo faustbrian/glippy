@@ -147,7 +147,10 @@ func RunPackages(
 		needsBuild = needsBuild || metadata.RequiresPackageBuild
 	}
 	var runCache *packageRunCache
-	if ruleIdentity, err := digestPackageCacheJSON(ruleMetadata); err == nil {
+	// A package session keeps loaded packages between runs, so its runs
+	// always load.
+	if ruleIdentity, err := digestPackageCacheJSON(ruleMetadata);
+		err == nil && options.PackageSession == nil {
 		runCache, err = preparePackageRunCache(
 			ctx,
 			cachePlan,

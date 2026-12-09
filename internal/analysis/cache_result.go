@@ -34,7 +34,7 @@ type PackageCacheOptions struct {
 	FormatterMode string
 	// WholeRun also caches the whole run's analysis under a key built
 	// before anything is loaded, so an unchanged run skips loading and
-	// type-checking entirely.
+	// type-checking entirely. Runs with a package session ignore it.
 	WholeRun bool
 }
 
