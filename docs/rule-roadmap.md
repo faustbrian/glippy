@@ -508,7 +508,7 @@ admitted, and the survey's syntax estimates before.
 | ---: | --- | --- | --- |
 | 1 | `never-failing-test` | restriction | 44, 3 real defects; admitted, see [record](research/never-failing-test-rule-admission-2026-12-09.md) |
 | 2 | `tautological-test-assertion` | suspicious | 0 |
-| 3 | `unread-test-case-field` | suspicious | 5 |
+| 3 | `unread-test-case-field` | suspicious | 5, 2 real defects; admitted, see [record](research/unread-test-case-field-rule-admission-2026-12-09.md) |
 | 4 | `error-path-silent-pass` | restriction | 55 |
 | 5 | `example-without-output` | restriction | 32 |
 | 6 | `non-failing-assertion-helper` | suspicious | 0; admitted, see [record](research/non-failing-assertion-helper-rule-admission-2026-12-09.md) |

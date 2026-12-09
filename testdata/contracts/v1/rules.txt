@@ -519,6 +519,7 @@ unprefixed-unexported-global	default=warn	presets=restriction	tier=types	fixes=n
 unreachable-code	default=warn	presets=correctness	tier=control-flow	fixes=suggestion
 unreachable-from-main	default=warn	presets=restriction	tier=types	fixes=none
 unreachable-type-case	default=warn	presets=suspicious	tier=types	fixes=none
+unread-test-case-field	default=warn	presets=suspicious	tier=types	fixes=none
 unsafe-host-port	default=warn	presets=correctness	tier=types	fixes=suggestion
 unsafe-template-conversion	default=warn	presets=restriction	tier=types	fixes=none
 unscoped-delete-update	default=warn	presets=suspicious	tier=types	fixes=none

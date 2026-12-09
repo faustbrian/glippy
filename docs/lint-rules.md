@@ -530,6 +530,7 @@ the documented compatibility policy.
 - [unreachable-code](#unreachable-code)
 - [unreachable-from-main](#unreachable-from-main)
 - [unreachable-type-case](#unreachable-type-case)
+- [unread-test-case-field](#unread-test-case-field)
 - [unsafe-host-port](#unsafe-host-port)
 - [unsafe-template-conversion](#unsafe-template-conversion)
 - [unscoped-delete-update](#unscoped-delete-update)
@@ -34884,6 +34885,86 @@ case *os.File:
 	stat(v)
 case io.Reader:
 	read(v)
+}
+```
+
+## unread-test-case-field
+
+detects case-table fields that a test sets and never reads
+
+Why it matters: an expected value that is set and never compared lets the test pass whatever the
+code does.
+
+A table-driven test lists its cases as struct values. When a field, such as the expected result want
+or a per-case assert function, is set in the table but never read, the test never checks it and
+passes whatever the code does; the reader sees an expected value and assumes it is compared. The
+rule reports a field that a slice, array or map literal in a function in a _test.go file sets, when
+the table's struct type is anonymous or declared in a _test.go file and every use of the table and
+its cases is one it can follow, and none of them reads the field.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- The rule follows only a table bound to a local variable with := or var, or ranged over directly,
+  in the function that declares it. The table may be ranged over with :=, indexed, or passed to len
+  or cap; a case may have its fields read, have them assigned, or be copied to another local
+  variable of the case type, other than a closure's named result, that is used the same way,
+  including inside closures such as t.Run bodies. Any other use, such as passing the table or a case
+  to a helper, calling a method on a case, taking its address, comparing or converting it, or
+  storing it in another value, means its fields may be read elsewhere, so the table is not reported.
+- Tables declared at package level or returned by a helper are not checked.
+- Embedded fields and blank fields are not reported, and neither are named struct types declared
+  outside _test.go files, whose fields belong to the code under test; an alias of an anonymous
+  struct counts as anonymous.
+- No fix is offered, because whether to check the field or delete it is a test decision.
+
+### Example: Compare the expected value
+
+**Incorrect**
+
+```go
+tests := []struct {
+	in   string
+	want int
+}{{"a", 1}}
+for _, tt := range tests {
+	if _, err := Parse(tt.in); err != nil {
+		t.Fatal(err)
+	}
+}
+```
+
+**Correct**
+
+```go
+tests := []struct {
+	in   string
+	want int
+}{{"a", 1}}
+for _, tt := range tests {
+	got, err := Parse(tt.in)
+	if err != nil || got != tt.want {
+		t.Fatalf("Parse(%q) = %d, %v, want %d", tt.in, got, err, tt.want)
+	}
 }
 ```
 
