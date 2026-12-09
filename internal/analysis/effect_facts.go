@@ -61,6 +61,7 @@ type nativeEffectFacts struct {
 	// nilabilityIdentities memoizes fact identities for lookups.
 	nilabilityMutex sync.Mutex
 	nilabilityIdentities map[*types.Func]string
+	nilabilityDeclared map[*types.Func]declaredEntry
 }
 
 func newNativeEffectFacts() *nativeEffectFacts {
@@ -84,6 +85,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		nilability: make(map[string]nilability.FunctionNilability),
 		nilabilityPaths: make(map[string]bool),
 		nilabilityIdentities: make(map[*types.Func]string),
+		nilabilityDeclared: make(map[*types.Func]declaredEntry),
 	}
 }
 

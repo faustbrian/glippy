@@ -1,6 +1,10 @@
 package analysis
 
 import (
+	"context"
+	"os"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/contracts"
@@ -16,6 +20,8 @@ func TestDeclaredNilabilityConversion(t *testing.T) {
 	}
 	condition := contracts.ConditionNil
 	truth := contracts.ConditionTrue
+	falsity := contracts.ConditionFalse
+	nonNil := contracts.ConditionNonNil
 	declared, found := declaredNilability(
 		models.Declared{
 			NoReturn: true,
@@ -47,11 +53,51 @@ func TestDeclaredNilabilityConversion(t *testing.T) {
 						},
 					},
 				},
+				7: {
+					NilError: []contracts.NilErrorRelation{
+						{
+							Value: 7,
+							Error: 6,
+							WhenErrorNil: contracts.NilStateNonNil,
+							WhenErrorNonNil: contracts.NilStateNonNil,
+						},
+					},
+				},
+				8: {
+					NilError: []contracts.NilErrorRelation{
+						{
+							Value: 8,
+							Error: 6,
+							WhenErrorNonNil: contracts.NilStateNonNil,
+						},
+					},
+				},
+				9: {
+					NilError: []contracts.NilErrorRelation{
+						{
+							Value: 9,
+							Error: 6,
+							WhenErrorNil: contracts.NilStateNonNil,
+						},
+						{
+							Value: 9,
+							Error: 10,
+							WhenErrorNil: contracts.NilStateNonNil,
+						},
+					},
+				},
+				11: {
+					State: &contracts.NilResult{
+						State: contracts.ResultFromParams,
+						Params: []int{63},
+					},
+				},
 			},
 			Params: map[int]models.Param{
 				-1: {RequiresNonNil: true},
 				1: {ReturnsOnlyIf: &condition, TrueOnlyIf: &truth},
 				2: {AssumesOnlyIf: &condition},
+				3: {ReturnsOnlyIf: &falsity, TrueOnlyIf: &nonNil},
 			},
 		},
 	)
@@ -65,6 +111,10 @@ func TestDeclaredNilabilityConversion(t *testing.T) {
 		3: {State: nilability.ResultUnknown},
 		4: {State: nilability.ResultNilWithError, Guard: 6},
 		5: {State: nilability.ResultMayNil},
+		7: {State: nilability.ResultNonNil},
+		8: {State: nilability.ResultUnknown},
+		9: {State: nilability.ResultMayNil},
+		11: {State: nilability.ResultUnknown},
 	}
 	for index, result := range want {
 		if declared.Results[index] != result {
@@ -82,11 +132,22 @@ func TestDeclaredNilabilityConversion(t *testing.T) {
 	if _, found := declared.Params[1]; found {
 		t.Error("a parameter with only conditions got a demand")
 	}
-	if len(declared.ReturnsOnlyIf) != 1 ||
-		declared.ReturnsOnlyIf[0] !=
-			(nilability.Condition{Param: 1, Holds: nilability.ConditionNil}) ||
-		len(declared.TrueOnlyIf) != 1 ||
-		declared.TrueOnlyIf[0].Holds != nilability.ConditionTrue ||
+	if !slices.Contains(
+		declared.ReturnsOnlyIf,
+		nilability.Condition{Param: 1, Holds: nilability.ConditionNil},
+	) ||
+		!slices.Contains(
+			declared.ReturnsOnlyIf,
+			nilability.Condition{Param: 3, Holds: nilability.ConditionFalse},
+		) ||
+		!slices.Contains(
+			declared.TrueOnlyIf,
+			nilability.Condition{Param: 1, Holds: nilability.ConditionTrue},
+		) ||
+		!slices.Contains(
+			declared.TrueOnlyIf,
+			nilability.Condition{Param: 3, Holds: nilability.ConditionNonNil},
+		) ||
 		len(declared.AssumesOnlyIf) != 1 ||
 		declared.AssumesOnlyIf[0].Param != 2 {
 		t.Errorf(
@@ -112,5 +173,28 @@ func TestStandardImportPath(t *testing.T) {
 		if standardImportPath(path) != want {
 			t.Errorf("standardImportPath(%q) = %t", path, !want)
 		}
+	}
+}
+
+// TestGoCommandVersionUsesTheLoadEnvironment checks that the version is
+// asked under the load's environment, which pins the local toolchain, not
+// one a GOTOOLCHAIN setting would switch to.
+func TestGoCommandVersionUsesTheLoadEnvironment(t *testing.T) {
+	t.Parallel()
+
+	version, err := goCommandVersion(
+		context.Background(),
+		PackageLoadOptions{
+			Dir: t.TempDir(),
+			Env: append(os.Environ(), "GOTOOLCHAIN=go1.999.0"),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(version, "go1.") ||
+		strings.Contains(version, "999") ||
+		strings.Contains(version, " ") {
+		t.Errorf("version = %q", version)
 	}
 }

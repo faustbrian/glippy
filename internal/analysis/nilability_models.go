@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"go/types"
-	"os/exec"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -64,22 +63,19 @@ func resolveNilabilityModels(
 }
 
 // goCommandVersion returns the version of the go command whose standard
-// library the load type-checks, such as go1.27.4.
+// library the load type-checks, such as go1.27.4, asked under the load's
+// own environment so it names the same toolchain. A suffix such as
+// " X:boringcrypto" is dropped.
 func goCommandVersion(ctx context.Context, options PackageLoadOptions) (string, error) {
-	command := exec.CommandContext(ctx, "go", "env", "GOVERSION")
-	command.Dir = options.Dir
-	if options.Env != nil {
-		command.Env = options.Env
-	}
-	output, err := command.Output()
+	values, err := goEnvironmentPaths(ctx, options, "GOVERSION")
 	if err != nil {
-		return "", fmt.Errorf("read the go command's version: %w", err)
+		return "", err
 	}
-	version := strings.TrimSpace(string(output))
-	if version == "" {
+	fields := strings.Fields(values[0])
+	if len(fields) == 0 {
 		return "", fmt.Errorf("the go command reported no version")
 	}
-	return version, nil
+	return fields[0], nil
 }
 
 // standardImportPath reports whether an import path belongs to the
@@ -133,8 +129,9 @@ func declaredNilability(source models.Declared) (nilability.Declared, bool) {
 }
 
 // declaredResult converts one declared result. A nil-error relation makes
-// the result nil only when its error fails, unless it is declared nil when
-// the error is nil; several relations join.
+// the result nil only when its error fails, unless it is declared non-nil
+// whatever the error, or nil when the error is nil; several relations
+// join.
 func declaredResult(source models.Result) nilability.Result {
 	if source.State != nil {
 		switch source.State.State {
@@ -145,7 +142,12 @@ func declaredResult(source models.Result) nilability.Result {
 		case contracts.ResultFromParams:
 			var params uint64
 			for _, param := range source.State.Params {
-				params |= uint64(1) << (param + 1)
+				bit, fits := nilability.ParamBit(param)
+				if !fits {
+					// The fact format has no bit for it.
+					return nilability.Result{State: nilability.ResultUnknown}
+				}
+				params |= bit
 			}
 			return nilability.Result{
 				State: nilability.ResultFromParams,
@@ -161,8 +163,14 @@ func declaredResult(source models.Result) nilability.Result {
 			State: nilability.ResultNilWithError,
 			Guard: relation.Error,
 		}
-		if relation.WhenErrorNil == contracts.NilStateNil {
+		switch {
+		case relation.WhenErrorNil == contracts.NilStateNil:
 			next = nilability.Result{State: nilability.ResultMayNil}
+		case relation.WhenErrorNonNil == contracts.NilStateNonNil &&
+			relation.WhenErrorNil == contracts.NilStateNonNil:
+			next = nilability.Result{State: nilability.ResultNonNil}
+		case relation.WhenErrorNonNil == contracts.NilStateNonNil:
+			next = nilability.Result{State: nilability.ResultUnknown}
 		}
 		result = nilability.JoinResult(result, next)
 	}
@@ -188,8 +196,23 @@ func conditionState(condition contracts.Condition) nilability.ConditionState {
 // contracts and library models declare about a function, which takes
 // precedence over its inferred summary.
 func (f *nativeEffectFacts) NilabilityDeclared(function *types.Func) (nilability.Declared, bool) {
-	if f == nil || function == nil {
+	if f == nil || function == nil || (f.contracts.Len() == 0 && f.models.Len() == 0) {
 		return nilability.Declared{}, false
 	}
-	return declaredNilability(models.Lookup(f.contracts, f.models, function))
+	// The lookup formats symbols and allocates, and the rule tier asks for
+	// the same callees many times, so results are memoized.
+	function = function.Origin()
+	f.nilabilityMutex.Lock()
+	defer f.nilabilityMutex.Unlock()
+	if entry, found := f.nilabilityDeclared[function]; found {
+		return entry.declared, entry.found
+	}
+	declared, found := declaredNilability(models.Lookup(f.contracts, f.models, function))
+	f.nilabilityDeclared[function] = declaredEntry{declared: declared, found: found}
+	return declared, found
+}
+
+type declaredEntry struct {
+	declared nilability.Declared
+	found bool
 }
