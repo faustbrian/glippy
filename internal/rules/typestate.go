@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"regexp"
 	"strings"
 
 	"golang.org/x/tools/go/types/typeutil"
@@ -290,59 +291,20 @@ func phantomStateChange(from *types.Named, to *types.Named) bool {
 	return false
 }
 
+// phantomParameter reports whether no field type names the parameter. The
+// parameter's name is the only identifier a field type can print for it,
+// because it shadows any package type of that name in the declaration.
 func phantomParameter(structure *types.Struct, parameter *types.TypeParam) bool {
+	name := regexp.MustCompile(`\b` + regexp.QuoteMeta(parameter.Obj().Name()) + `\b`)
+	unqualified := func(*types.Package) string {
+		return ""
+	}
 	for index := range structure.NumFields() {
-		if mentionsStateParameter(structure.Field(index).Type(), parameter, 0) {
+		if name.MatchString(types.TypeString(structure.Field(index).Type(), unqualified)) {
 			return false
 		}
 	}
 	return true
-}
-
-func mentionsStateParameter(type_ types.Type, parameter *types.TypeParam, depth int) bool {
-	if depth > 16 {
-		return true
-	}
-	switch type_ := types.Unalias(type_).(type) {
-	case *types.TypeParam:
-		return type_ == parameter
-	case *types.Pointer:
-		return mentionsStateParameter(type_.Elem(), parameter, depth + 1)
-	case *types.Slice:
-		return mentionsStateParameter(type_.Elem(), parameter, depth + 1)
-	case *types.Array:
-		return mentionsStateParameter(type_.Elem(), parameter, depth + 1)
-	case *types.Chan:
-		return mentionsStateParameter(type_.Elem(), parameter, depth + 1)
-	case *types.Map:
-		return mentionsStateParameter(type_.Key(), parameter, depth + 1) ||
-			mentionsStateParameter(type_.Elem(), parameter, depth + 1)
-	case *types.Struct:
-		return !phantomParameter(type_, parameter)
-	case *types.Named:
-		for index := range type_.TypeArgs().Len() {
-			if mentionsStateParameter(
-				type_.TypeArgs().At(index),
-				parameter,
-				depth + 1,
-			) {
-				return true
-			}
-		}
-	case *types.Signature:
-		for _, tuple := range []*types.Tuple{type_.Params(), type_.Results()} {
-			for index := range tuple.Len() {
-				if mentionsStateParameter(
-					tuple.At(index).Type(),
-					parameter,
-					depth + 1,
-				) {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 func (m *typestateModel) transition(method *types.Func) (typestateTransition, bool) {

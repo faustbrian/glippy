@@ -321,6 +321,17 @@ nil comparisons, repeated consuming calls and reassignment are not uses.
 `resource-used-after-close` runs the same propagation with its original
 candidates and operations, so its findings are unchanged.
 
+`typestate` applies that propagation to the typestate pattern, as an
+opt-in restriction rule. A generic struct whose type parameter no field
+uses carries the state, and a function or method that takes `T[A]` and
+returns `T[B]` is an inferred transition; a `//glippy:transition` doc line
+marks transitions between separate per-state types. A value passed to a
+transition is consumed, except on the branch where the transition's own
+error is not nil. The rule also reports a discarded transition result,
+through `must-use-result`'s collector, a composite literal of a state that
+a transition produces outside a transition, and a state value taken or
+stored by pointer.
+
 The pedantic track now also admits `empty-branch`, `manual-min-max`, and
 `redundant-type-declaration`. These rules retain narrow syntax or exact-type
 contracts, remain opt-in, and avoid claiming that a readability preference is
