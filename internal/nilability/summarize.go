@@ -98,7 +98,7 @@ func (f *flow) returnContribution(ret *ssa.Return, index int, current *facts) Re
 	for _, guard := range guardResults(ret.Parent().Signature, index) {
 		if f.guardFails(ret.Results[guard], current) ||
 			(state.State == NilWithError &&
-				stripConversions(ret.Results[guard]) == state.Guard) {
+				f.canonical(stripConversions(ret.Results[guard])) == state.Guard) {
 			// The value's parameters stay on the result, so a return that
 			// was FromParams while a callee was still rising only grows.
 			return Result{

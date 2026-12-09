@@ -82,6 +82,24 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 	return sources
 }
 
+// canonical returns the value a chain of forwarded field loads reads, or
+// value itself, so a guard stored in a field and loaded back is the same
+// guard.
+func (f *flow) canonical(value ssa.Value) ssa.Value {
+	for range maxForwarding {
+		load, isLoad := value.(*ssa.UnOp)
+		if !isLoad {
+			return value
+		}
+		source, forwarded := f.fieldSources[load]
+		if !forwarded {
+			return value
+		}
+		value = source
+	}
+	return value
+}
+
 // maxForwarding bounds how many forwarded loads one resolution follows.
 const maxForwarding = 32
 
@@ -139,9 +157,27 @@ func mayWriteField(
 	}
 	target, isField := store.Addr.(*ssa.FieldAddr)
 	if !isField {
-		return types.Identical(store.Addr.Type(), address.Type())
+		// A store through any other pointer may overwrite the whole object
+		// or the field. A local allocation is fresh memory, so a store into
+		// it changes only an object that is it or may point into it.
+		other, isAlloc := store.Addr.(*ssa.Alloc)
+		if !isAlloc {
+			return true
+		}
+		switch base.(type) {
+		case *ssa.Alloc, *ssa.Parameter:
+			return other == base
+		}
+		return true
 	}
-	if !sameField(target, address) {
+	if target.Field != address.Field ||
+		!sameStructUnderlying(target.X.Type(), address.X.Type()) {
+		// A store to a field that holds a struct or an array by value may
+		// hold the tracked object.
+		switch store.Val.Type().Underlying().(type) {
+		case *types.Struct, *types.Array:
+			return true
+		}
 		return false
 	}
 	other := resolve(target.X)
@@ -153,19 +189,40 @@ func mayWriteField(
 	return !(baseAllocated && otherAllocated)
 }
 
-// maxEscapeDepth bounds how deep escapes follows objects stored into the
-// fields of other objects.
+// sameStructUnderlying reports whether two struct pointer types point to
+// structs with identical fields, ignoring tags, so a conversion between
+// them shares the fields' memory.
+func sameStructUnderlying(left, right types.Type) bool {
+	leftPointer, leftIsPointer := left.Underlying().(*types.Pointer)
+	rightPointer, rightIsPointer := right.Underlying().(*types.Pointer)
+	return leftIsPointer &&
+		rightIsPointer &&
+		types.IdenticalIgnoreTags(
+			leftPointer.Elem().Underlying(),
+			rightPointer.Elem().Underlying(),
+		)
+}
+
+// maxEscapeDepth bounds how deep escapes follows addresses stored into and
+// loaded back from other objects.
 const maxEscapeDepth = 4
 
 // escapes reports whether code outside this function, or a goroutine,
-// defer or closure, could reach an allocation: anything but reading and
-// writing its fields, and storing it into a field of an allocation that
-// does not escape either, counts.
+// defer or closure, could reach an allocation.
 func escapes(allocation *ssa.Alloc, depth int) bool {
-	if depth > maxEscapeDepth || allocation.Referrers() == nil {
+	return addressEscapes(allocation, depth)
+}
+
+// addressEscapes reports whether a value that is the address of a local
+// allocation lets it escape. Reading and writing the fields it points to,
+// copying the object, and storing the address into a field of a local
+// allocation that does not escape, where every value loaded back from that
+// field is checked the same way, are the only uses that keep it local.
+func addressEscapes(address ssa.Value, depth int) bool {
+	if depth > maxEscapeDepth || address.Referrers() == nil {
 		return true
 	}
-	for _, user := range *allocation.Referrers() {
+	for _, user := range *address.Referrers() {
 		switch user := user.(type) {
 		case *ssa.FieldAddr:
 			if user.Referrers() == nil {
@@ -187,7 +244,7 @@ func escapes(allocation *ssa.Alloc, depth int) bool {
 				}
 			}
 		case *ssa.Store:
-			if user.Addr == allocation {
+			if user.Addr == address {
 				continue
 			}
 			container, isField := user.Addr.(*ssa.FieldAddr)
@@ -195,7 +252,9 @@ func escapes(allocation *ssa.Alloc, depth int) bool {
 				return true
 			}
 			owner, isAlloc := container.X.(*ssa.Alloc)
-			if !isAlloc || escapes(owner, depth + 1) {
+			if !isAlloc ||
+				escapes(owner, depth + 1) ||
+				loadedBackEscapes(owner, container.Field, depth + 1) {
 				return true
 			}
 		case *ssa.UnOp:
@@ -205,6 +264,24 @@ func escapes(allocation *ssa.Alloc, depth int) bool {
 		case *ssa.DebugRef:
 		default:
 			return true
+		}
+	}
+	return false
+}
+
+// loadedBackEscapes reports whether a value loaded from field index of a
+// local allocation, which may be an address stored there, escapes.
+func loadedBackEscapes(owner *ssa.Alloc, index int, depth int) bool {
+	for _, user := range *owner.Referrers() {
+		address, isField := user.(*ssa.FieldAddr)
+		if !isField || address.Field != index || address.Referrers() == nil {
+			continue
+		}
+		for _, access := range *address.Referrers() {
+			if load, isLoad := access.(*ssa.UnOp);
+				isLoad && addressEscapes(load, depth) {
+				return true
+			}
 		}
 	}
 	return false

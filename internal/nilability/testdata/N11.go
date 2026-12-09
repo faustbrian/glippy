@@ -71,3 +71,40 @@ func reportedDistinctLocals() int {
 	left.next = &T{}
 	return right.next.f
 }
+
+type U struct {
+	next *T
+}
+
+type V U
+
+func silentWholeStructCopy(value, other *T) int {
+	if value == nil || other == nil {
+		return 0
+	}
+	value.next = nil
+	*value = *other
+	return value.next.f
+}
+
+type Box struct{ t *T }
+
+func change(t *T) { t.next = &T{} }
+
+func silentEscapesThroughContainer() int {
+	inner := &T{}
+	box := &Box{}
+	box.t = inner
+	inner.next = nil
+	change(box.t)
+	return inner.next.f
+}
+
+func silentConvertedStruct(u *U) int {
+	if u == nil {
+		return 0
+	}
+	u.next = nil
+	(*V)(u).next = &T{}
+	return u.next.f
+}

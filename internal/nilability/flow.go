@@ -1093,6 +1093,11 @@ func (f *flow) assignGuards() []ssa.Value {
 				guard = f.guards[typed.X]
 			case *ssa.Convert:
 				guard = f.guards[typed.X]
+			case *ssa.UnOp:
+				// A field load that reads a stored value carries its guard.
+				if source := f.canonical(typed); source != ssa.Value(typed) {
+					guard = f.guards[source]
+				}
 			case *ssa.Phi:
 				guard = f.phiGuard(typed)
 			}
@@ -1161,7 +1166,7 @@ func (f *flow) phiGuard(phi *ssa.Phi) ssa.Value {
 	if shared != nil && f.guardDominates(shared, phi.Block()) {
 		return shared
 	}
-	return guardPhi(phi, edges)
+	return f.guardPhi(phi, edges)
 }
 
 // joinPhi joins a Phi's operands, each under the facts on its own edge.
@@ -1252,7 +1257,7 @@ func (f *flow) guardDominates(guard ssa.Value, block *ssa.BasicBlock) bool {
 
 // guardPhi finds a Phi in phi's block whose operand on each guarded edge is
 // that edge's guard.
-func guardPhi(phi *ssa.Phi, guards map[int]ssa.Value) ssa.Value {
+func (f *flow) guardPhi(phi *ssa.Phi, guards map[int]ssa.Value) ssa.Value {
 	for _, instruction := range phi.Block().Instrs {
 		candidate, isPhi := instruction.(*ssa.Phi)
 		if !isPhi {
@@ -1263,7 +1268,7 @@ func guardPhi(phi *ssa.Phi, guards map[int]ssa.Value) ssa.Value {
 		}
 		matches := true
 		for index, guard := range guards {
-			if candidate.Edges[index] != guard {
+			if f.canonical(candidate.Edges[index]) != guard {
 				matches = false
 				break
 			}

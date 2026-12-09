@@ -45,6 +45,8 @@ func mapRead(m map[int]*T) *T { return m[1] }
 func nilWithNilError() (*T, error) { return nil, nil }
 func never() *T { panic("no") }
 func slice() []int { return nil }
+type cache struct { val *T; err error }
+func viaFields(c *cache) (*T, error) { c.val, c.err = fetch(); return c.val, c.err }
 func wrap(err error) error { if err == nil { return nil }; return failed{} }
 func wrapOther(p *T, err error) error { if err == nil { return nil }; return failed{} }
 func wrapInverted(err error) error { if err != nil { return nil }; return errFailed }
@@ -97,6 +99,7 @@ var errFailed error = failed{}
 			Guard: 1,
 			Reason: ReturnsGuardedByError,
 		},
+		"viaFields": {State: ResultNilWithError, Guard: 1, Reason: ReturnsGuardedByError},
 		"forwardNamed": {
 			State: ResultNilWithError,
 			Guard: 1,
