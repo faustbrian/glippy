@@ -39,6 +39,11 @@ func (typestateRule) Metadata() Metadata {
 		},
 		Examples: []Example{
 			{
+				Title: "Model each state as a type argument and each transition as a function",
+				Incorrect: "type Order struct{ id string; paid, shipped bool }\n\nfunc (o *Order) Ship() error {\n\tif !o.paid { return errNotPaid }\n\to.shipped = true\n\treturn nil\n}",
+				Correct: "type Pending struct{}\ntype Paid struct{}\ntype Shipped struct{}\n\ntype Order[S any] struct{ id string }\n\nfunc Pay(o Order[Pending], p Payment) (Order[Paid], error)\nfunc Ship(o Order[Paid]) Order[Shipped]",
+			},
+			{
 				Title: "Use the value a transition returns, not its input",
 				Incorrect: "paid, err := Pay(order, payment)\nif err != nil { return err }\nlog(order.ID())\nreturn Ship(paid)",
 				Correct: "paid, err := Pay(order, payment)\nif err != nil { return err }\nlog(paid.ID())\nreturn Ship(paid)",

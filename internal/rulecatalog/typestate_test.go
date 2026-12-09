@@ -99,6 +99,10 @@ func perState(draft Draft) Published {
 	_ = draft.text
 	return published
 }
+
+func NewDraft() Draft { return Draft{} }
+
+func strayPublished() Published { return Published{text: "x"} }
 `
 	result := runTypestate(t, input)
 	want := []string{
@@ -117,6 +121,7 @@ func perState(draft Draft) Published {
 		"a typestate value is taken by pointer @ new(Order[Paid])",
 		"a typestate value is held by pointer @ *Order[Paid]",
 		`"draft" is used after a transition consumed it @ draft`,
+		`a typestate value is built without its transition @ Published{text: "x"}`,
 	}
 	got := make([]string, 0, len(want))
 	for _, diagnostic := range result.Files[0].Diagnostics {
@@ -217,11 +222,71 @@ func TestTypestateMetadata(t *testing.T) {
 	}
 }
 
+func TestTypestateInfersTransitionsAcrossPackages(t *testing.T) {
+	t.Parallel()
+
+	client := `package client
+
+import "example.com/orders"
+
+func checkout(order orders.Order[orders.Pending]) orders.Order[orders.Shipped] {
+	paid, err := orders.Pay(order, 1)
+	if err != nil {
+		return orders.Order[orders.Shipped]{}
+	}
+	_ = order.ID()
+	_ = orders.Order[orders.Paid]{}
+	return orders.Ship(paid)
+}
+`
+	result := runTypestateFiles(
+		t,
+		map[string]string{"orders.go": typestateOrders, "client/client.go": client},
+	)
+	got := make([]string, 0)
+	for _, file := range result.Files {
+		if filepath.Base(file.Path) != "client.go" {
+			continue
+		}
+		for _, diagnostic := range file.Diagnostics {
+			got = append(
+				got,
+				diagnostic.Message +
+					" @ " +
+					client[diagnostic.Range.Start:diagnostic.Range.End],
+			)
+		}
+	}
+	want := []string{
+		"a typestate value is built without its transition @ orders.Order[orders.Shipped]{}",
+		`"order" is used after a transition consumed it @ order`,
+		"a typestate value is built without its transition @ orders.Order[orders.Paid]{}",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf(
+			"typestate diagnostics =\n%s\nwant:\n%s",
+			strings.Join(got, "\n"),
+			strings.Join(want, "\n"),
+		)
+	}
+}
+
 func runTypestate(t testing.TB, input string) analysis.PackageResult {
+	t.Helper()
+	result := runTypestateFiles(t, map[string]string{"orders.go": input})
+	if len(result.Files) != 1 {
+		t.Fatalf("typestate result = %#v", result)
+	}
+	return result
+}
+
+func runTypestateFiles(t testing.TB, files map[string]string) analysis.PackageResult {
 	t.Helper()
 	root := t.TempDir()
 	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/orders\n\ngo 1.25.0\n")
-	writeFixture(t, filepath.Join(root, "orders.go"), input)
+	for name, content := range files {
+		writeFixture(t, filepath.Join(root, name), content)
+	}
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)
@@ -236,15 +301,12 @@ func runTypestate(t testing.TB, input string) analysis.PackageResult {
 		},
 		analysis.PackageLoadOptions{
 			Dir: root,
-			Patterns: []string{"."},
+			Patterns: []string{"./..."},
 			ModuleMode: analysis.ModuleReadonly,
 		},
 	)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if len(result.Files) != 1 {
-		t.Fatalf("typestate result = %#v", result)
 	}
 	return result
 }
