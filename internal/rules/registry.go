@@ -649,6 +649,9 @@ func validateMetadata(metadata Metadata, packageWide bool) error {
 	if strings.TrimSpace(metadata.Summary) == "" {
 		return fmt.Errorf("%s: summary is required", metadata.ID)
 	}
+	if metadata.Scope != "" && !metadata.Scope.Within(ScopeRun) {
+		return fmt.Errorf("%s: unknown scope %q", metadata.ID, metadata.Scope)
+	}
 	if metadata.Why != "" {
 		if err := validateWhy(metadata.Why); err != nil {
 			return fmt.Errorf("%s: %w", metadata.ID, err)

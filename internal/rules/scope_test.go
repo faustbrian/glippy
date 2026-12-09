@@ -41,3 +41,22 @@ func TestRegistryWithScopesSetsAndValidatesScopes(t *testing.T) {
 		t.Error("Within() orders scopes wrongly")
 	}
 }
+
+func TestRegistryRefusesAnInvalidDeclaredScope(t *testing.T) {
+	t.Parallel()
+
+	rule := scopedRule{contextKeyRule{}}
+	if _, err := NewRegistry(rule); err == nil {
+		t.Fatal("NewRegistry() accepted an unknown scope")
+	}
+}
+
+type scopedRule struct {
+	contextKeyRule
+}
+
+func (r scopedRule) Metadata() Metadata {
+	metadata := r.contextKeyRule.Metadata()
+	metadata.Scope = "module"
+	return metadata
+}
