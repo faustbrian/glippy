@@ -305,6 +305,27 @@ func TestResolveValidatesNilabilityAgainstSignatures(t *testing.T) {
 		),
 	)
 	package_.Scope().Insert(check)
+	// func Match(err error, n int, v any, target error) bool
+	errorType := types.Universe.Lookup("error").Type()
+	match := types.NewFunc(
+		token.NoPos,
+		package_,
+		"Match",
+		types.NewSignatureType(
+			nil,
+			nil,
+			nil,
+			types.NewTuple(
+				variable(errorType),
+				variable(types.Typ[types.Int]),
+				variable(types.NewInterfaceType(nil, nil)),
+				variable(errorType),
+			),
+			types.NewTuple(variable(boolean)),
+			false,
+		),
+	)
+	package_.Scope().Insert(match)
 
 	for _, test := range
 		[]struct {
@@ -371,10 +392,28 @@ func TestResolveValidatesNilabilityAgainstSignatures(t *testing.T) {
 				"does not return one bool",
 			},
 			{
-				"when-non-nil not nil-capable",
+				"when-non-nil out of range",
 				"Check",
 				`true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 1 }]`,
 				"parameter index 1 exceeds",
+			},
+			{
+				"when-non-nil not nil-capable",
+				"Match",
+				`true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 1 }]`,
+				"when-non-nil parameter 1 is not a nil-capable",
+			},
+			{
+				"when-non-nil empty interface",
+				"Match",
+				`true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 2 }]`,
+				"when-non-nil parameter 2 is not a nil-capable",
+			},
+			{
+				"valid when-non-nil",
+				"Match",
+				`true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 3 }]`,
+				"",
 			},
 			{
 				"valid out-parameters",

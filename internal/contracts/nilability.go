@@ -428,10 +428,12 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 				if err != nil {
 					return err
 				}
-				if !nilabilityCapable(when) {
+				// An empty interface can hold a typed nil that compares
+				// non-nil, and no model needs one, so it is rejected.
+				if !nilabilityCapable(when) || isEmptyInterface(when) {
 					return sourceError(
 						contract.Source,
-						"function symbol %q %s when-non-nil parameter %d is not nil-capable",
+						"function symbol %q %s when-non-nil parameter %d is not a nil-capable non-empty-interface type",
 						contract.Symbol,
 						conditions.name,
 						*condition.WhenNonNil,
@@ -665,4 +667,9 @@ func usesVersion2(function Function) bool {
 			return condition.WhenNonNil != nil
 		},
 	)
+}
+
+func isEmptyInterface(type_ types.Type) bool {
+	underlying, isInterface := type_.Underlying().(*types.Interface)
+	return isInterface && underlying.Empty()
 }
