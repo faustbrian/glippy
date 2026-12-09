@@ -1369,6 +1369,10 @@ func loadNativeEffectFacts(
 		layers = append(layers, loaded.Packages)
 		current = localEffectImports(loaded.Packages, prefixes, seen)
 	}
+	// The roots are analyzed last, the same way as their imports, so a
+	// package's facts depend only on what it imports and not on whether
+	// the run lists it as a root.
+	layers = append([][]*packages.Package{roots}, layers...)
 	for index := len(layers) - 1; index >= 0; index-- {
 		analysis := newNoReturnAnalysis(ctx, layers[index], facts)
 		analysis.buildAll()
@@ -1401,10 +1405,14 @@ func loadNativeEffectFacts(
 		returnStates.buildAll()
 		facts.addReturnStates(returnStates)
 		facts.addResultStates(returnStates)
-		if options.LoadPurityFacts {
+		// Root purity is built by the tiers, and only for a purity rule.
+		if options.LoadPurityFacts && index > 0 {
 			if err := addPurityFacts(ctx, layers[index], facts, true); err != nil {
 				return nil, err
 			}
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 	}
 	return facts, nil
