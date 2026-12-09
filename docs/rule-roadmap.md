@@ -937,6 +937,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6744 | `deep-equal-errors` | correctness | admitted, see [record](research/govet-extras-rule-admission-2026-12-07.md) |
 | DEVELOP-6744 | `reflect-value-compare` | correctness | admitted, see [record](research/govet-extras-rule-admission-2026-12-07.md) |
 | DEVELOP-6744 | `sentinel-error-comparison` option `report-non-sentinel-comparisons` | restriction | admitted, see [record](research/non-sentinel-error-comparison-option-admission-2026-12-07.md) |
+| DEVELOP-6970 | `unsynchronized-shared-state` | nursery | admitted, see [record](research/unsynchronized-shared-state-rule-admission-2026-12-09.md) |
 
 ## Linter Overlay Catch-Up Queue
 

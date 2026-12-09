@@ -375,6 +375,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewNewMapInsteadOfClearRule(),
 		rules.NewSharedUnsafeValueInGoroutinesRule(),
 		rules.NewUnsynchronizedGoroutineReadRule(),
+		rules.NewUnsynchronizedSharedStateRule(),
 		rules.NewClosedChannelSpinRule(),
 		rules.NewValueSignalChannelRule(),
 		rules.NewCommentSentenceEndRule(),
