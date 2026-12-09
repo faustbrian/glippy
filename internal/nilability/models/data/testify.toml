@@ -1,0 +1,468 @@
+# Nilability models for testify. The assert functions return whether the
+# assertion passed and continue on failure, so each is true-only-if its
+# condition and assumes-only-if it when the result is discarded; NilAway
+# makes the same choice (hook/split_blocks_on.go and
+# hook/replace_conditional.go). The require functions call t.FailNow on
+# failure, so each returns only if its condition holds. The Assertions
+# methods take no t, so their condition argument is one index lower.
+# suite.Suite needs no entries: it embeds *assert.Assertions, and Require()
+# returns *require.Assertions. Nil and NotNil see through a typed nil; the
+# error assertions compare the error interface itself, so a typed nil error
+# passes Error. Comparisons such as Equal(t, nil, x), Len and Empty are not
+# expressible here (divergence N13). Signatures checked against v1.11.1 and
+# v1.12.1; testdata/stubs holds them.
+schema = 1
+module = "github.com/stretchr/testify"
+versions = ">=1.8.0, <2.0.0"
+
+# The assert functions.
+
+# Documented: "Nil asserts that the specified object is nil."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Nil"
+true-only-if = [{ param = 1, state = "nil" }]
+assumes-only-if = [{ param = 1, state = "nil" }]
+
+# Documented: "Nil asserts that the specified object is nil."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Nilf"
+true-only-if = [{ param = 1, state = "nil" }]
+assumes-only-if = [{ param = 1, state = "nil" }]
+
+# Documented: "NotNil asserts that the specified object is not nil."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.NotNil"
+true-only-if = [{ param = 1, state = "non-nil" }]
+assumes-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "NotNil asserts that the specified object is not nil."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.NotNilf"
+true-only-if = [{ param = 1, state = "non-nil" }]
+assumes-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "NotEmpty asserts that the specified object is NOT [Empty]." A
+# nil pointer, interface, slice, map, channel or function is empty, so
+# passing means non-nil.
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.NotEmpty"
+true-only-if = [{ param = 1, state = "non-nil" }]
+assumes-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "NotEmpty asserts that the specified object is NOT [Empty]." A
+# nil pointer, interface, slice, map, channel or function is empty, so
+# passing means non-nil.
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.NotEmptyf"
+true-only-if = [{ param = 1, state = "non-nil" }]
+assumes-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "NoError asserts that a function returned no error (i.e.
+# `nil`)."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.NoError"
+true-only-if = [{ param = 1, state = "nil" }]
+assumes-only-if = [{ param = 1, state = "nil" }]
+
+# Documented: "NoError asserts that a function returned no error (i.e.
+# `nil`)."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.NoErrorf"
+true-only-if = [{ param = 1, state = "nil" }]
+assumes-only-if = [{ param = 1, state = "nil" }]
+
+# Documented: "Error asserts that a function returned an error (i.e. not
+# `nil`)."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Error"
+true-only-if = [{ param = 1, state = "non-nil" }]
+assumes-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "Error asserts that a function returned an error (i.e. not
+# `nil`)."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Errorf"
+true-only-if = [{ param = 1, state = "non-nil" }]
+assumes-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "EqualError asserts that a function returned an error (i.e.
+# not `nil`) and that it is equal to the provided error."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.EqualError"
+true-only-if = [{ param = 1, state = "non-nil" }]
+assumes-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "EqualError asserts that a function returned an error (i.e.
+# not `nil`) and that it is equal to the provided error."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.EqualErrorf"
+true-only-if = [{ param = 1, state = "non-nil" }]
+assumes-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "ErrorContains asserts that a function returned an error (i.e.
+# not `nil`) and that the error contains the specified substring."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.ErrorContains"
+true-only-if = [{ param = 1, state = "non-nil" }]
+assumes-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "ErrorContains asserts that a function returned an error (i.e.
+# not `nil`) and that the error contains the specified substring."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.ErrorContainsf"
+true-only-if = [{ param = 1, state = "non-nil" }]
+assumes-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "True asserts that the specified value is true."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.True"
+true-only-if = [{ param = 1, state = "true" }]
+assumes-only-if = [{ param = 1, state = "true" }]
+
+# Documented: "True asserts that the specified value is true."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Truef"
+true-only-if = [{ param = 1, state = "true" }]
+assumes-only-if = [{ param = 1, state = "true" }]
+
+# Documented: "False asserts that the specified value is false."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.False"
+true-only-if = [{ param = 1, state = "false" }]
+assumes-only-if = [{ param = 1, state = "false" }]
+
+# Documented: "False asserts that the specified value is false."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Falsef"
+true-only-if = [{ param = 1, state = "false" }]
+assumes-only-if = [{ param = 1, state = "false" }]
+
+# The assert.Assertions methods.
+
+# Documented: "Nil asserts that the specified object is nil."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.Nil"
+true-only-if = [{ param = 0, state = "nil" }]
+assumes-only-if = [{ param = 0, state = "nil" }]
+
+# Documented: "Nil asserts that the specified object is nil."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.Nilf"
+true-only-if = [{ param = 0, state = "nil" }]
+assumes-only-if = [{ param = 0, state = "nil" }]
+
+# Documented: "NotNil asserts that the specified object is not nil."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.NotNil"
+true-only-if = [{ param = 0, state = "non-nil" }]
+assumes-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "NotNil asserts that the specified object is not nil."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.NotNilf"
+true-only-if = [{ param = 0, state = "non-nil" }]
+assumes-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "NotEmpty asserts that the specified object is NOT [Empty]." A
+# nil pointer, interface, slice, map, channel or function is empty, so
+# passing means non-nil.
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.NotEmpty"
+true-only-if = [{ param = 0, state = "non-nil" }]
+assumes-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "NotEmpty asserts that the specified object is NOT [Empty]." A
+# nil pointer, interface, slice, map, channel or function is empty, so
+# passing means non-nil.
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.NotEmptyf"
+true-only-if = [{ param = 0, state = "non-nil" }]
+assumes-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "NoError asserts that a function returned no error (i.e.
+# `nil`)."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.NoError"
+true-only-if = [{ param = 0, state = "nil" }]
+assumes-only-if = [{ param = 0, state = "nil" }]
+
+# Documented: "NoError asserts that a function returned no error (i.e.
+# `nil`)."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.NoErrorf"
+true-only-if = [{ param = 0, state = "nil" }]
+assumes-only-if = [{ param = 0, state = "nil" }]
+
+# Documented: "Error asserts that a function returned an error (i.e. not
+# `nil`)."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.Error"
+true-only-if = [{ param = 0, state = "non-nil" }]
+assumes-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "Error asserts that a function returned an error (i.e. not
+# `nil`)."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.Errorf"
+true-only-if = [{ param = 0, state = "non-nil" }]
+assumes-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "EqualError asserts that a function returned an error (i.e.
+# not `nil`) and that it is equal to the provided error."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.EqualError"
+true-only-if = [{ param = 0, state = "non-nil" }]
+assumes-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "EqualError asserts that a function returned an error (i.e.
+# not `nil`) and that it is equal to the provided error."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.EqualErrorf"
+true-only-if = [{ param = 0, state = "non-nil" }]
+assumes-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "ErrorContains asserts that a function returned an error (i.e.
+# not `nil`) and that the error contains the specified substring."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.ErrorContains"
+true-only-if = [{ param = 0, state = "non-nil" }]
+assumes-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "ErrorContains asserts that a function returned an error (i.e.
+# not `nil`) and that the error contains the specified substring."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.ErrorContainsf"
+true-only-if = [{ param = 0, state = "non-nil" }]
+assumes-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "True asserts that the specified value is true."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.True"
+true-only-if = [{ param = 0, state = "true" }]
+assumes-only-if = [{ param = 0, state = "true" }]
+
+# Documented: "True asserts that the specified value is true."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.Truef"
+true-only-if = [{ param = 0, state = "true" }]
+assumes-only-if = [{ param = 0, state = "true" }]
+
+# Documented: "False asserts that the specified value is false."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.False"
+true-only-if = [{ param = 0, state = "false" }]
+assumes-only-if = [{ param = 0, state = "false" }]
+
+# Documented: "False asserts that the specified value is false."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.Falsef"
+true-only-if = [{ param = 0, state = "false" }]
+assumes-only-if = [{ param = 0, state = "false" }]
+
+# The require functions.
+
+# Documented: "Nil asserts that the specified object is nil."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Nil"
+returns-only-if = [{ param = 1, state = "nil" }]
+
+# Documented: "Nil asserts that the specified object is nil."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Nilf"
+returns-only-if = [{ param = 1, state = "nil" }]
+
+# Documented: "NotNil asserts that the specified object is not nil."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.NotNil"
+returns-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "NotNil asserts that the specified object is not nil."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.NotNilf"
+returns-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "NotEmpty asserts that the specified object is NOT [Empty]." A
+# nil pointer, interface, slice, map, channel or function is empty, so
+# passing means non-nil.
+[[functions]]
+symbol = "github.com/stretchr/testify/require.NotEmpty"
+returns-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "NotEmpty asserts that the specified object is NOT [Empty]." A
+# nil pointer, interface, slice, map, channel or function is empty, so
+# passing means non-nil.
+[[functions]]
+symbol = "github.com/stretchr/testify/require.NotEmptyf"
+returns-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "NoError asserts that a function returned no error (i.e.
+# `nil`)."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.NoError"
+returns-only-if = [{ param = 1, state = "nil" }]
+
+# Documented: "NoError asserts that a function returned no error (i.e.
+# `nil`)."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.NoErrorf"
+returns-only-if = [{ param = 1, state = "nil" }]
+
+# Documented: "Error asserts that a function returned an error (i.e. not
+# `nil`)."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Error"
+returns-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "Error asserts that a function returned an error (i.e. not
+# `nil`)."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Errorf"
+returns-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "EqualError asserts that a function returned an error (i.e.
+# not `nil`) and that it is equal to the provided error."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.EqualError"
+returns-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "EqualError asserts that a function returned an error (i.e.
+# not `nil`) and that it is equal to the provided error."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.EqualErrorf"
+returns-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "ErrorContains asserts that a function returned an error (i.e.
+# not `nil`) and that the error contains the specified substring."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.ErrorContains"
+returns-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "ErrorContains asserts that a function returned an error (i.e.
+# not `nil`) and that the error contains the specified substring."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.ErrorContainsf"
+returns-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "True asserts that the specified value is true."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.True"
+returns-only-if = [{ param = 1, state = "true" }]
+
+# Documented: "True asserts that the specified value is true."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Truef"
+returns-only-if = [{ param = 1, state = "true" }]
+
+# Documented: "False asserts that the specified value is false."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.False"
+returns-only-if = [{ param = 1, state = "false" }]
+
+# Documented: "False asserts that the specified value is false."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Falsef"
+returns-only-if = [{ param = 1, state = "false" }]
+
+# The require.Assertions methods.
+
+# Documented: "Nil asserts that the specified object is nil."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.Nil"
+returns-only-if = [{ param = 0, state = "nil" }]
+
+# Documented: "Nil asserts that the specified object is nil."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.Nilf"
+returns-only-if = [{ param = 0, state = "nil" }]
+
+# Documented: "NotNil asserts that the specified object is not nil."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.NotNil"
+returns-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "NotNil asserts that the specified object is not nil."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.NotNilf"
+returns-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "NotEmpty asserts that the specified object is NOT [Empty]." A
+# nil pointer, interface, slice, map, channel or function is empty, so
+# passing means non-nil.
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.NotEmpty"
+returns-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "NotEmpty asserts that the specified object is NOT [Empty]." A
+# nil pointer, interface, slice, map, channel or function is empty, so
+# passing means non-nil.
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.NotEmptyf"
+returns-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "NoError asserts that a function returned no error (i.e.
+# `nil`)."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.NoError"
+returns-only-if = [{ param = 0, state = "nil" }]
+
+# Documented: "NoError asserts that a function returned no error (i.e.
+# `nil`)."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.NoErrorf"
+returns-only-if = [{ param = 0, state = "nil" }]
+
+# Documented: "Error asserts that a function returned an error (i.e. not
+# `nil`)."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.Error"
+returns-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "Error asserts that a function returned an error (i.e. not
+# `nil`)."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.Errorf"
+returns-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "EqualError asserts that a function returned an error (i.e.
+# not `nil`) and that it is equal to the provided error."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.EqualError"
+returns-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "EqualError asserts that a function returned an error (i.e.
+# not `nil`) and that it is equal to the provided error."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.EqualErrorf"
+returns-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "ErrorContains asserts that a function returned an error (i.e.
+# not `nil`) and that the error contains the specified substring."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.ErrorContains"
+returns-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "ErrorContains asserts that a function returned an error (i.e.
+# not `nil`) and that the error contains the specified substring."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.ErrorContainsf"
+returns-only-if = [{ param = 0, state = "non-nil" }]
+
+# Documented: "True asserts that the specified value is true."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.True"
+returns-only-if = [{ param = 0, state = "true" }]
+
+# Documented: "True asserts that the specified value is true."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.Truef"
+returns-only-if = [{ param = 0, state = "true" }]
+
+# Documented: "False asserts that the specified value is false."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.False"
+returns-only-if = [{ param = 0, state = "false" }]
+
+# Documented: "False asserts that the specified value is false."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.Falsef"
+returns-only-if = [{ param = 0, state = "false" }]
