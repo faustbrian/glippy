@@ -21,7 +21,7 @@ func (hiddenSumTypeRule) Metadata() Metadata {
 	return Metadata{
 		ID: "hidden-sum-type",
 		Summary: "detects structs whose status field decides which of their optional fields are set",
-		Documentation: "A payment that is pending, completed with a transaction ID or failed with an error is a sum type: in Rust it is an enum, so a completed payment with an error cannot exist. In Go it is often a struct with a status field and optional fields, and nothing stops a value with both. This restriction rule reads every write and guarded read of a module's structs. A discriminator is a field of a named string or integer type with at least two constants in its package, or a string field named as a kind, type, status, state, operation, phase, mode, outcome or variant. The rule reports a struct when the code sets one field for one constant discriminator value but builds values with another without it, sets a second field the other way round, and never sets both for one value. It suggests a sealed interface with one type per value, which missing-sum-type-case then checks, or separate types.",
+		Documentation: "A payment that is pending, completed with a transaction ID or failed with an error is a sum type: in Rust it is an enum, so a completed payment with an error cannot exist. In Go it is often a struct with a status field and optional fields, and nothing stops a value with both. This restriction rule reads every write and guarded read of a module's structs. A discriminator is a field of a named string or integer type with at least two constants in its package, or a string field whose name ends in kind, type, typ, status, state, op, operation, phase, mode, outcome or variant. The rule reports a struct when the code sets one field for one constant discriminator value but builds values with another without it, sets a second field the other way round, and never sets both for one value. It suggests a sealed interface with one type per value, which missing-sum-type-case then checks, or separate types.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -31,8 +31,8 @@ func (hiddenSumTypeRule) Metadata() Metadata {
 		TargetMatrix: TargetMatrixMerge{Intersect: true},
 		KnownLimitations: []string{
 			"Evidence comes from non-test files of the struct's own module. A field counts as absent for a value only in a composite literal with that value, in a local variable built from a literal or zero declaration that never escapes by pointer, or where the code assigns the field its zero value; a value completed by another function, such as a constructor's caller, counts as built without the fields that function sets.",
-			"Writes are ordered by position and branches by if, switch and select clauses and by branches that end in return, break, continue, goto or panic; loops and other control flow are not modeled. Only variables, not deeper selector paths, are followed.",
-			"Loads that do not include every test variant, such as file= queries from editors, and modules with a type error in any package report nothing.",
+			"Writes are ordered by position and branches by if, switch and select clauses and by branches that end in return, break, continue, goto or panic. A variable written in a loop it outlives counts as changing out of sight. Only variables, not deeper selector paths, are followed.",
+			"Only the packages in the load count, so lint the whole module: a partial load can miss the writes and reads that keep a struct from being reported, or that report it. Loads that do not include every test variant, such as file= queries from editors, and modules with a type error in any package report nothing.",
 			"A struct that deliberately keeps one flat shape, for example for a wire format or a database row, is reported; that is why this is a restriction rule.",
 			"No fix is offered because splitting a type is a design decision.",
 		},
@@ -116,20 +116,21 @@ type structVariants struct {
 	absent map[[3]string]bool
 }
 
-// collectVariantEvidence reads every non-test file of the module's packages
-// and test variants once.
+// collectVariantEvidence reads each non-test file of the module once.
 func collectVariantEvidence(views []PackageDependency, module string) *variantEvidence {
 	evidence := &variantEvidence{
 		structs: make(map[sourceKey]*structVariants),
 		discriminators: make(map[*types.Var]bool),
 	}
+	for _, view := range views {
+		if view.ModulePath() == module && view.IllTyped() {
+			return &variantEvidence{incomplete: true}
+		}
+	}
 	seen := make(map[string]bool)
 	for _, view := range views {
 		if view.ModulePath() != module {
 			continue
-		}
-		if view.IllTyped() {
-			evidence.incomplete = true
 		}
 		collector := &variantFunction{
 			info: view.Info(),
@@ -151,8 +152,7 @@ func collectVariantEvidence(views []PackageDependency, module string) *variantEv
 	return evidence
 }
 
-// variantEvent is a write of one field of a variable, or a discriminator
-// write when value holds a constant's exact value.
+// variantEvent is a field write; value holds a discriminator's constant.
 type variantEvent struct {
 	node ast.Node
 	field string
@@ -165,6 +165,7 @@ type tracked struct {
 	key sourceKey
 	fields *types.Struct
 	pointer bool
+	declared token.Pos
 	// origin: built from a literal or zero declaration in the function;
 	// open: may change out of sight.
 	origin bool
@@ -259,12 +260,10 @@ var discriminatorWords = strings.Fields(
 func (c *variantFunction) discriminatorField(fields *types.Struct, name string) bool {
 	for index := range fields.NumFields() {
 		if field := fields.Field(index); field.Name() == name {
-			if known, found := c.evidence.discriminators[field]; found {
-				return known
+			if _, found := c.evidence.discriminators[field]; !found {
+				c.evidence.discriminators[field] = discriminator(field)
 			}
-			known := discriminator(field)
-			c.evidence.discriminators[field] = known
-			return known
+			return c.evidence.discriminators[field]
 		}
 	}
 	return false
@@ -389,15 +388,14 @@ func (f *variantFunction) variable(identifier *ast.Ident) *tracked {
 		return nil
 	}
 	_, pointer := types.Unalias(object.Type()).(*types.Pointer)
-	variable := &tracked{key: key, fields: fields, pointer: pointer}
+	variable := &tracked{key: key, fields: fields, pointer: pointer, declared: object.Pos()}
 	f.variables[object] = variable
 	f.order = append(f.order, object)
 	return variable
 }
 
-// fieldOf returns the variable and field of a field selection on a
-// variable, also when the expression selects, indexes or dereferences
-// further into that field; direct reports that it does not.
+// fieldOf returns the variable and field an expression selects, indexes or
+// dereferences; direct reports that it is the field itself.
 func (f *variantFunction) fieldOf(expression ast.Expr) (*tracked, string, bool) {
 	direct := true
 	for {
@@ -413,10 +411,13 @@ func (f *variantFunction) fieldOf(expression ast.Expr) (*tracked, string, bool) 
 				continue
 			}
 			variable := f.variable(identifier)
-			if variable == nil || len(selection.Index()) != 1 {
+			if variable == nil {
 				return nil, "", false
 			}
 			f.handled[identifier] = true
+			if index := selection.Index(); len(index) > 1 {
+				return variable, variable.fields.Field(index[0]).Name(), false
+			}
 			return variable, current.Sel.Name, direct
 		case *ast.IndexExpr:
 			expression, direct = current.X, false
@@ -443,6 +444,12 @@ func (f *variantFunction) write(target, value ast.Expr, node ast.Node) {
 // without naming the value.
 func (f *variantFunction) event(variable *tracked, node ast.Node, field string, value ast.Expr) {
 	event := variantEvent{node: node, field: field, set: value == nil || f.nonzero(value)}
+	// A write in a loop the variable outlives may reach a later iteration.
+	for parent := f.parents[node]; parent != nil; parent = f.parents[parent] {
+		_, loop := parent.(*ast.ForStmt)
+		_, each := parent.(*ast.RangeStmt)
+		variable.open = variable.open || (loop || each) && parent.Pos() > variable.declared
+	}
 	if value != nil && f.discriminatorField(variable.fields, field) {
 		event.value, event.display, _ = f.constant(value)
 	}
@@ -495,17 +502,21 @@ func (f *variantFunction) visit(node ast.Node) bool {
 		f.write(node.X, nil, node)
 	case *ast.SelectorExpr:
 		f.fieldOf(node)
-		identifier, ok := node.X.(*ast.Ident)
 		selection := f.info.Selections[node]
-		if !ok || selection == nil || selection.Kind() == types.FieldVal {
+		if selection == nil || selection.Kind() == types.FieldVal {
 			break
 		}
-		// A method with a pointer receiver may change any field.
-		if variable := f.variable(identifier); variable != nil {
+		identifier, _ := node.X.(*ast.Ident)
+		variable := f.variable(identifier)
+		if variable != nil {
 			f.handled[identifier] = true
-			receiver := selection.Obj().Type().(*types.Signature).Recv().Type()
-			_, pointer := receiver.(*types.Pointer)
-			variable.open = variable.open || pointer
+		}
+		// A method with a pointer receiver may change the value it is called on.
+		receiver := selection.Obj().Type().(*types.Signature).Recv().Type()
+		if _, pointer := receiver.(*types.Pointer); pointer && variable != nil {
+			variable.open = true
+		} else if pointer {
+			f.write(node.X, nil, node)
 		}
 	case *ast.SwitchStmt:
 		variable, discriminator, _ := f.fieldOf(node.Tag)
@@ -516,14 +527,9 @@ func (f *variantFunction) visit(node ast.Node) bool {
 		}
 	case *ast.IfStmt:
 		for _, condition := range conjuncts(node.Cond) {
-			binary, ok := condition.(*ast.BinaryExpr)
-			if !ok || binary.Op != token.EQL {
-				continue
-			}
-			for _, sides := range
-				[][2]ast.Expr{{binary.X, binary.Y}, {binary.Y, binary.X}} {
-				variable, discriminator, _ := f.fieldOf(sides[0])
-				f.guarded(variable, discriminator, sides[1], node.Body)
+			if binary, ok := condition.(*ast.BinaryExpr); ok && binary.Op == token.EQL {
+				variable, discriminator, _ := f.fieldOf(binary.X)
+				f.guarded(variable, discriminator, binary.Y, node.Body)
 			}
 		}
 	case *ast.Ident:
@@ -566,7 +572,7 @@ func (f *variantFunction) compositeLiteral(literal *ast.CompositeLit) {
 		return
 	}
 	if standalone {
-		variable = &tracked{key: key, fields: fields}
+		variable = &tracked{key: key, fields: fields, declared: literal.Pos()}
 	}
 	variable.origin = true
 	for field, value := range literalFields(literal, fields) {
@@ -577,8 +583,7 @@ func (f *variantFunction) compositeLiteral(literal *ast.CompositeLit) {
 	}
 }
 
-// guarded ties every field of the variable read or written under a
-// comparison of its discriminator with a constant to that value.
+// guarded ties the fields read or written under a discriminator test to its value.
 func (f *variantFunction) guarded(variable *tracked, field string, value ast.Expr, body ast.Node) {
 	write := variantEvent{field: field}
 	ok := false

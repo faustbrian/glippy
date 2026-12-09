@@ -29,9 +29,9 @@ struct whose status field selects which of its other fields hold data.
 
 A discriminator is a struct field whose type is a named string or integer
 type with at least two constants of that type in its package, or a plain
-string field named `kind`, `type`, `status`, `state`, `op`, `operation`,
-`phase`, `mode`, `outcome` or `variant`, alone or as the last word of its
-name. Fields named for identifiers, names or messages, such as `Name`,
+string field named `kind`, `type`, `typ`, `status`, `state`, `op`,
+`operation`, `phase`, `mode`, `outcome` or `variant`, alone or as the last
+word of its name. Fields named for identifiers, names or messages, such as `Name`,
 `ID` or `MessageKey`, are not discriminators even when the code writes a
 different constant for each value.
 
@@ -49,16 +49,19 @@ place where the discriminator gets a constant value:
   not in a branch that ends in `return`, `break`, `continue`, `goto` or
   `panic`, and a write after the discriminator write counts only until the
   discriminator is written again. Writes into a field, such as
-  `value.Meta.Hops[0] = 1`, `&value.Field` and `value.Count++`, set it. A
-  field the variable never gets is absent unless the variable may change
-  out of sight: its address is taken, a method with a pointer receiver is
-  called on it, it is reassigned, or it is a pointer used other than
-  through its fields.
+  `value.Meta.Hops[0] = 1`, `&value.Field`, `value.Count++`, a write to a
+  field promoted from an embedded struct, which sets the embedded field,
+  and a call of a pointer-receiver method on a field, set it. A field the
+  variable never gets is absent unless the variable may change out of
+  sight: its address is taken, a method with a pointer receiver is called
+  on it, it is reassigned, it is a pointer used other than through its
+  fields, or it is written inside a loop it outlives, where a later
+  iteration may add the other state's field.
 - Any other variable, such as a receiver or parameter, that is assigned the
   discriminator. Fields written there are set; a field is absent only where
   the code assigns it its zero value, as in `t.Reference = ""`.
 - A `switch` on the discriminator or an `if` whose condition, or one of its
-  `&&` operands, compares it with a constant. Fields read or written in
+  `&&` operands, is `value.Discriminator == Constant`. Fields read or written in
   the case or body are set for that value; this evidence only ties fields
   to values and never makes them absent.
 
@@ -77,15 +80,19 @@ field, a builder that returns early from one branch, an `if` and `else`, a
 literal bound to a variable completed later, a zero variable assigned the
 discriminator, a named integer enum, plain `state` strings, bool and int
 fields compared with their zero values, and a nested write into a struct
-field. Near misses with fixtures: a status machine whose constructor
-builds only the pending value and whose methods add fields; a field set
-for both values; one optional field; variables whose address is taken,
-which are passed as pointers, whose pointer-receiver method is called or
-which are reassigned; guarded reads that tie a field to the other value;
-a discriminator written twice in sequence; a `Name` field, a plain `int`
-field and a named type with one constant used as discriminators; fields
-both set for a shared value; a struct declared in a function; evidence only
-in test files; `file=` queries and ill-typed loads.
+field, and a variable declared inside a loop. Near misses with fixtures,
+each on its own struct so that it reports when its guard is removed: a
+status machine whose constructor builds only the pending value and whose
+methods add fields; a field set for both values; one optional field;
+variables whose address is taken, which are passed as pointers, whose
+pointer-receiver method is called or which are reassigned; a variable
+written in a loop it outlives; a field set through a promoted field or a
+pointer-receiver method on the field; guarded reads that tie a field to
+the other value; a discriminator written twice in sequence; a `Name`
+field, a plain `int` field and a named type with one constant used as
+discriminators; fields both set for a shared value; a struct declared in a
+function; evidence only in test files; `file=` queries; and a module with
+a package whose field writes do not type-check, which reports nothing.
 
 ## Frequency And Classification
 
@@ -130,7 +137,10 @@ goes to the opt-in restriction preset.
 ## Tier, Generated Files, Versions, And Suppressions
 
 The rule needs type information and the syntax of every package of the
-struct's module in the load, so its scope is the run. It reports nothing
+struct's module in the load, so its scope is the run. Only the packages in
+the load count, so the whole module should be linted: a partial load can
+miss the writes and reads that keep a struct from being reported, or that
+report it. It reports nothing
 for loads without test variants and for modules with a type error in any
 package. It skips generated files and packages with type errors, supports
 Go 1.25 and later, and honors ordinary suppressions.

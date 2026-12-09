@@ -101,17 +101,46 @@ type Single struct {
 	Value  *int
 }
 
-type Escaped struct {
+type Pair struct {
 	Status Status
 	A      *int
 	B      *int
 }
 
+type (
+	Addressed  Pair
+	Pointed    Pair
+	Methods    Pair
+	Reassigned Pair
+	Overlap    Pair
+	Looping    Pair
+	Looped     Pair
+	Many       Pair
+)
+
 func (s Status) Valid() bool { return s != "" }
 
-func (e *Escaped) Reload() {}
+func (m *Methods) Reload() {}
 
-func (e Escaped) Valid() bool { return e.A != nil }
+func (m Methods) Valid() bool { return m.A != nil }
+
+type Base struct{ Err *int }
+
+type Result struct {
+	Base
+	Status Status
+	Value  *int
+}
+
+type Log struct{ N int }
+
+func (l *Log) Add(n int) { l.N += n }
+
+type Logged struct {
+	Status Status
+	Log    Log
+	Value  *int
+}
 
 type Built struct {
 	Status Status
@@ -150,12 +179,11 @@ type Label string
 const OnlyLabel Label = "only"
 
 type Near struct {
-	Name   string
-	Label  Label
-	Count  int
-	Status Status
-	A      *int
-	B      *int
+	Name  string
+	Label Label
+	Count int
+	A     *int
+	B     *int
 }
 
 type TestOnly struct {
@@ -200,11 +228,68 @@ func Flagged() []model.Flags {
 
 func Nears(x, y int) []model.Near {
 	return []model.Near{
-		{Name: "first", Count: 1, Status: model.Pending, A: &x, B: &y},
-		{Name: "second", Label: model.OnlyLabel, Count: 2, Status: model.Completed, A: &x},
-		{Name: "third", Label: "other", Count: 3, Status: model.Failed, B: &y},
-		{Name: "fourth", Label: "other", Count: 4, Status: model.Failed, B: &y},
+		{Name: "second", Label: model.OnlyLabel, Count: 2, A: &x},
+		{Name: "third", Label: "other", Count: 3, B: &y},
+		{Name: "fourth", Label: "other", Count: 4, B: &y},
 	}
+}
+
+func Manys(x, y int) []model.Many {
+	return []model.Many{
+		{Status: model.Pending, A: &x},
+		{Status: model.Completed, A: &x},
+		{Status: model.Failed, A: &x},
+		{Status: model.Sent, A: &x},
+		{Status: model.Cancelled, B: &y},
+	}
+}
+
+func Overlaps(x, y int) []model.Overlap {
+	return []model.Overlap{
+		{Status: model.Pending, A: &x, B: &y},
+		{Status: model.Completed, A: &x},
+		{Status: model.Failed, B: &y},
+	}
+}
+
+func Summarize(kinds []int, at int) model.Looping {
+	var summary model.Looping
+	for _, kind := range kinds {
+		switch kind {
+		case 1:
+			summary.Status = model.Completed
+			summary.A = &at
+		default:
+			summary.Status = model.Failed
+			summary.B = &at
+		}
+	}
+	return summary
+}
+
+func Items(kinds []int, at int) []model.Looped {
+	items := []model.Looped{}
+	for _, kind := range kinds {
+		var item model.Looped
+		if kind == 1 {
+			item.Status = model.Completed
+			item.A = &at
+		} else {
+			item.Status = model.Failed
+			item.B = &at
+		}
+		items = append(items, item)
+	}
+	return items
+}
+
+func Results(v, w int) []model.Result {
+	first := model.Result{Status: model.Completed, Value: &v}
+	first.Err = &w
+	second := model.Logged{Status: model.Completed, Value: &v}
+	second.Log.Add(1)
+	_ = []model.Logged{second, {Status: model.Failed, Log: model.Log{N: 1}}}
+	return []model.Result{first, {Status: model.Failed, Base: model.Base{Err: &w}}}
 }
 
 func Sequence(x, y int) model.Sequenced {
@@ -235,24 +320,33 @@ func Singles(x int) []model.Single {
 	return []model.Single{{Status: model.Completed, Value: &x}, {Status: model.Failed}}
 }
 
-func Escapes(fill func(*model.Escaped), x, y int) []model.Escaped {
-	first := model.Escaped{Status: model.Completed}
+func Escapes(fill func(*model.Addressed), x, y int) []any {
+	first := model.Addressed{Status: model.Completed}
 	first.A = &x
 	fill(&first)
-	second := &model.Escaped{Status: model.Failed}
-	second.B = &y
+	second := &model.Pointed{Status: model.Completed}
+	second.A = &x
 	keep(second)
-	third := model.Escaped{Status: model.Completed}
+	third := model.Methods{Status: model.Completed}
 	third.A = &x
 	third.Reload()
 	_ = third.Valid()
-	var fourth model.Escaped
-	fourth = model.Escaped{Status: model.Failed}
-	fourth.B = &y
-	return []model.Escaped{first, *second, third, fourth}
+	var fourth model.Reassigned
+	fourth = model.Reassigned{Status: model.Completed}
+	fourth.A = &x
+	return []any{
+		first,
+		model.Addressed{Status: model.Failed, B: &y},
+		second,
+		model.Pointed{Status: model.Failed, B: &y},
+		third,
+		model.Methods{Status: model.Failed, B: &y},
+		fourth,
+		model.Reassigned{Status: model.Failed, B: &y},
+	}
 }
 
-func keep(*model.Escaped) {}
+func keep(*model.Pointed) {}
 
 func Builds(x, y int) (model.Built, model.Built) {
 	var first = model.Built{Status: model.Completed}
@@ -270,7 +364,10 @@ func Guards(x, y int) []model.Guarded {
 	}
 }
 
-func Describe(value model.Guarded) int {
+func Describe(value model.Guarded, status model.Status) int {
+	if value.Status == status {
+		return 1
+	}
 	switch value.Status {
 	case model.Failed:
 		return *value.A
@@ -351,6 +448,8 @@ func TestHiddenSumTypeReportsStatusDependentFields(t *testing.T) {
 		"model.go: Branched: Branched's Status decides which fields are set: A for Completed but not Failed; B for Failed but not Completed",
 		"model.go: Built: Built's Status decides which fields are set: A for Completed but not Failed; B for Failed but not Completed",
 		"model.go: Flags: Flags's Status decides which fields are set: Retry for Failed but not Completed; Count for Completed but not Failed",
+		"model.go: Looped: Looped's Status decides which fields are set: A for Completed but not Failed; B for Failed but not Completed",
+		"model.go: Many: Many's Status decides which fields are set: A for Completed or Failed or Pending or 1 more but not Cancelled; B for Cancelled but not Completed or Failed or Pending or 1 more",
 		"model.go: Payment: Payment's Status decides which fields are set: TransactionID for Completed but not Failed or Pending; Error for Failed but not Completed or Pending",
 		"model.go: Reply: Reply's Code decides which fields are set: Body for OK but not NotFound; Missing for NotFound but not OK; Meta for OK but not NotFound",
 		"model.go: Transfer: Transfer's State decides which fields are set: Reference for \"settled\" but not \"rejected\"; Reason for \"rejected\" but not \"settled\"",
@@ -369,7 +468,7 @@ func TestHiddenSumTypeSkipsIllTypedModules(t *testing.T) {
 			"go.mod": "module example.com/app\n\ngo 1.25.0\n",
 			"model/model.go": hiddenSumTypeModel,
 			"service/service.go": hiddenSumTypeService,
-			"broken/broken.go": "package broken\n\nvar value int = \"text\"\n",
+			"broken/broken.go": "package broken\n\nimport \"example.com/app/model\"\n\nfunc Broken() model.Payment {\n\tvar payment model.Payment\n\tpayment.Error = missing\n\treturn model.Payment{Error: missing}\n}\n",
 		} {
 		writeFixture(t, filepath.Join(root, filepath.FromSlash(name)), content)
 	}
