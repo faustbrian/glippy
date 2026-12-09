@@ -272,4 +272,18 @@ func TestPackageRunCacheKeysEveryInputAndStoresUnderRecordedListings(t *testing.
 		err != nil || hit {
 		t.Fatalf("restore() hit = %t, err = %v, want a stale listing to miss", hit, err)
 	}
+	// The same result under the current listing is found, so the miss
+	// above came from the key and not from a skipped store.
+	current, err := packagelayout.ListingDigest(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale.DirectoryReads[packagelayout.Rule.ID][root] = current
+	if err := runCache.store(context.Background(), stale, packageRunCore{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, hit, err := runCache.restore(context.Background(), nil, nil, nil, &result);
+		err != nil || !hit {
+		t.Fatalf("restore() hit = %t, err = %v, want the current listing to hit", hit, err)
+	}
 }

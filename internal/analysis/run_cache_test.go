@@ -132,7 +132,7 @@ func TestRunPackagesRestoresAnUnchangedRunWithoutLoading(t *testing.T) {
 	write("leaf/leaf.go", "package leaf\ntype T int\nconst _greeting_ = \"hello\"\n")
 	write(
 		"adapter.go",
-		"package adapter\nimport (\n\t_ \"embed\"\n\t_ \"example.com/adapter/leaf\"\n)\n//go:embed asset.txt\nvar asset string\n",
+		"package adapter\nimport (\n\t_ \"embed\"\n\t. \"example.com/adapter/leaf\"\n)\n//go:embed asset.txt\nvar asset string\nvar _ T\n",
 	)
 	write("asset.txt", "asset\n")
 	backdate(t, root)
@@ -271,7 +271,7 @@ func TestRunPackagesRestoresAnUnchangedRunWithoutLoading(t *testing.T) {
 	// cached and still correct.
 	write(
 		"adapter.go",
-		"package adapter\nimport (\n\t_ \"embed\"\n\t_ \"example.com/adapter/leaf\"\n)\n//go:embed asset.txt\nvar asset string\nvar _ = 1\n",
+		"package adapter\nimport (\n\t_ \"embed\"\n\t. \"example.com/adapter/leaf\"\n)\n//go:embed asset.txt\nvar asset string\nvar _ T\nvar _ = 1\n",
 	)
 	for range 2 {
 		recent, recentLoads := run(true)

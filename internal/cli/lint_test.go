@@ -9823,8 +9823,8 @@ func TestRunLintWholeRunCacheFollowsPackageLayoutListings(t *testing.T) {
 	writeChangedCLIFile(
 		t,
 		configurationPath,
-		"version = 1\n[lint]\npresets = []\n\n[lint.rules]\n" +
-			"\"architecture/package-layout\" = \"warn\"\n\n" +
+		"version = 1\n[lint]\npresets = [\"suspicious\"]\n\n[lint.rules]\n" +
+			"\"architecture/package-layout\" = \"warn\"\n\"dot-import\" = \"warn\"\n\n" +
 			"[[lint.policy.package-layouts]]\npattern = \"example.com/layout/{package}\"\n" +
 			"required-subpackages = [\"domain\"]\n\n[cache]\nenabled = true\n",
 	)
@@ -9834,7 +9834,10 @@ func TestRunLintWholeRunCacheFollowsPackageLayoutListings(t *testing.T) {
 	writeChangedCLIFile(
 		t,
 		filepath.Join(root, "orders", "orders.go"),
-		"package orders\n\nconst Value = 1\n",
+		"package orders\n\nimport . \"strings\"\n\n" +
+			"func Same(s string) bool { return ToUpper(s) != \"\" && s == s }\n\n" +
+			"//glippy:ignore identical-operands -- kept on purpose\n" +
+			"func Kept(s string) bool { return s != s }\n",
 	)
 	old := time.Now().Add(-time.Hour)
 	if err := filepath.WalkDir(
@@ -9877,8 +9880,16 @@ func TestRunLintWholeRunCacheFollowsPackageLayoutListings(t *testing.T) {
 		return stdout.String(), statistics
 	}
 	missing, _ := lint()
-	if !strings.Contains(missing, "domain") {
-		t.Fatalf("cold output = %q, want the missing domain subpackage", missing)
+	// The restored run must keep type-checked findings, dot imports and
+	// suppressions, not only the layout finding.
+	for _, want := range
+		[]string{"domain", "[dot-import]", "orders.go:5:", "[identical-operands]"} {
+		if !strings.Contains(missing, want) {
+			t.Fatalf("cold output = %q, want %q", missing, want)
+		}
+	}
+	if strings.Contains(missing, "orders.go:8:") {
+		t.Fatalf("cold output = %q, want the suppressed finding left out", missing)
 	}
 	if output, statistics := lint(); output != missing || statistics.Cache.Hits == 0 {
 		t.Fatalf("warm output = %q, cache = %#v", output, statistics.Cache)
