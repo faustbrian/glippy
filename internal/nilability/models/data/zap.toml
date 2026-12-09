@@ -1,0 +1,38 @@
+# Nilability models for zap's Fatal methods, which NilAway also treats as
+# never returning (hook/no_return_call.go). Checked against v1.27.0: a nil or
+# WriteThenNoop fatal hook is replaced by WriteThenFatal, so only a custom
+# hook chosen to return lets a Fatal call continue. Signatures checked
+# against v1.27.0 and v1.28.0; testdata/stubs holds them.
+schema = 1
+module = "go.uber.org/zap"
+versions = ">=1.20.0, <2.0.0"
+
+# Documented: "The logger then calls os.Exit(1), even if logging at
+# FatalLevel is disabled."
+[[functions]]
+symbol = "go.uber.org/zap.Logger.Fatal"
+noreturn = true
+
+# Documented: "Fatal constructs a message with the provided arguments and
+# calls os.Exit."
+[[functions]]
+symbol = "go.uber.org/zap.SugaredLogger.Fatal"
+noreturn = true
+
+# Documented: "Fatalf formats the message according to the format specifier
+# and calls os.Exit."
+[[functions]]
+symbol = "go.uber.org/zap.SugaredLogger.Fatalf"
+noreturn = true
+
+# Documented: "Fatalw logs a message with some additional context, then calls
+# os.Exit."
+[[functions]]
+symbol = "go.uber.org/zap.SugaredLogger.Fatalw"
+noreturn = true
+
+# Documented: "Fatalln logs a message at [FatalLevel] and calls os.Exit."
+# Added in v1.22.0, so older versions skip this entry.
+[[functions]]
+symbol = "go.uber.org/zap.SugaredLogger.Fatalln"
+noreturn = true

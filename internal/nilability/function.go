@@ -1,0 +1,144 @@
+package nilability
+
+import (
+	"go/token"
+	"go/types"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// Function is the analysis of one SSA function, as rules consume it.
+type Function interface {
+	// At returns v's state just before instruction at, after refinement.
+	At(v ssa.Value, at ssa.Instruction) Value
+	// Sinks lists the function's nil-panicking sinks whose operand is MayNil
+	// or unchecked NilWithError, excluding operands whose only nil origins
+	// are the function's own parameters.
+	Sinks() []Sink
+	// Explain returns the steps from origin to sink.
+	Explain(s Sink) Explanation
+}
+
+// Sink is one candidate finding: an instruction that panics when its operand
+// is nil, where the operand may be nil.
+type Sink struct {
+	Instr ssa.Instruction
+	Operand ssa.Value
+	Kind SinkKind
+	Value Value
+	// Callee and Param name the demanded parameter of a SinkDemandedParam,
+	// with Param -1 for the receiver.
+	Callee *types.Func
+	Param int
+}
+
+// analyzed is the Function implementation: a solved flow plus the sinks and
+// parameter demands read from it.
+type analyzed struct {
+	flow *flow
+	sinks []Sink
+	// demands holds each parameter's demands, with -1 for the receiver, and
+	// direct records which came from a sink in this function rather than
+	// only from passing the parameter on.
+	demands map[int]Demands
+	direct map[int]bool
+}
+
+// Analyze solves one SSA function, resolving calls through resolver. A
+// function whose solving exceeds its limit has no sinks or demands, and
+// every value in it is Unknown.
+func Analyze(function *ssa.Function, resolver Resolver) Function {
+	return analyze(function, resolver)
+}
+
+func analyze(function *ssa.Function, resolver Resolver) *analyzed {
+	result := &analyzed{
+		flow: newFlow(function, resolver),
+		demands: make(map[int]Demands),
+		direct: make(map[int]bool),
+	}
+	if result.flow.exceeded {
+		return result
+	}
+	for _, block := range result.flow.order {
+		current := result.flow.entry[block.Index].clone()
+		for _, instruction := range result.flow.instructions(block) {
+			for _, sink := range sinksOf(instruction) {
+				result.check(instruction, sink.kind, sink.operand, nil, 0, current)
+			}
+			for _, sink := range demandSinks(instruction, resolver) {
+				result.check(
+					instruction,
+					SinkDemandedParam,
+					sink.operand,
+					sink.callee,
+					sink.param,
+					current,
+				)
+			}
+			result.flow.step(instruction, current)
+		}
+	}
+	return result
+}
+
+// check classifies one sink: a nilable operand whose only nil origins are
+// parameters adds to their demands, and any other nilable operand is a sink.
+func (a *analyzed) check(
+	instruction ssa.Instruction,
+	kind SinkKind,
+	operand ssa.Value,
+	callee *types.Func,
+	param int,
+	current *facts,
+) {
+	if !nilCapable(operand.Type()) {
+		return
+	}
+	value := a.flow.lookup(operand, current)
+	if !value.Nilable() {
+		return
+	}
+	// A parameter past the last summary bit gets no demand; nothing reports
+	// for it, which only loses findings in functions of over 63 parameters.
+	if bits, _, only := onlyParameterOrigins(value); only {
+		for _, index := range paramIndexes(bits) {
+			a.demands[index] = a.demands[index].With(kind)
+			if kind != SinkDemandedParam {
+				a.direct[index] = true
+			}
+		}
+		return
+	}
+	if value.State == NilWithError {
+		value = value.withOrigin(Origin{Kind: ErrorUnchecked, Pos: guardPos(value.Guard)})
+	}
+	a.sinks = append(
+		a.sinks,
+		Sink{
+			Instr: instruction,
+			Operand: operand,
+			Kind: kind,
+			Value: value,
+			Callee: callee,
+			Param: param,
+		},
+	)
+}
+
+func (a *analyzed) At(value ssa.Value, at ssa.Instruction) Value {
+	return a.flow.at(value, at)
+}
+
+func (a *analyzed) Sinks() []Sink {
+	return a.sinks
+}
+
+// guardPos returns where a guard comes from: the call or comma-ok
+// expression whose result it is, since an Extract has no position.
+func guardPos(guard ssa.Value) token.Pos {
+	if extract, isExtract := guard.(*ssa.Extract); isExtract {
+		return extract.Tuple.Pos()
+	}
+	return guard.Pos()
+}

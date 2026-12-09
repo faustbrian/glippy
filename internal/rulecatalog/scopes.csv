@@ -165,6 +165,7 @@ goroutine-without-recover,package,reads its own package and the exported API of 
 grow-only-package-state,package,reads its own package and the exported API of its imports
 hand-quoted-string-verb,package,reads its own package and the exported API of its imports
 hardcoded-credential,package,reads its own package and the exported API of its imports
+hidden-sum-type,run,reads every package in the run or directories outside its own package
 host-header-url,package,reads its own package and the exported API of its imports
 http-canonical-header-key,package,reads its own package and the exported API of its imports
 http-dir-root,package,reads its own package and the exported API of its imports
@@ -484,6 +485,7 @@ too-many-parameters,file,reads only the file it reports on
 too-many-results,file,reads only the file it reports on
 type-switch-reassertion,package,reads its own package and the exported API of its imports
 typed-nil-error-return,closure,control flow or SSA can use what callees in dependencies do
+typestate,closure,reads dependency syntax or effect facts
 unbounded-body-read,package,reads its own package and the exported API of its imports
 unbounded-retry,package,reads its own package and the exported API of its imports
 unbuffered-signal-channel,package,reads its own package and the exported API of its imports
@@ -532,6 +534,7 @@ unwrapped-error-cause,package,reads its own package and the exported API of its 
 unwrapped-error-format,package,reads its own package and the exported API of its imports
 unwrapped-external-error,closure,control flow or SSA can use what callees in dependencies do
 value-signal-channel,package,reads its own package and the exported API of its imports
+value-used-after-consume,closure,reads dependency syntax or effect facts
 variadic-any-slice-not-spread,package,reads its own package and the exported API of its imports
 verbose-assignment,package,reads its own package and the exported API of its imports
 viper-global-instance,package,reads its own package and the exported API of its imports

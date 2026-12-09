@@ -6,6 +6,8 @@ import (
 	"go/token"
 	"go/types"
 	"sort"
+
+	"golang.org/x/tools/go/cfg"
 )
 
 const maxTrackedFunctionResources = 4096
@@ -28,6 +30,7 @@ type resourceUseFlowState struct {
 type resourceUseIssue struct {
 	object types.Object
 	call *ast.CallExpr
+	use ast.Node
 	close *ast.CallExpr
 }
 
@@ -43,6 +46,22 @@ type resourceUseBuilder struct {
 	closeCalls map[types.Object][]*ast.CallExpr
 	issues map[token.Pos]resourceUseIssue
 	record bool
+	consume *consumeSpec
+}
+
+// consumeSpec turns the closed-resource state machine into a use-after-consume
+// check. consumes reports a call that ends the value's life, and every later
+// reference to the value is a use unless observes accepts the method call.
+type consumeSpec struct {
+	consumes func(*ast.CallExpr, types.Object) bool
+	observes func(*ast.CallExpr, types.Object) bool
+	// reopens, when set, reports a call that makes a consumed value usable
+	// again, so tracking stops.
+	reopens func(*ast.CallExpr, types.Object) bool
+	// restores, when set, reports that the branch of cond taken when it
+	// evaluates to whenTrue leaves object unconsumed, such as the error
+	// branch of a call that fails without consuming its input.
+	restores func(cond ast.Expr, object types.Object, whenTrue bool) bool
 }
 
 type resourceCallKind uint8
@@ -184,6 +203,19 @@ func buildResourceUseAnalysis(ctx *ControlFlowContext) *resourceUseAnalysis {
 		ctx.ReturnAliasesArgument,
 		ctx.NoOpCloser,
 	)
+	return runResourceUseAnalysis(ctx, objects, acquisitions, nil, nil)
+}
+
+// runResourceUseAnalysis propagates open and closed states for objects. An
+// object in opened starts open, every other object starts untracked until one
+// of its acquisitions; consume selects use-after-consume reporting.
+func runResourceUseAnalysis(
+	ctx *ControlFlowContext,
+	objects []types.Object,
+	acquisitions map[ast.Node]map[types.Object]struct{},
+	opened map[types.Object]struct{},
+	consume *consumeSpec,
+) *resourceUseAnalysis {
 	if len(objects) == 0 {
 		return &resourceUseAnalysis{complete: true, issues: []resourceUseIssue{}}
 	}
@@ -194,29 +226,34 @@ func buildResourceUseAnalysis(ctx *ControlFlowContext) *resourceUseAnalysis {
 		ctx: ctx,
 		objects: objects,
 		acquisitions: acquisitions,
-		closeCalls: collectResourceCloseCalls(ctx, objects),
+		closeCalls: collectResourceCloseCalls(ctx, objects, consume),
 		issues: make(map[token.Pos]resourceUseIssue),
+		consume: consume,
 	}
 	initial := resourceUseFlowState{
 		values: make(map[types.Object]resourceUseState, len(objects)),
 	}
 	for _, object := range objects {
 		initial.values[object] = resourceUseUntracked
+		if _, open := opened[object]; open {
+			initial.values[object] = resourceUseOpen
+		}
 	}
 	changeBound := len(ctx.Graph().Blocks) * (len(objects) * 8 + 4)
 	if changeBound <= 0 || changeBound > maxStateTransitionChanges {
 		changeBound = maxStateTransitionChanges
 	}
-	snapshot, complete := runStateTransitions(
-		ctx.Graph(),
-		stateTransitionModel[resourceUseFlowState]{
-			Initial: initial,
-			Clone: cloneResourceUseFlowState,
-			Merge: mergeResourceUseFlowState,
-			Transfer: builder.transfer,
-			MaxChanges: changeBound,
-		},
-	)
+	model := stateTransitionModel[resourceUseFlowState]{
+		Initial: initial,
+		Clone: cloneResourceUseFlowState,
+		Merge: mergeResourceUseFlowState,
+		Transfer: builder.transfer,
+		MaxChanges: changeBound,
+	}
+	if consume != nil && consume.restores != nil {
+		model.Edge = builder.restore
+	}
+	snapshot, complete := runStateTransitions(ctx.Graph(), model)
 	if !complete {
 		return &resourceUseAnalysis{}
 	}
@@ -241,7 +278,7 @@ func buildResourceUseAnalysis(ctx *ControlFlowContext) *resourceUseAnalysis {
 	sort.Slice(
 		issues,
 		func(left, right int) bool {
-			return issues[left].call.Pos() < issues[right].call.Pos()
+			return issues[left].use.Pos() < issues[right].use.Pos()
 		},
 	)
 	return &resourceUseAnalysis{complete: true, issues: issues}
@@ -318,6 +355,17 @@ func (b *resourceUseBuilder) transferObject(
 	object types.Object,
 ) {
 	value := state.values[object]
+	if b.consume != nil && value == resourceUseClosed {
+		if use := b.consumedUse(node, object); use != nil {
+			b.addIssue(
+				resourceUseIssue{
+					object: object,
+					use: use,
+					close: b.unambiguousClose(object, use.Pos()),
+				},
+			)
+		}
+	}
 	effects := b.callEffects(node, object)
 	if len(effects) > 1 {
 		state.values[object] = resourceUseUnknown
@@ -334,6 +382,7 @@ func (b *resourceUseBuilder) transferObject(
 					resourceUseIssue{
 						object: object,
 						call: effect.call,
+						use: effect.call,
 						close: b.unambiguousClose(
 							object,
 							effect.call.Pos(),
@@ -375,6 +424,29 @@ func (b *resourceUseBuilder) transferObject(
 	state.values[object] = value
 }
 
+// restore reopens consumed objects on the branch of a two-way condition that
+// the consume policy says leaves them unconsumed.
+func (b *resourceUseBuilder) restore(
+	state resourceUseFlowState,
+	from *cfg.Block,
+	to *cfg.Block,
+) bool {
+	if len(from.Nodes) == 0 || len(from.Succs) != 2 {
+		return true
+	}
+	cond, _ := from.Nodes[len(from.Nodes) - 1].(ast.Expr)
+	if cond == nil {
+		return true
+	}
+	for _, object := range b.objects {
+		if state.values[object] == resourceUseClosed &&
+			b.consume.restores(cond, object, to == from.Succs[0]) {
+			state.values[object] = resourceUseOpen
+		}
+	}
+	return true
+}
+
 func (b *resourceUseBuilder) acquires(node ast.Node, object types.Object) bool {
 	_, found := b.acquisitions[node][object]
 	return found
@@ -383,7 +455,8 @@ func (b *resourceUseBuilder) acquires(node ast.Node, object types.Object) bool {
 func (b *resourceUseBuilder) callEffects(node ast.Node, object types.Object) []resourceCallEffect {
 	result := make([]resourceCallEffect, 0, 1)
 	for _, call := range callsInLockNode(node) {
-		if closeCallUsesObject(b.ctx.Info(), call, object) {
+		if b.consume != nil && b.consume.consumes(call, object) ||
+			b.consume == nil && closeCallUsesObject(b.ctx.Info(), call, object) {
 			result = append(
 				result,
 				resourceCallEffect{kind: resourceCallClose, call: call},
@@ -408,6 +481,18 @@ func (b *resourceUseBuilder) callEffects(node ast.Node, object types.Object) []r
 			}
 		}
 		if method := resourceMethodName(b.ctx.Info(), call, object); method != "" {
+			if b.consume != nil {
+				if b.consume.reopens != nil && b.consume.reopens(call, object) {
+					result = append(
+						result,
+						resourceCallEffect{
+							kind: resourceCallUnknown,
+							call: call,
+						},
+					)
+				}
+				continue
+			}
 			if _, operational := closedResourceOperationNames[method]; operational {
 				result = append(
 					result,
@@ -471,6 +556,7 @@ func resourceMethodName(info *types.Info, call *ast.CallExpr, object types.Objec
 func collectResourceCloseCalls(
 	ctx *ControlFlowContext,
 	objects []types.Object,
+	consume *consumeSpec,
 ) map[types.Object][]*ast.CallExpr {
 	result := make(map[types.Object][]*ast.CallExpr, len(objects))
 	root := ctx.Function()
@@ -486,7 +572,11 @@ func collectResourceCloseCalls(
 				return true
 			}
 			for _, object := range objects {
-				if closeCallUsesObject(ctx.Info(), call, object) ||
+				closes := closeCallUsesObject(ctx.Info(), call, object)
+				if consume != nil {
+					closes = consume.consumes(call, object)
+				}
+				if closes ||
 					receiverGuaranteesResourceClose(ctx, call, object) ||
 					helperGuaranteesResourceClose(ctx, call, object) {
 					result[object] = append(result[object], call)
@@ -550,10 +640,10 @@ func (b *resourceUseBuilder) unambiguousClose(object types.Object, before token.
 }
 
 func (b *resourceUseBuilder) addIssue(issue resourceUseIssue) {
-	if !b.record || issue.call == nil || !issue.call.Pos().IsValid() {
+	if !b.record || issue.use == nil || !issue.use.Pos().IsValid() {
 		return
 	}
-	if _, found := b.issues[issue.call.Pos()]; !found {
-		b.issues[issue.call.Pos()] = issue
+	if _, found := b.issues[issue.use.Pos()]; !found {
+		b.issues[issue.use.Pos()] = issue
 	}
 }
