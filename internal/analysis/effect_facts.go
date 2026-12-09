@@ -1370,11 +1370,13 @@ func loadNativeEffectFacts(
 		layers = append(layers, loaded.Packages)
 		current = localEffectImports(loaded.Packages, prefixes, seen)
 	}
-	groups := slices.Clone(layers)
-	slices.Reverse(groups)
+	// A package session keeps facts across edits to its roots, so it
+	// leaves root facts to the tiers.
+	var groupRoots []*packages.Package
 	if options.rootEffectLayer {
-		groups = effectHeightGroups(roots, layers)
+		groupRoots = roots
 	}
+	groups := effectHeightGroups(groupRoots, layers)
 	for _, group := range groups {
 		if err := addEffectLayer(ctx, group, facts, options.LoadPurityFacts); err != nil {
 			return nil, err
@@ -1443,7 +1445,7 @@ func effectHeightGroups(
 	for _, pkg := range slices.Concat(append([][]*packages.Package{roots}, layers...)...) {
 		switch {
 		case pkg == nil || pkg.Types == nil:
-		case pkg.ForTest != "" || strings.HasSuffix(pkg.ID, ".test"):
+		case pkg.ForTest != "" || pkg.Name == "main" && strings.HasSuffix(pkg.ID, ".test"):
 			tests = append(tests, pkg)
 		default:
 			byPath[pkg.PkgPath] = append(byPath[pkg.PkgPath], pkg)
