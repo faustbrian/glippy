@@ -25,7 +25,7 @@ func (unsynchronizedSharedStateRule) Metadata() Metadata {
 	return Metadata{
 		ID: unsynchronizedSharedStateID,
 		Summary: "detects variables and fields that one goroutine writes and another uses with no lock, channel, atomic or join between them",
-		Documentation: "Two goroutines that access the same variable or field, where at least one access is a write and nothing orders them, are a data race: the program may read a stale or torn value, lose an update such as counter++, and the race detector reports it only when a test happens to run both at once. The rule follows each function literal started by a go statement or passed to the Go method of sync.WaitGroup or errgroup.Group. It reports a captured variable, a package variable, or a field reached through one of them, such as s.count where s is a captured pointer, when that goroutine writes it with an assignment, an assignment operator, ++ or --, and either another such goroutine of the same function uses it, the same goroutine is started in a loop around which the variable is declared, or the starting function uses it in the simple statements right after the start, before any call or channel operation. A read by the goroutine is reported the same way when another goroutine or the starting function writes the value. A goroutine counts as synchronized, and is ignored, when it holds any channel operation, select, close, range over a channel, sync/atomic call, a call of a method named Lock, RLock, TryLock or TryRLock, or a Wait, Do, Acquire or TryAcquire method of a sync or golang.org/x/sync type. Two starts are ordered when the starting function makes such an operation between them, and a loop is when its body makes one; the loop header does not count. Taking an address, calling a method on a value and writing an element of a slice are not writes; an assignment, increment, delete or clear of an element of a map held in a field or package variable writes the map. Uses by the starting function of a plain local variable that unsynchronized-goroutine-read already reports are left to it, fields and package variables updated through sync/atomic elsewhere in the package are left to mixed-atomic-access, and changes to local maps are left to shared-unsafe-value-in-goroutines. Protect the value with a mutex held around every access, pass it over a channel, use a sync/atomic type, or wait for the goroutines before using it.",
+		Documentation: "Two goroutines that access the same variable or field, where at least one access is a write and nothing orders them, are a data race: the program may read a stale or torn value, lose an update such as counter++, and the race detector reports it only when a test happens to run both at once. The rule follows each function literal started by a go statement or passed to the Go method of sync.WaitGroup or errgroup.Group. It reports a captured variable, a package variable, or a field reached through one of them, such as s.count where s is a captured pointer, when that goroutine writes it with an assignment, an assignment operator, ++ or --, and either another such goroutine of the same function uses it, the same goroutine is started in a loop around which the variable is declared, or the starting function uses it in the simple statements right after the start, before any call or channel operation. A read by the goroutine is reported the same way when another goroutine or the starting function writes the value. A goroutine counts as synchronized, and is ignored, when it holds any channel operation, select, close, range over a channel, sync/atomic call, a call of a method named Lock, RLock, TryLock or TryRLock, or a Wait, Do, Acquire or TryAcquire method of a sync or golang.org/x/sync type. Two starts are ordered when the starting function makes such an operation between them, and a loop is when its body makes one; the loop header does not count. Taking an address, calling a method on a value and writing an element of a slice are not writes; an assignment, increment, delete or clear of a map element writes the map. Uses by the starting function of a plain local variable that unsynchronized-goroutine-read already reports are left to it, fields and package variables updated through sync/atomic elsewhere in the package are left to mixed-atomic-access, and changes to a local map by goroutines that go statements start, in a loop or against another go statement's goroutine, are left to shared-unsafe-value-in-goroutines. Protect the value with a mutex held around every access, pass it over a channel, use a sync/atomic type, or wait for the goroutines before using it.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetNursery},
 		MinimumGoVersion: "1.25",
@@ -64,6 +64,7 @@ type sharedStateAccess struct {
 	object types.Object
 	write bool
 	replace bool
+	localMap bool
 }
 
 // sharedStateSite is one function literal that runs concurrently with the
@@ -167,7 +168,9 @@ func sharedStateConflict(
 	case *ast.RangeStmt:
 		body = loop.Body
 	}
+	_, started := site.statement.(*ast.GoStmt)
 	if access.write &&
+		!(access.localMap && started) &&
 		body != nil &&
 		!sharedStateWithin(access.key.root.Pos(), site.loop) &&
 		!syncWithin(body.Pos(), body.End()) {
@@ -181,8 +184,12 @@ func sharedStateConflict(
 			) {
 			continue
 		}
+		_, otherStarted := candidate.statement.(*ast.GoStmt)
 		for _, use := range candidate.accesses {
-			if use.key == access.key && (use.write || access.write) {
+			// shared-unsafe-value-in-goroutines reports a local map that
+			// one go statement's goroutine changes and another one uses.
+			covered := started && otherStarted && (access.localMap || use.localMap)
+			if use.key == access.key && (use.write || access.write) && !covered {
 				return use.node, "another goroutine accesses it here"
 			}
 		}
@@ -388,9 +395,10 @@ func sharedStateAccesses(
 	written := make(map[ast.Expr]bool)
 	replaced := make(map[ast.Expr]bool)
 	skipped := make(map[ast.Expr]bool)
-	// A change to an element of a map held in a field or package variable
-	// writes the map; changes to local maps are left to
-	// shared-unsafe-value-in-goroutines.
+	// A change to an element of a map writes the map. For a local map it
+	// is marked, because shared-unsafe-value-in-goroutines reports it
+	// between go statements.
+	localMaps := make(map[ast.Expr]bool)
 	mapWrite := func(target ast.Expr) {
 		index, ok := ast.Unparen(target).(*ast.IndexExpr)
 		if !ok {
@@ -400,8 +408,10 @@ func sharedStateAccesses(
 			return
 		}
 		key, _, ok := sharedStateKeyOf(info, ast.Unparen(index.X))
-		if ok && (key.path != "" || key.root.Parent() == key.root.Pkg().Scope()) {
+		if ok {
 			written[ast.Unparen(index.X)] = true
+			localMaps[ast.Unparen(index.X)] = key.path == "" &&
+				key.root.Parent() != key.root.Pkg().Scope()
 		}
 	}
 	ast.Inspect(
@@ -454,6 +464,7 @@ func sharedStateAccesses(
 						node: expression,
 						object: object,
 						write: written[expression],
+						localMap: localMaps[expression],
 						replace: replaced[expression],
 					},
 				)

@@ -19,9 +19,12 @@ pointer, lose updates and can tear multi-word values. This record admits
   enclosing function, is still reported here.
 - `shared-unsafe-value-in-goroutines` reports changes to maps, builders,
   buffers and random sources held in local variables and parameters by
-  concurrent goroutines. The new rule counts element changes only of maps
-  held in fields and package variables, which that rule does not track,
-  so it does not repeat those findings.
+  goroutines that `go` statements start, in a loop or against another
+  `go` statement's goroutine. The new rule does not report a local map
+  change in those two shapes. It does report local maps changed in
+  `WaitGroup.Go` or `errgroup.Group.Go` goroutines, or used by the
+  starting function, and maps in fields and package variables, none of
+  which that rule follows.
 - `mixed-atomic-access` reports fields and package variables used both
   atomically and directly. A goroutine that makes any sync/atomic call is
   ignored by the new rule, and so is any field or package variable whose
@@ -51,10 +54,7 @@ or `s.inner.total`. It is a write when it is the target of `=`, an
 assignment operator, `++` or `--`. Taking an address, calling a method on
 the value, and writing an element of a slice are not writes; the element
 write still reads the slice variable. An assignment, increment, `delete`
-or `clear` of an element of a map held in a field or package variable is
-a write of the map. Element changes of a local map are left to
-`shared-unsafe-value-in-goroutines`, which tracks only local variables and
-parameters. Accesses in nested
+or `clear` of a map element is a write of the map. Accesses in nested
 literals of the site do not count.
 
 A site's write conflicts with:
@@ -99,22 +99,26 @@ with `=`, a parent read after a goroutine that calls `http.Client.Do`, a
 variable of an enclosing function, a loop over a channel, a three-clause
 loop, two starts inside a `select` case, an `errgroup.Group.Go` loop, a
 package map written in a loop, and a field map changed with `delete`
-against a parent read, and two goroutines incrementing a field of a local
-struct value that another method updates atomically. Near misses with fixtures: a mutex around every
+against a parent read, two goroutines incrementing a field of a local
+struct value that another method updates atomically, a local map in a
+`WaitGroup.Go` loop, and a parent `len` of a local map a goroutine
+writes. Near misses with fixtures: a mutex around every
 access, a channel handoff, sync/atomic functions and types, a
 `WaitGroup.Wait` between two starts and inside a loop, `sync.Once`, a
 variable declared per iteration, slice element writes, variables local to
 the goroutine, a plain local read left to the other rule, parent accesses
 after a call or inside a block, readers only, a goroutine that receives
 from a context or ranges over a channel, `go f()`, other `Go` methods, and
-a parent scan stopped by a receive, a local map left to
-`shared-unsafe-value-in-goroutines`, a parent increment that
+a parent scan stopped by a receive, a local map in a `go` loop left
+to `shared-unsafe-value-in-goroutines`, a parent increment that
 `unsynchronized-goroutine-read` reports, a field updated atomically in
 another method, a range over a generic channel, an `errgroup` wait between
 two starts, a goroutine that waits on a group, and a cross-rule fixture asserting
 that an append collector, `count = count + 1`, `count++`, a plain
-replacement and a read after `http.Client.Do` each get exactly one finding
-from the two rules together.
+replacement, a read after `http.Client.Do`, a local map in a `go` loop,
+a local map shared by two `go` statements, a local map in a `WaitGroup.Go`
+loop and a parent `len` of a local map each get exactly one finding from
+the three neighboring rules together.
 
 ## Frequency And Classification
 
@@ -140,8 +144,8 @@ modules, `go-hedge` and `go-bulkhead`, each using the module's own types:
 
 All five are caught, and the race detector reports each of them when a
 test runs the seeded function, so recall on these shapes is five of five.
-The run found S3 only after map element changes of package variables and
-fields became writes; before that change the rule missed it.
+The run found S3 only after map element changes became writes; before
+that change the rule missed it.
 
 ## Presets
 

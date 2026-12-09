@@ -404,6 +404,25 @@ func localMap(keys []string) {
 	}
 }
 
+func waitGroupLocalMap(keys []string) {
+	seen := map[string]bool{}
+	var wait sync.WaitGroup
+	for _, key := range keys {
+		wait.Go(func() {
+			seen[key] = true
+		})
+	}
+	wait.Wait()
+}
+
+func parentLen() int {
+	seen := map[string]bool{}
+	go func() {
+		seen["a"] = true
+	}()
+	return len(seen)
+}
+
 func nestedLiteral(s *server) {
 	go func() {
 		defer func() { s.hits = 2 }()
@@ -444,7 +463,9 @@ func TestUnsynchronizedSharedStateReportsRaces(t *testing.T) {
 			"340:c.n",
 			"363:cache",
 			"376:r.entries",
-			"394:s.hits",
+			"396:seen",
+			"405:seen",
+			"413:s.hits",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics
@@ -588,12 +609,15 @@ func waiting(group *errgroup.Group, ids []int) {
 	}
 }
 
-func TestUnsynchronizedSharedStateLeavesParentReadsToGoroutineReadRule(t *testing.T) {
+func TestUnsynchronizedSharedStateReportsEachRaceOnceWithOtherRules(t *testing.T) {
 	t.Parallel()
 
 	input := `package sample
 
-import "net/http"
+import (
+	"net/http"
+	"sync"
+)
 
 func collect(values []int) []int {
 	var results []int
@@ -636,23 +660,69 @@ func afterDo(client *http.Client) error {
 	}()
 	return err
 }
+
+func goLoopMap(keys []string) {
+	seen := map[string]bool{}
+	for _, key := range keys {
+		go func() {
+			seen[key] = true
+		}()
+	}
+}
+
+func twoGoMap() {
+	seen := map[string]bool{}
+	go func() {
+		seen["a"] = true
+	}()
+	go func() {
+		_ = seen["a"]
+	}()
+}
+
+func waitGoMap(keys []string) {
+	seen := map[string]bool{}
+	var wait sync.WaitGroup
+	for _, key := range keys {
+		wait.Go(func() {
+			seen[key] = true
+		})
+	}
+	wait.Wait()
+}
+
+func parentLen() int {
+	seen := map[string]bool{}
+	go func() {
+		seen["a"] = true
+	}()
+	return len(seen)
+}
 `
 	got := make([]string, 0)
 	for _, ruleID := range
-		[]string{"unsynchronized-goroutine-read", "unsynchronized-shared-state"} {
+		[]string{
+			"unsynchronized-goroutine-read",
+			"shared-unsafe-value-in-goroutines",
+			"unsynchronized-shared-state",
+		} {
 		result := runOnePedanticRule(t, ruleID, input)
 		for _, diagnostic := range result.Files[0].Diagnostics {
 			line := strings.Count(input[:diagnostic.Range.Start], "\n") + 1
 			got = append(got, fmt.Sprintf("%s:%d", diagnostic.RuleID, line))
 		}
 	}
-	// Each function has one race, so the two rules together report it once.
+	// Each function has one race, so the three rules together report it once.
 	want := []string{
-		"unsynchronized-goroutine-read:10",
-		"unsynchronized-goroutine-read:19",
-		"unsynchronized-goroutine-read:28",
-		"unsynchronized-shared-state:34",
-		"unsynchronized-shared-state:42",
+		"unsynchronized-goroutine-read:13",
+		"unsynchronized-goroutine-read:22",
+		"unsynchronized-goroutine-read:31",
+		"shared-unsafe-value-in-goroutines:54",
+		"shared-unsafe-value-in-goroutines:62",
+		"unsynchronized-shared-state:37",
+		"unsynchronized-shared-state:45",
+		"unsynchronized-shared-state:74",
+		"unsynchronized-shared-state:83",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("findings = %v, want %v", got, want)
