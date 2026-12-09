@@ -165,17 +165,20 @@ func normalizeNilResults(input []NilResultDeclaration, source Source) ([]NilResu
 			state = ResultUnknown
 		case "from-params":
 			state = ResultFromParams
+		case "from-all-params":
+			state = ResultFromAllParams
 		default:
 			return nil, sourceError(
 				source,
-				"nil-results entry %d state must be non-nil, may-nil, unknown or from-params",
+				"nil-results entry %d state must be non-nil, may-nil, unknown, from-params or from-all-params",
 				index + 1,
 			)
 		}
-		if (state == ResultFromParams) != (len(raw.Params) != 0) {
+		followsParams := state == ResultFromParams || state == ResultFromAllParams
+		if followsParams != (len(raw.Params) != 0) {
 			return nil, sourceError(
 				source,
-				"nil-results entry %d must list params exactly when its state is from-params",
+				"nil-results entry %d must list params exactly when its state is from-params or from-all-params",
 				index + 1,
 			)
 		}
@@ -616,6 +619,8 @@ func (s ResultState) String() string {
 		return "unknown"
 	case ResultFromParams:
 		return "from-params"
+	case ResultFromAllParams:
+		return "from-all-params"
 	default:
 		return fmt.Sprintf("ResultState(%d)", s)
 	}

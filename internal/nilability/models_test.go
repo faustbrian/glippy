@@ -151,7 +151,14 @@ func TestDivergences(t *testing.T) {
 	}
 	resolver := testResolver{
 		"join": {
-			Results: []Result{{State: ResultFromParams, Params: 0b10, Floor: NonNil}},
+			Results: []Result{
+				{
+					State: ResultFromParams,
+					Params: 0b10,
+					Floor: NonNil,
+					AllParams: true,
+				},
+			},
 			Params: []Param{{}},
 		},
 		"as": {

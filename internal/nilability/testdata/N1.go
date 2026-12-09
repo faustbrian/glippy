@@ -1,5 +1,6 @@
-// N1: errors.Join is from-params over its arguments, so it is nil when every
-// argument is, and a nil check refines it. NilAway assumes it never returns
+// N1: errors.Join is from-all-params over its arguments, so it is nil only
+// when every argument is, non-nil when one argument is known non-nil, and a
+// nil check refines it. NilAway assumes it never returns
 // nil. The test resolver gives join that summary, as the standard library
 // model does for errors.Join.
 package p
@@ -26,6 +27,15 @@ func silentCheckedJoin() string {
 	if err == nil {
 		return ""
 	}
+	return err.Error()
+}
+
+func silentJoinWithNonNil() string {
+	var other error
+	if c {
+		other = &failure{}
+	}
+	err := join(&failure{}, other)
 	return err.Error()
 }
 

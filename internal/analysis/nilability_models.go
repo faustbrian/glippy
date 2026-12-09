@@ -144,7 +144,7 @@ func declaredResult(source models.Result) nilability.Result {
 			return nilability.Result{State: nilability.ResultNonNil}
 		case contracts.ResultMayNil:
 			return nilability.Result{State: nilability.ResultMayNil}
-		case contracts.ResultFromParams:
+		case contracts.ResultFromParams, contracts.ResultFromAllParams:
 			var params uint64
 			for _, param := range source.State.Params {
 				bit, fits := nilability.ParamBit(param)
@@ -158,6 +158,7 @@ func declaredResult(source models.Result) nilability.Result {
 				State: nilability.ResultFromParams,
 				Params: params,
 				Floor: nilability.NonNil,
+				AllParams: source.State.State == contracts.ResultFromAllParams,
 			}
 		}
 		return nilability.Result{State: nilability.ResultUnknown}

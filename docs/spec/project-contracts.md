@@ -173,7 +173,7 @@ assumes-only-if = [{ param = 1, state = "non-nil" }]
 
 | Field | Contract |
 | --- | --- |
-| `nil-results` | One nil-capable result is `non-nil`, `may-nil`, `unknown`, or `from-params`: nil only when one of the listed nil-capable `params` is nil |
+| `nil-results` | One nil-capable result is `non-nil`, `may-nil`, `unknown`, `from-params`: nil only when one of the listed nil-capable `params` is nil, or `from-all-params`: nil only when every listed parameter is nil, each element of a variadic one counted |
 | `requires-non-nil` | Each listed nil-capable parameter must not be nil |
 | `receiver-requires-non-nil` | The method's receiver must not be nil when `true` |
 | `returns-only-if` | The call returns normally only when each listed parameter is `nil`, `non-nil`, `true`, or `false` |
@@ -181,7 +181,8 @@ assumes-only-if = [{ param = 1, state = "non-nil" }]
 | `nil-error-only-if` | The call's final `error` result is nil only when each listed condition holds |
 | `assumes-only-if` | The call continues when a listed condition fails, but analysis assumes the condition after it |
 
-`params` MUST be present exactly when the state is `from-params`. The `value`
+`params` MUST be present exactly when the state is `from-params` or
+`from-all-params`. The `value`
 result of a `nil-error` relation MUST NOT also appear in `nil-results`, and a
 result or parameter MUST NOT repeat within one field. `nil-results` and each
 condition list MUST contain at most 64 entries. `nil-error-only-if` MUST name a
