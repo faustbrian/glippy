@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"maps"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -596,26 +597,18 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 	}
 	f.applyConditions(&call.Call, callee.Summary.ReturnsOnlyIf, current, call.Pos())
 	if !hasUses(call) {
+		// Everything the assumption compares nil, through conversions and
+		// forwarded loads included, is assumed rather than checked.
+		before := maps.Clone(current.checkedNil)
 		f.applyConditions(&call.Call, callee.Summary.AssumesOnlyIf, current, call.Pos())
-		for _, condition := range callee.Summary.AssumesOnlyIf {
-			// Mark the argument and every value the assumption refined
-			// through a conversion.
-			for argument := argumentFor(&call.Call, condition.Param); argument != nil; {
-				if current.assumed == nil {
-					current.assumed = make(map[ssa.Value]struct{})
-				}
-				current.assumed[argument] = struct{}{}
-				switch converted := argument.(type) {
-				case *ssa.ChangeType:
-					argument = converted.X
-				case *ssa.ChangeInterface:
-					argument = converted.X
-				case *ssa.MakeInterface:
-					argument = converted.X
-				default:
-					argument = nil
-				}
+		for value, pos := range current.checkedNil {
+			if previous, existed := before[value]; existed && previous == pos {
+				continue
 			}
+			if current.assumed == nil {
+				current.assumed = make(map[ssa.Value]struct{})
+			}
+			current.assumed[value] = struct{}{}
 		}
 	}
 }

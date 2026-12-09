@@ -282,6 +282,14 @@ func requireNoError(t TB, err error) {}
 func assertNoError(t TB, err error) bool { return err == nil }
 func mustOK(t TB, err error) { requireNoError(t, err) }
 func assumed(t TB, err error) { assertNoError(t, err) }
+func assertNil(t TB, object any) bool { return object == nil }
+func assumedError(t TB, err error) { assertNil(t, err) }
+func assumedPointer(t TB, p *T) { assertNil(t, p) }
+func assumedCaptured(t TB, err error) {
+	read := func() { _ = err }
+	_ = read
+	assertNil(t, err)
+}
 func check(err error) {
 	if err != nil {
 		panic(err)
@@ -301,6 +309,12 @@ func must2(err error) { check(err) }
 							{Param: 1, Holds: ConditionNil},
 						},
 					}, true
+				case "assertNil":
+					return Declared{
+						AssumesOnlyIf: []Condition{
+							{Param: 1, Holds: ConditionNil},
+						},
+					}, true
 				case "assertNoError":
 					return Declared{
 						AssumesOnlyIf: []Condition{
@@ -317,6 +331,9 @@ func must2(err error) { check(err) }
 			"mustOK": {{Param: 1, Holds: ConditionNil, Inferred: true}},
 			"must2": {{Param: 0, Holds: ConditionNil, Inferred: true}},
 			"assumed": nil,
+			"assumedError": nil,
+			"assumedPointer": nil,
+			"assumedCaptured": nil,
 		} {
 		got := summaryOf(t, solved, pkg, name).ReturnsOnlyIf
 		inferred := make([]Condition, 0, len(got))
