@@ -133,6 +133,36 @@ func TestPackageRunCacheSkipsStoreWhenEmbedExclusionsChange(t *testing.T) {
 	) {
 		t.Fatal("stored a result after go.mod changed")
 	}
+	// A file added to a package directory, or a go.work appearing in a
+	// directory the go command searches, also leaves the run unstored.
+	if stored(
+		func() {
+			if err := os.WriteFile(filepath.Join(root, "extra.s"), nil, 0o600);
+				err != nil {
+				t.Fatal(err)
+			}
+		},
+	) {
+		t.Fatal("stored a result after a file was added to the package directory")
+	}
+	for _, path := range []string{root, filepath.Join(root, "extra.s")} {
+		if err := os.Chtimes(path, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if stored(
+		func() {
+			goWork := filepath.Join(filepath.Dir(root), "go.work")
+			if err := os.WriteFile(goWork, []byte("go 1.26.0\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+	) {
+		t.Fatal("stored a result after a go.work appeared")
+	}
+	if err := os.Remove(filepath.Join(filepath.Dir(root), "go.work")); err != nil {
+		t.Fatal(err)
+	}
 	if !stored(func() {}) {
 		t.Fatal("did not store an unchanged run")
 	}
