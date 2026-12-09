@@ -4,8 +4,8 @@
 //
 // One file covers one module, "std" for the standard library. An entry uses
 // the project contracts spelling, and a project contract for the same
-// symbol takes precedence over it. Adding an entry needs no engine change,
-// and the digest of every embedded file is part of the cache
+// symbol takes precedence over it (see Lookup). Adding an entry needs no
+// engine change, and the digest of every embedded file is part of the cache
 // identity, so a binary with different models never reuses results.
 package models
 
