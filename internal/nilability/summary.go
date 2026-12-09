@@ -129,8 +129,9 @@ type Result struct {
 	// Guard is the index of the error or final bool result that guards a
 	// ResultNilWithError result.
 	Guard int
-	// Params holds the parameters of a ResultFromParams result: bit 0 is the
-	// receiver and bit j+1 is parameter j.
+	// Params holds the parameters of a ResultFromParams result, and of a
+	// ResultNilWithError result that is also nil when one of them is: bit 0
+	// is the receiver and bit j+1 is parameter j.
 	Params uint64
 	// Floor is NonNil or Unknown for a ResultFromParams result: the state of
 	// the result when every parameter in Params is non-nil.
@@ -178,7 +179,16 @@ func JoinResult(left, right Result) Result {
 		winner = right
 	}
 	if winner.State == ResultNilWithError {
-		return Result{State: ResultNilWithError, Guard: winner.Guard, reasons: reasons}
+		// NilWithError keeps the parameters of a FromParams or NilWithError
+		// operand: the result is nil when its guard fails or one of them is
+		// nil, so a nil argument still makes it MayNil at a call.
+		params := left.Params | right.Params
+		return Result{
+			State: ResultNilWithError,
+			Guard: winner.Guard,
+			Params: params,
+			reasons: reasons,
+		}
 	}
 	return Result{State: winner.State, reasons: reasons}
 }

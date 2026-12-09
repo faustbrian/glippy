@@ -41,7 +41,12 @@ func TestJoinResultOrder(t *testing.T) {
 			Result{State: ResultNonNil},
 			params(0b10, NonNil),
 		},
-		{"guard beats parameters", params(0b10, NonNil), guarded(1), guarded(1)},
+		{
+			"guard keeps parameters",
+			params(0b10, NonNil),
+			guarded(1),
+			Result{State: ResultNilWithError, Guard: 1, Params: 0b10},
+		},
 		{"same guard", guarded(1), guarded(1), guarded(1)},
 		{"different guards", guarded(1), guarded(2), Result{State: ResultMayNil}},
 		{

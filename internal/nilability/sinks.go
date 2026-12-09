@@ -233,7 +233,7 @@ func isNilConst(value ssa.Value) bool {
 
 // rangeKeyLookups finds the map reads keyed by the key of a range over the
 // same map value (divergence N5). Such a read cannot miss while nothing
-// writes the map, and a write can go through another reference to the same
+// writes the map and the key equals itself, and a write can go through another reference to the same
 // map, so the rule holds only in a function with no map update, no call
 // other than len and cap, no go or defer statement and no channel
 // operation, and never for a map that is itself a Phi.
@@ -251,12 +251,35 @@ func rangeKeyLookups(function *ssa.Function) map[*ssa.Lookup]struct{} {
 			if _, isMap := lookup.X.Type().Underlying().(*types.Map); !isMap {
 				continue
 			}
-			if _, isPhi := lookup.X.(*ssa.Phi); !isPhi && rangedKey(lookup) {
+			_, isPhi := lookup.X.(*ssa.Phi)
+			if !isPhi && rangedKey(lookup) && reflexiveKey(lookup.Index.Type()) {
 				found[lookup] = struct{}{}
 			}
 		}
 	}
 	return found
+}
+
+// reflexiveKey reports whether every value of a key type equals itself. A
+// NaN key does not, so a map read keyed by it misses even right after
+// ranging produced it: floats, complex numbers and interfaces, and structs
+// and arrays holding them, are excluded.
+func reflexiveKey(key types.Type) bool {
+	switch underlying := key.Underlying().(type) {
+	case *types.Basic:
+		return underlying.Info() & (types.IsFloat | types.IsComplex) == 0
+	case *types.Interface:
+		return false
+	case *types.Array:
+		return reflexiveKey(underlying.Elem())
+	case *types.Struct:
+		for field := range underlying.Fields() {
+			if !reflexiveKey(field.Type()) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func rangedKey(lookup *ssa.Lookup) bool {

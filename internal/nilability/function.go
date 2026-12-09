@@ -3,6 +3,7 @@ package nilability
 import (
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -99,20 +100,32 @@ func (a *analyzed) check(
 	if !value.Nilable() {
 		return
 	}
-	// A parameter past the last summary bit gets no demand; nothing reports
-	// for it, which only loses findings in functions of over 63 parameters.
-	if bits, _, only := onlyParameterOrigins(value); only {
-		for _, index := range paramIndexes(bits) {
-			a.demands[index] = a.demands[index].With(kind)
-			if kind != SinkDemandedParam {
-				a.direct[index] = true
-			}
+	// Every parameter the value may come from reaches this sink unrefined,
+	// so each gets the demand, whatever else the value may come from; that
+	// keeps demands growing as solving raises the value. The value reports
+	// only when it has an origin that is not one of the function's own
+	// parameters. A parameter past the last summary bit gets no demand,
+	// which only loses findings in functions of over 63 parameters.
+	for _, index := range paramIndexes(value.params) {
+		a.demands[index] = a.demands[index].With(kind)
+		if kind != SinkDemandedParam {
+			a.direct[index] = true
 		}
+	}
+	if value.kinds != 0 && value.kinds &^ (1 << Parameter) == 0 {
 		return
 	}
 	if value.State == NilWithError {
 		value = value.withOrigin(Origin{Kind: ErrorUnchecked, Pos: guardPos(value.Guard)})
 	}
+	// The function's own parameters got their demands above; the finding
+	// names only the other sources.
+	value.Origins = slices.DeleteFunc(
+		slices.Clone(value.Origins),
+		func(origin Origin) bool {
+			return origin.Kind == Parameter
+		},
+	)
 	a.sinks = append(
 		a.sinks,
 		Sink{

@@ -266,7 +266,13 @@ A summary records, for one function or method:
   Results are ordered `Bottom < NonNil < Unknown < FromParams < NilWithError
   < MayNil`, with `FromParams(S1)` joined with `FromParams(S2)` being
   `FromParams(S1 ∪ S2)` and `NilWithError(e1)` joined with
-  `NilWithError(e2)`, `e1 != e2`, being `MayNil`.
+  `NilWithError(e2)`, `e1 != e2`, being `MayNil`. `NilWithError(e)`
+  joined with `FromParams(S)` is `NilWithError(e)` that keeps `S`: the
+  result is nil when `e` fails or a parameter in `S` is nil, and at a
+  call the guarded value is joined with the arguments in `S`. Dropping
+  `S` would let a nil argument fall from `MayNil` to `NilWithError` as a
+  callee rises from `FromParams` to `NilWithError` during solving, which
+  is not monotone and makes summaries depend on visiting order.
 
   The engine computes a result from the function's own refined states at
   each normal `Return`:
@@ -381,8 +387,9 @@ FunctionNilability {
   Params   []ParamSummary   // index = parameter index
 }
 ResultSummary { State uint8; Guard int8; Params uint64; Floor uint8; Reason uint8 }
-// Params: bit 0 is the receiver, bit j+1 is parameter j. A function with
-// more than 63 parameters gets Unknown instead of FromParams.
+// Params: bit 0 is the receiver, bit j+1 is parameter j, for FromParams
+// and for a NilWithError that keeps parameters. A function with more than
+// 63 parameters gets Unknown instead of FromParams.
 ParamSummary  { Demands uint16; Reason uint8 }
 ```
 
