@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"strings"
 	"fmt"
 	"maps"
 	"go/ast"
@@ -854,4 +855,22 @@ func defsEqual(left, right map[ssa.Value]Value) bool {
 			return a.Equal(b)
 		},
 	)
+}
+
+func TestFlowRepeatedMapReadSpanIsBounded(t *testing.T) {
+	body := func(branches int) string {
+		var source strings.Builder
+		source.WriteString(
+			"func f(m map[string]*T, n int) int {\n\tif m[\"k\"] == nil {\n\t\treturn 0\n\t}\n",
+		)
+		for index := range branches {
+			fmt.Fprintf(&source, "\tif n == %d {\n\t\tn++\n\t}\n", index)
+		}
+		source.WriteString("\treturn m[\"k\"].f\n}\n")
+		return source.String()
+	}
+	near, _ := analyzeTest(t, body(10))
+	expectSinks(t, near)
+	far, _ := analyzeTest(t, body(maxRepeatSpan))
+	expectSinks(t, far, "field:may-nil")
 }
