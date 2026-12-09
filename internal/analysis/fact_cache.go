@@ -41,6 +41,8 @@ type packageFactMetadata struct {
 	// dependency fact filters read instead of listing it again.
 	packages map[string]*packages.Package
 	locations goSourceLocations
+	// listed is when the metadata's go list run started.
+	listed time.Time
 	sizes map[string]int64
 	sources map[string]cache.Digest
 	imports map[string][]string
@@ -195,10 +197,15 @@ func loadPackageFactMetadata(
 		return cache.DigestOf(encoded), err
 	}
 	locations, err := readGoSourceLocations(ctx, options)
+	if contextErr := ctx.Err(); contextErr != nil {
+		return packageFactMetadata{}, contextErr
+	}
 	if err != nil {
+		// Without the go command's locations every source is read.
 		locations = goSourceLocations{roots: make([]string, 4)}
 	}
 	metadata.locations = locations
+	metadata.listed = listed
 	digests := make(map[*packages.Package]cache.Digest)
 	healthy := make(map[*packages.Package]bool)
 	visiting := make(map[*packages.Package]bool)

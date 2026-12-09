@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"time"
 
 	"golang.org/x/tools/go/packages"
 
@@ -103,8 +104,10 @@ func resolvedMaxPackages(options PackageLoadOptions) int {
 // package be kept in the cache under what identifies its sources, so a later
 // run neither reads unchanged sources nor runs the filter on them again.
 type dependencyFilterMemo struct {
+	ctx context.Context
 	plan *packageCachePlan
 	locations goSourceLocations
+	listed time.Time
 }
 
 // inspectDependencyFactCandidate asks the dependency fact filter whether a
@@ -143,6 +146,7 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 	)
 	totalBytes := retainedBytes
 	var deferred []int
+	var stamps []packageFactSourceStamp
 	for _, path := range paths {
 		path = filepath.Clean(path)
 		if !filepath.IsAbs(path) || path == "" {
@@ -172,6 +176,7 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 				)
 			}
 			size = stamp.size
+			stamps = append(stamps, stamp)
 			identity := path
 			if memo.locations.immutable(path) {
 				identity = fmt.Sprintf(
@@ -227,7 +232,7 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 		var err error
 		key, err = cache.BuildKey(
 			cache.KeyInput{
-				Namespace: "dependency-fact-filter-v1",
+				Namespace: "dependency-fact-filter-v1:" + r.metadata.ID,
 				ToolVersion: memo.plan.options.ToolVersion,
 				BuildGoVersion: memo.plan.options.BuildGoVersion,
 				SourceGoVersion: memo.plan.options.SourceGoVersion,
@@ -246,7 +251,7 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 				err,
 			)
 		}
-		answer, hit, err := memo.plan.options.Store.Get(context.Background(), key)
+		answer, hit, err := memo.plan.options.Store.Get(memo.ctx, key)
 		if err != nil {
 			return nil, nil, false, fmt.Errorf(
 				"read dependency fact filter cache: %w",
@@ -257,28 +262,51 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 			return paths, components, answer[0] == 1, nil
 		}
 	}
-	for _, index := range deferred {
-		input, err := os.ReadFile(sources[index].Path)
+	for index, source := range deferred {
+		input, err := os.ReadFile(sources[source].Path)
 		if err != nil {
 			return nil, nil, false, fmt.Errorf(
 				"read package fact candidate source %q: %w",
-				sources[index].Path,
+				sources[source].Path,
 				err,
 			)
 		}
-		sources[index].Bytes = input
+		// A file read at another size than it was stated at changed in
+		// between; its answer is not stored under the earlier stat.
+		if int64(len(input)) != stamps[index].size {
+			memo = nil
+		}
+		sources[source].Bytes = input
 	}
 	mayExport, err := callDependencyFactFilter(r.dependencyFactFilter, sources)
 	if err != nil {
 		return nil, nil, false, err
 	}
-	if memo != nil && memo.plan != nil {
+	// An answer is stored only when no source it was keyed by changed
+	// during the run or so close to its listing that a change could keep
+	// the same stamp.
+	if memo != nil &&
+		memo.plan != nil &&
+		packageFactSourcesUnchanged(stamps) &&
+		!slices.ContainsFunc(
+			stamps,
+			func(stamp packageFactSourceStamp) bool {
+				return racyPackageFactStamp(stamp, memo.listed)
+			},
+		) {
 		answer := []byte{0}
 		if mayExport {
 			answer[0] = 1
 		}
-		if err := memo.plan.options.Store.Put(context.Background(), key, answer);
-			err != nil && !errors.Is(err, cache.ErrConflict) {
+		err := memo.plan.options.Store.Put(memo.ctx, key, answer)
+		if errors.Is(err, cache.ErrConflict) {
+			return nil, nil, false, fmt.Errorf(
+				"dependency fact filter %q answered differently for unchanged sources of %q",
+				r.dependencyFactFilter.Identity,
+				pkg.PkgPath,
+			)
+		}
+		if err != nil {
 			return nil, nil, false, fmt.Errorf(
 				"write dependency fact filter cache: %w",
 				err,
