@@ -310,6 +310,28 @@ state. Aliases, nested tracked calls, arbitrary methods, and uncertain joins
 remain conservative. No fix guesses whether the operation, close, or
 acquisition should move.
 
+`value-used-after-consume` generalizes that state machine as an opt-in
+restriction rule. Any local variable or parameter whose type has a consuming
+method is tracked: the `io.Closer` `Close` method, a method named in the
+`consuming-methods` option, or a same-package method that sets a closed-state
+bool field of its receiver to true. Proven receiver and parameter close
+effects consume the value as well. Every later reference on a path where all
+reaching states are consumed is reported, not only curated I/O operations;
+nil comparisons, repeated consuming calls and reassignment are not uses.
+`resource-used-after-close` runs the same propagation with its original
+candidates and operations, so its findings are unchanged.
+
+`typestate` applies that propagation to the typestate pattern, as an
+opt-in restriction rule. A generic struct whose type parameter no field
+uses carries the state, and a function or method that takes `T[A]` and
+returns `T[B]` is an inferred transition; a `//glippy:transition` doc line
+marks transitions between separate per-state types. A value passed to a
+transition is consumed, except on the branch where the transition's own
+error is not nil. The rule also reports a discarded transition result,
+through `must-use-result`'s collector, a composite literal of a state type
+outside the type package's transitions and the constructors of states no
+transition produces, and a state value taken or stored by pointer.
+
 The pedantic track now also admits `empty-branch`, `manual-min-max`, and
 `redundant-type-declaration`. These rules retain narrow syntax or exact-type
 contracts, remain opt-in, and avoid claiming that a readability preference is

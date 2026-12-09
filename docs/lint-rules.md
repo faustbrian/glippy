@@ -492,6 +492,7 @@ the documented compatibility policy.
 - [too-many-results](#too-many-results)
 - [type-switch-reassertion](#type-switch-reassertion)
 - [typed-nil-error-return](#typed-nil-error-return)
+- [typestate](#typestate)
 - [unbounded-body-read](#unbounded-body-read)
 - [unbounded-retry](#unbounded-retry)
 - [unbuffered-signal-channel](#unbuffered-signal-channel)
@@ -539,6 +540,7 @@ the documented compatibility policy.
 - [unwrapped-error-format](#unwrapped-error-format)
 - [unwrapped-external-error](#unwrapped-external-error)
 - [value-signal-channel](#value-signal-channel)
+- [value-used-after-consume](#value-used-after-consume)
 - [variadic-any-slice-not-spread](#variadic-any-slice-not-spread)
 - [verbose-assignment](#verbose-assignment)
 - [viper-global-instance](#viper-global-instance)
@@ -32197,6 +32199,118 @@ if problem != nil { return problem }
 return nil
 ```
 
+## typestate
+
+reports reuse, discard, stray construction and pointers of typestate values
+
+Why it matters: reusing, discarding, hand-building or sharing a typestate value by pointer breaks
+the state its type promises.
+
+The typestate pattern encodes an object's state in its type, so a call that is wrong for the current
+state does not compile. In Go the state is a phantom type parameter, one that no field uses, of a
+generic struct such as Order[S any], and each transition is a function or method that takes the
+value in one state and returns it in another: func Pay(o Order[Pending], p Payment) (Order[Paid],
+error) and func Ship(o Order[Paid]) Order[Shipped]. Ship(pending) is then a compile error. Go has no
+moves, so four mistakes still compile, and this rule reports them. A value passed to a transition
+stays usable, so it can be read again or transitioned twice; any use of it on a path where every
+reaching state passed it to a transition is reported, except on the branch where the transition's
+error result is not nil, because a failed transition keeps the old state. A transition result that
+is discarded loses the new state. A composite literal of a state type, such as Order[Paid]{}, skips
+the transition; it is reported unless it is in a function of the type's package that is a
+transition, or that returns that state, alone or in a pointer, slice, array, map or channel, while
+no transition produces it, such as New returning Order[Pending]. A function literal takes the
+exemption of the declaration around it, and an empty literal returned beside a non-nil error is a
+placeholder, not a state. A pointer to a state value lets two holders see different states; taking
+the address of a state value, new of a state type, a parameter, result or local declared as a
+pointer to one, and storing such a pointer in a field are reported. Transitions are inferred: a
+function or method with a value input of a generic type T[A] and a result T[B], where A and B differ
+in a phantom parameter, is a transition when T has at least one. Separate per-state types, such as
+PendingOrder and PaidOrder, are covered by a //glippy:transition line in the doc comment of a
+same-package function or method; its input is a value receiver of a named type, else the first
+parameter that is a value of a named non-interface type, else a pointer receiver, and its non-error
+results of named types are the new states.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- //glippy:transition is read from the package being analyzed; a directive-marked transition in
+  another package is not known there, while inferred generic transitions are known in every package.
+- Reuse is tracked for local variables and parameters only, as value-used-after-consume tracks them;
+  a branch join of consumed and live states, an alias or an unknown helper stops tracking. Only an
+  if condition comparing the transition's own error variable with nil restores the old state, and
+  only when that transition is the if's init or an earlier statement of the same list; switch
+  statements do not restore.
+- Pointer fields declared in type declarations are not reported by themselves; the pointer is
+  reported where it is taken or stored. Pointer receivers of the state type's own methods are not
+  reported.
+- Composite literals outside function bodies, such as package-level variables, are not checked.
+
+### Example: Model each state as a type argument and each transition as a function
+
+**Incorrect**
+
+```go
+type Order struct{ id string; paid, shipped bool }
+
+func (o *Order) Ship() error {
+	if !o.paid { return errNotPaid }
+	o.shipped = true
+	return nil
+}
+```
+
+**Correct**
+
+```go
+type Pending struct{}
+type Paid struct{}
+type Shipped struct{}
+
+type Order[S any] struct{ id string }
+
+func Pay(o Order[Pending], p Payment) (Order[Paid], error)
+func Ship(o Order[Paid]) Order[Shipped]
+```
+
+### Example: Use the value a transition returns, not its input
+
+**Incorrect**
+
+```go
+paid, err := Pay(order, payment)
+if err != nil { return err }
+log(order.ID())
+return Ship(paid)
+```
+
+**Correct**
+
+```go
+paid, err := Pay(order, payment)
+if err != nil { return err }
+log(paid.ID())
+return Ship(paid)
+```
+
 ## unbounded-body-read
 
 detects HTTP bodies read without a size limit
@@ -35412,6 +35526,81 @@ go func() {
 	work()
 }()
 <-done
+```
+
+## value-used-after-consume
+
+reports any use of a local value after a call consumed it
+
+Why it matters: a value used after the call that ended its life reads a closed, spent or stale
+state.
+
+Rust rejects a value used after it moved, or a resource used after it was dropped; Go accepts both.
+The rule treats a call as consuming a local variable or parameter when it calls the value's
+io.Closer Close method, a method listed in consuming-methods, a same-package method whose body sets
+a closed, released, committed or similar bool field of its receiver to true in a top-level
+statement, a method whose receiver the effect facts prove closed, or a helper whose parameter the
+effect facts or a closes contract prove closed. Any later reference to the value on a path where
+every reaching state is consumed is reported: a method call, a field read, passing it on, returning
+it or storing it. Comparing it with nil, a repeated consuming call, reassignment and putting it in a
+sync.Pool are not uses, and a Reset call, which compress writers and similar types document for
+reuse, stops tracking.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): report uses in files whose base name ends
+  in _test.go, which often check closed-state behavior on purpose
+- `consuming-methods` (`strings`; optional, default `[]`): methods that consume their receiver,
+  written import/path.Type.Method, such as example.com/orders.Order.Submit
+
+### Known limitations
+
+- Only local variables and parameters are tracked; fields, package variables and values reached
+  through a pointer are not.
+- A branch join of consumed and live states, an alias, an escape, a goroutine capture, an unknown
+  helper or a reassignment stops tracking instead of guessing.
+- Closed-state inference reads same-package method bodies only. A method in another package consumes
+  its receiver only through consuming-methods or a proven receiver close effect.
+- Deferred consuming calls run at return and do not consume the value at the defer statement.
+- Close on a resource is often tolerant of later use, so the rule is opt-in. Name() string and Err()
+  error methods, and a multipart writer's boundary, stay valid after Close and are not reported.
+  Test files, which check closed-state errors on purpose, are skipped unless include-tests is set.
+  It overlaps resource-used-after-close, which reports only a curated set of I/O operations.
+
+### Example: Do not use a value after the call that consumes it
+
+**Incorrect**
+
+```go
+batch := writer.NewBatch()
+batch.Add(item)
+if err := batch.Submit(); err != nil { return err }
+batch.Add(next)
+```
+
+**Correct**
+
+```go
+batch := writer.NewBatch()
+batch.Add(item)
+batch.Add(next)
+return batch.Submit()
 ```
 
 ## variadic-any-slice-not-spread
