@@ -306,9 +306,13 @@ func TestOnlyMapRead(t *testing.T) {
 
 func TestDiscardedGuard(t *testing.T) {
 	discarded := Value{State: MayNil}.withOrigin(Origin{Kind: ErrorDiscarded})
-	if !discarded.DiscardedGuard() ||
-		!discarded.withOrigin(Origin{Kind: LiteralNil}).DiscardedGuard() {
+	if !discarded.withOrigin(Origin{Kind: CalleeResult}).DiscardedGuard() ||
+		!discarded.withOrigin(Origin{Kind: MapMiss}).DiscardedGuard() {
 		t.Error("a discarded guard is not reported")
+	}
+	if discarded.withOrigin(Origin{Kind: LiteralNil}).DiscardedGuard() ||
+		discarded.withOrigin(Origin{Kind: Parameter}).DiscardedGuard() {
+		t.Error("a discard joined with another nil source asks for an invariant")
 	}
 	if (Value{State: MayNil}.withOrigin(Origin{Kind: LiteralNil})).DiscardedGuard() ||
 		(Value{State: NonNil}).DiscardedGuard() {

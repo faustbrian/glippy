@@ -203,10 +203,18 @@ func (v Value) OnlyMapRead() bool {
 	return true
 }
 
-// DiscardedGuard reports whether the value may be nil partly because the
-// error or ok result guarding it was discarded.
+// DiscardedGuard reports whether the value may be nil only because the
+// error or ok result guarding it was discarded: a call result, an
+// out-parameter, a comma-ok map read or a type assertion, and no other
+// nil source.
 func (v Value) DiscardedGuard() bool {
-	return v.Nilable() && v.kinds & (1 << ErrorDiscarded) != 0
+	discarded := uint16(1) << ErrorDiscarded
+	allowed := discarded |
+		1 << CalleeResult |
+		1 << OutParameter |
+		1 << MapMiss |
+		1 << FailedAssertion
+	return v.Nilable() && v.kinds & discarded != 0 && v.kinds &^ allowed == 0
 }
 
 // OnlyDiscardedGuard reports whether the value may be nil only because the

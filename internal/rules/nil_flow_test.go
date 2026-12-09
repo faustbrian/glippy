@@ -543,7 +543,7 @@ func viaGlobal() int { return fallback.f }
 func TestNilFlowAsksForTheInvariantOfADiscardedError(t *testing.T) {
 	t.Parallel()
 
-	root, _ := writeNilnessModule(
+	root, path := writeNilnessModule(
 		t,
 		`package sample
 
@@ -561,16 +561,26 @@ func load(fail bool) (*T, error) {
 }
 
 func discarded(fail bool) int {
-	value, _ := load(fail)
-	return value.f
+	byCall, _ := load(fail)
+	return byCall.f
 }
 
-func literal() int {
-	var value *T
-	if len("x") > 0 {
-		value = &T{}
+func missed(m map[string]*T) int {
+	byMap, _ := m["k"]
+	return byMap.f
+}
+
+func asserted(x any) int {
+	byAssertion, _ := x.(*T)
+	return byAssertion.f
+}
+
+func joined(fail bool) int {
+	var byJoin *T
+	if !fail {
+		byJoin, _ = load(fail)
 	}
-	return value.f
+	return byJoin.f
 }
 `,
 	)
@@ -587,19 +597,23 @@ func literal() int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const ask = "discarded error: if this cannot fail, suppress with the invariant"
-	asked := 0
-	for _, file := range result.Files {
-		for _, diagnostic := range file.Diagnostics {
-			if strings.Contains(diagnostic.Message, ask) {
-				asked++
-			}
-		}
+	if len(result.Files) != 1 {
+		t.Fatalf("files = %#v, want one", result.Files)
 	}
-	if asked != 1 || len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 2 {
-		t.Fatalf(
-			"diagnostics = %#v, want two with one asking for the invariant",
-			result.Files,
-		)
+	source, found := result.Sources.Lookup(path)
+	if !found {
+		t.Fatalf("RunPackages() did not retain %q", path)
+	}
+	const ask = "discarded error or ok: if this cannot fail, suppress with the invariant"
+	got := make(map[string]bool)
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		before := string(source.Bytes()[:diagnostic.Range.Start])
+		fields := strings.Fields(before[strings.LastIndexByte(before, '\n') + 1:])
+		operand := strings.TrimSuffix(fields[len(fields) - 1], ".")
+		got[operand] = strings.Contains(diagnostic.Message, ask)
+	}
+	want := map[string]bool{"byCall": true, "byMap": true, "byAssertion": true, "byJoin": false}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("asks for the invariant = %v, want %v", got, want)
 	}
 }
