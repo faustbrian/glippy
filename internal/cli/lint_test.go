@@ -9879,6 +9879,15 @@ func TestRunLintWholeRunCacheFollowsPackageLayoutListings(t *testing.T) {
 		}
 		return stdout.String(), statistics
 	}
+	// A restored run lists the package graph and loads nothing else.
+	restored := func(statistics glippyreport.LintStatistics) bool {
+		for _, phase := range statistics.Phases {
+			if phase.Name == "package-loading" {
+				return phase.Metric.Calls == 1
+			}
+		}
+		return false
+	}
 	missing, _ := lint()
 	// The restored run must keep type-checked findings, dot imports and
 	// suppressions, not only the layout finding.
@@ -9891,7 +9900,7 @@ func TestRunLintWholeRunCacheFollowsPackageLayoutListings(t *testing.T) {
 	if strings.Contains(missing, "orders.go:8:") {
 		t.Fatalf("cold output = %q, want the suppressed finding left out", missing)
 	}
-	if output, statistics := lint(); output != missing || statistics.Cache.Hits == 0 {
+	if output, statistics := lint(); output != missing || !restored(statistics) {
 		t.Fatalf("warm output = %q, cache = %#v", output, statistics.Cache)
 	}
 	// A new subdirectory changes the listing package-layout read, with no Go
@@ -9908,7 +9917,7 @@ func TestRunLintWholeRunCacheFollowsPackageLayoutListings(t *testing.T) {
 		t.Fatalf("output with the subpackage = %q, want the finding gone", present)
 	}
 	// That result is cached under its own listing.
-	if output, statistics := lint(); output != present || statistics.Cache.Hits == 0 {
+	if output, statistics := lint(); output != present || !restored(statistics) {
 		t.Fatalf(
 			"warm output with the subpackage = %q, cache = %#v",
 			output,
@@ -9922,7 +9931,7 @@ func TestRunLintWholeRunCacheFollowsPackageLayoutListings(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(root, "orders"), old, old); err != nil {
 		t.Fatal(err)
 	}
-	if output, statistics := lint(); output != missing || statistics.Cache.Hits == 0 {
+	if output, statistics := lint(); output != missing || !restored(statistics) {
 		t.Fatalf("output after removing it = %q, cache = %#v", output, statistics.Cache)
 	}
 }
