@@ -164,6 +164,7 @@ goroutine-without-recover	default=warn	presets=restriction	tier=types	fixes=none
 grow-only-package-state	default=warn	presets=restriction	tier=types	fixes=none
 hand-quoted-string-verb	default=warn	presets=restriction	tier=types	fixes=none
 hardcoded-credential	default=warn	presets=restriction	tier=types	fixes=none
+hidden-sum-type	default=warn	presets=restriction	tier=types	fixes=none
 host-header-url	default=warn	presets=restriction	tier=types	fixes=none
 http-canonical-header-key	default=warn	presets=suspicious	tier=types	fixes=none
 http-dir-root	default=warn	presets=restriction	tier=types	fixes=none
