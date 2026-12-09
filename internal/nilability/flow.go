@@ -179,16 +179,16 @@ func (f *flow) dominates(block, other *ssa.BasicBlock) bool {
 
 // computeFacts walks the reachable blocks in reverse postorder, so each
 // block's immediate dominator is done first. A block starts from the facts
-// at the end of its immediate dominator, or from the facts on its only live
-// incoming edge when it has one: that edge then dominates the block.
+// on the edge from its immediate dominator when that edge dominates it, and
+// otherwise from the facts at the end of its immediate dominator.
 func (f *flow) computeFacts() {
 	ends := make([]*facts, len(f.function.Blocks))
 	for _, block := range f.order {
 		current := &facts{}
 		if block.Index != 0 {
 			dominator := f.function.Blocks[f.idom[block.Index]]
-			if preds := f.livePreds(block); len(preds) == 1 && preds[0] == dominator {
-				current = f.firstEdgeFacts(dominator, block)
+			if f.edgeDominates(dominator, block) {
+				current = f.nthEdgeFacts(dominator, block, 0)
 			} else {
 				current = ends[dominator.Index]
 			}
@@ -203,9 +203,22 @@ func (f *flow) computeFacts() {
 	}
 }
 
-// firstEdgeFacts returns the facts on the first live edge from block to to.
-func (f *flow) firstEdgeFacts(block, to *ssa.BasicBlock) *facts {
-	return f.nthEdgeFacts(block, to, 0)
+// edgeDominates reports whether the only live edge from dominator into
+// block dominates block: every other live predecessor is reached through
+// block itself, as a loop's back edge is. The edge's facts name only values
+// defined before it, which a loop does not redefine, so they still hold when
+// the back edge re-enters block.
+func (f *flow) edgeDominates(dominator, block *ssa.BasicBlock) bool {
+	edges := 0
+	for _, pred := range f.livePreds(block) {
+		switch {
+		case pred == dominator:
+			edges++
+		case !f.dominates(block, pred):
+			return false
+		}
+	}
+	return edges == 1
 }
 
 // step adds the facts one instruction establishes for what follows it. A
@@ -243,8 +256,8 @@ func (f *flow) successorFacts(block *ssa.BasicBlock, end *facts) []*facts {
 }
 
 // solve iterates definitions over the reachable blocks until none changes.
-// Definitions only rise, and every lookup is monotone in them, so the result
-// is the least fixed point whatever the visiting order.
+// Definitions only rise, and every lookup and Phi join is monotone in them,
+// so the result does not depend on the visiting order.
 func (f *flow) solve() {
 	for pass := 0; ; pass++ {
 		if pass == maxSolvePasses {
@@ -378,7 +391,7 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 			return
 		}
 		if operand := comparedWithNil(cond); operand != nil {
-			f.refineNil(operand, (cond.Op == token.EQL) == truth, current, pos, false)
+			f.refineNil(operand, (cond.Op == token.EQL) == truth, current, pos)
 		}
 		return
 	case *ssa.UnOp:
@@ -390,17 +403,10 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 	f.refineBool(cond, truth, current, pos)
 }
 
-// refineNil records that operand is nil or not. A nil error passes it as a
-// guard, and a non-nil one fails it. A conversion's operand is refined too;
-// throughInterface also refines the operand of a conversion to an
-// interface, which a library model's nil check sees through.
-func (f *flow) refineNil(
-	operand ssa.Value,
-	isNil bool,
-	current *facts,
-	pos token.Pos,
-	throughInterface bool,
-) {
+// refineNil records that operand is nil or not, and so does the operand of
+// a conversion it came from. A nil error passes it as a guard, and a
+// non-nil one fails it.
+func (f *flow) refineNil(operand ssa.Value, isNil bool, current *facts, pos token.Pos) {
 	if isNil {
 		current.pass(operand)
 		if nilCapable(operand.Type()) {
@@ -414,13 +420,9 @@ func (f *flow) refineNil(
 	}
 	switch converted := operand.(type) {
 	case *ssa.ChangeType:
-		f.refineNil(converted.X, isNil, current, pos, throughInterface)
+		f.refineNil(converted.X, isNil, current, pos)
 	case *ssa.ChangeInterface:
-		f.refineNil(converted.X, isNil, current, pos, throughInterface)
-	case *ssa.MakeInterface:
-		if throughInterface {
-			f.refineNil(converted.X, isNil, current, pos, throughInterface)
-		}
+		f.refineNil(converted.X, isNil, current, pos)
 	}
 }
 
@@ -446,11 +448,13 @@ func (f *flow) refineBool(value ssa.Value, truth bool, current *facts, pos token
 	}
 }
 
-// joinPhi joins a Phi's operands, each under the facts on its own edge. A
-// shared guard is kept only when it strictly dominates the merge. Operands
-// that are NilWithError with different guards, and otherwise only NonNil,
-// Unknown or Bottom, keep NilWithError when one guard Phi in the same block
-// carries each operand's guard on its edge.
+// joinPhi joins a Phi's operands, each under the facts on its own edge. When
+// the operands are NilWithError on some edges and NonNil, Unknown or Bottom
+// on the rest, the join is NilWithError guarded by a guard Phi in the same
+// block that carries each operand's guard on its edge, or else by a single
+// shared guard that strictly dominates the merge. Preferring the guard Phi
+// keeps the result the same while loop operands still rise from Bottom, so
+// the join is monotone.
 func (f *flow) joinPhi(phi *ssa.Phi) Value {
 	joined := Value{}
 	guards := make(map[int]ssa.Value)
@@ -474,16 +478,15 @@ func (f *flow) joinPhi(phi *ssa.Phi) Value {
 		}
 		joined = Join(joined, state)
 	}
-	if joined.State == NilWithError && !f.guardDominates(joined.Guard, block) {
-		joined.State = MayNil
-		joined.Guard = nil
-	}
-	if joined.State != MayNil || mayNil || len(guards) == 0 {
+	if mayNil || len(guards) == 0 {
 		return joined
 	}
 	if guard := guardPhi(phi, guards); guard != nil {
-		joined.State = NilWithError
-		joined.Guard = guard
+		joined.State, joined.Guard = NilWithError, guard
+		return joined
+	}
+	if joined.State == NilWithError && !f.guardDominates(joined.Guard, block) {
+		joined.State, joined.Guard = MayNil, nil
 	}
 	return joined
 }

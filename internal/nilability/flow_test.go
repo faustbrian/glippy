@@ -487,6 +487,21 @@ func TestFlowFactsHoldOnlyWhereTheyDominate(t *testing.T) {
 			nil,
 		},
 		{
+			"a check before a loop holds in its body",
+			"func f(m map[int]*T, n int) int { s := 0; p := m[1]; if p == nil { return 0 }; for s < n { s += p.f }; return s }",
+			nil,
+		},
+		{
+			"an ok check before a loop holds in its body",
+			"func f(m map[int]*T, n int) int { s := 0; v, ok := m[1]; if !ok { return 0 }; for s < n { s += v.f }; return s }",
+			nil,
+		},
+		{
+			"a comma-ok loop guarded by its own ok",
+			"func f(m map[int]*T) int { s := 0; v, ok := m[0]; for ok { s += v.f; v, ok = m[s] }; return s }",
+			nil,
+		},
+		{
 			"comma-ok in a loop",
 			`func f(m map[int]*T, n int) int {
 	s := 0
@@ -523,7 +538,7 @@ func TestFlowFactsHoldOnlyWhereTheyDominate(t *testing.T) {
 		},
 		{
 			"a sink refines a loop value that stays the same",
-			`func f(n int, p *T) int { s := 0; for i := 0; i < n; i++ { s += p.f }; return s }`,
+			`func f(n int, p *T) int { s := 0; for i := 0; i < n; i++ { s += p.f; s += p.f }; return s }`,
 			[]string{field + ":may-nil"},
 		},
 		{
