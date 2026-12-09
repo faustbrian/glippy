@@ -78,6 +78,45 @@ type NilErrorRelation struct {
 	WhenErrorNonNil NilState
 }
 
+// ResultState is a configured nilability state for one result.
+type ResultState uint8
+
+const (
+	// ResultNonNil states that the result is never nil.
+	ResultNonNil ResultState = iota + 1
+	// ResultMayNil states that the result may be nil on any return.
+	ResultMayNil
+	// ResultUnknown states that nothing is known about the result.
+	ResultUnknown
+	// ResultFromParams states that the result is nil only when one of the
+	// listed parameters is nil.
+	ResultFromParams
+)
+
+// NilResult states the nilability of one nil-capable result.
+type NilResult struct {
+	Result int
+	State ResultState
+	// Params lists the parameters a ResultFromParams result follows, sorted.
+	Params []int
+}
+
+// Condition is the state of an argument that a call establishes.
+type Condition uint8
+
+const (
+	ConditionNil Condition = iota + 1
+	ConditionNonNil
+	ConditionTrue
+	ConditionFalse
+)
+
+// ParamCondition states that one parameter holds one condition.
+type ParamCondition struct {
+	Param int
+	State Condition
+}
+
 // ReturnAlias states that one result aliases one argument.
 type ReturnAlias struct {
 	Result int
@@ -96,7 +135,33 @@ type Function struct {
 	Blocking bool
 	NilError []NilErrorRelation
 	ReturnsAlias []ReturnAlias
+	// NilResults states result nilability, ordered by result index.
+	NilResults []NilResult
+	// RequiresNonNil lists parameters the call demands non-nil.
+	RequiresNonNil []int
+	// ReceiverRequiresNonNil demands a non-nil receiver.
+	ReceiverRequiresNonNil bool
+	// ReturnsOnlyIf lists conditions that hold whenever the call returns.
+	ReturnsOnlyIf []ParamCondition
+	// TrueOnlyIf lists conditions that hold whenever the bool result is true.
+	TrueOnlyIf []ParamCondition
+	// AssumesOnlyIf lists conditions assumed after a call whose result is
+	// discarded, although the call continues when they fail.
+	AssumesOnlyIf []ParamCondition
 	Source Source
+}
+
+// HasNilability reports whether the declaration states any nilability
+// effect: nil-error, nil-results, a demand, a condition or noreturn.
+func (f Function) HasNilability() bool {
+	return f.NoReturn ||
+		len(f.NilError) != 0 ||
+		len(f.NilResults) != 0 ||
+		len(f.RequiresNonNil) != 0 ||
+		f.ReceiverRequiresNonNil ||
+		len(f.ReturnsOnlyIf) != 0 ||
+		len(f.TrueOnlyIf) != 0 ||
+		len(f.AssumesOnlyIf) != 0
 }
 
 // WireField is the encoded shape of one struct field under one tag key.
@@ -187,11 +252,47 @@ type functionDocument struct {
 	CompletesTransaction []int `toml:"completes-transaction"`
 	InvokesCancellation []int `toml:"invokes-cancellation"`
 	Blocking bool `toml:"blocking"`
-	NilError []nilErrorDocument `toml:"nil-error"`
+	NilError []NilErrorDeclaration `toml:"nil-error"`
 	ReturnsAlias []returnAliasDocument `toml:"returns-alias"`
+	NilResults []NilResultDeclaration `toml:"nil-results"`
+	RequiresNonNil []int `toml:"requires-non-nil"`
+	ReceiverRequiresNonNil bool `toml:"receiver-requires-non-nil"`
+	ReturnsOnlyIf []ConditionDeclaration `toml:"returns-only-if"`
+	TrueOnlyIf []ConditionDeclaration `toml:"true-only-if"`
+	AssumesOnlyIf []ConditionDeclaration `toml:"assumes-only-if"`
 }
 
-type nilErrorDocument struct {
+// NilabilityDeclaration is the nilability subset of a function declaration,
+// as written in TOML. Library models decode their entries into it, so a
+// model entry and a contract entry share one spelling and one validation.
+type NilabilityDeclaration struct {
+	Symbol string `toml:"symbol"`
+	NoReturn bool `toml:"noreturn"`
+	NilError []NilErrorDeclaration `toml:"nil-error"`
+	NilResults []NilResultDeclaration `toml:"nil-results"`
+	RequiresNonNil []int `toml:"requires-non-nil"`
+	ReceiverRequiresNonNil bool `toml:"receiver-requires-non-nil"`
+	ReturnsOnlyIf []ConditionDeclaration `toml:"returns-only-if"`
+	TrueOnlyIf []ConditionDeclaration `toml:"true-only-if"`
+	AssumesOnlyIf []ConditionDeclaration `toml:"assumes-only-if"`
+}
+
+// NilResultDeclaration is one nil-results entry as written in TOML.
+type NilResultDeclaration struct {
+	Result int `toml:"result"`
+	State string `toml:"state"`
+	Params []int `toml:"params"`
+}
+
+// ConditionDeclaration is one returns-only-if, true-only-if or
+// assumes-only-if entry as written in TOML.
+type ConditionDeclaration struct {
+	Param int `toml:"param"`
+	State string `toml:"state"`
+}
+
+// NilErrorDeclaration is one nil-error relationship as written in TOML.
+type NilErrorDeclaration struct {
 	Value int `toml:"value"`
 	Error int `toml:"error"`
 	WhenErrorNil string `toml:"when-error-nil"`
@@ -363,7 +464,10 @@ func ParseFiles(files []File) (Set, error) {
 	return Set{
 		functions: functions,
 		wireTypes: wireTypes,
-		canonical: appendWireTypes(canonicalFunctions(functions), wireTypes),
+		canonical: appendWireTypes(
+			appendNilability(canonicalFunctions(functions), functions),
+			wireTypes,
+		),
 	}, nil
 }
 
@@ -541,14 +645,28 @@ func normalizeFunction(raw functionDocument, source Source) (Function, error) {
 	if err != nil {
 		return Function{}, err
 	}
-	if !function.NoReturn &&
+	if err := normalizeNilability(
+		&function,
+		NilabilityDeclaration{
+			NilResults: raw.NilResults,
+			RequiresNonNil: raw.RequiresNonNil,
+			ReceiverRequiresNonNil: raw.ReceiverRequiresNonNil,
+			ReturnsOnlyIf: raw.ReturnsOnlyIf,
+			TrueOnlyIf: raw.TrueOnlyIf,
+			AssumesOnlyIf: raw.AssumesOnlyIf,
+		},
+		source,
+	);
+		err != nil {
+		return Function{}, err
+	}
+	if !function.HasNilability() &&
 		!function.Blocking &&
 		len(function.MustUse) == 0 &&
 		len(function.Closes) == 0 &&
 		len(function.TakesOwnership) == 0 &&
 		len(function.CompletesTransaction) == 0 &&
 		len(function.InvokesCancellation) == 0 &&
-		len(function.NilError) == 0 &&
 		len(function.ReturnsAlias) == 0 {
 		return Function{}, sourceError(
 			source,
@@ -591,7 +709,7 @@ func normalizeIndices(name string, input []int, source Source) ([]int, error) {
 	return result, nil
 }
 
-func normalizeNilError(input []nilErrorDocument, source Source) ([]NilErrorRelation, error) {
+func normalizeNilError(input []NilErrorDeclaration, source Source) ([]NilErrorRelation, error) {
 	if len(input) > MaxIndices {
 		return nil, sourceError(
 			source,
@@ -803,6 +921,7 @@ func cloneFunctions(input []Function) []Function {
 		result[index].InvokesCancellation = slices.Clone(function.InvokesCancellation)
 		result[index].NilError = slices.Clone(function.NilError)
 		result[index].ReturnsAlias = slices.Clone(function.ReturnsAlias)
+		cloneNilability(&result[index])
 	}
 	return result
 }
@@ -1107,34 +1226,11 @@ func validateSignature(contract Function, function *types.Func) error {
 			}
 		}
 	}
-	errorType := types.Universe.Lookup("error").Type()
-	for _, relation := range contract.NilError {
-		if relation.Value >= resultCount || relation.Error >= resultCount {
-			return sourceError(
-				contract.Source,
-				"function symbol %q nil-error result indexes %d and %d exceed %d results",
-				contract.Symbol,
-				relation.Value,
-				relation.Error,
-				resultCount,
-			)
-		}
-		if !types.AssignableTo(signature.Results().At(relation.Error).Type(), errorType) {
-			return sourceError(
-				contract.Source,
-				"function symbol %q result index %d is not assignable to error",
-				contract.Symbol,
-				relation.Error,
-			)
-		}
-		if !nilCapable(signature.Results().At(relation.Value).Type()) {
-			return sourceError(
-				contract.Source,
-				"function symbol %q result index %d is not nil-capable",
-				contract.Symbol,
-				relation.Value,
-			)
-		}
+	if err := validateNilErrorSignature(contract, signature); err != nil {
+		return err
+	}
+	if err := validateNilabilitySignature(contract, signature); err != nil {
+		return err
 	}
 	for _, relation := range contract.ReturnsAlias {
 		if relation.Result >= resultCount {
