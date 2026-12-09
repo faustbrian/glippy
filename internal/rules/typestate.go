@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"regexp"
 	"strings"
 
 	"golang.org/x/tools/go/types/typeutil"
@@ -25,7 +24,7 @@ func (typestateRule) Metadata() Metadata {
 	return Metadata{
 		ID: "typestate",
 		Summary: "reports reuse, discard, stray construction and pointers of typestate values",
-		Documentation: "The typestate pattern encodes an object's state in its type, so a call that is wrong for the current state does not compile. In Go the state is a phantom type parameter, one that no field uses, of a generic struct such as Order[S any], and each transition is a function or method that takes the value in one state and returns it in another: func Pay(o Order[Pending], p Payment) (Order[Paid], error) and func Ship(o Order[Paid]) Order[Shipped]. Ship(pending) is then a compile error. Go has no moves, so four mistakes still compile, and this rule reports them. A value passed to a transition stays usable, so it can be read again or transitioned twice; any use of it on a path where every reaching state passed it to a transition is reported, except on the branch where the transition's error result is not nil, because a failed transition keeps the old state. A transition result that is discarded loses the new state. A composite literal of a state type, such as Order[Paid]{}, skips the transition; it is reported outside functions of the type's package that are transitions or return that generic type. A pointer to a state value lets two holders see different states; taking the address of a state value, new of a state type, a parameter, result or local declared as a pointer to one, and storing such a pointer in a field are reported. Transitions are inferred: a function or method with a value input of a generic type T[A] and a result T[B], where A and B differ in a phantom parameter, is a transition when T has at least one. Separate per-state types, such as PendingOrder and PaidOrder, are covered by a //glippy:transition line in the doc comment of a same-package function or method; its receiver, or else its first parameter, is the input, and its non-error results of named types are the new states.",
+		Documentation: "The typestate pattern encodes an object's state in its type, so a call that is wrong for the current state does not compile. In Go the state is a phantom type parameter, one that no field uses, of a generic struct such as Order[S any], and each transition is a function or method that takes the value in one state and returns it in another: func Pay(o Order[Pending], p Payment) (Order[Paid], error) and func Ship(o Order[Paid]) Order[Shipped]. Ship(pending) is then a compile error. Go has no moves, so four mistakes still compile, and this rule reports them. A value passed to a transition stays usable, so it can be read again or transitioned twice; any use of it on a path where every reaching state passed it to a transition is reported, except on the branch where the transition's error result is not nil, because a failed transition keeps the old state. A transition result that is discarded loses the new state. A composite literal of a state type, such as Order[Paid]{}, skips the transition; it is reported unless it is in a function of the type's package that is a transition, or that returns that state, alone or in a pointer, slice, array or map, while no transition produces it, such as New returning Order[Pending]. A function literal takes the exemption of the declaration around it, and an empty literal returned beside a non-nil error is a placeholder, not a state. A pointer to a state value lets two holders see different states; taking the address of a state value, new of a state type, a parameter, result or local declared as a pointer to one, and storing such a pointer in a field are reported. Transitions are inferred: a function or method with a value input of a generic type T[A] and a result T[B], where A and B differ in a phantom parameter, is a transition when T has at least one. Separate per-state types, such as PendingOrder and PaidOrder, are covered by a //glippy:transition line in the doc comment of a same-package function or method; its input is a value receiver of a named type, else the first parameter that is a value of a named non-interface type, else a pointer receiver, and its non-error results of named types are the new states.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -145,9 +144,15 @@ type typestateDirectives struct {
 type typestateModel struct {
 	ctx *ControlFlowContext
 	directives typestateDirectives
-	// errorInputs maps an error variable bound from a transition to the
-	// inputs that transition consumed.
-	errorInputs map[types.Object][]types.Object
+	// errorBindings lists, per error variable, every assignment to it and
+	// the inputs a transition in that assignment consumed.
+	errorBindings map[types.Object][]typestateErrorBinding
+	transitions map[*types.Func]typestateTransition
+}
+
+type typestateErrorBinding struct {
+	position token.Pos
+	inputs []types.Object
 }
 
 func newTypestateModel(ctx *ControlFlowContext) *typestateModel {
@@ -160,9 +165,10 @@ func newTypestateModel(ctx *ControlFlowContext) *typestateModel {
 	model := &typestateModel{
 		ctx: ctx,
 		directives: directives,
-		errorInputs: make(map[types.Object][]types.Object),
+		errorBindings: make(map[types.Object][]typestateErrorBinding),
+		transitions: make(map[*types.Func]typestateTransition),
 	}
-	model.collectErrorInputs()
+	model.collectErrorBindings()
 	return model
 }
 
@@ -206,11 +212,16 @@ func collectTransitionDirectives(info *types.Info, syntax *PackageSyntax) typest
 	return result
 }
 
+// transitionInput returns the input's type, looking through a pointer
+// receiver, which a value of the receiver type calls through its address.
 func transitionInput(signature *types.Signature, input int) types.Type {
-	if input < 0 {
-		return signature.Recv().Type()
+	if input >= 0 {
+		return signature.Params().At(input).Type()
 	}
-	return signature.Params().At(input).Type()
+	if pointer, ok := types.Unalias(signature.Recv().Type()).(*types.Pointer); ok {
+		return pointer.Elem()
+	}
+	return signature.Recv().Type()
 }
 
 // namedValue returns the named type of a non-pointer value, or nil.
@@ -222,16 +233,33 @@ func namedValue(type_ types.Type) *types.Named {
 	return named
 }
 
+// directiveTransition takes as input a value receiver of a named type, else
+// the first parameter that is a value of a named non-interface type, else a
+// pointer receiver.
 func directiveTransition(method *types.Func) (typestateTransition, bool) {
 	signature := method.Signature()
-	transition := typestateTransition{input: -1}
-	if signature.Recv() == nil {
-		transition.input = 0
-		if signature.Params().Len() == 0 {
-			return typestateTransition{}, false
+	candidates := make([]int, 0, signature.Params().Len() + 2)
+	pointerReceiver := false
+	if signature.Recv() != nil {
+		_, pointerReceiver = types.Unalias(signature.Recv().Type()).(*types.Pointer)
+		if !pointerReceiver {
+			candidates = append(candidates, -1)
 		}
 	}
-	if namedValue(transitionInput(signature, transition.input)) == nil {
+	for index := range signature.Params().Len() {
+		candidates = append(candidates, index)
+	}
+	if pointerReceiver {
+		candidates = append(candidates, -1)
+	}
+	transition := typestateTransition{input: -2}
+	for _, candidate := range candidates {
+		if namedValue(transitionInput(signature, candidate)) != nil {
+			transition.input = candidate
+			break
+		}
+	}
+	if transition.input == -2 {
 		return typestateTransition{}, false
 	}
 	for index := range signature.Results().Len() {
@@ -291,20 +319,51 @@ func phantomStateChange(from *types.Named, to *types.Named) bool {
 	return false
 }
 
-// phantomParameter reports whether no field type names the parameter. The
-// parameter's name is the only identifier a field type can print for it,
-// because it shadows any package type of that name in the declaration.
+// phantomParameter reports whether no field type of the struct mentions
+// the parameter.
 func phantomParameter(structure *types.Struct, parameter *types.TypeParam) bool {
-	name := regexp.MustCompile(`\b` + regexp.QuoteMeta(parameter.Obj().Name()) + `\b`)
-	unqualified := func(*types.Package) string {
-		return ""
-	}
 	for index := range structure.NumFields() {
-		if name.MatchString(types.TypeString(structure.Field(index).Type(), unqualified)) {
+		if mentionsParameter(structure.Field(index).Type(), parameter, 0) {
 			return false
 		}
 	}
 	return true
+}
+
+func mentionsParameter(type_ types.Type, parameter *types.TypeParam, depth int) bool {
+	if depth > 32 {
+		return true
+	}
+	next := func(inner types.Type) bool {
+		return mentionsParameter(inner, parameter, depth + 1)
+	}
+	switch type_ := types.Unalias(type_).(type) {
+	case *types.TypeParam:
+		return type_ == parameter
+	case *types.Map:
+		return next(type_.Key()) || next(type_.Elem())
+	case interface {
+		Elem() types.Type
+	}:
+		return next(type_.Elem())
+	case *types.Named:
+		for index := range type_.TypeArgs().Len() {
+			if next(type_.TypeArgs().At(index)) {
+				return true
+			}
+		}
+	case *types.Struct:
+		return !phantomParameter(type_, parameter)
+	case *types.Signature:
+		for _, tuple := range []*types.Tuple{type_.Params(), type_.Results()} {
+			for index := range tuple.Len() {
+				if next(tuple.At(index).Type()) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func (m *typestateModel) transition(method *types.Func) (typestateTransition, bool) {
@@ -312,10 +371,18 @@ func (m *typestateModel) transition(method *types.Func) (typestateTransition, bo
 		return typestateTransition{}, false
 	}
 	method = method.Origin()
-	if _, marked := m.directives.functions[method]; marked {
-		return directiveTransition(method)
+	if known, found := m.transitions[method]; found {
+		return known, known.results != nil
 	}
-	return genericTransition(method)
+	transition, ok := genericTransition(method)
+	if _, marked := m.directives.functions[method]; marked {
+		transition, ok = directiveTransition(method)
+	}
+	if !ok {
+		transition = typestateTransition{}
+	}
+	m.transitions[method] = transition
+	return transition, ok
 }
 
 func (m *typestateModel) callTransition(call *ast.CallExpr) (typestateTransition, bool) {
@@ -323,10 +390,10 @@ func (m *typestateModel) callTransition(call *ast.CallExpr) (typestateTransition
 }
 
 // typestateOrigin lists the states that transitions of one generic type
-// produce; any marks a transition whose result state is a type parameter.
+// produce and the phantom parameter positions that carry the state.
 type typestateOrigin struct {
-	produced []types.Type
-	any bool
+	produced []*types.Named
+	phantom []int
 }
 
 // stateOrigin returns the transitions' results of a generic origin type found
@@ -358,16 +425,24 @@ func (m *typestateModel) stateOrigin(origin *types.Named) *typestateOrigin {
 				}
 				if result == nil {
 					result = &typestateOrigin{}
+					structure, _ := origin.Underlying().(*types.Struct)
+					for index := range origin.TypeParams().Len() {
+						if phantomParameter(
+							structure,
+							origin.TypeParams().At(index),
+						) {
+							result.phantom = append(
+								result.phantom,
+								index,
+							)
+						}
+					}
 				}
 				for _, index := range transition.results {
-					produced := namedValue(signature.Results().At(index).Type())
-					result.produced = append(result.produced, produced)
-					for argument := range produced.TypeArgs().Len() {
-						_, parameter := produced.TypeArgs().At(
-							argument,
-						).(*types.TypeParam)
-						result.any = result.any || parameter
-					}
+					result.produced = append(
+						result.produced,
+						namedValue(signature.Results().At(index).Type()),
+					)
 				}
 			}
 			return result
@@ -381,25 +456,33 @@ func (m *typestateModel) stateType(type_ types.Type) bool {
 	if named == nil || named.Obj().Pkg() == nil {
 		return false
 	}
-	if _, marked := m.directives.states[named.Obj()]; marked {
+	if _, marked := m.directives.states[named.Origin().Obj()]; marked {
 		return true
 	}
 	return named.TypeArgs().Len() != 0 && m.stateOrigin(named.Origin()) != nil
 }
 
 // produced reports whether some transition returns the state, so only
-// transitions may build it.
+// transitions may build it. A produced state matches when each phantom
+// argument is identical or a type parameter, which a generic transition can
+// return as any state.
 func (m *typestateModel) produced(state *types.Named) bool {
-	if state.TypeArgs().Len() == 0 {
-		_, found := m.directives.produced[state.Obj()]
-		return found
-	}
-	origin := m.stateOrigin(state.Origin())
-	if origin.any {
+	if _, found := m.directives.produced[state.Origin().Obj()]; found {
 		return true
 	}
+	origin := m.stateOrigin(state.Origin())
+	if origin == nil {
+		return false
+	}
 	for _, produced := range origin.produced {
-		if types.Identical(produced, state) {
+		matches := true
+		for _, index := range origin.phantom {
+			argument := produced.TypeArgs().At(index)
+			_, parameter := argument.(*types.TypeParam)
+			matches = matches &&
+				(parameter || types.Identical(argument, state.TypeArgs().At(index)))
+		}
+		if matches {
 			return true
 		}
 	}
@@ -432,52 +515,64 @@ func (m *typestateModel) requiresResult(call *ast.CallExpr, index int) bool {
 	return false
 }
 
-// collectErrorInputs links each error variable assigned from a transition
-// call to the local input that call consumes.
-func (m *typestateModel) collectErrorInputs() {
+// collectErrorBindings records every assignment to an error variable, with
+// the local input when the assigned call is a transition whose last result
+// is that error.
+func (m *typestateModel) collectErrorBindings() {
 	info := m.ctx.Info()
+	bind := func(targets []ast.Expr, values []ast.Expr) {
+		for index, target := range targets {
+			errorObject := directObject(info, target)
+			if errorObject == nil || !isErrorType(errorObject.Type()) {
+				continue
+			}
+			binding := typestateErrorBinding{position: target.Pos()}
+			call, _ := ast.Unparen(values[0]).(*ast.CallExpr)
+			transition, ok := typestateTransition{}, false
+			if call != nil {
+				transition, ok = m.callTransition(call)
+			}
+			if len(values) == 1 && ok && index == len(targets) - 1 {
+				var input ast.Expr
+				if transition.input < 0 {
+					if selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr);
+						selector != nil {
+						input = selector.X
+					}
+				} else if transition.input < len(call.Args) {
+					input = call.Args[transition.input]
+				}
+				if inputObject := directObject(info, input); inputObject != nil {
+					binding.inputs = append(binding.inputs, inputObject)
+				}
+			}
+			m.errorBindings[errorObject] = append(m.errorBindings[errorObject], binding)
+		}
+	}
 	ast.Inspect(
 		m.ctx.Body(),
 		func(node ast.Node) bool {
-			assignment, _ := node.(*ast.AssignStmt)
-			if assignment == nil || len(assignment.Rhs) != 1 {
-				return true
-			}
-			call, _ := ast.Unparen(assignment.Rhs[0]).(*ast.CallExpr)
-			if call == nil {
-				return true
-			}
-			transition, ok := m.callTransition(call)
-			last := len(assignment.Lhs) - 1
-			if !ok || last < 0 {
-				return true
-			}
-			if type_ := info.TypeOf(assignment.Lhs[last]);
-				type_ == nil || !isErrorType(type_) {
-				return true
-			}
-			errorObject := directObject(info, assignment.Lhs[last])
-			var input ast.Expr
-			if transition.input < 0 {
-				if selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr);
-					selector != nil {
-					input = selector.X
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.AssignStmt:
+				bind(node.Lhs, node.Rhs)
+			case *ast.ValueSpec:
+				if len(node.Values) != 0 {
+					targets := make([]ast.Expr, len(node.Names))
+					for index, name := range node.Names {
+						targets[index] = name
+					}
+					bind(targets, node.Values)
 				}
-			} else if transition.input < len(call.Args) {
-				input = call.Args[transition.input]
-			}
-			if inputObject := directObject(info, input);
-				errorObject != nil && inputObject != nil {
-				m.errorInputs[errorObject] = append(
-					m.errorInputs[errorObject],
-					inputObject,
-				)
 			}
 			return true
 		},
 	)
 }
 
+// restores reports the branch where the error of the transition that last
+// assigned the compared variable before the condition is not nil.
 func (m *typestateModel) restores(cond ast.Expr, object types.Object, whenTrue bool) bool {
 	comparison, _ := ast.Unparen(cond).(*ast.BinaryExpr)
 	if comparison == nil ||
@@ -492,7 +587,18 @@ func (m *typestateModel) restores(cond ast.Expr, object types.Object, whenTrue b
 	} else if !isNilIdentifier(info, comparison.Y) {
 		return false
 	}
-	for _, input := range m.errorInputs[directObject(info, errorSide)] {
+	var latest *typestateErrorBinding
+	bindings := m.errorBindings[directObject(info, errorSide)]
+	for index := range bindings {
+		if bindings[index].position < cond.Pos() &&
+			(latest == nil || bindings[index].position > latest.position) {
+			latest = &bindings[index]
+		}
+	}
+	if latest == nil {
+		return false
+	}
+	for _, input := range latest.inputs {
 		if input == object {
 			return true
 		}
@@ -506,6 +612,16 @@ func (m *typestateModel) currentFunction() (*types.Func, *ast.FuncType) {
 		method, _ := m.ctx.Info().Defs[function.Name].(*types.Func)
 		return method, function.Type
 	case *ast.FuncLit:
+		// A literal takes the exemption of the declaration around it.
+		for _, declaration := range m.ctx.typesContext.Syntax().Decls {
+			enclosing, _ := declaration.(*ast.FuncDecl)
+			if enclosing != nil &&
+				enclosing.Pos() <= function.Pos() &&
+				function.End() <= enclosing.End() {
+				method, _ := m.ctx.Info().Defs[enclosing.Name].(*types.Func)
+				return method, function.Type
+			}
+		}
 		return nil, function.Type
 	}
 	return nil, nil
@@ -513,7 +629,7 @@ func (m *typestateModel) currentFunction() (*types.Func, *ast.FuncType) {
 
 // constructs reports whether the current function may build a value of the
 // state type, declared in the type's package: a transition, or a constructor
-// returning a state that no transition produces.
+// returning a state that no transition produces, alone or in a container.
 func (m *typestateModel) constructs(state *types.Named) bool {
 	method, _ := m.currentFunction()
 	if method == nil || method.Pkg() != state.Obj().Pkg() {
@@ -525,9 +641,30 @@ func (m *typestateModel) constructs(state *types.Named) bool {
 	if m.produced(state) {
 		return false
 	}
-	results := method.Signature().Results()
+	if returnsState(method.Signature().Results(), state) {
+		return true
+	}
+	literal, _ := m.ctx.Function().(*ast.FuncLit)
+	signature, _ := m.ctx.Info().TypeOf(literal).(*types.Signature)
+	return signature != nil && returnsState(signature.Results(), state)
+}
+
+// returnsState reports a result that is the state, or a pointer, slice, array
+// or map of it.
+func returnsState(results *types.Tuple, state *types.Named) bool {
 	for index := range results.Len() {
-		if types.Identical(results.At(index).Type(), state) {
+		result := results.At(index).Type()
+		for {
+			if container, ok := types.Unalias(result).(interface {
+				Elem() types.Type
+			});
+				ok {
+				result = container.Elem()
+				continue
+			}
+			break
+		}
+		if types.Identical(result, state) {
 			return true
 		}
 	}

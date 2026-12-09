@@ -44,13 +44,15 @@ function, or a method on `Order[S]` that returns a fixed state such as
 ## Contract
 
 A function or method is a transition when a value input, the receiver
-first and then the parameters, has a generic named type `T[A]` and a
+first, looking through a pointer receiver, and then the parameters, has a
+generic named type `T[A]` and a
 result has `T[B]` with a different type argument in a phantom parameter,
 one that no field type of `T`'s struct names. A function or method whose
 doc comment has a `//glippy:transition` line is a transition between
-per-state types: its receiver, or else its first parameter, of a named
-non-interface type is the input, and its non-error results of named types
-are the new states. A type is a state type when it instantiates a generic
+per-state types: its input is a value receiver of a named type, else the
+first parameter that is a value of a named non-interface type, else a
+pointer receiver, and its non-error results of named types are the new
+states. A type is a state type when it instantiates a generic
 type that has a transition among its methods or its package's functions,
 or when a directive transition takes or returns it.
 
@@ -63,14 +65,17 @@ The rule reports:
   transition. When the transition's last result is an error assigned to a
   variable, the branch of `if err != nil` (or the else branch of
   `if err == nil`) restores the old state, because a failed transition
-  keeps it.
+  keeps it. The transition must be the last assignment to that variable
+  before the condition, by `:=`, `=` or `var`.
 - **Discarded result.** A call statement, `go`, `defer` or blank
   assignment that discards a transition's new state, through
   `must-use-result`'s collector with a transition predicate.
 - **Construction.** A composite literal of a state type, unless it is in
   a function of the type's package that is a transition, or that returns
-  exactly that state while no transition produces it, such as `New`
-  returning `Order[Pending]`. An empty literal returned beside a non-nil
+  that state, alone or in a pointer, slice, array or map, while no
+  transition produces it, such as `New` returning `Order[Pending]`. Only phantom arguments decide whether a
+  transition produces a state, and a function literal takes the exemption
+  of the declaration around it. An empty literal returned beside a non-nil
   error is a placeholder and is not reported.
 - **Pointers.** Taking the address of a state value, `new` of a state
   type, a parameter, result or local declared as a pointer to one, and
@@ -81,14 +86,19 @@ Positives with fixtures: reuse after a successful transition, a repeated
 transition, reuse after a method transition, a discarded function and
 method result, a stray `Order[Shipped]{}`, a pointer parameter, `&order`
 stored in a field, `new` stored in a literal, a pointer local, reuse of a
-per-state directive input, a stray per-state literal, and reuse and
-construction in another package. Near misses with fixtures: straight-line
+per-state directive input, a stray per-state literal, `defer` and `go`
+discards, a pointer-receiver directive transition, a directive transition
+whose first parameter is a context, reuse after a later transition
+reassigned the error variable, and reuse and construction in another
+package. Near misses with fixtures: straight-line
 transitions, returning the old state on the error branch with
 `err != nil` and with `err == nil`, a transition in one branch and the
 old state on the other, a generic container whose parameter a field uses,
 the address of such a container, a pointer-receiver method on a state
 value, constructors of an initial state, empty literals returned beside an
-error, and a per-state constructor.
+error, a per-state constructor, an error bound with `var`, a literal in a
+closure inside a constructor, an initial-state constructor of a type with
+a payload parameter, and a constructor of a generic per-state type.
 
 ## Frequency And Classification
 

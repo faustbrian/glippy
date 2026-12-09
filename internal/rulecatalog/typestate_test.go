@@ -13,7 +13,12 @@ import (
 
 const typestateOrders = `package orders
 
-import "errors"
+import (
+	"context"
+	"errors"
+)
+
+var _ = context.Background
 
 type Pending struct{}
 type Paid struct{}
@@ -103,6 +108,50 @@ func perState(draft Draft) Published {
 func NewDraft() Draft { return Draft{} }
 
 func strayPublished() Published { return Published{text: "x"} }
+
+func deferredAndAsync(first, second Order[Paid]) {
+	defer Ship(first)
+	go Ship(second)
+}
+
+type Review struct{ note string }
+type Approved struct{ note string }
+
+// Approve finishes a review.
+//
+//glippy:transition
+func (r *Review) Approve() Approved { return Approved{note: r.note} }
+
+func approve(review Review) Approved {
+	approved := review.Approve()
+	_ = review.note
+	return approved
+}
+
+type Workflow struct{}
+type Request struct{ id string }
+type Granted struct{ id string }
+
+//glippy:transition
+func (*Workflow) Grant(ctx context.Context, request Request) Granted { return Granted{id: request.id} }
+
+func grant(flow *Workflow, request Request) Granted {
+	granted := flow.Grant(context.Background(), request)
+	_ = request.id
+	return granted
+}
+
+func reusedError(order Order[Pending]) error {
+	paid, err := Pay(order, 1)
+	if err != nil {
+		return err
+	}
+	_, err = Pay(New("b"), 1)
+	if err != nil {
+		return errors.New(order.ID() + paid.ID())
+	}
+	return nil
+}
 `
 	result := runTypestate(t, input)
 	want := []string{
@@ -122,6 +171,12 @@ func strayPublished() Published { return Published{text: "x"} }
 		"a typestate value is held by pointer @ *Order[Paid]",
 		`"draft" is used after a transition consumed it @ draft`,
 		`a typestate value is built without its transition @ Published{text: "x"}`,
+		"the new state this transition returns is discarded @ Ship(first)",
+		"the new state this transition returns is discarded @ Ship(second)",
+		`"review" is used after a transition consumed it @ review`,
+		`"request" is used after a transition consumed it @ request`,
+		`the new state this transition returns is discarded @ Pay(New("b"), 1)`,
+		`"order" is used after a transition consumed it @ order`,
 	}
 	got := make([]string, 0, len(want))
 	for _, diagnostic := range result.Files[0].Diagnostics {
@@ -195,10 +250,46 @@ func renamed(order Order[Paid]) Order[Paid] {
 	order.Rename("b")
 	return order
 }
+
+func declaredError(order Order[Pending]) (Order[Pending], error) {
+	var paid, err = Pay(order, 1)
+	if err != nil {
+		return order, err
+	}
+	shipped := Ship(paid)
+	return Order[Pending]{}, errors.New(shipped.ID())
+}
+
+func NewMany(ids []string) []Order[Pending] {
+	result := make([]Order[Pending], 0, len(ids))
+	build := func(id string) Order[Pending] { return Order[Pending]{id: id} }
+	for _, id := range ids {
+		result = append(result, build(id))
+	}
+	return result
+}
+
+type Lot[S, T any] struct{ item T }
+
+func Sell[T any](lot Lot[Pending, T]) Lot[Paid, T] { return Lot[Paid, T]{item: lot.item} }
+
+func NewLot[T any](item T) Lot[Pending, T] { return Lot[Pending, T]{item: item} }
+
+type Note[T any] struct{ text T }
+type Sent[T any] struct{ text T }
+
+//glippy:transition
+func Send(note Note[string]) Sent[string] { return Sent[string]{text: note.text} }
+
+func NewNote() Note[string] { return Note[string]{} }
 `
 	result := runTypestate(t, input)
-	if diagnostics := result.Files[0].Diagnostics; len(diagnostics) != 0 {
-		t.Fatalf("typestate diagnostics = %#v", diagnostics)
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		t.Errorf(
+			"unexpected %s @ %s",
+			diagnostic.Message,
+			input[diagnostic.Range.Start:diagnostic.Range.End],
+		)
 	}
 }
 

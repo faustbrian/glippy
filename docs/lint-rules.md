@@ -32216,15 +32216,19 @@ stays usable, so it can be read again or transitioned twice; any use of it on a 
 reaching state passed it to a transition is reported, except on the branch where the transition's
 error result is not nil, because a failed transition keeps the old state. A transition result that
 is discarded loses the new state. A composite literal of a state type, such as Order[Paid]{}, skips
-the transition; it is reported outside functions of the type's package that are transitions or
-return that generic type. A pointer to a state value lets two holders see different states; taking
-the address of a state value, new of a state type, a parameter, result or local declared as a
-pointer to one, and storing such a pointer in a field are reported. Transitions are inferred: a
-function or method with a value input of a generic type T[A] and a result T[B], where A and B differ
-in a phantom parameter, is a transition when T has at least one. Separate per-state types, such as
-PendingOrder and PaidOrder, are covered by a //glippy:transition line in the doc comment of a
-same-package function or method; its receiver, or else its first parameter, is the input, and its
-non-error results of named types are the new states.
+the transition; it is reported unless it is in a function of the type's package that is a
+transition, or that returns that state, alone or in a pointer, slice, array or map, while no
+transition produces it, such as New returning Order[Pending]. A function literal takes the exemption
+of the declaration around it, and an empty literal returned beside a non-nil error is a placeholder,
+not a state. A pointer to a state value lets two holders see different states; taking the address of
+a state value, new of a state type, a parameter, result or local declared as a pointer to one, and
+storing such a pointer in a field are reported. Transitions are inferred: a function or method with
+a value input of a generic type T[A] and a result T[B], where A and B differ in a phantom parameter,
+is a transition when T has at least one. Separate per-state types, such as PendingOrder and
+PaidOrder, are covered by a //glippy:transition line in the doc comment of a same-package function
+or method; its input is a value receiver of a named type, else the first parameter that is a value
+of a named non-interface type, else a pointer receiver, and its non-error results of named types are
+the new states.
 
 - Default severity: `warn`
 - Presets: `restriction`
