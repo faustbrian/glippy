@@ -203,6 +203,12 @@ func (v Value) OnlyMapRead() bool {
 	return true
 }
 
+// DiscardedGuard reports whether the value may be nil partly because the
+// error or ok result guarding it was discarded.
+func (v Value) DiscardedGuard() bool {
+	return v.Nilable() && v.kinds & (1 << ErrorDiscarded) != 0
+}
+
 // OnlyDiscardedGuard reports whether the value may be nil only because the
 // error or ok result guarding a call's result, or an out-parameter it
 // fills, was discarded.

@@ -303,3 +303,15 @@ func TestOnlyMapRead(t *testing.T) {
 		}
 	}
 }
+
+func TestDiscardedGuard(t *testing.T) {
+	discarded := Value{State: MayNil}.withOrigin(Origin{Kind: ErrorDiscarded})
+	if !discarded.DiscardedGuard() ||
+		!discarded.withOrigin(Origin{Kind: LiteralNil}).DiscardedGuard() {
+		t.Error("a discarded guard is not reported")
+	}
+	if (Value{State: MayNil}.withOrigin(Origin{Kind: LiteralNil})).DiscardedGuard() ||
+		(Value{State: NonNil}).DiscardedGuard() {
+		t.Error("a value without a discarded guard is reported as one")
+	}
+}

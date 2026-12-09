@@ -539,3 +539,67 @@ func viaGlobal() int { return fallback.f }
 		t.Fatalf("map-reads diagnostics = %v, want the nested write", enabled)
 	}
 }
+
+func TestNilFlowAsksForTheInvariantOfADiscardedError(t *testing.T) {
+	t.Parallel()
+
+	root, _ := writeNilnessModule(
+		t,
+		`package sample
+
+type T struct{ f int }
+
+type failure struct{}
+
+func (failure) Error() string { return "failed" }
+
+func load(fail bool) (*T, error) {
+	if fail {
+		return nil, failure{}
+	}
+	return &T{}, nil
+}
+
+func discarded(fail bool) int {
+	value, _ := load(fail)
+	return value.f
+}
+
+func literal() int {
+	var value *T
+	if len("x") > 0 {
+		value = &T{}
+	}
+	return value.f
+}
+`,
+	)
+	registry, err := rules.NewRegistry(rules.NewNilFlowRule())
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Presets: []rules.Preset{rules.PresetNursery}},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ask = "discarded error: if this cannot fail, suppress with the invariant"
+	asked := 0
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			if strings.Contains(diagnostic.Message, ask) {
+				asked++
+			}
+		}
+	}
+	if asked != 1 || len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 2 {
+		t.Fatalf(
+			"diagnostics = %#v, want two with one asking for the invariant",
+			result.Files,
+		)
+	}
+}
