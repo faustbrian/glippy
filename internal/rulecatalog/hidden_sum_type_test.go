@@ -112,6 +112,7 @@ type (
 	Pointed    Pair
 	Methods    Pair
 	Reassigned Pair
+	Switched   Pair
 	Overlap    Pair
 	Looping    Pair
 	Looped     Pair
@@ -332,7 +333,8 @@ func Escapes(fill func(*model.Addressed), x, y int) []any {
 	third.Reload()
 	_ = third.Valid()
 	var fourth model.Reassigned
-	fourth = model.Reassigned{Status: model.Completed}
+	fourth = reload()
+	fourth.Status = model.Completed
 	fourth.A = &x
 	return []any{
 		first,
@@ -348,6 +350,8 @@ func Escapes(fill func(*model.Addressed), x, y int) []any {
 
 func keep(*model.Pointed) {}
 
+func reload() model.Reassigned { return model.Reassigned{} }
+
 func Builds(x, y int) (model.Built, model.Built) {
 	var first = model.Built{Status: model.Completed}
 	first.A = &x
@@ -357,23 +361,31 @@ func Builds(x, y int) (model.Built, model.Built) {
 	return first, second
 }
 
-func Guards(x, y int) []model.Guarded {
+func Guards(x, y int) ([]model.Guarded, []model.Switched) {
 	return []model.Guarded{
-		{Status: model.Completed, A: &x},
-		{Status: model.Failed, B: &y},
-	}
+			{Status: model.Completed, A: &x},
+			{Status: model.Failed, B: &y},
+		},
+		[]model.Switched{
+			{Status: model.Completed, A: &x},
+			{Status: model.Failed, B: &y},
+		}
 }
 
 func Describe(value model.Guarded, status model.Status) int {
 	if value.Status == status {
 		return 1
 	}
+	if value.Status == model.Completed && value.B != nil {
+		return *value.B
+	}
+	return 0
+}
+
+func Switch(value model.Switched) int {
 	switch value.Status {
 	case model.Failed:
 		return *value.A
-	}
-	if value.Status == model.Completed && value.B != nil {
-		return *value.B
 	}
 	return 0
 }
