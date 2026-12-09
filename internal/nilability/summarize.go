@@ -209,7 +209,7 @@ func originReasons(kinds uint16) reasonSet {
 		map[OriginKind]Reason{
 			LiteralNil: ReturnsNilLiteral,
 			MapRead: ReturnsMapRead,
-			MapMiss: ReturnsMapRead,
+			MapMiss: ReturnsMapMiss,
 			FailedAssertion: ReturnsFailedAssertion,
 			CheckedNil: ReturnsCheckedNil,
 			CalleeResult: ReturnsCalleeResult,

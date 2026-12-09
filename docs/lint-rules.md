@@ -20269,10 +20269,12 @@ None.
   failure rather than a production bug. Such a result joined with another call's nil result is
   skipped too. A comma-ok map read or type assertion whose ok was discarded is still reported.
   discarded-errors-in-tests reports them all.
-- A plain map read without comma-ok, and a callee result that returns one, is not reported by
-  default, because in measured code almost every such read was guaranteed by an invariant the engine
-  does not track, such as keys taken from the same map or an entry created first. map-reads reports
-  them. A comma-ok read whose miss reaches the use is always reported.
+- A plain map read without comma-ok, a write into one such as m[a][b] = v, and a callee result whose
+  only nil evidence is one, is not reported by default, because in measured code almost every such
+  read was guaranteed by an invariant the engine does not track, such as keys taken from the same
+  map or an entry created first. A result passed on through a further call, or stored in a package
+  variable, is still reported. map-reads reports them all. A comma-ok read whose miss reaches the
+  use, directly or through a callee, is always reported.
 - Values loaded from memory are tracked only for a struct field stored or read earlier in the same
   function with nothing between that could change it, and for a package variable of the package's
   own, whose state joins every value the package stores into it. Globals of other packages, function
@@ -20309,12 +20311,16 @@ if err != nil {
 return target.Host, nil
 ```
 
-### Example: Use the comma-ok form of a map read
+### Example: Return when a comma-ok map read misses
 
 **Incorrect**
 
 ```go
-return clients[name].Do(request)
+client, ok := clients[name]
+if !ok {
+	log.Printf("unknown client %q", name)
+}
+return client.Do(request)
 ```
 
 **Correct**

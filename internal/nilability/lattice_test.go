@@ -259,6 +259,12 @@ func TestOnlyDiscardedGuard(t *testing.T) {
 }
 
 func TestOnlyMapRead(t *testing.T) {
+	capped := Value{State: MayNil}
+	for index := range maxOrigins {
+		capped = capped.withOrigin(
+			Origin{Kind: CalleeResult, Index: index, Reason: ReturnsMapRead},
+		)
+	}
 	read := Value{State: MayNil}.withOrigin(Origin{Kind: MapRead})
 	returned := Value{
 		State: MayNil,
@@ -281,6 +287,8 @@ func TestOnlyMapRead(t *testing.T) {
 				Value{State: MayNil}.withOrigin(Origin{Kind: MapMiss}),
 				false,
 			},
+			"cut origin list": {capped, false},
+			"no origin": {Value{State: MayNil}, false},
 			"joined with a nil literal": {
 				read.withOrigin(Origin{Kind: LiteralNil}),
 				false,

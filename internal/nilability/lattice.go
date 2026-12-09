@@ -185,7 +185,7 @@ func (v Value) Nilable() bool {
 func (v Value) OnlyMapRead() bool {
 	mapRead := uint16(1) << MapRead
 	callee := uint16(1) << CalleeResult
-	if v.State != MayNil || v.kinds &^ (mapRead | callee) != 0 {
+	if v.State != MayNil || v.kinds &^ (mapRead | callee) != 0 || v.kinds == 0 {
 		return false
 	}
 	if v.kinds & callee == 0 {

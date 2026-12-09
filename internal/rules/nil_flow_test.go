@@ -3,6 +3,7 @@ package rules_test
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -476,7 +477,56 @@ func checked(m map[string]*T) int {
 	if !reflect.DeepEqual(defaults, []string{"nil-flow nil-field-access:f"}) {
 		t.Fatalf("default diagnostics = %v, want only the comma-ok miss", defaults)
 	}
-	if enabled := runNilFlowFile(t, "sample.go", source, mapReadsOn()); len(enabled) != 3 {
+	enabled := runNilFlowFile(t, "sample.go", source, mapReadsOn())
+	want := []string{
+		"nil-flow nil-field-access:f",
+		"nil-flow nil-field-access:f",
+		"nil-flow nil-field-access:f",
+	}
+	if !reflect.DeepEqual(enabled, want) {
 		t.Fatalf("map-reads diagnostics = %v, want the plain reads too", enabled)
+	}
+}
+
+func TestNilFlowKeepsMissesAndMixedCalleesWithoutMapReads(t *testing.T) {
+	t.Parallel()
+
+	const source = `package sample
+
+type T struct{ f int }
+
+var fallback *T
+
+func none() *T { return nil }
+
+func missed(m map[string]*T) *T {
+	value, ok := m["k"]
+	if !ok {
+		println("miss")
+	}
+	return value
+}
+
+func mixed(m map[string]*T, k string) *T {
+	if k == "" {
+		return none()
+	}
+	return m[k]
+}
+
+func nested(m map[string]map[string]int) { m["a"]["b"] = 1 }
+
+func viaMiss(m map[string]*T) int { return missed(m).f }
+
+func viaMixed(m map[string]*T) int { return mixed(m, "").f }
+`
+	got := runNilFlowFile(t, "sample.go", source, nil)
+	want := []string{"nil-flow nil-field-access:f", "nil-flow nil-field-access:f"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("default diagnostics = %v, want the miss and the mixed callee", got)
+	}
+	enabled := runNilFlowFile(t, "sample.go", source, mapReadsOn())
+	if !slices.Contains(enabled, "nil-flow nil-map-write:[") {
+		t.Fatalf("map-reads diagnostics = %v, want the nested write", enabled)
 	}
 }

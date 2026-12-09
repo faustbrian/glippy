@@ -83,6 +83,9 @@ const (
 	// ReturnsPackageVariable is a result that returns a package variable
 	// that may be nil.
 	ReturnsPackageVariable
+	// ReturnsMapMiss is a result that returns the value of a comma-ok map
+	// read whose ok may be false.
+	ReturnsMapMiss
 	maxReason
 )
 
@@ -92,7 +95,7 @@ var resultReasonPriority = []Reason{
 	DeclaredByModel,
 	ExceedsLimit,
 	ReturnsNilLiteral,
-	ReturnsMapRead,
+	ReturnsMapMiss,
 	ReturnsFailedAssertion,
 	ReturnsCheckedNil,
 	ReturnsCalleeResult,
@@ -100,6 +103,9 @@ var resultReasonPriority = []Reason{
 	ReturnsGuardedByError,
 	ReturnsParameter,
 	FollowsConvention,
+	// Last, so a result keeps it only when plain map reads are its only
+	// evidence, which nil-flow's map-reads option relies on.
+	ReturnsMapRead,
 }
 
 // The reason and sink-kind bitsets are 16 bits wide.
