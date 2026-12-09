@@ -93,7 +93,7 @@ func newTestFailureAnalysis(ctx *TypesContext, strict bool) *testFailureAnalysis
 
 // body returns what a function body, including the function literals in
 // it, can do to its test.
-func (a *testFailureAnalysis) body(body *ast.BlockStmt) testOutcome {
+func (a *testFailureAnalysis) body(function *ast.FuncType, body *ast.BlockStmt) testOutcome {
 	var outcome testOutcome
 	var stack []ast.Node
 	ast.Inspect(
@@ -106,12 +106,13 @@ func (a *testFailureAnalysis) body(body *ast.BlockStmt) testOutcome {
 			stack = append(stack, node)
 			switch value := node.(type) {
 			case *ast.CallExpr:
-				outcome.merge(a.call(value, body))
+				outcome.merge(a.call(value))
 			case *ast.Ident, *ast.SelectorExpr:
 				if a.testingValue(value.(ast.Expr)) {
 					outcome.merge(a.use(stack))
 				}
-				if a.outsideFunctionValue(stack, body) {
+				if a.outsideFunctionValue(stack, body) ||
+					a.capturedReach(value.(ast.Expr), function, body) {
 					outcome.fails = true
 				}
 			}
@@ -138,7 +139,7 @@ func (a *testFailureAnalysis) function(object types.Object) testOutcome {
 		return testOutcome{fails: true}
 	}
 	a.active[function] = true
-	outcome := a.body(declaration.Body)
+	outcome := a.body(declaration.Type, declaration.Body)
 	delete(a.active, function)
 	a.outcomes[function] = outcome
 	return outcome
@@ -146,7 +147,7 @@ func (a *testFailureAnalysis) function(object types.Object) testOutcome {
 
 // call classifies a call that can end the test by itself. Calls through
 // function values are classified by outsideFunctionValue.
-func (a *testFailureAnalysis) call(call *ast.CallExpr, body *ast.BlockStmt) testOutcome {
+func (a *testFailureAnalysis) call(call *ast.CallExpr) testOutcome {
 	if a.info.Types[call.Fun].IsType() {
 		return testOutcome{}
 	}
@@ -154,11 +155,6 @@ func (a *testFailureAnalysis) call(call *ast.CallExpr, body *ast.BlockStmt) test
 		return testOutcome{fails: builtin.Name() == "panic"}
 	}
 	function, _ := restrictionCallObject(a.info, call).(*types.Func)
-	if a.passesCapturedValue(call, body) {
-		// Only an in-package callee can be followed; anything else, such
-		// as an assertion object built from the parent's t, may fail.
-		return a.function(function)
-	}
 	if function == nil {
 		return testOutcome{}
 	}
@@ -167,7 +163,7 @@ func (a *testFailureAnalysis) call(call *ast.CallExpr, body *ast.BlockStmt) test
 	}
 	name, ok := testingMethod(function)
 	switch {
-	case !ok && function.Pkg() == a.package_ && (a.strict || holdsTestingValue(function)):
+	case !ok && function.Pkg() == a.package_ && a.strict:
 		return a.function(function)
 	case !ok:
 		return testOutcome{fails: a.strict}
@@ -214,23 +210,26 @@ func (a *testFailureAnalysis) use(stack []ast.Node) testOutcome {
 		// A generic function's own signature keeps its type parameters, so a
 		// parameter constrained by an interface of its own is not mistaken
 		// for the testing type it is instantiated with.
-		callee := a.info.TypeOf(parent.Fun)
-		if function, ok := restrictionCallObject(a.info, parent).(*types.Func); ok {
-			callee = function.Origin().Type()
-		}
-		if callee == nil {
+		parameters, variadic, ok := a.calleeParameters(parent)
+		index := slices.Index(parent.Args, value.(ast.Expr))
+		if !ok || index < 0 || len(parameters) == 0 {
+			// A conversion, such as testing.TB(t), or a call the analysis
+			// cannot type.
 			return testOutcome{fails: true}
 		}
-		signature, _ := callee.Underlying().(*types.Signature)
-		if signature == nil {
-			// A conversion, such as testing.TB(t).
-			return testOutcome{fails: true}
+		if function, _ := restrictionCallObject(a.info, parent).(*types.Func);
+			function != nil && index == 0 {
+			if _, testing := testingMethod(function);
+				testing && a.methodExpression(parent) {
+				// The receiver of a method expression such as
+				// (*testing.T).Parallel(t); call classifies the method.
+				return testOutcome{}
+			}
 		}
-		parameters := signature.Params()
-		last := parameters.Len() - 1
-		index := min(slices.Index(parent.Args, value.(ast.Expr)), last)
-		parameter := parameters.At(index).Type()
-		if signature.Variadic() && index == last {
+		last := len(parameters) - 1
+		index = min(index, last)
+		parameter := parameters[index]
+		if variadic && index == last {
 			parameter = parameter.(*types.Slice).Elem()
 		}
 		if testingContextType(parameter) == "" {
@@ -241,50 +240,90 @@ func (a *testFailureAnalysis) use(stack []ast.Node) testOutcome {
 	return testOutcome{fails: true}
 }
 
-// passesCapturedValue reports whether a call's receiver or an argument is
-// rooted in a local variable declared outside the body, such as an
-// assertion object or harness a subtest captures from its parent test.
-// Testing values are classified by use, and package variables and values
-// of basic types cannot carry a failure.
-func (a *testFailureAnalysis) passesCapturedValue(call *ast.CallExpr, body *ast.BlockStmt) bool {
-	operands := slices.Clone(call.Args)
-	if selector, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
-		operands = append(operands, selector.X)
+// calleeParameters returns the parameter types a call's arguments bind to,
+// with the receiver first for a method expression such as T.M(x), and
+// whether the last is variadic. A generic function's own signature keeps its
+// type parameters, so a parameter constrained by an interface of its own is
+// not mistaken for the testing type it is instantiated with.
+func (a *testFailureAnalysis) calleeParameters(call *ast.CallExpr) ([]types.Type, bool, bool) {
+	callee := a.info.TypeOf(call.Fun)
+	function, _ := restrictionCallObject(a.info, call).(*types.Func)
+	if function != nil {
+		callee = function.Origin().Type()
 	}
-	for _, operand := range operands {
-		variable, _ := a.info.Uses[operandRoot(operand)].(*types.Var)
-		if variable == nil ||
-			variable.Parent() == variable.Pkg().Scope() ||
-			variable.Pos() >= body.Pos() && variable.Pos() < body.End() ||
-			testingContextType(variable.Type()) != "" {
-			continue
-		}
-		if _, basic := variable.Type().Underlying().(*types.Basic); !basic {
-			return true
-		}
+	if callee == nil {
+		return nil, false, false
 	}
-	return false
+	signature, _ := callee.Underlying().(*types.Signature)
+	if signature == nil {
+		return nil, false, false
+	}
+	var parameters []types.Type
+	if function != nil && a.methodExpression(call) {
+		parameters = append(parameters, signature.Recv().Type())
+	}
+	for variable := range signature.Params().Variables() {
+		parameters = append(parameters, variable.Type())
+	}
+	return parameters, signature.Variadic(), true
 }
 
-// operandRoot returns the variable an operand is read from, through
-// selectors, indexes, dereferences and address-of, or nil.
-func operandRoot(expression ast.Expr) *ast.Ident {
-	for {
-		switch value := ast.Unparen(expression).(type) {
-		case *ast.Ident:
-			return value
-		case *ast.SelectorExpr:
-			expression = value.X
-		case *ast.IndexExpr:
-			expression = value.X
-		case *ast.StarExpr:
-			expression = value.X
-		case *ast.UnaryExpr:
-			expression = value.X
-		default:
-			return nil
-		}
+// methodExpression reports whether a call's function is a method
+// expression, such as (*testing.T).FailNow.
+func (a *testFailureAnalysis) methodExpression(call *ast.CallExpr) bool {
+	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	selection := a.info.Selections[selector]
+	return selection != nil && selection.Kind() == types.MethodExpr
+}
+
+// capturedReach reports whether the expression reads a local variable
+// declared outside the function, not one of its own parameters, whose type can reach a testing value, such as an
+// assertion object, suite or harness a subtest captures from its parent
+// test. The analysis cannot see what such a value does, so it counts as
+// able to fail. Testing values are classified by use, and a variable whose
+// type holds only basic values, as most table cases do, is exempt.
+func (a *testFailureAnalysis) capturedReach(
+	expression ast.Expr,
+	function *ast.FuncType,
+	body *ast.BlockStmt,
+) bool {
+	identifier, ok := expression.(*ast.Ident)
+	if !ok {
+		return false
 	}
+	variable, _ := a.info.Uses[identifier].(*types.Var)
+	return variable != nil &&
+		!variable.IsField() &&
+		variable.Parent() != variable.Pkg().Scope() &&
+		(variable.Pos() < function.Pos() || variable.Pos() >= body.End()) &&
+		testingContextType(variable.Type()) == "" &&
+		mayHoldTestingValue(variable.Type(), make(map[types.Type]bool))
+}
+
+// mayHoldTestingValue reports whether a value of the type can lead to a
+// testing value: pointers, interfaces, functions, channels and maps may, and
+// structs, arrays and slices may when an element or field does.
+func mayHoldTestingValue(type_ types.Type, visited map[types.Type]bool) bool {
+	if visited[type_] {
+		return false
+	}
+	visited[type_] = true
+	switch value := type_.Underlying().(type) {
+	case *types.Struct:
+		for field := range value.Fields() {
+			if mayHoldTestingValue(field.Type(), visited) {
+				return true
+			}
+		}
+		return false
+	case *types.Array:
+		return mayHoldTestingValue(value.Elem(), visited)
+	case *types.Slice:
+		return mayHoldTestingValue(value.Elem(), visited)
+	case *types.Basic:
+		return false
+	}
+	return true
 }
 
 // outsideFunctionValue reports whether the expression at the top of the
@@ -308,30 +347,6 @@ func (a *testFailureAnalysis) outsideFunctionValue(stack []ast.Node, body *ast.B
 	}
 	_, function := variable.Type().Underlying().(*types.Signature)
 	return function && (variable.Pos() < body.Pos() || variable.Pos() >= body.End())
-}
-
-// holdsTestingValue reports whether a method's receiver is a struct with a
-// testing value field, such as a test harness, whose methods can fail the
-// test without being passed one.
-func holdsTestingValue(function *types.Func) bool {
-	receiver := function.Type().(*types.Signature).Recv()
-	if receiver == nil {
-		return false
-	}
-	type_ := receiver.Type()
-	if pointer, ok := type_.Underlying().(*types.Pointer); ok {
-		type_ = pointer.Elem()
-	}
-	structure, ok := type_.Underlying().(*types.Struct)
-	if !ok {
-		return false
-	}
-	for field := range structure.Fields() {
-		if testingContextType(field.Type()) != "" {
-			return true
-		}
-	}
-	return false
 }
 
 // testingValue reports whether the expression is a use of a variable or a

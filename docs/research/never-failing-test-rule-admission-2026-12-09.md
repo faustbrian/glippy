@@ -46,17 +46,19 @@ body, including the function literals in it, has one when it:
 - reads a variable or field of function type declared outside the body,
   such as a closure the parent test built and a subtest calls, or a
   package-level hook;
-- calls anything with a receiver or argument read from a local variable
-  declared outside the body, other than one of a basic type, such as an
-  assertion object built with `assert.New(t)` or a harness that a subtest
-  captures from its parent; an in-package callee is followed instead;
+- reads a local variable declared outside the function, not one of its own
+  parameters, whose type can reach a testing value through a pointer,
+  interface, function, channel or map, such as an assertion object built
+  with `assert.New(t)`, a suite or a harness that a subtest captures from
+  its parent; a captured variable that holds only basic values, as most
+  table cases do, is exempt;
 - uses a failure method, `Run`, `Cleanup` or `Fuzz` as a method value; or
 - passes a named function to `Run`, `Cleanup` or `Fuzz` that has a failure
   path, or any function value the rule cannot follow.
 
-The rule follows in-package functions that receive a testing value, named
-functions passed to `Run`, `Cleanup` and `Fuzz`, and in-package methods of
-a struct with a testing field, such as a harness a subtest calls. A function without a
+The rule follows in-package functions that receive a testing value and
+named functions passed to `Run`, `Cleanup` and `Fuzz`. A method expression
+such as `(*testing.T).FailNow(t)` is classified like the method call. A function without a
 body, from another package, or already on the current chain of followed
 calls counts as able to fail.
 
@@ -84,32 +86,35 @@ says the test passes unless the code panics.
 Each has a fixture: a test that calls `t.Errorf`; an in-package helper
 that calls `t.Fatal`, directly and through another helper; an assertion
 library in another package; `panic`, `os.Exit`, `log.Fatal` and
-`log.Panicf`; a closure that fails, called by the test or by a subtest; a
-harness method a subtest calls, directly, one field deeper, or through an
-index, a dereference or an address; an assertion object from another
-package that a subtest captures; helpers that take a named or an anonymous
-interface instead of a testing type, and a generic helper constrained by
-one; a package-level hook and a function field; a method value of
-`t.Errorf`; a testing value placed in a struct or appended to a slice; a
-named subtest that fails; a subtest from another package, from a function
-variable, and from a call's result; a named cleanup that panics; a
-recursive helper; a conversion to `testing.TB`; `t` passed to
-`fmt.Sprint`; a leading skip; `TestMain`, `Testable`, a two-parameter
-`TestTwo`, a benchmark, a fuzz target, a helper, and a `Test` function in
-a non-test file.
+`log.Panicf`; `(*testing.T).FailNow(t)` as a method expression; a closure
+that fails, called by the test or by a subtest; a harness a subtest
+captures, directly, one field deeper, or through an index, a dereference
+or an address; an assertion object from another package that a subtest
+captures, directly, through an alias, or through a suite accessor; helpers
+that take a named or an anonymous interface instead of a testing type, and
+a generic helper constrained by one; a package-level hook and a function
+field; a method value of `t.Errorf`; a testing value placed in a struct or
+appended to a slice; a named subtest that fails; a subtest from another
+package, from a function variable, and from a call's result; a named
+cleanup that panics; a recursive helper; a conversion to `testing.TB`; `t`
+passed to `fmt.Sprint`; a leading skip; `TestMain`, `Testable`, a two-
+parameter `TestTwo`, a benchmark, a fuzz target, a helper, and a `Test`
+function in a non-test file.
 
 Positive fixtures cover discarded results; a compile-only body with a
 generic instantiation and method values; bodies that assign a type
 assertion, a channel receive, an index, a slice, a dereference, a
 division, a field through a pointer or a value method of a nil pointer to
-the blank identifier; an empty test; a test that only logs, calls
-`TempDir`, uses `t.Logf` as a method value, passes `t` to a variadic
-`testing.TB` helper, formats a package variable, reads a testing field and
-runs a logging subtest; a goroutine race-only test and a timeout-only
-test; a test whose only subtest is a named non-failing function; local
-declarations and loops; and subtests that do not fail beside one that
-does, including a compile-only subtest, a nested one, and one that only
-passes a captured string.
+the blank identifier; an empty test; `t.Parallel` and `Helper` called as
+method expressions; a test that only logs, calls `TempDir`, uses `t.Logf`
+as a method value, passes `t` to a variadic `testing.TB` helper, formats a
+package variable, sets a function field in a struct literal, reads a
+testing field and runs a logging subtest; a goroutine race-only test and a
+timeout-only test; a test whose only subtest is a named non-failing
+function; local declarations and loops; and subtests that do not fail
+beside one that does, including a compile-only subtest, a nested one, and
+ones that only read a captured string, struct of strings, array of strings
+or recursive struct.
 
 ## False-Positive Boundary
 

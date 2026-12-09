@@ -57,7 +57,7 @@ func (nonFailingAssertionHelperRule) RunTypes(ctx *TypesContext, node ast.Node) 
 		!hasTestingParameter(ctx, declaration.Type) {
 		return nil, nil
 	}
-	outcome := newTestFailureAnalysis(ctx, true).body(declaration.Body)
+	outcome := newTestFailureAnalysis(ctx, true).body(declaration.Type, declaration.Body)
 	if outcome.fails || outcome.setupFails || outcome.skips {
 		return nil, nil
 	}

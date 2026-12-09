@@ -53,6 +53,11 @@ type suite struct{ t *testing.T }
 
 type options struct{ now func() int }
 
+type tree struct {
+	kids []tree
+	name string
+}
+
 var holder suite
 
 func compute() (int, error) { return 1, nil }
@@ -115,6 +120,11 @@ func TestValueMethod(t *testing.T) {
 }
 
 func TestEmpty(t *testing.T) {}
+
+func TestMethodExpression(t *testing.T) {
+	(*testing.T).Parallel(t)
+	testing.TB.Helper(t)
+}
 
 var counter struct{ n int }
 
@@ -196,6 +206,12 @@ func TestSubtests(t *testing.T) {
 	t.Run("skipped", func(t *testing.T) { t.Skip("later") })
 	name := "basic"
 	t.Run("captured basic", func(t *testing.T) { _ = strings.ToUpper(name) })
+	tc := struct{ in string }{in: "x"}
+	names := [1]string{"a"}
+	root := tree{name: "root"}
+	t.Run("captured case", func(t *testing.T) {
+		_ = strings.ToUpper(tc.in + names[0] + root.name)
+	})
 	t.Run("named", smokeSub)
 }
 `
@@ -220,6 +236,7 @@ func TestSubtests(t *testing.T) {
 			{"never-failing-test", "TestFieldDeref", 0},
 			{"never-failing-test", "TestValueMethod", 0},
 			{"never-failing-test", "TestEmpty", 0},
+			{"never-failing-test", "TestMethodExpression", 0},
 			{"never-failing-test", "TestLocalType", 0},
 			{"never-failing-test", "TestNamedVar", 0},
 			{"never-failing-test", "TestFieldAssign", 0},
@@ -232,6 +249,7 @@ func TestSubtests(t *testing.T) {
 			{"compile-only-test", `t.Run("compile"`, len("t.Run")},
 			{"never-failing-test", `t.Run("inner smoke"`, len("t.Run")},
 			{"never-failing-test", `t.Run("captured basic"`, len("t.Run")},
+			{"never-failing-test", `t.Run("captured case"`, len("t.Run")},
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics
@@ -243,7 +261,7 @@ func TestSubtests(t *testing.T) {
 			"TestCompileOnly only checks what the compiler already checks: its body assigns to the blank identifier and runs nothing" ||
 		diagnostics[1].Help !=
 			"move the compile-time assertions to package level, such as var _ Interface = (*Type)(nil), and delete the test" ||
-		!strings.HasPrefix(diagnostics[19].Message, "this subtest has no path") ||
+		!strings.HasPrefix(diagnostics[20].Message, "this subtest has no path") ||
 		len(diagnostics[0].Fixes) != 0 {
 		t.Fatalf("never-failing-test diagnostics = %#v", diagnostics)
 	}
@@ -397,6 +415,25 @@ func TestCapturedOperands(t *testing.T) {
 	t.Run("address", func(t *testing.T) { checkThrough(&value) })
 	_ = append([]testing.TB{}, t)
 }
+
+type accessorSuite struct{ t *testing.T }
+
+func (s *accessorSuite) Require() *assertlib.Assertions { return assertlib.New(s.t) }
+
+func TestSuiteAccessor(t *testing.T) {
+	s := &accessorSuite{t: t}
+	t.Run("one", func(t *testing.T) { s.Require().Equal(1, 1) })
+}
+
+func TestAlias(t *testing.T) {
+	is := assertlib.New(t)
+	t.Run("one", func(t *testing.T) {
+		a := is
+		a.Equal(1, 1)
+	})
+}
+
+func TestMethodExpressionFails(t *testing.T) { (*testing.T).FailNow(t) }
 
 func TestCapturedHarness(t *testing.T) {
 	h := &harness{t: t}
