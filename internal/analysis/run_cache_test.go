@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,28 +35,16 @@ func backdate(t *testing.T, root string) {
 	}
 }
 
-func TestRunPackagesRestoresAnUnchangedRunWithoutLoading(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	write := func(path, contents string) {
-		t.Helper()
-		full := filepath.Join(root, path)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte(contents), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("go.mod", "module example.com/adapter\n\ngo 1.26.0\n")
-	write("leaf/leaf.go", "package leaf\ntype T int\nconst _greeting_ = \"hello\"\n")
-	write(
-		"adapter.go",
-		"package adapter\nimport (\n\t_ \"embed\"\n\t_ \"example.com/adapter/leaf\"\n)\n//go:embed asset.txt\nvar asset string\n",
-	)
-	write("asset.txt", "asset\n")
-	backdate(t, root)
+// runCacheRunner returns a function that runs the pkgfact analyzer over
+// root, with or without the whole-run cache under cacheRoot, and reports
+// the result and its number of package loads.
+func runCacheRunner(
+	t *testing.T,
+	root string,
+	cacheRoot string,
+	mode analysis.ModuleMode,
+) func(cached bool) (analysis.PackageResult, uint64) {
+	t.Helper()
 	options := analysis.AnalyzerAdapterOptions{
 		Metadata: analysisMetadata("run-cache-facts", rules.NodeFile, false),
 		ReadOnlyAudited: true,
@@ -69,7 +58,6 @@ func TestRunPackagesRestoresAnUnchangedRunWithoutLoading(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cacheRoot := filepath.Join(t.TempDir(), "cache")
 	store, err := cache.Open(cacheRoot)
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +94,7 @@ func TestRunPackagesRestoresAnUnchangedRunWithoutLoading(t *testing.T) {
 			analysis.PackageLoadOptions{
 				Dir: root,
 				Patterns: []string{"."},
-				ModuleMode: analysis.ModuleReadonly,
+				ModuleMode: mode,
 				Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off"),
 				GOOS: "linux",
 				GOARCH: "amd64",
@@ -117,6 +105,33 @@ func TestRunPackagesRestoresAnUnchangedRunWithoutLoading(t *testing.T) {
 		}
 		return result, statistics.Snapshot().PackageLoads.Calls
 	}
+	return run
+}
+
+func TestRunPackagesRestoresAnUnchangedRunWithoutLoading(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	write := func(path, contents string) {
+		t.Helper()
+		full := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/adapter\n\ngo 1.26.0\n")
+	write("leaf/leaf.go", "package leaf\ntype T int\nconst _greeting_ = \"hello\"\n")
+	write(
+		"adapter.go",
+		"package adapter\nimport (\n\t_ \"embed\"\n\t_ \"example.com/adapter/leaf\"\n)\n//go:embed asset.txt\nvar asset string\n",
+	)
+	write("asset.txt", "asset\n")
+	backdate(t, root)
+	cacheRoot := filepath.Join(t.TempDir(), "cache")
+	run := runCacheRunner(t, root, cacheRoot, analysis.ModuleReadonly)
 	message := func(result analysis.PackageResult) string {
 		t.Helper()
 		for _, file := range result.Files {
@@ -193,6 +208,17 @@ func TestRunPackagesRestoresAnUnchangedRunWithoutLoading(t *testing.T) {
 			editedLoads,
 		)
 	}
+	// An edit that keeps the size and modification time of a file outside
+	// the module cache and the Go root still reruns: its contents are keyed.
+	sameSizeEdit(t, filepath.Join(root, "leaf", "leaf.go"), "changed", "CHANGED")
+	if result, loads := run(true); loads == 1 || message(result) != `greeting="CHANGED"` {
+		t.Fatalf(
+			"after a same-size edit message = %q, package loads = %d",
+			message(result),
+			loads,
+		)
+	}
+	sameSizeEdit(t, filepath.Join(root, "leaf", "leaf.go"), "CHANGED", "changed")
 	// A corrupt cache costs a full run and changes no finding.
 	if err := filepath.WalkDir(
 		cacheRoot,
@@ -246,5 +272,85 @@ func TestRunPackagesRestoresAnUnchangedRunWithoutLoading(t *testing.T) {
 				recentLoads,
 			)
 		}
+	}
+}
+
+// sameSizeEdit replaces old with replacement, of the same length, in path
+// and restores the file's modification time, so only its contents differ.
+func sameSizeEdit(t *testing.T, path, old, replacement string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(contents), old, replacement, 1)
+	if len(edited) != len(contents) || edited == string(contents) {
+		t.Fatalf("edit of %s changes its size or nothing", path)
+	}
+	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestRunPackagesKeysVendoredSourcesByContent covers a vendored dependency:
+// it lives in the user's tree and can change in place, so an edit keeping
+// its size and time still reruns the analysis.
+func TestRunPackagesKeysVendoredSourcesByContent(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	write := func(path, contents string) {
+		t.Helper()
+		full := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/app\n\ngo 1.26.0\n\nrequire example.com/dep v1.0.0\n")
+	write(
+		"vendor/modules.txt",
+		"# example.com/dep v1.0.0\n## explicit; go 1.26.0\nexample.com/dep\n",
+	)
+	write(
+		"vendor/example.com/dep/dep.go",
+		"package dep\ntype T int\nconst _greeting_ = \"hello\"\n",
+	)
+	write("app.go", "package app\nimport _ \"example.com/dep\"\n")
+	backdate(t, root)
+	run := runCacheRunner(t, root, filepath.Join(t.TempDir(), "cache"), analysis.ModuleVendor)
+	message := func(result analysis.PackageResult) string {
+		for _, file := range result.Files {
+			for _, diagnostic := range file.Diagnostics {
+				return diagnostic.Message
+			}
+		}
+		return ""
+	}
+	run(true)
+	if result, loads := run(true); loads != 1 || message(result) != `greeting="hello"` {
+		t.Fatalf("warm message = %q, package loads = %d", message(result), loads)
+	}
+	sameSizeEdit(
+		t,
+		filepath.Join(root, "vendor", "example.com", "dep", "dep.go"),
+		"hello",
+		"HELLO",
+	)
+	if result, loads := run(true); loads == 1 || message(result) != `greeting="HELLO"` {
+		t.Fatalf(
+			"after a same-size vendored edit message = %q, package loads = %d",
+			message(result),
+			loads,
+		)
 	}
 }

@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"maps"
 	"os/exec"
-	"strings"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/tools/go/packages"
@@ -38,6 +38,13 @@ type packageRunCore struct {
 	moduleFilePaths []string
 }
 
+// packageRunEmbeds keeps what a package's embed patterns left out when the
+// key was built, to check again before storing.
+type packageRunEmbeds struct {
+	pkg *packages.Package
+	exclusions []rules.EmbedExclusion
+}
+
 // packageRunCache keys a whole run before anything is loaded or
 // type-checked: one go list run over the requested patterns gives every
 // package's compiled sources and imports, and the key digests them all, so
@@ -47,6 +54,7 @@ type packageRunCache struct {
 	plan *packageCachePlan
 	key cache.Key
 	stamps []packageFactSourceStamp
+	embeds []packageRunEmbeds
 }
 
 type packageRunCacheEntry struct {
@@ -174,9 +182,21 @@ func preparePackageRunCache(
 					return
 				}
 				encoded = append(encoded, digest[:]...)
+				if len(pkg.EmbedPatterns) > 0 {
+					run.embeds = append(
+						run.embeds,
+						packageRunEmbeds{
+							pkg: &packages.Package{
+								ID: pkg.ID,
+								GoFiles: pkg.GoFiles,
+								CompiledGoFiles: pkg.CompiledGoFiles,
+								EmbedPatterns: pkg.EmbedPatterns,
+							},
+							exclusions: build.EmbedExclusions,
+						},
+					)
+				}
 			}
-			// A file in the module cache or the Go root never changes in
-			// place, so its size and time identify it without reading it.
 			// A file in the module cache or the Go root never changes in
 			// place, so its size and time identify it without reading it.
 			immutable := func(path string) bool {
@@ -268,12 +288,18 @@ func preparePackageRunCache(
 			LoadDependencySyntax bool
 			LoadEffectFacts bool
 			LoadPurityFacts bool
+			MaxPackages int
+			MaxSourceFiles int
+			MaxSourceBytes int64
 		}{
 			Patterns: sortedStrings(options.Patterns),
 			Tests: options.Tests,
 			LoadDependencySyntax: options.LoadDependencySyntax,
 			LoadEffectFacts: options.LoadEffectFacts,
 			LoadPurityFacts: options.LoadPurityFacts,
+			MaxPackages: options.MaxPackages,
+			MaxSourceFiles: options.MaxSourceFiles,
+			MaxSourceBytes: options.MaxSourceBytes,
 		},
 	)
 	if err != nil {
@@ -340,6 +366,15 @@ func (c *packageRunCache) store(
 			return nil
 		}
 	}
+	// What an embed pattern leaves out comes from walking directories no
+	// stamp covers; if it changed since the key was built, the result may
+	// not match the key.
+	for _, embeds := range c.embeds {
+		current, err := embedExclusions(embeds.pkg)
+		if err != nil || !slices.Equal(current, embeds.exclusions) {
+			return nil
+		}
+	}
 	entry := packageRunCacheEntry{
 		Version: packageRunCacheVersion,
 		Problems: result.SourceProblems,
@@ -384,7 +419,9 @@ func (c *packageRunCache) store(
 	if err != nil {
 		return fmt.Errorf("encode package run cache manifest: %w", err)
 	}
-	resultKey, ok := c.resultKey(directories)
+	// The result is stored under the listings it actually read, so it is
+	// found only when the directories look the same again.
+	resultKey, ok := c.resultKey(result.DirectoryReads)
 	if !ok {
 		return nil
 	}
@@ -407,25 +444,41 @@ func (c *packageRunCache) store(
 	return nil
 }
 
-// resultKey adds the current listing of each directory a run read to the
+// resultKey adds the listing digest of each directory a run read to the
 // run key. Only package-layout's listings are known; any other read makes
 // the run uncacheable.
-func (c *packageRunCache) resultKey(directories map[string][]string) (cache.Key, bool) {
+func (c *packageRunCache) resultKey(reads map[string]map[string]cache.Digest) (cache.Key, bool) {
 	encoded := slices.Clone(c.key[:])
-	for _, ruleID := range slices.Sorted(maps.Keys(directories)) {
+	for _, ruleID := range slices.Sorted(maps.Keys(reads)) {
 		if ruleID != packagelayout.Rule.ID {
 			return cache.Key{}, false
 		}
-		for _, directory := range directories[ruleID] {
-			digest, err := packagelayout.ListingDigest(directory)
-			if err != nil {
-				return cache.Key{}, false
-			}
+		for _, directory := range slices.Sorted(maps.Keys(reads[ruleID])) {
+			digest := reads[ruleID][directory]
 			encoded = appendDigestField(encoded, directory)
 			encoded = append(encoded, digest[:]...)
 		}
 	}
 	return cache.Key(cache.DigestOf(encoded)), true
+}
+
+// currentListings lists again each directory a manifest names.
+func currentListings(directories map[string][]string) (map[string]map[string]cache.Digest, bool) {
+	reads := make(map[string]map[string]cache.Digest, len(directories))
+	for ruleID, paths := range directories {
+		if ruleID != packagelayout.Rule.ID {
+			return nil, false
+		}
+		reads[ruleID] = make(map[string]cache.Digest, len(paths))
+		for _, directory := range paths {
+			digest, err := packagelayout.ListingDigest(directory)
+			if err != nil {
+				return nil, false
+			}
+			reads[ruleID][directory] = digest
+		}
+	}
+	return reads, true
 }
 
 // restore returns the cached core and fills the load-derived fields of
@@ -450,7 +503,11 @@ func (c *packageRunCache) restore(
 	}
 	var encoded []byte
 	if found {
-		resultKey, ok := c.resultKey(directories)
+		reads, ok := currentListings(directories)
+		var resultKey cache.Key
+		if ok {
+			resultKey, ok = c.resultKey(reads)
+		}
 		if !ok {
 			statistics.recordCacheLookup(false, true)
 			return packageRunCore{}, false, nil
@@ -492,15 +549,11 @@ func (c *packageRunCache) decode(
 	if json.Unmarshal(encoded, &entry) != nil || entry.Version != packageRunCacheVersion {
 		return packageRunCore{}, PackageSourceSet{}, entry, false
 	}
-	for ruleID, directories := range entry.DirectoryReads {
+	// The result key already holds the current listing of every directory
+	// the entry read.
+	for ruleID := range entry.DirectoryReads {
 		if ruleID != packagelayout.Rule.ID {
 			return packageRunCore{}, PackageSourceSet{}, entry, false
-		}
-		for directory, expected := range directories {
-			if current, err := packagelayout.ListingDigest(directory);
-				err != nil || current != expected {
-				return packageRunCore{}, PackageSourceSet{}, entry, false
-			}
 		}
 	}
 	sources := PackageSourceSet{files: make(map[string]*source.File, len(entry.Sources))}
