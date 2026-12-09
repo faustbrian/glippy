@@ -7,24 +7,31 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// maxBlockVisits bounds the fixed point per block. The lattice and the env
-// maps have finite height, so this only stops a defect from hanging a run;
-// a function that reaches it is treated as not analyzed.
-const maxBlockVisits = 256
+// maxSolvePasses bounds the passes over a function's blocks while solving
+// definitions. The lattice has finite height, so this only stops a defect
+// from hanging a run; a function that reaches it is treated as not analyzed.
+const maxSolvePasses = 128
 
-// flow is the flow-sensitive analysis of one SSA function: base states and
-// branch refinements solved together as one fixed point. It never changes
-// the shared SSA function.
+// flow is the flow-sensitive analysis of one SSA function. Facts from
+// branches and sinks are computed once by walking the dominator tree of a
+// private view of the CFG; definitions are then solved to a least fixed
+// point through those facts, from Bottom. The shared SSA function is never
+// changed.
 type flow struct {
 	function *ssa.Function
 	// defs holds the state of each instruction value at its definition.
 	defs map[ssa.Value]Value
-	// entry holds each reachable block's entry env, by block index.
-	entry []*env
-	// edges holds the env each block passes to each successor; nil when the
-	// edge is not taken, such as after a call that never returns.
-	edges [][]*env
-	// exceeded reports that the fixed point hit maxBlockVisits.
+	// order lists the reachable blocks in reverse postorder.
+	order []*ssa.BasicBlock
+	// idom holds each reachable block's immediate dominator by block index,
+	// itself for the entry and -1 for unreachable blocks.
+	idom []int
+	rpo []int
+	// entry holds each reachable block's facts on entry, and exit the facts
+	// on each outgoing edge, by block index and successor index.
+	entry []*facts
+	exit [][]*facts
+	// exceeded reports that solving hit maxSolvePasses.
 	exceeded bool
 	params map[*ssa.Parameter]int
 }
@@ -33,8 +40,8 @@ func newFlow(function *ssa.Function) *flow {
 	f := &flow{
 		function: function,
 		defs: make(map[ssa.Value]Value),
-		entry: make([]*env, len(function.Blocks)),
-		edges: make([][]*env, len(function.Blocks)),
+		entry: make([]*facts, len(function.Blocks)),
+		exit: make([][]*facts, len(function.Blocks)),
 		params: make(map[*ssa.Parameter]int, len(function.Params)),
 	}
 	offset := 0
@@ -44,182 +51,242 @@ func newFlow(function *ssa.Function) *flow {
 	for index, param := range function.Params {
 		f.params[param] = index - offset
 	}
+	if len(function.Blocks) == 0 {
+		return f
+	}
+	f.order = f.reversePostorder()
+	f.dominators()
+	f.computeFacts()
 	f.solve()
 	return f
 }
 
-// solve iterates block transfers in reverse postorder until no entry env,
-// edge env or definition changes.
-func (f *flow) solve() {
-	blocks := f.function.Blocks
-	if len(blocks) == 0 {
-		return
+// live reports whether the edge from block to its successor number index is
+// taken in the private CFG.
+func (f *flow) live(block *ssa.BasicBlock, index int) bool {
+	return index < len(block.Succs)
+}
+
+// reversePostorder lists the blocks reachable over live edges.
+func (f *flow) reversePostorder() []*ssa.BasicBlock {
+	visited := make([]bool, len(f.function.Blocks))
+	postorder := make([]*ssa.BasicBlock, 0, len(f.function.Blocks))
+	type frame struct {
+		block *ssa.BasicBlock
+		next int
 	}
-	visits := make([]int, len(blocks))
-	queued := make([]bool, len(blocks))
-	worklist := []*ssa.BasicBlock{blocks[0]}
-	queued[0] = true
-	enqueue := func(next *ssa.BasicBlock) {
-		if !queued[next.Index] {
-			queued[next.Index] = true
-			worklist = append(worklist, next)
-		}
-	}
-	for len(worklist) > 0 {
-		block := worklist[0]
-		worklist = worklist[1:]
-		queued[block.Index] = false
-		if !f.refreshEntry(block) {
+	stack := []frame{{block: f.function.Blocks[0]}}
+	visited[0] = true
+	for len(stack) > 0 {
+		top := &stack[len(stack) - 1]
+		if top.next < len(top.block.Succs) {
+			index := top.next
+			top.next++
+			successor := top.block.Succs[index]
+			if f.live(top.block, index) && !visited[successor.Index] {
+				visited[successor.Index] = true
+				stack = append(stack, frame{block: successor})
+			}
 			continue
 		}
-		visits[block.Index]++
-		if visits[block.Index] > maxBlockVisits {
-			f.exceeded = true
-			return
+		postorder = append(postorder, top.block)
+		stack = stack[:len(stack) - 1]
+	}
+	order := make([]*ssa.BasicBlock, len(postorder))
+	for index, block := range postorder {
+		order[len(postorder) - 1 - index] = block
+	}
+	return order
+}
+
+// livePreds lists the reachable predecessors with a live edge into block,
+// once per edge.
+func (f *flow) livePreds(block *ssa.BasicBlock) []*ssa.BasicBlock {
+	preds := make([]*ssa.BasicBlock, 0, len(block.Preds))
+	seen := make(map[*ssa.BasicBlock]bool, len(block.Preds))
+	for _, pred := range block.Preds {
+		if f.rpo[pred.Index] < 0 || seen[pred] {
+			continue
 		}
-		previous := f.edges[block.Index]
-		changedDefs := f.transfer(block)
-		for index, successor := range block.Succs {
-			var before *env
-			if index < len(previous) {
-				before = previous[index]
-			}
-			after := f.edges[block.Index][index]
-			if after != nil && (before == nil || !after.equal(before)) {
-				enqueue(successor)
+		seen[pred] = true
+		for index, successor := range pred.Succs {
+			if successor == block && f.live(pred, index) {
+				preds = append(preds, pred)
 			}
 		}
-		for _, value := range changedDefs {
-			for _, referrer := range referrers(value) {
-				if user := referrer.Block();
-					user != nil && f.entry[user.Index] != nil {
-					enqueue(user)
+	}
+	return preds
+}
+
+// dominators computes the private CFG's dominator tree with the iterative
+// algorithm of Cooper, Harvey and Kennedy.
+func (f *flow) dominators() {
+	f.rpo = make([]int, len(f.function.Blocks))
+	f.idom = make([]int, len(f.function.Blocks))
+	for index := range f.rpo {
+		f.rpo[index], f.idom[index] = -1, -1
+	}
+	for index, block := range f.order {
+		f.rpo[block.Index] = index
+	}
+	f.idom[0] = 0
+	intersect := func(left, right int) int {
+		for left != right {
+			for f.rpo[left] > f.rpo[right] {
+				left = f.idom[left]
+			}
+			for f.rpo[right] > f.rpo[left] {
+				right = f.idom[right]
+			}
+		}
+		return left
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, block := range f.order[1:] {
+			candidate := -1
+			for _, pred := range f.livePreds(block) {
+				switch {
+				case f.idom[pred.Index] < 0:
+				case candidate < 0:
+					candidate = pred.Index
+				default:
+					candidate = intersect(pred.Index, candidate)
 				}
 			}
+			if candidate != f.idom[block.Index] {
+				f.idom[block.Index] = candidate
+				changed = true
+			}
 		}
 	}
 }
 
-// refreshEntry recomputes a block's entry env from its incoming edges. It
-// reports false when no edge reaches the block yet.
-func (f *flow) refreshEntry(block *ssa.BasicBlock) bool {
-	var joined *env
-	if block.Index == 0 {
-		joined = &env{}
-	}
-	for pred := range block.Preds {
-		joined = joinEnvs(joined, f.edgeEnv(block, pred), f.lookup)
-	}
-	if joined == nil {
+// dominates reports whether block dominates other in the private CFG.
+func (f *flow) dominates(block, other *ssa.BasicBlock) bool {
+	if f.rpo[block.Index] < 0 || f.rpo[other.Index] < 0 {
 		return false
 	}
-	f.entry[block.Index] = joined
-	return true
+	for current := other.Index; ; current = f.idom[current] {
+		if current == block.Index {
+			return true
+		}
+		if current == 0 {
+			return false
+		}
+	}
 }
 
-// edgeEnv returns the env on the edge into block from its predecessor
-// number pred. A predecessor that reaches the block on more than one edge
-// appears once per edge, in successor order.
-func (f *flow) edgeEnv(block *ssa.BasicBlock, pred int) *env {
-	from := block.Preds[pred]
-	occurrence := 0
-	for index := range pred {
-		if block.Preds[index] == from {
-			occurrence++
-		}
-	}
-	edges := f.edges[from.Index]
-	for index, successor := range from.Succs {
-		if successor != block || index >= len(edges) {
-			continue
-		}
-		if occurrence == 0 {
-			return edges[index]
-		}
-		occurrence--
-	}
-	return nil
-}
-
-// transfer runs one block from its entry env, records definitions and the
-// envs on its outgoing edges, and returns the values whose definitions rose.
-func (f *flow) transfer(block *ssa.BasicBlock) []ssa.Value {
-	current := f.entry[block.Index].clone()
-	changed := make([]ssa.Value, 0)
-	define := func(value ssa.Value, state Value) {
-		joined := Join(f.defs[value], state)
-		if !joined.Equal(f.defs[value]) {
-			f.defs[value] = joined
-			changed = append(changed, value)
-		}
-	}
-	for _, instruction := range block.Instrs {
-		if phi, isPhi := instruction.(*ssa.Phi); isPhi {
-			if nilCapable(phi.Type()) {
-				define(phi, f.joinPhi(phi))
+// computeFacts walks the reachable blocks in reverse postorder, so each
+// block's immediate dominator is done first. A block starts from the facts
+// at the end of its immediate dominator, or from the facts on its only live
+// incoming edge when it has one: that edge then dominates the block.
+func (f *flow) computeFacts() {
+	ends := make([]*facts, len(f.function.Blocks))
+	for _, block := range f.order {
+		current := &facts{}
+		if block.Index != 0 {
+			dominator := f.function.Blocks[f.idom[block.Index]]
+			if preds := f.livePreds(block); len(preds) == 1 && preds[0] == dominator {
+				current = f.firstEdgeFacts(dominator, block)
+			} else {
+				current = ends[dominator.Index]
 			}
-			continue
 		}
-		if !f.step(instruction, current, define) {
-			f.edges[block.Index] = make([]*env, len(block.Succs))
-			return changed
+		f.entry[block.Index] = current
+		end := current.clone()
+		for _, instruction := range block.Instrs {
+			f.step(instruction, end)
 		}
+		ends[block.Index] = end
+		f.exit[block.Index] = f.successorFacts(block, end)
 	}
-	f.edges[block.Index] = f.successorEnvs(block, current)
-	return changed
 }
 
-// step applies one non-Phi instruction to current. It reports false when
-// the instruction never returns, so the rest of the block is unreachable;
-// library models that mark such calls come in a later layer.
-func (f *flow) step(instruction ssa.Instruction, current *env, define func(ssa.Value, Value)) bool {
-	if value, isValue := instruction.(ssa.Value); isValue && nilCapable(value.Type()) {
-		define(value, f.define(value, current))
+// firstEdgeFacts returns the facts on the first live edge from block to to.
+func (f *flow) firstEdgeFacts(block, to *ssa.BasicBlock) *facts {
+	return f.nthEdgeFacts(block, to, 0)
+}
+
+// step adds the facts one instruction establishes for what follows it. A
+// nil operand of a sink would have panicked, so what the sink dominates sees
+// the operand as non-nil. A deferred call of a function value panics only
+// when the deferred call runs, so it refines nothing.
+func (f *flow) step(instruction ssa.Instruction, current *facts) {
+	if deferred, isDefer := instruction.(*ssa.Defer); isDefer && !deferred.Call.IsInvoke() {
+		return
 	}
 	for _, sink := range sinksOf(instruction) {
 		if nilCapable(sink.operand.Type()) {
-			// A nil operand would have panicked, so whatever the sink
-			// dominates sees the operand as non-nil.
-			current.set(sink.operand, Value{State: NonNil})
+			current.setNonNil(sink.operand)
 		}
 	}
-	return true
 }
 
-// successorEnvs returns the env on each outgoing edge, refined by the
+// successorFacts returns the facts on each outgoing edge, refined by the
 // block's branch condition.
-func (f *flow) successorEnvs(block *ssa.BasicBlock, current *env) []*env {
-	envs := make([]*env, len(block.Succs))
+func (f *flow) successorFacts(block *ssa.BasicBlock, end *facts) []*facts {
+	edges := make([]*facts, len(block.Succs))
 	branch, isIf := block.Instrs[len(block.Instrs) - 1].(*ssa.If)
 	if !isIf || len(block.Succs) != 2 {
-		for index := range envs {
-			envs[index] = current
+		for index := range edges {
+			edges[index] = end
 		}
-		return envs
+		return edges
 	}
-	whenTrue := current.clone()
+	whenTrue := end.clone()
 	f.refineCondition(branch.Cond, true, whenTrue, branch.Pos())
-	whenFalse := current.clone()
+	whenFalse := end.clone()
 	f.refineCondition(branch.Cond, false, whenFalse, branch.Pos())
-	envs[0], envs[1] = whenTrue, whenFalse
-	return envs
+	edges[0], edges[1] = whenTrue, whenFalse
+	return edges
 }
 
-// lookup returns value's state in e, after e's refinements and guards.
-func (f *flow) lookup(value ssa.Value, e *env) Value {
+// solve iterates definitions over the reachable blocks until none changes.
+// Definitions only rise, and every lookup is monotone in them, so the result
+// is the least fixed point whatever the visiting order.
+func (f *flow) solve() {
+	for pass := 0; ; pass++ {
+		if pass == maxSolvePasses {
+			f.exceeded = true
+			return
+		}
+		changed := false
+		for _, block := range f.order {
+			current := f.entry[block.Index].clone()
+			for _, instruction := range block.Instrs {
+				if value, isValue := instruction.(ssa.Value);
+					isValue && nilCapable(value.Type()) {
+					var state Value
+					if phi, isPhi := value.(*ssa.Phi); isPhi {
+						state = f.joinPhi(phi)
+					} else {
+						state = f.define(value, current)
+					}
+					joined := Join(f.defs[value], state)
+					if !joined.Equal(f.defs[value]) {
+						f.defs[value] = joined
+						changed = true
+					}
+				}
+				f.step(instruction, current)
+			}
+		}
+		if !changed {
+			return
+		}
+	}
+}
+
+// lookup returns value's state where current holds, after refinement.
+func (f *flow) lookup(value ssa.Value, current *facts) Value {
 	if !nilCapable(value.Type()) {
 		if _, typeParam := value.Type().(*types.TypeParam); typeParam {
 			return Value{State: Unknown}
 		}
 		return Value{State: NonNil}
 	}
-	if e != nil {
-		if refined, found := e.values[value]; found {
-			return e.applyGuards(refined)
-		}
-		return e.applyGuards(f.base(value))
-	}
-	return f.base(value)
+	return current.apply(value, f.base(value))
 }
 
 // base returns the state of a value at its definition.
@@ -244,9 +311,10 @@ func (f *flow) base(value ssa.Value) Value {
 	return f.defs[value]
 }
 
-// define returns the base state of an instruction value, given the env just
-// before it. Call results are Unknown until callee summaries are resolved.
-func (f *flow) define(value ssa.Value, current *env) Value {
+// define returns the base state of an instruction value, given the facts
+// just before it. Call results are Unknown until callee summaries are
+// resolved.
+func (f *flow) define(value ssa.Value, current *facts) Value {
 	switch value := value.(type) {
 	case *ssa.Alloc,
 		*ssa.MakeMap,
@@ -259,7 +327,7 @@ func (f *flow) define(value ssa.Value, current *env) Value {
 		*ssa.Slice:
 		return Value{State: NonNil}
 	case *ssa.Extract:
-		return f.extract(value, current)
+		return f.extract(value)
 	case *ssa.Lookup:
 		return Value{State: MayNil}.withOrigin(Origin{Kind: MapRead, Pos: value.Pos()})
 	case *ssa.ChangeType:
@@ -275,7 +343,7 @@ func (f *flow) define(value ssa.Value, current *env) Value {
 	return Value{State: Unknown}
 }
 
-func (f *flow) extract(value *ssa.Extract, current *env) Value {
+func (f *flow) extract(value *ssa.Extract) Value {
 	switch tuple := value.Tuple.(type) {
 	case *ssa.Lookup:
 		if value.Index == 0 && tuple.CommaOk {
@@ -303,17 +371,15 @@ func (f *flow) guarded(tuple ssa.Value, origin Origin) Value {
 }
 
 // refineCondition applies what the branch on cond being truth teaches.
-func (f *flow) refineCondition(cond ssa.Value, truth bool, current *env, pos token.Pos) {
+func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos token.Pos) {
 	switch cond := cond.(type) {
 	case *ssa.BinOp:
 		if cond.Op != token.EQL && cond.Op != token.NEQ {
 			return
 		}
-		operand := comparedWithNil(cond)
-		if operand == nil {
-			return
+		if operand := comparedWithNil(cond); operand != nil {
+			f.refineNil(operand, (cond.Op == token.EQL) == truth, current, pos, false)
 		}
-		f.refineNil(operand, (cond.Op == token.EQL) == truth, current, pos, false)
 		return
 	case *ssa.UnOp:
 		if cond.Op == token.NOT {
@@ -325,28 +391,25 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *env, pos tok
 }
 
 // refineNil records that operand is nil or not. A nil error passes it as a
-// guard, and a non-nil one fails it. throughInterface also refines the
-// operand of a conversion to an interface, which a library model's nil check
-// sees through.
+// guard, and a non-nil one fails it. A conversion's operand is refined too;
+// throughInterface also refines the operand of a conversion to an
+// interface, which a library model's nil check sees through.
 func (f *flow) refineNil(
 	operand ssa.Value,
 	isNil bool,
-	current *env,
+	current *facts,
 	pos token.Pos,
 	throughInterface bool,
 ) {
 	if isNil {
 		current.pass(operand)
-		state := f.lookup(operand, current)
 		if nilCapable(operand.Type()) {
-			state.State = MayNil
-			state.Guard = nil
-			current.set(operand, state.withOrigin(Origin{Kind: CheckedNil, Pos: pos}))
+			current.setCheckedNil(operand, pos)
 		}
 	} else {
 		current.fail(operand, Origin{Kind: GuardFailed, Pos: pos})
 		if nilCapable(operand.Type()) {
-			current.set(operand, Value{State: NonNil})
+			current.setNonNil(operand)
 		}
 	}
 	switch converted := operand.(type) {
@@ -361,18 +424,17 @@ func (f *flow) refineNil(
 	}
 }
 
-// refineBool records a bool's value. An ok guard passes when true and fails
-// when false, and a true ok from a comma-ok assertion to an interface type
-// makes its value non-nil, since a nil interface matches no type.
-func (f *flow) refineBool(value ssa.Value, truth bool, current *env, pos token.Pos) {
-	current.setBool(value, truth)
-	if truth {
-		current.pass(value)
-	} else {
+// refineBool records a bool's value as a guard: an ok guard passes when true
+// and fails when false. A true ok from a comma-ok assertion to an interface
+// type also makes its value non-nil, since a nil interface matches no type.
+func (f *flow) refineBool(value ssa.Value, truth bool, current *facts, pos token.Pos) {
+	if !truth {
 		current.fail(value, Origin{Kind: GuardFailed, Pos: pos})
+		return
 	}
+	current.pass(value)
 	extract, isExtract := value.(*ssa.Extract)
-	if !isExtract || extract.Index != 1 || !truth {
+	if !isExtract || extract.Index != 1 {
 		return
 	}
 	assertion, isAssert := extract.Tuple.(*ssa.TypeAssert)
@@ -380,25 +442,30 @@ func (f *flow) refineBool(value ssa.Value, truth bool, current *env, pos token.P
 		return
 	}
 	if asserted := extractOf(assertion, 0); asserted != nil {
-		current.set(asserted, Value{State: NonNil})
+		current.setNonNil(asserted)
 	}
 }
 
-// joinPhi joins a Phi's operands, each at the end of its own edge. A shared
-// guard is kept only when it dominates the merge. Operands that are
-// NilWithError with different guards, and otherwise only NonNil, Unknown or
-// Bottom, keep NilWithError when one guard Phi in the same block carries each
-// operand's guard on its edge.
+// joinPhi joins a Phi's operands, each under the facts on its own edge. A
+// shared guard is kept only when it strictly dominates the merge. Operands
+// that are NilWithError with different guards, and otherwise only NonNil,
+// Unknown or Bottom, keep NilWithError when one guard Phi in the same block
+// carries each operand's guard on its edge.
 func (f *flow) joinPhi(phi *ssa.Phi) Value {
 	joined := Value{}
 	guards := make(map[int]ssa.Value)
 	mayNil := false
+	block := phi.Block()
+	seen := make(map[*ssa.BasicBlock]int)
 	for index, edge := range phi.Edges {
-		edgeEnv := f.edgeEnv(phi.Block(), index)
-		if edgeEnv == nil {
+		pred := block.Preds[index]
+		occurrence := seen[pred]
+		seen[pred]++
+		edgeFacts := f.nthEdgeFacts(pred, block, occurrence)
+		if edgeFacts == nil {
 			continue
 		}
-		state := f.lookup(edge, edgeEnv)
+		state := f.lookup(edge, edgeFacts)
 		switch state.State {
 		case NilWithError:
 			guards[index] = state.Guard
@@ -407,7 +474,7 @@ func (f *flow) joinPhi(phi *ssa.Phi) Value {
 		}
 		joined = Join(joined, state)
 	}
-	if joined.State == NilWithError && !dominates(joined.Guard, phi.Block()) {
+	if joined.State == NilWithError && !f.guardDominates(joined.Guard, block) {
 		joined.State = MayNil
 		joined.Guard = nil
 	}
@@ -421,14 +488,37 @@ func (f *flow) joinPhi(phi *ssa.Phi) Value {
 	return joined
 }
 
-// dominates reports whether value is defined in a block that dominates block.
-// Values that are not instructions, such as parameters, dominate everything.
-func dominates(value ssa.Value, block *ssa.BasicBlock) bool {
-	instruction, isInstruction := value.(ssa.Instruction)
+// nthEdgeFacts returns the facts on the occurrence-th edge from pred to
+// block, or nil when that edge is not live or pred is unreachable.
+func (f *flow) nthEdgeFacts(pred, block *ssa.BasicBlock, occurrence int) *facts {
+	if f.rpo[pred.Index] < 0 {
+		return nil
+	}
+	for index, successor := range pred.Succs {
+		if successor != block {
+			continue
+		}
+		if occurrence > 0 {
+			occurrence--
+			continue
+		}
+		if !f.live(pred, index) {
+			return nil
+		}
+		return f.exit[pred.Index][index]
+	}
+	return nil
+}
+
+// guardDominates reports whether guard is defined in a block that strictly
+// dominates block. A guard defined in block itself, such as in a loop
+// header, may belong to another iteration than the merged value.
+func (f *flow) guardDominates(guard ssa.Value, block *ssa.BasicBlock) bool {
+	instruction, isInstruction := guard.(ssa.Instruction)
 	if !isInstruction || instruction.Block() == nil {
 		return true
 	}
-	return instruction.Block().Dominates(block)
+	return instruction.Block() != block && f.dominates(instruction.Block(), block)
 }
 
 // guardPhi finds a Phi in phi's block whose operand on each guarded edge is
@@ -457,8 +547,8 @@ func guardPhi(phi *ssa.Phi, guards map[int]ssa.Value) ssa.Value {
 }
 
 // at returns value's state just before instruction at, replaying at's block
-// from its entry env. An unreachable instruction sees Bottom, and a function
-// the fixed point gave up on sees Unknown.
+// from its entry facts. An unreachable instruction sees Bottom, and a
+// function whose solving gave up sees Unknown.
 func (f *flow) at(value ssa.Value, at ssa.Instruction) Value {
 	block := at.Block()
 	if block == nil || block.Parent() != f.function || f.exceeded {
@@ -472,12 +562,7 @@ func (f *flow) at(value ssa.Value, at ssa.Instruction) Value {
 		if instruction == at {
 			break
 		}
-		if _, isPhi := instruction.(*ssa.Phi); isPhi {
-			continue
-		}
-		if !f.step(instruction, current, func(ssa.Value, Value) {}) {
-			return Value{}
-		}
+		f.step(instruction, current)
 	}
 	return f.lookup(value, current)
 }

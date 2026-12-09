@@ -399,6 +399,55 @@ func TestFlowGuardPhis(t *testing.T) {
 			[]string{field + ":may-nil"},
 		},
 		{
+			"different guards through a guard phi",
+			`func f(m map[int]*T) int {
+	var r *T
+	var ok bool
+	if c {
+		r, ok = m[1]
+	} else {
+		r, ok = m[2]
+	}
+	if !ok {
+		return 0
+	}
+	return r.f
+}`,
+			nil,
+		},
+		{
+			"a used guard that does not dominate the merge",
+			`func f(m map[int]*T) int {
+	var r *T
+	if c {
+		r = cached
+	} else {
+		var ok bool
+		r, ok = m[1]
+		println(ok)
+	}
+	return r.f
+}`,
+			[]string{field + ":may-nil"},
+		},
+		{
+			"different used guards without a guard phi",
+			`func f(m map[int]*T) int {
+	var r *T
+	if c {
+		var ok bool
+		r, ok = m[1]
+		println(ok)
+	} else {
+		var ok bool
+		r, ok = m[2]
+		println(ok)
+	}
+	return r.f
+}`,
+			[]string{field + ":may-nil"},
+		},
+		{
 			"different guards without a guard phi",
 			`func f(m map[int]*T) int {
 	var r *T
@@ -425,4 +474,117 @@ func TestFlowGuardPhis(t *testing.T) {
 			},
 		)
 	}
+}
+
+func TestFlowFactsHoldOnlyWhereTheyDominate(t *testing.T) {
+	cases := []struct {
+		name, body string
+		want []string
+	}{
+		{
+			"a dominating check holds after a later merge",
+			"func f(p *T) int { if p == nil { return 0 }; if c { println() }; return p.f }",
+			nil,
+		},
+		{
+			"comma-ok in a loop",
+			`func f(m map[int]*T, n int) int {
+	s := 0
+	for i := 0; i < n; i++ {
+		v, ok := m[i]
+		if !ok {
+			continue
+		}
+		s += v.f
+	}
+	return s
+}`,
+			nil,
+		},
+		{
+			"a failed guard checked again",
+			`func f(m map[int]*T) int { v, ok := m[1]; if !ok { println() }; if ok { return v.f }; return 0 }`,
+			nil,
+		},
+		{
+			"a guard failed on one path is unchecked after the merge",
+			`func f(m map[int]*T) int { v, ok := m[1]; if !ok { println() }; return v.f }`,
+			[]string{field + ":nil-with-error"},
+		},
+		{
+			"a nil check that falls through refines nothing after the merge",
+			`func f() int { p := cached; if p == nil { println() }; return p.f }`,
+			nil,
+		},
+		{
+			"a sink does not refine a value redefined around the loop",
+			`func f(n int) int { s := 0; p := &T{}; for i := 0; i < n; i++ { s += p.f; p = nil }; return s }`,
+			[]string{field + ":may-nil"},
+		},
+		{
+			"a sink refines a loop value that stays the same",
+			`func f(n int, p *T) int { s := 0; for i := 0; i < n; i++ { s += p.f }; return s }`,
+			[]string{field + ":may-nil"},
+		},
+		{
+			"a guard from the loop header is not kept",
+			`func f(m map[int]*T) int {
+	r := &T{}
+	for i := 0; ; i++ {
+		v, ok := m[i]
+		if c {
+			if ok {
+				return r.f
+			}
+			return 0
+		}
+		r = v
+	}
+}`,
+			[]string{field + ":may-nil"},
+		},
+		{
+			"a deferred function value is still called later",
+			`func f() { var g func(); defer g(); g() }`,
+			[]string{"call:may-nil", "call:may-nil"},
+		},
+	}
+	for _, test := range cases {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				sinks, _ := analyzeTest(t, test.body)
+				expectSinks(t, sinks, test.want...)
+			},
+		)
+	}
+}
+
+func TestFlowCaseNilArm(t *testing.T) {
+	_, solved := analyzeTest(
+		t,
+		`func g(any) {}
+func f(v any) {
+	switch v.(type) {
+	case nil:
+		g(v)
+	}
+}`,
+	)
+	for _, block := range solved.function.Blocks {
+		for _, instruction := range block.Instrs {
+			call, isCall := instruction.(*ssa.Call)
+			if !isCall ||
+				call.Call.StaticCallee() == nil ||
+				call.Call.StaticCallee().Name() != "g" {
+				continue
+			}
+			got := solved.at(solved.function.Params[0], call)
+			if got.State != MayNil || !hasOrigin(testSink{value: got}, CheckedNil) {
+				t.Errorf("in the case nil arm v is %+v", got)
+			}
+			return
+		}
+	}
+	t.Fatal("no call of g")
 }
