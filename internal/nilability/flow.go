@@ -60,6 +60,9 @@ type flow struct {
 	ends []int
 	// rangeKeys holds map reads keyed by ranging over the same map.
 	rangeKeys map[*ssa.Lookup]struct{}
+	// repeats maps a map read to an earlier read of, or write to, the same
+	// map with the same key that it repeats.
+	repeats map[*ssa.Lookup]ssa.Instruction
 }
 
 func newFlow(function *ssa.Function, resolver Resolver) *flow {
@@ -89,6 +92,7 @@ func newFlow(function *ssa.Function, resolver Resolver) *flow {
 	f.rangeKeys = rangeKeyLookups(function)
 	f.order = f.reversePostorder()
 	f.dominators()
+	f.repeats = f.repeatedLookups()
 	f.computeFacts()
 	f.computeGuards()
 	f.solve()
@@ -218,6 +222,204 @@ func (f *flow) dominators() {
 			}
 		}
 	}
+}
+
+// repeatedLookups maps each map read to the nearest earlier read of, or
+// write to, the same map with the same key that dominates it, when nothing
+// that could change the map or the key runs on any path between the two
+// (divergence N5). The later read then gives the earlier read's value, or
+// the value written.
+func (f *flow) repeatedLookups() map[*ssa.Lookup]ssa.Instruction {
+	repeats := make(map[*ssa.Lookup]ssa.Instruction)
+	var accesses []ssa.Instruction
+	for _, block := range f.order {
+		for _, instruction := range f.instructions(block) {
+			switch access := instruction.(type) {
+			case *ssa.MapUpdate:
+				if _, isPhi := access.Map.(*ssa.Phi); !isPhi {
+					accesses = append(accesses, access)
+				}
+			case *ssa.Lookup:
+				if access.CommaOk {
+					continue
+				}
+				if _, isMap := access.X.Type().Underlying().(*types.Map); !isMap {
+					continue
+				}
+				if _, isPhi := access.X.(*ssa.Phi); isPhi {
+					continue
+				}
+				for index := len(accesses) - 1; index >= 0; index-- {
+					earlier := accesses[index]
+					map_, key := mapAccess(earlier)
+					if map_ != access.X ||
+						!sameKey(key, access.Index) ||
+						!f.dominates(earlier.Block(), access.Block()) {
+						continue
+					}
+					// Only the nearest such access is tried, so a read costs
+					// one search of the blocks between.
+					if !f.writesBetween(earlier, access) {
+						repeats[access] = earlier
+					}
+					break
+				}
+				accesses = append(accesses, access)
+			}
+		}
+	}
+	return repeats
+}
+
+// repeatedState returns the state a repeated map read gives: the earlier
+// read's state, or the state of the value written.
+func (f *flow) repeatedState(earlier ssa.Instruction, current *facts) Value {
+	if update, isUpdate := earlier.(*ssa.MapUpdate); isUpdate {
+		return f.lookup(update.Value, current)
+	}
+	return f.lookup(earlier.(*ssa.Lookup), current)
+}
+
+func mapAccess(instruction ssa.Instruction) (ssa.Value, ssa.Value) {
+	if update, isUpdate := instruction.(*ssa.MapUpdate); isUpdate {
+		return update.Map, update.Key
+	}
+	lookup := instruction.(*ssa.Lookup)
+	return lookup.X, lookup.Index
+}
+
+// sameKey reports whether two map keys are the same value: one SSA value of
+// a type whose values equal themselves, equal constants, or loads of the
+// same global. A constant is never NaN, so constants of any type compare.
+// writesBetween rules out a store to the global between the two loads.
+func sameKey(left, right ssa.Value) bool {
+	leftConst, leftIsConst := left.(*ssa.Const)
+	rightConst, rightIsConst := right.(*ssa.Const)
+	if leftIsConst || rightIsConst {
+		return leftIsConst &&
+			rightIsConst &&
+			leftConst.Value != nil &&
+			rightConst.Value != nil &&
+			types.Identical(leftConst.Type(), rightConst.Type()) &&
+			constant.Compare(leftConst.Value, token.EQL, rightConst.Value)
+	}
+	if !reflexiveKey(left.Type()) {
+		return false
+	}
+	if left == right {
+		return true
+	}
+	leftLoad, leftIsLoad := left.(*ssa.UnOp)
+	rightLoad, rightIsLoad := right.(*ssa.UnOp)
+	if !leftIsLoad || !rightIsLoad || leftLoad.Op != token.MUL || rightLoad.Op != token.MUL {
+		return false
+	}
+	global, isGlobal := leftLoad.X.(*ssa.Global)
+	return isGlobal && rightLoad.X == global
+}
+
+// writesBetween reports whether an instruction that could change a map or a
+// global key may run after from and before to: a map write, a store, a call
+// other than len and cap, or a goroutine, defer or channel operation, which
+// can hand control to code that writes. A block on a cycle through either
+// end counts whole.
+func (f *flow) writesBetween(from, to ssa.Instruction) bool {
+	fromBlock, toBlock := from.Block(), to.Block()
+	position := func(instruction ssa.Instruction) int {
+		for index, candidate := range instruction.Block().Instrs {
+			if candidate == instruction {
+				return index
+			}
+		}
+		return -1
+	}
+	writes := func(block *ssa.BasicBlock, start, end int) bool {
+		for _, instruction := range
+			f.instructions(block)[start:min(end, f.ends[block.Index])] {
+			if mayWrite(instruction) {
+				return true
+			}
+		}
+		return false
+	}
+	start, end := position(from) + 1, position(to)
+	if fromBlock == toBlock && !f.onCycle(fromBlock) {
+		return start > end || writes(fromBlock, start, end)
+	}
+	reached := f.reachableFrom(fromBlock)
+	reaching := f.reaching(toBlock)
+	for _, block := range f.order {
+		if !reached[block.Index] || !reaching[block.Index] {
+			continue
+		}
+		if writes(block, 0, len(block.Instrs)) {
+			return true
+		}
+	}
+	return writes(fromBlock, start, len(fromBlock.Instrs)) || writes(toBlock, 0, end)
+}
+
+// reachableFrom marks the blocks reachable over live edges from block's
+// successors.
+func (f *flow) reachableFrom(block *ssa.BasicBlock) []bool {
+	reached := make([]bool, len(f.function.Blocks))
+	var pending []*ssa.BasicBlock
+	push := func(from *ssa.BasicBlock) {
+		for index, successor := range from.Succs {
+			if f.live(from, index) && !reached[successor.Index] {
+				reached[successor.Index] = true
+				pending = append(pending, successor)
+			}
+		}
+	}
+	push(block)
+	for len(pending) > 0 {
+		next := pending[len(pending) - 1]
+		pending = pending[:len(pending) - 1]
+		push(next)
+	}
+	return reached
+}
+
+// reaching marks the blocks from which block's predecessors are reachable
+// over live edges.
+func (f *flow) reaching(block *ssa.BasicBlock) []bool {
+	reached := make([]bool, len(f.function.Blocks))
+	var pending []*ssa.BasicBlock
+	push := func(to *ssa.BasicBlock) {
+		for _, pred := range f.livePreds(to) {
+			if !reached[pred.Index] {
+				reached[pred.Index] = true
+				pending = append(pending, pred)
+			}
+		}
+	}
+	push(block)
+	for len(pending) > 0 {
+		next := pending[len(pending) - 1]
+		pending = pending[:len(pending) - 1]
+		push(next)
+	}
+	return reached
+}
+
+// onCycle reports whether block can reach itself.
+func (f *flow) onCycle(block *ssa.BasicBlock) bool {
+	return f.reachableFrom(block)[block.Index]
+}
+
+// mayWrite reports whether an instruction could change a map or a global.
+func mayWrite(instruction ssa.Instruction) bool {
+	switch instruction := instruction.(type) {
+	case *ssa.MapUpdate, *ssa.Store, *ssa.Go, *ssa.Defer, *ssa.Send, *ssa.Select:
+		return true
+	case *ssa.UnOp:
+		return instruction.Op == token.ARROW
+	case *ssa.Call:
+		builtin, isBuiltin := instruction.Call.Value.(*ssa.Builtin)
+		return !isBuiltin || (builtin.Name() != "len" && builtin.Name() != "cap")
+	}
+	return false
 }
 
 // dominates reports whether block dominates other in the private CFG.
@@ -460,6 +662,9 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 	case *ssa.Lookup:
 		if _, keyed := f.rangeKeys[value]; keyed {
 			return Value{State: Unknown}
+		}
+		if earlier, repeated := f.repeats[value]; repeated {
+			return f.repeatedState(earlier, current)
 		}
 		return Value{State: MayNil}.withOrigin(Origin{Kind: MapRead, Pos: value.Pos()})
 	case *ssa.ChangeType:
