@@ -285,6 +285,12 @@ func assumed(t TB, err error) { assertNoError(t, err) }
 func assertNil(t TB, object any) bool { return object == nil }
 func assumedError(t TB, err error) { assertNil(t, err) }
 func assumedPointer(t TB, p *T) { assertNil(t, p) }
+func checkedThenAsserted(t TB, err error) {
+	if err != nil {
+		panic(err)
+	}
+	assertNoError(t, err)
+}
 func assumedCaptured(t TB, err error) {
 	read := func() { _ = err }
 	_ = read
@@ -334,6 +340,7 @@ func must2(err error) { check(err) }
 			"assumedError": nil,
 			"assumedPointer": nil,
 			"assumedCaptured": nil,
+			"checkedThenAsserted": {{Param: 1, Holds: ConditionNil, Inferred: true}},
 		} {
 		got := summaryOf(t, solved, pkg, name).ReturnsOnlyIf
 		inferred := make([]Condition, 0, len(got))

@@ -1,10 +1,10 @@
 package nilability
 
 import (
-	"maps"
 	"go/constant"
 	"go/token"
 	"go/types"
+	"maps"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -601,8 +601,10 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 		// forwarded loads included, is assumed rather than checked.
 		before := maps.Clone(current.checkedNil)
 		f.applyConditions(&call.Call, callee.Summary.AssumesOnlyIf, current, call.Pos())
-		for value, pos := range current.checkedNil {
-			if previous, existed := before[value]; existed && previous == pos {
+		// A value checked before the assumption keeps its fact as it was:
+		// genuine if it was, assumed if an earlier assumption made it.
+		for value := range current.checkedNil {
+			if _, existed := before[value]; existed {
 				continue
 			}
 			if current.assumed == nil {
