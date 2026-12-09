@@ -37,7 +37,12 @@ func summarize(result *analyzed) Summary {
 			summary.Results[index] = JoinResult(summary.Results[index], contribution)
 		}
 	}
-	summary.TrueOnlyIf, summary.FalseOnlyIf = result.flow.boolConditions()
+	// A deferred call may recover a panic and return normally from any
+	// path, so a function that defers infers no conditions.
+	if !hasDefer(function) {
+		summary.TrueOnlyIf, summary.FalseOnlyIf = result.flow.boolConditions()
+		summary.ReturnsOnlyIf = result.flow.returnConditions()
+	}
 	summary.analyzed = true
 	for index, value := range summary.Results {
 		if value.State == ResultBottom {
@@ -299,8 +304,10 @@ func joinSummaries(left, right Summary) Summary {
 	if left.analyzed {
 		joined.TrueOnlyIf = intersectConditions(left.TrueOnlyIf, right.TrueOnlyIf)
 		joined.FalseOnlyIf = intersectConditions(left.FalseOnlyIf, right.FalseOnlyIf)
+		joined.ReturnsOnlyIf = intersectConditions(left.ReturnsOnlyIf, right.ReturnsOnlyIf)
 	} else {
 		joined.TrueOnlyIf, joined.FalseOnlyIf = right.TrueOnlyIf, right.FalseOnlyIf
+		joined.ReturnsOnlyIf = right.ReturnsOnlyIf
 	}
 	return joined
 }
@@ -334,7 +341,8 @@ func summariesEqual(left, right Summary) bool {
 		left.Receiver == right.Receiver &&
 		slices.Equal(left.Params, right.Params) &&
 		slices.Equal(left.TrueOnlyIf, right.TrueOnlyIf) &&
-		slices.Equal(left.FalseOnlyIf, right.FalseOnlyIf)
+		slices.Equal(left.FalseOnlyIf, right.FalseOnlyIf) &&
+		slices.Equal(left.ReturnsOnlyIf, right.ReturnsOnlyIf)
 }
 
 // pickReasons sets each result's reason code from the evidence seen while
@@ -462,4 +470,67 @@ func (f *flow) boolConditions() (trueOnlyIf, falseOnlyIf []Condition) {
 func isBoolean(type_ types.Type) bool {
 	basic, isBasic := type_.Underlying().(*types.Basic)
 	return isBasic && basic.Info() & types.IsBoolean != 0
+}
+
+// returnConditions infers which parameters are nil whenever the function
+// returns normally, as for helpers such as
+// `func check(err error) { if err != nil { panic(err) } }` or a test's
+// `must(t, err)` that calls t.Fatal: a parameter compared equal to nil on
+// every path to a normal return gives a condition. A
+// function with no normal return gives none; its NoReturn says more.
+func (f *flow) returnConditions() []Condition {
+	checkedNil := make(map[*ssa.Parameter]bool)
+	for param := range f.params {
+		if nilCapable(param.Type()) {
+			checkedNil[param] = true
+		}
+	}
+	returns := 0
+	for _, block := range f.order {
+		instructions := f.instructions(block)
+		if len(instructions) == 0 || f.entry[block.Index] == nil {
+			continue
+		}
+		if _, isReturn := instructions[len(instructions) - 1].(*ssa.Return); !isReturn {
+			continue
+		}
+		current := f.entry[block.Index].clone()
+		for _, instruction := range instructions[:len(instructions) - 1] {
+			f.step(instruction, current)
+		}
+		returns++
+		for param := range checkedNil {
+			if _, checked := current.checkedNil[param]; !checked {
+				delete(checkedNil, param)
+			}
+		}
+	}
+	if returns == 0 || len(checkedNil) == 0 {
+		return nil
+	}
+	conditions := make([]Condition, 0, len(checkedNil))
+	for param := range checkedNil {
+		conditions = append(
+			conditions,
+			Condition{Param: f.params[param], Holds: ConditionNil, Inferred: true},
+		)
+	}
+	slices.SortFunc(
+		conditions,
+		func(left, right Condition) int {
+			return left.Param - right.Param
+		},
+	)
+	return conditions
+}
+
+func hasDefer(function *ssa.Function) bool {
+	for _, block := range function.Blocks {
+		for _, instruction := range block.Instrs {
+			if _, isDefer := instruction.(*ssa.Defer); isDefer {
+				return true
+			}
+		}
+	}
+	return false
 }

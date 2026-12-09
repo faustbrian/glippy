@@ -29,6 +29,40 @@ func sometimes(ctx Context, c bool) bool {
 	return ctx != nil
 }
 func use(ctx Context) { ctx.Done() }
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+func recovered(err error) {
+	defer func() { _ = recover() }()
+	if err != nil {
+		panic(err)
+	}
+}
+func sometimesCheck(err error) {
+	if err != nil && c {
+		panic(err)
+	}
+}
+type failure struct{}
+func (failure) Error() string { return "" }
+func load(fail bool) (*T, error) {
+	if fail {
+		return nil, failure{}
+	}
+	return &T{}, nil
+}
+func silentChecked(fail bool) int {
+	value, err := load(fail)
+	check(err)
+	return value.f
+}
+func reportedSometimesChecked(fail bool) int {
+	value, err := load(fail)
+	sometimesCheck(err)
+	return value.f
+}
 func silentProvided(ctx Context) {
 	if !provided(ctx) {
 		return
@@ -81,6 +115,32 @@ func reportedSometimes() {
 }
 `
 	solved, pkg := solveTest(t, body, Config{})
+	for name, want := range map[string]int{"check": 1, "sometimesCheck": 0, "recovered": 0} {
+		summary := summaryOf(t, solved, pkg, name)
+		if len(summary.ReturnsOnlyIf) != want {
+			t.Errorf(
+				"%s returns-only-if = %v, want %d",
+				name,
+				summary.ReturnsOnlyIf,
+				want,
+			)
+		}
+		fact, err := NewFact(summary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := fact.MarshalBinary()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded FunctionNilability
+		if err := decoded.UnmarshalBinary(encoded); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(decoded.Summary().ReturnsOnlyIf); got != want {
+			t.Errorf("%s fact returns-only-if = %d, want %d", name, got, want)
+		}
+	}
 	for name, want := range
 		map[string]struct {
 			trueOnlyIf, falseOnlyIf int
@@ -128,6 +188,8 @@ func reportedSometimes() {
 			"silentLocalInterfaceHelper": false,
 			"reportedPointerThroughInterface": true,
 			"reportedSometimes": true,
+			"silentChecked": false,
+			"reportedSometimesChecked": true,
 		} {
 		sinks := solved.Function(pkg.Func(name)).Sinks()
 		if got := len(sinks) != 0; got != reported {

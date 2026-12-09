@@ -27,11 +27,24 @@ type ParamSummary struct {
 	Reason uint8
 }
 
-// ConditionSummary is the fact form of one inferred condition: when the
-// function's bool result is Truth, parameter Param, or the receiver at -1,
-// is non-nil.
+// ConditionKind says when an inferred condition holds.
+type ConditionKind uint8
+
+const (
+	// WhenFalse holds when the function's bool result is false.
+	WhenFalse ConditionKind = iota
+	// WhenTrue holds when the function's bool result is true.
+	WhenTrue
+	// WhenReturns holds whenever the function returns normally.
+	WhenReturns
+	maxConditionKind
+)
+
+// ConditionSummary is the fact form of one inferred condition: parameter
+// Param, or the receiver at -1, is non-nil when the function's bool result
+// is false or true, or is nil whenever the function returns.
 type ConditionSummary struct {
-	Truth bool
+	Kind ConditionKind
 	Param int8
 }
 
@@ -84,14 +97,19 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 	}
 	for _, list := range
 		[]struct {
-			truth bool
+			kind ConditionKind
+			holds ConditionState
 			conditions []Condition
-		}{{false, summary.FalseOnlyIf}, {true, summary.TrueOnlyIf}} {
+		}{
+			{WhenFalse, ConditionNonNil, summary.FalseOnlyIf},
+			{WhenTrue, ConditionNonNil, summary.TrueOnlyIf},
+			{WhenReturns, ConditionNil, summary.ReturnsOnlyIf},
+		} {
 		for _, condition := range list.conditions {
 			if !condition.Inferred {
 				continue
 			}
-			if condition.Holds != ConditionNonNil ||
+			if condition.Holds != list.holds ||
 				condition.Param < -1 ||
 				condition.Param > 127 {
 				return FunctionNilability{}, fmt.Errorf(
@@ -101,7 +119,7 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 			}
 			fact.Conditions = append(
 				fact.Conditions,
-				ConditionSummary{Truth: list.truth, Param: int8(condition.Param)},
+				ConditionSummary{Kind: list.kind, Param: int8(condition.Param)},
 			)
 		}
 	}
@@ -146,10 +164,14 @@ func (f FunctionNilability) Summary() Summary {
 			Holds: ConditionNonNil,
 			Inferred: true,
 		}
-		if condition.Truth {
+		switch condition.Kind {
+		case WhenTrue:
 			summary.TrueOnlyIf = append(summary.TrueOnlyIf, entry)
-		} else {
+		case WhenFalse:
 			summary.FalseOnlyIf = append(summary.FalseOnlyIf, entry)
+		case WhenReturns:
+			entry.Holds = ConditionNil
+			summary.ReturnsOnlyIf = append(summary.ReturnsOnlyIf, entry)
 		}
 	}
 	return summary
@@ -234,10 +256,16 @@ func (f FunctionNilability) validate() error {
 				index,
 			)
 		}
+		if condition.Kind >= maxConditionKind {
+			return fmt.Errorf("nilability condition %d has an invalid kind", index)
+		}
+		if condition.Kind != WhenReturns && len(f.Results) != 1 {
+			return fmt.Errorf("nilability condition %d needs exactly one result", index)
+		}
 		if index > 0 {
 			previous := f.Conditions[index - 1]
-			if previous.Truth && !condition.Truth ||
-				previous.Truth == condition.Truth &&
+			if previous.Kind > condition.Kind ||
+				previous.Kind == condition.Kind &&
 					previous.Param >= condition.Param {
 				return fmt.Errorf(
 					"nilability conditions are not sorted at %d",
@@ -245,9 +273,6 @@ func (f FunctionNilability) validate() error {
 				)
 			}
 		}
-	}
-	if len(f.Conditions) != 0 && len(f.Results) != 1 {
-		return errors.New("nilability conditions need exactly one result")
 	}
 	params := append([]ParamSummary{f.Receiver}, f.Params...)
 	for index, param := range params {
@@ -282,11 +307,7 @@ func (f *FunctionNilability) MarshalBinary() ([]byte, error) {
 	}
 	encoded = binary.AppendUvarint(encoded, uint64(len(f.Conditions)))
 	for _, condition := range f.Conditions {
-		truth := byte(0)
-		if condition.Truth {
-			truth = 1
-		}
-		encoded = append(encoded, truth, byte(condition.Param))
+		encoded = append(encoded, byte(condition.Kind), byte(condition.Param))
 	}
 	return encoded, nil
 }
@@ -323,14 +344,11 @@ func (f *FunctionNilability) UnmarshalBinary(data []byte) error {
 	}
 	conditions := reader.count()
 	for range conditions {
-		truth := reader.byte()
+		kind := ConditionKind(reader.byte())
 		param := int8(reader.byte())
-		if truth > 1 && reader.err == nil {
-			reader.err = errors.New("nilability condition truth is not 0 or 1")
-		}
 		decoded.Conditions = append(
 			decoded.Conditions,
-			ConditionSummary{Truth: truth == 1, Param: param},
+			ConditionSummary{Kind: kind, Param: param},
 		)
 	}
 	if reader.err != nil {
