@@ -108,15 +108,15 @@ var resultReasonPriority = []Reason{
 	ReturnsMapRead,
 }
 
-// The reason and sink-kind bitsets are 16 bits wide.
+// The reason bitset is 32 bits wide and the sink-kind bitset 16.
 var (
-	_ [16 - maxReason]struct{}
+	_ [32 - maxReason]struct{}
 	_ [16 - maxSinkKind]struct{}
 )
 
 // reasonSet holds the reasons seen while solving. It only grows, so carrying
 // it does not affect termination.
-type reasonSet uint16
+type reasonSet uint32
 
 func (s reasonSet) with(reason Reason) reasonSet {
 	if reason == ReasonNone {
