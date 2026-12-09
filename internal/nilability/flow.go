@@ -854,6 +854,9 @@ func (f *flow) callResult(call *ssa.Call, index int, current *facts) Value {
 	case ResultUnknown:
 		return Value{State: Unknown}
 	case ResultFromParams:
+		if result.AllParams && f.someArgumentNonNil(call, result.Params, current) {
+			return Value{State: NonNil}
+		}
 		state := Value{State: result.Floor}
 		for _, param := range paramIndexes(result.Params) {
 			state = Join(state, f.argumentState(call, param, current))
@@ -873,6 +876,42 @@ func (f *flow) callResult(call *ssa.Call, index int, current *facts) Value {
 		return state
 	}
 	return Value{State: MayNil}.withOrigin(origin)
+}
+
+// someArgumentNonNil reports whether the argument for one of params is not
+// nil, counting each element of a variadic slice the call builds in place.
+func (f *flow) someArgumentNonNil(call *ssa.Call, params uint64, current *facts) bool {
+	common := &call.Call
+	signature := calleeSignature(common)
+	for _, param := range paramIndexes(params) {
+		argument := argumentFor(common, param)
+		if argument == nil {
+			continue
+		}
+		if signature.Variadic() && param == signature.Params().Len() - 1 {
+			elements, inPlace := inPlaceElements(argument, call)
+			if !inPlace {
+				continue
+			}
+			for _, element := range elements {
+				if nonNilOrUnsolved(f.lookup(element, current).State) {
+					return true
+				}
+			}
+			continue
+		}
+		if nonNilOrUnsolved(f.lookup(argument, current).State) {
+			return true
+		}
+	}
+	return false
+}
+
+// nonNilOrUnsolved reports whether a state is NonNil, or Bottom, which a
+// value still rising to its final state has; counting it keeps the result
+// monotone, and at the fixed point Bottom marks only unreached code.
+func nonNilOrUnsolved(state State) bool {
+	return state == Bottom || state == NonNil
 }
 
 // argumentState returns the state of the argument passed to parameter param

@@ -91,6 +91,9 @@ const (
 	// ResultFromParams states that the result is nil only when one of the
 	// listed parameters is nil.
 	ResultFromParams
+	// ResultFromAllParams states that the result is nil only when every
+	// listed parameter is nil; a variadic parameter counts each element.
+	ResultFromAllParams
 )
 
 // NilResult states the nilability of one nil-capable result.

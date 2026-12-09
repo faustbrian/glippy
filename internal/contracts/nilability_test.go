@@ -172,6 +172,11 @@ func TestParseFilesRejectsInvalidNilabilityFields(t *testing.T) {
 				"must list params",
 			},
 			{
+				"from-all-params without params",
+				`nil-results = [{ result = 0, state = "from-all-params" }]`,
+				"must list params",
+			},
+			{
 				"params without from-params",
 				`nil-results = [{ result = 0, state = "non-nil", params = [0] }]`,
 				"must list params",
@@ -413,6 +418,12 @@ func TestResolveValidatesNilabilityAgainstSignatures(t *testing.T) {
 				"valid when-non-nil",
 				"Match",
 				`true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 3 }]`,
+				"",
+			},
+			{
+				"valid from-all-params",
+				"F",
+				`nil-results = [{ result = 0, state = "from-all-params", params = [0] }]`,
 				"",
 			},
 			{

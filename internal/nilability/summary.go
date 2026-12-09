@@ -141,6 +141,10 @@ type Result struct {
 	// Floor is NonNil or Unknown for a ResultFromParams result: the state of
 	// the result when every parameter in Params is non-nil.
 	Floor State
+	// AllParams makes a ResultFromParams result nil only when every
+	// parameter in Params is nil, each element of a variadic one counted,
+	// as for errors.Join. It is declared by models and contracts only.
+	AllParams bool
 	// Reason is the result's reason code, chosen after solving.
 	Reason Reason
 	// reasons is the evidence seen while solving.

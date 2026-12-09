@@ -247,7 +247,7 @@ var stdProbes = map[string]stdProbe{
 	},
 	// N1: Join is as nil as its arguments; NilAway assumes it is never nil.
 	"errors.Join": {
-		"0:from-params(0)",
+		"0:from-all-params(0)",
 		func(t *testing.T) {
 			if err := errors.Join(); err != nil {
 				t.Errorf("errors.Join() = %v, want nil", err)

@@ -135,11 +135,12 @@ nil-results = [{ result = 0, state = "non-nil" }]
 
 # Results that follow their arguments.
 
-# Documented: "Join returns nil if every value in errs is nil." NilAway
-# assumes non-nil instead; divergence N1.
+# Documented: "Join returns nil if every value in errs is nil", and wraps
+# the non-nil ones otherwise, so one non-nil argument makes it non-nil.
+# NilAway assumes non-nil instead; divergence N1.
 [[functions]]
 symbol = "errors.Join"
-nil-results = [{ result = 0, state = "from-params", params = [0] }]
+nil-results = [{ result = 0, state = "from-all-params", params = [0] }]
 
 # Documented: Must "panics if the error is non-nil"; it returns t otherwise.
 [[functions]]
