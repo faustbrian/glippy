@@ -365,23 +365,6 @@ func TestFlowGuardPhis(t *testing.T) {
 		want []string
 	}{
 		{
-			"one guard phi covers both edges",
-			`func f(m map[int]*T) int {
-	var r *T
-	var ok bool
-	if c {
-		r, ok = cached, true
-	} else {
-		r, ok = m[1]
-	}
-	if !ok {
-		return 0
-	}
-	return r.f
-}`,
-			nil,
-		},
-		{
 			"a guard that does not dominate the merge is dropped",
 			`func f(m map[int]*T) int {
 	var r *T
@@ -397,23 +380,6 @@ func TestFlowGuardPhis(t *testing.T) {
 	return r.f
 }`,
 			[]string{field + ":may-nil"},
-		},
-		{
-			"different guards through a guard phi",
-			`func f(m map[int]*T) int {
-	var r *T
-	var ok bool
-	if c {
-		r, ok = m[1]
-	} else {
-		r, ok = m[2]
-	}
-	if !ok {
-		return 0
-	}
-	return r.f
-}`,
-			nil,
 		},
 		{
 			"a used guard that does not dominate the merge",
@@ -497,9 +463,30 @@ func TestFlowFactsHoldOnlyWhereTheyDominate(t *testing.T) {
 			nil,
 		},
 		{
-			"a comma-ok loop guarded by its own ok",
-			"func f(m map[int]*T) int { s := 0; v, ok := m[0]; for ok { s += v.f; v, ok = m[s] }; return s }",
+			"a shared dominating guard wins over a Phi that carries it",
+			`func f(m map[int]*T) int {
+	var b bool
+	v, ok := m[0]
+	if c {
+		b = ok
+	} else {
+		v = &T{}
+		b = true
+	}
+	if b {
+		println()
+	}
+	if ok {
+		return v.f
+	}
+	return 0
+}`,
 			nil,
+		},
+		{
+			"a loop Phi of different ok guards is may-nil without a guard Phi",
+			"func f(m map[int]*T) int { s := 0; v, ok := m[0]; for ok { s += v.f; v, ok = m[s] }; return s }",
+			[]string{field + ":may-nil"},
 		},
 		{
 			"comma-ok in a loop",

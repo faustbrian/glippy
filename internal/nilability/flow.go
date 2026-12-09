@@ -188,7 +188,7 @@ func (f *flow) computeFacts() {
 		if block.Index != 0 {
 			dominator := f.function.Blocks[f.idom[block.Index]]
 			if f.edgeDominates(dominator, block) {
-				current = f.nthEdgeFacts(dominator, block, 0)
+				current = f.liveEdgeFacts(dominator, block)
 			} else {
 				current = ends[dominator.Index]
 			}
@@ -201,6 +201,16 @@ func (f *flow) computeFacts() {
 		ends[block.Index] = end
 		f.exit[block.Index] = f.successorFacts(block, end)
 	}
+}
+
+// liveEdgeFacts returns the facts on the live edge from block to to.
+func (f *flow) liveEdgeFacts(block, to *ssa.BasicBlock) *facts {
+	for index, successor := range block.Succs {
+		if successor == to && f.live(block, index) {
+			return f.exit[block.Index][index]
+		}
+	}
+	return nil
 }
 
 // edgeDominates reports whether the only live edge from dominator into
@@ -448,42 +458,21 @@ func (f *flow) refineBool(value ssa.Value, truth bool, current *facts, pos token
 	}
 }
 
-// joinPhi joins a Phi's operands, each under the facts on its own edge. When
-// the operands are NilWithError on some edges and NonNil, Unknown or Bottom
-// on the rest, the join is NilWithError guarded by a guard Phi in the same
-// block that carries each operand's guard on its edge, or else by a single
-// shared guard that strictly dominates the merge. Preferring the guard Phi
-// keeps the result the same while loop operands still rise from Bottom, so
-// the join is monotone.
+// joinPhi joins a Phi's operands, each under the facts on its own edge. A
+// NilWithError result keeps its guard only when the guard strictly
+// dominates the merge; operands with different guards join to MayNil. Both
+// rules depend only on the program's structure, so the join is monotone.
 func (f *flow) joinPhi(phi *ssa.Phi) Value {
 	joined := Value{}
-	guards := make(map[int]ssa.Value)
-	mayNil := false
 	block := phi.Block()
 	seen := make(map[*ssa.BasicBlock]int)
 	for index, edge := range phi.Edges {
 		pred := block.Preds[index]
 		occurrence := seen[pred]
 		seen[pred]++
-		edgeFacts := f.nthEdgeFacts(pred, block, occurrence)
-		if edgeFacts == nil {
-			continue
+		if edgeFacts := f.nthEdgeFacts(pred, block, occurrence); edgeFacts != nil {
+			joined = Join(joined, f.lookup(edge, edgeFacts))
 		}
-		state := f.lookup(edge, edgeFacts)
-		switch state.State {
-		case NilWithError:
-			guards[index] = state.Guard
-		case MayNil:
-			mayNil = true
-		}
-		joined = Join(joined, state)
-	}
-	if mayNil || len(guards) == 0 {
-		return joined
-	}
-	if guard := guardPhi(phi, guards); guard != nil {
-		joined.State, joined.Guard = NilWithError, guard
-		return joined
 	}
 	if joined.State == NilWithError && !f.guardDominates(joined.Guard, block) {
 		joined.State, joined.Guard = MayNil, nil
@@ -522,31 +511,6 @@ func (f *flow) guardDominates(guard ssa.Value, block *ssa.BasicBlock) bool {
 		return true
 	}
 	return instruction.Block() != block && f.dominates(instruction.Block(), block)
-}
-
-// guardPhi finds a Phi in phi's block whose operand on each guarded edge is
-// that edge's guard.
-func guardPhi(phi *ssa.Phi, guards map[int]ssa.Value) ssa.Value {
-	for _, instruction := range phi.Block().Instrs {
-		candidate, isPhi := instruction.(*ssa.Phi)
-		if !isPhi {
-			break
-		}
-		if candidate == phi {
-			continue
-		}
-		matches := true
-		for index, guard := range guards {
-			if candidate.Edges[index] != guard {
-				matches = false
-				break
-			}
-		}
-		if matches {
-			return candidate
-		}
-	}
-	return nil
 }
 
 // at returns value's state just before instruction at, replaying at's block
