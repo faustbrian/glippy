@@ -642,34 +642,13 @@ func (c *packageRunCache) decode(
 		core.files = append(core.files, file)
 	}
 	for _, persisted := range entry.Diagnostics {
-		diagnostic, err := restorePersistedDiagnostic(persisted)
-		if err != nil {
-			return packageRunCore{}, PackageSourceSet{}, entry, false
-		}
-		selected, found := active[diagnostic.RuleID]
-		file, owned := sources.files[diagnostic.Path]
-		metadata, known := registry.Metadata(diagnostic.RuleID)
-		if !found || !owned || !known {
-			return packageRunCore{}, PackageSourceSet{}, entry, false
-		}
-		validated, err := diagnosticForFinding(
-			file,
-			metadata,
-			selected.Severity,
-			rules.Finding{
-				MessageKey: diagnostic.MessageKey,
-				Message: diagnostic.Message,
-				Range: diagnostic.Range,
-				Label: diagnostic.Label,
-				Related: diagnostic.Related,
-				Notes: diagnostic.Notes,
-				Help: diagnostic.Help,
-				Fixes: diagnostic.Fixes,
-				WithheldFixes: diagnostic.WithheldFixes,
-				WidenedFromPoint: diagnostic.WidenedFromPoint,
-			},
+		diagnostic, ok := restoreValidatedDiagnostic(
+			persisted,
+			sources.files,
+			registry,
+			active,
 		)
-		if err != nil || !reflect.DeepEqual(validated, diagnostic) {
+		if !ok {
 			return packageRunCore{}, PackageSourceSet{}, entry, false
 		}
 		core.byPath[diagnostic.Path] = append(core.byPath[diagnostic.Path], diagnostic)
@@ -755,4 +734,46 @@ func goEnvironmentPaths(
 		return nil, fmt.Errorf("read go environment %v: %v", names, err)
 	}
 	return paths, nil
+}
+
+// restoreValidatedDiagnostic restores a persisted diagnostic and checks it is
+// exactly what its rule would report now at that place in the current file,
+// with the selected severity.
+func restoreValidatedDiagnostic(
+	persisted persistedDiagnostic,
+	files map[string]*source.File,
+	registry *rules.Registry,
+	active map[string]rules.Selection,
+) (rules.Diagnostic, bool) {
+	diagnostic, err := restorePersistedDiagnostic(persisted)
+	if err != nil {
+		return rules.Diagnostic{}, false
+	}
+	selected, found := active[diagnostic.RuleID]
+	file, owned := files[diagnostic.Path]
+	metadata, known := registry.Metadata(diagnostic.RuleID)
+	if !found || !owned || !known {
+		return rules.Diagnostic{}, false
+	}
+	validated, err := diagnosticForFinding(
+		file,
+		metadata,
+		selected.Severity,
+		rules.Finding{
+			MessageKey: diagnostic.MessageKey,
+			Message: diagnostic.Message,
+			Range: diagnostic.Range,
+			Label: diagnostic.Label,
+			Related: diagnostic.Related,
+			Notes: diagnostic.Notes,
+			Help: diagnostic.Help,
+			Fixes: diagnostic.Fixes,
+			WithheldFixes: diagnostic.WithheldFixes,
+			WidenedFromPoint: diagnostic.WidenedFromPoint,
+		},
+	)
+	if err != nil || !reflect.DeepEqual(validated, diagnostic) {
+		return rules.Diagnostic{}, false
+	}
+	return diagnostic, true
 }

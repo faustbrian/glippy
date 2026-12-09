@@ -191,6 +191,7 @@ func RunPackages(
 				syntaxSelection,
 				moduleFileSelection,
 				loadOptions.Overlay,
+				runCache.syntaxResultCache(),
 			)
 		}
 	}
@@ -404,6 +405,7 @@ func RunPackages(
 		syntaxSelection,
 		moduleFileSelection,
 		loadOptions.Overlay,
+		runCache.syntaxResultCache(),
 	);
 		err != nil {
 		return result, err
@@ -430,6 +432,7 @@ func finishPackageResult(
 	syntaxSelection []rules.Selection,
 	moduleFileSelection []rules.Selection,
 	overlay map[string][]byte,
+	syntaxCache *syntaxResultCache,
 ) error {
 	abstainedByPackage := make(map[string]map[string]bool)
 	for _, abstention := range core.abstentions {
@@ -450,7 +453,7 @@ func finishPackageResult(
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		diagnostics, err := RunSyntax(ctx, file, registry, syntaxSelection)
+		diagnostics, err := syntaxCache.run(ctx, file, registry, syntaxSelection)
 		if err != nil {
 			return err
 		}
