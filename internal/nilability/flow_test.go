@@ -255,6 +255,35 @@ func TestFlowMapReads(t *testing.T) {
 	}
 }
 
+func TestFlowOkComparisonsAndPresentKeys(t *testing.T) {
+	for _, guard := range
+		[]string{
+			"ok == true",
+			"ok != false",
+			"true == ok",
+			"false != ok",
+			"!(ok == false)",
+		} {
+		result, _ := analyzeTest(
+			t,
+			"func f(m map[int]*T) int { v, ok := m[1]; if " +
+				guard +
+				" { return v.f }; return 0 }",
+		)
+		expectSinks(t, result)
+	}
+	result, _ := analyzeTest(
+		t,
+		`func f(m map[int]*T) int { v, ok := m[1]; if ok == false { return v.f }; return 0 }`,
+	)
+	expectSinks(t, result, field + ":may-nil")
+	// A present key means the map itself is not nil.
+	result, _ = analyzeTest(t, `func f(m map[int]*T) { _, ok := m[1]; if ok { m[2] = nil } }`)
+	expectSinks(t, result)
+	result, _ = analyzeTest(t, `func f(m map[int]*T) { _, ok := m[1]; if !ok { m[2] = nil } }`)
+	expectSinks(t, result, "map-update:may-nil")
+}
+
 func TestFlowOtherSinks(t *testing.T) {
 	cases := []struct {
 		name, body string
