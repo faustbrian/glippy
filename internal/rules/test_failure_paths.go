@@ -111,7 +111,7 @@ func (a *testFailureAnalysis) body(body *ast.BlockStmt) testOutcome {
 				if a.testingValue(value.(ast.Expr)) {
 					outcome.merge(a.use(stack))
 				}
-				if a.outsideFunctionValue(value.(ast.Expr), body) {
+				if a.outsideFunctionValue(stack, body) {
 					outcome.fails = true
 				}
 			}
@@ -226,10 +226,15 @@ func (a *testFailureAnalysis) use(stack []ast.Node) testOutcome {
 	return testOutcome{fails: true}
 }
 
-// outsideFunctionValue reports whether the expression reads a variable or
-// field of function type declared outside the body, whose function the
-// analysis cannot see, such as a closure the parent test built.
-func (a *testFailureAnalysis) outsideFunctionValue(expression ast.Expr, body *ast.BlockStmt) bool {
+// outsideFunctionValue reports whether the expression at the top of the
+// stack reads a variable or field of function type declared outside the
+// body, whose function the analysis cannot see, such as a closure the parent
+// test built. A struct literal's key names a field without reading it.
+func (a *testFailureAnalysis) outsideFunctionValue(stack []ast.Node, body *ast.BlockStmt) bool {
+	expression := stack[len(stack) - 1].(ast.Expr)
+	if pair, ok := stack[len(stack) - 2].(*ast.KeyValueExpr); ok && pair.Key == expression {
+		return false
+	}
 	var variable *types.Var
 	if identifier, ok := expression.(*ast.Ident); ok {
 		variable, _ = a.info.Uses[identifier].(*types.Var)

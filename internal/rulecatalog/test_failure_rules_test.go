@@ -41,6 +41,8 @@ func (*square) Scale(float64) {}
 
 type suite struct{ t *testing.T }
 
+type options struct{ now func() int }
+
 var holder suite
 
 func compute() (int, error) { return 1, nil }
@@ -130,6 +132,7 @@ func TestLogs(t *testing.T) {
 	logOnly(t, got)
 	logOnly(t, got)
 	noteAll(t)
+	_ = options{now: nil}
 	_ = square{}.Area() + float64(len(label("x").String()))
 	logf := t.Logf
 	logf("done")
