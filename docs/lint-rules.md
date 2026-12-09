@@ -20264,8 +20264,7 @@ None.
   function with nothing between that could change it, and for a package variable of the package's
   own, whose state joins every value the package stores into it. Globals of other packages, function
   variables, slice and map elements other than a direct map read, and locals whose address is taken
-  are not tracked, and a function that returns a package variable does not carry its state to its
-  callers.
+  are not tracked.
 - A function value or interface method whose implementation is not known statically is assumed to
   return a value that is not nil, unless it follows the error or comma-ok convention.
 - Functions over 20,000 SSA instructions, and call-graph components that do not settle in 64 passes,

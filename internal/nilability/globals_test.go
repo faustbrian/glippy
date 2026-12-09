@@ -84,3 +84,35 @@ func silentUnknownJoinedWithParameter(p *T) int { x := p; if c { x = opaque }; r
 		}
 	}
 }
+
+// TestGlobalSummaries checks that a function returning a package variable
+// carries its state to its callers.
+func TestGlobalSummaries(t *testing.T) {
+	body := `
+var none *T
+var some = &T{}
+func getNone() *T { return none }
+func getSome() *T { return some }
+var chained = getNone()
+func reportedThroughSummary() int { return getNone().f }
+func silentThroughSummary() int { return getSome().f }
+func reportedThroughChain() int { return chained.f }
+`
+	solved, pkg := solveTest(t, body, Config{})
+	if got := summaryOf(t, solved, pkg, "getNone").Results[0].State; got != ResultMayNil {
+		t.Errorf("getNone result = %v, want may-nil", got)
+	}
+	if got := summaryOf(t, solved, pkg, "getSome").Results[0].State; got != ResultNonNil {
+		t.Errorf("getSome result = %v, want non-nil", got)
+	}
+	for name, reported := range
+		map[string]bool{
+			"reportedThroughSummary": true,
+			"silentThroughSummary": false,
+			"reportedThroughChain": true,
+		} {
+		if got := len(solved.Function(pkg.Func(name)).Sinks()) > 0; got != reported {
+			t.Errorf("%s reports %v, want %v", name, got, reported)
+		}
+	}
+}

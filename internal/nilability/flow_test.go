@@ -24,7 +24,9 @@ func (t *T) M() {}
 
 type I interface{ M() }
 
+// cached is set outside initialization, so its state is Unknown.
 var cached *T
+func setCached() { cached = &T{} }
 var c bool
 `
 

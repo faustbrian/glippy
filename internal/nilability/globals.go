@@ -7,6 +7,86 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// maxGlobalRounds bounds how often the summaries are solved again with the
+// states of package variables.
+const maxGlobalRounds = 2
+
+// solveWithGlobals computes the states of package variables and solves
+// again, callees first, every component that reads a known variable or
+// calls a function whose summary changed, so summaries carry the states of
+// the variables they read. Solving can change what is stored into a
+// variable, so the states are computed again after each round, for at most
+// maxGlobalRounds rounds. A component with a function over a limit keeps
+// its summaries.
+func (p *Package) solveWithGlobals(components [][]*ssa.Function) {
+	p.solveGlobals()
+	for range maxGlobalRounds {
+		changed := make(map[*ssa.Function]bool)
+		for _, component := range components {
+			if !p.needsSolving(component, changed) {
+				continue
+			}
+			before := make(map[*ssa.Function]Summary, len(component))
+			for _, function := range component {
+				before[function] = p.summaries[function]
+			}
+			p.solve(component)
+			for _, function := range component {
+				if !summariesEqual(before[function], p.summaries[function]) {
+					changed[function] = true
+				}
+			}
+		}
+		previous := p.globals
+		p.solveGlobals()
+		if len(changed) == 0 || globalsEqual(previous, p.globals) {
+			return
+		}
+	}
+}
+
+// needsSolving reports whether a component reads a known package variable
+// or calls a function whose summary changed in this round, and has no
+// function over a limit.
+func (p *Package) needsSolving(component []*ssa.Function, changed map[*ssa.Function]bool) bool {
+	needed := false
+	for _, function := range component {
+		if p.skipped[function] {
+			return false
+		}
+		if p.globalReaders[function] {
+			needed = true
+		}
+		for _, block := range function.Blocks {
+			for _, instruction := range block.Instrs {
+				call, isCall := instruction.(ssa.CallInstruction)
+				if !isCall {
+					continue
+				}
+				callee := call.Common().StaticCallee()
+				if callee != nil && changed[callee.Origin()] ||
+					callee != nil && changed[callee] {
+					needed = true
+				}
+			}
+		}
+	}
+	return needed
+}
+
+// globalsEqual reports whether two sets of package variable states agree.
+func globalsEqual(left, right map[*ssa.Global]Value) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for global, state := range left {
+		if right[global].State != state.State {
+			return false
+		}
+	}
+	return true
+}
+
 // globalResolver gives the state of a package variable, for a resolver that
 // knows it.
 type globalResolver interface {
@@ -14,9 +94,9 @@ type globalResolver interface {
 }
 
 // GlobalState returns the state a read of one of this package's variables
-// gives, and reports whether it is known (divergence N29). It is known only
-// after the summaries are solved, so summaries treat package variables as
-// Unknown and only the analyses rules read see their states.
+// gives, and reports whether it is known (divergence N29). The first solve
+// treats package variables as Unknown; solveWithGlobals then solves again
+// the components that read them.
 func (p *Package) GlobalState(global *ssa.Global) (Value, bool) {
 	state, known := p.globals[global]
 	return state, known
@@ -122,7 +202,15 @@ func (p *Package) solveGlobals() {
 		}
 		p.globals = next
 		if !changed {
-			return
+			break
+		}
+	}
+	p.globalReaders = make(map[*ssa.Function]bool)
+	for global, uses := range byGlobal {
+		if _, known := p.globals[global]; known {
+			for _, function := range uses.readers {
+				p.globalReaders[function] = true
+			}
 		}
 	}
 }
