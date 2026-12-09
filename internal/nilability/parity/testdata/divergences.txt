@@ -160,3 +160,19 @@ extra go.uber.org/multipleassignment/multipleassignment.go:175 nil-dereference N
 extra go.uber.org/multipleassignment/multipleassignment.go:177 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/multipleassignment/multipleassignment.go:178 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/multipleassignment/multipleassignment.go:179 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/namedreturn/namedreturn.go:36#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/namedreturn/namedreturn.go:36#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/namedreturn/namedreturn.go:36#4 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/namedreturn/namedreturn.go:37#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/namedreturn/namedreturn.go:37#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/namedreturn/namedreturn.go:37#4 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/namedreturn/namedreturn.go:194#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/namedreturn/namedreturn.go:194#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/namedreturn/namedreturn.go:194#4 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/namedreturn/namedreturn.go:156#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/namedreturn/namedreturn.go:156#2 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/namedreturn/namedreturn.go:156#3 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/namedreturn/namedreturn.go:228 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/namedreturn/namedreturn.go:268 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/namedreturn/namedreturn.go:286 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/namedreturn/namedreturn.go:170 nil-dereference N28: the parameter is returned only with a non-nil error, but the result is from-params
