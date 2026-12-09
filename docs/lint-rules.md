@@ -525,6 +525,7 @@ the documented compatibility policy.
 - [unreachable-code](#unreachable-code)
 - [unreachable-from-main](#unreachable-from-main)
 - [unreachable-type-case](#unreachable-type-case)
+- [unread-test-case-field](#unread-test-case-field)
 - [unsafe-host-port](#unsafe-host-port)
 - [unsafe-template-conversion](#unsafe-template-conversion)
 - [unscoped-delete-update](#unscoped-delete-update)
@@ -34465,6 +34466,87 @@ case *os.File:
 	stat(v)
 case io.Reader:
 	read(v)
+}
+```
+
+## unread-test-case-field
+
+detects case-table fields that a test sets and never reads
+
+Why it matters: an expected value that is set and never compared lets the test pass whatever the
+code does.
+
+A table-driven test lists its cases as struct values. When a field, such as the expected result want
+or a per-case assert function, is set in the table but never read, the test never checks it and
+passes whatever the code does; the reader sees an expected value and assumes it is compared. The
+rule reports a field of a struct type declared in a _test.go file, anonymous or named, that a slice,
+array or map literal in a test file sets, when no selector anywhere in the package reads the field
+and no value of the struct leaves the selectors' view, such as by being passed to a function from
+another package, converted to an interface, or compared whole.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `composite-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A read is any selector of the field anywhere in the package, other than as the target of a plain
+  assignment, so a read in a helper, a method or a closure counts, including a field used only to
+  name a subtest.
+- The struct is left alone when any value of it, a pointer to it, or a slice, array or map of it is
+  used anywhere other than to select a field or method, to index, range, dereference or take its
+  address, to assign or return it as the same type, to place it in a literal of the same type, or to
+  pass it to len, cap, append, copy or delete or to an in-package function whose parameter has the
+  same type. Code that receives it otherwise, such as cmp.Diff, fmt or a generic helper, may read
+  every field.
+- Embedded fields and blank fields are not reported, and neither are struct types declared outside
+  _test.go files, whose fields belong to the code under test.
+- No fix is offered, because whether to check the field or delete it is a test decision.
+
+### Example: Compare the expected value
+
+**Incorrect**
+
+```go
+tests := []struct {
+	in   string
+	want int
+}{{"a", 1}}
+for _, tt := range tests {
+	if _, err := Parse(tt.in); err != nil {
+		t.Fatal(err)
+	}
+}
+```
+
+**Correct**
+
+```go
+tests := []struct {
+	in   string
+	want int
+}{{"a", 1}}
+for _, tt := range tests {
+	got, err := Parse(tt.in)
+	if err != nil || got != tt.want {
+		t.Fatalf("Parse(%q) = %d, %v, want %d", tt.in, got, err, tt.want)
+	}
 }
 ```
 

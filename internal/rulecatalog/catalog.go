@@ -411,6 +411,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewStringRuneTruncationRule(),
 		rules.NewStructLiteralConversionRule(),
 		rules.NewSleepInTestRule(),
+		rules.NewUnreadTestCaseFieldRule(),
 		rules.NewSubsumedConditionRule(),
 		rules.NewTautologicalComparisonRule(),
 		rules.NewSuspiciousRangeRule(),

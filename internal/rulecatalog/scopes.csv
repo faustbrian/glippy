@@ -515,6 +515,7 @@ unprefixed-unexported-global,package,reads its own package and the exported API 
 unreachable-code,closure,reads dependency syntax or effect facts
 unreachable-from-main,run,reads every package in the run or directories outside its own package
 unreachable-type-case,package,reads its own package and the exported API of its imports
+unread-test-case-field,package,reads its own package and the exported API of its imports
 unsafe-host-port,package,reads its own package and the exported API of its imports
 unsafe-template-conversion,package,reads its own package and the exported API of its imports
 unscoped-delete-update,package,reads its own package and the exported API of its imports
