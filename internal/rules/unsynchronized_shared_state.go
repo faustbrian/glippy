@@ -573,14 +573,28 @@ func sharedStateLeftToGoroutineRead(
 	if err != nil {
 		return nil, err
 	}
-	for _, finding := range findings {
-		for variable, write := range writes {
-			if writeRange, err := ctx.Range(write);
-				err == nil && writeRange == finding.Related[0].Range {
-				left[variable] = true
-			}
-		}
+	// A finding's primary range is the read, so the variable is the one
+	// that identifier uses; writes in one statement share a range.
+	reads := make(map[source.Range]*types.Var)
+	for _, statement := range site.following {
+		ast.Inspect(
+			statement,
+			func(node ast.Node) bool {
+				identifier, ok := node.(*ast.Ident)
+				if variable, written := ctx.Info().Uses[identifier].(*types.Var);
+					ok && written && writes[variable] != nil {
+					if readRange, err := ctx.Range(identifier); err == nil {
+						reads[readRange] = variable
+					}
+				}
+				return true
+			},
+		)
 	}
+	for _, finding := range findings {
+		left[reads[finding.Range]] = true
+	}
+	delete(left, nil)
 	return left, nil
 }
 

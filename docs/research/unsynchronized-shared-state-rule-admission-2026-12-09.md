@@ -125,7 +125,11 @@ loop, a parent `len` of a local map, and a replacement followed by a
 read in a call or an `if` condition, a map of an enclosing function
 written from a `go` loop inside `t.Run`, and a type-parameter map written
 from a `go` loop each get exactly one finding from the three neighboring
-rules together.
+rules together. A goroutine that writes two variables in one statement,
+where the starting function reads one and replaces the other, gets one
+finding per variable: the read from `unsynchronized-goroutine-read` and
+the replacement from this rule, because the hand-off maps each finding
+back to the identifier it reports.
 
 ## Frequency And Classification
 

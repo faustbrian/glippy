@@ -742,6 +742,17 @@ func genericMap[M ~map[string]bool](seen M, keys []string) {
 		}()
 	}
 }
+func twoWrites() (int, error) {
+	var result int
+	var err error
+	go func() {
+		result, err = 1, nil
+	}()
+	err = nil
+	_ = result
+	fmt.Println()
+	return result, err
+}
 `
 	got := make([]string, 0)
 	for _, ruleID := range
@@ -763,6 +774,7 @@ func genericMap[M ~map[string]bool](seen M, keys []string) {
 		"unsynchronized-goroutine-read:33",
 		"unsynchronized-goroutine-read:96",
 		"unsynchronized-goroutine-read:105",
+		"unsynchronized-goroutine-read:134",
 		"shared-unsafe-value-in-goroutines:56",
 		"shared-unsafe-value-in-goroutines:64",
 		"unsynchronized-shared-state:39",
@@ -771,6 +783,9 @@ func genericMap[M ~map[string]bool](seen M, keys []string) {
 		"unsynchronized-shared-state:85",
 		"unsynchronized-shared-state:114",
 		"unsynchronized-shared-state:123",
+		// The goroutine writes both; the other rule reports the read of
+		// result, this rule the write-write race on err.
+		"unsynchronized-shared-state:131",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("findings = %v, want %v", got, want)
