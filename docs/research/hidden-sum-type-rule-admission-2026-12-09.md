@@ -123,8 +123,9 @@ The first run reported 136 findings. Reading them found two precision
 gaps, now fixed with fixtures: plain string fields holding names,
 identifiers, messages or package paths, such as test-vector names and
 rule IDs, acted as discriminators, and fields that a shared value sets
-together, such as an event's duration and size, counted as exclusive. Counting writes in loops, through promoted fields
-and through pointer-receiver methods on fields then removed three more.
+together, such as an event's duration and size, counted as exclusive.
+Counting writes in loops, through promoted fields and through
+pointer-receiver methods on fields then removed three more.
 
 Linting Glippy with only this rule took 10 seconds and each application
 at most 3.3 seconds, dominated by package loading.
