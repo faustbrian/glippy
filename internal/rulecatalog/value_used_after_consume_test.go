@@ -36,7 +36,13 @@ type batch struct{ items []string; submitted bool }
 
 func newBatch() batch { return batch{} }
 func (b *batch) Add(item string) { b.items = append(b.items, item) }
-func (b *batch) Submit() error { b.submitted = true; return nil }
+func (b *batch) Submit() error {
+	if b.submitted {
+		return nil
+	}
+	b.submitted = true
+	return nil
+}
 
 type lease struct{ held bool }
 
@@ -267,6 +273,23 @@ type starter struct{ consumed bool }
 
 func (s *starter) Start() { s.consumed = true }
 func (*starter) Run() {}
+
+type checked struct{ items []string; committed bool }
+
+func (c *checked) Add(item string) { c.items = append(c.items, item) }
+func (c *checked) Commit() error {
+	if len(c.items) == 0 {
+		return os.ErrInvalid
+	}
+	c.committed = true
+	return nil
+}
+
+func retryAfterFailedCommit(c *checked) {
+	if err := c.Commit(); err != nil {
+		c.Add("x")
+	}
+}
 
 func startOnce(value *starter) {
 	value.Start()
