@@ -34812,10 +34812,10 @@ count. Taking an address, calling a method on a value and writing an element of 
 writes; an assignment, increment, delete or clear of a map element writes the map. Uses by the
 starting function of a plain local variable that unsynchronized-goroutine-read already reports are
 left to it, fields and package variables updated through sync/atomic elsewhere in the package are
-left to mixed-atomic-access, and changes to a local map by goroutines that go statements start, in a
-loop or against another go statement's goroutine, are left to shared-unsafe-value-in-goroutines.
-Protect the value with a mutex held around every access, pass it over a channel, use a sync/atomic
-type, or wait for the goroutines before using it.
+left to mixed-atomic-access, and changes to a map variable of the analyzed function by goroutines
+that go statements start, in a loop or against another go statement's goroutine, are left to
+shared-unsafe-value-in-goroutines. Protect the value with a mutex held around every access, pass it
+over a channel, use a sync/atomic type, or wait for the goroutines before using it.
 
 - Default severity: `warn`
 - Presets: `nursery`

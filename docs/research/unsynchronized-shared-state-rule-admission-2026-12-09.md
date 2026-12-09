@@ -21,11 +21,13 @@ pointer, lose updates and can tear multi-word values. This record admits
 - `shared-unsafe-value-in-goroutines` reports changes to maps, builders,
   buffers and random sources held in local variables and parameters by
   goroutines that `go` statements start, in a loop or against another
-  `go` statement's goroutine. The new rule does not report a local map
-  change in those two shapes. It does report local maps changed in
+  `go` statement's goroutine, when the variable belongs to the analyzed
+  function and its underlying type is a map. The new rule does not report
+  such a map change in those two shapes. It does report local maps changed in
   `WaitGroup.Go` or `errgroup.Group.Go` goroutines, or used by the
-  starting function, and maps in fields and package variables, none of
-  which that rule follows.
+  starting function, maps of an enclosing function, maps typed by a type
+  parameter, and maps in fields and package variables, none of which that
+  rule follows.
 - `mixed-atomic-access` reports fields and package variables used both
   atomically and directly. A goroutine that makes any sync/atomic call is
   ignored by the new rule, and so is any field or package variable whose
@@ -120,8 +122,10 @@ that an append collector, `count = count + 1`, `count++`, a plain
 replacement, a read after `http.Client.Do`, a local map in a `go` loop,
 a local map shared by two `go` statements, a local map in a `WaitGroup.Go`
 loop, a parent `len` of a local map, and a replacement followed by a
-read in a call or an `if` condition each get exactly one finding from the
-three neighboring rules together.
+read in a call or an `if` condition, a map of an enclosing function
+written from a `go` loop inside `t.Run`, and a type-parameter map written
+from a `go` loop each get exactly one finding from the three neighboring
+rules together.
 
 ## Frequency And Classification
 

@@ -622,6 +622,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"testing"
 )
 
 func collect(values []int) []int {
@@ -723,6 +724,24 @@ func replacedThenTested() {
 		return
 	}
 }
+func enclosingMap(t *testing.T, keys []string) {
+	seen := map[string]bool{}
+	t.Run("all", func(t *testing.T) {
+		for _, key := range keys {
+			go func() {
+				seen[key] = true
+			}()
+		}
+	})
+}
+
+func genericMap[M ~map[string]bool](seen M, keys []string) {
+	for _, key := range keys {
+		go func() {
+			seen[key] = true
+		}()
+	}
+}
 `
 	got := make([]string, 0)
 	for _, ruleID := range
@@ -739,17 +758,19 @@ func replacedThenTested() {
 	}
 	// Each function has one race, so the three rules together report it once.
 	want := []string{
-		"unsynchronized-goroutine-read:14",
-		"unsynchronized-goroutine-read:23",
-		"unsynchronized-goroutine-read:32",
-		"unsynchronized-goroutine-read:95",
-		"unsynchronized-goroutine-read:104",
-		"shared-unsafe-value-in-goroutines:55",
-		"shared-unsafe-value-in-goroutines:63",
-		"unsynchronized-shared-state:38",
-		"unsynchronized-shared-state:46",
-		"unsynchronized-shared-state:75",
-		"unsynchronized-shared-state:84",
+		"unsynchronized-goroutine-read:15",
+		"unsynchronized-goroutine-read:24",
+		"unsynchronized-goroutine-read:33",
+		"unsynchronized-goroutine-read:96",
+		"unsynchronized-goroutine-read:105",
+		"shared-unsafe-value-in-goroutines:56",
+		"shared-unsafe-value-in-goroutines:64",
+		"unsynchronized-shared-state:39",
+		"unsynchronized-shared-state:47",
+		"unsynchronized-shared-state:76",
+		"unsynchronized-shared-state:85",
+		"unsynchronized-shared-state:114",
+		"unsynchronized-shared-state:123",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("findings = %v, want %v", got, want)
