@@ -175,6 +175,7 @@ the documented compatibility policy.
 - [grow-only-package-state](#grow-only-package-state)
 - [hand-quoted-string-verb](#hand-quoted-string-verb)
 - [hardcoded-credential](#hardcoded-credential)
+- [hidden-sum-type](#hidden-sum-type)
 - [host-header-url](#host-header-url)
 - [http-canonical-header-key](#http-canonical-header-key)
 - [http-dir-root](#http-dir-root)
@@ -307,6 +308,7 @@ the documented compatibility policy.
 - [nested-else-if](#nested-else-if)
 - [net-ip-bytes-equal](#net-ip-bytes-equal)
 - [network-call-in-transaction](#network-call-in-transaction)
+- [never-failing-test](#never-failing-test)
 - [new-map-instead-of-clear](#new-map-instead-of-clear)
 - [nil-context](#nil-context)
 - [nil-error-wrap](#nil-error-wrap)
@@ -314,6 +316,7 @@ the documented compatibility policy.
 - [nil-map-write](#nil-map-write)
 - [nil-nil-return](#nil-nil-return)
 - [nilness](#nilness)
+- [non-failing-assertion-helper](#non-failing-assertion-helper)
 - [non-idempotent-retry](#non-idempotent-retry)
 - [non-octal-file-mode](#non-octal-file-mode)
 - [non-slice-sort](#non-slice-sort)
@@ -492,6 +495,7 @@ the documented compatibility policy.
 - [too-many-results](#too-many-results)
 - [type-switch-reassertion](#type-switch-reassertion)
 - [typed-nil-error-return](#typed-nil-error-return)
+- [typestate](#typestate)
 - [unbounded-body-read](#unbounded-body-read)
 - [unbounded-retry](#unbounded-retry)
 - [unbuffered-signal-channel](#unbuffered-signal-channel)
@@ -540,6 +544,7 @@ the documented compatibility policy.
 - [unwrapped-error-format](#unwrapped-error-format)
 - [unwrapped-external-error](#unwrapped-external-error)
 - [value-signal-channel](#value-signal-channel)
+- [value-used-after-consume](#value-used-after-consume)
 - [variadic-any-slice-not-spread](#variadic-any-slice-not-spread)
 - [verbose-assignment](#verbose-assignment)
 - [viper-global-instance](#viper-global-instance)
@@ -11349,6 +11354,87 @@ const apiToken = "tk_9f8a7b6c5d4e3f2a1b0c"
 apiToken := os.Getenv("API_TOKEN")
 ```
 
+## hidden-sum-type
+
+detects structs whose status field decides which of their optional fields are set
+
+Why it matters: nothing stops a value from carrying another state's fields, such as a completed
+payment with an error.
+
+A payment that is pending, completed with a transaction ID or failed with an error is a sum type: in
+Rust it is an enum, so a completed payment with an error cannot exist. In Go it is often a struct
+with a status field and optional fields, and nothing stops a value with both. This restriction rule
+reads every write and guarded read of a module's structs. A discriminator is a field of a named
+string or integer type with at least two constants in its package, or a string field whose name ends
+in kind, type, typ, status, state, op, operation, phase, mode, outcome or variant. The rule reports
+a struct when the code sets one field for one constant discriminator value but builds values with
+another without it, sets a second field the other way round, and never sets both for one value. It
+suggests a sealed interface with one type per value, which missing-sum-type-case then checks, or
+separate types.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: intersection
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Evidence comes from non-test files of the struct's own module. A field counts as absent for a
+  value only in a composite literal with that value, in a local variable built from a literal or
+  zero declaration that never escapes by pointer, or where the code assigns the field its zero
+  value; a value completed by another function, such as a constructor's caller, counts as built
+  without the fields that function sets.
+- Writes are ordered by position and branches by if, switch and select clauses and by branches that
+  end in return, break, continue, goto or panic. A variable written in a loop it outlives counts as
+  changing out of sight. Only variables, not deeper selector paths, are followed.
+- Only the packages in the load count, so lint the whole module: a partial load can miss the writes
+  and reads that keep a struct from being reported, or that report it. Loads that do not include
+  every test variant, such as file= queries from editors, and modules with a type error in any
+  package report nothing.
+- A struct that deliberately keeps one flat shape, for example for a wire format or a database row,
+  is reported; that is why this is a restriction rule.
+- No fix is offered because splitting a type is a design decision.
+
+### Example: Give each status its own type
+
+**Incorrect**
+
+```go
+type Payment struct {
+	Status        string
+	TransactionID *string
+	Error         *string
+}
+
+Payment{Status: "completed", TransactionID: &id}
+Payment{Status: "failed", Error: &message}
+```
+
+**Correct**
+
+```go
+//sumtype:decl
+type Payment interface{ isPayment() }
+
+type Completed struct{ TransactionID string }
+type Failed struct{ Error string }
+```
+
 ## host-header-url
 
 detects absolute URLs built from the request's Host or X-Forwarded-Host header
@@ -19857,6 +19943,90 @@ if err != nil { return err }
 return resp.Body.Close()
 ```
 
+## never-failing-test
+
+detects tests that have no path to a failure
+
+Why it matters: a test that cannot fail passes whatever the code does, so it checks nothing its name
+promises.
+
+A test that never calls Error, Fatal or Fail, directly or through a helper, passes whatever the code
+under test returns: it only shows that the code compiles and does not panic or hang. Coding agents
+often write such tests, with names that promise a check the body never makes, and mutation testing
+reports every mutant in the code they run as surviving. This is the Go form of PHPUnit's risky tests
+and jest's expect-expect. A test whose body only declares or assigns to the blank identifier, such
+as var _ Interface = (*Type)(nil), and runs nothing that can fail at run time, such as a call, a
+type assertion or an index, gets its own message: the compiler already checks it, so it belongs at
+package level. Some tests rely on an oracle outside the testing API, the race detector, a panic in
+the code under test, or the test timeout; this rule is in the opt-in restriction preset so those can
+be suppressed with the reason.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A test can fail when its body, including function literals in it, calls Error, Errorf, Fail,
+  FailNow, Fatal or Fatalf on a testing value, as a method or a method expression, calls panic,
+  os.Exit, runtime.Goexit, log.Fatal or log.Panic, calls a function value, such as a table field, a
+  closure assigned to a variable or a method value, or a method of an interface other than the
+  testing package's, since which function runs is not known, reads a function-typed variable or
+  field declared outside the body, such as a package-level hook, or passes a testing value anywhere
+  other than to an in-package function whose declared parameter, before any instantiation, is a
+  testing type and which cannot fail, such as an assertion library, a helper taking an interface, a
+  mock controller, a struct, or a conversion. Functions and methods declared in _test.go files are
+  followed whatever they receive, in-package functions in other files are followed when they receive
+  a testing value, and named functions passed to Run, Cleanup and Fuzz are followed; a recursive
+  helper is assumed to fail.
+- Code under test is not followed unless it receives a testing value, so a test whose only oracle is
+  a panic in the code under test, a third-party logger's Fatal, the race detector or the timeout is
+  reported; suppress it with the reason.
+- TempDir, Setenv, Chdir and ArtifactDir fail only when the environment does, so they do not count
+  as a check.
+- Only Test functions in _test.go files are checked. A test counts as able to fail when any of its
+  subtests can, and subtests are not reported on their own, because whether a subtest fails through
+  state it captures from its parent test cannot be decided reliably. Tests that start with an
+  unconditional skip are left to unconditionally-skipped-test.
+- No fix is offered, because what the test should check is a test decision.
+
+### Example: Check the result the test computes
+
+**Incorrect**
+
+```go
+func TestTotal(t *testing.T) {
+	_, _ = Total(items)
+}
+```
+
+**Correct**
+
+```go
+func TestTotal(t *testing.T) {
+	got, err := Total(items)
+	if err != nil || got != 30 {
+		t.Fatalf("Total() = %d, %v, want 30", got, err)
+	}
+}
+```
+
 ## new-map-instead-of-clear
 
 detects local maps replaced with a new empty map where clear would empty them in place
@@ -20306,6 +20476,79 @@ if channel == nil { use(channel) }
 ```go
 channel := make(chan int)
 use(channel)
+```
+
+## non-failing-assertion-helper
+
+detects assertion helpers that can never fail the test
+
+Why it matters: every test that relies on an assertion helper which cannot fail passes whatever the
+code does.
+
+A helper named like an assertion, such as assertEqual or requireNoError, tells every test that calls
+it that a mismatch fails the test. When its body has no path to a failure, such as a comparison
+whose t.Errorf was dropped or a helper that returns nothing, every test that relies on it passes
+whatever the code does. The rule checks functions and methods whose names start with assert,
+require, must, check, expect or verify followed by an upper-case letter or nothing, that take a
+*testing.T, *testing.B, *testing.F or testing.TB parameter and return nothing, with the same
+failure-path analysis as never-failing-test.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A helper that returns a result is not reported, because its caller may check the result, as with a
+  checkX helper that returns a bool.
+- A helper that can skip the test, or that calls TempDir, Setenv, Chdir or ArtifactDir, which fail
+  when the environment does, is not reported, so a requireDocker helper that skips is left alone.
+- The analysis is never-failing-test's, made stricter: every in-package function or method the
+  helper calls is followed, with or without a testing value, and any other call, such as one to
+  another package or through a function value, counts as able to fail, as does a type assertion
+  without the comma-ok form, so a helper that fails through a harness method or a panicking callee
+  is not reported.
+- Helpers in non-test files, such as a testutil package, are checked too.
+- No fix is offered, because the missing check is a test decision.
+
+### Example: Report the mismatch
+
+**Incorrect**
+
+```go
+func assertEqual(t *testing.T, got, want int) {
+	t.Helper()
+	if got != want {
+		t.Logf("got %d, want %d", got, want)
+	}
+}
+```
+
+**Correct**
+
+```go
+func assertEqual(t *testing.T, got, want int) {
+	t.Helper()
+	if got != want {
+		t.Errorf("got %d, want %d", got, want)
+	}
+}
 ```
 
 ## non-idempotent-retry
@@ -32198,6 +32441,118 @@ if problem != nil { return problem }
 return nil
 ```
 
+## typestate
+
+reports reuse, discard, stray construction and pointers of typestate values
+
+Why it matters: reusing, discarding, hand-building or sharing a typestate value by pointer breaks
+the state its type promises.
+
+The typestate pattern encodes an object's state in its type, so a call that is wrong for the current
+state does not compile. In Go the state is a phantom type parameter, one that no field uses, of a
+generic struct such as Order[S any], and each transition is a function or method that takes the
+value in one state and returns it in another: func Pay(o Order[Pending], p Payment) (Order[Paid],
+error) and func Ship(o Order[Paid]) Order[Shipped]. Ship(pending) is then a compile error. Go has no
+moves, so four mistakes still compile, and this rule reports them. A value passed to a transition
+stays usable, so it can be read again or transitioned twice; any use of it on a path where every
+reaching state passed it to a transition is reported, except on the branch where the transition's
+error result is not nil, because a failed transition keeps the old state. A transition result that
+is discarded loses the new state. A composite literal of a state type, such as Order[Paid]{}, skips
+the transition; it is reported unless it is in a function of the type's package that is a
+transition, or that returns that state, alone or in a pointer, slice, array, map or channel, while
+no transition produces it, such as New returning Order[Pending]. A function literal takes the
+exemption of the declaration around it, and an empty literal returned beside a non-nil error is a
+placeholder, not a state. A pointer to a state value lets two holders see different states; taking
+the address of a state value, new of a state type, a parameter, result or local declared as a
+pointer to one, and storing such a pointer in a field are reported. Transitions are inferred: a
+function or method with a value input of a generic type T[A] and a result T[B], where A and B differ
+in a phantom parameter, is a transition when T has at least one. Separate per-state types, such as
+PendingOrder and PaidOrder, are covered by a //glippy:transition line in the doc comment of a
+same-package function or method; its input is a value receiver of a named type, else the first
+parameter that is a value of a named non-interface type, else a pointer receiver, and its non-error
+results of named types are the new states.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- //glippy:transition is read from the package being analyzed; a directive-marked transition in
+  another package is not known there, while inferred generic transitions are known in every package.
+- Reuse is tracked for local variables and parameters only, as value-used-after-consume tracks them;
+  a branch join of consumed and live states, an alias or an unknown helper stops tracking. Only an
+  if condition comparing the transition's own error variable with nil restores the old state, and
+  only when that transition is the if's init or an earlier statement of the same list; switch
+  statements do not restore.
+- Pointer fields declared in type declarations are not reported by themselves; the pointer is
+  reported where it is taken or stored. Pointer receivers of the state type's own methods are not
+  reported.
+- Composite literals outside function bodies, such as package-level variables, are not checked.
+
+### Example: Model each state as a type argument and each transition as a function
+
+**Incorrect**
+
+```go
+type Order struct{ id string; paid, shipped bool }
+
+func (o *Order) Ship() error {
+	if !o.paid { return errNotPaid }
+	o.shipped = true
+	return nil
+}
+```
+
+**Correct**
+
+```go
+type Pending struct{}
+type Paid struct{}
+type Shipped struct{}
+
+type Order[S any] struct{ id string }
+
+func Pay(o Order[Pending], p Payment) (Order[Paid], error)
+func Ship(o Order[Paid]) Order[Shipped]
+```
+
+### Example: Use the value a transition returns, not its input
+
+**Incorrect**
+
+```go
+paid, err := Pay(order, payment)
+if err != nil { return err }
+log(order.ID())
+return Ship(paid)
+```
+
+**Correct**
+
+```go
+paid, err := Pay(order, payment)
+if err != nil { return err }
+log(paid.ID())
+return Ship(paid)
+```
+
 ## unbounded-body-read
 
 detects HTTP bodies read without a size limit
@@ -35500,6 +35855,81 @@ go func() {
 	work()
 }()
 <-done
+```
+
+## value-used-after-consume
+
+reports any use of a local value after a call consumed it
+
+Why it matters: a value used after the call that ended its life reads a closed, spent or stale
+state.
+
+Rust rejects a value used after it moved, or a resource used after it was dropped; Go accepts both.
+The rule treats a call as consuming a local variable or parameter when it calls the value's
+io.Closer Close method, a method listed in consuming-methods, a same-package method whose body sets
+a closed, released, committed or similar bool field of its receiver to true in a top-level
+statement, a method whose receiver the effect facts prove closed, or a helper whose parameter the
+effect facts or a closes contract prove closed. Any later reference to the value on a path where
+every reaching state is consumed is reported: a method call, a field read, passing it on, returning
+it or storing it. Comparing it with nil, a repeated consuming call, reassignment and putting it in a
+sync.Pool are not uses, and a Reset call, which compress writers and similar types document for
+reuse, stops tracking.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `safety`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `include-tests` (`boolean`; optional, default `false`): report uses in files whose base name ends
+  in _test.go, which often check closed-state behavior on purpose
+- `consuming-methods` (`strings`; optional, default `[]`): methods that consume their receiver,
+  written import/path.Type.Method, such as example.com/orders.Order.Submit
+
+### Known limitations
+
+- Only local variables and parameters are tracked; fields, package variables and values reached
+  through a pointer are not.
+- A branch join of consumed and live states, an alias, an escape, a goroutine capture, an unknown
+  helper or a reassignment stops tracking instead of guessing.
+- Closed-state inference reads same-package method bodies only. A method in another package consumes
+  its receiver only through consuming-methods or a proven receiver close effect.
+- Deferred consuming calls run at return and do not consume the value at the defer statement.
+- Close on a resource is often tolerant of later use, so the rule is opt-in. Name() string and Err()
+  error methods, and a multipart writer's boundary, stay valid after Close and are not reported.
+  Test files, which check closed-state errors on purpose, are skipped unless include-tests is set.
+  It overlaps resource-used-after-close, which reports only a curated set of I/O operations.
+
+### Example: Do not use a value after the call that consumes it
+
+**Incorrect**
+
+```go
+batch := writer.NewBatch()
+batch.Add(item)
+if err := batch.Submit(); err != nil { return err }
+batch.Add(next)
+```
+
+**Correct**
+
+```go
+batch := writer.NewBatch()
+batch.Add(item)
+batch.Add(next)
+return batch.Submit()
 ```
 
 ## variadic-any-slice-not-spread

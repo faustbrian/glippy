@@ -310,6 +310,28 @@ state. Aliases, nested tracked calls, arbitrary methods, and uncertain joins
 remain conservative. No fix guesses whether the operation, close, or
 acquisition should move.
 
+`value-used-after-consume` generalizes that state machine as an opt-in
+restriction rule. Any local variable or parameter whose type has a consuming
+method is tracked: the `io.Closer` `Close` method, a method named in the
+`consuming-methods` option, or a same-package method that sets a closed-state
+bool field of its receiver to true. Proven receiver and parameter close
+effects consume the value as well. Every later reference on a path where all
+reaching states are consumed is reported, not only curated I/O operations;
+nil comparisons, repeated consuming calls and reassignment are not uses.
+`resource-used-after-close` runs the same propagation with its original
+candidates and operations, so its findings are unchanged.
+
+`typestate` applies that propagation to the typestate pattern, as an
+opt-in restriction rule. A generic struct whose type parameter no field
+uses carries the state, and a function or method that takes `T[A]` and
+returns `T[B]` is an inferred transition; a `//glippy:transition` doc line
+marks transitions between separate per-state types. A value passed to a
+transition is consumed, except on the branch where the transition's own
+error is not nil. The rule also reports a discarded transition result,
+through `must-use-result`'s collector, a composite literal of a state type
+outside the type package's transitions and the constructors of states no
+transition produces, and a state value taken or stored by pointer.
+
 The pedantic track now also admits `empty-branch`, `manual-min-max`, and
 `redundant-type-declaration`. These rules retain narrow syntax or exact-type
 contracts, remain opt-in, and avoid claiming that a readability preference is
@@ -472,6 +494,28 @@ application monorepo and the reusable `go-*` modules.
 | 15 | `goroutine-without-recover` | Concurrency | 143 prod measured; admitted to restriction, see [record](research/goroutine-without-recover-rule-admission-2026-12-04.md) |
 
 Each candidate needs its own admission record before implementation.
+
+## Test Quality Queue
+
+The [test-quality survey](research/test-quality-rules-survey-2026-12-07.md)
+lists rules for tests that pass without checking anything: tests with no
+failure path, expected values that are never compared, and assertions
+decided before the test runs. Hits are typed counts over the reusable
+`go-*` modules and the private application monorepo once a rule is
+admitted, and the survey's syntax estimates before.
+
+| # | Candidate | Preset | Hits |
+| ---: | --- | --- | --- |
+| 1 | `never-failing-test` | restriction | 44, 3 real defects; admitted, see [record](research/never-failing-test-rule-admission-2026-12-09.md) |
+| 2 | `tautological-test-assertion` | suspicious | 0 |
+| 3 | `unread-test-case-field` | suspicious | 5 |
+| 4 | `error-path-silent-pass` | restriction | 55 |
+| 5 | `example-without-output` | restriction | 32 |
+| 6 | `non-failing-assertion-helper` | suspicious | 0; admitted, see [record](research/non-failing-assertion-helper-rule-admission-2026-12-09.md) |
+| 7 | `duplicate-subtest-name` | suspicious | 0 |
+| 8 | `single-case-table` | restriction | 4 |
+| 9 | `test-never-reaches-package` | restriction | not measured |
+| 10 | `unconditionally-skipped-test` | restriction | 0 |
 
 ## Expert Guidance Queue
 

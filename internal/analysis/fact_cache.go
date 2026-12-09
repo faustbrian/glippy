@@ -42,16 +42,18 @@ type packageFactMetadata struct {
 	imports map[string][]string
 	ids map[string]string
 	// stamps records each package's listed files' and directory's size and
-	// modification time, and moduleStamps those of the files the
-	// environment digest read; an edit after go list started is too recent,
+	// modification time, and moduleStamps those of the module, workspace and
+	// vendor files the digests read; an edit after go list started is too recent,
 	// so a computed dependency is cached only when nothing it was keyed from
 	// changed before it was analyzed.
 	stamps map[string][]packageFactSourceStamp
 	moduleStamps []packageFactSourceStamp
 	// environment digests what every dependency's facts share: the go
-	// command environment, the overlay, the build request and every
-	// module's metadata, go.mod and go.sum. cacheable is false when that
-	// identity cannot be built, which turns the dependency fact cache off.
+	// command environment, the overlay, the build request, the main
+	// modules' metadata, go.mod and go.sum, and the workspace and vendor
+	// files. A dependency's own module is part of its source digest.
+	// cacheable is false when that identity cannot be built, which turns
+	// the dependency fact cache off.
 	environment cache.Digest
 	cacheable bool
 }
@@ -141,6 +143,51 @@ func loadPackageFactMetadata(
 		)
 		return metadata, sizeErr
 	}
+	// A dependency's own module, with its go.mod and go.sum, is part of its
+	// source digest rather than of the digest every key shares, so a run
+	// whose graph holds other modules still meets the same keys.
+	// go/packages decodes a module once per package, so modules are
+	// memoized by what identifies them.
+	type moduleDigestResult struct {
+		digest cache.Digest
+		err error
+	}
+	moduleDigests := make(map[string]moduleDigestResult)
+	var moduleFiles []string
+	moduleDigest := func(module *packages.Module) (cache.Digest, error) {
+		if module == nil || module.Main {
+			return cache.Digest{}, nil
+		}
+		identity := fmt.Sprint(module.Path, "@", module.Version, "|", module.GoMod)
+		for replace := module.Replace; replace != nil; replace = replace.Replace {
+			identity += fmt.Sprint(
+				"=>",
+				replace.Path,
+				"@",
+				replace.Version,
+				"|",
+				replace.GoMod,
+			)
+		}
+		if result, found := moduleDigests[identity]; found {
+			return result.digest, result.err
+		}
+		var encoded []byte
+		err := addPackageModuleComponent(
+			func(component cache.Component) error {
+				encoded = appendDigestField(encoded, component.Identity)
+				encoded = append(encoded, component.Digest[:]...)
+				if filepath.IsAbs(component.Identity) {
+					moduleFiles = append(moduleFiles, component.Identity)
+				}
+				return nil
+			},
+			module,
+			make(map[*packages.Module]struct{}),
+		)
+		moduleDigests[identity] = moduleDigestResult{cache.DigestOf(encoded), err}
+		return cache.DigestOf(encoded), err
+	}
 	digests := make(map[*packages.Package]cache.Digest)
 	healthy := make(map[*packages.Package]bool)
 	visiting := make(map[*packages.Package]bool)
@@ -174,10 +221,15 @@ func loadPackageFactMetadata(
 			}
 			metadata.stamps[pkg.PkgPath] = append(metadata.stamps[pkg.PkgPath], stamp)
 		}
+		module, err := moduleDigest(pkg.Module)
+		if err != nil {
+			ok = false
+		}
 		var encoded []byte
 		encoded = appendDigestField(encoded, pkg.ID)
 		encoded = appendDigestField(encoded, pkg.PkgPath)
 		encoded = appendDigestField(encoded, pkg.Name)
+		encoded = append(encoded, module[:]...)
 		var size int64
 		for _, path := range pkg.CompiledGoFiles {
 			contents, found := options.Overlay[path]
@@ -237,12 +289,15 @@ func loadPackageFactMetadata(
 	}
 	graph := make([]*packages.Package, 0, len(digests))
 	for pkg := range digests {
-		graph = append(graph, pkg)
+		if pkg.Module == nil || pkg.Module.Main {
+			graph = append(graph, pkg)
+		}
 	}
 	environment, files, err := packageFactEnvironmentDigest(options, graph)
 	if err != nil {
 		return metadata, nil
 	}
+	files = append(files, moduleFiles...)
 	// A go.work that appears in a searched directory would change the
 	// module graph, so each searched path below the one found is stamped.
 	if goWork := environmentValue(packageLoadEnvironment(options), "GOWORK");
