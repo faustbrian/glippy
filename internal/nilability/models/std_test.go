@@ -1037,6 +1037,7 @@ func describe(function contracts.Function) string {
 		}{
 			{"returns-only-if", function.ReturnsOnlyIf},
 			{"true-only-if", function.TrueOnlyIf},
+			{"nil-error-only-if", function.NilErrorOnlyIf},
 			{"assumes-only-if", function.AssumesOnlyIf},
 		} {
 		for _, condition := range conditions.values {

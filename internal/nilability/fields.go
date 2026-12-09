@@ -169,22 +169,34 @@ func (f *flow) globalSource(
 	return nil, false
 }
 
-// canonical returns the value a chain of forwarded field loads reads, or
-// value itself, so a guard stored in a field and loaded back is the same
-// guard.
+// canonical returns the value a chain of forwarded loads, of fields or
+// of address-taken locals, reads, or value itself, so a guard stored and
+// loaded back is the same guard.
 func (f *flow) canonical(value ssa.Value) ssa.Value {
 	for range maxForwarding {
-		load, isLoad := value.(*ssa.UnOp)
-		if !isLoad {
-			return value
-		}
-		source, forwarded := f.fieldSources[load]
+		source, forwarded := f.forwardedSource(value)
 		if !forwarded {
 			return value
 		}
 		value = source
 	}
 	return value
+}
+
+// forwardedSource returns the value a load reads, when it is a load of a
+// field or of an address-taken local that reads a stored or loaded value.
+func (f *flow) forwardedSource(value ssa.Value) (ssa.Value, bool) {
+	load, isLoad := value.(*ssa.UnOp)
+	if !isLoad {
+		return nil, false
+	}
+	if source, forwarded := f.fieldSources[load]; forwarded {
+		return source, true
+	}
+	if source, local := f.locals[load]; local && source.value != nil {
+		return source.value, true
+	}
+	return nil, false
 }
 
 // maxForwarding bounds how many forwarded loads one resolution follows.

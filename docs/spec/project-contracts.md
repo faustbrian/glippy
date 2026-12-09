@@ -188,7 +188,9 @@ condition list MUST contain at most 64 entries. `nil-error-only-if` MUST name a
 function whose final result is `error`. `nil` and `non-nil` conditions
 MUST name nil-capable parameters, `true` and `false` conditions `bool`
 parameters, and `pointee-non-nil` conditions, which say the value the
-parameter points to is not nil, pointer or empty interface parameters. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
+parameter points to is not nil, pointer or empty interface parameters.
+`pointee-non-nil` MAY appear only in `true-only-if` and `nil-error-only-if`,
+and `nil-error-only-if` MUST contain only `pointee-non-nil` conditions. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
 a function returning exactly one `bool`. `receiver-requires-non-nil = false`
 does not assert an effect.
 

@@ -578,6 +578,7 @@ func contractEffectDescription(function contracts.Function) string {
 		}{
 			{name: "returns-only-if", values: function.ReturnsOnlyIf},
 			{name: "true-only-if", values: function.TrueOnlyIf},
+			{name: "nil-error-only-if", values: function.NilErrorOnlyIf},
 			{name: "assumes-only-if", values: function.AssumesOnlyIf},
 		} {
 		if len(conditions.values) == 0 {

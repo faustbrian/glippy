@@ -107,6 +107,18 @@ symbol = "example.com/project/config.Lookup"
 			)
 		}
 	}
+	if !bytes.Contains(base, []byte("nilability-v1")) {
+		t.Fatal("a snapshot without nil-error-only-if left nilability version 1")
+	}
+	outParameter := parse(
+		nilabilityContract +
+			`nil-error-only-if = [{ param = 1, state = "pointee-non-nil" }]
+`,
+	)
+	if !bytes.Contains(outParameter, []byte("nilability-v2")) ||
+		bytes.Equal(base, outParameter) {
+		t.Fatal("nil-error-only-if is not bound into a version 2 identity")
+	}
 	plain := `version = 1
 [[functions]]
 symbol = "example.com/project/config.Lookup"
@@ -321,6 +333,42 @@ func TestResolveValidatesNilabilityAgainstSignatures(t *testing.T) {
 				"F",
 				`true-only-if = [{ param = 0, state = "nil" }]`,
 				"does not return one bool",
+			},
+			{
+				"valid out-parameters",
+				"F",
+				"nil-error-only-if = [{ param = 0, state = \"pointee-non-nil\" }]",
+				"",
+			},
+			{
+				"valid true-only-if out-parameter",
+				"Check",
+				`true-only-if = [{ param = 0, state = "pointee-non-nil" }]`,
+				"",
+			},
+			{
+				"nil-error-only-if without error result",
+				"Check",
+				`nil-error-only-if = [{ param = 0, state = "pointee-non-nil" }]`,
+				"final result is not an error",
+			},
+			{
+				"nil-error-only-if with a nil state",
+				"F",
+				`nil-error-only-if = [{ param = 0, state = "non-nil" }]`,
+				"cannot use state non-nil",
+			},
+			{
+				"pointee-non-nil in returns-only-if",
+				"F",
+				`returns-only-if = [{ param = 0, state = "pointee-non-nil" }]`,
+				"cannot use state pointee-non-nil",
+			},
+			{
+				"pointee-non-nil on a non-pointer",
+				"F",
+				`nil-error-only-if = [{ param = 1, state = "pointee-non-nil" }]`,
+				"parameter 1 cannot hold its state",
 			},
 			{
 				"nil condition on non-nil-capable",

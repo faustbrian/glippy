@@ -16,7 +16,8 @@ type localSource struct {
 	call *ssa.Call
 	// guarded is the index of the call's final error result for a
 	// nil-error-only-if condition, or -1 for a true-only-if condition on
-	// the call's bool result.
+	// the call's bool result and for a call whose only result is the
+	// error, where the call value itself is the guard.
 	guarded int
 }
 
@@ -49,7 +50,9 @@ func (f *flow) localSources() map[*ssa.UnOp]localSource {
 				}
 			case *ssa.UnOp:
 				local, isAlloc := access.X.(*ssa.Alloc)
-				if access.Op != token.MUL || !isAlloc {
+				if access.Op != token.MUL ||
+					!isAlloc ||
+					!nilCapable(derefType(local.Type())) {
 					continue
 				}
 				if source, found := f.localSource(access, local, accesses, escaped);
@@ -153,7 +156,10 @@ func (f *flow) outParameters(call *ssa.Call) map[*ssa.Alloc]int {
 		}
 	}
 	add(callee.Summary.TrueOnlyIf, -1)
-	if results := call.Call.Signature().Results(); results.Len() > 0 {
+	switch results := call.Call.Signature().Results(); {
+	case results.Len() == 1:
+		add(callee.Summary.NilErrorOnlyIf, -1)
+	case results.Len() > 1:
 		add(callee.Summary.NilErrorOnlyIf, results.Len() - 1)
 	}
 	return filled
@@ -167,14 +173,11 @@ func (f *flow) localState(load *ssa.UnOp, source localSource, current *facts) Va
 	case source.zero != nil:
 		return Value{
 			State: MayNil,
-		}.withOrigin(Origin{Kind: LiteralNil, Pos: source.zero.Pos()})
+		}.withOrigin(Origin{Kind: Unassigned, Pos: source.zero.Pos()})
 	}
 	call := source.call
-	var guard ssa.Value = call
-	if source.guarded >= 0 {
-		guard = extractOf(call, source.guarded)
-	}
-	origin := Origin{Kind: CalleeResult, Pos: call.Pos()}
+	guard := source.guard()
+	origin := Origin{Kind: OutParameter, Pos: call.Pos()}
 	if callee := call.Call.StaticCallee(); callee != nil {
 		if object, isFunc := callee.Object().(*types.Func); isFunc {
 			origin.Callee = object
@@ -186,4 +189,18 @@ func (f *flow) localState(load *ssa.UnOp, source localSource, current *facts) Va
 		)
 	}
 	return Value{State: NilWithError, Guard: guard}.withOrigin(origin)
+}
+
+// guard returns the value that guards an out-parameter source: the call's
+// bool or single error result, the Extract of its final error, or nil when
+// that error is never extracted.
+func (s localSource) guard() ssa.Value {
+	if s.guarded < 0 {
+		return s.call
+	}
+	// A typed nil *ssa.Extract must not become a non-nil ssa.Value.
+	if extract := extractOf(s.call, s.guarded); extract != nil {
+		return extract
+	}
+	return nil
 }

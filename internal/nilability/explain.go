@@ -129,6 +129,14 @@ func originText(origin Origin) string {
 		return "the value is read from a field that may be nil"
 	case Global:
 		return "the value is read from a package variable that may be nil"
+	case Unassigned:
+		return "the variable is unassigned, so it holds its nil zero value"
+	case OutParameter:
+		name := "the called function"
+		if origin.Callee != nil {
+			name = origin.Callee.FullName()
+		}
+		return fmt.Sprintf("the variable is set by %s only when that call succeeds", name)
 	}
 	return "the value may be nil"
 }
