@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -33,8 +34,8 @@ func (unreadTestCaseFieldRule) Metadata() Metadata {
 		Categories: []Category{CategorySuspicious},
 		KnownLimitations: []string{
 			"A read is any selector of the field anywhere in the package, other than as the target of a plain assignment, so a read in a helper, a method or a closure counts, including a field used only to name a subtest.",
-			"The struct is left alone when any value whose type can reach it, such as a pointer, slice, array, map or channel of it, a struct with a field of it, a function that takes or returns it, or a generic type instantiated with it, is used anywhere other than to select a field or method, to index, range, dereference or take its address, to assign or return it as the same type, to place it in a literal of the same type, or to pass it to len, cap, append, copy or delete or to an in-package function whose parameter has the same type. Code that receives it otherwise, such as cmp.Diff, fmt or a generic helper, may read every field.",
-			"Embedded fields and blank fields are not reported, and neither are struct types declared outside _test.go files, whose fields belong to the code under test.",
+			"The struct is left alone when any value whose type can reach it, such as a pointer, slice, array, map or channel of it, a struct with a field of it, a function that takes or returns it, a tuple, or a generic type instantiated with it, is used anywhere other than to select a field or method, to index, to range with the same key and element types, to dereference or take its address, to assign or return it as the same type, to place it in a literal element or field of the same type, or to pass it to len, cap, append, copy or delete or to an in-package function or method expression whose parameter has the same type. A map key or an == comparison reads every field, and code that receives it otherwise, such as cmp.Diff, fmt or a generic helper, may read every field. A struct reachable from an exported package-level name is left alone too, since the external test package may read it.",
+			"Reads and escapes in any instantiation of a generic case type count for all of them. Embedded fields and blank fields are not reported, and neither are struct types declared outside _test.go files, whose fields belong to the code under test.",
 			"No fix is offered, because whether to check the field or delete it is a test decision.",
 		},
 		Examples: []Example{
@@ -67,7 +68,7 @@ func (unreadTestCaseFieldRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 		return nil, nil
 	}
 	usage := packageCaseFieldUsage(ctx)
-	if usage.escaped.At(caseType) != nil {
+	if usage.escaped.At(caseKey(caseType)) != nil {
 		return nil, nil
 	}
 	structure := caseType.Underlying().(*types.Struct)
@@ -181,7 +182,7 @@ type caseFieldUsage struct {
 }
 
 func (u caseFieldUsage) fieldRead(caseType types.Type, index int) bool {
-	fields, _ := u.read.At(caseType).(map[int]bool)
+	fields, _ := u.read.At(caseKey(caseType)).(map[int]bool)
 	return fields[index]
 }
 
@@ -198,6 +199,7 @@ func packageCaseFieldUsage(ctx *TypesContext) caseFieldUsage {
 			for index := range syntax.Len() {
 				usage.scan(ctx.Info(), ctx.Package(), syntax.At(index))
 			}
+			usage.escapeExported(ctx.Package())
 			return usage
 		},
 	).(caseFieldUsage)
@@ -229,12 +231,43 @@ func (u caseFieldUsage) scan(info *types.Info, package_ *types.Package, file *as
 			if len(mentioned) != 0 &&
 				!caseValueStaysVisible(info, package_, stack, value.Type) {
 				for _, structure := range mentioned {
-					u.escaped.Set(structure, true)
+					u.escaped.Set(caseKey(structure), true)
 				}
 			}
 			return true
 		},
 	)
+}
+
+// escapeExported marks every struct an exported package-level object can
+// reach as escaped, since an external test package, which is analyzed on
+// its own, may read its fields, as with a case table exported from
+// export_test.go.
+func (u caseFieldUsage) escapeExported(package_ *types.Package) {
+	if strings.HasSuffix(package_.Name(), "_test") {
+		return
+	}
+	scope := package_.Scope()
+	for _, name := range scope.Names() {
+		object := scope.Lookup(name)
+		if !object.Exported() {
+			continue
+		}
+		for _, structure := range u.structsIn(object.Type(), package_) {
+			u.escaped.Set(caseKey(structure), true)
+		}
+		named, ok := object.Type().(*types.Named)
+		if !ok {
+			continue
+		}
+		for method := range named.Methods() {
+			if method.Exported() {
+				for _, structure := range u.structsIn(method.Type(), package_) {
+					u.escaped.Set(caseKey(structure), true)
+				}
+			}
+		}
+	}
 }
 
 // structsIn returns the struct types a value of the type can reach: the
@@ -282,10 +315,10 @@ func (u caseFieldUsage) structsIn(type_ types.Type, package_ *types.Package) []t
 			walk(value.Key())
 			walk(value.Elem())
 		case *types.Signature:
-			for variable := range value.Params().Variables() {
-				walk(variable.Type())
-			}
-			for variable := range value.Results().Variables() {
+			walk(value.Params())
+			walk(value.Results())
+		case *types.Tuple:
+			for variable := range value.Variables() {
 				walk(variable.Type())
 			}
 		}
@@ -306,13 +339,23 @@ func (u caseFieldUsage) markRead(selection *types.Selection) {
 	for _, step := range path[:len(path) - 1] {
 		container = dereferenced(container).Underlying().(*types.Struct).Field(step).Type()
 	}
-	container = dereferenced(container)
+	container = caseKey(dereferenced(container))
 	fields, _ := u.read.At(container).(map[int]bool)
 	if fields == nil {
 		fields = make(map[int]bool)
 		u.read.Set(container, fields)
 	}
 	fields[path[len(path) - 1]] = true
+}
+
+// caseKey returns the generic origin of a named type, so a read or escape
+// in any instantiation, such as inside a method of the generic type, counts
+// for all of them.
+func caseKey(type_ types.Type) types.Type {
+	if named, ok := type_.(*types.Named); ok {
+		return named.Origin()
+	}
+	return type_
 }
 
 func dereferenced(type_ types.Type) types.Type {
@@ -348,10 +391,15 @@ func caseValueStaysVisible(
 ) bool {
 	value := stack[len(stack) - 1].(ast.Expr)
 	switch parent := stack[len(stack) - 2].(type) {
-	case *ast.SelectorExpr, *ast.IndexExpr, *ast.StarExpr, *ast.ParenExpr, *ast.RangeStmt:
+	case *ast.SelectorExpr, *ast.StarExpr, *ast.ParenExpr:
 		return true
+	case *ast.IndexExpr:
+		// A map key is hashed and compared whole, which reads every field.
+		return value == parent.X
+	case *ast.RangeStmt:
+		return rangeKeepsTypes(info, parent)
 	case *ast.KeyValueExpr:
-		return value == parent.Key || keyedSameType(info, stack, parent, type_)
+		return keyedSameType(info, stack, parent, value, type_)
 	case *ast.UnaryExpr:
 		return parent.Op == token.AND
 	case *ast.CompositeLit:
@@ -370,19 +418,54 @@ func caseValueStaysVisible(
 }
 
 // keyedSameType reports whether a keyed value goes into a field or element
-// of the same type.
+// of the same type. A map key is hashed and compared whole, so it leaves.
 func keyedSameType(
 	info *types.Info,
 	stack []ast.Node,
 	pair *ast.KeyValueExpr,
+	value ast.Expr,
 	type_ types.Type,
 ) bool {
-	literal := stack[len(stack) - 3].(*ast.CompositeLit)
-	if element := tableElement(info.TypeOf(literal)); element != nil {
+	literal := info.TypeOf(stack[len(stack) - 3].(*ast.CompositeLit))
+	if value == pair.Key {
+		return false
+	}
+	if element := tableElement(literal); element != nil {
 		return types.Identical(element, type_)
 	}
-	field, _ := info.Uses[pair.Key.(*ast.Ident)].(*types.Var)
+	key, _ := pair.Key.(*ast.Ident)
+	field, _ := info.Uses[key].(*types.Var)
 	return field != nil && types.Identical(field.Type(), type_)
+}
+
+// holds reports whether an assignment target keeps a value's type: it is
+// absent, the blank identifier, or of the identical type.
+func holds(info *types.Info, target ast.Expr, type_ types.Type) bool {
+	if identifier, ok := target.(*ast.Ident); target == nil || ok && identifier.Name == "_" {
+		return true
+	}
+	return types.Identical(info.TypeOf(target), type_)
+}
+
+// rangeKeepsTypes reports whether a range statement that assigns to
+// existing variables keeps the key and element types, so a case is not
+// converted to an interface on the way.
+func rangeKeepsTypes(info *types.Info, statement *ast.RangeStmt) bool {
+	if statement.Tok != token.ASSIGN {
+		return true
+	}
+	var key, element types.Type
+	switch value := types.Unalias(info.TypeOf(statement.X)).Underlying().(type) {
+	case *types.Map:
+		key, element = value.Key(), value.Elem()
+	case *types.Slice:
+		key, element = types.Typ[types.Int], value.Elem()
+	case *types.Array:
+		key, element = types.Typ[types.Int], value.Elem()
+	default:
+		return false
+	}
+	return holds(info, statement.Key, key) && holds(info, statement.Value, element)
 }
 
 // tableElement returns the element or value type of a slice, array or map
@@ -411,7 +494,16 @@ func sameTypedSlot(
 	if slices.Contains(targets, value) {
 		return true
 	}
-	return types.Identical(info.TypeOf(targets[slices.Index(values, value)]), type_)
+	if tuple, ok := type_.(*types.Tuple); ok {
+		// A multi-result call fills every target in order.
+		for index, target := range targets {
+			if !holds(info, target, tuple.At(index).Type()) {
+				return false
+			}
+		}
+		return true
+	}
+	return holds(info, targets[slices.Index(values, value)], type_)
 }
 
 // returnsSameType reports whether a returned value is returned as a result
@@ -433,6 +525,9 @@ func returnsSameType(
 		}
 	}
 	results := signature.(*types.Signature).Results()
+	if _, ok := type_.(*types.Tuple); ok {
+		return types.Identical(results, type_)
+	}
 	return types.Identical(results.At(slices.Index(statement.Results, value)).Type(), type_)
 }
 
@@ -459,12 +554,23 @@ func passedAsSameType(
 		return false
 	}
 	function, _ := restrictionCallObject(info, call).(*types.Func)
-	if function == nil || function.Pkg() != package_ {
+	if _, tuple := type_.(*types.Tuple);
+		tuple || function == nil || function.Pkg() != package_ {
 		return false
+	}
+	// A method expression, such as T.M(x, y), passes its receiver first.
+	signature := function.Type().(*types.Signature)
+	var parameters []types.Type
+	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if selection := info.Selections[selector];
+		selection != nil && selection.Kind() == types.MethodExpr {
+		parameters = append(parameters, signature.Recv().Type())
+	}
+	for variable := range signature.Params().Variables() {
+		parameters = append(parameters, variable.Type())
 	}
 	// A variadic parameter's type is a slice, so a value passed to it
 	// counts as leaving.
-	parameters := function.Type().(*types.Signature).Params()
-	index := min(slices.Index(call.Args, value), parameters.Len() - 1)
-	return types.Identical(parameters.At(index).Type(), type_)
+	index := min(slices.Index(call.Args, value), len(parameters) - 1)
+	return types.Identical(parameters[index], type_)
 }

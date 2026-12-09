@@ -31,6 +31,20 @@ type returnedCase struct {
 	note string
 }
 
+type keptCase struct {
+	in string
+	want int
+}
+
+type rangeKept struct {
+	in string
+	want string
+}
+
+func keptCases() ([]keptCase, error) { return []keptCase{{in: "a", want: 1}}, nil }
+
+func keptAgain() ([]keptCase, error) { return keptCases() }
+
 func TestSlice(t *testing.T) {
 	tests := []struct {
 		name string
@@ -81,6 +95,27 @@ func returnedCases() []*returnedCase {
 	return []*returnedCase{&returnedCase{in: "a", note: "x"}}
 }
 
+func TestTupleKept(t *testing.T) {
+	cases, err := keptAgain()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		_, _ = parse(c.in)
+	}
+	var tc rangeKept
+	for _, tc = range []rangeKept{{in: "a", want: "b"}} {
+		_, _ = parse(tc.in)
+	}
+	var name string
+	for name, tc = range map[string]rangeKept{"a": {in: "a", want: "c"}} {
+		_, _ = parse(name + tc.in)
+	}
+	for _, tc = range [1]rangeKept{{in: "a", want: "d"}} {
+		_, _ = parse(tc.in)
+	}
+}
+
 func TestReturned(t *testing.T) {
 	for _, tc := range returnedCases() {
 		_, _ = parse(tc.in)
@@ -88,7 +123,17 @@ func TestReturned(t *testing.T) {
 }
 `
 	result := runUnreadTestCaseField(t, map[string]string{"sample_test.go": input})
-	want := []string{"want: 1", "assert:", "note:", "1}", "note:"}
+	want := []string{
+		"want: 1",
+		"want: 1",
+		"assert:",
+		"note:",
+		"1}",
+		"note:",
+		"want: \"b\"",
+		"want: \"c\"",
+		"want: \"d\"",
+	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
 		t.Fatalf("unread-test-case-field diagnostics = %#v", diagnostics)
@@ -163,6 +208,53 @@ type embeddingCase struct {
 }
 
 type holder struct{ cases []methodCase }
+
+type exprCase struct{ in, want string }
+
+func (c exprCase) ok() bool { return c.in == c.want }
+
+type anyExprCase struct{ in, want string }
+
+func (anyExprCase) log(value any) {}
+
+type point struct{ x int }
+
+func origin[M ~map[string]point]() M { return M{"o": point{x: 1}} }
+
+type caseOf[T comparable] struct{ in, want T }
+
+func (c caseOf[T]) ok(got T) bool { return got == c.want }
+
+type printedOf[T any] struct{ in, want T }
+
+func (c printedOf[T]) show() string { return fmt.Sprint(c) }
+
+type Exported struct {
+	In string
+	Want int
+}
+
+var ExportedCases = []Exported{{In: "a", Want: 1}}
+
+func (e Exported) Clone() Exported { return e }
+
+func (Exported) hidden() {}
+
+type tupleCase struct{ in, want string }
+
+func tupleCases() ([]tupleCase, error) { return []tupleCase{{in: "a", want: "a"}}, nil }
+
+type mismatchCase struct{ in, want string }
+
+func mismatchCases() ([]mismatchCase, error) { return []mismatchCase{{in: "a", want: "a"}}, nil }
+
+type indexCase struct{ in, want string }
+
+type keyCase struct{ in, want string }
+
+type rangeCase struct{ in, want string }
+
+type arrayCase struct{ in, want string }
 
 type treeCase struct {
 	in string
@@ -243,6 +335,46 @@ func TestEscapes(t *testing.T) {
 	}
 }
 
+func TestSecondRound(t *testing.T) {
+	for _, c := range []exprCase{{in: "a", want: "a"}} {
+		if !exprCase.ok(c) {
+			t.Error("mismatch")
+		}
+	}
+	for _, c := range []anyExprCase{{in: "a", want: "a"}} {
+		anyExprCase.log(c, c)
+	}
+	t.Log(len(origin[map[string]point]()))
+	for _, c := range []caseOf[int]{{in: 1, want: 1}} {
+		if !c.ok(c.in) {
+			t.Error("mismatch")
+		}
+	}
+	for _, c := range []printedOf[string]{{in: "a", want: "a"}} {
+		t.Log(c.in, len(c.show()))
+	}
+	t.Log(tupleCases())
+	var first any
+	var err error
+	first, err = mismatchCases()
+	t.Log(first, err)
+	seen := map[any]bool{}
+	for _, c := range []indexCase{{in: "a", want: "a"}} {
+		seen[c] = true
+	}
+	for _, c := range []keyCase{{in: "a", want: "a"}} {
+		t.Log(map[any]bool{c: true})
+	}
+	var anyCase any
+	for _, anyCase = range []rangeCase{{in: "a", want: "a"}} {
+	}
+	t.Log(anyCase)
+	var c arrayCase
+	for _, c = range &[1]arrayCase{{in: "a", want: "a"}} {
+		t.Log(c.in)
+	}
+}
+
 func TestTree(t *testing.T) {
 	for _, tc := range []treeCase{{in: "a"}} {
 		t.Log(tc.in, len(tc.children))
@@ -290,6 +422,7 @@ func TestNotATable(t *testing.T) {
 		t,
 		map[string]string{
 			"sample_test.go": input,
+			"external_test.go": "package sample_test\n\nimport (\n\t\"testing\"\n\n\t\"example.com/unreadcase\"\n)\n\nfunc TestExported(t *testing.T) {\n\tfor _, c := range sample.ExportedCases {\n\t\tt.Log(c.In, c.Want)\n\t}\n\tfor _, c := range []struct{ in string }{{in: \"a\"}} {\n\t\tt.Log(c.in)\n\t}\n}\n",
 			"sample.go": "package sample\n\ntype production struct {\n\tin string\n\tunused int\n}\n\nvar table = []struct{ in, want string }{{in: \"a\", want: \"b\"}}\n",
 		},
 	)

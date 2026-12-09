@@ -34511,14 +34511,18 @@ None.
   assignment, so a read in a helper, a method or a closure counts, including a field used only to
   name a subtest.
 - The struct is left alone when any value whose type can reach it, such as a pointer, slice, array,
-  map or channel of it, a struct with a field of it, a function that takes or returns it, or a
-  generic type instantiated with it, is used anywhere other than to select a field or method, to
-  index, range, dereference or take its address, to assign or return it as the same type, to place
-  it in a literal of the same type, or to pass it to len, cap, append, copy or delete or to an
-  in-package function whose parameter has the same type. Code that receives it otherwise, such as
-  cmp.Diff, fmt or a generic helper, may read every field.
-- Embedded fields and blank fields are not reported, and neither are struct types declared outside
-  _test.go files, whose fields belong to the code under test.
+  map or channel of it, a struct with a field of it, a function that takes or returns it, a tuple,
+  or a generic type instantiated with it, is used anywhere other than to select a field or method,
+  to index, to range with the same key and element types, to dereference or take its address, to
+  assign or return it as the same type, to place it in a literal element or field of the same type,
+  or to pass it to len, cap, append, copy or delete or to an in-package function or method
+  expression whose parameter has the same type. A map key or an == comparison reads every field, and
+  code that receives it otherwise, such as cmp.Diff, fmt or a generic helper, may read every field.
+  A struct reachable from an exported package-level name is left alone too, since the external test
+  package may read it.
+- Reads and escapes in any instantiation of a generic case type count for all of them. Embedded
+  fields and blank fields are not reported, and neither are struct types declared outside _test.go
+  files, whose fields belong to the code under test.
 - No fix is offered, because whether to check the field or delete it is a test decision.
 
 ### Example: Compare the expected value

@@ -40,12 +40,19 @@ elements or values are a struct type, or pointers to it, when:
   target of a plain assignment; and
 - no value whose type can reach the struct, such as a pointer, slice,
   array, map or channel of it, a struct with a field of it, a function that
-  takes or returns it, or a generic type instantiated with it, goes
-  anywhere other than to select a field or method, to index, range,
-  dereference or take its address, to assign or return it as the same
-  type, to place it in a literal of the same type, or to pass it to `len`,
-  `cap`, `append`, `copy` or `delete` or to an in-package function whose
-  parameter has the same type.
+  takes or returns it, a tuple, or a generic type instantiated with it,
+  goes anywhere other than to select a field or method, to index, to range
+  with the same key and element types, to dereference or take its address,
+  to assign or return it as the same type, to place it in a literal element
+  or field of the same type, or to pass it to `len`, `cap`, `append`,
+  `copy` or `delete` or to an in-package function or method expression
+  whose parameter has the same type. A map key and an `==` comparison read
+  every field, so they count as leaving; and
+- no exported package-level name can reach the struct, since the external
+  test package, which is analyzed on its own, may read it.
+
+Reads and escapes are recorded under a generic type's origin, so a read
+inside a method of `caseOf[T]` counts for `caseOf[int]`.
 
 The finding is at the first key or positional value that sets the field.
 Struct types are matched by identity, not by object, so a helper whose
@@ -56,20 +63,29 @@ only to name a subtest is read.
 ## Near Misses
 
 Each has a fixture: a field read by a method of the case type, by a helper
-that repeats the anonymous struct, or only through promotion; a case
-passed to `fmt.Sprint`, compared with `==`, assigned to an `any` variable,
-placed in a positional struct literal or a `map[string]any`, passed to a
-variadic helper or `println`, sent on a channel, returned by a closure
-passed to `sync.OnceValue`, held by a generic container passed to
-`fmt.Sprint`, or held by a struct passed to `json.Marshal`; a recursive
-case type; an embedded and a blank field; a field the table never sets; a
-struct declared in a non-test file; and literals that are not case tables.
+that repeats the anonymous struct, through a method expression, by a
+method of a generic case type, or only through promotion; a case passed to
+`fmt.Sprint`, compared with `==`, used as a map index or a map literal
+key, assigned to an `any` variable directly, through a multi-result call
+or through `range`, placed in a positional struct literal or a
+`map[string]any`, passed to a variadic helper, `println` or an `any`
+parameter of a method expression, sent on a channel, returned by a closure
+passed to `sync.OnceValue`, printed by a method of a generic case type,
+held by a generic container passed to `fmt.Sprint`, held by a struct
+passed to `json.Marshal`, or returned with an error to `t.Log`; an
+exported case table read by the external test package; a range with `=`
+over a pointer to an array; a composite literal of a type parameter; a
+recursive case type; an embedded and a blank field; a field the table
+never sets; a struct declared in a non-test file; and literals that are
+not case tables.
 
 Positive fixtures cover an anonymous slice table with an unread `want` and
 an unread `assert func(*testing.T)`, a map table of a named struct passed
 whole to a helper that reads only some fields, a positional array table of
-pointers whose field is only assigned, and a table of pointers returned
-from a helper.
+pointers whose field is only assigned, a table of pointers returned from a
+helper, a table returned with an error through two functions, and slice,
+map and array tables ranged over with `=` into a variable of the case
+type.
 
 ## False-Positive Boundary
 
