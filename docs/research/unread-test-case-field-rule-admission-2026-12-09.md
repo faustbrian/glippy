@@ -80,12 +80,13 @@ a case's address taken, a case passed to `fmt.Sprint`, the table passed to
 a function, appended to, sliced, used as a map key or as a range target,
 an indexed element passed to a function, a range with `=`, a case copied
 to an `any` variable, to two variables at once, to a struct field, to a
-package variable, or to a copy that is then wrapped in parentheses, a
-table bound together with another value, a package variable reassigned to
-a table, a table passed directly to a function, tables at package level or
-returned by a helper, an embedded and a blank field, a field the table
-never sets, a struct declared in a non-test file, and literals that are
-not case tables.
+package variable, to a closure's named result handed on by a bare `return`
+or set by a deferred assignment, or to a copy that is then wrapped in
+parentheses, a table bound together with another value, a package variable
+reassigned to a table, a table passed directly to a function, tables at
+package level or returned by a helper, an embedded and a blank field, a
+field the table never sets, a struct declared in a non-test file, and
+literals that are not case tables.
 
 Positive fixtures cover an anonymous slice table with an unread `want` and
 an unread `assert func(*testing.T)` whose name field feeds `t.Run`, a
