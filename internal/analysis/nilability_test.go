@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/nilability"
 	"github.com/faustbrian/glippy/internal/rules"
 )
@@ -268,5 +269,110 @@ func TestLintedSummariesSeeLintedNoReturnHelpers(t *testing.T) {
 			"Use reports %d sinks for a result checked before a linted no-return helper",
 			reported,
 		)
+	}
+}
+
+// TestRunSSAAppliesModelsAndContracts checks that the standard-library
+// models and the project contracts take precedence in the SSA context.
+func TestRunSSAAppliesModelsAndContracts(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "dep", "dep.go"),
+		"package dep\n\ntype T struct{ F int }\n\nfunc Fresh() *T { return &T{} }\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "project.go"),
+		`package project
+
+import (
+	"errors"
+	"net/url"
+
+	"example.com/project/dep"
+)
+
+func joined() string { return errors.Join(nil, nil).Error() }
+
+func parsed() string {
+	u, err := url.Parse("x")
+	if err != nil {
+		return ""
+	}
+	return u.Path
+}
+
+func declared() int { return dep.Fresh().F }
+`,
+	)
+	set, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"example.com/project/dep.Fresh\"\nnil-results = [{ result = 0, state = \"may-nil\" }]\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := analysis.LoadPackages(
+		context.Background(),
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			Requirement: rules.RequireSSA,
+			LoadEffectFacts: true,
+			LoadNilabilityFacts: true,
+			Contracts: set,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sinks := make(map[string]int)
+	metadata := ssaMetadata("models-nilability")
+	metadata.RequiresEffectFacts = true
+	metadata.RequiresNilabilityFacts = true
+	rule := ssaRule{
+		metadata: metadata,
+		run: func(ctx *rules.SSAContext) ([]rules.Finding, error) {
+			sinks[ctx.Function().Name()] = len(ctx.Nilability().Sinks())
+			return nil, nil
+		},
+	}
+	registry, err := rules.NewRegistry(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(rules.PresetCorrectness, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := analysis.RunSSA(context.Background(), loaded, registry, selection);
+		err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{"joined": 1, "parsed": 0, "declared": 1}
+	for name, count := range want {
+		if sinks[name] != count {
+			t.Errorf(
+				"%s has %d sinks, want %d (all: %v)",
+				name,
+				sinks[name],
+				count,
+				sinks,
+			)
+		}
 	}
 }

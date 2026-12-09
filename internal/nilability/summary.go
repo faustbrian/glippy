@@ -308,6 +308,12 @@ func (s Summary) Param(index int) Param {
 	return s.Params[index]
 }
 
+// ParamBit returns the FromParams bit of parameter index, or of the
+// receiver for -1, and reports false when the summary format has none.
+func ParamBit(index int) (uint64, bool) {
+	return paramBit(index)
+}
+
 // paramBit returns the FromParams bit of parameter index, or of the receiver
 // for -1. It reports false for a parameter past the last bit, 62; a result
 // that depends on one is Unknown instead.

@@ -97,6 +97,9 @@ func RunSSA(
 				return active.metadata.RequiresNilabilityFacts
 			},
 		) {
+			// Settling every no-return answer first keeps the rule tier's
+			// SSA the same whether or not this runs.
+			noReturns.buildAll()
 			if err := addNilabilityFacts(ctx, ssaInputs, effects, noReturns.noReturn);
 				err != nil {
 				return nil, err

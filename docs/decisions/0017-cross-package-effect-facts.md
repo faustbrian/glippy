@@ -213,8 +213,9 @@ so a call that receives the response counts as a possible close.
 
 The 2026-12-09 nilability engine advances the active schema to 24 and the
 cache component to `native-effects-v24`. When a selected rule declares
-`RequiresNilabilityFacts`, the selected-module dependencies' exported
-functions and methods get nilability summaries, keyed by package path and
+`RequiresNilabilityFacts`, the selected-module dependencies' and the linted
+packages' exported functions and methods get nilability summaries, with the
+library models and project contracts taking precedence, keyed by package path and
 `objectpath`, and the digest binds each summary's canonical encoding, as phase
 1 of the nilability design note's Facts And Cache section requires. Package
 variants join their summaries. Only rules that declare the flag pay for it.

@@ -211,9 +211,10 @@ type Metadata struct {
 	// selected-module dependencies. It requires RequiresEffectFacts.
 	RequiresPurityFacts bool
 	// RequiresNilabilityFacts derives the nilability summaries of the
-	// exported functions of the selected-module dependencies, so the SSA
-	// context's nilability analysis sees them. It requires
-	// RequiresEffectFacts.
+	// exported functions of the selected-module dependencies and of the
+	// linted packages, and resolves the library models and project
+	// contracts that take precedence over them, so the SSA context's
+	// nilability analysis sees them. It requires RequiresEffectFacts.
 	RequiresNilabilityFacts bool
 	// RequiresPackageBuild gives package rules the package's build facts,
 	// which the analysis computes only for rules that ask for them.
@@ -1101,6 +1102,7 @@ type EffectFacts interface {
 	Pure(*types.Func) bool
 	Typedness(*types.Func) (TypednessSummary, bool)
 	Nilability(*types.Func) (nilability.Summary, bool)
+	NilabilityDeclared(*types.Func) (nilability.Declared, bool)
 }
 
 // SSAContext binds one source function or package initializer to its shared SSA
@@ -1188,6 +1190,7 @@ func (n *NilabilityPackages) get(pkg *ssa.Package) *nilability.Package {
 	config := nilability.Config{}
 	if n.effects != nil {
 		config.Dependency = n.effects.Nilability
+		config.Declared = n.effects.NilabilityDeclared
 	}
 	solved := nilability.NewPackage(pkg, config)
 	n.packages[pkg] = solved
@@ -1206,10 +1209,9 @@ func (c *SSAContext) Nilability() nilability.Function {
 }
 
 // NilabilitySummary returns a function's nilability summary and reports
-// whether one exists: the solved summary of a function of this package, a
-// dependency's fact, or the convention for error- and ok-returning
-// functions. Project contract and library model declarations take
-// precedence once the analysis supplies them; it does not yet.
+// whether one exists: what project contracts and library models declare,
+// over the solved summary of a function of this package, a dependency's
+// fact, or the convention for error- and ok-returning functions.
 func (c *SSAContext) NilabilitySummary(function *types.Func) (nilability.Summary, bool) {
 	return c.nilabilityPackage().Summary(function)
 }
