@@ -584,8 +584,8 @@ func TestValidateNilabilityChecksMethodsVariadicsAndGuards(t *testing.T) {
 						{
 							Value: 0,
 							Error: 1,
-							WhenErrorNil: "nil",
-							WhenErrorNonNil: "non-nil",
+							WhenErrorNil: "non-nil",
+							WhenErrorNonNil: "nil",
 						},
 					},
 				},
@@ -644,6 +644,115 @@ func TestValidateNilabilityChecksMethodsVariadicsAndGuards(t *testing.T) {
 				err,
 				test.want,
 			)
+		}
+	}
+}
+
+func TestNilabilityCapableReadsConstraintTypeSets(t *testing.T) {
+	t.Parallel()
+
+	package_ := types.NewPackage("example.com/p", "p")
+	union := func(types_ ...types.Type) *types.Interface {
+		terms := make([]*types.Term, len(types_))
+		for index, type_ := range types_ {
+			terms[index] = types.NewTerm(true, type_)
+		}
+		return types.NewInterfaceType(nil, []types.Type{types.NewUnion(terms)})
+	}
+	named := func(name string, underlying *types.Interface) *types.Named {
+		return types.NewNamed(
+			types.NewTypeName(token.NoPos, package_, name, nil),
+			underlying,
+			nil,
+		)
+	}
+	// Integer mirrors golang.org/x/exp/constraints.Integer: a named
+	// interface whose union names other named interfaces.
+	signed := named("Signed", union(types.Typ[types.Int], types.Typ[types.Int64]))
+	unsigned := named("Unsigned", union(types.Typ[types.Uint], types.Typ[types.Uintptr]))
+	integer := named(
+		"Integer",
+		types.NewInterfaceType(
+			nil,
+			[]types.Type{
+				types.NewUnion(
+					[]*types.Term{
+						types.NewTerm(false, signed),
+						types.NewTerm(false, unsigned),
+					},
+				),
+			},
+		),
+	)
+	pointers := named(
+		"Pointers",
+		union(
+			types.NewPointer(types.Typ[types.Int]),
+			types.NewMap(types.Typ[types.String], types.Typ[types.Int]),
+		),
+	)
+	stringer := named(
+		"Stringer",
+		types.NewInterfaceType(
+			[]*types.Func{
+				types.NewFunc(
+					token.NoPos,
+					package_,
+					"String",
+					types.NewSignatureType(
+						nil,
+						nil,
+						nil,
+						nil,
+						types.NewTuple(
+							types.NewVar(
+								token.NoPos,
+								package_,
+								"",
+								types.Typ[types.String],
+							),
+						),
+						false,
+					),
+				),
+			},
+			nil,
+		),
+	)
+	parameter := func(constraint types.Type) *types.TypeParam {
+		return types.NewTypeParam(
+			types.NewTypeName(token.NoPos, package_, "T", nil),
+			constraint,
+		)
+	}
+	for _, test := range
+		[]struct {
+			name string
+			constraint types.Type
+			want bool
+		}{
+			{"Integer", integer, false},
+			{
+				"embedded Integer",
+				types.NewInterfaceType(nil, []types.Type{integer}),
+				false,
+			},
+			{"pointer union", pointers, true},
+			{
+				"embedded pointer union",
+				types.NewInterfaceType(nil, []types.Type{pointers}),
+				true,
+			},
+			{
+				"pointer union with methods",
+				types.NewInterfaceType(nil, []types.Type{pointers, stringer}),
+				true,
+			},
+			{"methods only", stringer, false},
+			{"any", types.Universe.Lookup("any").Type(), false},
+		} {
+		if got := nilabilityCapable(parameter(test.constraint)); got != test.want {
+			t.Errorf("%s: nilabilityCapable() = %t, want %t", test.name, got, test.want)
 		}
 	}
 }

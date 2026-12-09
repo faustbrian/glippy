@@ -38,7 +38,9 @@ func NormalizeNilability(raw NilabilityDeclaration, source Source) (Function, er
 // ValidateNilability checks the nilability fields of a declaration against
 // one loaded function: every index must exist and name a value of the kind
 // its field needs. Unlike a contract, a library model's nil-error relation
-// may also be guarded by a final bool result, as in a comma-ok method.
+// may also be guarded by a final bool result, as in a comma-ok method. With a
+// bool guard, when-error-nil applies when the guard is true and
+// when-error-non-nil when it is false.
 func ValidateNilability(declaration Function, function *types.Func) error {
 	signature, _ := function.Type().(*types.Signature)
 	if signature == nil {
@@ -404,30 +406,47 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 }
 
 // nilabilityCapable reports whether a value of the type can be nil. A type
-// parameter counts only when its constraint fixes a nil-capable core type,
-// and unsafe.Pointer counts although it is a basic type.
+// parameter counts only when its constraint's type set holds nil-capable
+// types alone, and unsafe.Pointer counts although it is a basic type.
 func nilabilityCapable(type_ types.Type) bool {
-	switch type_ := type_.(type) {
-	case *types.TypeParam:
-		constraint, _ := type_.Constraint().Underlying().(*types.Interface)
-		if constraint == nil || constraint.NumEmbeddeds() != 1 {
-			return false
-		}
-		union, _ := constraint.EmbeddedType(0).(*types.Union)
-		if union == nil {
-			return nilabilityCapable(constraint.EmbeddedType(0))
-		}
-		for index := range union.Len() {
-			if !nilabilityCapable(union.Term(index).Type()) {
-				return false
-			}
-		}
-		return union.Len() != 0
+	if parameter, isParameter := type_.(*types.TypeParam); isParameter {
+		constraint, _ := parameter.Constraint().Underlying().(*types.Interface)
+		return constraint != nil && typeSetNilCapable(constraint)
 	}
 	if basic, _ := type_.Underlying().(*types.Basic); basic != nil {
 		return basic.Kind() == types.UnsafePointer
 	}
 	return nilCapable(type_)
+}
+
+// typeSetNilCapable reports whether every type in a constraint's type set
+// is nil-capable. The set is the intersection of the embedded elements, so
+// one element restricted to nil-capable types suffices. An interface with
+// methods alone, such as any or fmt.Stringer, admits every type and does
+// not count.
+func typeSetNilCapable(constraint *types.Interface) bool {
+	for index := range constraint.NumEmbeddeds() {
+		if elementNilCapable(constraint.EmbeddedType(index)) {
+			return true
+		}
+	}
+	return false
+}
+
+func elementNilCapable(element types.Type) bool {
+	switch element := element.(type) {
+	case *types.Union:
+		for index := range element.Len() {
+			if !elementNilCapable(element.Term(index).Type()) {
+				return false
+			}
+		}
+		return element.Len() != 0
+	}
+	if embedded, isInterface := element.Underlying().(*types.Interface); isInterface {
+		return typeSetNilCapable(embedded)
+	}
+	return nilabilityCapable(element)
 }
 
 func isBool(type_ types.Type) bool {
