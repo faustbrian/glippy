@@ -598,7 +598,10 @@ noreturn = true
   call, as in `require.NotNil(t, p)`. When the argument is a `MakeInterface`
   or `ChangeInterface`, the refinement also applies to its operand `p`.
   testify's nil checks see through a typed nil, so `NotNil` passing means `p`
-  is not nil.
+  is not nil. This holds only for a parameter of type `any`, which testify
+  checks by reflection. A parameter of another interface type, such as the
+  `error` of `require.Error`, is compared with nil directly, and a typed nil
+  passes that comparison, so the operand of its conversion is not refined.
 - Method forms are separate entries with their own indexes: the
   `require.Assertions` and `assert.Assertions` methods take no `t`, so their
   condition argument is one index lower. `suite.Suite` needs no entries of its

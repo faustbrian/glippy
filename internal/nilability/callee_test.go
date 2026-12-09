@@ -227,7 +227,14 @@ func (t *T) use() {}
 			`func f() int { var t *T; return t.self().f }`,
 			[]string{accessed + ":may-nil"},
 		},
-		{"variadic is unknown", `func f() int { return join(&T{}, nil).f }`, nil},
+		{
+			"variadic in place",
+			`func f() int { return join(&T{}, nil).f }`,
+			[]string{accessed + ":may-nil"},
+		},
+		{"variadic non-nil", `func f() int { return join(&T{}, &T{}).f }`, nil},
+		{"variadic empty is unknown", `func f() int { return join().f }`, nil},
+		{"variadic spread", `func f(ps []*T) int { return join(ps...).f }`, nil},
 		{
 			"may-nil callee",
 			`func f() int { return maybe().f }`,
@@ -472,7 +479,9 @@ func idOrUnknown(p *T) *T { return p }
 `
 	for body, want := range
 		map[string]State{
-			`func f() int { return join(&T{}, nil).f }`: Unknown,
+			`func f(ps []*T) int { return join(ps...).f }`: Unknown,
+			`func f() int { return join(&T{}, &T{}).f }`: NonNil,
+			`func f() int { return join().f }`: Unknown,
 			`func f() int { return idOrUnknown(&T{}).f }`: Unknown,
 		} {
 		result := analyzeFunction(t, decls + body, resolver)
