@@ -75,21 +75,21 @@ missed go.uber.org/errorreturn/typeswitch/typeswitch.go:107#1 N3: glippy reports
 extra go.uber.org/errorreturn/errorreturn.go:117 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/errorreturn/errorreturn.go:156 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/errorreturn/errorreturn.go:183 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
-extra go.uber.org/errorreturn/errorreturn.go:255 nil-dereference N20: NilAway treats results forwarded from an error-returning call as guarded
-extra go.uber.org/errorreturn/errorreturn.go:300 nil-dereference N20: NilAway treats results forwarded from an error-returning call as guarded
-extra go.uber.org/errorreturn/errorreturn.go:305 nil-dereference N20: NilAway treats results forwarded from an error-returning call as guarded
-extra go.uber.org/errorreturn/errorreturn.go:319 nil-dereference N20: NilAway treats results forwarded from an error-returning call as guarded
-extra go.uber.org/errorreturn/errorreturn.go:344 nil-dereference N20: NilAway treats results forwarded from an error-returning call as guarded
-extra go.uber.org/errorreturn/errorreturn.go:389 nil-dereference N20: NilAway treats results forwarded from an error-returning call as guarded
-extra go.uber.org/errorreturn/errorreturn.go:411 nil-dereference N21: the error is merged from several calls, which keeps one guard for the value
-extra go.uber.org/errorreturn/errorreturn.go:426 nil-dereference N20: NilAway treats results forwarded from an error-returning call as guarded
-extra go.uber.org/errorreturn/errorreturn.go:434 nil-dereference N20: NilAway treats results forwarded from an error-returning call as guarded
+extra go.uber.org/errorreturn/errorreturn.go:255 nil-dereference N20: glippy keeps a forwarded result's state; NilAway fixes the site non-nil at its first consumer
+extra go.uber.org/errorreturn/errorreturn.go:300 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/errorreturn/errorreturn.go:305 nil-dereference N20: glippy keeps a forwarded result's state; NilAway fixes the site non-nil at its first consumer
+extra go.uber.org/errorreturn/errorreturn.go:319 nil-dereference N20: glippy keeps a forwarded result's state; NilAway fixes the site non-nil at its first consumer
+extra go.uber.org/errorreturn/errorreturn.go:344 nil-dereference N20: glippy keeps a forwarded result's state; NilAway fixes the site non-nil at its first consumer
+extra go.uber.org/errorreturn/errorreturn.go:389 nil-dereference N20: glippy keeps a forwarded result's state; NilAway fixes the site non-nil at its first consumer
+extra go.uber.org/errorreturn/errorreturn.go:411 nil-dereference N20: glippy keeps a forwarded result's state; NilAway fixes the site non-nil at its first consumer
+extra go.uber.org/errorreturn/errorreturn.go:426 nil-dereference N20: glippy keeps a forwarded result's state; NilAway fixes the site non-nil at its first consumer
+extra go.uber.org/errorreturn/errorreturn.go:434 nil-dereference N20: glippy keeps a forwarded result's state; NilAway fixes the site non-nil at its first consumer
 extra go.uber.org/errorreturn/errorreturn.go:1108 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/errorreturn/errorreturn2.go:684 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
 extra go.uber.org/errorreturn/errorreturn2.go:700 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
 extra go.uber.org/errorreturn/errorreturn2.go:730 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
 extra go.uber.org/errorreturn/errorreturn2.go:756 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
-extra go.uber.org/errorreturn/errorreturn2.go:934 nil-dereference N22: the guarded results of one call are passed straight into another
+extra go.uber.org/errorreturn/errorreturn2.go:934 nil-dereference N22: the guarded results of one call are passed straight into another, which NilAway does not track
 extra go.uber.org/errorreturn/errorreturn2.go:1064 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
 extra go.uber.org/errorreturn/errorreturn2.go:1077 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
 extra go.uber.org/errorreturn/errorreturn2.go:1122 nil-method-call N12: errors.Unwrap is modeled as returning nil for an error that wraps nothing
