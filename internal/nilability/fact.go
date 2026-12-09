@@ -10,7 +10,7 @@ import (
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it.
-const FactSchema = 1
+const FactSchema = 2
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
@@ -146,15 +146,25 @@ func (f FunctionNilability) validate() error {
 				state,
 			)
 		}
-		if state == ResultFromParams {
-			if result.Params == 0 {
+		if state == ResultFromParams ||
+			(state == ResultNilWithError && result.Params != 0) {
+			if state == ResultFromParams && result.Params == 0 {
 				return fmt.Errorf(
 					"nilability result %d has invalid parameters",
 					index,
 				)
 			}
-			if State(result.Floor) != NonNil && State(result.Floor) != Unknown {
+			if state == ResultFromParams &&
+				State(result.Floor) != NonNil &&
+				State(result.Floor) != Unknown {
 				return fmt.Errorf("nilability result %d has invalid floor", index)
+			}
+			if state == ResultNilWithError && result.Floor != 0 {
+				return fmt.Errorf(
+					"nilability result %d has a floor but is %s",
+					index,
+					state,
+				)
 			}
 			highest := 63 - bits.LeadingZeros64(result.Params)
 			if highest - 1 >= len(f.Params) {

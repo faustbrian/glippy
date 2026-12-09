@@ -531,7 +531,7 @@ func (f *flow) callResult(call *ssa.Call, index int, current *facts) Value {
 	case ResultFromParams:
 		state := Value{State: result.Floor}
 		for _, param := range paramIndexes(result.Params) {
-			state = Join(state, f.argumentState(&call.Call, param, current))
+			state = Join(state, f.argumentState(call, param, current))
 		}
 		return state
 	case ResultNilWithError:
@@ -541,7 +541,11 @@ func (f *flow) callResult(call *ssa.Call, index int, current *facts) Value {
 				Origin{Kind: ErrorDiscarded, Pos: call.Pos()},
 			)
 		}
-		return Value{State: NilWithError, Guard: guard}.withOrigin(origin)
+		state := Value{State: NilWithError, Guard: guard}.withOrigin(origin)
+		for _, param := range paramIndexes(result.Params) {
+			state = Join(state, f.argumentState(call, param, current))
+		}
+		return state
 	}
 	return Value{State: MayNil}.withOrigin(origin)
 }
@@ -549,22 +553,23 @@ func (f *flow) callResult(call *ssa.Call, index int, current *facts) Value {
 // argumentState returns the state of the argument passed to parameter param
 // (-1 for the receiver). A variadic parameter contributes the join of its
 // elements when the call builds the slice in place, and Unknown otherwise.
-func (f *flow) argumentState(common *ssa.CallCommon, param int, current *facts) Value {
+func (f *flow) argumentState(call *ssa.Call, param int, current *facts) Value {
+	common := &call.Call
 	argument := argumentFor(common, param)
 	if argument == nil {
 		return Value{State: Unknown}
 	}
 	signature := calleeSignature(common)
 	if signature.Variadic() && param == signature.Params().Len() - 1 {
-		return f.variadicState(argument, current)
+		return f.variadicState(argument, call, current)
 	}
 	return f.lookup(argument, current)
 }
 
 // variadicState joins the elements of a variadic slice that the call
 // builds in place, and is Unknown for any other slice.
-func (f *flow) variadicState(argument ssa.Value, current *facts) Value {
-	elements, inPlace := inPlaceElements(argument)
+func (f *flow) variadicState(argument ssa.Value, call *ssa.Call, current *facts) Value {
+	elements, inPlace := inPlaceElements(argument, call)
 	if !inPlace {
 		return Value{State: Unknown}
 	}
@@ -576,18 +581,36 @@ func (f *flow) variadicState(argument ssa.Value, current *facts) Value {
 }
 
 // inPlaceElements returns the values a call stores into a variadic slice it
-// builds in place: the builder's varargs array, sliced whole, every element
-// stored once at a constant index just before the call, and nothing else
-// using the array. Any other slice, such as a local array the code filled
-// itself, or no arguments at all, is not in place.
-func inPlaceElements(argument ssa.Value) ([]ssa.Value, bool) {
+// builds in place: an array allocated, filled once at each constant index
+// and sliced whole in the call's own block before the call, with nothing
+// else using it. Any other slice, such as a local array filled under a
+// branch, or no arguments at all, is not in place.
+func inPlaceElements(argument ssa.Value, call *ssa.Call) ([]ssa.Value, bool) {
 	slice, isSlice := argument.(*ssa.Slice)
 	if !isSlice || slice.Low != nil || slice.High != nil || slice.Max != nil {
 		return nil, false
 	}
 	array, isAlloc := slice.X.(*ssa.Alloc)
-	if !isAlloc || array.Comment != "varargs" {
+	block := call.Block()
+	if !isAlloc || array.Block() != block || slice.Block() != block {
 		return nil, false
+	}
+	positions := make(map[ssa.Instruction]int, len(block.Instrs))
+	for index, instruction := range block.Instrs {
+		positions[instruction] = index
+	}
+	before := func(first, second ssa.Instruction) bool {
+		at, found := positions[first]
+		return found && at < positions[second]
+	}
+	if !before(array, slice) || !before(slice, call) {
+		return nil, false
+	}
+	for _, use := range referrers(slice) {
+		if _, debug := use.(*ssa.DebugRef); !debug && use != call {
+			// The slice could be written before the call.
+			return nil, false
+		}
 	}
 	arrayType, isArray := derefType(array.Type()).Underlying().(*types.Array)
 	if !isArray {
@@ -615,7 +638,11 @@ func inPlaceElements(argument ssa.Value) ([]ssa.Value, bool) {
 				return nil, false
 			}
 			store, isStore := stores[0].(*ssa.Store)
-			if !isStore || store.Addr != user || elements[position] != nil {
+			if !isStore ||
+				store.Addr != user ||
+				elements[position] != nil ||
+				!before(user, store) ||
+				!before(store, slice) {
 				return nil, false
 			}
 			elements[position] = store.Val
