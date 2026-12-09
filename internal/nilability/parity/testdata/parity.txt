@@ -10,3 +10,4 @@ consts
 errorreturn
 simpleflow
 nilcheck
+multipleassignment
