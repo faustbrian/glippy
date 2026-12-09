@@ -6,6 +6,8 @@ import (
 	"go/token"
 	"go/types"
 	"sort"
+
+	"golang.org/x/tools/go/cfg"
 )
 
 const maxTrackedFunctionResources = 4096
@@ -53,6 +55,10 @@ type resourceUseBuilder struct {
 type consumeSpec struct {
 	consumes func(*ast.CallExpr, types.Object) bool
 	observes func(*ast.CallExpr, types.Object) bool
+	// restores, when set, reports that the branch of cond taken when it
+	// evaluates to whenTrue leaves object unconsumed, such as the error
+	// branch of a call that fails without consuming its input.
+	restores func(cond ast.Expr, object types.Object, whenTrue bool) bool
 }
 
 type resourceCallKind uint8
@@ -234,16 +240,17 @@ func runResourceUseAnalysis(
 	if changeBound <= 0 || changeBound > maxStateTransitionChanges {
 		changeBound = maxStateTransitionChanges
 	}
-	snapshot, complete := runStateTransitions(
-		ctx.Graph(),
-		stateTransitionModel[resourceUseFlowState]{
-			Initial: initial,
-			Clone: cloneResourceUseFlowState,
-			Merge: mergeResourceUseFlowState,
-			Transfer: builder.transfer,
-			MaxChanges: changeBound,
-		},
-	)
+	model := stateTransitionModel[resourceUseFlowState]{
+		Initial: initial,
+		Clone: cloneResourceUseFlowState,
+		Merge: mergeResourceUseFlowState,
+		Transfer: builder.transfer,
+		MaxChanges: changeBound,
+	}
+	if consume != nil && consume.restores != nil {
+		model.Edge = builder.restore
+	}
+	snapshot, complete := runStateTransitions(ctx.Graph(), model)
 	if !complete {
 		return &resourceUseAnalysis{}
 	}
@@ -412,6 +419,29 @@ func (b *resourceUseBuilder) transferObject(
 		value = resourceUseUnknown
 	}
 	state.values[object] = value
+}
+
+// restore reopens consumed objects on the branch of a two-way condition that
+// the consume policy says leaves them unconsumed.
+func (b *resourceUseBuilder) restore(
+	state resourceUseFlowState,
+	from *cfg.Block,
+	to *cfg.Block,
+) bool {
+	if len(from.Nodes) == 0 || len(from.Succs) != 2 {
+		return true
+	}
+	cond, _ := from.Nodes[len(from.Nodes) - 1].(ast.Expr)
+	if cond == nil {
+		return true
+	}
+	for _, object := range b.objects {
+		if state.values[object] == resourceUseClosed &&
+			b.consume.restores(cond, object, to == from.Succs[0]) {
+			state.values[object] = resourceUseOpen
+		}
+	}
+	return true
 }
 
 func (b *resourceUseBuilder) acquires(node ast.Node, object types.Object) bool {

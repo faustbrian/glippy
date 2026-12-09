@@ -84,7 +84,7 @@ func (valueUsedAfterConsumeRule) RunControlFlow(ctx *ControlFlowContext) ([]Find
 		)
 	}
 	consumer := newValueConsumer(ctx)
-	objects, acquisitions, opened := consumer.candidates()
+	objects, acquisitions, opened := consumableCandidates(ctx, consumer.consumable)
 	analysis := runResourceUseAnalysis(
 		ctx,
 		objects,
@@ -310,21 +310,20 @@ func (c *valueConsumer) observes(call *ast.CallExpr, object types.Object) bool {
 	return valid || c.consumes(call, object)
 }
 
-// candidates returns the consumable locals declared in the function body,
-// each acquired by its declaring statement, and its consumable parameters,
-// which start open.
-func (c *valueConsumer) candidates() (
-	[]types.Object,
-	map[ast.Node]map[types.Object]struct{},
-	map[types.Object]struct{},
-) {
-	info := c.ctx.Info()
+// consumableCandidates returns the consumable locals declared in the
+// function body, each acquired by its declaring statement, and its
+// consumable parameters, which start open.
+func consumableCandidates(
+	ctx *ControlFlowContext,
+	consumable func(types.Type) bool,
+) ([]types.Object, map[ast.Node]map[types.Object]struct{}, map[types.Object]struct{}) {
+	info := ctx.Info()
 	objects := make([]types.Object, 0)
 	acquisitions := make(map[ast.Node]map[types.Object]struct{})
 	opened := make(map[types.Object]struct{})
 	add := func(node ast.Node, identifier *ast.Ident) {
 		object, _ := info.Defs[identifier].(*types.Var)
-		if object == nil || identifier.Name == "_" || !c.consumable(object.Type()) {
+		if object == nil || identifier.Name == "_" || !consumable(object.Type()) {
 			return
 		}
 		objects = append(objects, object)
@@ -338,7 +337,7 @@ func (c *valueConsumer) candidates() (
 		acquisitions[node][object] = struct{}{}
 	}
 	var parameters *ast.FieldList
-	switch function := c.ctx.Function().(type) {
+	switch function := ctx.Function().(type) {
 	case *ast.FuncDecl:
 		parameters = function.Type.Params
 	case *ast.FuncLit:
@@ -352,7 +351,7 @@ func (c *valueConsumer) candidates() (
 		}
 	}
 	ast.Inspect(
-		c.ctx.Body(),
+		ctx.Body(),
 		func(node ast.Node) bool {
 			switch statement := node.(type) {
 			case *ast.FuncLit:

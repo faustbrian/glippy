@@ -482,6 +482,7 @@ too-many-parameters,file,reads only the file it reports on
 too-many-results,file,reads only the file it reports on
 type-switch-reassertion,package,reads its own package and the exported API of its imports
 typed-nil-error-return,closure,control flow or SSA can use what callees in dependencies do
+typestate,closure,reads dependency syntax or effect facts
 unbounded-body-read,package,reads its own package and the exported API of its imports
 unbounded-retry,package,reads its own package and the exported API of its imports
 unbuffered-signal-channel,package,reads its own package and the exported API of its imports
