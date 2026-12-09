@@ -30,7 +30,7 @@ func addNilabilityFacts(
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		for _, ssaPackage := range buildNilabilityWave(wave) {
+		for _, ssaPackage := range buildNilabilityWave(wave, facts) {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -54,12 +54,19 @@ func addNilabilityFacts(
 }
 
 // buildNilabilityWave builds the SSA packages of one wave in dependency
-// order, with their imports created from export data.
-func buildNilabilityWave(wave []*packages.Package) []*ssa.Package {
+// order, with their imports created from export data. Like the rule tier's
+// SSA, calls to functions known never to return end their blocks, so a
+// dependency is summarized the same way as when it is linted.
+func buildNilabilityWave(wave []*packages.Package, facts *nativeEffectFacts) []*ssa.Package {
 	if len(wave) == 0 {
 		return nil
 	}
 	program := ssa.NewProgram(wave[0].Fset, ssa.BuilderMode(0))
+	program.SetNoReturn(
+		func(function *types.Func) bool {
+			return isAuthoritativeNoReturn(function) || facts.noReturn(function)
+		},
+	)
 	created := make(map[*types.Package]bool)
 	built := make([]*ssa.Package, 0, len(wave))
 	for _, pkg := range wave {
@@ -175,7 +182,7 @@ func writeNilabilityDigest(f *nativeEffectFacts, digest hash.Hash, scratch []byt
 			// addNilability only stores facts NewFact validated.
 			panic("nilability fact does not encode: " + err.Error())
 		}
-		_, _ = digest.Write([]byte{20})
+		_, _ = digest.Write([]byte{21})
 		writeEffectIdentity(digest, scratch, identity)
 		binary.BigEndian.PutUint64(scratch, uint64(len(encoded)))
 		_, _ = digest.Write(scratch)

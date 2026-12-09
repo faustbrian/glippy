@@ -146,3 +146,60 @@ func TestLoadPackagesRejectsNilabilityWithoutEffects(t *testing.T) {
 		t.Fatalf("LoadPackages() error = %v", err)
 	}
 }
+
+// TestRunSSASummarizesLintedPackagesForEachOther checks that a linted
+// package reads another linted package's summary, not only a dependency's.
+func TestRunSSASummarizesLintedPackagesForEachOther(t *testing.T) {
+	t.Parallel()
+
+	root := writeNilabilityFixture(t)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "user", "user.go"),
+		"package user\n\nimport \"example.com/project/dep\"\n\nfunc Use() int { return dep.Get(false).F }\n",
+	)
+	loaded, err := analysis.LoadPackages(
+		context.Background(),
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			Requirement: rules.RequireSSA,
+			LoadEffectFacts: true,
+			LoadNilabilityFacts: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reported := 0
+	metadata := ssaMetadata("linted-nilability")
+	metadata.RequiresEffectFacts = true
+	metadata.RequiresNilabilityFacts = true
+	rule := ssaRule{
+		metadata: metadata,
+		run: func(ctx *rules.SSAContext) ([]rules.Finding, error) {
+			if ctx.Function().Name() == "Use" {
+				reported += len(ctx.Nilability().Sinks())
+			}
+			return nil, nil
+		},
+	}
+	registry, err := rules.NewRegistry(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(rules.PresetCorrectness, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := analysis.RunSSA(context.Background(), loaded, registry, selection);
+		err != nil {
+		t.Fatal(err)
+	}
+	if reported != 1 {
+		t.Errorf(
+			"Use reports %d sinks for a nil result of another linted package, want 1",
+			reported,
+		)
+	}
+}
