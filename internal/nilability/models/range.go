@@ -53,8 +53,8 @@ func ParseRange(text string, goVersions bool) (Range, error) {
 }
 
 // Contains reports whether a version satisfies every bound. A version that
-// cannot be read, such as the empty version of a replaced module, satisfies
-// no range, so its entries fall back to the convention.
+// cannot be read, such as the empty version of a module replaced by a
+// directory, satisfies no range, so its entries fall back to the convention.
 func (r Range) Contains(value string) bool {
 	canonical := canonicalVersion(strings.TrimPrefix(value, r.prefix()), r.goVersions)
 	if canonical == "" {
