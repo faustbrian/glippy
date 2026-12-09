@@ -9,6 +9,7 @@ import (
 	"go/types"
 	"slices"
 	"sort"
+	"sync"
 	"strings"
 
 	"github.com/faustbrian/glippy/internal/cache"
@@ -48,8 +49,13 @@ type nativeEffectFacts struct {
 	httpResponses map[string]map[int]struct{}
 	pure map[string]struct{}
 	typedness map[string]rules.TypednessSummary
-	// nilability holds nilability facts by package path and objectpath.
+	// nilability holds nilability facts by package path and objectpath,
+	// and nilabilityPaths the package paths that have any.
 	nilability map[string]nilability.FunctionNilability
+	nilabilityPaths map[string]bool
+	// nilabilityIdentities memoizes fact identities for lookups.
+	nilabilityMutex sync.Mutex
+	nilabilityIdentities map[*types.Func]string
 }
 
 func newNativeEffectFacts() *nativeEffectFacts {
@@ -71,6 +77,8 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		pure: make(map[string]struct{}),
 		typedness: make(map[string]rules.TypednessSummary),
 		nilability: make(map[string]nilability.FunctionNilability),
+		nilabilityPaths: make(map[string]bool),
+		nilabilityIdentities: make(map[*types.Func]string),
 	}
 }
 
@@ -162,6 +170,9 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	}
 	for identity, fact := range facts.nilability {
 		result.nilability[identity] = cloneNilabilityFact(fact)
+	}
+	for path := range facts.nilabilityPaths {
+		result.nilabilityPaths[path] = true
 	}
 	return result
 }

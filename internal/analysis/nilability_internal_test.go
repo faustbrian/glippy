@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/nilability"
+	"golang.org/x/tools/go/types/objectpath"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -71,7 +72,7 @@ func TestNilabilityFactsBindTheEffectDigest(t *testing.T) {
 		t.Error("cloning lost a nilability fact")
 	}
 	before := facts.digest()
-	identity, _ := nilabilityIdentity(get)
+	identity, _ := nilabilityIdentity(get, new(objectpath.Encoder))
 	changed, err := nilability.NewFact(
 		nilability.Summary{Results: []nilability.Result{{State: nilability.ResultNonNil}}},
 	)
@@ -133,7 +134,8 @@ func TestNilabilityVariantsJoin(t *testing.T) {
 		} {
 		facts := newNativeEffectFacts()
 		for _, fact := range order {
-			if err := facts.addNilability(function, fact); err != nil {
+			if err := facts.addNilability(function, fact, new(objectpath.Encoder));
+				err != nil {
 				t.Fatal(err)
 			}
 		}

@@ -46,8 +46,10 @@ func addNilabilityFacts(
 			if err != nil {
 				return err
 			}
+			// One encoder per package shares objectpath's traversal.
+			encoder := new(objectpath.Encoder)
 			for _, export := range exports {
-				if err := facts.addNilability(export.Object, export.Fact);
+				if err := facts.addNilability(export.Object, export.Fact, encoder);
 					err != nil {
 					return err
 				}
@@ -107,11 +109,11 @@ func buildNilabilityWave(wave []*packages.Package, noReturn func(*types.Func) bo
 // nilabilityIdentity keys a function's fact by its package path and
 // objectpath, the persistent identity the cache specification defines. It
 // reports false for an object objectpath cannot name.
-func nilabilityIdentity(function *types.Func) (string, bool) {
+func nilabilityIdentity(function *types.Func, encoder *objectpath.Encoder) (string, bool) {
 	if function == nil || function.Pkg() == nil {
 		return "", false
 	}
-	path, err := objectpath.For(function.Origin())
+	path, err := encoder.For(function.Origin())
 	if err != nil {
 		return "", false
 	}
@@ -124,11 +126,13 @@ func nilabilityIdentity(function *types.Func) (string, bool) {
 func (f *nativeEffectFacts) addNilability(
 	function *types.Func,
 	fact nilability.FunctionNilability,
+	encoder *objectpath.Encoder,
 ) error {
-	identity, named := nilabilityIdentity(function)
+	identity, named := nilabilityIdentity(function, encoder)
 	if !named {
 		return nil
 	}
+	f.nilabilityPaths[function.Pkg().Path()] = true
 	if existing, found := f.nilability[identity]; found {
 		joined, err := nilability.NewFact(
 			nilability.JoinSummaries(existing.Summary(), fact.Summary()),
@@ -145,10 +149,15 @@ func (f *nativeEffectFacts) addNilability(
 // Nilability implements rules.EffectFacts: the summary a dependency's
 // facts record for an exported function or method.
 func (f *nativeEffectFacts) Nilability(function *types.Func) (nilability.Summary, bool) {
-	if f == nil {
+	// Most calls go to packages with no facts, such as the standard
+	// library; they need no objectpath, which is costly to compute.
+	if f == nil ||
+		function == nil ||
+		function.Pkg() == nil ||
+		!f.nilabilityPaths[function.Pkg().Path()] {
 		return nilability.Summary{}, false
 	}
-	identity, named := nilabilityIdentity(function)
+	identity, named := f.cachedNilabilityIdentity(function)
 	if !named {
 		return nilability.Summary{}, false
 	}
@@ -157,6 +166,19 @@ func (f *nativeEffectFacts) Nilability(function *types.Func) (nilability.Summary
 		return nilability.Summary{}, false
 	}
 	return fact.Summary(), true
+}
+
+// cachedNilabilityIdentity memoizes nilabilityIdentity, since the rule
+// tier looks up the same callees many times.
+func (f *nativeEffectFacts) cachedNilabilityIdentity(function *types.Func) (string, bool) {
+	f.nilabilityMutex.Lock()
+	defer f.nilabilityMutex.Unlock()
+	if identity, found := f.nilabilityIdentities[function]; found {
+		return identity, identity != ""
+	}
+	identity, named := nilabilityIdentity(function, new(objectpath.Encoder))
+	f.nilabilityIdentities[function] = identity
+	return identity, named
 }
 
 func cloneNilabilityFact(fact nilability.FunctionNilability) nilability.FunctionNilability {
