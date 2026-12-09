@@ -146,6 +146,54 @@ types MUST be assignment-compatible.
 NOT infer unstated effects from a configured symbol or combine separate
 declarations for the same symbol.
 
+### Nilability
+
+A declaration MAY also state how a function behaves around nil. These fields
+use the same spelling as glippy's embedded library models, so a contract can
+replace a model entry or describe a project's own library:
+
+```toml
+version = 1
+
+[[functions]]
+symbol = "example.com/project/config.Lookup"
+nil-results = [{ result = 0, state = "may-nil" }]
+requires-non-nil = [0]
+receiver-requires-non-nil = true
+
+[[functions]]
+symbol = "example.com/project/testutil.MustBeNil"
+returns-only-if = [{ param = 1, state = "nil" }]
+
+[[functions]]
+symbol = "example.com/project/testutil.Present"
+true-only-if = [{ param = 1, state = "non-nil" }]
+assumes-only-if = [{ param = 1, state = "non-nil" }]
+```
+
+| Field | Contract |
+| --- | --- |
+| `nil-results` | One nil-capable result is `non-nil`, `may-nil`, `unknown`, or `from-params`: nil only when one of the listed nil-capable `params` is nil |
+| `requires-non-nil` | Each listed nil-capable parameter must not be nil |
+| `receiver-requires-non-nil` | The method's receiver must not be nil when `true` |
+| `returns-only-if` | The call returns normally only when each listed parameter is `nil`, `non-nil`, `true`, or `false` |
+| `true-only-if` | The call's single `bool` result is true only when each listed condition holds |
+| `assumes-only-if` | The call continues when a listed condition fails, but analysis assumes the condition after it |
+
+`params` MUST be present exactly when the state is `from-params`. A result
+MUST NOT appear in both `nil-results` and `nil-error`, and a result or
+parameter MUST NOT repeat within one field. `nil` and `non-nil` conditions
+MUST name nil-capable parameters, and `true` and `false` conditions `bool`
+parameters. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
+a function returning exactly one `bool`. `receiver-requires-non-nil = false`
+does not assert an effect.
+
+For one function, nilability analysis takes the first source that states a
+result or parameter: the project contract, the embedded library model, the
+inferred summary, the convention for error- and ok-returning callees, then
+unknown. A contract replaces only the result or parameter entries it names.
+A snapshot without nilability fields keeps its earlier canonical identity.
+
 ## Wire Types
 
 A contract file MAY record the encoded shape of struct types:

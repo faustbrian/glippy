@@ -1,0 +1,477 @@
+package contracts
+
+import (
+	"encoding/binary"
+	"fmt"
+	"go/types"
+	"slices"
+	"sort"
+)
+
+// NormalizeNilability validates one nilability declaration outside a
+// contract file, such as a library model entry, with the same rules a
+// contract file applies to these fields. The declaration must state at
+// least one effect.
+func NormalizeNilability(raw NilabilityDeclaration, source Source) (Function, error) {
+	if !validSymbol(raw.Symbol) {
+		return Function{}, sourceError(source, "invalid function symbol %q", raw.Symbol)
+	}
+	function := Function{Symbol: raw.Symbol, NoReturn: raw.NoReturn, Source: source}
+	var err error
+	function.NilError, err = normalizeNilError(raw.NilError, source)
+	if err != nil {
+		return Function{}, err
+	}
+	if err := normalizeNilability(&function, raw, source); err != nil {
+		return Function{}, err
+	}
+	if !function.HasNilability() {
+		return Function{}, sourceError(
+			source,
+			"function %q does not declare a nilability effect",
+			function.Symbol,
+		)
+	}
+	return function, nil
+}
+
+// ValidateNilability checks the nilability fields of a declaration against
+// one loaded function: every index must exist and name a value of the kind
+// its field needs.
+func ValidateNilability(declaration Function, function *types.Func) error {
+	signature, _ := function.Type().(*types.Signature)
+	if signature == nil {
+		return sourceError(
+			declaration.Source,
+			"function symbol %q has no signature",
+			declaration.Symbol,
+		)
+	}
+	if err := validateNilErrorSignature(declaration, signature); err != nil {
+		return err
+	}
+	return validateNilabilitySignature(declaration, signature)
+}
+
+// normalizeNilability fills the nilability fields other than nil-error and
+// noreturn, which every declaration kind already normalizes.
+func normalizeNilability(function *Function, raw NilabilityDeclaration, source Source) error {
+	var err error
+	function.NilResults, err = normalizeNilResults(raw.NilResults, source)
+	if err != nil {
+		return err
+	}
+	for _, relation := range function.NilError {
+		for _, result := range function.NilResults {
+			if result.Result == relation.Value {
+				return sourceError(
+					source,
+					"result %d is declared by both nil-error and nil-results",
+					result.Result,
+				)
+			}
+		}
+	}
+	function.RequiresNonNil, err = normalizeIndices(
+		"requires-non-nil",
+		raw.RequiresNonNil,
+		source,
+	)
+	if err != nil {
+		return err
+	}
+	function.ReceiverRequiresNonNil = raw.ReceiverRequiresNonNil
+	for _, conditions := range
+		[]struct {
+			name string
+			input []ConditionDeclaration
+			output *[]ParamCondition
+		}{
+			{
+				name: "returns-only-if",
+				input: raw.ReturnsOnlyIf,
+				output: &function.ReturnsOnlyIf,
+			},
+			{name: "true-only-if", input: raw.TrueOnlyIf, output: &function.TrueOnlyIf},
+			{
+				name: "assumes-only-if",
+				input: raw.AssumesOnlyIf,
+				output: &function.AssumesOnlyIf,
+			},
+		} {
+		*conditions.output, err = normalizeConditions(
+			conditions.name,
+			conditions.input,
+			source,
+		)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func normalizeNilResults(input []NilResultDeclaration, source Source) ([]NilResult, error) {
+	if len(input) > MaxIndices {
+		return nil, sourceError(
+			source,
+			"nil-results contains more than %d entries",
+			MaxIndices,
+		)
+	}
+	result := make([]NilResult, len(input))
+	for index, raw := range input {
+		if raw.Result < 0 {
+			return nil, sourceError(
+				source,
+				"nil-results entry %d contains a negative result index",
+				index + 1,
+			)
+		}
+		var state ResultState
+		switch raw.State {
+		case "non-nil":
+			state = ResultNonNil
+		case "may-nil":
+			state = ResultMayNil
+		case "unknown":
+			state = ResultUnknown
+		case "from-params":
+			state = ResultFromParams
+		default:
+			return nil, sourceError(
+				source,
+				"nil-results entry %d state must be non-nil, may-nil, unknown or from-params",
+				index + 1,
+			)
+		}
+		if (state == ResultFromParams) != (len(raw.Params) != 0) {
+			return nil, sourceError(
+				source,
+				"nil-results entry %d must list params exactly when its state is from-params",
+				index + 1,
+			)
+		}
+		params, err := normalizeIndices(
+			fmt.Sprintf("nil-results entry %d params", index + 1),
+			raw.Params,
+			source,
+		)
+		if err != nil {
+			return nil, err
+		}
+		result[index] = NilResult{Result: raw.Result, State: state, Params: params}
+	}
+	sort.Slice(
+		result,
+		func(left, right int) bool {
+			return result[left].Result < result[right].Result
+		},
+	)
+	for index := 1; index < len(result); index++ {
+		if result[index - 1].Result == result[index].Result {
+			return nil, sourceError(
+				source,
+				"nil-results repeats result %d",
+				result[index].Result,
+			)
+		}
+	}
+	return result, nil
+}
+
+func normalizeConditions(
+	name string,
+	input []ConditionDeclaration,
+	source Source,
+) ([]ParamCondition, error) {
+	if len(input) > MaxIndices {
+		return nil, sourceError(
+			source,
+			"%s contains more than %d entries",
+			name,
+			MaxIndices,
+		)
+	}
+	result := make([]ParamCondition, len(input))
+	for index, raw := range input {
+		if raw.Param < 0 {
+			return nil, sourceError(
+				source,
+				"%s entry %d contains a negative parameter index",
+				name,
+				index + 1,
+			)
+		}
+		var state Condition
+		switch raw.State {
+		case "nil":
+			state = ConditionNil
+		case "non-nil":
+			state = ConditionNonNil
+		case "true":
+			state = ConditionTrue
+		case "false":
+			state = ConditionFalse
+		default:
+			return nil, sourceError(
+				source,
+				"%s entry %d state must be nil, non-nil, true or false",
+				name,
+				index + 1,
+			)
+		}
+		result[index] = ParamCondition{Param: raw.Param, State: state}
+	}
+	sort.Slice(
+		result,
+		func(left, right int) bool {
+			return result[left].Param < result[right].Param
+		},
+	)
+	for index := 1; index < len(result); index++ {
+		if result[index - 1].Param == result[index].Param {
+			return nil, sourceError(
+				source,
+				"%s repeats parameter %d",
+				name,
+				result[index].Param,
+			)
+		}
+	}
+	return result, nil
+}
+
+func validateNilErrorSignature(contract Function, signature *types.Signature) error {
+	resultCount := signature.Results().Len()
+	errorType := types.Universe.Lookup("error").Type()
+	for _, relation := range contract.NilError {
+		if relation.Value >= resultCount || relation.Error >= resultCount {
+			return sourceError(
+				contract.Source,
+				"function symbol %q nil-error result indexes %d and %d exceed %d results",
+				contract.Symbol,
+				relation.Value,
+				relation.Error,
+				resultCount,
+			)
+		}
+		if !types.AssignableTo(signature.Results().At(relation.Error).Type(), errorType) {
+			return sourceError(
+				contract.Source,
+				"function symbol %q result index %d is not assignable to error",
+				contract.Symbol,
+				relation.Error,
+			)
+		}
+		if !nilCapable(signature.Results().At(relation.Value).Type()) {
+			return sourceError(
+				contract.Source,
+				"function symbol %q result index %d is not nil-capable",
+				contract.Symbol,
+				relation.Value,
+			)
+		}
+	}
+	return nil
+}
+
+func validateNilabilitySignature(contract Function, signature *types.Signature) error {
+	results := signature.Results()
+	params := signature.Params()
+	parameter := func(field string, index int) (types.Type, error) {
+		if index >= params.Len() {
+			return nil, sourceError(
+				contract.Source,
+				"function symbol %q %s parameter index %d exceeds %d parameters",
+				contract.Symbol,
+				field,
+				index,
+				params.Len(),
+			)
+		}
+		return params.At(index).Type(), nil
+	}
+	for _, result := range contract.NilResults {
+		if result.Result >= results.Len() {
+			return sourceError(
+				contract.Source,
+				"function symbol %q nil-results result index %d exceeds %d results",
+				contract.Symbol,
+				result.Result,
+				results.Len(),
+			)
+		}
+		if !nilCapable(results.At(result.Result).Type()) {
+			return sourceError(
+				contract.Source,
+				"function symbol %q result index %d is not nil-capable",
+				contract.Symbol,
+				result.Result,
+			)
+		}
+		for _, index := range result.Params {
+			type_, err := parameter("nil-results", index)
+			if err != nil {
+				return err
+			}
+			if !nilCapable(type_) {
+				return sourceError(
+					contract.Source,
+					"function symbol %q nil-results parameter %d is not nil-capable",
+					contract.Symbol,
+					index,
+				)
+			}
+		}
+	}
+	for _, index := range contract.RequiresNonNil {
+		type_, err := parameter("requires-non-nil", index)
+		if err != nil {
+			return err
+		}
+		if !nilCapable(type_) {
+			return sourceError(
+				contract.Source,
+				"function symbol %q requires-non-nil parameter %d is not nil-capable",
+				contract.Symbol,
+				index,
+			)
+		}
+	}
+	if contract.ReceiverRequiresNonNil && signature.Recv() == nil {
+		return sourceError(
+			contract.Source,
+			"function symbol %q declares receiver-requires-non-nil but is not a method",
+			contract.Symbol,
+		)
+	}
+	if len(contract.TrueOnlyIf) != 0 && (results.Len() != 1 || !isBool(results.At(0).Type())) {
+		return sourceError(
+			contract.Source,
+			"function symbol %q declares true-only-if but does not return one bool",
+			contract.Symbol,
+		)
+	}
+	for _, conditions := range
+		[]struct {
+			name string
+			values []ParamCondition
+		}{
+			{name: "returns-only-if", values: contract.ReturnsOnlyIf},
+			{name: "true-only-if", values: contract.TrueOnlyIf},
+			{name: "assumes-only-if", values: contract.AssumesOnlyIf},
+		} {
+		for _, condition := range conditions.values {
+			type_, err := parameter(conditions.name, condition.Param)
+			if err != nil {
+				return err
+			}
+			boolean := condition.State == ConditionTrue ||
+				condition.State == ConditionFalse
+			if boolean && !isBool(type_) || !boolean && !nilCapable(type_) {
+				return sourceError(
+					contract.Source,
+					"function symbol %q %s parameter %d cannot hold its state",
+					contract.Symbol,
+					conditions.name,
+					condition.Param,
+				)
+			}
+		}
+	}
+	return nil
+}
+
+func isBool(type_ types.Type) bool {
+	basic, _ := type_.Underlying().(*types.Basic)
+	return basic != nil && basic.Info() & types.IsBoolean != 0
+}
+
+// appendNilability appends the nilability fields of every function that
+// declares any. A snapshot without them keeps its earlier identity.
+func appendNilability(encoded []byte, functions []Function) []byte {
+	declaring := make([]Function, 0)
+	for _, function := range functions {
+		if len(function.NilResults) != 0 ||
+			len(function.RequiresNonNil) != 0 ||
+			function.ReceiverRequiresNonNil ||
+			len(function.ReturnsOnlyIf) != 0 ||
+			len(function.TrueOnlyIf) != 0 ||
+			len(function.AssumesOnlyIf) != 0 {
+			declaring = append(declaring, function)
+		}
+	}
+	if len(declaring) == 0 {
+		return encoded
+	}
+	encoded = append(encoded, "nilability-v1"...)
+	encoded = binary.AppendUvarint(encoded, uint64(len(declaring)))
+	for _, function := range declaring {
+		encoded = appendString(encoded, function.Symbol)
+		encoded = binary.AppendUvarint(encoded, uint64(len(function.NilResults)))
+		for _, result := range function.NilResults {
+			encoded = binary.AppendUvarint(encoded, uint64(result.Result))
+			encoded = append(encoded, byte(result.State))
+			encoded = appendIndices(encoded, result.Params)
+		}
+		encoded = appendIndices(encoded, function.RequiresNonNil)
+		encoded = appendBool(encoded, function.ReceiverRequiresNonNil)
+		for _, conditions := range
+			[][]ParamCondition{
+				function.ReturnsOnlyIf,
+				function.TrueOnlyIf,
+				function.AssumesOnlyIf,
+			} {
+			encoded = binary.AppendUvarint(encoded, uint64(len(conditions)))
+			for _, condition := range conditions {
+				encoded = binary.AppendUvarint(encoded, uint64(condition.Param))
+				encoded = append(encoded, byte(condition.State))
+			}
+		}
+	}
+	return encoded
+}
+
+func cloneNilability(function *Function) {
+	function.NilResults = slices.Clone(function.NilResults)
+	for index := range function.NilResults {
+		function.NilResults[index].Params = slices.Clone(function.NilResults[index].Params)
+	}
+	function.RequiresNonNil = slices.Clone(function.RequiresNonNil)
+	function.ReturnsOnlyIf = slices.Clone(function.ReturnsOnlyIf)
+	function.TrueOnlyIf = slices.Clone(function.TrueOnlyIf)
+	function.AssumesOnlyIf = slices.Clone(function.AssumesOnlyIf)
+}
+
+// String returns the state as a nil-results entry spells it.
+func (s ResultState) String() string {
+	switch s {
+	case ResultNonNil:
+		return "non-nil"
+	case ResultMayNil:
+		return "may-nil"
+	case ResultUnknown:
+		return "unknown"
+	case ResultFromParams:
+		return "from-params"
+	default:
+		return fmt.Sprintf("ResultState(%d)", s)
+	}
+}
+
+// String returns the condition as a condition entry spells it.
+func (c Condition) String() string {
+	switch c {
+	case ConditionNil:
+		return "nil"
+	case ConditionNonNil:
+		return "non-nil"
+	case ConditionTrue:
+		return "true"
+	case ConditionFalse:
+		return "false"
+	default:
+		return fmt.Sprintf("Condition(%d)", c)
+	}
+}

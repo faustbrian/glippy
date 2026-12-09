@@ -1,0 +1,37 @@
+package cli
+
+import (
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/contracts"
+)
+
+func TestContractEffectDescriptionListsNilabilityFields(t *testing.T) {
+	t.Parallel()
+
+	got := contractEffectDescription(
+		contracts.Function{
+			NilResults: []contracts.NilResult{
+				{Result: 0, State: contracts.ResultMayNil},
+				{Result: 1, State: contracts.ResultFromParams, Params: []int{0, 2}},
+			},
+			RequiresNonNil: []int{1},
+			ReceiverRequiresNonNil: true,
+			ReturnsOnlyIf: []contracts.ParamCondition{
+				{Param: 1, State: contracts.ConditionNil},
+			},
+			TrueOnlyIf: []contracts.ParamCondition{
+				{Param: 0, State: contracts.ConditionNonNil},
+			},
+			AssumesOnlyIf: []contracts.ParamCondition{
+				{Param: 2, State: contracts.ConditionFalse},
+			},
+		},
+	)
+	want := "nil-results=0:may-nil,1:from-params(0,2); requires-non-nil=1; " +
+		"receiver-requires-non-nil; returns-only-if=1:nil; true-only-if=0:non-nil; " +
+		"assumes-only-if=2:false"
+	if got != want {
+		t.Fatalf("contractEffectDescription() =\n%s\nwant\n%s", got, want)
+	}
+}
