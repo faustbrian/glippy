@@ -37,7 +37,8 @@ func NormalizeNilability(raw NilabilityDeclaration, source Source) (Function, er
 
 // ValidateNilability checks the nilability fields of a declaration against
 // one loaded function: every index must exist and name a value of the kind
-// its field needs.
+// its field needs. Unlike a contract, a library model's nil-error relation
+// may also be guarded by a final bool result, as in a comma-ok method.
 func ValidateNilability(declaration Function, function *types.Func) error {
 	signature, _ := function.Type().(*types.Signature)
 	if signature == nil {
@@ -47,7 +48,26 @@ func ValidateNilability(declaration Function, function *types.Func) error {
 			declaration.Symbol,
 		)
 	}
-	if err := validateNilErrorSignature(declaration, signature); err != nil {
+	strict := declaration
+	strict.NilError = nil
+	results := signature.Results()
+	for _, relation := range declaration.NilError {
+		if relation.Error == results.Len() - 1 &&
+			relation.Value < results.Len() &&
+			isBool(results.At(relation.Error).Type()) {
+			if !nilabilityCapable(results.At(relation.Value).Type()) {
+				return sourceError(
+					declaration.Source,
+					"function symbol %q result index %d is not nil-capable",
+					declaration.Symbol,
+					relation.Value,
+				)
+			}
+			continue
+		}
+		strict.NilError = append(strict.NilError, relation)
+	}
+	if err := validateNilErrorSignature(strict, signature); err != nil {
 		return err
 	}
 	return validateNilabilitySignature(declaration, signature)
@@ -302,7 +322,7 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 				results.Len(),
 			)
 		}
-		if !nilCapable(results.At(result.Result).Type()) {
+		if !nilabilityCapable(results.At(result.Result).Type()) {
 			return sourceError(
 				contract.Source,
 				"function symbol %q result index %d is not nil-capable",
@@ -315,7 +335,7 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 			if err != nil {
 				return err
 			}
-			if !nilCapable(type_) {
+			if !nilabilityCapable(type_) {
 				return sourceError(
 					contract.Source,
 					"function symbol %q nil-results parameter %d is not nil-capable",
@@ -330,7 +350,7 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 		if err != nil {
 			return err
 		}
-		if !nilCapable(type_) {
+		if !nilabilityCapable(type_) {
 			return sourceError(
 				contract.Source,
 				"function symbol %q requires-non-nil parameter %d is not nil-capable",
@@ -369,7 +389,7 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 			}
 			boolean := condition.State == ConditionTrue ||
 				condition.State == ConditionFalse
-			if boolean && !isBool(type_) || !boolean && !nilCapable(type_) {
+			if boolean && !isBool(type_) || !boolean && !nilabilityCapable(type_) {
 				return sourceError(
 					contract.Source,
 					"function symbol %q %s parameter %d cannot hold its state",
@@ -381,6 +401,33 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 		}
 	}
 	return nil
+}
+
+// nilabilityCapable reports whether a value of the type can be nil. A type
+// parameter counts only when its constraint fixes a nil-capable core type,
+// and unsafe.Pointer counts although it is a basic type.
+func nilabilityCapable(type_ types.Type) bool {
+	switch type_ := type_.(type) {
+	case *types.TypeParam:
+		constraint, _ := type_.Constraint().Underlying().(*types.Interface)
+		if constraint == nil || constraint.NumEmbeddeds() != 1 {
+			return false
+		}
+		union, _ := constraint.EmbeddedType(0).(*types.Union)
+		if union == nil {
+			return nilabilityCapable(constraint.EmbeddedType(0))
+		}
+		for index := range union.Len() {
+			if !nilabilityCapable(union.Term(index).Type()) {
+				return false
+			}
+		}
+		return union.Len() != 0
+	}
+	if basic, _ := type_.Underlying().(*types.Basic); basic != nil {
+		return basic.Kind() == types.UnsafePointer
+	}
+	return nilCapable(type_)
 }
 
 func isBool(type_ types.Type) bool {

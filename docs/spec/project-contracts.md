@@ -156,7 +156,7 @@ replace a model entry or describe a project's own library:
 version = 1
 
 [[functions]]
-symbol = "example.com/project/config.Lookup"
+symbol = "example.com/project/config.Store.Lookup"
 nil-results = [{ result = 0, state = "may-nil" }]
 requires-non-nil = [0]
 receiver-requires-non-nil = true
@@ -180,9 +180,10 @@ assumes-only-if = [{ param = 1, state = "non-nil" }]
 | `true-only-if` | The call's single `bool` result is true only when each listed condition holds |
 | `assumes-only-if` | The call continues when a listed condition fails, but analysis assumes the condition after it |
 
-`params` MUST be present exactly when the state is `from-params`. A result
-MUST NOT appear in both `nil-results` and `nil-error`, and a result or
-parameter MUST NOT repeat within one field. `nil` and `non-nil` conditions
+`params` MUST be present exactly when the state is `from-params`. The `value`
+result of a `nil-error` relation MUST NOT also appear in `nil-results`, and a
+result or parameter MUST NOT repeat within one field. `nil-results` and each
+condition list MUST contain at most 64 entries. `nil` and `non-nil` conditions
 MUST name nil-capable parameters, and `true` and `false` conditions `bool`
 parameters. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
 a function returning exactly one `bool`. `receiver-requires-non-nil = false`
@@ -193,6 +194,8 @@ result or parameter: the project contract, the embedded library model, the
 inferred summary, the convention for error- and ok-returning callees, then
 unknown. A contract replaces only the result or parameter entries it names.
 A snapshot without nilability fields keeps its earlier canonical identity.
+Until a rule that reads nilability is enabled, these fields are validated and
+bound into the contract identity but change no finding.
 
 ## Wire Types
 

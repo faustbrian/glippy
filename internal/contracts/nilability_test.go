@@ -111,7 +111,11 @@ symbol = "example.com/project/config.Lookup"
 symbol = "example.com/project/config.Lookup"
 noreturn = true
 `
-	if bytes.Contains(parse(plain), []byte("nilability-v1")) {
+	plainSet, err := ParseFiles([]File{{Path: "c.toml", Bytes: []byte(plain)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(plainSet.CanonicalBytes(), canonicalFunctions(plainSet.Functions())) {
 		t.Fatal("a snapshot without nilability fields changed its identity")
 	}
 }
@@ -430,6 +434,212 @@ func TestNormalizeNilabilityValidatesModelEntries(t *testing.T) {
 			err == nil || !strings.Contains(err.Error(), test.want) {
 			t.Errorf(
 				"%s: NormalizeNilability() error = %v, want %q",
+				test.name,
+				err,
+				test.want,
+			)
+		}
+	}
+}
+
+func TestValidateNilabilityChecksMethodsVariadicsAndGuards(t *testing.T) {
+	t.Parallel()
+
+	package_ := types.NewPackage("example.com/p", "p")
+	variable := func(type_ types.Type) *types.Var {
+		return types.NewVar(token.NoPos, package_, "", type_)
+	}
+	errorType := types.Universe.Lookup("error").Type()
+	anyType := types.Universe.Lookup("any").Type()
+	name := types.NewTypeName(token.NoPos, package_, "Assertions", nil)
+	named := types.NewNamed(name, types.NewStruct(nil, nil), nil)
+	// func (*Assertions) NoError(err error, rest ...any)
+	noError := types.NewFunc(
+		token.NoPos,
+		package_,
+		"NoError",
+		types.NewSignatureType(
+			variable(types.NewPointer(named)),
+			nil,
+			nil,
+			types.NewTuple(variable(errorType), variable(types.NewSlice(anyType))),
+			nil,
+			true,
+		),
+	)
+	// func Load(key any) (any, bool)
+	load := types.NewFunc(
+		token.NoPos,
+		package_,
+		"Load",
+		types.NewSignatureType(
+			nil,
+			nil,
+			nil,
+			types.NewTuple(variable(anyType)),
+			types.NewTuple(variable(anyType), variable(types.Typ[types.Bool])),
+			false,
+		),
+	)
+	// func Raw(p unsafe.Pointer, n int)
+	raw := types.NewFunc(
+		token.NoPos,
+		package_,
+		"Raw",
+		types.NewSignatureType(
+			nil,
+			nil,
+			nil,
+			types.NewTuple(
+				variable(types.Typ[types.UnsafePointer]),
+				variable(types.Typ[types.Int]),
+			),
+			nil,
+			false,
+		),
+	)
+	pointerName := types.NewTypeName(token.NoPos, package_, "P", nil)
+	pointerParam := types.NewTypeParam(
+		pointerName,
+		types.NewInterfaceType(
+			nil,
+			[]types.Type{
+				types.NewUnion(
+					[]*types.Term{
+						types.NewTerm(
+							true,
+							types.NewPointer(types.Typ[types.Int]),
+						),
+					},
+				),
+			},
+		),
+	)
+	integerName := types.NewTypeName(token.NoPos, package_, "I", nil)
+	integerParam := types.NewTypeParam(
+		integerName,
+		types.NewInterfaceType(
+			nil,
+			[]types.Type{
+				types.NewUnion(
+					[]*types.Term{types.NewTerm(true, types.Typ[types.Int])},
+				),
+			},
+		),
+	)
+	// func Generic[P ~*int, I ~int](p P, i I)
+	generic := types.NewFunc(
+		token.NoPos,
+		package_,
+		"Generic",
+		types.NewSignatureType(
+			nil,
+			nil,
+			[]*types.TypeParam{pointerParam, integerParam},
+			types.NewTuple(variable(pointerParam), variable(integerParam)),
+			nil,
+			false,
+		),
+	)
+	for _, test := range
+		[]struct {
+			name string
+			function *types.Func
+			raw NilabilityDeclaration
+			want string
+		}{
+			{
+				"receiver demand on method",
+				noError,
+				NilabilityDeclaration{ReceiverRequiresNonNil: true},
+				"",
+			},
+			{
+				"param 0 excludes the receiver",
+				noError,
+				NilabilityDeclaration{
+					ReturnsOnlyIf: []ConditionDeclaration{
+						{Param: 0, State: "nil"},
+					},
+				},
+				"",
+			},
+			{
+				"variadic slice is nil-capable",
+				noError,
+				NilabilityDeclaration{RequiresNonNil: []int{1}},
+				"",
+			},
+			{
+				"no third parameter",
+				noError,
+				NilabilityDeclaration{RequiresNonNil: []int{2}},
+				"parameter index 2 exceeds 2 parameters",
+			},
+			{
+				"comma-ok guard",
+				load,
+				NilabilityDeclaration{
+					NilError: []NilErrorDeclaration{
+						{
+							Value: 0,
+							Error: 1,
+							WhenErrorNil: "nil",
+							WhenErrorNonNil: "non-nil",
+						},
+					},
+				},
+				"",
+			},
+			{
+				"bool guard must be last",
+				load,
+				NilabilityDeclaration{
+					NilError: []NilErrorDeclaration{
+						{Value: 1, Error: 0, WhenErrorNil: "non-nil"},
+					},
+				},
+				"result index 0 is not assignable to error",
+			},
+			{
+				"unsafe pointer is nil-capable",
+				raw,
+				NilabilityDeclaration{RequiresNonNil: []int{0}},
+				"",
+			},
+			{
+				"int is not nil-capable",
+				raw,
+				NilabilityDeclaration{RequiresNonNil: []int{1}},
+				"parameter 1 is not nil-capable",
+			},
+			{
+				"pointer type parameter",
+				generic,
+				NilabilityDeclaration{RequiresNonNil: []int{0}},
+				"",
+			},
+			{
+				"integer type parameter",
+				generic,
+				NilabilityDeclaration{RequiresNonNil: []int{1}},
+				"parameter 1 is not nil-capable",
+			},
+		} {
+		test.raw.Symbol = "example.com/p.F"
+		declaration, err := NormalizeNilability(
+			test.raw,
+			Source{Path: "m.toml", Function: 1},
+		)
+		if err != nil {
+			t.Fatalf("%s: NormalizeNilability() error = %v", test.name, err)
+		}
+		err = ValidateNilability(declaration, test.function)
+		if test.want == "" && err != nil ||
+			test.want != "" &&
+				(err == nil || !strings.Contains(err.Error(), test.want)) {
+			t.Errorf(
+				"%s: ValidateNilability() error = %v, want %q",
 				test.name,
 				err,
 				test.want,
