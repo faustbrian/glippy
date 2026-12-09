@@ -180,6 +180,15 @@ func (v Value) Nilable() bool {
 	return v.State == MayNil || v.State == NilWithError
 }
 
+// OnlyDiscardedGuard reports whether the value may be nil only because the
+// error or ok result guarding a call's result, or an out-parameter it
+// fills, was discarded.
+func (v Value) OnlyDiscardedGuard() bool {
+	discarded := uint16(1) << ErrorDiscarded
+	allowed := discarded | 1 << CalleeResult | 1 << OutParameter
+	return v.State == MayNil && v.kinds & discarded != 0 && v.kinds &^ allowed == 0
+}
+
 // withOrigin returns v with one more origin.
 func (v Value) withOrigin(origin Origin) Value {
 	v.Origins = mergeOrigins(v.Origins, []Origin{origin})

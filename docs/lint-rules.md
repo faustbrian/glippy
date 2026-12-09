@@ -20256,10 +20256,14 @@ None.
 
 ### Configuration
 
-None.
+- `discarded-errors-in-tests` (`boolean`; optional, default `false`): report values that may be nil
+  only because a discarded error or ok guarded them, in files whose base name ends in _test.go
 
 ### Known limitations
 
+- In test files, a value that may be nil only because the error or ok guarding it was discarded is
+  not reported by default: a nil there panics and fails the test, which is a test failure rather
+  than a production bug. discarded-errors-in-tests reports them too.
 - Values loaded from memory are tracked only for a struct field stored or read earlier in the same
   function with nothing between that could change it, and for a package variable of the package's
   own, whose state joins every value the package stores into it. Globals of other packages, function
