@@ -10,7 +10,7 @@ import (
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it.
-const FactSchema = 2
+const FactSchema = 3
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {

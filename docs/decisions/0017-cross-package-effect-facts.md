@@ -220,6 +220,11 @@ library models and project contracts taking precedence, keyed by package path an
 1 of the nilability design note's Facts And Cache section requires. Package
 variants join their summaries. Only rules that declare the flag pay for it.
 
+Package variable states in summaries add a result reason code for a
+result that returns a package variable that may be nil, so the nilability
+fact schema becomes 3, the active schema 25 and the cache component
+`native-effects-v25`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

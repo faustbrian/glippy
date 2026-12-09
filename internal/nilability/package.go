@@ -92,9 +92,10 @@ type Package struct {
 	// globals holds the state of each package variable of this package,
 	// computed after the summaries are solved (see globals.go).
 	globals map[*ssa.Global]Value
-	// globalReaders holds the functions that read a package variable with
-	// a known state.
+	// globalReaders holds the functions that read a package variable whose
+	// state is nil or non-nil, and readersOf the readers of each variable.
 	globalReaders map[*ssa.Function]bool
+	readersOf map[*ssa.Global][]*ssa.Function
 }
 
 // NewPackage solves the summaries of every function of pkg: the static call

@@ -214,6 +214,7 @@ func originReasons(kinds uint16) reasonSet {
 			CheckedNil: ReturnsCheckedNil,
 			CalleeResult: ReturnsCalleeResult,
 			ErrorDiscarded: ReturnsCalleeResult,
+			Global: ReturnsPackageVariable,
 		} {
 		if kinds & (1 << kind) != 0 {
 			reasons = reasons.with(reason)

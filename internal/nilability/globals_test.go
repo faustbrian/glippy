@@ -94,6 +94,17 @@ var some = &T{}
 func getNone() *T { return none }
 func getSome() *T { return some }
 var chained = getNone()
+func getChained() *T { return chained }
+func reportedThroughSecondRound() int { return getChained().f }
+var chainedAgain = getChained()
+func getChainedAgain() *T { return chainedAgain }
+// Past the two rounds the summary stays Unknown, which misses the finding
+// rather than adding a false one.
+func silentPastTheRounds() int { return getChainedAgain().f }
+type S struct{}
+func (S) get() *T { return none }
+func reportedThroughMethodValue() int { g := S{}.get; return g().f }
+func reportedThroughMethodExpression() int { return S.get(S{}).f }
 func reportedThroughSummary() int { return getNone().f }
 func silentThroughSummary() int { return getSome().f }
 func reportedThroughChain() int { return chained.f }
@@ -110,6 +121,10 @@ func reportedThroughChain() int { return chained.f }
 			"reportedThroughSummary": true,
 			"silentThroughSummary": false,
 			"reportedThroughChain": true,
+			"reportedThroughSecondRound": true,
+			"silentPastTheRounds": false,
+			"reportedThroughMethodValue": true,
+			"reportedThroughMethodExpression": true,
 		} {
 		if got := len(solved.Function(pkg.Func(name)).Sinks()) > 0; got != reported {
 			t.Errorf("%s reports %v, want %v", name, got, reported)

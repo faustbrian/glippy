@@ -31,7 +31,9 @@ func cycleBodies() []string {
 	for size := 2; size <= 4; size++ {
 		for variant := range len(shapes) {
 			var body strings.Builder
-			body.WriteString("var errFailed error\n")
+			body.WriteString(
+				"type failedError struct{}\nfunc (failedError) Error() string { return \"\" }\nvar errFailed error = failedError{}\n",
+			)
 			for member := range size {
 				next := fmt.Sprintf("m%d", (member + 1) % size)
 				shape := shapes[(variant + member) % len(shapes)]
@@ -84,13 +86,12 @@ func solveInOrder(pkg *ssa.Package, target int, order []*ssa.Function) *Package 
 		analyses: make(map[*ssa.Function]*analyzed),
 		skipped: make(map[*ssa.Function]bool),
 	}
-	for index, component := range solved.components() {
-		if index == target {
-			component = order
-		}
+	components := solved.components()
+	components[target] = order
+	for _, component := range components {
 		solved.solve(component)
 	}
-	solved.solveWithGlobals(solved.components())
+	solved.solveWithGlobals(components)
 	return solved
 }
 

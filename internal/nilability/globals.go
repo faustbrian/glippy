@@ -20,10 +20,11 @@ const maxGlobalRounds = 2
 // its summaries.
 func (p *Package) solveWithGlobals(components [][]*ssa.Function) {
 	p.solveGlobals()
+	readers := p.globalReaders
 	for range maxGlobalRounds {
 		changed := make(map[*ssa.Function]bool)
 		for _, component := range components {
-			if !p.needsSolving(component, changed) {
+			if !p.needsSolving(component, readers, changed) {
 				continue
 			}
 			before := make(map[*ssa.Function]Summary, len(component))
@@ -37,37 +38,48 @@ func (p *Package) solveWithGlobals(components [][]*ssa.Function) {
 				}
 			}
 		}
+		if len(changed) == 0 {
+			return
+		}
 		previous := p.globals
 		p.solveGlobals()
-		if len(changed) == 0 || globalsEqual(previous, p.globals) {
+		// The next round solves only readers of variables whose state
+		// changed, and callers of functions whose summary changes then.
+		readers = make(map[*ssa.Function]bool)
+		for global, functions := range p.readersOf {
+			if previous[global].State == p.globals[global].State {
+				continue
+			}
+			for _, function := range functions {
+				readers[function] = true
+			}
+		}
+		if len(readers) == 0 {
 			return
 		}
 	}
 }
 
-// needsSolving reports whether a component reads a known package variable
-// or calls a function whose summary changed in this round, and has no
+// needsSolving reports whether a component reads a package variable
+// whose state matters or calls a function whose summary changed in this
+// round, including through a method value or method expression, and has no
 // function over a limit.
-func (p *Package) needsSolving(component []*ssa.Function, changed map[*ssa.Function]bool) bool {
+func (p *Package) needsSolving(
+	component []*ssa.Function,
+	readers map[*ssa.Function]bool,
+	changed map[*ssa.Function]bool,
+) bool {
 	needed := false
 	for _, function := range component {
 		if p.skipped[function] {
 			return false
 		}
-		if p.globalReaders[function] {
+		if readers[function] {
 			needed = true
 		}
-		for _, block := range function.Blocks {
-			for _, instruction := range block.Instrs {
-				call, isCall := instruction.(ssa.CallInstruction)
-				if !isCall {
-					continue
-				}
-				callee := call.Common().StaticCallee()
-				if callee != nil && changed[callee.Origin()] ||
-					callee != nil && changed[callee] {
-					needed = true
-				}
+		for _, callee := range p.localCallees(function) {
+			if changed[callee] {
+				needed = true
 			}
 		}
 	}
@@ -171,6 +183,15 @@ func (p *Package) solveGlobals() {
 	// A variable initialized from another one needs that one's state, so
 	// the states are computed again until they settle: each pass drops the
 	// analyses of the functions that read a variable whose state changed.
+	// Readers of a variable known before but not now were analyzed with
+	// its old state, so their analyses are dropped too.
+	for global, uses := range byGlobal {
+		if _, knownBefore := p.globals[global]; knownBefore {
+			for _, function := range uses.readers {
+				delete(p.analyses, function)
+			}
+		}
+	}
 	p.globals = make(map[*ssa.Global]Value)
 	for range maxGlobalPasses {
 		next := make(map[*ssa.Global]Value)
@@ -205,9 +226,13 @@ func (p *Package) solveGlobals() {
 			break
 		}
 	}
+	// A variable with an Unknown state reads like one without a state, so
+	// only readers of nil or non-nil variables need solving again.
 	p.globalReaders = make(map[*ssa.Function]bool)
+	p.readersOf = make(map[*ssa.Global][]*ssa.Function)
 	for global, uses := range byGlobal {
-		if _, known := p.globals[global]; known {
+		p.readersOf[global] = uses.readers
+		if state, known := p.globals[global]; known && state.State != Unknown {
 			for _, function := range uses.readers {
 				p.globalReaders[function] = true
 			}
