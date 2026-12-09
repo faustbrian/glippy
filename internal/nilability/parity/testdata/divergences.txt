@@ -109,3 +109,9 @@ missed go.uber.org/errorreturn/errorreturn.go:1056#2 N23: NilAway reports each n
 missed go.uber.org/errorreturn/errorreturn.go:1056#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
 missed go.uber.org/errorreturn/errorreturn.go:1056#4 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
 missed go.uber.org/errorreturn/errorreturn2.go:105#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/simpleflow/simpleflow.go:37#1 N25: only a nilable annotation comment makes field f nilable; DEVELOP-7093 adds field declarations
+missed go.uber.org/simpleflow/simpleflow.go:44#1 N25: only a nilable annotation comment makes field f nilable; DEVELOP-7093 adds field declarations
+missed go.uber.org/simpleflow/simpleflow.go:49#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/simpleflow/simpleflow.go:52#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/simpleflow/simpleflow.go:53#1 N25: only a nilable annotation comment makes field f nilable; DEVELOP-7093 adds field declarations
+missed go.uber.org/simpleflow/simpleflow.go:56#1 N25: only a nilable annotation comment makes this value nilable

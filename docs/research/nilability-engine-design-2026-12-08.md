@@ -673,8 +673,12 @@ project contract, library model, inferred summary, the convention for
 error- and ok-returning callees, then `Unknown`. A contract replaces the whole
 result or parameter entry it names and leaves other indexes to the next
 source. Explicit `//nilable`-style annotations in source are not supported;
-NilAway reads them (`annotation/map.go:402`), but here they would duplicate the
-contracts channel.
+NilAway reads them (`annotation/map.go:227-331` and `:402-666`). Contracts
+declare results and non-nil parameters and receivers. A nilable parameter
+has no declaration, since its nilability comes from its callers. A field
+that nothing in its package stores into can only be declared, so contracts
+gain field declarations in DEVELOP-7093; globals, deep forms and call-site
+annotations have no project declaration for now (divergence N25).
 
 ## Consumer API
 
