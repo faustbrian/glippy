@@ -1,6 +1,7 @@
 package analysis_test
 
 import (
+	"sync/atomic"
 	"context"
 	"go/types"
 	"path/filepath"
@@ -201,6 +202,52 @@ func TestRunSSASummarizesLintedPackagesForEachOther(t *testing.T) {
 		t.Errorf(
 			"Use reports %d sinks for a nil result of another linted package, want 1",
 			reported,
+		)
+	}
+}
+
+// TestRunPackagesSummarizesLintedPackagesForEachOther checks the command
+// line path, where the linted packages' nilability facts come from their
+// own effect layer instead of the rule tier.
+func TestRunPackagesSummarizesLintedPackagesForEachOther(t *testing.T) {
+	t.Parallel()
+
+	root := writeNilabilityFixture(t)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "user", "user.go"),
+		"package user\n\nimport \"example.com/project/dep\"\n\nfunc Use() int { return dep.Get(false).F }\n",
+	)
+	var reported atomic.Int64
+	metadata := ssaMetadata("linted-nilability")
+	metadata.RequiresEffectFacts = true
+	metadata.RequiresNilabilityFacts = true
+	rule := ssaRule{
+		metadata: metadata,
+		run: func(ctx *rules.SSAContext) ([]rules.Finding, error) {
+			if ctx.Function().Name() == "Use" {
+				reported.Add(int64(len(ctx.Nilability().Sinks())))
+			}
+			return nil, nil
+		},
+	}
+	registry, err := rules.NewRegistry(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Preset: rules.PresetCorrectness},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"./..."}},
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	if got := reported.Load(); got != 1 {
+		t.Errorf(
+			"Use reports %d sinks for a nil result of another linted package, want 1",
+			got,
 		)
 	}
 }
