@@ -134,6 +134,17 @@ func preparePackageRunCache(
 	if err != nil {
 		return nil, nil
 	}
+	// A file in the module cache or the Go root never changes in place, so
+	// its size and time identify it without reading it.
+	immutable := func(path string) bool {
+		return slices.ContainsFunc(
+			readOnlyRoots,
+			func(root string) bool {
+				return root != "" &&
+					strings.HasPrefix(path, root + string(filepath.Separator))
+			},
+		)
+	}
 	stamp := func(path string, required bool) (packageFactSourceStamp, bool) {
 		current, err := stampPackageFactSource(path)
 		if err != nil {
@@ -196,20 +207,6 @@ func preparePackageRunCache(
 						},
 					)
 				}
-			}
-			// A file in the module cache or the Go root never changes in
-			// place, so its size and time identify it without reading it.
-			immutable := func(path string) bool {
-				for _, root := range readOnlyRoots {
-					if root != "" &&
-						strings.HasPrefix(
-							path,
-							root + string(filepath.Separator),
-						) {
-						return true
-					}
-				}
-				return false
 			}
 			paths := slices.Concat(
 				pkg.GoFiles,
@@ -636,8 +633,7 @@ func (c *packageRunCache) decode(
 	return core, sources, entry, true
 }
 
-// goEnvironmentPaths asks the go command the run uses for directory
-// settings, as cleaned absolute paths.
+// goEnvironmentPaths asks the go command the run uses for settings.
 func goEnvironmentPaths(
 	ctx context.Context,
 	options PackageLoadOptions,
@@ -647,21 +643,9 @@ func goEnvironmentPaths(
 	command.Dir = options.Dir
 	command.Env = packageLoadEnvironment(options)
 	output, err := command.Output()
-	if err != nil {
-		return nil, fmt.Errorf("read go environment: %w", err)
-	}
 	paths := strings.Split(strings.TrimSpace(string(output)), "\n")
-	if len(paths) != len(names) {
-		return nil, fmt.Errorf(
-			"read go environment: got %d values for %d names",
-			len(paths),
-			len(names),
-		)
-	}
-	for index, path := range paths {
-		if path != "" {
-			paths[index] = filepath.Clean(path)
-		}
+	if err != nil || len(paths) != len(names) {
+		return nil, fmt.Errorf("read go environment %v: %v", names, err)
 	}
 	return paths, nil
 }
