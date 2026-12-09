@@ -376,3 +376,70 @@ func declared() int { return dep.Fresh().F }
 		}
 	}
 }
+
+// TestRunSSAOrdersLintedPackagesByImports checks that a linted package that
+// sorts before the package it imports still reads that package's summary.
+func TestRunSSAOrdersLintedPackagesByImports(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "zdep", "zdep.go"),
+		"package zdep\n\ntype T struct{ F int }\n\nfunc Get() *T { return nil }\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "auser", "auser.go"),
+		"package auser\n\nimport \"example.com/project/zdep\"\n\nfunc Use() int { return zdep.Get().F }\n",
+	)
+	loaded, err := analysis.LoadPackages(
+		context.Background(),
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			Requirement: rules.RequireSSA,
+			LoadEffectFacts: true,
+			LoadNilabilityFacts: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reported := -1
+	metadata := ssaMetadata("ordered-nilability")
+	metadata.RequiresEffectFacts = true
+	metadata.RequiresNilabilityFacts = true
+	rule := ssaRule{
+		metadata: metadata,
+		run: func(ctx *rules.SSAContext) ([]rules.Finding, error) {
+			if ctx.Function().Name() == "Use" {
+				reported = len(ctx.Nilability().Sinks())
+			}
+			return nil, nil
+		},
+	}
+	registry, err := rules.NewRegistry(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(rules.PresetCorrectness, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := analysis.RunSSA(context.Background(), loaded, registry, selection);
+		err != nil {
+		t.Fatal(err)
+	}
+	if reported != 1 {
+		t.Errorf(
+			"Use reports %d sinks for a nil result of a package it imports, want 1",
+			reported,
+		)
+	}
+}

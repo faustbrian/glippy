@@ -45,18 +45,26 @@ func addNilabilityFacts(
 					Declared: facts.NilabilityDeclared,
 				},
 			)
-			exports, err := solved.Export()
-			if err != nil {
+			if err := facts.addPackageNilability(solved); err != nil {
 				return err
 			}
-			// One encoder per package shares objectpath's traversal.
-			encoder := new(objectpath.Encoder)
-			for _, export := range exports {
-				if err := facts.addNilability(export.Object, export.Fact, encoder);
-					err != nil {
-					return err
-				}
-			}
+		}
+	}
+	return nil
+}
+
+// addPackageNilability records the facts of one solved package's exported
+// functions and methods.
+func (f *nativeEffectFacts) addPackageNilability(solved *nilability.Package) error {
+	exports, err := solved.Export()
+	if err != nil {
+		return err
+	}
+	// One encoder per package shares objectpath's traversal.
+	encoder := new(objectpath.Encoder)
+	for _, export := range exports {
+		if err := f.addNilability(export.Object, export.Fact, encoder); err != nil {
+			return err
 		}
 	}
 	return nil
