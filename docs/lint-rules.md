@@ -20259,6 +20259,8 @@ None.
 - `discarded-errors-in-tests` (`boolean`; optional, default `false`): report call results that may
   be nil only because their error or ok result was discarded, in files whose base name ends in
   _test.go
+- `map-reads` (`boolean`; optional, default `false`): report values that may be nil only because
+  they are plain map reads without comma-ok, or callee results that return one
 
 ### Known limitations
 
@@ -20267,6 +20269,10 @@ None.
   failure rather than a production bug. Such a result joined with another call's nil result is
   skipped too. A comma-ok map read or type assertion whose ok was discarded is still reported.
   discarded-errors-in-tests reports them all.
+- A plain map read without comma-ok, and a callee result that returns one, is not reported by
+  default, because in measured code almost every such read was guaranteed by an invariant the engine
+  does not track, such as keys taken from the same map or an entry created first. map-reads reports
+  them. A comma-ok read whose miss reaches the use is always reported.
 - Values loaded from memory are tracked only for a struct field stored or read earlier in the same
   function with nothing between that could change it, and for a package variable of the package's
   own, whose state joins every value the package stores into it. Globals of other packages, function

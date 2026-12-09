@@ -180,6 +180,29 @@ func (v Value) Nilable() bool {
 	return v.State == MayNil || v.State == NilWithError
 }
 
+// OnlyMapRead reports whether the value may be nil only because it is a
+// plain map read without comma-ok, or a callee result that returns one.
+func (v Value) OnlyMapRead() bool {
+	mapRead := uint16(1) << MapRead
+	callee := uint16(1) << CalleeResult
+	if v.State != MayNil || v.kinds &^ (mapRead | callee) != 0 {
+		return false
+	}
+	if v.kinds & callee == 0 {
+		return true
+	}
+	if len(v.Origins) >= maxOrigins {
+		// The origin list is cut, so a callee result may be missing.
+		return false
+	}
+	for _, origin := range v.Origins {
+		if origin.Kind == CalleeResult && origin.Reason != ReturnsMapRead {
+			return false
+		}
+	}
+	return true
+}
+
 // OnlyDiscardedGuard reports whether the value may be nil only because the
 // error or ok result guarding a call's result, or an out-parameter it
 // fills, was discarded.

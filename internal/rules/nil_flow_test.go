@@ -14,7 +14,13 @@ import (
 // diagnostic as "rule message-key:text".
 func runNilFlow(t *testing.T, source string) []string {
 	t.Helper()
-	return runNilFlowFile(t, "sample.go", source, nil)
+	return runNilFlowFile(t, "sample.go", source, mapReadsOn())
+}
+
+// mapReadsOn returns nil-flow options that report plain map reads, which
+// most fixtures use as a nil source.
+func mapReadsOn() map[string]rules.OptionValue {
+	return map[string]rules.OptionValue{"map-reads": rules.BooleanOption(true)}
 }
 
 // runNilFlowFile runs nil-flow and nilness over one named file with the
@@ -338,7 +344,12 @@ func waived(values map[string]*T) int {
 	result, err := analysis.RunPackages(
 		context.Background(),
 		registry,
-		analysis.RunOptions{Presets: []rules.Preset{rules.PresetNursery}},
+		analysis.RunOptions{
+			Presets: []rules.Preset{rules.PresetNursery},
+			RuleOptions: map[string]rules.OptionSet{
+				"nil-flow": rules.NewOptionSet(mapReadsOn()),
+			},
+		},
 		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}, Tests: true},
 	)
 	if err != nil {
@@ -392,7 +403,7 @@ func TestLoad(t *testing.T) {
 }
 `
 	discarded := "nil-flow nil-field-access:f"
-	defaults := runNilFlowFile(t, "sample_test.go", source, nil)
+	defaults := runNilFlowFile(t, "sample_test.go", source, mapReadsOn())
 	if count := countDiagnostic(defaults, discarded); count != 1 {
 		t.Fatalf("default test-file diagnostics = %v, want only the map read", defaults)
 	}
@@ -402,6 +413,7 @@ func TestLoad(t *testing.T) {
 		source,
 		map[string]rules.OptionValue{
 			"discarded-errors-in-tests": rules.BooleanOption(true),
+			"map-reads": rules.BooleanOption(true),
 		},
 	)
 	production := runNilFlowFile(
@@ -413,7 +425,7 @@ func TestLoad(t *testing.T) {
 			"func Load(t *testing.T)",
 			1,
 		),
-		nil,
+		mapReadsOn(),
 	)
 	if count := countDiagnostic(enabled, discarded); count != 2 {
 		t.Fatalf(
@@ -437,4 +449,34 @@ func countDiagnostic(diagnostics []string, want string) int {
 		}
 	}
 	return count
+}
+
+func TestNilFlowLeavesPlainMapReadsToOption(t *testing.T) {
+	t.Parallel()
+
+	const source = `package sample
+
+type T struct{ f int }
+
+func lookup(m map[string]*T) *T { return m["k"] }
+
+func direct(m map[string]*T) int { return m["k"].f }
+
+func returned(m map[string]*T) int { return lookup(m).f }
+
+func checked(m map[string]*T) int {
+	value, ok := m["k"]
+	if ok {
+		return value.f
+	}
+	return value.f
+}
+`
+	defaults := runNilFlowFile(t, "sample.go", source, nil)
+	if !reflect.DeepEqual(defaults, []string{"nil-flow nil-field-access:f"}) {
+		t.Fatalf("default diagnostics = %v, want only the comma-ok miss", defaults)
+	}
+	if enabled := runNilFlowFile(t, "sample.go", source, mapReadsOn()); len(enabled) != 3 {
+		t.Fatalf("map-reads diagnostics = %v, want the plain reads too", enabled)
+	}
 }
