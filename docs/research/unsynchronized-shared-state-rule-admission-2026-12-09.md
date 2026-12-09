@@ -12,14 +12,19 @@ pointer, lose updates and can tear multi-word values. This record admits
 ## Existing Coverage
 
 - `unsynchronized-goroutine-read` reports a plain local variable that a
-  goroutine writes and the starting function reads straight afterwards.
-  The new rule leaves those reads to it.
+  goroutine started by a `go` statement writes and the starting function
+  reads straight afterwards. The new rule leaves exactly the uses that rule
+  reports to it, by asking the same write analysis, so a write that rule
+  drops, such as one after a call named `Do`, or a variable declared in an
+  enclosing function, is still reported here.
 - `shared-unsafe-value-in-goroutines` reports changes to maps, builders,
   buffers and random sources by concurrent goroutines. The new rule does
   not count map or slice element writes as writes, so it does not repeat
   those findings.
-- `mixed-atomic-access` reports fields used both atomically and directly.
-  A goroutine that makes any sync/atomic call is ignored by the new rule.
+- `mixed-atomic-access` reports fields and package variables used both
+  atomically and directly. A goroutine that makes any sync/atomic call is
+  ignored by the new rule, and so is any field or package variable whose
+  address the package passes to a sync/atomic function.
 - `copied-lock` and `check-then-insert-race` cover lock copies and
   check-then-act on maps.
 
@@ -51,7 +56,9 @@ A site's write conflicts with:
 
 - the same site when it sits in a loop, the variable is declared outside
   that loop, and the loop body, outside function literals, makes none of
-  the synchronizing operations above, such as `wait.Wait()`;
+  the synchronizing operations above, such as `wait.Wait()`. A receive in
+  the loop header, as in `for job := range jobs`, does not order goroutines
+  of different iterations and does not count;
 - an access with the same key in another unsynchronized site of the same
   function, unless the function makes a synchronizing operation between
   the two sites;
@@ -59,27 +66,40 @@ A site's write conflicts with:
   statements (assignments, increments, expression statements,
   declarations, and a final `return`) right after the start, before the
   first one holding a call other than a conversion or a quiet builtin, or
-  a channel operation. A read of a plain local variable there is left to
-  `unsynchronized-goroutine-read`.
+  a channel operation. A use of a plain local variable that the goroutine
+  writes, other than replacing it with `=`, is left to
+  `unsynchronized-goroutine-read` when that rule records the write.
 
 A site's read conflicts with a write of the same key by another site or by
 the starting function under the same conditions. The rule reports the
 first conflicting access of each key once per function, with the other
-access or the loop as a related span.
+access or the loop as a related span. Accesses to fields and package
+variables updated through sync/atomic elsewhere in the package are left to
+`mixed-atomic-access`.
+
+A goroutine started in a loop is treated as started on every iteration,
+even when a `return` or `break` right after the start means it starts at
+most once. That shape is reported and is a stated limitation.
 
 Positives with fixtures: a captured counter in a `WaitGroup.Go` loop, a
 field written and read by two goroutines, a package variable written by a
 goroutine and the starting function, a nested field read by the starting
 function, a goroutine read against a parent write, an append to a field in
 a `go` loop, and two goroutines writing one field when a third, nested
-literal also writes it in a deferred call. Near misses with fixtures: a mutex around every
+literal also writes it in a deferred call, a parent replacing a counter
+with `=`, a parent read after a goroutine that calls `http.Client.Do`, a
+variable of an enclosing function, a loop over a channel, a three-clause
+loop, two starts inside a `select` case, and an `errgroup.Group.Go` loop. Near misses with fixtures: a mutex around every
 access, a channel handoff, sync/atomic functions and types, a
 `WaitGroup.Wait` between two starts and inside a loop, `sync.Once`, a
 variable declared per iteration, slice element writes, variables local to
 the goroutine, a plain local read left to the other rule, parent accesses
 after a call or inside a block, readers only, a goroutine that receives
 from a context or ranges over a channel, `go f()`, other `Go` methods, and
-a parent scan stopped by a receive.
+a parent scan stopped by a receive, a parent increment that
+`unsynchronized-goroutine-read` reports, a field updated atomically in
+another method, a range over a generic channel, an `errgroup` wait between
+two starts, and a goroutine that waits on a group.
 
 ## Frequency And Classification
 

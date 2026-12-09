@@ -34802,15 +34802,18 @@ reached through one of them, such as s.count where s is a captured pointer, when
 writes it with an assignment, an assignment operator, ++ or --, and either another such goroutine of
 the same function uses it, the same goroutine is started in a loop around which the variable is
 declared, or the starting function uses it in the simple statements right after the start, before
-any call or channel operation. A goroutine counts as synchronized, and is ignored, when it holds any
-channel operation, select, close, range over a channel, sync/atomic call, a call of a method named
-Lock, RLock, TryLock or TryRLock, or a Wait, Do, Acquire or TryAcquire method of a sync or
-golang.org/x/sync type. Two starts are ordered when the starting function makes such an operation
-between them, and a loop is when its body makes one. Taking an address, calling a method on a value
-and writing an element of a slice or map are not writes. A read by the starting function of a plain
-local variable is left to unsynchronized-goroutine-read and map changes are left to
-shared-unsafe-value-in-goroutines. Protect the value with a mutex held around every access, pass it
-over a channel, use a sync/atomic type, or wait for the goroutines before using it.
+any call or channel operation. A read by the goroutine is reported the same way when another
+goroutine or the starting function writes the value. A goroutine counts as synchronized, and is
+ignored, when it holds any channel operation, select, close, range over a channel, sync/atomic call,
+a call of a method named Lock, RLock, TryLock or TryRLock, or a Wait, Do, Acquire or TryAcquire
+method of a sync or golang.org/x/sync type. Two starts are ordered when the starting function makes
+such an operation between them, and a loop is when its body makes one; the loop header does not
+count. Taking an address, calling a method on a value and writing an element of a slice or map are
+not writes. Uses by the starting function of a plain local variable that
+unsynchronized-goroutine-read already reports are left to it, fields and package variables updated
+through sync/atomic elsewhere in the package are left to mixed-atomic-access, and map changes are
+left to shared-unsafe-value-in-goroutines. Protect the value with a mutex held around every access,
+pass it over a channel, use a sync/atomic type, or wait for the goroutines before using it.
 
 - Default severity: `warn`
 - Presets: `nursery`
@@ -34840,6 +34843,8 @@ None.
   order the reported access.
 - A wait hidden in another function call, or two starts in branches that cannot both run, is not
   seen, so such code is reported.
+- A goroutine started in a loop counts as started on every iteration even when a return or break
+  right after the go statement means it starts once.
 - Accesses are matched by root variable and field path; s.f and t.f are different even when s and t
   point to the same value, and a write of s does not conflict with a use of s.f.
 - No fix is offered because the right synchronization is a design decision.
@@ -34849,7 +34854,7 @@ None.
 **Incorrect**
 
 ```go
-for _, item := range items {
+for range items {
 	wait.Go(func() { processed++ })
 }
 ```
@@ -34857,7 +34862,7 @@ for _, item := range items {
 **Correct**
 
 ```go
-for _, item := range items {
+for range items {
 	wait.Go(func() {
 		mutex.Lock()
 		defer mutex.Unlock()

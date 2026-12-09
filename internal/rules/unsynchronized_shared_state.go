@@ -25,7 +25,7 @@ func (unsynchronizedSharedStateRule) Metadata() Metadata {
 	return Metadata{
 		ID: unsynchronizedSharedStateID,
 		Summary: "detects variables and fields that one goroutine writes and another uses with no lock, channel, atomic or join between them",
-		Documentation: "Two goroutines that access the same variable or field, where at least one access is a write and nothing orders them, are a data race: the program may read a stale or torn value, lose an update such as counter++, and the race detector reports it only when a test happens to run both at once. The rule follows each function literal started by a go statement or passed to the Go method of sync.WaitGroup or errgroup.Group. It reports a captured variable, a package variable, or a field reached through one of them, such as s.count where s is a captured pointer, when that goroutine writes it with an assignment, an assignment operator, ++ or --, and either another such goroutine of the same function uses it, the same goroutine is started in a loop around which the variable is declared, or the starting function uses it in the simple statements right after the start, before any call or channel operation. A goroutine counts as synchronized, and is ignored, when it holds any channel operation, select, close, range over a channel, sync/atomic call, a call of a method named Lock, RLock, TryLock or TryRLock, or a Wait, Do, Acquire or TryAcquire method of a sync or golang.org/x/sync type. Two starts are ordered when the starting function makes such an operation between them, and a loop is when its body makes one. Taking an address, calling a method on a value and writing an element of a slice or map are not writes. A read by the starting function of a plain local variable is left to unsynchronized-goroutine-read and map changes are left to shared-unsafe-value-in-goroutines. Protect the value with a mutex held around every access, pass it over a channel, use a sync/atomic type, or wait for the goroutines before using it.",
+		Documentation: "Two goroutines that access the same variable or field, where at least one access is a write and nothing orders them, are a data race: the program may read a stale or torn value, lose an update such as counter++, and the race detector reports it only when a test happens to run both at once. The rule follows each function literal started by a go statement or passed to the Go method of sync.WaitGroup or errgroup.Group. It reports a captured variable, a package variable, or a field reached through one of them, such as s.count where s is a captured pointer, when that goroutine writes it with an assignment, an assignment operator, ++ or --, and either another such goroutine of the same function uses it, the same goroutine is started in a loop around which the variable is declared, or the starting function uses it in the simple statements right after the start, before any call or channel operation. A read by the goroutine is reported the same way when another goroutine or the starting function writes the value. A goroutine counts as synchronized, and is ignored, when it holds any channel operation, select, close, range over a channel, sync/atomic call, a call of a method named Lock, RLock, TryLock or TryRLock, or a Wait, Do, Acquire or TryAcquire method of a sync or golang.org/x/sync type. Two starts are ordered when the starting function makes such an operation between them, and a loop is when its body makes one; the loop header does not count. Taking an address, calling a method on a value and writing an element of a slice or map are not writes. Uses by the starting function of a plain local variable that unsynchronized-goroutine-read already reports are left to it, fields and package variables updated through sync/atomic elsewhere in the package are left to mixed-atomic-access, and map changes are left to shared-unsafe-value-in-goroutines. Protect the value with a mutex held around every access, pass it over a channel, use a sync/atomic type, or wait for the goroutines before using it.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetNursery},
 		MinimumGoVersion: "1.25",
@@ -36,14 +36,15 @@ func (unsynchronizedSharedStateRule) Metadata() Metadata {
 			"Only function literals started in the analyzed function are followed; go f(x), goroutines started elsewhere and accesses in called functions are not.",
 			"Any synchronizing operation anywhere in a goroutine marks it synchronized, even when it does not order the reported access.",
 			"A wait hidden in another function call, or two starts in branches that cannot both run, is not seen, so such code is reported.",
+			"A goroutine started in a loop counts as started on every iteration even when a return or break right after the go statement means it starts once.",
 			"Accesses are matched by root variable and field path; s.f and t.f are different even when s and t point to the same value, and a write of s does not conflict with a use of s.f.",
 			"No fix is offered because the right synchronization is a design decision.",
 		},
 		Examples: []Example{
 			{
 				Title: "Guard a counter shared by goroutines",
-				Incorrect: "for _, item := range items {\n\twait.Go(func() { processed++ })\n}",
-				Correct: "for _, item := range items {\n\twait.Go(func() {\n\t\tmutex.Lock()\n\t\tdefer mutex.Unlock()\n\t\tprocessed++\n\t})\n}",
+				Incorrect: "for range items {\n\twait.Go(func() { processed++ })\n}",
+				Correct: "for range items {\n\twait.Go(func() {\n\t\tmutex.Lock()\n\t\tdefer mutex.Unlock()\n\t\tprocessed++\n\t})\n}",
 			},
 		},
 	}
@@ -55,16 +56,21 @@ type sharedStateKey struct {
 	path string
 }
 
+// sharedStateAccess is one use of a key; replace marks the target of a
+// plain = assignment, and object is the variable or field it names.
 type sharedStateAccess struct {
 	key sharedStateKey
 	node ast.Expr
+	object types.Object
 	write bool
+	replace bool
 }
 
 // sharedStateSite is one function literal that runs concurrently with the
 // function that starts it.
 type sharedStateSite struct {
 	literal *ast.FuncLit
+	statement ast.Stmt
 	loop ast.Node
 	following []ast.Stmt
 	accesses []sharedStateAccess
@@ -94,12 +100,13 @@ func (unsynchronizedSharedStateRule) RunTypes(ctx *TypesContext, node ast.Node) 
 		}
 		return false
 	}
+	atomics := sharedStateAtomicObjects(ctx)
 	findings := make([]Finding, 0)
 	reported := make(map[sharedStateKey]bool)
 	for index, site := range sites {
-		parent := sharedStateParentAccesses(info, site)
+		parent := sharedStateParentAccesses(info, node, site)
 		for _, access := range site.accesses {
-			if reported[access.key] {
+			if reported[access.key] || atomics[access.object] {
 				continue
 			}
 			other, label := sharedStateConflict(
@@ -152,10 +159,17 @@ func sharedStateConflict(
 	syncWithin func(token.Pos, token.Pos) bool,
 ) (ast.Node, string) {
 	site := sites[index]
+	var body *ast.BlockStmt
+	switch loop := site.loop.(type) {
+	case *ast.ForStmt:
+		body = loop.Body
+	case *ast.RangeStmt:
+		body = loop.Body
+	}
 	if access.write &&
-		site.loop != nil &&
+		body != nil &&
 		!sharedStateWithin(access.key.root.Pos(), site.loop) &&
-		!syncWithin(site.loop.Pos(), site.loop.End()) {
+		!syncWithin(body.Pos(), body.End()) {
 		return site.loop, "the goroutine is started on every iteration of this loop"
 	}
 	for other, candidate := range sites {
@@ -219,6 +233,7 @@ func sharedStateSites(info *types.Info, body *ast.BlockStmt) []sharedStateSite {
 						sites,
 						sharedStateSite{
 							literal: literal,
+							statement: statement,
 							loop: loop,
 							following: list[index + 1:],
 							accesses: sharedStateAccesses(
@@ -319,7 +334,7 @@ func inspectSharedSync(info *types.Info, root ast.Node, literals bool, visit fun
 					visit(node)
 				}
 			case *ast.RangeStmt:
-				if _, ok := info.TypeOf(node.X).Underlying().(*types.Chan); ok {
+				if _, ok := unusedCoreType(info.TypeOf(node.X)).(*types.Chan); ok {
 					visit(node)
 				}
 			case *ast.CallExpr:
@@ -370,6 +385,7 @@ func sharedStateAccesses(
 ) []sharedStateAccess {
 	accesses := make([]sharedStateAccess, 0)
 	written := make(map[ast.Expr]bool)
+	replaced := make(map[ast.Expr]bool)
 	skipped := make(map[ast.Expr]bool)
 	ast.Inspect(
 		root,
@@ -381,6 +397,7 @@ func sharedStateAccesses(
 				for _, left := range node.Lhs {
 					left = ast.Unparen(left)
 					written[left] = node.Tok != token.DEFINE
+					replaced[left] = node.Tok == token.ASSIGN
 					skipped[left] = node.Tok == token.DEFINE
 				}
 			case *ast.IncDecStmt:
@@ -399,7 +416,7 @@ func sharedStateAccesses(
 			if !ok {
 				return true
 			}
-			key, ok := sharedStateKeyOf(info, expression)
+			key, object, ok := sharedStateKeyOf(info, expression)
 			if !ok || !tracked(key.root) {
 				return true
 			}
@@ -409,7 +426,9 @@ func sharedStateAccesses(
 					sharedStateAccess{
 						key: key,
 						node: expression,
+						object: object,
 						write: written[expression],
+						replace: replaced[expression],
 					},
 				)
 			}
@@ -420,36 +439,92 @@ func sharedStateAccesses(
 }
 
 // sharedStateKeyOf returns the key of a variable or of a chain of field
-// selections rooted at a variable.
-func sharedStateKeyOf(info *types.Info, expression ast.Expr) (sharedStateKey, bool) {
+// selections rooted at a variable, and the variable or field it names.
+func sharedStateKeyOf(info *types.Info, expression ast.Expr) (sharedStateKey, types.Object, bool) {
 	switch expression := expression.(type) {
 	case *ast.Ident:
 		variable, ok := info.Uses[expression].(*types.Var)
 		if !ok || variable.IsField() {
-			return sharedStateKey{}, false
+			return sharedStateKey{}, nil, false
 		}
-		return sharedStateKey{root: variable}, true
+		return sharedStateKey{root: variable}, variable, true
 	case *ast.SelectorExpr:
 		selection := info.Selections[expression]
 		if selection == nil {
 			return sharedStateKeyOf(info, expression.Sel)
 		}
 		if selection.Kind() != types.FieldVal {
-			return sharedStateKey{}, false
+			return sharedStateKey{}, nil, false
 		}
-		key, ok := sharedStateKeyOf(info, ast.Unparen(expression.X))
+		key, _, ok := sharedStateKeyOf(info, ast.Unparen(expression.X))
 		key.path += "." + expression.Sel.Name
-		return key, ok
+		return key, selection.Obj(), ok
 	}
-	return sharedStateKey{}, false
+	return sharedStateKey{}, nil, false
+}
+
+// sharedStateAtomicObjects returns the fields and package variables whose
+// address the package passes to a sync/atomic function, which
+// mixed-atomic-access reports.
+func sharedStateAtomicObjects(ctx *TypesContext) map[types.Object]bool {
+	build := func() any {
+		info := ctx.Info()
+		objects := make(map[types.Object]bool)
+		files := []*ast.File{ctx.Syntax()}
+		if syntax := ctx.PackageSyntax(); syntax != nil {
+			files = files[:0]
+			for index := range syntax.Len() {
+				files = append(files, syntax.At(index))
+			}
+		}
+		for _, file := range files {
+			ast.Inspect(
+				file,
+				func(node ast.Node) bool {
+					call, ok := node.(*ast.CallExpr)
+					if !ok || !isSyncAtomicFunction(info, call) {
+						return true
+					}
+					for _, argument := range call.Args {
+						address, ok := ast.Unparen(
+							argument,
+						).(*ast.UnaryExpr)
+						if ok && address.Op == token.AND {
+							objects[atomicTrackedObject(
+								info,
+								ast.Unparen(address.X),
+							)] = true
+						}
+					}
+					return true
+				},
+			)
+		}
+		delete(objects, nil)
+		return objects
+	}
+	const key = "unsynchronized-shared-state-atomics"
+	if syntax := ctx.PackageSyntax(); syntax != nil {
+		return syntax.memoized(key, build).(map[types.Object]bool)
+	}
+	return ctx.memoized(key, build).(map[types.Object]bool)
 }
 
 // sharedStateParentAccesses lists the accesses the starting function makes
 // in the simple statements right after a start, before the first call
 // other than a conversion or a quiet builtin, channel operation or other
-// statement. Reads of plain local variables are left to
-// unsynchronized-goroutine-read.
-func sharedStateParentAccesses(info *types.Info, site sharedStateSite) []sharedStateAccess {
+// statement. Uses of a plain local variable that the goroutine writes, other
+// than replacing it with =, are reads that unsynchronized-goroutine-read
+// reports, so they are left to it.
+func sharedStateParentAccesses(
+	info *types.Info,
+	function ast.Node,
+	site sharedStateSite,
+) []sharedStateAccess {
+	reported := make(map[*types.Var]ast.Node)
+	if _, ok := site.statement.(*ast.GoStmt); ok {
+		reported = goroutineWrites(info, function, site.literal)
+	}
 	keys := make(map[*types.Var]bool)
 	for _, access := range site.accesses {
 		keys[access.key.root] = true
@@ -476,9 +551,9 @@ func sharedStateParentAccesses(info *types.Info, site sharedStateSite) []sharedS
 					return keys[variable]
 				},
 			) {
-			local := access.key.path == "" &&
-				access.key.root.Parent() != access.key.root.Pkg().Scope()
-			if access.write || !local {
+			if access.key.path != "" ||
+				reported[access.key.root] == nil ||
+				access.replace {
 				accesses = append(accesses, access)
 			}
 		}

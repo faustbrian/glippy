@@ -5,6 +5,8 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/rules"
@@ -269,6 +271,94 @@ func otherGoMethods(s *server, choice int, ch chan int) {
 	}
 }
 
+func parentIncrement() int {
+	count := 0
+	go func() {
+		count++
+	}()
+	count++
+	return count
+}
+
+func parentReplace() {
+	count := 0
+	go func() {
+		count++
+	}()
+	count = 5
+}
+
+func readAfterHTTPDo(client *http.Client) error {
+	var err error
+	go func() {
+		_, err = client.Do(nil)
+	}()
+	return err
+}
+
+func enclosing() func() int {
+	result := 0
+	return func() int {
+		go func() {
+			result = 1
+		}()
+		return result
+	}
+}
+
+func dispatch(jobs chan int) {
+	handled := 0
+	for job := range jobs {
+		go func() {
+			handled += job
+		}()
+	}
+}
+
+func threeClause() {
+	handled := 0
+	for index := 0; index < 3; index++ {
+		go func() {
+			handled += index
+		}()
+	}
+}
+
+func selected(ch chan int, s *server) {
+	select {
+	case <-ch:
+		go func() {
+			s.inner.total++
+		}()
+		go func() {
+			s.inner.total++
+		}()
+	}
+}
+
+type counter struct{ n int64 }
+
+func (c *counter) add() { atomic.AddInt64(&c.n, 1) }
+
+func atomicElsewhere(c *counter) {
+	go func() {
+		c.n++
+	}()
+	go func() {
+		c.n++
+	}()
+}
+
+func genericChannel[C ~chan int](jobs C, s *server) {
+	for range 3 {
+		go func() {
+			for range jobs {
+				s.hits++
+			}
+		}()
+	}
+}
+
 func nestedLiteral(s *server) {
 	go func() {
 		defer func() { s.hits = 2 }()
@@ -300,7 +390,13 @@ func TestUnsynchronizedSharedStateReportsRaces(t *testing.T) {
 			"53:s.inner.total",
 			"60:(s).hits",
 			"68:s.items",
-			"262:s.hits",
+			"271:count",
+			"279:err",
+			"288:result",
+			"298:handled",
+			"307:handled",
+			"316:s.inner.total",
+			"350:s.hits",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics
@@ -311,6 +407,28 @@ func TestUnsynchronizedSharedStateReportsRaces(t *testing.T) {
 		diagnostics[1].Related[0].Label != "another goroutine accesses it here" ||
 		diagnostics[2].Related[0].Label != "the starting function accesses it here" {
 		t.Fatalf("unsynchronized-shared-state diagnostics = %#v", diagnostics)
+	}
+	related := func(index int) string {
+		span := diagnostics[index].Related[0].Range
+		return strings.SplitN(
+			unsynchronizedSharedStateInput[span.Start:span.End],
+			"\n",
+			2,
+		)[0]
+	}
+	if related(0) != "for range items {" ||
+		related(1) != "s.hits" ||
+		related(2) != "processed" ||
+		related(6) != "count" ||
+		related(9) != "for job := range jobs {" {
+		t.Fatalf(
+			"unsynchronized-shared-state related = %q %q %q %q %q",
+			related(0),
+			related(1),
+			related(2),
+			related(6),
+			related(9),
+		)
 	}
 }
 
@@ -358,5 +476,66 @@ func TestUnsynchronizedSharedStateReportsRangeFailures(t *testing.T) {
 	rule := rules.NewUnsynchronizedSharedStateRule().(rules.TypesRule)
 	if findings, err := rule.RunTypes(context, file.Decls[0]); err == nil {
 		t.Fatalf("RunTypes() = %#v, want a range error", findings)
+	}
+}
+
+func TestUnsynchronizedSharedStateFollowsErrgroup(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "golang.org/x/sync/errgroup"
+
+func racing(ids []int) error {
+	var group errgroup.Group
+	total := 0
+	for range ids {
+		group.Go(func() error {
+			total++ //@ diag errgroup functions run at the same time
+			return nil
+		})
+	}
+	return group.Wait()
+}
+
+func joined() error {
+	var group errgroup.Group
+	total := 0
+	group.Go(func() error {
+		total = 1
+		return nil
+	})
+	if err := group.Wait(); err != nil {
+		return err
+	}
+	group.Go(func() error {
+		_ = total
+		return nil
+	})
+	return group.Wait()
+}
+
+func waiting(group *errgroup.Group, ids []int) {
+	total := 0
+	for range ids {
+		go func() {
+			_ = group.Wait()
+			total++
+		}()
+	}
+}
+`
+	got, want, messages := runAnnotatedRule(
+		t,
+		"unsynchronized-shared-state",
+		errgroupFixture(map[string]string{"sample.go": input}),
+	)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf(
+			"unsynchronized-shared-state lines = %v, want %v (%v)",
+			got,
+			want,
+			messages,
+		)
 	}
 }
