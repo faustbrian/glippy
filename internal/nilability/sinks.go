@@ -84,6 +84,9 @@ func argumentFor(common *ssa.CallCommon, param int) ssa.Value {
 			offset = 0
 		} else {
 			offset = 1
+			if param == -1 && !thunkReceiverMatches(common, callee) {
+				return nil
+			}
 		}
 	}
 	if param == -1 {
@@ -226,4 +229,81 @@ func comparedWithNil(comparison *ssa.BinOp) ssa.Value {
 func isNilConst(value ssa.Value) bool {
 	constant, isConst := value.(*ssa.Const)
 	return isConst && constant.IsNil() && nilCapable(constant.Type())
+}
+
+// rangeKeyLookups finds the map reads keyed by the key of a range over the
+// same map value, where nothing in the function may write the map: no map
+// update, no delete or clear, and no call that receives the map. Such a read
+// cannot miss (divergence N5).
+func rangeKeyLookups(function *ssa.Function) map[*ssa.Lookup]struct{} {
+	found := make(map[*ssa.Lookup]struct{})
+	for _, block := range function.Blocks {
+		for _, instruction := range block.Instrs {
+			lookup, isLookup := instruction.(*ssa.Lookup)
+			if !isLookup || lookup.CommaOk {
+				continue
+			}
+			if _, isMap := lookup.X.Type().Underlying().(*types.Map); !isMap {
+				continue
+			}
+			if rangedKey(lookup) && !mapWritten(lookup.X) {
+				found[lookup] = struct{}{}
+			}
+		}
+	}
+	return found
+}
+
+func rangedKey(lookup *ssa.Lookup) bool {
+	key, isExtract := lookup.Index.(*ssa.Extract)
+	if !isExtract || key.Index != 1 {
+		return false
+	}
+	next, isNext := key.Tuple.(*ssa.Next)
+	if !isNext {
+		return false
+	}
+	iteration, isRange := next.Iter.(*ssa.Range)
+	return isRange && iteration.X == lookup.X
+}
+
+func mapWritten(mapValue ssa.Value) bool {
+	for _, referrer := range referrers(mapValue) {
+		switch user := referrer.(type) {
+		case *ssa.Lookup, *ssa.Range, *ssa.DebugRef, *ssa.BinOp:
+		case ssa.CallInstruction:
+			builtin, isBuiltin := user.Common().Value.(*ssa.Builtin)
+			if !isBuiltin || builtin.Name() != "len" {
+				return true
+			}
+		default:
+			// A map update, or an escape into another value that could be
+			// written.
+			return true
+		}
+	}
+	return false
+}
+
+// thunkReceiverMatches reports whether a method expression thunk passes the
+// method's own receiver. A thunk of a promoted method takes the outer value
+// and selects the embedded receiver inside, so its first argument is not
+// the receiver the method's summary describes.
+func thunkReceiverMatches(common *ssa.CallCommon, callee *ssa.Function) bool {
+	object, isFunc := callee.Object().(*types.Func)
+	if !isFunc || len(common.Args) == 0 {
+		return false
+	}
+	signature, _ := object.Type().(*types.Signature)
+	if signature == nil || signature.Recv() == nil {
+		return false
+	}
+	return types.Identical(derefType(common.Args[0].Type()), derefType(signature.Recv().Type()))
+}
+
+func derefType(type_ types.Type) types.Type {
+	if pointer, isPointer := types.Unalias(type_).(*types.Pointer); isPointer {
+		return pointer.Elem()
+	}
+	return type_
 }

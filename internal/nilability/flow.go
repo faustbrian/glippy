@@ -54,6 +54,11 @@ type flow struct {
 	// exceeded reports that solving hit maxSolvePasses.
 	exceeded bool
 	params map[*ssa.Parameter]int
+	// ends holds, by block index, how many of the block's instructions run:
+	// a call that a library model marks as never returning ends the block.
+	ends []int
+	// rangeKeys holds map reads keyed by ranging over the same map.
+	rangeKeys map[*ssa.Lookup]struct{}
 }
 
 func newFlow(function *ssa.Function, resolver Resolver) *flow {
@@ -76,6 +81,11 @@ func newFlow(function *ssa.Function, resolver Resolver) *flow {
 	if len(function.Blocks) == 0 {
 		return f
 	}
+	f.ends = make([]int, len(function.Blocks))
+	for _, block := range function.Blocks {
+		f.ends[block.Index] = f.blockEnd(block)
+	}
+	f.rangeKeys = rangeKeyLookups(function)
 	f.order = f.reversePostorder()
 	f.dominators()
 	f.computeGuards()
@@ -85,9 +95,33 @@ func newFlow(function *ssa.Function, resolver Resolver) *flow {
 }
 
 // live reports whether the edge from block to its successor number index is
-// taken in the private CFG.
+// taken in the private CFG: a block that ends in a call that never returns
+// has no successors there.
 func (f *flow) live(block *ssa.BasicBlock, index int) bool {
-	return index < len(block.Succs)
+	return index < len(block.Succs) && f.ends[block.Index] == len(block.Instrs)
+}
+
+// blockEnd returns how many of a block's instructions run: all of them, or
+// those up to and including the first call a library model marks as never
+// returning, such as an interface call to testing.TB.Fatal. The shared SSA
+// function is not changed; only this private view of it ends there.
+func (f *flow) blockEnd(block *ssa.BasicBlock) int {
+	for index, instruction := range block.Instrs {
+		call, isCall := instruction.(*ssa.Call)
+		if !isCall {
+			continue
+		}
+		if callee, known := f.resolver.Resolve(&call.Call);
+			known && callee.Summary.NoReturn {
+			return index + 1
+		}
+	}
+	return len(block.Instrs)
+}
+
+// instructions returns the instructions of a block that run.
+func (f *flow) instructions(block *ssa.BasicBlock) []ssa.Instruction {
+	return block.Instrs[:f.ends[block.Index]]
 }
 
 // reversePostorder lists the blocks reachable over live edges.
@@ -218,7 +252,7 @@ func (f *flow) computeFacts() {
 		}
 		f.entry[block.Index] = current
 		end := current.clone()
-		for _, instruction := range block.Instrs {
+		for _, instruction := range f.instructions(block) {
 			f.step(instruction, end)
 		}
 		ends[block.Index] = end
@@ -267,6 +301,41 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 			current.setNonNil(sink.operand)
 		}
 	}
+	call, isCall := instruction.(*ssa.Call)
+	if !isCall {
+		return
+	}
+	callee, known := f.resolver.Resolve(&call.Call)
+	if !known {
+		return
+	}
+	f.applyConditions(&call.Call, callee.Summary.ReturnsOnlyIf, current, call.Pos())
+	if !hasUses(call) {
+		f.applyConditions(&call.Call, callee.Summary.AssumesOnlyIf, current, call.Pos())
+	}
+}
+
+// applyConditions refines a call's arguments by the conditions a library
+// model declares for it. A nil check in a model sees through a conversion
+// to an interface, so the converted operand is refined too.
+func (f *flow) applyConditions(
+	common *ssa.CallCommon,
+	conditions []Condition,
+	current *facts,
+	pos token.Pos,
+) {
+	for _, condition := range conditions {
+		argument := argumentFor(common, condition.Param)
+		if argument == nil {
+			continue
+		}
+		switch condition.Holds {
+		case ConditionNil, ConditionNonNil:
+			f.refineNil(argument, condition.Holds == ConditionNil, current, pos, true)
+		case ConditionTrue, ConditionFalse:
+			f.refineCondition(argument, condition.Holds == ConditionTrue, current, pos)
+		}
+	}
 }
 
 // successorFacts returns the facts on each outgoing edge, refined by the
@@ -300,7 +369,7 @@ func (f *flow) solve() {
 		changed := false
 		for _, block := range f.order {
 			current := f.entry[block.Index].clone()
-			for _, instruction := range block.Instrs {
+			for _, instruction := range f.instructions(block) {
 				if value, isValue := instruction.(ssa.Value);
 					isValue && nilCapable(value.Type()) {
 					var state Value
@@ -348,7 +417,9 @@ func (f *flow) base(value ssa.Value) Value {
 		if !own {
 			return Value{State: Unknown}
 		}
-		return Value{State: MayNil}.withOrigin(Origin{Kind: Parameter, Index: index})
+		return Value{
+			State: MayNil,
+		}.withOrigin(Origin{Kind: Parameter, Index: index, Pos: value.Pos()})
 	case *ssa.Global, *ssa.Function:
 		return Value{State: NonNil}
 	case *ssa.FreeVar, *ssa.Builtin:
@@ -376,6 +447,9 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 	case *ssa.Extract:
 		return f.extract(value, current)
 	case *ssa.Lookup:
+		if _, keyed := f.rangeKeys[value]; keyed {
+			return Value{State: Unknown}
+		}
 		return Value{State: MayNil}.withOrigin(Origin{Kind: MapRead, Pos: value.Pos()})
 	case *ssa.ChangeType:
 		return f.lookup(value.X, current)
@@ -462,15 +536,51 @@ func (f *flow) callResult(call *ssa.Call, index int, current *facts) Value {
 }
 
 // argumentState returns the state of the argument passed to parameter param
-// (-1 for the receiver). A variadic parameter is Unknown until the library
-// model layer joins arguments built in place.
+// (-1 for the receiver). A variadic parameter contributes the join of its
+// elements when the call builds the slice in place, and Unknown otherwise.
 func (f *flow) argumentState(common *ssa.CallCommon, param int, current *facts) Value {
 	argument := argumentFor(common, param)
-	signature := calleeSignature(common)
-	if argument == nil || (signature.Variadic() && param == signature.Params().Len() - 1) {
+	if argument == nil {
 		return Value{State: Unknown}
 	}
+	signature := calleeSignature(common)
+	if signature.Variadic() && param == signature.Params().Len() - 1 {
+		return f.variadicState(argument, current)
+	}
 	return f.lookup(argument, current)
+}
+
+// variadicState joins the elements of a variadic slice that the call
+// builds in place: a slice of a fresh array whose elements are stored just
+// before the call. No arguments give Bottom, so only the floor remains.
+func (f *flow) variadicState(argument ssa.Value, current *facts) Value {
+	if constant, isConst := argument.(*ssa.Const); isConst && constant.IsNil() {
+		return Value{}
+	}
+	slice, isSlice := argument.(*ssa.Slice)
+	if !isSlice {
+		return Value{State: Unknown}
+	}
+	array, isAlloc := slice.X.(*ssa.Alloc)
+	if !isAlloc {
+		return Value{State: Unknown}
+	}
+	state := Value{}
+	for _, referrer := range referrers(array) {
+		element, isElement := referrer.(*ssa.IndexAddr)
+		if !isElement {
+			if referrer != slice {
+				return Value{State: Unknown}
+			}
+			continue
+		}
+		for _, use := range referrers(element) {
+			if store, isStore := use.(*ssa.Store); isStore && store.Addr == element {
+				state = Join(state, f.lookup(store.Val, current))
+			}
+		}
+	}
+	return state
 }
 
 // callGuard returns the guard of result index of a call: its own error or
@@ -531,7 +641,7 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 			return
 		}
 		if operand := comparedWithNil(cond); operand != nil {
-			f.refineNil(operand, (cond.Op == token.EQL) == truth, current, pos)
+			f.refineNil(operand, (cond.Op == token.EQL) == truth, current, pos, false)
 		}
 		return
 	case *ssa.UnOp:
@@ -539,14 +649,25 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 			f.refineCondition(cond.X, !truth, current, pos)
 		}
 		return
+	case *ssa.Call:
+		if callee, known := f.resolver.Resolve(&cond.Call); known && truth {
+			f.applyConditions(&cond.Call, callee.Summary.TrueOnlyIf, current, pos)
+		}
 	}
 	f.refineBool(cond, truth, current, pos)
 }
 
 // refineNil records that operand is nil or not, and so does the operand of
 // a conversion it came from. A nil error passes it as a guard, and a
-// non-nil one fails it.
-func (f *flow) refineNil(operand ssa.Value, isNil bool, current *facts, pos token.Pos) {
+// non-nil one fails it. throughInterface also refines the operand of a
+// conversion to an interface.
+func (f *flow) refineNil(
+	operand ssa.Value,
+	isNil bool,
+	current *facts,
+	pos token.Pos,
+	throughInterface bool,
+) {
 	if isNil {
 		current.pass(operand)
 		if nilCapable(operand.Type()) {
@@ -560,9 +681,13 @@ func (f *flow) refineNil(operand ssa.Value, isNil bool, current *facts, pos toke
 	}
 	switch converted := operand.(type) {
 	case *ssa.ChangeType:
-		f.refineNil(converted.X, isNil, current, pos)
+		f.refineNil(converted.X, isNil, current, pos, throughInterface)
 	case *ssa.ChangeInterface:
-		f.refineNil(converted.X, isNil, current, pos)
+		f.refineNil(converted.X, isNil, current, pos, throughInterface)
+	case *ssa.MakeInterface:
+		if throughInterface {
+			f.refineNil(converted.X, isNil, current, pos, throughInterface)
+		}
 	}
 }
 
@@ -628,7 +753,9 @@ func (f *flow) assignGuards() []ssa.Value {
 					guard = f.callGuard(call, typed.Index)
 				}
 			case *ssa.Call:
-				guard = f.callGuard(typed, 0)
+				if _, tuple := typed.Type().(*types.Tuple); !tuple {
+					guard = f.callGuard(typed, 0)
+				}
 			case *ssa.ChangeType:
 				guard = f.guards[typed.X]
 			case *ssa.ChangeInterface:
@@ -719,9 +846,9 @@ func (f *flow) joinPhi(phi *ssa.Phi) Value {
 		state := f.lookup(edge, edgeFacts)
 		switch state.State {
 		case NilWithError:
-			// Fixed guards make every operand carry the guard its edge
-			// expects, so this check cannot fail today; it keeps a future
-			// mismatch from being treated as guarded.
+			// An operand can carry a guard its edge does not expect, such as
+			// a FromParams result whose arguments' guards conflict; it is
+			// then not guarded by the Phi's guard.
 			guarded = true
 			consistent = consistent && state.Guard == expectedGuard(guard, phi, index)
 		case MayNil:
@@ -820,11 +947,12 @@ func (f *flow) at(value ssa.Value, at ssa.Instruction) Value {
 		return Value{}
 	}
 	current := f.entry[block.Index].clone()
-	for _, instruction := range block.Instrs {
+	for _, instruction := range f.instructions(block) {
 		if instruction == at {
-			break
+			return f.lookup(value, current)
 		}
 		f.step(instruction, current)
 	}
-	return f.lookup(value, current)
+	// at follows a call that never returns.
+	return Value{}
 }

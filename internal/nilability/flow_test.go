@@ -132,7 +132,13 @@ func TestFlowNilLiteralAndParameters(t *testing.T) {
 	expectSinks(t, sinks, field + ":may-nil", field + ":may-nil")
 	for index, sink := range sinks {
 		if len(sink.value.Origins) != 1 ||
-			sink.value.Origins[0] != (Origin{Kind: Parameter, Index: index}) {
+			sink.value.Origins[0] !=
+				(Origin{
+					Kind: Parameter,
+					Index: index,
+					Pos: sink.value.Origins[0].Pos,
+				}) ||
+			!sink.value.Origins[0].Pos.IsValid() {
 			t.Errorf("sink %d origins = %v", index, sink.value.Origins)
 		}
 	}
@@ -150,7 +156,9 @@ func TestFlowNilLiteralAndParameters(t *testing.T) {
 		access := receiver.function.Blocks[0].Instrs[0]
 		if got := receiver.at(value, access);
 			got.State != MayNil ||
-				got.Origins[0] != (Origin{Kind: Parameter, Index: -1}) {
+				got.Origins[0].Kind != Parameter ||
+				got.Origins[0].Index != -1 ||
+				!got.Origins[0].Pos.IsValid() {
 			t.Errorf("receiver state = %+v", got)
 		}
 	}

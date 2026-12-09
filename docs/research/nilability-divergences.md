@@ -22,3 +22,13 @@ the IDs. A row changes or goes only with the same evidence that added it.
 | N11 | Field reads on a trackable receiver are tracked within one function (`assertion/function/assertiontree/parse_expr_producer.go:231-235`), so `x.f = nil; x.f.g()` can report | Field reads are `Unknown` until phase 2 | Possible fewer true positives in phase 1; not yet confirmed by tracing to a trigger, so the labeled comparison decides whether phase 1 needs local field tracking |
 | N12 | The standard library is outside NilAway's analysis scope (`config/config.go:72-93`) and its hook tables model none of these calls, so a nil passed to them is not reported and their results are trusted | The standard-library model declares documented or implementation-checked panics as `requires-non-nil` (`context.With*`, `errors.As`, `http.Handle`, `http.HandleFunc`, `signal.Notify`, `io.Copy`), and gives `errors.Unwrap` `may-nil` and `reflect.TypeOf`, `text/template.Must` and `html/template.Must` `from-params` results. Each entry cites its contract and has a probe in `TestStandardLibraryModels` | More true positives: a nil reaching one of these parameters panics, and these results can be nil |
 | N13 | testify assertions that compare against a literal `nil` (`Equal`, `NotEqual`), `Len` with a positive constant, the ordering assertions on `len(s)`, and `Empty` on pointers refine their operand (`hook/split_blocks_on.go:395-443`) | The testify model covers `Nil`, `NotNil`, `NotEmpty`, `NoError`, `Error`, `EqualError`, `ErrorContains`, `True` and `False`; a model entry names one argument and one state, so the comparison forms are not expressible and refine nothing | More false positives: an operand these assertions check stays possibly nil after them. Revisit if the labeled comparison finds them in real code |
+
+## Engine Test Cases
+
+`TestDivergences` in `internal/nilability/models_test.go` runs one file per
+row under `internal/nilability/testdata`, named after the ID. In each file,
+functions named `silent...` must produce no sink and functions named
+`reported...` at least one. N1, N5, N7, N9, N10 and N11 have a case. N2 and
+N3 concern the fact format and where a demand reports, and N4 and N6 the
+summary solver; they get cases with the layers that implement them. N8, N12
+and N13 are pinned by the model tests.
