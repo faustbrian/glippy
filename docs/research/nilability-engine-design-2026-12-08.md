@@ -332,8 +332,11 @@ A summary records, for one function or method:
   Within one function, a field load reads what the nearest dominating store
   or load of that field on the same object gave, unless something that
   could change the field runs between (divergence N11); otherwise field
-  and global reads stay `Unknown` until the field and global summaries
-  land. NilAway replaces the producer of every field assignment with
+  reads stay `Unknown` until the field summaries land. A package variable
+  of the package's own gets its state after the summaries are solved, from
+  every store the package makes into it and nil when initialization does
+  not store into it; the analyses rules read use it, while summaries still
+  read package variables as `Unknown` (divergence N29). NilAway replaces the producer of every field assignment with
   "never nil" (`accumulation/analyzer.go:113-127`, upstream issue 339).
 
 **Solving.** Within a package, the engine builds the static call graph from

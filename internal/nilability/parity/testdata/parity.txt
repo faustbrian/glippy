@@ -13,3 +13,4 @@ nilcheck
 multipleassignment
 namedreturn
 maps
+globalvars

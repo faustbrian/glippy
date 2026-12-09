@@ -674,6 +674,18 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		if source, forwarded := f.fieldSources[value]; forwarded {
 			return f.lookup(source, current)
 		}
+		if global, isGlobal := value.X.(*ssa.Global); isGlobal && value.Op == token.MUL {
+			if globals, resolves := f.resolver.(globalResolver); resolves {
+				if state, known := globals.GlobalState(global); known {
+					if state.State <= NonNil {
+						return Value{State: state.State}
+					}
+					return Value{
+						State: state.State,
+					}.withOrigin(Origin{Kind: Global, Pos: value.Pos()})
+				}
+			}
+		}
 	case *ssa.Lookup:
 		if _, keyed := f.rangeKeys[value]; keyed {
 			return Value{State: Unknown}
