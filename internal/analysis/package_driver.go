@@ -124,6 +124,68 @@ func RunPackages(
 	if err != nil {
 		return result, err
 	}
+	syntaxSelection := selectRequirement(selection, rules.RequireSyntax)
+	typesSelection := selectRequirement(selection, rules.RequireTypes)
+	nativeTypesSelection, packageAnalyzerSelection, err := partitionPackageAnalyzers(
+		registry,
+		typesSelection,
+	)
+	if err != nil {
+		return result, err
+	}
+	nativeTypesSelection, moduleFileSelection := partitionModuleFileRules(
+		registry,
+		nativeTypesSelection,
+	)
+	// Rule metadata, such as which files a rule reports on, is part of the
+	// run's identity beside the selection's IDs, severities and options.
+	ruleMetadata := make([]rules.Metadata, 0, len(selection))
+	needsBuild := false
+	for _, selected := range selection {
+		metadata, _ := registry.Metadata(selected.ID)
+		ruleMetadata = append(ruleMetadata, metadata)
+		needsBuild = needsBuild || metadata.RequiresPackageBuild
+	}
+	var runCache *packageRunCache
+	// A package session keeps loaded packages between runs, so its runs
+	// always load.
+	if ruleIdentity, err := digestPackageCacheJSON(ruleMetadata);
+		err == nil && options.PackageSession == nil {
+		runCache, err = preparePackageRunCache(
+			ctx,
+			cachePlan,
+			loadOptions,
+			ruleIdentity,
+			needsBuild,
+		)
+		if err != nil {
+			return result, err
+		}
+	}
+	if runCache != nil {
+		core, restored, err := runCache.restore(
+			ctx,
+			registry,
+			selection,
+			loadOptions.Overlay,
+			&result,
+		)
+		if err != nil {
+			return result, err
+		}
+		if restored {
+			return result, finishPackageResult(
+				ctx,
+				&result,
+				registry,
+				options,
+				core,
+				syntaxSelection,
+				moduleFileSelection,
+				loadOptions.Overlay,
+			)
+		}
+	}
 	statistics := statisticsFromContext(ctx)
 	loadStarted := beginStatisticsMeasurement(statistics)
 	loaded, err := options.PackageSession.load(ctx, options.SourceGoVersion, loadOptions)
@@ -171,19 +233,6 @@ func RunPackages(
 		packageIDsByPath[work.source.Path()] = work.package_.ID
 	}
 
-	syntaxSelection := selectRequirement(selection, rules.RequireSyntax)
-	typesSelection := selectRequirement(selection, rules.RequireTypes)
-	nativeTypesSelection, packageAnalyzerSelection, err := partitionPackageAnalyzers(
-		registry,
-		typesSelection,
-	)
-	if err != nil {
-		return result, err
-	}
-	nativeTypesSelection, moduleFileSelection := partitionModuleFileRules(
-		registry,
-		nativeTypesSelection,
-	)
 	// The fact analyzers release the package load before the go.mod files
 	// are checked, so the main modules are recorded now.
 	moduleFilePaths := mainModuleFiles(files)
@@ -208,13 +257,6 @@ func RunPackages(
 	)
 	if err != nil {
 		return result, err
-	}
-	abstainedByPackage := make(map[string]map[string]bool)
-	for _, abstention := range abstentions {
-		if abstainedByPackage[abstention.PackageID] == nil {
-			abstainedByPackage[abstention.PackageID] = make(map[string]bool)
-		}
-		abstainedByPackage[abstention.PackageID][abstention.RuleID] = true
 	}
 	nativeByPath := make(map[string][]rules.Diagnostic)
 	for _, diagnostic := range nativeDiagnostics {
@@ -275,25 +317,85 @@ func RunPackages(
 	for _, diagnostic := range packageAnalyzerDiagnostics {
 		nativeByPath[diagnostic.Path] = append(nativeByPath[diagnostic.Path], diagnostic)
 	}
-
+	core := packageRunCore{
+		byPath: nativeByPath,
+		abstentions: abstentions,
+		packageIDsByPath: packageIDsByPath,
+		importNames: importNamesByPackage,
+		dotImports: dotImportsByPackage,
+		moduleFilePaths: moduleFilePaths,
+	}
 	for _, work := range files {
-		if err := ctx.Err(); err != nil {
+		core.files = append(core.files, work.source)
+	}
+	// The entry records the analysis before the result is finished, and is
+	// stored only once finishing succeeds.
+	analyzed := result
+	if err := finishPackageResult(
+		ctx,
+		&result,
+		registry,
+		options,
+		core,
+		syntaxSelection,
+		moduleFileSelection,
+		loadOptions.Overlay,
+	);
+		err != nil {
+		return result, err
+	}
+	if runCache != nil {
+		if err := runCache.store(ctx, analyzed, core); err != nil {
 			return result, err
 		}
-		file := work.source
+	}
+	return result, nil
+}
+
+// finishPackageResult applies syntax rules, file policy and suppressions to
+// each file of a run's analysis core and adds the module file results.
+func finishPackageResult(
+	ctx context.Context,
+	result *PackageResult,
+	registry *rules.Registry,
+	options RunOptions,
+	core packageRunCore,
+	syntaxSelection []rules.Selection,
+	moduleFileSelection []rules.Selection,
+	overlay map[string][]byte,
+) error {
+	abstainedByPackage := make(map[string]map[string]bool)
+	for _, abstention := range core.abstentions {
+		if abstainedByPackage[abstention.PackageID] == nil {
+			abstainedByPackage[abstention.PackageID] = make(map[string]bool)
+		}
+		abstainedByPackage[abstention.PackageID][abstention.RuleID] = true
+	}
+	nativeByPath := make(map[string][]rules.Diagnostic, len(core.byPath))
+	for path, diagnostics := range core.byPath {
+		nativeByPath[path] = diagnostics
+	}
+	packageIDsByPath := core.packageIDsByPath
+	importNamesByPackage := core.importNames
+	dotImportsByPackage := core.dotImports
+
+	for _, file := range core.files {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		diagnostics, err := RunSyntax(ctx, file, registry, syntaxSelection)
 		if err != nil {
-			return result, err
+			return err
 		}
 		diagnostics = append(diagnostics, nativeByPath[file.Path()]...)
 		delete(nativeByPath, file.Path())
 		fileResolution, err := options.RuleResolutionForPath(file.Path())
 		if err != nil {
-			return result, fmt.Errorf("resolve package file policy: %w", err)
+			return fmt.Errorf("resolve package file policy: %w", err)
 		}
 		fileSelection, err := registry.ResolveOptions(fileResolution)
 		if err != nil {
-			return result, fmt.Errorf("resolve package file policy: %w", err)
+			return fmt.Errorf("resolve package file policy: %w", err)
 		}
 		diagnostics = selectFileDiagnostics(diagnostics, fileSelection)
 		diagnostics = OrderDiagnostics(diagnostics)
@@ -343,26 +445,24 @@ func RunPackages(
 		)
 	}
 	if len(nativeByPath) != 0 {
-		return result, fmt.Errorf(
-			"package diagnostics reference an unselected package source",
-		)
+		return fmt.Errorf("package diagnostics reference an unselected package source")
 	}
 	if err := appendModuleFileResults(
 		ctx,
-		&result,
+		result,
 		registry,
 		options,
 		moduleFileSelection,
-		moduleFilePaths,
-		loadOptions.Overlay,
+		core.moduleFilePaths,
+		overlay,
 	);
 		err != nil {
-		return result, err
+		return err
 	}
 	if err := captureProfilePhase(ctx, ProfilePhaseResult); err != nil {
-		return result, err
+		return err
 	}
-	return result, nil
+	return nil
 }
 
 func preferSpecificDiagnostics(diagnostics []rules.Diagnostic) []rules.Diagnostic {

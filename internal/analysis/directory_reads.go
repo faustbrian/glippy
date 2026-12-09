@@ -21,7 +21,8 @@ import (
 // that does is refused at adaptation. An analyzer with facts in any step may
 // not return it either, because fact-bearing adapted analyzers use the
 // persistent package cache, which neither stores nor revalidates directory
-// reads; adapted analyzers without facts are never cached.
+// reads. Adapted analyzers without facts are cached only in a whole run,
+// keyed by the current listing of every directory the run read.
 type DirectoryReadsResult interface {
 	DirectoryReads() map[string]cache.Digest
 }

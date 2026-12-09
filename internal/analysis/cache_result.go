@@ -32,6 +32,10 @@ type PackageCacheOptions struct {
 	Configuration cache.Digest
 	CGOEnabled bool
 	FormatterMode string
+	// WholeRun also caches the whole run's analysis under a key built
+	// before anything is loaded, so an unchanged run skips loading and
+	// type-checking entirely. Runs with a package session ignore it.
+	WholeRun bool
 }
 
 type packageCachePlan struct {

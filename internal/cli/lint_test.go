@@ -2166,28 +2166,40 @@ func TestRunLintCheckReportsInconsistentVendorManifest(t *testing.T) {
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOSUMDB", "off")
 	t.Setenv("GOWORK", "off")
+	t.Setenv("GLIPPY_CACHE_DIR", filepath.Join(t.TempDir(), "analysis-cache"))
 
-	var stdout bytes.Buffer
-	var stderr bytes.Buffer
-	exitCode := runLintCheck(
-		context.Background(),
-		lintInvocation{paths: []string{path}, reporter: glippyreport.Short},
-		&stdout,
-		&stderr,
-		newCLITypesRegistry(t),
-	)
-
-	if exitCode != ExitSourceError ||
-		stdout.Len() != 0 ||
-		!strings.Contains(stderr.String(), "inconsistent vendoring") ||
-		strings.Contains(stderr.String(), "missing go.sum") ||
-		strings.Contains(stderr.String(), "module lookup disabled") {
-		t.Fatalf(
-			"runLintCheck(inconsistent vendor) = exit %d, stdout %q, stderr %q",
-			exitCode,
-			stdout.String(),
-			stderr.String(),
+	// The same source error with the analysis cache off and on.
+	for _, cached := range []bool{false, true} {
+		if cached {
+			writePackageModuleModeFile(
+				t,
+				filepath.Join(root, ".glippy.toml"),
+				"version = 1\n\n[cache]\nenabled = true\n",
+			)
+		}
+		var stdout bytes.Buffer
+		var stderr bytes.Buffer
+		exitCode := runLintCheck(
+			context.Background(),
+			lintInvocation{paths: []string{path}, reporter: glippyreport.Short},
+			&stdout,
+			&stderr,
+			newCLITypesRegistry(t),
 		)
+
+		if exitCode != ExitSourceError ||
+			stdout.Len() != 0 ||
+			!strings.Contains(stderr.String(), "inconsistent vendoring") ||
+			strings.Contains(stderr.String(), "missing go.sum") ||
+			strings.Contains(stderr.String(), "module lookup disabled") {
+			t.Fatalf(
+				"runLintCheck(inconsistent vendor, cache %t) = exit %d, stdout %q, stderr %q",
+				cached,
+				exitCode,
+				stdout.String(),
+				stderr.String(),
+			)
+		}
 	}
 }
 
@@ -9797,5 +9809,129 @@ func TestRunLintFixAppliesOneFixAndReportsAnAmbiguousOneInTheSameFile(t *testing
 	want := "package sample\n\nfunc run() {\n\tprimary()\n\tsecondTarget()\n}\n"
 	if string(got) != want {
 		t.Fatalf("runLintFix(mixed) source = %q, want %q", got, want)
+	}
+}
+
+func TestRunLintWholeRunCacheFollowsPackageLayoutListings(t *testing.T) {
+	root := t.TempDir()
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/layout\n\ngo 1.26.0\n",
+	)
+	configurationPath := filepath.Join(root, ".glippy.toml")
+	writeChangedCLIFile(
+		t,
+		configurationPath,
+		"version = 1\n[lint]\npresets = [\"suspicious\"]\n\n[lint.rules]\n" +
+			"\"architecture/package-layout\" = \"warn\"\n\"dot-import\" = \"warn\"\n\n" +
+			"[[lint.policy.package-layouts]]\npattern = \"example.com/layout/{package}\"\n" +
+			"required-subpackages = [\"domain\"]\n\n[cache]\nenabled = true\n",
+	)
+	if err := os.MkdirAll(filepath.Join(root, "orders"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "orders", "orders.go"),
+		"package orders\n\nimport . \"strings\"\n\n" +
+			"func Same(s string) bool { return ToUpper(s) != \"\" && s == s }\n\n" +
+			"//glippy:ignore identical-operands -- kept on purpose\n" +
+			"func Kept(s string) bool { return s != s }\n",
+	)
+	old := time.Now().Add(-time.Hour)
+	if err := filepath.WalkDir(
+		root,
+		func(path string, _ os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			return os.Chtimes(path, old, old)
+		},
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GLIPPY_CACHE_DIR", filepath.Join(t.TempDir(), "analysis-cache"))
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lint := func() (string, glippyreport.LintStatistics) {
+		t.Helper()
+		var stdout bytes.Buffer
+		var stderr bytes.Buffer
+		runLintCheck(
+			context.Background(),
+			lintInvocation{
+				configPath: configurationPath,
+				paths: []string{filepath.Join(root, "...")},
+				reporter: glippyreport.Short,
+				statistics: lintStatisticsJSON,
+			},
+			&stdout,
+			&stderr,
+			registry,
+		)
+		var statistics glippyreport.LintStatistics
+		if err := json.Unmarshal(stderr.Bytes(), &statistics); err != nil {
+			t.Fatalf("decode statistics: %v; stderr %q", err, stderr.String())
+		}
+		return stdout.String(), statistics
+	}
+	// A restored run lists the package graph and loads nothing else.
+	restored := func(statistics glippyreport.LintStatistics) bool {
+		for _, phase := range statistics.Phases {
+			if phase.Name == "package-loading" {
+				return phase.Metric.Calls == 1
+			}
+		}
+		return false
+	}
+	missing, _ := lint()
+	// The restored run must keep type-checked findings, dot imports and
+	// suppressions, not only the layout finding.
+	for _, want := range
+		[]string{"domain", "[dot-import]", "orders.go:5:", "[identical-operands]"} {
+		if !strings.Contains(missing, want) {
+			t.Fatalf("cold output = %q, want %q", missing, want)
+		}
+	}
+	if strings.Contains(missing, "orders.go:8:") {
+		t.Fatalf("cold output = %q, want the suppressed finding left out", missing)
+	}
+	if output, statistics := lint(); output != missing || !restored(statistics) {
+		t.Fatalf("warm output = %q, cache = %#v", output, statistics.Cache)
+	}
+	// A new subdirectory changes the listing package-layout read, with no Go
+	// source changed: the run reruns instead of restoring the old finding.
+	domain := filepath.Join(root, "orders", "domain")
+	if err := os.Mkdir(domain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(root, "orders"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	present, _ := lint()
+	if present == missing || strings.Contains(present, "domain") {
+		t.Fatalf("output with the subpackage = %q, want the finding gone", present)
+	}
+	// That result is cached under its own listing.
+	if output, statistics := lint(); output != present || !restored(statistics) {
+		t.Fatalf(
+			"warm output with the subpackage = %q, cache = %#v",
+			output,
+			statistics.Cache,
+		)
+	}
+	// Removing it again restores the first result from the cache.
+	if err := os.Remove(domain); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(root, "orders"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if output, statistics := lint(); output != missing || !restored(statistics) {
+		t.Fatalf("output after removing it = %q, cache = %#v", output, statistics.Cache)
 	}
 }
