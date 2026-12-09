@@ -19901,14 +19901,16 @@ None.
 
 - A test can fail when its body, including function literals in it, calls Error, Errorf, Fail,
   FailNow, Fatal or Fatalf on a testing value, as a method or a method expression, calls panic,
-  os.Exit, runtime.Goexit, log.Fatal or log.Panic, reads a function-typed variable or field declared
-  outside the body, such as a package-level hook, or passes a testing value anywhere other than to
-  an in-package function whose declared parameter, before any instantiation, is a testing type and
-  which cannot fail, such as an assertion library, a helper taking an interface, a mock controller,
-  a struct, or a conversion. Functions and methods declared in _test.go files are followed whatever
-  they receive, in-package functions in other files are followed when they receive a testing value,
-  and named functions passed to Run, Cleanup and Fuzz are followed; a recursive helper is assumed to
-  fail.
+  os.Exit, runtime.Goexit, log.Fatal or log.Panic, calls a function value, such as a table field, a
+  closure assigned to a variable or a method value, or a method of an interface other than the
+  testing package's, since which function runs is not known, reads a function-typed variable or
+  field declared outside the body, such as a package-level hook, or passes a testing value anywhere
+  other than to an in-package function whose declared parameter, before any instantiation, is a
+  testing type and which cannot fail, such as an assertion library, a helper taking an interface, a
+  mock controller, a struct, or a conversion. Functions and methods declared in _test.go files are
+  followed whatever they receive, in-package functions in other files are followed when they receive
+  a testing value, and named functions passed to Run, Cleanup and Fuzz are followed; a recursive
+  helper is assumed to fail.
 - Code under test is not followed unless it receives a testing value, so a test whose only oracle is
   a panic in the code under test, a third-party logger's Fatal, the race detector or the timeout is
   reported; suppress it with the reason.

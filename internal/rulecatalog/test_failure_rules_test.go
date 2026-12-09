@@ -158,8 +158,6 @@ func TestLogs(t *testing.T) {
 	_ = options{now: nil}
 	_ = fmt.Sprint(pointer)
 	_ = square{}.Area() + float64(len(label("x").String()))
-	logf := t.Logf
-	logf("done")
 	holder.t.Log("x")
 	t.Run("nested", func(t *testing.T) { t.Log("ok") })
 }
@@ -404,6 +402,26 @@ func (e expected) check(got int) {
 
 func TestPanickingHelper(t *testing.T) { expectEqual(1, 1) }
 
+type named string
+
+func (named) String() string { return "named" }
+
+func TestTableField(t *testing.T) {
+	for _, tc := range []struct{ check func() }{{check: func() {}}} {
+		tc.check()
+	}
+}
+
+func TestLocalAlias(t *testing.T) {
+	logf := t.Logf
+	logf("done")
+}
+
+func TestInterfaceMethod(t *testing.T) {
+	var value fmt.Stringer = named("x")
+	_ = value.String()
+}
+
 func TestFatalHelper(t *testing.T) { fatalUnless(true) }
 
 func TestHelperMethod(t *testing.T) { expected(3).check(3) }
@@ -571,6 +589,11 @@ func checkString(t *testing.T, value any) {
 	_, _ = value.(string)
 	switch value.(type) {
 	}
+}
+
+func assertKinds(t *testing.T, value any, other int) {
+	kind, count := value.(string), other
+	_, _ = kind, count
 }
 
 func verifyKind(t *testing.T, value any) {

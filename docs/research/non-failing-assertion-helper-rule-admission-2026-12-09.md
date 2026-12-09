@@ -53,7 +53,7 @@ Each has a fixture: a helper that calls `t.Errorf`; one that skips, as a
 that takes an interface; one that fails through a harness method; one that
 calls an in-package `must` that panics, directly or through an explicit
 instantiation with one or two type arguments; one that calls a function
-value; one that asserts a type without comma-ok; one that calls
+value; one that asserts a type without comma-ok, alone or beside another value; one that calls
 `regexp.MustCompile`;
 one that calls a body-less function with `t`; a name such as `checklist`
 whose prefix is not followed by an upper-case letter; and an assertion-named

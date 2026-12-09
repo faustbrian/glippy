@@ -43,6 +43,11 @@ body, including the function literals in it, has one when it:
   parameter, before any instantiation, is a testing type and which has no
   failure path; this covers assertion libraries, helpers that take an
   interface of their own, mock controllers, structs and conversions;
+- calls a function value, such as a table field `c.check(...)`, a closure
+  assigned to a variable, an alias or a method value, or calls a method of
+  an interface other than the testing package's, since the analysis cannot
+  see which function runs; a function literal called where it is written
+  is walked with the body instead;
 - reads a variable or field of function type declared outside the body,
   such as a package-level hook;
 - uses a failure method, `Run`, `Cleanup` or `Fuzz` as a method value; or
@@ -89,13 +94,14 @@ receiving `t`; an assertion library in another package; `panic`,
 `(*testing.T).FailNow(t)` as a method expression; a closure that fails;
 helpers that take a named or an anonymous interface instead of a testing
 type, and a generic helper constrained by one; a package-level hook and a
-function field; a method value of `t.Errorf`; a testing value placed in a
-struct or appended to a slice; a named subtest that fails; a subtest from
-another package, from a function variable, and from a call's result; a
-named cleanup that panics; a recursive helper; a conversion to
-`testing.TB`; `t` passed to `fmt.Sprint`; a leading skip; `TestMain`,
-`Testable`, a two-parameter `TestTwo`, a benchmark, a fuzz target, a
-helper, and a `Test` function in a non-test file.
+function field; a method value of `t.Errorf`; a table field, a `t.Logf`
+method value assigned to a variable, and an interface method called; a
+testing value placed in a struct or appended to a slice; a named subtest
+that fails; a subtest from another package, from a function variable, and
+from a call's result; a named cleanup that panics; a recursive helper; a
+conversion to `testing.TB`; `t` passed to `fmt.Sprint`; a leading skip;
+`TestMain`, `Testable`, a two-parameter `TestTwo`, a benchmark, a fuzz
+target, a helper, and a `Test` function in a non-test file.
 
 Positive fixtures cover discarded results; a compile-only body with a
 generic instantiation and method values; bodies that assign a type

@@ -173,11 +173,16 @@ func (a *testFailureAnalysis) call(call *ast.CallExpr) testOutcome {
 	if builtin, ok := a.info.Uses[calleeIdentifier(call.Fun)].(*types.Builtin); ok {
 		return testOutcome{fails: builtin.Name() == "panic"}
 	}
+	if _, literal := ast.Unparen(call.Fun).(*ast.FuncLit); literal {
+		// Walked with the body.
+		return testOutcome{}
+	}
 	function, _ := objectOfExpression(a.info, genericCallee(call.Fun)).(*types.Func)
-	if function == nil {
-		// A function value: a closure in the body is walked with it, and
-		// one from outside is classified by outsideFunctionValue.
-		return testOutcome{fails: a.strict}
+	if function == nil || interfaceMethod(function) && !testingMethodName(function) {
+		// A function value, such as a table field, a closure alias or a
+		// method value, or an interface method: the analysis cannot see
+		// which function runs, so it may fail.
+		return testOutcome{fails: true}
 	}
 	if processExitFunction(function) ||
 		logPanicFunction(function) ||
@@ -362,15 +367,29 @@ func logPanicFunction(function *types.Func) bool {
 		strings.HasPrefix(function.Name(), "Panic")
 }
 
+// interfaceMethod reports whether the function is a method of an
+// interface, whose implementation the analysis cannot see.
+func interfaceMethod(function *types.Func) bool {
+	receiver := function.Type().(*types.Signature).Recv()
+	return receiver != nil && types.IsInterface(receiver.Type())
+}
+
+// testingMethodName reports whether the function is a method declared by
+// the testing package, such as testing.TB's, which call classifies.
+func testingMethodName(function *types.Func) bool {
+	_, ok := testingMethod(function)
+	return ok
+}
+
 // commaOk reports whether the type assertion at the top of the stack is
 // the single value of a two-target assignment or declaration, which does
 // not panic.
 func commaOk(stack []ast.Node) bool {
 	switch parent := stack[len(stack) - 2].(type) {
 	case *ast.AssignStmt:
-		return len(parent.Lhs) == 2
+		return len(parent.Lhs) == 2 && len(parent.Rhs) == 1
 	case *ast.ValueSpec:
-		return len(parent.Names) == 2
+		return len(parent.Names) == 2 && len(parent.Values) == 1
 	}
 	return false
 }
