@@ -12,3 +12,4 @@ simpleflow
 nilcheck
 multipleassignment
 namedreturn
+maps

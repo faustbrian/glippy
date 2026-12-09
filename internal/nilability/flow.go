@@ -922,12 +922,26 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 		}
 		if operand := comparedWithNil(cond); operand != nil {
 			f.refineNil(operand, (cond.Op == token.EQL) == truth, current, pos, false)
+			return
+		}
+		// `ok == true`, `false != ok` and the like branch on ok itself.
+		if operand, value, found := comparedWithBool(cond); found {
+			f.refineCondition(
+				operand,
+				(cond.Op == token.EQL) == truth == value,
+				current,
+				pos,
+			)
 		}
 		return
 	case *ssa.UnOp:
 		if cond.Op == token.NOT {
 			f.refineCondition(cond.X, !truth, current, pos)
 		}
+		return
+	case *ssa.ChangeType:
+		// A conversion to a named bool type, such as flag(ok).
+		f.refineCondition(cond.X, truth, current, pos)
 		return
 	case *ssa.Call:
 		if callee, known := f.resolver.Resolve(&cond.Call); known && truth {
@@ -982,6 +996,13 @@ func (f *flow) refineBool(value ssa.Value, truth bool, current *facts, pos token
 	current.pass(value)
 	extract, isExtract := value.(*ssa.Extract)
 	if !isExtract || extract.Index != 1 {
+		return
+	}
+	// A key present in a map means the map is not nil.
+	if lookup, isLookup := extract.Tuple.(*ssa.Lookup); isLookup && lookup.CommaOk {
+		if _, isMap := lookup.X.Type().Underlying().(*types.Map); isMap {
+			current.setNonNil(lookup.X)
+		}
 		return
 	}
 	assertion, isAssert := extract.Tuple.(*ssa.TypeAssert)
@@ -1261,4 +1282,21 @@ func emptyInterfaceParam(common *ssa.CallCommon, param int) bool {
 	}
 	iface, isInterface := parameter.Underlying().(*types.Interface)
 	return isInterface && iface.Empty()
+}
+
+// comparedWithBool returns the operand a comparison compares with a boolean
+// constant, and that constant.
+func comparedWithBool(comparison *ssa.BinOp) (ssa.Value, bool, bool) {
+	for _, pair := range
+		[][2]ssa.Value{{comparison.X, comparison.Y}, {comparison.Y, comparison.X}} {
+		constant_, isConst := pair[1].(*ssa.Const)
+		if !isConst || constant_.Value == nil || constant_.Value.Kind() != constant.Bool {
+			continue
+		}
+		if _, isBool := pair[0].Type().Underlying().(*types.Basic); !isBool {
+			continue
+		}
+		return pair[0], constant.BoolVal(constant_.Value), true
+	}
+	return nil, false, false
 }

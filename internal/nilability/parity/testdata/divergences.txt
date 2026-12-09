@@ -176,3 +176,63 @@ extra go.uber.org/namedreturn/namedreturn.go:228 nil-dereference N3: glippy repo
 extra go.uber.org/namedreturn/namedreturn.go:268 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/namedreturn/namedreturn.go:286 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/namedreturn/namedreturn.go:170 nil-dereference N28: x is returned only with a non-nil error but stays in the result's parameters, so passing nil makes the result possibly nil
+missed go.uber.org/maps/maps.go:46#1 N29: the nil comes from a package-level variable, which phase 1 does not track
+missed go.uber.org/maps/maps.go:50#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/maps/maps.go:80#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:99#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:122#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:152#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:152#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:180#1 N30: the nil is stored into a map's elements, which phase 1 does not track
+missed go.uber.org/maps/maps.go:186#1 N30: the nil is stored into a map's elements, which phase 1 does not track
+missed go.uber.org/maps/maps.go:214#1 N30: the nil is stored into a map's elements, which phase 1 does not track
+missed go.uber.org/maps/maps.go:243#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:269#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:269#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:301#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:326#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:326#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:418#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:441#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:441#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:471#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:494#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:494#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:574#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:597#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:597#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:627#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:650#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:650#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:772#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:772#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:859#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/maps/maps.go:868#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/maps/maps.go:898#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/maps/maps.go:949#1 N29: the nil comes from a package-level variable, which phase 1 does not track
+missed go.uber.org/maps/maps.go:1007#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:1027#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:1065#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:1090#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:1090#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:1143#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:1143#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/maps/maps.go:1203#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+extra go.uber.org/maps/maps.go:1434 nil-map-write N31: the entry is written on one path and found present or non-nil on the other, which phase 1 does not join
+extra go.uber.org/maps/maps.go:867 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/maps/maps.go:54 nil-map-write N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/maps/maps.go:1300 nil-dereference N24: the key is recomputed or read through a field, so the second read is a fresh read
+extra go.uber.org/maps/maps.go:1420 nil-map-write N31: the entry is written on one path and found present or non-nil on the other, which phase 1 does not join
+extra go.uber.org/maps/maps.go:1404 nil-map-write N31: the entry is written on one path and found present or non-nil on the other, which phase 1 does not join
+extra go.uber.org/maps/maps.go:1412 nil-map-write N31: the entry is written on one path and found present or non-nil on the other, which phase 1 does not join
+extra go.uber.org/maps/maps.go:1422 nil-map-write N31: the entry is written on one path and found present or non-nil on the other, which phase 1 does not join
+extra go.uber.org/maps/maps.go:1342 nil-dereference N19: the fixture marks this as a NilAway false negative; the key changed after the check
+extra go.uber.org/maps/maps.go:1447 nil-map-write N31: the entry is written on one path and found present or non-nil on the other, which phase 1 does not join
+extra go.uber.org/maps/maps.go:934 nil-map-write N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/maps/maps.go:932 nil-map-write N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/maps/maps.go:1378 nil-dereference N24: the key is recomputed or read through a field, so the second read is a fresh read
+extra go.uber.org/maps/maps.go:1361 nil-dereference N19: the fixture marks this as a NilAway false negative; the key changed after the check
+extra go.uber.org/maps/maps.go:1351 nil-dereference N19: the fixture marks this as a NilAway false negative; the key changed after the check
+extra go.uber.org/maps/maps.go:1432 nil-map-write N31: the entry is written on one path and found present or non-nil on the other, which phase 1 does not join
+extra go.uber.org/maps/maps.go:1319 nil-dereference N24: the key is recomputed or read through a field, so the second read is a fresh read
+extra go.uber.org/maps/maps.go:1456 nil-field-access N24 and N31: the map is read through a field each time, and the entry is lazily initialized
