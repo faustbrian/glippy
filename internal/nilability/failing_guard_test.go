@@ -1,0 +1,161 @@
+package nilability
+
+import "testing"
+
+// TestNilBesideFailingGuard covers a value left nil on paths that set a
+// non-nil error, joined with a guarded value: the join is nil only when the
+// error is, so a check of the error covers it.
+func TestNilBesideFailingGuard(t *testing.T) {
+	body := `
+type failure struct{}
+func (failure) Error() string { return "" }
+var errFull error = failure{}
+var errDraining error = failure{}
+func make_(fail bool) (*T, error) {
+	if fail {
+		return nil, failure{}
+	}
+	return &T{}, nil
+}
+func check(mode int) error {
+	if mode < 0 {
+		return failure{}
+	}
+	return nil
+}
+func acquire(mode int) (*T, error) {
+	err := check(mode)
+	if err != nil {
+		return nil, err
+	}
+	var value *T
+	switch mode {
+	case 0:
+		err = errDraining
+	case 1:
+		value = &T{}
+	default:
+		err = errFull
+	}
+	return value, err
+}
+func acquireLeak(mode int) (*T, error) {
+	err := check(mode)
+	if err != nil {
+		return nil, err
+	}
+	var value *T
+	switch mode {
+	case 0:
+		err = errDraining
+	case 1:
+		value = &T{}
+	}
+	return value, err
+}
+func silentCheckedAcquire(mode int) int {
+	value, err := acquire(mode)
+	if err != nil {
+		return 0
+	}
+	return value.f
+}
+func newError(i int) error { return failure{} }
+func retry(n int) (*T, error) {
+	value := &T{}
+	err := check(n)
+	for i := 0; i < n; i++ {
+		value, err = nil, newError(i)
+	}
+	return value, err
+}
+func constructed(mode int) (*T, error) {
+	err := check(mode)
+	if err != nil {
+		return nil, err
+	}
+	var value *T
+	switch mode {
+	case 0:
+		err = newError(mode)
+	default:
+		value = &T{}
+	}
+	return value, err
+}
+var current *T
+func reload(mode int) error {
+	var next *T
+	var err error
+	switch mode {
+	case 0:
+		err = errDraining
+	default:
+		next = &T{}
+	}
+	current = next
+	return err
+}
+func reportedReloaded() int { return current.f }
+func silentChecked(mode int) int {
+	var value *T
+	var err error
+	switch mode {
+	case 0:
+		err = errDraining
+	case 1:
+		value, err = make_(mode == 1)
+	default:
+		err = errFull
+	}
+	if err != nil {
+		return 0
+	}
+	return value.f
+}
+func reportedLeak(mode int) int {
+	var value *T
+	var err error
+	switch mode {
+	case 0:
+		err = errDraining
+	case 1:
+		value, err = make_(mode == 1)
+	}
+	if err != nil {
+		return 0
+	}
+	return value.f
+}
+`
+	solved, pkg := solveTest(t, body, Config{})
+	for name, want := range
+		map[string]ResultState{
+			"acquire": ResultNilWithError,
+			"acquireLeak": ResultMayNil,
+			"retry": ResultNilWithError,
+			"constructed": ResultNilWithError,
+		} {
+		if got := summaryOf(t, solved, pkg, name).Results[0].State; got != want {
+			t.Errorf("%s result = %v, want %v", name, got, want)
+		}
+	}
+	for name, reported := range
+		map[string]bool{
+			"silentChecked": false,
+			"silentCheckedAcquire": false,
+			"reportedLeak": true,
+			"reportedReloaded": true,
+		} {
+		sinks := solved.Function(pkg.Func(name)).Sinks()
+		if got := len(sinks) != 0; got != reported {
+			t.Errorf(
+				"%s reports %v, want %v: %v",
+				name,
+				got,
+				reported,
+				sinkLabels(sinks),
+			)
+		}
+	}
+}

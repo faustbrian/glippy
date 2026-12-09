@@ -223,3 +223,37 @@ func TestJoinOfNilWithErrorGuards(t *testing.T) {
 		t.Errorf("origins of both guards were not kept: %+v", both)
 	}
 }
+
+func TestOnlyDiscardedGuard(t *testing.T) {
+	discarded := func(kinds ...OriginKind) Value {
+		value := Value{State: MayNil}.withOrigin(Origin{Kind: ErrorDiscarded})
+		for _, kind := range kinds {
+			value = value.withOrigin(Origin{Kind: kind})
+		}
+		return value
+	}
+	for name, test := range
+		map[string]struct {
+			value Value
+			want bool
+		}{
+			"discarded result": {discarded(CalleeResult), true},
+			"discarded out-parameter": {discarded(OutParameter), true},
+			"joined with a nil literal": {discarded(CalleeResult, LiteralNil), false},
+			"discarded map ok": {discarded(MapMiss), false},
+			"discarded assertion ok": {discarded(FailedAssertion), false},
+			"joined with a parameter": {discarded(Parameter), false},
+			"without a discard": {
+				Value{State: MayNil}.withOrigin(Origin{Kind: CalleeResult}),
+				false,
+			},
+			"nil-with-error": {
+				Value{State: NilWithError}.withOrigin(Origin{Kind: ErrorDiscarded}),
+				false,
+			},
+		} {
+		if got := test.value.OnlyDiscardedGuard(); got != test.want {
+			t.Errorf("%s: OnlyDiscardedGuard() = %v, want %v", name, got, test.want)
+		}
+	}
+}

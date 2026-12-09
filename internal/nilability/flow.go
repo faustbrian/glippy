@@ -429,9 +429,26 @@ func (f *flow) writesBetweenBy(from, to ssa.Instruction, mayWrite func(ssa.Instr
 		!between[toBlock.Index] && writes(toBlock, 0, end)
 }
 
+// guardFailsOn reports whether a guard fails on an edge: an error that is
+// non-nil there, or not yet solved, or a false constant ok.
+func (f *flow) guardFailsOn(guard ssa.Value, edgeFacts *facts) bool {
+	if constant, isConst := guard.(*ssa.Const); isConst {
+		return constant.Value != nil && constant.Value.String() == "false"
+	}
+	if !nilCapable(guard.Type()) {
+		return false
+	}
+	// Bottom counts too: an operand defined later in the visiting order
+	// rises to its final state, and failing it keeps the join monotone. At
+	// the fixed point Bottom marks only code that is not reached.
+	state := f.lookup(guard, edgeFacts).State
+	return state == Bottom || state == NonNil
+}
+
 // knownNonNil reports whether a value is non-nil by its definition alone:
-// an allocation, a conversion to an interface, a non-nil constant, or a read
-// of a package variable whose state is non-nil. Edge conditions are fixed
+// an allocation, a conversion to an interface, a non-nil constant, a call
+// whose single result is summarized as non-nil, or a read of a package
+// variable whose state is non-nil. Edge conditions are fixed
 // before the flow is solved, so they cannot use solved states.
 func (f *flow) knownNonNil(value ssa.Value) bool {
 	switch value := value.(type) {
@@ -446,6 +463,13 @@ func (f *flow) knownNonNil(value ssa.Value) bool {
 		return !value.IsNil()
 	case *ssa.ChangeInterface:
 		return f.knownNonNil(value.X)
+	case *ssa.Call:
+		// A call whose declared or inferred single result is non-nil, such
+		// as errors.New or fmt.Errorf.
+		callee, known := f.resolver.Resolve(&value.Call)
+		return known &&
+			len(callee.Summary.Results) == 1 &&
+			callee.Summary.Results[0].State == ResultNonNil
 	case *ssa.UnOp:
 		global, isGlobal := value.X.(*ssa.Global)
 		if value.Op != token.MUL || !isGlobal {
@@ -1242,12 +1266,48 @@ func (f *flow) phiGuard(phi *ssa.Phi) ssa.Value {
 		}
 	}
 	if len(edges) == 0 {
-		return nil
+		return f.failingGuardPhi(phi)
 	}
 	if shared != nil && f.guardDominates(shared, phi.Block()) {
 		return shared
 	}
 	return f.guardPhi(phi, edges)
+}
+
+// failingGuardPhi returns the error Phi beside a Phi whose nil operands all
+// arrive with a known non-nil error, as when a switch leaves a value nil on
+// the cases that set an error. The value is then nil only when the error
+// is not; joinPhi checks each edge's state.
+func (f *flow) failingGuardPhi(phi *ssa.Phi) ssa.Value {
+	nilEdges := make([]int, 0, len(phi.Edges))
+	for index, edge := range phi.Edges {
+		if constant, isConst := edge.(*ssa.Const); isConst && constant.IsNil() {
+			nilEdges = append(nilEdges, index)
+		}
+	}
+	if len(nilEdges) == 0 {
+		return nil
+	}
+	for _, instruction := range phi.Block().Instrs {
+		candidate, isPhi := instruction.(*ssa.Phi)
+		if !isPhi {
+			break
+		}
+		if candidate == phi || !isErrorType(candidate.Type()) {
+			continue
+		}
+		fails := true
+		for _, index := range nilEdges {
+			if !f.knownNonNil(candidate.Edges[index]) {
+				fails = false
+				break
+			}
+		}
+		if fails {
+			return candidate
+		}
+	}
+	return nil
 }
 
 // joinPhi joins a Phi's operands, each under the facts on its own edge.
@@ -1279,7 +1339,16 @@ func (f *flow) joinPhi(phi *ssa.Phi) Value {
 			consistent = consistent &&
 				state.Guard == f.canonical(expectedGuard(guard, phi, index))
 		case MayNil:
-			mayNil = true
+			// A nil that arrives beside a failing guard, as in
+			// `err = ErrFull` on a path that leaves the value nil, is nil
+			// only when the guard fails.
+			if guard != nil &&
+				f.guardFailsOn(expectedGuard(guard, phi, index), edgeFacts) {
+				guarded = true
+				state.State, state.Guard = NilWithError, guard
+			} else {
+				mayNil = true
+			}
 		}
 		joined = Join(joined, state)
 	}
@@ -1416,4 +1485,8 @@ func comparedWithBool(comparison *ssa.BinOp) (ssa.Value, bool, bool) {
 		return pair[0], constant.BoolVal(constant_.Value), true
 	}
 	return nil, false, false
+}
+
+func isErrorType(type_ types.Type) bool {
+	return types.Identical(type_, types.Universe.Lookup("error").Type())
 }

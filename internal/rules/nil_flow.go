@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/token"
+	"strings"
 
 	"github.com/faustbrian/glippy/internal/nilability"
 	"golang.org/x/tools/go/ssa"
@@ -17,6 +18,7 @@ func NewNilFlowRule() Rule {
 }
 
 func (nilFlowRule) Metadata() Metadata {
+	discardedInTestsDefault := BooleanOption(false)
 	return Metadata{
 		ID: "nil-flow",
 		Summary: "detects values that may be nil reaching an operation that panics on nil",
@@ -28,7 +30,16 @@ func (nilFlowRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		RequiresNilabilityFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety},
+		Options: []OptionMetadata{
+			{
+				Name: "discarded-errors-in-tests",
+				Summary: "report call results that may be nil only because their error or ok result was discarded, in files whose base name ends in _test.go",
+				Kind: OptionBoolean,
+				Default: &discardedInTestsDefault,
+			},
+		},
 		KnownLimitations: []string{
+			"In test files, a call result that may be nil only because the error or ok result guarding it was discarded is not reported by default: a nil there panics and fails the test, which is a test failure rather than a production bug. Such a result joined with another call's nil result is skipped too. A comma-ok map read or type assertion whose ok was discarded is still reported. discarded-errors-in-tests reports them all.",
 			"Values loaded from memory are tracked only for a struct field stored or read earlier in the same function with nothing between that could change it, and for a package variable of the package's own, whose state joins every value the package stores into it. Globals of other packages, function variables, and slice and map elements other than a direct map read are not tracked. A local whose address is taken is tracked within its function until a call that its address escaped to, other than one a library model or contract says fills it.",
 			"A function value or interface method whose implementation is not known statically is assumed to return a value that is not nil, unless it follows the error or comma-ok convention.",
 			"Functions over 20,000 SSA instructions, and call-graph components that do not settle in 64 passes, are not analyzed, and the other functions of such a component keep summaries made without package variable states.",
@@ -88,6 +99,10 @@ func (nilFlowRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
+	discardedInTests, found := ctx.BooleanOption("discarded-errors-in-tests")
+	if !found {
+		return nil, fmt.Errorf("nil-flow requires the discarded-errors-in-tests option")
+	}
 	findings := make([]Finding, 0, len(sinks))
 	for _, sink := range sinks {
 		position, class, err := nilFlowSite(ctx, sink)
@@ -95,6 +110,11 @@ func (nilFlowRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 			return nil, err
 		}
 		if !position.IsValid() {
+			continue
+		}
+		if !discardedInTests &&
+			sink.Value.OnlyDiscardedGuard() &&
+			strings.HasSuffix(ctx.FileSet().Position(position).Filename, "_test.go") {
 			continue
 		}
 		range_, err := ctx.TokenRange(position)

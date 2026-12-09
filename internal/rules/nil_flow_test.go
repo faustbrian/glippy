@@ -3,6 +3,7 @@ package rules_test
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
@@ -13,7 +14,19 @@ import (
 // diagnostic as "rule message-key:text".
 func runNilFlow(t *testing.T, source string) []string {
 	t.Helper()
-	root, path := writeNilnessModule(t, source)
+	return runNilFlowFile(t, "sample.go", source, nil)
+}
+
+// runNilFlowFile runs nil-flow and nilness over one named file with the
+// given nil-flow options.
+func runNilFlowFile(
+	t *testing.T,
+	filename string,
+	source string,
+	options map[string]rules.OptionValue,
+) []string {
+	t.Helper()
+	root, path := writeNilnessModuleFile(t, filename, source)
 	ruleset := []rules.Rule{rules.NewNilFlowRule()}
 	for _, rule := range rules.DefaultRules() {
 		if rule.Metadata().ID == "nilness" {
@@ -29,8 +42,11 @@ func runNilFlow(t *testing.T, source string) []string {
 		registry,
 		analysis.RunOptions{
 			Presets: []rules.Preset{rules.PresetNursery, rules.PresetSuspicious},
+			RuleOptions: map[string]rules.OptionSet{
+				"nil-flow": rules.NewOptionSet(options),
+			},
 		},
-		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}, Tests: true},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -323,7 +339,7 @@ func waived(values map[string]*T) int {
 		context.Background(),
 		registry,
 		analysis.RunOptions{Presets: []rules.Preset{rules.PresetNursery}},
-		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}, Tests: true},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -346,4 +362,79 @@ func waived(values map[string]*T) int {
 	if diagnostic.Message == "" || diagnostic.Related[0].Message == "" {
 		t.Errorf("diagnostic %#v has an empty message", diagnostic)
 	}
+}
+
+func TestNilFlowLeavesDiscardedErrorsInTestsToOption(t *testing.T) {
+	t.Parallel()
+
+	const source = `package sample
+
+import "testing"
+
+type T struct{ f int }
+
+type failure struct{}
+
+func (failure) Error() string { return "failed" }
+
+func load(fail bool) (*T, error) {
+	if fail {
+		return nil, failure{}
+	}
+	return &T{}, nil
+}
+
+func TestLoad(t *testing.T) {
+	value, _ := load(len(t.Name()) > 0)
+	_ = value.f
+	m := map[string]*T{"a": {}}
+	_ = m["k"].f
+}
+`
+	discarded := "nil-flow nil-field-access:f"
+	defaults := runNilFlowFile(t, "sample_test.go", source, nil)
+	if count := countDiagnostic(defaults, discarded); count != 1 {
+		t.Fatalf("default test-file diagnostics = %v, want only the map read", defaults)
+	}
+	enabled := runNilFlowFile(
+		t,
+		"sample_test.go",
+		source,
+		map[string]rules.OptionValue{
+			"discarded-errors-in-tests": rules.BooleanOption(true),
+		},
+	)
+	production := runNilFlowFile(
+		t,
+		"sample.go",
+		strings.Replace(
+			source,
+			"func TestLoad(t *testing.T)",
+			"func Load(t *testing.T)",
+			1,
+		),
+		nil,
+	)
+	if count := countDiagnostic(enabled, discarded); count != 2 {
+		t.Fatalf(
+			"enabled test-file diagnostics = %v, want the discarded error too",
+			enabled,
+		)
+	}
+	if count := countDiagnostic(production, discarded); count != 2 {
+		t.Fatalf(
+			"production diagnostics = %v, want the discarded error reported",
+			production,
+		)
+	}
+}
+
+func countDiagnostic(diagnostics []string, want string) int {
+	count := 0
+	for _, diagnostic := range diagnostics {
+		if diagnostic == want {
+			count++
+		}
+	}
+	return count
 }
