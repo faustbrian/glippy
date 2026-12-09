@@ -536,6 +536,7 @@ the documented compatibility policy.
 - [unscoped-delete-update](#unscoped-delete-update)
 - [unsupported-marshal](#unsupported-marshal)
 - [unsynchronized-goroutine-read](#unsynchronized-goroutine-read)
+- [unsynchronized-shared-state](#unsynchronized-shared-state)
 - [untagged-marshaled-field](#untagged-marshaled-field)
 - [unused-identifier](#unused-identifier)
 - [unused-interface-or-generic](#unused-interface-or-generic)
@@ -35282,6 +35283,93 @@ var wait sync.WaitGroup
 wait.Go(func() { result = compute() })
 wait.Wait()
 return result
+```
+
+## unsynchronized-shared-state
+
+detects variables and fields that one goroutine writes and another uses with no lock, channel, atomic or join between them
+
+Why it matters: accesses that nothing orders race, so updates can be lost and reads can see stale or
+torn values.
+
+Two goroutines that access the same variable or field, where at least one access is a write and
+nothing orders them, are a data race: the program may read a stale or torn value, lose an update
+such as counter++, and the race detector reports it only when a test happens to run both at once.
+The rule follows each function literal started by a go statement or passed to the Go method of
+sync.WaitGroup or errgroup.Group. It reports a captured variable, a package variable, or a field
+reached through one of them, such as s.count where s is a captured pointer, when that goroutine
+writes it with an assignment, an assignment operator, ++ or --, and either another such goroutine of
+the same function uses it, the same goroutine is started in a loop around which the variable is
+declared, or the starting function uses it in the simple statements right after the start, before
+any call or channel operation. A read by the goroutine is reported the same way when another
+goroutine or the starting function writes the value. A goroutine counts as synchronized, and is
+ignored, when it holds any channel operation, select, close, range over a channel, sync/atomic call,
+a call of a method named Lock, RLock, TryLock or TryRLock, or a Wait, Do, Acquire or TryAcquire
+method of a sync or golang.org/x/sync type. Two starts are ordered when the starting function makes
+such an operation between them, and a loop is when its body makes one; the loop header does not
+count. Taking an address, calling a method on a value and writing an element of a slice are not
+writes; an assignment, increment, delete or clear of a map element writes the map. Uses by the
+starting function of a plain local variable that unsynchronized-goroutine-read already reports are
+left to it, fields and package variables updated through sync/atomic elsewhere in the package are
+left to mixed-atomic-access, and changes to a map variable of the analyzed function by goroutines
+that go statements start, in a loop or against another go statement's goroutine, are left to
+shared-unsafe-value-in-goroutines. Protect the value with a mutex held around every access, pass it
+over a channel, use a sync/atomic type, or wait for the goroutines before using it.
+
+- Default severity: `warn`
+- Presets: `nursery`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only function literals started in the analyzed function are followed; go f(x), goroutines started
+  elsewhere and accesses in called functions are not.
+- Any synchronizing operation anywhere in a goroutine marks it synchronized, even when it does not
+  order the reported access.
+- A wait hidden in another function call, or two starts in branches that cannot both run, is not
+  seen, so such code is reported.
+- A goroutine started in a loop counts as started on every iteration even when a return or break
+  right after the go statement means it starts once.
+- Accesses are matched by root variable and field path; s.f and t.f are different even when s and t
+  point to the same value, and a write of s does not conflict with a use of s.f.
+- No fix is offered because the right synchronization is a design decision.
+
+### Example: Guard a counter shared by goroutines
+
+**Incorrect**
+
+```go
+for range items {
+	wait.Go(func() { processed++ })
+}
+```
+
+**Correct**
+
+```go
+for range items {
+	wait.Go(func() {
+		mutex.Lock()
+		defer mutex.Unlock()
+		processed++
+	})
+}
 ```
 
 ## untagged-marshaled-field
