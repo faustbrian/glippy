@@ -149,10 +149,10 @@ No fix is offered. What a test should check is a test decision.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over 249 Golib modules, glippy included, and the ten
-modules of the private application monorepo reports 44 tests, one fewer
-than the survey's syntax prototype, which also reported one subtest, with
-no new false-positive class. Seven
-Golib modules did not load because of unresolved local dependencies.
+modules of the private application monorepo, at the reviewed head,
+reports 44 tests, one fewer than the survey's syntax prototype, which also
+reported one subtest, with no new false-positive class. Seven Golib
+modules did not load because of unresolved local dependencies.
 
 Of the 31 Golib reports:
 

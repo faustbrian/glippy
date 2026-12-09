@@ -42,13 +42,15 @@ var testingSkipMethods = map[string]bool{"Skip": true, "SkipNow": true, "Skipf":
 // testingBodyMethods run the function they receive as part of the test.
 var testingBodyMethods = map[string]bool{"Cleanup": true, "Fuzz": true, "Run": true}
 
-// testFailureAnalysis decides whether test bodies can fail. It follows
-// function literals, the in-package functions a testing value is passed to,
-// and the in-package methods of types that hold a testing value, and treats
-// every other place a testing value goes, and every call through a function
-// value declared outside the body, as able to fail. In strict mode, used for
+// testFailureAnalysis decides whether test bodies can fail. It walks
+// function literals with the body and follows functions and methods
+// declared in _test.go files, other in-package functions a testing value is
+// passed to, and named functions passed to Run, Cleanup and Fuzz. It treats
+// every other place a testing value goes, every call through a function
+// value or an interface method, and every read of a function value declared
+// outside the body as able to fail. In strict mode, used for assertion
 // helpers, it also follows every in-package call and treats every call it
-// cannot follow as able to fail, so a panicking callee counts.
+// cannot follow, and every type assertion without comma-ok, as able to fail.
 type testFailureAnalysis struct {
 	info *types.Info
 	package_ *types.Package
@@ -164,8 +166,9 @@ func (a *testFailureAnalysis) function(object types.Object) testOutcome {
 	return outcome
 }
 
-// call classifies a call that can end the test by itself. Calls through
-// function values are classified by outsideFunctionValue.
+// call classifies a call by what it can do to the test: a failure, skip or
+// setup method of the testing package, a panic or process exit, a followed
+// function, or a callee the analysis cannot see, which may fail.
 func (a *testFailureAnalysis) call(call *ast.CallExpr) testOutcome {
 	if a.info.Types[call.Fun].IsType() {
 		return testOutcome{}
