@@ -42,4 +42,4 @@ and N13 are pinned by the model tests. N14 and N16 are pinned by their
 entries in the parity scoreboard's `divergences.txt`, which fails on an entry
 that no longer applies, and N15 by
 `TestNilnessSkipsCodeAfterInterfaceCallsThatNeverReturn`. N18 is pinned by
-`TestFlowSinkRefinesWhatItDominates`.
+its entry in `divergences.txt`.

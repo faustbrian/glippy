@@ -48,11 +48,26 @@ func slice() []int { return nil }
 func wrap(err error) error { if err == nil { return nil }; return failed{} }
 func wrapOther(p *T, err error) error { if err == nil { return nil }; return failed{} }
 func wrapInverted(err error) error { if err != nil { return nil }; return errFailed }
+func wrapAssumed(err error) error { assumeNil(err); return nil }
+func assumeNil(any) bool { return true }
 type failed struct{}
 func (failed) Error() string { return "" }
 var errFailed error = failed{}
 `
-	solved, pkg := solveTest(t, body, Config{})
+	solved, pkg := solveTest(
+		t,
+		body,
+		Config{
+			Declared: func(function *types.Func) (Declared, bool) {
+				if function.Name() != "assumeNil" {
+					return Declared{}, false
+				}
+				return Declared{
+					AssumesOnlyIf: []Condition{{Param: 0, Holds: ConditionNil}},
+				}, true
+			},
+		},
+	)
 	cases := map[string]Result{
 		"literal": {State: ResultMayNil, Reason: ReturnsNilLiteral},
 		"fresh": {State: ResultNonNil},
@@ -105,6 +120,7 @@ var errFailed error = failed{}
 			Reason: ReturnsParameter,
 		},
 		"wrapInverted": {State: ResultMayNil, Reason: ReturnsNilLiteral},
+		"wrapAssumed": {State: ResultMayNil, Reason: ReturnsNilLiteral},
 	}
 	for name, want := range cases {
 		got := summaryOf(t, solved, pkg, name).Results[0]
