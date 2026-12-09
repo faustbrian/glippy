@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/tools/go/packages"
+
 	"github.com/faustbrian/glippy/internal/contracts"
 )
 
@@ -379,5 +381,80 @@ state = "non-nil"
 	field := box.Underlying().(*types.Struct).Field(0)
 	if _, found := modelSet.Global(field); found {
 		t.Error("Global() matched a struct field named like the modeled variable")
+	}
+}
+
+func TestModuleVersionSkipsDirectoryReplacements(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range
+		[]struct {
+			name string
+			module *packages.Module
+			version string
+		}{
+			{
+				"required",
+				&packages.Module{Path: "example.com/lib", Version: "v1.9.0"},
+				"v1.9.0",
+			},
+			{
+				"replaced by a version",
+				&packages.Module{
+					Path: "example.com/lib",
+					Version: "v1.9.0",
+					Replace: &packages.Module{
+						Path: "example.com/fork",
+						Version: "v2.1.0",
+					},
+				},
+				"v2.1.0",
+			},
+			{
+				"replaced by a directory",
+				&packages.Module{
+					Path: "example.com/lib",
+					Version: "v1.9.0",
+					Replace: &packages.Module{Path: "../lib"},
+				},
+				"",
+			},
+		} {
+		path, version := ModuleVersion(test.module)
+		if path != "example.com/lib" || version != test.version {
+			t.Errorf(
+				"%s: ModuleVersion() = %q, %q, want example.com/lib, %q",
+				test.name,
+				path,
+				version,
+				test.version,
+			)
+		}
+	}
+	if path, version := ModuleVersion(nil); path != "" || version != "" {
+		t.Errorf("ModuleVersion(nil) = %q, %q, want empty", path, version)
+	}
+
+	library := parse(
+		t,
+		"schema = 1\nmodule = \"example.com/lib\"\nversions = \">=1.0.0, <2.0.0\"\n\n[[functions]]\nsymbol = \"example.com/lib.F\"\nnoreturn = true\n",
+	)
+	lib := check(t, "example.com/lib", "package lib\n\nfunc F() {}\n")
+	path, version := ModuleVersion(
+		&packages.Module{
+			Path: "example.com/lib",
+			Version: "v1.9.0",
+			Replace: &packages.Module{Path: "../lib"},
+		},
+	)
+	resolved := library.Resolve(
+		Environment{Packages: []Package{{Types: lib, Module: path, Version: version}}},
+	)
+	if resolved.Len() != 0 || resolved.Statistics() != (Statistics{SkippedFiles: 1}) {
+		t.Fatalf(
+			"Resolve() with a directory replacement bound %d entries with %+v",
+			resolved.Len(),
+			resolved.Statistics(),
+		)
 	}
 }

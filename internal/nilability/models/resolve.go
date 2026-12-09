@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 
+	"golang.org/x/tools/go/packages"
+
 	"github.com/faustbrian/glippy/internal/contracts"
 )
 
@@ -13,13 +15,25 @@ type Package struct {
 	Types *types.Package
 	// Standard reports whether the package is part of the standard library.
 	Standard bool
-	// Module and Version are the module path and version the build list
-	// requires, as go/packages reports them in Module.Path and
-	// Module.Version, not those of a replacement. A module replaced by a
-	// directory has an empty version, which no range contains. Both are
-	// empty for the standard library.
+	// Module and Version are the module path and the version whose code is
+	// loaded, as ModuleVersion derives them. Both are empty for the
+	// standard library.
 	Module string
 	Version string
+}
+
+// ModuleVersion returns the module path and the version whose code a
+// package is loaded from: the replacement's version when the module is
+// replaced, which is empty for a replacement by a directory, so such a
+// module satisfies no range and its file is skipped.
+func ModuleVersion(module *packages.Module) (string, string) {
+	if module == nil {
+		return "", ""
+	}
+	if module.Replace != nil {
+		return module.Path, module.Replace.Version
+	}
+	return module.Path, module.Version
 }
 
 // Environment is what selects and resolves model files for one run.
