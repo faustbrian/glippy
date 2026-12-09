@@ -203,13 +203,47 @@ func (v Value) OnlyMapRead() bool {
 	return true
 }
 
+// DiscardedGuard reports whether the value may be nil only because the
+// error or ok result guarding it was discarded: each call result,
+// out-parameter, comma-ok map read or type assertion it may be is one whose
+// own guard was discarded at the same position, and it has no other nil
+// source.
+func (v Value) DiscardedGuard() bool {
+	return v.onlyDiscarded(
+		1 << CalleeResult | 1 << OutParameter | 1 << MapMiss | 1 << FailedAssertion,
+	)
+}
+
 // OnlyDiscardedGuard reports whether the value may be nil only because the
 // error or ok result guarding a call's result, or an out-parameter it
-// fills, was discarded.
+// fills, was discarded at that call.
 func (v Value) OnlyDiscardedGuard() bool {
+	return v.State == MayNil && v.onlyDiscarded(1 << CalleeResult | 1 << OutParameter)
+}
+
+// onlyDiscarded reports whether every origin of the value is a discarded
+// guard or a source of one of the given kinds paired with a discarded guard
+// at its position. A cut origin list fails closed.
+func (v Value) onlyDiscarded(sources uint16) bool {
 	discarded := uint16(1) << ErrorDiscarded
-	allowed := discarded | 1 << CalleeResult | 1 << OutParameter
-	return v.State == MayNil && v.kinds & discarded != 0 && v.kinds &^ allowed == 0
+	if !v.Nilable() || v.kinds & discarded == 0 || v.kinds &^ (sources | discarded) != 0 {
+		return false
+	}
+	if len(v.Origins) >= maxOrigins {
+		return false
+	}
+	paired := make(map[token.Pos]bool, len(v.Origins))
+	for _, origin := range v.Origins {
+		if origin.Kind == ErrorDiscarded {
+			paired[origin.Pos] = true
+		}
+	}
+	for _, origin := range v.Origins {
+		if origin.Kind != ErrorDiscarded && !paired[origin.Pos] {
+			return false
+		}
+	}
+	return true
 }
 
 // withOrigin returns v with one more origin.

@@ -539,3 +539,102 @@ func viaGlobal() int { return fallback.f }
 		t.Fatalf("map-reads diagnostics = %v, want the nested write", enabled)
 	}
 }
+
+func TestNilFlowAsksForTheInvariantOfADiscardedError(t *testing.T) {
+	t.Parallel()
+
+	root, path := writeNilnessModule(
+		t,
+		`package sample
+
+type T struct{ f int }
+
+type failure struct{}
+
+func (failure) Error() string { return "failed" }
+
+func load(fail bool) (*T, error) {
+	if fail {
+		return nil, failure{}
+	}
+	return &T{}, nil
+}
+
+func discarded(fail bool) int {
+	byCall, _ := load(fail)
+	return byCall.f
+}
+
+func missed(m map[string]*T) int {
+	byMap, _ := m["k"]
+	return byMap.f
+}
+
+func asserted(x any) int {
+	byAssertion, _ := x.(*T)
+	return byAssertion.f
+}
+
+func lookup(fail bool) *T {
+	if fail {
+		return nil
+	}
+	return &T{}
+}
+
+func withCallee(fail bool) int {
+	byCallee := lookup(fail)
+	if !fail {
+		byCallee, _ = load(fail)
+	}
+	return byCallee.f
+}
+
+func joined(fail bool) int {
+	var byJoin *T
+	if !fail {
+		byJoin, _ = load(fail)
+	}
+	return byJoin.f
+}
+`,
+	)
+	registry, err := rules.NewRegistry(rules.NewNilFlowRule())
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Presets: []rules.Preset{rules.PresetNursery}},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 {
+		t.Fatalf("files = %#v, want one", result.Files)
+	}
+	source, found := result.Sources.Lookup(path)
+	if !found {
+		t.Fatalf("RunPackages() did not retain %q", path)
+	}
+	const ask = "discarded error or ok: if this cannot fail, suppress with the invariant"
+	got := make(map[string]bool)
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		before := string(source.Bytes()[:diagnostic.Range.Start])
+		fields := strings.Fields(before[strings.LastIndexByte(before, '\n') + 1:])
+		operand := strings.TrimSuffix(fields[len(fields) - 1], ".")
+		got[operand] = strings.Contains(diagnostic.Message, ask)
+	}
+	want := map[string]bool{
+		"byCall": true,
+		"byMap": true,
+		"byAssertion": true,
+		"byJoin": false,
+		"byCallee": false,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("asks for the invariant = %v, want %v", got, want)
+	}
+}

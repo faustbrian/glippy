@@ -23,7 +23,7 @@ func (nilFlowRule) Metadata() Metadata {
 	return Metadata{
 		ID: "nil-flow",
 		Summary: "detects values that may be nil reaching an operation that panics on nil",
-		Documentation: "Follows where a value may be nil: a nil literal, a map read, a failed type assertion, a result used after its error was discarded or not checked, or a function whose summary says it may return nil. It reports the operation that panics when the value is nil: a dereference, a field access, a method call through an interface or a value-receiver method called through a pointer, a call of a function value, a write into a map, closing a channel, or an argument to a parameter that the callee dereferences. Each finding explains the steps from where the nil comes from to where it panics. Function summaries cross packages, and library models and project contracts declare what the summaries cannot infer. A dereference of a value proven nil is left to the nilness rule.",
+		Documentation: "Follows where a value may be nil: a nil literal, a map read, a failed type assertion, a result used after its error was discarded or not checked, or a function whose summary says it may return nil. It reports the operation that panics when the value is nil: a dereference, a field access, a method call through an interface or a value-receiver method called through a pointer, a call of a function value, a write into a map, closing a channel, or an argument to a parameter that the callee dereferences. Each finding explains the steps from where the nil comes from to where it panics. When the only nil comes from an error or ok result discarded with _ in the same function, the finding stands whatever invariant the code relies on and asks for that invariant: if the call, map read or assertion cannot fail, suppress the finding with the reason. Function summaries cross packages, and library models and project contracts declare what the summaries cannot infer. A dereference of a value proven nil is left to the nilness rule.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetNursery},
 		MinimumGoVersion: "1.25",
@@ -229,10 +229,16 @@ func demandedClass(ctx *SSAContext, sink nilability.Sink) nilability.Class {
 }
 
 func nilFlowMessage(sink nilability.Sink, explanation nilability.Explanation) string {
-	if len(explanation.Steps) == 0 {
-		return fmt.Sprintf("value that may be nil is %s", sink.Kind)
+	message := fmt.Sprintf("value that may be nil is %s", sink.Kind)
+	if len(explanation.Steps) != 0 {
+		message += ": " + explanation.Steps[0].Text
 	}
-	return fmt.Sprintf("value that may be nil is %s: %s", sink.Kind, explanation.Steps[0].Text)
+	if sink.Value.DiscardedGuard() {
+		// The finding stands whatever invariant the code relies on: a
+		// discarded error is a hazard until the invariant is written down.
+		message += "; discarded error or ok: if this cannot fail, suppress with the invariant"
+	}
+	return message
 }
 
 // nilFlowRelated turns the explanation's steps in this package into related
