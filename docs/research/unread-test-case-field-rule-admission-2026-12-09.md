@@ -30,70 +30,74 @@ No other Glippy rule, `go vet` or Staticcheck check reports it.
 
 ## Contract
 
-In `_test.go` files the rule reports a slice, array or map literal whose
-elements or values are a struct type, or pointers to it, when:
+In a test function in a `_test.go` file the rule reports a slice, array or
+map literal whose elements or values are a struct type, or pointers to it,
+when:
 
 - the struct is anonymous, or named and declared in a `_test.go` file;
 - a field of the struct, other than an embedded or blank field, is set by
   a keyed or positional element of the literal;
-- no selector anywhere in the package reads the field, other than as the
-  target of a plain assignment; and
-- no value whose type can reach the struct, such as a pointer, slice,
-  array, map or channel of it, a struct with a field of it, a function that
-  takes or returns it, a tuple, or a generic type instantiated with it,
-  goes anywhere other than to select a field or method, to index, to range
-  with the same key and element types, to dereference or take its address,
-  to assign or return it as the same type, to place it in a literal element
-  or field of the same type, or to pass it to `len`, `cap`, `append`,
-  `copy` or `delete` or to an in-package function or method expression
-  whose parameter has the same type. A map key and an `==` comparison read
-  every field, so they count as leaving; and
-- no exported package-level name can reach the struct, since the external
-  test package, which is analyzed on its own, may read it.
+- every use of the table and its cases is one the rule follows, and none
+  of them reads the field.
 
-Reads and escapes are recorded under a generic type's origin, so a read
-inside a method of `caseOf[T]` counts for `caseOf[int]`.
+The rule follows a whitelist of uses and treats anything else as a place
+where every field may be read:
+
+- the literal is ranged over directly, or bound with `:=`, `=` or `var` to
+  a single local variable of the function;
+- that variable is ranged over with `:=` or without a value, indexed, or
+  passed to `len` or `cap`;
+- a case, the range value, an indexed element or a copy of either, has
+  its fields selected, which reads them, or assigned, which does not; the
+  selected field's value may then go anywhere;
+- a case is copied with `:=`, `=` or `var` to another single local
+  variable of the case type, whose uses are followed the same way.
+
+Uses inside closures, such as a `t.Run` body, count like any other. A field
+used only to name a subtest is read. Passing a case or the table to a
+helper, calling a method on a case, taking its address, comparing,
+converting or storing it, or ranging with `=` all count as escaping, so the
+table is not reported. Tables declared at package level or returned by a
+helper are not checked.
+
+An earlier design tracked where case values could leave the package and
+reported fields that no selector in the package read. Two review rounds
+kept finding new ways out, through generic containers, exported names and
+method calls, so the whitelist replaced it: it is sound by construction and
+still reports the defect the survey found, a `want` that is set and never
+compared.
 
 The finding is at the first key or positional value that sets the field.
-Struct types are matched by identity, not by object, so a helper whose
-parameter repeats an anonymous case struct reads the table's fields, and
-a promoted field read through an embedding struct counts. A field used
-only to name a subtest is read.
 
 ## Near Misses
 
-Each has a fixture: a field read by a method of the case type, by a helper
-that repeats the anonymous struct, through a method expression, by a
-method of a generic case type, or only through promotion; a case passed to
-`fmt.Sprint`, compared with `==`, used as a map index or a map literal
-key, assigned to an `any` variable directly, through a multi-result call
-or through `range`, placed in a positional struct literal or a
-`map[string]any`, passed to a variadic helper, `println` or an `any`
-parameter of a method expression, sent on a channel, returned by a closure
-passed to `sync.OnceValue`, printed by a method of a generic case type,
-held by a generic container passed to `fmt.Sprint`, held by a struct
-passed to `json.Marshal`, or returned with an error to `t.Log`; an
-exported case table read by the external test package; a range with `=`
-over a pointer to an array; a composite literal of a type parameter; a
-recursive case type; an embedded and a blank field; a field the table
-never sets; a struct declared in a non-test file; and literals that are
+Each has a fixture: a case passed to a helper, a method called on a case,
+a case's address taken, a case passed to `fmt.Sprint`, the table passed to
+a function, appended to, sliced, used as a map key or as a range target,
+an indexed element passed to a function, a range with `=`, a case copied
+to an `any` variable, to two variables at once, to a struct field, to a
+package variable, or to a copy that is then wrapped in parentheses, a
+table bound together with another value, a package variable reassigned to
+a table, a table passed directly to a function, tables at package level or
+returned by a helper, an embedded and a blank field, a field the table
+never sets, a struct declared in a non-test file, and literals that are
 not case tables.
 
 Positive fixtures cover an anonymous slice table with an unread `want` and
-an unread `assert func(*testing.T)`, a map table of a named struct passed
-whole to a helper that reads only some fields, a positional array table of
-pointers whose field is only assigned, a table of pointers returned from a
-helper, a table returned with an error through two functions, and slice,
-map and array tables ranged over with `=` into a variable of the case
-type.
+an unread `assert func(*testing.T)` whose name field feeds `t.Run`, a
+`var`-bound map table of a named struct, a positional array table of
+pointers whose field is only assigned, a table of explicit pointers, and a
+table read through an index, ranged with only a key, and copied through
+`:=`, `var` and `=` before a field is read.
 
 ## False-Positive Boundary
 
-The claim, that no code in the package reads the field, is exact once the
-struct cannot leave the package's selectors. Code that receives a case
-value otherwise, such as `cmp.Diff`, `reflect` or a generic helper, may
-read every field, so the rule then stays silent. A finding is either a
-missing check or dead data in the table; both are worth fixing.
+The claim, that the test never reads the field, is exact for the uses the
+whitelist allows, since each is visible in the function. Any other use
+silences the rule for that table, so it misses tables whose cases go to a
+helper; it never reports a field that code it cannot see may read. A
+finding is either a missing check or dead data in the table; both are
+worth fixing.
 
 ## Preset
 
@@ -102,9 +106,10 @@ dead data in every case the contract covers.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
-The rule needs types for field identity. It scans the package once,
-memoized for every file, skips generated files and packages with type
-errors, supports Go 1.25 and later, and honors ordinary suppressions.
+The rule needs types for field identity and for the whitelist's type
+checks. It walks each test function once to index identifier uses, skips
+generated files and packages with type errors, supports Go 1.25 and later,
+and honors ordinary suppressions.
 
 ## Fix
 

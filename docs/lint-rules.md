@@ -34479,17 +34479,15 @@ code does.
 A table-driven test lists its cases as struct values. When a field, such as the expected result want
 or a per-case assert function, is set in the table but never read, the test never checks it and
 passes whatever the code does; the reader sees an expected value and assumes it is compared. The
-rule reports a field of a struct type declared in a _test.go file, anonymous or named, that a slice,
-array or map literal in a test file sets, when no selector anywhere in the package reads the field
-and no value that can reach the struct leaves the selectors' view, such as by being passed to a
-function from another package, converted to an interface, compared whole, or carried out inside
-another struct, a function or a generic type.
+rule reports a field that a slice, array or map literal in a test function sets, when the table's
+struct type is anonymous or declared in a _test.go file and every use of the table and its cases is
+one it can follow, and none of them reads the field.
 
 - Default severity: `warn`
 - Presets: `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
-- Node interests: `composite-lit`
+- Node interests: `func-decl`
 - Dependency syntax: not required
 - Effect facts: not required
 - Generated files: excluded
@@ -34507,22 +34505,16 @@ None.
 
 ### Known limitations
 
-- A read is any selector of the field anywhere in the package, other than as the target of a plain
-  assignment, so a read in a helper, a method or a closure counts, including a field used only to
-  name a subtest.
-- The struct is left alone when any value whose type can reach it, such as a pointer, slice, array,
-  map or channel of it, a struct with a field of it, a function that takes or returns it, a tuple,
-  or a generic type instantiated with it, is used anywhere other than to select a field or method,
-  to index, to range with the same key and element types, to dereference or take its address, to
-  assign or return it as the same type, to place it in a literal element or field of the same type,
-  or to pass it to len, cap, append, copy or delete or to an in-package function or method
-  expression whose parameter has the same type. A map key or an == comparison reads every field, and
-  code that receives it otherwise, such as cmp.Diff, fmt or a generic helper, may read every field.
-  A struct reachable from an exported package-level name is left alone too, since the external test
-  package may read it.
-- Reads and escapes in any instantiation of a generic case type count for all of them. Embedded
-  fields and blank fields are not reported, and neither are struct types declared outside _test.go
-  files, whose fields belong to the code under test.
+- The rule follows only a table bound to a local variable, or ranged over directly, in the test
+  function that declares it. The table may be ranged over with :=, indexed, or passed to len or cap;
+  a case may have its fields read, have them assigned, or be copied to another local variable of the
+  case type that is used the same way, including inside closures such as t.Run bodies. Any other
+  use, such as passing the table or a case to a helper, calling a method on a case, taking its
+  address, comparing or converting it, or storing it in another value, means its fields may be read
+  elsewhere, so the table is not reported.
+- Tables declared at package level or returned by a helper are not checked.
+- Embedded fields and blank fields are not reported, and neither are struct types declared outside
+  _test.go files, whose fields belong to the code under test.
 - No fix is offered, because whether to check the field or delete it is a test decision.
 
 ### Example: Compare the expected value
