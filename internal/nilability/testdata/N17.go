@@ -81,6 +81,15 @@ func reportedGlobalChangedBeforeCheck(m map[string]*T) int {
 	return m[key].f
 }
 
+func reportedGlobalLoadedEarlierForRead(m map[string]*T) int {
+	k := key
+	key = "other"
+	if m[key] == nil {
+		return 0
+	}
+	return m[k].f
+}
+
 func reportedGlobalChangedAfterLoad(m map[string]*T) int {
 	k := key
 	if m[key] == nil {

@@ -345,6 +345,11 @@ func instructionIndex(instruction ssa.Instruction) int {
 	return -1
 }
 
+// maxRepeatSpan bounds how many blocks writesBetween walks between two map
+// accesses; a longer span counts as written, so a read far from the access
+// it would repeat stays a fresh read.
+const maxRepeatSpan = 256
+
 // writesBetween reports whether an instruction that could change a map or a
 // global key may run after from and before to, where from runs before to on
 // every path to it: a map write, a store, a call other than len and cap, or
@@ -368,43 +373,34 @@ func (f *flow) writesBetween(from, to ssa.Instruction) bool {
 	}
 	start, end := instructionIndex(from) + 1, instructionIndex(to)
 	if fromBlock == toBlock {
-		return writes(fromBlock, start, end)
+		// from runs before to on every path, so in one block it comes
+		// first; anything else counts as a write rather than slicing past.
+		return start > end || writes(fromBlock, start, end)
 	}
-	reached := make([]bool, len(f.function.Blocks))
-	var pending []*ssa.BasicBlock
-	for index, successor := range fromBlock.Succs {
-		if f.live(fromBlock, index) && successor != fromBlock && !reached[successor.Index] {
-			reached[successor.Index] = true
-			pending = append(pending, successor)
-		}
-	}
-	for len(pending) > 0 {
-		block := pending[len(pending) - 1]
-		pending = pending[:len(pending) - 1]
-		for index, successor := range block.Succs {
-			if f.live(block, index) &&
-				successor != fromBlock &&
-				!reached[successor.Index] {
-				reached[successor.Index] = true
-				pending = append(pending, successor)
-			}
-		}
-	}
-	// Walk back from to's block through reached blocks only.
-	between := make([]bool, len(f.function.Blocks))
-	pending = append(pending[:0], toBlock)
+	// Every block that reaches to's block without passing from's block is
+	// dominated by from's block, since to's block is, so walking back from
+	// to's block and stopping at from's finds exactly the blocks between.
+	between := make(map[int]bool)
+	pending := []*ssa.BasicBlock{toBlock}
 	for len(pending) > 0 {
 		block := pending[len(pending) - 1]
 		pending = pending[:len(pending) - 1]
 		for _, pred := range block.Preds {
-			if reached[pred.Index] && !between[pred.Index] {
-				between[pred.Index] = true
-				pending = append(pending, pred)
+			if pred == fromBlock ||
+				between[pred.Index] ||
+				f.rpo[pred.Index] < 0 ||
+				f.ends[pred.Index] < len(pred.Instrs) {
+				continue
 			}
+			if len(between) == maxRepeatSpan {
+				return true
+			}
+			between[pred.Index] = true
+			pending = append(pending, pred)
 		}
 	}
-	for _, block := range f.order {
-		if between[block.Index] && writes(block, 0, len(block.Instrs)) {
+	for index := range between {
+		if writes(f.function.Blocks[index], 0, len(f.function.Blocks[index].Instrs)) {
 			return true
 		}
 	}
