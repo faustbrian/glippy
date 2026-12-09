@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"github.com/faustbrian/glippy/internal/nilability"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -16,7 +17,7 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-const nativeEffectFactSchemaVersion = 23
+const nativeEffectFactSchemaVersion = 24
 
 type returnStateKey struct {
 	value int
@@ -47,6 +48,8 @@ type nativeEffectFacts struct {
 	httpResponses map[string]map[int]struct{}
 	pure map[string]struct{}
 	typedness map[string]rules.TypednessSummary
+	// nilability holds nilability facts by package path and objectpath.
+	nilability map[string]nilability.FunctionNilability
 }
 
 func newNativeEffectFacts() *nativeEffectFacts {
@@ -67,6 +70,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		httpResponses: make(map[string]map[int]struct{}),
 		pure: make(map[string]struct{}),
 		typedness: make(map[string]rules.TypednessSummary),
+		nilability: make(map[string]nilability.FunctionNilability),
 	}
 }
 
@@ -155,6 +159,9 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	for identity, summary := range facts.typedness {
 		summary.Results = slices.Clone(summary.Results)
 		result.typedness[identity] = summary
+	}
+	for identity, fact := range facts.nilability {
+		result.nilability[identity] = cloneNilabilityFact(fact)
 	}
 	return result
 }
@@ -1243,6 +1250,7 @@ func (f *nativeEffectFacts) digest() cache.Digest {
 			_, _ = digest.Write([]byte{byte(result.Inner), byte(result.Outer)})
 		}
 	}
+	writeNilabilityDigest(f, digest, version[:])
 	var result cache.Digest
 	copy(result[:], digest.Sum(nil))
 	return result
@@ -1332,6 +1340,7 @@ func loadNativeEffectFacts(
 		layerOptions.LoadDependencySyntax = false
 		layerOptions.LoadEffectFacts = false
 		layerOptions.LoadPurityFacts = false
+		layerOptions.LoadNilabilityFacts = false
 		loaded, err := LoadPackages(ctx, layerOptions)
 		if err != nil {
 			return nil, fmt.Errorf("load native effect inputs: %w", err)
@@ -1403,6 +1412,11 @@ func loadNativeEffectFacts(
 		facts.addResultStates(returnStates)
 		if options.LoadPurityFacts {
 			if err := addPurityFacts(ctx, layers[index], facts, true); err != nil {
+				return nil, err
+			}
+		}
+		if options.LoadNilabilityFacts {
+			if err := addNilabilityFacts(ctx, layers[index], facts); err != nil {
 				return nil, err
 			}
 		}

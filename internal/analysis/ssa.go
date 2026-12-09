@@ -235,6 +235,8 @@ func runSSAProgramPackage(
 	effects *nativeEffectFacts,
 ) ([]rules.Diagnostic, error) {
 	functionMap := sourceSSAFunctions(program, ssaPackage, pkg)
+	// Every rule and function of the package shares one nilability analysis.
+	nilabilityPackages := rules.NewNilabilityPackages(effects)
 	statistics := statisticsFromContext(ctx)
 	diagnostics := make([]rules.Diagnostic, 0)
 	packageSyntax := rules.NewPackageSyntax(pkg.Syntax)
@@ -275,6 +277,7 @@ func runSSAProgramPackage(
 				syntax,
 				effects,
 			)
+			ruleContext.UseNilability(nilabilityPackages)
 			ruleStarted := beginStatisticsMeasurement(statistics)
 			findings, err := active.rule.RunSSA(ruleContext)
 			statistics.recordRule(

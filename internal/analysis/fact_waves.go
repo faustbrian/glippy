@@ -150,6 +150,7 @@ func loadPackageFactRoots(
 	rootOptions.LoadDependencySyntax = false
 	rootOptions.LoadEffectFacts = false
 	rootOptions.LoadPurityFacts = false
+	rootOptions.LoadNilabilityFacts = false
 	rootOptions.compactDependencySource = false
 	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
 	loaded, err := LoadPackages(ctx, rootOptions)
@@ -258,6 +259,7 @@ func loadPackageFactWave(
 	waveOptions.LoadDependencySyntax = false
 	waveOptions.LoadEffectFacts = false
 	waveOptions.LoadPurityFacts = false
+	waveOptions.LoadNilabilityFacts = false
 	waveOptions.compactDependencySource = false
 	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
 	wave, err := LoadPackages(ctx, waveOptions)

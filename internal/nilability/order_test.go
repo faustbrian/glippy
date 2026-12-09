@@ -101,10 +101,13 @@ func TestSolvingIsOrderIndependent(t *testing.T) {
 	for number, body := range bodies {
 		pkg := buildTestPackage(t, testPrelude + body)
 		reference := NewPackage(pkg, Config{})
+		checkFixedPoint(t, number, reference)
+		cycles := 0
 		for target, component := range reference.components() {
 			if len(component) < 2 {
 				continue
 			}
+			cycles++
 			for _, order := range permutations(component) {
 				solved := solveInOrder(pkg, target, order)
 				for _, function := range reference.functions {
@@ -134,6 +137,47 @@ func TestSolvingIsOrderIndependent(t *testing.T) {
 						)
 					}
 				}
+			}
+		}
+		if cycles == 0 {
+			t.Errorf("body %d has no call-graph cycle to permute", number)
+		}
+	}
+}
+
+// checkFixedPoint reanalyzes every function under the final summaries and
+// checks that no summary would rise and that the cached analyses carry the
+// same sinks, origins included, as fresh ones.
+func checkFixedPoint(t *testing.T, number int, solved *Package) {
+	t.Helper()
+	for _, function := range solved.functions {
+		if solved.skipped[function] {
+			continue
+		}
+		fresh := analyze(function, solved)
+		final := solved.summaries[function]
+		if !summariesEqual(pickReasons(joinSummaries(final, summarize(fresh))), final) {
+			t.Errorf(
+				"body %d: %s is not a fixed point: %+v",
+				number,
+				function.Name(),
+				final.Results,
+			)
+		}
+		cached := solved.Function(function).Sinks()
+		if len(cached) != len(fresh.Sinks()) {
+			t.Errorf("body %d: %s cached sinks differ", number, function.Name())
+			continue
+		}
+		for index, sink := range fresh.Sinks() {
+			if !slices.Equal(sink.Value.Origins, cached[index].Value.Origins) {
+				t.Errorf(
+					"body %d: %s sink origins %v, cached %v",
+					number,
+					function.Name(),
+					sink.Value.Origins,
+					cached[index].Value.Origins,
+				)
 			}
 		}
 	}

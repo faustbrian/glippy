@@ -199,10 +199,18 @@ func (p *Package) solve(component []*ssa.Function) {
 			break
 		}
 	}
-	// The analyses kept from the last pass saw the final summaries.
+	// Reason codes are picked only now, so analyses of a recursive
+	// component, which read its members' summaries, are redone lazily under
+	// the final ones; a single function that does not call itself read
+	// only summaries that were already final.
+	recursive := len(component) > 1 ||
+		slices.Contains(p.localCallees(component[0]), component[0])
 	for _, function := range component {
 		if !p.skipped[function] {
 			p.summaries[function] = pickReasons(p.summaries[function])
+		}
+		if recursive {
+			delete(p.analyses, function)
 		}
 	}
 }

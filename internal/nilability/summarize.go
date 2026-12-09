@@ -281,3 +281,20 @@ func pickReasons(summary Summary) Summary {
 	}
 	return summary
 }
+
+// JoinSummaries joins two summaries of one function, such as the facts of
+// two variants of its package, so the result holds for both. A result's
+// reason code comes from the operand whose state it keeps.
+func JoinSummaries(left, right Summary) Summary {
+	joined := joinSummaries(left, right)
+	for index, result := range joined.Results {
+		switch result.State {
+		case left.Results[index].State:
+			joined.Results[index].Reason = left.Results[index].Reason
+		case right.Results[index].State:
+			joined.Results[index].Reason = right.Results[index].Reason
+		}
+		joined.Results[index].reasons = 0
+	}
+	return joined
+}

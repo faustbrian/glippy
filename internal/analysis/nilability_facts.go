@@ -1,0 +1,184 @@
+package analysis
+
+import (
+	"context"
+	"encoding/binary"
+	"go/types"
+	"hash"
+	"slices"
+	"sort"
+
+	"golang.org/x/tools/go/packages"
+	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/types/objectpath"
+
+	"github.com/faustbrian/glippy/internal/nilability"
+)
+
+// addNilabilityFacts solves the nilability summaries of packages_ in
+// dependency order, wave by wave like the purity facts, and records the
+// facts of their exported functions and methods. Each package reads the
+// facts of the packages before it. This is phase 1 of the design note's
+// Facts And Cache section: the facts are bound into the native effects
+// digest, and the per-package cache bridge is a separate step.
+func addNilabilityFacts(
+	ctx context.Context,
+	packages_ []*packages.Package,
+	facts *nativeEffectFacts,
+) error {
+	for _, wave := range purityWaves(packages_) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		for _, ssaPackage := range buildNilabilityWave(wave) {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			solved := nilability.NewPackage(
+				ssaPackage,
+				nilability.Config{Dependency: facts.Nilability},
+			)
+			exports, err := solved.Export()
+			if err != nil {
+				return err
+			}
+			for _, export := range exports {
+				if err := facts.addNilability(export.Object, export.Fact);
+					err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// buildNilabilityWave builds the SSA packages of one wave in dependency
+// order, with their imports created from export data.
+func buildNilabilityWave(wave []*packages.Package) []*ssa.Package {
+	if len(wave) == 0 {
+		return nil
+	}
+	program := ssa.NewProgram(wave[0].Fset, ssa.BuilderMode(0))
+	created := make(map[*types.Package]bool)
+	built := make([]*ssa.Package, 0, len(wave))
+	for _, pkg := range wave {
+		created[pkg.Types] = true
+		built = append(
+			built,
+			program.CreatePackage(pkg.Types, pkg.Syntax, pkg.TypesInfo, true),
+		)
+	}
+	visited := make(map[*packages.Package]bool)
+	var createImports func(*packages.Package)
+	createImports = func(pkg *packages.Package) {
+		if visited[pkg] {
+			return
+		}
+		visited[pkg] = true
+		for _, path := range sortedImportPaths(pkg) {
+			imported := pkg.Imports[path]
+			if imported == nil || imported.Types == nil {
+				continue
+			}
+			if !created[imported.Types] {
+				created[imported.Types] = true
+				program.CreatePackage(imported.Types, nil, nil, true)
+			}
+			createImports(imported)
+		}
+	}
+	for _, pkg := range wave {
+		createImports(pkg)
+	}
+	for _, ssaPackage := range built {
+		ssaPackage.Build()
+	}
+	return built
+}
+
+// nilabilityIdentity keys a function's fact by its package path and
+// objectpath, the persistent identity the cache specification defines. It
+// reports false for an object objectpath cannot name.
+func nilabilityIdentity(function *types.Func) (string, bool) {
+	if function == nil || function.Pkg() == nil {
+		return "", false
+	}
+	path, err := objectpath.For(function.Origin())
+	if err != nil {
+		return "", false
+	}
+	return function.Pkg().Path() + "\x00" + string(path), true
+}
+
+// addNilability records a fact. Variants of one package, such as its test
+// variant, record the same function more than once; their summaries are
+// joined, so the fact holds for every variant.
+func (f *nativeEffectFacts) addNilability(
+	function *types.Func,
+	fact nilability.FunctionNilability,
+) error {
+	identity, named := nilabilityIdentity(function)
+	if !named {
+		return nil
+	}
+	if existing, found := f.nilability[identity]; found {
+		joined, err := nilability.NewFact(
+			nilability.JoinSummaries(existing.Summary(), fact.Summary()),
+		)
+		if err != nil {
+			return err
+		}
+		fact = joined
+	}
+	f.nilability[identity] = fact
+	return nil
+}
+
+// Nilability implements rules.EffectFacts: the summary a dependency's
+// facts record for an exported function or method.
+func (f *nativeEffectFacts) Nilability(function *types.Func) (nilability.Summary, bool) {
+	if f == nil {
+		return nilability.Summary{}, false
+	}
+	identity, named := nilabilityIdentity(function)
+	if !named {
+		return nilability.Summary{}, false
+	}
+	fact, found := f.nilability[identity]
+	if !found {
+		return nilability.Summary{}, false
+	}
+	return fact.Summary(), true
+}
+
+func cloneNilabilityFact(fact nilability.FunctionNilability) nilability.FunctionNilability {
+	fact.Results = slices.Clone(fact.Results)
+	fact.Params = slices.Clone(fact.Params)
+	return fact
+}
+
+// writeNilabilityDigest binds every fact's identity and canonical encoding
+// into the native effects digest, so a changed summary changes it.
+func writeNilabilityDigest(f *nativeEffectFacts, digest hash.Hash, scratch []byte) {
+	identities := make([]string, 0)
+	if f != nil {
+		for identity := range f.nilability {
+			identities = append(identities, identity)
+		}
+	}
+	sort.Strings(identities)
+	for _, identity := range identities {
+		fact := f.nilability[identity]
+		encoded, err := fact.MarshalBinary()
+		if err != nil {
+			// addNilability only stores facts NewFact validated.
+			panic("nilability fact does not encode: " + err.Error())
+		}
+		_, _ = digest.Write([]byte{20})
+		writeEffectIdentity(digest, scratch, identity)
+		binary.BigEndian.PutUint64(scratch, uint64(len(encoded)))
+		_, _ = digest.Write(scratch)
+		_, _ = digest.Write(encoded)
+	}
+}
