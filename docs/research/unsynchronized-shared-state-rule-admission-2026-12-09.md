@@ -71,16 +71,19 @@ A site's write conflicts with:
   statements (assignments, increments, expression statements,
   declarations, and a final `return`) right after the start, before the
   first one holding a call other than a conversion or a quiet builtin, or
-  a channel operation. A use of a plain local variable that the goroutine
-  writes, other than replacing it with `=`, is left to
-  `unsynchronized-goroutine-read` when that rule records the write.
+  a channel operation. When `unsynchronized-goroutine-read` records the
+  goroutine's write of a plain local variable and these statements read
+  it, as in `count++` or `results = append(results, v)`, that rule reports
+  the race and every parent use of the variable is left to it. A parent
+  that only replaces the variable with `=` is reported here.
 
 A site's read conflicts with a write of the same key by another site or by
 the starting function under the same conditions. The rule reports the
 first conflicting access of each key once per function, with the other
 access or the loop as a related span. Accesses to fields and package
 variables updated through sync/atomic elsewhere in the package are left to
-`mixed-atomic-access`.
+`mixed-atomic-access`, except a field of a local struct value, which that
+rule treats as an unshared copy and does not report.
 
 A goroutine started in a loop is treated as started on every iteration,
 even when a `return` or `break` right after the start means it starts at
@@ -96,7 +99,8 @@ with `=`, a parent read after a goroutine that calls `http.Client.Do`, a
 variable of an enclosing function, a loop over a channel, a three-clause
 loop, two starts inside a `select` case, an `errgroup.Group.Go` loop, a
 package map written in a loop, and a field map changed with `delete`
-against a parent read. Near misses with fixtures: a mutex around every
+against a parent read, and two goroutines incrementing a field of a local
+struct value that another method updates atomically. Near misses with fixtures: a mutex around every
 access, a channel handoff, sync/atomic functions and types, a
 `WaitGroup.Wait` between two starts and inside a loop, `sync.Once`, a
 variable declared per iteration, slice element writes, variables local to
@@ -107,7 +111,10 @@ a parent scan stopped by a receive, a local map left to
 `shared-unsafe-value-in-goroutines`, a parent increment that
 `unsynchronized-goroutine-read` reports, a field updated atomically in
 another method, a range over a generic channel, an `errgroup` wait between
-two starts, and a goroutine that waits on a group.
+two starts, a goroutine that waits on a group, and a cross-rule fixture asserting
+that an append collector, `count = count + 1`, `count++`, a plain
+replacement and a read after `http.Client.Do` each get exactly one finding
+from the two rules together.
 
 ## Frequency And Classification
 

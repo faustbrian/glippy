@@ -106,7 +106,8 @@ func (unsynchronizedSharedStateRule) RunTypes(ctx *TypesContext, node ast.Node) 
 	for index, site := range sites {
 		parent := sharedStateParentAccesses(info, node, site)
 		for _, access := range site.accesses {
-			if reported[access.key] || atomics[access.object] {
+			if reported[access.key] ||
+				atomics[access.object] && !unsharedCopy(info, access.node) {
 				continue
 			}
 			other, label := sharedStateConflict(
@@ -538,9 +539,8 @@ func sharedStateAtomicObjects(ctx *TypesContext) map[types.Object]bool {
 // sharedStateParentAccesses lists the accesses the starting function makes
 // in the simple statements right after a start, before the first call
 // other than a conversion or a quiet builtin, channel operation or other
-// statement. Uses of a plain local variable that the goroutine writes, other
-// than replacing it with =, are reads that unsynchronized-goroutine-read
-// reports, so they are left to it.
+// statement. A plain local variable that the goroutine writes and that
+// unsynchronized-goroutine-read sees read here is left to that rule.
 func sharedStateParentAccesses(
 	info *types.Info,
 	function ast.Node,
@@ -554,7 +554,8 @@ func sharedStateParentAccesses(
 	for _, access := range site.accesses {
 		keys[access.key.root] = true
 	}
-	accesses := make([]sharedStateAccess, 0)
+	found := make([]sharedStateAccess, 0)
+scan:
 	for _, statement := range site.following {
 		switch statement.(type) {
 		case *ast.AssignStmt,
@@ -563,27 +564,38 @@ func sharedStateParentAccesses(
 			*ast.DeclStmt,
 			*ast.ReturnStmt:
 		default:
-			return accesses
+			break scan
 		}
 		if sharedStateOrders(info, statement) {
-			return accesses
+			break
 		}
-		for _, access := range
+		found = append(
+			found,
 			sharedStateAccesses(
 				info,
 				statement,
 				func(variable *types.Var) bool {
 					return keys[variable]
 				},
-			) {
-			if access.key.path != "" ||
-				reported[access.key.root] == nil ||
-				access.replace {
-				accesses = append(accesses, access)
-			}
-		}
+			)...,
+		)
 		if _, ok := statement.(*ast.ReturnStmt); ok {
-			return accesses
+			break
+		}
+	}
+	// unsynchronized-goroutine-read reports the race on a variable it
+	// records once the starting function reads it here, so no use of that
+	// variable, not even one replacing it with =, is reported again.
+	read := make(map[*types.Var]bool)
+	for _, access := range found {
+		if access.key.path == "" && reported[access.key.root] != nil && !access.replace {
+			read[access.key.root] = true
+		}
+	}
+	accesses := make([]sharedStateAccess, 0)
+	for _, access := range found {
+		if access.key.path != "" || !read[access.key.root] {
+			accesses = append(accesses, access)
 		}
 	}
 	return accesses

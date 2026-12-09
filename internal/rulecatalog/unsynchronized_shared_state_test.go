@@ -1,6 +1,7 @@
 package rulecatalog_test
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -349,6 +350,16 @@ func atomicElsewhere(c *counter) {
 	}()
 }
 
+func valueCounter() {
+	var c counter
+	go func() {
+		c.n++
+	}()
+	go func() {
+		c.n++
+	}()
+}
+
 func genericChannel[C ~chan int](jobs C, s *server) {
 	for range 3 {
 		go func() {
@@ -430,9 +441,10 @@ func TestUnsynchronizedSharedStateReportsRaces(t *testing.T) {
 			"298:handled",
 			"307:handled",
 			"316:s.inner.total",
-			"353:cache",
-			"366:r.entries",
-			"384:s.hits",
+			"340:c.n",
+			"363:cache",
+			"376:r.entries",
+			"394:s.hits",
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics
@@ -573,5 +585,76 @@ func waiting(group *errgroup.Group, ids []int) {
 			want,
 			messages,
 		)
+	}
+}
+
+func TestUnsynchronizedSharedStateLeavesParentReadsToGoroutineReadRule(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import "net/http"
+
+func collect(values []int) []int {
+	var results []int
+	go func() {
+		results = append(results, 1)
+	}()
+	results = append(results, values...)
+	return results
+}
+
+func plusOne() int {
+	count := 0
+	go func() {
+		count++
+	}()
+	count = count + 1
+	return count
+}
+
+func increment() {
+	count := 0
+	go func() {
+		count++
+	}()
+	count++
+}
+
+func replaced() {
+	count := 0
+	go func() {
+		count++
+	}()
+	count = 5
+}
+
+func afterDo(client *http.Client) error {
+	var err error
+	go func() {
+		_, err = client.Do(nil)
+	}()
+	return err
+}
+`
+	got := make([]string, 0)
+	for _, ruleID := range
+		[]string{"unsynchronized-goroutine-read", "unsynchronized-shared-state"} {
+		result := runOnePedanticRule(t, ruleID, input)
+		for _, diagnostic := range result.Files[0].Diagnostics {
+			line := strings.Count(input[:diagnostic.Range.Start], "\n") + 1
+			got = append(got, fmt.Sprintf("%s:%d", diagnostic.RuleID, line))
+		}
+	}
+	// Each function has one race, so the two rules together report it once.
+	want := []string{
+		"unsynchronized-goroutine-read:10",
+		"unsynchronized-goroutine-read:19",
+		"unsynchronized-goroutine-read:28",
+		"unsynchronized-shared-state:34",
+		"unsynchronized-shared-state:42",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("findings = %v, want %v", got, want)
 	}
 }
