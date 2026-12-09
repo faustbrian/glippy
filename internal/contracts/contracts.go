@@ -984,6 +984,12 @@ func decodeError(path string, cause error) error {
 	return result
 }
 
+// FunctionLocations returns, in order, where each [[functions]] entry of a
+// TOML document starts, as functionLocations does for contract files.
+func FunctionLocations(input []byte) []Source {
+	return functionLocations(input)
+}
+
 // functionLocations returns, in order, where each function contract
 // starts: each [[functions]] array table header, taken from the TOML parser
 // so that spaced and quoted forms such as [[ functions ]] and
