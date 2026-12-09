@@ -35,6 +35,7 @@ var reasonNames = [...]string{
 	ExceedsLimit: "exceeds-limit",
 	FollowsConvention: "follows-convention",
 	DeclaredByModel: "declared-by-model",
+	ReturnsPackageVariable: "returns-package-variable",
 }
 
 func (r Reason) String() string {

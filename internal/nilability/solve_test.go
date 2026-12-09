@@ -32,14 +32,18 @@ func load(n int) (*T, error) { if n == 0 { return &T{}, nil }; return nil, check
 func use() int { x, err := load(3); if err != nil { return 0 }; return x.f }
 `,
 	`
-var errFailed error
+type failedError struct{}
+func (failedError) Error() string { return "" }
+var errFailed error = failedError{}
 func h(n int) (*T, error) { if n > 0 { _, _ = k(n-1) }; if c { return nil, errFailed }; return &T{}, nil }
 func g(p *T, n int) (*T, error) { if n == 0 { return p, nil }; return h(n) }
 func k(n int) (*T, error) { x, err := g(nil, n); return x, err }
 func use() int { x, err := k(3); if err != nil { return 0 }; return x.f }
 `,
 	`
-var errFailed error
+type failedError struct{}
+func (failedError) Error() string { return "" }
+var errFailed error = failedError{}
 func r(p *T, n int) (*T, error) { x := p; if n > 0 { x = s(n) }; return x, errFailed }
 func s(n int) *T { if n == 0 { return &T{} }; _, _ = r(nil, n-1); return nil }
 func use() int { x, err := r(nil, 1); if err != nil { return 0 }; return x.f }
@@ -58,7 +62,9 @@ func TestSummaryShapes(t *testing.T) {
 	body := `
 func falseOk() (*T, bool) { if c { return nil, false }; return &T{}, true }
 type myError error
-var errFailed error
+type failedError struct{}
+func (failedError) Error() string { return "" }
+var errFailed error = failedError{}
 func plainFetch() (*T, error) { if c { return nil, errFailed }; return &T{}, nil }
 func wrap() (*T, error) { x, err := plainFetch(); return x, error(myError(err)) }
 func wide(` +
@@ -222,7 +228,9 @@ func b(p *T, n int) int { x := p; if n > 0 { x = mk() }; return x.f }
 
 func TestGuardedResultKeepsParameters(t *testing.T) {
 	body := `
-var errFailed error
+type failedError struct{}
+func (failedError) Error() string { return "" }
+var errFailed error = failedError{}
 func load() (*T, error) { if c { return nil, errFailed }; return &T{}, nil }
 func g(p *T, n int) (*T, error) { if n == 0 { return p, nil }; return load() }
 func withNil() int { x, err := g(nil, 1); if err != nil { return 0 }; return x.f }

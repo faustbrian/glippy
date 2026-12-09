@@ -80,6 +80,9 @@ const (
 	// DeclaredByModel is a result or demand a library model or project
 	// contract declares.
 	DeclaredByModel
+	// ReturnsPackageVariable is a result that returns a package variable
+	// that may be nil.
+	ReturnsPackageVariable
 	maxReason
 )
 
@@ -93,6 +96,7 @@ var resultReasonPriority = []Reason{
 	ReturnsFailedAssertion,
 	ReturnsCheckedNil,
 	ReturnsCalleeResult,
+	ReturnsPackageVariable,
 	ReturnsGuardedByError,
 	ReturnsParameter,
 	FollowsConvention,

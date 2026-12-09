@@ -31,7 +31,9 @@ func cycleBodies() []string {
 	for size := 2; size <= 4; size++ {
 		for variant := range len(shapes) {
 			var body strings.Builder
-			body.WriteString("var errFailed error\n")
+			body.WriteString(
+				"type failedError struct{}\nfunc (failedError) Error() string { return \"\" }\nvar errFailed error = failedError{}\n",
+			)
 			for member := range size {
 				next := fmt.Sprintf("m%d", (member + 1) % size)
 				shape := shapes[(variant + member) % len(shapes)]
@@ -84,13 +86,12 @@ func solveInOrder(pkg *ssa.Package, target int, order []*ssa.Function) *Package 
 		analyses: make(map[*ssa.Function]*analyzed),
 		skipped: make(map[*ssa.Function]bool),
 	}
-	for index, component := range solved.components() {
-		if index == target {
-			component = order
-		}
+	components := solved.components()
+	components[target] = order
+	for _, component := range components {
 		solved.solve(component)
 	}
-	solved.solveGlobals()
+	solved.solveWithGlobals(components)
 	return solved
 }
 
@@ -155,10 +156,8 @@ func checkFixedPoint(t *testing.T, number int, solved *Package) {
 		if solved.skipped[function] {
 			continue
 		}
-		// Summaries are solved with package variables Unknown, so the
-		// fixed point is checked under the resolver without their states.
-		solving := analyze(function, summariesOnly{solved})
 		fresh := analyze(function, solved)
+		solving := fresh
 		final := solved.summaries[function]
 		if !summariesEqual(pickReasons(joinSummaries(final, summarize(solving))), final) {
 			t.Errorf(
@@ -204,14 +203,4 @@ func TestOrderFixturesHoldTheirFindings(t *testing.T) {
 	if got := summaryOf(t, solved, pkg, "b").Params[0]; !got.Demands.Has(SinkFieldAddr) {
 		t.Errorf("a parameter merged with a nil result still reaches the sink: %+v", got)
 	}
-}
-
-// summariesOnly resolves calls as a package does while solving, without
-// the states of package variables.
-type summariesOnly struct {
-	solved *Package
-}
-
-func (s summariesOnly) Resolve(call *ssa.CallCommon) (Callee, bool) {
-	return s.solved.Resolve(call)
 }

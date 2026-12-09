@@ -92,6 +92,10 @@ type Package struct {
 	// globals holds the state of each package variable of this package,
 	// computed after the summaries are solved (see globals.go).
 	globals map[*ssa.Global]Value
+	// globalReaders holds the functions that read a package variable whose
+	// state is nil or non-nil, and readersOf the readers of each variable.
+	globalReaders map[*ssa.Function]bool
+	readersOf map[*ssa.Global][]*ssa.Function
 }
 
 // NewPackage solves the summaries of every function of pkg: the static call
@@ -112,10 +116,11 @@ func NewPackage(pkg *ssa.Package, config Config) *Package {
 		analyses: make(map[*ssa.Function]*analyzed),
 		skipped: make(map[*ssa.Function]bool),
 	}
-	for _, component := range p.components() {
+	components := p.components()
+	for _, component := range components {
 		p.solve(component)
 	}
-	p.solveGlobals()
+	p.solveWithGlobals(components)
 	return p
 }
 
