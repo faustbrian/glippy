@@ -67,6 +67,10 @@ type PackageLoadOptions struct {
 	MaxSourceBytes int64
 	Contracts contracts.Set
 	compactDependencySource bool
+	// rootEffectLayer analyzes the roots' effect facts with their imports',
+	// so they do not depend on which packages are roots. A package session
+	// keeps facts across edits to its roots and leaves roots to the tiers.
+	rootEffectLayer bool
 }
 
 // PackageDiagnostic is one canonical package-loading or type-checking error.

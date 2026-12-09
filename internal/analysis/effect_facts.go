@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"go/types"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -1369,53 +1370,115 @@ func loadNativeEffectFacts(
 		layers = append(layers, loaded.Packages)
 		current = localEffectImports(loaded.Packages, prefixes, seen)
 	}
-	// The roots are analyzed last, the same way as their imports, so a
-	// package's facts depend only on what it imports and not on whether
-	// the run lists it as a root.
-	layers = append([][]*packages.Package{roots}, layers...)
-	for index := len(layers) - 1; index >= 0; index-- {
-		analysis := newNoReturnAnalysis(ctx, layers[index], facts)
-		analysis.buildAll()
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		facts.addNoReturns(analysis)
-		parameterEffects := newParameterEffectAnalysis(ctx, layers[index], facts, analysis)
-		parameterEffects.buildAll()
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		facts.addParameterEffects(parameterEffects)
-		writerBorrows := newWriterBorrowAnalysis(ctx, layers[index], facts)
-		writerBorrows.buildAll()
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		facts.addWriterBorrows(writerBorrows)
-		managedResults := newManagedResultAnalysis(ctx, layers[index], facts, analysis)
-		managedResults.buildAll()
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		facts.addCleanupManagedResults(managedResults)
-		httpResponses := newHTTPResponseResultAnalysis(ctx, layers[index], facts, analysis)
-		httpResponses.buildAll()
-		facts.addHTTPResponseResults(httpResponses)
-		returnStates := newReturnStateAnalysis(ctx, layers[index], facts, analysis)
-		returnStates.buildAll()
-		facts.addReturnStates(returnStates)
-		facts.addResultStates(returnStates)
-		// Root purity is built by the tiers, and only for a purity rule.
-		if options.LoadPurityFacts && index > 0 {
-			if err := addPurityFacts(ctx, layers[index], facts, true); err != nil {
-				return nil, err
-			}
-		}
-		if err := ctx.Err(); err != nil {
+	groups := slices.Clone(layers)
+	slices.Reverse(groups)
+	if options.rootEffectLayer {
+		groups = effectHeightGroups(roots, layers)
+	}
+	for _, group := range groups {
+		if err := addEffectLayer(ctx, group, facts, options.LoadPurityFacts); err != nil {
 			return nil, err
 		}
 	}
 	return facts, nil
+}
+
+// addEffectLayer adds the facts of packages whose imports' facts are known.
+func addEffectLayer(
+	ctx context.Context,
+	layer []*packages.Package,
+	facts *nativeEffectFacts,
+	purity bool,
+) error {
+	analysis := newNoReturnAnalysis(ctx, layer, facts)
+	analysis.buildAll()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	facts.addNoReturns(analysis)
+	parameterEffects := newParameterEffectAnalysis(ctx, layer, facts, analysis)
+	parameterEffects.buildAll()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	facts.addParameterEffects(parameterEffects)
+	writerBorrows := newWriterBorrowAnalysis(ctx, layer, facts)
+	writerBorrows.buildAll()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	facts.addWriterBorrows(writerBorrows)
+	managedResults := newManagedResultAnalysis(ctx, layer, facts, analysis)
+	managedResults.buildAll()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	facts.addCleanupManagedResults(managedResults)
+	httpResponses := newHTTPResponseResultAnalysis(ctx, layer, facts, analysis)
+	httpResponses.buildAll()
+	facts.addHTTPResponseResults(httpResponses)
+	returnStates := newReturnStateAnalysis(ctx, layer, facts, analysis)
+	returnStates.buildAll()
+	facts.addReturnStates(returnStates)
+	facts.addResultStates(returnStates)
+	if purity {
+		if err := addPurityFacts(ctx, layer, facts, true); err != nil {
+			return err
+		}
+	}
+	return ctx.Err()
+}
+
+// effectHeightGroups orders the roots and their loaded imports for effect
+// analysis by the length of the longest local import chain below each
+// package, with the roots' test variants last. Each package is analyzed
+// after everything it imports, whether or not the run lists it as a root,
+// so its facts depend only on what it imports.
+func effectHeightGroups(
+	roots []*packages.Package,
+	layers [][]*packages.Package,
+) [][]*packages.Package {
+	byPath := make(map[string][]*packages.Package)
+	var tests []*packages.Package
+	for _, pkg := range slices.Concat(append([][]*packages.Package{roots}, layers...)...) {
+		switch {
+		case pkg == nil || pkg.Types == nil:
+		case pkg.ForTest != "" || strings.HasSuffix(pkg.ID, ".test"):
+			tests = append(tests, pkg)
+		default:
+			byPath[pkg.PkgPath] = append(byPath[pkg.PkgPath], pkg)
+		}
+	}
+	heights := make(map[string]int)
+	var height func(string) int
+	height = func(path string) int {
+		if value, found := heights[path]; found {
+			return value
+		}
+		heights[path] = 0
+		value := 0
+		for _, pkg := range byPath[path] {
+			for _, imported := range pkg.Types.Imports() {
+				if _, local := byPath[imported.Path()]; local {
+					value = max(value, height(imported.Path()) + 1)
+				}
+			}
+		}
+		heights[path] = value
+		return value
+	}
+	var groups [][]*packages.Package
+	for _, path := range slices.Sorted(maps.Keys(byPath)) {
+		level := height(path)
+		for len(groups) <= level {
+			groups = append(groups, nil)
+		}
+		groups[level] = append(groups[level], byPath[path]...)
+	}
+	if len(tests) > 0 {
+		groups = append(groups, tests)
+	}
+	return groups
 }
 
 func effectTypePackages(roots []*packages.Package) []*types.Package {
