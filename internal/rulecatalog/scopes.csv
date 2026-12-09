@@ -298,6 +298,7 @@ negative-search-bound,package,reads its own package and the exported API of its 
 nested-else-if,file,reads only the file it reports on
 net-ip-bytes-equal,package,reads its own package and the exported API of its imports
 network-call-in-transaction,closure,reads dependency syntax or effect facts
+never-failing-test,package,reads its own package and the exported API of its imports
 new-map-instead-of-clear,package,reads its own package and the exported API of its imports
 nil-context,package,reads its own package and the exported API of its imports
 nil-error-wrap,closure,reads dependency syntax or effect facts
@@ -305,6 +306,7 @@ nil-function-comparison,package,reads its own package and the exported API of it
 nil-map-write,closure,control flow or SSA can use what callees in dependencies do
 nil-nil-return,package,reads its own package and the exported API of its imports
 nilness,closure,reads dependency syntax or effect facts
+non-failing-assertion-helper,package,reads its own package and the exported API of its imports
 non-idempotent-retry,package,reads its own package and the exported API of its imports
 non-octal-file-mode,package,reads its own package and the exported API of its imports
 non-slice-sort,package,reads its own package and the exported API of its imports

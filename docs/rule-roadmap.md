@@ -495,6 +495,28 @@ application monorepo and the reusable `go-*` modules.
 
 Each candidate needs its own admission record before implementation.
 
+## Test Quality Queue
+
+The [test-quality survey](research/test-quality-rules-survey-2026-12-07.md)
+lists rules for tests that pass without checking anything: tests with no
+failure path, expected values that are never compared, and assertions
+decided before the test runs. Hits are typed counts over the reusable
+`go-*` modules and the private application monorepo once a rule is
+admitted, and the survey's syntax estimates before.
+
+| # | Candidate | Preset | Hits |
+| ---: | --- | --- | --- |
+| 1 | `never-failing-test` | restriction | 44, 3 real defects; admitted, see [record](research/never-failing-test-rule-admission-2026-12-09.md) |
+| 2 | `tautological-test-assertion` | suspicious | 0 |
+| 3 | `unread-test-case-field` | suspicious | 5 |
+| 4 | `error-path-silent-pass` | restriction | 55 |
+| 5 | `example-without-output` | restriction | 32 |
+| 6 | `non-failing-assertion-helper` | suspicious | 0; admitted, see [record](research/non-failing-assertion-helper-rule-admission-2026-12-09.md) |
+| 7 | `duplicate-subtest-name` | suspicious | 0 |
+| 8 | `single-case-table` | restriction | 4 |
+| 9 | `test-never-reaches-package` | restriction | not measured |
+| 10 | `unconditionally-skipped-test` | restriction | 0 |
+
 ## Expert Guidance Queue
 
 The [expert guidance survey](research/go-expert-guidance-2026-12-04.md) maps

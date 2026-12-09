@@ -413,6 +413,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewStringRuneTruncationRule(),
 		rules.NewStructLiteralConversionRule(),
 		rules.NewSleepInTestRule(),
+		rules.NewNeverFailingTestRule(),
+		rules.NewNonFailingAssertionHelperRule(),
 		rules.NewSubsumedConditionRule(),
 		rules.NewTautologicalComparisonRule(),
 		rules.NewSuspiciousRangeRule(),

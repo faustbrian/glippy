@@ -562,4 +562,6 @@ var ruleWhy = map[string]string{
 	"viper-global-instance": "the global Viper instance is shared by the whole process, so tests interfere and callers cannot pass configuration",
 	"flag-outside-main": "a library flag lands in every importing binary and can collide with the program's own flags",
 	"global-logger-in-library": "a library logging through the default logger decides output for every program and cannot be given a logger",
+	"never-failing-test": "a test that cannot fail passes whatever the code does, so it checks nothing its name promises",
+	"non-failing-assertion-helper": "every test that relies on an assertion helper which cannot fail passes whatever the code does",
 }

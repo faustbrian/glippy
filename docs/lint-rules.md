@@ -308,6 +308,7 @@ the documented compatibility policy.
 - [nested-else-if](#nested-else-if)
 - [net-ip-bytes-equal](#net-ip-bytes-equal)
 - [network-call-in-transaction](#network-call-in-transaction)
+- [never-failing-test](#never-failing-test)
 - [new-map-instead-of-clear](#new-map-instead-of-clear)
 - [nil-context](#nil-context)
 - [nil-error-wrap](#nil-error-wrap)
@@ -315,6 +316,7 @@ the documented compatibility policy.
 - [nil-map-write](#nil-map-write)
 - [nil-nil-return](#nil-nil-return)
 - [nilness](#nilness)
+- [non-failing-assertion-helper](#non-failing-assertion-helper)
 - [non-idempotent-retry](#non-idempotent-retry)
 - [non-octal-file-mode](#non-octal-file-mode)
 - [non-slice-sort](#non-slice-sort)
@@ -19940,6 +19942,90 @@ if err != nil { return err }
 return resp.Body.Close()
 ```
 
+## never-failing-test
+
+detects tests that have no path to a failure
+
+Why it matters: a test that cannot fail passes whatever the code does, so it checks nothing its name
+promises.
+
+A test that never calls Error, Fatal or Fail, directly or through a helper, passes whatever the code
+under test returns: it only shows that the code compiles and does not panic or hang. Coding agents
+often write such tests, with names that promise a check the body never makes, and mutation testing
+reports every mutant in the code they run as surviving. This is the Go form of PHPUnit's risky tests
+and jest's expect-expect. A test whose body only declares or assigns to the blank identifier, such
+as var _ Interface = (*Type)(nil), and runs nothing that can fail at run time, such as a call, a
+type assertion or an index, gets its own message: the compiler already checks it, so it belongs at
+package level. Some tests rely on an oracle outside the testing API, the race detector, a panic in
+the code under test, or the test timeout; this rule is in the opt-in restriction preset so those can
+be suppressed with the reason.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A test can fail when its body, including function literals in it, calls Error, Errorf, Fail,
+  FailNow, Fatal or Fatalf on a testing value, as a method or a method expression, calls panic,
+  os.Exit, runtime.Goexit, log.Fatal or log.Panic, calls a function value, such as a table field, a
+  closure assigned to a variable or a method value, or a method of an interface other than the
+  testing package's, since which function runs is not known, reads a function-typed variable or
+  field declared outside the body, such as a package-level hook, or passes a testing value anywhere
+  other than to an in-package function whose declared parameter, before any instantiation, is a
+  testing type and which cannot fail, such as an assertion library, a helper taking an interface, a
+  mock controller, a struct, or a conversion. Functions and methods declared in _test.go files are
+  followed whatever they receive, in-package functions in other files are followed when they receive
+  a testing value, and named functions passed to Run, Cleanup and Fuzz are followed; a recursive
+  helper is assumed to fail.
+- Code under test is not followed unless it receives a testing value, so a test whose only oracle is
+  a panic in the code under test, a third-party logger's Fatal, the race detector or the timeout is
+  reported; suppress it with the reason.
+- TempDir, Setenv, Chdir and ArtifactDir fail only when the environment does, so they do not count
+  as a check.
+- Only Test functions in _test.go files are checked. A test counts as able to fail when any of its
+  subtests can, and subtests are not reported on their own, because whether a subtest fails through
+  state it captures from its parent test cannot be decided reliably. Tests that start with an
+  unconditional skip are left to unconditionally-skipped-test.
+- No fix is offered, because what the test should check is a test decision.
+
+### Example: Check the result the test computes
+
+**Incorrect**
+
+```go
+func TestTotal(t *testing.T) {
+	_, _ = Total(items)
+}
+```
+
+**Correct**
+
+```go
+func TestTotal(t *testing.T) {
+	got, err := Total(items)
+	if err != nil || got != 30 {
+		t.Fatalf("Total() = %d, %v, want 30", got, err)
+	}
+}
+```
+
 ## new-map-instead-of-clear
 
 detects local maps replaced with a new empty map where clear would empty them in place
@@ -20389,6 +20475,79 @@ if channel == nil { use(channel) }
 ```go
 channel := make(chan int)
 use(channel)
+```
+
+## non-failing-assertion-helper
+
+detects assertion helpers that can never fail the test
+
+Why it matters: every test that relies on an assertion helper which cannot fail passes whatever the
+code does.
+
+A helper named like an assertion, such as assertEqual or requireNoError, tells every test that calls
+it that a mismatch fails the test. When its body has no path to a failure, such as a comparison
+whose t.Errorf was dropped or a helper that returns nothing, every test that relies on it passes
+whatever the code does. The rule checks functions and methods whose names start with assert,
+require, must, check, expect or verify followed by an upper-case letter or nothing, that take a
+*testing.T, *testing.B, *testing.F or testing.TB parameter and return nothing, with the same
+failure-path analysis as never-failing-test.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A helper that returns a result is not reported, because its caller may check the result, as with a
+  checkX helper that returns a bool.
+- A helper that can skip the test, or that calls TempDir, Setenv, Chdir or ArtifactDir, which fail
+  when the environment does, is not reported, so a requireDocker helper that skips is left alone.
+- The analysis is never-failing-test's, made stricter: every in-package function or method the
+  helper calls is followed, with or without a testing value, and any other call, such as one to
+  another package or through a function value, counts as able to fail, as does a type assertion
+  without the comma-ok form, so a helper that fails through a harness method or a panicking callee
+  is not reported.
+- Helpers in non-test files, such as a testutil package, are checked too.
+- No fix is offered, because the missing check is a test decision.
+
+### Example: Report the mismatch
+
+**Incorrect**
+
+```go
+func assertEqual(t *testing.T, got, want int) {
+	t.Helper()
+	if got != want {
+		t.Logf("got %d, want %d", got, want)
+	}
+}
+```
+
+**Correct**
+
+```go
+func assertEqual(t *testing.T, got, want int) {
+	t.Helper()
+	if got != want {
+		t.Errorf("got %d, want %d", got, want)
+	}
+}
 ```
 
 ## non-idempotent-retry
