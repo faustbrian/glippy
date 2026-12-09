@@ -231,6 +231,7 @@ func runSSAPackageWave(
 			program,
 			filesByPackage[pkg],
 			activeRules,
+			noReturn,
 			effects,
 			exportNilability,
 		)
@@ -249,6 +250,7 @@ func runSSAProgramPackage(
 	program *ssa.Program,
 	files []typedPackageFile,
 	activeRules []activeSSARule,
+	noReturn func(*types.Func) bool,
 	effects *nativeEffectFacts,
 	exportNilability bool,
 ) ([]rules.Diagnostic, error) {
@@ -302,6 +304,7 @@ func runSSAProgramPackage(
 				effects,
 			)
 			ruleContext.UseNilability(nilabilityPackages)
+			ruleContext.UseNoReturn(noReturn)
 			ruleStarted := beginStatisticsMeasurement(statistics)
 			findings, err := active.rule.RunSSA(ruleContext)
 			statistics.recordRule(
