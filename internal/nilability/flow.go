@@ -67,6 +67,12 @@ type flow struct {
 	// the value an earlier store put there, or an earlier load's, when
 	// nothing that could change the field runs between (divergence N11).
 	fieldSources map[*ssa.UnOp]ssa.Value
+	// globalReassigned holds loads of a package variable that only direct
+	// stores to it may have changed since an earlier access, as after a
+	// lazy initialization, with the values that may reach them: the
+	// earlier store's, if the earlier access is a store, and each store's
+	// between.
+	globalReassigned map[*ssa.UnOp][]ssa.Value
 }
 
 func newFlow(function *ssa.Function, resolver Resolver) *flow {
@@ -673,6 +679,31 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 	case *ssa.UnOp:
 		if source, forwarded := f.fieldSources[value]; forwarded {
 			return f.lookup(source, current)
+		}
+		if reaching, reassigned := f.globalReassigned[value]; reassigned {
+			// The read gives one of the reaching values; it is Unknown
+			// unless one of them may be nil.
+			joined := Value{}
+			for _, candidate := range reaching {
+				joined = Join(joined, f.lookup(candidate, current))
+			}
+			if joined.Nilable() {
+				return joined
+			}
+			return Value{State: Unknown}
+		}
+
+		if global, isGlobal := value.X.(*ssa.Global); isGlobal && value.Op == token.MUL {
+			if globals, resolves := f.resolver.(globalResolver); resolves {
+				if state, known := globals.GlobalState(global); known {
+					if !state.Nilable() {
+						return Value{State: state.State}
+					}
+					return Value{
+						State: state.State,
+					}.withOrigin(Origin{Kind: Global, Pos: value.Pos()})
+				}
+			}
 		}
 	case *ssa.Lookup:
 		if _, keyed := f.rangeKeys[value]; keyed {

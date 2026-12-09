@@ -18,7 +18,8 @@ import (
 func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 	sources := make(map[*ssa.UnOp]ssa.Value)
 	escaped := make(map[*ssa.Alloc]bool)
-	var accesses []ssa.Instruction
+	f.globalReassigned = make(map[*ssa.UnOp][]ssa.Value)
+	var accesses, globalAccesses []ssa.Instruction
 	resolve := func(value ssa.Value) ssa.Value {
 		for range maxForwarding {
 			load, isLoad := value.(*ssa.UnOp)
@@ -37,10 +38,27 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 		for _, instruction := range f.instructions(block) {
 			switch access := instruction.(type) {
 			case *ssa.Store:
-				if _, isField := access.Addr.(*ssa.FieldAddr); isField {
+				switch access.Addr.(type) {
+				case *ssa.FieldAddr:
 					accesses = append(accesses, access)
+				case *ssa.Global:
+					globalAccesses = append(globalAccesses, access)
 				}
 			case *ssa.UnOp:
+				if global, isGlobal := access.X.(*ssa.Global);
+					isGlobal && access.Op == token.MUL {
+					if source, found := f.globalSource(
+						access,
+						global,
+						globalAccesses,
+						resolve,
+					);
+						found {
+						sources[access] = source
+					}
+					globalAccesses = append(globalAccesses, access)
+					continue
+				}
 				address, isField := access.X.(*ssa.FieldAddr)
 				if access.Op != token.MUL || !isField {
 					continue
@@ -80,6 +98,75 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 		}
 	}
 	return sources
+}
+
+// globalSource finds what a load of a package variable reads within this
+// function: the value the nearest dominating store to it put there, or the
+// source of the nearest dominating load of it, when nothing that could
+// change it runs between. A store to it, a store through a pointer that is
+// not a field or element address or a local allocation, and a call,
+// goroutine, defer or channel operation can change it.
+func (f *flow) globalSource(
+	load *ssa.UnOp,
+	global *ssa.Global,
+	accesses []ssa.Instruction,
+	resolve func(ssa.Value) ssa.Value,
+) (ssa.Value, bool) {
+	for index := len(accesses) - 1; index >= 0; index-- {
+		earlier := accesses[index]
+		var target ssa.Value
+		switch access := earlier.(type) {
+		case *ssa.Store:
+			target = access.Addr
+		case *ssa.UnOp:
+			target = access.X
+		}
+		if target != global || !f.dominates(earlier.Block(), load.Block()) {
+			continue
+		}
+		writes := func(instruction ssa.Instruction) bool {
+			store, isStore := instruction.(*ssa.Store)
+			if !isStore {
+				_, isMapUpdate := instruction.(*ssa.MapUpdate)
+				return !isMapUpdate && mayWrite(instruction)
+			}
+			switch store.Addr.(type) {
+			case *ssa.FieldAddr, *ssa.IndexAddr, *ssa.Alloc:
+				return false
+			case *ssa.Global:
+				return store.Addr == global
+			}
+			return true
+		}
+		if f.writesBetweenBy(earlier, load, writes) {
+			// Only stores to the variable itself may have run between, as
+			// in a lazy initialization: the read gives one of their values
+			// or the earlier store's, so the package state does not apply.
+			// An earlier read is left out: a check of it, as in a lazy
+			// initialization, does not hold where the paths merge.
+			var reaching []ssa.Value
+			if store, isStore := earlier.(*ssa.Store); isStore {
+				reaching = []ssa.Value{store.Val}
+			}
+			others := func(instruction ssa.Instruction) bool {
+				if store, isStore := instruction.(*ssa.Store);
+					isStore && store.Addr == global {
+					reaching = append(reaching, store.Val)
+					return false
+				}
+				return writes(instruction)
+			}
+			if !f.writesBetweenBy(earlier, load, others) {
+				f.globalReassigned[load] = reaching
+			}
+			return nil, false
+		}
+		if store, isStore := earlier.(*ssa.Store); isStore {
+			return store.Val, true
+		}
+		return resolve(earlier.(*ssa.UnOp)), true
+	}
+	return nil, false
 }
 
 // canonical returns the value a chain of forwarded field loads reads, or

@@ -90,6 +90,7 @@ func solveInOrder(pkg *ssa.Package, target int, order []*ssa.Function) *Package 
 		}
 		solved.solve(component)
 	}
+	solved.solveGlobals()
 	return solved
 }
 
@@ -154,9 +155,12 @@ func checkFixedPoint(t *testing.T, number int, solved *Package) {
 		if solved.skipped[function] {
 			continue
 		}
+		// Summaries are solved with package variables Unknown, so the
+		// fixed point is checked under the resolver without their states.
+		solving := analyze(function, summariesOnly{solved})
 		fresh := analyze(function, solved)
 		final := solved.summaries[function]
-		if !summariesEqual(pickReasons(joinSummaries(final, summarize(fresh))), final) {
+		if !summariesEqual(pickReasons(joinSummaries(final, summarize(solving))), final) {
 			t.Errorf(
 				"body %d: %s is not a fixed point: %+v",
 				number,
@@ -200,4 +204,14 @@ func TestOrderFixturesHoldTheirFindings(t *testing.T) {
 	if got := summaryOf(t, solved, pkg, "b").Params[0]; !got.Demands.Has(SinkFieldAddr) {
 		t.Errorf("a parameter merged with a nil result still reaches the sink: %+v", got)
 	}
+}
+
+// summariesOnly resolves calls as a package does while solving, without
+// the states of package variables.
+type summariesOnly struct {
+	solved *Package
+}
+
+func (s summariesOnly) Resolve(call *ssa.CallCommon) (Callee, bool) {
+	return s.solved.Resolve(call)
 }

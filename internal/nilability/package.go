@@ -89,6 +89,9 @@ type Package struct {
 	// skipped holds the functions over a limit, which are not analyzed.
 	skipped map[*ssa.Function]bool
 	statistics Statistics
+	// globals holds the state of each package variable of this package,
+	// computed after the summaries are solved (see globals.go).
+	globals map[*ssa.Global]Value
 }
 
 // NewPackage solves the summaries of every function of pkg: the static call
@@ -112,6 +115,7 @@ func NewPackage(pkg *ssa.Package, config Config) *Package {
 	for _, component := range p.components() {
 		p.solve(component)
 	}
+	p.solveGlobals()
 	return p
 }
 
