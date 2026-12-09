@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"github.com/faustbrian/glippy/internal/nilability/models"
 	"github.com/faustbrian/glippy/internal/nilability"
 	"context"
 	"crypto/sha256"
@@ -53,6 +54,10 @@ type nativeEffectFacts struct {
 	// and nilabilityPaths the package paths that have any.
 	nilability map[string]nilability.FunctionNilability
 	nilabilityPaths map[string]bool
+	// contracts and models are the declarations that take precedence over
+	// inferred nilability summaries.
+	contracts contracts.Resolved
+	models models.Resolved
 	// nilabilityIdentities memoizes fact identities for lookups.
 	nilabilityMutex sync.Mutex
 	nilabilityIdentities map[*types.Func]string
@@ -174,6 +179,8 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	for path := range facts.nilabilityPaths {
 		result.nilabilityPaths[path] = true
 	}
+	result.contracts = facts.contracts
+	result.models = facts.models
 	return result
 }
 
@@ -1306,6 +1313,12 @@ func loadNativeEffectFacts(
 		return nil, fmt.Errorf("resolve project semantic contracts: %w", err)
 	}
 	facts.addContracts(resolved)
+	if options.LoadNilabilityFacts {
+		facts.contracts = resolved
+		if facts.models, err = resolveNilabilityModels(ctx, options, roots); err != nil {
+			return nil, err
+		}
+	}
 	prefixes := effectModulePrefixes(roots)
 	if len(prefixes) == 0 {
 		return facts, nil

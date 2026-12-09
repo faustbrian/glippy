@@ -40,7 +40,10 @@ func addNilabilityFacts(
 			}
 			solved := nilability.NewPackage(
 				ssaPackage,
-				nilability.Config{Dependency: facts.Nilability},
+				nilability.Config{
+					Dependency: facts.Nilability,
+					Declared: facts.NilabilityDeclared,
+				},
 			)
 			exports, err := solved.Export()
 			if err != nil {

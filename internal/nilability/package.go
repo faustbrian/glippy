@@ -196,7 +196,7 @@ func (p *Package) Resolve(call *ssa.CallCommon) (Callee, bool) {
 }
 
 // Export is one fact a package exports: the summary of an exported function
-// or method, after the precedence of any declarations in the Config.
+// or method, after contract and model precedence.
 type Export struct {
 	Object *types.Func
 	Fact FunctionNilability

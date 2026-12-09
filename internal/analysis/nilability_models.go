@@ -1,0 +1,195 @@
+package analysis
+
+import (
+	"context"
+	"fmt"
+	"go/types"
+	"os/exec"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+
+	"github.com/faustbrian/glippy/internal/contracts"
+	"github.com/faustbrian/glippy/internal/nilability"
+	"github.com/faustbrian/glippy/internal/nilability/models"
+)
+
+// resolveNilabilityModels binds the embedded library models to the loaded
+// packages: the standard-library file against the go command's version,
+// and each third-party file against the version of its module that is
+// loaded. A file whose range does not cover that version is skipped, so its
+// entries fall back to the convention and Unknown.
+func resolveNilabilityModels(
+	ctx context.Context,
+	options PackageLoadOptions,
+	roots []*packages.Package,
+) (models.Resolved, error) {
+	library, err := models.Embedded()
+	if err != nil {
+		return models.Resolved{}, fmt.Errorf("load nilability models: %w", err)
+	}
+	goVersion, err := goCommandVersion(ctx, options)
+	if err != nil {
+		return models.Resolved{}, err
+	}
+	environment := models.Environment{GoVersion: goVersion}
+	seen := make(map[*packages.Package]bool)
+	var visit func(*packages.Package)
+	visit = func(pkg *packages.Package) {
+		if pkg == nil || seen[pkg] {
+			return
+		}
+		seen[pkg] = true
+		if pkg.Types != nil {
+			module, version := models.ModuleVersion(pkg.Module)
+			environment.Packages = append(
+				environment.Packages,
+				models.Package{
+					Types: pkg.Types,
+					Standard: pkg.Module == nil &&
+						standardImportPath(pkg.PkgPath),
+					Module: module,
+					Version: version,
+				},
+			)
+		}
+		for _, path := range sortedImportPaths(pkg) {
+			visit(pkg.Imports[path])
+		}
+	}
+	for _, root := range roots {
+		visit(root)
+	}
+	return library.Resolve(environment), nil
+}
+
+// goCommandVersion returns the version of the go command whose standard
+// library the load type-checks, such as go1.27.4.
+func goCommandVersion(ctx context.Context, options PackageLoadOptions) (string, error) {
+	command := exec.CommandContext(ctx, "go", "env", "GOVERSION")
+	command.Dir = options.Dir
+	if options.Env != nil {
+		command.Env = options.Env
+	}
+	output, err := command.Output()
+	if err != nil {
+		return "", fmt.Errorf("read the go command's version: %w", err)
+	}
+	version := strings.TrimSpace(string(output))
+	if version == "" {
+		return "", fmt.Errorf("the go command reported no version")
+	}
+	return version, nil
+}
+
+// standardImportPath reports whether an import path belongs to the
+// standard library: its first element has no dot.
+func standardImportPath(path string) bool {
+	first, _, _ := strings.Cut(path, "/")
+	return path != "" && !strings.Contains(first, ".") && path != "command-line-arguments"
+}
+
+// declaredNilability converts what the project contracts and library models
+// declare about one function into the engine's form.
+func declaredNilability(source models.Declared) (nilability.Declared, bool) {
+	if source.Empty() {
+		return nilability.Declared{}, false
+	}
+	declared := nilability.Declared{
+		NoReturn: source.NoReturn,
+		Results: make(map[int]nilability.Result, len(source.Results)),
+		Params: make(map[int]nilability.Param, len(source.Params)),
+	}
+	for index, result := range source.Results {
+		declared.Results[index] = declaredResult(result)
+	}
+	for index, param := range source.Params {
+		if param.RequiresNonNil {
+			declared.Params[index] = nilability.Param{
+				Demands: nilability.Demands(0).With(nilability.SinkDemandedParam),
+			}
+		}
+		for _, entry := range
+			[]struct {
+				condition *contracts.Condition
+				into *[]nilability.Condition
+			}{
+				{param.ReturnsOnlyIf, &declared.ReturnsOnlyIf},
+				{param.TrueOnlyIf, &declared.TrueOnlyIf},
+				{param.AssumesOnlyIf, &declared.AssumesOnlyIf},
+			} {
+			if entry.condition != nil {
+				*entry.into = append(
+					*entry.into,
+					nilability.Condition{
+						Param: index,
+						Holds: conditionState(*entry.condition),
+					},
+				)
+			}
+		}
+	}
+	return declared, true
+}
+
+// declaredResult converts one declared result. A nil-error relation makes
+// the result nil only when its error fails, unless it is declared nil when
+// the error is nil; several relations join.
+func declaredResult(source models.Result) nilability.Result {
+	if source.State != nil {
+		switch source.State.State {
+		case contracts.ResultNonNil:
+			return nilability.Result{State: nilability.ResultNonNil}
+		case contracts.ResultMayNil:
+			return nilability.Result{State: nilability.ResultMayNil}
+		case contracts.ResultFromParams:
+			var params uint64
+			for _, param := range source.State.Params {
+				params |= uint64(1) << (param + 1)
+			}
+			return nilability.Result{
+				State: nilability.ResultFromParams,
+				Params: params,
+				Floor: nilability.NonNil,
+			}
+		}
+		return nilability.Result{State: nilability.ResultUnknown}
+	}
+	result := nilability.Result{}
+	for _, relation := range source.NilError {
+		next := nilability.Result{
+			State: nilability.ResultNilWithError,
+			Guard: relation.Error,
+		}
+		if relation.WhenErrorNil == contracts.NilStateNil {
+			next = nilability.Result{State: nilability.ResultMayNil}
+		}
+		result = nilability.JoinResult(result, next)
+	}
+	return result
+}
+
+func conditionState(condition contracts.Condition) nilability.ConditionState {
+	switch condition {
+	case contracts.ConditionNil:
+		return nilability.ConditionNil
+	case contracts.ConditionNonNil:
+		return nilability.ConditionNonNil
+	case contracts.ConditionTrue:
+		return nilability.ConditionTrue
+	case contracts.ConditionFalse:
+		return nilability.ConditionFalse
+	}
+	// Contracts and models are validated when they are parsed.
+	panic(fmt.Sprintf("nilability condition %d is not valid", condition))
+}
+
+// NilabilityDeclared implements rules.EffectFacts: what the project
+// contracts and library models declare about a function, which takes
+// precedence over its inferred summary.
+func (f *nativeEffectFacts) NilabilityDeclared(function *types.Func) (nilability.Declared, bool) {
+	if f == nil || function == nil {
+		return nilability.Declared{}, false
+	}
+	return declaredNilability(models.Lookup(f.contracts, f.models, function))
+}
