@@ -13,6 +13,7 @@ import (
 	"sort"
 
 	goanalysis "golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/passes/buildssa"
 	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/policy"
@@ -648,10 +649,14 @@ func (r *packageAnalyzerRule) runPackage(
 				return facts.allPackageFacts(planned.original, pkg.Types)
 			}
 		}
+		stepSyntax := syntax
+		if r.compiledSSA && isBuildSSA(planned.original) {
+			stepSyntax = pkg.Syntax
+		}
 		pass := &goanalysis.Pass{
 			Analyzer: &analyzer,
 			Fset: pkg.Fset,
-			Files: syntax,
+			Files: stepSyntax,
 			Pkg: pkg.Types,
 			TypesInfo: pkg.TypesInfo,
 			TypesSizes: pkg.TypesSizes,
@@ -723,6 +728,12 @@ func (r *packageAnalyzerRule) runPackage(
 			widened = diagnostic.End != diagnostic.Pos
 		}
 		position := pkg.Fset.PositionFor(diagnostic.Pos, false)
+		if _, editable := byPath[position.Filename];
+			r.compiledSSA && !r.compiledSyntax && !editable {
+			// Only buildssa saw the compiled files; a report about one of
+			// them has no editable source and was never made before.
+			continue
+		}
 		var file *source.File
 		var finding rules.Finding
 		if _, compiled := compiledOnly[position.Filename]; compiled {
@@ -1075,4 +1086,10 @@ func (r *packageAnalyzerRule) factProducingSteps() []bool {
 		}
 	}
 	return result
+}
+
+// isBuildSSA reports whether a step is buildssa, matched by its result type
+// so that a copy made for an analyzer factory counts too.
+func isBuildSSA(analyzer *goanalysis.Analyzer) bool {
+	return analyzer.ResultType == reflect.TypeFor[*buildssa.SSA]()
 }

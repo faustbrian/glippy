@@ -121,6 +121,14 @@ type packageAnalyzerRule struct {
 	// including cgo-processed ones, and drops its diagnostics in compiled
 	// files that are not owned editable files.
 	compiledSyntax bool
+	// compiledSSA gives the buildssa step alone every compiled file. It
+	// builds the package from pass.Files and the type information of every
+	// compiled file, so with only the editable files a global declared in a
+	// cgo-processed file has no SSA member and the package initializer
+	// panics. The other steps keep the editable files, so their facts do
+	// not change, and a report about a compiled file, which only the SSA
+	// could lead to, is dropped.
+	compiledSSA bool
 	// runBinding rebuilds the root Run from each run's options.
 	runBinding *AnalyzerRunBinding
 }
@@ -630,6 +638,7 @@ func adaptAnalyzer(
 			dependencyFactFilter: dependencyFactFilter,
 			externalFactExecution: externalFactExecution,
 			runBinding: options.RunBinding,
+			compiledSSA: slices.ContainsFunc(plan, isBuildSSA),
 		}
 	default:
 		return nil, fmt.Errorf(
