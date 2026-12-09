@@ -511,6 +511,7 @@ the documented compatibility policy.
 - [unchecked-type-assertion](#unchecked-type-assertion)
 - [unchecked-writer-error](#unchecked-writer-error)
 - [unconditional-message-ack](#unconditional-message-ack)
+- [unconditionally-skipped-test](#unconditionally-skipped-test)
 - [undocumented-must-call](#undocumented-must-call)
 - [unescaped-like-pattern](#unescaped-like-pattern)
 - [unescaped-url-segment](#unescaped-url-segment)
@@ -33627,6 +33628,68 @@ valkeystream.WithRunFunc(func(ctx context.Context, task core.TaskMessage) error 
 valkeystream.WithRunFunc(func(ctx context.Context, task core.TaskMessage) error {
 	return handle(ctx, task)
 })
+```
+
+## unconditionally-skipped-test
+
+detects tests that always skip
+
+Why it matters: a test that always skips never runs, so the code it covered goes untested without
+anyone noticing.
+
+A test whose first statement, after any t.Parallel call, is t.Skip, t.Skipf or t.SkipNow never runs
+its body. go test reports it as skipped only with -v, so a test quarantined while it was flaky or
+unfinished is easily forgotten and the code it covered goes untested. Delete the test, fix it, or
+skip it only under the condition that makes it unable to run, such as a missing service. A
+deliberate quarantine can stay with a suppression that says why and until when.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only Test functions in _test.go files are checked, not subtests, benchmarks or fuzz targets, and
+  only a skip that is the first statement after t.Parallel calls; a skip behind a constant condition
+  or after other statements is not reported.
+- No fix is offered, because whether to delete, fix or keep the test is a test decision.
+
+### Example: Skip only when the test cannot run
+
+**Incorrect**
+
+```go
+func TestUpload(t *testing.T) {
+	t.Skip("flaky")
+	upload(t)
+}
+```
+
+**Correct**
+
+```go
+func TestUpload(t *testing.T) {
+	if os.Getenv("STORAGE_URL") == "" {
+		t.Skip("STORAGE_URL is not set")
+	}
+	upload(t)
+}
 ```
 
 ## undocumented-must-call
