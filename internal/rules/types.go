@@ -225,6 +225,42 @@ type Metadata struct {
 	// position with no span, such as the end of a file, instead of
 	// underlining the code at fault. Rules without it must report spans.
 	PointPositions string
+	// Scope says what a finding of the rule depends on, so a cache can
+	// keep it while only that input is unchanged. An unset scope is
+	// treated as ScopeRun.
+	Scope Scope
+}
+
+// Scope is the widest input a rule's findings for one package depend on.
+type Scope string
+
+const (
+	// ScopeFile rules read only the file they report on.
+	ScopeFile Scope = "file"
+	// ScopePackage rules read their own package and the exported API of
+	// the packages it imports.
+	ScopePackage Scope = "package"
+	// ScopeClosure rules also read what imported packages declare or do
+	// beyond their exported API, such as function bodies or facts.
+	ScopeClosure Scope = "closure"
+	// ScopeRun rules read other packages of the run, or files outside the
+	// package sources.
+	ScopeRun Scope = "run"
+)
+
+// Within reports whether a scope's inputs are covered by limit's.
+func (s Scope) Within(limit Scope) bool {
+	order := []Scope{ScopeFile, ScopePackage, ScopeClosure, ScopeRun}
+	declared := slices.Index(order, s)
+	return declared >= 0 && declared <= slices.Index(order, limit)
+}
+
+// EffectiveScope returns the rule's scope, or ScopeRun when it declares none.
+func (m Metadata) EffectiveScope() Scope {
+	if m.Scope == "" {
+		return ScopeRun
+	}
+	return m.Scope
 }
 
 // Rule is the common metadata boundary implemented by every native rule.

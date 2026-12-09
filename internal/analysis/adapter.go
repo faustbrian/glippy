@@ -1426,3 +1426,22 @@ func cloneAnalyzerMetadata(metadata rules.Metadata) rules.Metadata {
 }
 
 var _ rules.SyntaxFileRule = (*analyzerRule)(nil)
+
+// AnalyzerRuleMayReadFacts reports whether an adapted analyzer rule may read
+// facts its dependencies export, which ties its findings to their sources:
+// one of its analyzers declares facts, or its analyzers are built from each
+// run's configuration and so are not known in advance.
+func AnalyzerRuleMayReadFacts(rule rules.Rule) bool {
+	adapted, ok := rule.(*packageAnalyzerRule)
+	if !ok {
+		return false
+	}
+	return adapted.policyFactory != nil ||
+		adapted.factory != nil ||
+		slices.ContainsFunc(
+			adapted.steps,
+			func(step packageAnalyzerStep) bool {
+				return len(step.original.FactTypes) != 0
+			},
+		)
+}
