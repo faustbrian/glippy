@@ -1163,8 +1163,32 @@ func logged(tb testing.TB) {
 	tb.Log("continue")
 	_ = *pointer
 }
+
+func failNow(tb testing.TB) {
+	var pointer *int
+	tb.FailNow()
+	_ = *pointer
+}
+
+func steps(tb testing.TB, run ...func(testing.TB)) {}
+
+func crossFile(tb testing.TB) {
+	value := new(int)
+	if value == nil {
+		tb.Fatal("impossible")
+	}
+	steps(tb, helper)
+}
 `,
 	)
+	if err := os.WriteFile(
+		filepath.Join(root, "helper.go"),
+		[]byte("package sample\n\nimport \"testing\"\n\nfunc helper(testing.TB) {}\n"),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
 	registry, err := rules.NewDefaultRegistry()
 	if err != nil {
 		t.Fatal(err)
@@ -1178,7 +1202,7 @@ func logged(tb testing.TB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Files) != 1 || result.Files[0].Path != path {
+	if len(result.Files) != 2 || result.Files[1].Path != path {
 		t.Fatalf("RunPackages() files = %#v", result.Files)
 	}
 	source, found := result.Sources.Lookup(path)
@@ -1186,7 +1210,7 @@ func logged(tb testing.TB) {
 		t.Fatalf("RunPackages() did not retain %q", path)
 	}
 	var lines []int
-	for _, diagnostic := range result.Files[0].Diagnostics {
+	for _, diagnostic := range result.Files[1].Diagnostics {
 		if diagnostic.RuleID != "nilness" {
 			continue
 		}
@@ -1196,7 +1220,7 @@ func logged(tb testing.TB) {
 		}
 		lines = append(lines, position.Line)
 	}
-	if want := []int{16, 22}; !reflect.DeepEqual(lines, want) {
+	if want := []int{16, 22, 35}; !reflect.DeepEqual(lines, want) {
 		t.Fatalf("nilness lines = %v, want %v", lines, want)
 	}
 }

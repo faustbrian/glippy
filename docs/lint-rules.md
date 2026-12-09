@@ -20530,8 +20530,8 @@ None.
   unknown.
 - Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not
   represented faithfully in SSA.
-- Code after an interface method call that never returns, such as testing.TB.Fatal, is not reported;
-  SSA ends control flow only after static calls that never return.
+- Code after a testing.TB method call that never returns, such as Fatal, FailNow or SkipNow, is not
+  reported, even when the value is a type that embeds testing.TB and overrides the method to return.
 - Generated files and packages with type errors are excluded.
 - An impossible return-state comparison in a _test.go file is treated as an intentional contract
   assertion when its only branch action is an exact testing failure-reporting method with

@@ -33,7 +33,7 @@ func (nilnessRule) Metadata() Metadata {
 			"Functions defined in build-constrained or GOOS/GOARCH-suffixed files do not export return-state relationships because an unloaded platform or tag variant may have a different contract.",
 			"Return relationships require explicit results with exact nil, definitely non-nil allocation forms, errors.New, or fmt.Errorf. Exact static same-arity delegation may reuse a selected local-source relationship through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive results, &*x expressions, unknown error construction, aliases, and conflicting returns remain unknown.",
 			"Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not represented faithfully in SSA.",
-			"Code after an interface method call that never returns, such as testing.TB.Fatal, is not reported; SSA ends control flow only after static calls that never return.",
+			"Code after a testing.TB method call that never returns, such as Fatal, FailNow or SkipNow, is not reported, even when the value is a type that embeds testing.TB and overrides the method to return.",
 			"Generated files and packages with type errors are excluded.",
 			"An impossible return-state comparison in a _test.go file is treated as an intentional contract assertion when its only branch action is an exact testing failure-reporting method with side-effect-free receiver and arguments.",
 		},
@@ -169,13 +169,19 @@ func dropUnreachableFindings(ctx *SSAContext, findings []Finding) ([]Finding, er
 			}
 		}
 	}
+	// Only this file's instructions can share a start offset with a
+	// finding; a stored function value carries its declaration's position,
+	// which may be in another file.
+	filename := ctx.FileSet().PositionFor(function.Pos(), false).Filename
 	live := make(map[int]bool)
 	for index, block := range function.Blocks {
 		for position, instruction := range block.Instrs {
-			if !instruction.Pos().IsValid() {
+			at := instruction.Pos()
+			if !at.IsValid() ||
+				ctx.FileSet().PositionFor(at, false).Filename != filename {
 				continue
 			}
-			range_, err := ctx.TokenRange(instruction.Pos())
+			range_, err := ctx.TokenRange(at)
 			if err != nil {
 				return nil, err
 			}
