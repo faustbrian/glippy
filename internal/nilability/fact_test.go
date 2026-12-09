@@ -1,8 +1,10 @@
 package nilability
 
 import (
+	"bytes"
+	"encoding/binary"
+	"encoding/gob"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -64,10 +66,23 @@ func TestFactRejectsInvalidSummaries(t *testing.T) {
 		"empty parameter set": {
 			Results: []Result{{State: ResultFromParams, Floor: NonNil}},
 		},
-		"overflowing parameter set": {
+		"guard beyond int8": {
 			Results: []Result{
-				{State: ResultFromParams, Params: paramOverflow, Floor: NonNil},
+				{State: ResultNonNil},
+				{State: ResultNilWithError, Guard: 256},
 			},
+		},
+		"negative guard": {Results: []Result{{State: ResultNilWithError, Guard: -1}, {}}},
+		"floor without parameters": {
+			Results: []Result{{State: ResultNonNil, Floor: Unknown}},
+		},
+		"bad parameter reason": {Params: []Param{{Reason: maxReason}}},
+		"bad receiver demand": {Receiver: Param{Demands: 1 << maxSinkKind}},
+		"parameter 62 missing": {
+			Results: []Result{
+				{State: ResultFromParams, Params: 1 << 63, Floor: NonNil},
+			},
+			Params: make([]Param, 62),
 		},
 		"missing parameter": {
 			Results: []Result{{State: ResultFromParams, Params: 0b100, Floor: NonNil}},
@@ -123,73 +138,93 @@ func TestFactDecodingIsStrict(t *testing.T) {
 	}
 }
 
-func TestSnapshotRoundTripIsCanonical(t *testing.T) {
+func TestFactKeepsTheLastParameterBit(t *testing.T) {
+	summary := Summary{
+		Results: []Result{{State: ResultFromParams, Params: 1 << 63, Floor: NonNil}},
+		Params: make([]Param, 63),
+	}
+	fact, err := NewFact(summary)
+	if err != nil {
+		t.Fatalf("parameter 62 has a summary bit: %v", err)
+	}
+	encoded, err := fact.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded FunctionNilability
+	if err := decoded.UnmarshalBinary(encoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Results[0].Params != 1 << 63 {
+		t.Errorf("decoded parameters %b", decoded.Results[0].Params)
+	}
+}
+
+// TestFactGobRoundTrip checks the path the analyzer fact snapshot takes:
+// facts are gob-encoded, and gob uses the canonical binary encoding.
+func TestFactGobRoundTrip(t *testing.T) {
 	fact, err := NewFact(sampleSummary())
 	if err != nil {
 		t.Fatal(err)
 	}
-	empty, err := NewFact(Summary{Results: []Result{{State: ResultNonNil}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	records := []FactRecord{{Path: "T.m1.M", Fact: fact}, {Path: "F", Fact: empty}}
-	first, err := EncodeSnapshot("example.com/p", records)
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := EncodeSnapshot("example.com/p", []FactRecord{records[1], records[0]})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(first, second) || SnapshotDigest(first) != SnapshotDigest(second) {
-		t.Fatal("snapshot depends on record order")
-	}
-	path, decoded, err := DecodeSnapshot(first)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if path != "example.com/p" || len(decoded) != 2 || decoded[0].Path != "F" {
-		t.Fatalf("decoded %q %+v", path, decoded)
-	}
-	again, err := EncodeSnapshot(path, decoded)
-	if err != nil || !slices.Equal(again, first) {
-		t.Fatalf("re-encoding differs: %v", err)
-	}
-	changed, err := NewFact(Summary{Results: []Result{{State: ResultMayNil}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	other, err := EncodeSnapshot(
-		"example.com/p",
-		[]FactRecord{records[0], {Path: "F", Fact: changed}},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if SnapshotDigest(other) == SnapshotDigest(first) {
-		t.Error("a changed summary kept the digest")
-	}
-	for name, data := range
-		map[string][]byte{
-			"trailing": append(slices.Clone(first), 0),
-			"truncated": first[:len(first) - 2],
-		} {
-		if _, _, err := DecodeSnapshot(data); err == nil {
-			t.Errorf("%s snapshot decoded", name)
+	encode := func() []byte {
+		var buffer bytes.Buffer
+		if err := gob.NewEncoder(&buffer).Encode(&fact); err != nil {
+			t.Fatal(err)
 		}
+		return buffer.Bytes()
+	}
+	first := encode()
+	if !bytes.Equal(first, encode()) {
+		t.Fatal("gob encoding is not deterministic")
+	}
+	var decoded FunctionNilability
+	if err := gob.NewDecoder(bytes.NewReader(first)).Decode(&decoded); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(decoded.Results, fact.Results) ||
+		decoded.Receiver != fact.Receiver ||
+		!slices.Equal(decoded.Params, fact.Params) {
+		t.Errorf("gob round trip changed the fact: %+v", decoded)
 	}
 }
 
-func TestSnapshotRejectsDuplicatePaths(t *testing.T) {
-	fact, err := NewFact(Summary{})
+func TestFactDecodingRejectsOversizedDemands(t *testing.T) {
+	data := []byte{FactSchema, 0}
+	data = binary.AppendUvarint(data, 1 << 16)
+	data = append(data, 0, 0)
+	var decoded FunctionNilability
+	if err := decoded.UnmarshalBinary(data); err == nil {
+		t.Error("decoded receiver demands past 16 bits")
+	}
+}
+
+// FuzzFactDecode checks that decoding never panics and that every accepted
+// input is the canonical encoding of what it decodes to.
+func FuzzFactDecode(f *testing.F) {
+	fact, err := NewFact(sampleSummary())
 	if err != nil {
-		t.Fatal(err)
+		f.Fatal(err)
 	}
-	_, err = EncodeSnapshot("p", []FactRecord{{Path: "F", Fact: fact}, {Path: "F", Fact: fact}})
-	if err == nil || !strings.Contains(err.Error(), "repeats") {
-		t.Errorf("got %v", err)
+	encoded, err := fact.MarshalBinary()
+	if err != nil {
+		f.Fatal(err)
 	}
-	if _, err := EncodeSnapshot("p", []FactRecord{{Fact: fact}}); err == nil {
-		t.Error("accepted an empty objectpath")
-	}
+	f.Add(encoded)
+	f.Add([]byte{FactSchema, 0, 0, 0, 0})
+	f.Fuzz(
+		func(t *testing.T, data []byte) {
+			var decoded FunctionNilability
+			if err := decoded.UnmarshalBinary(data); err != nil {
+				return
+			}
+			again, err := decoded.MarshalBinary()
+			if err != nil {
+				t.Fatalf("accepted fact does not encode: %v", err)
+			}
+			if !bytes.Equal(again, data) {
+				t.Fatalf("accepted %x but encodes as %x", data, again)
+			}
+		},
+	)
 }

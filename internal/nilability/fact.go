@@ -1,15 +1,11 @@
 package nilability
 
 import (
-	"cmp"
-	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"math/bits"
 	"slices"
-
-	"golang.org/x/tools/go/types/objectpath"
 )
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
@@ -57,7 +53,7 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 		Params: make([]ParamSummary, len(summary.Params)),
 	}
 	for index, result := range summary.Results {
-		if result.Guard < -1 || result.Guard > 127 {
+		if result.Guard < 0 || result.Guard > 127 {
 			return FunctionNilability{}, fmt.Errorf(
 				"nilability result %d guard %d is out of range",
 				index,
@@ -151,7 +147,7 @@ func (f FunctionNilability) validate() error {
 			)
 		}
 		if state == ResultFromParams {
-			if result.Params == 0 || result.Params & paramOverflow != 0 {
+			if result.Params == 0 {
 				return fmt.Errorf(
 					"nilability result %d has invalid parameters",
 					index,
@@ -294,8 +290,9 @@ func (r *factReader) uvarint() uint64 {
 	return value
 }
 
-// count reads a length and bounds it by the bytes left, so a corrupt length
-// cannot allocate more than the input could hold.
+// count reads a length and bounds it by the bytes left. Every counted element
+// takes at least one byte, so a corrupt length allocates at most a fixed
+// multiple of the input size.
 func (r *factReader) count() int {
 	value := r.uvarint()
 	if r.err == nil && value > uint64(len(r.data) - r.offset) {
@@ -311,115 +308,4 @@ func (r *factReader) param() ParamSummary {
 		r.err = errors.New("nilability fact demands overflow")
 	}
 	return ParamSummary{Demands: uint16(demands), Reason: r.byte()}
-}
-
-// FactRecord is one function's fact in a package snapshot, keyed by its
-// objectpath within the package.
-type FactRecord struct {
-	Path objectpath.Path
-	Fact FunctionNilability
-}
-
-// EncodeSnapshot returns the canonical encoding of one package's facts:
-// records sorted by objectpath, each path and fact length-prefixed. It fails
-// on a duplicate path.
-func EncodeSnapshot(packagePath string, records []FactRecord) ([]byte, error) {
-	sorted := slices.Clone(records)
-	slices.SortFunc(
-		sorted,
-		func(left, right FactRecord) int {
-			return cmp.Compare(left.Path, right.Path)
-		},
-	)
-	encoded := []byte{FactSchema}
-	encoded = appendString(encoded, packagePath)
-	encoded = binary.AppendUvarint(encoded, uint64(len(sorted)))
-	for index, record := range sorted {
-		if record.Path == "" {
-			return nil, errors.New("nilability snapshot record has no objectpath")
-		}
-		if index > 0 && sorted[index - 1].Path == record.Path {
-			return nil, fmt.Errorf(
-				"nilability snapshot repeats objectpath %q",
-				record.Path,
-			)
-		}
-		fact, err := record.Fact.MarshalBinary()
-		if err != nil {
-			return nil, fmt.Errorf(
-				"nilability snapshot record %q: %w",
-				record.Path,
-				err,
-			)
-		}
-		encoded = appendString(encoded, string(record.Path))
-		encoded = appendString(encoded, string(fact))
-	}
-	return encoded, nil
-}
-
-// DecodeSnapshot decodes a snapshot that EncodeSnapshot produced and rejects
-// any other encoding.
-func DecodeSnapshot(data []byte) (string, []FactRecord, error) {
-	reader := factReader{data: data}
-	if schema := reader.byte(); reader.err == nil && schema != FactSchema {
-		return "", nil, fmt.Errorf(
-			"nilability snapshot schema %d is not %d",
-			schema,
-			FactSchema,
-		)
-	}
-	packagePath := reader.string()
-	count := reader.count()
-	records := make([]FactRecord, 0, count)
-	for range count {
-		path := objectpath.Path(reader.string())
-		encoded := reader.string()
-		if reader.err != nil {
-			break
-		}
-		var fact FunctionNilability
-		if err := fact.UnmarshalBinary([]byte(encoded)); err != nil {
-			return "", nil, fmt.Errorf("nilability snapshot record %q: %w", path, err)
-		}
-		records = append(records, FactRecord{Path: path, Fact: fact})
-	}
-	if reader.err != nil {
-		return "", nil, reader.err
-	}
-	if reader.offset != len(data) {
-		return "", nil, fmt.Errorf(
-			"nilability snapshot has %d trailing bytes",
-			len(data) - reader.offset,
-		)
-	}
-	canonical, err := EncodeSnapshot(packagePath, records)
-	if err != nil {
-		return "", nil, err
-	}
-	if !slices.Equal(canonical, data) {
-		return "", nil, errors.New("nilability snapshot is not canonically encoded")
-	}
-	return packagePath, records, nil
-}
-
-// SnapshotDigest returns the SHA-256 of a canonical snapshot: the design
-// note's factDigest.
-func SnapshotDigest(snapshot []byte) [sha256.Size]byte {
-	return sha256.Sum256(snapshot)
-}
-
-func appendString(encoded []byte, value string) []byte {
-	encoded = binary.AppendUvarint(encoded, uint64(len(value)))
-	return append(encoded, value...)
-}
-
-func (r *factReader) string() string {
-	length := r.count()
-	if r.err != nil {
-		return ""
-	}
-	value := string(r.data[r.offset:r.offset + length])
-	r.offset += length
-	return value
 }
