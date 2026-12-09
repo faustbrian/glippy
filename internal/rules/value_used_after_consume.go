@@ -202,29 +202,79 @@ func collectClosedStateMethods(info *types.Info, syntax *PackageSyntax) map[*typ
 }
 
 // setsClosedState reports a top-level body statement that assigns true to
-// a closed-state field of the receiver. An assignment nested in a branch
-// marks only some calls, such as an iterator's Next on its last call.
+// a closed-state field of the receiver, with no earlier statement that can
+// return. An assignment nested in a branch marks only some calls, such as an
+// iterator's Next on its last call, and an earlier return, such as a
+// validation error, leaves the value usable. A guard that returns when the
+// same field is already set is the exception.
 func setsClosedState(info *types.Info, body *ast.BlockStmt, receiver types.Object) bool {
+	closedField := func(expression ast.Expr) (*types.Var, bool) {
+		selector, _ := ast.Unparen(expression).(*ast.SelectorExpr)
+		if selector == nil || directObject(info, selector.X) != receiver {
+			return nil, false
+		}
+		field, _ := info.ObjectOf(selector.Sel).(*types.Var)
+		_, closed := closedStateFields[strings.TrimPrefix(
+			strings.ToLower(selector.Sel.Name),
+			"is",
+		)]
+		return field, field != nil && closed
+	}
+	earlier := make([]ast.Stmt, 0, len(body.List))
 	for _, statement := range body.List {
 		assignment, _ := statement.(*ast.AssignStmt)
-		if assignment == nil ||
-			assignment.Tok != token.ASSIGN ||
-			len(assignment.Lhs) != len(assignment.Rhs) {
-			continue
+		if assignment != nil &&
+			assignment.Tok == token.ASSIGN &&
+			len(assignment.Lhs) == len(assignment.Rhs) {
+			for index, target := range assignment.Lhs {
+				value, _ := ast.Unparen(assignment.Rhs[index]).(*ast.Ident)
+				field, closed := closedField(target)
+				if closed &&
+					value != nil &&
+					info.Uses[value] == types.Universe.Lookup("true") {
+					return !returnsBefore(info, earlier, field)
+				}
+			}
 		}
-		for index, target := range assignment.Lhs {
-			selector, _ := ast.Unparen(target).(*ast.SelectorExpr)
-			value, _ := ast.Unparen(assignment.Rhs[index]).(*ast.Ident)
-			if selector == nil ||
-				value == nil ||
-				info.Uses[value] != types.Universe.Lookup("true") ||
-				directObject(info, selector.X) != receiver {
+		earlier = append(earlier, statement)
+	}
+	return false
+}
+
+// returnsBefore reports an earlier statement that can return, other than an
+// if statement whose condition reads the closed-state field itself.
+func returnsBefore(info *types.Info, statements []ast.Stmt, field *types.Var) bool {
+	for _, statement := range statements {
+		if guard, ok := statement.(*ast.IfStmt);
+			ok && guard.Init == nil && guard.Else == nil {
+			readsField := false
+			ast.Inspect(
+				guard.Cond,
+				func(node ast.Node) bool {
+					identifier, _ := node.(*ast.Ident)
+					readsField = readsField ||
+						identifier != nil && info.Uses[identifier] == field
+					return !readsField
+				},
+			)
+			if readsField {
 				continue
 			}
-			name := strings.TrimPrefix(strings.ToLower(selector.Sel.Name), "is")
-			if _, closed := closedStateFields[name]; closed {
-				return true
-			}
+		}
+		returns := false
+		ast.Inspect(
+			statement,
+			func(node ast.Node) bool {
+				if _, nested := node.(*ast.FuncLit); nested {
+					return false
+				}
+				_, found := node.(*ast.ReturnStmt)
+				returns = returns || found
+				return !returns
+			},
+		)
+		if returns {
+			return true
 		}
 	}
 	return false
