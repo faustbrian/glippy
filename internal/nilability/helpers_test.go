@@ -63,13 +63,21 @@ func reportedSometimesChecked(fail bool) int {
 	sometimesCheck(err)
 	return value.f
 }
-func silentProvided(ctx Context) {
+func silentProvided() {
+	var ctx Context
+	if c {
+		ctx = impl{}
+	}
 	if !provided(ctx) {
 		return
 	}
 	use(ctx)
 }
-func silentMissing(ctx Context) {
+func silentMissing() {
+	var ctx Context
+	if c {
+		ctx = impl{}
+	}
 	if missing(ctx) {
 		return
 	}
@@ -146,6 +154,16 @@ func reportedSometimes() {
 			trueOnlyIf, falseOnlyIf int
 		}{"provided": {1, 0}, "missing": {0, 1}, "isNil": {0, 1}, "sometimes": {0, 0}} {
 		summary := summaryOf(t, solved, pkg, name)
+		for _, condition := range append(summary.TrueOnlyIf, summary.FalseOnlyIf...) {
+			if condition !=
+				(Condition{Param: 0, Holds: ConditionNonNil, Inferred: true}) {
+				t.Errorf(
+					"%s condition = %+v, want parameter 0 non-nil",
+					name,
+					condition,
+				)
+			}
+		}
 		if len(summary.TrueOnlyIf) != want.trueOnlyIf ||
 			len(summary.FalseOnlyIf) != want.falseOnlyIf {
 			t.Errorf(
@@ -201,5 +219,51 @@ func reportedSometimes() {
 				sinkLabels(sinks),
 			)
 		}
+	}
+}
+
+func TestConditionFactsRejectInvalidEntries(t *testing.T) {
+	base := FunctionNilability{
+		Schema: FactSchema,
+		Results: []ResultSummary{{State: uint8(ResultNonNil)}},
+		Params: []ParamSummary{{}, {}},
+	}
+	for name, conditions := range
+		map[string][]ConditionSummary{
+			"unsorted kinds": {{Kind: WhenTrue, Param: 0}, {Kind: WhenFalse, Param: 0}},
+			"duplicate": {{Kind: WhenTrue, Param: 1}, {Kind: WhenTrue, Param: 1}},
+			"bad kind": {{Kind: maxConditionKind, Param: 0}},
+			"missing parameter": {{Kind: WhenReturns, Param: 2}},
+			"below the receiver": {{Kind: WhenReturns, Param: -2}},
+		} {
+		fact := base
+		fact.Conditions = conditions
+		if _, err := fact.MarshalBinary(); err == nil {
+			t.Errorf("%s: MarshalBinary() accepted %v", name, conditions)
+		}
+	}
+	twoResults := base
+	twoResults.Results = append(twoResults.Results, ResultSummary{State: uint8(ResultNonNil)})
+	twoResults.Conditions = []ConditionSummary{{Kind: WhenTrue, Param: 0}}
+	if _, err := twoResults.MarshalBinary(); err == nil {
+		t.Error("MarshalBinary() accepted a bool condition on two results")
+	}
+	twoResults.Conditions = []ConditionSummary{{Kind: WhenReturns, Param: 0}}
+	if _, err := twoResults.MarshalBinary(); err != nil {
+		t.Errorf("MarshalBinary() rejected a returns condition on two results: %v", err)
+	}
+}
+
+func TestDeclaredKeepsInferredFalseConditions(t *testing.T) {
+	inferred := Summary{
+		Results: []Result{{State: ResultNonNil}},
+		Params: []Param{{}},
+		FalseOnlyIf: []Condition{{Param: 0, Holds: ConditionNonNil, Inferred: true}},
+	}
+	declared := Declared{
+		TrueOnlyIf: []Condition{{Param: 0, Holds: ConditionNil}},
+	}.apply(inferred)
+	if len(declared.FalseOnlyIf) != 1 || len(declared.TrueOnlyIf) != 1 {
+		t.Errorf("declared summary = %+v / %+v", declared.TrueOnlyIf, declared.FalseOnlyIf)
 	}
 }

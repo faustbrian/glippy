@@ -401,8 +401,8 @@ func (f *flow) boolConditions() (trueOnlyIf, falseOnlyIf []Condition) {
 	}
 	for _, truth := range []bool{true, false} {
 		nonNil := make(map[*ssa.Parameter]bool)
-		for param := range f.params {
-			if nilCapable(param.Type()) {
+		for param, index := range f.params {
+			if nilCapable(param.Type()) && conditionParam(index) {
 				nonNil[param] = true
 			}
 		}
@@ -480,8 +480,8 @@ func isBoolean(type_ types.Type) bool {
 // function with no normal return gives none; its NoReturn says more.
 func (f *flow) returnConditions() []Condition {
 	checkedNil := make(map[*ssa.Parameter]bool)
-	for param := range f.params {
-		if nilCapable(param.Type()) {
+	for param, index := range f.params {
+		if nilCapable(param.Type()) && conditionParam(index) {
 			checkedNil[param] = true
 		}
 	}
@@ -500,7 +500,10 @@ func (f *flow) returnConditions() []Condition {
 		}
 		returns++
 		for param := range checkedNil {
-			if _, checked := current.checkedNil[param]; !checked {
+			// Only a direct comparison counts: a fact assumed from a
+			// discarded library-model assertion may not hold.
+			pos, checked := current.checkedNil[param]
+			if !checked || !comparedWithNilAt(param, pos) {
 				delete(checkedNil, param)
 			}
 		}
@@ -533,4 +536,10 @@ func hasDefer(function *ssa.Function) bool {
 		}
 	}
 	return false
+}
+
+// conditionParam reports whether a fact can name the parameter at index in
+// a condition, whose parameter field is one signed byte.
+func conditionParam(index int) bool {
+	return index >= -1 && index <= 127
 }

@@ -56,8 +56,8 @@ type FunctionNilability struct {
 	Results []ResultSummary
 	Receiver ParamSummary
 	Params []ParamSummary
-	// Conditions are the inferred conditions of a function returning one
-	// bool, sorted with false before true and then by parameter.
+	// Conditions are the inferred conditions, sorted by kind and then by
+	// parameter. WhenFalse and WhenTrue need exactly one result.
 	Conditions []ConditionSummary
 }
 
@@ -135,7 +135,10 @@ func paramFact(param Param) ParamSummary {
 
 // Summary converts the fact back to the summary it was made from.
 func (f FunctionNilability) Summary() Summary {
+	// A fact holds the conditions of an analysis, so joining it with another
+	// variant's intersects them.
 	summary := Summary{
+		analyzed: true,
 		Results: make([]Result, len(f.Results)),
 		Receiver: Param{
 			Demands: Demands(f.Receiver.Demands),

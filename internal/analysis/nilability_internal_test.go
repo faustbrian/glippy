@@ -147,6 +147,52 @@ func TestNilabilityVariantsJoin(t *testing.T) {
 	}
 }
 
+func TestNilabilityVariantsIntersectConditions(t *testing.T) {
+	t.Parallel()
+
+	pkg := types.NewPackage("example.com/project/dep", "dep")
+	errorType := types.Universe.Lookup("error").Type()
+	signature := types.NewSignatureType(
+		nil,
+		nil,
+		nil,
+		types.NewTuple(types.NewParam(0, pkg, "err", errorType)),
+		types.NewTuple(types.NewParam(0, pkg, "", types.Typ[types.Bool])),
+		false,
+	)
+	function := types.NewFunc(0, pkg, "IsClosed", signature)
+	pkg.Scope().Insert(function)
+	plain := nilability.Summary{
+		Results: []nilability.Result{{State: nilability.ResultNonNil}},
+		Params: []nilability.Param{{}},
+	}
+	conditioned := plain
+	conditioned.TrueOnlyIf = []nilability.Condition{
+		{Param: 0, Holds: nilability.ConditionNonNil, Inferred: true},
+	}
+	without, err := nilability.NewFact(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	with, err := nilability.NewFact(conditioned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, order := range [][]nilability.FunctionNilability{{without, with}, {with, without}} {
+		facts := newNativeEffectFacts()
+		for _, fact := range order {
+			if err := facts.addNilability(function, fact, new(objectpath.Encoder));
+				err != nil {
+				t.Fatal(err)
+			}
+		}
+		summary, _ := facts.Nilability(function)
+		if len(summary.TrueOnlyIf) != 0 {
+			t.Errorf("joined variants keep %v, want no condition", summary.TrueOnlyIf)
+		}
+	}
+}
+
 func TestNilabilityFactsSeeNoReturnCalls(t *testing.T) {
 	t.Parallel()
 
