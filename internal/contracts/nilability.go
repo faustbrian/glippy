@@ -405,6 +405,12 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 	return nil
 }
 
+// NilabilityCapable reports whether a value of the type can be nil, as the
+// nilability fields require.
+func NilabilityCapable(type_ types.Type) bool {
+	return nilabilityCapable(type_)
+}
+
 // nilabilityCapable reports whether a value of the type can be nil. A type
 // parameter counts only when its constraint's type set holds nil-capable
 // types alone, and unsafe.Pointer counts although it is a basic type.
