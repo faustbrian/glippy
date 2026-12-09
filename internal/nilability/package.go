@@ -23,6 +23,7 @@ type Declared struct {
 	NoReturn bool
 	ReturnsOnlyIf []Condition
 	TrueOnlyIf []Condition
+	NilErrorOnlyIf []Condition
 	AssumesOnlyIf []Condition
 }
 
@@ -35,6 +36,7 @@ func (d Declared) apply(base Summary) Summary {
 		NoReturn: base.NoReturn || d.NoReturn,
 		ReturnsOnlyIf: append(base.ReturnsOnlyIf, d.ReturnsOnlyIf...),
 		TrueOnlyIf: append(base.TrueOnlyIf, d.TrueOnlyIf...),
+		NilErrorOnlyIf: append(base.NilErrorOnlyIf, d.NilErrorOnlyIf...),
 		AssumesOnlyIf: append(base.AssumesOnlyIf, d.AssumesOnlyIf...),
 	}
 	for index, result := range d.Results {

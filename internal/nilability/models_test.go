@@ -154,6 +154,22 @@ func TestDivergences(t *testing.T) {
 			Results: []Result{{State: ResultFromParams, Params: 0b10, Floor: NonNil}},
 			Params: []Param{{}},
 		},
+		"as": {
+			Params: []Param{{}},
+			TrueOnlyIf: []Condition{{Param: 0, Holds: ConditionPointeeNonNil}},
+		},
+		"asAny": {
+			Params: []Param{{}},
+			TrueOnlyIf: []Condition{{Param: 0, Holds: ConditionPointeeNonNil}},
+		},
+		"decode": {
+			Params: []Param{{}},
+			NilErrorOnlyIf: []Condition{{Param: 0, Holds: ConditionPointeeNonNil}},
+		},
+		"load": {
+			Params: []Param{{}},
+			NilErrorOnlyIf: []Condition{{Param: 0, Holds: ConditionPointeeNonNil}},
+		},
 	}
 	for _, entry := range entries {
 		name := entry.Name()

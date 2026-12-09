@@ -30,6 +30,10 @@ type Param struct {
 	RequiresNonNil bool
 	ReturnsOnlyIf *contracts.Condition
 	TrueOnlyIf *contracts.Condition
+	// TrueOnlyIfWhenNonNil names the parameter the true-only-if condition
+	// depends on, when it holds only while that parameter is not nil.
+	TrueOnlyIfWhenNonNil *int
+	NilErrorOnlyIf *contracts.Condition
 	AssumesOnlyIf *contracts.Condition
 	Origin Origin
 }
@@ -129,6 +133,12 @@ func (d *Declared) add(function contracts.Function, origin Origin) {
 	for _, condition := range function.TrueOnlyIf {
 		entry := param(condition.Param)
 		entry.TrueOnlyIf = &condition.State
+		entry.TrueOnlyIfWhenNonNil = condition.WhenNonNil
+		params[condition.Param] = entry
+	}
+	for _, condition := range function.NilErrorOnlyIf {
+		entry := param(condition.Param)
+		entry.NilErrorOnlyIf = &condition.State
 		params[condition.Param] = entry
 	}
 	for _, condition := range function.AssumesOnlyIf {

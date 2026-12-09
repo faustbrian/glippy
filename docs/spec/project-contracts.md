@@ -177,15 +177,23 @@ assumes-only-if = [{ param = 1, state = "non-nil" }]
 | `requires-non-nil` | Each listed nil-capable parameter must not be nil |
 | `receiver-requires-non-nil` | The method's receiver must not be nil when `true` |
 | `returns-only-if` | The call returns normally only when each listed parameter is `nil`, `non-nil`, `true`, or `false` |
-| `true-only-if` | The call's single `bool` result is true only when each listed condition holds |
+| `true-only-if` | The call's single `bool` result is true only when each listed condition holds. An entry with `when-non-nil = n` holds only while parameter `n` is not nil |
+| `nil-error-only-if` | The call's final `error` result is nil only when each listed condition holds |
 | `assumes-only-if` | The call continues when a listed condition fails, but analysis assumes the condition after it |
 
 `params` MUST be present exactly when the state is `from-params`. The `value`
 result of a `nil-error` relation MUST NOT also appear in `nil-results`, and a
 result or parameter MUST NOT repeat within one field. `nil-results` and each
-condition list MUST contain at most 64 entries. `nil` and `non-nil` conditions
-MUST name nil-capable parameters, and `true` and `false` conditions `bool`
-parameters. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
+condition list MUST contain at most 64 entries. `nil-error-only-if` MUST name a
+function whose final result is `error`. `nil` and `non-nil` conditions
+MUST name nil-capable parameters, `true` and `false` conditions `bool`
+parameters, and `pointee-non-nil` conditions, which say the value the
+parameter points to is not nil, pointer or empty interface parameters.
+`pointee-non-nil` MAY appear only in `true-only-if` and `nil-error-only-if`,
+and `nil-error-only-if` MUST contain only `pointee-non-nil` conditions.
+`when-non-nil` MUST name another nil-capable parameter that is not an empty
+interface and MAY appear only on
+a `nil` or `non-nil` entry of `true-only-if`. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
 a function returning exactly one `bool`. `receiver-requires-non-nil = false`
 does not assert an effect.
 

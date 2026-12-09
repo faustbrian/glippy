@@ -71,6 +71,12 @@ const (
 	Field
 	// Global is a package variable read. Phase 2.
 	Global
+	// Unassigned is the zero value of an address-taken local that nothing
+	// stored to.
+	Unassigned
+	// OutParameter is what a call left in a local it fills as an
+	// out-parameter, which is set only when the call succeeds.
+	OutParameter
 	maxOriginKind
 )
 

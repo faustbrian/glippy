@@ -143,7 +143,8 @@ base state from its defining instruction:
 | `ChangeType`, `ChangeInterface`, `Convert` | State of the operand |
 | `MakeInterface` of a nil-capable value | `NonNil` for the interface itself; the held value is not tracked in phase 1 |
 | Field or global read, phase 2 | The field or global summary |
-| Anything else in phase 1: `Load` (including of address-taken or captured locals), `Field`, `Index`, `Next`, `UnOp <-` (receive), builtin results, field and global reads, function-value call results, and interface method results outside the convention under [Callees with no summary](#function-summaries) | `Unknown` |
+| `Load` of an address-taken local | Its zero value, the nearest dominating store or load, or what a call with a `pointee-non-nil` condition leaves there, unless something that could change it runs between (divergence N9) |
+| Anything else in phase 1: other `Load`s, `Field`, `Index`, `Next`, `UnOp <-` (receive), builtin results, field and global reads, function-value call results, and interface method results outside the convention under [Callees with no summary](#function-summaries) | `Unknown` |
 
 A call to an instance of a generic function uses the summary of its origin
 `*types.Func`.
@@ -646,7 +647,8 @@ noreturn = true
 The phase 1 file holds the 40 to 60 standard-library entries the study listed:
 constructors returning `(T, error)`, always non-nil results such as
 `errors.New`, `fmt.Errorf` and `regexp.MustCompile`, comma-ok methods such as
-`sync.Map.Load`, and the `os.Std*` globals. Third-party files start with the
+`sync.Map.Load`, and the `os.Std*` globals. Phase 2 may grow it to 70
+entries, starting with `errors.Is`. Third-party files start with the
 testify assertions and logger `Fatal` methods. The digest of all model files
 is part of the rule identity, so a binary with different models never reuses
 facts.

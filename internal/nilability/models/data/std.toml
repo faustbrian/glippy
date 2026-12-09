@@ -264,10 +264,23 @@ nil-error = [{ value = 0, error = 1, when-error-non-nil = "nil" }]
 
 # Arguments that must not be nil.
 
-# Documented: "As panics if target is not a non-nil pointer".
+# Documented: "As panics if target is not a non-nil pointer", and "if one is
+# found, sets target to that error value and returns true", which a nil err
+# never is. When it returns false it leaves target as it was.
 [[functions]]
 symbol = "errors.As"
 requires-non-nil = [1]
+true-only-if = [
+	{ param = 0, state = "non-nil" },
+	{ param = 1, state = "pointee-non-nil" },
+]
+
+# Documented: "Is reports whether any error in err's tree matches target",
+# and a nil err matches only a nil target, so a true result means err is
+# not nil whenever target is not nil.
+[[functions]]
+symbol = "errors.Is"
+true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 1 }]
 
 # Undocumented; checked against go1.27: DefaultServeMux panics "http: nil
 # handler".

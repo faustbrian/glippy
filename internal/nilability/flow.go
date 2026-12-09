@@ -73,6 +73,9 @@ type flow struct {
 	// earlier store's, if the earlier access is a store, and each store's
 	// between.
 	globalReassigned map[*ssa.UnOp][]ssa.Value
+	// locals maps a load of an address-taken local to what it reads
+	// (divergence N9).
+	locals map[*ssa.UnOp]localSource
 }
 
 func newFlow(function *ssa.Function, resolver Resolver) *flow {
@@ -104,6 +107,7 @@ func newFlow(function *ssa.Function, resolver Resolver) *flow {
 	f.dominators()
 	f.repeats = f.repeatedLookups()
 	f.fieldSources = f.localFieldSources()
+	f.locals = f.localSources()
 	f.computeFacts()
 	f.computeGuards()
 	f.solve()
@@ -425,10 +429,47 @@ func (f *flow) writesBetweenBy(from, to ssa.Instruction, mayWrite func(ssa.Instr
 		!between[toBlock.Index] && writes(toBlock, 0, end)
 }
 
+// knownNonNil reports whether a value is non-nil by its definition alone:
+// an allocation, a conversion to an interface, a non-nil constant, or a read
+// of a package variable whose state is non-nil. Edge conditions are fixed
+// before the flow is solved, so they cannot use solved states.
+func (f *flow) knownNonNil(value ssa.Value) bool {
+	switch value := value.(type) {
+	case *ssa.Alloc,
+		*ssa.MakeMap,
+		*ssa.MakeChan,
+		*ssa.MakeClosure,
+		*ssa.MakeSlice,
+		*ssa.MakeInterface:
+		return true
+	case *ssa.Const:
+		return !value.IsNil()
+	case *ssa.ChangeInterface:
+		return f.knownNonNil(value.X)
+	case *ssa.UnOp:
+		global, isGlobal := value.X.(*ssa.Global)
+		if value.Op != token.MUL || !isGlobal {
+			return false
+		}
+		if globals, resolves := f.resolver.(globalResolver); resolves {
+			state, known := globals.GlobalState(global)
+			return known && state.State == NonNil
+		}
+	}
+	return false
+}
+
 // mayWrite reports whether an instruction could change a map or a global.
 func mayWrite(instruction ssa.Instruction) bool {
 	switch instruction := instruction.(type) {
-	case *ssa.MapUpdate, *ssa.Store, *ssa.Go, *ssa.Defer, *ssa.Send, *ssa.Select:
+	case *ssa.MapUpdate,
+		*ssa.Store,
+		*ssa.Go,
+		*ssa.Defer,
+		*ssa.RunDefers,
+		*ssa.Send,
+		*ssa.Select:
+		// RunDefers runs the deferred calls, which can write too.
 		return true
 	case *ssa.UnOp:
 		return instruction.Op == token.ARROW
@@ -551,6 +592,12 @@ func (f *flow) applyConditions(
 		argument := argumentFor(common, condition.Param)
 		if argument == nil {
 			continue
+		}
+		if condition.Conditional {
+			when := argumentFor(common, condition.WhenNonNil)
+			if when == nil || !f.knownNonNil(when) {
+				continue
+			}
 		}
 		switch condition.Holds {
 		case ConditionNil, ConditionNonNil:
@@ -679,6 +726,9 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 	case *ssa.UnOp:
 		if source, forwarded := f.fieldSources[value]; forwarded {
 			return f.lookup(source, current)
+		}
+		if source, local := f.locals[value]; local {
+			return f.localState(value, source, current)
 		}
 		if reaching, reassigned := f.globalReassigned[value]; reassigned {
 			// The read gives one of the reaching values; it is Unknown
@@ -985,8 +1035,8 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 			f.refineCondition(cond.X, !truth, current, pos)
 			return
 		}
-		// A field load that reads a stored condition branches on it.
-		if source, forwarded := f.fieldSources[cond]; forwarded {
+		// A load that reads a stored condition branches on it.
+		if source, forwarded := f.forwardedSource(cond); forwarded {
 			f.refineCondition(source, truth, current, pos)
 		}
 	case *ssa.ChangeType:
@@ -1023,10 +1073,8 @@ func (f *flow) refineNil(
 			current.setNonNil(operand)
 		}
 	}
-	if load, isLoad := operand.(*ssa.UnOp); isLoad {
-		if source, forwarded := f.fieldSources[load]; forwarded {
-			f.refineNil(source, isNil, current, pos, throughInterface)
-		}
+	if source, forwarded := f.forwardedSource(operand); forwarded {
+		f.refineNil(source, isNil, current, pos, throughInterface)
 	}
 	switch converted := operand.(type) {
 	case *ssa.ChangeType:
@@ -1044,11 +1092,9 @@ func (f *flow) refineNil(
 // and fails when false. A true ok from a comma-ok assertion to an interface
 // type also makes its value non-nil, since a nil interface matches no type.
 func (f *flow) refineBool(value ssa.Value, truth bool, current *facts, pos token.Pos) {
-	// A field load that reads a stored value refines that value too.
-	if load, isLoad := value.(*ssa.UnOp); isLoad {
-		if source, forwarded := f.fieldSources[load]; forwarded {
-			f.refineBool(source, truth, current, pos)
-		}
+	// A load that reads a stored value refines that value too.
+	if source, forwarded := f.forwardedSource(value); forwarded {
+		f.refineBool(source, truth, current, pos)
 	}
 	if !truth {
 		current.fail(value, Origin{Kind: GuardFailed, Pos: pos})
@@ -1125,9 +1171,13 @@ func (f *flow) assignGuards() []ssa.Value {
 			case *ssa.Convert:
 				guard = f.guards[typed.X]
 			case *ssa.UnOp:
-				// A field load that reads a stored value carries its guard.
+				// A load that reads a stored value carries its guard, and
+				// one that reads an out-parameter the guard of its call.
 				if source := f.canonical(typed); source != ssa.Value(typed) {
 					guard = f.guards[source]
+				} else if local, found := f.locals[typed];
+					found && local.call != nil {
+					guard = local.guard()
 				}
 			case *ssa.Phi:
 				guard = f.phiGuard(typed)
