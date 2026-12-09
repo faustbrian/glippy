@@ -141,6 +141,31 @@ func loadPackageFactMetadata(
 		)
 		return metadata, sizeErr
 	}
+	// A dependency's own module, with its go.mod and go.sum, is part of its
+	// source digest rather than of the digest every key shares, so a run
+	// whose graph holds other modules still meets the same keys.
+	moduleDigests := make(map[*packages.Module]cache.Digest)
+	var moduleFiles []string
+	moduleDigest := func(module *packages.Module) (cache.Digest, error) {
+		if digest, found := moduleDigests[module]; found || module == nil || module.Main {
+			return digest, nil
+		}
+		var encoded []byte
+		err := addPackageModuleComponent(
+			func(component cache.Component) error {
+				encoded = appendDigestField(encoded, component.Identity)
+				encoded = append(encoded, component.Digest[:]...)
+				if filepath.IsAbs(component.Identity) {
+					moduleFiles = append(moduleFiles, component.Identity)
+				}
+				return nil
+			},
+			module,
+			make(map[*packages.Module]struct{}),
+		)
+		moduleDigests[module] = cache.DigestOf(encoded)
+		return moduleDigests[module], err
+	}
 	digests := make(map[*packages.Package]cache.Digest)
 	healthy := make(map[*packages.Package]bool)
 	visiting := make(map[*packages.Package]bool)
@@ -174,10 +199,15 @@ func loadPackageFactMetadata(
 			}
 			metadata.stamps[pkg.PkgPath] = append(metadata.stamps[pkg.PkgPath], stamp)
 		}
+		module, err := moduleDigest(pkg.Module)
+		if err != nil {
+			ok = false
+		}
 		var encoded []byte
 		encoded = appendDigestField(encoded, pkg.ID)
 		encoded = appendDigestField(encoded, pkg.PkgPath)
 		encoded = appendDigestField(encoded, pkg.Name)
+		encoded = append(encoded, module[:]...)
 		var size int64
 		for _, path := range pkg.CompiledGoFiles {
 			contents, found := options.Overlay[path]
@@ -237,12 +267,15 @@ func loadPackageFactMetadata(
 	}
 	graph := make([]*packages.Package, 0, len(digests))
 	for pkg := range digests {
-		graph = append(graph, pkg)
+		if pkg.Module == nil || pkg.Module.Main {
+			graph = append(graph, pkg)
+		}
 	}
 	environment, files, err := packageFactEnvironmentDigest(options, graph)
 	if err != nil {
 		return metadata, nil
 	}
+	files = append(files, moduleFiles...)
 	// A go.work that appears in a searched directory would change the
 	// module graph, so each searched path below the one found is stamped.
 	if goWork := environmentValue(packageLoadEnvironment(options), "GOWORK");

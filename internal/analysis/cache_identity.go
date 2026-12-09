@@ -483,75 +483,77 @@ func addPackageOverlayComponents(add func(cache.Component) error, overlay map[st
 	return nil
 }
 
+// addPackageModuleComponent adds one module's metadata, go.mod and go.sum,
+// and those of the module that replaces it.
+func addPackageModuleComponent(
+	add func(cache.Component) error,
+	module *packages.Module,
+	seen map[*packages.Module]struct{},
+) error {
+	if module == nil {
+		return nil
+	}
+	if _, found := seen[module]; found {
+		return nil
+	}
+	seen[module] = struct{}{}
+	metadata := struct {
+		Path, Version, Time, Dir, GoMod, GoVersion, Error string
+		Main, Indirect bool
+	}{
+		Path: module.Path,
+		Version: module.Version,
+		Dir: module.Dir,
+		GoMod: module.GoMod,
+		GoVersion: module.GoVersion,
+		Main: module.Main,
+		Indirect: module.Indirect,
+	}
+	if module.Time != nil {
+		metadata.Time = module.Time.UTC().Format("2006-01-02T15:04:05.999999999Z")
+	}
+	if module.Error != nil {
+		metadata.Error = module.Error.Err
+	}
+	digest, err := digestPackageCacheJSON(metadata)
+	if err != nil {
+		return err
+	}
+	if err := add(
+		cache.Component{
+			Kind: cache.ComponentModule,
+			Identity: "metadata:" + module.Path + "@" + module.Version,
+			Digest: digest,
+		},
+	);
+		err != nil {
+		return err
+	}
+	if module.GoMod != "" {
+		if err := addRequiredPackageCacheFile(add, cache.ComponentModule, module.GoMod);
+			err != nil {
+			return err
+		}
+		if err := addOptionalPackageCacheFile(
+			add,
+			cache.ComponentModule,
+			filepath.Join(filepath.Dir(module.GoMod), "go.sum"),
+		);
+			err != nil {
+			return err
+		}
+	}
+	return addPackageModuleComponent(add, module.Replace, seen)
+}
+
 func addPackageModuleComponents(
 	add func(cache.Component) error,
 	options PackageLoadOptions,
 	packages_ []*packages.Package,
 ) error {
 	seen := make(map[*packages.Module]struct{})
-	var addModule func(*packages.Module) error
-	addModule = func(module *packages.Module) error {
-		if module == nil {
-			return nil
-		}
-		if _, found := seen[module]; found {
-			return nil
-		}
-		seen[module] = struct{}{}
-		metadata := struct {
-			Path, Version, Time, Dir, GoMod, GoVersion, Error string
-			Main, Indirect bool
-		}{
-			Path: module.Path,
-			Version: module.Version,
-			Dir: module.Dir,
-			GoMod: module.GoMod,
-			GoVersion: module.GoVersion,
-			Main: module.Main,
-			Indirect: module.Indirect,
-		}
-		if module.Time != nil {
-			metadata.Time = module.Time.UTC().Format("2006-01-02T15:04:05.999999999Z")
-		}
-		if module.Error != nil {
-			metadata.Error = module.Error.Err
-		}
-		digest, err := digestPackageCacheJSON(metadata)
-		if err != nil {
-			return err
-		}
-		if err := add(
-			cache.Component{
-				Kind: cache.ComponentModule,
-				Identity: "metadata:" + module.Path + "@" + module.Version,
-				Digest: digest,
-			},
-		);
-			err != nil {
-			return err
-		}
-		if module.GoMod != "" {
-			if err := addRequiredPackageCacheFile(
-				add,
-				cache.ComponentModule,
-				module.GoMod,
-			);
-				err != nil {
-				return err
-			}
-			if err := addOptionalPackageCacheFile(
-				add,
-				cache.ComponentModule,
-				filepath.Join(filepath.Dir(module.GoMod), "go.sum"),
-			);
-				err != nil {
-				return err
-			}
-		}
-		return addModule(module.Replace)
-	}
 	for _, pkg := range packages_ {
-		if err := addModule(pkg.Module); err != nil {
+		if err := addPackageModuleComponent(add, pkg.Module, seen); err != nil {
 			return err
 		}
 	}
