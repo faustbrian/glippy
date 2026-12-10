@@ -20233,13 +20233,16 @@ Follows where a value may be nil: a nil literal, a map read, a failed type asser
 after its error was discarded or not checked, or a function whose summary says it may return nil. It
 reports the operation that panics when the value is nil: a dereference, a field access, a method
 call through an interface or a value-receiver method called through a pointer, a call of a function
-value, a write into a map, closing a channel, or an argument to a parameter that the callee
-dereferences. Each finding explains the steps from where the nil comes from to where it panics. When
-the only nil comes from an error or ok result discarded with _ in the same function, the finding
-stands whatever invariant the code relies on and asks for that invariant: if the call, map read or
-assertion cannot fail, suppress the finding with the reason. Function summaries cross packages, and
-library models and project contracts declare what the summaries cannot infer. A dereference of a
-value proven nil is left to the nilness rule.
+value, a write into a map, closing a channel, an argument to a parameter that the callee
+dereferences, or a collection whose elements may be nil passed to a parameter whose elements the
+callee dereferences without checking them. Elements of slices, arrays, maps and channels are
+followed: a nil stored into a collection makes reads of its elements may-nil within the function, a
+returned collection carries that to its callers. Each finding explains the steps from where the nil
+comes from to where it panics. When the only nil comes from an error or ok result discarded with _
+in the same function, the finding stands whatever invariant the code relies on and asks for that
+invariant: if the call, map read or assertion cannot fail, suppress the finding with the reason.
+Function summaries cross packages, and library models and project contracts declare what the
+summaries cannot infer. A dereference of a value proven nil is left to the nilness rule.
 
 - Default severity: `warn`
 - Presets: `nursery`
@@ -20282,10 +20285,14 @@ None.
   or through a callee, is always reported.
 - Values loaded from memory are tracked only for a struct field stored or read earlier in the same
   function with nothing between that could change it, and for a package variable of the package's
-  own, whose state joins every value the package stores into it. Globals of other packages, function
-  variables, and slice and map elements other than a direct map read are not tracked. A local whose
-  address is taken is tracked within its function until a call that its address escaped to, other
-  than one a library model or contract says fills it.
+  own, whose state joins every value the package stores into it. Globals of other packages and
+  function variables are not tracked. Collection elements are tracked without telling indexes apart,
+  so a nil stored at one index makes every element read of that collection may-nil, except after
+  clearing stores, removal and insertion idioms, and composite literal contents; a value stored into
+  elements that is nil only through the storing function's parameters is not counted, and a map read
+  gives no element demand on a parameter map. A local whose address is taken is tracked within its
+  function until a call that its address escaped to, other than one a library model or contract says
+  fills it.
 - A function value or interface method whose implementation is not known statically is assumed to
   return a value that is not nil, unless it follows the error or comma-ok convention.
 - Functions over 20,000 SSA instructions, and call-graph components that do not settle in 64 passes,

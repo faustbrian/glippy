@@ -103,6 +103,8 @@ type flow struct {
 	writes map[deepKey][]deepWrite
 	appended map[deepKey]deepKey
 	elements map[*ssa.UnOp]elementSource
+	// nilChecked memoizes elementsCheckedNil.
+	nilChecked map[deepKey]bool
 	// captured maps a load of a variable a function literal captures to
 	// what it reads, where the literal or the call that runs it decides it.
 	captured map[*ssa.UnOp]capturedSource

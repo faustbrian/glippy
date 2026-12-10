@@ -55,10 +55,15 @@ func (d Declared) apply(base Summary) Summary {
 	}
 	for index, param := range d.Params {
 		param.Reason = DeclaredByModel
+		// A declaration says nothing about the parameter's elements, so
+		// the inferred element demand stays.
+		elements := Demands(0).With(SinkElements)
 		switch {
 		case index == -1:
+			param.Demands |= summary.Receiver.Demands & elements
 			summary.Receiver = param
 		case index >= 0 && index < len(summary.Params):
+			param.Demands |= summary.Params[index].Demands & elements
 			summary.Params[index] = param
 		}
 	}

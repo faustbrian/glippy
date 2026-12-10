@@ -162,6 +162,38 @@ func deepRangeMap(m map[int]*int) {
 func deepReceive(c chan *int) {
 	_ = *<-c
 }
+
+func deepRegister(hs ...*int) bool {
+	for _, h := range hs {
+		if h == nil {
+			return false
+		}
+	}
+	for _, h := range hs {
+		_ = *h
+	}
+	return true
+}
+
+func deepContains(items []*int) {
+	for _, it := range items {
+		if it == nil {
+			return
+		}
+	}
+	_ = *items[0]
+}
+
+func silentValidatedVariadic() {
+	x := 1
+	deepRegister(&x, nil)
+}
+
+func silentValidatedSlice() {
+	s := make([]*int, 1)
+	s[0] = nil
+	deepContains(s)
+}
 `
 
 func TestDeepParameterElements(t *testing.T) {
@@ -219,7 +251,8 @@ func TestDeepParameterElements(t *testing.T) {
 	if !decoded.Summary().Param(0).Demands.Has(SinkElements) {
 		t.Error("an element demand does not survive a fact's encoding")
 	}
-	for _, name := range []string{"deepUseChecked", "deepMapGet", "deepCompact"} {
+	for _, name := range
+		[]string{"deepUseChecked", "deepMapGet", "deepCompact", "deepContains"} {
 		if demands(name) != 0 {
 			t.Errorf("%s demands %v", name, demands(name))
 		}
@@ -248,7 +281,7 @@ func TestDeepParameterElements(t *testing.T) {
 			}
 		}
 	}
-	const probes = 9
+	const probes = 11
 	if checked != probes {
 		t.Errorf("checked %d probes, want %d", checked, probes)
 	}
@@ -261,4 +294,22 @@ func solvedSummary(t *testing.T, solved *Package, pkg *ssa.Package, name string)
 		t.Fatalf("%s has no summary", name)
 	}
 	return summary
+}
+
+// A model or contract that declares a parameter non-nil keeps the
+// parameter's inferred element demand.
+func TestDeclaredParameterKeepsElementDemand(t *testing.T) {
+	declared := func(function *types.Func) (Declared, bool) {
+		if function.Name() != "deepUseAll" {
+			return Declared{}, false
+		}
+		return Declared{
+			Params: map[int]Param{0: {Demands: Demands(0).With(SinkDemandedParam)}},
+		}, true
+	}
+	solved, pkg := solveTest(t, deepParamProbes, Config{Declared: declared})
+	demands := solvedSummary(t, solved, pkg, "deepUseAll").Param(0).Demands
+	if !demands.Has(SinkElements) || !demands.Has(SinkDemandedParam) {
+		t.Errorf("a declared parameter demands %v", demands)
+	}
 }
