@@ -116,6 +116,11 @@ pre-commit setups.
 - [Documentation index](docs/README.md): configuration, suppressions,
   baselines, editors, machine output and the command reference.
 
+## Contributing
+
+Run `scripts/install-hooks.sh` once per clone. It installs a pre-push hook
+that runs CI's format check and self-lint before each push.
+
 ## License
 
 Glippy is released under the [BSD Zero Clause License](LICENSE). Report
