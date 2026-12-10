@@ -345,6 +345,8 @@ func (c *packageRunCache) storeRoots(
 	}
 	cores := make([]packageRunCore, len(groups))
 	sources := make([]PackageSourceSet, len(groups))
+	// Each directory is listed once for every group stored.
+	listings := make(map[string]cache.Digest)
 	owner := make(map[string]int)
 	for index, group := range groups {
 		for _, id := range group.members {
@@ -388,16 +390,28 @@ func (c *packageRunCache) storeRoots(
 		// The group keeps the directory listings its packages' findings
 		// rest on.
 		var reads map[string]map[string]cache.Digest
+		consistent := true
 		for _, id := range group.members {
-			for ruleID, listings := range core.directoryReads[id] {
+			for ruleID, listed := range core.directoryReads[id] {
 				if reads == nil {
 					reads = make(map[string]map[string]cache.Digest)
 				}
 				if reads[ruleID] == nil {
 					reads[ruleID] = make(map[string]cache.Digest)
 				}
-				maps.Copy(reads[ruleID], listings)
+				// Members that saw one directory list differently read it
+				// at different times; no listing keys both.
+				for directory, digest := range listed {
+					if read, found := reads[ruleID][directory];
+						found && read != digest {
+						consistent = false
+					}
+					reads[ruleID][directory] = digest
+				}
 			}
+		}
+		if !consistent {
+			continue
 		}
 		encoded, err := encodePackageRunEntry(
 			PackageResult{
@@ -414,7 +428,7 @@ func (c *packageRunCache) storeRoots(
 		if encoded == nil {
 			continue
 		}
-		if err := c.storeRoot(ctx, group, reads, encoded); err != nil {
+		if err := c.storeRoot(ctx, group, reads, encoded, listings); err != nil {
 			return err
 		}
 	}
@@ -480,6 +494,7 @@ func (c *packageRunCache) storeRoot(
 	group packageRootGroup,
 	reads map[string]map[string]cache.Digest,
 	encoded []byte,
+	listings map[string]cache.Digest,
 ) error {
 	directories := make(map[string][]string, len(reads))
 	for ruleID, listed := range reads {
@@ -501,7 +516,6 @@ func (c *packageRunCache) storeRoot(
 	}
 	// A directory that changed since the root read it would file the result
 	// under listings it did not see.
-	listings := make(map[string]cache.Digest)
 	current, ok := listManifest(rootManifest{Directories: directories}, listings)
 	if !ok || !maps.EqualFunc(current, reads, maps.Equal) {
 		return nil

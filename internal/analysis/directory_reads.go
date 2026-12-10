@@ -72,6 +72,11 @@ func recordDirectoryReads(ctx context.Context, ruleID, packageID string, result 
 		recorder.reads[ruleID] = make(map[string]cache.Digest)
 	}
 	maps.Copy(recorder.reads[ruleID], reads)
+	// A package that read no directory keeps no entry, so its root's result
+	// is stored at its key alone.
+	if len(reads) == 0 {
+		return
+	}
 	if recorder.byPackage == nil {
 		recorder.byPackage = make(map[string]map[string]map[string]cache.Digest)
 	}
