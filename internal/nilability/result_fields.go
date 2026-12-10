@@ -96,11 +96,14 @@ func (f *flow) returnShape(ret *ssa.Return, index int, current *facts) Shape {
 		if state.State != NilWithError && state.State != MayNil {
 			continue
 		}
-		// A struct left partly unset only on a branch that tests an
-		// argument, as `if broken(dep) { return &S{} }` builds, is unset
-		// only for some arguments, which a shape cannot say yet: the field
-		// is not tracked rather than nil for every caller.
-		if state.kinds == 1 << Field && f.branchesOnParameter(ret) {
+		// A struct left partly unset on a branch that tests an argument,
+		// while another return sets the field, as `if broken(dep) { return
+		// &S{} }` before a fully built return does, is partial only for
+		// some arguments, which a shape cannot say yet: the field is not
+		// tracked rather than nil for every caller (N36).
+		if state.kinds == 1 << Field &&
+			f.branchesOnParameter(ret) &&
+			f.otherReturnSets(ret, index, path) {
 			continue
 		}
 		result := f.stateContribution(ret, index, state, current)
@@ -352,6 +355,56 @@ func (f *flow) resultPathState(
 		Pos: call.Pos(),
 	}
 	return f.instantiate(call, entry, origin, current)
+}
+
+// otherReturnSets reports whether a return other than ret gives result
+// index a struct whose field at path is set: stored by this function, or
+// built by a callee whose result is never nil and whose shape leaves the
+// path out.
+func (f *flow) otherReturnSets(ret *ssa.Return, index int, path FieldPath) bool {
+	for _, block := range f.order {
+		instructions := f.instructions(block)
+		if len(instructions) == 0 {
+			continue
+		}
+		other, isReturn := instructions[len(instructions) - 1].(*ssa.Return)
+		if isReturn && other != ret && f.pathStored(other.Results[index], path, other) {
+			return true
+		}
+	}
+	return false
+}
+
+// pathStored reports whether the field at path from base was set before
+// at, by this function's stores or by a never-nil callee result whose
+// shape leaves the path out.
+func (f *flow) pathStored(base ssa.Value, path FieldPath, at ssa.Instruction) bool {
+	base = f.canonical(base)
+	if call, index, isCall := callRoot(base); isCall {
+		callee, known := f.resolver.Resolve(&call.Call)
+		if !known ||
+			index >= len(callee.Summary.Results) ||
+			callee.Summary.Results[index].State != ResultNonNil {
+			return false
+		}
+		if index < len(callee.Summary.Shapes) {
+			if _, nilable := callee.Summary.Shapes[index].entry(path); nilable {
+				return false
+			}
+		}
+		return true
+	}
+	if _, isStruct := pointedStruct(base.Type()); !isStruct {
+		return false
+	}
+	value, zero, found, _ := f.fieldAt(base, int(path.Fields[0]), at)
+	if !found || zero {
+		return false
+	}
+	if path.Len == 1 {
+		return true
+	}
+	return f.pathStored(value, path.rest(), at)
 }
 
 // branchesOnParameter reports whether a return runs only on one side of a
