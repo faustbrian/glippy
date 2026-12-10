@@ -76,8 +76,11 @@ func TestNoReturnAnswersDoNotDependOnWhatIsAskedFirst(t *testing.T) {
 				continue
 			}
 			call, ok := statement.X.(*ast.CallExpr)
+			if !ok {
+				continue
+			}
 			if identifier, named := call.Fun.(*ast.Ident);
-				ok && named && identifier.Name == "println" {
+				named && identifier.Name == "println" {
 				t.Error("D's graph keeps the call after A live")
 			}
 		}
