@@ -415,4 +415,14 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 	write("b/b.go", "package b\nfunc F() { _ = 3 }\n")
 	backdate(t, root)
 	check("an edit under file patterns", registry, []string{module + "/b"})
+	// Under these patterns leaf is not a root, so the effect layers load
+	// it. An edit that adds an effect layer misses every group; the next
+	// edit reuses them again.
+	lint(effects, true)
+	write("b/b.go", "package b\nimport _ \"" + module + "/r\"\nfunc F() { _ = 4 }\n")
+	backdate(t, root)
+	lint(effects, true)
+	write("b/b.go", "package b\nimport _ \"" + module + "/r\"\nfunc F() { _ = 5 }\n")
+	backdate(t, root)
+	check("an edit after the effect layers changed", effects, []string{module + "/b"})
 }
