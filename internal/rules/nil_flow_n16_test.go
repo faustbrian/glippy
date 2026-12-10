@@ -1,0 +1,221 @@
+package rules_test
+
+import (
+	"archive/zip"
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"golang.org/x/mod/sumdb/dirhash"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+const n16App = `package app
+
+import (
+	"errors"
+
+	"go.uber.org/zap"
+)
+
+func load(ok bool) (*int, error) {
+	if ok {
+		value := 1
+		return &value, nil
+	}
+	return nil, errors.New("not loaded")
+}
+
+func info(string) {}
+
+func modeled(logger *zap.Logger, ok bool) int {
+	p, err := load(ok)
+	if err != nil {
+		logger.Fatal("stop")
+	}
+	return *p
+}
+
+func unmodeled(ok bool) int {
+	p, err := load(ok)
+	if err != nil {
+		info("continue")
+	}
+	return *p /* unmodeled */
+}
+
+func provenNil(logger *zap.Logger) int {
+	var nilable *int
+	logger.Fatal("stop")
+	return *nilable /* proven */
+}
+`
+
+// TestNilnessIgnoresModeledNoReturn pins divergence N16 on the real zap
+// import path, loaded at a version the zap model covers: nil-flow honors
+// the model's no-return Fatal, as the modeled and unmodeled pair shows, but
+// nilness reads only the no-return effects of project contracts and code,
+// so it still reports a dereference of a value proven nil after Fatal.
+// DEVELOP-7069 closes the gap; this test then flips.
+func TestNilnessIgnoresModeledNoReturn(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	stub, err := os.ReadFile(
+		filepath.Join("..", "nilability", "models", "testdata", "stubs", "zap", "zap.go"),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const zapMod = "module go.uber.org/zap\n\ngo 1.26.0\n"
+	download := filepath.Join(root, "modcache", "cache", "download", "go.uber.org", "zap", "@v")
+	writeN16Files(
+		t,
+		root,
+		map[string]string{
+			"modcache/cache/download/go.uber.org/zap/@v/list": "v1.27.0\n",
+			"modcache/cache/download/go.uber.org/zap/@v/v1.27.0.info": `{"Version":"v1.27.0","Time":"2024-02-20T00:00:00Z"}`,
+			"modcache/cache/download/go.uber.org/zap/@v/v1.27.0.mod": zapMod,
+		},
+	)
+	archive := filepath.Join(download, "v1.27.0.zip")
+	writeN16Zip(
+		t,
+		archive,
+		map[string]string{
+			"go.uber.org/zap@v1.27.0/go.mod": zapMod,
+			"go.uber.org/zap@v1.27.0/zap.go": string(stub),
+		},
+	)
+	zipHash, err := dirhash.HashZip(archive, dirhash.Hash1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	modHash, err := dirhash.Hash1(
+		[]string{"go.mod"},
+		func(string) (io.ReadCloser, error) {
+			return io.NopCloser(strings.NewReader(zapMod)), nil
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeN16Files(
+		t,
+		root,
+		map[string]string{
+			"app/go.mod": "module example.com/app\n\ngo 1.26.0\n\nrequire go.uber.org/zap v1.27.0\n",
+			"app/go.sum": "go.uber.org/zap v1.27.0 " +
+				zipHash +
+				"\n" +
+				"go.uber.org/zap v1.27.0/go.mod " +
+				modHash +
+				"\n",
+			"app/app.go": n16App,
+		},
+	)
+
+	ruleset := []rules.Rule{rules.NewNilFlowRule()}
+	for _, rule := range rules.DefaultRules() {
+		if rule.Metadata().ID == "nilness" {
+			ruleset = append(ruleset, rule)
+		}
+	}
+	registry, err := rules.NewRegistry(ruleset...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{rules.PresetNursery, rules.PresetSuspicious},
+		},
+		analysis.PackageLoadOptions{
+			Dir: filepath.Join(root, "app"),
+			Patterns: []string{"."},
+			Env: append(
+				os.Environ(),
+				"GOMODCACHE=" + filepath.Join(root, "modcache"),
+				"GOFLAGS=-modcacherw",
+				"GOSUMDB=off",
+				"GOWORK=off",
+			),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reported []string
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			line := strings.Count(n16App[:diagnostic.Range.Start], "\n")
+			reported = append(
+				reported,
+				diagnostic.RuleID +
+					" " +
+					strings.TrimSpace(strings.Split(n16App, "\n")[line]),
+			)
+		}
+	}
+	slices.Sort(reported)
+	want := []string{
+		"nil-flow return *p /* unmodeled */",
+		"nilness return *nilable /* proven */",
+	}
+	if !slices.Equal(reported, want) {
+		t.Fatalf("diagnostics %q, want %q", reported, want)
+	}
+}
+
+func writeN16Files(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func writeN16Zip(t *testing.T, path string, files map[string]string) {
+	t.Helper()
+	archive, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := zip.NewWriter(archive)
+	for _, name := range
+		slices.Sorted(
+			func(yield func(string) bool) {
+				for name := range files {
+					if !yield(name) {
+						return
+					}
+				}
+			},
+		) {
+		entry, err := writer.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := entry.Write([]byte(files[name])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
