@@ -2012,6 +2012,8 @@ func TestAdaptAnalyzerCachesPackageFactsAcrossIndependentLoads(t *testing.T) {
 		path,
 		"package adapter\nimport _ \"example.com/adapter/dep\"\nconst _audience_ = \"world\"\n",
 	)
+	// Sources written just before a run are too recent to key the cache by.
+	backdate(t, root)
 
 	upstream := *pkgfactanalyzer.Analyzer
 	runs := 0
@@ -6123,6 +6125,8 @@ func TestAdaptAnalyzerRejectsCachedResultAfterFixMappingChanges(t *testing.T) {
 		filepath.Join(root, "main.go"),
 		"package adapterfixmapping\nimport _ \"example.com/adapterfixmapping/dep\"\nconst Value = 1\n",
 	)
+	// Sources written just before a run are too recent to key the cache by.
+	backdate(t, root)
 
 	upstream := *pkgfactanalyzer.Analyzer
 	runs := 0
