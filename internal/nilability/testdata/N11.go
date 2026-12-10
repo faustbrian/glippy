@@ -158,9 +158,8 @@ func silentBranchStore(c bool) int {
 	var value T
 	if c {
 		value.next = &T{}
-	}
-	if value.next == nil {
-		return 0
+	} else {
+		value.next = &T{}
 	}
 	return value.next.f
 }
@@ -174,8 +173,8 @@ func silentClosureStore() int {
 func silentLoopBackEdgeStore(n int) int {
 	var value T
 	total := 0
-	for range n {
-		if value.next != nil {
+	for i := range n {
+		if i > 0 {
 			total += value.next.f
 		}
 		value.next = &T{}
@@ -184,13 +183,13 @@ func silentLoopBackEdgeStore(n int) int {
 }
 
 type punned struct {
-	p unsafe.Pointer
 	n int
+	p unsafe.Pointer
 }
 
-func silentUnsafeStore(other *T) int {
+func silentUnsafeStore() int {
 	fresh := &T{}
 	raw := (*punned)(unsafe.Pointer(fresh))
-	raw.p = unsafe.Pointer(other)
+	raw.p = unsafe.Pointer(&T{})
 	return fresh.next.f
 }
