@@ -281,12 +281,12 @@ func TestNilabilityFactsRecordNonNilSentinels(t *testing.T) {
 			t.Errorf("NonNilGlobal(%s) = %t, want %t", name, got, want)
 		}
 	}
+	if !cloneNativeEffectFacts(facts).NonNilGlobal(variable("ErrSentinel")) {
+		t.Error("cloning lost a sentinel fact")
+	}
 	before := facts.digest()
 	delete(facts.nonNilGlobals, "example.com/project/dep\x00ErrSentinel")
 	if facts.digest() == before {
 		t.Error("a dropped sentinel fact kept the effect digest")
-	}
-	if !cloneNativeEffectFacts(loaded.effectFacts).nilabilityPaths["example.com/project/dep"] {
-		t.Error("cloning lost the package path")
 	}
 }

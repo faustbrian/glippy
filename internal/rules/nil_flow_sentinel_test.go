@@ -29,6 +29,38 @@ import "errors"
 var ErrSentinel = errors.New("sentinel")
 
 var ErrOverwritten = errors.New("overwritten")
+
+var ErrAddressed = errors.New("addressed")
+
+var ErrResetInTests = errors.New("reset in tests")
+`,
+		"dep/dep_internal_test.go": `package dep
+
+func init() { ErrResetInTests = nil }
+`,
+		"dep/dep_test.go": `package dep_test
+
+import (
+	"errors"
+	"testing"
+
+	"example.com/m/dep"
+)
+
+func fail(ok bool) error {
+	if ok {
+		return nil
+	}
+	return dep.ErrSentinel
+}
+
+func TestResetInTests(t *testing.T) {
+	err := fail(true)
+	if !errors.Is(err, dep.ErrResetInTests) {
+		return
+	}
+	_ = err.Error() /* reset in tests */
+}
 `,
 		"user/user.go": `package user
 
@@ -62,6 +94,16 @@ func Overwritten(ok bool) int {
 }
 
 func Reset() { dep.ErrOverwritten = nil }
+
+func Addressed(ok bool) int {
+	err := fail(ok)
+	if !errors.Is(err, dep.ErrAddressed) {
+		return 0
+	}
+	return len(err.Error()) /* addressed */
+}
+
+func Take(err error) bool { return errors.As(err, &dep.ErrAddressed) }
 `,
 	}
 	for name, content := range files {
@@ -77,30 +119,48 @@ func Reset() { dep.ErrOverwritten = nil }
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
-		context.Background(),
-		registry,
-		analysis.RunOptions{
-			Presets: []rules.Preset{rules.PresetNursery, rules.PresetSuspicious},
-		},
-		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"./user"}},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var reported []string
-	source := files["user/user.go"]
-	for _, file := range result.Files {
-		for _, diagnostic := range file.Diagnostics {
-			line := strings.Count(source[:diagnostic.Range.Start], "\n")
-			reported = append(
-				reported,
-				strings.TrimSpace(strings.Split(source, "\n")[line]),
-			)
+	// Only user as a root solves dep through the effect layer; every
+	// package as a root, with tests, solves dep and its test variants in the
+	// rule tier, which records dep's variables before user is solved.
+	for _, patterns := range [][]string{{"./user"}, {"./..."}} {
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{
+					rules.PresetNursery,
+					rules.PresetSuspicious,
+				},
+			},
+			analysis.PackageLoadOptions{Dir: root, Patterns: patterns, Tests: true},
+		)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	want := []string{"return len(err.Error()) /* overwritten */"}
-	if !slices.Equal(reported, want) {
-		t.Fatalf("diagnostics on %q, want %q", reported, want)
+		var reported []string
+		for _, file := range result.Files {
+			source := files[strings.TrimPrefix(
+				filepath.ToSlash(file.Path),
+				filepath.ToSlash(root) + "/",
+			)]
+			for _, diagnostic := range file.Diagnostics {
+				line := strings.Count(source[:diagnostic.Range.Start], "\n")
+				reported = append(
+					reported,
+					strings.TrimSpace(strings.Split(source, "\n")[line]),
+				)
+			}
+		}
+		slices.Sort(reported)
+		want := []string{
+			"return len(err.Error()) /* addressed */",
+			"return len(err.Error()) /* overwritten */",
+		}
+		if patterns[0] == "./..." {
+			want = append([]string{"_ = err.Error() /* reset in tests */"}, want...)
+		}
+		if !slices.Equal(reported, want) {
+			t.Fatalf("%v: diagnostics on %q, want %q", patterns, reported, want)
+		}
 	}
 }
