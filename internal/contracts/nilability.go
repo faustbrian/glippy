@@ -448,11 +448,14 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 			pointee := condition.State == ConditionPointeeNonNil
 			// Out-parameters are filled when the call reports success, so
 			// pointee-non-nil belongs to true-only-if and nil-error-only-if,
-			// and nil-error-only-if holds nothing else.
+			// and nil-error-only-if also holds non-nil for an argument the
+			// call rejects with an error rather than using.
 			outParameterList := conditions.name == "true-only-if" ||
 				conditions.name == "nil-error-only-if"
 			if pointee && !outParameterList ||
-				conditions.name == "nil-error-only-if" && !pointee {
+				conditions.name == "nil-error-only-if" &&
+					!pointee &&
+					condition.State != ConditionNonNil {
 				return sourceError(
 					contract.Source,
 					"function symbol %q %s parameter %d cannot use state %s",

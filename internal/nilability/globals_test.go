@@ -54,6 +54,18 @@ func silentSetter() int { return logger.f }
 func silentGuardedInit() int { return tmpl.f }
 func silentLazy() int { if cache == nil { cache = &T{} }; return cache.f }
 func silentUnknownJoinedWithParameter(p *T) int { x := p; if c { x = opaque }; return x.f }
+func maybe() *T { if c { return nil }; return &T{} }
+func silentCheckedAfterStore() int {
+	v := maybe()
+	cache = &T{}
+	if c {
+		cache = v
+	}
+	if v == nil {
+		return 0
+	}
+	return cache.f
+}
 `
 	solved, pkg := solveTest(t, body, Config{})
 	for name, reported := range
@@ -73,6 +85,7 @@ func silentUnknownJoinedWithParameter(p *T) int { x := p; if c { x = opaque }; r
 			"reportedNilThenMaybeSet": true,
 			"reportedReadThenMaybeNil": true,
 			"silentUnknownJoinedWithParameter": false,
+			"silentCheckedAfterStore": false,
 		} {
 		function := pkg.Func(name)
 		if function == nil {

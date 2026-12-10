@@ -447,8 +447,8 @@ func TestResolveValidatesNilabilityAgainstSignatures(t *testing.T) {
 			{
 				"nil-error-only-if with a nil state",
 				"F",
-				`nil-error-only-if = [{ param = 0, state = "non-nil" }]`,
-				"cannot use state non-nil",
+				`nil-error-only-if = [{ param = 0, state = "nil" }]`,
+				"cannot use state nil",
 			},
 			{
 				"pointee-non-nil in returns-only-if",

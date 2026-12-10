@@ -18,8 +18,9 @@ import (
 func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 	sources := make(map[*ssa.UnOp]ssa.Value)
 	f.zeroFields = make(map[*ssa.UnOp]*ssa.Alloc)
+	f.fieldReassigned = make(map[*ssa.UnOp][]reachingValue)
 	escaped := newEscapeMemo(false)
-	f.globalReassigned = make(map[*ssa.UnOp][]ssa.Value)
+	f.globalReassigned = make(map[*ssa.UnOp][]reachingValue)
 	var accesses, globalAccesses []ssa.Instruction
 	resolve := func(value ssa.Value) ssa.Value {
 		for range maxForwarding {
@@ -86,14 +87,57 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 							escaped,
 						)
 					}
+					var source ssa.Value
+					if store, isStore := earlier.(*ssa.Store); isStore {
+						source = store.Val
+					} else {
+						source = resolve(earlier.(*ssa.UnOp))
+					}
 					if !f.writesBetweenBy(earlier, access, writes) {
-						if store, isStore := earlier.(*ssa.Store); isStore {
-							sources[access] = store.Val
-						} else {
-							sources[access] = resolve(
-								earlier.(*ssa.UnOp),
-							)
+						sources[access] = source
+						break
+					}
+					// Only stores to this very field may have run between,
+					// as a loop that sets it for the next iteration does:
+					// the load reads one of their values or the earlier
+					// access's.
+					reaching := []reachingValue{{value: source}}
+					others := func(instruction ssa.Instruction) bool {
+						if store, isStore := instruction.(*ssa.Store);
+							isStore {
+							if target, isField := store.Addr.(*ssa.FieldAddr);
+								isField &&
+									sameField(
+										target,
+										address,
+									) &&
+									resolve(target.X) == base {
+								// A store ahead of the load, as a lazy
+								// initialization's `if x.f == nil { x.f =
+								// v }` makes, is reached only where a check
+								// the join cannot see failed, so it counts
+								// as a write; only stores that come back
+								// around a loop are joined.
+								if f.precedesInOrder(
+									store,
+									access,
+								) {
+									return true
+								}
+								reaching = append(
+									reaching,
+									reachingValue{
+										value: store.Val,
+										store: store,
+									},
+								)
+								return false
+							}
 						}
+						return writes(instruction)
+					}
+					if !f.writesBetweenBy(earlier, access, others) {
+						f.fieldReassigned[access] = reaching
 					}
 					break
 				}
@@ -240,14 +284,21 @@ func (f *flow) globalSource(
 			// or the earlier store's, so the package state does not apply.
 			// An earlier read is left out: a check of it, as in a lazy
 			// initialization, does not hold where the paths merge.
-			var reaching []ssa.Value
+			var reaching []reachingValue
 			if store, isStore := earlier.(*ssa.Store); isStore {
-				reaching = []ssa.Value{store.Val}
+				reaching = []reachingValue{{value: store.Val}}
 			}
 			others := func(instruction ssa.Instruction) bool {
 				if store, isStore := instruction.(*ssa.Store);
 					isStore && store.Addr == global {
-					reaching = append(reaching, store.Val)
+					reaching = append(
+						reaching,
+						reachingValue{
+							value: store.Val,
+							store: store,
+							ahead: f.precedesInOrder(store, load),
+						},
+					)
 					return false
 				}
 				return writes(instruction)
@@ -592,4 +643,31 @@ func holdsPointers(type_ types.Type) bool {
 		return holdsPointers(underlying.Elem())
 	}
 	return true
+}
+
+// precedesInOrder reports whether instruction reaches other without
+// going around a loop: earlier in the same block, or along edges that are
+// not back edges, whose target dominates their source.
+func (f *flow) precedesInOrder(instruction, other ssa.Instruction) bool {
+	from, to := instruction.Block(), other.Block()
+	if from == to {
+		return instructionIndex(instruction) < instructionIndex(other)
+	}
+	seen := map[int]bool{from.Index: true}
+	pending := []*ssa.BasicBlock{from}
+	for len(pending) > 0 {
+		block := pending[len(pending) - 1]
+		pending = pending[:len(pending) - 1]
+		for _, next := range block.Succs {
+			if seen[next.Index] || f.rpo[next.Index] < 0 || f.dominates(next, block) {
+				continue
+			}
+			if next == to {
+				return true
+			}
+			seen[next.Index] = true
+			pending = append(pending, next)
+		}
+	}
+	return false
 }

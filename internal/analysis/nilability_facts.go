@@ -43,6 +43,7 @@ func addNilabilityFacts(
 				nilability.Config{
 					Dependency: facts.Nilability,
 					Declared: facts.NilabilityDeclared,
+					DependencyGlobal: facts.NonNilGlobal,
 				},
 			)
 			if err := facts.addPackageNilability(solved); err != nil {
@@ -67,7 +68,52 @@ func (f *nativeEffectFacts) addPackageNilability(solved *nilability.Package) err
 			return err
 		}
 	}
+	nonNil := make(map[string]bool)
+	for _, variable := range solved.NonNilGlobals() {
+		if identity, named := objectIdentity(variable, encoder); named {
+			nonNil[identity] = true
+			f.nilabilityPaths[variable.Pkg().Path()] = true
+		}
+	}
+	// A variable is non-nil only when every variant of its package says
+	// so; the first variant seen records all its exported variables, so a
+	// later one without the fact clears it.
+	for _, identity := range
+		solved.ExportedGlobalIdentities(
+			func(variable *types.Var) (string, bool) {
+				return objectIdentity(variable, encoder)
+			},
+		) {
+		existing, seen := f.nonNilGlobals[identity]
+		f.nonNilGlobals[identity] = nonNil[identity] && (!seen || existing)
+	}
 	return nil
+}
+
+// objectIdentity keys a package-level object by its package path and
+// objectpath.
+func objectIdentity(object types.Object, encoder *objectpath.Encoder) (string, bool) {
+	if object == nil || object.Pkg() == nil {
+		return "", false
+	}
+	path, err := encoder.For(object)
+	if err != nil {
+		return "", false
+	}
+	return object.Pkg().Path() + "\x00" + string(path), true
+}
+
+// NonNilGlobal reports whether a dependency's facts record an exported
+// package variable as non-nil after its package's initialization.
+func (f *nativeEffectFacts) NonNilGlobal(variable *types.Var) bool {
+	if f == nil ||
+		variable == nil ||
+		variable.Pkg() == nil ||
+		!f.nilabilityPaths[variable.Pkg().Path()] {
+		return false
+	}
+	identity, named := objectIdentity(variable, new(objectpath.Encoder))
+	return named && f.nonNilGlobals[identity]
 }
 
 // buildNilabilityWave builds the SSA packages of one wave in dependency
@@ -220,6 +266,19 @@ func writeNilabilityDigest(f *nativeEffectFacts, digest hash.Hash, scratch []byt
 		binary.BigEndian.PutUint64(scratch, uint64(len(encoded)))
 		_, _ = digest.Write(scratch)
 		_, _ = digest.Write(encoded)
+	}
+	globals := make([]string, 0)
+	if f != nil {
+		for identity, nonNil := range f.nonNilGlobals {
+			if nonNil {
+				globals = append(globals, identity)
+			}
+		}
+	}
+	sort.Strings(globals)
+	for _, identity := range globals {
+		_, _ = digest.Write([]byte{22})
+		writeEffectIdentity(digest, scratch, identity)
 	}
 }
 

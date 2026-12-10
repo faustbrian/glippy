@@ -191,7 +191,8 @@ MUST name nil-capable parameters, `true` and `false` conditions `bool`
 parameters, and `pointee-non-nil` conditions, which say the value the
 parameter points to is not nil, pointer or empty interface parameters.
 `pointee-non-nil` MAY appear only in `true-only-if` and `nil-error-only-if`,
-and `nil-error-only-if` MUST contain only `pointee-non-nil` conditions.
+and `nil-error-only-if` MUST contain only `pointee-non-nil` and `non-nil`
+conditions.
 `when-non-nil` MUST name another nil-capable parameter that is not an empty
 interface and MAY appear only on
 a `nil` or `non-nil` entry of `true-only-if`. `receiver-requires-non-nil` MUST name a method, and `true-only-if`

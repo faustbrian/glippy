@@ -52,6 +52,7 @@ func summarize(result *analyzed) Summary {
 	if !hasDefer(function) {
 		summary.TrueOnlyIf, summary.FalseOnlyIf = result.flow.boolConditions()
 		summary.ReturnsOnlyIf = result.flow.returnConditions()
+		summary.NilErrorOnlyIf = result.flow.nilErrorConditions()
 	}
 	summary.analyzed = true
 	for index, value := range summary.Results {
@@ -414,9 +415,14 @@ func joinSummaries(left, right Summary) Summary {
 		joined.TrueOnlyIf = intersectConditions(left.TrueOnlyIf, right.TrueOnlyIf)
 		joined.FalseOnlyIf = intersectConditions(left.FalseOnlyIf, right.FalseOnlyIf)
 		joined.ReturnsOnlyIf = intersectConditions(left.ReturnsOnlyIf, right.ReturnsOnlyIf)
+		joined.NilErrorOnlyIf = intersectConditions(
+			left.NilErrorOnlyIf,
+			right.NilErrorOnlyIf,
+		)
 	} else {
 		joined.TrueOnlyIf, joined.FalseOnlyIf = right.TrueOnlyIf, right.FalseOnlyIf
 		joined.ReturnsOnlyIf = right.ReturnsOnlyIf
+		joined.NilErrorOnlyIf = right.NilErrorOnlyIf
 	}
 	return joined
 }
@@ -452,6 +458,7 @@ func summariesEqual(left, right Summary) bool {
 		slices.Equal(left.TrueOnlyIf, right.TrueOnlyIf) &&
 		slices.Equal(left.FalseOnlyIf, right.FalseOnlyIf) &&
 		slices.Equal(left.ReturnsOnlyIf, right.ReturnsOnlyIf) &&
+		slices.Equal(left.NilErrorOnlyIf, right.NilErrorOnlyIf) &&
 		shapesEqual(left.Shapes, right.Shapes)
 }
 
@@ -711,4 +718,109 @@ func (f *flow) returnOutcomes(block *ssa.BasicBlock, ret *ssa.Return, truth bool
 	}
 	f.refineCondition(value, truth, current, ret.Pos())
 	return []*facts{current}
+}
+
+// nilErrorConditions infers, for a function whose final result is an
+// error, the parameters that are non-nil at every return whose error may
+// be nil: a caller that sees a nil error may rely on them. A return whose
+// error is known non-nil does not count, and a check that a callee's error
+// is nil applies that callee's conditions, so wrappers pass them on. Like
+// boolConditions, and unlike returnConditions, it counts non-nil facts a
+// discarded assertion assumed: the code after a failed assertion does not
+// run in a test that has already failed.
+func (f *flow) nilErrorConditions() []Condition {
+	results := f.function.Signature.Results()
+	last := results.Len() - 1
+	if last < 0 || !isErrorType(results.At(last).Type()) || len(f.params) == 0 {
+		return nil
+	}
+	nonNil := make(map[*ssa.Parameter]bool)
+	for param, index := range f.params {
+		if nilCapable(param.Type()) && conditionParam(index) {
+			nonNil[param] = true
+		}
+	}
+	returns := 0
+	for _, block := range f.order {
+		instructions := f.instructions(block)
+		if len(instructions) == 0 {
+			continue
+		}
+		ret, isReturn := instructions[len(instructions) - 1].(*ssa.Return)
+		if !isReturn || f.entry[block.Index] == nil {
+			continue
+		}
+		for _, outcome := range f.nilErrorOutcomes(block, ret, last) {
+			returns++
+			for param := range nonNil {
+				if f.lookup(param, outcome).State != NonNil {
+					delete(nonNil, param)
+				}
+			}
+		}
+	}
+	if returns == 0 || len(nonNil) == 0 {
+		return nil
+	}
+	conditions := make([]Condition, 0, len(nonNil))
+	for param := range nonNil {
+		conditions = append(
+			conditions,
+			Condition{Param: f.params[param], Holds: ConditionNonNil, Inferred: true},
+		)
+	}
+	slices.SortFunc(
+		conditions,
+		func(left, right Condition) int {
+			return left.Param - right.Param
+		},
+	)
+	return conditions
+}
+
+// nilErrorOutcomes returns the facts at a return on each path where its
+// error result may be nil, with that error refined to nil.
+func (f *flow) nilErrorOutcomes(block *ssa.BasicBlock, ret *ssa.Return, last int) []*facts {
+	value := ret.Results[last]
+	refined := func(current *facts, value ssa.Value) *facts {
+		if f.knownNonNil(value) {
+			return nil
+		}
+		if _, nonNil := current.nonNil[value]; nonNil {
+			return nil
+		}
+		f.refineNil(value, true, current, ret.Pos(), false)
+		return current
+	}
+	if phi, isPhi := value.(*ssa.Phi); isPhi && phi.Block() == block {
+		outcomes := make([]*facts, 0, len(phi.Edges))
+		seen := make(map[*ssa.BasicBlock]int)
+		for index, edge := range phi.Edges {
+			pred := block.Preds[index]
+			occurrence := seen[pred]
+			seen[pred]++
+			edgeFacts := f.nthEdgeFacts(pred, block, occurrence)
+			if edgeFacts == nil {
+				continue
+			}
+			current := edgeFacts.clone()
+			for _, instruction := range
+				f.instructions(block)[:len(f.instructions(block)) - 1] {
+				f.step(instruction, current)
+			}
+			if outcome := refined(current, edge); outcome != nil {
+				outcomes = append(outcomes, outcome)
+			}
+		}
+		return outcomes
+	}
+	instructions := f.instructions(block)
+	current := f.entry[block.Index].clone()
+	for _, instruction := range instructions[:len(instructions) - 1] {
+		f.step(instruction, current)
+	}
+	if outcome := refined(current, value); outcome != nil {
+		return []*facts{outcome}
+	}
+	return nil
 }

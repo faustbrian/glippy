@@ -4,35 +4,41 @@ import (
 	"context"
 	"go/ast"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/cfg"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
-const maxNoReturnBuildDepth = 4096
-
 type noReturnDefinition struct {
 	body *ast.BlockStmt
 	info *types.Info
 	graph *cfg.CFG
-	started bool
 	noReturn bool
-	testingSkipStarted bool
-	testingSkipBuilt bool
 	testingSkip bool
-	testingFailureStarted bool
-	testingFailureBuilt bool
 	testingFailure bool
+	// callers holds the definitions whose graphs asked about this one.
+	callers []*noReturnDefinition
 }
 
+// noReturnAnalysis decides which loaded functions never return, and which
+// of those only skip or fail a test. Each answer is the least fixed point
+// over every loaded definition: a function never returns only when that
+// follows without assuming it of any function in a cycle with it. So the
+// answer does not depend on which function is asked about first or on the
+// order of declarations; it still depends on which packages are loaded
+// with their syntax.
 type noReturnAnalysis struct {
 	ctx context.Context
 	definitions map[*types.Func]*noReturnDefinition
 	ordered []*noReturnDefinition
 	panicObject types.Object
 	effects *nativeEffectFacts
-	buildDepth int
+	resolved bool
+	// current is the definition whose graph is being built, which records
+	// itself as a caller of every definition it asks about.
+	current *noReturnDefinition
 }
 
 func newNoReturnAnalysis(
@@ -83,12 +89,135 @@ func newNoReturnAnalysis(
 }
 
 func (a *noReturnAnalysis) buildAll() {
-	for _, definition := range a.ordered {
-		if a.ctx.Err() != nil {
-			return
-		}
-		a.build(definition)
+	a.resolve()
+}
+
+// resolve computes every definition's answers. Each starts out returning;
+// a definition is rebuilt whenever a function it calls turns out never to
+// return, until nothing changes. Answers only ever change from returning
+// to never returning, so the result is the same in any order.
+func (a *noReturnAnalysis) resolve() {
+	if a.resolved {
+		return
 	}
+	a.resolved = true
+	a.fixpoint(
+		a.ordered,
+		func(definition *noReturnDefinition) bool {
+			definition.graph = cfg.New(definition.body, a.mayReturn(definition.info))
+			return definition.graph.NoReturn()
+		},
+		func(definition *noReturnDefinition) *bool {
+			return &definition.noReturn
+		},
+	)
+	// Only a function that never returns can be one that skips or fails a
+	// test, and its graph is final now.
+	terminating := make([]*noReturnDefinition, 0)
+	for _, definition := range a.ordered {
+		definition.callers = nil
+		if definition.noReturn {
+			terminating = append(terminating, definition)
+		}
+	}
+	a.fixpoint(
+		terminating,
+		func(definition *noReturnDefinition) bool {
+			return a.terminalCallsAll(definition, a.testingSkip)
+		},
+		func(definition *noReturnDefinition) *bool {
+			return &definition.testingSkip
+		},
+	)
+	for _, definition := range a.ordered {
+		definition.callers = nil
+	}
+	a.fixpoint(
+		terminating,
+		func(definition *noReturnDefinition) bool {
+			return a.terminalCallsAll(definition, a.testingFailure)
+		},
+		func(definition *noReturnDefinition) *bool {
+			return &definition.testingFailure
+		},
+	)
+	for _, definition := range a.ordered {
+		definition.callers = nil
+	}
+}
+
+// fixpoint computes a monotone property of the given definitions: each is
+// evaluated once, and again whenever a definition it asked about gains the
+// property.
+func (a *noReturnAnalysis) fixpoint(
+	definitions []*noReturnDefinition,
+	evaluate func(*noReturnDefinition) bool,
+	property func(*noReturnDefinition) *bool,
+) {
+	queue := slices.Clone(definitions)
+	queued := make(map[*noReturnDefinition]bool, len(queue))
+	for _, definition := range queue {
+		queued[definition] = true
+	}
+	for len(queue) > 0 && a.ctx.Err() == nil {
+		definition := queue[0]
+		queue = queue[1:]
+		queued[definition] = false
+		a.current = definition
+		holds := evaluate(definition)
+		a.current = nil
+		if !holds || *property(definition) {
+			continue
+		}
+		*property(definition) = true
+		for _, caller := range definition.callers {
+			if !queued[caller] {
+				queued[caller] = true
+				queue = append(queue, caller)
+			}
+		}
+	}
+}
+
+// terminalCallsAll reports whether every live block that ends the
+// definition's graph ends in a call the predicate accepts.
+func (a *noReturnAnalysis) terminalCallsAll(
+	definition *noReturnDefinition,
+	accepts func(*types.Func) bool,
+) bool {
+	saw := false
+	for _, block := range definition.graph.Blocks {
+		if !block.Live || len(block.Succs) != 0 {
+			continue
+		}
+		callee := staticCallee(definition.info, terminalCall(block))
+		if callee == nil || !accepts(callee) {
+			return false
+		}
+		saw = true
+	}
+	return saw
+}
+
+// lookup returns a loaded function's definition, resolving every answer
+// first, or, while answers are being resolved, records the definition
+// being built as its caller.
+func (a *noReturnAnalysis) lookup(function *types.Func) *noReturnDefinition {
+	definition := a.definitions[function]
+	if definition == nil {
+		return nil
+	}
+	if a.current != nil {
+		// Every call recorded during one evaluation comes from the same
+		// definition, so it is the last caller when it is already listed.
+		last := len(definition.callers) - 1
+		if last < 0 || definition.callers[last] != a.current {
+			definition.callers = append(definition.callers, a.current)
+		}
+		return definition
+	}
+	a.resolve()
+	return definition
 }
 
 func (a *noReturnAnalysis) graphFor(
@@ -99,8 +228,10 @@ func (a *noReturnAnalysis) graphFor(
 	if declaration, ok := function.(*ast.FuncDecl); ok && info != nil {
 		object, _ := info.Defs[declaration.Name].(*types.Func)
 		if definition := a.definitions[object]; definition != nil {
-			a.build(definition)
-			return definition.graph
+			a.resolve()
+			if definition.graph != nil {
+				return definition.graph
+			}
 		}
 	}
 	return cfg.New(body, a.mayReturn(info))
@@ -113,15 +244,12 @@ func (a *noReturnAnalysis) noReturn(function *types.Func) bool {
 	if a.effects.noReturn(function) {
 		return true
 	}
-	definition := a.definitions[function]
-	if definition == nil {
-		return false
-	}
-	a.build(definition)
-	return definition.noReturn
+	definition := a.lookup(function)
+	return definition != nil && definition.noReturn
 }
 
 func (a *noReturnAnalysis) predicate() func(*types.Func) bool {
+	a.resolve()
 	noReturns := make(map[*types.Func]bool)
 	for function, definition := range a.definitions {
 		if definition.noReturn {
@@ -229,13 +357,8 @@ func (a *noReturnAnalysis) testingSkip(function *types.Func) bool {
 	if a.effects.testingSkip(function) {
 		return true
 	}
-	definition := a.definitions[function]
-	if definition == nil {
-		return false
-	}
-	a.build(definition)
-	a.buildTestingSkip(definition)
-	return definition.testingSkip
+	definition := a.lookup(function)
+	return definition != nil && definition.testingSkip
 }
 
 func (a *noReturnAnalysis) testingFailure(function *types.Func) bool {
@@ -245,92 +368,8 @@ func (a *noReturnAnalysis) testingFailure(function *types.Func) bool {
 	if a.effects.testingFailure(function) {
 		return true
 	}
-	definition := a.definitions[function]
-	if definition == nil {
-		return false
-	}
-	a.build(definition)
-	a.buildTestingFailure(definition)
-	return definition.testingFailure
-}
-
-func (a *noReturnAnalysis) build(definition *noReturnDefinition) {
-	if definition == nil ||
-		definition.graph != nil ||
-		definition.started ||
-		a.ctx.Err() != nil ||
-		a.buildDepth >= maxNoReturnBuildDepth {
-		return
-	}
-	definition.started = true
-	a.buildDepth++
-	defer func() {
-		a.buildDepth--
-	}()
-	definition.graph = cfg.New(definition.body, a.mayReturn(definition.info))
-	definition.noReturn = definition.graph.NoReturn()
-}
-
-func (a *noReturnAnalysis) buildTestingSkip(definition *noReturnDefinition) {
-	if definition == nil ||
-		definition.testingSkipBuilt ||
-		definition.testingSkipStarted ||
-		!definition.noReturn ||
-		a.ctx.Err() != nil ||
-		a.buildDepth >= maxNoReturnBuildDepth {
-		return
-	}
-	definition.testingSkipStarted = true
-	a.buildDepth++
-	defer func() {
-		a.buildDepth--
-		definition.testingSkipStarted = false
-		definition.testingSkipBuilt = true
-	}()
-	sawTestingSkip := false
-	for _, block := range definition.graph.Blocks {
-		if !block.Live || len(block.Succs) != 0 {
-			continue
-		}
-		call := terminalCall(block)
-		callee := staticCallee(definition.info, call)
-		if callee == nil || !a.testingSkip(callee) {
-			return
-		}
-		sawTestingSkip = true
-	}
-	definition.testingSkip = sawTestingSkip
-}
-
-func (a *noReturnAnalysis) buildTestingFailure(definition *noReturnDefinition) {
-	if definition == nil ||
-		definition.testingFailureBuilt ||
-		definition.testingFailureStarted ||
-		!definition.noReturn ||
-		a.ctx.Err() != nil ||
-		a.buildDepth >= maxNoReturnBuildDepth {
-		return
-	}
-	definition.testingFailureStarted = true
-	a.buildDepth++
-	defer func() {
-		a.buildDepth--
-		definition.testingFailureStarted = false
-		definition.testingFailureBuilt = true
-	}()
-	sawTestingFailure := false
-	for _, block := range definition.graph.Blocks {
-		if !block.Live || len(block.Succs) != 0 {
-			continue
-		}
-		call := terminalCall(block)
-		callee := staticCallee(definition.info, call)
-		if callee == nil || !a.testingFailure(callee) {
-			return
-		}
-		sawTestingFailure = true
-	}
-	definition.testingFailure = sawTestingFailure
+	definition := a.lookup(function)
+	return definition != nil && definition.testingFailure
 }
 
 func terminalCall(block *cfg.Block) *ast.CallExpr {

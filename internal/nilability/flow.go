@@ -80,6 +80,10 @@ type flow struct {
 	// and returnEscapes remembers which allocations escape other than by
 	// being returned, for the shapes of returned results.
 	fieldAccesses []ssa.Instruction
+	// fieldReassigned holds field loads that only stores to the same field
+	// may have changed since an earlier access, as in a loop that sets it
+	// for its next iteration, with the values that may reach them.
+	fieldReassigned map[*ssa.UnOp][]reachingValue
 	returnEscapes *escapeMemo
 	// unsafe reports, once unsafeKnown, whether the function converts a
 	// value to unsafe.Pointer.
@@ -89,7 +93,7 @@ type flow struct {
 	// lazy initialization, with the values that may reach them: the
 	// earlier store's, if the earlier access is a store, and each store's
 	// between.
-	globalReassigned map[*ssa.UnOp][]ssa.Value
+	globalReassigned map[*ssa.UnOp][]reachingValue
 	// locals maps a load of an address-taken local to what it reads
 	// (divergence N9).
 	locals map[*ssa.UnOp]localSource
@@ -828,17 +832,11 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		if source, local := f.locals[value]; local {
 			return f.localState(value, source, current)
 		}
+		if reaching, reassigned := f.fieldReassigned[value]; reassigned {
+			return f.reachingState(reaching, current)
+		}
 		if reaching, reassigned := f.globalReassigned[value]; reassigned {
-			// The read gives one of the reaching values; it is Unknown
-			// unless one of them may be nil.
-			joined := Value{}
-			for _, candidate := range reaching {
-				joined = Join(joined, f.lookup(candidate, current))
-			}
-			if joined.Nilable() {
-				return joined
-			}
-			return Value{State: Unknown}
+			return f.reachingState(reaching, current)
 		}
 
 		if global, isGlobal := value.X.(*ssa.Global); isGlobal && value.Op == token.MUL {
@@ -870,6 +868,42 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 			return Value{State: Unknown}
 		}
 		return f.lookup(value.X, current)
+	}
+	return Value{State: Unknown}
+}
+
+// reachingValue is a value that may reach a read, with the store that
+// put it there when the facts where it was stored apply rather than the
+// read's, as for a store that comes around a loop.
+type reachingValue struct {
+	value ssa.Value
+	store ssa.Instruction
+	// ahead marks a store that reaches the read without going around a
+	// loop, so the read's facts about its value hold too and the more
+	// precise of the two states applies.
+	ahead bool
+}
+
+// reachingState is the state of a read that gives one of the reaching
+// values: Unknown unless one of them may be nil.
+func (f *flow) reachingState(reaching []reachingValue, current *facts) Value {
+	joined := Value{}
+	for _, candidate := range reaching {
+		switch {
+		case candidate.store == nil:
+			joined = Join(joined, f.lookup(candidate.value, current))
+		case candidate.ahead:
+			stored := f.at(candidate.value, candidate.store)
+			if read := f.lookup(candidate.value, current); read.State < stored.State {
+				stored = read
+			}
+			joined = Join(joined, stored)
+		default:
+			joined = Join(joined, f.at(candidate.value, candidate.store))
+		}
+	}
+	if joined.Nilable() {
+		return joined
 	}
 	return Value{State: Unknown}
 }
@@ -1248,6 +1282,7 @@ func (f *flow) refineNil(
 		if nilCapable(operand.Type()) {
 			current.setCheckedNil(operand, pos)
 		}
+		f.applyNilErrorConditions(operand, current, pos)
 	} else {
 		current.fail(operand, Origin{Kind: GuardFailed, Pos: pos})
 		if nilCapable(operand.Type()) {
@@ -1267,6 +1302,32 @@ func (f *flow) refineNil(
 			f.refineNil(converted.X, isNil, current, pos, throughInterface)
 		}
 	}
+}
+
+// applyNilErrorConditions applies, where a call's final error result is
+// nil, the non-nil and nil conditions its callee declares or infers for
+// that case.
+func (f *flow) applyNilErrorConditions(operand ssa.Value, current *facts, pos token.Pos) {
+	var call *ssa.Call
+	switch value := operand.(type) {
+	case *ssa.Call:
+		if _, tuple := value.Type().(*types.Tuple); !tuple {
+			call = value
+		}
+	case *ssa.Extract:
+		tuple, isCall := value.Tuple.(*ssa.Call)
+		if isCall && value.Index == tuple.Call.Signature().Results().Len() - 1 {
+			call = tuple
+		}
+	}
+	if call == nil || !isErrorType(operand.Type()) {
+		return
+	}
+	callee, known := f.resolver.Resolve(&call.Call)
+	if !known || len(callee.Summary.NilErrorOnlyIf) == 0 {
+		return
+	}
+	f.applyConditions(&call.Call, callee.Summary.NilErrorOnlyIf, current, pos)
 }
 
 // refineBool records a bool's value as a guard: an ok guard passes when true

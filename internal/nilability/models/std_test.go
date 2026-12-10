@@ -372,7 +372,7 @@ var stdProbes = map[string]stdProbe{
 		},
 	},
 	"net/http.NewRequestWithContext": {
-		"nil-error=0/1:non-nil/unknown",
+		"nil-error=0/1:non-nil/unknown nil-error-only-if=0:non-nil",
 		func(t *testing.T) {
 			nilWithError(
 				t,

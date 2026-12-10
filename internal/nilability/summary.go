@@ -372,9 +372,11 @@ const (
 // Summary is everything the engine knows about one function: its results,
 // its receiver and parameter demands, and for modeled functions the
 // conditions a call establishes. Results, Receiver, Params, the parameters
-// nil whenever the function returns and, for a function returning one bool,
-// the nil conditions its result implies are inferred and exported as facts;
-// the rest come from library models and project contracts.
+// nil whenever the function returns, for a function returning one bool the
+// nil conditions its result implies, and for a function whose final result
+// is an error the parameters a nil error proves non-nil are inferred and
+// exported as facts; the rest come from library models and project
+// contracts.
 type Summary struct {
 	Results []Result
 	Receiver Param
