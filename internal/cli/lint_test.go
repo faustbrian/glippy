@@ -10031,17 +10031,40 @@ func TestRunLintReusedRootsFollowTheirPackageLayoutListings(t *testing.T) {
 	write("orders", "const Value = 2\n")
 	backdate()
 	output, statistics := lint(configurationPath)
-	if output != fresh() || statistics.Cache.Hits < 3 || strings.Count(output, "domain") != 4 {
+	// The whole run and orders miss; a run that fell back to analyzing
+	// every root would miss the whole run twice.
+	if output != fresh() ||
+		statistics.Cache.Hits != 3 ||
+		statistics.Cache.Misses != 2 ||
+		strings.Count(output, "domain") != 4 {
 		t.Fatalf("after editing orders: output %q, cache %#v", output, statistics.Cache)
 	}
-	// A reused root whose directory changed lists it again and reruns.
+	// A reused root whose directory changed is a miss and runs again.
 	if err := os.Mkdir(filepath.Join(root, "users", "domain"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	write("orders", "const Value = 3\n")
 	backdate()
-	output, _ = lint(configurationPath)
-	if output != fresh() || strings.Count(output, "domain") != 3 {
-		t.Fatalf("after adding users/domain: output %q", output)
+	output, statistics = lint(configurationPath)
+	if output != fresh() ||
+		statistics.Cache.Hits != 2 ||
+		statistics.Cache.Misses != 3 ||
+		strings.Count(output, "domain") != 3 {
+		t.Fatalf(
+			"after adding users/domain: output %q, cache %#v",
+			output,
+			statistics.Cache,
+		)
+	}
+	// Its new entry is found under the new listing.
+	write("orders", "const Value = 4\n")
+	backdate()
+	output, statistics = lint(configurationPath)
+	if output != fresh() || statistics.Cache.Hits != 3 || statistics.Cache.Misses != 2 {
+		t.Fatalf(
+			"after editing orders again: output %q, cache %#v",
+			output,
+			statistics.Cache,
+		)
 	}
 }

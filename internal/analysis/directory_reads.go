@@ -12,17 +12,19 @@ import (
 // DirectoryReadsResult is implemented by the result of an adapted package
 // analyzer whose findings depend on directory listings outside the loaded
 // package sources. DirectoryReads returns every directory the analyzer
-// listed in the run, with a digest of what it read there, in a form the
-// analyzer itself defines and can recompute; a caller that keeps a result
-// across file system changes revalidates it with that analyzer's own
-// listing. [PackageResult.DirectoryReads] collects them by rule.
+// listed for one package, with a digest of what it read there, in a form
+// the analyzer itself defines and can recompute; a caller that keeps a
+// result across file system changes revalidates it with that analyzer's
+// own listing. [PackageResult.DirectoryReads] collects them by rule.
 //
 // Only the adapted analyzer itself may return this result; a prerequisite
 // that does is refused at adaptation. An analyzer with facts in any step may
 // not return it either, because fact-bearing adapted analyzers use the
 // persistent package cache, which neither stores nor revalidates directory
-// reads. Adapted analyzers without facts are cached only in a whole run,
-// keyed by the current listing of every directory the run read.
+// reads. Adapted analyzers without facts are cached for a whole run and
+// for each root, keyed by the current listing of every directory read.
+// Only package-layout's listings can be listed again; any other analyzer
+// with this result must be run-scoped.
 type DirectoryReadsResult interface {
 	DirectoryReads() map[string]cache.Digest
 }

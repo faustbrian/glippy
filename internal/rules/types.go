@@ -246,8 +246,9 @@ const (
 	ScopeFile Scope = "file"
 	// ScopePackage rules read their own package: its files, test variants
 	// and build facts (PackageBuild), plus the type information of the
-	// packages it imports, transitively, and directory listings they
-	// record per package, which a reused result lists again.
+	// packages it imports, transitively. package-layout also reads
+	// directory listings it records per package, which a reused result
+	// lists again.
 	ScopePackage Scope = "package"
 	// ScopeClosure rules also read what imported packages do beyond their
 	// type information, such as function bodies or facts.

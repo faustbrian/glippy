@@ -17,7 +17,7 @@ architecture/import-boundary,closure,policy analyzer built from configuration; m
 architecture/module-dependency-deny,closure,policy analyzer built from configuration; may follow imports
 architecture/module-require,package,reads the go.mod file of its own module
 architecture/module-require-deny,package,reads the go.mod file of its own module
-architecture/package-layout,closure,reads its own directory listings which a reused result lists again
+architecture/package-layout,closure,may read facts of imports as an adapted analyzer and records its own directory listings which a reused result lists again
 assertion-library-import,package,reads its own package and the exported API of its imports
 atomic-update-assignment,package,reads its own package and the exported API of its imports
 bad-bit-mask,package,reads its own package and the exported API of its imports

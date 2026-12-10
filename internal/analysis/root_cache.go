@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -114,7 +115,7 @@ func (x *packageRootIndex) key(
 			encoded = append(encoded, closure[:]...)
 		}
 		input := keyInput
-		input.Namespace = "package-root-v2"
+		input.Namespace = "package-root-v3"
 		input.Components = []cache.Component{
 			{
 				Kind: cache.ComponentSource,
@@ -196,12 +197,13 @@ func (c *packageRunCache) reuseRoots(
 	}
 	found := make([][]byte, len(c.roots.groups))
 	misses := 0
+	listings := make(map[string]cache.Digest)
 	for index, group := range c.roots.groups {
-		encoded, hit, err := c.plan.options.Store.Get(ctx, group.key)
+		encoded, err := c.lookupRoot(ctx, group, listings)
 		if err != nil {
-			return nil, fmt.Errorf("read package root cache: %w", err)
+			return nil, err
 		}
-		if hit {
+		if encoded != nil {
 			found[index] = encoded
 		} else {
 			misses++
@@ -277,11 +279,8 @@ func (r *packageRootReuse) merge(
 		if !ok {
 			return errors.New("a reused root result no longer decodes")
 		}
-		// A root's directory listings are not in its key, so each is
-		// listed again, and the run's result keeps them.
-		if !listingsUnchanged(stored.DirectoryReads) {
-			return errors.New("a directory a reused root read lists differently")
-		}
+		// The entry was found under its listings as they are now; the
+		// run's result keeps them for the whole-run key.
 		for ruleID, listings := range stored.DirectoryReads {
 			if result.DirectoryReads == nil {
 				result.DirectoryReads = make(map[string]map[string]cache.Digest)
@@ -317,8 +316,9 @@ func (r *packageRootReuse) merge(
 }
 
 // storeRoots stores, for each given root group, the part of a run's result
-// that belongs to it. A run that read directories, or had any load or
-// source problem, is not split, since those belong to the whole run.
+// that belongs to it, keyed by the directory listings its packages'
+// findings rest on. A run with any load or source problem is not split,
+// since those belong to the whole run.
 func (c *packageRunCache) storeRoots(
 	ctx context.Context,
 	result PackageResult,
@@ -401,30 +401,82 @@ func (c *packageRunCache) storeRoots(
 		if encoded == nil {
 			continue
 		}
-		if err := c.plan.options.Store.Put(ctx, group.key, encoded); err != nil {
-			if errors.Is(err, cache.ErrConflict) {
-				continue
-			}
-			return fmt.Errorf("write package root cache: %w", err)
+		directories := make(map[string][]string, len(reads))
+		for ruleID, listings := range reads {
+			directories[ruleID] = slices.Sorted(maps.Keys(listings))
 		}
-		statisticsFromContext(ctx).recordCacheWrite()
+		manifest, err := json.Marshal(directories)
+		if err != nil {
+			return fmt.Errorf("encode package root cache manifest: %w", err)
+		}
+		key, ok := readsKey(group.key, reads)
+		if !ok {
+			continue
+		}
+		for _, write := range
+			[]struct {
+				key cache.Key
+				payload []byte
+			}{{group.key, manifest}, {key, encoded}} {
+			if err := c.plan.options.Store.Put(ctx, write.key, write.payload);
+				err != nil {
+				if errors.Is(err, cache.ErrConflict) {
+					continue
+				}
+				return fmt.Errorf("write package root cache: %w", err)
+			}
+			statisticsFromContext(ctx).recordCacheWrite()
+		}
 	}
 	return nil
 }
 
-// listingsUnchanged reports whether every directory a stored result read
-// still lists the same.
-func listingsUnchanged(reads map[string]map[string]cache.Digest) bool {
-	for ruleID, listings := range reads {
+// lookupRoot returns a root group's stored result, or nil. As for the whole
+// run, the group key names the directories the result read, and the result
+// is stored under a key that adds their listings, so a changed listing is
+// a miss that stores a new entry. listings memoizes each directory's
+// listing for the run.
+func (c *packageRunCache) lookupRoot(
+	ctx context.Context,
+	group packageRootGroup,
+	listings map[string]cache.Digest,
+) ([]byte, error) {
+	manifest, found, err := c.plan.options.Store.Get(ctx, group.key)
+	if err != nil {
+		return nil, fmt.Errorf("read package root cache: %w", err)
+	}
+	var directories map[string][]string
+	if !found || json.Unmarshal(manifest, &directories) != nil {
+		return nil, nil
+	}
+	reads := make(map[string]map[string]cache.Digest, len(directories))
+	for ruleID, paths := range directories {
 		if ruleID != packagelayout.Rule.ID {
-			return false
+			return nil, nil
 		}
-		for directory, recorded := range listings {
-			current, err := packagelayout.ListingDigest(directory)
-			if err != nil || current != recorded {
-				return false
+		reads[ruleID] = make(map[string]cache.Digest, len(paths))
+		for _, directory := range paths {
+			digest, listed := listings[directory]
+			if !listed {
+				digest, err = packagelayout.ListingDigest(directory)
+				if err != nil {
+					return nil, nil
+				}
+				listings[directory] = digest
 			}
+			reads[ruleID][directory] = digest
 		}
 	}
-	return true
+	key, ok := readsKey(group.key, reads)
+	if !ok {
+		return nil, nil
+	}
+	encoded, found, err := c.plan.options.Store.Get(ctx, key)
+	if err != nil {
+		return nil, fmt.Errorf("read package root cache: %w", err)
+	}
+	if !found {
+		return nil, nil
+	}
+	return encoded, nil
 }

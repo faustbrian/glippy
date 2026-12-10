@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -63,7 +64,10 @@ func minimumScope(rule rules.Rule, metadata rules.Metadata) rules.Scope {
 	_, ssa := rule.(rules.SSARule)
 	_, audited := closureProgramReaders[metadata.ID]
 	switch {
-	case packageRule && metadata.RequiresDependencySyntax && !audited:
+	// Only package-layout's directory listings are listed again for a
+	// reused result.
+	case analysis.AnalyzerRuleReadsDirectories(rule) && metadata.ID != packagelayout.Rule.ID,
+		packageRule && metadata.RequiresDependencySyntax && !audited:
 		return rules.ScopeRun
 	case metadata.RequiresDependencySyntax ||
 		metadata.RequiresEffectFacts ||
