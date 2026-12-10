@@ -1359,6 +1359,14 @@ func offsets(i int) int {
 	}
 	return 0
 }
+
+func large() int {
+	var s []int
+	if len(s) > 4000000 {
+		return s[0]
+	}
+	return 0
+}
 `,
 	)
 	registry, err := rules.NewDefaultRegistry()

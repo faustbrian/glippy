@@ -391,7 +391,12 @@ func impliedNonEmpty(
 			}[op]
 		}
 		// The condition reads len + offset op value, so len op value - offset.
-		value -= offset
+		if offset != 0 {
+			if !small(value) || !small(offset) {
+				return nil
+			}
+			value -= offset
+		}
 		// A length is never negative, so len != 0 means at least one. A
 		// bound that is only a least value proves only > and >=.
 		if op == token.GTR && value >= 0 ||
@@ -410,7 +415,7 @@ func lengthTerm(value ssa.Value, variables map[token.Pos]types.Object) (nonEmpty
 	if binary, isBinary := value.(*ssa.BinOp);
 		isBinary && (binary.Op == token.ADD || binary.Op == token.SUB) {
 		if term, offset, found := lengthTerm(binary.X, variables); found {
-			if constant_, known := intConstant(binary.Y); known {
+			if constant_, known := offsetConstant(binary.Y); known && small(offset) {
 				if binary.Op == token.SUB {
 					constant_ = -constant_
 				}
@@ -419,7 +424,8 @@ func lengthTerm(value ssa.Value, variables map[token.Pos]types.Object) (nonEmpty
 		}
 		if binary.Op == token.ADD {
 			if term, offset, found := lengthTerm(binary.Y, variables); found {
-				if constant_, known := intConstant(binary.X); known {
+				if constant_, known := offsetConstant(binary.X);
+					known && small(offset) {
 					return term, offset + constant_, true
 				}
 			}
@@ -430,22 +436,33 @@ func lengthTerm(value ssa.Value, variables map[token.Pos]types.Object) (nonEmpty
 	return operand, 0, found
 }
 
-// maxOffset bounds the constants length arithmetic follows, so sums of
-// them cannot overflow int on any architecture.
+// maxOffset bounds the constants length arithmetic adds or subtracts, and
+// the values it adds them to, so no sum can overflow int on any
+// architecture.
 const maxOffset = 1 << 20
 
-// intConstant returns the value of an integer constant of at most
-// maxOffset in magnitude.
+// intConstant returns the value of an integer constant that fits in int64.
 func intConstant(value ssa.Value) (int64, bool) {
 	constant_, isConst := value.(*ssa.Const)
 	if !isConst || constant_.Value == nil || constant_.Value.Kind() != constant.Int {
 		return 0, false
 	}
-	result, exact := constant.Int64Val(constant_.Value)
-	if !exact || result > maxOffset || result < -maxOffset {
+	return constant.Int64Val(constant_.Value)
+}
+
+// offsetConstant returns an integer constant of at most maxOffset in
+// magnitude, as length arithmetic may add.
+func offsetConstant(value ssa.Value) (int64, bool) {
+	result, known := intConstant(value)
+	if !known || result > maxOffset || result < -maxOffset {
 		return 0, false
 	}
 	return result, true
+}
+
+// small reports whether a value is at most maxOffset in magnitude.
+func small(value int64) bool {
+	return value <= maxOffset && value >= -maxOffset
 }
 
 // lowerBound returns a constant's value, or the least value of a loop
@@ -458,8 +475,8 @@ func lowerBound(value ssa.Value) (int64, bool, bool) {
 	}
 	if binary, isBinary := value.(*ssa.BinOp);
 		isBinary && (binary.Op == token.ADD || binary.Op == token.SUB) {
-		if constant_, known := intConstant(binary.Y); known {
-			if base, _, found := lowerBound(binary.X); found {
+		if constant_, known := offsetConstant(binary.Y); known {
+			if base, _, found := lowerBound(binary.X); found && small(base) {
 				if binary.Op == token.SUB {
 					constant_ = -constant_
 				}
