@@ -161,13 +161,24 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	if err != nil {
 		return nil, err
 	}
-	run := r.claim(arguments, request.LoadOptions)
-	if run == nil {
+	// A prefetch never has an overlay, so a request with one runs its own.
+	var run *unitcheckerRun
+	if len(request.LoadOptions.Overlay) == 0 {
+		run = r.claim(arguments, request.LoadOptions)
+	}
+	owned := run == nil
+	if owned {
 		run = r.start(ctx, arguments, request.LoadOptions)
 	}
 	select {
 	case <-run.done:
 	case <-ctx.Done():
+		// The context stops a process this request started; it returns
+		// once the process has stopped. A claimed prefetch is stopped
+		// by its run's release.
+		if owned {
+			<-run.done
+		}
 		return nil, ctx.Err()
 	}
 	if contextErr := ctx.Err(); contextErr != nil {
@@ -205,7 +216,6 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 // unitcheckerRun is one go vet process, started ahead of its request or by
 // it.
 type unitcheckerRun struct {
-	key string
 	done chan struct{}
 	stdout []byte
 	stderr []byte
@@ -216,8 +226,9 @@ type unitcheckerRun struct {
 // prefetchPackageFactAnalyzer starts the go vet process a later request
 // with the same load options would run, so it runs while the packages load.
 // The request claims its output. The returned release, called when the run
-// ends, drops an unclaimed process and stops it, so a later run never reads
-// its output and a run whose analyzer never asks leaves no go vet behind.
+// ends, drops an unclaimed process, stops it and waits for it to exit, so a
+// later run never reads its output and a run whose analyzer never asks
+// leaves no go vet behind.
 func (r *unitcheckerFactAnalyzerRunner) prefetchPackageFactAnalyzer(
 	ctx context.Context,
 	options PackageLoadOptions,
@@ -248,6 +259,7 @@ func (r *unitcheckerFactAnalyzerRunner) prefetchPackageFactAnalyzer(
 		}
 		r.mu.Unlock()
 		cancel()
+		<-run.done
 	}
 }
 
@@ -332,6 +344,7 @@ func (r *unitcheckerFactAnalyzerRunner) start(
 			)
 		}
 		command := exec.CommandContext(ctx, r.goBinary, full...)
+		stopProcessGroupOnCancel(command)
 		command.Dir = options.Dir
 		command.Env = unitcheckerEnvironment(options)
 		stdout := &boundedCommandBuffer{limit: maximumUnitcheckerOutputBytes}

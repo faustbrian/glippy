@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -653,7 +654,13 @@ func TestUnitcheckerPrefetchRunsGoVetOncePerRun(t *testing.T) {
 	}
 	// An unclaimed process is dropped when its run ends.
 	release = unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
-	time.Sleep(200 * time.Millisecond)
+	unitchecker.mu.Lock()
+	for _, run := range unitchecker.pending {
+		unitchecker.mu.Unlock()
+		<-run.done
+		unitchecker.mu.Lock()
+	}
+	unitchecker.mu.Unlock()
 	release()
 	if _, err := runner.RunPackageFactAnalyzer(context.Background(), request); err != nil {
 		t.Fatal(err)
@@ -700,10 +707,111 @@ func TestUnitcheckerPrefetchStopsAnUnclaimedGoVet(t *testing.T) {
 	if run == nil {
 		t.Fatal("prefetch started no go vet process")
 	}
+	started := time.Now()
 	release()
 	select {
 	case <-run.done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("go vet kept running after its run released it")
+	default:
+		t.Fatal("release returned while go vet was still running")
+	}
+	if elapsed := time.Since(started); elapsed > 10 * time.Second {
+		t.Fatalf("release took %s to stop go vet", elapsed)
+	}
+}
+
+// TestUnitcheckerRequestIgnoresAPrefetchWithOtherInputs covers requests
+// whose load options differ from the prefetch's: each runs its own go vet
+// instead of reading output the prefetch computed from other inputs.
+func TestUnitcheckerRequestIgnoresAPrefetchWithOtherInputs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Glippy does not support Windows runtime execution")
+	}
+
+	root := t.TempDir()
+	other := t.TempDir()
+	path := filepath.Join(root, "sample.go")
+	file, err := source.Load(path, []byte("package sample\nfunc run() {}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	invocations := filepath.Join(root, "invocations")
+	goBinary := filepath.Join(root, "go")
+	script := "#!/bin/sh\necho \"$PWD $GOOS $*\" >> \"$GLIPPY_TEST_INVOCATIONS\"\nprintf '{}'\n"
+	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	base := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"./..."},
+		Tests: true,
+		ModuleMode: ModuleReadonly,
+		Env: append(os.Environ(), "GLIPPY_TEST_INVOCATIONS=" + invocations),
+	}
+	for name, change := range
+		map[string]func(
+			*PackageLoadOptions,
+		){
+			"directory": func(options *PackageLoadOptions) {
+				options.Dir = other
+			},
+			"environment": func(options *PackageLoadOptions) {
+				options.Env = append(slices.Clone(options.Env), "GOFLAGS=-mod=mod")
+			},
+			"build tags": func(options *PackageLoadOptions) {
+				options.BuildTags = []string{"integration"}
+			},
+			"patterns": func(options *PackageLoadOptions) {
+				options.Patterns = []string{"./sample"}
+			},
+			"platform": func(options *PackageLoadOptions) {
+				options.GOOS = "windows"
+			},
+			"overlay": func(options *PackageLoadOptions) {
+				options.Overlay = map[string][]byte{
+					path: []byte("package sample\n"),
+				}
+			},
+		} {
+		if err := os.Remove(invocations); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		runner, err := NewUnitcheckerFactAnalyzerRunner(
+			UnitcheckerFactAnalyzerRunnerOptions{
+				Executable: "/opt/glippy",
+				GoBinary: goBinary,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unitchecker := runner.(*unitcheckerFactAnalyzerRunner)
+		release := unitchecker.prefetchPackageFactAnalyzer(context.Background(), base)
+		requested := base
+		change(&requested)
+		if _, err := runner.RunPackageFactAnalyzer(
+			context.Background(),
+			PackageFactAnalyzerRequest{
+				Identity: UnitcheckerPrintfIdentity,
+				Analyzer: "printf",
+				LoadOptions: requested,
+				Sources: PackageSourceSet{
+					paths: []string{path},
+					files: map[string]*source.File{path: file},
+				},
+			},
+		);
+			err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		unitchecker.mu.Lock()
+		claimed := len(unitchecker.pending) == 0
+		unitchecker.mu.Unlock()
+		release()
+		if claimed {
+			t.Errorf(
+				"%s: the request claimed a prefetch started with other inputs",
+				name,
+			)
+		}
 	}
 }
