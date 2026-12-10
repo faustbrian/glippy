@@ -503,6 +503,25 @@ func (f *flow) knownNonNil(value ssa.Value) bool {
 	return false
 }
 
+// knownNil reports whether a value is the nil constant, through interface
+// conversions, or was compared equal to nil on every path here.
+func (f *flow) knownNil(value ssa.Value, current *facts) bool {
+	for {
+		switch converted := value.(type) {
+		case *ssa.ChangeInterface:
+			value = converted.X
+			continue
+		case *ssa.MakeInterface:
+			value = converted.X
+			continue
+		case *ssa.Const:
+			return converted.IsNil()
+		}
+		_, checked := current.checkedNil[value]
+		return checked
+	}
+}
+
 // mayWrite reports whether an instruction could change a map or a global.
 func mayWrite(instruction ssa.Instruction) bool {
 	switch instruction := instruction.(type) {
@@ -653,7 +672,10 @@ func (f *flow) applyConditions(
 		}
 		if condition.Conditional {
 			when := argumentFor(common, condition.WhenNonNil)
-			if when == nil || !f.knownNonNil(when) {
+			// errors.Is(err, target) with a target that may be nil is
+			// itself a bug, so only a target known to be nil here keeps
+			// the condition from holding (divergence N37).
+			if when == nil || f.knownNil(when, current) {
 				continue
 			}
 		}

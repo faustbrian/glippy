@@ -341,8 +341,8 @@ type Condition struct {
 	Param int
 	// Holds is the state the argument has when the condition holds.
 	Holds ConditionState
-	// Conditional makes the condition hold only when the argument for
-	// parameter WhenNonNil is not nil.
+	// Conditional makes the condition hold unless the argument for
+	// parameter WhenNonNil is known to be nil at the call (N37).
 	Conditional bool
 	WhenNonNil int
 	// Inferred marks a condition the engine inferred from the function's
