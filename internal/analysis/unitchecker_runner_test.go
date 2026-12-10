@@ -833,3 +833,18 @@ func TestUnitcheckerRequestIgnoresAPrefetchWithOtherInputs(t *testing.T) {
 		}
 	}
 }
+
+// TestUnitcheckerRunKeyKeepsArgumentsAndEnvironmentApart covers inputs that
+// would read the same if joined: a pattern spelled like an environment entry
+// and that entry in the environment name different go vet runs.
+func TestUnitcheckerRunKeyKeepsArgumentsAndEnvironmentApart(t *testing.T) {
+	t.Parallel()
+
+	options := PackageLoadOptions{Dir: "/m", Env: []string{"HOME=/h"}}
+	withEntry := options
+	withEntry.Env = append(slices.Clone(options.Env), "AAA=1")
+	if unitcheckerRunKey([]string{"vet", "./...", "AAA=1"}, options) ==
+		unitcheckerRunKey([]string{"vet", "./..."}, withEntry) {
+		t.Fatal("a pattern and an environment entry with the same text give one key")
+	}
+}

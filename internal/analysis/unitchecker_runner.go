@@ -74,6 +74,7 @@ type unitcheckerJSONDiagnostic struct {
 
 type boundedCommandBuffer struct {
 	limit int
+	overflowed bool
 	bytes.Buffer
 }
 
@@ -90,9 +91,11 @@ func RunUnitcheckerMode(mode string) bool {
 func (b *boundedCommandBuffer) Write(input []byte) (int, error) {
 	remaining := b.limit - b.Len()
 	if remaining <= 0 {
+		b.overflowed = true
 		return 0, fmt.Errorf("command output exceeds %d-byte limit", b.limit)
 	}
 	if len(input) > remaining {
+		b.overflowed = true
 		_, _ = b.Buffer.Write(input[:remaining])
 		return remaining, fmt.Errorf("command output exceeds %d-byte limit", b.limit)
 	}
@@ -283,14 +286,19 @@ func (r *unitcheckerFactAnalyzerRunner) claim(
 	return run
 }
 
+// unitcheckerRunKey identifies a go vet process by its directory, arguments
+// and environment, kept apart so that no value can stand in for another.
 func unitcheckerRunKey(arguments []string, options PackageLoadOptions) string {
-	return strings.Join(
-		append(
-			append([]string{options.Dir}, arguments...),
-			unitcheckerEnvironment(options)...,
-		),
-		"\x00",
-	)
+	var key strings.Builder
+	for _, section := range
+		[][]string{{options.Dir}, arguments, unitcheckerEnvironment(options)} {
+		key.WriteString(strconv.Itoa(len(section)))
+		for _, value := range section {
+			key.WriteString(":" + strconv.Itoa(len(value)) + ":" + value)
+		}
+		key.WriteString(";")
+	}
+	return key.String()
 }
 
 // vetArguments returns the go vet arguments for a load, without an overlay,
@@ -361,6 +369,14 @@ func (r *unitcheckerFactAnalyzerRunner) start(
 		if parent != "" && !filepath.IsAbs(parent) {
 			parent = filepath.Join(options.Dir, parent)
 		}
+		// go runs in options.Dir, so it gets an absolute path.
+		if parent != "" {
+			parent, err = filepath.Abs(parent)
+			if err != nil {
+				run.setupErr = fmt.Errorf("resolve GOTMPDIR: %w", err)
+				return
+			}
+		}
 		temporary, err := os.MkdirTemp(parent, "glippy-vet-")
 		if err != nil {
 			run.setupErr = fmt.Errorf("create go vet temporary directory: %w", err)
@@ -380,7 +396,11 @@ func (r *unitcheckerFactAnalyzerRunner) start(
 		// WaitDelay also ends the wait for output that a process go started,
 		// such as a cache helper, holds open after go has exited. go's own
 		// output is complete once it exits successfully.
-		if errors.Is(run.err, exec.ErrWaitDelay) && command.ProcessState.Success() {
+		// Output cut at its limit is never complete.
+		if errors.Is(run.err, exec.ErrWaitDelay) &&
+			command.ProcessState.Success() &&
+			!stdout.overflowed &&
+			!stderr.overflowed {
 			run.err = nil
 		}
 		run.stdout = stdout.Bytes()
