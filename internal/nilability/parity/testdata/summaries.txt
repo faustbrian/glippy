@@ -1,0 +1,1702 @@
+(*go.uber.org/contracts.T).GetStr	nil-with-error/g2/returns-guarded-by-error non-nil/-/none
+(*go.uber.org/errorreturn.wrapped).Error	non-nil/-/none
+(*go.uber.org/errorreturn.wrapped).WithFields	non-nil/-/none
+(*go.uber.org/generics.A).foo	non-nil/-/none
+(*go.uber.org/generics.B).foo	non-nil/-/none
+(*go.uber.org/goquirks.A).add2	
+(*go.uber.org/methodimplementation.A13).Get	non-nil/-/none
+(*go.uber.org/methodimplementation.B).bar	may-nil/-/returns-nil-literal
+(*go.uber.org/methodimplementation.B121).bar	may-nil/-/returns-nil-literal
+(*go.uber.org/methodimplementation.B122).bar	may-nil/-/returns-nil-literal
+(*go.uber.org/methodimplementation.B13).Get	non-nil/-/none
+(*go.uber.org/methodimplementation.C13).Get	non-nil/-/none
+(*go.uber.org/methodimplementation.D13).Get	non-nil/-/none
+(*go.uber.org/methodimplementation.s1).foo	non-nil/-/none
+(*go.uber.org/methodimplementation.s2).foo	may-nil/-/returns-nil-literal
+(*go.uber.org/methodimplementation/chainedDependencies/packageB.S1).Foo	non-nil/-/none
+(*go.uber.org/methodimplementation/embedding.A7).bar	may-nil/-/returns-nil-literal
+(*go.uber.org/methodimplementation/embedding.A7).foo	non-nil/-/none
+(*go.uber.org/methodimplementation/embedding.A8).foo	non-nil/-/none
+(*go.uber.org/methodimplementation/embedding.B4).foo	non-nil/-/none
+(*go.uber.org/methodimplementation/embedding.C8).foo	non-nil/-/none
+(*go.uber.org/methodimplementation/embedding.C9).bar	may-nil/-/returns-nil-literal
+(*go.uber.org/methodimplementation/embedding.D10).foo	non-nil/-/none
+(*go.uber.org/methodimplementation/embedding.E2).foo	non-nil/-/none
+(*go.uber.org/methodimplementation/embedding.E8).foo	non-nil/-/none
+(*go.uber.org/methodimplementation/embedding.addrImpl).String	non-nil/-/none
+(*go.uber.org/methodimplementation/embedding.httpConn).serve	
+(*go.uber.org/methodimplementation/embedding.netConn).RemoteAddr	may-nil/-/returns-nil-literal
+(*go.uber.org/methodimplementation/mergedDependencies/packageA.S1).Foo1	may-nil/-/returns-nil-literal
+(*go.uber.org/methodimplementation/mergedDependencies/packageA.S1).Foo2	non-nil/-/none
+(*go.uber.org/methodimplementation/multipackage/packageB.A9).Foo	may-nil/-/returns-nil-literal non-nil/-/none
+(*go.uber.org/multifilepackage/firstpackage.A).CheckReflect	non-nil/-/none
+(*go.uber.org/multifilepackage/firstpackage.A).GetMyB	unknown/-/none
+(*go.uber.org/multifilepackage/firstpackage.B).CheckReflect	non-nil/-/none
+(*go.uber.org/multifilepackage/firstpackage.B).GetMyA	unknown/-/none
+(*go.uber.org/receivers.A).blankPointer	
+(*go.uber.org/receivers.A).namedPointer	
+(*go.uber.org/receivers.A).nilableRecv	non-nil/-/none
+(*go.uber.org/receivers.A).nonnamedPointer	
+(*go.uber.org/receivers.A).nonnilRecv	non-nil/-/none
+(*go.uber.org/receivers.A).retErr	may-nil/-/returns-nil-literal
+(*go.uber.org/receivers.S).blankIdentifierPointerRecv	non-nil/-/none
+(*go.uber.org/receivers.S).blankPointerRecv	non-nil/-/none
+(*go.uber.org/receivers.S).nilableRecv	non-nil/-/none
+(*go.uber.org/receivers.S).nonnilRecv	
+(*go.uber.org/receivers.S).nonnilRecvAtMerge	
+(*go.uber.org/receivers.affiliationS).foo	
+(*go.uber.org/receivers.inferredMyInt).String	non-nil/-/none
+(*go.uber.org/receivers.inferredMyInt).blankPointer	
+(*go.uber.org/receivers.inferredMyInt).namedPointer	
+(*go.uber.org/receivers.myInt).nilableNamedRecv	
+(*go.uber.org/receivers.myInt).nonnilNamedRecv	
+(*go.uber.org/receivers.myInt).nonnilNamedRecvAtMerge	
+(*go.uber.org/receivers.myString).testShallowAndDeepTypeRecv	
+(*go.uber.org/simpleflow.A).foo	may-nil/-/returns-nil-literal
+(*go.uber.org/transitivefacts/upstream.S).Get	may-nil/-/returns-nil-literal
+(*go.uber.org/trustedfunc.A).testMaxDepthOf5	non-nil/-/none
+(*go.uber.org/trustedfunc.SSuite).SetupTest	
+(*go.uber.org/trustedfunc.SSuite).TestField	
+(*go.uber.org/trustedfunc.W).x	unknown/-/none
+(*go.uber.org/trustedfunc.Y).z	unknown/-/none
+(*go.uber.org/trustedfunc.Z).testDepthOf6	non-nil/-/none
+(*go.uber.org/trustedfunc.Z).testDepthOf6f	non-nil/-/none
+(*go.uber.org/trustedfunc.testEmbeddedAssertionStruct).testEmbeddedAssertion	non-nil/-/none
+(*go.uber.org/trustedfunc.testSetupEmbeddedDepth1).testAmbiguity	non-nil/-/none
+(*go.uber.org/trustedfunc.testSetupEmbeddedDepth1).testCallChain	non-nil/-/none
+(*go.uber.org/trustedfunc.testSetupEmbeddedDepth1).testSuiteDepth1	non-nil/-/none
+(*go.uber.org/trustedfunc.testSetupEmbeddedDepth1).testSuiteOnlyNil	non-nil/-/none
+(*go.uber.org/trustedfunc.testSetupEmbeddedDepth1).testSuiteOnlyNonnil	non-nil/-/none
+(*go.uber.org/trustedfunc.testSetupEmbeddedDepth4).testSuiteDepth4	non-nil/-/none
+(*go.uber.org/trustedfunc.testSetupFieldDepth2).testSuiteFieldDepth2	
+(*go.uber.org/zap.Logger).Fatal	
+(*structinit/funcreturnfields.Pool).giveA	non-nil/-/none
+(*structinit/funcreturnfields.Pool).giveEmptyA	non-nil/-/none
+(*structinit/paramfield.A).f25	
+(*structinit/paramfield.A).f26	
+(*structinit/paramfield.A).f27	
+(*structinit/paramfield.A).m21	
+(*structinit/paramfield.A).m22	
+(*structinit/paramfield.A).m23	
+(*structinit/paramsideeffect.A).populate13	
+(*structinit/paramsideeffect.A).populateMethod	
+(*structinit/paramsideeffect.A).populateMethod2	
+(*structinitv2/defaultfield.A).sinkMethod	
+(*structinitv2/limitations.Outer).writeDeepRecv	
+(*structinitv2/paramfield.A).f26	
+(*structinitv2/paramfield.A).f27	
+(*structinitv2/paramfield.A).m21	
+(*structinitv2/paramfield.A).m22	
+(*structinitv2/paramfield.A).m23	
+(*structinitv2/paramfield.escapeBox).innerValue	unknown/-/none
+(*structinitv2/paramsideeffect.A).fwdRecv	
+(*structinitv2/paramsideeffect.A).fwdRecvAsArg	
+(*structinitv2/paramsideeffect.A).populate13	
+(*structinitv2/paramsideeffect.A).populateMethod	
+(*structinitv2/paramsideeffect.A).populateMethod2	
+(*structinitv2/paramsideeffect.A).populateRecv	
+(*structinitv2/returnlocal.Pool).giveA	non-nil/-/none
+(*structinitv2/returnlocal.Pool).giveEmptyA	non-nil/-/none
+(*structinitv2/returnlocal.composedNode).readComposedReceiver	unknown/-/none
+(*structinitv2/returnshape/lib.Node).Self	from-params/-/returns-parameter
+(*structinitv2/returnshape/lib.Wrap).ReceiverProjection	unknown/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).Empty	non-nil/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).Emptyf	non-nil/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).Equal	
+(*stubs/github.com/stretchr/testify/assert.Assertions).EqualErrorf	non-nil/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).Equalf	
+(*stubs/github.com/stretchr/testify/assert.Assertions).Error	non-nil/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).Errorf	non-nil/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).False	non-nil/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).Falsef	non-nil/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).Greater	
+(*stubs/github.com/stretchr/testify/assert.Assertions).GreaterOrEqual	
+(*stubs/github.com/stretchr/testify/assert.Assertions).GreaterOrEqualf	
+(*stubs/github.com/stretchr/testify/assert.Assertions).Greaterf	
+(*stubs/github.com/stretchr/testify/assert.Assertions).Len	
+(*stubs/github.com/stretchr/testify/assert.Assertions).Lenf	
+(*stubs/github.com/stretchr/testify/assert.Assertions).Less	
+(*stubs/github.com/stretchr/testify/assert.Assertions).LessOrEqual	
+(*stubs/github.com/stretchr/testify/assert.Assertions).LessOrEqualf	
+(*stubs/github.com/stretchr/testify/assert.Assertions).Lessf	
+(*stubs/github.com/stretchr/testify/assert.Assertions).Nil	non-nil/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).Nilf	non-nil/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).NoError	non-nil/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).NoErrorf	non-nil/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).NotEmpty	non-nil/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).NotEmptyf	non-nil/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).NotEqual	
+(*stubs/github.com/stretchr/testify/assert.Assertions).NotEqualf	
+(*stubs/github.com/stretchr/testify/assert.Assertions).NotNil	non-nil/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).NotNilf	non-nil/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).True	non-nil/-/none
+(*stubs/github.com/stretchr/testify/assert.Assertions).Truef	non-nil/-/none
+(*stubs/github.com/stretchr/testify/require.Assertions).Equal	
+(*stubs/github.com/stretchr/testify/require.Assertions).Equalf	
+(*stubs/github.com/stretchr/testify/require.Assertions).Error	non-nil/-/none
+(*stubs/github.com/stretchr/testify/require.Assertions).ErrorContainsf	non-nil/-/none
+(*stubs/github.com/stretchr/testify/require.Assertions).Errorf	non-nil/-/none
+(*stubs/github.com/stretchr/testify/require.Assertions).False	non-nil/-/none
+(*stubs/github.com/stretchr/testify/require.Assertions).Falsef	non-nil/-/none
+(*stubs/github.com/stretchr/testify/require.Assertions).Greater	
+(*stubs/github.com/stretchr/testify/require.Assertions).GreaterOrEqual	
+(*stubs/github.com/stretchr/testify/require.Assertions).GreaterOrEqualf	
+(*stubs/github.com/stretchr/testify/require.Assertions).Greaterf	
+(*stubs/github.com/stretchr/testify/require.Assertions).Len	
+(*stubs/github.com/stretchr/testify/require.Assertions).Lenf	
+(*stubs/github.com/stretchr/testify/require.Assertions).Less	
+(*stubs/github.com/stretchr/testify/require.Assertions).LessOrEqual	
+(*stubs/github.com/stretchr/testify/require.Assertions).LessOrEqualf	
+(*stubs/github.com/stretchr/testify/require.Assertions).Lessf	
+(*stubs/github.com/stretchr/testify/require.Assertions).Nil	non-nil/-/none
+(*stubs/github.com/stretchr/testify/require.Assertions).Nilf	non-nil/-/none
+(*stubs/github.com/stretchr/testify/require.Assertions).NoError	non-nil/-/none
+(*stubs/github.com/stretchr/testify/require.Assertions).NoErrorf	non-nil/-/none
+(*stubs/github.com/stretchr/testify/require.Assertions).NotEqual	
+(*stubs/github.com/stretchr/testify/require.Assertions).NotEqualf	
+(*stubs/github.com/stretchr/testify/require.Assertions).NotNil	non-nil/-/none
+(*stubs/github.com/stretchr/testify/require.Assertions).NotNilf	non-nil/-/none
+(*stubs/github.com/stretchr/testify/require.Assertions).True	non-nil/-/none
+(*stubs/github.com/stretchr/testify/require.Assertions).Truef	non-nil/-/none
+(*stubs/github.com/stretchr/testify/suite.Suite).Assert	unknown/-/none
+(*stubs/github.com/stretchr/testify/suite.Suite).Require	unknown/-/none
+(*stubs/go.uber.org/zap.Logger).Fatal	
+(*stubs/go.uber.org/zap.Logger).Sugared	non-nil/-/none
+(*stubs/go.uber.org/zap.SugaredLogger).Fatal	
+(*stubs/go.uber.org/zap.SugaredLogger).Fatalf	
+(*stubs/go.uber.org/zap.SugaredLogger).Fatalln	
+(*stubs/go.uber.org/zap.SugaredLogger).Fatalw	
+(go.uber.org/contracts.Value[T]).Get	unknown/-/none non-nil/-/none
+(go.uber.org/errorreturn.Value[T]).Get	unknown/-/none unknown/-/none
+(go.uber.org/errorreturn.dummyCallback).GetErrorObj	may-nil/-/returns-nil-literal
+(go.uber.org/errorreturn.myErr).Error	non-nil/-/none
+(go.uber.org/errorreturn.myErr2).Error	non-nil/-/none
+(go.uber.org/errorreturn.stableCertImpl).certID	non-nil/-/none
+(go.uber.org/errorreturn.typedConstErr).Error	non-nil/-/none
+(go.uber.org/errorreturn/typeswitch/shadownil.nil).String	non-nil/-/none
+(go.uber.org/globalvars.structA).methA	may-nil/-/returns-nil-literal
+(go.uber.org/globalvars.structA).methB	non-nil/-/none
+(go.uber.org/globalvars/upstream.ErrorNo).Error	non-nil/-/none
+(go.uber.org/goquirks.A).add	
+(go.uber.org/methodimplementation.A).bar	non-nil/-/none
+(go.uber.org/methodimplementation.A).foo	may-nil/-/returns-nil-literal non-nil/-/none
+(go.uber.org/methodimplementation.A121).bar	non-nil/-/none
+(go.uber.org/methodimplementation.A121).foo	may-nil/-/returns-nil-literal non-nil/-/none
+(go.uber.org/methodimplementation.A122).bar	non-nil/-/none
+(go.uber.org/methodimplementation.A122).foo	may-nil/-/returns-nil-literal non-nil/-/none
+(go.uber.org/methodimplementation.A122_3).foo	may-nil/-/returns-nil-literal non-nil/-/none
+(go.uber.org/methodimplementation.A123).foo	may-nil/-/returns-nil-literal non-nil/-/none
+(go.uber.org/methodimplementation.A123_2).foo	may-nil/-/returns-nil-literal non-nil/-/none
+(go.uber.org/methodimplementation.A2).foo	may-nil/-/returns-nil-literal non-nil/-/none
+(go.uber.org/methodimplementation.A3).foo	may-nil/-/returns-nil-literal non-nil/-/none
+(go.uber.org/methodimplementation.A4).foo	may-nil/-/returns-nil-literal non-nil/-/none
+(go.uber.org/methodimplementation.A5).foo	may-nil/-/returns-nil-literal non-nil/-/none
+(go.uber.org/methodimplementation.A6).foo	may-nil/-/returns-nil-literal non-nil/-/none
+(go.uber.org/methodimplementation.A9).foo	non-nil/-/none
+(go.uber.org/methodimplementation.B).foo	non-nil/-/none non-nil/-/none
+(go.uber.org/methodimplementation.B121).foo	non-nil/-/none non-nil/-/none
+(go.uber.org/methodimplementation.B122).foo	non-nil/-/none non-nil/-/none
+(go.uber.org/methodimplementation.FuncType).foo	may-nil/-/returns-nil-literal non-nil/-/none
+(go.uber.org/methodimplementation.NamedType).foo	may-nil/-/returns-nil-literal non-nil/-/none
+(go.uber.org/methodimplementation.myNode).End	non-nil/-/none
+(go.uber.org/methodimplementation.myNode).Pos	non-nil/-/none
+(go.uber.org/methodimplementation/chainedDependencies/packageC.S2).Bar	non-nil/-/none
+(go.uber.org/methodimplementation/embedding.A1).foo	non-nil/-/none
+(go.uber.org/methodimplementation/embedding.A3).foo	non-nil/-/none
+(go.uber.org/methodimplementation/embedding.A4).foo	non-nil/-/none
+(go.uber.org/methodimplementation/embedding.A6).foo	non-nil/-/none
+(go.uber.org/methodimplementation/embedding.B3).foo	non-nil/-/none
+(go.uber.org/methodimplementation/embedding.B5).foo	non-nil/-/none
+(go.uber.org/methodimplementation/embedding.B9).foo	non-nil/-/none
+(go.uber.org/methodimplementation/embedding.C5).foo	non-nil/-/none
+(go.uber.org/methodimplementation/mergedDependencies/packageB.S2).Bar	non-nil/-/none
+(go.uber.org/multifilepackage/secondpackage.C).Branch	from-params/-/returns-parameter
+(go.uber.org/multifilepackage/secondpackage.CBox).Box	
+(go.uber.org/multifilepackage/secondpackage.CBox).Unbox	unknown/-/none
+(go.uber.org/namedreturn.myErr).Error	non-nil/-/none
+(go.uber.org/receivers.A).blankNonPointer	
+(go.uber.org/receivers.A).namedNonpointer	
+(go.uber.org/receivers.A).nonNamedNonPointer	
+(go.uber.org/receivers.S).blankIdentifierNonPointerRecv	non-nil/-/none
+(go.uber.org/receivers.S).blankNonPointerRecv	non-nil/-/none
+(go.uber.org/receivers.S).nonPointerRecv	
+(go.uber.org/receivers.inferredMyErr).Error	non-nil/-/none
+(go.uber.org/receivers.inferredMyInt).blankNonPointer	
+(go.uber.org/receivers.inferredMyInt).namedNonPointer	
+(go.uber.org/receivers.myErr).Error	non-nil/-/none
+(go.uber.org/receivers.myIntMap).get	may-nil/-/returns-map-read
+(go.uber.org/receivers.myIntPointers).fetch	may-nil/-/returns-nil-literal
+(go.uber.org/receivers.myIntSlice).count	non-nil/-/none
+(go.uber.org/receivers.myIntSlice).fetch	non-nil/-/none
+(go.uber.org/receivers.myIntSlice).len	
+(go.uber.org/receivers.myString).testDeepTypeRecv	
+(go.uber.org/receivers.myTSlice).fetch1	unknown/-/none
+(go.uber.org/receivers.myTSlice).fetch2	unknown/-/none
+(go.uber.org/receivers.myTSlice).fetch3	unknown/-/none
+(go.uber.org/receivers.myTSlice).fetch4	unknown/-/none
+(go.uber.org/receivers.myTSlice).fetch5	unknown/-/none
+(go.uber.org/trustedfunc.myErr).Error	non-nil/-/none
+(structinit/funcreturnfields.myErr).Error	non-nil/-/none
+(structinit/paramfield.A).f24	
+(structinit/paramfield.someError).IsSomeError	non-nil/-/none
+(structinitv2/deep.deepErr).Error	non-nil/-/none
+(structinitv2/limitations.decodeErr).Error	non-nil/-/none
+(structinitv2/limitations.valErrRealKS).IssuerKeySpace	non-nil/-/none
+(structinitv2/local.genericBox[T]).valueOf	unknown/-/none
+(structinitv2/local.genericFactory[T]).newA	non-nil/-/none
+(structinitv2/local.localFactory).newA	non-nil/-/none
+(structinitv2/paramfield.A).f24	
+(structinitv2/paramfield.someError).IsSomeError	non-nil/-/none
+(structinitv2/returnerr.myErr).Error	non-nil/-/none
+(stubs/github.com/a-h/templ.ComponentFunc).Render	unknown/-/none
+(stubs/github.com/a-h/templ.Error).Error	non-nil/-/none
+(stubs/github.com/a-h/templ/runtime.Buffer).WriteString	non-nil/-/none may-nil/-/returns-nil-literal
+go.uber.org/abnormalflow.errReturn	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/abnormalflow.testDirectDereference	
+go.uber.org/abnormalflow.testErrReturn	
+go.uber.org/arrays.dummyBool	non-nil/-/none
+go.uber.org/arrays.test2dArrayAssignment	unknown/-/none
+go.uber.org/arrays.testArrayAliasPtr	
+go.uber.org/arrays.testArrayCopy	unknown/-/none
+go.uber.org/arrays.testArrayMultiLevelAssign	
+go.uber.org/arrays.testArrayRet	non-nil/-/none
+go.uber.org/arrays.testArrayWriteInit	non-nil/-/none
+go.uber.org/arrays.testArrayWriteNil	unknown/-/none
+go.uber.org/arrays.testArrayWriteNilCall	
+go.uber.org/arrays.testEmptyArrayReturn	non-nil/-/none
+go.uber.org/arrays.testGlobalArrayWrite	unknown/-/none
+go.uber.org/arrays.testGlobals	unknown/-/none
+go.uber.org/arrays.testLocalArrayWrite	unknown/-/none
+go.uber.org/arrays.testParamArrayWrite	unknown/-/none unknown/-/none
+go.uber.org/arrays.testParamNilableArrayWrite	unknown/-/none unknown/-/none
+go.uber.org/arrays.testParamNilableArrayWriteCall	
+go.uber.org/arrays.testPrimitiveArray	non-nil/-/none
+go.uber.org/arrays.testSlicingArrayIssue104	non-nil/-/none
+go.uber.org/arrays.testSlicingArrayProducesNonnilSlice	
+go.uber.org/channels.callSingleKeysEstablishNonnil	
+go.uber.org/channels.callTestChanRecvs	
+go.uber.org/channels.callTestChanSends	
+go.uber.org/channels.callTestOkGuardInvalidationGlobals	
+go.uber.org/channels.callTestOkGuardInvalidationParams	
+go.uber.org/channels.callTestOkGuardInvalidationResults	
+go.uber.org/channels.callTestOkGuardScopeGlobals	
+go.uber.org/channels.callTestOkGuardScopeParams	
+go.uber.org/channels.callTestOkGuardScopeResults	
+go.uber.org/channels.callTestOkUnguardedGlobals	
+go.uber.org/channels.callTestOkUnguardedParams	
+go.uber.org/channels.callTestOkUnguardedResults	
+go.uber.org/channels.callTestOkWrongGuardGlobals	
+go.uber.org/channels.callTestOkWrongGuardParams	
+go.uber.org/channels.callTestOkWrongGuardResults	
+go.uber.org/channels.drainMixedChanFromArg	
+go.uber.org/channels.drainMixedChanFromRecv	
+go.uber.org/channels.feedChans	
+go.uber.org/channels.plainReflCheck	non-nil/-/none
+go.uber.org/channels.retNilChan	may-nil/-/returns-nil-literal
+go.uber.org/channels.retNonNilChan	non-nil/-/none
+go.uber.org/channels.retsNilableChans	non-nil/-/none
+go.uber.org/channels.retsNonnilChans	non-nil/-/none
+go.uber.org/channels.singleKeysEstablishNonnil	
+go.uber.org/channels.takesNonnilRecv	
+go.uber.org/channels.testChanRecvs	
+go.uber.org/channels.testChanSends	
+go.uber.org/channels.testIndirectRets	
+go.uber.org/channels.testOkGuardInvalidationGlobals	unknown/-/none
+go.uber.org/channels.testOkGuardInvalidationParams	unknown/-/none
+go.uber.org/channels.testOkGuardInvalidationResults	unknown/-/none
+go.uber.org/channels.testOkGuardScopeGlobals	unknown/-/none
+go.uber.org/channels.testOkGuardScopeParams	unknown/-/none
+go.uber.org/channels.testOkGuardScopeResults	unknown/-/none
+go.uber.org/channels.testOkUnguardedGlobals	unknown/-/none
+go.uber.org/channels.testOkUnguardedParams	unknown/-/none
+go.uber.org/channels.testOkUnguardedResults	unknown/-/none
+go.uber.org/channels.testOkWrongGuardGlobals	unknown/-/none
+go.uber.org/channels.testOkWrongGuardParams	unknown/-/none
+go.uber.org/channels.testOkWrongGuardResults	unknown/-/none
+go.uber.org/channels.testRecvFromGlobalChan	non-nil/-/none non-nil/-/none
+go.uber.org/channels.testRecvFromLocalChan	
+go.uber.org/channels.testRecvFromParamChan	
+go.uber.org/channels.testRestrictedChans	
+go.uber.org/channels.testRets	
+go.uber.org/channels.testSendRecvFuncRet	
+go.uber.org/channels.testSendToGlobalChan	
+go.uber.org/channels.testSendToLocalChan	
+go.uber.org/channels.testSendToParamChan	
+go.uber.org/consts.testConst	non-nil/-/none
+go.uber.org/consts.testGlobalVar	non-nil/-/none
+go.uber.org/contracts.GenericFunc	nil-with-error/g2/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.GenericFuncAlwaysSafe	non-nil/-/none non-nil/-/none
+go.uber.org/contracts.GenericFuncAlwaysUnsafe	nil-with-error/g2/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.TestAssignmentToNonPointerTypes	
+go.uber.org/contracts.TestGenericFunc	
+go.uber.org/contracts.badMerge	may-nil/-/returns-map-miss
+go.uber.org/contracts.badMergeCaller	
+go.uber.org/contracts.boolContractPassedThroughTypeSwitch	non-nil/-/none
+go.uber.org/contracts.callAndDerefResults	
+go.uber.org/contracts.f1	non-nil/-/none non-nil/-/none
+go.uber.org/contracts.imply	from-params/-/returns-parameter
+go.uber.org/contracts.implyCall	
+go.uber.org/contracts.m1	non-nil/-/none non-nil/-/none
+go.uber.org/contracts.m2	non-nil/-/none non-nil/-/none
+go.uber.org/contracts.m3	nil-with-error/g2/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.noop	
+go.uber.org/contracts.overridesNotOk1	may-nil/-/returns-map-miss
+go.uber.org/contracts.overridesNotOk2	may-nil/-/returns-nil-literal
+go.uber.org/contracts.overridesOk1	unknown/-/none
+go.uber.org/contracts.overridesOk2	unknown/-/none
+go.uber.org/contracts.passesNilToNilableParam	
+go.uber.org/contracts.passthroughNilableNilable	nil-with-error/g4/returns-guarded-by-error nil-with-error/g4/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.passthroughNilableNonnil	nil-with-error/g4/returns-guarded-by-error nil-with-error/g4/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.retAlwaysNilPtrBool	may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/contracts.retAlwaysNonnilPtrBool	non-nil/-/none non-nil/-/none
+go.uber.org/contracts.retInt	non-nil/-/none non-nil/-/none
+go.uber.org/contracts.retNilStrBool	may-nil/-/returns-nil-literal non-nil/-/none non-nil/-/none
+go.uber.org/contracts.retNilableAnyways	may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/contracts.retPtrAndBool	nil-with-error/g2/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.retPtrAndBoolExpr	nil-with-error/g2/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.retPtrAndBoolNamed	nil-with-error/g2/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.retPtrBoolConst	nil-with-error/g2/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.retPtrBoolConstIncorrect	may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/contracts.retPtrBoolShadowBuiltIn	nil-with-error/g2/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.retSometimesNilPtrBool	nil-with-error/g2/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.retStrNilBool	non-nil/-/none may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/contracts.retTrue	non-nil/-/none
+go.uber.org/contracts.retV	non-nil/-/none non-nil/-/none
+go.uber.org/contracts.retsI	non-nil/-/none non-nil/-/none
+go.uber.org/contracts.retsNilWithTrue	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/contracts.retsNilableNilableWithBool	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/contracts.retsNilableNonnilWithBool	may-nil/-/returns-nil-literal nil-with-error/g4/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.retsNilableParamWithTrue	from-params/-/returns-parameter may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/contracts.retsNonnilNilableAWithBool	nil-with-error/g4/returns-guarded-by-error may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/contracts.retsNonnilNilableWithBool	nil-with-error/g4/returns-guarded-by-error may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/contracts.retsNonnilNonnilWithBool	nil-with-error/g4/returns-guarded-by-error nil-with-error/g4/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.retsPtrBool	nil-with-error/g2/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.simpleCond	unknown/-/none
+go.uber.org/contracts.simpleUsesBoolFunc	
+go.uber.org/contracts.takesNonnil	
+go.uber.org/contracts.takesNonnilRetsNilable	non-nil/-/none
+go.uber.org/contracts.testAlwaysSafe	
+go.uber.org/contracts.testAlwaysSafeMultipleHops	
+go.uber.org/contracts.testBoolInNonLastPos	non-nil/-/none may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/contracts.testBoolInNonLastPosCaller	
+go.uber.org/contracts.testCasesWithNonExplicitBool	
+go.uber.org/contracts.testCheckInBothParallel	unknown/-/none
+go.uber.org/contracts.testCheckInBothSeries	unknown/-/none
+go.uber.org/contracts.testCheckInNeitherThenBothParallel	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckInNeitherThenBothSeries	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckInNeitherThenLeftParallel	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckInNeitherThenLeftSeries	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckInNeitherThenNeitherParallel	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckInNeitherThenNeitherSeries	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckInNeitherThenRightParallel	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckInNeitherThenRightSeries	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckOnlyInLeftThenBothParallel	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckOnlyInLeftThenBothSeries	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckOnlyInLeftThenLeftParallel	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckOnlyInLeftThenLeftSeries	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckOnlyInLeftThenNeitherParallel	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckOnlyInLeftThenNeitherSeries	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckOnlyInLeftThenRightParallel	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckOnlyInLeftThenRightSeries	unknown/-/none
+go.uber.org/contracts.testCheckOnlyInRightThenBothParallel	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckOnlyInRightThenBothSeries	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckOnlyInRightThenLeftParallel	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckOnlyInRightThenLeftSeries	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckOnlyInRightThenNeitherParallel	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckOnlyInRightThenNeitherSeries	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckOnlyInRightThenRightParallel	may-nil/-/returns-map-miss
+go.uber.org/contracts.testCheckOnlyInRightThenRightSeries	may-nil/-/returns-map-miss
+go.uber.org/contracts.testConstants	
+go.uber.org/contracts.testLibraryFunction	
+go.uber.org/contracts.testMethod	
+go.uber.org/contracts.testMixedReturns	
+go.uber.org/contracts.testMixedReturnsPassToAnotherFunc	non-nil/-/none nil-with-error/g4/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.testMixedReturnsPassToAnotherFuncCaller	
+go.uber.org/contracts.testMultipleBools	nil-with-error/g4/returns-guarded-by-error non-nil/-/none non-nil/-/none
+go.uber.org/contracts.testMultipleBoolsCaller	
+go.uber.org/contracts.testNamedReturn	
+go.uber.org/contracts.testNilableAnyways	
+go.uber.org/contracts.testPassthroughNilableNilable	
+go.uber.org/contracts.testPassthroughNilableNonnil	
+go.uber.org/contracts.testRetsNilWithTrue	
+go.uber.org/contracts.testRetsNilableParamWithTrue	
+go.uber.org/contracts.testSafeCases	
+go.uber.org/contracts.testShadowBuiltIn	
+go.uber.org/contracts.testStableThroughLoop	may-nil/-/returns-callee-result
+go.uber.org/contracts.testStableThroughLoopCaller	
+go.uber.org/contracts.testTrackingThroughDeeperExprParallel	
+go.uber.org/contracts.testTrackingThroughDeeperExprSeries	
+go.uber.org/contracts.testUnsafeCases	
+go.uber.org/contracts.testVarDecl	unknown/-/none
+go.uber.org/contracts.threeWay	unknown/-/none
+go.uber.org/contracts.threeWayOneConcrete	unknown/-/none
+go.uber.org/contracts.usesBoolFunc	
+go.uber.org/contracts/downstream.giveNil	
+go.uber.org/contracts/downstream.giveNonnil	
+go.uber.org/contracts/namedtypes.retPtrBoolNamed	may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/contracts/namedtypes.retPtrErrorNamed	may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/contracts/namedtypes.testNamedBool	
+go.uber.org/contracts/namedtypes.testNamedError	
+go.uber.org/contracts/upstream.NonnilToNonnil	from-params/-/returns-parameter
+go.uber.org/deepnil.arrRetDirectConst	unknown/-/none
+go.uber.org/deepnil.arrRetDirectVariable	unknown/-/none
+go.uber.org/deepnil.arrRetLocalConst	unknown/-/none
+go.uber.org/deepnil.arrRetLocalVariable	unknown/-/none
+go.uber.org/deepnil.arrRetRange	unknown/-/none
+go.uber.org/deepnil.callsRangeTest	
+go.uber.org/deepnil.deepGlobal	non-nil/-/none
+go.uber.org/deepnil.deepLocalReturn1	non-nil/-/none
+go.uber.org/deepnil.deepLocalReturn10	non-nil/-/none
+go.uber.org/deepnil.deepLocalReturn2	non-nil/-/none
+go.uber.org/deepnil.deepLocalReturn3	non-nil/-/none
+go.uber.org/deepnil.deepLocalReturn4	non-nil/-/none
+go.uber.org/deepnil.deepLocalReturn5	non-nil/-/none
+go.uber.org/deepnil.deepLocalReturn6	non-nil/-/none
+go.uber.org/deepnil.deepLocalReturn7	non-nil/-/none
+go.uber.org/deepnil.deepLocalReturn8	non-nil/-/none
+go.uber.org/deepnil.deepLocalReturn9	non-nil/-/none
+go.uber.org/deepnil.deferredArrPass	non-nil/-/none
+go.uber.org/deepnil.nilVariadicParam	
+go.uber.org/deepnil.rangeTest	may-nil/-/returns-nil-literal
+go.uber.org/deepnil.readDeepParam	
+go.uber.org/deepnil.retDeepNil	non-nil/-/none
+go.uber.org/deepnil.retDeepNilChain	non-nil/-/none
+go.uber.org/deepnil.retDeepNilNamed	non-nil/-/none
+go.uber.org/deepnil.retMultiple	non-nil/-/none non-nil/-/none
+go.uber.org/deepnil.retNil	may-nil/-/returns-nil-literal
+go.uber.org/deepnil.retNilSometimes	may-nil/-/returns-nil-literal
+go.uber.org/deepnil.retsNilableArr	non-nil/-/none
+go.uber.org/deepnil.retsNilableNilable	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/deepnil.retsNilableNonnil	may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/deepnil.retsNonNilArr	non-nil/-/none
+go.uber.org/deepnil.retsNonNilArrBad	non-nil/-/none
+go.uber.org/deepnil.retsNonnilNilable	non-nil/-/none may-nil/-/returns-nil-literal
+go.uber.org/deepnil.retsNonnilNonnil	non-nil/-/none non-nil/-/none
+go.uber.org/deepnil.takesNonNilIntStar	
+go.uber.org/deepnil.takesStruct	unknown/-/none
+go.uber.org/deepnil.takesTwoPlainArrs	unknown/-/none
+go.uber.org/deepnil.takesTwoTypedArrs	unknown/-/none
+go.uber.org/deepnil.testArrRets	
+go.uber.org/deepnil.testDeepGlobal	
+go.uber.org/deepnil.testDeepLocalInterprocedural	
+go.uber.org/deepnil.testDeepNilChain	
+go.uber.org/deepnil.testDeepNilNamed	
+go.uber.org/deepnil.testDeepNilParam	
+go.uber.org/deepnil.testDeepNilStruct	unknown/-/none
+go.uber.org/deepnil.testLocalDeepAssignNil	
+go.uber.org/deepnil.testMultiple	
+go.uber.org/deepnil.testNilVariadicParam	
+go.uber.org/deepnil.testSliceTypes	may-nil/-/returns-nil-literal
+go.uber.org/deepnil.testsManyToOneDeep	
+go.uber.org/errorreturn.GenericFunc	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.GenericFuncAlwaysSafe	non-nil/-/none non-nil/-/none
+go.uber.org/errorreturn.GenericFuncAlwaysUnsafe	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.GetErrNamedType	from-params/-/returns-parameter
+go.uber.org/errorreturn.GetErrPtr	unknown/-/none
+go.uber.org/errorreturn.GetFirstErr	unknown/-/none
+go.uber.org/errorreturn.GetFirstErrArr	unknown/-/none
+go.uber.org/errorreturn.NewError	non-nil/-/none
+go.uber.org/errorreturn.NewInternalError	non-nil/-/none
+go.uber.org/errorreturn.TestAssignmentToNonPointerTypes	
+go.uber.org/errorreturn.TestDirectPassingOfErrorReturningFunc	
+go.uber.org/errorreturn.TestGenericFunc	
+go.uber.org/errorreturn.TestNewError	
+go.uber.org/errorreturn.Wrap	from-params/-/returns-parameter
+go.uber.org/errorreturn.Wrapf	from-params/-/returns-parameter
+go.uber.org/errorreturn.callBar	
+go.uber.org/errorreturn.callFoo5	
+go.uber.org/errorreturn.callRetPtrPtrErr	
+go.uber.org/errorreturn.callRetPtrPtrErrInferred	
+go.uber.org/errorreturn.callRetTypedConstErr	may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.callRetTypedErrVar	
+go.uber.org/errorreturn.callTestErrInNonLastPos	
+go.uber.org/errorreturn.callTestErrorWrapper	
+go.uber.org/errorreturn.callTestErrorsAndFmtPkg	
+go.uber.org/errorreturn.callTestFuncRet	
+go.uber.org/errorreturn.callTestMixedReturnsPassToAnotherFunc	
+go.uber.org/errorreturn.callTestMultipleErrs	
+go.uber.org/errorreturn.callTestNilableAnyways	
+go.uber.org/errorreturn.callTestOtherPkg	
+go.uber.org/errorreturn.callTestRetNilableErr	
+go.uber.org/errorreturn.callTestRetNilableErrorByDefault	
+go.uber.org/errorreturn.callTestSometimesErrs	
+go.uber.org/errorreturn.callTestStableThroughLoop	
+go.uber.org/errorreturn.callTypeAliasFunc	
+go.uber.org/errorreturn.calltestFuncRet2	
+go.uber.org/errorreturn.checkAndDeref	
+go.uber.org/errorreturn.checkError	nil-with-error/g2/returns-guarded-by-error from-params/-/returns-parameter
+go.uber.org/errorreturn.consume	
+go.uber.org/errorreturn.derefRetsNonnilNilableWithErrBasicCases	
+go.uber.org/errorreturn.derefRetsNonnilNilableWithErrFlowSensitive	
+go.uber.org/errorreturn.derefRetsNonnilNilableWithErrPassthrough	
+go.uber.org/errorreturn.derefRetsNonnilNilableWithErrZeroValueErrs	
+go.uber.org/errorreturn.derefTestErrorWrapper	
+go.uber.org/errorreturn.errContractPassedThroughTypeSwitch	non-nil/-/none
+go.uber.org/errorreturn.f1	non-nil/-/none may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.foo	
+go.uber.org/errorreturn.foo1	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-callee-result
+go.uber.org/errorreturn.foo2	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-callee-result
+go.uber.org/errorreturn.foo3	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.foo4	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.foo5	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-callee-result
+go.uber.org/errorreturn.foo6	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-callee-result
+go.uber.org/errorreturn.foo7	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.foo8	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.functionValueAsParam	
+go.uber.org/errorreturn.launderWrongError	may-nil/-/returns-callee-result may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.m1	non-nil/-/none may-nil/-/returns-callee-result
+go.uber.org/errorreturn.m2	non-nil/-/none may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.m3	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.namedRetPtrAndErr	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.namedRetPtrAndErrAlwaysSafe	non-nil/-/none may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.namedRetPtrAndErrAlwaysUnsafe	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.newAAlwaysSafe	non-nil/-/none
+go.uber.org/errorreturn.newAAlwaysUnsafe	non-nil/-/none
+go.uber.org/errorreturn.newAConditional	non-nil/-/none
+go.uber.org/errorreturn.noop	
+go.uber.org/errorreturn.passNilToRetsNonnilNilableWithErr	
+go.uber.org/errorreturn.retAliasedNilStrErr	non-nil/-/none may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retAlwaysNilPtrErr	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retAlwaysNonnilPtrErr	non-nil/-/none may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retInt	non-nil/-/none non-nil/-/none
+go.uber.org/errorreturn.retNilErr	may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retNilErr2	may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retNilStrErr	may-nil/-/returns-nil-literal non-nil/-/none may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retNilableErr	may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retNilableErrorByDefault	may-nil/-/returns-callee-result
+go.uber.org/errorreturn.retNonNilErr	non-nil/-/none
+go.uber.org/errorreturn.retNonNilErr2	non-nil/-/none
+go.uber.org/errorreturn.retNonNilErr3	non-nil/-/none
+go.uber.org/errorreturn.retPtrAndErr	may-nil/-/returns-nil-literal may-nil/-/returns-callee-result
+go.uber.org/errorreturn.retPtrAndErr2	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-callee-result
+go.uber.org/errorreturn.retPtrAndErr3	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-callee-result
+go.uber.org/errorreturn.retPtrErrForNewErrorLitString	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retPtrErrForNewInternalErrorCallExpr	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retPtrErrForNewInternalErrorLitString	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retPtrErrUnwrap	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retPtrErrWrappedNewErrorSafe	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retPtrErrWrappedNewErrorUnsafe	nil-with-error/g2/returns-guarded-by-error non-nil/-/none
+go.uber.org/errorreturn.retPtrPtrErr	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal may-nil/-/returns-callee-result
+go.uber.org/errorreturn.retPtrPtrErrInferred	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retSometimesNilPtrErr	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retStrNilErr	non-nil/-/none may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retTypedConstErr	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retTypedErrVar	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retV	non-nil/-/none non-nil/-/none
+go.uber.org/errorreturn.retsCertErr	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retsI	non-nil/-/none may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retsJustErr	may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retsNilableNilableWithErr	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retsNilableNonnilWithErr	may-nil/-/returns-nil-literal nil-with-error/g4/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retsNonnilNilableAWithErr	nil-with-error/g4/returns-guarded-by-error may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retsNonnilNilableWithErr	may-nil/-/returns-callee-result may-nil/-/returns-callee-result may-nil/-/returns-callee-result
+go.uber.org/errorreturn.retsNonnilNilableWithErrBasicCases	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retsNonnilNilableWithErrFlowSensitive	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retsNonnilNilableWithErrPassthrough	may-nil/-/returns-callee-result may-nil/-/returns-callee-result may-nil/-/returns-callee-result
+go.uber.org/errorreturn.retsNonnilNilableWithErrZeroValueErrs	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.retsNonnilNonnilWithErr	nil-with-error/g4/returns-guarded-by-error nil-with-error/g4/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.simpleUsesErrFunc	
+go.uber.org/errorreturn.sometimesErrs	from-params/-/returns-parameter
+go.uber.org/errorreturn.takesJustErr	
+go.uber.org/errorreturn.takesNonnilInt	
+go.uber.org/errorreturn.takesNonnilRetsNilable	may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testAliasedMixedReturns	
+go.uber.org/errorreturn.testAlwaysSafe	
+go.uber.org/errorreturn.testAlwaysSafeMultipleHops	
+go.uber.org/errorreturn.testErrInNonLastPos	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testErrorWrapper	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testErrorWrapper1	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testErrorWrapper10	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testErrorWrapper2	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testErrorWrapper3	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testErrorWrapper4	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testErrorWrapper5	unknown/-/none
+go.uber.org/errorreturn.testErrorWrapper6	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testErrorWrapper7	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testErrorWrapper8	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testErrorWrapper9	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testErrorsAndFmtPkg	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testFuncRet	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testFuncRet2	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testFunctionValue	
+go.uber.org/errorreturn.testMixedReturns	
+go.uber.org/errorreturn.testMixedReturnsPassToAnotherFunc	non-nil/-/none may-nil/-/returns-callee-result may-nil/-/returns-callee-result
+go.uber.org/errorreturn.testMultipleErrs	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testNamedAnonErrReturningFunc	
+go.uber.org/errorreturn.testNilableAnyways1	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testNilableAnyways2	may-nil/-/returns-nil-literal from-params/-/returns-parameter
+go.uber.org/errorreturn.testOtherPkg	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testRetNilableErr	from-params/-/returns-parameter may-nil/-/returns-callee-result
+go.uber.org/errorreturn.testRetNilableErrorByDefault	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-checked-nil
+go.uber.org/errorreturn.testSometimesErrs	from-params/-/returns-parameter from-params/-/returns-parameter
+go.uber.org/errorreturn.testSometimesErrs2	may-nil/-/returns-nil-literal from-params/-/returns-parameter
+go.uber.org/errorreturn.testStableThroughLoop	may-nil/-/returns-callee-result
+go.uber.org/errorreturn.testTrackingThroughDeeperExprParallel	
+go.uber.org/errorreturn.testTrackingThroughDeeperExprSeries	
+go.uber.org/errorreturn.testTypeAliasErrReturningFunc	
+go.uber.org/errorreturn.testUnnamedAnonErrReturningFunc	
+go.uber.org/errorreturn.usesErrFunc	
+go.uber.org/errorreturn/otherPkg.RetErr	non-nil/-/none
+go.uber.org/errorreturn/otherPkg.Wrapf	from-params/-/returns-parameter
+go.uber.org/errorreturn/typeswitch.aa	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn/typeswitch.bb	
+go.uber.org/errorreturn/typeswitch.bbDefault	
+go.uber.org/errorreturn/typeswitch.bbParenNil	
+go.uber.org/errorreturn/typeswitch.check	
+go.uber.org/errorreturn/typeswitch.checkConcreteArm	unknown/-/none
+go.uber.org/errorreturn/typeswitch.checkDefaultArm	
+go.uber.org/errorreturn/typeswitch.checkDefaultArmDeref	
+go.uber.org/errorreturn/typeswitch.checkLitNil	
+go.uber.org/errorreturn/typeswitch.checkMultiTypeClause	
+go.uber.org/errorreturn/typeswitch.checkNoNilArm	
+go.uber.org/errorreturn/typeswitch.checkTypeParamArm	
+go.uber.org/errorreturn/typeswitch.returnsNilError	may-nil/-/returns-nil-literal
+go.uber.org/errorreturn/typeswitch.useCheck	
+go.uber.org/errorreturn/typeswitch.useCheckDefaultArmDeref	
+go.uber.org/errorreturn/typeswitch.useCheckLitNil	
+go.uber.org/errorreturn/typeswitch.useCheckNoNilArm	
+go.uber.org/errorreturn/typeswitch/shadownil.deref	
+go.uber.org/errorreturn/typeswitch/shadownil.useDeref	
+go.uber.org/errorreturn/upstream.EntryPoint	unknown/-/none
+go.uber.org/errorreturn/upstream.problem	nil-with-error/g2/returns-guarded-by-error unknown/-/none
+go.uber.org/functioncontracts.barNested1	
+go.uber.org/functioncontracts.barNested2	
+go.uber.org/functioncontracts.barNoCallSiteAnnoatation	
+go.uber.org/functioncontracts.barParam1	
+go.uber.org/functioncontracts.barParam2	
+go.uber.org/functioncontracts.barParamCalledInAnotherFunction	
+go.uber.org/functioncontracts.barReturn1	
+go.uber.org/functioncontracts.barReturn2	
+go.uber.org/functioncontracts.barReturnCalledMultipleTimesInTheSameFunction	
+go.uber.org/functioncontracts.barUnnamedParam1	
+go.uber.org/functioncontracts.barUnnamedParam2	
+go.uber.org/functioncontracts.barWrongCallSiteAnnotation	
+go.uber.org/functioncontracts.call	
+go.uber.org/functioncontracts.fooBase	from-params/-/returns-parameter
+go.uber.org/functioncontracts.fooNested	from-params/-/returns-parameter
+go.uber.org/functioncontracts.fooNoCallSiteAnnoatation	from-params/-/returns-parameter
+go.uber.org/functioncontracts.fooParam	may-nil/-/returns-nil-literal
+go.uber.org/functioncontracts.fooParamCalledInAnotherFunction	may-nil/-/returns-nil-literal
+go.uber.org/functioncontracts.fooReturn	from-params/-/returns-parameter
+go.uber.org/functioncontracts.fooReturnCalledMultipleTimesInTheSameFunction	from-params/-/returns-parameter
+go.uber.org/functioncontracts.fooUnnamedParam	non-nil/-/none
+go.uber.org/functioncontracts.fooWrongCallSiteAnnotation	from-params/-/returns-parameter
+go.uber.org/functioncontracts.incorrectContract	may-nil/-/returns-nil-literal
+go.uber.org/functioncontracts.inferredBarNested1	
+go.uber.org/functioncontracts.inferredBarNested2	
+go.uber.org/functioncontracts.inferredBarParam1	
+go.uber.org/functioncontracts.inferredBarParam2	
+go.uber.org/functioncontracts.inferredBarReturn1	
+go.uber.org/functioncontracts.inferredBarReturn2	
+go.uber.org/functioncontracts.inferredBarReturnCalledMultipleTimesInTheSameFunction	
+go.uber.org/functioncontracts.inferredBarUnnamedParam1	
+go.uber.org/functioncontracts.inferredBarUnnamedParam2	
+go.uber.org/functioncontracts.inferredFooBase	from-params/-/returns-parameter
+go.uber.org/functioncontracts.inferredFooNested	from-params/-/returns-parameter
+go.uber.org/functioncontracts.inferredFooParam	may-nil/-/returns-nil-literal
+go.uber.org/functioncontracts.inferredFooReturn	from-params/-/returns-parameter
+go.uber.org/functioncontracts.inferredFooReturnCalledMultipleTimesInTheSameFunction	from-params/-/returns-parameter
+go.uber.org/functioncontracts.sink	
+go.uber.org/functioncontracts.useIncorrectContract1	
+go.uber.org/functioncontracts.useIncorrectContract2	
+go.uber.org/generics.GenericSlice	non-nil/-/none
+go.uber.org/generics.SumIntsOrFloats	unknown/-/none
+go.uber.org/generics.callGenericSlice	
+go.uber.org/generics.defineInFunc	
+go.uber.org/generics.genericFunc	non-nil/-/none
+go.uber.org/generics.genericFuncWithError	non-nil/-/none may-nil/-/returns-nil-literal
+go.uber.org/generics.useGenericFunc	non-nil/-/none
+go.uber.org/generics.useGenericFuncWithEmptyIdent	
+go.uber.org/generics.useGenericStruct	non-nil/-/none
+go.uber.org/globalvars.foo	may-nil/-/returns-nil-literal
+go.uber.org/globalvars.funMulti	non-nil/-/none non-nil/-/none
+go.uber.org/globalvars.init	
+go.uber.org/globalvars.init_next	
+go.uber.org/globalvars.init_next_next	
+go.uber.org/globalvars.nilableFun	may-nil/-/returns-package-variable
+go.uber.org/globalvars.readDeepFromGlobals	unknown/-/none
+go.uber.org/globalvars.readFromGlobals	unknown/-/none
+go.uber.org/globalvars.testAssignedNilable	
+go.uber.org/globalvars.testMultiNil	
+go.uber.org/globalvars.testNilableField	
+go.uber.org/globalvars.testNilableMethod	
+go.uber.org/globalvars.testNoInitAgain	
+go.uber.org/globalvars.testNoInitMult	
+go.uber.org/globalvars.testReadDeepFromGlobals	
+go.uber.org/globalvars.testReadFromGlobals	
+go.uber.org/globalvars.writeDeepToGlobals	
+go.uber.org/globalvars.writeToGlobals	
+go.uber.org/goquirks.foo	
+go.uber.org/goquirks.foo2	
+go.uber.org/goquirks.fooThatConsumesErrs	non-nil/-/none
+go.uber.org/goquirks.fooThatErrs	may-nil/-/returns-nil-literal
+go.uber.org/goquirks.fooThatErrs2	non-nil/-/none may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/helloworld.main	
+go.uber.org/inference.BlankVarReturn	may-nil/-/returns-nil-literal
+go.uber.org/inference.callFoo	
+go.uber.org/inference.f1	non-nil/-/none
+go.uber.org/inference.f2	non-nil/-/none
+go.uber.org/inference.f3	
+go.uber.org/inference.foo	may-nil/-/returns-nil-literal
+go.uber.org/inference.retsAndTakes	
+go.uber.org/inference.retsNilable1	may-nil/-/returns-nil-literal
+go.uber.org/inference.retsNilable2	may-nil/-/returns-nil-literal
+go.uber.org/inference.retsNilable3	may-nil/-/returns-callee-result
+go.uber.org/inference.retsNilable4	may-nil/-/returns-callee-result
+go.uber.org/inference.retsNonnil1	non-nil/-/none
+go.uber.org/inference.retsNonnil2	non-nil/-/none
+go.uber.org/inference.retsNonnil3	non-nil/-/none
+go.uber.org/inference.takesNilable	non-nil/-/none
+go.uber.org/inference.takesNonnil	non-nil/-/none
+go.uber.org/loopflow.dummyBool	non-nil/-/none
+go.uber.org/loopflow.getA	non-nil/-/none
+go.uber.org/loopflow.infiniteAssertion	
+go.uber.org/loopflow.longRotNilLoop	non-nil/-/none
+go.uber.org/loopflow.rotNilLoop	non-nil/-/none
+go.uber.org/loopflow.rotSafeLoop	non-nil/-/none
+go.uber.org/looprange.dummyBool	non-nil/-/none
+go.uber.org/looprange.dummyConsume	
+go.uber.org/looprange.iteratorNoArgs	
+go.uber.org/looprange.iteratorWithKey	
+go.uber.org/looprange.iteratorWithKeyValue	
+go.uber.org/looprange.testAlias	
+go.uber.org/looprange.testIter	
+go.uber.org/looprange.testRangeForArrays	unknown/-/none
+go.uber.org/looprange.testRangeForSlices	unknown/-/none
+go.uber.org/looprange.testRangeOverBasicTypes	
+go.uber.org/looprange.testRangeOverChannels	unknown/-/none
+go.uber.org/looprange.testRangeOverMaps	unknown/-/none
+go.uber.org/looprange.useCustomIters	
+go.uber.org/maps.callPlainReflCheck	
+go.uber.org/maps.callRetsNilableNonnilMaps	
+go.uber.org/maps.callSingleKeys	
+go.uber.org/maps.callTestConsequentMapAccessesLiteral	
+go.uber.org/maps.callTestConsequentMapAccessesNonLiteral	
+go.uber.org/maps.callTestDeepReadsGlobal	
+go.uber.org/maps.callTestDeepReadsParam	
+go.uber.org/maps.callTestDeepReadsResult	
+go.uber.org/maps.callTestExplicitBoolFalseComparisons	
+go.uber.org/maps.callTestExplicitBoolMultiKey	
+go.uber.org/maps.callTestExplicitBoolNegatedTrue	
+go.uber.org/maps.callTestExplicitBoolNonGuards	
+go.uber.org/maps.callTestExplicitBoolSafeGuards	
+go.uber.org/maps.callTestIndexWriteParam	
+go.uber.org/maps.callTestMapDeepWrites	
+go.uber.org/maps.callTestMixedRichCheckEffects	
+go.uber.org/maps.callTestOkGuardInvalidationGlobals	
+go.uber.org/maps.callTestOkGuardInvalidationLocals	
+go.uber.org/maps.callTestOkGuardInvalidationParams	
+go.uber.org/maps.callTestOkGuardInvalidationResults	
+go.uber.org/maps.callTestOkGuardScopeGlobals	
+go.uber.org/maps.callTestOkGuardScopeLocals	
+go.uber.org/maps.callTestOkGuardScopeParams	
+go.uber.org/maps.callTestOkGuardScopeResults	
+go.uber.org/maps.callTestOkUnguardedGlobals	
+go.uber.org/maps.callTestOkUnguardedLocals	
+go.uber.org/maps.callTestOkUnguardedParams	
+go.uber.org/maps.callTestOkUnguardedResults	
+go.uber.org/maps.callTestOkWrongGuardGlobals	
+go.uber.org/maps.callTestOkWrongGuardParams	
+go.uber.org/maps.callTestOkWrongGuardResults	
+go.uber.org/maps.drainMixedMapFromArg	
+go.uber.org/maps.drainMixedMapFromRead	
+go.uber.org/maps.feedMaps	
+go.uber.org/maps.plainReflCheck	may-nil/-/returns-package-variable
+go.uber.org/maps.retInt	non-nil/-/none
+go.uber.org/maps.retPtrBool	nil-with-error/g2/returns-guarded-by-error non-nil/-/none
+go.uber.org/maps.retsDeepNilableMap	non-nil/-/none
+go.uber.org/maps.retsDeepNonnilMap	non-nil/-/none
+go.uber.org/maps.retsFreshMap	non-nil/-/none
+go.uber.org/maps.retsNilMap	may-nil/-/returns-nil-literal
+go.uber.org/maps.retsNilableNonnilMaps	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/maps.singleKeyGuarded	
+go.uber.org/maps.singleKeyInvalidatedMap	
+go.uber.org/maps.singleKeyInvalidatedOk	
+go.uber.org/maps.singleKeyInvalidatedValue	
+go.uber.org/maps.singleKeyUnguarded	
+go.uber.org/maps.takesNonnilPtr	
+go.uber.org/maps.testConsequentMapAccessesLiteral	may-nil/-/returns-map-miss
+go.uber.org/maps.testConsequentMapAccessesNonLiteral	may-nil/-/returns-map-miss
+go.uber.org/maps.testDeepReadsGlobal	may-nil/-/returns-map-read
+go.uber.org/maps.testDeepReadsParam	may-nil/-/returns-map-read
+go.uber.org/maps.testDeepReadsResult	may-nil/-/returns-map-read
+go.uber.org/maps.testExplicitBoolFalseComparisons	may-nil/-/returns-map-miss
+go.uber.org/maps.testExplicitBoolMultiKey	may-nil/-/returns-map-miss
+go.uber.org/maps.testExplicitBoolNegatedTrue	may-nil/-/returns-map-miss
+go.uber.org/maps.testExplicitBoolNonGuards	may-nil/-/returns-map-miss
+go.uber.org/maps.testExplicitBoolSafeGuards	unknown/-/none
+go.uber.org/maps.testIndexWriteGlobal	
+go.uber.org/maps.testIndexWriteParam	
+go.uber.org/maps.testIndexWriteResult	
+go.uber.org/maps.testMapDeepWrites	
+go.uber.org/maps.testMixedRichCheckEffects	may-nil/-/returns-map-read
+go.uber.org/maps.testNestedMaps	
+go.uber.org/maps.testNonLiteralMapAccess	
+go.uber.org/maps.testOkGuardInvalidationGlobals	may-nil/-/returns-map-miss
+go.uber.org/maps.testOkGuardInvalidationLocals	may-nil/-/returns-map-miss
+go.uber.org/maps.testOkGuardInvalidationParams	may-nil/-/returns-map-miss
+go.uber.org/maps.testOkGuardInvalidationResults	may-nil/-/returns-map-miss
+go.uber.org/maps.testOkGuardScopeGlobals	may-nil/-/returns-map-miss
+go.uber.org/maps.testOkGuardScopeLocals	may-nil/-/returns-map-miss
+go.uber.org/maps.testOkGuardScopeParams	may-nil/-/returns-map-miss
+go.uber.org/maps.testOkGuardScopeResults	may-nil/-/returns-map-miss
+go.uber.org/maps.testOkUnguardedGlobals	may-nil/-/returns-map-miss
+go.uber.org/maps.testOkUnguardedLocals	may-nil/-/returns-map-miss
+go.uber.org/maps.testOkUnguardedParams	may-nil/-/returns-map-miss
+go.uber.org/maps.testOkUnguardedResults	may-nil/-/returns-map-miss
+go.uber.org/maps.testOkWrongGuardGlobals	may-nil/-/returns-map-miss
+go.uber.org/maps.testOkWrongGuardParams	may-nil/-/returns-map-miss
+go.uber.org/maps.testOkWrongGuardResults	may-nil/-/returns-map-miss
+go.uber.org/methodimplementation.caller121	
+go.uber.org/methodimplementation.dummy	non-nil/-/none
+go.uber.org/methodimplementation.f1	non-nil/-/none
+go.uber.org/methodimplementation.f2	non-nil/-/none
+go.uber.org/methodimplementation.m	
+go.uber.org/methodimplementation.m11	
+go.uber.org/methodimplementation.m121	non-nil/-/none non-nil/-/none
+go.uber.org/methodimplementation.m122_1	
+go.uber.org/methodimplementation.m122_2	
+go.uber.org/methodimplementation.m122_3	
+go.uber.org/methodimplementation.m123	
+go.uber.org/methodimplementation.m123_2	
+go.uber.org/methodimplementation.m2	
+go.uber.org/methodimplementation.m3	
+go.uber.org/methodimplementation.m4	
+go.uber.org/methodimplementation.m5	
+go.uber.org/methodimplementation.m6	
+go.uber.org/methodimplementation.m7	
+go.uber.org/methodimplementation.m8	
+go.uber.org/methodimplementation.m9	
+go.uber.org/methodimplementation.mainbody	
+go.uber.org/methodimplementation.param3	
+go.uber.org/methodimplementation.param5	
+go.uber.org/methodimplementation.ret3	non-nil/-/none
+go.uber.org/methodimplementation.ret5	non-nil/-/none
+go.uber.org/methodimplementation.rets11	non-nil/-/none non-nil/-/none
+go.uber.org/methodimplementation.rets12	non-nil/-/none non-nil/-/none
+go.uber.org/methodimplementation.rets21	non-nil/-/none non-nil/-/none
+go.uber.org/methodimplementation.rets22	non-nil/-/none non-nil/-/none
+go.uber.org/methodimplementation.use13	
+go.uber.org/methodimplementation.use13b	
+go.uber.org/methodimplementation/chainedDependencies.main	
+go.uber.org/methodimplementation/chainedDependencies/packageB.m	
+go.uber.org/methodimplementation/chainedDependencies/packageC.Chain	
+go.uber.org/methodimplementation/embedding.main	
+go.uber.org/methodimplementation/embedding.testAnonymousFields	non-nil/-/none
+go.uber.org/methodimplementation/embedding.testEmbeddingDepth1	unknown/-/none
+go.uber.org/methodimplementation/embedding.testEmbeddingDepth5	
+go.uber.org/methodimplementation/embedding.testEmbeddingInterfaceInInterface	
+go.uber.org/methodimplementation/embedding.testEmbeddingInterfaceInStruct	unknown/-/none
+go.uber.org/methodimplementation/embedding.testEmbeddingMultipleStructs	
+go.uber.org/methodimplementation/embedding.testMultipleEmbeddedInterfaces	
+go.uber.org/methodimplementation/embedding.testNestedStructs	
+go.uber.org/methodimplementation/embedding.testOverridding	
+go.uber.org/methodimplementation/embedding.testRecursion	unknown/-/none
+go.uber.org/methodimplementation/mergedDependencies.main	
+go.uber.org/methodimplementation/mergedDependencies/packageA.main	
+go.uber.org/methodimplementation/mergedDependencies/packageB.main	
+go.uber.org/methodimplementation/multipackage.m10	non-nil/-/none
+go.uber.org/methodimplementation/multipackage.m11	
+go.uber.org/methodimplementation/multipackage.param2	
+go.uber.org/methodimplementation/multipackage/packageC.M9	non-nil/-/none
+go.uber.org/multifilepackage.main	
+go.uber.org/multifilepackage.safeBoxManipulations	
+go.uber.org/multifilepackage.unsafeBoxManipulations	non-nil/-/none
+go.uber.org/multipleassignment.assignThreeNonNil	
+go.uber.org/multipleassignment.centerNonNil	may-nil/-/returns-nil-literal non-nil/-/none may-nil/-/returns-nil-literal
+go.uber.org/multipleassignment.leftNonNil	non-nil/-/none may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/multipleassignment.oneTrueNonNilReturnsA	may-nil/-/returns-callee-result
+go.uber.org/multipleassignment.oneTrueNonNilReturnsB	may-nil/-/returns-callee-result
+go.uber.org/multipleassignment.returnTwoNonNil	non-nil/-/none
+go.uber.org/multipleassignment.rightNonNil	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/multipleassignment.safeRedundantSwap	from-params/-/returns-parameter
+go.uber.org/multipleassignment.slightlyDeeperSwap	unknown/-/none
+go.uber.org/multipleassignment.slightlyDeeperSwap2	unknown/-/none
+go.uber.org/multipleassignment.swapField1	unknown/-/none
+go.uber.org/multipleassignment.swapField2	unknown/-/none
+go.uber.org/multipleassignment.swapToSafety1	non-nil/-/none
+go.uber.org/multipleassignment.swapToSafety2	non-nil/-/none
+go.uber.org/multipleassignment.takesCenterNonNil	
+go.uber.org/multipleassignment.takesLeftNonNil	
+go.uber.org/multipleassignment.takesRightNonNil	
+go.uber.org/multipleassignment.testMultiToMultiCalls	
+go.uber.org/multipleassignment.testOneTrueNonNilReturnsA	
+go.uber.org/multipleassignment.testOneTrueNonNilReturnsB	
+go.uber.org/multipleassignment.testReturnTwoNonNil	
+go.uber.org/multipleassignment.testSwaps	
+go.uber.org/multipleassignment.testTestThreeRets	
+go.uber.org/multipleassignment.testThreeRets	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/multipleassignment.twoNonNil	non-nil/-/none non-nil/-/none
+go.uber.org/multipleassignment.unsafeRedundantSwap	may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.foo1	may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.foo10	non-nil/-/none may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.foo11	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.foo2	may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.foo3	non-nil/-/none may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.foo4	non-nil/-/none may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/namedreturn.foo5	may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.foo6	non-nil/-/none may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.foo7	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.foo8	may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.foo9	nil-with-error/g2/returns-guarded-by-error non-nil/-/none
+go.uber.org/namedreturn.retsNonnilNilableWithErr1	nil-with-error/g4/returns-guarded-by-error nil-with-error/g4/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.retsNonnilNilableWithErr2	nil-with-error/g4/returns-guarded-by-error nil-with-error/g4/returns-guarded-by-error non-nil/-/none
+go.uber.org/namedreturn.retsNonnilNilableWithErr3	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.retsNonnilNilableWithErr4	from-params/-/returns-parameter may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.retsNonnilNilableWithErr5	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.retsNonnilNilableWithErr6	may-nil/-/returns-callee-result may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.retsNonnilNilableWithErr7	nil-with-error/g4/returns-guarded-by-error nil-with-error/g4/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.retsNonnilNilableWithErr8	nil-with-error/g4/returns-guarded-by-error nil-with-error/g4/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.retsNonnilNilableWithErr9	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.takesNonnilRetsNilable	may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.testErrRets	
+go.uber.org/namedreturn.testFoo8	
+go.uber.org/namedreturn.testNamedReturns	
+go.uber.org/namedreturn.testRetsNonnilNilableWithErr	
+go.uber.org/nilabletypes.nilableTypesTest	non-nil/-/none
+go.uber.org/nilcheck.negNilCheckPreservesNilable	non-nil/-/none
+go.uber.org/nilcheck.negNilCheckPreservesNonNil	from-params/-/returns-parameter
+go.uber.org/nilcheck.noDeep0	non-nil/-/none
+go.uber.org/nilcheck.noDeep1	non-nil/-/none
+go.uber.org/nilcheck.noDeep2	non-nil/-/none
+go.uber.org/nilcheck.noDeep3	non-nil/-/none
+go.uber.org/nilcheck.noDeep4	non-nil/-/none
+go.uber.org/nilcheck.nonNil	non-nil/-/none
+go.uber.org/nilcheck.noop	
+go.uber.org/nilcheck.oneDeep	non-nil/-/none
+go.uber.org/nilcheck.posNilCheckDoesntTriggerConsumption	may-nil/-/returns-checked-nil
+go.uber.org/nilcheck.posNilCheckPreservesNilable	non-nil/-/none
+go.uber.org/nilcheck.posNilCheckPreservesNonNil	from-params/-/returns-parameter
+go.uber.org/nilcheck.retNil	may-nil/-/returns-nil-literal
+go.uber.org/nilcheck.takesBool	
+go.uber.org/nilcheck.testAssignment	non-nil/-/none
+go.uber.org/nilcheck.testChainedAccesses	non-nil/-/none
+go.uber.org/nilcheck.testLenChecks	non-nil/-/none
+go.uber.org/nilcheck.testParam	
+go.uber.org/nilcheck.testReturn	non-nil/-/none
+go.uber.org/nilcheck.testStruct	non-nil/-/none
+go.uber.org/nilcheck.twoDeep	non-nil/-/none
+go.uber.org/receivers.newA	may-nil/-/returns-nil-literal
+go.uber.org/receivers.newI1	may-nil/-/returns-nil-literal
+go.uber.org/receivers.newI2	non-nil/-/none
+go.uber.org/receivers.newMyIntSlice	non-nil/-/none
+go.uber.org/receivers.testAffiliation	
+go.uber.org/receivers.testBlankAndNonPointerReceivers	
+go.uber.org/receivers.testBlankAndNonPointerReceiversForLibraryMethods	
+go.uber.org/receivers.testCaller	
+go.uber.org/receivers.testInScope	
+go.uber.org/receivers.testNamedMap	
+go.uber.org/receivers.testNamedSlice	
+go.uber.org/receivers.testNamedSliceOfPointers	
+go.uber.org/receivers.testNamedTypes	
+go.uber.org/receivers.testNilableRecvCallers	
+go.uber.org/receivers.testRecv	
+go.uber.org/slices.dummyBool	non-nil/-/none
+go.uber.org/slices.dummyConsume	
+go.uber.org/slices.helperReturnNonZeroSlicingNonNilProducerForNilableParam	non-nil/-/none
+go.uber.org/slices.helperReturnNonZeroSlicingNonNilProducerForNonNilParam	non-nil/-/none
+go.uber.org/slices.helperReturnZeroSlicingAlwaysNilProducerForNilableParam	non-nil/-/none
+go.uber.org/slices.helperReturnZeroSlicingAlwaysNilProducerForNonNilParam	non-nil/-/none
+go.uber.org/slices.helperReturnZeroSlicingPreserveForNilableParam	non-nil/-/none
+go.uber.org/slices.helperReturnZeroSlicingPreserveForNonNilParam	non-nil/-/none
+go.uber.org/slices.helperSliceParamForNilableParam1	
+go.uber.org/slices.helperSliceParamForNilableParam2	
+go.uber.org/slices.helperSliceParamForNilableParam3	
+go.uber.org/slices.helperSliceParamForNonNilParam	
+go.uber.org/slices.lengthCheckAsNilCheckTest	non-nil/-/none
+go.uber.org/slices.lengthCheckByIntExprTest	non-nil/-/none
+go.uber.org/slices.mkSliceAlias	non-nil/-/none
+go.uber.org/slices.nilableFun	may-nil/-/returns-nil-literal
+go.uber.org/slices.nilableFun2	may-nil/-/returns-nil-literal
+go.uber.org/slices.testAppend	
+go.uber.org/slices.testAppendNil	
+go.uber.org/slices.testAppendNilNamedSlice	
+go.uber.org/slices.testAppendNilableForGlobalVar	
+go.uber.org/slices.testAppendNilableForLocalVar	
+go.uber.org/slices.testAppendNilableFunc	
+go.uber.org/slices.testCertainSlicingCreatesNilProducerForAnySlice	
+go.uber.org/slices.testCertainSlicingPreserveNilabilityOfOriginalSlice	
+go.uber.org/slices.testDoubleLenCheck	non-nil/-/none
+go.uber.org/slices.testGlobals	non-nil/-/none
+go.uber.org/slices.testInterProcedural	
+go.uber.org/slices.testLengthBoundedSlicingCreatesConsumer	non-nil/-/none
+go.uber.org/slices.testLengthBoundedSlicingDoesNotCreateConsumersForNilableSlice	non-nil/-/none
+go.uber.org/slices.testLengthBoundedSlicingWithParensCreatesConsumer	non-nil/-/none
+go.uber.org/slices.testLengthBoundedSlicingWithParensDoesNotCreateConsumers	non-nil/-/none
+go.uber.org/slices.testMultipleAppendArgs	
+go.uber.org/slices.testOtherInterestingCasesOnZeroSlicing	
+go.uber.org/slices.testOtherSlicingCreatesConsumerForNilableSlice	non-nil/-/none
+go.uber.org/slices.testOtherSlicingCreatesNonNilProducerForAnySlice	
+go.uber.org/slices.testShadowAppend	
+go.uber.org/slices.testSimpleWrap	non-nil/-/none
+go.uber.org/slices.testSliceAliasIndex	non-nil/-/none
+go.uber.org/slices.testSliceAssignNil	
+go.uber.org/slices.testSlicingDoesNotCreateConsumersForNilableSlice	non-nil/-/none
+go.uber.org/slices.testSwitchAsLenCheck	non-nil/-/none
+go.uber.org/slices.testTheFirstArgumentOfAppend	
+go.uber.org/slices.testTypedParams	non-nil/-/none
+go.uber.org/slices.testVariadicArgs	
+go.uber.org/slices/inference.nilArrayPtr	may-nil/-/returns-nil-literal
+go.uber.org/slices/inference.nilNamedArrayPtr	may-nil/-/returns-nil-literal
+go.uber.org/slices/inference.testArrayPtrIndexRead	non-nil/-/none
+go.uber.org/slices/inference.testArrayPtrIndexWrite	
+go.uber.org/slices/inference.testArrayPtrNilChecked	non-nil/-/none
+go.uber.org/slices/inference.testArrayPtrRangeSecondVar	non-nil/-/none
+go.uber.org/slices/inference.testArrayPtrSafeUses	non-nil/-/none
+go.uber.org/slices/inference.testArrayPtrSliceBounds	non-nil/-/none
+go.uber.org/slices/inference.testArrayPtrSliceFull	non-nil/-/none
+go.uber.org/slices/inference.testArrayPtrSliceSafeForm	non-nil/-/none
+go.uber.org/slices/inference.testNamedArrayPtrSlice	non-nil/-/none
+go.uber.org/templ.main	
+go.uber.org/transitivefacts/downstream.useOneHop	
+go.uber.org/transitivefacts/downstream.useTransitive	
+go.uber.org/transitivefacts/middle.Make	non-nil/-/none
+go.uber.org/transitivefacts/middle.NilableFunc	may-nil/-/returns-nil-literal
+go.uber.org/transitivefacts/upstream.NewS	non-nil/-/none
+go.uber.org/trustedfunc.NewS	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/trustedfunc.cockroachdbErrorsAs	
+go.uber.org/trustedfunc.cockroachdbErrorsJoinIsNonNil	
+go.uber.org/trustedfunc.cockroachdbErrorsNewIsNonNil	
+go.uber.org/trustedfunc.cockroachdbErrorsNewfIsNonNil	
+go.uber.org/trustedfunc.consume	
+go.uber.org/trustedfunc.errorsAs	
+go.uber.org/trustedfunc.errs	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/trustedfunc.grpcStatusErrorTest	may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
+go.uber.org/trustedfunc.osGlobalsFlowTest	
+go.uber.org/trustedfunc.osGlobalsTest	
+go.uber.org/trustedfunc.stringsTest	
+go.uber.org/trustedfunc.testAssertConditional	non-nil/-/none
+go.uber.org/trustedfunc.testBackToBack	
+go.uber.org/trustedfunc.testCadenceFutureGet	
+go.uber.org/trustedfunc.testDotImport	non-nil/-/none
+go.uber.org/trustedfunc.testEmpty	non-nil/-/none
+go.uber.org/trustedfunc.testEqual	non-nil/-/none
+go.uber.org/trustedfunc.testErrorNonnilNarrowing	
+go.uber.org/trustedfunc.testGoConvey	non-nil/-/none
+go.uber.org/trustedfunc.testGoTestTools	non-nil/-/none
+go.uber.org/trustedfunc.testGreater	
+go.uber.org/trustedfunc.testHelper	non-nil/-/none
+go.uber.org/trustedfunc.testJSONUnmarshal	
+go.uber.org/trustedfunc.testLen	
+go.uber.org/trustedfunc.testLess	
+go.uber.org/trustedfunc.testLongerAccessPath	non-nil/-/none
+go.uber.org/trustedfunc.testMultipleRequires	non-nil/-/none
+go.uber.org/trustedfunc.testRequire	non-nil/-/none
+go.uber.org/trustedfunc.testShadow	non-nil/-/none
+go.uber.org/trustedfunc.testXMLUnmarshal	
+structinit/defaultfield.callEscape	
+structinit/defaultfield.createC14	
+structinit/defaultfield.escape11	
+structinit/defaultfield.escape13	non-nil/-/none
+structinit/defaultfield.escape14	
+structinit/defaultfield.m	non-nil/-/none
+structinit/defaultfield.m11	
+structinit/defaultfield.m12	
+structinit/defaultfield.m13	
+structinit/defaultfield.m21	
+structinit/defaultfield.m3	
+structinit/funcreturnfields.callM98	
+structinit/funcreturnfields.dummy	non-nil/-/none
+structinit/funcreturnfields.giveA	non-nil/-/none
+structinit/funcreturnfields.giveEmptyA	non-nil/-/none
+structinit/funcreturnfields.giveEmptyA11Fun	non-nil/-/none
+structinit/funcreturnfields.giveEmptyA12	non-nil/-/none
+structinit/funcreturnfields.giveEmptyA122	non-nil/-/none
+structinit/funcreturnfields.giveEmptyACallFun	non-nil/-/none
+structinit/funcreturnfields.giveEmptyAComposite	non-nil/-/none
+structinit/funcreturnfields.giveEmptyACompositeWithErr	non-nil/-/none non-nil/-/none
+structinit/funcreturnfields.giveEmptyACompositeWithErr2	non-nil/-/none may-nil/-/returns-nil-literal
+structinit/funcreturnfields.giveEmptyACompositeWithErr3	non-nil/-/none may-nil/-/returns-nil-literal
+structinit/funcreturnfields.giveEmptyACompositeWithErr4	non-nil/-/none may-nil/-/returns-nil-literal
+structinit/funcreturnfields.giveEmptyACompositeWithErr5	non-nil/-/none may-nil/-/returns-nil-literal
+structinit/funcreturnfields.giveEmptyACompositeWithErr6	non-nil/-/none may-nil/-/returns-nil-literal
+structinit/funcreturnfields.giveEmptyB12	non-nil/-/none
+structinit/funcreturnfields.giveEmptyB122	non-nil/-/none
+structinit/funcreturnfields.giveOneEmptyAndOneNonEmptyA12	non-nil/-/none non-nil/-/none
+structinit/funcreturnfields.giveTwoEmptyA12	non-nil/-/none non-nil/-/none
+structinit/funcreturnfields.giveTwoNonEmptyA12	non-nil/-/none non-nil/-/none
+structinit/funcreturnfields.m07	unknown/-/none
+structinit/funcreturnfields.m08	unknown/-/none
+structinit/funcreturnfields.m09	unknown/-/none
+structinit/funcreturnfields.m10	unknown/-/none
+structinit/funcreturnfields.m11	unknown/-/none
+structinit/funcreturnfields.m12	unknown/-/none
+structinit/funcreturnfields.m122	unknown/-/none
+structinit/funcreturnfields.m123	
+structinit/funcreturnfields.m124	
+structinit/funcreturnfields.m125	
+structinit/funcreturnfields.m21	unknown/-/none
+structinit/funcreturnfields.m22	unknown/-/none
+structinit/funcreturnfields.m3	
+structinit/funcreturnfields.m48	unknown/-/none
+structinit/funcreturnfields.m58	unknown/-/none
+structinit/funcreturnfields.m68	unknown/-/none
+structinit/funcreturnfields.m78	unknown/-/none
+structinit/funcreturnfields.m88	unknown/-/none
+structinit/funcreturnfields.m98	non-nil/-/none may-nil/-/returns-nil-literal
+structinit/funcreturnfields.mb12	unknown/-/none
+structinit/funcreturnfields.mb122	unknown/-/none
+structinit/funcreturnfields.slice	non-nil/-/none
+structinit/global.f	
+structinit/global.f2	
+structinit/global.f3	
+structinit/global.h	
+structinit/global.h2	
+structinit/global.h3	
+structinit/local.m	
+structinit/local.m10	
+structinit/local.m11	
+structinit/local.m12	
+structinit/local.m13	
+structinit/local.m14	
+structinit/local.m15	
+structinit/local.m16	
+structinit/local.m2	
+structinit/local.m3	
+structinit/local.m4	
+structinit/local.m5	
+structinit/local.m6	
+structinit/local.m7	
+structinit/local.m8	
+structinit/local.m9	
+structinit/multipackage.callF12	
+structinit/multipackage.m	unknown/-/none
+structinit/multipackage.m2	non-nil/-/none
+structinit/multipackage/packageone.F12	
+structinit/multipackage/packageone.GiveEmptyA	non-nil/-/none
+structinit/paramfield.callF11	
+structinit/paramfield.callF12	
+structinit/paramfield.callF14	
+structinit/paramfield.callF15	
+structinit/paramfield.callF16	
+structinit/paramfield.callF17	
+structinit/paramfield.callF18	
+structinit/paramfield.callF19	
+structinit/paramfield.callF24	
+structinit/paramfield.callF25	
+structinit/paramfield.callF26	
+structinit/paramfield.callF27	
+structinit/paramfield.callF31	
+structinit/paramfield.callM21	
+structinit/paramfield.callM22	
+structinit/paramfield.f11	
+structinit/paramfield.f12	
+structinit/paramfield.f14	
+structinit/paramfield.f15	
+structinit/paramfield.f16	
+structinit/paramfield.f17	
+structinit/paramfield.f18	
+structinit/paramfield.f19	
+structinit/paramfield.f31	
+structinit/paramfield.g31	
+structinit/paramfield.giveA15	non-nil/-/none
+structinit/paramfield.giveA17	non-nil/-/none
+structinit/paramfield.giveA18	non-nil/-/none non-nil/-/none
+structinit/paramfield.giveA19	non-nil/-/none non-nil/-/none
+structinit/paramfield.giveA25	non-nil/-/none
+structinit/paramfield.giveA27	non-nil/-/none
+structinit/paramfield.m31	
+structinit/paramfield.m32	
+structinit/paramfield.m33	
+structinit/paramsideeffect.caller	
+structinit/paramsideeffect.caller2	
+structinit/paramsideeffect.caller3	
+structinit/paramsideeffect.initializeFirst	
+structinit/paramsideeffect.initializeSecond	
+structinit/paramsideeffect.initializeSecond2	
+structinit/paramsideeffect.m	
+structinit/paramsideeffect.m1	unknown/-/none
+structinit/paramsideeffect.m12	unknown/-/none
+structinit/paramsideeffect.m14	unknown/-/none
+structinit/paramsideeffect.m15	unknown/-/none
+structinit/paramsideeffect.m21	unknown/-/none
+structinit/paramsideeffect.m22	unknown/-/none
+structinit/paramsideeffect.m3	unknown/-/none
+structinit/paramsideeffect.populate11	
+structinit/paramsideeffect.populate12	
+structinit/paramsideeffect.populate14	
+structinit/paramsideeffect.populate15	
+structinit/paramsideeffect.setPtr1	
+structinit/paramsideeffect.setPtr2	
+structinit/paramsideeffect.setPtr3	
+structinit/paramsideeffect.testStructObject	unknown/-/none
+structinitv2/crosspkg/app.safeFieldValueEscape	
+structinitv2/crosspkg/app.safeUsesP1	
+structinitv2/crosspkg/app.unsafeFieldValueEscape	
+structinitv2/crosspkg/app.unsafeUsesP2	
+structinitv2/crosspkg/app.usePtr	
+structinitv2/crosspkg/p1.New	non-nil/-/none
+structinitv2/crosspkg/p2.New	non-nil/-/none
+structinitv2/crosspkg/shared.Get	unknown/-/none
+structinitv2/crosspkgside/app.tCrossPkgDeepSideEffect	unknown/-/none
+structinitv2/crosspkgside/app.tCrossPkgSideEffect	unknown/-/none
+structinitv2/crosspkgside/writer.WriteDeepNil	
+structinitv2/crosspkgside/writer.WriteNil	
+structinitv2/deep.callDeepNil	
+structinitv2/deep.callDeepOk	
+structinitv2/deep.callNilStructArg	
+structinitv2/deep.depth2Nil	
+structinitv2/deep.depth2Ok	
+structinitv2/deep.depth3Nil	
+structinitv2/deep.depth3Ok	
+structinitv2/deep.dropStructResult	
+structinitv2/deep.giveErrorPathNil	non-nil/-/none non-nil/-/none
+structinitv2/deep.giveLocalNil	non-nil/-/none
+structinitv2/deep.giveNil	non-nil/-/none
+structinitv2/deep.giveNilWithFlag	non-nil/-/none non-nil/-/none
+structinitv2/deep.giveOk	non-nil/-/none
+structinitv2/deep.takesDeep	
+structinitv2/deep.takesDeepOk	
+structinitv2/deep.takesNoRead	
+structinitv2/deep.useErrorPathNil	
+structinitv2/deep.useLocalReturnNil	
+structinitv2/deep.useMultiReturnNil	
+structinitv2/deep.useReturnNil	
+structinitv2/deep.useReturnOk	
+structinitv2/deep.useReturnVarDeclNil	
+structinitv2/defaultfield.clobber	
+structinitv2/defaultfield.derefAfterSideEffect	
+structinitv2/defaultfield.derefReturned	
+structinitv2/defaultfield.escapeIntoMethodSink	
+structinitv2/defaultfield.escapeIntoSink	
+structinitv2/defaultfield.escapeToUnanalyzed	
+structinitv2/defaultfield.escapeTrackedIntoSink	
+structinitv2/defaultfield.makeNil	non-nil/-/none
+structinitv2/defaultfield.neverNil	
+structinitv2/defaultfield.sink	
+structinitv2/defaultfield.sinkTracked	
+structinitv2/defaultfield.unknownCaller	
+structinitv2/limitations.addrOfMakeRuleSet	non-nil/-/none
+structinitv2/limitations.addrOfMap	unknown/-/none
+structinitv2/limitations.byValWriteNil	
+structinitv2/limitations.condBranchOneNil	
+structinitv2/limitations.condWriteSingleBranch	
+structinitv2/limitations.corrCorrelatedGuards	non-nil/-/none
+structinitv2/limitations.ctorErrBuild	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/limitations.ctorErrBuildConstructorErr	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/limitations.ctorErrCaller	
+structinitv2/limitations.ctorErrCallerOK	
+structinitv2/limitations.ctorErrMkID	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/limitations.decodeAndDeref	may-nil/-/returns-nil-literal
+structinitv2/limitations.decodeHelper	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+structinitv2/limitations.decodeInlineLiteralOK	unknown/-/none
+structinitv2/limitations.derefDeepParam	unknown/-/none
+structinitv2/limitations.fieldVarWriteFromNilVar	
+structinitv2/limitations.fieldVarWriteFromVar	
+structinitv2/limitations.fieldVarWriteInlineOK	
+structinitv2/limitations.flowOnlyBadCaller	
+structinitv2/limitations.flowOnlySafeCaller	
+structinitv2/limitations.fwdViaFuncValue	
+structinitv2/limitations.fwdViaLocal	
+structinitv2/limitations.initFirstNilSecondNonNil	
+structinitv2/limitations.mkDeepViaVar	non-nil/-/none
+structinitv2/limitations.nakedReturn	non-nil/-/none
+structinitv2/limitations.newFlowDiff	non-nil/-/none
+structinitv2/limitations.passByValue	
+structinitv2/limitations.precludedCaller	non-nil/-/none
+structinitv2/limitations.precludedCallerOK	non-nil/-/none
+structinitv2/limitations.precludedMap	non-nil/-/none
+structinitv2/limitations.precludedMapAlwaysSet	non-nil/-/none
+structinitv2/limitations.tBranchConservativeMerge	unknown/-/none
+structinitv2/limitations.tByValueCopyNoForward	unknown/-/none
+structinitv2/limitations.tConditionalWrite	unknown/-/none
+structinitv2/limitations.tDeepDirectWrite	unknown/-/none
+structinitv2/limitations.tDeepDirectWriteNonNil	unknown/-/none
+structinitv2/limitations.tDeepParamViaVar	unknown/-/none
+structinitv2/limitations.tDeepRecvWrite	unknown/-/none
+structinitv2/limitations.tForwardViaFuncValue	unknown/-/none
+structinitv2/limitations.tForwardViaLocal	unknown/-/none
+structinitv2/limitations.tNakedReturn	unknown/-/none
+structinitv2/limitations.tRecDeepWrite	unknown/-/none
+structinitv2/limitations.tReturnDeepViaVar	unknown/-/none
+structinitv2/limitations.tSameVarMultiParam	unknown/-/none
+structinitv2/limitations.tWriteViaDeref	unknown/-/none
+structinitv2/limitations.tWriteViaDoublePtr	unknown/-/none
+structinitv2/limitations.valErrGetKeySources	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+structinitv2/limitations.valErrGetParams	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/limitations.valErrGetParamsCtor	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/limitations.valErrNewAuthSSI	non-nil/-/none
+structinitv2/limitations.valErrProvide	non-nil/-/none
+structinitv2/limitations.valErrProvideOK	non-nil/-/none
+structinitv2/limitations.valErrUseCtor	non-nil/-/none
+structinitv2/limitations.valMapBuild	non-nil/-/none
+structinitv2/limitations.valMapDeepRead	non-nil/-/none
+structinitv2/limitations.valMapReadDirect	non-nil/-/none
+structinitv2/limitations.valMapValueUseOK	non-nil/-/none
+structinitv2/limitations.writeDeepField	
+structinitv2/limitations.writeDeepFieldNonNil	
+structinitv2/limitations.writeNilField	
+structinitv2/limitations.writeRecDeep	
+structinitv2/limitations.writeViaDeref	
+structinitv2/limitations.writeViaDoublePtr	
+structinitv2/local.genericIdentity	unknown/-/none
+structinitv2/local.genericNewA	non-nil/-/none
+structinitv2/local.m	
+structinitv2/local.m10	
+structinitv2/local.m11	
+structinitv2/local.m12	
+structinitv2/local.m13	
+structinitv2/local.m14	
+structinitv2/local.m15	
+structinitv2/local.m16	
+structinitv2/local.m17	
+structinitv2/local.m18	
+structinitv2/local.m19	
+structinitv2/local.m2	
+structinitv2/local.m22	
+structinitv2/local.m23	
+structinitv2/local.m24	
+structinitv2/local.m25	
+structinitv2/local.m26	
+structinitv2/local.m27	
+structinitv2/local.m28	
+structinitv2/local.m29	
+structinitv2/local.m3	
+structinitv2/local.m4	
+structinitv2/local.m5	
+structinitv2/local.m6	
+structinitv2/local.m7	
+structinitv2/local.m8	
+structinitv2/local.m9	
+structinitv2/paramfield.callF11	
+structinitv2/paramfield.callF12	
+structinitv2/paramfield.callF14	
+structinitv2/paramfield.callF16	
+structinitv2/paramfield.callF17	
+structinitv2/paramfield.callF18	
+structinitv2/paramfield.callF19	
+structinitv2/paramfield.callF24	
+structinitv2/paramfield.callF26	
+structinitv2/paramfield.callF27	
+structinitv2/paramfield.callF31	
+structinitv2/paramfield.callM21	
+structinitv2/paramfield.callM22	
+structinitv2/paramfield.escapeDirect	unknown/-/none
+structinitv2/paramfield.escapeSnapshot	unknown/-/none
+structinitv2/paramfield.f11	
+structinitv2/paramfield.f12	
+structinitv2/paramfield.f14	
+structinitv2/paramfield.f16	
+structinitv2/paramfield.f17	
+structinitv2/paramfield.f18	
+structinitv2/paramfield.f19	
+structinitv2/paramfield.f31	
+structinitv2/paramfield.g31	
+structinitv2/paramfield.giveA17	non-nil/-/none
+structinitv2/paramfield.giveA18	non-nil/-/none non-nil/-/none
+structinitv2/paramfield.giveA19	non-nil/-/none non-nil/-/none
+structinitv2/paramfield.giveA27	non-nil/-/none
+structinitv2/paramfield.m31	
+structinitv2/paramfield.m32	
+structinitv2/paramfield.m33	
+structinitv2/paramfield.useEscapeDirectSafe	
+structinitv2/paramfield.useEscapeDirectUnsafe	
+structinitv2/paramfield.useEscapeSnapshotSafe	
+structinitv2/paramfield.useEscapeSnapshotUnsafe	
+structinitv2/paramfield.useReceiverEscapeUnsafe	
+structinitv2/paramsideeffect.aliasAddrOf	non-nil/-/none
+structinitv2/paramsideeffect.caller	
+structinitv2/paramsideeffect.caller2	
+structinitv2/paramsideeffect.caller3	
+structinitv2/paramsideeffect.clearResp	
+structinitv2/paramsideeffect.derefPayloadPtr	non-nil/-/none
+structinitv2/paramsideeffect.enrichCallResult	
+structinitv2/paramsideeffect.enrichLocalNilCall	
+structinitv2/paramsideeffect.enrichLocalNonNil	
+structinitv2/paramsideeffect.enrichLocalVarNil	
+structinitv2/paramsideeffect.enrichNil	
+structinitv2/paramsideeffect.fwd3a	
+structinitv2/paramsideeffect.fwd3b	
+structinitv2/paramsideeffect.fwdChain	
+structinitv2/paramsideeffect.fwdMutA	
+structinitv2/paramsideeffect.fwdMutB	
+structinitv2/paramsideeffect.fwdNil	
+structinitv2/paramsideeffect.fwdNonNil	
+structinitv2/paramsideeffect.fwdOneField	
+structinitv2/paramsideeffect.fwdRec	
+structinitv2/paramsideeffect.fwdRecField	
+structinitv2/paramsideeffect.getNilUser	may-nil/-/returns-nil-literal
+structinitv2/paramsideeffect.initializeFirst	
+structinitv2/paramsideeffect.initializeSecond	
+structinitv2/paramsideeffect.initializeSecond2	
+structinitv2/paramsideeffect.m	
+structinitv2/paramsideeffect.m1	unknown/-/none
+structinitv2/paramsideeffect.m12	unknown/-/none
+structinitv2/paramsideeffect.m14	unknown/-/none
+structinitv2/paramsideeffect.m15	unknown/-/none
+structinitv2/paramsideeffect.m16	
+structinitv2/paramsideeffect.m21	unknown/-/none
+structinitv2/paramsideeffect.m22	unknown/-/none
+structinitv2/paramsideeffect.m3	unknown/-/none
+structinitv2/paramsideeffect.makePayload	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/paramsideeffect.makePayloadPtr	nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+structinitv2/paramsideeffect.nilA	may-nil/-/returns-nil-literal
+structinitv2/paramsideeffect.noop	
+structinitv2/paramsideeffect.populate11	
+structinitv2/paramsideeffect.populate12	
+structinitv2/paramsideeffect.populate14	
+structinitv2/paramsideeffect.populate15	
+structinitv2/paramsideeffect.readAddressOfLocal	unknown/-/none
+structinitv2/paramsideeffect.readAfterStore	non-nil/-/none
+structinitv2/paramsideeffect.readAndSet	
+structinitv2/paramsideeffect.readCallResult	unknown/-/none
+structinitv2/paramsideeffect.readCleared	non-nil/-/none
+structinitv2/paramsideeffect.readFieldChainNil	unknown/-/none
+structinitv2/paramsideeffect.readLocalNilCall	unknown/-/none
+structinitv2/paramsideeffect.readLocalNonNil	unknown/-/none
+structinitv2/paramsideeffect.readLocalVarNil	unknown/-/none
+structinitv2/paramsideeffect.readNil	unknown/-/none
+structinitv2/paramsideeffect.setFromAddressOfLocal	
+structinitv2/paramsideeffect.setFromFieldChainNil	
+structinitv2/paramsideeffect.setPtr1	
+structinitv2/paramsideeffect.setPtr2	
+structinitv2/paramsideeffect.setPtr3	
+structinitv2/paramsideeffect.storeAddrOfFieldChain	
+structinitv2/paramsideeffect.storeAddrThenCheck	may-nil/-/returns-callee-result
+structinitv2/paramsideeffect.storeAddrWithNilField	
+structinitv2/paramsideeffect.storePtrThenCheck	may-nil/-/returns-callee-result
+structinitv2/paramsideeffect.tFieldChainForward	unknown/-/none
+structinitv2/paramsideeffect.tForwardNegative	unknown/-/none
+structinitv2/paramsideeffect.tForwardOnlyAffectsWrittenField	unknown/-/none
+structinitv2/paramsideeffect.tForwardPositive	unknown/-/none
+structinitv2/paramsideeffect.tMutualRecursion	unknown/-/none
+structinitv2/paramsideeffect.tNonForwardNoFalsePositive	unknown/-/none
+structinitv2/paramsideeffect.tReceiverForward	unknown/-/none
+structinitv2/paramsideeffect.tReceiverForwardedAsArg	unknown/-/none
+structinitv2/paramsideeffect.tRecursiveFieldForward	unknown/-/none
+structinitv2/paramsideeffect.tRecursiveForward	unknown/-/none
+structinitv2/paramsideeffect.tThreeLevelChain	unknown/-/none
+structinitv2/paramsideeffect.testStructObject	unknown/-/none
+structinitv2/paramsideeffect.useBox	may-nil/-/returns-nil-literal
+structinitv2/paramsideeffect.useBoxPtrResult	may-nil/-/returns-nil-literal
+structinitv2/paramsideeffect.writeNil	
+structinitv2/paramsideeffect.writeNil3	
+structinitv2/paramsideeffect.writeNilArg	
+structinitv2/paramsideeffect.writeNilLeaf	
+structinitv2/paramsideeffect.writeNilMut	
+structinitv2/paramsideeffect.writeNilRec	
+structinitv2/paramsideeffect.writeNilRecField	
+structinitv2/paramsideeffect.writeNonNil	
+structinitv2/paramsideeffect.writeOneField	
+structinitv2/returncrosspkg/app.useForwardImportedResult	
+structinitv2/returncrosspkg/app.useReturnDeepNil	
+structinitv2/returncrosspkg/app.useReturnDeepNonNil	
+structinitv2/returncrosspkg/app.useReturnForwardedConstructor	
+structinitv2/returncrosspkg/lib.ReturnDeepNil	non-nil/-/none
+structinitv2/returncrosspkg/lib.ReturnDeepNonNil	non-nil/-/none
+structinitv2/returncrosspkg/lib.ReturnForwardedConstructor	non-nil/-/none
+structinitv2/returncrosspkg/mid.ForwardImportedResult	non-nil/-/none
+structinitv2/returnerr.checkedNilParamResult	
+structinitv2/returnerr.checkedParamFieldErrorPath	unknown/-/none
+structinitv2/returnerr.checkedParamResult	
+structinitv2/returnerr.dummy	non-nil/-/none
+structinitv2/returnerr.giveACompositeFromLocalWithErr	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/returnerr.giveACompositeOrErrVar	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/returnerr.giveEmptyACompositeWithErr	non-nil/-/none non-nil/-/none
+structinitv2/returnerr.giveEmptyACompositeWithErr2	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/returnerr.giveEmptyACompositeWithErr3	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/returnerr.giveEmptyACompositeWithErr4	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/returnerr.giveEmptyACompositeWithErr5	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/returnerr.giveEmptyACompositeWithErr6	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/returnerr.giveEmptyACompositeWithErrNew	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/returnerr.giveEmptyACompositeWithErrf	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/returnerr.giveNilLocalComposite	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/returnerr.m07a	unknown/-/none
+structinitv2/returnerr.m07b	unknown/-/none
+structinitv2/returnerr.m08a	unknown/-/none
+structinitv2/returnerr.m09	unknown/-/none
+structinitv2/returnerr.m09b	unknown/-/none
+structinitv2/returnerr.m10unchecked	unknown/-/none
+structinitv2/returnerr.m11discarded	unknown/-/none
+structinitv2/returnerr.m12errVarChecked	unknown/-/none
+structinitv2/returnerr.m13errVarUnchecked	unknown/-/none
+structinitv2/returnerr.m48	unknown/-/none
+structinitv2/returnerr.m58	unknown/-/none
+structinitv2/returnerr.m68	unknown/-/none
+structinitv2/returnerr.m78	unknown/-/none
+structinitv2/returnerr.m88	unknown/-/none
+structinitv2/returnerr.paramFieldOnlyOnError	non-nil/-/none may-nil/-/returns-nil-literal
+structinitv2/returnerr.returnParamOnSuccess	from-params/-/returns-parameter may-nil/-/returns-nil-literal
+structinitv2/returnerr.returnParamWithErr	from-params/-/returns-parameter may-nil/-/returns-nil-literal
+structinitv2/returnerr.uncheckedParamResult	
+structinitv2/returnlocal.giveA	non-nil/-/none
+structinitv2/returnlocal.giveAddrOfLocalInit	non-nil/-/none
+structinitv2/returnlocal.giveComposedForParam	non-nil/-/none
+structinitv2/returnlocal.giveComposedForReceiver	non-nil/-/none
+structinitv2/returnlocal.giveEmptyA	non-nil/-/none
+structinitv2/returnlocal.giveEmptyA11Fun	non-nil/-/none
+structinitv2/returnlocal.giveEmptyA12	non-nil/-/none
+structinitv2/returnlocal.giveEmptyA122	non-nil/-/none
+structinitv2/returnlocal.giveEmptyACallFun	non-nil/-/none
+structinitv2/returnlocal.giveEmptyAComposite	non-nil/-/none
+structinitv2/returnlocal.giveEmptyB12	non-nil/-/none
+structinitv2/returnlocal.giveEmptyB122	non-nil/-/none
+structinitv2/returnlocal.giveOneEmptyAndOneNonEmptyA12	non-nil/-/none non-nil/-/none
+structinitv2/returnlocal.giveTwoEmptyA12	non-nil/-/none non-nil/-/none
+structinitv2/returnlocal.giveTwoNonEmptyA12	non-nil/-/none non-nil/-/none
+structinitv2/returnlocal.m07	unknown/-/none
+structinitv2/returnlocal.m08	unknown/-/none
+structinitv2/returnlocal.m10	unknown/-/none
+structinitv2/returnlocal.m11	unknown/-/none
+structinitv2/returnlocal.m12	unknown/-/none
+structinitv2/returnlocal.m122	unknown/-/none
+structinitv2/returnlocal.m123	
+structinitv2/returnlocal.m124	
+structinitv2/returnlocal.m125	
+structinitv2/returnlocal.m21	unknown/-/none
+structinitv2/returnlocal.m22	unknown/-/none
+structinitv2/returnlocal.m3	
+structinitv2/returnlocal.mComposedParam	unknown/-/none
+structinitv2/returnlocal.mComposedReceiver	unknown/-/none
+structinitv2/returnlocal.mb12	unknown/-/none
+structinitv2/returnlocal.mb122	unknown/-/none
+structinitv2/returnlocal.readAddrOfLocalInit	unknown/-/none
+structinitv2/returnlocal.readComposedParam	unknown/-/none
+structinitv2/returnlocal.slice	non-nil/-/none
+structinitv2/returnshape/app.useForwardFirstParamSpread	
+structinitv2/returnshape/app.useForwardPairBad	
+structinitv2/returnshape/app.useForwardPairNoPoison	
+structinitv2/returnshape/app.useForwardParam	
+structinitv2/returnshape/app.useForwardParamAmbiguous	
+structinitv2/returnshape/app.useForwardParamCrossPkg	
+structinitv2/returnshape/app.useForwardParamNilField	
+structinitv2/returnshape/app.useForwardParamProjection	
+structinitv2/returnshape/app.useForwardParamProjectionInlineNil	
+structinitv2/returnshape/app.useForwardParamProjectionInlineSafe	
+structinitv2/returnshape/app.useForwardParamProjectionNil	
+structinitv2/returnshape/app.useForwardParamProjectionShallowSafe	
+structinitv2/returnshape/app.useForwardParamSafe	
+structinitv2/returnshape/app.useForwardParamTransitive	
+structinitv2/returnshape/app.useForwardParamTransitiveSafe	
+structinitv2/returnshape/app.useForwardProjectionCrossPkgNil	
+structinitv2/returnshape/app.useForwardProjectionCrossPkgSafe	
+structinitv2/returnshape/app.useForwardProjectionTransitiveInlineNil	
+structinitv2/returnshape/app.useForwardProjectionTransitiveInlineSafe	
+structinitv2/returnshape/app.useForwardProjectionTransitiveNil	
+structinitv2/returnshape/app.useForwardProjectionTransitiveSafe	
+structinitv2/returnshape/app.useIdenticalCallsStayDistinct	
+structinitv2/returnshape/app.useMixed	
+structinitv2/returnshape/app.useMixedSafe	
+structinitv2/returnshape/app.usePairBad	
+structinitv2/returnshape/app.usePairDeepBad	
+structinitv2/returnshape/app.usePairDeepPostCallBad	
+structinitv2/returnshape/app.usePairNoPoison	
+structinitv2/returnshape/app.usePairViaCallBad	
+structinitv2/returnshape/app.usePairViaCallNoPoison	
+structinitv2/returnshape/app.useReceiverProjectionInlineNil	
+structinitv2/returnshape/app.useReceiverProjectionInlineSafe	
+structinitv2/returnshape/app.useReceiverProjectionNil	
+structinitv2/returnshape/app.useReceiverProjectionSafe	
+structinitv2/returnshape/app.useRecv	
+structinitv2/returnshape/lib.ForwardFirstParam	from-params/-/returns-parameter
+structinitv2/returnshape/lib.ForwardParam	from-params/-/returns-parameter
+structinitv2/returnshape/lib.ForwardParamAmbiguous	from-params/-/returns-parameter
+structinitv2/returnshape/lib.ForwardParamNilField	non-nil/-/none
+structinitv2/returnshape/lib.ForwardParamProjection	unknown/-/none
+structinitv2/returnshape/lib.ForwardParamTransitive	from-params/-/returns-parameter
+structinitv2/returnshape/lib.ForwardProjectionTransitive	unknown/-/none
+structinitv2/returnshape/lib.Mixed	from-params/-/returns-parameter
+structinitv2/returnshape/lib.MixedSafe	from-params/-/returns-parameter
+structinitv2/returnshape/lib.NewPair	non-nil/-/none
+structinitv2/returnshape/lib.NewPairAfterNil	non-nil/-/none
+structinitv2/returnshape/lib.NewPairViaCall	non-nil/-/none
+structinitv2/returnshape/lib.TwoOut	non-nil/-/none non-nil/-/none
+structinitv2/returnshape/mid.ForwardPair	non-nil/-/none
+structinitv2/returnshape/mid.ForwardParamCrossPkg	from-params/-/returns-parameter
+structinitv2/returnshape/mid.ForwardProjectionCrossPkg	unknown/-/none
+structinitv2/returnzerovalue/app.useNaked	
+structinitv2/returnzerovalue/app.useReturnZeroValue	
+structinitv2/returnzerovalue/lib.NakedRet	non-nil/-/none
+structinitv2/returnzerovalue/lib.ReturnZeroValue	non-nil/-/none
+stubs/github.com/a-h/templ.ClearChildren	from-params/-/returns-parameter
+stubs/github.com/a-h/templ.EscapeString	non-nil/-/none
+stubs/github.com/a-h/templ.GetChildren	may-nil/-/returns-package-variable
+stubs/github.com/a-h/templ.InitializeContext	from-params/-/returns-parameter
+stubs/github.com/a-h/templ.JoinStringErrs	non-nil/-/none may-nil/-/returns-nil-literal
+stubs/github.com/a-h/templ/runtime.GeneratedTemplate	non-nil/-/none
+stubs/github.com/a-h/templ/runtime.GetBuffer	non-nil/-/none non-nil/-/none
+stubs/github.com/a-h/templ/runtime.ReleaseBuffer	may-nil/-/returns-nil-literal
+stubs/github.com/a-h/templ/runtime.WriteString	may-nil/-/returns-nil-literal
+stubs/github.com/cockroachdb/errors.As	non-nil/-/none
+stubs/github.com/cockroachdb/errors.Join	may-nil/-/returns-nil-literal
+stubs/github.com/cockroachdb/errors.New	may-nil/-/returns-nil-literal
+stubs/github.com/cockroachdb/errors.Newf	may-nil/-/returns-nil-literal
+stubs/github.com/smartystreets/goconvey/convey.Convey	
+stubs/github.com/smartystreets/goconvey/convey.So	
+stubs/github.com/smartystreets/goconvey/convey.alwaysPass	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.Empty	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.Emptyf	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.Equal	
+stubs/github.com/stretchr/testify/assert.EqualError	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.Equalf	
+stubs/github.com/stretchr/testify/assert.Error	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.ErrorContains	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.Errorf	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.False	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.Falsef	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.Greater	
+stubs/github.com/stretchr/testify/assert.GreaterOrEqual	
+stubs/github.com/stretchr/testify/assert.GreaterOrEqualf	
+stubs/github.com/stretchr/testify/assert.Greaterf	
+stubs/github.com/stretchr/testify/assert.Len	
+stubs/github.com/stretchr/testify/assert.Lenf	
+stubs/github.com/stretchr/testify/assert.Less	
+stubs/github.com/stretchr/testify/assert.LessOrEqual	
+stubs/github.com/stretchr/testify/assert.LessOrEqualf	
+stubs/github.com/stretchr/testify/assert.Lessf	
+stubs/github.com/stretchr/testify/assert.Nil	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.Nilf	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.NoError	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.NoErrorf	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.NotEmpty	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.NotEmptyf	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.NotEqual	
+stubs/github.com/stretchr/testify/assert.NotEqualf	
+stubs/github.com/stretchr/testify/assert.NotNil	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.NotNilf	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.True	non-nil/-/none
+stubs/github.com/stretchr/testify/assert.Truef	non-nil/-/none
+stubs/github.com/stretchr/testify/require.Empty	non-nil/-/none
+stubs/github.com/stretchr/testify/require.Emptyf	non-nil/-/none
+stubs/github.com/stretchr/testify/require.Equal	
+stubs/github.com/stretchr/testify/require.EqualError	non-nil/-/none
+stubs/github.com/stretchr/testify/require.EqualErrorf	non-nil/-/none
+stubs/github.com/stretchr/testify/require.Equalf	
+stubs/github.com/stretchr/testify/require.Error	non-nil/-/none
+stubs/github.com/stretchr/testify/require.ErrorContains	non-nil/-/none
+stubs/github.com/stretchr/testify/require.ErrorContainsf	non-nil/-/none
+stubs/github.com/stretchr/testify/require.Errorf	non-nil/-/none
+stubs/github.com/stretchr/testify/require.False	non-nil/-/none
+stubs/github.com/stretchr/testify/require.Falsef	non-nil/-/none
+stubs/github.com/stretchr/testify/require.Greater	
+stubs/github.com/stretchr/testify/require.GreaterOrEqual	
+stubs/github.com/stretchr/testify/require.GreaterOrEqualf	
+stubs/github.com/stretchr/testify/require.Greaterf	
+stubs/github.com/stretchr/testify/require.Len	
+stubs/github.com/stretchr/testify/require.Lenf	
+stubs/github.com/stretchr/testify/require.Less	
+stubs/github.com/stretchr/testify/require.LessOrEqual	
+stubs/github.com/stretchr/testify/require.LessOrEqualf	
+stubs/github.com/stretchr/testify/require.Lessf	
+stubs/github.com/stretchr/testify/require.Nil	non-nil/-/none
+stubs/github.com/stretchr/testify/require.Nilf	non-nil/-/none
+stubs/github.com/stretchr/testify/require.NoError	non-nil/-/none
+stubs/github.com/stretchr/testify/require.NoErrorf	non-nil/-/none
+stubs/github.com/stretchr/testify/require.NotEmpty	non-nil/-/none
+stubs/github.com/stretchr/testify/require.NotEmptyf	non-nil/-/none
+stubs/github.com/stretchr/testify/require.NotEqual	
+stubs/github.com/stretchr/testify/require.NotEqualf	
+stubs/github.com/stretchr/testify/require.NotNil	non-nil/-/none
+stubs/github.com/stretchr/testify/require.NotNilf	non-nil/-/none
+stubs/github.com/stretchr/testify/require.True	non-nil/-/none
+stubs/github.com/stretchr/testify/require.Truef	non-nil/-/none
+stubs/go.uber.org/zap.NewProduction	non-nil/-/none may-nil/-/returns-nil-literal
+stubs/google.golang.org/grpc/status.Error	may-nil/-/returns-nil-literal
+stubs/google.golang.org/grpc/status.Errorf	may-nil/-/returns-nil-literal
+stubs/gotest.tools/assert.Error	
+stubs/gotest.tools/assert.NilError	
+stubs/gotest.tools/v3/assert.Assert	
+stubs/gotest.tools/v3/assert.Error	
+stubs/gotest.tools/v3/assert.ErrorContains	
+stubs/gotest.tools/v3/assert.ErrorIs	
+stubs/gotest.tools/v3/assert.NilError	
