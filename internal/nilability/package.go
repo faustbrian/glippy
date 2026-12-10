@@ -40,10 +40,17 @@ func (d Declared) apply(base Summary) Summary {
 		NilErrorOnlyIf: append(base.NilErrorOnlyIf, d.NilErrorOnlyIf...),
 		AssumesOnlyIf: append(base.AssumesOnlyIf, d.AssumesOnlyIf...),
 	}
+	if base.Shapes != nil {
+		summary.Shapes = append([]Shape(nil), base.Shapes...)
+	}
 	for index, result := range d.Results {
 		if index >= 0 && index < len(summary.Results) {
 			result.Reason = DeclaredByModel
 			summary.Results[index] = result
+			// A declared result's fields are the declaration's business.
+			if summary.Shapes != nil {
+				summary.Shapes[index] = nil
+			}
 		}
 	}
 	for index, param := range d.Params {

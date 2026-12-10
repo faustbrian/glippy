@@ -10,7 +10,7 @@ import (
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it.
-const FactSchema = 8
+const FactSchema = 9
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
@@ -22,6 +22,14 @@ type ResultSummary struct {
 	Params uint64
 	Floor uint8
 	Reason uint8
+}
+
+// ShapeSummary is the fact form of one shape entry: the path of result
+// Result and its state.
+type ShapeSummary struct {
+	Result uint8
+	Path FieldPath
+	State ResultSummary
 }
 
 // ParamSummary is the fact form of one Param.
@@ -62,6 +70,8 @@ type FunctionNilability struct {
 	// Conditions are the inferred conditions, sorted by kind and then by
 	// parameter. WhenFalse and WhenTrue need exactly one result.
 	Conditions []ConditionSummary
+	// Shapes are the result shapes' entries, sorted by result and path.
+	Shapes []ShapeSummary
 }
 
 // AFact marks FunctionNilability as an object fact.
@@ -80,13 +90,18 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 		Params: make([]ParamSummary, len(summary.Params)),
 	}
 	for index, result := range summary.Results {
-		fact.Results[index] = ResultSummary{
-			State: uint8(result.State),
-			Guards: result.Guards,
-			Inverted: result.Inverted,
-			Params: result.Params,
-			Floor: uint8(result.Floor),
-			Reason: uint8(result.Reason),
+		fact.Results[index] = resultFact(result)
+	}
+	for index, shape := range summary.Shapes {
+		for _, entry := range shape {
+			fact.Shapes = append(
+				fact.Shapes,
+				ShapeSummary{
+					Result: uint8(index),
+					Path: entry.Path,
+					State: resultFact(entry.Result),
+				},
+			)
 		}
 	}
 	for index, param := range summary.Params {
@@ -126,6 +141,28 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 	return fact, nil
 }
 
+func resultFact(result Result) ResultSummary {
+	return ResultSummary{
+		State: uint8(result.State),
+		Guards: result.Guards,
+		Inverted: result.Inverted,
+		Params: result.Params,
+		Floor: uint8(result.Floor),
+		Reason: uint8(result.Reason),
+	}
+}
+
+func resultFromFact(result ResultSummary) Result {
+	return Result{
+		State: ResultState(result.State),
+		Guards: result.Guards,
+		Inverted: result.Inverted,
+		Params: result.Params,
+		Floor: State(result.Floor),
+		Reason: Reason(result.Reason),
+	}
+}
+
 func paramFact(param Param) ParamSummary {
 	return ParamSummary{Demands: uint16(param.Demands), Reason: uint8(param.Reason)}
 }
@@ -144,13 +181,15 @@ func (f FunctionNilability) Summary() Summary {
 		Params: make([]Param, len(f.Params)),
 	}
 	for index, result := range f.Results {
-		summary.Results[index] = Result{
-			State: ResultState(result.State),
-			Guards: result.Guards,
-			Inverted: result.Inverted,
-			Params: result.Params,
-			Floor: State(result.Floor),
-			Reason: Reason(result.Reason),
+		summary.Results[index] = resultFromFact(result)
+	}
+	if len(f.Shapes) > 0 {
+		summary.Shapes = make([]Shape, len(f.Results))
+		for _, entry := range f.Shapes {
+			summary.Shapes[entry.Result] = append(
+				summary.Shapes[entry.Result],
+				ShapeEntry{Path: entry.Path, Result: resultFromFact(entry.State)},
+			)
 		}
 	}
 	for index, param := range f.Params {
@@ -183,6 +222,65 @@ func (f FunctionNilability) validate() error {
 		return fmt.Errorf("nilability fact schema %d is not %d", f.Schema, FactSchema)
 	}
 	for index, result := range f.Results {
+		if err := f.validateResult(index, result); err != nil {
+			return err
+		}
+	}
+	if err := f.validateShapes(); err != nil {
+		return err
+	}
+	return f.validateRest()
+}
+
+// validateShapes checks that shape entries name a result, have a valid
+// path and a nilable state, and come sorted with at most maxShapePaths a
+// result.
+func (f FunctionNilability) validateShapes() error {
+	count := 0
+	for index, entry := range f.Shapes {
+		if int(entry.Result) >= len(f.Results) {
+			return fmt.Errorf(
+				"nilability shape %d names a result the function lacks",
+				index,
+			)
+		}
+		if entry.Path.Len == 0 || entry.Path.Len > maxFieldDepth {
+			return fmt.Errorf("nilability shape %d has an invalid path", index)
+		}
+		for step := entry.Path.Len; step < maxFieldDepth; step++ {
+			if entry.Path.Fields[step] != 0 {
+				return fmt.Errorf("nilability shape %d has an invalid path", index)
+			}
+		}
+		state := ResultState(entry.State.State)
+		if state != ResultNilWithError && state != ResultMayNil {
+			return fmt.Errorf("nilability shape %d has state %s", index, state)
+		}
+		if err := f.validateResult(int(entry.Result), entry.State); err != nil {
+			return fmt.Errorf("nilability shape %d: %w", index, err)
+		}
+		count++
+		if index > 0 {
+			previous := f.Shapes[index - 1]
+			if previous.Result > entry.Result ||
+				previous.Result == entry.Result &&
+					comparePaths(previous.Path, entry.Path) >= 0 {
+				return fmt.Errorf("nilability shapes are not sorted at %d", index)
+			}
+			if previous.Result != entry.Result {
+				count = 1
+			}
+		}
+		if count > maxShapePaths {
+			return fmt.Errorf("nilability shape %d exceeds the path limit", index)
+		}
+	}
+	return nil
+}
+
+// validateResult checks one result summary of result index.
+func (f FunctionNilability) validateResult(index int, result ResultSummary) error {
+	{
 		state := ResultState(result.State)
 		if state > ResultMayNil {
 			return fmt.Errorf(
@@ -255,6 +353,11 @@ func (f FunctionNilability) validate() error {
 			)
 		}
 	}
+	return nil
+}
+
+// validateRest checks the conditions and parameters.
+func (f FunctionNilability) validateRest() error {
 	for index, condition := range f.Conditions {
 		if int(condition.Param) < -1 || int(condition.Param) >= len(f.Params) {
 			return fmt.Errorf(
@@ -302,11 +405,7 @@ func (f *FunctionNilability) MarshalBinary() ([]byte, error) {
 	encoded := []byte{f.Schema}
 	encoded = binary.AppendUvarint(encoded, uint64(len(f.Results)))
 	for _, result := range f.Results {
-		encoded = append(encoded, result.State)
-		encoded = binary.AppendUvarint(encoded, result.Guards)
-		encoded = binary.AppendUvarint(encoded, result.Inverted)
-		encoded = binary.AppendUvarint(encoded, result.Params)
-		encoded = append(encoded, result.Floor, result.Reason)
+		encoded = appendResult(encoded, result)
 	}
 	encoded = appendParam(encoded, f.Receiver)
 	encoded = binary.AppendUvarint(encoded, uint64(len(f.Params)))
@@ -317,7 +416,23 @@ func (f *FunctionNilability) MarshalBinary() ([]byte, error) {
 	for _, condition := range f.Conditions {
 		encoded = append(encoded, byte(condition.Kind), byte(condition.Param))
 	}
+	encoded = binary.AppendUvarint(encoded, uint64(len(f.Shapes)))
+	for _, entry := range f.Shapes {
+		encoded = append(encoded, entry.Result, entry.Path.Len)
+		for _, field := range entry.Path.Fields[:entry.Path.Len] {
+			encoded = binary.AppendUvarint(encoded, uint64(field))
+		}
+		encoded = appendResult(encoded, entry.State)
+	}
 	return encoded, nil
+}
+
+func appendResult(encoded []byte, result ResultSummary) []byte {
+	encoded = append(encoded, result.State)
+	encoded = binary.AppendUvarint(encoded, result.Guards)
+	encoded = binary.AppendUvarint(encoded, result.Inverted)
+	encoded = binary.AppendUvarint(encoded, result.Params)
+	return append(encoded, result.Floor, result.Reason)
 }
 
 func appendParam(encoded []byte, param ParamSummary) []byte {
@@ -338,13 +453,7 @@ func (f *FunctionNilability) UnmarshalBinary(data []byte) error {
 	results := reader.count()
 	decoded.Results = make([]ResultSummary, 0, results)
 	for range results {
-		result := ResultSummary{State: reader.byte()}
-		result.Guards = reader.uvarint()
-		result.Inverted = reader.uvarint()
-		result.Params = reader.uvarint()
-		result.Floor = reader.byte()
-		result.Reason = reader.byte()
-		decoded.Results = append(decoded.Results, result)
+		decoded.Results = append(decoded.Results, reader.result())
 	}
 	decoded.Receiver = reader.param()
 	params := reader.count()
@@ -360,6 +469,26 @@ func (f *FunctionNilability) UnmarshalBinary(data []byte) error {
 			decoded.Conditions,
 			ConditionSummary{Kind: kind, Param: param},
 		)
+	}
+	shapes := reader.count()
+	for range shapes {
+		entry := ShapeSummary{Result: reader.byte()}
+		entry.Path.Len = reader.byte()
+		if entry.Path.Len > maxFieldDepth {
+			return fmt.Errorf(
+				"nilability shape path of %d fields is too long",
+				entry.Path.Len,
+			)
+		}
+		for step := range entry.Path.Len {
+			field := reader.uvarint()
+			if field > 0xffff {
+				return errors.New("nilability fact field index overflow")
+			}
+			entry.Path.Fields[step] = uint16(field)
+		}
+		entry.State = reader.result()
+		decoded.Shapes = append(decoded.Shapes, entry)
 	}
 	if reader.err != nil {
 		return reader.err
@@ -426,6 +555,16 @@ func (r *factReader) count() int {
 		return 0
 	}
 	return int(value)
+}
+
+func (r *factReader) result() ResultSummary {
+	result := ResultSummary{State: r.byte()}
+	result.Guards = r.uvarint()
+	result.Inverted = r.uvarint()
+	result.Params = r.uvarint()
+	result.Floor = r.byte()
+	result.Reason = r.byte()
+	return result
 }
 
 func (r *factReader) param() ParamSummary {

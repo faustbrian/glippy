@@ -256,6 +256,10 @@ A result that returns a struct field nothing set since the struct was
 allocated gets its own reason code, so the nilability fact schema becomes 8,
 the active schema 30 and the cache component `native-effects-v30`.
 
+A pointer-to-struct result carries a shape, the field paths that may be
+nil after the call, so the nilability fact schema becomes 9, the active
+schema 31 and the cache component `native-effects-v31`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:
