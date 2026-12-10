@@ -101,20 +101,27 @@ func RunSSA(
 	// analyzed one imports, and whose nilability the effect layers did not
 	// solve, is still solved here, without rules, so its importers read
 	// its facts.
+	// The linted packages summarize each other too, so a call between them
+	// reads the callee's summary. Each package's facts come from the same
+	// analysis its rules use, solved once, so packages run in import order
+	// and each exports its facts before its importers are solved.
+	exportNilability := loaded.effectFacts != nil &&
+		slices.ContainsFunc(
+			activeRules,
+			func(active activeSSARule) bool {
+				return active.metadata.RequiresNilabilityFacts
+			},
+		)
 	files = loaded.analyzedFiles(files)
 	if loaded.analyze != nil {
-		exportsNilability := loaded.effectFacts != nil &&
-			slices.ContainsFunc(
-				activeRules,
-				func(active activeSSARule) bool {
-					return active.metadata.RequiresNilabilityFacts
-				},
-			)
 		imported := importedPaths(packages_, loaded.analyze)
 		ssaInputs = slices.DeleteFunc(
 			ssaInputs,
 			func(pkg *packages.Package) bool {
-				exports := exportsNilability &&
+				// A test variant's facts are kept under its own identity,
+				// which no other analyzed package reads.
+				exports := exportNilability &&
+					pkg.ForTest == "" &&
 					imported[pkg.PkgPath] &&
 					!loaded.effectFacts.layerNilability[pkg.ID]
 				return !loaded.analyze[pkg.ID] && !exports
@@ -129,17 +136,6 @@ func RunSSA(
 	if err != nil {
 		return nil, err
 	}
-	// The linted packages summarize each other too, so a call between them
-	// reads the callee's summary. Each package's facts come from the same
-	// analysis its rules use, solved once, so packages run in import order
-	// and each exports its facts before its importers are solved.
-	exportNilability := loaded.effectFacts != nil &&
-		slices.ContainsFunc(
-			activeRules,
-			func(active activeSSARule) bool {
-				return active.metadata.RequiresNilabilityFacts
-			},
-		)
 	if exportNilability {
 		ssaInputs = importOrder(ssaInputs)
 	}

@@ -462,5 +462,36 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 	)
 	write("f/f_test.go", "package f\nimport \"testing\"\nfunc TestF(t *testing.T) {}\n")
 	backdate(t, root)
-	check("an edit of a test file", nils, nil)
+	check("an edit of a test file", nils, []string{module + "/f"})
+	// An external test reads a reused root's facts through the copy of it
+	// recompiled for the test.
+	write("x/x.go", "package x\nfunc X() int { return 1 }\n")
+	write(
+		"x/x_internal_test.go",
+		"package x\nimport \"testing\"\nfunc TestX(t *testing.T) {}\n",
+	)
+	write(
+		"x/x_test.go",
+		"package x_test\nimport (\n\t\"testing\"\n\t\"" +
+			module +
+			"/y\"\n)\nfunc TestY(t *testing.T) { _ = *y.Get() }\n",
+	)
+	write(
+		"y/y.go",
+		"package y\nimport \"" +
+			module +
+			"/x\"\nvar Value *int\nfunc Get() *int {\n\tif x.X() > 0 {\n\t\treturn nil\n\t}\n\treturn Value\n}\n",
+	)
+	backdate(t, root)
+	lint(nils, true)
+	write(
+		"x/x_internal_test.go",
+		"package x\nimport \"testing\"\nfunc TestX(t *testing.T) { t.Log() }\n",
+	)
+	backdate(t, root)
+	check(
+		"an edit of a test file of a package a reused root imports",
+		nils,
+		[]string{module + "/x", module + "/x_test"},
+	)
 }
