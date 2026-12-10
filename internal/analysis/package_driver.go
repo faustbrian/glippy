@@ -211,6 +211,12 @@ func RunPackages(
 		return result, err
 	}
 	statistics.recordPackageLoad(loadStarted, loaded)
+	// With load problems, analyzers that vet the whole run report as a
+	// whole, such as the external vet run, which then reports nothing, so
+	// such a run analyzes every root.
+	if reuse != nil && (len(loaded.Diagnostics) > 0 || len(loaded.Sources.Problems()) > 0) {
+		reuse = nil
+	}
 	if reuse != nil {
 		loaded.analyze = reuse.analyze
 	}

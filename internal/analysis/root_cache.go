@@ -23,12 +23,8 @@ type packageRootIndex struct {
 	// closures holds, by package ID, a digest of the package's own inputs
 	// and of every package it imports, transitively.
 	closures map[string]cache.Digest
-	// imports holds, by package ID, the IDs of the packages it imports.
-	imports map[string][]string
-	paths map[string]string
-	// variants holds, by package path, the IDs of every listed variant of
-	// the package.
-	variants map[string][]string
+	// index keys the groups; it runs once a run misses the whole-run cache.
+	index func() error
 	groups []packageRootGroup
 }
 
@@ -43,15 +39,7 @@ type packageRootGroup struct {
 func (x *packageRootIndex) record(pkg *packages.Package, own []byte) {
 	if x.closures == nil {
 		x.closures = make(map[string]cache.Digest)
-		x.imports = make(map[string][]string)
-		x.paths = make(map[string]string)
-		x.variants = make(map[string][]string)
 	}
-	x.paths[pkg.ID] = pkg.PkgPath
-	for _, imported := range pkg.Imports {
-		x.imports[pkg.ID] = append(x.imports[pkg.ID], imported.ID)
-	}
-	x.variants[pkg.PkgPath] = append(x.variants[pkg.PkgPath], pkg.ID)
 	encoded := slices.Clone(own)
 	for _, path := range slices.Sorted(maps.Keys(pkg.Imports)) {
 		closure := x.closures[pkg.Imports[path].ID]
@@ -60,10 +48,14 @@ func (x *packageRootIndex) record(pkg *packages.Package, own []byte) {
 	x.closures[pkg.ID] = cache.DigestOf(encoded)
 }
 
-// index groups the listed roots and keys each group. The key includes the
+// key groups the listed roots and keys each group. The key includes the
 // run's set of roots: which packages are roots decides what a root's rules
 // see, such as whether a function of an imported package never returns.
-func (x *packageRootIndex) index(
+// A root's own closure suffices otherwise: the facts a root reads are
+// joined across an imported package's variants, but its test files add no
+// fact about the functions the root can call, except for nilability, and
+// runs with a nilability rule reuse no roots.
+func (x *packageRootIndex) key(
 	loaded []*packages.Package,
 	keyInput cache.KeyInput,
 	environment cache.Digest,
@@ -115,11 +107,6 @@ func (x *packageRootIndex) index(
 			encoded = appendDigestField(encoded, id)
 			encoded = append(encoded, closure[:]...)
 		}
-		for _, id := range x.reachable(members) {
-			closure := x.closures[id]
-			encoded = appendDigestField(encoded, id)
-			encoded = append(encoded, closure[:]...)
-		}
 		input := keyInput
 		input.Namespace = "package-root-v1"
 		input.Components = []cache.Component{
@@ -157,38 +144,6 @@ func (x *packageRootIndex) index(
 	return nil
 }
 
-// reachable returns, sorted, the IDs of every listed package the members
-// reach, other than the members. Facts are joined across a package's
-// variants, so reaching a package path reaches every variant of it, and
-// what those variants import too.
-func (x *packageRootIndex) reachable(members []string) []string {
-	visited := make(map[string]bool)
-	for _, id := range members {
-		visited[id] = true
-	}
-	pending := slices.Clone(members)
-	reached := make([]string, 0)
-	reach := func(id string) {
-		if !visited[id] {
-			visited[id] = true
-			reached = append(reached, id)
-			pending = append(pending, id)
-		}
-	}
-	for len(pending) > 0 {
-		id := pending[len(pending) - 1]
-		pending = pending[:len(pending) - 1]
-		for _, imported := range x.imports[id] {
-			reach(imported)
-			for _, variant := range x.variants[x.paths[imported]] {
-				reach(variant)
-			}
-		}
-	}
-	slices.Sort(reached)
-	return reached
-}
-
 // packageRootReuse is the cached rule results of the roots a run reuses.
 // When analyze is nil the run analyzes every root, and misses still names
 // the groups the run should store.
@@ -217,6 +172,15 @@ func (c *packageRunCache) reuseRoots(
 		if metadata.EffectiveScope() == rules.ScopeRun {
 			return nil, nil
 		}
+		// Nilability facts are joined across a package's variants in the
+		// order the rule tier exports them, which depends on which roots
+		// it solves (DEVELOP-7124).
+		if metadata.RequiresNilabilityFacts {
+			return nil, nil
+		}
+	}
+	if err := c.roots.index(); err != nil {
+		return nil, err
 	}
 	found := make([][]byte, len(c.roots.groups))
 	misses := 0
@@ -287,6 +251,12 @@ func (r *packageRootReuse) merge(
 	loaded := make(map[string]*source.File, len(core.files))
 	for _, file := range core.files {
 		loaded[file.Path()] = file
+	}
+	// The stored results were keyed by the sources as listed; a source
+	// that changed since then could leave reused and analyzed roots seeing
+	// different versions of it.
+	if !packageFactSourcesUnchanged(c.stamps) {
+		return errors.New("a listed source changed during the run")
 	}
 	restored := make(map[string]bool)
 	for _, entry := range r.entries {

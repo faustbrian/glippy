@@ -96,32 +96,14 @@ func RunSSA(
 	diagnostics := make([]rules.Diagnostic, 0)
 	mode := ssaMode(activeRules)
 	noReturn := noReturns.predicate()
-	// The linted packages summarize each other too, so a call between them
-	// reads the callee's summary. Each package's facts come from the same
-	// analysis its rules use, solved once, so packages run in import order
-	// and each exports its facts before its importers are solved.
-	exportNilability := loaded.effectFacts != nil &&
-		slices.ContainsFunc(
-			activeRules,
-			func(active activeSSARule) bool {
-				return active.metadata.RequiresNilabilityFacts
-			},
-		)
 	// The no-return facts above cover every eligible root; rules run only
-	// on the roots whose results are not reused. A reused root that an
-	// analyzed one imports, and whose nilability the effect layers did not
-	// solve, is still solved here, with its test variants and without
-	// rules, so its importers read the same facts.
+	// on the roots whose results are not reused.
 	files = loaded.analyzedFiles(files)
 	if loaded.analyze != nil {
-		imported := importedPaths(packages_, loaded.analyze)
 		ssaInputs = slices.DeleteFunc(
 			ssaInputs,
 			func(pkg *packages.Package) bool {
-				exports := exportNilability &&
-					imported[pkg.PkgPath] &&
-					!loaded.effectFacts.layerNilability[pkg.ID]
-				return !loaded.analyze[pkg.ID] && !exports
+				return !loaded.analyze[pkg.ID]
 			},
 		)
 	}
@@ -133,6 +115,17 @@ func RunSSA(
 	if err != nil {
 		return nil, err
 	}
+	// The linted packages summarize each other too, so a call between them
+	// reads the callee's summary. Each package's facts come from the same
+	// analysis its rules use, solved once, so packages run in import order
+	// and each exports its facts before its importers are solved.
+	exportNilability := loaded.effectFacts != nil &&
+		slices.ContainsFunc(
+			activeRules,
+			func(active activeSSARule) bool {
+				return active.metadata.RequiresNilabilityFacts
+			},
+		)
 	if exportNilability {
 		ssaInputs = importOrder(ssaInputs)
 	}
@@ -610,41 +603,4 @@ func importOrder(packages_ []*packages.Package) []*packages.Package {
 		visit(pkg)
 	}
 	return ordered
-}
-
-// importedPaths returns the paths of every package the selected packages
-// reach. Facts are joined across a package's variants, so reaching a path
-// reaches every loaded variant of it, and what those variants import too.
-func importedPaths(packages_ []*packages.Package, selected map[string]bool) map[string]bool {
-	variants := make(map[string][]*packages.Package)
-	for _, pkg := range packages_ {
-		variants[pkg.PkgPath] = append(variants[pkg.PkgPath], pkg)
-	}
-	paths := make(map[string]bool)
-	visited := make(map[*packages.Package]bool)
-	var visit func(*packages.Package)
-	visit = func(pkg *packages.Package) {
-		for _, imported := range pkg.Imports {
-			if imported == nil || visited[imported] {
-				continue
-			}
-			visited[imported] = true
-			visit(imported)
-			if !paths[imported.PkgPath] {
-				paths[imported.PkgPath] = true
-				for _, variant := range variants[imported.PkgPath] {
-					if !visited[variant] {
-						visited[variant] = true
-						visit(variant)
-					}
-				}
-			}
-		}
-	}
-	for _, pkg := range packages_ {
-		if selected[pkg.ID] {
-			visit(pkg)
-		}
-	}
-	return paths
 }

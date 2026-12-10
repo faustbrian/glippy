@@ -270,8 +270,9 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 	write("a/a.go", "package a\nimport \"" + module + "/leaf\"\nfunc A() { leaf.Y() }\n")
 	backdate(t, root)
 	check("an edit under a control-flow rule", blocks, []string{module + "/a"})
-	// A root whose nilability the rule tier solves still exports it when
-	// its results are reused, so its importers see the same facts.
+	// Nilability facts are joined across a package's variants in an order
+	// that depends on which roots run rules (DEVELOP-7124), so a
+	// nilability rule reuses nothing.
 	nilMetadata := ssaMetadata("root-cache-nils")
 	nilMetadata.RequiresEffectFacts = true
 	nilMetadata.RequiresNilabilityFacts = true
@@ -332,11 +333,9 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 		"package n\nimport \"" + module + "/r\"\nfunc N() int { return r.Find(true).X }\n",
 	)
 	backdate(t, root)
-	check(
-		"an edit of a root that reads a reused root's nilability",
-		nils,
-		[]string{module + "/n"},
-	)
+	if _, all := lint(nils, true); len(all) < 5 {
+		t.Fatalf("with a nilability rule the run analyzed %v, want every root", all)
+	}
 	// A run-scoped rule reads the whole run, so nothing is reused.
 	write("b/b.go", "package b\nfunc F() { _ = 2 }\n")
 	backdate(t, root)
@@ -379,65 +378,4 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 	write("b/b.go", "package b\nfunc F() { _ = 3 }\n")
 	backdate(t, root)
 	check("an edit under file patterns", registry, []string{module + "/b"})
-	// Facts are joined across a package's variants, so an importer sees
-	// what the package's own test files store too.
-	patterns = []string{"./..."}
-	write(
-		"g/g.go",
-		"package g\ntype T struct{ X int }\nvar Default = &T{}\nfunc Get() *T { return Default }\n",
-	)
-	write(
-		"g/g_test.go",
-		"package g\nimport \"testing\"\nfunc TestReset(t *testing.T) { Default = nil }\n",
-	)
-	write(
-		"h/h.go",
-		"package h\nimport \"" + module + "/g\"\nfunc H() int { return g.Get().X }\n",
-	)
-	backdate(t, root)
-	lint(nils, true)
-	write("g/g_test.go", "package g\nimport \"testing\"\nfunc TestReset(t *testing.T) {}\n")
-	backdate(t, root)
-	check("an edit of a test file whose package another root imports", nils, nil)
-	// A package's test variant can import roots its importers do not:
-	// what they reach through it still decides the joined facts.
-	write("m/m.go", "package m\nfunc New() *int { return new(int) }\n")
-	write("f/f.go", "package f\nvar Shared = new(int)\nfunc Get() *int { return Shared }\n")
-	write(
-		"f/f_test.go",
-		"package f\nimport \"testing\"\nfunc TestF(t *testing.T) { Shared = nil }\n",
-	)
-	// Only j's own test imports m and f, and stores what they return in
-	// j's variables.
-	write(
-		"j/j.go",
-		"package j\nvar Default = new(int)\nvar Other = new(int)\nfunc Get() *int { return Default }\nfunc GetOther() *int { return Other }\n",
-	)
-	write(
-		"j/j_test.go",
-		"package j\nimport (\n\t\"testing\"\n\t\"" +
-			module +
-			"/f\"\n\t\"" +
-			module +
-			"/m\"\n)\nfunc TestJ(t *testing.T) {\n\tDefault = m.New()\n\tOther = f.Get()\n}\n",
-	)
-	write(
-		"l/l.go",
-		"package l\nimport \"" +
-			module +
-			"/j\"\nfunc L() int { return *j.Get() + *j.GetOther() }\n",
-	)
-	backdate(t, root)
-	lint(nils, true)
-	write(
-		"l/l.go",
-		"package l\nimport \"" +
-			module +
-			"/j\"\nfunc L() int { return *j.Get() + *j.GetOther() + 1 }\n",
-	)
-	backdate(t, root)
-	check("an edit of a root whose import's test variant imports other roots", nils, nil)
-	write("f/f_test.go", "package f\nimport \"testing\"\nfunc TestF(t *testing.T) {}\n")
-	backdate(t, root)
-	check("an edit of a test file a test variant reaches", nils, nil)
 }

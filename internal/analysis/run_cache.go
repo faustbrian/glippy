@@ -354,9 +354,9 @@ func preparePackageRunCache(
 		CGOEnabled: plan.options.CGOEnabled,
 		FormatterMode: plan.options.FormatterMode,
 	}
-	if err := run.roots.index(loaded, keyInput, environment, options, ruleIdentity);
-		err != nil {
-		return nil, err
+	// The root groups are keyed only once the whole run misses.
+	run.roots.index = func() error {
+		return run.roots.key(loaded, keyInput, environment, options, ruleIdentity)
 	}
 	runKey := keyInput
 	runKey.Namespace = "package-run-v1"
