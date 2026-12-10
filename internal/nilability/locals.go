@@ -31,7 +31,7 @@ type localSource struct {
 // operation can change it.
 func (f *flow) localSources() map[*ssa.UnOp]localSource {
 	sources := make(map[*ssa.UnOp]localSource)
-	escaped := make(map[*ssa.Alloc]bool)
+	escaped := newEscapeMemo(false)
 	var accesses []ssa.Instruction
 	for _, block := range f.order {
 		for _, instruction := range f.instructions(block) {
@@ -69,7 +69,7 @@ func (f *flow) localSource(
 	load *ssa.UnOp,
 	local *ssa.Alloc,
 	accesses []ssa.Instruction,
-	escaped map[*ssa.Alloc]bool,
+	escaped *escapeMemo,
 ) (localSource, bool) {
 	for index := len(accesses) - 1; index >= 0; index-- {
 		earlier := accesses[index]

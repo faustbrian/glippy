@@ -126,6 +126,12 @@ func originText(origin Origin) string {
 			name,
 			origin.Reason,
 		)
+	case ResultField:
+		name := "the called function"
+		if origin.Callee != nil {
+			name = origin.Callee.FullName()
+		}
+		return fmt.Sprintf("a field of result %d of %s may be nil", origin.Index, name)
 	case Parameter:
 		return fmt.Sprintf("%s may be nil", paramName(origin.Index))
 	case Field:

@@ -76,6 +76,9 @@ const (
 	// OutParameter is what a call left in a local it fills as an
 	// out-parameter, which is set only when the call succeeds.
 	OutParameter
+	// ResultField is a field of a callee's result that the callee may
+	// leave nil.
+	ResultField
 	maxOriginKind
 )
 
@@ -190,7 +193,7 @@ func (v Value) Nilable() bool {
 // plain map read without comma-ok, or a callee result that returns one.
 func (v Value) OnlyMapRead() bool {
 	mapRead := uint16(1) << MapRead
-	callee := uint16(1) << CalleeResult
+	callee := uint16(1) << CalleeResult | 1 << ResultField
 	if v.State != MayNil || v.kinds &^ (mapRead | callee) != 0 || v.kinds == 0 {
 		return false
 	}
@@ -202,7 +205,8 @@ func (v Value) OnlyMapRead() bool {
 		return false
 	}
 	for _, origin := range v.Origins {
-		if origin.Kind == CalleeResult && origin.Reason != ReturnsMapRead {
+		if (origin.Kind == CalleeResult || origin.Kind == ResultField) &&
+			origin.Reason != ReturnsMapRead {
 			return false
 		}
 	}
@@ -216,7 +220,11 @@ func (v Value) OnlyMapRead() bool {
 // source.
 func (v Value) DiscardedGuard() bool {
 	return v.onlyDiscarded(
-		1 << CalleeResult | 1 << OutParameter | 1 << MapMiss | 1 << FailedAssertion,
+		1 << CalleeResult |
+			1 << ResultField |
+			1 << OutParameter |
+			1 << MapMiss |
+			1 << FailedAssertion,
 	)
 }
 
@@ -229,10 +237,12 @@ func (v Value) OnlyDiscardedGuard() bool {
 	if v.State != MayNil {
 		return false
 	}
-	if v.onlyDiscarded(1 << CalleeResult | 1 << OutParameter) {
+	if v.onlyDiscarded(1 << CalleeResult | 1 << ResultField | 1 << OutParameter) {
 		return true
 	}
-	if v.kinds != 1 << CalleeResult || len(v.Origins) >= maxOrigins {
+	if v.kinds &^ (1 << CalleeResult | 1 << ResultField) != 0 ||
+		v.kinds == 0 ||
+		len(v.Origins) >= maxOrigins {
 		return false
 	}
 	for _, origin := range v.Origins {

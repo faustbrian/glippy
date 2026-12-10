@@ -18,7 +18,7 @@ import (
 func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 	sources := make(map[*ssa.UnOp]ssa.Value)
 	f.zeroFields = make(map[*ssa.UnOp]*ssa.Alloc)
-	escaped := make(map[*ssa.Alloc]bool)
+	escaped := newEscapeMemo(false)
 	f.globalReassigned = make(map[*ssa.UnOp][]ssa.Value)
 	var accesses, globalAccesses []ssa.Instruction
 	resolve := func(value ssa.Value) ssa.Value {
@@ -79,7 +79,8 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 					writes := func(instruction ssa.Instruction) bool {
 						return mayWriteField(
 							instruction,
-							address,
+							address.Field,
+							address.X.Type(),
 							base,
 							resolve,
 							escaped,
@@ -103,6 +104,7 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 			}
 		}
 	}
+	f.fieldAccesses = accesses
 	return sources
 }
 
@@ -116,11 +118,30 @@ func (f *flow) zeroField(
 	address *ssa.FieldAddr,
 	base ssa.Value,
 	resolve func(ssa.Value) ssa.Value,
-	escaped map[*ssa.Alloc]bool,
+	escaped *escapeMemo,
 ) {
 	allocation, isAlloc := base.(*ssa.Alloc)
-	if !isAlloc || !nilCapable(load.Type()) || !f.dominates(allocation.Block(), load.Block()) {
-		return
+	if isAlloc &&
+		nilCapable(load.Type()) &&
+		f.zeroAt(allocation, address.Field, address.X.Type(), load, resolve, escaped) {
+		f.zeroFields[load] = allocation
+	}
+}
+
+// zeroAt reports whether field of allocation, of the struct pointer type
+// structPointer, still holds its zero value at instruction at: the
+// allocation dominates it and nothing that could change the field runs
+// between.
+func (f *flow) zeroAt(
+	allocation *ssa.Alloc,
+	field int,
+	structPointer types.Type,
+	at ssa.Instruction,
+	resolve func(ssa.Value) ssa.Value,
+	escaped *escapeMemo,
+) bool {
+	if !f.dominates(allocation.Block(), at.Block()) {
+		return false
 	}
 	writes := func(instruction ssa.Instruction) bool {
 		// Storing the zero value into the whole object, as `var b = A{}`
@@ -142,11 +163,16 @@ func (f *flow) zeroField(
 				return true
 			}
 		}
-		return mayWriteField(instruction, address, base, resolve, escaped)
+		return mayWriteField(
+			instruction,
+			field,
+			structPointer,
+			allocation,
+			resolve,
+			escaped,
+		)
 	}
-	if !f.writesBetweenBy(allocation, load, writes) {
-		f.zeroFields[load] = allocation
-	}
+	return !f.writesBetweenBy(allocation, at, writes)
 }
 
 // convertsToUnsafe reports whether the function converts a value to
@@ -301,10 +327,11 @@ func sameField(left, right *ssa.FieldAddr) bool {
 // channel operation.
 func mayWriteField(
 	instruction ssa.Instruction,
-	address *ssa.FieldAddr,
+	field int,
+	structPointer types.Type,
 	base ssa.Value,
 	resolve func(ssa.Value) ssa.Value,
-	escaped map[*ssa.Alloc]bool,
+	escaped *escapeMemo,
 ) bool {
 	store, isStore := instruction.(*ssa.Store)
 	if !isStore {
@@ -334,8 +361,7 @@ func mayWriteField(
 		}
 		return true
 	}
-	if target.Field != address.Field ||
-		!sameStructUnderlying(target.X.Type(), address.X.Type()) {
+	if target.Field != field || !sameStructUnderlying(target.X.Type(), structPointer) {
 		// A store to a field that holds a struct or an array by value may
 		// hold the tracked object.
 		switch store.Val.Type().Underlying().(type) {
@@ -380,18 +406,30 @@ const maxEscapeDepth = 4
 // address base whose fields are stored, or loaded when they hold no
 // pointers. Anything else, including a whole load of such a container,
 // escapes.
-func escapes(allocation *ssa.Alloc, depth int, memo map[*ssa.Alloc]bool) bool {
-	if result, known := memo[allocation]; known {
+func escapes(allocation *ssa.Alloc, depth int, memo *escapeMemo) bool {
+	if result, known := memo.known[allocation]; known {
 		return result
 	}
 	result := allocationEscapes(allocation, depth, memo)
 	// A result cut short by the depth bound is conservative, so it is safe
 	// to remember too.
-	memo[allocation] = result
+	memo.known[allocation] = result
 	return result
 }
 
-func allocationEscapes(allocation *ssa.Alloc, depth int, memo map[*ssa.Alloc]bool) bool {
+// escapeMemo remembers which allocations escape. With returnsLocal, a
+// return of the allocation does not count, for the state of its fields
+// at that return: code the return hands it to runs only after it.
+type escapeMemo struct {
+	known map[*ssa.Alloc]bool
+	returnsLocal bool
+}
+
+func newEscapeMemo(returnsLocal bool) *escapeMemo {
+	return &escapeMemo{known: make(map[*ssa.Alloc]bool), returnsLocal: returnsLocal}
+}
+
+func allocationEscapes(allocation *ssa.Alloc, depth int, memo *escapeMemo) bool {
 	if depth > maxEscapeDepth || allocation.Referrers() == nil {
 		return true
 	}
@@ -419,6 +457,10 @@ func allocationEscapes(allocation *ssa.Alloc, depth int, memo map[*ssa.Alloc]boo
 			if user.Op != token.MUL {
 				return true
 			}
+		case *ssa.Return:
+			if !memo.returnsLocal {
+				return true
+			}
 		case *ssa.DebugRef:
 		default:
 			return true
@@ -432,7 +474,7 @@ func allocationEscapes(allocation *ssa.Alloc, depth int, memo map[*ssa.Alloc]boo
 // field address base, whose fields are stored or loaded, a pointer loaded
 // from field being only a field address base itself, and the container
 // does not escape.
-func containerLocal(owner *ssa.Alloc, field int, depth int, memo map[*ssa.Alloc]bool) bool {
+func containerLocal(owner *ssa.Alloc, field int, depth int, memo *escapeMemo) bool {
 	if owner.Referrers() == nil || escapes(owner, depth, memo) {
 		return false
 	}
