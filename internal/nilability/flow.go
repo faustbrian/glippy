@@ -97,6 +97,12 @@ type flow struct {
 	// locals maps a load of an address-taken local to what it reads
 	// (divergence N9).
 	locals map[*ssa.UnOp]localSource
+	// writes maps a collection root to the values stored into its
+	// elements, and elements maps an element load to the value an earlier
+	// store to or load of the same root and constant index gives it.
+	writes map[deepKey][]deepWrite
+	appended map[deepKey]deepKey
+	elements map[*ssa.UnOp]elementSource
 	// captured maps a load of a variable a function literal captures to
 	// what it reads, where the literal or the call that runs it decides it.
 	captured map[*ssa.UnOp]capturedSource
@@ -134,6 +140,9 @@ func newFlow(function *ssa.Function, resolver Resolver) *flow {
 	f.repeats = f.repeatedLookups()
 	f.fieldSources = f.localFieldSources()
 	f.locals = f.localSources()
+	f.appended = f.appendedArrays()
+	f.writes = f.deepWrites()
+	f.elements = f.elementSources()
 	f.captured = f.capturedSources()
 	f.computeFacts()
 	f.computeGuards()
@@ -861,6 +870,19 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 				}
 			}
 		}
+		if source, forwarded := f.elements[value]; forwarded {
+			state := f.lookup(source.value, current)
+			if !source.called || !state.Nilable() {
+				return state
+			}
+		}
+		if root, read := f.deepRead(value); read {
+			return f.deepState(root, value)
+		}
+	case *ssa.Index:
+		if root, read := f.deepRead(value); read {
+			return f.deepState(root, value)
+		}
 	case *ssa.Lookup:
 		if _, keyed := f.rangeKeys[value]; keyed {
 			return Value{State: Unknown}
@@ -868,7 +890,8 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		if earlier, repeated := f.repeats[value]; repeated {
 			return f.repeatedState(earlier, current)
 		}
-		return Value{State: MayNil}.withOrigin(Origin{Kind: MapRead, Pos: value.Pos()})
+		read := Value{State: MayNil}.withOrigin(Origin{Kind: MapRead, Pos: value.Pos()})
+		return joinDeep(read, f.deepState(f.deepRoot(value.X), value))
 	case *ssa.ChangeType:
 		return f.lookup(value.X, current)
 	case *ssa.ChangeInterface:
@@ -924,7 +947,14 @@ func (f *flow) extract(value *ssa.Extract, current *facts) Value {
 		return f.callResult(tuple, value.Index, current)
 	case *ssa.Lookup:
 		if value.Index == 0 && tuple.CommaOk {
-			return f.guarded(tuple, Origin{Kind: MapMiss, Pos: tuple.Pos()})
+			miss := f.guarded(tuple, Origin{Kind: MapMiss, Pos: tuple.Pos()})
+			return joinDeep(miss, f.deepState(f.deepRoot(tuple.X), value))
+		}
+	case *ssa.UnOp, *ssa.Next:
+		// A closed channel's zero value is guarded by ok; what was sent
+		// is not, so the read takes only the deep state.
+		if root, read := f.deepRead(value); read {
+			return f.deepState(root, value)
 		}
 	case *ssa.TypeAssert:
 		if value.Index == 0 && tuple.CommaOk {
