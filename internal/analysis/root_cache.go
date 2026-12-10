@@ -24,7 +24,7 @@ type packageRootIndex struct {
 	// and of every package it imports, transitively.
 	closures map[string]cache.Digest
 	// index keys the groups; it runs once a run misses the whole-run cache.
-	index func() error
+	index func(effectLayers cache.Digest) error
 	groups []packageRootGroup
 }
 
@@ -65,6 +65,7 @@ func (x *packageRootIndex) record(pkg *packages.Package, own []byte) {
 // runs with a nilability rule reuse no roots.
 func (x *packageRootIndex) key(
 	roots []packageRootIdentity,
+	effectLayers cache.Digest,
 	keyInput cache.KeyInput,
 	environment cache.Digest,
 	options PackageLoadOptions,
@@ -112,7 +113,7 @@ func (x *packageRootIndex) key(
 			encoded = append(encoded, closure[:]...)
 		}
 		input := keyInput
-		input.Namespace = "package-root-v1"
+		input.Namespace = "package-root-v2"
 		input.Components = []cache.Component{
 			{
 				Kind: cache.ComponentSource,
@@ -129,6 +130,11 @@ func (x *packageRootIndex) key(
 				Kind: cache.ComponentBuildSelection,
 				Identity: "roots",
 				Digest: cache.DigestOf(rootSet),
+			},
+			{
+				Kind: cache.ComponentBuildSelection,
+				Identity: "effect-layers",
+				Digest: effectLayers,
 			},
 			{
 				Kind: cache.ComponentBuildSelection,
@@ -170,6 +176,7 @@ func (c *packageRunCache) reuseRoots(
 	registry *rules.Registry,
 	selection []rules.Selection,
 	overlay map[string][]byte,
+	effectLayers cache.Digest,
 ) (*packageRootReuse, error) {
 	for _, selected := range selection {
 		metadata, _ := registry.Metadata(selected.ID)
@@ -183,7 +190,7 @@ func (c *packageRunCache) reuseRoots(
 			return nil, nil
 		}
 	}
-	if err := c.roots.index(); err != nil {
+	if err := c.roots.index(effectLayers); err != nil {
 		return nil, err
 	}
 	found := make([][]byte, len(c.roots.groups))
@@ -316,6 +323,7 @@ func (c *packageRunCache) storeRoots(
 			owner[id] = index
 		}
 		cores[index] = packageRunCore{
+			effectLayers: core.effectLayers,
 			byPath: make(map[string][]rules.Diagnostic),
 			packageIDsByPath: make(map[string]string),
 			importNames: make(map[string]map[string]string),

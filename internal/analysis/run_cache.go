@@ -367,8 +367,15 @@ func preparePackageRunCache(
 	for index, pkg := range listedRoots {
 		rootIdentities[index] = packageRootIdentity{pkg.ID, pkg.PkgPath, pkg.ForTest}
 	}
-	run.roots.index = func() error {
-		return run.roots.key(rootIdentities, keyInput, environment, options, ruleIdentity)
+	run.roots.index = func(effectLayers cache.Digest) error {
+		return run.roots.key(
+			rootIdentities,
+			effectLayers,
+			keyInput,
+			environment,
+			options,
+			ruleIdentity,
+		)
 	}
 	runKey := keyInput
 	runKey.Namespace = "package-run-v1"

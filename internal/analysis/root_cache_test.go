@@ -270,6 +270,36 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 	write("a/a.go", "package a\nimport \"" + module + "/leaf\"\nfunc A() { leaf.Y() }\n")
 	backdate(t, root)
 	check("an edit under a control-flow rule", blocks, []string{module + "/a"})
+	// A rule that reads effect facts reuses roots too.
+	effectMetadata := ssaMetadata("root-cache-effects")
+	effectMetadata.RequiresEffectFacts = true
+	unscopedEffects, err := rules.NewRegistry(
+		ssaRule{
+			metadata: effectMetadata,
+			run: func(ctx *rules.SSAContext) ([]rules.Finding, error) {
+				mu.Lock()
+				ran[ctx.Package().Path()] = true
+				mu.Unlock()
+				return nil, nil
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	effects, err := unscopedEffects.WithScopes(
+		map[string]rules.Scope{"root-cache-effects": rules.ScopeClosure},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lint(effects, true)
+	write("d/d.go", "package d\nfunc F() { _ = 5 }\n")
+	backdate(t, root)
+	check("an edit under an effect-fact rule", effects, []string{module + "/d"})
+	write("d/d.go", "package d\nfunc F() { _ = 6 }\n")
+	backdate(t, root)
+	check("a second edit under an effect-fact rule", effects, []string{module + "/d"})
 	// Nilability facts are joined across a package's variants in an order
 	// that depends on which roots run rules (DEVELOP-7124), so a
 	// nilability rule reuses nothing.

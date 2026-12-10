@@ -197,13 +197,6 @@ func RunPackages(
 	// After a change, a run reuses the rule results of the roots the change
 	// did not reach. It still loads every root and derives every fact, so
 	// what the others are analyzed with does not depend on the reuse.
-	var reuse *packageRootReuse
-	if runCache != nil && !options.analyzeEveryRoot {
-		reuse, err = runCache.reuseRoots(ctx, registry, selection, loadOptions.Overlay)
-		if err != nil {
-			return result, err
-		}
-	}
 	statistics := statisticsFromContext(ctx)
 	loadStarted := beginStatisticsMeasurement(statistics)
 	loaded, err := options.PackageSession.load(ctx, options.SourceGoVersion, loadOptions)
@@ -211,18 +204,33 @@ func RunPackages(
 		return result, err
 	}
 	statistics.recordPackageLoad(loadStarted, loaded)
+	// Which local packages the effect layers load follows from every
+	// root's direct imports, so it keys the roots' results too.
+	effectLayers := cache.DigestOf(nil)
+	if loaded.effectFacts != nil {
+		effectLayers = loaded.effectFacts.layers
+	}
 	// With load problems, analyzers that vet the whole run report as a
 	// whole, such as the external vet run, which then reports nothing, so
 	// such a run analyzes every root.
-	if reuse != nil && (len(loaded.Diagnostics) > 0 || len(loaded.Sources.Problems()) > 0) {
-		reuse = nil
+	var reuse *packageRootReuse
+	if runCache != nil &&
+		!options.analyzeEveryRoot &&
+		len(loaded.Diagnostics) == 0 &&
+		len(loaded.Sources.Problems()) == 0 {
+		reuse, err = runCache.reuseRoots(
+			ctx,
+			registry,
+			selection,
+			loadOptions.Overlay,
+			effectLayers,
+		)
+		if err != nil {
+			return result, err
+		}
 	}
 	if reuse != nil {
 		loaded.analyze = reuse.analyze
-	}
-	var effectLayers cache.Digest
-	if loaded.effectFacts != nil {
-		effectLayers = loaded.effectFacts.layers
 	}
 	result.LoadDiagnostics = slices.Clone(loaded.Diagnostics)
 	result.SourceProblems = loaded.Sources.Problems()
