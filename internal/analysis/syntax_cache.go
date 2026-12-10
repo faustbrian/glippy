@@ -16,12 +16,12 @@ import (
 )
 
 // syntaxResultCache keeps files' syntax-rule diagnostics under their paths
-// and contents, with the run's rules and configuration. Syntax rules see
-// only the file they report on, so files with the same contents report the
-// same again. Each entry holds a chunk of one directory's files, about
-// syntaxChunkSpread of them, so the store's entry count stays well below
-// the number of files while an edit re-checks only the edited file's
-// chunk.
+// and contents, with the run's rules and configuration, when every selected
+// syntax rule declares file scope: its findings depend only on the file it
+// reports on, so files with the same contents report the same again. Each
+// entry holds a chunk of one directory's files, so the store's entry count
+// stays well below the number of files while an edit re-checks only the
+// edited file's chunk.
 type syntaxResultCache struct {
 	store *cache.Store
 	keyInput cache.KeyInput
@@ -57,8 +57,9 @@ type syntaxCacheFile struct {
 }
 
 // run returns each file's syntax-rule diagnostics by path, restoring a
-// chunk's from the cache when they are kept and each is still exactly
-// what its rule reports at that place now.
+// chunk's from the cache when they are kept and each is still exactly what
+// its rule reports at that place now. Files are checked in the order given,
+// as an uncached run checks them, so the first failure is the same.
 func (c *syntaxResultCache) run(
 	ctx context.Context,
 	files []*source.File,
@@ -66,7 +67,7 @@ func (c *syntaxResultCache) run(
 	selection []rules.Selection,
 ) (map[string][]rules.Diagnostic, error) {
 	byPath := make(map[string][]rules.Diagnostic, len(files))
-	if c == nil || len(selection) == 0 {
+	if c == nil || len(selection) == 0 || !fileScoped(registry, selection) {
 		for _, file := range files {
 			if err := ctx.Err(); err != nil {
 				return nil, err
@@ -79,34 +80,85 @@ func (c *syntaxResultCache) run(
 		}
 		return byPath, nil
 	}
-	directories := make(map[string][]*source.File)
-	for _, file := range files {
-		directory := filepath.Dir(file.Path())
-		directories[directory] = append(directories[directory], file)
+	statistics := statisticsFromContext(ctx)
+	type missedChunk struct {
+		key cache.Key
+		files []*source.File
+		invalid bool
 	}
-	names := make([]string, 0, len(directories))
-	for directory := range directories {
-		names = append(names, directory)
-	}
-	slices.Sort(names)
-	for _, directory := range names {
-		for _, chunk := range syntaxChunks(directories[directory]) {
-			if err := c.runChunk(ctx, chunk, registry, selection, byPath); err != nil {
-				return nil, err
+	var missed []missedChunk
+	pending := make(map[string]bool)
+	for _, chunk := range syntaxChunks(files) {
+		key, err := c.chunkKey(chunk)
+		if err != nil {
+			return nil, err
+		}
+		encoded, found, err := c.store.Get(ctx, key)
+		if err != nil {
+			return nil, fmt.Errorf("read syntax result cache: %w", err)
+		}
+		if found {
+			if restored, ok := restoreSyntaxEntry(encoded, chunk, registry, selection);
+				ok {
+				statistics.recordCacheLookup(true, false)
+				for path, diagnostics := range restored {
+					byPath[path] = diagnostics
+				}
+				continue
 			}
+		}
+		statistics.recordCacheLookup(false, found)
+		missed = append(missed, missedChunk{key: key, files: chunk, invalid: found})
+		for _, file := range chunk {
+			pending[file.Path()] = true
+		}
+	}
+	for _, file := range files {
+		if !pending[file.Path()] {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		diagnostics, err := RunSyntax(ctx, file, registry, selection)
+		if err != nil {
+			return nil, err
+		}
+		byPath[file.Path()] = diagnostics
+	}
+	for _, chunk := range missed {
+		if err := c.keep(ctx, chunk.key, chunk.files, byPath, chunk.invalid); err != nil {
+			return nil, err
 		}
 	}
 	return byPath, nil
 }
 
-// syntaxChunkSpread is the average number of files in a chunk.
-const syntaxChunkSpread = 16
+// fileScoped reports whether every selected rule declares that its findings
+// depend only on the file they report on; only then are they kept per file
+// contents.
+func fileScoped(registry *rules.Registry, selection []rules.Selection) bool {
+	for _, selected := range selection {
+		metadata, known := registry.Metadata(selected.ID)
+		if !known || metadata.EffectiveScope() != rules.ScopeFile {
+			return false
+		}
+	}
+	return true
+}
 
-// syntaxChunks splits a directory's files, sorted by path, into chunks that
-// end after each file whose path hashes to a multiple of syntaxChunkSpread.
-// A chunk's bounds depend only on its own files' paths, so editing a file
-// changes only the chunk that holds it, and adding or removing one changes
-// at most that chunk and the next.
+// syntaxChunkSpread is the average number of files in a chunk, and
+// syntaxChunkLimit the most it holds.
+const (
+	syntaxChunkSpread = 16
+	syntaxChunkLimit = 32
+)
+
+// syntaxChunks splits files into chunks of one directory each, in path
+// order. A chunk ends after each file whose path hashes to a multiple of
+// syntaxChunkSpread, or once it holds syntaxChunkLimit files. Its bounds
+// depend only on file paths, so editing a file changes only the chunk that
+// holds it.
 func syntaxChunks(files []*source.File) [][]*source.File {
 	files = slices.Clone(files)
 	slices.SortFunc(
@@ -116,26 +168,26 @@ func syntaxChunks(files []*source.File) [][]*source.File {
 		},
 	)
 	var chunks [][]*source.File
-	start := 0
+	var chunk []*source.File
 	for index, file := range files {
+		chunk = append(chunk, file)
 		hash := fnv.New32a()
 		_, _ = hash.Write([]byte(file.Path()))
-		if hash.Sum32() % syntaxChunkSpread == 0 || index == len(files) - 1 {
-			chunks = append(chunks, files[start:index + 1])
-			start = index + 1
+		last := index == len(files) - 1
+		if last ||
+			filepath.Dir(files[index + 1].Path()) != filepath.Dir(file.Path()) ||
+			hash.Sum32() % syntaxChunkSpread == 0 ||
+			len(chunk) == syntaxChunkLimit {
+			chunks = append(chunks, chunk)
+			chunk = nil
 		}
 	}
 	return chunks
 }
 
-// runChunk restores or runs the syntax rules of one chunk of files.
-func (c *syntaxResultCache) runChunk(
-	ctx context.Context,
-	files []*source.File,
-	registry *rules.Registry,
-	selection []rules.Selection,
-	byPath map[string][]rules.Diagnostic,
-) error {
+// chunkKey keys a chunk by its files' paths and contents, with the run's
+// rules, their metadata and configuration.
+func (c *syntaxResultCache) chunkKey(files []*source.File) (cache.Key, error) {
 	input := c.keyInput
 	input.Namespace = "syntax-results-v1"
 	input.Components = make([]cache.Component, 0, len(files) + 1)
@@ -159,37 +211,24 @@ func (c *syntaxResultCache) runChunk(
 	)
 	key, err := cache.BuildKey(input)
 	if err != nil {
-		return fmt.Errorf("build syntax result key: %w", err)
+		return cache.Key{}, fmt.Errorf("build syntax result key: %w", err)
 	}
-	statistics := statisticsFromContext(ctx)
-	encoded, found, err := c.store.Get(ctx, key)
-	if err != nil {
-		return fmt.Errorf("read syntax result cache: %w", err)
-	}
-	invalidHit := false
-	if found {
-		if restored, ok := restoreSyntaxEntry(encoded, files, registry, selection); ok {
-			statistics.recordCacheLookup(true, false)
-			for path, diagnostics := range restored {
-				byPath[path] = diagnostics
-			}
-			return nil
-		}
-		invalidHit = true
-		statistics.recordCacheLookup(false, true)
-	} else {
-		statistics.recordCacheLookup(false, false)
-	}
+	return key, nil
+}
+
+// keep stores a chunk's results. The store keeps the first entry under a
+// key, so an entry that no longer restores stays in place and its chunk is
+// checked on each run.
+func (c *syntaxResultCache) keep(
+	ctx context.Context,
+	key cache.Key,
+	files []*source.File,
+	byPath map[string][]rules.Diagnostic,
+	invalid bool,
+) error {
 	entry := syntaxCacheEntry{Files: make([]syntaxCacheFile, len(files))}
 	for index, file := range files {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		diagnostics, err := RunSyntax(ctx, file, registry, selection)
-		if err != nil {
-			return err
-		}
-		byPath[file.Path()] = diagnostics
+		diagnostics := byPath[file.Path()]
 		persisted := make([]persistedDiagnostic, len(diagnostics))
 		for position, diagnostic := range diagnostics {
 			persisted[position] = persistDiagnostic(diagnostic)
@@ -204,14 +243,12 @@ func (c *syntaxResultCache) runChunk(
 		return nil
 	}
 	if err := c.store.Put(ctx, key, payload); err != nil {
-		// The store keeps the first entry under a key; one that no longer
-		// restores stays in place and the chunk is checked each run.
-		if !invalidHit || !errors.Is(err, cache.ErrConflict) {
-			return fmt.Errorf("write syntax result cache: %w", err)
+		if invalid && errors.Is(err, cache.ErrConflict) {
+			return nil
 		}
-		return nil
+		return fmt.Errorf("write syntax result cache: %w", err)
 	}
-	statistics.recordCacheWrite()
+	statisticsFromContext(ctx).recordCacheWrite()
 	return nil
 }
 

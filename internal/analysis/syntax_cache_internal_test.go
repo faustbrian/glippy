@@ -1,11 +1,14 @@
 package analysis
 
 import (
+	"context"
 	"encoding/hex"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
@@ -118,5 +121,179 @@ func TestSyntaxChunksDependOnlyOnTheirOwnFiles(t *testing.T) {
 	}
 	if changed == 0 || changed > 2 {
 		t.Fatalf("adding a file changed %d chunks, want 1 or 2", changed)
+	}
+}
+
+type countingFileRule struct {
+	metadata rules.Metadata
+	checked *int
+}
+
+func (r countingFileRule) Metadata() rules.Metadata {
+	return r.metadata
+}
+
+func (r countingFileRule) RunSyntaxFile(*rules.Context) ([]rules.Finding, error) {
+	*r.checked++
+	return nil, nil
+}
+
+// TestSyntaxResultCacheKeepsCheckingAChunkWhoseEntryDoesNotRestore covers an
+// entry under a chunk's key that no longer restores: the store keeps it, so
+// each run counts it invalid, checks the chunk again and still succeeds.
+func TestSyntaxResultCacheKeepsCheckingAChunkWhoseEntryDoesNotRestore(t *testing.T) {
+	t.Parallel()
+
+	file, err := source.Load("/m/a/a.go", []byte("package a\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	rule := countingFileRule{
+		metadata: rules.Metadata{
+			ID: "counted",
+			Summary: "counts files",
+			Documentation: "Counts the files it checks.",
+			DefaultSeverity: rules.SeverityWarn,
+			Presets: []rules.Preset{rules.PresetCorrectness},
+			MinimumGoVersion: "1.22",
+			Requirement: rules.RequireSyntax,
+			NodeInterests: []rules.NodeKind{rules.NodeFile},
+			Categories: []rules.Category{rules.CategoryCorrectness},
+			Examples: []rules.Example{{Incorrect: "bad()", Correct: "good()"}},
+			Scope: rules.ScopeFile,
+		},
+		checked: &checked,
+	}
+	registry, err := rules.NewRegistry(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(rules.PresetCorrectness, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	syntaxCache := &syntaxResultCache{
+		store: store,
+		keyInput: cache.KeyInput{
+			ToolVersion: "v0.1.0",
+			BuildGoVersion: "go1.27",
+			SourceGoVersion: "1.26",
+			Configuration: cache.DigestOf([]byte("configuration")),
+			GOOS: "linux",
+			GOARCH: "amd64",
+			FormatterMode: "glippy-v1",
+		},
+		ruleIdentity: cache.DigestOf([]byte("rules")),
+	}
+	key, err := syntaxCache.chunkKey([]*source.File{file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(context.Background(), key, []byte(`{"files":[]}`)); err != nil {
+		t.Fatal(err)
+	}
+	statistics := NewStatistics()
+	ctx := withStatistics(context.Background(), statistics)
+	for range 2 {
+		if _, err := syntaxCache.run(ctx, []*source.File{file}, registry, selection);
+			err != nil {
+			t.Fatal(err)
+		}
+	}
+	counts := statistics.Snapshot().Cache
+	if checked != 2 || counts.Invalidations != 2 || counts.Writes != 0 {
+		t.Fatalf(
+			"runs over an unrestorable entry checked %d times with %+v, want 2 checks, 2 invalidations and no writes",
+			checked,
+			counts,
+		)
+	}
+}
+
+// TestSyntaxResultCacheRunsRulesWiderThanTheFileEachTime covers a syntax
+// rule that declares a scope wider than its file: its findings may change
+// while the file does not, so they are never kept.
+func TestSyntaxResultCacheRunsRulesWiderThanTheFileEachTime(t *testing.T) {
+	t.Parallel()
+
+	file, err := source.Load("/m/a/a.go", []byte("package a\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	rule := countingFileRule{
+		metadata: rules.Metadata{
+			ID: "counted",
+			Summary: "counts files",
+			Documentation: "Counts the files it checks.",
+			DefaultSeverity: rules.SeverityWarn,
+			Presets: []rules.Preset{rules.PresetCorrectness},
+			MinimumGoVersion: "1.22",
+			Requirement: rules.RequireSyntax,
+			NodeInterests: []rules.NodeKind{rules.NodeFile},
+			Categories: []rules.Category{rules.CategoryCorrectness},
+			Examples: []rules.Example{{Incorrect: "bad()", Correct: "good()"}},
+			Scope: rules.ScopePackage,
+		},
+		checked: &checked,
+	}
+	registry, err := rules.NewRegistry(rule)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.Resolve(rules.PresetCorrectness, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	syntaxCache := &syntaxResultCache{
+		store: store,
+		keyInput: cache.KeyInput{
+			ToolVersion: "v0.1.0",
+			BuildGoVersion: "go1.27",
+			SourceGoVersion: "1.26",
+			Configuration: cache.DigestOf([]byte("configuration")),
+			GOOS: "linux",
+			GOARCH: "amd64",
+			FormatterMode: "glippy-v1",
+		},
+		ruleIdentity: cache.DigestOf([]byte("rules")),
+	}
+	statistics := NewStatistics()
+	ctx := withStatistics(context.Background(), statistics)
+	for range 2 {
+		if _, err := syntaxCache.run(ctx, []*source.File{file}, registry, selection);
+			err != nil {
+			t.Fatal(err)
+		}
+	}
+	if counts := statistics.Snapshot().Cache; checked != 2 || counts.Lookups != 0 {
+		t.Fatalf(
+			"a package-scoped rule checked %d times with %d lookups, want 2 and none",
+			checked,
+			counts.Lookups,
+		)
 	}
 }
