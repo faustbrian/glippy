@@ -97,6 +97,7 @@ func runTypes(
 	if err != nil {
 		return nil, nil, err
 	}
+	files = loaded.analyzedFiles(files)
 	diagnostics, abstentions, err := runNativePackageRules(
 		ctx,
 		packages_,

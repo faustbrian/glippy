@@ -1,0 +1,259 @@
+package analysis_test
+
+import (
+	"context"
+	"go/types"
+	"maps"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"sync"
+	"testing"
+
+	"golang.org/x/tools/go/ssa"
+
+	goanalysis "golang.org/x/tools/go/analysis"
+	pkgfactanalyzer "golang.org/x/tools/go/analysis/passes/pkgfact"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/cache"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+// TestRunPackagesReusesRootsAChangeDidNotReach covers a run that misses the
+// whole-run cache: the rules of roots whose own files and imports are
+// unchanged are not run again, their results come from the cache, and the
+// result equals an uncached run.
+func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
+	t.Parallel()
+
+	const module = "example.com/roots"
+	root := t.TempDir()
+	write := func(path, contents string) {
+		t.Helper()
+		full := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module " + module + "\n\ngo 1.26.0\n")
+	write(
+		"probe/probe_test.go",
+		"package probe_test\nimport \"testing\"\nfunc TestProbe(t *testing.T) {}\n",
+	)
+	// a's finding depends on knowing that leaf.Stop, in another root,
+	// never returns.
+	write("leaf/leaf.go", "package leaf\nimport \"os\"\nfunc Stop() { os.Exit(1) }\n")
+	write("a/a.go", "package a\nimport \"" + module + "/leaf\"\nfunc A() { leaf.Stop() }\n")
+	for _, name := range []string{"b", "c", "d"} {
+		write(name + "/" + name + ".go", "package " + name + "\nfunc F() {}\n")
+	}
+	backdate(t, root)
+
+	var mu sync.Mutex
+	ran := map[string]bool{}
+	// The rule reports each call of a function that never returns.
+	flow := ssaRule{
+		metadata: ssaMetadata("root-cache-flow"),
+		run: func(ctx *rules.SSAContext) ([]rules.Finding, error) {
+			mu.Lock()
+			ran[ctx.Package().Path()] = true
+			mu.Unlock()
+			findings := make([]rules.Finding, 0)
+			for _, block := range ctx.Function().Blocks {
+				for _, instruction := range block.Instrs {
+					call, ok := instruction.(*ssa.Call)
+					if !ok || call.Call.StaticCallee() == nil {
+						continue
+					}
+					function, ok := call.Call.StaticCallee().Object().(*types.Func)
+					if !ok || !ctx.NoReturn(function) {
+						continue
+					}
+					range_, err := ctx.Range(ctx.Syntax())
+					if err != nil {
+						return nil, err
+					}
+					findings = append(
+						findings,
+						rules.Finding{
+							MessageKey: "stops",
+							Message: "stops",
+							Range: range_,
+						},
+					)
+				}
+			}
+			return findings, nil
+		},
+	}
+	upstream := *pkgfactanalyzer.Analyzer
+	run := upstream.Run
+	upstream.Run = func(pass *goanalysis.Pass) (any, error) {
+		return run(pass)
+	}
+	factOptions := analysis.AnalyzerAdapterOptions{
+		Metadata: analysisMetadata("root-cache-facts", rules.NodeFile, false),
+		ReadOnlyAudited: true,
+	}
+	factOptions.Metadata.Requirement = rules.RequireTypes
+	facts, err := analysis.AdaptAnalyzer(&upstream, factOptions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unscoped, err := rules.NewRegistry(facts, flow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := unscoped.WithScopes(
+		map[string]rules.Scope{
+			"root-cache-facts": rules.ScopeClosure,
+			"root-cache-flow": rules.ScopeClosure,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	patterns := []string{"./..."}
+	tests := false
+	lint := func(registry *rules.Registry, cached bool) (analysis.PackageResult, []string) {
+		t.Helper()
+		mu.Lock()
+		clear(ran)
+		mu.Unlock()
+		runOptions := analysis.RunOptions{Preset: rules.PresetCorrectness}
+		if cached {
+			runOptions.Cache = &analysis.PackageCacheOptions{
+				Store: store,
+				ToolVersion: "v0.1.0",
+				BuildGoVersion: "go1.27",
+				SourceGoVersion: "1.26",
+				Configuration: cache.DigestOf([]byte("configuration")),
+				FormatterMode: "glippy-v1",
+				WholeRun: true,
+			}
+		}
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			runOptions,
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: patterns,
+				Tests: tests,
+				ModuleMode: analysis.ModuleReadonly,
+				Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off"),
+				GOOS: "linux",
+				GOARCH: "amd64",
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		return result, slices.Sorted(maps.Keys(ran))
+	}
+	same := func(result, want analysis.PackageResult) bool {
+		return reflect.DeepEqual(result.Files, want.Files) &&
+			reflect.DeepEqual(result.RootPackagePaths, want.RootPackagePaths) &&
+			reflect.DeepEqual(
+				result.DependencyPackagePaths,
+				want.DependencyPackagePaths,
+			) &&
+			reflect.DeepEqual(result.LoadDiagnostics, want.LoadDiagnostics)
+	}
+	check := func(name string, registry *rules.Registry, want []string) {
+		t.Helper()
+		partial, analyzed := lint(registry, true)
+		fresh, _ := lint(registry, false)
+		if !same(partial, fresh) {
+			t.Fatalf(
+				"%s: the run differs from an uncached run:\n%#v\n%#v",
+				name,
+				partial.Files,
+				fresh.Files,
+			)
+		}
+		if want != nil && !slices.Equal(analyzed, want) {
+			t.Fatalf("%s: the run analyzed %v, want %v", name, analyzed, want)
+		}
+	}
+	lint(registry, true)
+	write("d/d.go", "package d\nfunc F() { _ = 1 }\n")
+	backdate(t, root)
+	check("an edit of d", registry, []string{module + "/d"})
+	// leaf is reused, and a still knows that leaf.Stop never returns.
+	write(
+		"a/a.go",
+		"package a\nimport \"" +
+			module +
+			"/leaf\"\nfunc A() { leaf.Stop(); leaf.Stop() }\n",
+	)
+	backdate(t, root)
+	check("an edit of a", registry, []string{module + "/a"})
+	write("leaf/leaf.go", "package leaf\nimport \"os\"\nfunc Stop() { os.Exit(2) }\n")
+	backdate(t, root)
+	check(
+		"an edit of leaf, which a imports",
+		registry,
+		[]string{module + "/a", module + "/leaf"},
+	)
+	// A run-scoped rule reads the whole run, so nothing is reused.
+	write("b/b.go", "package b\nfunc F() { _ = 2 }\n")
+	backdate(t, root)
+	if _, all := lint(unscoped, true); len(all) < 5 {
+		t.Fatalf("with a run-scoped rule the run analyzed %v, want every root", all)
+	}
+	// A load problem reaches the roots that import the broken one.
+	write("c/c.go", "package c\nvar _ = undefined\n")
+	backdate(t, root)
+	check("a broken root", registry, nil)
+	// With tests, a root's test variants form one group with it.
+	write("c/c.go", "package c\nfunc F() {}\n")
+	write("c/c_test.go", "package c\nimport \"testing\"\nfunc TestC(t *testing.T) {}\n")
+	tests = true
+	backdate(t, root)
+	lint(registry, true)
+	write(
+		"c/c_test.go",
+		"package c\nimport \"testing\"\nfunc TestC(t *testing.T) { t.Log() }\n",
+	)
+	backdate(t, root)
+	check("an edit of a test file", registry, []string{module + "/c"})
+	write(
+		"probe/probe_test.go",
+		"package probe_test\nimport \"testing\"\nfunc TestProbe(t *testing.T) { t.Log() }\n",
+	)
+	backdate(t, root)
+	check(
+		"an edit of a directory that holds only tests",
+		registry,
+		[]string{module + "/probe_test"},
+	)
+	// File patterns choose the variants that compile each file.
+	patterns = []string{
+		"file=" + filepath.Join(root, "a", "a.go"),
+		"file=" + filepath.Join(root, "b", "b.go"),
+		"file=" + filepath.Join(root, "c", "c_test.go"),
+	}
+	lint(registry, true)
+	write("b/b.go", "package b\nfunc F() { _ = 3 }\n")
+	backdate(t, root)
+	check("an edit under file patterns", registry, []string{module + "/b"})
+}

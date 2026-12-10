@@ -98,6 +98,8 @@ func runNativePackageAnalysis(
 		packageBuild = packageBuild || metadata.RequiresPackageBuild
 	}
 	key, cacheable := nativePackageCacheKey(loaded, loadOptions, cachePlan, packageBuild)
+	// A run that reuses some roots' results analyzes only the others.
+	cacheable = cacheable && loaded.analyze == nil
 	statistics := statisticsFromContext(ctx)
 	invalidHit := false
 	if cacheable {

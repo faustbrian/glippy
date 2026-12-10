@@ -46,6 +46,9 @@ func preparePackageFactPlan(loaded PackageLoadResult) (packageFactPlan, error) {
 	if err != nil {
 		return packageFactPlan{}, err
 	}
+	// A root whose results are reused reports nothing; like a root with no
+	// eligible file, it still produces facts for its importers.
+	ownedFiles = loaded.analyzedFiles(ownedFiles)
 	owners := make(map[string]string, len(ownedFiles))
 	for _, owned := range ownedFiles {
 		owners[owned.file.path] = owned.package_.ID

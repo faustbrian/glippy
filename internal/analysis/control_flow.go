@@ -60,6 +60,7 @@ func RunControlFlow(
 	if err != nil {
 		return nil, err
 	}
+	files = loaded.analyzedFiles(files)
 	noReturns := newNoReturnAnalysis(ctx, packages_, loaded.effectFacts)
 	effects := cloneNativeEffectFacts(loaded.effectFacts)
 	if loaded.effectFacts != nil && !loaded.rootEffects {

@@ -194,6 +194,16 @@ func RunPackages(
 			)
 		}
 	}
+	// After a change, a run reuses the rule results of the roots the change
+	// did not reach. It still loads every root and derives every fact, so
+	// what the others are analyzed with does not depend on the reuse.
+	var reuse *packageRootReuse
+	if runCache != nil && !options.analyzeEveryRoot {
+		reuse, err = runCache.reuseRoots(ctx, registry, selection, loadOptions.Overlay)
+		if err != nil {
+			return result, err
+		}
+	}
 	statistics := statisticsFromContext(ctx)
 	loadStarted := beginStatisticsMeasurement(statistics)
 	loaded, err := options.PackageSession.load(ctx, options.SourceGoVersion, loadOptions)
@@ -201,6 +211,9 @@ func RunPackages(
 		return result, err
 	}
 	statistics.recordPackageLoad(loadStarted, loaded)
+	if reuse != nil {
+		loaded.analyze = reuse.analyze
+	}
 	result.LoadDiagnostics = slices.Clone(loaded.Diagnostics)
 	result.SourceProblems = loaded.Sources.Problems()
 	result.Sources = loaded.Sources
@@ -336,6 +349,16 @@ func RunPackages(
 	for _, work := range files {
 		core.files = append(core.files, work.source)
 	}
+	var storedGroups []packageRootGroup
+	if reuse != nil {
+		storedGroups = reuse.misses
+	}
+	if reuse != nil && reuse.analyze != nil {
+		if err := reuse.merge(&core); err != nil {
+			options.analyzeEveryRoot = true
+			return RunPackages(ctx, registry, options, loadOptions)
+		}
+	}
 	// The entry records the analysis before the result is finished, and is
 	// stored only once finishing succeeds.
 	analyzed := result
@@ -354,6 +377,9 @@ func RunPackages(
 	}
 	if runCache != nil {
 		if err := runCache.store(ctx, analyzed, core); err != nil {
+			return result, err
+		}
+		if err := runCache.storeRoots(ctx, analyzed, core, storedGroups); err != nil {
 			return result, err
 		}
 	}

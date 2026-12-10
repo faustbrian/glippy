@@ -96,6 +96,17 @@ func RunSSA(
 	diagnostics := make([]rules.Diagnostic, 0)
 	mode := ssaMode(activeRules)
 	noReturn := noReturns.predicate()
+	// The no-return facts above cover every eligible root; rules run only
+	// on the roots whose results are not reused.
+	files = loaded.analyzedFiles(files)
+	if loaded.analyze != nil {
+		ssaInputs = slices.DeleteFunc(
+			ssaInputs,
+			func(pkg *packages.Package) bool {
+				return !loaded.analyze[pkg.ID]
+			},
+		)
+	}
 	filesByPackage := make(map[*packages.Package][]typedPackageFile, len(ssaInputs))
 	for _, file := range files {
 		filesByPackage[file.package_] = append(filesByPackage[file.package_], file)

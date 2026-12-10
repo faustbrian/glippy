@@ -125,6 +125,9 @@ type PackageLoadResult struct {
 	// the exception: the rule tier solves and exports the roots that
 	// effectFacts.layerNilability does not list.
 	rootEffects bool
+	// analyze holds the IDs of the root packages whose rules run; the
+	// others' results are reused. Nil runs every root's rules.
+	analyze map[string]bool
 	// wireTypes are the configured wire-contract types that package rules
 	// compare with the loaded source.
 	wireTypes []contracts.WireType
@@ -1196,6 +1199,19 @@ func orderPackageDiagnostics(diagnostics []PackageDiagnostic) {
 				return first.Kind < second.Kind
 			}
 			return slices.Compare(first.Targets, second.Targets) < 0
+		},
+	)
+}
+
+// analyzedFiles keeps the files of the root packages whose rules run.
+func (l PackageLoadResult) analyzedFiles(files []typedPackageFile) []typedPackageFile {
+	if l.analyze == nil {
+		return files
+	}
+	return slices.DeleteFunc(
+		slices.Clone(files),
+		func(file typedPackageFile) bool {
+			return !l.analyze[file.package_.ID]
 		},
 	)
 }

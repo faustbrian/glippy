@@ -181,6 +181,9 @@ func runPackageAnalyzers(
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
+			if loaded.analyze != nil && !loaded.analyze[pkg.ID] {
+				continue
+			}
 			files, err := packageSyntaxFiles(pkg, loaded.Sources)
 			if err != nil {
 				return nil, err
