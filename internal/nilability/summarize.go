@@ -389,6 +389,7 @@ func joinSummaries(left, right Summary) Summary {
 	for index := range joined.Params {
 		joined.Params[index] = joinParams(left.Params[index], right.Params[index])
 	}
+	joined.Shapes = joinAllShapes(left.Shapes, right.Shapes, JoinResult)
 	// Inferred conditions shrink as solving goes on: the first analysis
 	// gives them, and each later one keeps only those it confirms, so a
 	// recursive component still settles.
@@ -434,7 +435,8 @@ func summariesEqual(left, right Summary) bool {
 		slices.Equal(left.Params, right.Params) &&
 		slices.Equal(left.TrueOnlyIf, right.TrueOnlyIf) &&
 		slices.Equal(left.FalseOnlyIf, right.FalseOnlyIf) &&
-		slices.Equal(left.ReturnsOnlyIf, right.ReturnsOnlyIf)
+		slices.Equal(left.ReturnsOnlyIf, right.ReturnsOnlyIf) &&
+		shapesEqual(left.Shapes, right.Shapes)
 }
 
 // pickReasons sets each result's reason code from the evidence seen while
@@ -443,6 +445,15 @@ func pickReasons(summary Summary) Summary {
 	for index, result := range summary.Results {
 		if result.Reason == ReasonNone {
 			summary.Results[index].Reason = result.reasons.pickResult(result.State)
+		}
+	}
+	for _, shape := range summary.Shapes {
+		for index, entry := range shape {
+			if entry.Result.Reason == ReasonNone {
+				shape[index].Result.Reason = entry.Result.reasons.pickResult(
+					entry.Result.State,
+				)
+			}
 		}
 	}
 	return summary
@@ -454,16 +465,28 @@ func pickReasons(summary Summary) Summary {
 // it keeps, so the join does not depend on which variant comes first.
 func JoinSummaries(left, right Summary) Summary {
 	joined := joinSummaries(left, right)
-	for index, result := range joined.Results {
-		reasons := reasonSet(0)
-		for _, operand := range []Result{left.Results[index], right.Results[index]} {
-			if operand.State == result.State {
-				reasons = reasons.with(operand.Reason)
-			}
-		}
-		joined.Results[index].Reason = reasons.pickResult(result.State)
-		joined.Results[index].reasons = 0
+	for index := range joined.Results {
+		joined.Results[index] = joinVariantResults(
+			left.Results[index],
+			right.Results[index],
+		)
 	}
+	joined.Shapes = joinAllShapes(left.Shapes, right.Shapes, joinVariantResults)
+	return joined
+}
+
+// joinVariantResults joins one result of two variants, picking the reason
+// from the operands whose state it keeps.
+func joinVariantResults(left, right Result) Result {
+	joined := JoinResult(left, right)
+	reasons := reasonSet(0)
+	for _, operand := range []Result{left, right} {
+		if operand.State == joined.State {
+			reasons = reasons.with(operand.Reason)
+		}
+	}
+	joined.Reason = reasons.pickResult(joined.State)
+	joined.reasons = 0
 	return joined
 }
 
