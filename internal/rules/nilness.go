@@ -35,7 +35,7 @@ func (nilnessRule) Metadata() Metadata {
 			"Return relationships require explicit results with exact nil, definitely non-nil allocation forms, errors.New, or fmt.Errorf. Exact static same-arity delegation may reuse a selected local-source relationship through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive results, &*x expressions, unknown error construction, aliases, and conflicting returns remain unknown.",
 			"Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not represented faithfully in SSA.",
 			"An index of a slice proven nil is not reported where a dominating length check of the same variable and value, such as len(s) > 0, len(s)-1 >= 0, or i < len(s) for a loop index counting up from zero, shows the slice is not empty, since that code cannot run.",
-			"A slice expression on a slice proven nil is reported when one of its bounds is not the constant zero, even when the bound is zero at run time, as in s[:len(s)].",
+			"A slice expression on a slice proven nil is reported when a bound is neither the constant zero nor bounded by the same slice's length (len(s), min with such an argument, max with only such arguments), even when it is zero at run time, as in s[:cap(s)] or s[:max(len(s), 0)]; under a length check that proves the slice not empty it is not reported, as for an index.",
 			"Code after a testing.TB method call that never returns, such as Fatal, FailNow or SkipNow, is not reported, even when the value is a type that embeds testing.TB and overrides the method to return.",
 			"Generated files and packages with type errors are excluded.",
 			"An impossible return-state comparison in a _test.go file is treated as an intentional contract assertion when its only branch action is an exact testing failure-reporting method with side-effect-free receiver and arguments.",
@@ -146,7 +146,9 @@ func (nilnessRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 func dropLengthCheckedIndexes(ctx *SSAContext, findings []Finding) ([]Finding, error) {
 	indexed := false
 	for _, finding := range findings {
-		indexed = indexed || finding.Message == "index of nil slice"
+		indexed = indexed ||
+			finding.Message == "index of nil slice" ||
+			finding.Message == nilSliceSlicing
 	}
 	if !indexed || ctx.Syntax() == nil || ctx.Info() == nil {
 		return findings, nil
@@ -178,6 +180,10 @@ func dropLengthCheckedIndexes(ctx *SSAContext, findings []Finding) ([]Finding, e
 				if variable := namedVariable(ctx.Info(), node.X); variable != nil {
 					variables[node.Lbrack] = variable
 				}
+			case *ast.SliceExpr:
+				if variable := namedVariable(ctx.Info(), node.X); variable != nil {
+					variables[node.Lbrack] = variable
+				}
 			}
 			return true
 		},
@@ -186,17 +192,25 @@ func dropLengthCheckedIndexes(ctx *SSAContext, findings []Finding) ([]Finding, e
 	checked := make(map[int]bool)
 	for _, block := range ctx.Function().Blocks {
 		for _, instruction := range block.Instrs {
-			index, isIndex := instruction.(*ssa.IndexAddr)
-			if !isIndex ||
-				!index.Pos().IsValid() ||
-				ctx.FileSet().PositionFor(index.Pos(), false).Filename != filename {
+			var operand ssa.Value
+			switch access := instruction.(type) {
+			case *ssa.IndexAddr:
+				operand = access.X
+			case *ssa.Slice:
+				operand = access.X
+			default:
 				continue
 			}
-			variable := variables[index.Pos()]
-			if variable == nil || !lengthPositive(block, variable, index.X, variables) {
+			position := instruction.Pos()
+			if !position.IsValid() ||
+				ctx.FileSet().PositionFor(position, false).Filename != filename {
 				continue
 			}
-			range_, err := ctx.TokenRange(index.Pos())
+			variable := variables[position]
+			if variable == nil || !lengthPositive(block, variable, operand, variables) {
+				continue
+			}
+			range_, err := ctx.TokenRange(position)
 			if err != nil {
 				return nil, err
 			}
@@ -205,7 +219,9 @@ func dropLengthCheckedIndexes(ctx *SSAContext, findings []Finding) ([]Finding, e
 	}
 	kept := findings[:0]
 	for _, finding := range findings {
-		if finding.Message == "index of nil slice" && checked[finding.Range.Start] {
+		if (finding.Message == "index of nil slice" ||
+			finding.Message == nilSliceSlicing) &&
+			checked[finding.Range.Start] {
 			continue
 		}
 		kept = append(kept, finding)
@@ -414,13 +430,22 @@ func lengthTerm(value ssa.Value, variables map[token.Pos]types.Object) (nonEmpty
 	return operand, 0, found
 }
 
-// intConstant returns the value of an integer constant that fits in int64.
+// maxOffset bounds the constants length arithmetic follows, so sums of
+// them cannot overflow int on any architecture.
+const maxOffset = 1 << 20
+
+// intConstant returns the value of an integer constant of at most
+// maxOffset in magnitude.
 func intConstant(value ssa.Value) (int64, bool) {
 	constant_, isConst := value.(*ssa.Const)
 	if !isConst || constant_.Value == nil || constant_.Value.Kind() != constant.Int {
 		return 0, false
 	}
-	return constant.Int64Val(constant_.Value)
+	result, exact := constant.Int64Val(constant_.Value)
+	if !exact || result > maxOffset || result < -maxOffset {
+		return 0, false
+	}
+	return result, true
 }
 
 // lowerBound returns a constant's value, or the least value of a loop

@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -52,6 +53,9 @@ type Divergences struct {
 	// Extra maps a "file:line class" key to why glippy reports a finding
 	// NilAway does not expect.
 	Extra map[string]string
+	// ExtraCount holds how many findings an extra entry accounts for when
+	// it is more than one, as several indexes in one statement give.
+	ExtraCount map[string]int
 }
 
 func extraKey(file string, line int, class nilability.Class) string {
@@ -59,10 +63,14 @@ func extraKey(file string, line int, class nilability.Class) string {
 }
 
 // ReadDivergences parses the divergence file. Each entry is one line,
-// "missed <file>:<line>#<index> <reason>" or "extra <file>:<line> <class> <reason>".
+// "missed <file>:<line>#<index> <reason>" or "extra <file>:<line> <class> [x<count>] <reason>".
 // Blank lines and lines starting with # are skipped.
 func ReadDivergences(reader io.Reader) (Divergences, error) {
-	divergences := Divergences{Missed: map[string]string{}, Extra: map[string]string{}}
+	divergences := Divergences{
+		Missed: map[string]string{},
+		Extra: map[string]string{},
+		ExtraCount: map[string]int{},
+	}
 	lines := bufio.NewScanner(reader)
 	for number := 1; lines.Scan(); number++ {
 		line := strings.TrimSpace(lines.Text())
@@ -89,6 +97,19 @@ func ReadDivergences(reader io.Reader) (Divergences, error) {
 			key, reason, target = fields[1] +
 				" " +
 				fields[2], strings.Join(fields[3:], " "), divergences.Extra
+			if count, counted := strings.CutPrefix(fields[3], "x");
+				counted && len(fields) >= 5 {
+				if findings, err := strconv.Atoi(count); err == nil {
+					if findings < 2 {
+						return Divergences{}, fmt.Errorf(
+							"divergence line %d: a count must be at least 2",
+							number,
+						)
+					}
+					divergences.ExtraCount[key] = findings
+					reason = strings.Join(fields[4:], " ")
+				}
+			}
 		default:
 			return Divergences{}, fmt.Errorf(
 				"divergence line %d: want \"missed <key> <reason>\" or \"extra <file>:<line> <class> <reason>\"",
@@ -180,7 +201,7 @@ func Score(
 		}
 		tallies[category] = tally
 	}
-	usedExtra := map[string]bool{}
+	usedExtra := map[string]int{}
 	positions := slices.SortedFunc(
 		maps.Keys(reported),
 		func(left, right position) int {
@@ -195,10 +216,9 @@ func Score(
 			category := Category(finding.File)
 			tally := tallies[category]
 			key := extraKey(finding.File, finding.Line, finding.Class)
-			// An extra entry covers every finding of its class on its line,
-			// as several indexes in one statement give.
-			if _, diverged := divergences.Extra[key]; diverged {
-				usedExtra[key] = true
+			if _, diverged := divergences.Extra[key];
+				diverged && usedExtra[key] < max(1, divergences.ExtraCount[key]) {
+				usedExtra[key]++
 				tally.Diverged++
 			} else {
 				tally.Extra++
@@ -215,10 +235,21 @@ func Score(
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(divergences.Extra)) {
-		if !usedExtra[key] {
+		switch want := max(1, divergences.ExtraCount[key]); {
+		case usedExtra[key] == 0:
 			problems = append(
 				problems,
 				fmt.Sprintf("extra divergence %s matches no finding", key),
+			)
+		case usedExtra[key] < want:
+			problems = append(
+				problems,
+				fmt.Sprintf(
+					"extra divergence %s matches %d findings, not %d",
+					key,
+					usedExtra[key],
+					want,
+				),
 			)
 		}
 	}

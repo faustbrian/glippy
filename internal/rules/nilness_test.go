@@ -1404,3 +1404,66 @@ func offsets(i int) int {
 		t.Fatalf("nilness findings = %q, want %q", got, want)
 	}
 }
+
+func TestNilnessLengthChecksRejectUnprovenBounds(t *testing.T) {
+	t.Parallel()
+
+	root, path := writeNilnessModule(
+		t,
+		`package sample
+
+func unproven(i int, t []int) int {
+	var s []int
+	for j := -1; j < len(s); j++ {
+		_ = s[0]
+	}
+	for j := 0; j < len(s); j += i {
+		_ = s[0]
+	}
+	if len(s)-1 > len(t) {
+		_ = s[0]
+	}
+	for j := 0; len(s) != j; j++ {
+		_ = s[0]
+	}
+	if len(s) > 1 {
+		_ = s[1:]
+	}
+	return 0
+}
+`,
+	)
+	registry, err := rules.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Preset: rules.PresetSuspicious},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, found := result.Sources.Lookup(path)
+	if !found {
+		t.Fatalf("RunPackages() did not retain %q", path)
+	}
+	var lines []int
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			if diagnostic.RuleID != "nilness" {
+				continue
+			}
+			position, valid := source.Position(diagnostic.Range.Start)
+			if !valid {
+				t.Fatalf("diagnostic %#v has no position", diagnostic)
+			}
+			lines = append(lines, position.Line)
+		}
+	}
+	if want := []int{6, 9, 12, 15}; !reflect.DeepEqual(lines, want) {
+		t.Fatalf("nilness lines = %v, want %v", lines, want)
+	}
+}
