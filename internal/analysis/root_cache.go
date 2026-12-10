@@ -2,14 +2,18 @@ package analysis
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"slices"
+	"syscall"
 
 	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/cache"
+	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
@@ -113,7 +117,7 @@ func (x *packageRootIndex) key(
 			encoded = append(encoded, closure[:]...)
 		}
 		input := keyInput
-		input.Namespace = "package-root-v2"
+		input.Namespace = "package-root-v3"
 		input.Components = []cache.Component{
 			{
 				Kind: cache.ComponentSource,
@@ -195,12 +199,13 @@ func (c *packageRunCache) reuseRoots(
 	}
 	found := make([][]byte, len(c.roots.groups))
 	misses := 0
+	listings := make(map[string]cache.Digest)
 	for index, group := range c.roots.groups {
-		encoded, hit, err := c.plan.options.Store.Get(ctx, group.key)
+		encoded, err := c.lookupRoot(ctx, group, listings)
 		if err != nil {
-			return nil, fmt.Errorf("read package root cache: %w", err)
+			return nil, err
 		}
-		if hit {
+		if encoded != nil {
 			found[index] = encoded
 		} else {
 			misses++
@@ -257,6 +262,7 @@ func (r *packageRootReuse) merge(
 	registry *rules.Registry,
 	selection []rules.Selection,
 	overlay map[string][]byte,
+	result *PackageResult,
 	core *packageRunCore,
 ) error {
 	loaded := make(map[string]*source.File, len(core.files))
@@ -271,9 +277,31 @@ func (r *packageRootReuse) merge(
 	}
 	restored := make(map[string]bool)
 	for _, entry := range r.entries {
-		cached, _, _, ok := c.decode(registry, selection, overlay, entry)
+		cached, _, stored, ok := c.decode(registry, selection, overlay, entry)
 		if !ok {
 			return errors.New("a reused root result no longer decodes")
+		}
+		// The entry was found under its listings as they are now; the
+		// run's result keeps them for the whole-run key.
+		for ruleID, listings := range stored.DirectoryReads {
+			if result.DirectoryReads == nil {
+				result.DirectoryReads = make(map[string]map[string]cache.Digest)
+			}
+			if result.DirectoryReads[ruleID] == nil {
+				result.DirectoryReads[ruleID] = make(map[string]cache.Digest)
+			}
+			// A directory that listed differently while the run analyzed
+			// other roots would key the run by listings it did not see.
+			for directory, digest := range listings {
+				if read, found := result.DirectoryReads[ruleID][directory];
+					found && read != digest {
+					return fmt.Errorf(
+						"directory %q changed during the run",
+						directory,
+					)
+				}
+				result.DirectoryReads[ruleID][directory] = digest
+			}
 		}
 		// Which local packages the effect layers load follows from every
 		// root's direct imports, not from one root's closure.
@@ -301,22 +329,24 @@ func (r *packageRootReuse) merge(
 }
 
 // storeRoots stores, for each given root group, the part of a run's result
-// that belongs to it. A run that read directories, or had any load or
-// source problem, is not split, since those belong to the whole run.
+// that belongs to it, keyed by the directory listings its packages'
+// findings rest on. A run with any load or source problem is not split,
+// since those belong to the whole run.
 func (c *packageRunCache) storeRoots(
 	ctx context.Context,
 	result PackageResult,
 	core packageRunCore,
 	groups []packageRootGroup,
 ) error {
-	if len(result.DirectoryReads) > 0 ||
-		len(result.LoadDiagnostics) > 0 ||
+	if len(result.LoadDiagnostics) > 0 ||
 		len(result.SourceProblems) > 0 ||
 		!c.storable(result) {
 		return nil
 	}
 	cores := make([]packageRunCore, len(groups))
 	sources := make([]PackageSourceSet, len(groups))
+	// Each directory is listed at most once across all groups stored.
+	listings := make(map[string]cache.Digest)
 	owner := make(map[string]int)
 	for index, group := range groups {
 		for _, id := range group.members {
@@ -357,11 +387,38 @@ func (c *packageRunCache) storeRoots(
 		}
 	}
 	for index, group := range groups {
+		// The group keeps the directory listings its packages' findings
+		// rest on.
+		var reads map[string]map[string]cache.Digest
+		consistent := true
+		for _, id := range group.members {
+			for ruleID, listed := range core.directoryReads[id] {
+				if reads == nil {
+					reads = make(map[string]map[string]cache.Digest)
+				}
+				if reads[ruleID] == nil {
+					reads[ruleID] = make(map[string]cache.Digest)
+				}
+				// Members that saw one directory list differently read it
+				// at different times; no listing keys both.
+				for directory, digest := range listed {
+					if read, found := reads[ruleID][directory];
+						found && read != digest {
+						consistent = false
+					}
+					reads[ruleID][directory] = digest
+				}
+			}
+		}
+		if !consistent {
+			continue
+		}
 		encoded, err := encodePackageRunEntry(
 			PackageResult{
 				Sources: sources[index],
 				SourceProblems: []PackageSourceProblem{},
 				LoadDiagnostics: []PackageDiagnostic{},
+				DirectoryReads: reads,
 			},
 			cores[index],
 		)
@@ -371,13 +428,167 @@ func (c *packageRunCache) storeRoots(
 		if encoded == nil {
 			continue
 		}
-		if err := c.plan.options.Store.Put(ctx, group.key, encoded); err != nil {
+		if err := c.storeRoot(ctx, group, reads, encoded, listings); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// absentDirectory stands for the listing of a directory that no longer
+// exists.
+var absentDirectory = cache.DigestOf([]byte("absent directory"))
+
+// maxRootManifests bounds the chain of manifests a root group's key leads
+// to.
+const maxRootManifests = 8
+
+// rootManifest names, by rule, the directories a root group's stored result
+// read.
+type rootManifest struct {
+	Directories map[string][]string `json:"directories"`
+}
+
+// lookupRoot returns a root group's stored result, or nil. As for the whole
+// run, the group key holds a manifest of the directories its result read,
+// and the result is stored under a key that adds their listings, so a
+// changed listing is a miss that stores a new entry. When the directories
+// themselves change, the new manifest is stored under the key the old one
+// leads to, so a lookup follows the chain. listings memoizes each
+// directory's listing for the run.
+func (c *packageRunCache) lookupRoot(
+	ctx context.Context,
+	group packageRootGroup,
+	listings map[string]cache.Digest,
+) ([]byte, error) {
+	key := group.key
+	for range maxRootManifests {
+		payload, found, err := c.plan.options.Store.Get(ctx, key)
+		if err != nil {
+			return nil, fmt.Errorf("read package root cache: %w", err)
+		}
+		if !found {
+			return nil, nil
+		}
+		var manifest rootManifest
+		if json.Unmarshal(payload, &manifest) != nil || manifest.Directories == nil {
+			// A result that read no directory is stored at the group key.
+			return payload, nil
+		}
+		reads, ok := listManifest(manifest, listings)
+		if !ok {
+			return nil, nil
+		}
+		if key, ok = readsKey(group.key, reads); !ok {
+			return nil, nil
+		}
+	}
+	return nil, nil
+}
+
+// storeRoot stores a root group's result under the listings it read,
+// following the group's chain of manifests to one naming the same
+// directories, or to the first free key, where it stores its own.
+func (c *packageRunCache) storeRoot(
+	ctx context.Context,
+	group packageRootGroup,
+	reads map[string]map[string]cache.Digest,
+	encoded []byte,
+	listings map[string]cache.Digest,
+) error {
+	directories := make(map[string][]string, len(reads))
+	for ruleID, listed := range reads {
+		directories[ruleID] = slices.Sorted(maps.Keys(listed))
+	}
+	resultKey, ok := readsKey(group.key, reads)
+	if !ok {
+		return nil
+	}
+	put := func(key cache.Key, payload []byte) error {
+		if err := c.plan.options.Store.Put(ctx, key, payload); err != nil {
 			if errors.Is(err, cache.ErrConflict) {
-				continue
+				return nil
 			}
 			return fmt.Errorf("write package root cache: %w", err)
 		}
 		statisticsFromContext(ctx).recordCacheWrite()
+		return nil
+	}
+	// A directory that changed since the root read it would file the result
+	// under listings it did not see.
+	current, ok := listManifest(rootManifest{Directories: directories}, listings)
+	if !ok || !maps.EqualFunc(current, reads, maps.Equal) {
+		return nil
+	}
+	// Whether a root reads any directory follows from what its key covers,
+	// so a result that read none is stored at the key itself.
+	if len(directories) == 0 {
+		return put(group.key, encoded)
+	}
+	key := group.key
+	for range maxRootManifests {
+		payload, found, err := c.plan.options.Store.Get(ctx, key)
+		if err != nil {
+			return fmt.Errorf("read package root cache: %w", err)
+		}
+		if !found {
+			manifest, err := json.Marshal(rootManifest{Directories: directories})
+			if err != nil {
+				return fmt.Errorf("encode package root cache manifest: %w", err)
+			}
+			if err := put(key, manifest); err != nil {
+				return err
+			}
+			return put(resultKey, encoded)
+		}
+		var manifest rootManifest
+		if json.Unmarshal(payload, &manifest) != nil || manifest.Directories == nil {
+			return nil
+		}
+		if maps.EqualFunc(manifest.Directories, directories, slices.Equal) {
+			return put(resultKey, encoded)
+		}
+		current, ok := listManifest(manifest, listings)
+		if !ok {
+			return nil
+		}
+		if key, ok = readsKey(group.key, current); !ok {
+			return nil
+		}
 	}
 	return nil
+}
+
+// listManifest lists again each directory a manifest names.
+func listManifest(
+	manifest rootManifest,
+	listings map[string]cache.Digest,
+) (map[string]map[string]cache.Digest, bool) {
+	reads := make(map[string]map[string]cache.Digest, len(manifest.Directories))
+	for ruleID, paths := range manifest.Directories {
+		if ruleID != packagelayout.Rule.ID {
+			return nil, false
+		}
+		reads[ruleID] = make(map[string]cache.Digest, len(paths))
+		for _, directory := range paths {
+			digest, listed := listings[directory]
+			if !listed {
+				var err error
+				digest, err = packagelayout.ListingDigest(directory)
+				// A directory a manifest names may be gone; no stored result
+				// read a directory that could not be listed, so its absence
+				// only leads to a key no result is stored under.
+				if errors.Is(err, fs.ErrNotExist) ||
+					errors.Is(err, syscall.ENOTDIR) {
+					digest, err = absentDirectory, nil
+				}
+				if err != nil {
+					return nil, false
+				}
+				listings[directory] = digest
+			}
+			reads[ruleID][directory] = digest
+		}
+	}
+	return reads, true
 }

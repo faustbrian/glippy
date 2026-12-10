@@ -354,6 +354,7 @@ func RunPackages(
 		}
 	}
 	result.DirectoryReads = readsRecorder.snapshot()
+	directoryReadsByPackage := readsRecorder.packageSnapshot()
 	if err := captureProfilePhase(ctx, ProfilePhasePackageAnalyzers); err != nil {
 		return result, err
 	}
@@ -368,6 +369,7 @@ func RunPackages(
 		importNames: importNamesByPackage,
 		dotImports: dotImportsByPackage,
 		moduleFilePaths: moduleFilePaths,
+		directoryReads: directoryReadsByPackage,
 	}
 	for _, work := range files {
 		core.files = append(core.files, work.source)
@@ -377,7 +379,14 @@ func RunPackages(
 		storedGroups = reuse.misses
 	}
 	if reuse != nil && reuse.analyze != nil {
-		if err := reuse.merge(runCache, registry, selection, loadOptions.Overlay, &core);
+		if err := reuse.merge(
+			runCache,
+			registry,
+			selection,
+			loadOptions.Overlay,
+			&result,
+			&core,
+		);
 			err != nil {
 			options.analyzeEveryRoot = true
 			return RunPackages(ctx, registry, options, loadOptions)

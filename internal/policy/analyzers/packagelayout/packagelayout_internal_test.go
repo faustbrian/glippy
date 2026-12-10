@@ -2,6 +2,7 @@ package packagelayout
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -521,5 +522,40 @@ func TestListingDigestIgnoresWhatTheRuleIgnores(t *testing.T) {
 	}
 	if _, err := ListingDigest(filepath.Join(directory, "missing")); err == nil {
 		t.Fatal("an unlistable directory did not return an error")
+	}
+}
+
+// TestPassReaderRecordsTheListingsBehindMemoizedAnswers covers a package
+// whose answer comes from the run's memo: it must still record every
+// listing the answer rests on, since a reused result of that package is
+// revalidated against its own read set only.
+func TestPassReaderRecordsTheListingsBehindMemoizedAnswers(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for _, path := range []string{"empty/deeper", "lib"} {
+		if err := os.MkdirAll(filepath.Join(root, path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(
+		filepath.Join(root, "lib", "lib.go"),
+		[]byte("package lib\n"),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	shared := &directoryReader{}
+	first := &passReader{shared: shared, reads: map[string]cache.Digest{}}
+	second := &passReader{shared: shared, reads: map[string]cache.Digest{}}
+	for _, reader := range []*passReader{first, second} {
+		found, err := reader.leadsToPackage(root)
+		if err != nil || !found {
+			t.Fatalf("leadsToPackage() = %t, %v", found, err)
+		}
+	}
+	if len(first.reads) < 3 || !maps.Equal(first.reads, second.reads) {
+		t.Fatalf("memoized reads = %v, computed reads = %v", second.reads, first.reads)
 	}
 }

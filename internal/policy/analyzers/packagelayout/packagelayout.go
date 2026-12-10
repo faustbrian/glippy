@@ -78,12 +78,13 @@ func New(entries []policy.PackageLayoutPolicy) (*analysis.Analyzer, error) {
 	}
 	// Each analysis run constructs its own analyzer, so the reader's memo and
 	// read set never outlive one run's view of the file system.
-	reader := &directoryReader{}
+	shared := &directoryReader{}
 	return &analysis.Analyzer{
 		Name: "packagelayout",
 		Doc: Rule.Rationale,
 		ResultType: reflect.TypeFor[*ReadSet](),
 		Run: func(pass *analysis.Pass) (any, error) {
+			reader := &passReader{shared: shared, reads: make(map[string]cache.Digest)}
 			if len(layouts) == 0 {
 				return reader.readSet(), nil
 			}
@@ -106,14 +107,13 @@ func New(entries []policy.PackageLayoutPolicy) (*analysis.Analyzer, error) {
 	}, nil
 }
 
-// ReadSet is the analyzer's result: every directory the run has listed so
-// far, with a digest of what it read there. The rule's findings, including
-// which package reports for a directory without Go files, depend on the file
-// system only through these listings, so a result stays valid while every
-// listed directory still has the same digest, which [ListingDigest]
-// recomputes. The set covers the whole run, so it includes directories
-// whose subtrees an earlier package's descent walked and a later package
-// reused.
+// ReadSet is the analyzer's result for one package: every directory its
+// findings rest on, with a digest of what was read there. The package's
+// findings, including whether it reports for a directory without Go files,
+// depend on the file system only through these listings, so they stay valid
+// while every listed directory still has the same digest, which
+// [ListingDigest] recomputes. The set includes the listings behind answers
+// the run memoized while checking an earlier package.
 type ReadSet struct {
 	listings map[string]cache.Digest
 }
@@ -333,7 +333,7 @@ func checkLayout(
 	pass *analysis.Pass,
 	layout compiledLayout,
 	files []packageFile,
-	reader *directoryReader,
+	reader *passReader,
 ) error {
 	captured, ok := layout.pattern.Match(pass.Pkg.Path())
 	if !ok {
@@ -487,7 +487,7 @@ func checkAncestorSubpackages(
 	pass *analysis.Pass,
 	layout compiledLayout,
 	first packageFile,
-	reader *directoryReader,
+	reader *passReader,
 ) error {
 	if len(layout.requiredSubpackages) == 0 || layout.pattern.Tree() {
 		return nil
@@ -539,7 +539,7 @@ func checkAncestorSubpackages(
 func firstDescent(
 	directories []string,
 	segments []string,
-	reader *directoryReader,
+	reader *passReader,
 ) (directoryListing, bool, error) {
 	var top directoryListing
 	for index, segment := range segments {
@@ -571,69 +571,75 @@ func firstDescent(
 	return top, true, nil
 }
 
-// directoryReader lists directories for one analysis run, records each
-// listing for the run's [ReadSet], and memoizes which directories lead to a
-// Go file the go command would build, so the subtrees passed over by every
-// package's descent are walked once. Every listing the memo's answers rest
-// on is recorded, so a memoized answer adds nothing the read set misses.
+// directoryReader memoizes, for one analysis run, which directories lead to
+// a Go file the go command would build, with the listings each answer rests
+// on, so the subtrees passed over by every package's descent are walked once.
 type directoryReader struct {
 	mu sync.Mutex
-	leads map[string]bool
-	listings map[string]cache.Digest
+	leads map[string]leadAnswer
+}
+
+// leadAnswer is one memoized answer and the listings it rests on.
+type leadAnswer struct {
+	found bool
+	reads map[string]cache.Digest
+}
+
+// passReader lists directories for one package and records every listing
+// its answers rest on, including those behind memoized answers.
+type passReader struct {
+	shared *directoryReader
+	reads map[string]cache.Digest
 }
 
 // list lists directory and records what was read.
-func (r *directoryReader) list(directory string) (directoryListing, error) {
+func (r *passReader) list(directory string) (directoryListing, error) {
 	listing, err := listDirectory(directory)
 	if err != nil {
 		return directoryListing{}, err
 	}
-	r.mu.Lock()
-	if r.listings == nil {
-		r.listings = make(map[string]cache.Digest)
-	}
-	r.listings[directory] = listing.digest()
-	r.mu.Unlock()
+	r.reads[directory] = listing.digest()
 	return listing, nil
 }
 
-// readSet returns a snapshot of the directories listed so far.
-func (r *directoryReader) readSet() *ReadSet {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return &ReadSet{listings: maps.Clone(r.listings)}
+// readSet returns the directories this package's findings rest on.
+func (r *passReader) readSet() *ReadSet {
+	return &ReadSet{listings: maps.Clone(r.reads)}
 }
 
 // leadsToPackage reports whether directory, or any package subdirectory
 // below it, holds a Go file the go command would build. It stops at the
 // first subdirectory, in name order, that does.
-func (r *directoryReader) leadsToPackage(directory string) (bool, error) {
-	r.mu.Lock()
-	found, cached := r.leads[directory]
-	r.mu.Unlock()
+func (r *passReader) leadsToPackage(directory string) (bool, error) {
+	r.shared.mu.Lock()
+	answer, cached := r.shared.leads[directory]
+	r.shared.mu.Unlock()
 	if cached {
-		return found, nil
+		maps.Copy(r.reads, answer.reads)
+		return answer.found, nil
 	}
-	listing, err := r.list(directory)
+	own := &passReader{shared: r.shared, reads: make(map[string]cache.Digest)}
+	listing, err := own.list(directory)
 	if err != nil {
 		return false, err
 	}
-	found = listing.goFiles
+	found := listing.goFiles
 	for _, subdirectory := range listing.subdirectories {
 		if found {
 			break
 		}
-		found, err = r.leadsToPackage(filepath.Join(directory, subdirectory))
+		found, err = own.leadsToPackage(filepath.Join(directory, subdirectory))
 		if err != nil {
 			return false, err
 		}
 	}
-	r.mu.Lock()
-	if r.leads == nil {
-		r.leads = make(map[string]bool)
+	r.shared.mu.Lock()
+	if r.shared.leads == nil {
+		r.shared.leads = make(map[string]leadAnswer)
 	}
-	r.leads[directory] = found
-	r.mu.Unlock()
+	r.shared.leads[directory] = leadAnswer{found: found, reads: own.reads}
+	r.shared.mu.Unlock()
+	maps.Copy(r.reads, own.reads)
 	return found, nil
 }
 

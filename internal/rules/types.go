@@ -249,7 +249,9 @@ const (
 	// packages it imports, transitively.
 	ScopePackage Scope = "package"
 	// ScopeClosure rules also read what imported packages do beyond their
-	// type information, such as function bodies or facts.
+	// type information, such as function bodies or facts. package-layout
+	// also reads directory listings it records per package, which a
+	// reused result lists again.
 	ScopeClosure Scope = "closure"
 	// ScopeRun rules read other packages of the run, or files outside the
 	// package sources.

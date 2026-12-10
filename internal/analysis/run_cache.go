@@ -40,6 +40,9 @@ type packageRunCore struct {
 	// effectLayers identifies the packages the effect layers loaded, which
 	// the roots' direct imports choose; facts come only from those.
 	effectLayers cache.Digest
+	// directoryReads holds, by package ID and rule, the directory listings
+	// each package's findings rest on.
+	directoryReads map[string]map[string]map[string]cache.Digest
 }
 
 // packageRunEmbeds keeps what a package's embed patterns left out when the
@@ -516,7 +519,13 @@ func encodePackageRunEntry(result PackageResult, core packageRunCore) ([]byte, e
 // run key. Only package-layout's listings are known; any other read makes
 // the run uncacheable.
 func (c *packageRunCache) resultKey(reads map[string]map[string]cache.Digest) (cache.Key, bool) {
-	encoded := slices.Clone(c.key[:])
+	return readsKey(c.key, reads)
+}
+
+// readsKey adds the listing digest of each directory a result read to a
+// key.
+func readsKey(base cache.Key, reads map[string]map[string]cache.Digest) (cache.Key, bool) {
+	encoded := slices.Clone(base[:])
 	for _, ruleID := range slices.Sorted(maps.Keys(reads)) {
 		if ruleID != packagelayout.Rule.ID {
 			return cache.Key{}, false
