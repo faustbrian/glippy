@@ -21,12 +21,12 @@ if [ "$pushes_commits" = false ]; then
 fi
 
 root=$(git rev-parse --show-toplevel) || exit 1
-common_dir=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
 cd "$root" || exit 1
 
-# The lint cache lives in the shared Git directory, so every worktree
-# reuses it and repeat pushes are fast.
-GLIPPY_CACHE_DIR=${GLIPPY_CACHE_DIR:-$common_dir/glippy-pre-push-cache}
+# The analysis cache, which .glippy.toml enables, is shared by every
+# worktree so repeat pushes are fast. Glippy refuses a cache root inside
+# the project, so it lives in the user cache directory.
+GLIPPY_CACHE_DIR=${GLIPPY_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/glippy-pre-push}
 GOMAXPROCS=4
 export GLIPPY_CACHE_DIR GOMAXPROCS
 
@@ -37,8 +37,14 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 glippy=$build_dir/glippy
 
+if ! git diff --quiet HEAD; then
+    echo "pre-push: warning: checking the working tree, which has uncommitted changes" >&2
+fi
+
+# Without VCS stamping the build reports itself as devel, so the cache keys
+# on the binary's hash and a rule change never reuses stale results.
 echo "pre-push: building glippy from $root"
-if ! nice -n 10 go build -o "$glippy" ./cmd/glippy; then
+if ! nice -n 10 go build -buildvcs=false -o "$glippy" ./cmd/glippy; then
     echo "pre-push: glippy did not build" >&2
     exit 1
 fi
@@ -69,7 +75,16 @@ case $format_status in
         ;;
 esac
 
-if ! nice -n 10 "$glippy" check ./...; then
-    echo "pre-push: glippy check found the findings above; fix them and push again" >&2
-    exit 1
-fi
+nice -n 10 "$glippy" check ./...
+check_status=$?
+case $check_status in
+    0) ;;
+    1)
+        echo "pre-push: glippy check found the findings above; fix them and push again" >&2
+        exit 1
+        ;;
+    *)
+        echo "pre-push: glippy check failed with status $check_status" >&2
+        exit 1
+        ;;
+esac

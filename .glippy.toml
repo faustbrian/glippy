@@ -6,3 +6,6 @@ tab-width = 8
 
 [lint]
 presets = ["correctness"]
+
+[cache]
+enabled = true
