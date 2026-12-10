@@ -140,13 +140,6 @@ func (f *flow) returnShape(ret *ssa.Return, index int, current *facts) Shape {
 		// A collection's elements may be nil only through parameters, as
 		// `s[i] = p` makes them.
 		fromParams := result.State == ResultFromParams && path == elementPath
-		// Elements nil only where a callee's error was discarded while
-		// filling them depend on that callee's invariants, which callers
-		// cannot see; they stay within the function.
-		if path == elementPath &&
-			result.reasons == reasonSet(0).with(ReturnsDiscardedResult) {
-			continue
-		}
 		if result.State == ResultNilWithError ||
 			result.State == ResultMayNil ||
 			fromParams {

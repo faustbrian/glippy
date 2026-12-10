@@ -121,6 +121,14 @@ func silentInsertAtResult(s []*int) {
 	}
 }
 
+
+
+func reportedResultElementUnchecked() error {
+	s, err := deepGuarded()
+	_ = *s[0]
+	return err
+}
+
 func deepClone(p *int) (*int, error) {
 	if p == nil {
 		return nil, deepError{}
@@ -136,16 +144,12 @@ func deepClones(ps []*int) []*int {
 	return r
 }
 
-func silentResultElementDiscarded(ps []*int) {
+// Elements filled with a discarded error's value report at callers, as a
+// direct result with a discarded error does.
+func reportedResultElementDiscarded(ps []*int) {
 	for _, v := range deepClones(ps) {
 		_ = *v
 	}
-}
-
-func reportedResultElementUnchecked() error {
-	s, err := deepGuarded()
-	_ = *s[0]
-	return err
 }
 `
 
