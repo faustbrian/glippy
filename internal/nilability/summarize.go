@@ -313,6 +313,7 @@ func originReasons(kinds uint16) reasonSet {
 			CalleeResult: ReturnsCalleeResult,
 			ErrorDiscarded: ReturnsCalleeResult,
 			Global: ReturnsPackageVariable,
+			Field: ReturnsZeroField,
 			Unassigned: ReturnsNilLiteral,
 			OutParameter: ReturnsCalleeResult,
 		} {

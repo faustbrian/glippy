@@ -1,7 +1,8 @@
 // N11: a struct field is tracked within one function. A load of a field
 // reads what the nearest dominating store or load of that field on the
 // same object gave, unless something that could change the field runs
-// between. A call counts as such a write unless the object is a local
+// between. A field nothing set since its struct was allocated in the
+// function reads its nil zero value. A call counts as such a write unless the object is a local
 // allocation whose address never escapes. NilAway assumes calls never
 // change fields.
 package p
@@ -117,4 +118,26 @@ func silentEscapesThroughContainerCopy() int {
 	copied := *box
 	change(copied.t)
 	return inner.next.f
+}
+
+func reportedZeroField() int {
+	fresh := &T{}
+	return fresh.next.f
+}
+
+func reportedZeroValueStruct() int {
+	var value T
+	return value.next.f
+}
+
+func silentSetField() int {
+	fresh := &T{}
+	fresh.next = &T{}
+	return fresh.next.f
+}
+
+func silentZeroFieldChangedByCall() int {
+	fresh := &T{}
+	change(fresh)
+	return fresh.next.f
 }

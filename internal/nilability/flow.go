@@ -73,6 +73,9 @@ type flow struct {
 	// the value an earlier store put there, or an earlier load's, when
 	// nothing that could change the field runs between (divergence N11).
 	fieldSources map[*ssa.UnOp]ssa.Value
+	// zeroFields maps a load of a struct field to the allocation whose
+	// field it reads when nothing set that field since the allocation.
+	zeroFields map[*ssa.UnOp]*ssa.Alloc
 	// globalReassigned holds loads of a package variable that only direct
 	// stores to it may have changed since an earlier access, as after a
 	// lazy initialization, with the values that may reach them: the
@@ -773,6 +776,11 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 	case *ssa.UnOp:
 		if source, forwarded := f.fieldSources[value]; forwarded {
 			return f.lookup(source, current)
+		}
+		if allocation, zero := f.zeroFields[value]; zero {
+			return Value{
+				State: MayNil,
+			}.withOrigin(Origin{Kind: Field, Pos: allocation.Pos()})
 		}
 		if source, local := f.locals[value]; local {
 			return f.localState(value, source, current)

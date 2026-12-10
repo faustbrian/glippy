@@ -17,6 +17,7 @@ import (
 // allocations never share a field.
 func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 	sources := make(map[*ssa.UnOp]ssa.Value)
+	f.zeroFields = make(map[*ssa.UnOp]*ssa.Alloc)
 	escaped := make(map[*ssa.Alloc]bool)
 	f.globalReassigned = make(map[*ssa.UnOp][]ssa.Value)
 	var accesses, globalAccesses []ssa.Instruction
@@ -64,6 +65,7 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 					continue
 				}
 				base := resolve(address.X)
+				found := false
 				for index := len(accesses) - 1; index >= 0; index-- {
 					earlier := accesses[index]
 					earlierAddress := fieldAddress(earlier)
@@ -73,6 +75,7 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 						continue
 					}
 					// Only the nearest such access is tried, as for map reads.
+					found = true
 					writes := func(instruction ssa.Instruction) bool {
 						return mayWriteField(
 							instruction,
@@ -93,11 +96,46 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 					}
 					break
 				}
+				if !found {
+					f.zeroField(access, address, base, resolve, escaped)
+				}
 				accesses = append(accesses, access)
 			}
 		}
 	}
 	return sources
+}
+
+// zeroField records a field load as reading its zero value when its base
+// is an allocation of this function, which zeroes the object, that
+// dominates the load with nothing that could change the field between, as
+// in `b := &A{}; b.next.f` (divergence N11). A struct allocated in a loop
+// is zeroed on each iteration, so the allocation is the nearest write.
+func (f *flow) zeroField(
+	load *ssa.UnOp,
+	address *ssa.FieldAddr,
+	base ssa.Value,
+	resolve func(ssa.Value) ssa.Value,
+	escaped map[*ssa.Alloc]bool,
+) {
+	allocation, isAlloc := base.(*ssa.Alloc)
+	if !isAlloc || !nilCapable(load.Type()) || !f.dominates(allocation.Block(), load.Block()) {
+		return
+	}
+	writes := func(instruction ssa.Instruction) bool {
+		// Storing the zero value into the whole object, as `var b = A{}`
+		// builds, keeps every field zero.
+		if store, isStore := instruction.(*ssa.Store); isStore && store.Addr == allocation {
+			if constant, isConst := store.Val.(*ssa.Const);
+				isConst && constant.Value == nil {
+				return false
+			}
+		}
+		return mayWriteField(instruction, address, base, resolve, escaped)
+	}
+	if !f.writesBetweenBy(allocation, load, writes) {
+		f.zeroFields[load] = allocation
+	}
 }
 
 // globalSource finds what a load of a package variable reads within this

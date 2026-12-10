@@ -89,6 +89,9 @@ const (
 	// ReturnsDiscardedResult is a result that returns a call's result whose
 	// error or ok was discarded, and nothing else that may be nil.
 	ReturnsDiscardedResult
+	// ReturnsZeroField is a result that returns a field nothing set since
+	// its struct was allocated.
+	ReturnsZeroField
 	maxReason
 )
 
@@ -98,6 +101,7 @@ var resultReasonPriority = []Reason{
 	DeclaredByModel,
 	ExceedsLimit,
 	ReturnsNilLiteral,
+	ReturnsZeroField,
 	ReturnsMapMiss,
 	ReturnsFailedAssertion,
 	ReturnsCheckedNil,

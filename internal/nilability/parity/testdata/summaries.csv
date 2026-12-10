@@ -356,14 +356,14 @@ go.uber.org/contracts.retPtrAndBool,nil-with-error/g2/returns-guarded-by-error n
 go.uber.org/contracts.retPtrAndBoolExpr,nil-with-error/g2/returns-guarded-by-error non-nil/-/none
 go.uber.org/contracts.retPtrAndBoolNamed,nil-with-error/g2/returns-guarded-by-error non-nil/-/none
 go.uber.org/contracts.retPtrBoolConst,nil-with-error/g2/returns-guarded-by-error non-nil/-/none
-go.uber.org/contracts.retPtrBoolConstIncorrect,may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/contracts.retPtrBoolConstIncorrect,nil-with-error/g2^/returns-guarded-by-error non-nil/-/none
 go.uber.org/contracts.retPtrBoolShadowBuiltIn,nil-with-error/g2/returns-guarded-by-error non-nil/-/none
 go.uber.org/contracts.retSometimesNilPtrBool,nil-with-error/g2/returns-guarded-by-error non-nil/-/none
 go.uber.org/contracts.retStrNilBool,non-nil/-/none may-nil/-/returns-nil-literal non-nil/-/none
 go.uber.org/contracts.retTrue,non-nil/-/none
 go.uber.org/contracts.retV,non-nil/-/none non-nil/-/none
 go.uber.org/contracts.retsI,non-nil/-/none non-nil/-/none
-go.uber.org/contracts.retsNilWithTrue,may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/contracts.retsNilWithTrue,nil-with-error/g4^/returns-guarded-by-error may-nil/-/returns-nil-literal non-nil/-/none
 go.uber.org/contracts.retsNilableNilableWithBool,may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal non-nil/-/none
 go.uber.org/contracts.retsNilableNonnilWithBool,may-nil/-/returns-nil-literal nil-with-error/g4/returns-guarded-by-error non-nil/-/none
 go.uber.org/contracts.retsNilableParamWithTrue,from-params/-/returns-parameter may-nil/-/returns-nil-literal non-nil/-/none
@@ -933,7 +933,7 @@ go.uber.org/namedreturn.foo10,non-nil/-/none may-nil/-/returns-nil-literal
 go.uber.org/namedreturn.foo11,may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
 go.uber.org/namedreturn.foo2,may-nil/-/returns-nil-literal
 go.uber.org/namedreturn.foo3,non-nil/-/none may-nil/-/returns-nil-literal
-go.uber.org/namedreturn.foo4,non-nil/-/none may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal non-nil/-/none
+go.uber.org/namedreturn.foo4,non-nil/-/none nil-with-error/g1/returns-guarded-by-error nil-with-error/g1/returns-guarded-by-error non-nil/-/none
 go.uber.org/namedreturn.foo5,may-nil/-/returns-nil-literal
 go.uber.org/namedreturn.foo6,non-nil/-/none may-nil/-/returns-nil-literal
 go.uber.org/namedreturn.foo7,may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
@@ -1208,7 +1208,7 @@ structinit/paramsideeffect.m,
 structinit/paramsideeffect.m1,unknown/-/none
 structinit/paramsideeffect.m12,unknown/-/none
 structinit/paramsideeffect.m14,unknown/-/none
-structinit/paramsideeffect.m15,unknown/-/none
+structinit/paramsideeffect.m15,may-nil/-/returns-zero-field
 structinit/paramsideeffect.m21,unknown/-/none
 structinit/paramsideeffect.m22,unknown/-/none
 structinit/paramsideeffect.m3,unknown/-/none
@@ -1279,7 +1279,7 @@ structinitv2/limitations.ctorErrCallerOK,
 structinitv2/limitations.ctorErrMkID,non-nil/-/none may-nil/-/returns-nil-literal
 structinitv2/limitations.decodeAndDeref,may-nil/-/returns-nil-literal
 structinitv2/limitations.decodeHelper,nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
-structinitv2/limitations.decodeInlineLiteralOK,unknown/-/none
+structinitv2/limitations.decodeInlineLiteralOK,may-nil/-/returns-zero-field
 structinitv2/limitations.derefDeepParam,unknown/-/none
 structinitv2/limitations.fieldVarWriteFromNilVar,
 structinitv2/limitations.fieldVarWriteFromVar,
@@ -1423,7 +1423,7 @@ structinitv2/paramsideeffect.m,
 structinitv2/paramsideeffect.m1,unknown/-/none
 structinitv2/paramsideeffect.m12,unknown/-/none
 structinitv2/paramsideeffect.m14,unknown/-/none
-structinitv2/paramsideeffect.m15,unknown/-/none
+structinitv2/paramsideeffect.m15,may-nil/-/returns-zero-field
 structinitv2/paramsideeffect.m16,
 structinitv2/paramsideeffect.m21,unknown/-/none
 structinitv2/paramsideeffect.m22,unknown/-/none
