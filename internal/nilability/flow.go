@@ -102,7 +102,7 @@ type flow struct {
 	// store to or load of the same root and constant index gives it.
 	writes map[deepKey][]deepWrite
 	appended map[deepKey]deepKey
-	elements map[*ssa.UnOp]ssa.Value
+	elements map[*ssa.UnOp]elementSource
 }
 
 func newFlow(function *ssa.Function, resolver Resolver) *flow {
@@ -861,7 +861,10 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 			}
 		}
 		if source, forwarded := f.elements[value]; forwarded {
-			return f.lookup(source, current)
+			state := f.lookup(source.value, current)
+			if !source.called || !state.Nilable() {
+				return state
+			}
 		}
 		if root, read := f.deepRead(value); read {
 			return f.deepState(root, value)

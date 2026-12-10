@@ -135,11 +135,114 @@ func silentOtherField(s *deepHolder, t *deepHolder) {
 	_ = *t.f[0]
 }
 
-func silentParameterValue(a []*int, p *int) {
+
+func undemandedAppendOtherIndex(p *int) {
+	a := []*int{new(int)}
+	a = append(a, p)
+	_ = *a[0]
+}
+
+func silentOffsetReslice(a []*int) {
+	if a[0] == nil {
+		b := a[1:]
+		_ = *b[0]
+	}
+}
+
+func silentCallFillsElement(a []*int, fill func(int)) {
+	if a[0] == nil {
+		fill(0)
+		_ = *a[0]
+	}
+}
+
+func silentCopyFillsElement(a, b []*int) {
+	if a[0] == nil {
+		copy(a, b)
+		_ = *a[0]
+	}
+}
+
+func silentRangeClearing(buffer []*int, rounds int) {
+	for range rounds {
+		for _, item := range buffer {
+			_ = *item
+		}
+		for i := range buffer {
+			buffer[i] = nil
+		}
+	}
+}
+
+func silentTailClearing(a []*int, j int) {
+	for k := j; k < len(a); k++ {
+		a[k] = nil
+	}
+	a = a[:j]
+	_ = *a[0]
+}
+
+func deepFatal() {}
+
+func silentAfterFatal(a []*int, b bool) {
+	if b {
+		a[1] = nil
+		deepFatal()
+	}
+	_ = *a[0]
+}
+
+func undemandedWholeArrayStore(p *int, other [2]*int) {
+	var arr [2]*int
+	arr[0] = p
+	arr = other
+	_ = *arr[0]
+}
+
+func undemandedOffsetReslice(p *int, a []*int) {
+	a[0] = p
+	b := a[1:]
+	_ = *b[0]
+}
+
+func undemandedResliceWrite(p *int, a []*int) {
+	a[1] = p
+	b := a[1:]
+	x := 1
+	b[0] = &x
+	_ = *a[1]
+}
+
+func undemandedParameterValue(p *int, a []*int) {
 	a[1] = p
 	_ = *a[0]
 }
+
+func silentSliceLiteral(x *int) {
+	a := []*int{x, nil}
+	for _, v := range a {
+		_ = *v
+	}
+}
+
+func silentMapLiteral() {
+	m := map[int]*int{1: nil, 2: new(int)}
+	for _, v := range m {
+		_ = *v
+	}
+}
+
+func reportedMapAfterLiteral() {
+	m := map[int]*int{2: new(int)}
+	m[1] = nil
+	for _, v := range m {
+		_ = *v
+	}
+}
 `
+
+// deepResolver models deepFatal as never returning.
+var deepResolver = testResolver{"deepFatal": {NoReturn: true}}
 
 func TestDeepNilability(t *testing.T) {
 	pkg := buildTestPackage(t, testPrelude + deepProbes)
@@ -149,7 +252,7 @@ func TestDeepNilability(t *testing.T) {
 		if function == nil {
 			continue
 		}
-		sinks := Analyze(function, testResolver{}).Sinks()
+		sinks := Analyze(function, deepResolver).Sinks()
 		switch {
 		case strings.HasPrefix(name, "silent"):
 			checked++
@@ -163,18 +266,27 @@ func TestDeepNilability(t *testing.T) {
 			}
 		}
 	}
-	const probes = 21
+	const probes = 29
 	if checked != probes {
 		t.Errorf("checked %d probes, want %d", checked, probes)
 	}
 }
 
-// A parameter stored into an element does not make reads of other
-// elements demand it non-nil.
+// A parameter stored into an element is not what a read of another
+// element, or of an element through another key, reads.
 func TestDeepNilabilityParameterValue(t *testing.T) {
 	pkg := buildTestPackage(t, testPrelude + deepProbes)
-	if demands := analyze(pkg.Func("silentParameterValue"), testResolver{}).demands[1];
-		demands != 0 {
-		t.Errorf("parameter p demands %v", demands)
+	checked := 0
+	for name := range pkg.Members {
+		if !strings.HasPrefix(name, "undemanded") {
+			continue
+		}
+		checked++
+		if demands := analyze(pkg.Func(name), deepResolver).demands[0]; demands != 0 {
+			t.Errorf("%s: parameter p demands %v", name, demands)
+		}
+	}
+	if checked != 5 {
+		t.Errorf("checked %d probes, want 5", checked)
 	}
 }

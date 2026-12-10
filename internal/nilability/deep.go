@@ -28,7 +28,7 @@ type deepKey struct {
 // deepRoot returns the key of the collection a slice, array, map or
 // channel value stands for.
 func (f *flow) deepRoot(value ssa.Value) deepKey {
-	key := f.deepRootOf(value)
+	key := f.deepRootOf(value, false)
 	for range maxForwarding {
 		alias, aliased := f.appended[key]
 		if !aliased {
@@ -40,8 +40,10 @@ func (f *flow) deepRoot(value ssa.Value) deepKey {
 }
 
 // deepRootOf resolves a collection value's key, without the keys of
-// argument arrays an append copied into another collection.
-func (f *flow) deepRootOf(value ssa.Value) deepKey {
+// argument arrays an append copied into another collection. An exact key,
+// which element forwarding compares indexes under, stops at a reslice
+// with a lower bound, whose indexes are offset from its collection's.
+func (f *flow) deepRootOf(value ssa.Value, exact bool) deepKey {
 	var fields string
 	for range maxForwarding {
 		value = f.canonical(value)
@@ -49,6 +51,9 @@ func (f *flow) deepRootOf(value ssa.Value) deepKey {
 		case *ssa.ChangeType:
 			value = converted.X
 		case *ssa.Slice:
+			if exact && !zeroBound(converted.Low) {
+				return deepKey{root: value, fields: fields}
+			}
 			value = converted.X
 		case *ssa.Call:
 			// append returns its first argument's collection, grown.
@@ -81,6 +86,15 @@ func (f *flow) deepRootOf(value ssa.Value) deepKey {
 	return deepKey{root: value, fields: fields}
 }
 
+// zeroBound reports whether a reslice's lower bound is absent or zero.
+func zeroBound(low ssa.Value) bool {
+	if low == nil {
+		return true
+	}
+	bound, isConst := low.(*ssa.Const)
+	return isConst && bound.Value != nil && constant.Sign(bound.Value) == 0
+}
+
 // isAppend reports whether a call is of the append builtin.
 func isAppend(call *ssa.Call) bool {
 	builtin, isBuiltin := call.Call.Value.(*ssa.Builtin)
@@ -106,8 +120,8 @@ func (f *flow) appendedArrays() map[deepKey]deepKey {
 			if _, isAlloc := arguments.X.(*ssa.Alloc); !isAlloc {
 				continue
 			}
-			from := f.deepRootOf(arguments.X)
-			if to := f.deepRootOf(call.Call.Args[0]); to != from {
+			from := f.deepRootOf(arguments.X, false)
+			if to := f.deepRootOf(call.Call.Args[0], false); to != from {
 				appended[from] = to
 			}
 		}
@@ -126,13 +140,15 @@ func (f *flow) deepWrites() map[deepKey][]deepWrite {
 		for _, instruction := range f.instructions(block) {
 			switch access := instruction.(type) {
 			case *ssa.UnOp:
-				if address, isIndex := access.X.(*ssa.IndexAddr);
-					isIndex && access.Op == token.MUL {
+				address, isIndex := access.X.(*ssa.IndexAddr)
+				if isIndex && access.Op == token.MUL && nilCapable(access.Type()) {
 					reads = append(reads, address)
 				}
 			case *ssa.Store:
 				address, isIndex := access.Addr.(*ssa.IndexAddr)
-				if !isIndex || !nilCapable(access.Val.Type()) {
+				if !isIndex ||
+					!nilCapable(access.Val.Type()) ||
+					literalElement(address) {
 					continue
 				}
 				if f.clearing(access, address, reads) {
@@ -144,7 +160,7 @@ func (f *flow) deepWrites() map[deepKey][]deepWrite {
 					deepWrite{value: access.Val, at: access},
 				)
 			case *ssa.MapUpdate:
-				if nilCapable(access.Value.Type()) {
+				if nilCapable(access.Value.Type()) && !literalEntry(access) {
 					root := f.deepRoot(access.Map)
 					writes[root] = append(
 						writes[root],
@@ -165,19 +181,84 @@ func (f *flow) deepWrites() map[deepKey][]deepWrite {
 	return writes
 }
 
-// clearing reports whether a store of the nil constant goes to an element
-// an earlier read of the same root and index dominates.
+// clearing reports whether a store of the nil constant clears an element:
+// one an earlier read of the same root and index dominates, or one at an
+// index a loop bounds by the collection's length, as a loop that clears a
+// buffer or the tail left after compacting it does.
 func (f *flow) clearing(store *ssa.Store, address *ssa.IndexAddr, reads []*ssa.IndexAddr) bool {
 	constant_, isConst := store.Val.(*ssa.Const)
 	if !isConst || !constant_.IsNil() {
 		return false
 	}
 	root := f.deepRoot(address.X)
+	if f.boundedByLength(address.Index, root) {
+		return true
+	}
 	for _, earlier := range reads {
 		if f.deepRoot(earlier.X) == root &&
 			f.sameIndex(earlier.Index, address.Index) &&
 			f.dominates(earlier.Block(), store.Block()) {
 			return true
+		}
+	}
+	return false
+}
+
+// boundedByLength reports whether an index is compared below the length
+// of the collection root, as a loop over it compares its counter.
+func (f *flow) boundedByLength(index ssa.Value, root deepKey) bool {
+	referrers := index.Referrers()
+	if referrers == nil {
+		return false
+	}
+	for _, user := range *referrers {
+		comparison, isBinOp := user.(*ssa.BinOp)
+		if !isBinOp || comparison.Op != token.LSS || comparison.X != index {
+			continue
+		}
+		length, isCall := comparison.Y.(*ssa.Call)
+		if isCall && lengthCall(length) && f.deepRoot(length.Call.Args[0]) == root {
+			return true
+		}
+	}
+	return false
+}
+
+// literalElement reports whether an element store fills a slice or array
+// composite literal. As NilAway does, deep nilability does not follow the
+// contents of composite literals.
+func literalElement(address *ssa.IndexAddr) bool {
+	array, isAlloc := address.X.(*ssa.Alloc)
+	return isAlloc && (array.Comment == "slicelit" || array.Comment == "complit")
+}
+
+// literalEntry reports whether a map write fills a map composite literal:
+// one of the writes that directly follow a map made with a constant size
+// in its block, as many as the size. A make with a constant size filled
+// right after counts too, which can only lose findings.
+func literalEntry(update *ssa.MapUpdate) bool {
+	made, isMake := update.Map.(*ssa.MakeMap)
+	if !isMake || made.Block() != update.Block() {
+		return false
+	}
+	reserve, isConst := made.Reserve.(*ssa.Const)
+	if !isConst || reserve.Value == nil {
+		return false
+	}
+	size, exact := constant.Int64Val(reserve.Value)
+	if !exact {
+		return false
+	}
+	entries := int64(0)
+	for _, instruction := range made.Block().Instrs[instructionIndex(made) + 1:] {
+		if instruction == ssa.Instruction(update) {
+			return entries < size
+		}
+		if other, isUpdate := instruction.(*ssa.MapUpdate); isUpdate {
+			if other.Map != made {
+				return false
+			}
+			entries++
 		}
 	}
 	return false
@@ -271,7 +352,7 @@ func (f *flow) reaches(from, to ssa.Instruction) bool {
 		return true
 	}
 	seen := map[int]bool{}
-	pending := append([]*ssa.BasicBlock(nil), from.Block().Succs...)
+	pending := f.liveSuccessors(from.Block(), nil)
 	for len(pending) > 0 {
 		block := pending[len(pending) - 1]
 		pending = pending[:len(pending) - 1]
@@ -282,73 +363,142 @@ func (f *flow) reaches(from, to ssa.Instruction) bool {
 			return true
 		}
 		seen[block.Index] = true
-		pending = append(pending, block.Succs...)
+		pending = f.liveSuccessors(block, pending)
 	}
 	return false
 }
 
+// liveSuccessors appends the successors a block's live edges lead to.
+func (f *flow) liveSuccessors(
+	block *ssa.BasicBlock,
+	successors []*ssa.BasicBlock,
+) []*ssa.BasicBlock {
+	for index, successor := range block.Succs {
+		if f.live(block, index) {
+			successors = append(successors, successor)
+		}
+	}
+	return successors
+}
+
+// elementSource is what an element load reads: the value an earlier store
+// put there or an earlier load read, and whether a call or other write
+// that does not store to the element ran between, after which only a
+// non-nil state of that value is taken.
+type elementSource struct {
+	value ssa.Value
+	called bool
+}
+
 // elementSources finds, for each load of an element at an index, what it
 // reads within this function: the value the nearest dominating store to
-// the same root and index put there, or the nearest dominating load's,
-// when no store to that root that may hit the same index, or map write,
-// runs between. As NilAway assumes, a call between does not change the
-// element.
-func (f *flow) elementSources() map[*ssa.UnOp]ssa.Value {
-	sources := make(map[*ssa.UnOp]ssa.Value)
+// the same exact key and index put there, or the nearest dominating
+// load's, when nothing that may write that element runs between.
+func (f *flow) elementSources() map[*ssa.UnOp]elementSource {
+	sources := make(map[*ssa.UnOp]elementSource)
 	var accesses []ssa.Instruction
 	for _, block := range f.order {
 		for _, instruction := range f.instructions(block) {
 			switch access := instruction.(type) {
 			case *ssa.Store:
-				if _, isIndex := access.Addr.(*ssa.IndexAddr); isIndex {
+				_, isIndex := access.Addr.(*ssa.IndexAddr)
+				if isIndex && nilCapable(access.Val.Type()) {
 					accesses = append(accesses, access)
 				}
 			case *ssa.UnOp:
 				address, isIndex := access.X.(*ssa.IndexAddr)
-				if !isIndex || access.Op != token.MUL {
+				if !isIndex ||
+					access.Op != token.MUL ||
+					!nilCapable(access.Type()) {
 					continue
 				}
-				root := f.deepRoot(address.X)
-				for index := len(accesses) - 1; index >= 0; index-- {
-					earlier := accesses[index]
-					earlierAddress := elementAddress(earlier)
-					if f.deepRoot(earlierAddress.X) != root ||
-						!f.sameIndex(earlierAddress.Index, address.Index) ||
-						!f.dominates(earlier.Block(), access.Block()) {
-						continue
-					}
-					writes := func(instruction ssa.Instruction) bool {
-						store, isStore := instruction.(*ssa.Store)
-						if !isStore {
-							_, isMapUpdate := instruction.(*ssa.MapUpdate)
-							return isMapUpdate
-						}
-						target, isIndex := store.Addr.(*ssa.IndexAddr)
-						if !isIndex {
-							// Field and local stores cannot reach an element.
-							switch store.Addr.(type) {
-							case *ssa.FieldAddr, *ssa.Alloc:
-								return false
-							}
-							return true
-						}
-						return f.deepRoot(target.X) == root &&
-							!differentIndex(target.Index, address.Index)
-					}
-					if !f.writesBetweenBy(earlier, access, writes) {
-						if store, isStore := earlier.(*ssa.Store); isStore {
-							sources[access] = store.Val
-						} else {
-							sources[access] = earlier.(*ssa.UnOp)
-						}
-					}
-					break
+				if source, found := f.elementSource(access, address, accesses);
+					found {
+					sources[access] = source
 				}
 				accesses = append(accesses, access)
 			}
 		}
 	}
 	return sources
+}
+
+// elementSource finds what one element load reads from the nearest
+// dominating access to the same exact key and index.
+func (f *flow) elementSource(
+	load *ssa.UnOp,
+	address *ssa.IndexAddr,
+	accesses []ssa.Instruction,
+) (elementSource, bool) {
+	key, root := f.deepRootOf(address.X, true), f.deepRoot(address.X)
+	for index := len(accesses) - 1; index >= 0; index-- {
+		earlier := accesses[index]
+		earlierAddress := elementAddress(earlier)
+		if f.deepRootOf(earlierAddress.X, true) != key ||
+			!f.sameIndex(earlierAddress.Index, address.Index) ||
+			!f.dominates(earlier.Block(), load.Block()) {
+			continue
+		}
+		if f.writesBetweenBy(
+			earlier,
+			load,
+			func(instruction ssa.Instruction) bool {
+				return f.writesElement(instruction, key, root, address.Index)
+			},
+		) {
+			return elementSource{}, false
+		}
+		source := elementSource{
+			called: f.writesBetweenBy(
+				earlier,
+				load,
+				func(instruction ssa.Instruction) bool {
+					_, isStore := instruction.(*ssa.Store)
+					_, isMapUpdate := instruction.(*ssa.MapUpdate)
+					return !isStore && !isMapUpdate && mayWrite(instruction)
+				},
+			),
+		}
+		if store, isStore := earlier.(*ssa.Store); isStore {
+			source.value = store.Val
+		} else {
+			source.value = earlier.(*ssa.UnOp)
+		}
+		return source, true
+	}
+	return elementSource{}, false
+}
+
+// writesElement reports whether an instruction may write the element at
+// index of the collection with exact key and root: a store to an element
+// of the root at an index that may be the same, or one through another
+// key of the root, such as an append's argument array or an offset
+// reslice, a store of a whole array or struct, or a map write. A call,
+// copy included, only limits what is taken (elementSource.called).
+func (f *flow) writesElement(instruction ssa.Instruction, key, root deepKey, index ssa.Value) bool {
+	switch write := instruction.(type) {
+	case *ssa.MapUpdate:
+		return true
+	case *ssa.Store:
+		target, isIndex := write.Addr.(*ssa.IndexAddr)
+		if !isIndex {
+			switch write.Val.Type().Underlying().(type) {
+			case *types.Array, *types.Struct:
+				return true
+			}
+			// Other field and local stores cannot reach an element.
+			switch write.Addr.(type) {
+			case *ssa.FieldAddr, *ssa.Alloc:
+				return false
+			}
+			return true
+		}
+		if f.deepRoot(target.X) != root {
+			return false
+		}
+		return f.deepRootOf(target.X, true) != key || !differentIndex(target.Index, index)
+	}
+	return false
 }
 
 // differentIndex reports whether two indexes are distinct constants.
