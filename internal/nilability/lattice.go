@@ -333,8 +333,21 @@ func mergeOrigins(left, right []Origin) []Origin {
 	merged := make([]Origin, 0, len(left) + len(right))
 	merged = append(merged, left...)
 	merged = append(merged, right...)
-	slices.SortFunc(merged, compareOrigins)
-	merged = slices.Compact(merged)
+	// An origin another function stored, at the same position as a local
+	// one, is the same origin: the local one, which explanations can point
+	// at, sorts first and stays.
+	slices.SortFunc(
+		merged,
+		func(left, right Origin) int {
+			return cmp.Or(compareOrigins(left, right), compareElsewhere(left, right))
+		},
+	)
+	merged = slices.CompactFunc(
+		merged,
+		func(left, right Origin) bool {
+			return compareOrigins(left, right) == 0
+		},
+	)
 	if len(merged) > maxOrigins {
 		merged = merged[:maxOrigins]
 	}
@@ -362,6 +375,18 @@ func compareOrigins(left, right Origin) int {
 		cmp.Compare(left.Pos, right.Pos),
 		cmp.Compare(left.Reason, right.Reason),
 	)
+}
+
+// compareElsewhere puts an origin of this function before the same origin
+// stored elsewhere.
+func compareElsewhere(left, right Origin) int {
+	switch {
+	case left.Elsewhere == right.Elsewhere:
+		return 0
+	case right.Elsewhere:
+		return -1
+	}
+	return 1
 }
 
 func funcKey(function *types.Func) string {

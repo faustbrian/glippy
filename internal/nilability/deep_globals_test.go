@@ -148,6 +148,13 @@ func deepUseDiscarded() {
 func deepUseMixed() {
 	_ = *deepMixed[0]
 }
+
+var deepOwn []*int
+
+func deepOwnStoreAndRead() {
+	deepOwn = append(deepOwn, nil)
+	_ = *deepOwn[0]
+}
 `
 
 func TestDeepGlobalElements(t *testing.T) {
@@ -230,5 +237,36 @@ func TestDeepGlobalElementsPairDiscardedGuards(t *testing.T) {
 	mixed := solved.Function(pkg.Func("deepUseMixed")).Sinks()
 	if len(mixed) != 1 || mixed[0].Value.OnlyDiscardedGuard() {
 		t.Errorf("mixed elements pass as discarded only: %v", sinkLabels(mixed))
+	}
+}
+
+// A function that stores into a package variable and reads it back sees
+// its own store's origin once, not again as stored elsewhere.
+func TestDeepGlobalElementsMergeOwnOrigins(t *testing.T) {
+	solved, pkg := solveTest(t, deepGlobalProbes, Config{})
+	sinks := solved.Function(pkg.Func("deepOwnStoreAndRead")).Sinks()
+	if len(sinks) != 1 {
+		t.Fatalf("deepOwnStoreAndRead: %v, want one finding", sinkLabels(sinks))
+	}
+	for index, origin := range sinks[0].Value.Origins {
+		if origin.Elsewhere {
+			t.Errorf(
+				"origin %d is kept as stored elsewhere: %+v",
+				index,
+				sinks[0].Value.Origins,
+			)
+		}
+	}
+}
+
+func TestMergeOriginsKeepsTheLocalOrigin(t *testing.T) {
+	local := Origin{Kind: CalleeResult, Index: 0, Pos: 10}
+	imported := local
+	imported.Elsewhere = true
+	for _, order := range [][2]Origin{{local, imported}, {imported, local}} {
+		merged := mergeOrigins([]Origin{order[0]}, []Origin{order[1]})
+		if len(merged) != 1 || merged[0].Elsewhere {
+			t.Errorf("merging %+v gives %+v", order, merged)
+		}
 	}
 }
