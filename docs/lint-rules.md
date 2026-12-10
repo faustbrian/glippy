@@ -20237,12 +20237,13 @@ value, a write into a map, closing a channel, an argument to a parameter that th
 dereferences, or a collection whose elements may be nil passed to a parameter whose elements the
 callee dereferences without checking them. Elements of slices, arrays, maps and channels are
 followed: a nil stored into a collection makes reads of its elements may-nil within the function, a
-returned collection carries that to its callers. Each finding explains the steps from where the nil
-comes from to where it panics. When the only nil comes from an error or ok result discarded with _
-in the same function, the finding stands whatever invariant the code relies on and asks for that
-invariant: if the call, map read or assertion cannot fail, suppress the finding with the reason.
-Function summaries cross packages, and library models and project contracts declare what the
-summaries cannot infer. A dereference of a value proven nil is left to the nilness rule.
+returned collection carries that to its callers, and a package-level collection joins what the
+package stores into it. Each finding explains the steps from where the nil comes from to where it
+panics. When the only nil comes from an error or ok result discarded with _ in the same function,
+the finding stands whatever invariant the code relies on and asks for that invariant: if the call,
+map read or assertion cannot fail, suppress the finding with the reason. Function summaries cross
+packages, and library models and project contracts declare what the summaries cannot infer. A
+dereference of a value proven nil is left to the nilness rule.
 
 - Default severity: `warn`
 - Presets: `nursery`
