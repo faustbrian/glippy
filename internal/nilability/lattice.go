@@ -105,6 +105,10 @@ type Origin struct {
 	// constant has no position in SSA, so a literal nil origin has none; the
 	// sink's step locates the use.
 	Pos token.Pos
+	// Elsewhere marks an origin another function stored, as into a package
+	// variable's elements: its Pos only pairs it with its discarded guard
+	// and may lie in another file, so explanations do not point at it.
+	Elsewhere bool
 }
 
 // maxOrigins bounds the origins a value keeps, so joins and explanations stay

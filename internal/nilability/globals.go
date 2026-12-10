@@ -325,14 +325,15 @@ func (p *Package) solveGlobalElements() map[*ssa.Global]Value {
 // or a discarded error keeps nil-flow's options for it, but nothing of the
 // storing function's own does. Its parameters are not the reader's, and
 // its positions may lie in another file, so parameter origins and bits are
-// dropped and the other origins lose their positions.
+// dropped and the other origins are marked as stored elsewhere, keeping
+// their positions only to pair each with its discarded guard.
 func importedElements(stored Value) Value {
 	imported := Value{State: stored.State, kinds: stored.kinds &^ (1 << Parameter)}
 	for _, origin := range stored.Origins {
 		if origin.Kind == Parameter {
 			continue
 		}
-		origin.Pos = token.NoPos
+		origin.Elsewhere = true
 		imported.Origins = append(imported.Origins, origin)
 	}
 	return imported

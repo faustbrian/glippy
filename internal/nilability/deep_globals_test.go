@@ -8,6 +8,12 @@ import (
 
 const deepGlobalProbes = `
 var deepQueue = make(chan *int, 1)
+var deepCond bool
+
+type deepFailure struct{}
+
+func (deepFailure) Error() string { return "" }
+
 var deepTable = map[string]*int{}
 var deepList []*int
 var deepSafe = make([]*int, 1)
@@ -107,6 +113,41 @@ func deepServe(c *int) {
 	}
 	_ = c
 }
+
+var deepDiscarded []*int
+var deepMixed []*int
+
+func deepGet() (*int, error) {
+	if deepCond {
+		return nil, deepFailure{}
+	}
+	x := 1
+	return &x, nil
+}
+
+func deepMaybe() *int {
+	if deepCond {
+		return nil
+	}
+	x := 1
+	return &x
+}
+
+func deepFillDiscarded() {
+	v, _ := deepGet()
+	deepDiscarded = append(deepDiscarded, v)
+	w, _ := deepGet()
+	deepMixed = append(deepMixed, w)
+	deepMixed = append(deepMixed, deepMaybe())
+}
+
+func deepUseDiscarded() {
+	_ = *deepDiscarded[0]
+}
+
+func deepUseMixed() {
+	_ = *deepMixed[0]
+}
 `
 
 func TestDeepGlobalElements(t *testing.T) {
@@ -171,8 +212,23 @@ func TestDeepGlobalElementsDropStorerParameters(t *testing.T) {
 		t.Fatalf("deepServe: %v, want one finding", sinkLabels(sinks))
 	}
 	for _, origin := range sinks[0].Value.Origins {
-		if origin.Kind == Parameter || origin.Pos.IsValid() {
+		if origin.Kind == Parameter || !origin.Elsewhere {
 			t.Errorf("an imported origin keeps %+v", origin)
 		}
+	}
+}
+
+// Elements stored from discarded errors stay paired with their guards, so
+// only a value whose every nil is such a result passes the discarded-guard
+// test, even when stores from several places are joined.
+func TestDeepGlobalElementsPairDiscardedGuards(t *testing.T) {
+	solved, pkg := solveTest(t, deepGlobalProbes, Config{})
+	discarded := solved.Function(pkg.Func("deepUseDiscarded")).Sinks()
+	if len(discarded) != 1 || !discarded[0].Value.OnlyDiscardedGuard() {
+		t.Errorf("discarded-only elements: %v", sinkLabels(discarded))
+	}
+	mixed := solved.Function(pkg.Func("deepUseMixed")).Sinks()
+	if len(mixed) != 1 || mixed[0].Value.OnlyDiscardedGuard() {
+		t.Errorf("mixed elements pass as discarded only: %v", sinkLabels(mixed))
 	}
 }

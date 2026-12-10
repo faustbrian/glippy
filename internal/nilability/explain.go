@@ -79,7 +79,7 @@ func (a *analyzed) Explain(sink Sink) Explanation {
 			if isQualifier(origin.Kind) == qualifiers && len(steps) < maxSteps - 1 {
 				steps = append(
 					steps,
-					Step{Text: originText(origin), Pos: origin.Pos},
+					Step{Text: originText(origin), Pos: origin.stepPos()},
 				)
 			}
 		}
@@ -101,6 +101,15 @@ func (a *analyzed) Explain(sink Sink) Explanation {
 	}
 	steps = append(steps, Step{Text: text, Pos: sink.Instr.Pos()})
 	return Explanation{Steps: steps}
+}
+
+// stepPos returns where an explanation step for the origin points: its
+// position, unless another function stored it.
+func (origin Origin) stepPos() token.Pos {
+	if origin.Elsewhere {
+		return token.NoPos
+	}
+	return origin.Pos
 }
 
 // calleeText describes a part of a callee's result, with the callee's
