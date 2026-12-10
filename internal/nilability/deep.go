@@ -411,7 +411,10 @@ func (f *flow) deepStateOf(root deepKey, read ssa.Instruction, current *facts, p
 	// the function wrote into it on the way: the read carries the
 	// parameter's bit for a sink to turn into an element demand.
 	if parameter, isParameter := root.root.(*ssa.Parameter);
-		isParameter && root.fields == "" && !f.writtenBefore(root, read) {
+		isParameter &&
+			root.fields == "" &&
+			!f.writtenBefore(root, read) &&
+			!f.elementsCheckedNil(root) {
 		if index, own := f.params[parameter]; own {
 			if bit, fits := paramBit(index); fits {
 				joined.deepParams |= bit
@@ -419,6 +422,44 @@ func (f *flow) deepStateOf(root deepKey, read ssa.Instruction, current *facts, p
 		}
 	}
 	return joined
+}
+
+// elementsCheckedNil reports whether the function compares an element of
+// the collection root with nil anywhere, as a function that validates its
+// arguments before using them does (`for _, h := range hs { if h == nil {
+// return err } }`): it then handles nil elements itself.
+func (f *flow) elementsCheckedNil(root deepKey) bool {
+	if checked, known := f.nilChecked[root]; known {
+		return checked
+	}
+	checked := false
+	for _, block := range f.order {
+		for _, instruction := range f.instructions(block) {
+			comparison, isBinOp := instruction.(*ssa.BinOp)
+			if !isBinOp || comparison.Op != token.EQL && comparison.Op != token.NEQ {
+				continue
+			}
+			for _, operands := range
+				[][2]ssa.Value{
+					{comparison.X, comparison.Y},
+					{comparison.Y, comparison.X},
+				} {
+				constant_, isConst := operands[1].(*ssa.Const)
+				if !isConst || !constant_.IsNil() {
+					continue
+				}
+				if read, isRead := f.deepRead(f.canonical(operands[0]));
+					isRead && read == root {
+					checked = true
+				}
+			}
+		}
+	}
+	if f.nilChecked == nil {
+		f.nilChecked = make(map[deepKey]bool)
+	}
+	f.nilChecked[root] = checked
+	return checked
 }
 
 // writtenBefore reports whether a write into the collection root can

@@ -27,8 +27,9 @@ type Sink struct {
 	Operand ssa.Value
 	Kind SinkKind
 	Value Value
-	// Callee and Param name the demanded parameter of a SinkDemandedParam,
-	// with Param -1 for the receiver.
+	// Callee and Param name the demanded parameter of a SinkDemandedParam
+	// or SinkElements, with Param -1 for the receiver. For SinkElements the
+	// operand is the passed collection and Value its elements' state.
 	Callee *types.Func
 	Param int
 }
