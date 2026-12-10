@@ -345,7 +345,7 @@ func (c *packageRunCache) storeRoots(
 	}
 	cores := make([]packageRunCore, len(groups))
 	sources := make([]PackageSourceSet, len(groups))
-	// Each directory is listed once for every group stored.
+	// Each directory is listed at most once across all groups stored.
 	listings := make(map[string]cache.Digest)
 	owner := make(map[string]int)
 	for index, group := range groups {

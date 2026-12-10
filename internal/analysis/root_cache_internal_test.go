@@ -8,6 +8,7 @@ import (
 
 	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
+	"github.com/faustbrian/glippy/internal/rules"
 )
 
 // TestStoreRootFilesResultsUnderTheListingsTheyRead checks that a root
@@ -53,5 +54,35 @@ func TestStoreRootFilesResultsUnderTheListingsTheyRead(t *testing.T) {
 	}
 	if _, found, err := store.Get(ctx, stale.key); err != nil || found {
 		t.Fatalf("a root whose directory changed was stored: %t, %v", found, err)
+	}
+
+	// Members that saw one directory list differently are not stored.
+	mixed := packageRootGroup{
+		key: cache.Key(cache.DigestOf([]byte("mixed"))),
+		members: []string{"example.com/m/p", "example.com/m/p [example.com/m/p.test]"},
+	}
+	directory := t.TempDir()
+	listed, err := packagelayout.ListingDigest(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	core := packageRunCore{
+		byPath: map[string][]rules.Diagnostic{},
+		directoryReads: map[string]map[string]map[string]cache.Digest{
+			mixed.members[0]: {
+				packagelayout.Rule.ID: {directory: cache.DigestOf([]byte("first"))},
+			},
+			mixed.members[1]: {packagelayout.Rule.ID: {directory: listed}},
+		},
+	}
+	if err := c.storeRoots(ctx, PackageResult{}, core, []packageRootGroup{mixed}); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := store.Get(ctx, mixed.key); err != nil || found {
+		t.Fatalf(
+			"a group whose members disagree on a listing was stored: %t, %v",
+			found,
+			err,
+		)
 	}
 }
