@@ -10068,3 +10068,99 @@ func TestRunLintReusedRootsFollowTheirPackageLayoutListings(t *testing.T) {
 		)
 	}
 }
+
+// TestRunLintReusedRootsFollowANewSetOfPackageLayoutListings covers a
+// layout that matches a directory with no Go files: its packages read its
+// listing and pass over earlier siblings, so a directory added there
+// changes which directories they read. The next edit elsewhere must find
+// them again under the new set.
+func TestRunLintReusedRootsFollowANewSetOfPackageLayoutListings(t *testing.T) {
+	root := t.TempDir()
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/tree\n\ngo 1.26.0\n",
+	)
+	configuration := "version = 1\n[lint]\npresets = []\n\n[lint.rules]\n" +
+		"\"architecture/package-layout\" = \"warn\"\n\n" +
+		"[[lint.policy.package-layouts]]\npattern = \"example.com/tree/{package}\"\n" +
+		"required-subpackages = [\"domain\"]\n"
+	configurationPath := filepath.Join(root, ".glippy.toml")
+	writeChangedCLIFile(t, configurationPath, configuration + "\n[cache]\nenabled = true\n")
+	uncachedPath := filepath.Join(t.TempDir(), "uncached.toml")
+	writeChangedCLIFile(t, uncachedPath, configuration)
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeChangedCLIFile(t, filepath.Join(root, path), body)
+	}
+	write("svc/billing/billing.go", "package billing\n\nconst Value = 1\n")
+	write("svc/orders/orders.go", "package orders\n\nconst Value = 1\n")
+	write("other/other.go", "package other\n\nconst Value = 1\n")
+	old := time.Now().Add(-time.Hour)
+	backdate := func() {
+		t.Helper()
+		if err := filepath.WalkDir(
+			root,
+			func(path string, _ os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				return os.Chtimes(path, old, old)
+			},
+		);
+			err != nil {
+			t.Fatal(err)
+		}
+	}
+	backdate()
+	t.Setenv("GLIPPY_CACHE_DIR", filepath.Join(t.TempDir(), "analysis-cache"))
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lint := func(path string) (string, glippyreport.LintStatistics) {
+		t.Helper()
+		var stdout bytes.Buffer
+		var stderr bytes.Buffer
+		runLintCheck(
+			context.Background(),
+			lintInvocation{
+				configPath: path,
+				paths: []string{filepath.Join(root, "...")},
+				reporter: glippyreport.Short,
+				statistics: lintStatisticsJSON,
+			},
+			&stdout,
+			&stderr,
+			registry,
+		)
+		var statistics glippyreport.LintStatistics
+		if err := json.Unmarshal(stderr.Bytes(), &statistics); err != nil {
+			t.Fatalf("decode statistics: %v; stderr %q", err, stderr.String())
+		}
+		var kept []string
+		for _, line := range strings.Split(stdout.String(), "\n") {
+			if !strings.Contains(line, ".toml") {
+				kept = append(kept, line)
+			}
+		}
+		return strings.Join(kept, "\n"), statistics
+	}
+	lint(configurationPath)
+	if err := os.Mkdir(filepath.Join(root, "svc", "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write("other/other.go", "package other\n\nconst Value = 2\n")
+	backdate()
+	lint(configurationPath)
+	write("other/other.go", "package other\n\nconst Value = 3\n")
+	backdate()
+	output, statistics := lint(configurationPath)
+	fresh, _ := lint(uncachedPath)
+	if output != fresh || statistics.Cache.Hits != 2 || statistics.Cache.Misses != 2 {
+		t.Fatalf("after adding svc/assets: output %q, cache %#v", output, statistics.Cache)
+	}
+}
