@@ -204,10 +204,10 @@ missed go.uber.org/slices/slices.go:63#1 N7: the slice is a package variable, wh
 missed go.uber.org/slices/slices.go:68#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
 missed go.uber.org/slices/slices.go:70#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
 missed go.uber.org/slices/slices.go:72#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
-missed go.uber.org/slices/slices.go:121#1 N40: the slice element was stored nil, which is not tracked
-missed go.uber.org/slices/slices.go:128#1 N40: the slice element was stored nil, which is not tracked
-missed go.uber.org/slices/slices.go:132#1 N40: the slice element was stored nil, which is not tracked
-missed go.uber.org/slices/slices.go:137#1 N40: the slice element was stored nil, which is not tracked
+missed go.uber.org/slices/slices.go:121#1 N7: the element is a slice, which is never deep-nilable, and an index of a nil slice is out of range rather than a nil panic
+missed go.uber.org/slices/slices.go:128#1 N7: the element is a slice, which is never deep-nilable, and an index of a nil slice is out of range rather than a nil panic
+missed go.uber.org/slices/slices.go:132#1 N7: the element is a slice, which is never deep-nilable, and an index of a nil slice is out of range rather than a nil panic
+missed go.uber.org/slices/slices.go:137#1 N7: the element is a slice, which is never deep-nilable, and an index of a nil slice is out of range rather than a nil panic
 missed go.uber.org/slices/slices.go:431#1 N38: j holds the constant zero, so the length check makes this index unreachable
 missed go.uber.org/slices/slices.go:766#1 N7: the slice is empty but not nil; indexing it is a bounds error, which nilness does not report
 missed go.uber.org/slices/slices.go:775#1 N7: the slice is empty but not nil; indexing it is a bounds error, which nilness does not report
@@ -223,16 +223,13 @@ missed go.uber.org/slices/slices.go:961#1 N7: the slice is a parameter or a call
 missed go.uber.org/slices/slices.go:965#1 N7: the slice is a parameter or a callee's result, which nil-flow treats as non-nil
 missed go.uber.org/slices/slices.go:969#1 N7: the slice is a parameter or a callee's result, which nil-flow treats as non-nil
 missed go.uber.org/slices/slices.go:999#1 N7: the slice is a parameter or a callee's result, which nil-flow treats as non-nil
-missed go.uber.org/slices/slices.go:1018#1 N40: the slice element was stored nil, which is not tracked
-missed go.uber.org/slices/slices.go:1025#1 N40: the slice element was stored nil, which is not tracked
-missed go.uber.org/slices/slices.go:1034#1 N40: the slice element was stored nil, which is not tracked
-missed go.uber.org/slices/slices.go:1042#1 N40: the slice element was stored nil, which is not tracked
-missed go.uber.org/slices/slices.go:1046#1 N40: the slice element was stored nil, which is not tracked
-missed go.uber.org/slices/slices.go:1059#1 N40: the slice element was stored nil, which is not tracked
-missed go.uber.org/slices/slices.go:1062#1 N40: the slice element was stored nil, which is not tracked
-missed go.uber.org/slices/slices.go:1076#1 N40: the slice element was stored nil, which is not tracked
-missed go.uber.org/slices/slices.go:1091#1 N40: the slice element was stored nil, which is not tracked
-missed go.uber.org/slices/slices.go:1098#1 N40: the slice element was stored nil, which is not tracked
+missed go.uber.org/slices/slices.go:1025#1 N44: NilAway treats append's result as nil when an appended value may be nil; append of at least one value never returns nil
+missed go.uber.org/slices/slices.go:1034#1 N44: NilAway treats append's result as nil when an appended value may be nil; append of at least one value never returns nil
+missed go.uber.org/slices/slices.go:1042#1 N44: NilAway treats append's result as nil when an appended value may be nil; append of at least one value never returns nil
+missed go.uber.org/slices/slices.go:1046#1 N44: NilAway treats append's result as nil when an appended value may be nil; append of at least one value never returns nil
+missed go.uber.org/slices/slices.go:1062#1 N44: NilAway treats append's result as nil when an appended value may be nil; append of at least one value never returns nil
+missed go.uber.org/slices/slices.go:1091#1 N44: NilAway treats append's result as nil when an appended value may be nil; append of at least one value never returns nil
+missed go.uber.org/slices/slices.go:1098#1 N44: NilAway treats append's result as nil when an appended value may be nil; append of at least one value never returns nil
 missed go.uber.org/slices/slices.go:1101#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
 missed anonymousfunction/anonymous_functions_assignment.go:21#1 N42: the package does not type-check, so glippy does not analyze it
 missed anonymousfunction/anonymous_functions_assignment.go:28#1 N42: the package does not type-check, so glippy does not analyze it
@@ -277,6 +274,8 @@ missed anonymousfunction/simple.go:80#1 N42: the package does not type-check, so
 missed anonymousfunction/simple.go:84#1 N42: the package does not type-check, so glippy does not analyze it
 missed anonymousfunction/simple.go:93#1 N42: the package does not type-check, so glippy does not analyze it
 missed anonymousfunction/simple.go:101#1 N42: the package does not type-check, so glippy does not analyze it
+missed go.uber.org/deepnil/deepnil.go:365#1 N7: the element is a slice, which is never deep-nilable, and an index of a nil slice is out of range rather than a nil panic
+missed go.uber.org/deepnil/deepnil.go:367#1 N7: the element is a slice, which is never deep-nilable, and an index of a nil slice is out of range rather than a nil panic
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/slices/slices.go:288 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics
@@ -308,3 +307,8 @@ extra go.uber.org/slices/slices.go:895 nil-slice-index N39: the slice is the res
 extra go.uber.org/slices/slices.go:904 nil-slice-index N39: the slice is the result of slicing a nil slice, which is nil whenever that slicing did not panic
 extra go.uber.org/slices/slices.go:910 nil-slice-index N39: the slice is the result of slicing a nil slice, which is nil whenever that slicing did not panic
 extra go.uber.org/slices/slices.go:913 nil-slice-index N39: the slice is the result of slicing a nil slice, which is nil whenever that slicing did not panic
+extra go.uber.org/slices/slices.go:1042 nil-dereference N44: glippy reports the dereference of the nil element appended, where NilAway reports the index
+extra go.uber.org/slices/slices.go:1046 nil-dereference N44: glippy reports the dereference of the nil element appended, where NilAway reports the index
+extra go.uber.org/slices/slices.go:1062 nil-dereference N44: glippy reports the dereference of the nil element appended, where NilAway reports the index
+extra go.uber.org/slices/slices.go:1091 nil-dereference N44: glippy reports the dereference of the nil element appended, where NilAway reports the index
+extra go.uber.org/slices/slices.go:1098 nil-dereference N44: glippy reports the dereference of the nil element appended, where NilAway reports the index
