@@ -227,6 +227,16 @@ func stubContracts(t *testing.T, root string) contracts.Set {
 		}
 		flush()
 	}
+	// A silently empty mapping would score the fixtures without models.
+	for _, required := range
+		[]string{
+			"stubs/github.com/stretchr/testify/require.NoError",
+			"stubs/go.uber.org/zap.Logger.Fatal",
+		} {
+		if !strings.Contains(builder.String(), "symbol = \"" + required + "\"") {
+			t.Fatalf("stub contracts lack %s", required)
+		}
+	}
 	set, err := contracts.ParseFiles(
 		[]contracts.File{{Path: "stubs.toml", Bytes: []byte(builder.String())}},
 	)
