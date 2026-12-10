@@ -116,6 +116,30 @@ func silentInLoop(n int) {
 	}
 }
 
+func silentLoopStoreAfter(n int) {
+	var t *int
+	for range n {
+		func() {
+			print(*t)
+		}()
+		x := 1
+		t = &x
+	}
+	func() {
+		print(*t)
+	}()
+}
+
+func silentStoreThroughAlias() {
+	var t *int
+	p := &t
+	x := 1
+	*p = &x
+	func() {
+		print(*t)
+	}()
+}
+
 func silentWriteInsideLiteral(change func()) {
 	var t *int
 	func() {
@@ -207,7 +231,7 @@ func testCapturedVariables(t *testing.T, pkg *ssa.Package) {
 			}
 		}
 	}
-	const probes = 18
+	const probes = 20
 	if checked != probes {
 		t.Errorf("checked %d probes, want %d", checked, probes)
 	}
