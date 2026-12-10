@@ -71,13 +71,8 @@ func TestTestingSkipFactsIntersectPackageVariants(t *testing.T) {
 	second := effectTestFunction("example.com/project/terminate", "Skip")
 	analysis := &noReturnAnalysis{
 		definitions: map[*types.Func]*noReturnDefinition{
-			first: {
-				noReturn: true,
-				testingSkipBuilt: true,
-				testingSkip: true,
-				testingFailureBuilt: true,
-			},
-			second: {noReturn: true, testingSkipBuilt: true, testingFailureBuilt: true},
+			first: {noReturn: true, testingSkip: true},
+			second: {noReturn: true},
 		},
 	}
 	facts := newNativeEffectFacts()
@@ -101,13 +96,8 @@ func TestTestingFailureFactsIntersectPackageVariants(t *testing.T) {
 	second := effectTestFunction("example.com/project/terminate", "Fatal")
 	analysis := &noReturnAnalysis{
 		definitions: map[*types.Func]*noReturnDefinition{
-			first: {
-				noReturn: true,
-				testingSkipBuilt: true,
-				testingFailureBuilt: true,
-				testingFailure: true,
-			},
-			second: {noReturn: true, testingSkipBuilt: true, testingFailureBuilt: true},
+			first: {noReturn: true, testingFailure: true},
+			second: {noReturn: true},
 		},
 	}
 	facts := newNativeEffectFacts()

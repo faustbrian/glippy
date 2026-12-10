@@ -527,6 +527,7 @@ func (f *nativeEffectFacts) addNoReturns(analysis *noReturnAnalysis) {
 	if f == nil || analysis == nil {
 		return
 	}
+	analysis.resolve()
 	testingSkips := make(map[string]bool)
 	testingFailures := make(map[string]bool)
 	for function, definition := range analysis.definitions {
@@ -536,8 +537,6 @@ func (f *nativeEffectFacts) addNoReturns(analysis *noReturnAnalysis) {
 		}
 		if definition != nil && definition.noReturn {
 			f.noReturns[identity] = struct{}{}
-			analysis.buildTestingSkip(definition)
-			analysis.buildTestingFailure(definition)
 		}
 		candidate := definition != nil && definition.noReturn && definition.testingSkip
 		if existing, found := testingSkips[identity]; found {
