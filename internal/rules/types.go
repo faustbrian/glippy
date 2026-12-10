@@ -278,13 +278,15 @@ type Rule interface {
 	Metadata() Metadata
 }
 
-// SyntaxRule receives only nodes matching its declared interests.
+// SyntaxRule receives only nodes matching its declared interests. Runs keep
+// its findings per file contents when its Scope is ScopeFile.
 type SyntaxRule interface {
 	Rule
 	RunSyntax(*Context, ast.Node) ([]Finding, error)
 }
 
 // SyntaxFileRule runs once over one immutable source-backed syntax view.
+// Runs keep its findings per file contents when its Scope is ScopeFile.
 type SyntaxFileRule interface {
 	Rule
 	RunSyntaxFile(*Context) ([]Finding, error)
