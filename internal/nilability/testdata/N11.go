@@ -1,10 +1,13 @@
 // N11: a struct field is tracked within one function. A load of a field
 // reads what the nearest dominating store or load of that field on the
 // same object gave, unless something that could change the field runs
-// between. A call counts as such a write unless the object is a local
+// between. A field nothing set since its struct was allocated in the
+// function reads its nil zero value. A call counts as such a write unless the object is a local
 // allocation whose address never escapes. NilAway assumes calls never
 // change fields.
 package p
+
+import "unsafe"
 
 type T struct {
 	f int
@@ -118,3 +121,185 @@ func silentEscapesThroughContainerCopy() int {
 	change(copied.t)
 	return inner.next.f
 }
+
+func reportedZeroField() int {
+	fresh := &T{}
+	return fresh.next.f
+}
+
+func reportedZeroValueStruct() int {
+	var value T
+	return value.next.f
+}
+
+func silentSetField() int {
+	fresh := &T{}
+	fresh.next = &T{}
+	return fresh.next.f
+}
+
+func silentZeroFieldChangedByCall() int {
+	fresh := &T{}
+	change(fresh)
+	return fresh.next.f
+}
+
+func reportedZeroLiteralStruct() int {
+	var value = T{}
+	return value.next.f
+}
+
+func silentWholeLiteralStruct() int {
+	var value = T{next: &T{}}
+	return value.next.f
+}
+
+func silentBranchStore(c bool) int {
+	var value T
+	if c {
+		value.next = &T{}
+	} else {
+		value.next = &T{}
+	}
+	return value.next.f
+}
+
+func silentClosureStore() int {
+	var value T
+	func() { value.next = &T{} }()
+	return value.next.f
+}
+
+func silentLoopBackEdgeStore(n int) int {
+	var value T
+	total := 0
+	for i := range n {
+		if i > 0 {
+			total += value.next.f
+		}
+		value.next = &T{}
+	}
+	return total
+}
+
+type punned struct {
+	n int
+	p unsafe.Pointer
+}
+
+func silentUnsafeStore() int {
+	fresh := &T{}
+	raw := (*punned)(unsafe.Pointer(fresh))
+	raw.p = unsafe.Pointer(&T{})
+	return fresh.next.f
+}
+
+func reportedLoopCarriedStore(values []*T) int {
+	var holder struct{ last *T }
+	holder.last = &T{}
+	seen := false
+	total := 0
+	for _, value := range values {
+		if seen {
+			total += holder.last.f
+			noop()
+			holder.last = nil
+		} else {
+			holder.last = value
+			seen = true
+		}
+	}
+	return total
+}
+
+func silentLoopCarriedNonNil(values []*T) int {
+	var holder struct{ last *T }
+	holder.last = &T{}
+	total := 0
+	for range values {
+		total += holder.last.f
+		noop()
+		holder.last = &T{}
+	}
+	return total
+}
+
+type holderT struct{ last *T }
+
+func silentLoopCarriedEscaped(values []*T, refill func(*holderT)) int {
+	var holder holderT
+	holder.last = &T{}
+	total := 0
+	for range values {
+		total += holder.last.f
+		holder.last = nil
+		refill(&holder)
+	}
+	return total
+}
+
+func silentLazyInitializedField(values []*T) int {
+	var holder holderT
+	holder.last = nil
+	if len(values) > 0 {
+		holder.last = values[0]
+	}
+	if holder.last == nil {
+		holder.last = &T{}
+	}
+	noop()
+	return holder.last.f
+}
+
+func silentLoopCarriedChecked(keys []int, cache map[int]*T) int {
+	var holder holderT
+	holder.last = &T{}
+	total := 0
+	for _, key := range keys {
+		total += holder.last.f
+		if value := cache[key]; value != nil {
+			holder.last = value
+		}
+	}
+	return total
+}
+
+func silentLoopCarriedSkipped(values []*T) int {
+	var holder holderT
+	holder.last = &T{}
+	total := 0
+	for _, value := range values {
+		if value == nil {
+			total += holder.last.f
+			continue
+		}
+		holder.last = value
+	}
+	return total
+}
+
+func reportedLoopCarriedFromLoad(cache map[int]*T, values []*T) int {
+	var holder holderT
+	holder.last = cache[0]
+	println(holder.last)
+	total := 0
+	for range values {
+		total += holder.last.f
+		holder.last = &T{}
+	}
+	return total
+}
+
+func reportedLoopCarriedExplicitNil(values []*T) int {
+	var holder holderT
+	holder.last = nil
+	total := 0
+	for index := range values {
+		if index > 0 {
+			total += holder.last.f
+		}
+		holder.last = &T{}
+	}
+	return total
+}
+

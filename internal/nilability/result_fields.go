@@ -1,0 +1,483 @@
+package nilability
+
+import (
+	"go/token"
+	"go/types"
+	"slices"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+func (p FieldPath) with(field int) FieldPath {
+	p.Fields[p.Len] = uint16(field)
+	p.Len++
+	return p
+}
+
+// pointedStruct returns the struct a pointer type points to.
+func pointedStruct(type_ types.Type) (*types.Struct, bool) {
+	pointer, isPointer := type_.Underlying().(*types.Pointer)
+	if !isPointer {
+		return nil, false
+	}
+	structure, isStruct := pointer.Elem().Underlying().(*types.Struct)
+	return structure, isStruct
+}
+
+// shapePaths lists the field paths a shape of a pointer-to-struct type
+// tracks: its nil-capable fields, level by level in field order, going on
+// through pointer-to-struct fields up to maxFieldDepth, and stopping at
+// maxShapePaths.
+func shapePaths(type_ types.Type) []FieldPath {
+	type parent struct {
+		path FieldPath
+		type_ types.Type
+	}
+	var paths []FieldPath
+	level := []parent{{type_: type_}}
+	for depth := 0; depth < maxFieldDepth && len(level) > 0; depth++ {
+		var next []parent
+		for _, current := range level {
+			structure, isStruct := pointedStruct(current.type_)
+			if !isStruct {
+				continue
+			}
+			for field := range structure.NumFields() {
+				fieldType := structure.Field(field).Type()
+				if !nilCapable(fieldType) {
+					continue
+				}
+				path := current.path.with(field)
+				paths = append(paths, path)
+				if len(paths) == maxShapePaths {
+					return paths
+				}
+				if _, nested := pointedStruct(fieldType); nested {
+					next = append(next, parent{path: path, type_: fieldType})
+				}
+			}
+		}
+		level = next
+	}
+	return paths
+}
+
+// fieldType returns the type of field of the struct a pointer type points
+// to.
+func fieldType(structPointer types.Type, field int) types.Type {
+	structure, _ := pointedStruct(structPointer)
+	return structure.Field(field).Type()
+}
+
+// prepend returns the path with field put before its first step.
+func (p FieldPath) prepend(field int) FieldPath {
+	copy(p.Fields[1:], p.Fields[:p.Len])
+	p.Fields[0] = uint16(field)
+	p.Len++
+	return p
+}
+
+// rest returns the path without its first step.
+func (p FieldPath) rest() FieldPath {
+	copy(p.Fields[:], p.Fields[1:p.Len])
+	p.Len--
+	p.Fields[p.Len] = 0
+	return p
+}
+
+// returnShape returns what one Return contributes to the shape of result
+// index: each tracked path whose field may be nil at the return, with the
+// contribution its state makes, as a returned value's would.
+func (f *flow) returnShape(ret *ssa.Return, index int, current *facts) Shape {
+	value := ret.Results[index]
+	var shape Shape
+	for _, path := range shapePaths(value.Type()) {
+		state := f.pathValue(value, path, ret, current)
+		if state.State != NilWithError && state.State != MayNil {
+			continue
+		}
+		// A struct left partly unset on a branch that tests an argument,
+		// while another return sets the field, as `if broken(dep) { return
+		// &S{} }` before a fully built return does, is partial only for
+		// some arguments, which a shape cannot say yet: the field is not
+		// tracked rather than nil for every caller (N36).
+		if state.kinds == 1 << Field &&
+			f.branchesOnParameter(ret) &&
+			f.otherReturnSets(ret, index, path) {
+			continue
+		}
+		result := f.stateContribution(ret, index, state, current)
+		if result.State == ResultNilWithError || result.State == ResultMayNil {
+			shape = append(shape, ShapeEntry{Path: path, Result: result})
+		}
+	}
+	// shapePaths goes level by level; a shape is sorted by path.
+	slices.SortFunc(
+		shape,
+		func(left, right ShapeEntry) int {
+			return comparePaths(left.Path, right.Path)
+		},
+	)
+	return shape
+}
+
+// pathValue returns the state of the field at path from base, at
+// instruction at: what this function's own stores and loads, or a local
+// allocation's zero value, put there, or what a callee's result shape
+// gives. Anything else is Unknown.
+func (f *flow) pathValue(base ssa.Value, path FieldPath, at ssa.Instruction, current *facts) Value {
+	base = f.canonical(base)
+	if _, isStruct := pointedStruct(base.Type()); !isStruct {
+		return Value{State: Unknown}
+	}
+	value, zero, found, accessed := f.fieldAt(base, int(path.Fields[0]), at)
+	switch {
+	case !found && !accessed:
+		// Nothing in this function decides the field, so a call result's
+		// shape does, through the facts at this point: a guard checked
+		// here passes for its entries too.
+		if prefix, root, chained := f.fieldChain(base); chained {
+			if call, index, isCall := callRoot(root);
+				isCall && prefix.Len + path.Len <= maxFieldDepth {
+				for _, step := range path.Fields[:path.Len] {
+					prefix = prefix.with(int(step))
+				}
+				return current.applyGuards(
+					f.resultPathState(call, index, root, prefix, at, current),
+				)
+			}
+		}
+		return Value{State: Unknown}
+	case !found:
+		return Value{State: Unknown}
+	case zero:
+		if path.Len > 1 {
+			// The field is nil, which the shorter path reports.
+			return Value{State: Unknown}
+		}
+		return Value{State: MayNil}.withOrigin(Origin{Kind: Field, Pos: base.Pos()})
+	case path.Len == 1:
+		return f.lookup(value, current)
+	}
+	return f.pathValue(value, path.rest(), at, current)
+}
+
+// fieldAt finds what field of base holds just before at: the value the
+// nearest dominating store to it put there, or the source of the nearest
+// dominating load of it, when nothing that could change it runs between,
+// or its zero value when base is an allocation nothing set it on since.
+//
+// It reports, last, whether an access to the field decided it, even when
+// a write after that access leaves it unknown.
+func (f *flow) fieldAt(
+	base ssa.Value,
+	field int,
+	at ssa.Instruction,
+) (ssa.Value, bool, bool, bool) {
+	structPointer := base.Type()
+	for index := len(f.fieldAccesses) - 1; index >= 0; index-- {
+		earlier := f.fieldAccesses[index]
+		address := fieldAddress(earlier)
+		if address.Field != field ||
+			!types.Identical(address.X.Type(), structPointer) ||
+			f.canonical(address.X) != base ||
+			!f.dominates(earlier.Block(), at.Block()) ||
+			earlier.Block() == at.Block() &&
+				instructionIndex(earlier) > instructionIndex(at) {
+			continue
+		}
+		writes := func(instruction ssa.Instruction) bool {
+			return mayWriteField(
+				instruction,
+				field,
+				structPointer,
+				base,
+				f.canonical,
+				f.returnEscapes,
+			)
+		}
+		if f.writesBetweenBy(earlier, at, writes) {
+			return nil, false, false, true
+		}
+		if store, isStore := earlier.(*ssa.Store); isStore {
+			return store.Val, false, true, true
+		}
+		return f.canonical(earlier.(*ssa.UnOp)), false, true, true
+	}
+	allocation, isAlloc := base.(*ssa.Alloc)
+	if isAlloc {
+		zero := f.zeroAt(allocation, field, structPointer, at, f.canonical, f.returnEscapes)
+		return nil, zero, zero, true
+	}
+	return nil, false, false, false
+}
+
+// fieldChain returns the path of field loads that value ends and the value
+// at its root, as `r.next.inner` gives [next, inner] and r; a value that is
+// not a field load is its own root with an empty path.
+func (f *flow) fieldChain(value ssa.Value) (FieldPath, ssa.Value, bool) {
+	var path FieldPath
+	base := f.canonical(value)
+	for path.Len < maxFieldDepth {
+		load, isLoad := base.(*ssa.UnOp)
+		if !isLoad || load.Op != token.MUL {
+			return path, base, true
+		}
+		address, isField := load.X.(*ssa.FieldAddr)
+		if !isField {
+			return path, base, true
+		}
+		path = path.prepend(address.Field)
+		base = f.canonical(address.X)
+	}
+	return path, base, false
+}
+
+// callRoot returns the call and result index a value is a result of.
+func callRoot(value ssa.Value) (*ssa.Call, int, bool) {
+	switch value := value.(type) {
+	case *ssa.Call:
+		return value, 0, true
+	case *ssa.Extract:
+		if call, isCall := value.Tuple.(*ssa.Call); isCall {
+			return call, value.Index, true
+		}
+	}
+	return nil, 0, false
+}
+
+// resultFieldState returns the state a load of a field reads when the
+// chain of field loads it ends leads back to a call's result, from the
+// callee's shape of that result, as in `r := f(); r.next.f`.
+func (f *flow) resultFieldState(load *ssa.UnOp, current *facts) (Value, bool) {
+	address, isField := load.X.(*ssa.FieldAddr)
+	if !isField || load.Op != token.MUL {
+		return Value{}, false
+	}
+	prefix, base, chained := f.fieldChain(address.X)
+	if !chained || prefix.Len == maxFieldDepth {
+		return Value{}, false
+	}
+	call, index, isCall := callRoot(base)
+	if !isCall {
+		return Value{}, false
+	}
+	return f.resultPathState(call, index, base, prefix.with(address.Field), load, current), true
+}
+
+// shapeGuard returns the guards of a field load that a callee's shape
+// entry makes NilWithError, as a call result's are.
+func (f *flow) shapeGuard(load *ssa.UnOp) guardSet {
+	address, isField := load.X.(*ssa.FieldAddr)
+	if !isField || load.Op != token.MUL {
+		return nil
+	}
+	prefix, base, chained := f.fieldChain(address.X)
+	if !chained || prefix.Len == maxFieldDepth {
+		return nil
+	}
+	call, index, isCall := callRoot(base)
+	if !isCall {
+		return nil
+	}
+	callee, known := f.resolver.Resolve(&call.Call)
+	if !known || index >= len(callee.Summary.Shapes) {
+		return nil
+	}
+	entry, found := callee.Summary.Shapes[index].entry(prefix.with(address.Field))
+	if !found || entry.State != ResultNilWithError {
+		return nil
+	}
+	guards, kept := resultGuards(call, entry)
+	if !kept {
+		return nil
+	}
+	return guards
+}
+
+// resultPathState instantiates the callee's shape entry for path of result
+// index at a call, read at instruction at, unless something between them
+// may change a field on the path.
+func (f *flow) resultPathState(
+	call *ssa.Call,
+	index int,
+	root ssa.Value,
+	path FieldPath,
+	at ssa.Instruction,
+	current *facts,
+) Value {
+	callee, known := f.resolver.Resolve(&call.Call)
+	if !known || index >= len(callee.Summary.Shapes) {
+		return Value{State: Unknown}
+	}
+	entry, found := callee.Summary.Shapes[index].entry(path)
+	if !found {
+		return Value{State: Unknown}
+	}
+	types_ := make([]types.Type, path.Len)
+	structPointer := root.Type()
+	for step := range path.Len {
+		if _, isStruct := pointedStruct(structPointer); !isStruct {
+			return Value{State: Unknown}
+		}
+		types_[step] = structPointer
+		structPointer = fieldType(structPointer, int(path.Fields[step]))
+	}
+	writes := func(instruction ssa.Instruction) bool {
+		for step := range path.Len {
+			// Only the first step's base is known; deeper objects may be
+			// anything a store reaches.
+			var base ssa.Value
+			if step == 0 {
+				base = root
+			}
+			if mayWriteField(
+				instruction,
+				int(path.Fields[step]),
+				types_[step],
+				base,
+				f.canonical,
+				f.returnEscapes,
+			) {
+				return true
+			}
+		}
+		return false
+	}
+	if f.writesBetweenBy(call, at, writes) {
+		return Value{State: Unknown}
+	}
+	origin := Origin{
+		Kind: ResultField,
+		Callee: callee.Object,
+		Index: index,
+		Reason: entry.Reason,
+		Pos: call.Pos(),
+	}
+	return f.instantiate(call, entry, origin, current)
+}
+
+// otherReturnSets reports whether a return other than ret gives result
+// index a struct whose field at path is set: stored by this function, or
+// built by a callee whose result is never nil and whose shape leaves the
+// path out.
+func (f *flow) otherReturnSets(ret *ssa.Return, index int, path FieldPath) bool {
+	for _, block := range f.order {
+		instructions := f.instructions(block)
+		if len(instructions) == 0 {
+			continue
+		}
+		other, isReturn := instructions[len(instructions) - 1].(*ssa.Return)
+		if isReturn && other != ret && f.pathStored(other.Results[index], path, other) {
+			return true
+		}
+	}
+	return false
+}
+
+// pathStored reports whether the field at path from base was set before
+// at, by this function's stores or by a never-nil callee result whose
+// shape leaves the path out.
+func (f *flow) pathStored(base ssa.Value, path FieldPath, at ssa.Instruction) bool {
+	base = f.canonical(base)
+	if call, index, isCall := callRoot(base); isCall {
+		callee, known := f.resolver.Resolve(&call.Call)
+		if !known ||
+			index >= len(callee.Summary.Results) ||
+			callee.Summary.Results[index].State != ResultNonNil {
+			return false
+		}
+		if index < len(callee.Summary.Shapes) {
+			if _, nilable := callee.Summary.Shapes[index].entry(path); nilable {
+				return false
+			}
+		}
+		return true
+	}
+	if _, isStruct := pointedStruct(base.Type()); !isStruct {
+		return false
+	}
+	value, zero, found, _ := f.fieldAt(base, int(path.Fields[0]), at)
+	if !found || zero {
+		return false
+	}
+	if path.Len == 1 {
+		return true
+	}
+	return f.pathStored(value, path.rest(), at)
+}
+
+// branchesOnParameter reports whether a return runs only on one side of a
+// branch whose condition depends on a parameter of the function.
+func (f *flow) branchesOnParameter(ret *ssa.Return) bool {
+	block := ret.Block()
+	for block.Index != 0 {
+		dominator := f.function.Blocks[f.idom[block.Index]]
+		if branch, isIf := dominator.Instrs[len(dominator.Instrs) - 1].(*ssa.If);
+			isIf &&
+				f.edgeDominates(dominator, block) &&
+				f.dependsOnParameter(branch.Cond, 0) {
+			return true
+		}
+		block = dominator
+	}
+	return false
+}
+
+// maxParameterDepth bounds how far dependsOnParameter follows operands.
+const maxParameterDepth = 4
+
+// dependsOnParameter reports whether a value is computed from one of the
+// function's parameters, through operators, conversions, field and
+// element reads, and calls' arguments.
+func (f *flow) dependsOnParameter(value ssa.Value, depth int) bool {
+	if depth > maxParameterDepth {
+		return false
+	}
+	if parameter, isParameter := value.(*ssa.Parameter); isParameter {
+		_, own := f.params[parameter]
+		return own
+	}
+	// A parameter a closure captures lives in a local the function stores
+	// it into.
+	if local, isAlloc := value.(*ssa.Alloc); isAlloc && local.Referrers() != nil {
+		for _, user := range *local.Referrers() {
+			if store, isStore := user.(*ssa.Store);
+				isStore &&
+					store.Addr == local &&
+					f.dependsOnParameter(store.Val, depth + 1) {
+				return true
+			}
+		}
+		return false
+	}
+	instruction, isInstruction := value.(ssa.Instruction)
+	if !isInstruction {
+		return false
+	}
+	switch instruction.(type) {
+	case *ssa.BinOp,
+		*ssa.UnOp,
+		*ssa.Call,
+		*ssa.Extract,
+		*ssa.ChangeType,
+		*ssa.ChangeInterface,
+		*ssa.Convert,
+		*ssa.MakeInterface,
+		*ssa.Field,
+		*ssa.FieldAddr,
+		*ssa.Index,
+		*ssa.IndexAddr,
+		*ssa.TypeAssert,
+		*ssa.Lookup:
+	default:
+		return false
+	}
+	var operands [8]*ssa.Value
+	for _, operand := range instruction.Operands(operands[:0]) {
+		if operand != nil && *operand != nil && f.dependsOnParameter(*operand, depth + 1) {
+			return true
+		}
+	}
+	return false
+}

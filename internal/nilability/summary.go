@@ -89,6 +89,9 @@ const (
 	// ReturnsDiscardedResult is a result that returns a call's result whose
 	// error or ok was discarded, and nothing else that may be nil.
 	ReturnsDiscardedResult
+	// ReturnsZeroField is a result that returns a field nothing set since
+	// its struct was allocated.
+	ReturnsZeroField
 	maxReason
 )
 
@@ -98,6 +101,7 @@ var resultReasonPriority = []Reason{
 	DeclaredByModel,
 	ExceedsLimit,
 	ReturnsNilLiteral,
+	ReturnsZeroField,
 	ReturnsMapMiss,
 	ReturnsFailedAssertion,
 	ReturnsCheckedNil,
@@ -393,6 +397,10 @@ type Summary struct {
 	// AssumesOnlyIf lists conditions assumed after the call when its result
 	// is discarded.
 	AssumesOnlyIf []Condition
+	// Shapes holds, by result, the field paths of a pointer-to-struct
+	// result that may be nil after the call. It is inferred, and nil when
+	// no result has one.
+	Shapes []Shape
 }
 
 // Param returns the summary of parameter index, or of the receiver for -1.

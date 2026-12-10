@@ -40,10 +40,17 @@ func (d Declared) apply(base Summary) Summary {
 		NilErrorOnlyIf: append(base.NilErrorOnlyIf, d.NilErrorOnlyIf...),
 		AssumesOnlyIf: append(base.AssumesOnlyIf, d.AssumesOnlyIf...),
 	}
+	if base.Shapes != nil {
+		summary.Shapes = append([]Shape(nil), base.Shapes...)
+	}
 	for index, result := range d.Results {
 		if index >= 0 && index < len(summary.Results) {
 			result.Reason = DeclaredByModel
 			summary.Results[index] = result
+			// A declared result's fields are the declaration's business.
+			if summary.Shapes != nil {
+				summary.Shapes[index] = nil
+			}
 		}
 	}
 	for index, param := range d.Params {
@@ -66,6 +73,10 @@ type Config struct {
 	// Declared returns what a project contract or library model declares
 	// for a function. Nil means nothing is declared.
 	Declared func(*types.Func) (Declared, bool)
+	// DependencyGlobal reports whether a package variable of another
+	// package is non-nil after that package's initialization, from its
+	// facts. Nil means no dependency variable is known.
+	DependencyGlobal func(*types.Var) bool
 	// MaxInstructions and MaxPasses default to the design note's limits.
 	MaxInstructions int
 	MaxPasses int
@@ -99,6 +110,10 @@ type Package struct {
 	// state is nil or non-nil, and readersOf the readers of each variable.
 	globalReaders map[*ssa.Function]bool
 	readersOf map[*ssa.Global][]*ssa.Function
+	// foreignWritten holds the variables of other packages this package
+	// stores into or takes the address of, whose dependency facts it
+	// does not trust.
+	foreignWritten map[*ssa.Global]bool
 }
 
 // NewPackage solves the summaries of every function of pkg: the static call
@@ -119,6 +134,7 @@ func NewPackage(pkg *ssa.Package, config Config) *Package {
 		analyses: make(map[*ssa.Function]*analyzed),
 		skipped: make(map[*ssa.Function]bool),
 	}
+	p.foreignWritten = p.writtenForeignGlobals()
 	components := p.components()
 	for _, component := range components {
 		p.solve(component)
@@ -233,4 +249,38 @@ func (p *Package) Export() ([]Export, error) {
 		exports = append(exports, Export{Object: object, Fact: fact})
 	}
 	return exports, nil
+}
+
+// ExportedGlobalIdentities lists the identities of the package's exported
+// variables, by the given naming, whether or not their state is known.
+func (p *Package) ExportedGlobalIdentities(name func(*types.Var) (string, bool)) []string {
+	identities := make([]string, 0)
+	for _, member := range p.pkg.Members {
+		global, isGlobal := member.(*ssa.Global)
+		if !isGlobal {
+			continue
+		}
+		variable, isVar := global.Object().(*types.Var)
+		if !isVar || !variable.Exported() {
+			continue
+		}
+		if identity, named := name(variable); named {
+			identities = append(identities, identity)
+		}
+	}
+	return identities
+}
+
+// NonNilGlobals lists the package's exported variables that are non-nil
+// after its initialization, such as error sentinels, so dependent
+// packages can rely on them.
+func (p *Package) NonNilGlobals() []*types.Var {
+	nonNil := make([]*types.Var, 0)
+	for global, state := range p.globals {
+		variable, isVar := global.Object().(*types.Var)
+		if isVar && variable.Exported() && state.State == NonNil {
+			nonNil = append(nonNil, variable)
+		}
+	}
+	return nonNil
 }

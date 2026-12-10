@@ -8,16 +8,6 @@
 # Paths are relative to testdata/fixtures/src. <index> is the expectation's 1-based
 # place in its want comment. The scoreboard counts these as diverged rather
 # than missed or extra, and fails on an entry that no longer applies.
-extra go.uber.org/abnormalflow/abnormalflow.go:114 nil-dereference N16: nilness's no-return predicate does not read the zap models
-extra go.uber.org/abnormalflow/abnormalflow.go:118 nil-dereference N16: nilness's no-return predicate does not read the zap models
-extra go.uber.org/abnormalflow/abnormalflow.go:122 nil-dereference N16: nilness's no-return predicate does not read the zap models
-extra go.uber.org/abnormalflow/abnormalflow.go:126 nil-dereference N16: nilness's no-return predicate does not read the zap models
-extra go.uber.org/abnormalflow/abnormalflow.go:130 nil-dereference N16: nilness's no-return predicate does not read the zap models
-extra go.uber.org/abnormalflow/abnormalflow.go:286 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
-extra go.uber.org/abnormalflow/abnormalflow.go:292 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
-extra go.uber.org/abnormalflow/abnormalflow.go:298 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
-extra go.uber.org/abnormalflow/abnormalflow.go:304 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
-extra go.uber.org/abnormalflow/abnormalflow.go:310 nil-dereference N14: the fixture's zap stub is not the modeled go.uber.org/zap
 missed go.uber.org/functioncontracts/functioncontracts.go:189#1 N18: the line follows a dereference of the same nil variable, which always panics
 missed go.uber.org/errorreturn/errorreturn.go:286#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 missed go.uber.org/errorreturn/errorreturn.go:47#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
@@ -48,6 +38,7 @@ extra go.uber.org/errorreturn/errorreturn2.go:756 nil-dereference N19: the fixtu
 extra go.uber.org/errorreturn/errorreturn2.go:934 nil-dereference N22: the guarded results of one call are passed straight into another, which NilAway does not track
 extra go.uber.org/errorreturn/errorreturn2.go:1064 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
 extra go.uber.org/errorreturn/errorreturn2.go:1077 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
+extra structinitv2/limitations/limitations.go:140 nil-field-access N19: the fixture marks this as a NilAway false negative; the naked return's field is nil here
 extra go.uber.org/errorreturn/errorreturn2.go:1122 nil-method-call N12: errors.Unwrap is modeled as returning nil for an error that wraps nothing
 extra go.uber.org/errorreturn/typeswitch/shadownil/shadownil.go:25 nil-method-call N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/errorreturn/typeswitch/typeswitch.go:112 nil-method-call N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
@@ -200,3 +191,8 @@ missed go.uber.org/globalvars/globalvarinit.go:117#1 N25: only a nilable annotat
 missed go.uber.org/globalvars/globalvarinit.go:145#1 N25: only a nilable annotation comment makes the result nilable; the function returns new(int)
 missed go.uber.org/globalvars/globalvars.go:66#1 N30: the nil is stored into a slice's elements, which phase 1 does not track
 missed go.uber.org/globalvars/globalvars.go:78#1 N30: the nil is stored into a slice's elements, which phase 1 does not track
+missed structinitv2/deep/deep.go:109#1 N35: giveNilWithFlag always returns false, so the line after the ok check cannot run
+missed structinitv2/limitations/caller_precluded_branch.go:46#1 N19: the fixture marks this as a NilAway false positive; the caller's check makes the unset branch dead
+missed structinitv2/limitations/correlated_guards.go:34#1 N19: the fixture marks this as a NilAway false positive; the earlier block always set Source
+extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
+extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO

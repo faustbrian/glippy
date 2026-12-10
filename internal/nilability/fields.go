@@ -17,8 +17,10 @@ import (
 // allocations never share a field.
 func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 	sources := make(map[*ssa.UnOp]ssa.Value)
-	escaped := make(map[*ssa.Alloc]bool)
-	f.globalReassigned = make(map[*ssa.UnOp][]ssa.Value)
+	f.zeroFields = make(map[*ssa.UnOp]*ssa.Alloc)
+	f.fieldReassigned = make(map[*ssa.UnOp][]reachingValue)
+	escaped := newEscapeMemo(false)
+	f.globalReassigned = make(map[*ssa.UnOp][]reachingValue)
 	var accesses, globalAccesses []ssa.Instruction
 	resolve := func(value ssa.Value) ssa.Value {
 		for range maxForwarding {
@@ -64,6 +66,7 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 					continue
 				}
 				base := resolve(address.X)
+				found := false
 				for index := len(accesses) - 1; index >= 0; index-- {
 					earlier := accesses[index]
 					earlierAddress := fieldAddress(earlier)
@@ -73,31 +76,168 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 						continue
 					}
 					// Only the nearest such access is tried, as for map reads.
+					found = true
 					writes := func(instruction ssa.Instruction) bool {
 						return mayWriteField(
 							instruction,
-							address,
+							address.Field,
+							address.X.Type(),
 							base,
 							resolve,
 							escaped,
 						)
 					}
+					var source ssa.Value
+					if store, isStore := earlier.(*ssa.Store); isStore {
+						source = store.Val
+					} else {
+						source = resolve(earlier.(*ssa.UnOp))
+					}
 					if !f.writesBetweenBy(earlier, access, writes) {
-						if store, isStore := earlier.(*ssa.Store); isStore {
-							sources[access] = store.Val
-						} else {
-							sources[access] = resolve(
-								earlier.(*ssa.UnOp),
-							)
+						sources[access] = source
+						break
+					}
+					// Only stores to this very field may have run between,
+					// as a loop that sets it for the next iteration does:
+					// the load reads one of their values or the earlier
+					// access's.
+					reaching := []reachingValue{{value: source}}
+					others := func(instruction ssa.Instruction) bool {
+						if store, isStore := instruction.(*ssa.Store);
+							isStore {
+							if target, isField := store.Addr.(*ssa.FieldAddr);
+								isField &&
+									sameField(
+										target,
+										address,
+									) &&
+									resolve(target.X) == base {
+								// A store ahead of the load, as a lazy
+								// initialization's `if x.f == nil { x.f =
+								// v }` makes, is reached only where a check
+								// the join cannot see failed, so it counts
+								// as a write; only stores that come back
+								// around a loop are joined.
+								if f.precedesInOrder(
+									store,
+									access,
+								) {
+									return true
+								}
+								reaching = append(
+									reaching,
+									reachingValue{
+										value: store.Val,
+										store: store,
+									},
+								)
+								return false
+							}
 						}
+						return writes(instruction)
+					}
+					if !f.writesBetweenBy(earlier, access, others) {
+						f.fieldReassigned[access] = reaching
 					}
 					break
+				}
+				if !found {
+					f.zeroField(access, address, base, resolve, escaped)
 				}
 				accesses = append(accesses, access)
 			}
 		}
 	}
+	f.fieldAccesses = accesses
 	return sources
+}
+
+// zeroField records a field load as reading its zero value when its base
+// is an allocation of this function, which zeroes the object, that
+// dominates the load with nothing that could change the field between, as
+// in `b := &A{}; b.next.f` (divergence N11). A struct allocated in a loop
+// is zeroed on each iteration, so the allocation is the nearest write.
+func (f *flow) zeroField(
+	load *ssa.UnOp,
+	address *ssa.FieldAddr,
+	base ssa.Value,
+	resolve func(ssa.Value) ssa.Value,
+	escaped *escapeMemo,
+) {
+	allocation, isAlloc := base.(*ssa.Alloc)
+	if isAlloc &&
+		nilCapable(load.Type()) &&
+		f.zeroAt(allocation, address.Field, address.X.Type(), load, resolve, escaped) {
+		f.zeroFields[load] = allocation
+	}
+}
+
+// zeroAt reports whether field of allocation, of the struct pointer type
+// structPointer, still holds its zero value at instruction at: the
+// allocation dominates it and nothing that could change the field runs
+// between.
+func (f *flow) zeroAt(
+	allocation *ssa.Alloc,
+	field int,
+	structPointer types.Type,
+	at ssa.Instruction,
+	resolve func(ssa.Value) ssa.Value,
+	escaped *escapeMemo,
+) bool {
+	if !f.dominates(allocation.Block(), at.Block()) {
+		return false
+	}
+	writes := func(instruction ssa.Instruction) bool {
+		// Storing the zero value into the whole object, as `var b = A{}`
+		// builds, keeps every field zero.
+		if store, isStore := instruction.(*ssa.Store); isStore && store.Addr == allocation {
+			if constant, isConst := store.Val.(*ssa.Const);
+				isConst && constant.Value == nil {
+				return false
+			}
+		}
+		// In a function that converts pointers to unsafe.Pointer, a field
+		// store on an object of another struct type may be this escaped
+		// one seen through that type, as layout punning does.
+		if store, isStore := instruction.(*ssa.Store); isStore && f.convertsToUnsafe() {
+			if target, isField := store.Addr.(*ssa.FieldAddr);
+				isField &&
+					!types.Identical(target.X.Type(), allocation.Type()) &&
+					escapes(allocation, 0, escaped) {
+				return true
+			}
+		}
+		return mayWriteField(
+			instruction,
+			field,
+			structPointer,
+			allocation,
+			resolve,
+			escaped,
+		)
+	}
+	return !f.writesBetweenBy(allocation, at, writes)
+}
+
+// convertsToUnsafe reports whether the function converts a value to
+// unsafe.Pointer anywhere, remembering the answer.
+func (f *flow) convertsToUnsafe() bool {
+	if f.unsafeKnown {
+		return f.unsafe
+	}
+	f.unsafeKnown = true
+	for _, block := range f.function.Blocks {
+		for _, instruction := range block.Instrs {
+			if convert, isConvert := instruction.(*ssa.Convert); isConvert {
+				if basic, isBasic := convert.Type().Underlying().(*types.Basic);
+					isBasic && basic.Kind() == types.UnsafePointer {
+					f.unsafe = true
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // globalSource finds what a load of a package variable reads within this
@@ -144,14 +284,21 @@ func (f *flow) globalSource(
 			// or the earlier store's, so the package state does not apply.
 			// An earlier read is left out: a check of it, as in a lazy
 			// initialization, does not hold where the paths merge.
-			var reaching []ssa.Value
+			var reaching []reachingValue
 			if store, isStore := earlier.(*ssa.Store); isStore {
-				reaching = []ssa.Value{store.Val}
+				reaching = []reachingValue{{value: store.Val}}
 			}
 			others := func(instruction ssa.Instruction) bool {
 				if store, isStore := instruction.(*ssa.Store);
 					isStore && store.Addr == global {
-					reaching = append(reaching, store.Val)
+					reaching = append(
+						reaching,
+						reachingValue{
+							value: store.Val,
+							store: store,
+							ahead: f.precedesInOrder(store, load),
+						},
+					)
 					return false
 				}
 				return writes(instruction)
@@ -231,10 +378,11 @@ func sameField(left, right *ssa.FieldAddr) bool {
 // channel operation.
 func mayWriteField(
 	instruction ssa.Instruction,
-	address *ssa.FieldAddr,
+	field int,
+	structPointer types.Type,
 	base ssa.Value,
 	resolve func(ssa.Value) ssa.Value,
-	escaped map[*ssa.Alloc]bool,
+	escaped *escapeMemo,
 ) bool {
 	store, isStore := instruction.(*ssa.Store)
 	if !isStore {
@@ -264,8 +412,7 @@ func mayWriteField(
 		}
 		return true
 	}
-	if target.Field != address.Field ||
-		!sameStructUnderlying(target.X.Type(), address.X.Type()) {
+	if target.Field != field || !sameStructUnderlying(target.X.Type(), structPointer) {
 		// A store to a field that holds a struct or an array by value may
 		// hold the tracked object.
 		switch store.Val.Type().Underlying().(type) {
@@ -310,18 +457,30 @@ const maxEscapeDepth = 4
 // address base whose fields are stored, or loaded when they hold no
 // pointers. Anything else, including a whole load of such a container,
 // escapes.
-func escapes(allocation *ssa.Alloc, depth int, memo map[*ssa.Alloc]bool) bool {
-	if result, known := memo[allocation]; known {
+func escapes(allocation *ssa.Alloc, depth int, memo *escapeMemo) bool {
+	if result, known := memo.known[allocation]; known {
 		return result
 	}
 	result := allocationEscapes(allocation, depth, memo)
 	// A result cut short by the depth bound is conservative, so it is safe
 	// to remember too.
-	memo[allocation] = result
+	memo.known[allocation] = result
 	return result
 }
 
-func allocationEscapes(allocation *ssa.Alloc, depth int, memo map[*ssa.Alloc]bool) bool {
+// escapeMemo remembers which allocations escape. With returnsLocal, a
+// return of the allocation does not count, for the state of its fields
+// at that return: code the return hands it to runs only after it.
+type escapeMemo struct {
+	known map[*ssa.Alloc]bool
+	returnsLocal bool
+}
+
+func newEscapeMemo(returnsLocal bool) *escapeMemo {
+	return &escapeMemo{known: make(map[*ssa.Alloc]bool), returnsLocal: returnsLocal}
+}
+
+func allocationEscapes(allocation *ssa.Alloc, depth int, memo *escapeMemo) bool {
 	if depth > maxEscapeDepth || allocation.Referrers() == nil {
 		return true
 	}
@@ -349,6 +508,10 @@ func allocationEscapes(allocation *ssa.Alloc, depth int, memo map[*ssa.Alloc]boo
 			if user.Op != token.MUL {
 				return true
 			}
+		case *ssa.Return:
+			if !memo.returnsLocal {
+				return true
+			}
 		case *ssa.DebugRef:
 		default:
 			return true
@@ -362,7 +525,7 @@ func allocationEscapes(allocation *ssa.Alloc, depth int, memo map[*ssa.Alloc]boo
 // field address base, whose fields are stored or loaded, a pointer loaded
 // from field being only a field address base itself, and the container
 // does not escape.
-func containerLocal(owner *ssa.Alloc, field int, depth int, memo map[*ssa.Alloc]bool) bool {
+func containerLocal(owner *ssa.Alloc, field int, depth int, memo *escapeMemo) bool {
 	if owner.Referrers() == nil || escapes(owner, depth, memo) {
 		return false
 	}
@@ -480,4 +643,31 @@ func holdsPointers(type_ types.Type) bool {
 		return holdsPointers(underlying.Elem())
 	}
 	return true
+}
+
+// precedesInOrder reports whether instruction reaches other without
+// going around a loop: earlier in the same block, or along edges that are
+// not back edges, whose target dominates their source.
+func (f *flow) precedesInOrder(instruction, other ssa.Instruction) bool {
+	from, to := instruction.Block(), other.Block()
+	if from == to {
+		return instructionIndex(instruction) < instructionIndex(other)
+	}
+	seen := map[int]bool{from.Index: true}
+	pending := []*ssa.BasicBlock{from}
+	for len(pending) > 0 {
+		block := pending[len(pending) - 1]
+		pending = pending[:len(pending) - 1]
+		for _, next := range block.Succs {
+			if seen[next.Index] || f.rpo[next.Index] < 0 || f.dominates(next, block) {
+				continue
+			}
+			if next == to {
+				return true
+			}
+			seen[next.Index] = true
+			pending = append(pending, next)
+		}
+	}
+	return false
 }

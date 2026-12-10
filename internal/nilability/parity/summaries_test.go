@@ -138,6 +138,9 @@ func TestSummariesOnlyExtend(t *testing.T) {
 			}
 		}
 		writer.Flush()
+		if err := writer.Error(); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(summariesFile, []byte(builder.String()), 0o600); err != nil {
 			t.Fatal(err)
 		}

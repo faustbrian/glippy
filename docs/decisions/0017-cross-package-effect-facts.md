@@ -252,6 +252,20 @@ A nil-with-error result names a set of guarding results, each with its
 polarity, in place of one guard index, so the nilability fact schema becomes
 7, the active schema 29 and the cache component `native-effects-v29`.
 
+A result that returns a struct field nothing set since the struct was
+allocated gets its own reason code, so the nilability fact schema becomes 8,
+the active schema 30 and the cache component `native-effects-v30`.
+
+A pointer-to-struct result carries a shape, the field paths that may be
+nil after the call, so the nilability fact schema becomes 9, the active
+schema 31 and the cache component `native-effects-v31`.
+
+Exported package variables that are non-nil after their package's
+initialization, such as error sentinels, are recorded too, so a
+dependent package can rely on them. The nilability fact schema stays 9;
+the active schema becomes 32 and the cache component
+`native-effects-v32`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

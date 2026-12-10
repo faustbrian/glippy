@@ -139,6 +139,12 @@ func (f *facts) apply(value ssa.Value, state Value) Value {
 		state.Guards = nil
 		return state.withOrigin(Origin{Kind: CheckedNil, Pos: pos})
 	}
+	return f.applyGuards(state)
+}
+
+// applyGuards maps a NilWithError state through the facts about its
+// guards alone.
+func (f *facts) applyGuards(state Value) Value {
 	if state.State != NilWithError {
 		return state
 	}
