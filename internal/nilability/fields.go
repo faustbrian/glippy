@@ -293,7 +293,11 @@ func (f *flow) globalSource(
 					isStore && store.Addr == global {
 					reaching = append(
 						reaching,
-						reachingValue{value: store.Val, store: store},
+						reachingValue{
+							value: store.Val,
+							store: store,
+							ahead: f.precedesInOrder(store, load),
+						},
 					)
 					return false
 				}

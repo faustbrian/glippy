@@ -847,6 +847,10 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 type reachingValue struct {
 	value ssa.Value
 	store ssa.Instruction
+	// ahead marks a store that reaches the read without going around a
+	// loop, so the read's facts about its value hold too and the more
+	// precise of the two states applies.
+	ahead bool
 }
 
 // reachingState is the state of a read that gives one of the reaching
@@ -854,9 +858,16 @@ type reachingValue struct {
 func (f *flow) reachingState(reaching []reachingValue, current *facts) Value {
 	joined := Value{}
 	for _, candidate := range reaching {
-		if candidate.store == nil {
+		switch {
+		case candidate.store == nil:
 			joined = Join(joined, f.lookup(candidate.value, current))
-		} else {
+		case candidate.ahead:
+			stored := f.at(candidate.value, candidate.store)
+			if read := f.lookup(candidate.value, current); read.State < stored.State {
+				stored = read
+			}
+			joined = Join(joined, stored)
+		default:
 			joined = Join(joined, f.at(candidate.value, candidate.store))
 		}
 	}
