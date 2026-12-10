@@ -233,6 +233,21 @@ func FuzzFactDecode(f *testing.F) {
 	}
 	f.Add(encoded)
 	f.Add([]byte{FactSchema, 0, 0, 0, 0})
+	shaped := sampleSummary()
+	shaped.Shapes = []Shape{
+		nil,
+		nil,
+		{{Path: FieldPath{Len: 1}, Result: Result{State: ResultMayNil}}},
+	}
+	shapedFact, err := NewFact(shaped)
+	if err != nil {
+		f.Fatal(err)
+	}
+	shapedEncoded, err := shapedFact.MarshalBinary()
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(shapedEncoded)
 	f.Fuzz(
 		func(t *testing.T, data []byte) {
 			var decoded FunctionNilability

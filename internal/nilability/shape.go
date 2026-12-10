@@ -55,13 +55,15 @@ func (s Shape) entry(path FieldPath) (Result, bool) {
 }
 
 // joinShapes joins two shapes path by path; a path missing from one side
-// is at most Unknown there, so the other side's entry stands.
+// is at most Unknown there, so the other side's entry stands. The result
+// never shares an operand's backing array, so picking its reasons later
+// cannot write into a callee's summary.
 func joinShapes(left, right Shape, join func(left, right Result) Result) Shape {
 	if len(left) == 0 {
-		return right
+		return slices.Clone(right)
 	}
 	if len(right) == 0 {
-		return left
+		return slices.Clone(left)
 	}
 	joined := make(Shape, 0, max(len(left), len(right)))
 	for len(left) > 0 || len(right) > 0 {
@@ -89,11 +91,14 @@ func joinShapes(left, right Shape, join func(left, right Result) Result) Shape {
 
 // joinAllShapes joins the shapes of each result.
 func joinAllShapes(left, right []Shape, join func(left, right Result) Result) []Shape {
+	if len(left) == 0 && len(right) == 0 {
+		return nil
+	}
 	if len(left) == 0 {
-		return right
+		left = make([]Shape, len(right))
 	}
 	if len(right) == 0 {
-		return left
+		right = make([]Shape, len(left))
 	}
 	joined := make([]Shape, len(left))
 	for index := range joined {

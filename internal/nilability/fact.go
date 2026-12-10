@@ -93,6 +93,12 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 		fact.Results[index] = resultFact(result)
 	}
 	for index, shape := range summary.Shapes {
+		if len(shape) > 0 && index > 0xff {
+			return FunctionNilability{}, fmt.Errorf(
+				"nilability shape of result %d cannot be a fact",
+				index,
+			)
+		}
 		for _, entry := range shape {
 			fact.Shapes = append(
 				fact.Shapes,
