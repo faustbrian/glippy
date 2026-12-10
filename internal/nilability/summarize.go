@@ -158,7 +158,9 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 			reasons: originReasons(state.kinds) | reasonExtendedGuard,
 		}
 	}
-	if state.onlyDiscarded(1 << CalleeResult | 1 << ResultField | 1 << OutParameter) {
+	if state.onlyDiscarded(
+		1 << CalleeResult | 1 << ResultField | 1 << ResultElement | 1 << OutParameter,
+	) {
 		return Result{
 			State: ResultMayNil,
 			reasons: reasonSet(0).with(ReturnsDiscardedResult),
@@ -332,6 +334,7 @@ func originReasons(kinds uint32) reasonSet {
 			Global: ReturnsPackageVariable,
 			Field: ReturnsZeroField,
 			ResultField: ReturnsCalleeResult,
+			ResultElement: ReturnsCalleeResult,
 			Unassigned: ReturnsNilLiteral,
 			OutParameter: ReturnsCalleeResult,
 		} {

@@ -877,11 +877,11 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 			}
 		}
 		if root, read := f.deepRead(value); read {
-			return f.deepState(root, value)
+			return f.deepState(root, value, current)
 		}
 	case *ssa.Index:
 		if root, read := f.deepRead(value); read {
-			return f.deepState(root, value)
+			return f.deepState(root, value, current)
 		}
 	case *ssa.Lookup:
 		if _, keyed := f.rangeKeys[value]; keyed {
@@ -891,7 +891,7 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 			return f.repeatedState(earlier, current)
 		}
 		read := Value{State: MayNil}.withOrigin(Origin{Kind: MapRead, Pos: value.Pos()})
-		return joinDeep(read, f.deepState(f.deepRoot(value.X), value))
+		return joinDeep(read, f.deepState(f.deepRoot(value.X), value, current))
 	case *ssa.ChangeType:
 		return f.lookup(value.X, current)
 	case *ssa.ChangeInterface:
@@ -948,14 +948,14 @@ func (f *flow) extract(value *ssa.Extract, current *facts) Value {
 	case *ssa.Lookup:
 		if value.Index == 0 && tuple.CommaOk {
 			miss := f.guarded(tuple, Origin{Kind: MapMiss, Pos: tuple.Pos()})
-			return joinDeep(miss, f.deepState(f.deepRoot(tuple.X), value))
+			return joinDeep(miss, f.deepState(f.deepRoot(tuple.X), value, current))
 		}
 	case *ssa.UnOp:
 		// A closed channel gives the zero value, guarded by ok; what was
 		// sent is not guarded. With ok discarded, only what was sent
 		// counts (N47).
 		if root, read := f.deepRead(value); read {
-			deep := f.deepState(root, value)
+			deep := f.deepState(root, value, current)
 			if guard := extractOf(tuple, 1); guard == nil || !hasUses(guard) {
 				return deep
 			}
@@ -964,7 +964,7 @@ func (f *flow) extract(value *ssa.Extract, current *facts) Value {
 		}
 	case *ssa.Next:
 		if root, read := f.deepRead(value); read {
-			return f.deepState(root, value)
+			return f.deepState(root, value, current)
 		}
 	case *ssa.TypeAssert:
 		if value.Index == 0 && tuple.CommaOk {

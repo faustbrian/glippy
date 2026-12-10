@@ -308,6 +308,7 @@ missed go.uber.org/channels/channels.go:576#3 N23: NilAway reports each nil sour
 missed go.uber.org/channels/channels.go:606#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
 missed go.uber.org/channels/channels.go:629#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
 missed go.uber.org/channels/channels.go:629#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/deepnil/deepnil.go:213#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
@@ -374,3 +375,4 @@ extra go.uber.org/slices/slices.go:1046 nil-dereference N44: glippy reports the 
 extra go.uber.org/slices/slices.go:1062 nil-dereference N44: glippy reports the dereference of the nil element appended, where NilAway reports the index
 extra go.uber.org/slices/slices.go:1091 nil-dereference N44: glippy reports the dereference of the nil element appended, where NilAway reports the index
 extra go.uber.org/slices/slices.go:1098 nil-dereference N44: glippy reports the dereference of the nil element appended, where NilAway reports the index
+extra go.uber.org/deepnil/deepnil.go:265 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it

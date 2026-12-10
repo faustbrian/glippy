@@ -326,8 +326,23 @@ func lengthCall(call *ssa.Call) bool {
 // it was stored. A guarded value counts as Unknown, since its guard is
 // not visible at the read, and a value nil only through the function's
 // own parameters does not count. With no such write it is Unknown.
-func (f *flow) deepState(root deepKey, read ssa.Instruction) Value {
+func (f *flow) deepState(root deepKey, read ssa.Instruction, current *facts) Value {
+	return f.deepStateOf(root, read, current, false)
+}
+
+// deepStateOf is deepState, keeping values nil only through parameters
+// when params is set, as a result's element state does: there they make
+// the result's elements nil exactly when the caller passes nil.
+func (f *flow) deepStateOf(root deepKey, read ssa.Instruction, current *facts, params bool) Value {
 	joined := Value{State: Unknown}
+	// A collection a call returned holds what its callee's summary says
+	// it stored, unless it is only a field of that result.
+	if call, index, isCall := callRoot(root.root); isCall && root.fields == "" {
+		joined = joinDeep(
+			joined,
+			current.applyGuards(f.resultElementState(call, index, current)),
+		)
+	}
 	for _, write := range f.writes[root] {
 		if !f.reaches(write.at, read) {
 			continue
@@ -336,7 +351,7 @@ func (f *flow) deepState(root deepKey, read ssa.Instruction) Value {
 		if state.State != MayNil {
 			continue
 		}
-		if _, _, only := onlyParameterOrigins(state); only {
+		if _, _, only := onlyParameterOrigins(state); only && !params {
 			continue
 		}
 		joined = Join(joined, state)
