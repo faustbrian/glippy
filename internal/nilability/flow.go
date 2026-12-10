@@ -80,6 +80,10 @@ type flow struct {
 	// and returnEscapes remembers which allocations escape other than by
 	// being returned, for the shapes of returned results.
 	fieldAccesses []ssa.Instruction
+	// fieldReassigned holds field loads that only stores to the same field
+	// may have changed since an earlier access, as in a loop that sets it
+	// for its next iteration, with the values that may reach them.
+	fieldReassigned map[*ssa.UnOp][]ssa.Value
 	returnEscapes *escapeMemo
 	// unsafe reports, once unsafeKnown, whether the function converts a
 	// value to unsafe.Pointer.
@@ -797,17 +801,11 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		if source, local := f.locals[value]; local {
 			return f.localState(value, source, current)
 		}
+		if reaching, reassigned := f.fieldReassigned[value]; reassigned {
+			return f.reachingState(reaching, current)
+		}
 		if reaching, reassigned := f.globalReassigned[value]; reassigned {
-			// The read gives one of the reaching values; it is Unknown
-			// unless one of them may be nil.
-			joined := Value{}
-			for _, candidate := range reaching {
-				joined = Join(joined, f.lookup(candidate, current))
-			}
-			if joined.Nilable() {
-				return joined
-			}
-			return Value{State: Unknown}
+			return f.reachingState(reaching, current)
 		}
 
 		if global, isGlobal := value.X.(*ssa.Global); isGlobal && value.Op == token.MUL {
@@ -839,6 +837,19 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 			return Value{State: Unknown}
 		}
 		return f.lookup(value.X, current)
+	}
+	return Value{State: Unknown}
+}
+
+// reachingState is the state of a read that gives one of the reaching
+// values: Unknown unless one of them may be nil.
+func (f *flow) reachingState(reaching []ssa.Value, current *facts) Value {
+	joined := Value{}
+	for _, candidate := range reaching {
+		joined = Join(joined, f.lookup(candidate, current))
+	}
+	if joined.Nilable() {
+		return joined
 	}
 	return Value{State: Unknown}
 }

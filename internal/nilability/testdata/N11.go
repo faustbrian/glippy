@@ -193,3 +193,48 @@ func silentUnsafeStore() int {
 	raw.p = unsafe.Pointer(&T{})
 	return fresh.next.f
 }
+
+func reportedLoopCarriedStore(values []*T) int {
+	var holder struct{ last *T }
+	holder.last = &T{}
+	seen := false
+	total := 0
+	for _, value := range values {
+		if seen {
+			total += holder.last.f
+			noop()
+			holder.last = nil
+		} else {
+			holder.last = value
+			seen = true
+		}
+	}
+	return total
+}
+
+func silentLoopCarriedNonNil(values []*T) int {
+	var holder struct{ last *T }
+	holder.last = &T{}
+	total := 0
+	for range values {
+		total += holder.last.f
+		noop()
+		holder.last = &T{}
+	}
+	return total
+}
+
+type holderT struct{ last *T }
+
+func silentLoopCarriedEscaped(values []*T, refill func(*holderT)) int {
+	var holder holderT
+	holder.last = &T{}
+	total := 0
+	for range values {
+		total += holder.last.f
+		holder.last = nil
+		refill(&holder)
+	}
+	return total
+}
+

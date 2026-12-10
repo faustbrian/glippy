@@ -18,6 +18,7 @@ import (
 func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 	sources := make(map[*ssa.UnOp]ssa.Value)
 	f.zeroFields = make(map[*ssa.UnOp]*ssa.Alloc)
+	f.fieldReassigned = make(map[*ssa.UnOp][]ssa.Value)
 	escaped := newEscapeMemo(false)
 	f.globalReassigned = make(map[*ssa.UnOp][]ssa.Value)
 	var accesses, globalAccesses []ssa.Instruction
@@ -86,14 +87,42 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 							escaped,
 						)
 					}
+					var source ssa.Value
+					if store, isStore := earlier.(*ssa.Store); isStore {
+						source = store.Val
+					} else {
+						source = resolve(earlier.(*ssa.UnOp))
+					}
 					if !f.writesBetweenBy(earlier, access, writes) {
-						if store, isStore := earlier.(*ssa.Store); isStore {
-							sources[access] = store.Val
-						} else {
-							sources[access] = resolve(
-								earlier.(*ssa.UnOp),
-							)
+						sources[access] = source
+						break
+					}
+					// Only stores to this very field may have run between,
+					// as a loop that sets it for the next iteration does:
+					// the load reads one of their values or the earlier
+					// access's.
+					reaching := []ssa.Value{source}
+					others := func(instruction ssa.Instruction) bool {
+						if store, isStore := instruction.(*ssa.Store);
+							isStore {
+							if target, isField := store.Addr.(*ssa.FieldAddr);
+								isField &&
+									sameField(
+										target,
+										address,
+									) &&
+									resolve(target.X) == base {
+								reaching = append(
+									reaching,
+									store.Val,
+								)
+								return false
+							}
 						}
+						return writes(instruction)
+					}
+					if !f.writesBetweenBy(earlier, access, others) {
+						f.fieldReassigned[access] = reaching
 					}
 					break
 				}
