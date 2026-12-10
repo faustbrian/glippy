@@ -6,10 +6,12 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/nilability"
 	"github.com/faustbrian/glippy/internal/rules"
 )
@@ -38,6 +40,7 @@ func nilabilityFindings(t *testing.T) []Finding {
 			LoadNilabilityFacts: true,
 			ModuleMode: analysis.ModuleGOPATH,
 			Env: append(os.Environ(), "GOPATH=" + gopath, "GOFLAGS="),
+			Contracts: stubContracts(t, root),
 		},
 	)
 	if err != nil {
@@ -169,4 +172,110 @@ func findingClass(t *testing.T, diagnostic rules.Diagnostic) (nilability.Class, 
 		)
 	}
 	return class, true
+}
+
+// stubContracts declares the library models for the fixtures' stub
+// packages. NilAway's fixtures import libraries such as testify from
+// stubs/<import path> in a GOPATH, outside any module, so the models, which
+// apply by module and version, never match them. The same entries, renamed
+// to the stub paths and given as project contracts, stand in for them.
+// Entries whose stub package or symbol the fixtures lack are left out.
+func stubContracts(t *testing.T, root string) contracts.Set {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join("..", "models", "data", "*.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var builder strings.Builder
+	builder.WriteString("version = 1\n")
+	for _, path := range paths {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var entry strings.Builder
+		keep := false
+		flush := func() {
+			if keep {
+				builder.WriteString(entry.String())
+			}
+			entry.Reset()
+			keep = false
+		}
+		inFunction := false
+		for _, line := range strings.Split(string(content), "\n") {
+			switch {
+			case strings.HasPrefix(line, "[["):
+				flush()
+				inFunction = line == "[[functions]]"
+				if inFunction {
+					entry.WriteString("[[functions]]\n")
+				}
+			case !inFunction:
+			case strings.HasPrefix(line, "symbol = \""):
+				symbol := strings.TrimSuffix(
+					strings.TrimPrefix(line, "symbol = \""),
+					"\"",
+				)
+				stub := "stubs/" + symbol
+				keep = stubSymbolExists(root, stub)
+				entry.WriteString("symbol = \"" + stub + "\"\n")
+			case strings.HasPrefix(line, "#"), strings.TrimSpace(line) == "":
+			default:
+				entry.WriteString(line + "\n")
+			}
+		}
+		flush()
+	}
+	// A silently empty mapping would score the fixtures without models.
+	for _, required := range
+		[]string{
+			"stubs/github.com/stretchr/testify/require.NoError",
+			"stubs/go.uber.org/zap.Logger.Fatal",
+		} {
+		if !strings.Contains(builder.String(), "symbol = \"" + required + "\"") {
+			t.Fatalf("stub contracts lack %s", required)
+		}
+	}
+	set, err := contracts.ParseFiles(
+		[]contracts.File{{Path: "stubs.toml", Bytes: []byte(builder.String())}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
+}
+
+// stubSymbolExists reports whether the fixtures' stub package holds the
+// function or method a model symbol names, as package.Func or
+// package.Type.Method.
+func stubSymbolExists(root, symbol string) bool {
+	slash := strings.LastIndex(symbol, "/")
+	dot := strings.Index(symbol[slash + 1:], ".")
+	if slash < 0 || dot < 0 {
+		return false
+	}
+	directory := filepath.Join(root, filepath.FromSlash(symbol[:slash + 1 + dot]))
+	name := symbol[slash + 1 + dot + 1:]
+	pattern := regexp.MustCompile(`(?m)^func ` + regexp.QuoteMeta(name) + `[\[(]`)
+	if receiver, method, isMethod := strings.Cut(name, "."); isMethod {
+		pattern = regexp.MustCompile(
+			`(?m)^func \([^)]*\b` +
+				regexp.QuoteMeta(receiver) +
+				`\b[^)]*\) ` +
+				regexp.QuoteMeta(method) +
+				`[\[(]`,
+		)
+	}
+	files, err := filepath.Glob(filepath.Join(directory, "*.go"))
+	if err != nil {
+		return false
+	}
+	for _, file := range files {
+		content, err := os.ReadFile(file)
+		if err == nil && pattern.Match(content) {
+			return true
+		}
+	}
+	return false
 }
