@@ -10075,6 +10075,17 @@ func TestRunLintReusedRootsFollowTheirPackageLayoutListings(t *testing.T) {
 // changes which directories they read. The next edit elsewhere must find
 // them again under the new set.
 func TestRunLintReusedRootsFollowANewSetOfPackageLayoutListings(t *testing.T) {
+	for _, added := range []bool{true, false} {
+		t.Run(
+			map[bool]string{true: "added", false: "removed"}[added],
+			func(t *testing.T) {
+				testReusedRootsFollowANewSetOfListings(t, added)
+			},
+		)
+	}
+}
+
+func testReusedRootsFollowANewSetOfListings(t *testing.T, added bool) {
 	root := t.TempDir()
 	writeChangedCLIFile(
 		t,
@@ -10115,6 +10126,12 @@ func TestRunLintReusedRootsFollowANewSetOfPackageLayoutListings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	assets := filepath.Join(root, "svc", "assets")
+	if !added {
+		if err := os.Mkdir(assets, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	backdate()
 	t.Setenv("GLIPPY_CACHE_DIR", filepath.Join(t.TempDir(), "analysis-cache"))
 	registry, err := rulecatalog.NewRegistry()
@@ -10150,7 +10167,13 @@ func TestRunLintReusedRootsFollowANewSetOfPackageLayoutListings(t *testing.T) {
 		return strings.Join(kept, "\n"), statistics
 	}
 	lint(configurationPath)
-	if err := os.Mkdir(filepath.Join(root, "svc", "assets"), 0o755); err != nil {
+	change := os.Remove
+	if added {
+		change = func(path string) error {
+			return os.Mkdir(path, 0o755)
+		}
+	}
+	if err := change(assets); err != nil {
 		t.Fatal(err)
 	}
 	write("other/other.go", "package other\n\nconst Value = 2\n")
@@ -10161,6 +10184,10 @@ func TestRunLintReusedRootsFollowANewSetOfPackageLayoutListings(t *testing.T) {
 	output, statistics := lint(configurationPath)
 	fresh, _ := lint(uncachedPath)
 	if output != fresh || statistics.Cache.Hits != 2 || statistics.Cache.Misses != 2 {
-		t.Fatalf("after adding svc/assets: output %q, cache %#v", output, statistics.Cache)
+		t.Fatalf(
+			"after changing svc/assets: output %q, cache %#v",
+			output,
+			statistics.Cache,
+		)
 	}
 }

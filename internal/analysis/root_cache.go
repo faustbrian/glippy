@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"slices"
+	"syscall"
 
 	"golang.org/x/tools/go/packages"
 
@@ -419,6 +421,10 @@ func (c *packageRunCache) storeRoots(
 	return nil
 }
 
+// absentDirectory stands for the listing of a directory that no longer
+// exists.
+var absentDirectory = cache.DigestOf([]byte("absent directory"))
+
 // maxRootManifests bounds the chain of manifests a root group's key leads
 // to.
 const maxRootManifests = 8
@@ -452,10 +458,7 @@ func (c *packageRunCache) lookupRoot(
 		}
 		var manifest rootManifest
 		if json.Unmarshal(payload, &manifest) != nil || manifest.Directories == nil {
-			// Only a manifest's key leads to a result.
-			if key == group.key {
-				return nil, nil
-			}
+			// A result that read no directory is stored at the group key.
 			return payload, nil
 		}
 		reads, ok := listManifest(manifest, listings)
@@ -496,7 +499,18 @@ func (c *packageRunCache) storeRoot(
 		statisticsFromContext(ctx).recordCacheWrite()
 		return nil
 	}
+	// A directory that changed since the root read it would file the result
+	// under listings it did not see.
 	listings := make(map[string]cache.Digest)
+	current, ok := listManifest(rootManifest{Directories: directories}, listings)
+	if !ok || !maps.EqualFunc(current, reads, maps.Equal) {
+		return nil
+	}
+	// Whether a root reads any directory follows from what its key covers,
+	// so a result that read none is stored at the key itself.
+	if len(directories) == 0 {
+		return put(group.key, encoded)
+	}
 	key := group.key
 	for range maxRootManifests {
 		payload, found, err := c.plan.options.Store.Get(ctx, key)
@@ -547,6 +561,13 @@ func listManifest(
 			if !listed {
 				var err error
 				digest, err = packagelayout.ListingDigest(directory)
+				// A directory a manifest names may be gone; no stored result
+				// read a directory that could not be listed, so its absence
+				// only leads to a key no result is stored under.
+				if errors.Is(err, fs.ErrNotExist) ||
+					errors.Is(err, syscall.ENOTDIR) {
+					digest, err = absentDirectory, nil
+				}
 				if err != nil {
 					return nil, false
 				}
