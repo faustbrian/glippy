@@ -26,8 +26,9 @@ type noReturnDefinition struct {
 // of those only skip or fail a test. Each answer is the least fixed point
 // over every loaded definition: a function never returns only when that
 // follows without assuming it of any function in a cycle with it. So the
-// answer does not depend on which function a rule asks about first, nor
-// on which packages' rules run.
+// answer does not depend on which function is asked about first or on the
+// order of declarations; it still depends on which packages are loaded
+// with their syntax.
 type noReturnAnalysis struct {
 	ctx context.Context
 	definitions map[*types.Func]*noReturnDefinition
@@ -207,7 +208,10 @@ func (a *noReturnAnalysis) lookup(function *types.Func) *noReturnDefinition {
 		return nil
 	}
 	if a.current != nil {
-		if !slices.Contains(definition.callers, a.current) {
+		// Every call recorded during one evaluation comes from the same
+		// definition, so it is the last caller when it is already listed.
+		last := len(definition.callers) - 1
+		if last < 0 || definition.callers[last] != a.current {
 			definition.callers = append(definition.callers, a.current)
 		}
 		return definition
