@@ -755,13 +755,23 @@ func unchecked(ctx context.Context) error {
 	_, _ = build(ctx)
 	return ctx.Err()
 }
-
-func Use() (error, error) {
-	return post(nil), unchecked(nil)
-}
 `
-	got := runNilFlowFile(t, "sample.go", source, nil)
-	if len(got) != 1 {
-		t.Fatalf("diagnostics = %v, want only the unchecked call", got)
+	if got := runNilFlowFile(
+		t,
+		"sample.go",
+		source + "\nfunc Use() error { return post(nil) }\n",
+		nil,
+	);
+		len(got) != 0 {
+		t.Fatalf("checked wrapper diagnostics = %v, want none", got)
+	}
+	if got := runNilFlowFile(
+		t,
+		"sample.go",
+		source + "\nfunc Use() error { return unchecked(nil) }\n",
+		nil,
+	);
+		len(got) != 1 {
+		t.Fatalf("unchecked wrapper diagnostics = %v, want one", got)
 	}
 }

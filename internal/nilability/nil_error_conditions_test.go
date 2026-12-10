@@ -57,6 +57,29 @@ func (r *R) MaybeNilError() error {
 	return nil
 }
 
+func (r *R) Named() (err error) {
+	if r == nil {
+		err = errBad
+	}
+	return
+}
+
+func (r *R) NamedEarly() (err error) {
+	if c {
+		return
+	}
+	if r == nil {
+		err = errBad
+	}
+	return
+}
+
+func (r *R) Recovering() (err error) {
+	defer func() { recover() }()
+	_ = r.f
+	return nil
+}
+
 func silentNilReceiver() error {
 	var r *R
 	_, err := r.Get()
@@ -88,6 +111,9 @@ func TestNilErrorConditions(t *testing.T) {
 			"GetPhi": receiver,
 			"Unchecked": receiver,
 			"MaybeNilError": nil,
+			"Named": receiver,
+			"NamedEarly": nil,
+			"Recovering": nil,
 		} {
 		summary := methodSummary(t, solved, pkg, "R", name)
 		if !slices.Equal(summary.NilErrorOnlyIf, want) {

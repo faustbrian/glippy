@@ -55,7 +55,8 @@ const (
 
 // ConditionSummary is the fact form of one inferred condition: parameter
 // Param, or the receiver at -1, is non-nil when the function's bool result
-// is false or true, or is nil whenever the function returns.
+// is false or true or its final error result is nil, or is nil whenever the
+// function returns.
 type ConditionSummary struct {
 	Kind ConditionKind
 	Param int8
@@ -70,7 +71,8 @@ type FunctionNilability struct {
 	Receiver ParamSummary
 	Params []ParamSummary
 	// Conditions are the inferred conditions, sorted by kind and then by
-	// parameter. WhenFalse and WhenTrue need exactly one result.
+	// parameter. WhenFalse and WhenTrue need exactly one result, and
+	// WhenNilError at least one.
 	Conditions []ConditionSummary
 	// Shapes are the result shapes' entries, sorted by result and path.
 	Shapes []ShapeSummary
@@ -380,9 +382,11 @@ func (f FunctionNilability) validateRest() error {
 			return fmt.Errorf("nilability condition %d has an invalid kind", index)
 		}
 		if (condition.Kind == WhenTrue || condition.Kind == WhenFalse) &&
-			len(f.Results) != 1 ||
-			condition.Kind == WhenNilError && len(f.Results) == 0 {
+			len(f.Results) != 1 {
 			return fmt.Errorf("nilability condition %d needs exactly one result", index)
+		}
+		if condition.Kind == WhenNilError && len(f.Results) == 0 {
+			return fmt.Errorf("nilability condition %d needs an error result", index)
 		}
 		if index > 0 {
 			previous := f.Conditions[index - 1]

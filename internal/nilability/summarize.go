@@ -724,7 +724,10 @@ func (f *flow) returnOutcomes(block *ssa.BasicBlock, ret *ssa.Return, truth bool
 // error, the parameters that are non-nil at every return whose error may
 // be nil: a caller that sees a nil error may rely on them. A return whose
 // error is known non-nil does not count, and a check that a callee's error
-// is nil applies that callee's conditions, so wrappers pass them on.
+// is nil applies that callee's conditions, so wrappers pass them on. Like
+// boolConditions, and unlike returnConditions, it counts non-nil facts a
+// discarded assertion assumed: the code after a failed assertion does not
+// run in a test that has already failed.
 func (f *flow) nilErrorConditions() []Condition {
 	results := f.function.Signature.Results()
 	last := results.Len() - 1
