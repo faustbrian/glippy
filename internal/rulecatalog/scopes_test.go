@@ -81,3 +81,28 @@ func minimumScope(rule rules.Rule, metadata rules.Metadata) rules.Scope {
 	}
 	return rules.ScopePackage
 }
+
+// TestCatalogDeclaresEverySyntaxRuleFileScoped keeps the syntax result
+// cache in use: runs keep syntax findings per file contents only while every
+// selected syntax rule is file-scoped, so a wider one would silently make
+// every run check every file again.
+func TestCatalogDeclaresEverySyntaxRuleFileScoped(t *testing.T) {
+	t.Parallel()
+
+	registry, err := NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range registry.IDs() {
+		metadata, _ := registry.Metadata(id)
+		if metadata.Requirement == rules.RequireSyntax &&
+			metadata.Scope != rules.ScopeFile {
+			t.Errorf(
+				"%s: syntax rule declares scope %q, want %q",
+				id,
+				metadata.Scope,
+				rules.ScopeFile,
+			)
+		}
+	}
+}

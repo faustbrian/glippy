@@ -61,8 +61,10 @@ func TestRestoreSyntaxEntryRejectsEntriesThatDoNotMatchTheChunk(t *testing.T) {
 }
 
 // TestSyntaxChunksDependOnlyOnTheirOwnFiles covers the chunk bounds: chunks
-// cover every file once in path order, an edit keeps every bound, and a new
-// file changes at most the chunk it joins and the one after.
+// cover every file once in path order, and an edit keeps every bound. Where
+// path hashes end the chunks, as in this directory, a new file changes at
+// most the chunk it joins and the one after; a run of files the size cap
+// ends may shift further.
 func TestSyntaxChunksDependOnlyOnTheirOwnFiles(t *testing.T) {
 	t.Parallel()
 
