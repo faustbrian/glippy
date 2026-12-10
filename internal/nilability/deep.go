@@ -191,7 +191,13 @@ func (f *flow) clearing(store *ssa.Store, address *ssa.IndexAddr, reads []*ssa.I
 		return false
 	}
 	root := f.deepRoot(address.X)
-	if f.boundedByLength(address.Index, root) {
+	if f.boundedByLength(address.Index, root) || f.cutOff(address.Index, root) {
+		return true
+	}
+	// An appended nil that a copy within the same collection shifts on,
+	// as inserting into a slice does (`s = append(s, nil); copy(s[i+1:],
+	// s[i:]); s[i] = v`), is overwritten before the collection is used.
+	if f.deepRootOf(address.X, false) != root && f.copiesWithin(root) {
 		return true
 	}
 	for _, earlier := range reads {
@@ -199,6 +205,45 @@ func (f *flow) clearing(store *ssa.Store, address *ssa.IndexAddr, reads []*ssa.I
 			f.sameIndex(earlier.Index, address.Index) &&
 			f.dominates(earlier.Block(), store.Block()) {
 			return true
+		}
+	}
+	return false
+}
+
+// cutOff reports whether an index is the upper bound of a reslice of the
+// collection root, as removing an element clears the old last element
+// and then cuts it off (`s[len(s)-1] = nil; s = s[:len(s)-1]`).
+func (f *flow) cutOff(index ssa.Value, root deepKey) bool {
+	for _, block := range f.order {
+		for _, instruction := range f.instructions(block) {
+			slice, isSlice := instruction.(*ssa.Slice)
+			if isSlice &&
+				slice.High != nil &&
+				f.deepRoot(slice.X) == root &&
+				f.sameIndex(slice.High, index) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// copiesWithin reports whether the function copies elements of the
+// collection root into itself.
+func (f *flow) copiesWithin(root deepKey) bool {
+	for _, block := range f.order {
+		for _, instruction := range f.instructions(block) {
+			call, isCall := instruction.(*ssa.Call)
+			if !isCall {
+				continue
+			}
+			builtin, isBuiltin := call.Call.Value.(*ssa.Builtin)
+			if isBuiltin &&
+				builtin.Name() == "copy" &&
+				f.deepRoot(call.Call.Args[0]) == root &&
+				f.deepRoot(call.Call.Args[1]) == root {
+				return true
+			}
 		}
 	}
 	return false

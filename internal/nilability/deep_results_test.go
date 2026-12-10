@@ -69,6 +69,57 @@ func silentResultElementArgument() {
 func silentResultElementFull() {
 	_ = *deepFullElements()[0]
 }
+
+type deepError struct{}
+
+func (deepError) Error() string { return "" }
+
+var deepFail bool
+
+func deepGuarded() ([]*int, error) {
+	s := make([]*int, 1)
+	if deepFail {
+		s[0] = nil
+		return s, deepError{}
+	}
+	x := 1
+	s[0] = &x
+	return s, nil
+}
+
+func silentResultElementGuarded() {
+	s, err := deepGuarded()
+	if err != nil {
+		return
+	}
+	_ = *s[0]
+}
+
+func deepRemoveAt(s []*int, i int) []*int {
+	copy(s[i:], s[i+1:])
+	s[len(s)-1] = nil
+	return s[:len(s)-1]
+}
+
+func deepInsertAt(s []*int, i int, v *int) []*int {
+	s = append(s, nil)
+	copy(s[i+1:], s[i:])
+	s[i] = v
+	return s
+}
+
+func silentRemoveAtResult(s []*int) {
+	for _, v := range deepRemoveAt(s, 0) {
+		_ = *v
+	}
+}
+
+func silentInsertAtResult(s []*int) {
+	x := 1
+	for _, v := range deepInsertAt(s, 0, &x) {
+		_ = *v
+	}
+}
 `
 
 func TestDeepResultElements(t *testing.T) {
@@ -103,7 +154,7 @@ func TestDeepResultElements(t *testing.T) {
 			}
 		}
 	}
-	const probes = 7
+	const probes = 10
 	if checked != probes {
 		t.Errorf("checked %d probes, want %d", checked, probes)
 	}
