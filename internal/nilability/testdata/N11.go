@@ -7,6 +7,8 @@
 // change fields.
 package p
 
+import "unsafe"
+
 type T struct {
 	f int
 	next *T
@@ -139,5 +141,56 @@ func silentSetField() int {
 func silentZeroFieldChangedByCall() int {
 	fresh := &T{}
 	change(fresh)
+	return fresh.next.f
+}
+
+func reportedZeroLiteralStruct() int {
+	var value = T{}
+	return value.next.f
+}
+
+func silentWholeLiteralStruct() int {
+	var value = T{next: &T{}}
+	return value.next.f
+}
+
+func silentBranchStore(c bool) int {
+	var value T
+	if c {
+		value.next = &T{}
+	}
+	if value.next == nil {
+		return 0
+	}
+	return value.next.f
+}
+
+func silentClosureStore() int {
+	var value T
+	func() { value.next = &T{} }()
+	return value.next.f
+}
+
+func silentLoopBackEdgeStore(n int) int {
+	var value T
+	total := 0
+	for range n {
+		if value.next != nil {
+			total += value.next.f
+		}
+		value.next = &T{}
+	}
+	return total
+}
+
+type punned struct {
+	p unsafe.Pointer
+	n int
+}
+
+func silentUnsafeStore(other *T) int {
+	fresh := &T{}
+	raw := (*punned)(unsafe.Pointer(fresh))
+	raw.p = unsafe.Pointer(other)
 	return fresh.next.f
 }

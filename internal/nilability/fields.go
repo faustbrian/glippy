@@ -131,6 +131,17 @@ func (f *flow) zeroField(
 				return false
 			}
 		}
+		// Once the object escapes, a field store on another object may
+		// be this one seen through another type, as unsafe layout punning
+		// does.
+		if store, isStore := instruction.(*ssa.Store); isStore {
+			if target, isField := store.Addr.(*ssa.FieldAddr);
+				isField &&
+					resolve(target.X) != allocation &&
+					escapes(allocation, 0, escaped) {
+				return true
+			}
+		}
 		return mayWriteField(instruction, address, base, resolve, escaped)
 	}
 	if !f.writesBetweenBy(allocation, load, writes) {
