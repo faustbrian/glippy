@@ -118,8 +118,16 @@ least upper bound:
   final ok. And a value whose guards are lost while they settle carries none
   for good, even if a later pass would give them back, so it stays nilable
   after a check; no shape in the measured code does this. A package
-  variable stored from a value guarded only by the extended rules, a set,
-  an inverted bool or a bool result other than the last, stays `MayNil`.
+  variable stored from a value whose guard the earlier rules could not
+  give, a set, an inverted bool, or a bool result other than the last or a
+  bool `Phi` over one, stays `MayNil`.
+- Two consequences of guard sets reach past the extended rules and are
+  accepted. A callee whose result the extended rules made nil-with-error
+  guards its callers' values by a single usual guard, so a package
+  variable stored from such a value is `Unknown`, as one stored from any
+  checked error result is. And a caller that returns such a value gets
+  `returns-guarded-by-error` where it had `returns-callee-result`, since
+  its own return now forwards a guarded value.
 - A `MayNil` operand on an edge where the guard's operand fails, an error
   that is `NonNil` there or a `false` ok, counts as `NilWithError(g)` on
   that edge: the value is nil there only beside a failing guard. A `Phi`

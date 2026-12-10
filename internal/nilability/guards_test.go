@@ -3,6 +3,8 @@ package nilability
 import (
 	"go/types"
 	"testing"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 // TestGuardSets covers values nil beside several guards: an error or a bool
@@ -116,6 +118,16 @@ func store(mode int) {
 	cache = value
 	println(existing)
 }
+var merged *T
+func storeMerged(mode int) {
+	value, existing, _ := entry(mode)
+	if c {
+		value, existing, _ = entry(mode + 1)
+	}
+	merged = value
+	println(existing)
+}
+func reportedMerged() int { return merged.f }
 func fromCache() *T { return cache }
 func reportedCached() int { return fromCache().f }
 func mapped(m map[int]*T, k int, b bool) (*T, bool, int) {
@@ -158,6 +170,7 @@ func silentCheckedBoth(mode int) int {
 			"silentCheckedBoth": false,
 			"silentWaitLoop": false,
 			"reportedCached": true,
+			"reportedMerged": true,
 			"reportedPartlyDiscarded": true,
 			"reportedTemporaryError": true,
 		} {
@@ -255,5 +268,39 @@ func silentFromLoop() int { return fromLoop.f }
 		if sinks := solved.Function(pkg.Func(name)).Sinks(); len(sinks) != 0 {
 			t.Errorf("%s: %v", name, sinkLabels(sinks))
 		}
+	}
+}
+
+// TestDroppedGuardsStayDropped covers the absorbing top: a value whose
+// guards were dropped is never given guards again, so assigning guards
+// stays monotone and the comma-ok value stays nilable after its check.
+func TestDroppedGuardsStayDropped(t *testing.T) {
+	sinks, solved := analyzeTest(
+		t,
+		`func f(m map[int]*T) int {
+	v, ok := m[0]
+	if ok {
+		return v.f
+	}
+	return 0
+}`,
+	)
+	if len(sinks) != 0 {
+		t.Fatalf("a checked comma-ok read reports %v", sinks)
+	}
+	var value ssa.Value
+	for guarded := range solved.guards {
+		value = guarded
+	}
+	if value == nil {
+		t.Fatal("no value carries a guard")
+	}
+	solved.dropGuards(value)
+	if changed := solved.assignGuards(); len(changed) != 0 || solved.guards[value] != nil {
+		t.Errorf(
+			"a dropped guard came back: changed %v, guards %v",
+			changed,
+			solved.guards[value],
+		)
 	}
 }

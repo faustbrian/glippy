@@ -320,16 +320,36 @@ func (p *Package) initializedGlobals() map[*ssa.Global]bool {
 
 // singleUsualGuard reports whether a guard set is one the rules before
 // guard sets could have given: a single guard in its usual polarity that is
-// not a bool result other than the last of its call. Sets, inverted bools
-// and other bool results exist only because of the extended rules.
+// not a bool result other than the last of its call, nor a bool Phi with
+// such a result among its operands. Sets, inverted bools and other bool
+// results exist only because of the extended rules.
 func singleUsualGuard(guards guardSet) bool {
 	if len(guards) != 1 || guards[0].inverted {
 		return false
 	}
-	extract, isExtract := guards[0].value.(*ssa.Extract)
-	if !isExtract || !isBoolean(extract.Type()) {
+	return usualBool(guards[0].value, make(map[ssa.Value]bool))
+}
+
+// usualBool reports whether a guard value is not a non-last bool result,
+// looking through bool Phis.
+func usualBool(value ssa.Value, seen map[ssa.Value]bool) bool {
+	if seen[value] {
 		return true
 	}
-	tuple, isTuple := extract.Tuple.Type().(*types.Tuple)
-	return !isTuple || extract.Index == tuple.Len() - 1
+	seen[value] = true
+	switch typed := value.(type) {
+	case *ssa.Extract:
+		if !isBoolean(typed.Type()) {
+			return true
+		}
+		tuple, isTuple := typed.Tuple.Type().(*types.Tuple)
+		return !isTuple || typed.Index == tuple.Len() - 1
+	case *ssa.Phi:
+		for _, edge := range typed.Edges {
+			if !usualBool(edge, seen) {
+				return false
+			}
+		}
+	}
+	return true
 }
