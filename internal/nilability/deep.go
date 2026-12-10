@@ -407,6 +407,16 @@ func (f *flow) deepStateOf(root deepKey, read ssa.Instruction, current *facts, p
 		}
 		joined = Join(joined, state)
 	}
+	// A package variable's elements hold what the package's functions
+	// store into them.
+	if load, isLoad := root.root.(*ssa.UnOp);
+		isLoad && load.Op == token.MUL && root.fields == "" {
+		if global, isGlobal := load.X.(*ssa.Global); isGlobal {
+			if globals, resolves := f.resolver.(globalElementsResolver); resolves {
+				joined = joinDeep(joined, globals.GlobalElements(global))
+			}
+		}
+	}
 	// A parameter's elements are whatever the caller put there, unless
 	// the function wrote into it on the way: the read carries the
 	// parameter's bit for a sink to turn into an element demand.

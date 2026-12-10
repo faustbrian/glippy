@@ -164,7 +164,8 @@ func (f *facts) applyGuards(state Value) Value {
 		}
 	}
 	if len(remaining) == 0 {
-		return Value{State: Unknown}
+		// What a parameter's collection holds is still unchecked.
+		return Value{State: Unknown, deepParams: state.deepParams}
 	}
 	state.Guards = remaining
 	return state
