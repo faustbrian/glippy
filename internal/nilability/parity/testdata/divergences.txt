@@ -193,6 +193,5 @@ missed go.uber.org/globalvars/globalvars.go:66#1 N30: the nil is stored into a s
 missed go.uber.org/globalvars/globalvars.go:78#1 N30: the nil is stored into a slice's elements, which phase 1 does not track
 missed structinitv2/deep/deep.go:109#1 N35: giveNilWithFlag always returns false, so the line after the ok check cannot run
 missed structinitv2/limitations/caller_precluded_branch.go:46#1 N19: the fixture marks this as a NilAway false positive; the caller's check makes the unset branch dead
-missed structinitv2/returnshape/app/app.go:92#1 N36: Mixed leaves Mid.Child unset only on the branch its pick argument selects
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO

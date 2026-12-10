@@ -1,6 +1,8 @@
 package nilability
 
 import (
+	"go/types"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -47,6 +49,22 @@ func silentBranchStoreBetween() int {
 	p := a
 	if c {
 		p.b = &B{}
+	}
+	return a.b.f
+}
+
+func reportedGuardClause() int {
+	a := giveGuarded(1)
+	if a == nil {
+		return 0
+	}
+	return a.b.f
+}
+
+func reportedLoop(values []int) int {
+	a := giveLooped(values)
+	if a == nil {
+		return 0
 	}
 	return a.b.f
 }
@@ -131,8 +149,59 @@ func TestResultShapes(t *testing.T) {
 			}
 		}
 	}
-	const probes = 20
+	const probes = 22
 	if checked != probes {
 		t.Errorf("checked %d probes, want %d", checked, probes)
 	}
+}
+
+func TestShapePathsAreBoundedLevelByLevel(t *testing.T) {
+	leaf := types.NewStruct(
+		[]*types.Var{structField("p", types.NewPointer(types.Typ[types.Int]))},
+		nil,
+	)
+	mid := types.NewStruct(
+		[]*types.Var{
+			structField("n", types.Typ[types.Int]),
+			structField("leaf", types.NewPointer(leaf)),
+			structField("p", types.NewPointer(types.Typ[types.Int])),
+		},
+		nil,
+	)
+	root := types.NewPointer(
+		types.NewStruct(
+			[]*types.Var{
+				structField("mid", types.NewPointer(mid)),
+				structField("q", types.NewPointer(types.Typ[types.Int])),
+			},
+			nil,
+		),
+	)
+	var got []string
+	for _, path := range shapePaths(root) {
+		got = append(got, pathString(path))
+	}
+	want := []string{"0", "1", "0.1", "0.2", "0.1.0"}
+	if !slices.Equal(got, want) {
+		t.Errorf("paths %v, want %v", got, want)
+	}
+
+	var wide []*types.Var
+	for index := range maxShapePaths + 4 {
+		wide = append(
+			wide,
+			structField(
+				"p" + string(rune('a' + index)),
+				types.NewPointer(types.Typ[types.Int]),
+			),
+		)
+	}
+	if paths := shapePaths(types.NewPointer(types.NewStruct(wide, nil)));
+		len(paths) != maxShapePaths {
+		t.Errorf("%d paths, want %d", len(paths), maxShapePaths)
+	}
+}
+
+func structField(name string, type_ types.Type) *types.Var {
+	return types.NewField(0, nil, name, type_, false)
 }
