@@ -129,6 +129,18 @@ func (s reasonSet) with(reason Reason) reasonSet {
 	return s | 1 << reason
 }
 
+// pickResult picks a result's reason. A discarded result keeps its own
+// code only when it is all the result returns; mixed with any other
+// evidence it is the callee result it was before, so neither it nor a plain
+// map read it would otherwise fall behind can hide that evidence.
+func (s reasonSet) pickResult() Reason {
+	discarded := reasonSet(0).with(ReturnsDiscardedResult)
+	if s & discarded != 0 && s != discarded {
+		s = s &^ discarded | reasonSet(0).with(ReturnsCalleeResult)
+	}
+	return s.pick(resultReasonPriority)
+}
+
 func (s reasonSet) pick(priority []Reason) Reason {
 	for _, reason := range priority {
 		if s & (1 << reason) != 0 {

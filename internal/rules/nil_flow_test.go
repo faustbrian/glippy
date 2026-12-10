@@ -401,18 +401,24 @@ func newValue(t *testing.T) *T {
 	return value
 }
 
+func twoHops(t *testing.T) *T { return newValue(t) }
+
 func TestLoad(t *testing.T) {
 	value, _ := load(len(t.Name()) > 0)
 	_ = value.f
 	_ = newValue(t).f
+	_ = twoHops(t).f
 	m := map[string]*T{"a": {}}
 	_ = m["k"].f
 }
 `
 	discarded := "nil-flow nil-field-access:f"
 	defaults := runNilFlowFile(t, "sample_test.go", source, mapReadsOn())
-	if count := countDiagnostic(defaults, discarded); count != 1 {
-		t.Fatalf("default test-file diagnostics = %v, want only the map read", defaults)
+	if count := countDiagnostic(defaults, discarded); count != 2 {
+		t.Fatalf(
+			"default test-file diagnostics = %v, want the map read and two hops",
+			defaults,
+		)
 	}
 	enabled := runNilFlowFile(
 		t,
@@ -434,13 +440,13 @@ func TestLoad(t *testing.T) {
 		),
 		mapReadsOn(),
 	)
-	if count := countDiagnostic(enabled, discarded); count != 3 {
+	if count := countDiagnostic(enabled, discarded); count != 4 {
 		t.Fatalf(
 			"enabled test-file diagnostics = %v, want the discarded error too",
 			enabled,
 		)
 	}
-	if count := countDiagnostic(production, discarded); count != 3 {
+	if count := countDiagnostic(production, discarded); count != 4 {
 		t.Fatalf(
 			"production diagnostics = %v, want the discarded error reported",
 			production,
@@ -642,5 +648,39 @@ func joined(fail bool) int {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("asks for the invariant = %v, want %v", got, want)
+	}
+}
+
+func TestNilFlowKeepsADiscardMixedWithAMapRead(t *testing.T) {
+	t.Parallel()
+
+	const source = `package sample
+
+type T struct{ f int }
+
+type failure struct{}
+
+func (failure) Error() string { return "failed" }
+
+func load(fail bool) (*T, error) {
+	if fail {
+		return nil, failure{}
+	}
+	return &T{}, nil
+}
+
+func get(m map[string]*T, fail bool) *T {
+	if fail {
+		value, _ := load(true)
+		return value
+	}
+	return m["k"]
+}
+
+func Use(m map[string]*T) int { return get(m, true).f }
+`
+	got := runNilFlowFile(t, "sample.go", source, nil)
+	if !reflect.DeepEqual(got, []string{"nil-flow nil-field-access:f"}) {
+		t.Fatalf("diagnostics = %v, want the mixed callee reported", got)
 	}
 }

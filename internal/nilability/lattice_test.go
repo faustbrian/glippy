@@ -355,3 +355,19 @@ func TestOnlyDiscardedGuardThroughADiscardingCallee(t *testing.T) {
 		t.Error("a helper joined with another callee's nil is skipped")
 	}
 }
+
+func TestOnlyDiscardedGuardFailsClosedOnACutList(t *testing.T) {
+	helpers := Value{State: MayNil}
+	for index := range maxOrigins {
+		helpers = helpers.withOrigin(
+			Origin{
+				Kind: CalleeResult,
+				Pos: token.Pos(10 + index),
+				Reason: ReturnsDiscardedResult,
+			},
+		)
+	}
+	if helpers.OnlyDiscardedGuard() {
+		t.Error("a cut list of helper results is skipped")
+	}
+}
