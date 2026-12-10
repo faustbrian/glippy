@@ -238,6 +238,49 @@ missed go.uber.org/methodimplementation/methodimplementation5.go:43#1 N41: the i
 missed go.uber.org/methodimplementation/methodimplementation6.go:34#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
 missed go.uber.org/methodimplementation/methodimplementation6.go:43#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
 missed go.uber.org/methodimplementation/multipackage/packageB/structfile.go:24#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed anonymousfunction/anonymous_functions_assignment.go:21#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:28#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:41#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:43#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:54#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:56#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:58#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:59#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:76#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:80#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:81#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:97#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:25#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:43#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:52#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:53#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:65#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:78#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:84#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:22#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:39#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:40#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:48#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:60#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:61#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:73#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:82#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:84#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/rich_check_effect.go:48#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/rich_check_effect.go:64#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/rich_check_effect.go:85#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/rich_check_effect.go:111#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:43#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:47#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:52#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:54#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:56#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:63#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:69#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:80#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:84#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:93#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:101#1 N42: the package does not type-check, so glippy does not analyze it
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
