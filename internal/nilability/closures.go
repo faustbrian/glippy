@@ -1,0 +1,325 @@
+package nilability
+
+import (
+	"go/token"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// maxClosureDepth bounds how many enclosing functions a captured
+// variable's value is followed through.
+const maxClosureDepth = 4
+
+// capturedSources finds, for each load of a variable a function literal
+// captures, what it reads: the value the nearest dominating store to it or
+// load of it in the literal gave, or, when the literal is called right
+// where it is made and nothing in it could change the variable before the
+// load, the value the variable holds at that call, as far as the
+// enclosing function's own stores show it.
+func (f *flow) capturedSources() map[*ssa.UnOp]capturedSource {
+	captured := make(map[*ssa.UnOp]capturedSource)
+	if len(f.function.FreeVars) == 0 {
+		return captured
+	}
+	var accesses []ssa.Instruction
+	for _, block := range f.order {
+		for _, instruction := range f.instructions(block) {
+			switch access := instruction.(type) {
+			case *ssa.Store:
+				if _, isFree := access.Addr.(*ssa.FreeVar); isFree {
+					accesses = append(accesses, access)
+				}
+			case *ssa.UnOp:
+				variable, isFree := access.X.(*ssa.FreeVar)
+				if access.Op != token.MUL || !isFree || !nilCapable(access.Type()) {
+					continue
+				}
+				if state, found := f.capturedSource(
+					access,
+					variable,
+					accesses,
+					captured,
+				);
+					found {
+					captured[access] = state
+				}
+				accesses = append(accesses, access)
+			}
+		}
+	}
+	return captured
+}
+
+// capturedSource finds what one load of a captured variable reads.
+func (f *flow) capturedSource(
+	load *ssa.UnOp,
+	variable *ssa.FreeVar,
+	accesses []ssa.Instruction,
+	captured map[*ssa.UnOp]capturedSource,
+) (capturedSource, bool) {
+	writes := func(instruction ssa.Instruction) bool {
+		if store, isStore := instruction.(*ssa.Store); isStore {
+			return store.Addr == variable || !localAddress(store.Addr)
+		}
+		_, isMapUpdate := instruction.(*ssa.MapUpdate)
+		return !isMapUpdate && !printing(instruction) && mayWrite(instruction)
+	}
+	for index := len(accesses) - 1; index >= 0; index-- {
+		earlier := accesses[index]
+		var target ssa.Value
+		switch access := earlier.(type) {
+		case *ssa.Store:
+			target = access.Addr
+		case *ssa.UnOp:
+			target = access.X
+		}
+		if target != variable || !f.dominates(earlier.Block(), load.Block()) {
+			continue
+		}
+		// Only the nearest such access is tried.
+		if f.writesBetweenBy(earlier, load, writes) {
+			return capturedSource{}, false
+		}
+		if store, isStore := earlier.(*ssa.Store); isStore {
+			return capturedSource{value: store.Val}, true
+		}
+		// A load the literal already made reads the same value, and a
+		// check of it holds here too.
+		return capturedSource{value: earlier.(*ssa.UnOp)}, true
+	}
+	entry := f.function.Blocks[0]
+	if len(entry.Instrs) == 0 || f.writesFromEntry(load, writes) {
+		return capturedSource{}, false
+	}
+	state, found := capturedAtCall(f.function, indexOf(f.function.FreeVars, variable), 0)
+	return capturedSource{initial: state}, found
+}
+
+// capturedSource is what a load of a captured variable reads: a value of
+// the literal, or the state the variable holds when the literal runs.
+type capturedSource struct {
+	value ssa.Value
+	initial Value
+}
+
+// printing reports whether an instruction is a call of the print or
+// println builtin, which writes nothing a program can read.
+func printing(instruction ssa.Instruction) bool {
+	call, isCall := instruction.(*ssa.Call)
+	if !isCall {
+		return false
+	}
+	builtin, isBuiltin := call.Call.Value.(*ssa.Builtin)
+	return isBuiltin && (builtin.Name() == "print" || builtin.Name() == "println")
+}
+
+// writesFromEntry reports whether something that may write can run from
+// the function's entry to load.
+func (f *flow) writesFromEntry(load *ssa.UnOp, writes func(ssa.Instruction) bool) bool {
+	first := f.function.Blocks[0].Instrs[0]
+	return writes(first) ||
+		first != ssa.Instruction(load) && f.writesBetweenBy(first, load, writes)
+}
+
+// localAddress reports whether a store address is a field, element or
+// local allocation, which cannot be a captured variable of the enclosing
+// function.
+func localAddress(address ssa.Value) bool {
+	switch address.(type) {
+	case *ssa.FieldAddr, *ssa.IndexAddr, *ssa.Alloc:
+		return true
+	}
+	return false
+}
+
+func indexOf(variables []*ssa.FreeVar, variable *ssa.FreeVar) int {
+	for index, candidate := range variables {
+		if candidate == variable {
+			return index
+		}
+	}
+	return -1
+}
+
+// capturedValue gives the state of a stored value that its form alone
+// decides: the nil constant, or an allocation or other value that is
+// never nil. Anything else is Unknown.
+func capturedValue(value ssa.Value) Value {
+	switch value := value.(type) {
+	case *ssa.Const:
+		if value.IsNil() {
+			return Value{State: MayNil}.withOrigin(Origin{Kind: LiteralNil})
+		}
+		return Value{State: NonNil}
+	case *ssa.Alloc,
+		*ssa.MakeMap,
+		*ssa.MakeChan,
+		*ssa.MakeClosure,
+		*ssa.MakeSlice,
+		*ssa.Function:
+		return Value{State: NonNil}
+	}
+	return Value{State: Unknown}
+}
+
+// capturedAtCall gives the value free variable index of a function
+// literal holds when the literal runs: the literal must be made once and
+// called right there, and the enclosing function's nearest store to the
+// captured variable before the call, or its zero value, decides it when
+// nothing between could change it. A variable the enclosing literal itself
+// captured is followed to its own enclosing function.
+func capturedAtCall(literal *ssa.Function, index, depth int) (Value, bool) {
+	parent := literal.Parent()
+	if index < 0 || parent == nil || depth > maxClosureDepth {
+		return Value{}, false
+	}
+	call, closure := immediateCall(parent, literal)
+	if call == nil {
+		return Value{}, false
+	}
+	switch binding := closure.Bindings[index].(type) {
+	case *ssa.Alloc:
+		return valueAtCall(binding, call)
+	case *ssa.FreeVar:
+		if storesTo(parent, binding) || callsBefore(call) {
+			return Value{}, false
+		}
+		return capturedAtCall(parent, indexOf(parent.FreeVars, binding), depth + 1)
+	}
+	return Value{}, false
+}
+
+// immediateCall returns the call that runs a function literal right where
+// its only closure is made, and that closure.
+func immediateCall(parent, literal *ssa.Function) (*ssa.Call, *ssa.MakeClosure) {
+	var found *ssa.MakeClosure
+	for _, block := range parent.Blocks {
+		for _, instruction := range block.Instrs {
+			closure, isClosure := instruction.(*ssa.MakeClosure)
+			if !isClosure || closure.Fn != literal {
+				continue
+			}
+			if found != nil {
+				return nil, nil
+			}
+			found = closure
+		}
+	}
+	if found == nil || found.Referrers() == nil {
+		return nil, nil
+	}
+	// Debug-mode SSA adds references to the closure value; they do not use
+	// it.
+	var call *ssa.Call
+	for _, user := range *found.Referrers() {
+		if _, debug := user.(*ssa.DebugRef); debug {
+			continue
+		}
+		candidate, isCall := user.(*ssa.Call)
+		if call != nil ||
+			!isCall ||
+			candidate.Call.Value != found ||
+			candidate.Block() != found.Block() {
+			return nil, nil
+		}
+		call = candidate
+	}
+	return call, found
+}
+
+// valueAtCall gives a captured local's value at the call: the nearest
+// earlier store to it in the call's block, or in a block on the call's
+// dominator path when no other block can run between, or its zero value
+// from the allocation, when no call, store to it or other write runs
+// between.
+func valueAtCall(local *ssa.Alloc, call *ssa.Call) (Value, bool) {
+	block := call.Block()
+	position := indexIn(block, call)
+	for {
+		for index := position - 1; index >= 0; index-- {
+			switch instruction := block.Instrs[index].(type) {
+			case *ssa.Store:
+				if instruction.Addr == local {
+					return capturedValue(instruction.Val), true
+				}
+				if !localAddress(instruction.Addr) {
+					return Value{}, false
+				}
+			case *ssa.Alloc:
+				if instruction == local {
+					return Value{
+						State: MayNil,
+					}.withOrigin(
+						Origin{Kind: Unassigned, Pos: local.Pos()},
+					), true
+				}
+			case *ssa.MakeClosure, *ssa.DebugRef:
+			default:
+				if !printing(instruction) && mayWrite(instruction) {
+					return Value{}, false
+				}
+			}
+		}
+		// Only a straight-line predecessor keeps the order known.
+		if len(block.Preds) != 1 || len(block.Preds[0].Succs) != 1 {
+			return Value{}, false
+		}
+		block = block.Preds[0]
+		position = len(block.Instrs)
+	}
+}
+
+func indexIn(block *ssa.BasicBlock, instruction ssa.Instruction) int {
+	for index, candidate := range block.Instrs {
+		if candidate == instruction {
+			return index
+		}
+	}
+	return len(block.Instrs)
+}
+
+// storesTo reports whether a function stores to a captured variable.
+func storesTo(function *ssa.Function, variable *ssa.FreeVar) bool {
+	for _, block := range function.Blocks {
+		for _, instruction := range block.Instrs {
+			if store, isStore := instruction.(*ssa.Store);
+				isStore && store.Addr == variable {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// callsBefore reports whether a call or other write runs before
+// instruction in its function, on the straight-line path from the entry.
+func callsBefore(call *ssa.Call) bool {
+	block := call.Block()
+	position := indexIn(block, call)
+	for {
+		for index := position - 1; index >= 0; index-- {
+			instruction := block.Instrs[index]
+			if _, isClosure := instruction.(*ssa.MakeClosure);
+				isClosure || printing(instruction) {
+				continue
+			}
+			// A store to the function's own local, field or element
+			// cannot change a variable it captured.
+			if store, isStore := instruction.(*ssa.Store);
+				isStore && localAddress(store.Addr) {
+				continue
+			}
+			if mayWrite(instruction) {
+				return true
+			}
+		}
+		if block.Index == 0 {
+			return false
+		}
+		if len(block.Preds) != 1 || len(block.Preds[0].Succs) != 1 {
+			return true
+		}
+		block = block.Preds[0]
+		position = len(block.Instrs)
+	}
+}

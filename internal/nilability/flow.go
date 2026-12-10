@@ -103,6 +103,9 @@ type flow struct {
 	writes map[deepKey][]deepWrite
 	appended map[deepKey]deepKey
 	elements map[*ssa.UnOp]elementSource
+	// captured maps a load of a variable a function literal captures to
+	// what it reads, where the literal or the call that runs it decides it.
+	captured map[*ssa.UnOp]capturedSource
 }
 
 func newFlow(function *ssa.Function, resolver Resolver) *flow {
@@ -140,6 +143,7 @@ func newFlow(function *ssa.Function, resolver Resolver) *flow {
 	f.appended = f.appendedArrays()
 	f.writes = f.deepWrites()
 	f.elements = f.elementSources()
+	f.captured = f.capturedSources()
 	f.computeFacts()
 	f.computeGuards()
 	f.solve()
@@ -840,6 +844,12 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		}
 		if source, local := f.locals[value]; local {
 			return f.localState(value, source, current)
+		}
+		if source, captured := f.captured[value]; captured {
+			if source.value != nil {
+				return f.lookup(source.value, current)
+			}
+			return source.initial
 		}
 		if reaching, reassigned := f.fieldReassigned[value]; reassigned {
 			return f.reachingState(reaching, current)

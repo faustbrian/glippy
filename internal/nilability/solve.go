@@ -110,7 +110,7 @@ func (p *Package) localCallees(function *ssa.Function) []*ssa.Function {
 		}
 		if callee.Synthetic != "" {
 			if object, isFunc := callee.Object().(*types.Func); isFunc {
-				callee = p.pkg.Prog.FuncValue(object)
+				callee = p.pkg.Prog.FuncValue(object.Origin())
 			}
 		}
 		if callee != nil &&
@@ -124,7 +124,12 @@ func (p *Package) localCallees(function *ssa.Function) []*ssa.Function {
 		for _, instruction := range block.Instrs {
 			switch instruction := instruction.(type) {
 			case ssa.CallInstruction:
-				add(instruction.Common().StaticCallee())
+				common := instruction.Common()
+				if common.IsInvoke() {
+					add(p.devirtualize(common))
+				} else {
+					add(common.StaticCallee())
+				}
 			case *ssa.MakeClosure:
 				if callee, isFunction := instruction.Fn.(*ssa.Function);
 					isFunction {

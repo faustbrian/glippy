@@ -203,10 +203,92 @@ func (p *Package) Summary(function *types.Func) (Summary, bool) {
 // Resolve implements Resolver for analyses within the package.
 func (p *Package) Resolve(call *ssa.CallCommon) (Callee, bool) {
 	if call.IsInvoke() {
+		if method := p.devirtualize(call); method != nil {
+			callee, found := p.resolveFunction(method)
+			// The call passes the interface value, not the concrete
+			// receiver inside it, so the method's receiver entries do not
+			// apply; and what a model or contract declares for the
+			// interface method, such as a Fatal that never returns, still
+			// holds.
+			callee.Summary = withoutReceiver(callee.Summary)
+			if p.config.Declared != nil {
+				if declared, isDeclared := p.config.Declared(call.Method);
+					isDeclared {
+					if !found {
+						callee.Summary = unknownSummary(call.Signature())
+					}
+					callee.Summary, found = declared.apply(callee.Summary), true
+				}
+			}
+			return callee, found
+		}
 		summary, found := p.Summary(call.Method)
 		return Callee{Summary: summary, Object: call.Method}, found
 	}
-	callee := call.StaticCallee()
+	return p.resolveFunction(call.StaticCallee())
+}
+
+// devirtualize returns the method an interface call runs when the
+// interface value is built from a concrete value at the call, through
+// interface conversions, as `var v I = &A{}; v.m()` does.
+func (p *Package) devirtualize(call *ssa.CallCommon) *ssa.Function {
+	value := call.Value
+	for {
+		converted, isConversion := value.(*ssa.ChangeInterface)
+		if !isConversion {
+			break
+		}
+		value = converted.X
+	}
+	made, isMade := value.(*ssa.MakeInterface)
+	if !isMade || p.pkg == nil {
+		return nil
+	}
+	program := p.pkg.Prog
+	selection := program.MethodSets.MethodSet(made.X.Type()).Lookup(
+		call.Method.Pkg(),
+		call.Method.Name(),
+	)
+	if selection == nil {
+		return nil
+	}
+	return program.MethodValue(selection)
+}
+
+// withoutReceiver drops a summary's receiver entries: its demand, the
+// receiver as a parameter results depend on, and its conditions.
+func withoutReceiver(summary Summary) Summary {
+	summary.Receiver = Param{}
+	receiverBit, _ := paramBit(-1)
+	results := make([]Result, len(summary.Results))
+	for index, result := range summary.Results {
+		if result.Params & receiverBit != 0 {
+			result = Result{State: ResultUnknown}
+		}
+		results[index] = result
+	}
+	summary.Results = results
+	drop := func(conditions []Condition) []Condition {
+		kept := make([]Condition, 0, len(conditions))
+		for _, condition := range conditions {
+			if condition.Param != -1 &&
+				!(condition.Conditional && condition.WhenNonNil == -1) {
+				kept = append(kept, condition)
+			}
+		}
+		return kept
+	}
+	summary.ReturnsOnlyIf = drop(summary.ReturnsOnlyIf)
+	summary.TrueOnlyIf = drop(summary.TrueOnlyIf)
+	summary.FalseOnlyIf = drop(summary.FalseOnlyIf)
+	summary.NilErrorOnlyIf = drop(summary.NilErrorOnlyIf)
+	summary.AssumesOnlyIf = drop(summary.AssumesOnlyIf)
+	summary.Shapes = nil
+	return summary
+}
+
+// resolveFunction resolves a function value a call runs.
+func (p *Package) resolveFunction(callee *ssa.Function) (Callee, bool) {
 	if callee == nil {
 		return Callee{}, false
 	}
