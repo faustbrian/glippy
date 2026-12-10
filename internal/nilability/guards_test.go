@@ -1,6 +1,9 @@
 package nilability
 
-import "testing"
+import (
+	"go/types"
+	"testing"
+)
 
 // TestGuardSets covers values nil beside several guards: an error or a bool
 // that marks the nil when it is true, as a try function's wait result, and a
@@ -204,5 +207,53 @@ func TestGuardSetsPastTheCap(t *testing.T) {
 	}
 	if value.State != MayNil || value.Guards != nil {
 		t.Errorf("%d guards joined to %+v", maxGuards + 1, value)
+	}
+}
+
+// TestPackageVariablesKeepBaseGuards covers stores whose guard the rules
+// before guard sets give: the stored value is checked by the storing
+// function, so the variable is unknown, as before.
+func TestPackageVariablesKeepBaseGuards(t *testing.T) {
+	body := `
+var fromAs *T
+func as(err error, target **T) bool { return false }
+func storeAs(err error) {
+	var target *T
+	found := as(err, &target)
+	fromAs = target
+	println(found)
+}
+func silentFromAs() int { return fromAs.f }
+var fromLoop *T
+func storeLoop(m map[int]*T) {
+	v, ok := m[0]
+	for i := 0; i < 3 && c; i++ {
+		v, ok = m[i]
+	}
+	fromLoop = v
+	println(ok)
+}
+func silentFromLoop() int { return fromLoop.f }
+`
+	solved, pkg := solveTest(
+		t,
+		body,
+		Config{
+			Declared: func(function *types.Func) (Declared, bool) {
+				if function.Name() != "as" {
+					return Declared{}, false
+				}
+				return Declared{
+					TrueOnlyIf: []Condition{
+						{Param: 1, Holds: ConditionPointeeNonNil},
+					},
+				}, true
+			},
+		},
+	)
+	for _, name := range []string{"silentFromAs", "silentFromLoop"} {
+		if sinks := solved.Function(pkg.Func(name)).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v", name, sinkLabels(sinks))
+		}
 	}
 }

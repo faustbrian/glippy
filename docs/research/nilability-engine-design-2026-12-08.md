@@ -112,6 +112,14 @@ least upper bound:
   so it stays nilable after a check. Sets are disjunctive: every guard must
   pass. Alternative guards, where any one passing clears the value, are not
   modeled.
+- Two limits of guard sets are accepted. A bool's value that a discarded
+  library-model assertion assumes, such as `assert.True(t, ok)`, counts as
+  observed when a return's bool marks the nil, as it already did for the
+  final ok. And a value whose guards are lost while they settle carries none
+  for good, even if a later pass would give them back, so it stays nilable
+  after a check; no shape in the measured code does this. A package
+  variable stored from a value guarded only by the extended rules, a set,
+  an inverted bool or a bool result other than the last, stays `MayNil`.
 - A `MayNil` operand on an edge where the guard's operand fails, an error
   that is `NonNil` there or a `false` ok, counts as `NilWithError(g)` on
   that edge: the value is nil there only beside a failing guard. A `Phi`

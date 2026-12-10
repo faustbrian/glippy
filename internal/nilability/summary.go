@@ -114,7 +114,8 @@ var resultReasonPriority = []Reason{
 
 // The reason bitset is 32 bits wide and the sink-kind bitset 16.
 var (
-	_ [32 - maxReason]struct{}
+	// Bit 31 is reasonExtendedGuard.
+	_ [31 - maxReason]struct{}
 	_ [16 - maxSinkKind]struct{}
 )
 

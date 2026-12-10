@@ -261,9 +261,9 @@ func (p *Package) globalState(stores []*ssa.Store, initialized bool) (Value, boo
 		// beside a failing error stays nilable once stored: the store keeps
 		// the nil whatever the caller does with the error.
 		literal := stored.kinds & (1 << LiteralNil) != 0
-		// Only a single error or final ok guard, which the storing function
-		// checks after the store, makes it Unknown; guard sets and other
-		// bool guards keep the nil.
+		// Only a guard the rules before guard sets could have given, which
+		// the storing function checks after the store, makes it Unknown; a
+		// guard only the extended rules give keeps the nil.
 		if _, _, onlyParameters := onlyParameterOrigins(stored);
 			onlyParameters ||
 				stored.State == NilWithError &&
@@ -318,20 +318,18 @@ func (p *Package) initializedGlobals() map[*ssa.Global]bool {
 	return initialized
 }
 
-// singleUsualGuard reports whether a guard set is one error, or one ok that
-// is the last result of its tuple, in its usual polarity.
+// singleUsualGuard reports whether a guard set is one the rules before
+// guard sets could have given: a single guard in its usual polarity that is
+// not a bool result other than the last of its call. Sets, inverted bools
+// and other bool results exist only because of the extended rules.
 func singleUsualGuard(guards guardSet) bool {
 	if len(guards) != 1 || guards[0].inverted {
 		return false
 	}
-	guard := guards[0].value
-	if isErrorType(guard.Type()) {
+	extract, isExtract := guards[0].value.(*ssa.Extract)
+	if !isExtract || !isBoolean(extract.Type()) {
 		return true
 	}
-	extract, isExtract := guard.(*ssa.Extract)
-	if !isExtract {
-		return false
-	}
 	tuple, isTuple := extract.Tuple.Type().(*types.Tuple)
-	return isTuple && extract.Index == tuple.Len() - 1
+	return !isTuple || extract.Index == tuple.Len() - 1
 }
