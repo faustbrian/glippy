@@ -76,6 +76,11 @@ type flow struct {
 	// zeroFields maps a load of a struct field to the allocation whose
 	// field it reads when nothing set that field since the allocation.
 	zeroFields map[*ssa.UnOp]*ssa.Alloc
+	// fieldAccesses lists the field stores and loads in reverse postorder,
+	// and returnEscapes remembers which allocations escape other than by
+	// being returned, for the shapes of returned results.
+	fieldAccesses []ssa.Instruction
+	returnEscapes *escapeMemo
 	// unsafe reports, once unsafeKnown, whether the function converts a
 	// value to unsafe.Pointer.
 	unsafe, unsafeKnown bool
@@ -100,6 +105,7 @@ func newFlow(function *ssa.Function, resolver Resolver) *flow {
 		entry: make([]*facts, len(function.Blocks)),
 		exit: make([][]*facts, len(function.Blocks)),
 		params: make(map[*ssa.Parameter]int, len(function.Params)),
+		returnEscapes: newEscapeMemo(true),
 	}
 	offset := 0
 	if function.Signature.Recv() != nil {
@@ -880,6 +886,12 @@ func (f *flow) callResult(call *ssa.Call, index int, current *facts) Value {
 		Reason: result.Reason,
 		Pos: call.Pos(),
 	}
+	return f.instantiate(call, result, origin, current)
+}
+
+// instantiate gives a callee's result summary, or a shape entry of one,
+// its state at a call.
+func (f *flow) instantiate(call *ssa.Call, result Result, origin Origin, current *facts) Value {
 	switch result.State {
 	case ResultBottom:
 		return Value{}

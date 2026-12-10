@@ -35,6 +35,16 @@ func summarize(result *analyzed) Summary {
 		for index := range summary.Results {
 			contribution := result.flow.returnContribution(ret, index, current)
 			summary.Results[index] = JoinResult(summary.Results[index], contribution)
+			if shape := result.flow.returnShape(ret, index, current); len(shape) > 0 {
+				if summary.Shapes == nil {
+					summary.Shapes = make([]Shape, len(summary.Results))
+				}
+				summary.Shapes[index] = joinShapes(
+					summary.Shapes[index],
+					shape,
+					JoinResult,
+				)
+			}
 		}
 	}
 	// A deferred call may recover a panic and return normally from any
@@ -75,7 +85,12 @@ func (f *flow) returnContribution(ret *ssa.Return, index int, current *facts) Re
 	if !nilCapable(value.Type()) {
 		return Result{State: ResultNonNil}
 	}
-	state := f.lookup(value, current)
+	return f.stateContribution(ret, index, f.lookup(value, current), current)
+}
+
+// stateContribution returns what a nil-capable state at a Return
+// contributes to result index, or to a path of its shape.
+func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, current *facts) Result {
 	switch state.State {
 	case Bottom:
 		return Result{}
@@ -142,7 +157,7 @@ func (f *flow) returnContribution(ret *ssa.Return, index int, current *facts) Re
 			reasons: originReasons(state.kinds) | reasonExtendedGuard,
 		}
 	}
-	if state.onlyDiscarded(1 << CalleeResult | 1 << OutParameter) {
+	if state.onlyDiscarded(1 << CalleeResult | 1 << ResultField | 1 << OutParameter) {
 		return Result{
 			State: ResultMayNil,
 			reasons: reasonSet(0).with(ReturnsDiscardedResult),
@@ -314,6 +329,7 @@ func originReasons(kinds uint16) reasonSet {
 			ErrorDiscarded: ReturnsCalleeResult,
 			Global: ReturnsPackageVariable,
 			Field: ReturnsZeroField,
+			ResultField: ReturnsCalleeResult,
 			Unassigned: ReturnsNilLiteral,
 			OutParameter: ReturnsCalleeResult,
 		} {
