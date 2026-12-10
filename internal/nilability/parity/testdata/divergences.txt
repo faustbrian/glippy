@@ -194,5 +194,48 @@ missed go.uber.org/globalvars/globalvars.go:78#1 N30: the nil is stored into a s
 missed structinitv2/deep/deep.go:109#1 N35: giveNilWithFlag always returns false, so the line after the ok check cannot run
 missed structinitv2/limitations/caller_precluded_branch.go:46#1 N19: the fixture marks this as a NilAway false positive; the caller's check makes the unset branch dead
 missed structinitv2/limitations/correlated_guards.go:34#1 N19: the fixture marks this as a NilAway false positive; the earlier block always set Source
+missed anonymousfunction/anonymous_functions_assignment.go:21#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:28#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:41#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:43#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:54#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:56#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:58#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:59#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:76#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:80#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:81#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:97#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:25#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:43#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:52#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:53#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:65#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:78#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:84#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:22#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:39#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:40#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:48#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:60#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:61#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:73#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:82#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:84#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/rich_check_effect.go:48#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/rich_check_effect.go:64#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/rich_check_effect.go:85#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/rich_check_effect.go:111#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:43#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:47#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:52#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:54#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:56#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:63#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:69#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:80#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:84#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:93#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:101#1 N42: the package does not type-check, so glippy does not analyze it
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
