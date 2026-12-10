@@ -97,24 +97,10 @@ func RunSSA(
 	mode := ssaMode(activeRules)
 	noReturn := noReturns.predicate()
 	// The no-return facts above cover every eligible root; rules run only
-	// on the roots whose results are not reused.
-	files = loaded.analyzedFiles(files)
-	if loaded.analyze != nil {
-		ssaInputs = slices.DeleteFunc(
-			ssaInputs,
-			func(pkg *packages.Package) bool {
-				return !loaded.analyze[pkg.ID]
-			},
-		)
-	}
-	filesByPackage := make(map[*packages.Package][]typedPackageFile, len(ssaInputs))
-	for _, file := range files {
-		filesByPackage[file.package_] = append(filesByPackage[file.package_], file)
-	}
-	sourceBytesByPackage, err := ssaPackageSourceBytes(ssaInputs, loaded.Sources)
-	if err != nil {
-		return nil, err
-	}
+	// on the roots whose results are not reused. A reused root that an
+	// analyzed one imports, and whose nilability the effect layers did not
+	// solve, is still solved here, without rules, so its importers read
+	// its facts.
 	// The linted packages summarize each other too, so a call between them
 	// reads the callee's summary. Each package's facts come from the same
 	// analysis its rules use, solved once, so packages run in import order
@@ -126,6 +112,30 @@ func RunSSA(
 				return active.metadata.RequiresNilabilityFacts
 			},
 		)
+	files = loaded.analyzedFiles(files)
+	if loaded.analyze != nil {
+		imported := importedPaths(packages_, loaded.analyze)
+		ssaInputs = slices.DeleteFunc(
+			ssaInputs,
+			func(pkg *packages.Package) bool {
+				// A test variant's facts are kept under its own identity,
+				// which no other analyzed package reads.
+				exports := exportNilability &&
+					pkg.ForTest == "" &&
+					imported[pkg.PkgPath] &&
+					!loaded.effectFacts.layerNilability[pkg.ID]
+				return !loaded.analyze[pkg.ID] && !exports
+			},
+		)
+	}
+	filesByPackage := make(map[*packages.Package][]typedPackageFile, len(ssaInputs))
+	for _, file := range files {
+		filesByPackage[file.package_] = append(filesByPackage[file.package_], file)
+	}
+	sourceBytesByPackage, err := ssaPackageSourceBytes(ssaInputs, loaded.Sources)
+	if err != nil {
+		return nil, err
+	}
 	if exportNilability {
 		ssaInputs = importOrder(ssaInputs)
 	}
@@ -617,4 +627,27 @@ func importOrder(packages_ []*packages.Package) []*packages.Package {
 		visit(pkg)
 	}
 	return ordered
+}
+
+// importedPaths returns the paths of every package the selected packages
+// import, transitively.
+func importedPaths(packages_ []*packages.Package, selected map[string]bool) map[string]bool {
+	paths := make(map[string]bool)
+	visited := make(map[*packages.Package]bool)
+	var visit func(*packages.Package)
+	visit = func(pkg *packages.Package) {
+		for _, imported := range pkg.Imports {
+			if imported != nil && !visited[imported] {
+				visited[imported] = true
+				paths[imported.PkgPath] = true
+				visit(imported)
+			}
+		}
+	}
+	for _, pkg := range packages_ {
+		if selected[pkg.ID] {
+			visit(pkg)
+		}
+	}
+	return paths
 }
