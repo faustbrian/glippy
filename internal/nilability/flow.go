@@ -1251,6 +1251,7 @@ func (f *flow) refineNil(
 		if nilCapable(operand.Type()) {
 			current.setCheckedNil(operand, pos)
 		}
+		f.applyNilErrorConditions(operand, current, pos)
 	} else {
 		current.fail(operand, Origin{Kind: GuardFailed, Pos: pos})
 		if nilCapable(operand.Type()) {
@@ -1270,6 +1271,32 @@ func (f *flow) refineNil(
 			f.refineNil(converted.X, isNil, current, pos, throughInterface)
 		}
 	}
+}
+
+// applyNilErrorConditions applies, where a call's final error result is
+// nil, the non-nil and nil conditions its callee declares or infers for
+// that case.
+func (f *flow) applyNilErrorConditions(operand ssa.Value, current *facts, pos token.Pos) {
+	var call *ssa.Call
+	switch value := operand.(type) {
+	case *ssa.Call:
+		if _, tuple := value.Type().(*types.Tuple); !tuple {
+			call = value
+		}
+	case *ssa.Extract:
+		tuple, isCall := value.Tuple.(*ssa.Call)
+		if isCall && value.Index == tuple.Call.Signature().Results().Len() - 1 {
+			call = tuple
+		}
+	}
+	if call == nil || !isErrorType(operand.Type()) {
+		return
+	}
+	callee, known := f.resolver.Resolve(&call.Call)
+	if !known || len(callee.Summary.NilErrorOnlyIf) == 0 {
+		return
+	}
+	f.applyConditions(&call.Call, callee.Summary.NilErrorOnlyIf, current, pos)
 }
 
 // refineBool records a bool's value as a guard: an ok guard passes when true

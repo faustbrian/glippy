@@ -727,3 +727,51 @@ func discarded() int {
 		t.Fatalf("test file diagnostics = %v, want none", got)
 	}
 }
+
+func TestNilFlowFollowsNilErrorConditionsThroughWrappers(t *testing.T) {
+	t.Parallel()
+
+	const source = `package sample
+
+import (
+	"context"
+	"net/http"
+)
+
+func build(ctx context.Context) (*http.Request, error) {
+	return http.NewRequestWithContext(ctx, http.MethodGet, "http://example.com", nil)
+}
+
+func post(ctx context.Context) error {
+	request, err := build(ctx)
+	if err != nil {
+		return err
+	}
+	_ = request
+	return ctx.Err()
+}
+
+func unchecked(ctx context.Context) error {
+	_, _ = build(ctx)
+	return ctx.Err()
+}
+`
+	if got := runNilFlowFile(
+		t,
+		"sample.go",
+		source + "\nfunc Use() error { return post(nil) }\n",
+		nil,
+	);
+		len(got) != 0 {
+		t.Fatalf("checked wrapper diagnostics = %v, want none", got)
+	}
+	if got := runNilFlowFile(
+		t,
+		"sample.go",
+		source + "\nfunc Use() error { return unchecked(nil) }\n",
+		nil,
+	);
+		len(got) != 1 {
+		t.Fatalf("unchecked wrapper diagnostics = %v, want one", got)
+	}
+}

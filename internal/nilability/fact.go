@@ -10,7 +10,7 @@ import (
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it.
-const FactSchema = 9
+const FactSchema = 10
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
@@ -48,12 +48,15 @@ const (
 	WhenTrue
 	// WhenReturns holds whenever the function returns normally.
 	WhenReturns
+	// WhenNilError holds when the function's final error result is nil.
+	WhenNilError
 	maxConditionKind
 )
 
 // ConditionSummary is the fact form of one inferred condition: parameter
 // Param, or the receiver at -1, is non-nil when the function's bool result
-// is false or true, or is nil whenever the function returns.
+// is false or true or its final error result is nil, or is nil whenever the
+// function returns.
 type ConditionSummary struct {
 	Kind ConditionKind
 	Param int8
@@ -68,7 +71,8 @@ type FunctionNilability struct {
 	Receiver ParamSummary
 	Params []ParamSummary
 	// Conditions are the inferred conditions, sorted by kind and then by
-	// parameter. WhenFalse and WhenTrue need exactly one result.
+	// parameter. WhenFalse and WhenTrue need exactly one result, and
+	// WhenNilError at least one.
 	Conditions []ConditionSummary
 	// Shapes are the result shapes' entries, sorted by result and path.
 	Shapes []ShapeSummary
@@ -122,6 +126,7 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 			{WhenFalse, ConditionNonNil, summary.FalseOnlyIf},
 			{WhenTrue, ConditionNonNil, summary.TrueOnlyIf},
 			{WhenReturns, ConditionNil, summary.ReturnsOnlyIf},
+			{WhenNilError, ConditionNonNil, summary.NilErrorOnlyIf},
 		} {
 		for _, condition := range list.conditions {
 			if !condition.Inferred {
@@ -218,6 +223,8 @@ func (f FunctionNilability) Summary() Summary {
 		case WhenReturns:
 			entry.Holds = ConditionNil
 			summary.ReturnsOnlyIf = append(summary.ReturnsOnlyIf, entry)
+		case WhenNilError:
+			summary.NilErrorOnlyIf = append(summary.NilErrorOnlyIf, entry)
 		}
 	}
 	return summary
@@ -374,8 +381,12 @@ func (f FunctionNilability) validateRest() error {
 		if condition.Kind >= maxConditionKind {
 			return fmt.Errorf("nilability condition %d has an invalid kind", index)
 		}
-		if condition.Kind != WhenReturns && len(f.Results) != 1 {
+		if (condition.Kind == WhenTrue || condition.Kind == WhenFalse) &&
+			len(f.Results) != 1 {
 			return fmt.Errorf("nilability condition %d needs exactly one result", index)
+		}
+		if condition.Kind == WhenNilError && len(f.Results) == 0 {
+			return fmt.Errorf("nilability condition %d needs an error result", index)
 		}
 		if index > 0 {
 			previous := f.Conditions[index - 1]
