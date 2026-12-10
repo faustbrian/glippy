@@ -58,6 +58,17 @@ func reportedChangedInterfaceNilTarget(fail bool, target coded) int {
 	}
 	return len(err.Error())
 }
+type renamed error
+func reportedRenamedNilTarget(fail bool, target renamed) int {
+	if target != nil {
+		return 0
+	}
+	err := result(fail)
+	if !is(err, error(target)) {
+		return 0
+	}
+	return len(err.Error())
+}
 func reportedForwardedNilTarget(fail bool, test table) int {
 	if test.want != nil {
 		return 0
@@ -110,6 +121,7 @@ func reportedCheckedNilTarget(fail bool, target error) int {
 			"silentTypedNilTarget": false,
 			"reportedChangedInterfaceNilTarget": true,
 			"reportedForwardedNilTarget": true,
+			"reportedRenamedNilTarget": true,
 		} {
 		sinks := Analyze(pkg.Func(name), resolver).Sinks()
 		if got := len(sinks) != 0; got != reported {
