@@ -107,6 +107,29 @@ func giveForCaptured(broken bool) (*A, func() bool) {
 	return &A{b: &B{c: &C{}}}, nil
 }
 
+func giveGuarded(n int) *A {
+	if n < 0 {
+		return nil
+	}
+	return &A{}
+}
+
+func giveLooped(values []int) *A {
+	for _, value := range values {
+		if value < 0 {
+			return nil
+		}
+	}
+	return &A{}
+}
+
+func giveBrokenOrNoop(broken bool) *A {
+	if broken {
+		return &A{}
+	}
+	return &A{b: nil}
+}
+
 func giveForGlobal() *A {
 	if c {
 		return &A{}
@@ -134,6 +157,9 @@ func TestResultShapeSummaries(t *testing.T) {
 		"giveForArgument": "",
 		"giveForCaptured": "",
 		"giveForGlobal": "0 " + mayNil,
+		"giveGuarded": "0 " + mayNil,
+		"giveLooped": "0 " + mayNil,
+		"giveBrokenOrNoop": "0 " + mayNil,
 	}
 	for name, expected := range want {
 		summary := summaryOf(t, solved, pkg, name)
