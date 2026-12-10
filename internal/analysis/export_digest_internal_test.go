@@ -39,14 +39,17 @@ func TestExportFileDigestTrustsOnlyBuildCacheNames(t *testing.T) {
 				path,
 			)
 		}
-		if err := os.WriteFile(path, []byte("export"), 0o600); err == nil {
-			if _, err := exportFileDigest(path); err != nil {
-				t.Errorf(
-					"exportFileDigest(%s) did not read the file: %v",
-					path,
-					err,
-				)
-			}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
 		}
+		if err := os.WriteFile(path, []byte("export"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := exportFileDigest(path); err != nil {
+			t.Errorf("exportFileDigest(%s) did not read the file: %v", path, err)
+		}
+	}
+	if _, err := exportFileDigest("ab/" + name); err == nil {
+		t.Error("exportFileDigest trusted a relative path")
 	}
 }

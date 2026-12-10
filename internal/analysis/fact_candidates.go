@@ -93,13 +93,6 @@ func (r *packageAnalyzerRule) prepareDependencyFactCandidates(
 	return candidates, nil
 }
 
-func resolvedMaxPackages(options PackageLoadOptions) int {
-	if options.MaxPackages > 0 {
-		return options.MaxPackages
-	}
-	return DefaultMaxPackages
-}
-
 // dependencyFilterMemo lets the dependency fact filter's answer for a
 // package be kept in the cache under what identifies its sources, so a later
 // run neither reads unchanged sources nor runs the filter on them again.
@@ -147,6 +140,8 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 	totalBytes := retainedBytes
 	var deferred []int
 	var stamps []packageFactSourceStamp
+	// deferredSizes holds the stated size of each deferred source.
+	var deferredSizes []int64
 	for _, path := range paths {
 		path = filepath.Clean(path)
 		if !filepath.IsAbs(path) || path == "" {
@@ -176,9 +171,12 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 				)
 			}
 			size = stamp.size
-			stamps = append(stamps, stamp)
 			identity := path
+			// A build-cache output is named after its contents, and the go
+			// command refreshes its time when it reuses it, so it is not
+			// stamped.
 			if memo.locations.immutable(path) {
+				stamps = append(stamps, stamp)
 				identity = fmt.Sprintf(
 					"%s:%d:%d",
 					path,
@@ -188,6 +186,7 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 			}
 			digest = cache.DigestOf([]byte(identity))
 			deferred = append(deferred, len(sources))
+			deferredSizes = append(deferredSizes, stamp.size)
 		default:
 			var err error
 			input, err = os.ReadFile(path)
@@ -273,7 +272,7 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 		}
 		// A file read at another size than it was stated at changed in
 		// between; its answer is not stored under the earlier stat.
-		if int64(len(input)) != stamps[index].size {
+		if int64(len(input)) != deferredSizes[index] {
 			memo = nil
 		}
 		sources[source].Bytes = input

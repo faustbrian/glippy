@@ -201,8 +201,7 @@ func loadPackageFactMetadata(
 		return packageFactMetadata{}, contextErr
 	}
 	if err != nil {
-		// Without the go command's locations every source is read.
-		locations = goSourceLocations{roots: make([]string, 4)}
+		return packageFactMetadata{}, fmt.Errorf("read go source locations: %w", err)
 	}
 	metadata.locations = locations
 	metadata.listed = listed

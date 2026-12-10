@@ -818,10 +818,15 @@ func findPackageCacheWorkspace(directory string) string {
 }
 
 // exportFileDigest identifies a package's export data. The go command
-// writes it into its disk build cache, named hh/<sha256>-d after a digest
-// of its contents, so such a name identifies it without reading it; export
-// data from anywhere else, such as a cache program, is read.
+// names each build output after the SHA-256 of its contents, its output
+// ID, and its disk cache stores it as hh/<output ID>-d, so such a name
+// identifies the file without reading it. A cache program is handed the
+// same output ID; one that names its files that way names them by their
+// contents too. Export data under any other name is read.
 func exportFileDigest(path string) (cache.Digest, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return cache.Digest{}, fmt.Errorf("export data path %q is not canonical", path)
+	}
 	name := filepath.ToSlash(
 		filepath.Join(filepath.Base(filepath.Dir(path)), filepath.Base(path)),
 	)
