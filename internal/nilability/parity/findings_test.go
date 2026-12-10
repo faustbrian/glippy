@@ -31,6 +31,7 @@ func nilabilityFindings(t *testing.T) []Finding {
 	for _, directory := range fixtureDirectories(t) {
 		patterns = append(patterns, directory + "/...")
 	}
+	overlay := fixturePatches(t, root)
 	loaded, err := analysis.LoadPackages(
 		context.Background(),
 		analysis.PackageLoadOptions{
@@ -42,7 +43,7 @@ func nilabilityFindings(t *testing.T) []Finding {
 			ModuleMode: analysis.ModuleGOPATH,
 			Env: append(os.Environ(), "GOPATH=" + gopath, "GOFLAGS="),
 			Contracts: stubContracts(t, root),
-			Overlay: fixturePatches(t, root),
+			Overlay: overlay,
 		},
 	)
 	if err != nil {
@@ -93,8 +94,16 @@ func nilabilityFindings(t *testing.T) []Finding {
 		}
 		content, read := contents[file]
 		if !read {
-			content, err = os.ReadFile(filepath.Join(root, file))
-			if err != nil {
+			// Offsets are into the source glippy loaded, so a patched
+			// file's lines are counted in its patched content.
+			if patched, isPatched := overlay[filepath.Join(
+				root,
+				filepath.FromSlash(file),
+			)];
+				isPatched {
+				content = patched
+			} else if content, err = os.ReadFile(filepath.Join(root, file));
+				err != nil {
 				t.Fatal(err)
 			}
 			contents[file] = content
@@ -303,7 +312,7 @@ func fixturePatches(t *testing.T, root string) map[string][]byte {
 		old, new, arrow := strings.Cut(replacement, " => ")
 		file, lineText, colon := strings.Cut(location, ":")
 		lineNumber, err := strconv.Atoi(lineText)
-		if !found || !arrow || !colon || err != nil {
+		if !found || !arrow || !colon || err != nil || old == "" {
 			t.Fatalf(
 				"patches.txt line %d: want <file>:<line> <old> => <new>",
 				number + 1,

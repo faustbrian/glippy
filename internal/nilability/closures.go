@@ -205,12 +205,24 @@ func immediateCall(parent, literal *ssa.Function) (*ssa.Call, *ssa.MakeClosure) 
 			found = closure
 		}
 	}
-	if found == nil || found.Referrers() == nil || len(*found.Referrers()) != 1 {
+	if found == nil || found.Referrers() == nil {
 		return nil, nil
 	}
-	call, isCall := (*found.Referrers())[0].(*ssa.Call)
-	if !isCall || call.Call.Value != found || call.Block() != found.Block() {
-		return nil, nil
+	// Debug-mode SSA adds references to the closure value; they do not use
+	// it.
+	var call *ssa.Call
+	for _, user := range *found.Referrers() {
+		if _, debug := user.(*ssa.DebugRef); debug {
+			continue
+		}
+		candidate, isCall := user.(*ssa.Call)
+		if call != nil ||
+			!isCall ||
+			candidate.Call.Value != found ||
+			candidate.Block() != found.Block() {
+			return nil, nil
+		}
+		call = candidate
 	}
 	return call, found
 }
@@ -289,6 +301,12 @@ func callsBefore(call *ssa.Call) bool {
 			instruction := block.Instrs[index]
 			if _, isClosure := instruction.(*ssa.MakeClosure);
 				isClosure || printing(instruction) {
+				continue
+			}
+			// A store to the function's own local, field or element
+			// cannot change a variable it captured.
+			if store, isStore := instruction.(*ssa.Store);
+				isStore && localAddress(store.Addr) {
 				continue
 			}
 			if mayWrite(instruction) {

@@ -3,6 +3,8 @@ package nilability
 import (
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 const closureProbes = `
@@ -76,6 +78,92 @@ func silentCalledLater() {
 	f()
 }
 
+func silentDeferredLiteral() {
+	var t *int
+	defer func() {
+		print(*t)
+	}()
+	x := 1
+	t = &x
+}
+
+func silentGoLiteral() {
+	var t *int
+	go func() {
+		print(*t)
+	}()
+}
+
+func silentCalledTwice() {
+	var t *int
+	f := func() {
+		print(*t)
+	}
+	f()
+	x := 1
+	t = &x
+	f()
+}
+
+func silentInLoop(n int) {
+	var t *int
+	for range n {
+		func() {
+			print(*t)
+		}()
+		x := 1
+		t = &x
+	}
+}
+
+func silentWriteInsideLiteral(change func()) {
+	var t *int
+	func() {
+		t = nil
+		change()
+		print(*t)
+	}()
+}
+
+func silentStoreThroughPointer(p **int) {
+	var t *int
+	func() {
+		*p = nil
+		print(*t)
+	}()
+}
+
+func silentNestedStore() {
+	var t *int
+	func() {
+		x := 1
+		t = &x
+		func() {
+			print(*t)
+		}()
+	}()
+}
+
+func reportedNestedLocalStores() {
+	var t *int
+	func() {
+		x := 1
+		y := &x
+		print(*y)
+		func() {
+			print(*t)
+		}()
+	}()
+}
+
+func reportedAfterPrint() {
+	var t *int
+	println("start")
+	func() {
+		print(*t)
+	}()
+}
+
 func silentCallInLiteral(change func()) {
 	var t *int
 	func() {
@@ -86,7 +174,13 @@ func silentCallInLiteral(change func()) {
 `
 
 func TestCapturedVariables(t *testing.T) {
-	pkg := buildTestPackage(t, testPrelude + closureProbes)
+	for _, mode := range []ssa.BuilderMode{ssa.SanityCheckFunctions, ssa.GlobalDebug} {
+		testCapturedVariables(t, buildTestPackageMode(t, testPrelude + closureProbes, mode))
+	}
+}
+
+func testCapturedVariables(t *testing.T, pkg *ssa.Package) {
+	t.Helper()
 	checked := 0
 	for name := range pkg.Members {
 		function := pkg.Func(name)
@@ -113,7 +207,7 @@ func TestCapturedVariables(t *testing.T) {
 			}
 		}
 	}
-	const probes = 9
+	const probes = 18
 	if checked != probes {
 		t.Errorf("checked %d probes, want %d", checked, probes)
 	}
