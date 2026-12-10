@@ -107,6 +107,13 @@ func runPackageFactGraphs(
 		store := newRetainedPackageFactStore()
 		dependencies, err := analyzer.rule.prepareDependencyFactCandidates(
 			ctx,
+			metadata.packages,
+			&dependencyFilterMemo{
+				ctx: ctx,
+				plan: cachePlan,
+				locations: metadata.locations,
+				listed: metadata.listed,
+			},
 			plan.dependencies,
 			retainedSources,
 			loadOptions,
@@ -322,6 +329,7 @@ func (r *packageAnalyzerRule) runPackageFactRoots(
 					loaded.Sources,
 					rootOptions,
 					limits,
+					nil,
 				)
 				if err != nil {
 					return nil, err

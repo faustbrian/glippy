@@ -139,48 +139,11 @@ func preparePackageRunCache(
 	var encoded []byte
 	var graph []*packages.Package
 	keyable := true
-	roots, err := goEnvironmentPaths(
-		ctx,
-		options,
-		"GOROOT",
-		"GOMODCACHE",
-		"GOCACHE",
-		"GOCACHEPROG",
-	)
+	locations, err := readGoSourceLocations(ctx, options)
 	if err != nil {
 		return nil, nil
 	}
-	for index, root := range roots[:3] {
-		if root != "" {
-			roots[index] = filepath.Clean(root)
-		}
-	}
-	under := func(path string, roots ...string) bool {
-		return slices.ContainsFunc(
-			roots,
-			func(root string) bool {
-				return root != "" &&
-					strings.HasPrefix(path, root + string(filepath.Separator))
-			},
-		)
-	}
-	// A file in the module cache or the Go root never changes in place, so
-	// its size and time identify it without reading it.
-	immutable := func(path string) bool {
-		return under(path, roots[0], roots[1])
-	}
-	// An output the go command writes into its disk build cache, such as a
-	// test main, is named hh/<sha256>-d after a digest of its contents, so
-	// its path identifies it. The cache's directories change with every
-	// build, and the go command refreshes an output's time when it reuses
-	// it, so neither is stamped. A cache program names outputs itself.
-	generated := func(path string) bool {
-		relative, err := filepath.Rel(roots[2], path)
-		return roots[2] != "" &&
-			roots[3] == "" &&
-			err == nil &&
-			cacheOutputPath.MatchString(filepath.ToSlash(relative))
-	}
+	immutable, generated := locations.immutable, locations.generated
 	stamp := func(path string, required bool) (packageFactSourceStamp, bool) {
 		current, err := stampPackageFactSource(path)
 		if err != nil {
@@ -712,6 +675,65 @@ func (c *packageRunCache) decode(
 		core.byPath[diagnostic.Path] = append(core.byPath[diagnostic.Path], diagnostic)
 	}
 	return core, sources, entry, true
+}
+
+// goSourceLocations tells which listed files the go command keeps unchanged:
+// those in the module cache or the Go root, and outputs of its build cache.
+type goSourceLocations struct {
+	roots []string
+}
+
+func readGoSourceLocations(
+	ctx context.Context,
+	options PackageLoadOptions,
+) (goSourceLocations, error) {
+	roots, err := goEnvironmentPaths(
+		ctx,
+		options,
+		"GOROOT",
+		"GOMODCACHE",
+		"GOCACHE",
+		"GOCACHEPROG",
+	)
+	if err != nil {
+		return goSourceLocations{}, err
+	}
+	for index, root := range roots[:3] {
+		if root != "" {
+			roots[index] = filepath.Clean(root)
+		}
+	}
+	return goSourceLocations{roots: roots}, nil
+}
+
+// immutable reports whether a file is in the module cache or the Go root,
+// which never change in place, so its size and time identify it.
+func (l goSourceLocations) immutable(path string) bool {
+	return len(l.roots) == 4 &&
+		slices.ContainsFunc(
+			l.roots[:2],
+			func(root string) bool {
+				return root != "" &&
+					strings.HasPrefix(path, root + string(filepath.Separator))
+			},
+		)
+}
+
+// generated reports whether a file is an output the go command wrote into
+// its disk build cache, such as a test main. Such an output is named
+// hh/<sha256>-d after a digest of its contents, so its path identifies it.
+// The cache's directories change with every build, and the go command
+// refreshes an output's time when it reuses it, so neither is stamped. A
+// cache program names outputs itself.
+func (l goSourceLocations) generated(path string) bool {
+	if len(l.roots) != 4 {
+		return false
+	}
+	relative, err := filepath.Rel(l.roots[2], path)
+	return l.roots[2] != "" &&
+		l.roots[3] == "" &&
+		err == nil &&
+		cacheOutputPath.MatchString(filepath.ToSlash(relative))
 }
 
 // cacheOutputPath matches an output of the go command's disk build cache,

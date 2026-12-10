@@ -2,11 +2,13 @@ package analysis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
+	"time"
 
 	"golang.org/x/tools/go/packages"
 
@@ -24,6 +26,8 @@ const packageFactMetadataLoadMode = packages.NeedName |
 
 func (r *packageAnalyzerRule) prepareDependencyFactCandidates(
 	ctx context.Context,
+	graph map[string]*packages.Package,
+	memo *dependencyFilterMemo,
 	dependencies []string,
 	retainedSources PackageSourceSet,
 	options PackageLoadOptions,
@@ -33,46 +37,14 @@ func (r *packageAnalyzerRule) prepareDependencyFactCandidates(
 	if r == nil || r.dependencyFactFilter == nil || len(dependencies) == 0 {
 		return slices.Clone(dependencies), nil
 	}
-	buildFlags, err := packageBuildFlags(options)
-	if err != nil {
-		return nil, err
-	}
 	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
-	loaded, err := packages.Load(
-		&packages.Config{
-			Context: ctx,
-			Mode: packageFactMetadataLoadMode,
-			Dir: options.Dir,
-			Env: packageLoadEnvironment(options),
-			BuildFlags: buildFlags,
-			Tests: false,
-			Overlay: cloneOverlay(options.Overlay),
-		},
-		dependencies...,
-	)
-	if contextErr := ctx.Err(); contextErr != nil {
-		return nil, contextErr
-	}
-	if err != nil {
-		return nil, fmt.Errorf("load package fact candidate metadata: %w", err)
-	}
-	if err := validatePackageGraphLimit(loaded, resolvedMaxPackages(options)); err != nil {
-		return nil, err
-	}
-	byPath := make(map[string]*packages.Package, len(loaded))
-	for _, pkg := range loaded {
-		if pkg == nil || pkg.ID == "" || pkg.PkgPath == "" {
-			return nil, fmt.Errorf(
-				"package fact candidate metadata contains an unidentified package",
-			)
+	loaded := make([]*packages.Package, 0, len(dependencies))
+	byPath := make(map[string]*packages.Package, len(dependencies))
+	for _, path := range dependencies {
+		if pkg := graph[path]; pkg != nil {
+			loaded = append(loaded, pkg)
+			byPath[path] = pkg
 		}
-		if _, duplicate := byPath[pkg.PkgPath]; duplicate {
-			return nil, fmt.Errorf(
-				"package fact candidate metadata repeats path %q",
-				pkg.PkgPath,
-			)
-		}
-		byPath[pkg.PkgPath] = pkg
 	}
 	limits, err := resolvePackageResourceLimits(options)
 	if err != nil {
@@ -91,6 +63,7 @@ func (r *packageAnalyzerRule) prepareDependencyFactCandidates(
 			PackageSourceSet{},
 			options,
 			limits,
+			memo,
 		)
 		if err != nil {
 			return nil, err
@@ -120,23 +93,29 @@ func (r *packageAnalyzerRule) prepareDependencyFactCandidates(
 	return candidates, nil
 }
 
-func resolvedMaxPackages(options PackageLoadOptions) int {
-	if options.MaxPackages > 0 {
-		return options.MaxPackages
-	}
-	return DefaultMaxPackages
+// dependencyFilterMemo lets the dependency fact filter's answer for a
+// package be kept in the cache under what identifies its sources, so a later
+// run neither reads unchanged sources nor runs the filter on them again.
+type dependencyFilterMemo struct {
+	ctx context.Context
+	plan *packageCachePlan
+	locations goSourceLocations
+	listed time.Time
 }
 
 // inspectDependencyFactCandidate asks the dependency fact filter whether a
 // package may export facts. A path that known already holds, such as a root's
 // digest-checked source, is read from there; any other path, such as a cgo
-// output, comes from the overlay or disk.
+// output, comes from the overlay or disk. With a memo, a source the go
+// command keeps unchanged is identified by its size, time or name, and is
+// read only when the filter must run.
 func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 	pkg *packages.Package,
 	retainedSources PackageSourceSet,
 	known PackageSourceSet,
 	options PackageLoadOptions,
 	limits packageResourceLimits,
+	memo *dependencyFilterMemo,
 ) ([]string, []cache.Component, bool, error) {
 	paths := slices.Clone(pkg.CompiledGoFiles)
 	sort.Strings(paths)
@@ -159,6 +138,10 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 		},
 	)
 	totalBytes := retainedBytes
+	var deferred []int
+	var stamps []packageFactSourceStamp
+	// deferredSizes holds the stated size of each deferred source.
+	var deferredSizes []int64
 	for _, path := range paths {
 		path = filepath.Clean(path)
 		if !filepath.IsAbs(path) || path == "" {
@@ -169,11 +152,42 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 			)
 		}
 		input, found := options.Overlay[path]
-		if file, retained := known.files[path]; retained {
+		file, retained := known.files[path]
+		var size int64
+		var digest cache.Digest
+		switch {
+		case retained:
 			input = slices.Clone(file.Bytes())
-		} else if found {
+		case found:
 			input = slices.Clone(input)
-		} else {
+		case memo != nil &&
+			(memo.locations.immutable(path) || memo.locations.generated(path)):
+			stamp, err := stampPackageFactSource(path)
+			if err != nil {
+				return nil, nil, false, fmt.Errorf(
+					"stat package fact candidate source %q: %w",
+					path,
+					err,
+				)
+			}
+			size = stamp.size
+			identity := path
+			// A build-cache output is named after its contents, and the go
+			// command refreshes its time when it reuses it, so it is not
+			// stamped.
+			if memo.locations.immutable(path) {
+				stamps = append(stamps, stamp)
+				identity = fmt.Sprintf(
+					"%s:%d:%d",
+					path,
+					stamp.size,
+					stamp.modified.UnixNano(),
+				)
+			}
+			digest = cache.DigestOf([]byte(identity))
+			deferred = append(deferred, len(sources))
+			deferredSizes = append(deferredSizes, stamp.size)
+		default:
 			var err error
 			input, err = os.ReadFile(path)
 			if err != nil {
@@ -184,14 +198,18 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 				)
 			}
 		}
-		if err := source.ValidateSize(int64(len(input))); err != nil {
+		if input != nil || retained || found {
+			size = int64(len(input))
+			digest = cache.DigestOf(input)
+		}
+		if err := source.ValidateSize(size); err != nil {
 			return nil, nil, false, fmt.Errorf(
 				"package fact candidate source %q: %w",
 				path,
 				err,
 			)
 		}
-		totalBytes += int64(len(input))
+		totalBytes += size
 		if totalBytes > limits.maxSourceBytes {
 			return nil, nil, false, fmt.Errorf(
 				"package fact candidate source set exceeds %d-byte limit after retained roots",
@@ -204,13 +222,95 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 			cache.Component{
 				Kind: cache.ComponentSource,
 				Identity: path,
-				Digest: cache.DigestOf(input),
+				Digest: digest,
 			},
 		)
+	}
+	var key cache.Key
+	if memo != nil && memo.plan != nil {
+		var err error
+		key, err = cache.BuildKey(
+			cache.KeyInput{
+				Namespace: "dependency-fact-filter-v1:" + r.metadata.ID,
+				ToolVersion: memo.plan.options.ToolVersion,
+				BuildGoVersion: memo.plan.options.BuildGoVersion,
+				SourceGoVersion: memo.plan.options.SourceGoVersion,
+				Configuration: memo.plan.options.Configuration,
+				BuildTags: slices.Clone(options.BuildTags),
+				GOOS: options.GOOS,
+				GOARCH: options.GOARCH,
+				CGOEnabled: memo.plan.options.CGOEnabled,
+				FormatterMode: memo.plan.options.FormatterMode,
+				Components: components,
+			},
+		)
+		if err != nil {
+			return nil, nil, false, fmt.Errorf(
+				"build dependency fact filter key: %w",
+				err,
+			)
+		}
+		answer, hit, err := memo.plan.options.Store.Get(memo.ctx, key)
+		if err != nil {
+			return nil, nil, false, fmt.Errorf(
+				"read dependency fact filter cache: %w",
+				err,
+			)
+		}
+		if hit && len(answer) == 1 {
+			return paths, components, answer[0] == 1, nil
+		}
+	}
+	for index, source := range deferred {
+		input, err := os.ReadFile(sources[source].Path)
+		if err != nil {
+			return nil, nil, false, fmt.Errorf(
+				"read package fact candidate source %q: %w",
+				sources[source].Path,
+				err,
+			)
+		}
+		// A file read at another size than it was stated at changed in
+		// between; its answer is not stored under the earlier stat.
+		if int64(len(input)) != deferredSizes[index] {
+			memo = nil
+		}
+		sources[source].Bytes = input
 	}
 	mayExport, err := callDependencyFactFilter(r.dependencyFactFilter, sources)
 	if err != nil {
 		return nil, nil, false, err
+	}
+	// An answer is stored only when no source it was keyed by changed
+	// during the run or so close to its listing that a change could keep
+	// the same stamp.
+	if memo != nil &&
+		memo.plan != nil &&
+		packageFactSourcesUnchanged(stamps) &&
+		!slices.ContainsFunc(
+			stamps,
+			func(stamp packageFactSourceStamp) bool {
+				return racyPackageFactStamp(stamp, memo.listed)
+			},
+		) {
+		answer := []byte{0}
+		if mayExport {
+			answer[0] = 1
+		}
+		err := memo.plan.options.Store.Put(memo.ctx, key, answer)
+		if errors.Is(err, cache.ErrConflict) {
+			return nil, nil, false, fmt.Errorf(
+				"dependency fact filter %q answered differently for unchanged sources of %q",
+				r.dependencyFactFilter.Identity,
+				pkg.PkgPath,
+			)
+		}
+		if err != nil {
+			return nil, nil, false, fmt.Errorf(
+				"write dependency fact filter cache: %w",
+				err,
+			)
+		}
 	}
 	return paths, components, mayExport, nil
 }
