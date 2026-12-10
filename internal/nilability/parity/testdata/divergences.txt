@@ -234,6 +234,49 @@ missed go.uber.org/slices/slices.go:1076#1 N40: the slice element was stored nil
 missed go.uber.org/slices/slices.go:1091#1 N40: the slice element was stored nil, which is not tracked
 missed go.uber.org/slices/slices.go:1098#1 N40: the slice element was stored nil, which is not tracked
 missed go.uber.org/slices/slices.go:1101#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
+missed anonymousfunction/anonymous_functions_assignment.go:21#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:28#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:41#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:43#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:54#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:56#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:58#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:59#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:76#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:80#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:81#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/anonymous_functions_assignment.go:97#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:25#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:43#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:52#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:53#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:65#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:78#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_explicitly.go:84#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:22#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:39#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:40#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:48#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:60#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:61#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:73#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:82#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/argument_passing_implicitly.go:84#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/rich_check_effect.go:48#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/rich_check_effect.go:64#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/rich_check_effect.go:85#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/rich_check_effect.go:111#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:43#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:47#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:52#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:54#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:56#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:63#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:69#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:80#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:84#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:93#1 N42: the package does not type-check, so glippy does not analyze it
+missed anonymousfunction/simple.go:101#1 N42: the package does not type-check, so glippy does not analyze it
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/slices/slices.go:288 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics

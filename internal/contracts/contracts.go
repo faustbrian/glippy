@@ -118,8 +118,9 @@ const (
 )
 
 // ParamCondition states that one parameter holds one condition. When
-// WhenNonNil is set, the condition holds only when that parameter is not
-// nil, as for errors.Is, which is true for a nil error and a nil target.
+// WhenNonNil is set, the condition holds unless that parameter is known to
+// be nil at the call (N37), as for errors.Is, which is true for a nil error
+// and a nil target.
 type ParamCondition struct {
 	Param int
 	State Condition

@@ -31,7 +31,8 @@ type Param struct {
 	ReturnsOnlyIf *contracts.Condition
 	TrueOnlyIf *contracts.Condition
 	// TrueOnlyIfWhenNonNil names the parameter the true-only-if condition
-	// depends on, when it holds only while that parameter is not nil.
+	// depends on, when it holds unless that parameter is known to be nil at
+	// the call (N37).
 	TrueOnlyIfWhenNonNil *int
 	NilErrorOnlyIf *contracts.Condition
 	AssumesOnlyIf *contracts.Condition

@@ -280,7 +280,8 @@ true-only-if = [
 
 # Documented: "Is reports whether any error in err's tree matches target",
 # and a nil err matches only a nil target, so a true result means err is
-# not nil whenever target is not nil.
+# not nil whenever target is not nil. A target that may be nil is itself a
+# bug, so the condition holds unless the target is known nil (N37).
 [[functions]]
 symbol = "errors.Is"
 true-only-if = [{ param = 0, state = "non-nil", when-non-nil = 1 }]

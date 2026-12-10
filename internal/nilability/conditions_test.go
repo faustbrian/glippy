@@ -6,8 +6,8 @@ import (
 )
 
 // TestConditionalConditions covers a true-only-if condition that holds only
-// while another argument is not nil, as errors.Is is modeled: a true result
-// makes err non-nil only for a non-nil target.
+// unless another argument is known to be nil, as errors.Is is modeled: a
+// true result makes err non-nil unless the target is nil (N37).
 func TestConditionalConditions(t *testing.T) {
 	pkg := buildTestPackage(
 		t,
@@ -36,6 +36,66 @@ func reportedNilTarget(fail bool) int {
 	}
 	return len(err.Error())
 }
+type table struct{ want error }
+func silentTypedNilTarget(fail bool) int {
+	err := result(fail)
+	if !is(err, (*failure)(nil)) {
+		return 0
+	}
+	return len(err.Error())
+}
+type coded interface {
+	error
+	Code() int
+}
+func reportedChangedInterfaceNilTarget(fail bool, target coded) int {
+	if target != nil {
+		return 0
+	}
+	err := result(fail)
+	if !is(err, target) {
+		return 0
+	}
+	return len(err.Error())
+}
+type renamed error
+func reportedRenamedNilTarget(fail bool, target renamed) int {
+	if target != nil {
+		return 0
+	}
+	err := result(fail)
+	if !is(err, error(target)) {
+		return 0
+	}
+	return len(err.Error())
+}
+func reportedForwardedNilTarget(fail bool, test table) int {
+	if test.want != nil {
+		return 0
+	}
+	err := result(fail)
+	if !is(err, test.want) {
+		return 0
+	}
+	return len(err.Error())
+}
+func silentUnknownTarget(fail bool, test table) int {
+	err := result(fail)
+	if !is(err, test.want) {
+		return 0
+	}
+	return len(err.Error())
+}
+func reportedCheckedNilTarget(fail bool, target error) int {
+	if target != nil {
+		return 0
+	}
+	err := result(fail)
+	if !is(err, target) {
+		return 0
+	}
+	return len(err.Error())
+}
 `,
 	)
 	resolver := testResolver{
@@ -53,7 +113,16 @@ func reportedNilTarget(fail bool) int {
 		},
 	}
 	for name, reported := range
-		map[string]bool{"silentNonNilTarget": false, "reportedNilTarget": true} {
+		map[string]bool{
+			"silentNonNilTarget": false,
+			"reportedNilTarget": true,
+			"silentUnknownTarget": false,
+			"reportedCheckedNilTarget": true,
+			"silentTypedNilTarget": false,
+			"reportedChangedInterfaceNilTarget": true,
+			"reportedForwardedNilTarget": true,
+			"reportedRenamedNilTarget": true,
+		} {
 		sinks := Analyze(pkg.Func(name), resolver).Sinks()
 		if got := len(sinks) != 0; got != reported {
 			t.Errorf(
@@ -68,7 +137,9 @@ func reportedNilTarget(fail bool) int {
 }
 
 // TestConditionalConditionsReadPackageVariables covers the common shape:
-// the target is a package-level sentinel, which is non-nil.
+// the target is a package-level sentinel. A target not known to be nil,
+// even one that may be nil, lets the condition hold, since comparing an
+// error with a nil target is itself a bug (N37).
 func TestConditionalConditionsReadPackageVariables(t *testing.T) {
 	body := `
 type failure struct{}
@@ -105,14 +176,14 @@ func maybeError(fail bool) error {
 	}
 	return nil
 }
-func reportedCallTarget(fail bool) int {
+func silentMaybeNilCallTarget(fail bool) int {
 	err := result(fail)
 	if !is(err, maybeError(fail)) {
 		return 0
 	}
 	return len(err.Error())
 }
-func reportedUnknownTarget(fail bool) int {
+func silentUnsetVariableTarget(fail bool) int {
 	err := result(fail)
 	if !is(err, errUnset) {
 		return 0
@@ -145,8 +216,8 @@ func reportedUnknownTarget(fail bool) int {
 		map[string]bool{
 			"silentSentinelTarget": false,
 			"silentConstructedTarget": false,
-			"reportedUnknownTarget": true,
-			"reportedCallTarget": true,
+			"silentUnsetVariableTarget": false,
+			"silentMaybeNilCallTarget": false,
 		} {
 		sinks := solved.Function(pkg.Func(name)).Sinks()
 		if got := len(sinks) != 0; got != reported {

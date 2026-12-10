@@ -507,6 +507,34 @@ func (f *flow) knownNonNil(value ssa.Value) bool {
 	return false
 }
 
+// knownNil reports whether a value is the nil constant, through
+// conversions between interfaces and named types, or carries a dominating
+// nil fact here: a comparison with nil or a nil assertion, on it or on the
+// value a forwarded load reads. An interface holding a typed nil pointer is
+// not nil.
+func (f *flow) knownNil(value ssa.Value, current *facts) bool {
+	for range maxForwarding {
+		if _, checked := current.checkedNil[value]; checked {
+			return true
+		}
+		switch converted := value.(type) {
+		case *ssa.ChangeInterface:
+			value = converted.X
+		case *ssa.ChangeType:
+			value = converted.X
+		case *ssa.Const:
+			return converted.IsNil()
+		default:
+			canonical := f.canonical(value)
+			if canonical == value {
+				return false
+			}
+			value = canonical
+		}
+	}
+	return false
+}
+
 // mayWrite reports whether an instruction could change a map or a global.
 func mayWrite(instruction ssa.Instruction) bool {
 	switch instruction := instruction.(type) {
@@ -657,7 +685,10 @@ func (f *flow) applyConditions(
 		}
 		if condition.Conditional {
 			when := argumentFor(common, condition.WhenNonNil)
-			if when == nil || !f.knownNonNil(when) {
+			// errors.Is(err, target) with a target that may be nil is
+			// itself a bug, so only a target known to be nil here keeps
+			// the condition from holding (divergence N37).
+			if when == nil || f.knownNil(when, current) {
 				continue
 			}
 		}

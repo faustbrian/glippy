@@ -15,3 +15,4 @@ namedreturn
 maps
 globalvars
 slices
+anonymousfunction
