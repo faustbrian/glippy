@@ -204,7 +204,23 @@ func (p *Package) Summary(function *types.Func) (Summary, bool) {
 func (p *Package) Resolve(call *ssa.CallCommon) (Callee, bool) {
 	if call.IsInvoke() {
 		if method := p.devirtualize(call); method != nil {
-			return p.resolveFunction(method)
+			callee, found := p.resolveFunction(method)
+			// The call passes the interface value, not the concrete
+			// receiver inside it, so the method's receiver entries do not
+			// apply; and what a model or contract declares for the
+			// interface method, such as a Fatal that never returns, still
+			// holds.
+			callee.Summary = withoutReceiver(callee.Summary)
+			if p.config.Declared != nil {
+				if declared, isDeclared := p.config.Declared(call.Method);
+					isDeclared {
+					if !found {
+						callee.Summary = unknownSummary(call.Signature())
+					}
+					callee.Summary, found = declared.apply(callee.Summary), true
+				}
+			}
+			return callee, found
 		}
 		summary, found := p.Summary(call.Method)
 		return Callee{Summary: summary, Object: call.Method}, found
@@ -237,6 +253,38 @@ func (p *Package) devirtualize(call *ssa.CallCommon) *ssa.Function {
 		return nil
 	}
 	return program.MethodValue(selection)
+}
+
+// withoutReceiver drops a summary's receiver entries: its demand, the
+// receiver as a parameter results depend on, and its conditions.
+func withoutReceiver(summary Summary) Summary {
+	summary.Receiver = Param{}
+	receiverBit, _ := paramBit(-1)
+	results := make([]Result, len(summary.Results))
+	for index, result := range summary.Results {
+		if result.Params & receiverBit != 0 {
+			result = Result{State: ResultUnknown}
+		}
+		results[index] = result
+	}
+	summary.Results = results
+	drop := func(conditions []Condition) []Condition {
+		kept := make([]Condition, 0, len(conditions))
+		for _, condition := range conditions {
+			if condition.Param != -1 &&
+				!(condition.Conditional && condition.WhenNonNil == -1) {
+				kept = append(kept, condition)
+			}
+		}
+		return kept
+	}
+	summary.ReturnsOnlyIf = drop(summary.ReturnsOnlyIf)
+	summary.TrueOnlyIf = drop(summary.TrueOnlyIf)
+	summary.FalseOnlyIf = drop(summary.FalseOnlyIf)
+	summary.NilErrorOnlyIf = drop(summary.NilErrorOnlyIf)
+	summary.AssumesOnlyIf = drop(summary.AssumesOnlyIf)
+	summary.Shapes = nil
+	return summary
 }
 
 // resolveFunction resolves a function value a call runs.

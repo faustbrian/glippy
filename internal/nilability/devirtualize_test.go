@@ -1,6 +1,8 @@
 package nilability
 
 import (
+	"go/types"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -46,10 +48,94 @@ func silentGuardedArgument() int {
 func silentOpaqueInterface(getter Getter) int {
 	return getter.get().f
 }
+
+type Wider interface {
+	Getter
+	extra()
+}
+
+func (empty) extra() {}
+
+func reportedThroughInterfaceConversion() int {
+	var wider Wider = empty{}
+	var getter Getter = wider
+	return getter.get().f
+}
+
+type outer struct{ empty }
+
+func reportedPromotedMethod() int {
+	var getter Getter = outer{}
+	return getter.get().f
+}
+
+type generic[V any] struct{ value V }
+
+func (generic[V]) get() *T { return nil }
+
+func (generic[V]) use(x *T) int { return x.f }
+
+func reportedGenericMethod() int {
+	var getter Getter = generic[int]{}
+	return getter.get().f
+}
+
+type selfish struct{ f int }
+
+func (s *selfish) self() *selfish { return s }
+
+type Selfer interface{ self() *selfish }
+
+func silentReceiverDependentResult() int {
+	var selfer Selfer = &selfish{}
+	return selfer.self().f
+}
+
+func (s *selfish) onlyNil() {
+	if s != nil {
+		panic("set")
+	}
+}
+
+type NilOnly interface{ onlyNil() }
+
+func silentReceiverCondition() {
+	var only NilOnly = (*selfish)(nil)
+	only.onlyNil()
+	only.onlyNil()
+}
+
+type Stopper interface{ stop() }
+
+type stopper struct{}
+
+func (stopper) stop() {}
+
+func silentDeclaredNoReturn() int {
+	var p *T
+	var s Stopper = stopper{}
+	if p == nil {
+		s.stop()
+	}
+	return p.f
+}
 `
 
 func TestDevirtualizedInterfaceCalls(t *testing.T) {
-	solved, pkg := solveTest(t, devirtualizeProbes, Config{})
+	solved, pkg := solveTest(
+		t,
+		devirtualizeProbes,
+		Config{
+			Declared: func(function *types.Func) (Declared, bool) {
+				return Declared{
+					NoReturn: true,
+				}, function.Name() == "stop" &&
+					types.IsInterface(
+						function.Type().(*types.Signature).Recv().Type(),
+					)
+			},
+		},
+	)
 	checked := 0
 	for name := range pkg.Members {
 		function := pkg.Func(name)
@@ -65,12 +151,22 @@ func TestDevirtualizedInterfaceCalls(t *testing.T) {
 			}
 		case strings.HasPrefix(name, "reported"):
 			checked++
-			if len(sinks) == 0 {
-				t.Errorf("%s reports nothing", name)
+			labels := sinkLabels(sinks)
+			want := "used to access a field:may-nil"
+			if name == "reportedDevirtualizedArgument" {
+				want = "passed to a parameter that must not be nil:may-nil"
+			}
+			if !slices.ContainsFunc(
+				labels,
+				func(label string) bool {
+					return strings.HasSuffix(label, want)
+				},
+			) {
+				t.Errorf("%s reports %v, want a %s", name, labels, want)
 			}
 		}
 	}
-	if checked != 4 {
-		t.Errorf("checked %d probes, want 4", checked)
+	if checked != 10 {
+		t.Errorf("checked %d probes, want 9", checked)
 	}
 }

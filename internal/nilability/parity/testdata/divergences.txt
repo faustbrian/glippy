@@ -215,7 +215,7 @@ missed go.uber.org/methodimplementation/methodimplementation8.go:36#1 N3: glippy
 missed go.uber.org/methodimplementation/embedding/embedding.go:181#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
 missed go.uber.org/methodimplementation/embedding/embedding.go:196#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
 missed go.uber.org/methodimplementation/embedding/embedding.go:196#2 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
-missed go.uber.org/methodimplementation/embedding/embedding.go:225#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/embedding/embedding.go:225#1 N41: the method is promoted from an embedded interface field, so the call is not resolved to this implementation
 missed go.uber.org/methodimplementation/embedding/embedding.go:252#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
 missed go.uber.org/methodimplementation/embedding/embedding.go:292#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
 missed go.uber.org/methodimplementation/embedding/embedding.go:315#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method

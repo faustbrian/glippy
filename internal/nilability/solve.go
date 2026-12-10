@@ -110,7 +110,7 @@ func (p *Package) localCallees(function *ssa.Function) []*ssa.Function {
 		}
 		if callee.Synthetic != "" {
 			if object, isFunc := callee.Object().(*types.Func); isFunc {
-				callee = p.pkg.Prog.FuncValue(object)
+				callee = p.pkg.Prog.FuncValue(object.Origin())
 			}
 		}
 		if callee != nil &&
