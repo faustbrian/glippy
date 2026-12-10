@@ -13,9 +13,10 @@ import (
 )
 
 // TestNilFlowTrustsDependencySentinels checks that another package's
-// exported error sentinel counts as non-nil through its facts, so a true
-// errors.Is against it proves the error non-nil, unless this package
-// writes the sentinel.
+// exported error sentinel counts as non-nil through its facts: a method
+// that returns it for a nil receiver proves the receiver non-nil when its
+// error is nil, so a caller that checks the error demands nothing, unless
+// this package writes the sentinel or takes its address.
 func TestNilFlowTrustsDependencySentinels(t *testing.T) {
 	t.Parallel()
 
@@ -41,25 +42,29 @@ func init() { ErrResetInTests = nil }
 		"dep/dep_test.go": `package dep_test
 
 import (
-	"errors"
 	"testing"
 
 	"example.com/m/dep"
 )
 
-func fail(ok bool) error {
-	if ok {
-		return nil
+type R struct{ f int }
+
+func (r *R) check() error {
+	if r == nil {
+		return dep.ErrResetInTests
 	}
-	return dep.ErrSentinel
+	return nil
+}
+
+func use(r *R) int {
+	if err := r.check(); err != nil {
+		return 0
+	}
+	return r.f
 }
 
 func TestResetInTests(t *testing.T) {
-	err := fail(true)
-	if !errors.Is(err, dep.ErrResetInTests) {
-		return
-	}
-	_ = err.Error() /* reset in tests */
+	_ = use(nil) /* reset in tests */
 }
 `,
 		"user/user.go": `package user
@@ -70,38 +75,57 @@ import (
 	"example.com/m/dep"
 )
 
-func fail(ok bool) error {
-	if ok {
-		return nil
+type R struct{ f int }
+
+func (r *R) trusted() error {
+	if r == nil {
+		return dep.ErrSentinel
 	}
-	return dep.ErrSentinel
+	return nil
 }
 
-func Trusted(ok bool) int {
-	err := fail(ok)
-	if !errors.Is(err, dep.ErrSentinel) {
-		return 0
+func (r *R) overwritten() error {
+	if r == nil {
+		return dep.ErrOverwritten
 	}
-	return len(err.Error()) /* trusted */
+	return nil
 }
 
-func Overwritten(ok bool) int {
-	err := fail(ok)
-	if !errors.Is(err, dep.ErrOverwritten) {
+func (r *R) addressed() error {
+	if r == nil {
+		return dep.ErrAddressed
+	}
+	return nil
+}
+
+func trusted(r *R) int {
+	if err := r.trusted(); err != nil {
 		return 0
 	}
-	return len(err.Error()) /* overwritten */
+	return r.f
+}
+
+func overwritten(r *R) int {
+	if err := r.overwritten(); err != nil {
+		return 0
+	}
+	return r.f
+}
+
+func addressed(r *R) int {
+	if err := r.addressed(); err != nil {
+		return 0
+	}
+	return r.f
+}
+
+func Use() int {
+	return trusted(nil) +
+		overwritten(nil) /* overwritten */ +
+		addressed(nil) /* addressed */
 }
 
 func Reset() { dep.ErrOverwritten = nil }
-
-func Addressed(ok bool) int {
-	err := fail(ok)
-	if !errors.Is(err, dep.ErrAddressed) {
-		return 0
-	}
-	return len(err.Error()) /* addressed */
-}
 
 func Take(err error) bool { return errors.As(err, &dep.ErrAddressed) }
 `,
@@ -153,11 +177,11 @@ func Take(err error) bool { return errors.As(err, &dep.ErrAddressed) }
 		}
 		slices.Sort(reported)
 		want := []string{
-			"return len(err.Error()) /* addressed */",
-			"return len(err.Error()) /* overwritten */",
+			"addressed(nil) /* addressed */",
+			"overwritten(nil) /* overwritten */ +",
 		}
 		if patterns[0] == "./..." {
-			want = append([]string{"_ = err.Error() /* reset in tests */"}, want...)
+			want = append([]string{"_ = use(nil) /* reset in tests */"}, want...)
 		}
 		if !slices.Equal(reported, want) {
 			t.Fatalf("%v: diagnostics on %q, want %q", patterns, reported, want)
