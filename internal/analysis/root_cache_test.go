@@ -379,4 +379,24 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 	write("b/b.go", "package b\nfunc F() { _ = 3 }\n")
 	backdate(t, root)
 	check("an edit under file patterns", registry, []string{module + "/b"})
+	// Facts are joined across a package's variants, so an importer sees
+	// what the package's own test files store too.
+	patterns = []string{"./..."}
+	write(
+		"g/g.go",
+		"package g\ntype T struct{ X int }\nvar Default = &T{}\nfunc Get() *T { return Default }\n",
+	)
+	write(
+		"g/g_test.go",
+		"package g\nimport \"testing\"\nfunc TestReset(t *testing.T) { Default = nil }\n",
+	)
+	write(
+		"h/h.go",
+		"package h\nimport \"" + module + "/g\"\nfunc H() int { return g.Get().X }\n",
+	)
+	backdate(t, root)
+	lint(nils, true)
+	write("g/g_test.go", "package g\nimport \"testing\"\nfunc TestReset(t *testing.T) {}\n")
+	backdate(t, root)
+	check("an edit of a test file whose package another root imports", nils, nil)
 }

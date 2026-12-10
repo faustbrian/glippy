@@ -23,6 +23,13 @@ type packageRootIndex struct {
 	// closures holds, by package ID, a digest of the package's own inputs
 	// and of every package it imports, transitively.
 	closures map[string]cache.Digest
+	// imports holds, by package ID, the IDs of the packages it imports.
+	imports map[string][]string
+	paths map[string]string
+	// testVariants holds, by package path, the IDs of the package's own
+	// test variants. Facts are joined across a package's variants, so an
+	// importer of the package sees what its test files do too.
+	testVariants map[string][]string
 	groups []packageRootGroup
 }
 
@@ -37,6 +44,16 @@ type packageRootGroup struct {
 func (x *packageRootIndex) record(pkg *packages.Package, own []byte) {
 	if x.closures == nil {
 		x.closures = make(map[string]cache.Digest)
+		x.imports = make(map[string][]string)
+		x.paths = make(map[string]string)
+		x.testVariants = make(map[string][]string)
+	}
+	x.paths[pkg.ID] = pkg.PkgPath
+	for _, imported := range pkg.Imports {
+		x.imports[pkg.ID] = append(x.imports[pkg.ID], imported.ID)
+	}
+	if pkg.ForTest != "" && pkg.ForTest == pkg.PkgPath {
+		x.testVariants[pkg.PkgPath] = append(x.testVariants[pkg.PkgPath], pkg.ID)
 	}
 	encoded := slices.Clone(own)
 	for _, path := range slices.Sorted(maps.Keys(pkg.Imports)) {
@@ -63,6 +80,7 @@ func (x *packageRootIndex) index(
 	request, err := digestPackageCacheJSON(
 		[]any{
 			options.Tests,
+			loadsEveryTestVariant(options),
 			options.LoadDependencySyntax,
 			options.LoadEffectFacts,
 			options.LoadPurityFacts,
@@ -96,6 +114,11 @@ func (x *packageRootIndex) index(
 		members := slices.Sorted(slices.Values(byPath[path]))
 		var encoded []byte
 		for _, id := range members {
+			closure := x.closures[id]
+			encoded = appendDigestField(encoded, id)
+			encoded = append(encoded, closure[:]...)
+		}
+		for _, id := range x.importedTestVariants(path, members) {
 			closure := x.closures[id]
 			encoded = appendDigestField(encoded, id)
 			encoded = append(encoded, closure[:]...)
@@ -135,6 +158,36 @@ func (x *packageRootIndex) index(
 		)
 	}
 	return nil
+}
+
+// importedTestVariants returns, sorted, the IDs of the own test variants
+// of every package the members import, transitively, other than the
+// members' own.
+func (x *packageRootIndex) importedTestVariants(path string, members []string) []string {
+	visited := make(map[string]bool)
+	pending := slices.Clone(members)
+	for len(pending) > 0 {
+		id := pending[len(pending) - 1]
+		pending = pending[:len(pending) - 1]
+		for _, imported := range x.imports[id] {
+			if !visited[imported] {
+				visited[imported] = true
+				pending = append(pending, imported)
+			}
+		}
+	}
+	paths := make(map[string]bool)
+	for id := range visited {
+		if x.paths[id] != path {
+			paths[x.paths[id]] = true
+		}
+	}
+	variants := make([]string, 0)
+	for importedPath := range paths {
+		variants = append(variants, x.testVariants[importedPath]...)
+	}
+	slices.Sort(variants)
+	return variants
 }
 
 // packageRootReuse is the cached rule results of the roots a run reuses.
