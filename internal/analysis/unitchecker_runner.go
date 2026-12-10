@@ -11,11 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/tools/go/analysis/passes/printf"
 	"golang.org/x/tools/go/analysis/unitchecker"
@@ -157,7 +159,7 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	if err := validatePackageOverlay(request.LoadOptions.Overlay); err != nil {
 		return nil, err
 	}
-	arguments, err := r.vetArguments(request.LoadOptions)
+	arguments, flags, err := r.vetArguments(request.LoadOptions)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +170,7 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	}
 	owned := run == nil
 	if owned {
-		run = r.start(ctx, arguments, request.LoadOptions)
+		run = r.start(ctx, arguments, flags, request.LoadOptions)
 	}
 	select {
 	case <-run.done:
@@ -213,6 +215,10 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	return nil, fmt.Errorf("run external %s analyzer: %s", request.Analyzer, message)
 }
 
+// unitcheckerStopDelay bounds how long an interrupted go vet may take to
+// exit before it is killed.
+const unitcheckerStopDelay = 5 * time.Second
+
 // unitcheckerRun is one go vet process, started ahead of its request or by
 // it.
 type unitcheckerRun struct {
@@ -236,7 +242,7 @@ func (r *unitcheckerFactAnalyzerRunner) prefetchPackageFactAnalyzer(
 	if !options.Tests || len(options.Overlay) != 0 {
 		return func() {}
 	}
-	arguments, err := r.vetArguments(options)
+	arguments, flags, err := r.vetArguments(options)
 	if err != nil {
 		return func() {}
 	}
@@ -250,17 +256,19 @@ func (r *unitcheckerFactAnalyzerRunner) prefetchPackageFactAnalyzer(
 		r.pending = make(map[string]*unitcheckerRun)
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	run := r.start(ctx, arguments, options)
+	run := r.start(ctx, arguments, flags, options)
 	r.pending[key] = run
-	return func() {
-		r.mu.Lock()
-		if r.pending[key] == run {
-			delete(r.pending, key)
-		}
-		r.mu.Unlock()
-		cancel()
-		<-run.done
-	}
+	return sync.OnceFunc(
+		func() {
+			r.mu.Lock()
+			if r.pending[key] == run {
+				delete(r.pending, key)
+			}
+			r.mu.Unlock()
+			cancel()
+			<-run.done
+		},
+	)
 }
 
 // claim takes the started process with these arguments, if any.
@@ -287,11 +295,13 @@ func unitcheckerRunKey(arguments []string, options PackageLoadOptions) string {
 }
 
 // vetArguments returns the go vet arguments for a load, without an overlay,
-// which start writes.
-func (r *unitcheckerFactAnalyzerRunner) vetArguments(options PackageLoadOptions) ([]string, error) {
+// which start writes, and how many of them are flags before the patterns.
+func (r *unitcheckerFactAnalyzerRunner) vetArguments(
+	options PackageLoadOptions,
+) ([]string, int, error) {
 	buildFlags, err := packageBuildFlags(options)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	arguments := []string{
 		"vet",
@@ -305,15 +315,16 @@ func (r *unitcheckerFactAnalyzerRunner) vetArguments(options PackageLoadOptions)
 	arguments = append(arguments, buildFlags...)
 	vetPatterns, err := unitcheckerVetPatterns(options.Dir, options.Patterns)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return append(arguments, vetPatterns...), nil
+	return append(arguments, vetPatterns...), len(arguments), nil
 }
 
 // start runs one go vet process in the background, one at a time.
 func (r *unitcheckerFactAnalyzerRunner) start(
 	ctx context.Context,
 	arguments []string,
+	flags int,
 	options PackageLoadOptions,
 ) *unitcheckerRun {
 	run := &unitcheckerRun{done: make(chan struct{})}
@@ -337,14 +348,20 @@ func (r *unitcheckerFactAnalyzerRunner) start(
 		full := slices.Clone(arguments)
 		if overlayPath != "" {
 			// The overlay flag goes before the patterns.
-			full = slices.Insert(
-				full,
-				vetFlagCount(arguments),
-				"-overlay=" + overlayPath,
-			)
+			full = slices.Insert(full, flags, "-overlay=" + overlayPath)
 		}
 		command := exec.CommandContext(ctx, r.goBinary, full...)
-		stopProcessGroupOnCancel(command)
+		// Cancelling interrupts go rather than killing it: go then starts
+		// no more work, waits for the vet tool and compiler processes it
+		// is running and removes its work directory as it exits. One that
+		// has not exited after unitcheckerStopDelay is killed. Windows has
+		// no interrupt to send, so there it is killed at once.
+		if runtime.GOOS != "windows" {
+			command.Cancel = func() error {
+				return command.Process.Signal(os.Interrupt)
+			}
+		}
+		command.WaitDelay = unitcheckerStopDelay
 		command.Dir = options.Dir
 		command.Env = unitcheckerEnvironment(options)
 		stdout := &boundedCommandBuffer{limit: maximumUnitcheckerOutputBytes}
@@ -356,19 +373,6 @@ func (r *unitcheckerFactAnalyzerRunner) start(
 		run.stderr = stderr.Bytes()
 	}()
 	return run
-}
-
-// vetFlagCount returns how many of the arguments are go vet flags, which
-// come before the patterns.
-func vetFlagCount(arguments []string) int {
-	count := 0
-	for _, argument := range arguments {
-		if argument != "vet" && !strings.HasPrefix(argument, "-") {
-			break
-		}
-		count++
-	}
-	return count
 }
 
 func unitcheckerVetPatterns(directory string, patterns []string) ([]string, error) {

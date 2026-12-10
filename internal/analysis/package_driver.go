@@ -201,13 +201,17 @@ func RunPackages(
 		}
 	}
 	// The go vet process an external fact analyzer runs needs only the
-	// load options, so it starts now and runs while the packages load.
+	// load options, so it starts now and runs while the packages load. A
+	// run that starts over releases it first, so the new run's request
+	// never takes a process started before its own listing.
+	releasePrefetch := func() {}
 	if runner, ok := packageFactAnalyzerRunnerFromContext(ctx).(*unitcheckerFactAnalyzerRunner);
 		ok &&
 			runCache != nil &&
 			selectsExternalFactAnalyzer(registry, packageAnalyzerSelection) {
-		defer runner.prefetchPackageFactAnalyzer(ctx, loadOptions)()
+		releasePrefetch = runner.prefetchPackageFactAnalyzer(ctx, loadOptions)
 	}
+	defer releasePrefetch()
 	// After a change, a run reuses the rule results of the roots the change
 	// did not reach. It still loads every root and derives every fact, so
 	// what the others are analyzed with does not depend on the reuse.
@@ -254,6 +258,7 @@ func RunPackages(
 		return result, err
 	}
 	if loaded.analyze != nil && !reuse.covers(packages_) {
+		releasePrefetch()
 		options.analyzeEveryRoot = true
 		return RunPackages(ctx, registry, options, loadOptions)
 	}
@@ -402,6 +407,7 @@ func RunPackages(
 			&core,
 		);
 			err != nil {
+			releasePrefetch()
 			options.analyzeEveryRoot = true
 			return RunPackages(ctx, registry, options, loadOptions)
 		}

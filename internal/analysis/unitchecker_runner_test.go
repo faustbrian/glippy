@@ -671,16 +671,24 @@ func TestUnitcheckerPrefetchRunsGoVetOncePerRun(t *testing.T) {
 }
 
 // TestUnitcheckerPrefetchStopsAnUnclaimedGoVet covers a run whose analyzer
-// never asks for the prefetched output: releasing the run stops go vet
-// instead of letting it run on after the run ends.
+// never asks for the prefetched output: releasing the run interrupts go vet,
+// so it can stop its own work, and returns once it has exited, well before
+// the kill fallback, and releasing again does nothing.
 func TestUnitcheckerPrefetchStopsAnUnclaimedGoVet(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Glippy does not support Windows runtime execution")
 	}
 
 	root := t.TempDir()
+	marks := filepath.Join(root, "marks")
 	goBinary := filepath.Join(root, "go")
-	if err := os.WriteFile(goBinary, []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil {
+	script := "#!/bin/sh\n" +
+		"sleep 30 &\n" +
+		"child=$!\n" +
+		"trap 'kill $child; echo interrupted >> \"$GLIPPY_TEST_MARKS\"; exit 130' INT\n" +
+		"echo started >> \"$GLIPPY_TEST_MARKS\"\n" +
+		"wait\n"
+	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	runner, err := NewUnitcheckerFactAnalyzerRunner(
@@ -694,28 +702,98 @@ func TestUnitcheckerPrefetchStopsAnUnclaimedGoVet(t *testing.T) {
 		Patterns: []string{"./..."},
 		Tests: true,
 		ModuleMode: ModuleReadonly,
-		Env: os.Environ(),
+		Env: append(os.Environ(), "GLIPPY_TEST_MARKS=" + marks),
+	}
+	marked := func(mark string) bool {
+		contents, err := os.ReadFile(marks)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return strings.Contains(string(contents), mark)
 	}
 	unitchecker := runner.(*unitcheckerFactAnalyzerRunner)
 	release := unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
-	unitchecker.mu.Lock()
-	var run *unitcheckerRun
-	for _, pending := range unitchecker.pending {
-		run = pending
-	}
-	unitchecker.mu.Unlock()
-	if run == nil {
-		t.Fatal("prefetch started no go vet process")
+	for deadline := time.Now().Add(10 * time.Second); !marked("started"); {
+		if time.Now().After(deadline) {
+			t.Fatal("prefetched go vet never started")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	started := time.Now()
 	release()
-	select {
-	case <-run.done:
-	default:
-		t.Fatal("release returned while go vet was still running")
+	if elapsed := time.Since(started); elapsed >= unitcheckerStopDelay {
+		t.Fatalf("release took %s, so go vet was killed rather than interrupted", elapsed)
 	}
-	if elapsed := time.Since(started); elapsed > 10 * time.Second {
-		t.Fatalf("release took %s to stop go vet", elapsed)
+	if !marked("interrupted") {
+		t.Fatal("release stopped go vet without interrupting it")
+	}
+	release()
+}
+
+// TestUnitcheckerPutsTheOverlayBeforeThePatterns covers a request with an
+// overlay whose only pattern is spelled like the vet command: the overlay
+// flag still goes before every pattern.
+func TestUnitcheckerPutsTheOverlayBeforeThePatterns(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Glippy does not support Windows runtime execution")
+	}
+
+	root := t.TempDir()
+	path := filepath.Join(root, "sample.go")
+	file, err := source.Load(path, []byte("package sample\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	logged := filepath.Join(root, "arguments")
+	goBinary := filepath.Join(root, "go")
+	script := "#!/bin/sh\nfor argument in \"$@\"; do echo \"$argument\" >> \"$GLIPPY_TEST_ARGUMENTS\"; done\nprintf '{}'\n"
+	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := NewUnitcheckerFactAnalyzerRunner(
+		UnitcheckerFactAnalyzerRunnerOptions{Executable: "/opt/glippy", GoBinary: goBinary},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.RunPackageFactAnalyzer(
+		context.Background(),
+		PackageFactAnalyzerRequest{
+			Identity: UnitcheckerPrintfIdentity,
+			Analyzer: "printf",
+			LoadOptions: PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"vet"},
+				Tests: true,
+				ModuleMode: ModuleReadonly,
+				Env: append(os.Environ(), "GLIPPY_TEST_ARGUMENTS=" + logged),
+				Overlay: map[string][]byte{path: []byte("package sample\n")},
+			},
+			Sources: PackageSourceSet{
+				paths: []string{path},
+				files: map[string]*source.File{path: file},
+			},
+		},
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	contents, err := os.ReadFile(logged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arguments := strings.Split(strings.TrimSpace(string(contents)), "\n")
+	overlay := slices.IndexFunc(
+		arguments,
+		func(argument string) bool {
+			return strings.HasPrefix(argument, "-overlay=")
+		},
+	)
+	if overlay < 0 || arguments[len(arguments) - 1] != "vet" || overlay > len(arguments) - 2 {
+		t.Fatalf(
+			"go vet arguments = %q, want the overlay flag before the vet pattern",
+			arguments,
+		)
 	}
 }
 
