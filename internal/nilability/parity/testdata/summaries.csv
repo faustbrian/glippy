@@ -304,13 +304,13 @@ go.uber.org/channels.testIndirectRets,
 go.uber.org/channels.testOkGuardInvalidationGlobals,may-nil/-/returns-closed-channel
 go.uber.org/channels.testOkGuardInvalidationParams,may-nil/-/returns-closed-channel
 go.uber.org/channels.testOkGuardInvalidationResults,may-nil/-/returns-closed-channel
-go.uber.org/channels.testOkGuardScopeGlobals,may-nil/-/returns-closed-channel
+go.uber.org/channels.testOkGuardScopeGlobals,may-nil/-/returns-nil-literal
 go.uber.org/channels.testOkGuardScopeParams,may-nil/-/returns-closed-channel
 go.uber.org/channels.testOkGuardScopeResults,may-nil/-/returns-closed-channel
-go.uber.org/channels.testOkUnguardedGlobals,may-nil/-/returns-closed-channel
+go.uber.org/channels.testOkUnguardedGlobals,may-nil/-/returns-nil-literal
 go.uber.org/channels.testOkUnguardedParams,may-nil/-/returns-closed-channel
 go.uber.org/channels.testOkUnguardedResults,may-nil/-/returns-closed-channel
-go.uber.org/channels.testOkWrongGuardGlobals,may-nil/-/returns-closed-channel
+go.uber.org/channels.testOkWrongGuardGlobals,may-nil/-/returns-nil-literal
 go.uber.org/channels.testOkWrongGuardParams,may-nil/-/returns-closed-channel
 go.uber.org/channels.testOkWrongGuardResults,may-nil/-/returns-closed-channel
 go.uber.org/channels.testRecvFromGlobalChan,non-nil/-/none non-nil/-/none
@@ -836,15 +836,15 @@ go.uber.org/maps.testOkGuardInvalidationGlobals,may-nil/-/returns-map-miss
 go.uber.org/maps.testOkGuardInvalidationLocals,may-nil/-/returns-map-miss
 go.uber.org/maps.testOkGuardInvalidationParams,may-nil/-/returns-map-miss
 go.uber.org/maps.testOkGuardInvalidationResults,may-nil/-/returns-map-miss
-go.uber.org/maps.testOkGuardScopeGlobals,may-nil/-/returns-map-miss
+go.uber.org/maps.testOkGuardScopeGlobals,may-nil/-/returns-nil-literal
 go.uber.org/maps.testOkGuardScopeLocals,may-nil/-/returns-map-miss
 go.uber.org/maps.testOkGuardScopeParams,may-nil/-/returns-map-miss
 go.uber.org/maps.testOkGuardScopeResults,may-nil/-/returns-map-miss
-go.uber.org/maps.testOkUnguardedGlobals,may-nil/-/returns-map-miss
+go.uber.org/maps.testOkUnguardedGlobals,may-nil/-/returns-nil-literal
 go.uber.org/maps.testOkUnguardedLocals,may-nil/-/returns-map-miss
 go.uber.org/maps.testOkUnguardedParams,may-nil/-/returns-map-miss
 go.uber.org/maps.testOkUnguardedResults,may-nil/-/returns-map-miss
-go.uber.org/maps.testOkWrongGuardGlobals,may-nil/-/returns-map-miss
+go.uber.org/maps.testOkWrongGuardGlobals,may-nil/-/returns-nil-literal
 go.uber.org/maps.testOkWrongGuardParams,may-nil/-/returns-map-miss
 go.uber.org/maps.testOkWrongGuardResults,may-nil/-/returns-map-miss
 go.uber.org/methodimplementation.caller121,
