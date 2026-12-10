@@ -68,6 +68,16 @@ func analyze(function *ssa.Function, resolver Resolver) *analyzed {
 				result.check(instruction, sink.kind, sink.operand, nil, 0, current)
 			}
 			for _, sink := range demandSinks(instruction, resolver) {
+				if sink.elements {
+					result.checkElements(
+						instruction,
+						sink.operand,
+						sink.callee,
+						sink.param,
+						current,
+					)
+					continue
+				}
 				result.check(
 					instruction,
 					SinkDemandedParam,
@@ -96,7 +106,34 @@ func (a *analyzed) check(
 	if !nilCapable(operand.Type()) {
 		return
 	}
-	value := a.flow.lookup(operand, current)
+	a.checkValue(instruction, kind, operand, a.flow.lookup(operand, current), callee, param)
+}
+
+// checkElements classifies an argument passed to a parameter whose
+// elements reach a sink, by the deep state of the argument's elements.
+func (a *analyzed) checkElements(
+	instruction ssa.Instruction,
+	operand ssa.Value,
+	callee *types.Func,
+	param int,
+	current *facts,
+) {
+	if !deepElements(operand.Type()) {
+		return
+	}
+	elements := a.flow.deepState(a.flow.deepRoot(operand), instruction, current)
+	a.checkValue(instruction, SinkElements, operand, elements, callee, param)
+}
+
+// checkValue classifies a sink by the operand's value there.
+func (a *analyzed) checkValue(
+	instruction ssa.Instruction,
+	kind SinkKind,
+	operand ssa.Value,
+	value Value,
+	callee *types.Func,
+	param int,
+) {
 	if !value.Nilable() {
 		return
 	}
@@ -108,11 +145,19 @@ func (a *analyzed) check(
 	// which only loses findings in functions of over 63 parameters.
 	for _, index := range paramIndexes(value.params) {
 		a.demands[index] = a.demands[index].With(kind)
-		if kind != SinkDemandedParam {
+		if kind != SinkDemandedParam && kind != SinkElements {
 			a.direct[index] = true
 		}
 	}
-	if value.kinds != 0 && value.kinds &^ (1 << Parameter) == 0 {
+	// An element of a parameter that reaches the sink makes the
+	// parameter's elements demanded.
+	for _, index := range paramIndexes(value.deepParams) {
+		a.demands[index] = a.demands[index].With(SinkElements)
+		if kind != SinkDemandedParam && kind != SinkElements {
+			a.direct[index] = true
+		}
+	}
+	if onlyParameterLike(value) {
 		return
 	}
 	if value.State == NilWithError {
@@ -125,7 +170,7 @@ func (a *analyzed) check(
 	value.Origins = slices.DeleteFunc(
 		slices.Clone(value.Origins),
 		func(origin Origin) bool {
-			return origin.Kind == Parameter
+			return origin.Kind == Parameter || origin.Kind == DeepParameter
 		},
 	)
 	a.sinks = append(

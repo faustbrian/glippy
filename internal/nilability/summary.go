@@ -316,6 +316,10 @@ const (
 	// SinkDemandedParam is an argument passed to a callee parameter or
 	// receiver with a demand.
 	SinkDemandedParam
+	// SinkElements is an element of a parameter reaching a sink; at a call,
+	// it is an argument whose elements may be nil passed to such a
+	// parameter.
+	SinkElements
 	maxSinkKind
 )
 

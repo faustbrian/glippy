@@ -307,11 +307,10 @@ func (p *Package) globalState(stores []*ssa.Store, initialized bool) (Value, boo
 		// Only a guard the rules before guard sets could have given, which
 		// the storing function checks after the store, makes it Unknown; a
 		// guard only the extended rules give keeps the nil.
-		if _, _, onlyParameters := onlyParameterOrigins(stored);
-			onlyParameters ||
-				stored.State == NilWithError &&
-					!literal &&
-					singleUsualGuard(stored.Guards) {
+		if onlyParameterLike(stored) ||
+			stored.State == NilWithError &&
+				!literal &&
+				singleUsualGuard(stored.Guards) {
 			stored = Value{State: Unknown}
 		} else if stored.State == NilWithError {
 			stored = Value{State: MayNil}

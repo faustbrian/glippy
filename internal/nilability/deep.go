@@ -402,10 +402,29 @@ func (f *flow) deepStateOf(root deepKey, read ssa.Instruction, current *facts, p
 		if state.State != MayNil {
 			continue
 		}
-		if _, _, only := onlyParameterOrigins(state); only && !params {
+		if onlyParameterLike(state) && !params {
 			continue
 		}
 		joined = Join(joined, state)
+	}
+	// A parameter's elements are whatever the caller put there: nil only
+	// when the caller's collection holds a nil, which the call checks
+	// through the parameter's element demand.
+	if parameter, isParameter := root.root.(*ssa.Parameter); isParameter && root.fields == "" {
+		if index, own := f.params[parameter]; own {
+			joined = Join(
+				joined,
+				Value{
+					State: MayNil,
+				}.withOrigin(
+					Origin{
+						Kind: DeepParameter,
+						Index: index,
+						Pos: parameter.Pos(),
+					},
+				),
+			)
+		}
 	}
 	return joined
 }
@@ -595,7 +614,9 @@ func elementAddress(instruction ssa.Instruction) *ssa.IndexAddr {
 // joinDeep joins a read's own state with the deep state of what it reads,
 // when that is nilable.
 func joinDeep(read, deep Value) Value {
-	if !deep.Nilable() {
+	// A read nilable of its own, as a map read is, is judged by that;
+	// a parameter's elements add no demand to it.
+	if !deep.Nilable() || read.Nilable() && onlyParameterLike(deep) {
 		return read
 	}
 	return Join(read, deep)

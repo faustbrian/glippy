@@ -82,6 +82,7 @@ var nilFlowClasses = map[nilability.SinkKind]nilability.Class{
 	nilability.SinkMapUpdate: nilability.MapWrite,
 	nilability.SinkClose: nilability.Dereference,
 	nilability.SinkDemandedParam: nilability.Dereference,
+	nilability.SinkElements: nilability.Dereference,
 }
 
 // NilFlowClass returns the class of a nil-flow finding from its message key.
@@ -229,7 +230,11 @@ func demandedClass(ctx *SSAContext, sink nilability.Sink) nilability.Class {
 }
 
 func nilFlowMessage(sink nilability.Sink, explanation nilability.Explanation) string {
-	message := fmt.Sprintf("value that may be nil is %s", sink.Kind)
+	subject := "value that may be nil"
+	if sink.Kind == nilability.SinkElements {
+		subject = "collection whose elements may be nil"
+	}
+	message := fmt.Sprintf("%s is %s", subject, sink.Kind)
 	if len(explanation.Steps) != 0 {
 		message += ": " + explanation.Steps[0].Text
 	}

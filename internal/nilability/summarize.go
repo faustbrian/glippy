@@ -100,6 +100,15 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 	case Unknown:
 		return Result{State: ResultUnknown}
 	}
+	// Elements of parameters alone leave the result to the caller's
+	// collections, which a summary does not follow yet.
+	if onlyParameterLike(state) && state.kinds & (1 << DeepParameter) != 0 {
+		if state.params == 0 {
+			return Result{State: ResultUnknown}
+		}
+		state.Assumed = true
+		state.kinds &^= 1 << DeepParameter
+	}
 	if params, overflow, only := onlyParameterOrigins(state); only {
 		if overflow {
 			return Result{

@@ -60,6 +60,7 @@ var sinkNames = [...]string{
 	SinkMapUpdate: "written to as a map",
 	SinkClose: "closed",
 	SinkDemandedParam: "passed to a parameter that must not be nil",
+	SinkElements: "passed to a parameter whose elements must not be nil",
 }
 
 func (k SinkKind) String() string {
@@ -142,6 +143,8 @@ func originText(origin Origin) string {
 			name,
 			origin.Reason,
 		)
+	case DeepParameter:
+		return fmt.Sprintf("an element of %s may be nil", paramName(origin.Index))
 	case ResultField:
 		return calleeText("a field of result", origin)
 	case ResultElement:

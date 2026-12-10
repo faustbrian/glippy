@@ -145,13 +145,27 @@ func demandSinks(instruction ssa.Instruction, resolver Resolver) []demandSink {
 	sinks := make([]demandSink, 0)
 	for param := -1; param < len(callee.Summary.Params); param++ {
 		argument := argumentFor(common, param)
-		if callee.Summary.Param(param).Demands == 0 || argument == nil {
+		demands := callee.Summary.Param(param).Demands
+		if argument == nil {
 			continue
 		}
-		sinks = append(
-			sinks,
-			demandSink{operand: argument, callee: callee.Object, param: param},
-		)
+		if demands &^ Demands(0).With(SinkElements) != 0 {
+			sinks = append(
+				sinks,
+				demandSink{operand: argument, callee: callee.Object, param: param},
+			)
+		}
+		if demands.Has(SinkElements) {
+			sinks = append(
+				sinks,
+				demandSink{
+					operand: argument,
+					callee: callee.Object,
+					param: param,
+					elements: true,
+				},
+			)
+		}
 	}
 	return sinks
 }
@@ -161,6 +175,9 @@ type demandSink struct {
 	operand ssa.Value
 	callee *types.Func
 	param int
+	// elements makes the sink the argument's elements rather than the
+	// argument itself.
+	elements bool
 }
 
 // nilCapable reports whether values of a type can be nil in a way that

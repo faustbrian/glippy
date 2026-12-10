@@ -82,6 +82,9 @@ const (
 	// ResultElement is an element of a callee's result collection that
 	// the callee may have stored nil into.
 	ResultElement
+	// DeepParameter is an element of a collection parameter of the
+	// analyzed function, nil when the caller's collection holds a nil.
+	DeepParameter
 	// ClosedChannel is the value of a comma-ok receive, the zero value
 	// when ok is false because the channel is closed.
 	ClosedChannel
@@ -132,6 +135,8 @@ type Value struct {
 	params uint64
 	// overflow reports a parameter origin past the last summary bit.
 	overflow bool
+	// deepParams holds the summary bit of every DeepParameter origin.
+	deepParams uint64
 }
 
 // Join returns the least upper bound of two values at a control-flow merge of
@@ -160,6 +165,7 @@ func Join(left, right Value) Value {
 		kinds: left.kinds | right.kinds,
 		params: left.params | right.params,
 		overflow: left.overflow || right.overflow,
+		deepParams: left.deepParams | right.deepParams,
 	}
 	switch {
 	case joined.State == MayNil:
@@ -185,6 +191,7 @@ func (v Value) Equal(other Value) bool {
 		v.Assumed == other.Assumed &&
 		v.kinds == other.kinds &&
 		v.params == other.params &&
+		v.deepParams == other.deepParams &&
 		v.overflow == other.overflow &&
 		slices.Equal(v.Origins, other.Origins)
 }
@@ -298,6 +305,10 @@ func (v Value) withOrigin(origin Origin) Value {
 		v.params |= bit
 		v.overflow = v.overflow || !ok
 	}
+	if origin.Kind == DeepParameter {
+		bit, _ := paramBit(origin.Index)
+		v.deepParams |= bit
+	}
 	return v
 }
 
@@ -355,6 +366,13 @@ func funcKey(function *types.Func) string {
 		return ""
 	}
 	return function.FullName()
+}
+
+// onlyParameterLike reports whether every origin of a nilable value is a
+// parameter of the analyzed function or an element of one: the caller
+// decides whether it is nil.
+func onlyParameterLike(value Value) bool {
+	return value.kinds != 0 && value.kinds &^ (1 << Parameter | 1 << DeepParameter) == 0
 }
 
 // onlyParameterOrigins reports whether every origin of a nilable value,
