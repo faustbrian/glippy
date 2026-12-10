@@ -791,6 +791,9 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 				State: MayNil,
 			}.withOrigin(Origin{Kind: Field, Pos: allocation.Pos()})
 		}
+		if state, fromResult := f.resultFieldState(value, current); fromResult {
+			return state
+		}
 		if source, local := f.locals[value]; local {
 			return f.localState(value, source, current)
 		}
@@ -1333,6 +1336,8 @@ func (f *flow) assignGuards() []ssa.Value {
 				} else if local, found := f.locals[typed];
 					found && local.call != nil {
 					guards = guardOf(local.guard())
+				} else {
+					guards = f.shapeGuard(typed)
 				}
 			case *ssa.Phi:
 				guards = f.phiGuard(typed)

@@ -243,6 +243,55 @@ func callRoot(value ssa.Value) (*ssa.Call, int, bool) {
 	return nil, 0, false
 }
 
+// resultFieldState returns the state a load of a field reads when the
+// chain of field loads it ends leads back to a call's result, from the
+// callee's shape of that result, as in `r := f(); r.next.f`.
+func (f *flow) resultFieldState(load *ssa.UnOp, current *facts) (Value, bool) {
+	address, isField := load.X.(*ssa.FieldAddr)
+	if !isField || load.Op != token.MUL {
+		return Value{}, false
+	}
+	prefix, base, chained := f.fieldChain(address.X)
+	if !chained || prefix.Len == maxFieldDepth {
+		return Value{}, false
+	}
+	call, index, isCall := callRoot(base)
+	if !isCall {
+		return Value{}, false
+	}
+	return f.resultPathState(call, index, base, prefix.with(address.Field), load, current), true
+}
+
+// shapeGuard returns the guards of a field load that a callee's shape
+// entry makes NilWithError, as a call result's are.
+func (f *flow) shapeGuard(load *ssa.UnOp) guardSet {
+	address, isField := load.X.(*ssa.FieldAddr)
+	if !isField || load.Op != token.MUL {
+		return nil
+	}
+	prefix, base, chained := f.fieldChain(address.X)
+	if !chained || prefix.Len == maxFieldDepth {
+		return nil
+	}
+	call, index, isCall := callRoot(base)
+	if !isCall {
+		return nil
+	}
+	callee, known := f.resolver.Resolve(&call.Call)
+	if !known || index >= len(callee.Summary.Shapes) {
+		return nil
+	}
+	entry, found := callee.Summary.Shapes[index].entry(prefix.with(address.Field))
+	if !found || entry.State != ResultNilWithError {
+		return nil
+	}
+	guards, kept := resultGuards(call, entry)
+	if !kept {
+		return nil
+	}
+	return guards
+}
+
 // resultPathState instantiates the callee's shape entry for path of result
 // index at a call, read at instruction at, unless something between them
 // may change a field on the path.
