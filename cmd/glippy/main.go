@@ -38,17 +38,22 @@ func main() {
 		_, _ = fmt.Fprintf(os.Stderr, "glippy: configure analyzer runner: %v\n", err)
 		os.Exit(cli.ExitInternalError)
 	}
-	// go vet runs in its own process group, which terminal signals do not
-	// reach, so each signal that ends a run cancels it, and cancelling
-	// stops go vet.
-	ctx, stop := signal.NotifyContext(
-		context.Background(),
-		os.Interrupt,
-		syscall.SIGTERM,
-		syscall.SIGHUP,
-	)
+	ctx, stop := signal.NotifyContext(context.Background(), cancelSignals()...)
 	ctx = analysis.WithPackageFactAnalyzerRunner(ctx, runner)
 	exitCode := cli.RunContext(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(exitCode)
+}
+
+// cancelSignals returns the signals that cancel a run. go vet runs in its
+// own process group, which a hangup of the terminal does not reach, so a
+// hangup cancels the run, and cancelling stops go vet. A hangup is left out
+// when glippy started with it ignored, as under nohup, since handling it
+// would end such a run when the terminal closes.
+func cancelSignals() []os.Signal {
+	result := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		result = append(result, syscall.SIGHUP)
+	}
+	return result
 }

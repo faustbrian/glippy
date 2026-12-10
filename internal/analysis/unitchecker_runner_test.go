@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,7 +11,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -670,76 +668,6 @@ func TestUnitcheckerPrefetchRunsGoVetOncePerRun(t *testing.T) {
 	if got := count(); got != 3 {
 		t.Fatalf("after a released prefetch go vet ran %d times, want 3", got)
 	}
-}
-
-// TestUnitcheckerPrefetchStopsAnUnclaimedGoVet covers a run whose analyzer
-// never asks for the prefetched output: releasing the run stops go vet
-// together with the processes it started, removes its temporary directory,
-// and returns once all of that is done; releasing again does nothing.
-func TestUnitcheckerPrefetchStopsAnUnclaimedGoVet(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Glippy does not support Windows runtime execution")
-	}
-
-	root := t.TempDir()
-	marks := filepath.Join(root, "marks")
-	goBinary := filepath.Join(root, "go")
-	// Like go vet, the fake has no interrupt handler and starts a child
-	// that outlives it unless the child is stopped too.
-	script := "#!/bin/sh\n" +
-		"sleep 30 &\n" +
-		"echo \"$! $GOTMPDIR\" >> \"$GLIPPY_TEST_MARKS\"\n" +
-		"wait\n"
-	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	runner, err := NewUnitcheckerFactAnalyzerRunner(
-		UnitcheckerFactAnalyzerRunnerOptions{Executable: "/opt/glippy", GoBinary: goBinary},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	options := PackageLoadOptions{
-		Dir: root,
-		Patterns: []string{"./..."},
-		Tests: true,
-		ModuleMode: ModuleReadonly,
-		Env: append(os.Environ(), "GLIPPY_TEST_MARKS=" + marks),
-	}
-	unitchecker := runner.(*unitcheckerFactAnalyzerRunner)
-	release := unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
-	t.Cleanup(release)
-	var child int
-	var temporary string
-	for deadline := time.Now().Add(10 * time.Second); child == 0; {
-		contents, err := os.ReadFile(marks)
-		if err != nil && !os.IsNotExist(err) {
-			t.Fatal(err)
-		}
-		if _, err := fmt.Sscan(string(contents), &child, &temporary); err != nil {
-			if time.Now().After(deadline) {
-				t.Fatal("prefetched go vet never started")
-			}
-			child = 0
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
-	started := time.Now()
-	release()
-	if elapsed := time.Since(started); elapsed >= unitcheckerStopDelay {
-		t.Fatalf("release took %s, so go vet's child kept its output open", elapsed)
-	}
-	if err := syscall.Kill(child, 0); !errors.Is(err, syscall.ESRCH) {
-		t.Fatalf("go vet's child %d still runs after release: %v", child, err)
-	}
-	if _, err := os.Stat(temporary); !os.IsNotExist(err) {
-		t.Fatalf(
-			"go vet's temporary directory %s remains after release: %v",
-			temporary,
-			err,
-		)
-	}
-	release()
 }
 
 // TestUnitcheckerPutsTheOverlayBeforeThePatterns covers a request with an

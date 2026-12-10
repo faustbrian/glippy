@@ -203,7 +203,7 @@ func RunPackages(
 	// The go vet process an external fact analyzer runs needs only the
 	// load options, so it starts now and runs while the packages load. A
 	// run that starts over releases it first, so the new run's request
-	// never takes a process started before its own listing.
+	// never takes a process started before that run began.
 	releasePrefetch := func() {}
 	if runner, ok := packageFactAnalyzerRunnerFromContext(ctx).(*unitcheckerFactAnalyzerRunner);
 		ok &&

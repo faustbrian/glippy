@@ -353,11 +353,15 @@ func (r *unitcheckerFactAnalyzerRunner) start(
 		stopProcessGroupOnCancel(command)
 		// A stopped go vet cannot remove its work directory, so each runs
 		// in a temporary directory of its own that is removed afterwards.
+		// It is made under GOTMPDIR from the environment, resolved against
+		// the directory go runs in as go would; a GOTMPDIR set only with
+		// go env -w is not read, and the system's is used instead.
 		environment := unitcheckerEnvironment(options)
-		temporary, err := os.MkdirTemp(
-			environmentValue(environment, "GOTMPDIR"),
-			"glippy-vet-",
-		)
+		parent := environmentValue(environment, "GOTMPDIR")
+		if parent != "" && !filepath.IsAbs(parent) {
+			parent = filepath.Join(options.Dir, parent)
+		}
+		temporary, err := os.MkdirTemp(parent, "glippy-vet-")
 		if err != nil {
 			run.setupErr = fmt.Errorf("create go vet temporary directory: %w", err)
 			return
