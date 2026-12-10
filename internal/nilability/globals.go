@@ -313,12 +313,10 @@ func (p *Package) solveGlobalElements() map[*ssa.Global]Value {
 				if _, _, only := onlyParameterOrigins(state); only {
 					continue
 				}
-				elements[global] = Join(
-					elements[global],
-					Value{
-						State: MayNil,
-					}.withOrigin(Origin{Kind: Global, Pos: global.Pos()}),
-				)
+				// The stored value's own origins stay, so a map read or a
+				// discarded error keeps nil-flow's options for it, and the
+				// explanation points at what was stored.
+				elements[global] = Join(elements[global], state)
 			}
 		}
 	}
