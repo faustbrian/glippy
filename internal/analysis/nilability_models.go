@@ -170,6 +170,9 @@ func declaredResult(source models.Result) nilability.Result {
 			Guards: 1 << relation.Error,
 		}
 		switch {
+		case relation.Error > 62:
+			// Past the last guard bit, the relation says nothing usable.
+			next = nilability.Result{State: nilability.ResultUnknown}
 		case relation.WhenErrorNil == contracts.NilStateNil:
 			next = nilability.Result{State: nilability.ResultMayNil}
 		case relation.WhenErrorNonNil == contracts.NilStateNonNil &&

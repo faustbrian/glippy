@@ -203,6 +203,7 @@ func (f FunctionNilability) validate() error {
 			if result.Guards == 0 ||
 				result.Guards & own != 0 ||
 				bits.Len64(result.Guards) > len(f.Results) ||
+				result.Guards >> 63 != 0 ||
 				bits.OnesCount64(result.Guards) > maxGuards ||
 				result.Inverted &^ result.Guards != 0 {
 				return fmt.Errorf(

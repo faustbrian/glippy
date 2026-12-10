@@ -80,6 +80,12 @@ func TestFactRejectsInvalidSummaries(t *testing.T) {
 				{},
 			},
 		},
+		"guard past the last bit": {
+			Results: append(
+				[]Result{{State: ResultNilWithError, Guards: 1 << 63 | 1 << 1}},
+				make([]Result, 63)...,
+			),
+		},
 		"inverted without guard": {
 			Results: []Result{
 				{State: ResultNilWithError, Guards: 0b10, Inverted: 0b100},

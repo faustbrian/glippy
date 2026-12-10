@@ -118,6 +118,10 @@ var (
 	_ [16 - maxSinkKind]struct{}
 )
 
+// reasonExtendedGuard marks, in a reason set, a contribution whose guards
+// only the extended return rules found. It is never a reason code.
+const reasonExtendedGuard reasonSet = 1 << 31
+
 // reasonSet holds the reasons seen while solving. It only grows, so carrying
 // it does not affect termination.
 type reasonSet uint32
@@ -133,7 +137,16 @@ func (s reasonSet) with(reason Reason) reasonSet {
 // code only when it is all the result returns; mixed with any other
 // evidence it is the callee result it was before, so neither it nor a plain
 // map read it would otherwise fall behind can hide that evidence.
-func (s reasonSet) pickResult() Reason {
+func (s reasonSet) pickResult(state ResultState) Reason {
+	// A guard found only by the extended return rules explains a result
+	// that stays nil-with-error, and nothing else, so a result that a
+	// conflicting return makes may-nil explains itself as it did before.
+	if s & reasonExtendedGuard != 0 {
+		s &^= reasonExtendedGuard
+		if state == ResultNilWithError {
+			return ReturnsGuardedByError
+		}
+	}
 	discarded := reasonSet(0).with(ReturnsDiscardedResult)
 	if s & discarded != 0 && s != discarded {
 		s = s &^ discarded | reasonSet(0).with(ReturnsCalleeResult)

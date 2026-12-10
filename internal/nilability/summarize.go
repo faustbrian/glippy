@@ -139,7 +139,7 @@ func (f *flow) returnContribution(ret *ssa.Return, index int, current *facts) Re
 			Guards: guards,
 			Inverted: inverted,
 			Params: state.params,
-			reasons: originReasons(state.kinds).with(ReturnsGuardedByError),
+			reasons: originReasons(state.kinds) | reasonExtendedGuard,
 		}
 	}
 	if state.onlyDiscarded(1 << CalleeResult | 1 << OutParameter) {
@@ -441,7 +441,7 @@ func summariesEqual(left, right Summary) bool {
 func pickReasons(summary Summary) Summary {
 	for index, result := range summary.Results {
 		if result.Reason == ReasonNone {
-			summary.Results[index].Reason = result.reasons.pickResult()
+			summary.Results[index].Reason = result.reasons.pickResult(result.State)
 		}
 	}
 	return summary
@@ -460,7 +460,7 @@ func JoinSummaries(left, right Summary) Summary {
 				reasons = reasons.with(operand.Reason)
 			}
 		}
-		joined.Results[index].Reason = reasons.pickResult()
+		joined.Results[index].Reason = reasons.pickResult(result.State)
 		joined.Results[index].reasons = 0
 	}
 	return joined

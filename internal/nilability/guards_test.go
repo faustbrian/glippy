@@ -97,6 +97,30 @@ func reportedTemporaryError(mode int) int {
 	}
 	return 0
 }
+func silentWaitLoop(mode int) int {
+	permit, err, wait := try(mode)
+	for wait {
+		permit, err, wait = try(mode)
+	}
+	if err != nil {
+		return 0
+	}
+	return permit.f
+}
+var cache *T
+func store(mode int) {
+	value, existing, _ := entry(mode)
+	cache = value
+	println(existing)
+}
+func fromCache() *T { return cache }
+func reportedCached() int { return fromCache().f }
+func mapped(m map[int]*T, k int, b bool) (*T, bool, int) {
+	if k == 0 {
+		return m[0], false, 0
+	}
+	return m[k], b, 1
+}
 func silentCheckedBoth(mode int) int {
 	permit, err, wait := try(mode)
 	check(err)
@@ -129,6 +153,8 @@ func silentCheckedBoth(mode int) int {
 			"reportedEntryUnchecked": true,
 			"reportedCheckedOnlyError": true,
 			"silentCheckedBoth": false,
+			"silentWaitLoop": false,
+			"reportedCached": true,
 			"reportedPartlyDiscarded": true,
 			"reportedTemporaryError": true,
 		} {
@@ -142,6 +168,13 @@ func silentCheckedBoth(mode int) int {
 				sinkLabels(sinks),
 			)
 		}
+	}
+	if got := summaryOf(t, solved, pkg, "mapped").Results[0];
+		got.State != ResultMayNil || got.Reason != ReturnsMapRead {
+		t.Errorf("mapped result = %+v, want may-nil from a map read", got)
+	}
+	if got := summaryOf(t, solved, pkg, "fromCache").Results[0]; got.State != ResultMayNil {
+		t.Errorf("fromCache result = %+v, want may-nil", got)
 	}
 	try := summaryOf(t, solved, pkg, "try")
 	fact, err := NewFact(try)
@@ -158,5 +191,18 @@ func silentCheckedBoth(mode int) int {
 	}
 	if round := decoded.Summary().Results[0]; round.Guards != 0b110 || round.Inverted != 0b100 {
 		t.Errorf("fact round trip = %+v", round)
+	}
+}
+
+func TestGuardSetsPastTheCap(t *testing.T) {
+	value := Value{State: NilWithError, Guards: guardOf(testGuard(1))}
+	for index := 2; index <= maxGuards + 1; index++ {
+		value = Join(
+			value,
+			Value{State: NilWithError, Guards: guardOf(testGuard(int64(index)))},
+		)
+	}
+	if value.State != MayNil || value.Guards != nil {
+		t.Errorf("%d guards joined to %+v", maxGuards + 1, value)
 	}
 }
