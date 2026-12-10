@@ -80,13 +80,27 @@ func reportedGenericMethod() int {
 	return getter.get().f
 }
 
+type pointerGeneric[V any] struct{ value V }
+
+func (*pointerGeneric[V]) get() *T { return nil }
+
+func (*pointerGeneric[V]) use(x *T) int { return x.f }
+
+func reportedPointerGenericMethod() int {
+	var getter Getter = &pointerGeneric[int]{}
+	return getter.get().f
+}
+
 type selfish struct{ f int }
 
 func (s *selfish) self() *selfish { return s }
 
 type Selfer interface{ self() *selfish }
 
-func silentReceiverDependentResult() int {
+// documentedReceiverDependentResult shows a result that depends on the
+// receiver: dropping the receiver entries makes it Unknown rather than the
+// interface value's non-nil state, which reports nothing either way.
+func documentedReceiverDependentResult() int {
 	var selfer Selfer = &selfish{}
 	return selfer.self().f
 }
@@ -166,7 +180,8 @@ func TestDevirtualizedInterfaceCalls(t *testing.T) {
 			}
 		}
 	}
-	if checked != 10 {
-		t.Errorf("checked %d probes, want 9", checked)
+	const probes = 10
+	if checked != probes {
+		t.Errorf("checked %d probes, want %d", checked, probes)
 	}
 }
