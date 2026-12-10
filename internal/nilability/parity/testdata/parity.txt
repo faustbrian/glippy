@@ -15,4 +15,5 @@ namedreturn
 maps
 globalvars
 methodimplementation
+slices
 anonymousfunction

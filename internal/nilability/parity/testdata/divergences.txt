@@ -238,6 +238,46 @@ missed go.uber.org/methodimplementation/methodimplementation5.go:43#1 N41: the i
 missed go.uber.org/methodimplementation/methodimplementation6.go:34#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
 missed go.uber.org/methodimplementation/methodimplementation6.go:43#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
 missed go.uber.org/methodimplementation/multipackage/packageB/structfile.go:24#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/slices/slices-with-inference.go:37#1 N7: the slice is a callee's result, which nil-flow treats as non-nil
+missed go.uber.org/slices/slices.go:45#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
+missed go.uber.org/slices/slices.go:49#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
+missed go.uber.org/slices/slices.go:52#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
+missed go.uber.org/slices/slices.go:55#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
+missed go.uber.org/slices/slices.go:59#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
+missed go.uber.org/slices/slices.go:63#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
+missed go.uber.org/slices/slices.go:68#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
+missed go.uber.org/slices/slices.go:70#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
+missed go.uber.org/slices/slices.go:72#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
+missed go.uber.org/slices/slices.go:121#1 N40: the slice element was stored nil, which is not tracked
+missed go.uber.org/slices/slices.go:128#1 N40: the slice element was stored nil, which is not tracked
+missed go.uber.org/slices/slices.go:132#1 N40: the slice element was stored nil, which is not tracked
+missed go.uber.org/slices/slices.go:137#1 N40: the slice element was stored nil, which is not tracked
+missed go.uber.org/slices/slices.go:431#1 N38: j holds the constant zero, so the length check makes this index unreachable
+missed go.uber.org/slices/slices.go:766#1 N7: the slice is empty but not nil; indexing it is a bounds error, which nilness does not report
+missed go.uber.org/slices/slices.go:775#1 N7: the slice is empty but not nil; indexing it is a bounds error, which nilness does not report
+missed go.uber.org/slices/slices.go:781#1 N7: the slice is empty but not nil; indexing it is a bounds error, which nilness does not report
+missed go.uber.org/slices/slices.go:787#1 N7: the slice is empty but not nil; indexing it is a bounds error, which nilness does not report
+missed go.uber.org/slices/slices.go:793#1 N7: the slice is empty but not nil; indexing it is a bounds error, which nilness does not report
+missed go.uber.org/slices/slices.go:799#1 N7: the slice is empty but not nil; indexing it is a bounds error, which nilness does not report
+missed go.uber.org/slices/slices.go:805#1 N7: the slice is empty but not nil; indexing it is a bounds error, which nilness does not report
+missed go.uber.org/slices/slices.go:942#1 N7: the slice is a parameter or a callee's result, which nil-flow treats as non-nil
+missed go.uber.org/slices/slices.go:944#1 N7: the slice is a parameter or a callee's result, which nil-flow treats as non-nil
+missed go.uber.org/slices/slices.go:948#1 N7: the slice is a parameter or a callee's result, which nil-flow treats as non-nil
+missed go.uber.org/slices/slices.go:961#1 N7: the slice is a parameter or a callee's result, which nil-flow treats as non-nil
+missed go.uber.org/slices/slices.go:965#1 N7: the slice is a parameter or a callee's result, which nil-flow treats as non-nil
+missed go.uber.org/slices/slices.go:969#1 N7: the slice is a parameter or a callee's result, which nil-flow treats as non-nil
+missed go.uber.org/slices/slices.go:999#1 N7: the slice is a parameter or a callee's result, which nil-flow treats as non-nil
+missed go.uber.org/slices/slices.go:1018#1 N40: the slice element was stored nil, which is not tracked
+missed go.uber.org/slices/slices.go:1025#1 N40: the slice element was stored nil, which is not tracked
+missed go.uber.org/slices/slices.go:1034#1 N40: the slice element was stored nil, which is not tracked
+missed go.uber.org/slices/slices.go:1042#1 N40: the slice element was stored nil, which is not tracked
+missed go.uber.org/slices/slices.go:1046#1 N40: the slice element was stored nil, which is not tracked
+missed go.uber.org/slices/slices.go:1059#1 N40: the slice element was stored nil, which is not tracked
+missed go.uber.org/slices/slices.go:1062#1 N40: the slice element was stored nil, which is not tracked
+missed go.uber.org/slices/slices.go:1076#1 N40: the slice element was stored nil, which is not tracked
+missed go.uber.org/slices/slices.go:1091#1 N40: the slice element was stored nil, which is not tracked
+missed go.uber.org/slices/slices.go:1098#1 N40: the slice element was stored nil, which is not tracked
+missed go.uber.org/slices/slices.go:1101#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
 missed anonymousfunction/anonymous_functions_assignment.go:21#1 N42: the package does not type-check, so glippy does not analyze it
 missed anonymousfunction/anonymous_functions_assignment.go:28#1 N42: the package does not type-check, so glippy does not analyze it
 missed anonymousfunction/anonymous_functions_assignment.go:41#1 N42: the package does not type-check, so glippy does not analyze it
@@ -302,3 +342,32 @@ extra go.uber.org/methodimplementation/methodimplementation3.go:46 nil-field-acc
 extra go.uber.org/methodimplementation/methodimplementation7.go:43 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/methodimplementation/methodimplementation8.go:42 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/methodimplementation/embedding/embedding.go:218 nil-dereference N41: the call resolves to A7.bar, whose nil result is reported where it is dereferenced
+extra go.uber.org/slices/slices.go:288 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics
+extra go.uber.org/slices/slices.go:293 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics
+extra go.uber.org/slices/slices.go:298 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics
+extra go.uber.org/slices/slices.go:366 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics
+extra go.uber.org/slices/slices.go:378 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics
+extra go.uber.org/slices/slices.go:382 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics
+extra go.uber.org/slices/slices.go:415 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics
+extra go.uber.org/slices/slices.go:419 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics
+extra go.uber.org/slices/slices.go:440 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics
+extra go.uber.org/slices/slices.go:447 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics
+extra go.uber.org/slices/slices.go:451 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics
+extra go.uber.org/slices/slices.go:458 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics
+extra go.uber.org/slices/slices.go:478 nil-slice-index N27: equal lengths of two nil slices do not make either non-empty; both are nil here
+extra go.uber.org/slices/slices.go:485 nil-slice-index N27: equal lengths of two nil slices do not make either non-empty; both are nil here
+extra go.uber.org/slices/slices.go:491 nil-slice-index N27: equal lengths of two nil slices do not make either non-empty; both are nil here
+extra go.uber.org/slices/slices.go:496 nil-slice-index N27: equal lengths of two nil slices do not make either non-empty; both are nil here
+extra go.uber.org/slices/slices.go:500 nil-slice-index x4 N27: an equation over the lengths of four nil slices makes none of them non-empty; all are nil here
+extra go.uber.org/slices/slices.go:507 nil-slice-index x4 N27: an equation over the lengths of four nil slices makes none of them non-empty; all are nil here
+extra go.uber.org/slices/slices.go:834 nil-slice-index N39: the slice is the result of slicing a nil slice, which is nil whenever that slicing did not panic
+extra go.uber.org/slices/slices.go:840 nil-slice-index N39: the slice is the result of slicing a nil slice, which is nil whenever that slicing did not panic
+extra go.uber.org/slices/slices.go:846 nil-slice-index N39: the slice is the result of slicing a nil slice, which is nil whenever that slicing did not panic
+extra go.uber.org/slices/slices.go:852 nil-slice-index N39: the slice is the result of slicing a nil slice, which is nil whenever that slicing did not panic
+extra go.uber.org/slices/slices.go:858 nil-slice-index N39: the slice is the result of slicing a nil slice, which is nil whenever that slicing did not panic
+extra go.uber.org/slices/slices.go:864 nil-slice-index N39: the slice is the result of slicing a nil slice, which is nil whenever that slicing did not panic
+extra go.uber.org/slices/slices.go:870 nil-slice-index N39: the slice is the result of slicing a nil slice, which is nil whenever that slicing did not panic
+extra go.uber.org/slices/slices.go:895 nil-slice-index N39: the slice is the result of slicing a nil slice, which is nil whenever that slicing did not panic
+extra go.uber.org/slices/slices.go:904 nil-slice-index N39: the slice is the result of slicing a nil slice, which is nil whenever that slicing did not panic
+extra go.uber.org/slices/slices.go:910 nil-slice-index N39: the slice is the result of slicing a nil slice, which is nil whenever that slicing did not panic
+extra go.uber.org/slices/slices.go:913 nil-slice-index N39: the slice is the result of slicing a nil slice, which is nil whenever that slicing did not panic
