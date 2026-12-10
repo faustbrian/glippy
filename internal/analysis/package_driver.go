@@ -155,12 +155,15 @@ func RunPackages(
 		needsBuild = needsBuild || metadata.RequiresPackageBuild
 	}
 	var runCache *packageRunCache
-	var syntaxCache *syntaxResultCache
+	ruleIdentity, err := digestPackageCacheJSON(ruleMetadata)
+	if err != nil {
+		return result, fmt.Errorf("digest rule metadata: %w", err)
+	}
+	// Syntax results depend only on each file, so session runs keep them too.
+	syntaxCache := newSyntaxResultCache(cachePlan, loadOptions, ruleIdentity)
 	// A package session keeps loaded packages between runs, so its runs
 	// always load.
-	if ruleIdentity, err := digestPackageCacheJSON(ruleMetadata);
-		err == nil && options.PackageSession == nil {
-		syntaxCache = newSyntaxResultCache(cachePlan, loadOptions, ruleIdentity)
+	if options.PackageSession == nil {
 		runCache, err = preparePackageRunCache(
 			ctx,
 			cachePlan,

@@ -5,20 +5,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-// syntaxResultCache keeps the syntax-rule diagnostics of each directory's
-// files under their paths and contents, with the run's rules and
-// configuration. Syntax rules see only the file they report on, so files
-// with the same contents report the same again. One entry per directory
-// rather than per file keeps the store's entry count close to the number
-// of packages.
+// syntaxResultCache keeps files' syntax-rule diagnostics under their paths
+// and contents, with the run's rules and configuration. Syntax rules see
+// only the file they report on, so files with the same contents report the
+// same again. Each entry holds a chunk of one directory's files, about
+// syntaxChunkSpread of them, so the store's entry count stays well below
+// the number of files while an edit re-checks only the edited file's
+// chunk.
 type syntaxResultCache struct {
 	store *cache.Store
 	keyInput cache.KeyInput
@@ -54,7 +57,7 @@ type syntaxCacheFile struct {
 }
 
 // run returns each file's syntax-rule diagnostics by path, restoring a
-// directory's from the cache when they are kept and each is still exactly
+// chunk's from the cache when they are kept and each is still exactly
 // what its rule reports at that place now.
 func (c *syntaxResultCache) run(
 	ctx context.Context,
@@ -87,35 +90,52 @@ func (c *syntaxResultCache) run(
 	}
 	slices.Sort(names)
 	for _, directory := range names {
-		if err := c.runDirectory(ctx, directories[directory], registry, selection, byPath);
-			err != nil {
-			return nil, err
+		for _, chunk := range syntaxChunks(directories[directory]) {
+			if err := c.runChunk(ctx, chunk, registry, selection, byPath); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return byPath, nil
 }
 
-func (c *syntaxResultCache) runDirectory(
+// syntaxChunkSpread is the average number of files in a chunk.
+const syntaxChunkSpread = 16
+
+// syntaxChunks splits a directory's files, sorted by path, into chunks that
+// end after each file whose path hashes to a multiple of syntaxChunkSpread.
+// A chunk's bounds depend only on its own files' paths, so editing a file
+// changes only the chunk that holds it, and adding or removing one changes
+// at most that chunk and the next.
+func syntaxChunks(files []*source.File) [][]*source.File {
+	files = slices.Clone(files)
+	slices.SortFunc(
+		files,
+		func(left, right *source.File) int {
+			return strings.Compare(left.Path(), right.Path())
+		},
+	)
+	var chunks [][]*source.File
+	start := 0
+	for index, file := range files {
+		hash := fnv.New32a()
+		_, _ = hash.Write([]byte(file.Path()))
+		if hash.Sum32() % syntaxChunkSpread == 0 || index == len(files) - 1 {
+			chunks = append(chunks, files[start:index + 1])
+			start = index + 1
+		}
+	}
+	return chunks
+}
+
+// runChunk restores or runs the syntax rules of one chunk of files.
+func (c *syntaxResultCache) runChunk(
 	ctx context.Context,
 	files []*source.File,
 	registry *rules.Registry,
 	selection []rules.Selection,
 	byPath map[string][]rules.Diagnostic,
 ) error {
-	files = slices.Clone(files)
-	slices.SortFunc(
-		files,
-		func(left, right *source.File) int {
-			switch {
-			case left.Path() < right.Path():
-				return -1
-			case left.Path() > right.Path():
-				return 1
-			default:
-				return 0
-			}
-		},
-	)
 	input := c.keyInput
 	input.Namespace = "syntax-results-v1"
 	input.Components = make([]cache.Component, 0, len(files) + 1)
@@ -185,7 +205,7 @@ func (c *syntaxResultCache) runDirectory(
 	}
 	if err := c.store.Put(ctx, key, payload); err != nil {
 		// The store keeps the first entry under a key; one that no longer
-		// restores stays in place and the directory is checked each run.
+		// restores stays in place and the chunk is checked each run.
 		if !invalidHit || !errors.Is(err, cache.ErrConflict) {
 			return fmt.Errorf("write syntax result cache: %w", err)
 		}
@@ -195,7 +215,7 @@ func (c *syntaxResultCache) runDirectory(
 	return nil
 }
 
-// restoreSyntaxEntry restores a directory's kept results when they cover
+// restoreSyntaxEntry restores a chunk's kept results when they cover
 // exactly its current files and every diagnostic validates against them.
 func restoreSyntaxEntry(
 	encoded []byte,

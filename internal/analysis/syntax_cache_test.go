@@ -17,10 +17,10 @@ import (
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-// TestRunPackagesKeepsSyntaxResultsPerFile covers syntax rules, which read
-// only their file: an unchanged file's results come from the cache, an
+// TestRunPackagesKeepsSyntaxResultsAcrossRuns covers syntax rules, which
+// read only their file: an unchanged file's results come from the cache, an
 // edited file is checked again, and the output equals an uncached run.
-func TestRunPackagesKeepsSyntaxResultsPerFile(t *testing.T) {
+func TestRunPackagesKeepsSyntaxResultsAcrossRuns(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()

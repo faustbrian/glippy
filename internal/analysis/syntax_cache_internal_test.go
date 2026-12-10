@@ -1,16 +1,19 @@
 package analysis
 
 import (
+	"encoding/hex"
+	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
 
-// TestRestoreSyntaxEntryRejectsEntriesThatDoNotMatchTheDirectory covers kept
-// entries that no longer describe the directory's files: each makes the
-// directory run its syntax rules again.
-func TestRestoreSyntaxEntryRejectsEntriesThatDoNotMatchTheDirectory(t *testing.T) {
+// TestRestoreSyntaxEntryRejectsEntriesThatDoNotMatchTheChunk covers kept
+// entries that no longer describe the chunk's files: each makes the
+// chunk run its syntax rules again.
+func TestRestoreSyntaxEntryRejectsEntriesThatDoNotMatchTheChunk(t *testing.T) {
 	t.Parallel()
 
 	first, err := source.Load("/m/a/a.go", []byte("package a\n"))
@@ -26,6 +29,7 @@ func TestRestoreSyntaxEntryRejectsEntriesThatDoNotMatchTheDirectory(t *testing.T
 		t.Fatal(err)
 	}
 	files := []*source.File{first, second}
+	digest := first.Digest()
 	if _, ok := restoreSyntaxEntry(
 		[]byte(
 			`{"files":[{"path":"/m/a/a.go","diagnostics":[]},{"path":"/m/a/b.go","diagnostics":[]}]}`,
@@ -35,7 +39,7 @@ func TestRestoreSyntaxEntryRejectsEntriesThatDoNotMatchTheDirectory(t *testing.T
 		nil,
 	);
 		!ok {
-		t.Fatal("an entry matching the directory did not restore")
+		t.Fatal("an entry matching the chunk did not restore")
 	}
 	for name, encoded := range
 		map[string]string{
@@ -43,10 +47,76 @@ func TestRestoreSyntaxEntryRejectsEntriesThatDoNotMatchTheDirectory(t *testing.T
 			"missing file": `{"files":[{"path":"/m/a/a.go","diagnostics":[]}]}`,
 			"other path": `{"files":[{"path":"/m/a/a.go","diagnostics":[]},{"path":"/m/a/c.go","diagnostics":[]}]}`,
 			"no diagnostics list": `{"files":[{"path":"/m/a/a.go"},{"path":"/m/a/b.go","diagnostics":[]}]}`,
-			"unselected rule": `{"files":[{"path":"/m/a/a.go","diagnostics":[{"rule":"gone"}]},{"path":"/m/a/b.go","diagnostics":[]}]}`,
+			"unselected rule": `{"files":[{"path":"/m/a/a.go","diagnostics":[{"rule":"gone","path":"/m/a/a.go","digest":"` +
+				hex.EncodeToString(digest[:]) +
+				`"}]},{"path":"/m/a/b.go","diagnostics":[]}]}`,
 		} {
 		if _, ok := restoreSyntaxEntry([]byte(encoded), files, registry, nil); ok {
 			t.Errorf("%s: entry restored, want it rejected", name)
 		}
+	}
+}
+
+// TestSyntaxChunksDependOnlyOnTheirOwnFiles covers the chunk bounds: chunks
+// cover every file once in path order, an edit keeps every bound, and a new
+// file changes at most the chunk it joins and the one after.
+func TestSyntaxChunksDependOnlyOnTheirOwnFiles(t *testing.T) {
+	t.Parallel()
+
+	load := func(index int, contents string) *source.File {
+		t.Helper()
+		file, err := source.Load(fmt.Sprintf("/m/d/f%03d.go", index), []byte(contents))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return file
+	}
+	paths := func(chunks [][]*source.File) [][]string {
+		result := make([][]string, len(chunks))
+		for index, chunk := range chunks {
+			for _, file := range chunk {
+				result[index] = append(result[index], file.Path())
+			}
+		}
+		return result
+	}
+	var files []*source.File
+	for index := 0; index < 200; index += 2 {
+		files = append(files, load(index, "package d\n"))
+	}
+	slices.Reverse(files)
+	chunks := paths(syntaxChunks(files))
+	if len(chunks) < 2 || len(chunks) == len(files) {
+		t.Fatalf(
+			"100 files split into %d chunks, want several files per chunk",
+			len(chunks),
+		)
+	}
+	var flat []string
+	for _, chunk := range chunks {
+		flat = append(flat, chunk...)
+	}
+	if !slices.IsSorted(flat) || len(flat) != len(files) {
+		t.Fatalf("chunks do not cover each file once in path order: %v", flat)
+	}
+	edited := slices.Clone(files)
+	edited[10] = load(178, "package d\n\nconst X = 1\n")
+	if got := paths(syntaxChunks(edited)); !slices.EqualFunc(got, chunks, slices.Equal) {
+		t.Fatalf("an edit moved chunk bounds:\n%v\n%v", got, chunks)
+	}
+	added := paths(syntaxChunks(append(slices.Clone(files), load(101, "package d\n"))))
+	changed := 0
+	for _, chunk := range added {
+		if !slices.ContainsFunc(
+			chunks,
+			func(kept []string) bool {
+				return slices.Equal(kept, chunk)
+			},
+		) {
+			changed++
+		}
+	}
+	if changed == 0 || changed > 2 {
+		t.Fatalf("adding a file changed %d chunks, want 1 or 2", changed)
 	}
 }
