@@ -155,10 +155,15 @@ func RunPackages(
 		needsBuild = needsBuild || metadata.RequiresPackageBuild
 	}
 	var runCache *packageRunCache
+	ruleIdentity, err := digestPackageCacheJSON(ruleMetadata)
+	if err != nil {
+		return result, fmt.Errorf("digest rule metadata: %w", err)
+	}
+	// Syntax results depend only on each file, so session runs keep them too.
+	syntaxCache := newSyntaxResultCache(cachePlan, loadOptions, ruleIdentity)
 	// A package session keeps loaded packages between runs, so its runs
 	// always load.
-	if ruleIdentity, err := digestPackageCacheJSON(ruleMetadata);
-		err == nil && options.PackageSession == nil {
+	if options.PackageSession == nil {
 		runCache, err = preparePackageRunCache(
 			ctx,
 			cachePlan,
@@ -191,6 +196,7 @@ func RunPackages(
 				syntaxSelection,
 				moduleFileSelection,
 				loadOptions.Overlay,
+				syntaxCache,
 			)
 		}
 	}
@@ -404,6 +410,7 @@ func RunPackages(
 		syntaxSelection,
 		moduleFileSelection,
 		loadOptions.Overlay,
+		syntaxCache,
 	);
 		err != nil {
 		return result, err
@@ -430,6 +437,7 @@ func finishPackageResult(
 	syntaxSelection []rules.Selection,
 	moduleFileSelection []rules.Selection,
 	overlay map[string][]byte,
+	syntaxCache *syntaxResultCache,
 ) error {
 	abstainedByPackage := make(map[string]map[string]bool)
 	for _, abstention := range core.abstentions {
@@ -446,15 +454,15 @@ func finishPackageResult(
 	importNamesByPackage := core.importNames
 	dotImportsByPackage := core.dotImports
 
+	syntaxByPath, err := syntaxCache.run(ctx, core.files, registry, syntaxSelection)
+	if err != nil {
+		return err
+	}
 	for _, file := range core.files {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		diagnostics, err := RunSyntax(ctx, file, registry, syntaxSelection)
-		if err != nil {
-			return err
-		}
-		diagnostics = append(diagnostics, nativeByPath[file.Path()]...)
+		diagnostics := append(syntaxByPath[file.Path()], nativeByPath[file.Path()]...)
 		delete(nativeByPath, file.Path())
 		fileResolution, err := options.RuleResolutionForPath(file.Path())
 		if err != nil {

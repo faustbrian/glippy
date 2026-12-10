@@ -43,6 +43,23 @@ type packageCachePlan struct {
 	rules []cache.RuleInput
 }
 
+// keyInput returns the identity a run's cache keys share: the tool, its
+// configuration and rules, and the build selection.
+func (p *packageCachePlan) keyInput(options PackageLoadOptions) cache.KeyInput {
+	return cache.KeyInput{
+		ToolVersion: p.options.ToolVersion,
+		BuildGoVersion: p.options.BuildGoVersion,
+		SourceGoVersion: p.options.SourceGoVersion,
+		Configuration: p.options.Configuration,
+		Rules: p.rules,
+		BuildTags: options.BuildTags,
+		GOOS: options.GOOS,
+		GOARCH: options.GOARCH,
+		CGOEnabled: p.options.CGOEnabled,
+		FormatterMode: p.options.FormatterMode,
+	}
+}
+
 func preparePackageCachePlan(
 	options *PackageCacheOptions,
 	selection []rules.Selection,
