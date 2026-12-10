@@ -97,6 +97,9 @@ type flow struct {
 	// locals maps a load of an address-taken local to what it reads
 	// (divergence N9).
 	locals map[*ssa.UnOp]localSource
+	// captured maps a load of a variable a function literal captures to
+	// what it reads, where the literal or the call that runs it decides it.
+	captured map[*ssa.UnOp]capturedSource
 }
 
 func newFlow(function *ssa.Function, resolver Resolver) *flow {
@@ -131,6 +134,7 @@ func newFlow(function *ssa.Function, resolver Resolver) *flow {
 	f.repeats = f.repeatedLookups()
 	f.fieldSources = f.localFieldSources()
 	f.locals = f.localSources()
+	f.captured = f.capturedSources()
 	f.computeFacts()
 	f.computeGuards()
 	f.solve()
@@ -831,6 +835,12 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		}
 		if source, local := f.locals[value]; local {
 			return f.localState(value, source, current)
+		}
+		if source, captured := f.captured[value]; captured {
+			if source.value != nil {
+				return f.lookup(source.value, current)
+			}
+			return source.initial
 		}
 		if reaching, reassigned := f.fieldReassigned[value]; reassigned {
 			return f.reachingState(reaching, current)

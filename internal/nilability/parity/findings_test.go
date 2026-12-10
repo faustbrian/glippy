@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -41,6 +42,7 @@ func nilabilityFindings(t *testing.T) []Finding {
 			ModuleMode: analysis.ModuleGOPATH,
 			Env: append(os.Environ(), "GOPATH=" + gopath, "GOFLAGS="),
 			Contracts: stubContracts(t, root),
+			Overlay: fixturePatches(t, root),
 		},
 	)
 	if err != nil {
@@ -279,4 +281,55 @@ func stubSymbolExists(root, symbol string) bool {
 		}
 	}
 	return false
+}
+
+// fixturePatches reads testdata/patches.txt and returns the load overlay
+// that applies each patch to its fixture file. A patch whose old text is
+// not on its line fails the test, so a changed fixture cannot silently
+// drop one.
+func fixturePatches(t *testing.T, root string) map[string][]byte {
+	t.Helper()
+	content, err := os.ReadFile(filepath.Join("testdata", "patches.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlay := map[string][]byte{}
+	for number, line := range strings.Split(string(content), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		location, replacement, found := strings.Cut(line, " ")
+		old, new, arrow := strings.Cut(replacement, " => ")
+		file, lineText, colon := strings.Cut(location, ":")
+		lineNumber, err := strconv.Atoi(lineText)
+		if !found || !arrow || !colon || err != nil {
+			t.Fatalf(
+				"patches.txt line %d: want <file>:<line> <old> => <new>",
+				number + 1,
+			)
+		}
+		path := filepath.Join(root, filepath.FromSlash(file))
+		source, read := overlay[path]
+		if !read {
+			if source, err = os.ReadFile(path); err != nil {
+				t.Fatal(err)
+			}
+		}
+		lines := strings.Split(string(source), "\n")
+		if lineNumber < 1 ||
+			lineNumber > len(lines) ||
+			!strings.Contains(lines[lineNumber - 1], old) {
+			t.Fatalf(
+				"patches.txt line %d: %s:%d does not contain %q",
+				number + 1,
+				file,
+				lineNumber,
+				old,
+			)
+		}
+		lines[lineNumber - 1] = strings.Replace(lines[lineNumber - 1], old, new, 1)
+		overlay[path] = []byte(strings.Join(lines, "\n"))
+	}
+	return overlay
 }
