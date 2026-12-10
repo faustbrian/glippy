@@ -1,6 +1,7 @@
 package parity
 
 import (
+	"encoding/csv"
 	"context"
 	"flag"
 	"fmt"
@@ -24,7 +25,7 @@ var updateSummaries = flag.Bool(
 	"rewrite testdata/summaries.txt from the current engine",
 )
 
-const summariesFile = "testdata/summaries.txt"
+const summariesFile = "testdata/summaries.csv"
 
 // summaryRule records the solved summary of every function it visits.
 type summaryRule struct {
@@ -130,20 +131,29 @@ func TestSummariesOnlyExtend(t *testing.T) {
 			},
 		)
 		var builder strings.Builder
+		writer := csv.NewWriter(&builder)
 		for _, name := range names {
-			fmt.Fprintf(&builder, "%s\t%s\n", name, current[name])
+			if err := writer.Write([]string{name, current[name]}); err != nil {
+				t.Fatal(err)
+			}
 		}
+		writer.Flush()
 		if err := os.WriteFile(summariesFile, []byte(builder.String()), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		return
 	}
-	recorded, err := os.ReadFile(summariesFile)
+	file, err := os.Open(summariesFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range strings.Split(strings.TrimSpace(string(recorded)), "\n") {
-		name, before, _ := strings.Cut(line, "\t")
+	defer file.Close()
+	records, err := csv.NewReader(file).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, record := range records {
+		name, before := record[0], record[1]
 		after, found := current[name]
 		if !found {
 			t.Errorf("%s has no summary now", name)
