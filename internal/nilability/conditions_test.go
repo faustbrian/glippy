@@ -37,6 +37,37 @@ func reportedNilTarget(fail bool) int {
 	return len(err.Error())
 }
 type table struct{ want error }
+func silentTypedNilTarget(fail bool) int {
+	err := result(fail)
+	if !is(err, (*failure)(nil)) {
+		return 0
+	}
+	return len(err.Error())
+}
+type coded interface {
+	error
+	Code() int
+}
+func reportedChangedInterfaceNilTarget(fail bool, target coded) int {
+	if target != nil {
+		return 0
+	}
+	err := result(fail)
+	if !is(err, target) {
+		return 0
+	}
+	return len(err.Error())
+}
+func reportedForwardedNilTarget(fail bool, test table) int {
+	if test.want != nil {
+		return 0
+	}
+	err := result(fail)
+	if !is(err, test.want) {
+		return 0
+	}
+	return len(err.Error())
+}
 func silentUnknownTarget(fail bool, test table) int {
 	err := result(fail)
 	if !is(err, test.want) {
@@ -76,6 +107,9 @@ func reportedCheckedNilTarget(fail bool, target error) int {
 			"reportedNilTarget": true,
 			"silentUnknownTarget": false,
 			"reportedCheckedNilTarget": true,
+			"silentTypedNilTarget": false,
+			"reportedChangedInterfaceNilTarget": true,
+			"reportedForwardedNilTarget": true,
 		} {
 		sinks := Analyze(pkg.Func(name), resolver).Sinks()
 		if got := len(sinks) != 0; got != reported {
