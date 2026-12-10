@@ -1454,16 +1454,15 @@ func loadNativeEffectFacts(
 // layers solve: every loaded import, the roots the rule tier does not run,
 // and the roots any of those imports. The rule tier solves the other roots
 // and test variants once, for both their rules and their facts, in import
-// order. A root solved here
-// has the same summaries either way, since both solve it against the
-// facts of everything it imports.
+// order. A root solved here has the same summaries either way, since both
+// solve it against the facts of everything it imports.
 func nilabilityLayerPackages(
 	roots []*packages.Package,
 	rootSources PackageSourceSet,
 	layers [][]*packages.Package,
 ) (map[*packages.Package]bool, error) {
-	// The rule tier skips a root with no well-typed file of its own that
-	// is not generated, so the layers solve it.
+	// The rule tier skips a root with no well-typed, non-generated file of
+	// its own, so the layers solve it.
 	typed := slices.DeleteFunc(
 		slices.Clone(roots),
 		func(root *packages.Package) bool {
