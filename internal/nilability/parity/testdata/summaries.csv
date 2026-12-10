@@ -883,7 +883,7 @@ go.uber.org/methodimplementation/chainedDependencies/packageB.m,
 go.uber.org/methodimplementation/chainedDependencies/packageC.Chain,
 go.uber.org/methodimplementation/embedding.main,
 go.uber.org/methodimplementation/embedding.testAnonymousFields,non-nil/-/none
-go.uber.org/methodimplementation/embedding.testEmbeddingDepth1,unknown/-/none
+go.uber.org/methodimplementation/embedding.testEmbeddingDepth1,non-nil/-/none
 go.uber.org/methodimplementation/embedding.testEmbeddingDepth5,
 go.uber.org/methodimplementation/embedding.testEmbeddingInterfaceInInterface,
 go.uber.org/methodimplementation/embedding.testEmbeddingInterfaceInStruct,unknown/-/none
@@ -891,7 +891,7 @@ go.uber.org/methodimplementation/embedding.testEmbeddingMultipleStructs,
 go.uber.org/methodimplementation/embedding.testMultipleEmbeddedInterfaces,
 go.uber.org/methodimplementation/embedding.testNestedStructs,
 go.uber.org/methodimplementation/embedding.testOverridding,
-go.uber.org/methodimplementation/embedding.testRecursion,unknown/-/none
+go.uber.org/methodimplementation/embedding.testRecursion,non-nil/-/none
 go.uber.org/methodimplementation/mergedDependencies.main,
 go.uber.org/methodimplementation/mergedDependencies/packageA.main,
 go.uber.org/methodimplementation/mergedDependencies/packageB.main,

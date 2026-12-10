@@ -194,6 +194,50 @@ missed go.uber.org/globalvars/globalvars.go:78#1 N30: the nil is stored into a s
 missed structinitv2/deep/deep.go:109#1 N35: giveNilWithFlag always returns false, so the line after the ok check cannot run
 missed structinitv2/limitations/caller_precluded_branch.go:46#1 N19: the fixture marks this as a NilAway false positive; the caller's check makes the unset branch dead
 missed structinitv2/limitations/correlated_guards.go:34#1 N19: the fixture marks this as a NilAway false positive; the earlier block always set Source
+missed go.uber.org/methodimplementation/embedding/embedding.go:15#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/embedding/embedding.go:54#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/embedding/embedding.go:71#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/embedding/embedding.go:99#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/embedding/embedding.go:132#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/embedding/embedding.go:139#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/embedding/embedding.go:153#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/embedding/embedding.go:207#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/embedding/embedding.go:240#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/methodimplementation1.go:41#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/methodimplementation1.go:56#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/methodimplementation1.go:59#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/methodimplementation12.go:64#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/methodimplementation12.go:129#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/methodimplementation2.go:34#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/methodimplementation3.go:34#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/methodimplementation7.go:36#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/methodimplementation8.go:36#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/methodimplementation/embedding/embedding.go:181#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/embedding/embedding.go:196#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/embedding/embedding.go:196#2 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/embedding/embedding.go:225#1 N41: the method is promoted from an embedded interface field, so the call is not resolved to this implementation
+missed go.uber.org/methodimplementation/embedding/embedding.go:252#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/embedding/embedding.go:292#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/embedding/embedding.go:315#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation12.go:49#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation12.go:67#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation12.go:84#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation12.go:114#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation12.go:132#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation12.go:143#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation12.go:175#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation12.go:183#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation12.go:200#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation12.go:208#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation12.go:224#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation12.go:231#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation4.go:34#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation4.go:39#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation5.go:34#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation5.go:43#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation6.go:34#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/methodimplementation6.go:43#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
+missed go.uber.org/methodimplementation/multipackage/packageB/structfile.go:24#1 N41: the interface value is not built from a concrete value at the call, so the call is not resolved to this method
 missed go.uber.org/slices/slices-with-inference.go:37#1 N7: the slice is a callee's result, which nil-flow treats as non-nil
 missed go.uber.org/slices/slices.go:45#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
 missed go.uber.org/slices/slices.go:49#1 N7: the slice is a package variable, which nil-flow treats as non-nil and nilness does not follow
@@ -248,6 +292,25 @@ missed anonymousfunction/argument_passing_implicitly.go:40#1 N18: the line follo
 missed anonymousfunction/argument_passing_implicitly.go:82#1 N43: earlier literals are called between the variable's last store and this literal's call, and a call may change a captured variable
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
+extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/embedding/embedding.go:60 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/embedding/embedding.go:92 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/embedding/embedding.go:118 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/embedding/embedding.go:145 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/embedding/embedding.go:146 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/embedding/embedding.go:165 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/embedding/embedding.go:217 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/embedding/embedding.go:268 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/methodimplementation1.go:67 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/methodimplementation1.go:74 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/methodimplementation1.go:78 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/methodimplementation12.go:90 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/methodimplementation12.go:160 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/methodimplementation2.go:42 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/methodimplementation3.go:46 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/methodimplementation7.go:43 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/methodimplementation8.go:42 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/methodimplementation/embedding/embedding.go:218 nil-dereference N41: the call resolves to A7.bar, whose nil result is reported where it is dereferenced
 extra go.uber.org/slices/slices.go:288 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics
 extra go.uber.org/slices/slices.go:293 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics
 extra go.uber.org/slices/slices.go:298 nil-slice-index N38: the length check does not prove the nil slice non-empty, so the index can run and panics
