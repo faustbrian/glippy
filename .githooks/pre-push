@@ -1,0 +1,75 @@
+#!/bin/sh
+# Pre-push hook: runs the format check and self-lint from CI's Verify job,
+# so a push that would turn main red fails here first. It checks the
+# working tree of the worktree being pushed from, with glippy built from
+# that same tree. Install it with scripts/install-hooks.sh.
+#
+# A format failure rewrites the files and stops the push; commit them and
+# push again. A lint failure prints the findings and stops the push.
+
+set -u
+
+# A push that only deletes refs sends nothing to check.
+pushes_commits=false
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+    case $local_sha in
+        *[!0]*) pushes_commits=true ;;
+    esac
+done
+if [ "$pushes_commits" = false ]; then
+    exit 0
+fi
+
+root=$(git rev-parse --show-toplevel) || exit 1
+common_dir=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+cd "$root" || exit 1
+
+# The lint cache lives in the shared Git directory, so every worktree
+# reuses it and repeat pushes are fast.
+GLIPPY_CACHE_DIR=${GLIPPY_CACHE_DIR:-$common_dir/glippy-pre-push-cache}
+GOMAXPROCS=4
+export GLIPPY_CACHE_DIR GOMAXPROCS
+
+build_dir=$(mktemp -d "${TMPDIR:-/tmp}/glippy-pre-push.XXXXXX") || exit 1
+trap 'rm -rf "$build_dir"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+glippy=$build_dir/glippy
+
+echo "pre-push: building glippy from $root"
+if ! nice -n 10 go build -o "$glippy" ./cmd/glippy; then
+    echo "pre-push: glippy did not build" >&2
+    exit 1
+fi
+
+# CI checks the two tool modules; the repository's own code is checked
+# here as well. fmt --check exits 1 when a file needs formatting and with
+# another status when it cannot run.
+format_paths=". tools/staticcheckparity tools/policyequivalence"
+
+# shellcheck disable=SC2086 # format_paths is a list of paths.
+nice -n 10 "$glippy" fmt --check $format_paths >/dev/null
+format_status=$?
+case $format_status in
+    0) ;;
+    1)
+        # shellcheck disable=SC2086
+        changed=$(nice -n 10 "$glippy" fmt --check $format_paths 2>&1)
+        # shellcheck disable=SC2086
+        nice -n 10 "$glippy" fmt --write $format_paths >/dev/null || exit 1
+        echo "pre-push: glippy fmt changed these files:" >&2
+        printf '%s\n' "$changed" >&2
+        echo "pre-push: formatted; commit and push again" >&2
+        exit 1
+        ;;
+    *)
+        echo "pre-push: glippy fmt --check failed with status $format_status" >&2
+        exit 1
+        ;;
+esac
+
+if ! nice -n 10 "$glippy" check ./...; then
+    echo "pre-push: glippy check found the findings above; fix them and push again" >&2
+    exit 1
+fi
