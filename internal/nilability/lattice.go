@@ -227,7 +227,6 @@ func (v Value) DiscardedGuard() bool {
 			1 << ResultField |
 			1 << OutParameter |
 			1 << MapMiss |
-			1 << ClosedChannel |
 			1 << FailedAssertion,
 	)
 }

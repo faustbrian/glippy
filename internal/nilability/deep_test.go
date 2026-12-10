@@ -279,6 +279,44 @@ func silentClosedReceiveDiscarded(c chan *int) {
 	v, _ := <-c
 	_ = *v
 }
+
+func silentRangeChannel(c chan *int) {
+	for v := range c {
+		_ = *v
+	}
+}
+
+func silentSelectTwoCases(c, d chan *int) {
+	select {
+	case v, ok := <-c:
+		_ = *v
+		if !ok {
+			return
+		}
+	case v := <-d:
+		_ = *v
+	}
+}
+
+// go/ssa builds a one-case select as a plain comma-ok receive.
+func reportedClosedSelectSingleCase(c chan *int) {
+	select {
+	case v, ok := <-c:
+		_ = *v // want
+		if !ok {
+			return
+		}
+	}
+}
+
+func silentSelectSingleCaseGuarded(c chan *int) {
+	select {
+	case v, ok := <-c:
+		if ok {
+			_ = *v
+		}
+	}
+}
 `
 
 // deepResolver models deepFatal as never returning.
@@ -341,7 +379,7 @@ func TestDeepNilability(t *testing.T) {
 			}
 		}
 	}
-	const probes = 34
+	const probes = 38
 	if checked != probes {
 		t.Errorf("checked %d probes, want %d", checked, probes)
 	}
