@@ -112,6 +112,18 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 										address,
 									) &&
 									resolve(target.X) == base {
+								// A store ahead of the load, as a lazy
+								// initialization's `if x.f == nil { x.f =
+								// v }` makes, is reached only where a check
+								// the join cannot see failed, so it counts
+								// as a write; only stores that come back
+								// around a loop are joined.
+								if f.precedesInOrder(
+									store,
+									access,
+								) {
+									return true
+								}
 								reaching = append(
 									reaching,
 									store.Val,
@@ -621,4 +633,31 @@ func holdsPointers(type_ types.Type) bool {
 		return holdsPointers(underlying.Elem())
 	}
 	return true
+}
+
+// precedesInOrder reports whether instruction reaches other without
+// going around a loop: earlier in the same block, or along edges that are
+// not back edges, whose target dominates their source.
+func (f *flow) precedesInOrder(instruction, other ssa.Instruction) bool {
+	from, to := instruction.Block(), other.Block()
+	if from == to {
+		return instructionIndex(instruction) < instructionIndex(other)
+	}
+	seen := map[int]bool{from.Index: true}
+	pending := []*ssa.BasicBlock{from}
+	for len(pending) > 0 {
+		block := pending[len(pending) - 1]
+		pending = pending[:len(pending) - 1]
+		for _, next := range block.Succs {
+			if seen[next.Index] || f.rpo[next.Index] < 0 || f.dominates(next, block) {
+				continue
+			}
+			if next == to {
+				return true
+			}
+			seen[next.Index] = true
+			pending = append(pending, next)
+		}
+	}
+	return false
 }

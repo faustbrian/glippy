@@ -238,3 +238,15 @@ func silentLoopCarriedEscaped(values []*T, refill func(*holderT)) int {
 	return total
 }
 
+func silentLazyInitializedField(values []*T) int {
+	var holder holderT
+	holder.last = nil
+	if len(values) > 0 {
+		holder.last = values[0]
+	}
+	if holder.last == nil {
+		holder.last = &T{}
+	}
+	noop()
+	return holder.last.f
+}
