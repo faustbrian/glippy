@@ -233,6 +233,10 @@ Inferred nil-check and must-helper conditions are part of the nilability
 fact, so its schema becomes 5, the active schema 27 and the cache component
 `native-effects-v27`.
 
+A result that only returns a call's result whose error or ok was discarded
+gets its own reason code, so the nilability fact schema becomes 6, the active
+schema 28 and the cache component `native-effects-v28`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

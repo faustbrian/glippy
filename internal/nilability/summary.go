@@ -86,6 +86,9 @@ const (
 	// ReturnsMapMiss is a result that returns the value of a comma-ok map
 	// read whose ok may be false.
 	ReturnsMapMiss
+	// ReturnsDiscardedResult is a result that returns a call's result whose
+	// error or ok was discarded, and nothing else that may be nil.
+	ReturnsDiscardedResult
 	maxReason
 )
 
@@ -103,9 +106,10 @@ var resultReasonPriority = []Reason{
 	ReturnsGuardedByError,
 	ReturnsParameter,
 	FollowsConvention,
-	// Last, so a result keeps it only when plain map reads are its only
-	// evidence, which nil-flow's map-reads option relies on.
+	// Last, so a result keeps them only when plain map reads, or discarded
+	// results, are its only evidence, which nil-flow's options rely on.
 	ReturnsMapRead,
+	ReturnsDiscardedResult,
 }
 
 // The reason bitset is 32 bits wide and the sink-kind bitset 16.

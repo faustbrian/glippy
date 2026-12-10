@@ -339,3 +339,19 @@ func TestDiscardedGuardPairsOriginsByPosition(t *testing.T) {
 		t.Error("a cut origin list does not fail closed")
 	}
 }
+
+func TestOnlyDiscardedGuardThroughADiscardingCallee(t *testing.T) {
+	helper := Value{
+		State: MayNil,
+	}.withOrigin(Origin{Kind: CalleeResult, Pos: 10, Reason: ReturnsDiscardedResult})
+	if !helper.OnlyDiscardedGuard() {
+		t.Error("a helper returning a discarded result is not skipped")
+	}
+	if helper.DiscardedGuard() {
+		t.Error("a helper's result asks its caller for the invariant")
+	}
+	other := helper.withOrigin(Origin{Kind: CalleeResult, Pos: 20, Reason: ReturnsNilLiteral})
+	if other.OnlyDiscardedGuard() {
+		t.Error("a helper joined with another callee's nil is skipped")
+	}
+}

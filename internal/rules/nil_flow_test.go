@@ -396,9 +396,15 @@ func load(fail bool) (*T, error) {
 	return &T{}, nil
 }
 
+func newValue(t *testing.T) *T {
+	value, _ := load(len(t.Name()) > 0)
+	return value
+}
+
 func TestLoad(t *testing.T) {
 	value, _ := load(len(t.Name()) > 0)
 	_ = value.f
+	_ = newValue(t).f
 	m := map[string]*T{"a": {}}
 	_ = m["k"].f
 }
@@ -428,13 +434,13 @@ func TestLoad(t *testing.T) {
 		),
 		mapReadsOn(),
 	)
-	if count := countDiagnostic(enabled, discarded); count != 2 {
+	if count := countDiagnostic(enabled, discarded); count != 3 {
 		t.Fatalf(
 			"enabled test-file diagnostics = %v, want the discarded error too",
 			enabled,
 		)
 	}
-	if count := countDiagnostic(production, discarded); count != 2 {
+	if count := countDiagnostic(production, discarded); count != 3 {
 		t.Fatalf(
 			"production diagnostics = %v, want the discarded error reported",
 			production,

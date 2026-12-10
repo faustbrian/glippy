@@ -20270,8 +20270,9 @@ None.
 - In test files, a call result that may be nil only because the error or ok result guarding it was
   discarded is not reported by default: a nil there panics and fails the test, which is a test
   failure rather than a production bug. Such a result joined with another call's nil result is
-  skipped too. A comma-ok map read or type assertion whose ok was discarded is still reported.
-  discarded-errors-in-tests reports them all.
+  skipped too, and so is the result of a callee that only returns such a discarded result, as a test
+  helper's m, _ := New(); return m does. A comma-ok map read or type assertion whose ok was
+  discarded is still reported. discarded-errors-in-tests reports them all.
 - A plain map read without comma-ok, a write into one such as m[a][b] = v, and a callee result whose
   only nil evidence is one, is not reported by default, because in measured code almost every such
   read was guaranteed by an invariant the engine does not track, such as keys taken from the same

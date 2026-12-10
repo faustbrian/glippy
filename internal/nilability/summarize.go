@@ -121,6 +121,12 @@ func (f *flow) returnContribution(ret *ssa.Return, index int, current *facts) Re
 			return result
 		}
 	}
+	if state.onlyDiscarded(1 << CalleeResult | 1 << OutParameter) {
+		return Result{
+			State: ResultMayNil,
+			reasons: reasonSet(0).with(ReturnsDiscardedResult),
+		}
+	}
 	return Result{State: ResultMayNil, reasons: originReasons(state.kinds)}
 }
 
