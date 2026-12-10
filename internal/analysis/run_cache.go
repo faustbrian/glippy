@@ -37,6 +37,9 @@ type packageRunCore struct {
 	importNames map[string]map[string]string
 	dotImports map[string]map[string][]string
 	moduleFilePaths []string
+	// effectLayers identifies the packages the effect layers loaded, which
+	// the roots' direct imports choose; facts come only from those.
+	effectLayers cache.Digest
 }
 
 // packageRunEmbeds keeps what a package's embed patterns left out when the
@@ -56,6 +59,7 @@ type packageRunCache struct {
 	key cache.Key
 	stamps []packageFactSourceStamp
 	embeds []packageRunEmbeds
+	roots packageRootIndex
 }
 
 type packageRunCacheEntry struct {
@@ -73,6 +77,7 @@ type packageRunCacheEntry struct {
 	Abstentions []packageAbstention `json:"abstentions"`
 	Diagnostics []persistedDiagnostic `json:"diagnostics"`
 	DirectoryReads map[string]map[string]cache.Digest `json:"directoryReads"`
+	EffectLayers cache.Digest `json:"effectLayers"`
 }
 
 type packageRunCacheSource struct {
@@ -192,6 +197,10 @@ func preparePackageRunCache(
 		nil,
 		func(pkg *packages.Package) {
 			graph = append(graph, pkg)
+			start := len(encoded)
+			defer func() {
+				run.roots.record(pkg, encoded[start:])
+			}()
 			encoded = appendDigestField(encoded, pkg.ID)
 			encoded = appendDigestField(encoded, pkg.Name)
 			for _, path := range slices.Sorted(maps.Keys(pkg.Imports)) {
@@ -337,43 +346,50 @@ func preparePackageRunCache(
 	if err != nil {
 		return nil, err
 	}
-	run.key, err = cache.BuildKey(
-		cache.KeyInput{
-			Namespace: "package-run-v1",
-			ToolVersion: plan.options.ToolVersion,
-			BuildGoVersion: plan.options.BuildGoVersion,
-			SourceGoVersion: plan.options.SourceGoVersion,
-			Configuration: plan.options.Configuration,
-			Rules: plan.rules,
-			BuildTags: options.BuildTags,
-			GOOS: options.GOOS,
-			GOARCH: options.GOARCH,
-			CGOEnabled: plan.options.CGOEnabled,
-			FormatterMode: plan.options.FormatterMode,
-			Components: []cache.Component{
-				{
-					Kind: cache.ComponentSource,
-					Identity: "package-graph",
-					Digest: cache.DigestOf(encoded),
-				},
-				{
-					Kind: cache.ComponentEnvironment,
-					Identity: "go/packages",
-					Digest: environment,
-				},
-				{
-					Kind: cache.ComponentBuildSelection,
-					Identity: "request",
-					Digest: request,
-				},
-				{
-					Kind: cache.ComponentBuildSelection,
-					Identity: "rules",
-					Digest: ruleIdentity,
-				},
-			},
+	keyInput := cache.KeyInput{
+		ToolVersion: plan.options.ToolVersion,
+		BuildGoVersion: plan.options.BuildGoVersion,
+		SourceGoVersion: plan.options.SourceGoVersion,
+		Configuration: plan.options.Configuration,
+		Rules: plan.rules,
+		BuildTags: options.BuildTags,
+		GOOS: options.GOOS,
+		GOARCH: options.GOARCH,
+		CGOEnabled: plan.options.CGOEnabled,
+		FormatterMode: plan.options.FormatterMode,
+	}
+	// The root groups are keyed only once the whole run misses.
+	listedRoots, err := canonicalPackages(loaded)
+	if err != nil {
+		return nil, err
+	}
+	rootIdentities := make([]packageRootIdentity, len(listedRoots))
+	for index, pkg := range listedRoots {
+		rootIdentities[index] = packageRootIdentity{pkg.ID, pkg.PkgPath, pkg.ForTest}
+	}
+	run.roots.index = func(effectLayers cache.Digest) error {
+		return run.roots.key(
+			rootIdentities,
+			effectLayers,
+			keyInput,
+			environment,
+			options,
+			ruleIdentity,
+		)
+	}
+	runKey := keyInput
+	runKey.Namespace = "package-run-v1"
+	runKey.Components = []cache.Component{
+		{
+			Kind: cache.ComponentSource,
+			Identity: "package-graph",
+			Digest: cache.DigestOf(encoded),
 		},
-	)
+		{Kind: cache.ComponentEnvironment, Identity: "go/packages", Digest: environment},
+		{Kind: cache.ComponentBuildSelection, Identity: "request", Digest: request},
+		{Kind: cache.ComponentBuildSelection, Identity: "rules", Digest: ruleIdentity},
+	}
+	run.key, err = cache.BuildKey(runKey)
 	if err != nil {
 		return nil, err
 	}
@@ -387,58 +403,12 @@ func (c *packageRunCache) store(
 	result PackageResult,
 	core packageRunCore,
 ) error {
-	if !packageFactSourcesUnchanged(c.stamps) {
+	if !c.storable(result) {
 		return nil
 	}
-	// The key lists packages but never builds them, so it cannot see a
-	// load that failed while compiling; such a run is not stored. A cgo
-	// boundary diagnostic follows from the sources and is kept.
-	for _, diagnostic := range result.LoadDiagnostics {
-		if !diagnostic.IsCgoBoundary() {
-			return nil
-		}
-	}
-	// What an embed pattern leaves out comes from walking directories no
-	// stamp covers; if it changed since the key was built, the result may
-	// not match the key.
-	for _, embeds := range c.embeds {
-		current, err := embedExclusions(embeds.pkg)
-		if err != nil || !slices.Equal(current, embeds.exclusions) {
-			return nil
-		}
-	}
-	entry := packageRunCacheEntry{
-		Version: packageRunCacheVersion,
-		Problems: result.SourceProblems,
-		LoadDiagnostics: result.LoadDiagnostics,
-		RootPackagePaths: result.RootPackagePaths,
-		DependencyPackagePaths: result.DependencyPackagePaths,
-		PackageIDsByPath: core.packageIDsByPath,
-		ImportNames: core.importNames,
-		DotImports: core.dotImports,
-		ModuleFilePaths: core.moduleFilePaths,
-		Abstentions: core.abstentions,
-		DirectoryReads: result.DirectoryReads,
-	}
-	for _, path := range result.Sources.Paths() {
-		file, _ := result.Sources.Lookup(path)
-		entry.Sources = append(
-			entry.Sources,
-			packageRunCacheSource{Path: path, Digest: file.Digest()},
-		)
-	}
-	for _, file := range core.files {
-		entry.Files = append(entry.Files, file.Path())
-		for _, diagnostic := range core.byPath[file.Path()] {
-			entry.Diagnostics = append(entry.Diagnostics, persistDiagnostic(diagnostic))
-		}
-	}
-	encoded, err := json.Marshal(entry)
-	if err != nil {
-		return fmt.Errorf("encode package run cache entry: %w", err)
-	}
-	if len(encoded) > cache.MaxEntrySize {
-		return nil
+	encoded, err := encodePackageRunEntry(result, core)
+	if err != nil || encoded == nil {
+		return err
 	}
 	// The run key names the directories the result read; the result itself
 	// is stored under a key that adds their current listings, so a changed
@@ -474,6 +444,72 @@ func (c *packageRunCache) store(
 		statisticsFromContext(ctx).recordCacheWrite()
 	}
 	return nil
+}
+
+// storable reports whether a run's result may be stored under keys built
+// from the metadata read.
+func (c *packageRunCache) storable(result PackageResult) bool {
+	if !packageFactSourcesUnchanged(c.stamps) {
+		return false
+	}
+	// The key lists packages but never builds them, so it cannot see a
+	// load that failed while compiling; such a run is not stored. A cgo
+	// boundary diagnostic follows from the sources and is kept.
+	for _, diagnostic := range result.LoadDiagnostics {
+		if !diagnostic.IsCgoBoundary() {
+			return false
+		}
+	}
+	// What an embed pattern leaves out comes from walking directories no
+	// stamp covers; if it changed since the key was built, the result may
+	// not match the key.
+	for _, embeds := range c.embeds {
+		current, err := embedExclusions(embeds.pkg)
+		if err != nil || !slices.Equal(current, embeds.exclusions) {
+			return false
+		}
+	}
+	return true
+}
+
+// encodePackageRunEntry encodes a result and its core, or returns nil when
+// the entry exceeds the store's size limit.
+func encodePackageRunEntry(result PackageResult, core packageRunCore) ([]byte, error) {
+	entry := packageRunCacheEntry{
+		Version: packageRunCacheVersion,
+		Problems: result.SourceProblems,
+		LoadDiagnostics: result.LoadDiagnostics,
+		RootPackagePaths: result.RootPackagePaths,
+		DependencyPackagePaths: result.DependencyPackagePaths,
+		PackageIDsByPath: core.packageIDsByPath,
+		ImportNames: core.importNames,
+		DotImports: core.dotImports,
+		ModuleFilePaths: core.moduleFilePaths,
+		Abstentions: core.abstentions,
+		DirectoryReads: result.DirectoryReads,
+		EffectLayers: core.effectLayers,
+	}
+	for _, path := range result.Sources.Paths() {
+		file, _ := result.Sources.Lookup(path)
+		entry.Sources = append(
+			entry.Sources,
+			packageRunCacheSource{Path: path, Digest: file.Digest()},
+		)
+	}
+	for _, file := range core.files {
+		entry.Files = append(entry.Files, file.Path())
+		for _, diagnostic := range core.byPath[file.Path()] {
+			entry.Diagnostics = append(entry.Diagnostics, persistDiagnostic(diagnostic))
+		}
+	}
+	encoded, err := json.Marshal(entry)
+	if err != nil {
+		return nil, fmt.Errorf("encode package run cache entry: %w", err)
+	}
+	if len(encoded) > cache.MaxEntrySize {
+		return nil, nil
+	}
+	return encoded, nil
 }
 
 // resultKey adds the listing digest of each directory a run read to the
@@ -624,6 +660,7 @@ func (c *packageRunCache) decode(
 		importNames: entry.ImportNames,
 		dotImports: entry.DotImports,
 		moduleFilePaths: entry.ModuleFilePaths,
+		effectLayers: entry.EffectLayers,
 	}
 	for _, path := range entry.Files {
 		file, found := sources.files[path]

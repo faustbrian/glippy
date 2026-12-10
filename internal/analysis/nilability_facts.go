@@ -30,6 +30,11 @@ func addNilabilityFacts(
 	facts *nativeEffectFacts,
 	noReturn func(*types.Func) bool,
 ) error {
+	facts.noteTestVariants(packages_)
+	// A package recompiled for another package's test shares the ordinary
+	// package's identity; solving it would join a test's view into the
+	// facts its ordinary importers read.
+	packages_ = slices.DeleteFunc(slices.Clone(packages_), recompiledForTest)
 	for _, wave := range purityWaves(packages_) {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -70,18 +75,18 @@ func (f *nativeEffectFacts) addPackageNilability(solved *nilability.Package) err
 	}
 	nonNil := make(map[string]bool)
 	for _, variable := range solved.NonNilGlobals() {
-		if identity, named := objectIdentity(variable, encoder); named {
+		if identity, named := f.variantIdentity(variable, encoder); named {
 			nonNil[identity] = true
 			f.nilabilityPaths[variable.Pkg().Path()] = true
 		}
 	}
-	// A variable is non-nil only when every variant of its package says
-	// so; the first variant seen records all its exported variables, so a
-	// later one without the fact clears it.
+	// Each variant has its own identities, so a package solved twice
+	// records the same facts; a variable keeps its fact only if both say
+	// so.
 	for _, identity := range
 		solved.ExportedGlobalIdentities(
 			func(variable *types.Var) (string, bool) {
-				return objectIdentity(variable, encoder)
+				return f.variantIdentity(variable, encoder)
 			},
 		) {
 		existing, seen := f.nonNilGlobals[identity]
@@ -103,6 +108,57 @@ func objectIdentity(object types.Object, encoder *objectpath.Encoder) (string, b
 	return object.Pkg().Path() + "\x00" + string(path), true
 }
 
+// noteTestVariants records, for packages and everything they import, the
+// types of the variants that compile a package's test files, its internal
+// test variant and its external test package, and the package each tests.
+// It runs before any of them is solved or read, so identities never change
+// once computed. A package only recompiled for a test keeps the ordinary
+// identity: nothing solves it, and its readers read the ordinary facts.
+func (f *nativeEffectFacts) noteTestVariants(packages_ []*packages.Package) {
+	f.nilabilityMutex.Lock()
+	defer f.nilabilityMutex.Unlock()
+	packages.Visit(
+		packages_,
+		nil,
+		func(pkg *packages.Package) {
+			if pkg.ForTest != "" && pkg.Types != nil && !recompiledForTest(pkg) {
+				f.testVariants[pkg.Types] = pkg.ForTest
+			}
+		},
+	)
+}
+
+// recompiledForTest reports whether a package is an ordinary package
+// recompiled because it imports another package's internal test variant,
+// rather than a variant that compiles test files.
+func recompiledForTest(pkg *packages.Package) bool {
+	return pkg.ForTest != "" &&
+		pkg.PkgPath != pkg.ForTest &&
+		pkg.PkgPath != pkg.ForTest + "_test"
+}
+
+// variantIdentity keys a package-level object by objectIdentity, marked
+// with the package a test variant's object tests, so each variant's facts
+// stay apart. A non-test importer reads only the ordinary package's.
+func (f *nativeEffectFacts) variantIdentity(
+	object types.Object,
+	encoder *objectpath.Encoder,
+) (string, bool) {
+	identity, named := objectIdentity(object, encoder)
+	if !named {
+		return "", false
+	}
+	return f.variantPrefix(object.Pkg()) + identity, true
+}
+
+// variantPrefix marks the identities of a test variant's objects.
+func (f *nativeEffectFacts) variantPrefix(pkg *types.Package) string {
+	if forTest, test := f.testVariants[pkg]; test {
+		return "[" + forTest + ".test]\x00"
+	}
+	return ""
+}
+
 // NonNilGlobal reports whether a dependency's facts record an exported
 // package variable as non-nil after its package's initialization.
 func (f *nativeEffectFacts) NonNilGlobal(variable *types.Var) bool {
@@ -112,7 +168,9 @@ func (f *nativeEffectFacts) NonNilGlobal(variable *types.Var) bool {
 		!f.nilabilityPaths[variable.Pkg().Path()] {
 		return false
 	}
-	identity, named := objectIdentity(variable, new(objectpath.Encoder))
+	f.nilabilityMutex.Lock()
+	identity, named := f.variantIdentity(variable, new(objectpath.Encoder))
+	f.nilabilityMutex.Unlock()
 	return named && f.nonNilGlobals[identity]
 }
 
@@ -177,9 +235,9 @@ func nilabilityIdentity(function *types.Func, encoder *objectpath.Encoder) (stri
 	return function.Pkg().Path() + "\x00" + string(path), true
 }
 
-// addNilability records a fact. Variants of one package, such as its test
-// variant, record the same function more than once; their summaries are
-// joined, so the fact holds for every variant.
+// addNilability records a fact. Each variant of a package records its
+// functions under its own identity; a package solved twice records the
+// same fact, and joining them keeps it.
 func (f *nativeEffectFacts) addNilability(
 	function *types.Func,
 	fact nilability.FunctionNilability,
@@ -189,6 +247,9 @@ func (f *nativeEffectFacts) addNilability(
 	if !named {
 		return nil
 	}
+	f.nilabilityMutex.Lock()
+	identity = f.variantPrefix(function.Pkg()) + identity
+	f.nilabilityMutex.Unlock()
 	f.nilabilityPaths[function.Pkg().Path()] = true
 	if existing, found := f.nilability[identity]; found {
 		joined, err := nilability.NewFact(
@@ -234,6 +295,9 @@ func (f *nativeEffectFacts) cachedNilabilityIdentity(function *types.Func) (stri
 		return identity, identity != ""
 	}
 	identity, named := nilabilityIdentity(function, new(objectpath.Encoder))
+	if named {
+		identity = f.variantPrefix(function.Pkg()) + identity
+	}
 	f.nilabilityIdentities[function] = identity
 	return identity, named
 }

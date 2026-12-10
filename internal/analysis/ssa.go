@@ -96,6 +96,17 @@ func RunSSA(
 	diagnostics := make([]rules.Diagnostic, 0)
 	mode := ssaMode(activeRules)
 	noReturn := noReturns.predicate()
+	// The no-return facts above cover every eligible root; rules run only
+	// on the roots whose results are not reused.
+	files = loaded.analyzedFiles(files)
+	if loaded.analyze != nil {
+		ssaInputs = slices.DeleteFunc(
+			ssaInputs,
+			func(pkg *packages.Package) bool {
+				return !loaded.analyze[pkg.ID]
+			},
+		)
+	}
 	filesByPackage := make(map[*packages.Package][]typedPackageFile, len(ssaInputs))
 	for _, file := range files {
 		filesByPackage[file.package_] = append(filesByPackage[file.package_], file)
@@ -205,6 +216,10 @@ func runSSAPackageWave(
 	effects *nativeEffectFacts,
 	exportNilability bool,
 ) ([]rules.Diagnostic, error) {
+	// Readers and exports key a test variant's facts by its variant.
+	if effects != nil {
+		effects.noteTestVariants(packages_)
+	}
 	program, ssaPackages := ssautil.Packages(packages_, mode)
 	if len(ssaPackages) != len(packages_) {
 		return nil, fmt.Errorf(
@@ -570,8 +585,12 @@ func sourceSSAFunctions(
 // given order otherwise.
 func importOrder(packages_ []*packages.Package) []*packages.Package {
 	selected := make(map[*packages.Package]bool, len(packages_))
+	ordinary := make(map[string]*packages.Package)
 	for _, pkg := range packages_ {
 		selected[pkg] = true
+		if pkg.ForTest == "" {
+			ordinary[pkg.PkgPath] = pkg
+		}
 	}
 	ordered := make([]*packages.Package, 0, len(packages_))
 	visited := make(map[*packages.Package]bool)
@@ -582,7 +601,13 @@ func importOrder(packages_ []*packages.Package) []*packages.Package {
 		}
 		visited[pkg] = true
 		for _, path := range sortedImportPaths(pkg) {
-			visit(pkg.Imports[path])
+			imported := pkg.Imports[path]
+			// A package recompiled for a test reads the ordinary package's
+			// facts, so the ordinary package, when selected, goes first.
+			if imported != nil && recompiledForTest(imported) {
+				visit(ordinary[imported.PkgPath])
+			}
+			visit(imported)
 		}
 		if selected[pkg] {
 			ordered = append(ordered, pkg)
