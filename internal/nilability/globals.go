@@ -99,8 +99,51 @@ type globalResolver interface {
 // treats package variables as Unknown; solveWithGlobals then solves again
 // the components that read them.
 func (p *Package) GlobalState(global *ssa.Global) (Value, bool) {
-	state, known := p.globals[global]
-	return state, known
+	if state, known := p.globals[global]; known {
+		return state, true
+	}
+	// Another package's variable is non-nil when its facts say so and this
+	// package does not write it, as for an imported error sentinel.
+	if global.Pkg != p.pkg && p.config.DependencyGlobal != nil && !p.foreignWritten[global] {
+		if variable, isVar := global.Object().(*types.Var);
+			isVar && p.config.DependencyGlobal(variable) {
+			return Value{State: NonNil}, true
+		}
+	}
+	return Value{}, false
+}
+
+// writtenForeignGlobals finds the variables of other packages that this
+// package stores into or uses other than by loading them.
+func (p *Package) writtenForeignGlobals() map[*ssa.Global]bool {
+	written := make(map[*ssa.Global]bool)
+	var operands []*ssa.Value
+	for _, function := range p.functions {
+		for _, block := range function.Blocks {
+			for _, instruction := range block.Instrs {
+				if load, isLoad := instruction.(*ssa.UnOp);
+					isLoad && load.Op == token.MUL {
+					if _, isGlobal := load.X.(*ssa.Global); isGlobal {
+						continue
+					}
+				}
+				if _, debug := instruction.(*ssa.DebugRef); debug {
+					continue
+				}
+				operands = instruction.Operands(operands[:0])
+				for _, operand := range operands {
+					if operand == nil {
+						continue
+					}
+					if global, isGlobal := (*operand).(*ssa.Global);
+						isGlobal && global.Pkg != p.pkg {
+						written[global] = true
+					}
+				}
+			}
+		}
+	}
+	return written
 }
 
 // solveGlobals computes the state of each package variable of a
