@@ -950,9 +950,19 @@ func (f *flow) extract(value *ssa.Extract, current *facts) Value {
 			miss := f.guarded(tuple, Origin{Kind: MapMiss, Pos: tuple.Pos()})
 			return joinDeep(miss, f.deepState(f.deepRoot(tuple.X), value))
 		}
-	case *ssa.UnOp, *ssa.Next:
-		// A closed channel's zero value is guarded by ok; what was sent
-		// is not, so the read takes only the deep state.
+	case *ssa.UnOp:
+		// A closed channel gives the zero value, guarded by ok; what was
+		// sent is not guarded. With ok discarded, only what was sent
+		// counts (N47).
+		if root, read := f.deepRead(value); read {
+			deep := f.deepState(root, value)
+			if guard := extractOf(tuple, 1); guard == nil || !hasUses(guard) {
+				return deep
+			}
+			closed := f.guarded(tuple, Origin{Kind: ClosedChannel, Pos: tuple.Pos()})
+			return joinDeep(closed, deep)
+		}
+	case *ssa.Next:
 		if root, read := f.deepRead(value); read {
 			return f.deepState(root, value)
 		}

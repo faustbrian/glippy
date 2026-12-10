@@ -289,6 +289,25 @@ missed anonymousfunction/argument_passing_implicitly.go:40#1 N18: the line follo
 missed anonymousfunction/argument_passing_implicitly.go:82#1 N43: earlier literals are called between the variable's last store and this literal's call, and a call may change a captured variable
 missed go.uber.org/deepnil/deepnil.go:365#1 N7: the element is a slice, which is never deep-nilable, and an index of a nil slice is out of range rather than a nil panic
 missed go.uber.org/deepnil/deepnil.go:367#1 N7: the element is a slice, which is never deep-nilable, and an index of a nil slice is out of range rather than a nil panic
+missed go.uber.org/channels/channels.go:736#1 N47: the receive's ok is overwritten before it is checked, so only what was sent counts
+missed go.uber.org/channels/channels.go:216#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:242#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:242#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:274#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:299#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:299#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:391#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:414#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:414#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:444#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:467#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:467#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:553#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:576#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:576#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:606#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:629#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
+missed go.uber.org/channels/channels.go:629#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it

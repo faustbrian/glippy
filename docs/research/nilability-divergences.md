@@ -54,6 +54,7 @@ the IDs. A row changes or goes only with the same evidence that added it.
 | N44 | `append` returns nil when an appended value may be nil (`testdata/src/go.uber.org/slices/slices.go:1021-1101`), so an index of its result is reported | `append` of at least one value never returns nil; the appended value is tracked into the result's elements (N40) | Fewer findings at the index, and a finding at the dereference of the appended nil instead. Deliberate |
 | N45 | A nil stored into an element raises the collection's deep state wherever it is stored | A nil stored into an element the function read before at the same index, as a removal that frees the element for the garbage collector does (`item := old[n-1]; old[n-1] = nil`), or at an index compared below the collection's length, as a loop that clears a buffer or a compacted tail does, does not raise it; nor do the contents of composite literals, which NilAway does not follow either | Fewer findings after a clearing store, which says nothing about what later reads see. Deliberate |
 | N46 | Deep nilability is shared by every value of a named collection type, across functions (`testdata/src/go.uber.org/deepnil/deepnil.go:40-60`) | Deep nilability is per collection, so a nil written into one value of a named type does not make elements of other values of that type may-nil | Fewer findings across functions; facts stay owned by the package that defines the function. Deliberate |
+| N47 | The value of a comma-ok receive is nil whenever its ok is not checked, even when the ok is overwritten before the check (`testdata/src/go.uber.org/channels/channels.go:728-736`) | A comma-ok receive gives the zero value guarded by its ok, as a comma-ok map read does, joined with what was sent into the channel; when the ok is discarded or overwritten before any use, only what was sent counts | Fewer findings where a receive's ok is dropped: a closed channel is then the code's own protocol, as for a plain receive. Deliberate |
 
 ## Engine Test Cases
 
@@ -70,8 +71,8 @@ the models onto the stub paths, so the fixtures cannot show it. N16 is pinned
 by `TestNilnessIgnoresModeledNoReturn`, which loads the real zap path at
 a version the model covers and checks that nil-flow applies the model, and
 N15 by
-`TestNilnessSkipsCodeAfterInterfaceCallsThatNeverReturn`. N18, N19, N20, N22, N23, N25 to N32, N35, N38, N39, N41, N43 and N44 are pinned by
-their entries in `divergences.txt`, N42 by `testdata/patches.txt`, N24 by its case, N40, N45 and N46 by
+`TestNilnessSkipsCodeAfterInterfaceCallsThatNeverReturn`. N18, N19, N20, N22, N23, N25 to N32, N35, N38, N39, N41, N43, N44 and N47 are pinned by
+their entries in `divergences.txt`, N42 by `testdata/patches.txt`, N24 by its case, N40, N45, N46 and N47 by
 `TestDeepNilability`, N35 also by
 `TestResultShapes`, N36 by `TestResultShapeSummaries`, and N37 by
 `TestConditionalConditions`.

@@ -92,6 +92,9 @@ const (
 	// ReturnsZeroField is a result that returns a field nothing set since
 	// its struct was allocated.
 	ReturnsZeroField
+	// ReturnsClosedChannel is a result that returns the value of a comma-ok
+	// receive whose ok may be false.
+	ReturnsClosedChannel
 	maxReason
 )
 
@@ -103,6 +106,7 @@ var resultReasonPriority = []Reason{
 	ReturnsNilLiteral,
 	ReturnsZeroField,
 	ReturnsMapMiss,
+	ReturnsClosedChannel,
 	ReturnsFailedAssertion,
 	ReturnsCheckedNil,
 	ReturnsCalleeResult,

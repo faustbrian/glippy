@@ -259,6 +259,67 @@ func reportedMapAfterLiteral() {
 		_ = *v // want
 	}
 }
+
+func reportedClosedReceive(c chan *int) {
+	v, ok := <-c
+	_ = *v // want
+	if !ok {
+		return
+	}
+}
+
+func silentClosedReceiveGuarded(c chan *int) {
+	v, ok := <-c
+	if ok {
+		_ = *v
+	}
+}
+
+func silentClosedReceiveDiscarded(c chan *int) {
+	v, _ := <-c
+	_ = *v
+}
+
+func silentRangeChannel(c chan *int) {
+	for v := range c {
+		_ = *v
+	}
+}
+
+// Silent by a known gap, not by design: a select with more than one case
+// leaves its values Unknown, so its comma-ok receives are not guarded yet
+// (DEVELOP-7202).
+func silentSelectTwoCases(c, d chan *int) {
+	select {
+	case v, ok := <-c:
+		_ = *v
+		if !ok {
+			return
+		}
+	case v := <-d:
+		_ = *v
+	}
+}
+
+// go/ssa builds a one-case select as a plain comma-ok receive.
+func reportedClosedSelectSingleCase(c chan *int) {
+	select {
+	case v, ok := <-c:
+		_ = *v // want
+		if !ok {
+			return
+		}
+	}
+}
+
+func silentSelectSingleCaseGuarded(c chan *int) {
+	select {
+	case v, ok := <-c:
+		if ok {
+			_ = *v
+		}
+	}
+}
 `
 
 // deepResolver models deepFatal as never returning.
@@ -302,19 +363,26 @@ func TestDeepNilability(t *testing.T) {
 				)
 				continue
 			}
+			// A probe named for a closed channel's nil is the zero value of
+			// a receive; every other one stores the nil literal.
+			origin := LiteralNil
+			if strings.Contains(name, "Closed") {
+				origin = ClosedChannel
+			}
 			line := pkg.Prog.Fset.Position(sinks[0].Instr.Pos()).Line
-			if line != want[0] || !sinkHasOrigin(sinks[0], LiteralNil) {
+			if line != want[0] || !sinkHasOrigin(sinks[0], origin) {
 				t.Errorf(
-					"%s: finding at line %d with %v, want line %d from a nil literal",
+					"%s: finding at line %d with %v, want line %d from origin %d",
 					name,
 					line,
 					sinks[0].Value.Origins,
 					want[0],
+					origin,
 				)
 			}
 		}
 	}
-	const probes = 31
+	const probes = 38
 	if checked != probes {
 		t.Errorf("checked %d probes, want %d", checked, probes)
 	}

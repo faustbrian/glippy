@@ -324,6 +324,7 @@ func originReasons(kinds uint32) reasonSet {
 			LiteralNil: ReturnsNilLiteral,
 			MapRead: ReturnsMapRead,
 			MapMiss: ReturnsMapMiss,
+			ClosedChannel: ReturnsClosedChannel,
 			FailedAssertion: ReturnsFailedAssertion,
 			CheckedNil: ReturnsCheckedNil,
 			CalleeResult: ReturnsCalleeResult,
