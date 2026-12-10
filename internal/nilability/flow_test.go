@@ -761,7 +761,7 @@ func TestFlowPhiOperandMustCarryTheExpectedGuard(t *testing.T) {
 	// Give the Phi the entry ok as its guard, which its back edge does not
 	// carry, as if its guard had not settled.
 	entryOK := header.Edges[0].(*ssa.Extract)
-	solved.guards[header] = extractOf(entryOK.Tuple, 1)
+	solved.guards[header] = guardOf(extractOf(entryOK.Tuple, 1))
 	solved.defs = make(map[ssa.Value]Value)
 	solved.solve()
 	if got := solved.at(header, access); got.State != MayNil {
@@ -886,7 +886,8 @@ func f(a any) {
 		{
 			"checking a guard that is not the value's",
 			`func f(m map[int]*T) int { v, ok := m[0]; w, found := m[1]; if c { v = w; println(found) }; if ok { return v.f }; return 0 }`,
-			[]string{field + ":may-nil"},
+			// v is nil where ok or found failed; checking ok leaves found.
+			[]string{field + ":nil-with-error"},
 		},
 	}
 	for _, test := range cases {

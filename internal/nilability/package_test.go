@@ -92,20 +92,32 @@ var errFailed error = failed{}
 			Floor: Unknown,
 			Reason: ReturnsParameter,
 		},
-		"fetch": {State: ResultNilWithError, Guard: 1, Reason: ReturnsGuardedByError},
-		"forward": {State: ResultNilWithError, Guard: 1, Reason: ReturnsGuardedByError},
+		"fetch": {State: ResultNilWithError, Guards: 1 << 1, Reason: ReturnsGuardedByError},
+		"forward": {
+			State: ResultNilWithError,
+			Guards: 1 << 1,
+			Reason: ReturnsGuardedByError,
+		},
 		"forwardChecked": {
 			State: ResultNilWithError,
-			Guard: 1,
+			Guards: 1 << 1,
 			Reason: ReturnsGuardedByError,
 		},
-		"viaFields": {State: ResultNilWithError, Guard: 1, Reason: ReturnsGuardedByError},
+		"viaFields": {
+			State: ResultNilWithError,
+			Guards: 1 << 1,
+			Reason: ReturnsGuardedByError,
+		},
 		"forwardNamed": {
 			State: ResultNilWithError,
-			Guard: 1,
+			Guards: 1 << 1,
 			Reason: ReturnsGuardedByError,
 		},
-		"lookup": {State: ResultNilWithError, Guard: 1, Reason: ReturnsGuardedByError},
+		"lookup": {
+			State: ResultNilWithError,
+			Guards: 1 << 1,
+			Reason: ReturnsGuardedByError,
+		},
 		"mapRead": {State: ResultMayNil, Reason: ReturnsMapRead},
 		"nilWithNilError": {State: ResultMayNil, Reason: ReturnsNilLiteral},
 		"never": {State: ResultNonNil},
@@ -313,7 +325,11 @@ func plain() *T { return nil }
 	conventional, found := solved.Summary(make_("Parse", pointer, errorType))
 	if !found ||
 		conventional.Results[0] !=
-			(Result{State: ResultNilWithError, Guard: 1, Reason: FollowsConvention}) {
+			(Result{
+				State: ResultNilWithError,
+				Guards: 1 << 1,
+				Reason: FollowsConvention,
+			}) {
 		t.Errorf("the convention gives %+v", conventional)
 	}
 	if _, found := solved.Summary(make_("Get", pointer)); found {

@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"slices"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -35,21 +36,47 @@ func TestJoinOrdersStates(t *testing.T) {
 func TestJoinNilWithError(t *testing.T) {
 	first := testGuard(1)
 	second := testGuard(2)
-	guarded := Value{State: NilWithError, Guard: first, Origins: []Origin{{Kind: CalleeResult}}}
+	guarded := Value{
+		State: NilWithError,
+		Guards: guardOf(first),
+		Origins: []Origin{{Kind: CalleeResult}},
+	}
 	tests := []struct {
 		name string
 		left, right Value
 		state State
-		guard ssa.Value
+		guards guardSet
 	}{
-		{"bottom keeps guard", Value{}, guarded, NilWithError, first},
-		{"non-nil keeps guard", Value{State: NonNil}, guarded, NilWithError, first},
-		{"unknown keeps guard", guarded, Value{State: Unknown}, NilWithError, first},
-		{"same guard", guarded, guarded, NilWithError, first},
+		{"bottom keeps guard", Value{}, guarded, NilWithError, guardOf(first)},
 		{
-			"different guards are incomparable",
+			"non-nil keeps guard",
+			Value{State: NonNil},
 			guarded,
-			Value{State: NilWithError, Guard: second},
+			NilWithError,
+			guardOf(first),
+		},
+		{
+			"unknown keeps guard",
+			guarded,
+			Value{State: Unknown},
+			NilWithError,
+			guardOf(first),
+		},
+		{"same guard", guarded, guarded, NilWithError, guardOf(first)},
+		{
+			"different guards unite",
+			guarded,
+			Value{State: NilWithError, Guards: guardOf(second)},
+			NilWithError,
+			guardSet{{value: first}, {value: second}},
+		},
+		{
+			"a bool in both polarities is may-nil",
+			guarded,
+			Value{
+				State: NilWithError,
+				Guards: guardSet{{value: first, inverted: true}},
+			},
 			MayNil,
 			nil,
 		},
@@ -64,14 +91,15 @@ func TestJoinNilWithError(t *testing.T) {
 						Join(test.left, test.right),
 						Join(test.right, test.left),
 					} {
+					want, _ := slices.Clone(test.guards).normalize()
 					if joined.State != test.state ||
-						joined.Guard != test.guard {
+						!joined.Guards.equal(want) {
 						t.Errorf(
 							"got %s guard %v, want %s guard %v",
 							joined.State,
-							joined.Guard,
+							joined.Guards,
 							test.state,
-							test.guard,
+							want,
 						)
 					}
 				}
@@ -180,9 +208,12 @@ func latticeSample() []Value {
 		{State: Unknown},
 		Value{
 			State: NilWithError,
-			Guard: first,
+			Guards: guardOf(first),
 		}.withOrigin(Origin{Kind: CalleeResult, Index: 0}),
-		Value{State: NilWithError, Guard: second}.withOrigin(Origin{Kind: MapMiss}),
+		Value{
+			State: NilWithError,
+			Guards: guardOf(second),
+		}.withOrigin(Origin{Kind: MapMiss}),
 		parameter,
 		parameter.withOrigin(Origin{Kind: Parameter, Index: 1}),
 		Value{State: MayNil}.withOrigin(Origin{Kind: LiteralNil, Pos: 7}),
@@ -216,7 +247,7 @@ func TestJoinIsALattice(t *testing.T) {
 func TestJoinOfNilWithErrorGuards(t *testing.T) {
 	sample := latticeSample()
 	both := Join(sample[3], sample[4])
-	if both.State != MayNil || both.Guard != nil {
+	if both.State != NilWithError || len(both.Guards) != 2 {
 		t.Errorf("different guards joined to %+v", both)
 	}
 	if len(both.Origins) != 2 || both.kinds != 1 << CalleeResult | 1 << MapMiss {

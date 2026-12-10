@@ -261,8 +261,14 @@ func (p *Package) globalState(stores []*ssa.Store, initialized bool) (Value, boo
 		// beside a failing error stays nilable once stored: the store keeps
 		// the nil whatever the caller does with the error.
 		literal := stored.kinds & (1 << LiteralNil) != 0
+		// Only a guard the rules before guard sets could have given, which
+		// the storing function checks after the store, makes it Unknown; a
+		// guard only the extended rules give keeps the nil.
 		if _, _, onlyParameters := onlyParameterOrigins(stored);
-			onlyParameters || stored.State == NilWithError && !literal {
+			onlyParameters ||
+				stored.State == NilWithError &&
+					!literal &&
+					singleUsualGuard(stored.Guards) {
 			stored = Value{State: Unknown}
 		} else if stored.State == NilWithError {
 			stored = Value{State: MayNil}
@@ -310,4 +316,40 @@ func (p *Package) initializedGlobals() map[*ssa.Global]bool {
 		}
 	}
 	return initialized
+}
+
+// singleUsualGuard reports whether a guard set is one the rules before
+// guard sets could have given: a single guard in its usual polarity that is
+// not a bool result other than the last of its call, nor a bool Phi with
+// such a result among its operands. Sets, inverted bools and other bool
+// results exist only because of the extended rules.
+func singleUsualGuard(guards guardSet) bool {
+	if len(guards) != 1 || guards[0].inverted {
+		return false
+	}
+	return usualBool(guards[0].value, make(map[ssa.Value]bool))
+}
+
+// usualBool reports whether a guard value is not a non-last bool result,
+// looking through bool Phis.
+func usualBool(value ssa.Value, seen map[ssa.Value]bool) bool {
+	if seen[value] {
+		return true
+	}
+	seen[value] = true
+	switch typed := value.(type) {
+	case *ssa.Extract:
+		if !isBoolean(typed.Type()) {
+			return true
+		}
+		tuple, isTuple := typed.Tuple.Type().(*types.Tuple)
+		return !isTuple || typed.Index == tuple.Len() - 1
+	case *ssa.Phi:
+		for _, edge := range typed.Edges {
+			if !usualBool(edge, seen) {
+				return false
+			}
+		}
+	}
+	return true
 }

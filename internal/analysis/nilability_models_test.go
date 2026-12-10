@@ -109,11 +109,12 @@ func TestDeclaredNilabilityConversion(t *testing.T) {
 		1: {State: nilability.ResultMayNil},
 		2: {State: nilability.ResultFromParams, Params: 0b1010, Floor: nilability.NonNil},
 		3: {State: nilability.ResultUnknown},
-		4: {State: nilability.ResultNilWithError, Guard: 6},
+		4: {State: nilability.ResultNilWithError, Guards: 1 << 6},
 		5: {State: nilability.ResultMayNil},
 		7: {State: nilability.ResultNonNil},
 		8: {State: nilability.ResultUnknown},
-		9: {State: nilability.ResultMayNil},
+		// Two relations unite their guards: nil where either error failed.
+		9: {State: nilability.ResultNilWithError, Guards: 1 << 6 | 1 << 10},
 		11: {State: nilability.ResultUnknown},
 	}
 	for index, result := range want {

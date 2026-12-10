@@ -17,10 +17,15 @@ type facts struct {
 	nonNil map[ssa.Value]struct{}
 	// checkedNil holds values compared equal to nil, with the comparison.
 	checkedNil map[ssa.Value]token.Pos
-	// passed holds guards known not to have failed.
+	// passed holds error guards known not to have failed.
 	passed map[ssa.Value]struct{}
-	// failed holds guards known to have failed, with the origin to add.
+	// failed holds error guards known to have failed, with the origin to add.
 	failed map[ssa.Value]Origin
+	// truth holds the observed value of bools, such as an ok result, with
+	// where it was observed. A bool guard passes or fails by its polarity,
+	// which is read here rather than recorded, since facts are computed
+	// before guards.
+	truth map[ssa.Value]truthFact
 	// assumed holds values whose checkedNil fact a library model's
 	// assumption gave, such as a discarded testify assertion, which may not
 	// hold.
@@ -33,6 +38,7 @@ func (f *facts) clone() *facts {
 		checkedNil: maps.Clone(f.checkedNil),
 		passed: maps.Clone(f.passed),
 		failed: maps.Clone(f.failed),
+		truth: maps.Clone(f.truth),
 		assumed: maps.Clone(f.assumed),
 	}
 }
@@ -74,6 +80,53 @@ func (f *facts) fail(guard ssa.Value, origin Origin) {
 	f.failed[guard] = origin
 }
 
+// truthFact is the observed value of a bool and where it was observed.
+type truthFact struct {
+	value bool
+	pos token.Pos
+}
+
+// setTruth records a bool's observed value.
+func (f *facts) setTruth(value ssa.Value, truth bool, pos token.Pos) {
+	if f.truth == nil {
+		f.truth = make(map[ssa.Value]truthFact)
+	}
+	f.truth[value] = truthFact{value: truth, pos: pos}
+}
+
+// literal reports whether a guard is known to have passed or failed, and
+// for a failed one the origin to add. A bool guard reads its observed
+// value through its polarity, and a constant bool its value.
+func (f *facts) literal(guard guardLiteral) (passed, failed bool, origin Origin) {
+	truth, known := f.boolValue(guard.value)
+	if known {
+		if truth != guard.inverted {
+			return true, false, Origin{}
+		}
+		return false, true, Origin{Kind: GuardFailed, Pos: f.truth[guard.value].pos}
+	}
+	if origin, failed := f.failed[guard.value]; failed {
+		return false, true, origin
+	}
+	_, passed = f.passed[guard.value]
+	return passed, false, Origin{}
+}
+
+// boolValue returns a bool guard's value where it is known: a constant, or
+// an observed value.
+func (f *facts) boolValue(value ssa.Value) (truth, known bool) {
+	if constant, isConst := value.(*ssa.Const); isConst && isBoolConst(constant) {
+		return constant.Value.String() == "true", true
+	}
+	fact, observed := f.truth[value]
+	return fact.value, observed
+}
+
+// isBoolConst reports whether a constant is a bool constant.
+func isBoolConst(constant *ssa.Const) bool {
+	return constant.Value != nil && isBoolean(constant.Type())
+}
+
 // apply maps value's definition state through the facts. Each mapping is
 // monotone in the definition state, so solving definitions to a fixed point
 // through it stays monotone.
@@ -83,19 +136,30 @@ func (f *facts) apply(value ssa.Value, state Value) Value {
 	}
 	if pos, checked := f.checkedNil[value]; checked {
 		state.State = MayNil
-		state.Guard = nil
+		state.Guards = nil
 		return state.withOrigin(Origin{Kind: CheckedNil, Pos: pos})
 	}
 	if state.State != NilWithError {
 		return state
 	}
-	if origin, failed := f.failed[state.Guard]; failed {
-		state.State = MayNil
-		state.Guard = nil
-		return state.withOrigin(origin)
+	// The value is nil only where one of its guards failed: a failed one
+	// makes it MayNil, a passed one is dropped, and when all passed it is
+	// Unknown, as a value whose guard was checked.
+	remaining := make(guardSet, 0, len(state.Guards))
+	for _, guard := range state.Guards {
+		passed, failed, origin := f.literal(guard)
+		if failed {
+			state.State = MayNil
+			state.Guards = nil
+			return state.withOrigin(origin)
+		}
+		if !passed {
+			remaining = append(remaining, guard)
+		}
 	}
-	if _, passed := f.passed[state.Guard]; passed {
+	if len(remaining) == 0 {
 		return Value{State: Unknown}
 	}
+	state.Guards = remaining
 	return state
 }

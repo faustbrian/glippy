@@ -5,8 +5,6 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
-
-	"golang.org/x/tools/go/ssa"
 )
 
 // State is a value's place in the may-be-nil lattice. The order is Bottom <
@@ -108,8 +106,9 @@ const maxOrigins = 4
 // stay consistent, and a value that cannot be nil carries none of them.
 type Value struct {
 	State State
-	// Guard is the guarding error or ok value for NilWithError.
-	Guard ssa.Value
+	// Guards are the guards of a NilWithError value: it is nil only where
+	// one of them failed.
+	Guards guardSet
 	// Origins are at most four origins, in a deterministic order.
 	Origins []Origin
 	// Assumed reports that an Unknown value was joined into this one, so a
@@ -126,9 +125,10 @@ type Value struct {
 }
 
 // Join returns the least upper bound of two values at a control-flow merge of
-// the same SSA value. Joining NilWithError values with different guards gives
-// MayNil; a Phi whose operands have different guards can keep NilWithError
-// through a guard Phi, which the flow analysis resolves.
+// the same SSA value. Joining NilWithError values unites their guards: the
+// value is nil where either is, so where one of the guards failed. Past
+// maxGuards, or with a bool in both polarities, it is MayNil. A Phi joins
+// its operands through its own guard, which the flow analysis resolves.
 func Join(left, right Value) Value {
 	if left.State == Bottom {
 		return right
@@ -153,12 +153,17 @@ func Join(left, right Value) Value {
 	}
 	switch {
 	case joined.State == MayNil:
-	case left.State == NilWithError && right.State == NilWithError && left.Guard != right.Guard:
-		joined.State = MayNil
+	case left.State == NilWithError && right.State == NilWithError:
+		guards, fits := left.Guards.union(right.Guards)
+		if !fits {
+			joined.State = MayNil
+		} else {
+			joined.Guards = guards
+		}
 	case left.State == NilWithError:
-		joined.Guard = left.Guard
+		joined.Guards = left.Guards
 	default:
-		joined.Guard = right.Guard
+		joined.Guards = right.Guards
 	}
 	return joined
 }
@@ -166,7 +171,7 @@ func Join(left, right Value) Value {
 // Equal reports whether two values are identical, origins included.
 func (v Value) Equal(other Value) bool {
 	return v.State == other.State &&
-		v.Guard == other.Guard &&
+		v.Guards.equal(other.Guards) &&
 		v.Assumed == other.Assumed &&
 		v.kinds == other.kinds &&
 		v.params == other.params &&

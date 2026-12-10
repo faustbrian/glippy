@@ -9,7 +9,7 @@ func TestGuardedResultWithParameters(t *testing.T) {
 	resolver := testResolver{
 		"g": {
 			Results: []Result{
-				{State: ResultNilWithError, Guard: 1, Params: 0b10},
+				{State: ResultNilWithError, Guards: 1 << 1, Params: 0b10},
 				{State: ResultMayNil},
 			},
 			Params: []Param{{}},
@@ -51,7 +51,7 @@ func TestGuardedResultWithParameters(t *testing.T) {
 	if _, err := NewFact(
 		Summary{
 			Results: []Result{
-				{State: ResultNilWithError, Guard: 1, Floor: Unknown},
+				{State: ResultNilWithError, Guards: 1 << 1, Floor: Unknown},
 				{},
 			},
 		},

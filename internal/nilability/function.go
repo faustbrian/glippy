@@ -116,7 +116,9 @@ func (a *analyzed) check(
 		return
 	}
 	if value.State == NilWithError {
-		value = value.withOrigin(Origin{Kind: ErrorUnchecked, Pos: guardPos(value.Guard)})
+		value = value.withOrigin(
+			Origin{Kind: ErrorUnchecked, Pos: guardPos(value.Guards.first())},
+		)
 	}
 	// The function's own parameters got their demands above; the finding
 	// names only the other sources.

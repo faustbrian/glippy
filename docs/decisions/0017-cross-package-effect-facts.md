@@ -237,6 +237,10 @@ A result that only returns a call's result whose error or ok was discarded
 gets its own reason code, so the nilability fact schema becomes 6, the active
 schema 28 and the cache component `native-effects-v28`.
 
+A nil-with-error result names a set of guarding results, each with its
+polarity, in place of one guard index, so the nilability fact schema becomes
+7, the active schema 29 and the cache component `native-effects-v29`.
+
 ## Alternatives
 
 - Load the complete dependency syntax closure with `packages.NeedDeps`:

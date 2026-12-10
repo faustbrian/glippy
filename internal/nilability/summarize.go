@@ -103,14 +103,21 @@ func (f *flow) returnContribution(ret *ssa.Return, index int, current *facts) Re
 		}
 	}
 	for _, guard := range guardResults(ret.Parent().Signature, index) {
+		bit, fits := guardBit(guard)
+		if !fits {
+			continue
+		}
 		if f.guardFails(ret.Results[guard], current) ||
 			(state.State == NilWithError &&
-				f.canonical(stripConversions(ret.Results[guard])) == state.Guard) {
+				len(state.Guards) == 1 &&
+				!state.Guards[0].inverted &&
+				f.canonical(stripConversions(ret.Results[guard])) ==
+					state.Guards[0].value) {
 			// The value's parameters stay on the result, so a return that
 			// was FromParams while a callee was still rising only grows.
 			return Result{
 				State: ResultNilWithError,
-				Guard: guard,
+				Guards: bit,
 				Params: state.params,
 				reasons: reasonSet(0).with(ReturnsGuardedByError),
 			}
@@ -119,6 +126,20 @@ func (f *flow) returnContribution(ret *ssa.Return, index int, current *facts) Re
 	if state.kinds == 1 << LiteralNil {
 		if result, found := f.nilForNilParameter(current); found {
 			return result
+		}
+	}
+	// Only where the rules above give nothing: a bool result whose value
+	// marks the nil, or guards that each map to a returned result. These
+	// only turn what would be MayNil into NilWithError.
+	if guards, inverted, found := f.extendedGuards(ret, index, state, current); found {
+		// The value's own reasons stay, so a result that a conflicting
+		// return makes MayNil again explains itself as it did before.
+		return Result{
+			State: ResultNilWithError,
+			Guards: guards,
+			Inverted: inverted,
+			Params: state.params,
+			reasons: originReasons(state.kinds) | reasonExtendedGuard,
 		}
 	}
 	if state.onlyDiscarded(1 << CalleeResult | 1 << OutParameter) {
@@ -194,8 +215,72 @@ func (f *flow) guardFails(guard ssa.Value, current *facts) bool {
 	if constant, isConst := guard.(*ssa.Const); isConst {
 		return constant.Value != nil && constant.Value.String() == "false"
 	}
-	_, passed := current.passed[guard]
-	return !passed
+	truth, known := current.boolValue(guard)
+	return !known || !truth
+}
+
+// extendedGuards finds the guards of a nilable return that the rules for
+// errors and a final ok do not cover. A bool result whose value at the
+// return is known marks the nil: one that is true is a guard that fails
+// when true, as the wait of `return nil, nil, true`, and one that is false,
+// other than the final one, a guard that fails when false. The final bool
+// is preferred, then the lowest index. Failing that, a NilWithError value
+// whose guards are each a returned result, in their polarity, keeps them.
+func (f *flow) extendedGuards(
+	ret *ssa.Return,
+	index int,
+	state Value,
+	current *facts,
+) (guards, inverted uint64, found bool) {
+	results := ret.Parent().Signature.Results()
+	candidates := make([]int, 0, results.Len())
+	if last := results.Len() - 1; last != index && isBoolean(results.At(last).Type()) {
+		candidates = append(candidates, last)
+	}
+	for candidate := range results.Len() - 1 {
+		if candidate != index && isBoolean(results.At(candidate).Type()) {
+			candidates = append(candidates, candidate)
+		}
+	}
+	for _, candidate := range candidates {
+		bit, fits := guardBit(candidate)
+		truth, known := current.boolValue(ret.Results[candidate])
+		if !fits || !known || !truth && candidate == results.Len() - 1 {
+			continue
+		}
+		if truth {
+			return bit, bit, true
+		}
+		return bit, 0, true
+	}
+	if state.State != NilWithError {
+		return 0, 0, false
+	}
+	for _, guard := range state.Guards {
+		mapped := false
+		for candidate := range results.Len() {
+			bit, fits := guardBit(candidate)
+			if candidate == index ||
+				!fits ||
+				f.canonical(stripConversions(ret.Results[candidate])) !=
+					guard.value {
+				continue
+			}
+			if guard.inverted && !isBoolean(results.At(candidate).Type()) {
+				continue
+			}
+			guards |= bit
+			if guard.inverted {
+				inverted |= bit
+			}
+			mapped = true
+			break
+		}
+		if !mapped {
+			return 0, 0, false
+		}
+	}
+	return guards, inverted, true
 }
 
 // stripConversions returns the value a chain of conversions starts from.
@@ -282,7 +367,7 @@ func convention(function *types.Func) (Summary, bool) {
 		if nilCapable(results.At(index).Type()) {
 			summary.Results[index] = Result{
 				State: ResultNilWithError,
-				Guard: last,
+				Guards: 1 << last,
 				Reason: FollowsConvention,
 			}
 		}
@@ -356,7 +441,7 @@ func summariesEqual(left, right Summary) bool {
 func pickReasons(summary Summary) Summary {
 	for index, result := range summary.Results {
 		if result.Reason == ReasonNone {
-			summary.Results[index].Reason = result.reasons.pickResult()
+			summary.Results[index].Reason = result.reasons.pickResult(result.State)
 		}
 	}
 	return summary
@@ -375,7 +460,7 @@ func JoinSummaries(left, right Summary) Summary {
 				reasons = reasons.with(operand.Reason)
 			}
 		}
-		joined.Results[index].Reason = reasons.pickResult()
+		joined.Results[index].Reason = reasons.pickResult(result.State)
 		joined.Results[index].reasons = 0
 	}
 	return joined

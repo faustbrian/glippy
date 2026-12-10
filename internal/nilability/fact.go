@@ -10,12 +10,15 @@ import (
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it.
-const FactSchema = 6
+const FactSchema = 7
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
 	State uint8
-	Guard int8
+	// Guards and Inverted are the guard bits of a NilWithError result, as in
+	// Result.
+	Guards uint64
+	Inverted uint64
 	Params uint64
 	Floor uint8
 	Reason uint8
@@ -77,16 +80,10 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 		Params: make([]ParamSummary, len(summary.Params)),
 	}
 	for index, result := range summary.Results {
-		if result.Guard < 0 || result.Guard > 127 {
-			return FunctionNilability{}, fmt.Errorf(
-				"nilability result %d guard %d is out of range",
-				index,
-				result.Guard,
-			)
-		}
 		fact.Results[index] = ResultSummary{
 			State: uint8(result.State),
-			Guard: int8(result.Guard),
+			Guards: result.Guards,
+			Inverted: result.Inverted,
 			Params: result.Params,
 			Floor: uint8(result.Floor),
 			Reason: uint8(result.Reason),
@@ -149,7 +146,8 @@ func (f FunctionNilability) Summary() Summary {
 	for index, result := range f.Results {
 		summary.Results[index] = Result{
 			State: ResultState(result.State),
-			Guard: int(result.Guard),
+			Guards: result.Guards,
+			Inverted: result.Inverted,
 			Params: result.Params,
 			Floor: State(result.Floor),
 			Reason: Reason(result.Reason),
@@ -201,16 +199,21 @@ func (f FunctionNilability) validate() error {
 			)
 		}
 		if state == ResultNilWithError {
-			if int(result.Guard) < 0 ||
-				int(result.Guard) >= len(f.Results) ||
-				int(result.Guard) == index {
+			own := uint64(1) << index
+			if result.Guards == 0 ||
+				result.Guards & own != 0 ||
+				bits.Len64(result.Guards) > len(f.Results) ||
+				result.Guards >> 63 != 0 ||
+				bits.OnesCount64(result.Guards) > maxGuards ||
+				result.Inverted &^ result.Guards != 0 {
 				return fmt.Errorf(
-					"nilability result %d has invalid guard %d",
+					"nilability result %d has invalid guards %b/%b",
 					index,
-					result.Guard,
+					result.Guards,
+					result.Inverted,
 				)
 			}
-		} else if result.Guard != 0 {
+		} else if result.Guards != 0 || result.Inverted != 0 {
 			return fmt.Errorf(
 				"nilability result %d has a guard but is %s",
 				index,
@@ -299,7 +302,9 @@ func (f *FunctionNilability) MarshalBinary() ([]byte, error) {
 	encoded := []byte{f.Schema}
 	encoded = binary.AppendUvarint(encoded, uint64(len(f.Results)))
 	for _, result := range f.Results {
-		encoded = append(encoded, result.State, byte(result.Guard))
+		encoded = append(encoded, result.State)
+		encoded = binary.AppendUvarint(encoded, result.Guards)
+		encoded = binary.AppendUvarint(encoded, result.Inverted)
 		encoded = binary.AppendUvarint(encoded, result.Params)
 		encoded = append(encoded, result.Floor, result.Reason)
 	}
@@ -333,7 +338,9 @@ func (f *FunctionNilability) UnmarshalBinary(data []byte) error {
 	results := reader.count()
 	decoded.Results = make([]ResultSummary, 0, results)
 	for range results {
-		result := ResultSummary{State: reader.byte(), Guard: int8(reader.byte())}
+		result := ResultSummary{State: reader.byte()}
+		result.Guards = reader.uvarint()
+		result.Inverted = reader.uvarint()
 		result.Params = reader.uvarint()
 		result.Floor = reader.byte()
 		result.Reason = reader.byte()
