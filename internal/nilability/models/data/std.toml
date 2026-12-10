@@ -183,10 +183,12 @@ nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
 
 # Documented: "NewRequestWithContext returns a Request suitable for use with
 # Client.Do"; a nil ctx is an error, not a panic. Checked against go1.27:
-# every error return has a nil *Request.
+# every error return has a nil *Request, and a nil ctx returns
+# "net/http: nil Context", so a nil error means ctx was not nil.
 [[functions]]
 symbol = "net/http.NewRequestWithContext"
 nil-error = [{ value = 0, error = 1, when-error-nil = "non-nil" }]
+nil-error-only-if = [{ param = 0, state = "non-nil" }]
 
 # Documented: Get is a wrapper around DefaultClient.Get; "When err is nil,
 # resp always contains a non-nil resp.Body."
