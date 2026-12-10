@@ -215,8 +215,9 @@ type unitcheckerRun struct {
 
 // prefetchPackageFactAnalyzer starts the go vet process a later request
 // with the same load options would run, so it runs while the packages load.
-// The request claims its output. The returned release drops an unclaimed
-// process at the end of the run, so a later run never reads its output.
+// The request claims its output. The returned release, called when the run
+// ends, drops an unclaimed process and stops it, so a later run never reads
+// its output and a run whose analyzer never asks leaves no go vet behind.
 func (r *unitcheckerFactAnalyzerRunner) prefetchPackageFactAnalyzer(
 	ctx context.Context,
 	options PackageLoadOptions,
@@ -237,14 +238,16 @@ func (r *unitcheckerFactAnalyzerRunner) prefetchPackageFactAnalyzer(
 	if r.pending == nil {
 		r.pending = make(map[string]*unitcheckerRun)
 	}
+	ctx, cancel := context.WithCancel(ctx)
 	run := r.start(ctx, arguments, options)
 	r.pending[key] = run
 	return func() {
 		r.mu.Lock()
-		defer r.mu.Unlock()
 		if r.pending[key] == run {
 			delete(r.pending, key)
 		}
+		r.mu.Unlock()
+		cancel()
 	}
 }
 

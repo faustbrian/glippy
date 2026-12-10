@@ -662,3 +662,48 @@ func TestUnitcheckerPrefetchRunsGoVetOncePerRun(t *testing.T) {
 		t.Fatalf("after a released prefetch go vet ran %d times, want 3", got)
 	}
 }
+
+// TestUnitcheckerPrefetchStopsAnUnclaimedGoVet covers a run whose analyzer
+// never asks for the prefetched output: releasing the run stops go vet
+// instead of letting it run on after the run ends.
+func TestUnitcheckerPrefetchStopsAnUnclaimedGoVet(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Glippy does not support Windows runtime execution")
+	}
+
+	root := t.TempDir()
+	goBinary := filepath.Join(root, "go")
+	if err := os.WriteFile(goBinary, []byte("#!/bin/sh\nexec sleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := NewUnitcheckerFactAnalyzerRunner(
+		UnitcheckerFactAnalyzerRunnerOptions{Executable: "/opt/glippy", GoBinary: goBinary},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"./..."},
+		Tests: true,
+		ModuleMode: ModuleReadonly,
+		Env: os.Environ(),
+	}
+	unitchecker := runner.(*unitcheckerFactAnalyzerRunner)
+	release := unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
+	unitchecker.mu.Lock()
+	var run *unitcheckerRun
+	for _, pending := range unitchecker.pending {
+		run = pending
+	}
+	unitchecker.mu.Unlock()
+	if run == nil {
+		t.Fatal("prefetch started no go vet process")
+	}
+	release()
+	select {
+	case <-run.done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("go vet kept running after its run released it")
+	}
+}
