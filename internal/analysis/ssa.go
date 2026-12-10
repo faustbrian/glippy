@@ -96,25 +96,6 @@ func RunSSA(
 	diagnostics := make([]rules.Diagnostic, 0)
 	mode := ssaMode(activeRules)
 	noReturn := noReturns.predicate()
-	// The no-return facts above cover every eligible root; rules run only
-	// on the roots whose results are not reused.
-	files = loaded.analyzedFiles(files)
-	if loaded.analyze != nil {
-		ssaInputs = slices.DeleteFunc(
-			ssaInputs,
-			func(pkg *packages.Package) bool {
-				return !loaded.analyze[pkg.ID]
-			},
-		)
-	}
-	filesByPackage := make(map[*packages.Package][]typedPackageFile, len(ssaInputs))
-	for _, file := range files {
-		filesByPackage[file.package_] = append(filesByPackage[file.package_], file)
-	}
-	sourceBytesByPackage, err := ssaPackageSourceBytes(ssaInputs, loaded.Sources)
-	if err != nil {
-		return nil, err
-	}
 	// The linted packages summarize each other too, so a call between them
 	// reads the callee's summary. Each package's facts come from the same
 	// analysis its rules use, solved once, so packages run in import order
@@ -126,6 +107,29 @@ func RunSSA(
 				return active.metadata.RequiresNilabilityFacts
 			},
 		)
+	// The no-return facts above cover every eligible root; rules run only
+	// on the roots whose results are not reused. A reused root whose
+	// nilability the effect layers did not solve is still solved here,
+	// without rules, so its importers read its facts.
+	files = loaded.analyzedFiles(files)
+	if loaded.analyze != nil {
+		ssaInputs = slices.DeleteFunc(
+			ssaInputs,
+			func(pkg *packages.Package) bool {
+				exports := exportNilability &&
+					!loaded.effectFacts.layerNilability[pkg.ID]
+				return !loaded.analyze[pkg.ID] && !exports
+			},
+		)
+	}
+	filesByPackage := make(map[*packages.Package][]typedPackageFile, len(ssaInputs))
+	for _, file := range files {
+		filesByPackage[file.package_] = append(filesByPackage[file.package_], file)
+	}
+	sourceBytesByPackage, err := ssaPackageSourceBytes(ssaInputs, loaded.Sources)
+	if err != nil {
+		return nil, err
+	}
 	if exportNilability {
 		ssaInputs = importOrder(ssaInputs)
 	}

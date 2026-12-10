@@ -2,6 +2,7 @@ package analysis_test
 
 import (
 	"context"
+	"fmt"
 	"go/types"
 	"maps"
 	"os"
@@ -53,6 +54,15 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 		"package leaf\nimport \"os\"\nfunc Stop() { Y(); os.Exit(1) }\nfunc Y() { X(); Stop() }\nfunc X() { Y(); println() }\n",
 	)
 	write("a/a.go", "package a\nimport \"" + module + "/leaf\"\nfunc A() { leaf.Y() }\n")
+	// n reads the nilability facts of r, another root.
+	write(
+		"r/r.go",
+		"package r\ntype T struct{ X int }\nfunc Find(ok bool) *T {\n\tif ok {\n\t\treturn &T{}\n\t}\n\treturn nil\n}\n",
+	)
+	write(
+		"n/n.go",
+		"package n\nimport \"" + module + "/r\"\nfunc N() int { return r.Find(false).X }\n",
+	)
 	for _, name := range []string{"b", "c", "d"} {
 		write(name + "/" + name + ".go", "package " + name + "\nfunc F() {}\n")
 	}
@@ -221,11 +231,29 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 	unscopedBlocks, err := rules.NewRegistry(
 		controlFlowRule{
 			metadata: controlFlowMetadata("root-cache-blocks"),
+			// The rule reports how many blocks of each function are live,
+			// which follows from which calls never return.
 			run: func(ctx *rules.ControlFlowContext) ([]rules.Finding, error) {
 				mu.Lock()
 				ran[ctx.Package().Path()] = true
 				mu.Unlock()
-				return nil, nil
+				live := 0
+				for _, block := range ctx.Graph().Blocks {
+					if block.Live {
+						live++
+					}
+				}
+				range_, err := ctx.Range(ctx.Function())
+				if err != nil {
+					return nil, err
+				}
+				return []rules.Finding{
+					{
+						MessageKey: "live",
+						Message: fmt.Sprint(live),
+						Range: range_,
+					},
+				}, nil
 			},
 		},
 	)
@@ -239,9 +267,76 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 		t.Fatal(err)
 	}
 	lint(blocks, true)
-	write("d/d.go", "package d\nfunc F() { _ = 4 }\n")
+	write("a/a.go", "package a\nimport \"" + module + "/leaf\"\nfunc A() { leaf.Y() }\n")
 	backdate(t, root)
-	check("an edit under a control-flow rule", blocks, []string{module + "/d"})
+	check("an edit under a control-flow rule", blocks, []string{module + "/a"})
+	// A root whose nilability the rule tier solves still exports it when
+	// its results are reused, so its importers see the same facts.
+	nilMetadata := ssaMetadata("root-cache-nils")
+	nilMetadata.RequiresEffectFacts = true
+	nilMetadata.RequiresNilabilityFacts = true
+	unscopedNils, err := rules.NewRegistry(
+		ssaRule{
+			metadata: nilMetadata,
+			run: func(ctx *rules.SSAContext) ([]rules.Finding, error) {
+				mu.Lock()
+				ran[ctx.Package().Path()] = true
+				mu.Unlock()
+				range_, err := ctx.Range(ctx.Syntax())
+				if err != nil {
+					return nil, err
+				}
+				findings := make([]rules.Finding, 0)
+				for _, block := range ctx.Function().Blocks {
+					for _, instruction := range block.Instrs {
+						call, ok := instruction.(*ssa.Call)
+						if !ok || call.Call.StaticCallee() == nil {
+							continue
+						}
+						function, ok := call.Call.StaticCallee().Object().(*types.Func)
+						if !ok {
+							continue
+						}
+						summary, found := ctx.NilabilitySummary(function)
+						findings = append(
+							findings,
+							rules.Finding{
+								MessageKey: "summary",
+								Message: fmt.Sprintf(
+									"%s %t %+v",
+									function.Name(),
+									found,
+									summary,
+								),
+								Range: range_,
+							},
+						)
+					}
+				}
+				return findings, nil
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nils, err := unscopedNils.WithScopes(
+		map[string]rules.Scope{"root-cache-nils": rules.ScopeClosure},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lint(nils, true)
+	write(
+		"n/n.go",
+		"package n\nimport \"" + module + "/r\"\nfunc N() int { return r.Find(true).X }\n",
+	)
+	backdate(t, root)
+	check(
+		"an edit of a root that reads a reused root's nilability",
+		nils,
+		[]string{module + "/n"},
+	)
 	// A run-scoped rule reads the whole run, so nothing is reused.
 	write("b/b.go", "package b\nfunc F() { _ = 2 }\n")
 	backdate(t, root)
