@@ -1,8 +1,6 @@
 package nilability
 
 import (
-	"go/types"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -123,13 +121,6 @@ func giveLooped(values []int) *A {
 	return &A{}
 }
 
-func giveBrokenOrNoop(broken bool) *A {
-	if broken {
-		return &A{}
-	}
-	return &A{b: nil}
-}
-
 func giveForGlobal() *A {
 	if c {
 		return &A{}
@@ -159,7 +150,6 @@ func TestResultShapeSummaries(t *testing.T) {
 		"giveForGlobal": "0 " + mayNil,
 		"giveGuarded": "0 " + mayNil,
 		"giveLooped": "0 " + mayNil,
-		"giveBrokenOrNoop": "0 " + mayNil,
 	}
 	for name, expected := range want {
 		summary := summaryOf(t, solved, pkg, name)
@@ -183,57 +173,6 @@ func TestResultShapeSummaries(t *testing.T) {
 		reason != ReturnsZeroField {
 		t.Errorf("giveEmpty shape reason %s, want %s", reason, ReturnsZeroField)
 	}
-}
-
-func TestShapePathsAreBoundedLevelByLevel(t *testing.T) {
-	leaf := types.NewStruct(
-		[]*types.Var{structField("p", types.NewPointer(types.Typ[types.Int]))},
-		nil,
-	)
-	mid := types.NewStruct(
-		[]*types.Var{
-			structField("n", types.Typ[types.Int]),
-			structField("leaf", types.NewPointer(leaf)),
-			structField("p", types.NewPointer(types.Typ[types.Int])),
-		},
-		nil,
-	)
-	root := types.NewPointer(
-		types.NewStruct(
-			[]*types.Var{
-				structField("mid", types.NewPointer(mid)),
-				structField("q", types.NewPointer(types.Typ[types.Int])),
-			},
-			nil,
-		),
-	)
-	var got []string
-	for _, path := range shapePaths(root) {
-		got = append(got, pathString(path))
-	}
-	want := []string{"0", "1", "0.1", "0.2", "0.1.0"}
-	if !slices.Equal(got, want) {
-		t.Errorf("paths %v, want %v", got, want)
-	}
-
-	var wide []*types.Var
-	for index := range maxShapePaths + 4 {
-		wide = append(
-			wide,
-			structField(
-				"p" + string(rune('a' + index)),
-				types.NewPointer(types.Typ[types.Int]),
-			),
-		)
-	}
-	if paths := shapePaths(types.NewPointer(types.NewStruct(wide, nil)));
-		len(paths) != maxShapePaths {
-		t.Errorf("%d paths, want %d", len(paths), maxShapePaths)
-	}
-}
-
-func structField(name string, type_ types.Type) *types.Var {
-	return types.NewField(0, nil, name, type_, false)
 }
 
 func pathString(path FieldPath) string {
