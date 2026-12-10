@@ -136,6 +136,7 @@ var nilnessClasses = map[string]nilability.Class{
 	"nil dereference in array index operation": nilability.Dereference,
 	"nil dereference in slice operation": nilability.Dereference,
 	"index of nil slice": nilability.SliceIndex,
+	"slice of nil slice with a bound that may be positive": nilability.SliceIndex,
 	"nil dereference in dynamic method call": nilability.MethodCall,
 	"nil dereference in dynamic function call": nilability.Dereference,
 	"nil dereference in type assertion": "",

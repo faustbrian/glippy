@@ -373,3 +373,51 @@ func equalTallies(got, want map[string]Tally) bool {
 	}
 	return true
 }
+
+func TestScoreCountsRepeatedExtras(t *testing.T) {
+	read, err := ReadDivergences(
+		strings.NewReader(
+			"extra go.uber.org/maps/maps.go:11 nil-field-access x3 three in one statement\n",
+		),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.ExtraCount["go.uber.org/maps/maps.go:11 nil-field-access"] != 3 ||
+		read.Extra["go.uber.org/maps/maps.go:11 nil-field-access"] !=
+			"three in one statement" {
+		t.Fatalf("divergences = %+v", read)
+	}
+	finding := Finding{
+		File: "go.uber.org/maps/maps.go",
+		Line: 11,
+		Class: nilability.FieldAccess,
+	}
+	for _, test := range
+		[]struct {
+			findings int
+			extra int
+			problem string
+		}{{2, 0, "matches 2 findings, not 3"}, {3, 0, ""}, {4, 1, ""}} {
+		findings := slices.Repeat([]Finding{finding}, test.findings)
+		tallies, err := Score(nil, findings, read)
+		switch {
+		case test.problem == "" && err != nil:
+			t.Fatalf("%d findings: %v", test.findings, err)
+		case test.problem != "" &&
+			(err == nil || !strings.Contains(err.Error(), test.problem)):
+			t.Fatalf("%d findings: error %v, want %q", test.findings, err, test.problem)
+		case test.problem == "" && tallies["maps"].Extra != test.extra:
+			t.Fatalf(
+				"%d findings: tally %+v, want %d extra",
+				test.findings,
+				tallies["maps"],
+				test.extra,
+			)
+		}
+	}
+	if _, err := ReadDivergences(strings.NewReader("extra a.go:1 nil-field-access x1 one\n"));
+		err == nil {
+		t.Fatal("a count of one was accepted")
+	}
+}
