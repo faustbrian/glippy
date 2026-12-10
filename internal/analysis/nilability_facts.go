@@ -31,6 +31,10 @@ func addNilabilityFacts(
 	noReturn func(*types.Func) bool,
 ) error {
 	facts.noteTestVariants(packages_)
+	// A package recompiled for another package's test shares the ordinary
+	// package's identity; solving it would join a test's view into the
+	// facts its ordinary importers read.
+	packages_ = slices.DeleteFunc(slices.Clone(packages_), recompiledForTest)
 	for _, wave := range purityWaves(packages_) {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -105,8 +109,11 @@ func objectIdentity(object types.Object, encoder *objectpath.Encoder) (string, b
 }
 
 // noteTestVariants records, for packages and everything they import, the
-// types of test variants and the package each tests. It runs before any of
-// them is solved or read, so identities never change once computed.
+// types of the variants that compile a package's test files, its internal
+// test variant and its external test package, and the package each tests.
+// It runs before any of them is solved or read, so identities never change
+// once computed. A package only recompiled for a test keeps the ordinary
+// identity: nothing solves it, and its readers read the ordinary facts.
 func (f *nativeEffectFacts) noteTestVariants(packages_ []*packages.Package) {
 	f.nilabilityMutex.Lock()
 	defer f.nilabilityMutex.Unlock()
@@ -114,11 +121,20 @@ func (f *nativeEffectFacts) noteTestVariants(packages_ []*packages.Package) {
 		packages_,
 		nil,
 		func(pkg *packages.Package) {
-			if pkg.ForTest != "" && pkg.Types != nil {
+			if pkg.ForTest != "" && pkg.Types != nil && !recompiledForTest(pkg) {
 				f.testVariants[pkg.Types] = pkg.ForTest
 			}
 		},
 	)
+}
+
+// recompiledForTest reports whether a package is an ordinary package
+// recompiled because it imports another package's internal test variant,
+// rather than a variant that compiles test files.
+func recompiledForTest(pkg *packages.Package) bool {
+	return pkg.ForTest != "" &&
+		pkg.PkgPath != pkg.ForTest &&
+		pkg.PkgPath != pkg.ForTest + "_test"
 }
 
 // variantIdentity keys a package-level object by objectIdentity, marked

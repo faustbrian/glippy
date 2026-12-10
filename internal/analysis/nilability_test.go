@@ -276,9 +276,10 @@ func TestRunPackagesNilabilityDoesNotDependOnWhichPackagesAreRoots(t *testing.T)
 			"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestSeek(t *testing.T) { _ = Seek(\"x\") }\n",
 			// An internal test that stores nil into g's variable changes
 			// g's test variant only, never what r sees (DEVELOP-7124).
-			"g/g.go": "package g\n\ntype Client struct{ N int }\n\nvar client = &Client{}\n\nfunc Default() *Client { return client }\n",
-			"g/g_test.go": "package g\n\nimport \"testing\"\n\nfunc TestDefault(t *testing.T) {\n\tclient = nil\n\t_ = Default()\n}\n",
-			"r/r.go": "package r\n\nimport (\n\t\"example.com/m/a\"\n\t_ \"example.com/m/b\"\n\t\"example.com/m/d\"\n\t\"example.com/m/g\"\n)\n\nfunc Run() { _, _, _, _ = d.Wrap(true), d.Sure(), a.Seek(\"x\"), g.Default() }\n",
+			"g/g.go": "package g\n\ntype Client struct{ N int }\n\nvar client = &Client{}\n\n// Shared is set to nil by the internal test too.\nvar Shared = &Client{}\n\nfunc Default() *Client { return client }\n",
+			"s/s.go": "package s\n\nimport \"example.com/m/g\"\n\nfunc Get() *g.Client { return g.Shared }\n",
+			"g/g_test.go": "package g\n\nimport \"testing\"\n\nfunc TestDefault(t *testing.T) {\n\tclient = nil\n\tShared = nil\n\t_ = Default()\n}\n",
+			"r/r.go": "package r\n\nimport (\n\t\"example.com/m/a\"\n\t_ \"example.com/m/b\"\n\t\"example.com/m/d\"\n\t\"example.com/m/g\"\n\t\"example.com/m/s\"\n)\n\nfunc Run() { _, _, _, _, _ = d.Wrap(true), d.Sure(), a.Seek(\"x\"), g.Default(), s.Get() }\n",
 		} {
 		writeTypesFixture(t, filepath.Join(root, path), contents)
 	}
@@ -347,11 +348,13 @@ func TestRunPackagesNilabilityDoesNotDependOnWhichPackagesAreRoots(t *testing.T)
 		return summaries
 	}
 	want := seen(false, "./r")
-	if len(want) != 8 {
-		t.Fatalf("Run reaches %d functions, want 8: %#v", len(want), want)
+	if len(want) != 9 {
+		t.Fatalf("Run reaches %d functions, want 9: %#v", len(want), want)
 	}
-	if !strings.Contains(want["example.com/m/g.Default"], "State:non-nil") {
-		t.Fatalf("g.Default is not non-nil: %s", want["example.com/m/g.Default"])
+	for _, name := range []string{"example.com/m/g.Default", "example.com/m/s.Get"} {
+		if !strings.Contains(want[name], "State:non-nil") {
+			t.Fatalf("%s is not non-nil: %s", name, want[name])
+		}
 	}
 	if !strings.Contains(want["example.com/m/a.Seek"], "State:non-nil") {
 		t.Fatalf("a.Seek does not see c.Look's fact: %s", want["example.com/m/a.Seek"])

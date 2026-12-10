@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/nilability"
+	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/types/objectpath"
 	"github.com/faustbrian/glippy/internal/rules"
 )
@@ -288,5 +289,52 @@ func TestNilabilityFactsRecordNonNilSentinels(t *testing.T) {
 	delete(facts.nonNilGlobals, "example.com/project/dep\x00ErrSentinel")
 	if facts.digest() == before {
 		t.Error("a dropped sentinel fact kept the effect digest")
+	}
+}
+
+// TestTestVariantIdentities checks which variants get their own fact
+// identities: the internal test variant and the external test package do,
+// and an ordinary package recompiled for a test keeps the ordinary one,
+// since nothing solves it and its readers read the ordinary facts.
+func TestTestVariantIdentities(t *testing.T) {
+	t.Parallel()
+
+	variant := func(path, forTest string) *packages.Package {
+		return &packages.Package{
+			ID: path + " [" + forTest + ".test]",
+			PkgPath: path,
+			ForTest: forTest,
+			Types: types.NewPackage(path, "x"),
+		}
+	}
+	ordinary := &packages.Package{
+		ID: "m/p",
+		PkgPath: "m/p",
+		Types: types.NewPackage("m/p", "p"),
+	}
+	internal := variant("m/p", "m/p")
+	external := variant("m/p_test", "m/p")
+	recompiled := variant("m/q", "m/p")
+	external.Imports = map[string]*packages.Package{"m/p": internal, "m/q": recompiled}
+	facts := newNativeEffectFacts()
+	facts.noteTestVariants([]*packages.Package{ordinary, external})
+	for _, test := range
+		[]struct {
+			pkg *packages.Package
+			want string
+		}{
+			{ordinary, ""},
+			{internal, "[m/p.test]\x00"},
+			{external, "[m/p.test]\x00"},
+			{recompiled, ""},
+		} {
+		if got := facts.variantPrefix(test.pkg.Types); got != test.want {
+			t.Errorf("%s: prefix %q, want %q", test.pkg.ID, got, test.want)
+		}
+	}
+	if recompiledForTest(internal) ||
+		recompiledForTest(external) ||
+		!recompiledForTest(recompiled) {
+		t.Error("recompiledForTest does not single out the recompiled package")
 	}
 }
