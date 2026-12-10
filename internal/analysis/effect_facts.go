@@ -67,6 +67,8 @@ type nativeEffectFacts struct {
 	nilabilityMutex sync.Mutex
 	nilabilityIdentities map[*types.Func]string
 	nilabilityDeclared map[*types.Func]declaredEntry
+	// layers identifies the packages loaded for the effect layers.
+	layers cache.Digest
 	// layerNilability holds the IDs of the packages whose nilability the
 	// effect layers solved; the rule tier solves and exports the others.
 	layerNilability map[string]bool
@@ -1420,6 +1422,14 @@ func loadNativeEffectFacts(
 		layers = append(layers, loaded.Packages)
 		current = localEffectImports(loaded.Packages, prefixes, seen)
 	}
+	var layerPaths []string
+	for _, layer := range layers {
+		for _, pkg := range layer {
+			layerPaths = append(layerPaths, pkg.ID)
+		}
+	}
+	slices.Sort(layerPaths)
+	facts.layers = cache.DigestOf([]byte(strings.Join(layerPaths, "\x00")))
 	// A package session keeps facts across edits to its roots, so it
 	// leaves root facts to the tiers.
 	var groupRoots []*packages.Package

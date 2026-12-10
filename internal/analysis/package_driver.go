@@ -220,6 +220,10 @@ func RunPackages(
 	if reuse != nil {
 		loaded.analyze = reuse.analyze
 	}
+	var effectLayers cache.Digest
+	if loaded.effectFacts != nil {
+		effectLayers = loaded.effectFacts.layers
+	}
 	result.LoadDiagnostics = slices.Clone(loaded.Diagnostics)
 	result.SourceProblems = loaded.Sources.Problems()
 	result.Sources = loaded.Sources
@@ -349,6 +353,7 @@ func RunPackages(
 		nativeByPath[diagnostic.Path] = append(nativeByPath[diagnostic.Path], diagnostic)
 	}
 	core := packageRunCore{
+		effectLayers: effectLayers,
 		byPath: nativeByPath,
 		abstentions: abstentions,
 		packageIDsByPath: packageIDsByPath,

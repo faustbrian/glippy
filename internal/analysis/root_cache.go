@@ -28,6 +28,14 @@ type packageRootIndex struct {
 	groups []packageRootGroup
 }
 
+// packageRootIdentity is what keying the groups needs of a listed root, so
+// the listing itself is not kept through the run.
+type packageRootIdentity struct {
+	ID string
+	PkgPath string
+	ForTest string
+}
+
 // packageRootGroup is one root package with its test variants.
 type packageRootGroup struct {
 	path string
@@ -56,16 +64,12 @@ func (x *packageRootIndex) record(pkg *packages.Package, own []byte) {
 // fact about the functions the root can call, except for nilability, and
 // runs with a nilability rule reuse no roots.
 func (x *packageRootIndex) key(
-	loaded []*packages.Package,
+	roots []packageRootIdentity,
 	keyInput cache.KeyInput,
 	environment cache.Digest,
 	options PackageLoadOptions,
 	ruleIdentity cache.Digest,
 ) error {
-	roots, err := canonicalPackages(loaded)
-	if err != nil {
-		return err
-	}
 	request, err := digestPackageCacheJSON(
 		[]any{
 			options.Tests,
@@ -263,6 +267,11 @@ func (r *packageRootReuse) merge(
 		cached, _, _, ok := c.decode(registry, selection, overlay, entry)
 		if !ok {
 			return errors.New("a reused root result no longer decodes")
+		}
+		// Which local packages the effect layers load follows from every
+		// root's direct imports, not from one root's closure.
+		if cached.effectLayers != core.effectLayers {
+			return errors.New("the effect layers loaded other packages")
 		}
 		for _, file := range cached.files {
 			current, found := loaded[file.Path()]

@@ -37,6 +37,9 @@ type packageRunCore struct {
 	importNames map[string]map[string]string
 	dotImports map[string]map[string][]string
 	moduleFilePaths []string
+	// effectLayers identifies the packages the effect layers loaded, which
+	// the roots' direct imports choose; facts come only from those.
+	effectLayers cache.Digest
 }
 
 // packageRunEmbeds keeps what a package's embed patterns left out when the
@@ -74,6 +77,7 @@ type packageRunCacheEntry struct {
 	Abstentions []packageAbstention `json:"abstentions"`
 	Diagnostics []persistedDiagnostic `json:"diagnostics"`
 	DirectoryReads map[string]map[string]cache.Digest `json:"directoryReads"`
+	EffectLayers cache.Digest `json:"effectLayers"`
 }
 
 type packageRunCacheSource struct {
@@ -355,8 +359,16 @@ func preparePackageRunCache(
 		FormatterMode: plan.options.FormatterMode,
 	}
 	// The root groups are keyed only once the whole run misses.
+	listedRoots, err := canonicalPackages(loaded)
+	if err != nil {
+		return nil, err
+	}
+	rootIdentities := make([]packageRootIdentity, len(listedRoots))
+	for index, pkg := range listedRoots {
+		rootIdentities[index] = packageRootIdentity{pkg.ID, pkg.PkgPath, pkg.ForTest}
+	}
 	run.roots.index = func() error {
-		return run.roots.key(loaded, keyInput, environment, options, ruleIdentity)
+		return run.roots.key(rootIdentities, keyInput, environment, options, ruleIdentity)
 	}
 	runKey := keyInput
 	runKey.Namespace = "package-run-v1"
@@ -468,6 +480,7 @@ func encodePackageRunEntry(result PackageResult, core packageRunCore) ([]byte, e
 		ModuleFilePaths: core.moduleFilePaths,
 		Abstentions: core.abstentions,
 		DirectoryReads: result.DirectoryReads,
+		EffectLayers: core.effectLayers,
 	}
 	for _, path := range result.Sources.Paths() {
 		file, _ := result.Sources.Lookup(path)
@@ -640,6 +653,7 @@ func (c *packageRunCache) decode(
 		importNames: entry.ImportNames,
 		dotImports: entry.DotImports,
 		moduleFilePaths: entry.ModuleFilePaths,
+		effectLayers: entry.EffectLayers,
 	}
 	for _, path := range entry.Files {
 		file, found := sources.files[path]

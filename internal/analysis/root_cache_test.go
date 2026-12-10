@@ -333,9 +333,16 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 		"package n\nimport \"" + module + "/r\"\nfunc N() int { return r.Find(true).X }\n",
 	)
 	backdate(t, root)
-	if _, all := lint(nils, true); len(all) < 5 {
-		t.Fatalf("with a nilability rule the run analyzed %v, want every root", all)
+	every := []string{
+		module + "/a",
+		module + "/b",
+		module + "/c",
+		module + "/d",
+		module + "/leaf",
+		module + "/n",
+		module + "/r",
 	}
+	check("an edit under a nilability rule", nils, every)
 	// A run-scoped rule reads the whole run, so nothing is reused.
 	write("b/b.go", "package b\nfunc F() { _ = 2 }\n")
 	backdate(t, root)
