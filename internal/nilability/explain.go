@@ -37,6 +37,7 @@ var reasonNames = [...]string{
 	DeclaredByModel: "declared-by-model",
 	ReturnsPackageVariable: "returns-package-variable",
 	ReturnsMapMiss: "returns-map-miss",
+	ReturnsDiscardedResult: "returns-discarded-result",
 }
 
 func (r Reason) String() string {

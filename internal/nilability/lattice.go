@@ -217,8 +217,24 @@ func (v Value) DiscardedGuard() bool {
 // OnlyDiscardedGuard reports whether the value may be nil only because the
 // error or ok result guarding a call's result, or an out-parameter it
 // fills, was discarded at that call.
+// A call result whose callee only returns such a discarded result, as a
+// test helper's `m, _ := New(); return m` does, counts too.
 func (v Value) OnlyDiscardedGuard() bool {
-	return v.State == MayNil && v.onlyDiscarded(1 << CalleeResult | 1 << OutParameter)
+	if v.State != MayNil {
+		return false
+	}
+	if v.onlyDiscarded(1 << CalleeResult | 1 << OutParameter) {
+		return true
+	}
+	if v.kinds != 1 << CalleeResult || len(v.Origins) >= maxOrigins {
+		return false
+	}
+	for _, origin := range v.Origins {
+		if origin.Reason != ReturnsDiscardedResult {
+			return false
+		}
+	}
+	return true
 }
 
 // onlyDiscarded reports whether every origin of the value is a discarded

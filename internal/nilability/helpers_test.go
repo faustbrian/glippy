@@ -395,3 +395,45 @@ func must2(err error) { check(err) }
 		}
 	}
 }
+
+func TestDiscardingHelperReason(t *testing.T) {
+	body := `
+type failure struct{}
+func (failure) Error() string { return "" }
+func load(fail bool) (*T, error) {
+	if fail {
+		return nil, failure{}
+	}
+	return &T{}, nil
+}
+func helper(fail bool) *T {
+	value, _ := load(fail)
+	return value
+}
+func withMapRead(m map[string]*T, fail bool) *T {
+	if fail {
+		value, _ := load(true)
+		return value
+	}
+	return m["k"]
+}
+func mixed(fail bool) *T {
+	if c {
+		return nil
+	}
+	value, _ := load(fail)
+	return value
+}
+`
+	solved, pkg := solveTest(t, body, Config{})
+	for name, want := range
+		map[string]Reason{
+			"helper": ReturnsDiscardedResult,
+			"mixed": ReturnsNilLiteral,
+			"withMapRead": ReturnsCalleeResult,
+		} {
+		if got := summaryOf(t, solved, pkg, name).Results[0].Reason; got != want {
+			t.Errorf("%s reason = %v, want %v", name, got, want)
+		}
+	}
+}

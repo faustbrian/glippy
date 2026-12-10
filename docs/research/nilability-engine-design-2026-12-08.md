@@ -330,8 +330,11 @@ A summary records, for one function or method:
   the kind of evidence, not where it is, so a fact stays the same when lines
   move. The code is chosen after solving, from the final state, by a fixed
   priority, so it does not affect termination. `returns-map-miss` names a
-  comma-ok miss, and `returns-map-read`, a plain read, comes last, so a
-  result carries it only when plain map reads are its only evidence.
+  comma-ok miss, and `returns-map-read`, a plain read, comes after every
+  other code, so a result carries it only when plain map reads are its only
+  evidence. `returns-discarded-result` names a result that only returns a
+  call's result whose error or ok was discarded; mixed with anything else it
+  becomes `returns-callee-result`.
 - **Nil-check and must helpers.** Every function's summary lists the
   parameters compared equal to nil on every path to a normal return, as for
   `func check(err error) { if err != nil { panic(err) } }`, so a call
