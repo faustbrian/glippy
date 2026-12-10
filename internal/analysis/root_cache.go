@@ -187,12 +187,6 @@ func (c *packageRunCache) reuseRoots(
 		if metadata.EffectiveScope() == rules.ScopeRun {
 			return nil, nil
 		}
-		// Nilability facts are joined across a package's variants in the
-		// order the rule tier exports them, which depends on which roots
-		// it solves (DEVELOP-7124).
-		if metadata.RequiresNilabilityFacts {
-			return nil, nil
-		}
 	}
 	if err := c.roots.index(effectLayers); err != nil {
 		return nil, err

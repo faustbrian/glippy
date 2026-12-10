@@ -97,13 +97,27 @@ func RunSSA(
 	mode := ssaMode(activeRules)
 	noReturn := noReturns.predicate()
 	// The no-return facts above cover every eligible root; rules run only
-	// on the roots whose results are not reused.
+	// on the roots whose results are not reused. A reused root that an
+	// analyzed one imports, and whose nilability the effect layers did not
+	// solve, is still solved here, without rules, so its importers read
+	// its facts.
 	files = loaded.analyzedFiles(files)
 	if loaded.analyze != nil {
+		exportsNilability := loaded.effectFacts != nil &&
+			slices.ContainsFunc(
+				activeRules,
+				func(active activeSSARule) bool {
+					return active.metadata.RequiresNilabilityFacts
+				},
+			)
+		imported := importedPaths(packages_, loaded.analyze)
 		ssaInputs = slices.DeleteFunc(
 			ssaInputs,
 			func(pkg *packages.Package) bool {
-				return !loaded.analyze[pkg.ID]
+				exports := exportsNilability &&
+					imported[pkg.PkgPath] &&
+					!loaded.effectFacts.layerNilability[pkg.ID]
+				return !loaded.analyze[pkg.ID] && !exports
 			},
 		)
 	}
@@ -617,4 +631,27 @@ func importOrder(packages_ []*packages.Package) []*packages.Package {
 		visit(pkg)
 	}
 	return ordered
+}
+
+// importedPaths returns the paths of every package the selected packages
+// import, transitively.
+func importedPaths(packages_ []*packages.Package, selected map[string]bool) map[string]bool {
+	paths := make(map[string]bool)
+	visited := make(map[*packages.Package]bool)
+	var visit func(*packages.Package)
+	visit = func(pkg *packages.Package) {
+		for _, imported := range pkg.Imports {
+			if imported != nil && !visited[imported] {
+				visited[imported] = true
+				paths[imported.PkgPath] = true
+				visit(imported)
+			}
+		}
+	}
+	for _, pkg := range packages_ {
+		if selected[pkg.ID] {
+			visit(pkg)
+		}
+	}
+	return paths
 }
