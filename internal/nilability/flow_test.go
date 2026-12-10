@@ -33,6 +33,13 @@ var c bool
 // buildTestPackage type-checks and builds one package from source.
 func buildTestPackage(t *testing.T, source string) *ssa.Package {
 	t.Helper()
+	return buildTestPackageMode(t, source, ssa.SanityCheckFunctions)
+}
+
+// buildTestPackageMode builds a test package in an SSA builder mode, such
+// as debug mode, which some rules make the whole run use.
+func buildTestPackageMode(t *testing.T, source string, mode ssa.BuilderMode) *ssa.Package {
+	t.Helper()
 	fileSet := token.NewFileSet()
 	file, err := parser.ParseFile(fileSet, "p.go", source, parser.SkipObjectResolution)
 	if err != nil {
@@ -43,7 +50,7 @@ func buildTestPackage(t *testing.T, source string) *ssa.Package {
 		fileSet,
 		types.NewPackage("example.com/p", "p"),
 		[]*ast.File{file},
-		ssa.SanityCheckFunctions,
+		mode,
 	)
 	if err != nil {
 		t.Fatal(err)
