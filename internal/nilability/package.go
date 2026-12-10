@@ -203,10 +203,44 @@ func (p *Package) Summary(function *types.Func) (Summary, bool) {
 // Resolve implements Resolver for analyses within the package.
 func (p *Package) Resolve(call *ssa.CallCommon) (Callee, bool) {
 	if call.IsInvoke() {
+		if method := p.devirtualize(call); method != nil {
+			return p.resolveFunction(method)
+		}
 		summary, found := p.Summary(call.Method)
 		return Callee{Summary: summary, Object: call.Method}, found
 	}
-	callee := call.StaticCallee()
+	return p.resolveFunction(call.StaticCallee())
+}
+
+// devirtualize returns the method an interface call runs when the
+// interface value is built from a concrete value at the call, through
+// interface conversions, as `var v I = &A{}; v.m()` does.
+func (p *Package) devirtualize(call *ssa.CallCommon) *ssa.Function {
+	value := call.Value
+	for {
+		converted, isConversion := value.(*ssa.ChangeInterface)
+		if !isConversion {
+			break
+		}
+		value = converted.X
+	}
+	made, isMade := value.(*ssa.MakeInterface)
+	if !isMade || p.pkg == nil {
+		return nil
+	}
+	program := p.pkg.Prog
+	selection := program.MethodSets.MethodSet(made.X.Type()).Lookup(
+		call.Method.Pkg(),
+		call.Method.Name(),
+	)
+	if selection == nil {
+		return nil
+	}
+	return program.MethodValue(selection)
+}
+
+// resolveFunction resolves a function value a call runs.
+func (p *Package) resolveFunction(callee *ssa.Function) (Callee, bool) {
 	if callee == nil {
 		return Callee{}, false
 	}
