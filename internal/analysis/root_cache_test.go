@@ -214,6 +214,35 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 		registry,
 		[]string{module + "/a", module + "/leaf"},
 	)
+	// Without effect facts, the control-flow tier learns that a function
+	// never returns only as its rules ask, so a control-flow rule turns
+	// reuse off.
+	unscopedBlocks, err := rules.NewRegistry(
+		controlFlowRule{
+			metadata: controlFlowMetadata("root-cache-blocks"),
+			run: func(ctx *rules.ControlFlowContext) ([]rules.Finding, error) {
+				mu.Lock()
+				ran[ctx.Package().Path()] = true
+				mu.Unlock()
+				return nil, nil
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks, err := unscopedBlocks.WithScopes(
+		map[string]rules.Scope{"root-cache-blocks": rules.ScopeClosure},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lint(blocks, true)
+	write("d/d.go", "package d\nfunc F() { _ = 4 }\n")
+	backdate(t, root)
+	if _, all := lint(blocks, true); len(all) < 5 {
+		t.Fatalf("with a control-flow rule the run analyzed %v, want every root", all)
+	}
 	// A run-scoped rule reads the whole run, so nothing is reused.
 	write("b/b.go", "package b\nfunc F() { _ = 2 }\n")
 	backdate(t, root)

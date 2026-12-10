@@ -221,6 +221,10 @@ func RunPackages(
 	if err != nil {
 		return result, err
 	}
+	if loaded.analyze != nil && !reuse.covers(packages_) {
+		options.analyzeEveryRoot = true
+		return RunPackages(ctx, registry, options, loadOptions)
+	}
 	result.RootPackagePaths, result.DependencyPackagePaths, err = packageGraphPaths(packages_)
 	if err != nil {
 		return result, err
@@ -354,7 +358,8 @@ func RunPackages(
 		storedGroups = reuse.misses
 	}
 	if reuse != nil && reuse.analyze != nil {
-		if err := reuse.merge(&core); err != nil {
+		if err := reuse.merge(runCache, registry, selection, loadOptions.Overlay, &core);
+			err != nil {
 			options.analyzeEveryRoot = true
 			return RunPackages(ctx, registry, options, loadOptions)
 		}

@@ -24,6 +24,11 @@ type packageRootIndex struct {
 	// and of every package it imports, transitively.
 	closures map[string]cache.Digest
 	groups []packageRootGroup
+	// effectFacts reports whether the run loads effect facts. Without
+	// them, the control-flow tier learns that a root's function never
+	// returns only when a rule asks, so which roots run rules would decide
+	// what it learns about a call cycle.
+	effectFacts bool
 }
 
 // packageRootGroup is one root package with its test variants.
@@ -60,6 +65,7 @@ func (x *packageRootIndex) index(
 	if err != nil {
 		return err
 	}
+	x.effectFacts = options.LoadEffectFacts
 	request, err := digestPackageCacheJSON(
 		[]any{
 			options.Tests,
@@ -141,10 +147,14 @@ func (x *packageRootIndex) index(
 // When analyze is nil the run analyzes every root, and misses still names
 // the groups the run should store.
 type packageRootReuse struct {
-	// analyze holds the IDs of the root packages the run analyzes.
+	// analyze holds the IDs of the root packages the run analyzes, and
+	// reused those of the roots whose stored results it reuses.
 	analyze map[string]bool
+	reused map[string]bool
 	misses []packageRootGroup
-	cores []packageRunCore
+	// entries holds the stored results, decoded only once the run has
+	// released its load.
+	entries [][]byte
 }
 
 // reuseRoots looks up every root group of a run that missed the whole-run
@@ -159,6 +169,9 @@ func (c *packageRunCache) reuseRoots(
 	for _, selected := range selection {
 		metadata, _ := registry.Metadata(selected.ID)
 		if metadata.EffectiveScope() == rules.ScopeRun {
+			return nil, nil
+		}
+		if metadata.Requirement == rules.RequireControlFlow && !c.roots.effectFacts {
 			return nil, nil
 		}
 	}
@@ -188,16 +201,15 @@ func (c *packageRunCache) reuseRoots(
 		return reuse, nil
 	}
 	reuse.analyze = make(map[string]bool)
+	reuse.reused = make(map[string]bool)
 	for index, group := range c.roots.groups {
+		statistics.recordCacheLookup(found[index] != nil, false)
 		if found[index] != nil {
-			core, _, _, ok := c.decode(registry, selection, overlay, found[index])
-			statistics.recordCacheLookup(ok, !ok)
-			if ok {
-				reuse.cores = append(reuse.cores, core)
-				continue
+			reuse.entries = append(reuse.entries, found[index])
+			for _, id := range group.members {
+				reuse.reused[id] = true
 			}
-		} else {
-			statistics.recordCacheLookup(false, false)
+			continue
 		}
 		reuse.misses = append(reuse.misses, group)
 		for _, id := range group.members {
@@ -207,16 +219,37 @@ func (c *packageRunCache) reuseRoots(
 	return reuse, nil
 }
 
+// covers reports whether every loaded root is either analyzed or reused.
+// A root that appeared after the run was listed is neither.
+func (r *packageRootReuse) covers(roots []*packages.Package) bool {
+	for _, root := range roots {
+		if !r.analyze[root.ID] && !r.reused[root.ID] {
+			return false
+		}
+	}
+	return true
+}
+
 // merge adds the reused roots' rule results to a run that analyzed only the
-// others. A reused file must be the one the run loaded: one that changed
-// since its result was stored is an error, and the run then analyzes every
+// others. A stored result that no longer decodes, or a reused file that is
+// not the one the run loaded, is an error, and the run then analyzes every
 // root.
-func (r *packageRootReuse) merge(core *packageRunCore) error {
+func (r *packageRootReuse) merge(
+	c *packageRunCache,
+	registry *rules.Registry,
+	selection []rules.Selection,
+	overlay map[string][]byte,
+	core *packageRunCore,
+) error {
 	loaded := make(map[string]*source.File, len(core.files))
 	for _, file := range core.files {
 		loaded[file.Path()] = file
 	}
-	for _, cached := range r.cores {
+	for _, entry := range r.entries {
+		cached, _, _, ok := c.decode(registry, selection, overlay, entry)
+		if !ok {
+			return errors.New("a reused root result no longer decodes")
+		}
 		for _, file := range cached.files {
 			current, found := loaded[file.Path()]
 			if !found || current.Digest() != file.Digest() {
