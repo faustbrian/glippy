@@ -63,6 +63,12 @@ type nativeEffectFacts struct {
 	// inferred nilability summaries.
 	contracts contracts.Resolved
 	models models.Resolved
+	// testVariants maps the types of each test variant, external test
+	// package and package recompiled for a test to the package it tests.
+	// Their facts are kept under their own identities, so what a reader
+	// sees depends only on the variant it imports, never on which
+	// variants the run loads or the order they are solved in.
+	testVariants map[*types.Package]string
 	// nilabilityIdentities memoizes fact identities for lookups.
 	nilabilityMutex sync.Mutex
 	nilabilityIdentities map[*types.Func]string
@@ -96,6 +102,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		nilabilityPaths: make(map[string]bool),
 		nonNilGlobals: make(map[string]bool),
 		nilabilityIdentities: make(map[*types.Func]string),
+		testVariants: make(map[*types.Package]string),
 		nilabilityDeclared: make(map[*types.Func]declaredEntry),
 	}
 }
@@ -196,6 +203,9 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	}
 	for identity, nonNil := range facts.nonNilGlobals {
 		result.nonNilGlobals[identity] = nonNil
+	}
+	for types_, forTest := range facts.testVariants {
+		result.testVariants[types_] = forTest
 	}
 	result.contracts = facts.contracts
 	result.models = facts.models
