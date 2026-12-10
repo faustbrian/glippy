@@ -83,7 +83,7 @@ type flow struct {
 	// fieldReassigned holds field loads that only stores to the same field
 	// may have changed since an earlier access, as in a loop that sets it
 	// for its next iteration, with the values that may reach them.
-	fieldReassigned map[*ssa.UnOp][]ssa.Value
+	fieldReassigned map[*ssa.UnOp][]reachingValue
 	returnEscapes *escapeMemo
 	// unsafe reports, once unsafeKnown, whether the function converts a
 	// value to unsafe.Pointer.
@@ -93,7 +93,7 @@ type flow struct {
 	// lazy initialization, with the values that may reach them: the
 	// earlier store's, if the earlier access is a store, and each store's
 	// between.
-	globalReassigned map[*ssa.UnOp][]ssa.Value
+	globalReassigned map[*ssa.UnOp][]reachingValue
 	// locals maps a load of an address-taken local to what it reads
 	// (divergence N9).
 	locals map[*ssa.UnOp]localSource
@@ -841,12 +841,24 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 	return Value{State: Unknown}
 }
 
+// reachingValue is a value that may reach a read, with the store that
+// put it there when the facts where it was stored apply rather than the
+// read's, as for a store that comes around a loop.
+type reachingValue struct {
+	value ssa.Value
+	store ssa.Instruction
+}
+
 // reachingState is the state of a read that gives one of the reaching
 // values: Unknown unless one of them may be nil.
-func (f *flow) reachingState(reaching []ssa.Value, current *facts) Value {
+func (f *flow) reachingState(reaching []reachingValue, current *facts) Value {
 	joined := Value{}
 	for _, candidate := range reaching {
-		joined = Join(joined, f.lookup(candidate, current))
+		if candidate.store == nil {
+			joined = Join(joined, f.lookup(candidate.value, current))
+		} else {
+			joined = Join(joined, f.at(candidate.value, candidate.store))
+		}
 	}
 	if joined.Nilable() {
 		return joined

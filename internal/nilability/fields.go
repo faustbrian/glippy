@@ -18,9 +18,9 @@ import (
 func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 	sources := make(map[*ssa.UnOp]ssa.Value)
 	f.zeroFields = make(map[*ssa.UnOp]*ssa.Alloc)
-	f.fieldReassigned = make(map[*ssa.UnOp][]ssa.Value)
+	f.fieldReassigned = make(map[*ssa.UnOp][]reachingValue)
 	escaped := newEscapeMemo(false)
-	f.globalReassigned = make(map[*ssa.UnOp][]ssa.Value)
+	f.globalReassigned = make(map[*ssa.UnOp][]reachingValue)
 	var accesses, globalAccesses []ssa.Instruction
 	resolve := func(value ssa.Value) ssa.Value {
 		for range maxForwarding {
@@ -101,7 +101,7 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 					// as a loop that sets it for the next iteration does:
 					// the load reads one of their values or the earlier
 					// access's.
-					reaching := []ssa.Value{source}
+					reaching := []reachingValue{{value: source}}
 					others := func(instruction ssa.Instruction) bool {
 						if store, isStore := instruction.(*ssa.Store);
 							isStore {
@@ -126,7 +126,10 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 								}
 								reaching = append(
 									reaching,
-									store.Val,
+									reachingValue{
+										value: store.Val,
+										store: store,
+									},
 								)
 								return false
 							}
@@ -281,14 +284,17 @@ func (f *flow) globalSource(
 			// or the earlier store's, so the package state does not apply.
 			// An earlier read is left out: a check of it, as in a lazy
 			// initialization, does not hold where the paths merge.
-			var reaching []ssa.Value
+			var reaching []reachingValue
 			if store, isStore := earlier.(*ssa.Store); isStore {
-				reaching = []ssa.Value{store.Val}
+				reaching = []reachingValue{{value: store.Val}}
 			}
 			others := func(instruction ssa.Instruction) bool {
 				if store, isStore := instruction.(*ssa.Store);
 					isStore && store.Addr == global {
-					reaching = append(reaching, store.Val)
+					reaching = append(
+						reaching,
+						reachingValue{value: store.Val, store: store},
+					)
 					return false
 				}
 				return writes(instruction)

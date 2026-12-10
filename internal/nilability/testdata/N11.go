@@ -250,3 +250,56 @@ func silentLazyInitializedField(values []*T) int {
 	noop()
 	return holder.last.f
 }
+
+func silentLoopCarriedChecked(keys []int, cache map[int]*T) int {
+	var holder holderT
+	holder.last = &T{}
+	total := 0
+	for _, key := range keys {
+		total += holder.last.f
+		if value := cache[key]; value != nil {
+			holder.last = value
+		}
+	}
+	return total
+}
+
+func silentLoopCarriedSkipped(values []*T) int {
+	var holder holderT
+	holder.last = &T{}
+	total := 0
+	for _, value := range values {
+		if value == nil {
+			total += holder.last.f
+			continue
+		}
+		holder.last = value
+	}
+	return total
+}
+
+func reportedLoopCarriedFromLoad(cache map[int]*T, values []*T) int {
+	var holder holderT
+	holder.last = cache[0]
+	println(holder.last)
+	total := 0
+	for range values {
+		total += holder.last.f
+		holder.last = &T{}
+	}
+	return total
+}
+
+func reportedLoopCarriedExplicitNil(values []*T) int {
+	var holder holderT
+	holder.last = nil
+	total := 0
+	for index := range values {
+		if index > 0 {
+			total += holder.last.f
+		}
+		holder.last = &T{}
+	}
+	return total
+}
+
