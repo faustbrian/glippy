@@ -121,7 +121,9 @@ type PackageLoadResult struct {
 	Sources PackageSourceSet
 	effectFacts *nativeEffectFacts
 	// rootEffects is true when effectFacts also hold the roots' facts, which
-	// the tiers then use instead of analyzing the roots again.
+	// the tiers then use instead of analyzing the roots again. Nilability is
+	// the exception: the rule tier solves and exports the roots that
+	// effectFacts.layerNilability does not list.
 	rootEffects bool
 	// wireTypes are the configured wire-contract types that package rules
 	// compare with the loaded source.

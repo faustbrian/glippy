@@ -108,9 +108,7 @@ func RunSSA(
 	// reads the callee's summary. Each package's facts come from the same
 	// analysis its rules use, solved once, so packages run in import order
 	// and each exports its facts before its importers are solved.
-	// With the roots' effect layer, their facts are already exported.
 	exportNilability := loaded.effectFacts != nil &&
-		!loaded.rootEffects &&
 		slices.ContainsFunc(
 			activeRules,
 			func(active activeSSARule) bool {
@@ -235,7 +233,8 @@ func runSSAPackageWave(
 			activeRules,
 			noReturn,
 			effects,
-			exportNilability,
+			// The effect layers already exported what they solved.
+			exportNilability && !effects.layerNilability[pkg.ID],
 		)
 		if err != nil {
 			return nil, err

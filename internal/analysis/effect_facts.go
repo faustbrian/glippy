@@ -63,6 +63,9 @@ type nativeEffectFacts struct {
 	nilabilityMutex sync.Mutex
 	nilabilityIdentities map[*types.Func]string
 	nilabilityDeclared map[*types.Func]declaredEntry
+	// layerNilability holds the IDs of the packages whose nilability the
+	// effect layers solved; the rule tier solves and exports the others.
+	layerNilability map[string]bool
 }
 
 func newNativeEffectFacts() *nativeEffectFacts {
@@ -95,6 +98,8 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	if facts == nil {
 		return result
 	}
+	// Read only after loading, so the clone shares it.
+	result.layerNilability = facts.layerNilability
 	for identity := range facts.noReturns {
 		result.noReturns[identity] = struct{}{}
 	}
@@ -1415,13 +1420,28 @@ func loadNativeEffectFacts(
 		groupRoots = roots
 	}
 	groups := effectHeightGroups(groupRoots, layers)
+	var solveNilability map[*packages.Package]bool
+	if options.LoadNilabilityFacts {
+		solveNilability, err = nilabilityLayerPackages(groupRoots, rootSources, layers)
+		if err != nil {
+			return nil, err
+		}
+		facts.layerNilability = make(map[string]bool)
+	}
 	for _, group := range groups {
+		var nilabilityGroup []*packages.Package
+		for _, pkg := range group {
+			if solveNilability[pkg] {
+				nilabilityGroup = append(nilabilityGroup, pkg)
+				facts.layerNilability[pkg.ID] = true
+			}
+		}
 		if err := addEffectLayer(
 			ctx,
 			group,
 			facts,
 			options.LoadPurityFacts,
-			options.LoadNilabilityFacts,
+			nilabilityGroup,
 		);
 			err != nil {
 			return nil, err
@@ -1430,13 +1450,78 @@ func loadNativeEffectFacts(
 	return facts, nil
 }
 
+// nilabilityLayerPackages selects the packages whose nilability the effect
+// layers solve: every loaded import, the roots the rule tier does not run,
+// and the roots any of those imports. The rule tier solves the other roots
+// and test variants once, for both their rules and their facts, in import
+// order. A root solved here has the same summaries either way, since both
+// solve it against the facts of everything it imports.
+func nilabilityLayerPackages(
+	roots []*packages.Package,
+	rootSources PackageSourceSet,
+	layers [][]*packages.Package,
+) (map[*packages.Package]bool, error) {
+	// The rule tier skips a root with no well-typed, non-generated file of
+	// its own, so the layers solve it.
+	typed := slices.DeleteFunc(
+		slices.Clone(roots),
+		func(root *packages.Package) bool {
+			return root == nil || root.Types == nil || root.TypesInfo == nil
+		},
+	)
+	files, err := canonicalTypedFiles(typed, rootSources)
+	if err != nil {
+		return nil, err
+	}
+	tierRuns := make(map[*packages.Package]bool)
+	for _, pkg := range eligibleSSAPackages(typed, files, nil) {
+		tierRuns[pkg] = true
+	}
+	rootsByPath := make(map[string]*packages.Package)
+	var pending []*packages.Package
+	for _, root := range roots {
+		if root == nil || root.Types == nil {
+			continue
+		}
+		if root.ForTest == "" {
+			rootsByPath[root.PkgPath] = root
+		}
+		if !tierRuns[root] {
+			pending = append(pending, root)
+		}
+	}
+	for _, layer := range layers {
+		for _, pkg := range layer {
+			if pkg != nil && pkg.Types != nil {
+				pending = append(pending, pkg)
+			}
+		}
+	}
+	// A selected package needs the facts of every root it imports.
+	selected := make(map[*packages.Package]bool)
+	for len(pending) > 0 {
+		pkg := pending[len(pending) - 1]
+		pending = pending[:len(pending) - 1]
+		if selected[pkg] {
+			continue
+		}
+		selected[pkg] = true
+		for _, imported := range pkg.Types.Imports() {
+			if root, found := rootsByPath[imported.Path()]; found {
+				pending = append(pending, root)
+			}
+		}
+	}
+	return selected, nil
+}
+
 // addEffectLayer adds the facts of packages whose imports' facts are known.
 func addEffectLayer(
 	ctx context.Context,
 	layer []*packages.Package,
 	facts *nativeEffectFacts,
 	purity bool,
-	nilability bool,
+	nilabilityPackages []*packages.Package,
 ) error {
 	analysis := newNoReturnAnalysis(ctx, layer, facts)
 	analysis.buildAll()
@@ -1474,8 +1559,13 @@ func addEffectLayer(
 			return err
 		}
 	}
-	if nilability {
-		if err := addNilabilityFacts(ctx, layer, facts, recordedNoReturn(facts));
+	if len(nilabilityPackages) > 0 {
+		if err := addNilabilityFacts(
+			ctx,
+			nilabilityPackages,
+			facts,
+			recordedNoReturn(facts),
+		);
 			err != nil {
 			return err
 		}

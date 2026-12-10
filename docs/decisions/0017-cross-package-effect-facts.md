@@ -46,6 +46,17 @@ is not built into the root SSA program. Loading is demand-driven by enabled
 rule metadata and remains serialized. Root and effect sources share the
 configured package, file, and byte limits.
 
+On the command line, the roots are analyzed in the same layers as their
+imports, ordered by import height, so a package's facts depend only on its
+import closure and not on which packages a run lists as roots. Here a
+package's facts are the values its importers see through the fact
+interface, whichever phase computed them: the rule tier may still solve a
+root's nilability for its own rules and export it once, as long as every
+importer sees the same summary it would see if the package were not a
+root. Reusing results per root relies on this meaning. A package session
+keeps leaving root facts to the tiers, since it keeps facts across edits
+to its roots.
+
 Native cache snapshots bind the effect requirement. Cache keys include a
 digest identified as `native-effects-v3`, derived from the schema version,
 canonically ordered stable no-return identities, ordered parameter-effect
