@@ -238,7 +238,7 @@ func withValue() int { x, err := g(&T{}, 1); if err != nil { return 0 }; return 
 `
 	solved, pkg := solveTest(t, body, Config{})
 	got := summaryOf(t, solved, pkg, "g").Results[0]
-	if got.State != ResultNilWithError || got.Guard != 1 || got.Params != 0b10 {
+	if got.State != ResultNilWithError || got.Guards != 0b10 || got.Params != 0b10 {
 		t.Errorf("g result 0 = %+v", got)
 	}
 	if sinks := sinkLabels(solved.Function(pkg.Func("withNil")).Sinks());

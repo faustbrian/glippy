@@ -12,7 +12,7 @@ import (
 func sampleSummary() Summary {
 	return Summary{
 		Results: []Result{
-			{State: ResultNilWithError, Guard: 2, Reason: ReturnsGuardedByError},
+			{State: ResultNilWithError, Guards: 1 << 2, Reason: ReturnsGuardedByError},
 			{
 				State: ResultFromParams,
 				Params: 0b101,
@@ -59,24 +59,32 @@ func TestFactRoundTrip(t *testing.T) {
 
 func TestFactRejectsInvalidSummaries(t *testing.T) {
 	tests := map[string]Summary{
-		"guard out of range": {Results: []Result{{State: ResultNilWithError, Guard: 4}}},
-		"guard on itself": {Results: []Result{{State: ResultNilWithError, Guard: 0}}},
+		"guard out of range": {
+			Results: []Result{{State: ResultNilWithError, Guards: 1 << 4}},
+		},
+		"guard on itself": {Results: []Result{{State: ResultNilWithError, Guards: 1 << 0}}},
 		"guard without nil-with-error": {
-			Results: []Result{{State: ResultMayNil, Guard: 1}, {}},
+			Results: []Result{{State: ResultMayNil, Guards: 1 << 1}, {}},
 		},
 		"empty parameter set": {
 			Results: []Result{{State: ResultFromParams, Floor: NonNil}},
 		},
-		"guard beyond int8": {
+		"no guard": {Results: []Result{{State: ResultNonNil}, {State: ResultNilWithError}}},
+		"too many guards": {
 			Results: []Result{
-				{State: ResultNonNil},
-				{State: ResultNilWithError, Guard: 256},
+				{State: ResultNilWithError, Guards: 0b111110},
+				{},
+				{},
+				{},
+				{},
+				{},
 			},
 		},
-		"negative guard": {
+		"inverted without guard": {
 			Results: []Result{
-				{State: ResultNonNil},
-				{State: ResultNilWithError, Guard: -256},
+				{State: ResultNilWithError, Guards: 0b10, Inverted: 0b100},
+				{},
+				{},
 			},
 		},
 		"floor without parameters": {

@@ -18,7 +18,7 @@ const (
 	// ResultFromParams is a result nil only when one of the parameters in
 	// Result.Params is nil.
 	ResultFromParams
-	// ResultNilWithError is a result nil only when result Result.Guard fails
+	// ResultNilWithError is a result nil only when one of Result.Guards fails
 	// or a parameter in Result.Params is nil.
 	ResultNilWithError
 	// ResultMayNil is a result that can be nil.
@@ -153,9 +153,11 @@ func (s reasonSet) pick(priority []Reason) Reason {
 // Result summarizes one result of a function.
 type Result struct {
 	State ResultState
-	// Guard is the index of the error or final bool result that guards a
-	// ResultNilWithError result.
-	Guard int
+	// Guards holds a bit per result index that guards a ResultNilWithError
+	// result: the result is nil only where one of them failed. Inverted
+	// marks the bool guards that fail when true rather than false.
+	Guards uint64
+	Inverted uint64
 	// Params holds the parameters of a ResultFromParams result, and of a
 	// ResultNilWithError result that is also nil when one of them is: bit 0
 	// is the receiver and bit j+1 is parameter j.
@@ -182,10 +184,18 @@ func JoinResult(left, right Result) Result {
 		return left
 	}
 	reasons := left.reasons | right.reasons
-	if left.State == ResultNilWithError &&
-		right.State == ResultNilWithError &&
-		left.Guard != right.Guard {
-		return Result{State: ResultMayNil, reasons: reasons}
+	guards, inverted := left.Guards, left.Inverted
+	if left.State == ResultNilWithError && right.State == ResultNilWithError {
+		// The result is nil where either is, so where one of their guards
+		// failed; past maxGuards, or with a bool in both polarities, it is
+		// MayNil.
+		var fits bool
+		guards, inverted, fits = unionResultGuards(left, right)
+		if !fits {
+			return Result{State: ResultMayNil, reasons: reasons}
+		}
+	} else if right.State == ResultNilWithError {
+		guards, inverted = right.Guards, right.Inverted
 	}
 	if left.State == ResultFromParams && right.State == ResultFromParams {
 		return Result{
@@ -216,12 +226,34 @@ func JoinResult(left, right Result) Result {
 		params := left.Params | right.Params
 		return Result{
 			State: ResultNilWithError,
-			Guard: winner.Guard,
+			Guards: guards,
+			Inverted: inverted,
 			Params: params,
 			reasons: reasons,
 		}
 	}
 	return Result{State: winner.State, reasons: reasons}
+}
+
+// unionResultGuards unites two NilWithError results' guards and reports
+// false when the union is too large or a bool guard is in both polarities.
+func unionResultGuards(left, right Result) (guards, inverted uint64, fits bool) {
+	guards = left.Guards | right.Guards
+	inverted = left.Inverted | right.Inverted
+	both := left.Guards & right.Guards
+	if (left.Inverted ^ right.Inverted) & both != 0 {
+		return 0, 0, false
+	}
+	return guards, inverted, bits.OnesCount64(guards) <= maxGuards
+}
+
+// guardBit returns the guard bit of result index, or false past the last
+// bit.
+func guardBit(index int) (uint64, bool) {
+	if index < 0 || index > 62 {
+		return 0, false
+	}
+	return 1 << index, true
 }
 
 // resultFloor maps a result at or below Unknown to the value state it stands

@@ -186,7 +186,7 @@ func (f *flow) localState(load *ssa.UnOp, source localSource, current *facts) Va
 			Origin{Kind: ErrorDiscarded, Pos: call.Pos()},
 		)
 	}
-	return Value{State: NilWithError, Guard: guard}.withOrigin(origin)
+	return Value{State: NilWithError, Guards: guardOf(guard)}.withOrigin(origin)
 }
 
 // guard returns the value that guards an out-parameter source: the call's

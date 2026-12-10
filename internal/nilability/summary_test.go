@@ -10,7 +10,7 @@ func TestJoinResultOrder(t *testing.T) {
 		return Result{State: ResultFromParams, Params: set, Floor: floor}
 	}
 	guarded := func(guard int) Result {
-		return Result{State: ResultNilWithError, Guard: guard}
+		return Result{State: ResultNilWithError, Guards: 1 << guard}
 	}
 	tests := []struct {
 		name string
@@ -45,10 +45,27 @@ func TestJoinResultOrder(t *testing.T) {
 			"guard keeps parameters",
 			params(0b10, NonNil),
 			guarded(1),
-			Result{State: ResultNilWithError, Guard: 1, Params: 0b10},
+			Result{State: ResultNilWithError, Guards: 1 << 1, Params: 0b10},
 		},
 		{"same guard", guarded(1), guarded(1), guarded(1)},
-		{"different guards", guarded(1), guarded(2), Result{State: ResultMayNil}},
+		{
+			"different guards unite",
+			guarded(1),
+			guarded(2),
+			Result{State: ResultNilWithError, Guards: 1 << 1 | 1 << 2},
+		},
+		{
+			"a bool in both polarities is may-nil",
+			guarded(1),
+			Result{State: ResultNilWithError, Guards: 1 << 1, Inverted: 1 << 1},
+			Result{State: ResultMayNil},
+		},
+		{
+			"too many guards are may-nil",
+			Result{State: ResultNilWithError, Guards: 0b1111},
+			guarded(5),
+			Result{State: ResultMayNil},
+		},
 		{
 			"may-nil absorbs",
 			guarded(1),
@@ -116,13 +133,13 @@ func resultSample() []Result {
 			Floor: Unknown,
 			reasons: reasonSet(0).with(ReturnsParameter),
 		},
-		{State: ResultNilWithError, Guard: 1},
+		{State: ResultNilWithError, Guards: 1 << 1},
 		{
 			State: ResultNilWithError,
-			Guard: 2,
+			Guards: 1 << 2,
 			reasons: reasonSet(0).with(ReturnsGuardedByError),
 		},
-		{State: ResultNilWithError, Guard: 1, Params: 0b100},
+		{State: ResultNilWithError, Guards: 1 << 1, Params: 0b100},
 		{State: ResultMayNil},
 	}
 }

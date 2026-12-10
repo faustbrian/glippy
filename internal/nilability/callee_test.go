@@ -76,9 +76,17 @@ var guardedFetch = testResolver{
 		Results: []Result{{State: ResultFromParams, Params: 0b10, Floor: NonNil}},
 		Params: []Param{{}},
 	},
-	"fetch": {Results: []Result{{State: ResultNilWithError, Guard: 1}, {State: ResultMayNil}}},
+	"fetch": {
+		Results: []Result{
+			{State: ResultNilWithError, Guards: 1 << 1},
+			{State: ResultMayNil},
+		},
+	},
 	"lookup": {
-		Results: []Result{{State: ResultNilWithError, Guard: 1}, {State: ResultUnknown}},
+		Results: []Result{
+			{State: ResultNilWithError, Guards: 1 << 1},
+			{State: ResultUnknown},
+		},
 	},
 }
 

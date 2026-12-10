@@ -108,7 +108,7 @@ func originText(origin Origin) string {
 	case ErrorUnchecked:
 		return "the error or ok result that guards the value is not checked before this use"
 	case GuardFailed:
-		return "the value is used on the path where its error was non-nil or its ok was false"
+		return "the value is used on the path where a result that guards it failed: an error was non-nil, or a bool had the value that marks it nil"
 	case CheckedNil:
 		return "the value was compared equal to nil"
 	case CalleeResult:

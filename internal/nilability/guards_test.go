@@ -1,0 +1,162 @@
+package nilability
+
+import "testing"
+
+// TestGuardSets covers values nil beside several guards: an error or a bool
+// that marks the nil when it is true, as a try function's wait result, and a
+// bool that is not the last result.
+func TestGuardSets(t *testing.T) {
+	body := `
+type failure struct{}
+func (failure) Error() string { return "" }
+var errOpen error = failure{}
+func try(mode int) (*T, error, bool) {
+	switch mode {
+	case 0:
+		return nil, errOpen, false
+	case 1:
+		return nil, nil, true
+	}
+	return &T{}, nil, false
+}
+func acquire(mode int) (*T, error) {
+	for {
+		permit, err, wait := try(mode)
+		if !wait {
+			return permit, err
+		}
+	}
+}
+func silentAcquire(mode int) int {
+	permit, err := acquire(mode)
+	if err != nil {
+		return 0
+	}
+	return permit.f
+}
+func reportedWaitUnchecked(mode int) int {
+	permit, err, _ := try(mode)
+	if err != nil {
+		return 0
+	}
+	return permit.f
+}
+func entry(mode int) (*T, bool, int) {
+	if mode == 0 {
+		return nil, false, 1
+	}
+	return &T{}, true, 0
+}
+func silentEntry(mode int) int {
+	value, existing, _ := entry(mode)
+	if existing {
+		return value.f
+	}
+	return 0
+}
+func reportedEntryUnchecked(mode int) int {
+	value, existing, _ := entry(mode)
+	println(existing)
+	return value.f
+}
+func conflict(mode int) (*T, bool) {
+	switch mode {
+	case 0:
+		return nil, true
+	case 1:
+		return nil, false
+	}
+	return &T{}, false
+}
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+func reportedCheckedOnlyError(mode int) int {
+	permit, err, wait := try(mode)
+	check(err)
+	println(wait)
+	return permit.f
+}
+func reportedPartlyDiscarded(mode int) int {
+	permit, _, wait := try(mode)
+	if wait {
+		return 0
+	}
+	return permit.f
+}
+func isTemporary(err error) bool { return err != nil }
+func reportedTemporaryError(mode int) int {
+	permit, err, wait := try(mode)
+	if wait {
+		return 0
+	}
+	if isTemporary(err) {
+		return permit.f
+	}
+	return 0
+}
+func silentCheckedBoth(mode int) int {
+	permit, err, wait := try(mode)
+	check(err)
+	if wait {
+		return 0
+	}
+	return permit.f
+}
+`
+	solved, pkg := solveTest(t, body, Config{})
+	for name, want := range
+		map[string]Result{
+			"try": {State: ResultNilWithError, Guards: 0b110, Inverted: 0b100},
+			"acquire": {State: ResultNilWithError, Guards: 0b10},
+			"entry": {State: ResultNilWithError, Guards: 0b10},
+			"conflict": {State: ResultMayNil},
+		} {
+		got := summaryOf(t, solved, pkg, name).Results[0]
+		if got.State != want.State ||
+			got.Guards != want.Guards ||
+			got.Inverted != want.Inverted {
+			t.Errorf("%s result = %+v, want %+v", name, got, want)
+		}
+	}
+	for name, reported := range
+		map[string]bool{
+			"silentAcquire": false,
+			"reportedWaitUnchecked": true,
+			"silentEntry": false,
+			"reportedEntryUnchecked": true,
+			"reportedCheckedOnlyError": true,
+			"silentCheckedBoth": false,
+			"reportedPartlyDiscarded": true,
+			"reportedTemporaryError": true,
+		} {
+		sinks := solved.Function(pkg.Func(name)).Sinks()
+		if got := len(sinks) != 0; got != reported {
+			t.Errorf(
+				"%s reports %v, want %v: %v",
+				name,
+				got,
+				reported,
+				sinkLabels(sinks),
+			)
+		}
+	}
+	try := summaryOf(t, solved, pkg, "try")
+	fact, err := NewFact(try)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := fact.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded FunctionNilability
+	if err := decoded.UnmarshalBinary(encoded); err != nil {
+		t.Fatal(err)
+	}
+	if round := decoded.Summary().Results[0]; round.Guards != 0b110 || round.Inverted != 0b100 {
+		t.Errorf("fact round trip = %+v", round)
+	}
+}

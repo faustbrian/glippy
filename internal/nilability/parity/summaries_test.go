@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"go/types"
+	"math/bits"
 	"os"
 	"path/filepath"
 	"slices"
@@ -183,5 +184,6 @@ func renderGuards(result nilability.Result) string {
 	if result.State != nilability.ResultNilWithError {
 		return "-"
 	}
-	return fmt.Sprintf("g%d", uint64(1) << result.Guard)
+	return fmt.Sprintf("g%d", result.Guards) +
+		strings.Repeat("^", bits.OnesCount64(result.Inverted))
 }

@@ -167,7 +167,7 @@ func declaredResult(source models.Result) nilability.Result {
 	for _, relation := range source.NilError {
 		next := nilability.Result{
 			State: nilability.ResultNilWithError,
-			Guard: relation.Error,
+			Guards: 1 << relation.Error,
 		}
 		switch {
 		case relation.WhenErrorNil == contracts.NilStateNil:

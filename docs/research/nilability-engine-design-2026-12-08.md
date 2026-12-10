@@ -69,18 +69,26 @@ Each nil-capable SSA value has one of these states:
 | `Bottom` | No value reaches here yet. Used only during solving and for unreachable code. |
 | `NonNil` | Never nil on any normal path. |
 | `Unknown` | Nothing is known, and the engine assumes it is not nil. It never causes a report. |
-| `NilWithError(g)` | Nil only on paths where the guard `g` failed. |
+| `NilWithError(G)` | Nil only on paths where one of the guards in `G` failed. |
 | `MayNil` | Can be nil on some path. |
 
-A guard `g` is an SSA value: an error, which fails when it is non-nil, or a
-bool `ok` result, which fails when it is false. The issue's "nil only
-alongside an error" is the error case; the `ok` case covers comma-ok reads
-and `(T, bool)` functions with the same machinery.
+A guard is an SSA value with a polarity: an error, which fails when it is
+non-nil, or a bool, which fails when it is false or, inverted, when it is
+true. `G` is a set of one to four guards (DEVELOP-7022), so a value can be
+nil beside either of two results, as the permit of
+`func try() (p *Permit, err error, wait bool)` that returns `nil, err, false`
+and `nil, nil, true` is. The issue's "nil only alongside an error" is the
+error case; the `ok` case covers comma-ok reads and `(T, bool)` functions
+with the same machinery.
 
-The order is `Bottom < NonNil < Unknown < NilWithError(g) < MayNil`. Values
-`NilWithError(g1)` and `NilWithError(g2)` with different guards are
-incomparable, so this is a lattice of height four rather than a chain. The
-join at a control-flow merge (an SSA `Phi`) is the least upper bound:
+The order is `Bottom < NonNil < Unknown < NilWithError(G) < MayNil`, with
+`NilWithError(G1) ≤ NilWithError(G2)` when `G1 ⊆ G2`. Joining two
+`NilWithError` values unites their sets; a union past four guards, or with a
+bool in both polarities, is `MayNil`. A check passes or fails each guard by
+its polarity, which is read from the bool's observed value: a failed guard
+makes the value `MayNil`, a passed one is dropped, and with none left the
+value is `Unknown`. The join at a control-flow merge (an SSA `Phi`) is the
+least upper bound:
 
 - `Bottom`, `NonNil` and `Unknown` join as the maximum.
 - `MayNil` absorbs everything.
@@ -95,11 +103,15 @@ join at a control-flow merge (an SSA `Phi`) is the least upper bound:
 - Joining operands that are `NilWithError(g)` with one shared guard `g` on
   every such edge keeps `NilWithError(g)` when `g` strictly dominates the
   merge, so a check of `g` after the merge still refines the value.
-- Each value keeps one guard, fixed from the program's structure before
-  solving, so the join is monotone: the shared dominating guard when there
-  is one, else the guard Phi. A value that both rules could guard, or a
-  loop whose guard does not settle, can therefore stay nilable after a
-  check; DEVELOP-7022 tracks sets of alternative guards to close that gap.
+- Each value keeps one guard set, fixed from the program's structure before
+  solving, so the join is monotone: the shared set when every guarded edge
+  carries it and it strictly dominates the merge, else each edge's guard
+  mapped to a guard Phi that carries a guard of every guarded edge, or kept
+  when it strictly dominates the merge. A loop whose guards do not settle,
+  or a guard that maps to neither, leaves the value with no guard for good,
+  so it stays nilable after a check. Sets are disjunctive: every guard must
+  pass. Alternative guards, where any one passing clears the value, are not
+  modeled.
 - A `MayNil` operand on an edge where the guard's operand fails, an error
   that is `NonNil` there or a `false` ok, counts as `NilWithError(g)` on
   that edge: the value is nil there only beside a failing guard. A `Phi`
@@ -268,14 +280,17 @@ A summary records, for one function or method:
     `floor` joined with the states of the arguments in `S`. A variadic
     parameter in `S` contributes the join of its elements when the call
     builds the slice in place, and `Unknown` otherwise.
-  - `NilWithError(e)`, where `e` is the index of a built-in `error` result or
-    a final `bool` result. At a call, the guard is the call's `Extract e`.
+  - `NilWithError(E)`, where `E` is a set of one to four guarding results,
+    each a built-in `error` result or a `bool` result with its polarity. At a
+    call, the guards are the call's `Extract`s of `E`; when one of them is
+    discarded the result is `MayNil`, since it could be the one that failed.
   - `MayNil`.
 
   Results are ordered `Bottom < NonNil < Unknown < FromParams < NilWithError
   < MayNil`, with `FromParams(S1)` joined with `FromParams(S2)` being
-  `FromParams(S1 ∪ S2)` and `NilWithError(e1)` joined with
-  `NilWithError(e2)`, `e1 != e2`, being `MayNil`. `NilWithError(e)`
+  `FromParams(S1 ∪ S2)` and `NilWithError(E1)` joined with
+  `NilWithError(E2)` being `NilWithError(E1 ∪ E2)`, or `MayNil` past four
+  guards or with a bool in both polarities. `NilWithError(e)`
   joined with `FromParams(S)` is `NilWithError(e)` that keeps `S`: the
   result is nil when `e` fails or a parameter in `S` is nil, and at a
   call the guarded value is joined with the arguments in `S`. Dropping
@@ -300,6 +315,16 @@ A summary records, for one function or method:
     `g` that carries `g` on every edge where the value is nil-with-error. This
     covers forwarded guards: `return g()`, `x, err := g(); return x, err`, and
     a wrapper that returns `v, ok` from a comma-ok read.
+  - Only where these rules and the nil-parameter rule below give nothing, a
+    `bool` result whose value at the `Return` is known marks the nil: one
+    that is `true` is a guard that fails when true, as the wait of
+    `return nil, nil, true`, and one other than the final that is `false` a
+    guard that fails when false; the final `bool` is preferred, then the
+    lowest index. Failing that, a value still `NilWithError(G)` whose guards
+    are each a returned result, in their polarity, contributes those
+    results. These rules only turn what would be `MayNil` into
+    `NilWithError`, and a test pins every fixture's summary so no other
+    summary changes.
   - The nil literal returned where a parameter is nil by a direct comparison
     with nil, as in an error wrapper's `if err == nil { return nil }`,
     contributes `FromParams` over that parameter with a `NonNil` floor,
