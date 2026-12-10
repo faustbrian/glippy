@@ -73,6 +73,10 @@ type PackageLoadOptions struct {
 	MaxSourceBytes int64
 	Contracts contracts.Set
 	compactDependencySource bool
+	// rootEffectLayer analyzes the roots' effect facts with their imports',
+	// so they do not depend on which packages are roots. A package session
+	// keeps facts across edits to its roots and leaves roots to the tiers.
+	rootEffectLayer bool
 }
 
 // PackageDiagnostic is one canonical package-loading or type-checking error.
@@ -116,6 +120,9 @@ type PackageLoadResult struct {
 	Diagnostics []PackageDiagnostic
 	Sources PackageSourceSet
 	effectFacts *nativeEffectFacts
+	// rootEffects is true when effectFacts also hold the roots' facts, which
+	// the tiers then use instead of analyzing the roots again.
+	rootEffects bool
 	// wireTypes are the configured wire-contract types that package rules
 	// compare with the loaded source.
 	wireTypes []contracts.WireType
@@ -394,6 +401,7 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 		Diagnostics: diagnostics,
 		Sources: sources,
 		effectFacts: effects,
+		rootEffects: effects != nil && options.rootEffectLayer,
 		wireTypes: options.Contracts.WireTypes(),
 		builds: newPackageBuildMemo(),
 	}, nil

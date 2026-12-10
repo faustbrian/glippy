@@ -62,7 +62,7 @@ func RunControlFlow(
 	}
 	noReturns := newNoReturnAnalysis(ctx, packages_, loaded.effectFacts)
 	effects := cloneNativeEffectFacts(loaded.effectFacts)
-	if loaded.effectFacts != nil {
+	if loaded.effectFacts != nil && !loaded.rootEffects {
 		parameterEffects := newParameterEffectAnalysis(ctx, packages_, effects, noReturns)
 		parameterEffects.buildAll()
 		if err := ctx.Err(); err != nil {

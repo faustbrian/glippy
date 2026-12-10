@@ -104,6 +104,7 @@ func RunPackages(
 	}
 	loadOptions.LoadDependencySyntax = needsNativeDependencies
 	loadOptions.compactDependencySource = false
+	loadOptions.rootEffectLayer = options.PackageSession == nil
 	needsNativeEffects, err := nativePackageRulesNeedEffects(registry, selection)
 	if err != nil {
 		return result, err
