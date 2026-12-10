@@ -300,9 +300,8 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 	write("d/d.go", "package d\nfunc F() { _ = 6 }\n")
 	backdate(t, root)
 	check("a second edit under an effect-fact rule", effects, []string{module + "/d"})
-	// Nilability facts are joined across a package's variants in an order
-	// that depends on which roots run rules (DEVELOP-7124), so a
-	// nilability rule reuses nothing.
+	// A root whose nilability the rule tier solves still exports it when
+	// its results are reused, so its importers see the same facts.
 	nilMetadata := ssaMetadata("root-cache-nils")
 	nilMetadata.RequiresEffectFacts = true
 	nilMetadata.RequiresNilabilityFacts = true
@@ -363,16 +362,11 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 		"package n\nimport \"" + module + "/r\"\nfunc N() int { return r.Find(true).X }\n",
 	)
 	backdate(t, root)
-	every := []string{
-		module + "/a",
-		module + "/b",
-		module + "/c",
-		module + "/d",
-		module + "/leaf",
-		module + "/n",
-		module + "/r",
-	}
-	check("an edit under a nilability rule", nils, every)
+	check(
+		"an edit of a root that reads a reused root's nilability",
+		nils,
+		[]string{module + "/n"},
+	)
 	// A run-scoped rule reads the whole run, so nothing is reused.
 	write("b/b.go", "package b\nfunc F() { _ = 2 }\n")
 	backdate(t, root)
@@ -425,4 +419,79 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 	write("b/b.go", "package b\nimport _ \"" + module + "/r\"\nfunc F() { _ = 5 }\n")
 	backdate(t, root)
 	check("an edit after the effect layers changed", effects, []string{module + "/b"})
+	// What a package's own tests store, or what its test variant imports,
+	// does not reach the facts its importers see.
+	patterns = []string{"./..."}
+	write("m/m.go", "package m\nfunc New() *int { return new(int) }\n")
+	write("f/f.go", "package f\nvar Shared = new(int)\nfunc Get() *int { return Shared }\n")
+	write(
+		"f/f_test.go",
+		"package f\nimport \"testing\"\nfunc TestF(t *testing.T) { Shared = nil }\n",
+	)
+	write(
+		"j/j.go",
+		"package j\nvar Default = new(int)\nvar Other = new(int)\nfunc Get() *int { return Default }\nfunc GetOther() *int { return Other }\n",
+	)
+	write(
+		"j/j_test.go",
+		"package j\nimport (\n\t\"testing\"\n\t\"" +
+			module +
+			"/f\"\n\t\"" +
+			module +
+			"/m\"\n)\nfunc TestJ(t *testing.T) {\n\tDefault = m.New()\n\tOther = f.Get()\n}\n",
+	)
+	write(
+		"l/l.go",
+		"package l\nimport \"" +
+			module +
+			"/j\"\nfunc L() int { return *j.Get() + *j.GetOther() }\n",
+	)
+	backdate(t, root)
+	lint(nils, true)
+	write(
+		"l/l.go",
+		"package l\nimport \"" +
+			module +
+			"/j\"\nfunc L() int { return *j.Get() + *j.GetOther() + 1 }\n",
+	)
+	backdate(t, root)
+	check(
+		"an edit of a root whose import's test variant imports other roots",
+		nils,
+		[]string{module + "/l"},
+	)
+	write("f/f_test.go", "package f\nimport \"testing\"\nfunc TestF(t *testing.T) {}\n")
+	backdate(t, root)
+	check("an edit of a test file", nils, []string{module + "/f"})
+	// An external test reads a reused root's facts through the copy of it
+	// recompiled for the test.
+	write("x/x.go", "package x\nfunc X() int { return 1 }\n")
+	write(
+		"x/x_internal_test.go",
+		"package x\nimport \"testing\"\nfunc TestX(t *testing.T) {}\n",
+	)
+	write(
+		"x/x_test.go",
+		"package x_test\nimport (\n\t\"testing\"\n\t\"" +
+			module +
+			"/y\"\n)\nfunc TestY(t *testing.T) { _ = *y.Get() }\n",
+	)
+	write(
+		"y/y.go",
+		"package y\nimport \"" +
+			module +
+			"/x\"\nvar Value *int\nfunc Get() *int {\n\tif x.X() > 0 {\n\t\treturn nil\n\t}\n\treturn Value\n}\n",
+	)
+	backdate(t, root)
+	lint(nils, true)
+	write(
+		"x/x_internal_test.go",
+		"package x\nimport \"testing\"\nfunc TestX(t *testing.T) { t.Log() }\n",
+	)
+	backdate(t, root)
+	check(
+		"an edit of a test file of a package a reused root imports",
+		nils,
+		[]string{module + "/x", module + "/x_test"},
+	)
 }

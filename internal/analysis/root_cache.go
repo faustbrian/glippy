@@ -65,8 +65,10 @@ func (x *packageRootIndex) record(pkg *packages.Package, own []byte) {
 // see, such as whether a function of an imported package never returns.
 // A root's own closure suffices otherwise: the facts a root reads are
 // joined across an imported package's variants, but its test files add no
-// fact about the functions the root can call, except for nilability, and
-// runs with a nilability rule reuse no roots.
+// fact about the functions the root can call. Nilability facts of test
+// variants are kept apart under their own identities (variantIdentity),
+// and a package recompiled for a test reads the ordinary package's facts
+// (recompiledForTest), so test files cannot reach what importers see.
 func (x *packageRootIndex) key(
 	roots []packageRootIdentity,
 	effectLayers cache.Digest,
@@ -185,12 +187,6 @@ func (c *packageRunCache) reuseRoots(
 	for _, selected := range selection {
 		metadata, _ := registry.Metadata(selected.ID)
 		if metadata.EffectiveScope() == rules.ScopeRun {
-			return nil, nil
-		}
-		// Nilability facts are joined across a package's variants in the
-		// order the rule tier exports them, which depends on which roots
-		// it solves (DEVELOP-7124).
-		if metadata.RequiresNilabilityFacts {
 			return nil, nil
 		}
 	}
