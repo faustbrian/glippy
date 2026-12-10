@@ -298,11 +298,16 @@ func (r *packageAnalyzerRule) runPackageFactRoots(
 		// generated files, still produces facts for its importers, exactly as
 		// a dependency does: it runs without reporting owners and its
 		// diagnostics are discarded.
-		eligible := packageAnalyzerOwnsEligibleFile(root.ID, files, plan.owners, metadata)
+		eligible := packageAnalyzerOwnsEligibleFile(
+			root.ID,
+			files,
+			plan.reporting,
+			metadata,
+		)
 		if !eligible && root.IllTyped {
 			continue
 		}
-		owners := plan.owners
+		owners := plan.reporting
 		if !eligible {
 			// Nothing reads the facts of a root that no other package imports.
 			if _, needed := imported[root.PkgPath]; !needed {

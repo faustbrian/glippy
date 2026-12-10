@@ -53,6 +53,8 @@ type RunOptions struct {
 	Statistics *Statistics
 	Profiler PhaseProfiler
 	PackageSession *PackageSession
+	// analyzeEveryRoot keeps a run from reusing cached roots.
+	analyzeEveryRoot bool
 }
 
 // Result is one reporter-ready syntax analysis result over one source version.

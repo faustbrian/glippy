@@ -194,6 +194,9 @@ func RunPackages(
 			)
 		}
 	}
+	// After a change, a run reuses the rule results of the roots the change
+	// did not reach. It still loads every root and derives every fact, so
+	// what the others are analyzed with does not depend on the reuse.
 	statistics := statisticsFromContext(ctx)
 	loadStarted := beginStatisticsMeasurement(statistics)
 	loaded, err := options.PackageSession.load(ctx, options.SourceGoVersion, loadOptions)
@@ -201,12 +204,44 @@ func RunPackages(
 		return result, err
 	}
 	statistics.recordPackageLoad(loadStarted, loaded)
+	// Which local packages the effect layers load follows from every
+	// root's direct imports, so it keys the roots' results too.
+	effectLayers := cache.DigestOf(nil)
+	if loaded.effectFacts != nil {
+		effectLayers = loaded.effectFacts.layers
+	}
+	// With load problems, analyzers that vet the whole run report as a
+	// whole, such as the external vet run, which then reports nothing, so
+	// such a run analyzes every root.
+	var reuse *packageRootReuse
+	if runCache != nil &&
+		!options.analyzeEveryRoot &&
+		len(loaded.Diagnostics) == 0 &&
+		len(loaded.Sources.Problems()) == 0 {
+		reuse, err = runCache.reuseRoots(
+			ctx,
+			registry,
+			selection,
+			loadOptions.Overlay,
+			effectLayers,
+		)
+		if err != nil {
+			return result, err
+		}
+	}
+	if reuse != nil {
+		loaded.analyze = reuse.analyze
+	}
 	result.LoadDiagnostics = slices.Clone(loaded.Diagnostics)
 	result.SourceProblems = loaded.Sources.Problems()
 	result.Sources = loaded.Sources
 	packages_, err := canonicalPackages(loaded.Packages)
 	if err != nil {
 		return result, err
+	}
+	if loaded.analyze != nil && !reuse.covers(packages_) {
+		options.analyzeEveryRoot = true
+		return RunPackages(ctx, registry, options, loadOptions)
 	}
 	result.RootPackagePaths, result.DependencyPackagePaths, err = packageGraphPaths(packages_)
 	if err != nil {
@@ -326,6 +361,7 @@ func RunPackages(
 		nativeByPath[diagnostic.Path] = append(nativeByPath[diagnostic.Path], diagnostic)
 	}
 	core := packageRunCore{
+		effectLayers: effectLayers,
 		byPath: nativeByPath,
 		abstentions: abstentions,
 		packageIDsByPath: packageIDsByPath,
@@ -335,6 +371,17 @@ func RunPackages(
 	}
 	for _, work := range files {
 		core.files = append(core.files, work.source)
+	}
+	var storedGroups []packageRootGroup
+	if reuse != nil {
+		storedGroups = reuse.misses
+	}
+	if reuse != nil && reuse.analyze != nil {
+		if err := reuse.merge(runCache, registry, selection, loadOptions.Overlay, &core);
+			err != nil {
+			options.analyzeEveryRoot = true
+			return RunPackages(ctx, registry, options, loadOptions)
+		}
 	}
 	// The entry records the analysis before the result is finished, and is
 	// stored only once finishing succeeds.
@@ -354,6 +401,9 @@ func RunPackages(
 	}
 	if runCache != nil {
 		if err := runCache.store(ctx, analyzed, core); err != nil {
+			return result, err
+		}
+		if err := runCache.storeRoots(ctx, analyzed, core, storedGroups); err != nil {
 			return result, err
 		}
 	}

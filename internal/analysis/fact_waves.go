@@ -31,6 +31,9 @@ type packageFactPlan struct {
 	roots []string
 	rootPaths map[string]bool
 	owners map[string]string
+	// reporting holds the owners of the files whose findings the run
+	// reports: those of the roots whose results are not reused.
+	reporting map[string]string
 }
 
 func preparePackageFactPlan(loaded PackageLoadResult) (packageFactPlan, error) {
@@ -50,6 +53,15 @@ func preparePackageFactPlan(loaded PackageLoadResult) (packageFactPlan, error) {
 	for _, owned := range ownedFiles {
 		owners[owned.file.path] = owned.package_.ID
 	}
+	// A root whose results are reused reports nothing; like a root with no
+	// eligible file, it still produces facts for its importers.
+	reporting := owners
+	if loaded.analyze != nil {
+		reporting = make(map[string]string, len(owners))
+		for _, owned := range loaded.analyzedFiles(ownedFiles) {
+			reporting[owned.file.path] = owned.package_.ID
+		}
+	}
 	rootPaths := make(map[string]bool, len(loaded.Packages))
 	for _, root := range loaded.Packages {
 		if root != nil && root.Types != nil {
@@ -61,6 +73,7 @@ func preparePackageFactPlan(loaded PackageLoadResult) (packageFactPlan, error) {
 		roots: roots,
 		rootPaths: rootPaths,
 		owners: owners,
+		reporting: reporting,
 	}, nil
 }
 
