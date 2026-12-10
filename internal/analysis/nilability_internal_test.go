@@ -238,3 +238,55 @@ func TestNilabilityFactsSeeNoReturnCalls(t *testing.T) {
 		}
 	}
 }
+
+func TestNilabilityFactsRecordNonNilSentinels(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writePurityInternalFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/project\n\ngo 1.26.0\n",
+	)
+	writePurityInternalFile(
+		t,
+		filepath.Join(root, "dep", "dep.go"),
+		"package dep\n\nimport \"errors\"\n\nvar ErrSentinel = errors.New(\"sentinel\")\n\nvar Unset error\n\nvar Set error\n\nfunc Configure() { Set = errors.New(\"set\") }\n\nvar hidden = errors.New(\"hidden\")\n\nfunc Hidden() error { return hidden }\n",
+	)
+	writePurityInternalFile(
+		t,
+		filepath.Join(root, "user", "user.go"),
+		"package user\n\nimport \"example.com/project/dep\"\n\nfunc Use() error { return dep.ErrSentinel }\n",
+	)
+	loaded, err := LoadPackages(
+		context.Background(),
+		PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./user"},
+			Requirement: rules.RequireSSA,
+			LoadEffectFacts: true,
+			LoadNilabilityFacts: true,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := loaded.effectFacts
+	dep := loaded.Packages[0].Imports["example.com/project/dep"]
+	variable := func(name string) *types.Var {
+		return dep.Types.Scope().Lookup(name).(*types.Var)
+	}
+	for name, want := range map[string]bool{"ErrSentinel": true, "Unset": false, "Set": false} {
+		if got := facts.NonNilGlobal(variable(name)); got != want {
+			t.Errorf("NonNilGlobal(%s) = %t, want %t", name, got, want)
+		}
+	}
+	before := facts.digest()
+	delete(facts.nonNilGlobals, "example.com/project/dep\x00ErrSentinel")
+	if facts.digest() == before {
+		t.Error("a dropped sentinel fact kept the effect digest")
+	}
+	if !cloneNativeEffectFacts(loaded.effectFacts).nilabilityPaths["example.com/project/dep"] {
+		t.Error("cloning lost the package path")
+	}
+}
