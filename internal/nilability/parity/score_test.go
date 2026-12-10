@@ -195,7 +195,9 @@ func Score(
 			category := Category(finding.File)
 			tally := tallies[category]
 			key := extraKey(finding.File, finding.Line, finding.Class)
-			if _, diverged := divergences.Extra[key]; diverged && !usedExtra[key] {
+			// An extra entry covers every finding of its class on its line,
+			// as several indexes in one statement give.
+			if _, diverged := divergences.Extra[key]; diverged {
 				usedExtra[key] = true
 				tally.Diverged++
 			} else {

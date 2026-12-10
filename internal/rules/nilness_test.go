@@ -1323,3 +1323,84 @@ func mapLength(m map[int]int) int {
 		t.Fatalf("index of nil slice lines = %v, want %v", lines, want)
 	}
 }
+
+func TestNilnessSlicesAndOffsetLengthChecks(t *testing.T) {
+	t.Parallel()
+
+	root, path := writeNilnessModule(
+		t,
+		`package sample
+
+func slicing(n int, other []int) []int {
+	var s, b []int
+	b = s[:n]
+	b = s[:len(s)]
+	b = s[:min(len(s), n)]
+	b = s[:max(len(s), 0)]
+	b = s[:max(len(s), len(s))]
+	b = s[:0][1:3]
+	b = s[:len(other)]
+	return b
+}
+
+func offsets(i int) int {
+	var s []int
+	if len(s)-1 >= 0 {
+		return s[0]
+	}
+	for j := 0; j < len(s); j++ {
+		_ = s[j]
+	}
+	if len(s)+1 >= 0 {
+		return s[0]
+	}
+	for j := 0; j < len(s)+2; j++ {
+		_ = s[j]
+	}
+	return 0
+}
+`,
+	)
+	registry, err := rules.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Preset: rules.PresetSuspicious},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, found := result.Sources.Lookup(path)
+	if !found {
+		t.Fatalf("RunPackages() did not retain %q", path)
+	}
+	var got []string
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			if diagnostic.RuleID != "nilness" {
+				continue
+			}
+			position, valid := source.Position(diagnostic.Range.Start)
+			if !valid {
+				t.Fatalf("diagnostic %#v has no position", diagnostic)
+			}
+			got = append(got, fmt.Sprintf("%d %s", position.Line, diagnostic.Message))
+		}
+	}
+	slicing := "slice of nil slice with a bound that may be positive"
+	want := []string{
+		"5 " + slicing,
+		"8 " + slicing,
+		"10 " + slicing,
+		"11 " + slicing,
+		"24 index of nil slice",
+		"27 index of nil slice",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("nilness findings = %q, want %q", got, want)
+	}
+}
