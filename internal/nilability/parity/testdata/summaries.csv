@@ -438,11 +438,11 @@ go.uber.org/contracts/namedtypes.retPtrErrorNamed,may-nil/-/returns-nil-literal 
 go.uber.org/contracts/namedtypes.testNamedBool,
 go.uber.org/contracts/namedtypes.testNamedError,
 go.uber.org/contracts/upstream.NonnilToNonnil,from-params/-/returns-parameter
-go.uber.org/deepnil.arrRetDirectConst,unknown/-/none
-go.uber.org/deepnil.arrRetDirectVariable,unknown/-/none
-go.uber.org/deepnil.arrRetLocalConst,unknown/-/none
-go.uber.org/deepnil.arrRetLocalVariable,unknown/-/none
-go.uber.org/deepnil.arrRetRange,unknown/-/none
+go.uber.org/deepnil.arrRetDirectConst,may-nil/-/returns-callee-result
+go.uber.org/deepnil.arrRetDirectVariable,may-nil/-/returns-callee-result
+go.uber.org/deepnil.arrRetLocalConst,may-nil/-/returns-callee-result
+go.uber.org/deepnil.arrRetLocalVariable,may-nil/-/returns-callee-result
+go.uber.org/deepnil.arrRetRange,may-nil/-/returns-callee-result
 go.uber.org/deepnil.callsRangeTest,
 go.uber.org/deepnil.deepGlobal,non-nil/-/none
 go.uber.org/deepnil.deepLocalReturn1,non-nil/-/none

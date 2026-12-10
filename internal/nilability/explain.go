@@ -95,6 +95,19 @@ func (a *analyzed) Explain(sink Sink) Explanation {
 	return Explanation{Steps: steps}
 }
 
+// calleeText describes a part of a callee's result, with the callee's
+// reason for it when it has one.
+func calleeText(part string, origin Origin) string {
+	name := "the called function"
+	if origin.Callee != nil {
+		name = origin.Callee.FullName()
+	}
+	if origin.Reason == ReasonNone {
+		return fmt.Sprintf("%s %d of %s may be nil", part, origin.Index, name)
+	}
+	return fmt.Sprintf("%s %d of %s may be nil (%s)", part, origin.Index, name, origin.Reason)
+}
+
 func originText(origin Origin) string {
 	switch origin.Kind {
 	case LiteralNil:
@@ -130,11 +143,9 @@ func originText(origin Origin) string {
 			origin.Reason,
 		)
 	case ResultField:
-		name := "the called function"
-		if origin.Callee != nil {
-			name = origin.Callee.FullName()
-		}
-		return fmt.Sprintf("a field of result %d of %s may be nil", origin.Index, name)
+		return calleeText("a field of result", origin)
+	case ResultElement:
+		return calleeText("an element of result", origin)
 	case Parameter:
 		return fmt.Sprintf("%s may be nil", paramName(origin.Index))
 	case Field:

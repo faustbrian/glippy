@@ -71,6 +71,16 @@ func TestFactRejectsInvalidShapes(t *testing.T) {
 			valid,
 		},
 		"duplicate": {valid, valid},
+		// Only an element path may be nil only through parameters.
+		"from parameters on a field path": {
+			{
+				Path: valid.Path,
+				State: ResultSummary{
+					State: uint8(ResultFromParams),
+					Params: 1 << 1,
+				},
+			},
+		},
 		"guard on itself": {
 			{
 				Path: valid.Path,

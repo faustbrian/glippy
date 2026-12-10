@@ -10,7 +10,7 @@ import (
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it.
-const FactSchema = 11
+const FactSchema = 12
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
@@ -266,7 +266,8 @@ func (f FunctionNilability) validateShapes() error {
 			}
 		}
 		state := ResultState(entry.State.State)
-		if state != ResultNilWithError && state != ResultMayNil {
+		elementParams := state == ResultFromParams && entry.Path == elementPath
+		if state != ResultNilWithError && state != ResultMayNil && !elementParams {
 			return fmt.Errorf("nilability shape %d has state %s", index, state)
 		}
 		if err := f.validateResult(int(entry.Result), entry.State); err != nil {

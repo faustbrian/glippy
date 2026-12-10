@@ -320,6 +320,16 @@ func silentSelectSingleCaseGuarded(c chan *int) {
 		}
 	}
 }
+
+// An appended nil lands in another array, so a reslice whose bound
+// equals its index there does not cut it off.
+func reportedAppendThenReslice() []*int {
+	b := []*int{new(int)}
+	b = append(b, nil)
+	c := b[:0]
+	_ = *b[1] // want
+	return c
+}
 `
 
 // deepResolver models deepFatal as never returning.
@@ -382,7 +392,7 @@ func TestDeepNilability(t *testing.T) {
 			}
 		}
 	}
-	const probes = 38
+	const probes = 39
 	if checked != probes {
 		t.Errorf("checked %d probes, want %d", checked, probes)
 	}

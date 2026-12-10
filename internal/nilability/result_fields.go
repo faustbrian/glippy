@@ -24,11 +24,41 @@ func pointedStruct(type_ types.Type) (*types.Struct, bool) {
 	return structure, isStruct
 }
 
+// elementStep is the step of a field path that reads an element of a
+// collection, and elementPath the path of a collection result's elements.
+const elementStep = 1 << 16 - 1
+
+var elementPath = FieldPath{Fields: [maxFieldDepth]uint16{elementStep}, Len: 1}
+
+// deepElements reports whether a value of a type is a collection whose
+// elements may be nil: a slice, array, map or channel of a nil-capable
+// element type.
+func deepElements(type_ types.Type) bool {
+	var element types.Type
+	switch collection := type_.Underlying().(type) {
+	case *types.Slice:
+		element = collection.Elem()
+	case *types.Array:
+		element = collection.Elem()
+	case *types.Map:
+		element = collection.Elem()
+	case *types.Chan:
+		element = collection.Elem()
+	default:
+		return false
+	}
+	return nilCapable(element)
+}
+
 // shapePaths lists the field paths a shape of a pointer-to-struct type
 // tracks: its nil-capable fields, level by level in field order, going on
 // through pointer-to-struct fields up to maxFieldDepth, and stopping at
 // maxShapePaths.
 func shapePaths(type_ types.Type) []FieldPath {
+	// A collection's shape is its elements' deep state.
+	if deepElements(type_) {
+		return []FieldPath{elementPath}
+	}
 	type parent struct {
 		path FieldPath
 		type_ types.Type
@@ -107,7 +137,12 @@ func (f *flow) returnShape(ret *ssa.Return, index int, current *facts) Shape {
 			continue
 		}
 		result := f.stateContribution(ret, index, state, current)
-		if result.State == ResultNilWithError || result.State == ResultMayNil {
+		// A collection's elements may be nil only through parameters, as
+		// `s[i] = p` makes them.
+		fromParams := result.State == ResultFromParams && path == elementPath
+		if result.State == ResultNilWithError ||
+			result.State == ResultMayNil ||
+			fromParams {
 			shape = append(shape, ShapeEntry{Path: path, Result: result})
 		}
 	}
@@ -126,6 +161,9 @@ func (f *flow) returnShape(ret *ssa.Return, index int, current *facts) Shape {
 // allocation's zero value, put there, or what a callee's result shape
 // gives. Anything else is Unknown.
 func (f *flow) pathValue(base ssa.Value, path FieldPath, at ssa.Instruction, current *facts) Value {
+	if path == elementPath {
+		return f.deepStateOf(f.deepRoot(base), at, current, true)
+	}
 	base = f.canonical(base)
 	if _, isStruct := pointedStruct(base.Type()); !isStruct {
 		return Value{State: Unknown}
@@ -349,6 +387,27 @@ func (f *flow) resultPathState(
 	}
 	origin := Origin{
 		Kind: ResultField,
+		Callee: callee.Object,
+		Index: index,
+		Reason: entry.Reason,
+		Pos: call.Pos(),
+	}
+	return f.instantiate(call, entry, origin, current)
+}
+
+// resultElementState instantiates the callee's shape entry for the
+// elements of result index at a call.
+func (f *flow) resultElementState(call *ssa.Call, index int, current *facts) Value {
+	callee, known := f.resolver.Resolve(&call.Call)
+	if !known || index >= len(callee.Summary.Shapes) {
+		return Value{State: Unknown}
+	}
+	entry, found := callee.Summary.Shapes[index].entry(elementPath)
+	if !found {
+		return Value{State: Unknown}
+	}
+	origin := Origin{
+		Kind: ResultElement,
 		Callee: callee.Object,
 		Index: index,
 		Reason: entry.Reason,
