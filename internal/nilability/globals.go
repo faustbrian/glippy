@@ -313,14 +313,29 @@ func (p *Package) solveGlobalElements() map[*ssa.Global]Value {
 				if _, _, only := onlyParameterOrigins(state); only {
 					continue
 				}
-				// The stored value's own origins stay, so a map read or a
-				// discarded error keeps nil-flow's options for it, and the
-				// explanation points at what was stored.
-				elements[global] = Join(elements[global], state)
+				elements[global] = Join(elements[global], importedElements(state))
 			}
 		}
 	}
 	return elements
+}
+
+// importedElements returns a stored value as the elements of a package
+// variable that other functions read: its origin kinds stay, so a map read
+// or a discarded error keeps nil-flow's options for it, but nothing of the
+// storing function's own does. Its parameters are not the reader's, and
+// its positions may lie in another file, so parameter origins and bits are
+// dropped and the other origins lose their positions.
+func importedElements(stored Value) Value {
+	imported := Value{State: stored.State, kinds: stored.kinds &^ (1 << Parameter)}
+	for _, origin := range stored.Origins {
+		if origin.Kind == Parameter {
+			continue
+		}
+		origin.Pos = token.NoPos
+		imported.Origins = append(imported.Origins, origin)
+	}
+	return imported
 }
 
 // globalElementsResolver gives the deep state of a package variable's

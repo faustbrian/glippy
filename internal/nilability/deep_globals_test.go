@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"go/types"
 	"strings"
 	"testing"
 )
@@ -89,6 +90,23 @@ func deepFirst() *int {
 func reportedGlobalReceiveResult() {
 	_ = *deepFirst()
 }
+
+var deepHandlers []*int
+
+func deepAdd(h *int, on bool) {
+	v := h
+	if !on {
+		v = nil
+	}
+	deepHandlers = append(deepHandlers, v)
+}
+
+func deepServe(c *int) {
+	for _, h := range deepHandlers {
+		_ = *h
+	}
+	_ = c
+}
 `
 
 func TestDeepGlobalElements(t *testing.T) {
@@ -137,5 +155,24 @@ func deepUseCopies() {
 	sinks := solved.Function(pkg.Func("deepUseCopies")).Sinks()
 	if len(sinks) != 1 || !sinks[0].Value.OnlyMapRead() {
 		t.Errorf("copied map reads: %v", sinkLabels(sinks))
+	}
+}
+
+// A storing function's parameters are not a reader's: reading elements
+// stored from them demands nothing of the reader's own parameters.
+func TestDeepGlobalElementsDropStorerParameters(t *testing.T) {
+	solved, pkg := solveTest(t, deepGlobalProbes, Config{})
+	summary, _ := solved.Summary(pkg.Func("deepServe").Object().(*types.Func))
+	if demands := summary.Param(0).Demands; demands != 0 {
+		t.Errorf("the reader's parameter demands %v", demands)
+	}
+	sinks := solved.Function(pkg.Func("deepServe")).Sinks()
+	if len(sinks) != 1 {
+		t.Fatalf("deepServe: %v, want one finding", sinkLabels(sinks))
+	}
+	for _, origin := range sinks[0].Value.Origins {
+		if origin.Kind == Parameter || origin.Pos.IsValid() {
+			t.Errorf("an imported origin keeps %+v", origin)
+		}
 	}
 }
