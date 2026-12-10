@@ -377,6 +377,12 @@ func (r *unitcheckerFactAnalyzerRunner) start(
 		command.Stdout = stdout
 		command.Stderr = stderr
 		run.err = command.Run()
+		// WaitDelay also ends the wait for output that a process go started,
+		// such as a cache helper, holds open after go has exited. go's own
+		// output is complete once it exits successfully.
+		if errors.Is(run.err, exec.ErrWaitDelay) && command.ProcessState.Success() {
+			run.err = nil
+		}
 		run.stdout = stdout.Bytes()
 		run.stderr = stderr.Bytes()
 	}()

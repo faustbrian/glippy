@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/faustbrian/glippy/internal/source"
 )
 
 // TestUnitcheckerPrefetchStopsAnUnclaimedGoVet covers a run whose analyzer
@@ -74,4 +76,55 @@ func TestUnitcheckerPrefetchStopsAnUnclaimedGoVet(t *testing.T) {
 		)
 	}
 	release()
+}
+
+// TestUnitcheckerKeepsOutputWhenAChildHoldsItOpen covers a go vet that
+// exits successfully while a process it started keeps its output open past
+// the stop delay: the run still succeeds with go vet's output.
+func TestUnitcheckerKeepsOutputWhenAChildHoldsItOpen(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "sample.go")
+	file, err := source.Load(path, []byte("package sample\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goBinary := filepath.Join(root, "go")
+	script := fmt.Sprintf(
+		"#!/bin/sh\nsleep %d &\nprintf '{}'\n",
+		int(unitcheckerStopDelay / time.Second) + 2,
+	)
+	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := NewUnitcheckerFactAnalyzerRunner(
+		UnitcheckerFactAnalyzerRunnerOptions{Executable: "/opt/glippy", GoBinary: goBinary},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diagnostics, err := runner.RunPackageFactAnalyzer(
+		context.Background(),
+		PackageFactAnalyzerRequest{
+			Identity: UnitcheckerPrintfIdentity,
+			Analyzer: "printf",
+			LoadOptions: PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"./..."},
+				Tests: true,
+				ModuleMode: ModuleReadonly,
+				Env: os.Environ(),
+			},
+			Sources: PackageSourceSet{
+				paths: []string{path},
+				files: map[string]*source.File{path: file},
+			},
+		},
+	)
+	if err != nil || len(diagnostics) != 0 {
+		t.Fatalf(
+			"RunPackageFactAnalyzer() = %#v, %v, want no diagnostics",
+			diagnostics,
+			err,
+		)
+	}
 }

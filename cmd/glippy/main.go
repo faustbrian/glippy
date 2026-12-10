@@ -38,7 +38,7 @@ func main() {
 		_, _ = fmt.Fprintf(os.Stderr, "glippy: configure analyzer runner: %v\n", err)
 		os.Exit(cli.ExitInternalError)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), cancelSignals()...)
+	ctx, stop := signal.NotifyContext(context.Background(), cancelSignals(signal.Ignored)...)
 	ctx = analysis.WithPackageFactAnalyzerRunner(ctx, runner)
 	exitCode := cli.RunContext(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	stop()
@@ -50,9 +50,9 @@ func main() {
 // hangup cancels the run, and cancelling stops go vet. A hangup is left out
 // when glippy started with it ignored, as under nohup, since handling it
 // would end such a run when the terminal closes.
-func cancelSignals() []os.Signal {
+func cancelSignals(ignored func(os.Signal) bool) []os.Signal {
 	result := []os.Signal{os.Interrupt, syscall.SIGTERM}
-	if !signal.Ignored(syscall.SIGHUP) {
+	if !ignored(syscall.SIGHUP) {
 		result = append(result, syscall.SIGHUP)
 	}
 	return result
