@@ -205,13 +205,34 @@ func (f *flow) clearing(store *ssa.Store, address *ssa.IndexAddr, reads []*ssa.I
 		return true
 	}
 	for _, earlier := range reads {
-		if f.deepRoot(earlier.X) == root &&
+		if f.sameCollection(f.deepRoot(earlier.X), root) &&
 			f.sameIndex(earlier.Index, address.Index) &&
 			f.dominates(earlier.Block(), store.Block()) {
 			return true
 		}
 	}
 	return false
+}
+
+// sameCollection reports whether two keys name the same collection: equal
+// keys, or loads of the same package variable, which a call between them
+// keeps from being one forwarded value.
+func (f *flow) sameCollection(left, right deepKey) bool {
+	if left == right {
+		return true
+	}
+	global := globalOf(left)
+	return global != nil && global == globalOf(right)
+}
+
+// globalOf returns the package variable a key loads, or nil.
+func globalOf(key deepKey) *ssa.Global {
+	load, isLoad := key.root.(*ssa.UnOp)
+	if !isLoad || load.Op != token.MUL || key.fields != "" {
+		return nil
+	}
+	global, _ := load.X.(*ssa.Global)
+	return global
 }
 
 // cutOff reports whether an index is the upper bound of a reslice of the
@@ -222,16 +243,34 @@ func (f *flow) cutOff(store *ssa.Store, index ssa.Value, root deepKey) bool {
 	for _, block := range f.order {
 		for _, instruction := range f.instructions(block) {
 			slice, isSlice := instruction.(*ssa.Slice)
-			if isSlice &&
-				slice.High != nil &&
-				f.deepRoot(slice.X) == root &&
-				f.sameIndex(slice.High, index) &&
-				f.reaches(store, slice) {
+			if !isSlice ||
+				!f.sameCollection(f.deepRoot(slice.X), root) ||
+				!f.reaches(store, slice) {
+				continue
+			}
+			if slice.High != nil && f.sameIndex(slice.High, index) {
+				return true
+			}
+			// Popping the front clears the old first elements and cuts
+			// them off (`q[0] = nil; q = q[1:]`).
+			if below(index, slice.Low) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// below reports whether an index is a constant smaller than a constant
+// lower bound.
+func below(index, low ssa.Value) bool {
+	indexConst, isIndexConst := index.(*ssa.Const)
+	lowConst, isLowConst := low.(*ssa.Const)
+	return isIndexConst &&
+		isLowConst &&
+		indexConst.Value != nil &&
+		lowConst.Value != nil &&
+		constant.Compare(indexConst.Value, token.LSS, lowConst.Value)
 }
 
 // copiesWithin reports whether the function copies elements of the
@@ -406,6 +445,16 @@ func (f *flow) deepStateOf(root deepKey, read ssa.Instruction, current *facts, p
 			continue
 		}
 		joined = Join(joined, state)
+	}
+	// A package variable's elements hold what the package's functions
+	// store into them.
+	if load, isLoad := root.root.(*ssa.UnOp);
+		isLoad && load.Op == token.MUL && root.fields == "" {
+		if global, isGlobal := load.X.(*ssa.Global); isGlobal {
+			if globals, resolves := f.resolver.(globalElementsResolver); resolves {
+				joined = joinDeep(joined, globals.GlobalElements(global))
+			}
+		}
 	}
 	// A parameter's elements are whatever the caller put there, unless
 	// the function wrote into it on the way: the read carries the

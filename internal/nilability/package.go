@@ -111,6 +111,10 @@ type Package struct {
 	// globals holds the state of each package variable of this package,
 	// computed after the summaries are solved (see globals.go).
 	globals map[*ssa.Global]Value
+	// globalElements holds the deep state of each package variable of
+	// this package that is a collection: the join of the nilable values
+	// its functions store into its elements.
+	globalElements map[*ssa.Global]Value
 	// globalReaders holds the functions that read a package variable whose
 	// state is nil or non-nil, and readersOf the readers of each variable.
 	globalReaders map[*ssa.Function]bool

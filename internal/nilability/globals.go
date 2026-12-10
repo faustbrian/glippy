@@ -43,13 +43,14 @@ func (p *Package) solveWithGlobals(components [][]*ssa.Function) {
 		if len(changed) == 0 {
 			return
 		}
-		previous := p.globals
+		previous, previousElements := p.globals, p.globalElements
 		p.solveGlobals()
 		// The next round solves only readers of variables whose state
 		// changed, and callers of functions whose summary changes then.
 		readers = make(map[*ssa.Function]bool)
 		for global, functions := range p.readersOf {
-			if previous[global].State == p.globals[global].State {
+			if previous[global].State == p.globals[global].State &&
+				previousElements[global].State == p.globalElements[global].State {
 				continue
 			}
 			for _, function := range functions {
@@ -258,18 +259,100 @@ func (p *Package) solveGlobals() {
 			break
 		}
 	}
+	previousElements := p.globalElements
+	p.globalElements = p.solveGlobalElements()
 	// A variable with an Unknown state reads like one without a state, so
-	// only readers of nil or non-nil variables need solving again.
+	// only readers of nil or non-nil variables, or of variables whose
+	// elements may be nil, need solving again.
 	p.globalReaders = make(map[*ssa.Function]bool)
 	p.readersOf = make(map[*ssa.Global][]*ssa.Function)
 	for global, uses := range byGlobal {
 		p.readersOf[global] = uses.readers
-		if state, known := p.globals[global]; known && state.State != Unknown {
+		state, known := p.globals[global]
+		elements := p.globalElements[global]
+		if known && state.State != Unknown || elements.Nilable() {
 			for _, function := range uses.readers {
 				p.globalReaders[function] = true
 			}
 		}
+		if elements.State != previousElements[global].State {
+			for _, function := range uses.readers {
+				delete(p.analyses, function)
+			}
+		}
 	}
+}
+
+// solveGlobalElements joins, for each collection variable of this
+// package, the nilable values its functions store into its elements, as
+// each function's own analysis judges them where stored. A value nil only
+// through the storing function's parameters, as in a setter, depends on
+// its callers and does not count.
+func (p *Package) solveGlobalElements() map[*ssa.Global]Value {
+	elements := make(map[*ssa.Global]Value)
+	for _, function := range p.functions {
+		analysis, isAnalyzed := p.Function(function).(*analyzed)
+		if !isAnalyzed || analysis.flow.exceeded {
+			continue
+		}
+		flow := analysis.flow
+		for root, writes := range flow.writes {
+			load, isLoad := root.root.(*ssa.UnOp)
+			if !isLoad || load.Op != token.MUL || root.fields != "" {
+				continue
+			}
+			global, isGlobal := load.X.(*ssa.Global)
+			if !isGlobal || global.Pkg != p.pkg {
+				continue
+			}
+			for _, write := range writes {
+				state := flow.at(write.value, write.at)
+				if state.State != MayNil {
+					continue
+				}
+				if _, _, only := onlyParameterOrigins(state); only {
+					continue
+				}
+				elements[global] = Join(elements[global], importedElements(state))
+			}
+		}
+	}
+	return elements
+}
+
+// importedElements returns a stored value as the elements of a package
+// variable that other functions read: its origin kinds stay, so a map read
+// or a discarded error keeps nil-flow's options for it, but nothing of the
+// storing function's own does. Its parameters are not the reader's, and
+// its positions may lie in another file, so parameter origins and bits are
+// dropped and the other origins are marked as stored elsewhere, keeping
+// their positions only to pair each with its discarded guard.
+func importedElements(stored Value) Value {
+	imported := Value{State: stored.State, kinds: stored.kinds &^ (1 << Parameter)}
+	for _, origin := range stored.Origins {
+		if origin.Kind == Parameter {
+			continue
+		}
+		origin.Elsewhere = true
+		imported.Origins = append(imported.Origins, origin)
+	}
+	return imported
+}
+
+// globalElementsResolver gives the deep state of a package variable's
+// elements, for a resolver that knows it.
+type globalElementsResolver interface {
+	GlobalElements(global *ssa.Global) Value
+}
+
+// GlobalElements returns the deep state of one of this package's
+// collection variables: MayNil when a function of the package stores a
+// value that may be nil into its elements, and Unknown otherwise.
+func (p *Package) GlobalElements(global *ssa.Global) Value {
+	if state, found := p.globalElements[global]; found {
+		return state
+	}
+	return Value{State: Unknown}
 }
 
 // maxGlobalPasses bounds how often package variable states are computed

@@ -130,9 +130,8 @@ missed go.uber.org/maps/maps.go:99#2 N23: NilAway reports each nil source of thi
 missed go.uber.org/maps/maps.go:122#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
 missed go.uber.org/maps/maps.go:152#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
 missed go.uber.org/maps/maps.go:152#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
-missed go.uber.org/maps/maps.go:180#1 N30: the nil is stored into a map's elements, which phase 1 does not track
-missed go.uber.org/maps/maps.go:186#1 N30: the nil is stored into a map's elements, which phase 1 does not track
-missed go.uber.org/maps/maps.go:214#1 N30: the nil is stored into a map's elements, which phase 1 does not track
+missed go.uber.org/maps/maps.go:180#1 N48: the value stored into the collection's elements is nil only through the storing function's parameter, which counts as Unknown
+missed go.uber.org/maps/maps.go:214#1 N48: the value stored into the collection's elements is nil only through the storing function's parameter, which counts as Unknown
 missed go.uber.org/maps/maps.go:243#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
 missed go.uber.org/maps/maps.go:269#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
 missed go.uber.org/maps/maps.go:269#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
@@ -189,8 +188,8 @@ missed go.uber.org/globalvars/globalvars.go:52#1 N25: the expectation checks a n
 missed go.uber.org/globalvars/globalvars.go:55#1 N25: the expectation checks a nonnil annotation comment
 missed go.uber.org/globalvars/globalvarinit.go:117#1 N25: only a nilable annotation comment makes field A nilable
 missed go.uber.org/globalvars/globalvarinit.go:145#1 N25: only a nilable annotation comment makes the result nilable; the function returns new(int)
-missed go.uber.org/globalvars/globalvars.go:66#1 N30: the nil is stored into a slice's elements, which phase 1 does not track
-missed go.uber.org/globalvars/globalvars.go:78#1 N30: the nil is stored into a slice's elements, which phase 1 does not track
+missed go.uber.org/globalvars/globalvars.go:66#1 N48: the value stored into the collection's elements is nil only through the storing function's parameter, which counts as Unknown
+missed go.uber.org/globalvars/globalvars.go:78#1 N48: the value stored into the collection's elements is nil only through the storing function's parameter, which counts as Unknown
 missed structinitv2/deep/deep.go:109#1 N35: giveNilWithFlag always returns false, so the line after the ok check cannot run
 missed structinitv2/limitations/caller_precluded_branch.go:46#1 N19: the fixture marks this as a NilAway false positive; the caller's check makes the unset branch dead
 missed structinitv2/limitations/correlated_guards.go:34#1 N19: the fixture marks this as a NilAway false positive; the earlier block always set Source
@@ -310,6 +309,10 @@ missed go.uber.org/channels/channels.go:629#2 N23: NilAway reports each nil sour
 missed go.uber.org/channels/channels.go:629#3 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
 missed go.uber.org/deepnil/deepnil.go:213#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 missed go.uber.org/deepnil/deepnil2.go:266#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/channels/channels.go:44#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/channels/channels.go:62#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/channels/channels.go:91#1 N48: the value stored into the collection's elements is nil only through the storing function's parameter, which counts as Unknown
+missed go.uber.org/channels/channels.go:122#1 N48: the value stored into the collection's elements is nil only through the storing function's parameter, which counts as Unknown
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
@@ -378,3 +381,4 @@ extra go.uber.org/slices/slices.go:1091 nil-dereference N44: glippy reports the 
 extra go.uber.org/slices/slices.go:1098 nil-dereference N44: glippy reports the dereference of the nil element appended, where NilAway reports the index
 extra go.uber.org/deepnil/deepnil.go:265 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/deepnil/deepnil2.go:273 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/channels/channels.go:80 nil-dereference x2 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it

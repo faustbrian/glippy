@@ -2,6 +2,8 @@ package rules_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -773,5 +775,78 @@ func unchecked(ctx context.Context) error {
 	);
 		len(got) != 1 {
 		t.Fatalf("unchecked wrapper diagnostics = %v, want one", got)
+	}
+}
+
+// A package variable's elements stored in one file and dereferenced in
+// another explain themselves without positions from the storing file.
+func TestNilFlowExplainsPackageElementsAcrossFiles(t *testing.T) {
+	t.Parallel()
+
+	root, a := writeNilnessModuleFile(
+		t,
+		"a.go",
+		`package sample
+
+var names = map[string]*int{}
+
+var copies = map[string]*int{}
+
+func alias(to, from string) {
+	copies[to] = names[from]
+}
+
+func clear(name string) {
+	copies[name] = nil
+}
+`,
+	)
+	b := filepath.Join(root, "b.go")
+	if err := os.WriteFile(
+		b,
+		[]byte(
+			`package sample
+
+func total() int {
+	sum := 0
+	for _, value := range copies {
+		sum += *value
+	}
+	return sum
+}
+`,
+		),
+		0o600,
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(rules.NewNilFlowRule())
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{rules.PresetNursery},
+			RuleOptions: map[string]rules.OptionSet{
+				"nil-flow": rules.NewOptionSet(mapReadsOn()),
+			},
+		},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reported := 0
+	for _, file := range result.Files {
+		if file.Path == a && len(file.Diagnostics) != 0 {
+			t.Fatalf("diagnostics in the storing file: %#v", file.Diagnostics)
+		}
+		reported += len(file.Diagnostics)
+	}
+	if reported != 1 {
+		t.Fatalf("got %d diagnostics in b.go, want 1", reported)
 	}
 }

@@ -962,7 +962,11 @@ func (f *flow) extract(value *ssa.Extract, current *facts) Value {
 				return deep
 			}
 			closed := f.guarded(tuple, Origin{Kind: ClosedChannel, Pos: tuple.Pos()})
-			return joinDeep(closed, deep)
+			// What a parameter channel carries still reaches the sinks of
+			// a value its ok guards, as a range over it does.
+			received := joinDeep(closed, deep)
+			received.deepParams |= deep.deepParams
+			return received
 		}
 	case *ssa.Next:
 		if root, read := f.deepRead(value); read {
