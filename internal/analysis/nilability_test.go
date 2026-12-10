@@ -385,6 +385,75 @@ func TestRunPackagesNilabilityDoesNotDependOnWhichPackagesAreRoots(t *testing.T)
 	}
 }
 
+// TestRunPackagesExternalTestsReadRecompiledDependencyFacts checks that an
+// external test reads the ordinary facts of a dependency recompiled for its
+// test, whether the run lints only the tested package or every package
+// (DEVELOP-7124).
+func TestRunPackagesExternalTestsReadRecompiledDependencyFacts(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	for path, contents := range
+		map[string]string{
+			"go.mod": "module example.com/m\n\ngo 1.26.0\n",
+			"p/p.go": "package p\n\ntype T struct{ F int }\n\nfunc Make() *T { return &T{} }\n",
+			"p/p_internal_test.go": "package p\n\nimport \"testing\"\n\nfunc TestMake(t *testing.T) { _ = Make() }\n",
+			// q imports p, so p's external test gets q recompiled for it.
+			"q/q.go": "package q\n\nimport \"example.com/m/p\"\n\nfunc Wrap() *p.T { return p.Make() }\n",
+			"p/p_test.go": "package p_test\n\nimport (\n\t\"testing\"\n\n\t\"example.com/m/q\"\n)\n\nfunc TestWrap(t *testing.T) { _ = q.Wrap() }\n",
+		} {
+		writeTypesFixture(t, filepath.Join(root, path), contents)
+	}
+	for _, patterns := range [][]string{{"./p"}, {"./..."}} {
+		var mutex sync.Mutex
+		var got string
+		metadata := ssaMetadata("reached-nilability")
+		metadata.RequiresEffectFacts = true
+		metadata.RequiresNilabilityFacts = true
+		rule := ssaRule{
+			metadata: metadata,
+			run: func(ctx *rules.SSAContext) ([]rules.Finding, error) {
+				if ctx.Package().Path() != "example.com/m/p_test" ||
+					ctx.Function().Name() != "TestWrap" {
+					return nil, nil
+				}
+				for _, imported := range ctx.Package().Imports() {
+					if imported.Path() == "example.com/m/q" {
+						function := imported.Scope().Lookup(
+							"Wrap",
+						).(*types.Func)
+						summary, found := ctx.NilabilitySummary(function)
+						mutex.Lock()
+						got = fmt.Sprintf("%v %+v", found, summary)
+						mutex.Unlock()
+					}
+				}
+				return nil, nil
+			},
+		}
+		registry, err := rules.NewRegistry(rule)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{Preset: rules.PresetCorrectness},
+			analysis.PackageLoadOptions{Dir: root, Patterns: patterns, Tests: true},
+		);
+			err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(got, "true ") || !strings.Contains(got, "State:non-nil") {
+			t.Errorf(
+				"%v: the external test reads q.Wrap as %q, want its non-nil fact",
+				patterns,
+				got,
+			)
+		}
+	}
+}
+
 // TestLintedSummariesSeeLintedNoReturnHelpers checks that a linted package's
 // summary sees a no-return helper of its own, as the rule tier does.
 func TestLintedSummariesSeeLintedNoReturnHelpers(t *testing.T) {
