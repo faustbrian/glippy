@@ -26,7 +26,7 @@ cat > "$stub" <<'EOF'
 # .githooks/pre-push, so each worktree checks with its own version.
 root=$(git rev-parse --show-toplevel) || exit 1
 hook=$root/.githooks/pre-push
-if [ -x "$hook" ]; then
+if [ -e "$hook" ]; then
     exec "$hook" "$@"
 fi
 echo "pre-push: warning: $hook is missing; skipping glippy's fmt and lint checks" >&2
