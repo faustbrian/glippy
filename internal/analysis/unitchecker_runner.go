@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -215,8 +214,8 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	return nil, fmt.Errorf("run external %s analyzer: %s", request.Analyzer, message)
 }
 
-// unitcheckerStopDelay bounds how long an interrupted go vet may take to
-// exit before it is killed.
+// unitcheckerStopDelay bounds how long a stopped go vet may hold its output
+// open before its process is killed.
 const unitcheckerStopDelay = 5 * time.Second
 
 // unitcheckerRun is one go vet process, started ahead of its request or by
@@ -351,19 +350,24 @@ func (r *unitcheckerFactAnalyzerRunner) start(
 			full = slices.Insert(full, flags, "-overlay=" + overlayPath)
 		}
 		command := exec.CommandContext(ctx, r.goBinary, full...)
-		// Cancelling interrupts go rather than killing it: go then starts
-		// no more work, waits for the vet tool and compiler processes it
-		// is running and removes its work directory as it exits. One that
-		// has not exited after unitcheckerStopDelay is killed. Windows has
-		// no interrupt to send, so there it is killed at once.
-		if runtime.GOOS != "windows" {
-			command.Cancel = func() error {
-				return command.Process.Signal(os.Interrupt)
-			}
+		stopProcessGroupOnCancel(command)
+		// A stopped go vet cannot remove its work directory, so each runs
+		// in a temporary directory of its own that is removed afterwards.
+		environment := unitcheckerEnvironment(options)
+		temporary, err := os.MkdirTemp(
+			environmentValue(environment, "GOTMPDIR"),
+			"glippy-vet-",
+		)
+		if err != nil {
+			run.setupErr = fmt.Errorf("create go vet temporary directory: %w", err)
+			return
 		}
+		defer func() {
+			_ = os.RemoveAll(temporary)
+		}()
 		command.WaitDelay = unitcheckerStopDelay
 		command.Dir = options.Dir
-		command.Env = unitcheckerEnvironment(options)
+		command.Env = append(environment, "GOTMPDIR=" + temporary)
 		stdout := &boundedCommandBuffer{limit: maximumUnitcheckerOutputBytes}
 		stderr := &boundedCommandBuffer{limit: maximumUnitcheckerErrorBytes}
 		command.Stdout = stdout

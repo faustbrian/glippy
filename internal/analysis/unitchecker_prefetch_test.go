@@ -148,6 +148,8 @@ func TestRunPackagesPrefetchesGoVetOnlyForRunsThatAnalyze(t *testing.T) {
 	if err := run(1); err == nil || !strings.Contains(err.Error(), "package graph exceeds") {
 		t.Fatalf("a run over its package limit = %v, want the limit error", err)
 	}
+	// The run returns only once its unclaimed go vet has stopped, so the
+	// fake never gets to finish.
 	ends := count("end")
 	time.Sleep(1500 * time.Millisecond)
 	if count("end") != ends {

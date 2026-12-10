@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -671,9 +673,9 @@ func TestUnitcheckerPrefetchRunsGoVetOncePerRun(t *testing.T) {
 }
 
 // TestUnitcheckerPrefetchStopsAnUnclaimedGoVet covers a run whose analyzer
-// never asks for the prefetched output: releasing the run interrupts go vet,
-// so it can stop its own work, and returns once it has exited, well before
-// the kill fallback, and releasing again does nothing.
+// never asks for the prefetched output: releasing the run stops go vet
+// together with the processes it started, removes its temporary directory,
+// and returns once all of that is done; releasing again does nothing.
 func TestUnitcheckerPrefetchStopsAnUnclaimedGoVet(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Glippy does not support Windows runtime execution")
@@ -682,11 +684,11 @@ func TestUnitcheckerPrefetchStopsAnUnclaimedGoVet(t *testing.T) {
 	root := t.TempDir()
 	marks := filepath.Join(root, "marks")
 	goBinary := filepath.Join(root, "go")
+	// Like go vet, the fake has no interrupt handler and starts a child
+	// that outlives it unless the child is stopped too.
 	script := "#!/bin/sh\n" +
 		"sleep 30 &\n" +
-		"child=$!\n" +
-		"trap 'kill $child; echo interrupted >> \"$GLIPPY_TEST_MARKS\"; exit 130' INT\n" +
-		"echo started >> \"$GLIPPY_TEST_MARKS\"\n" +
+		"echo \"$! $GOTMPDIR\" >> \"$GLIPPY_TEST_MARKS\"\n" +
 		"wait\n"
 	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
@@ -704,28 +706,38 @@ func TestUnitcheckerPrefetchStopsAnUnclaimedGoVet(t *testing.T) {
 		ModuleMode: ModuleReadonly,
 		Env: append(os.Environ(), "GLIPPY_TEST_MARKS=" + marks),
 	}
-	marked := func(mark string) bool {
+	unitchecker := runner.(*unitcheckerFactAnalyzerRunner)
+	release := unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
+	t.Cleanup(release)
+	var child int
+	var temporary string
+	for deadline := time.Now().Add(10 * time.Second); child == 0; {
 		contents, err := os.ReadFile(marks)
 		if err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
-		return strings.Contains(string(contents), mark)
-	}
-	unitchecker := runner.(*unitcheckerFactAnalyzerRunner)
-	release := unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
-	for deadline := time.Now().Add(10 * time.Second); !marked("started"); {
-		if time.Now().After(deadline) {
-			t.Fatal("prefetched go vet never started")
+		if _, err := fmt.Sscan(string(contents), &child, &temporary); err != nil {
+			if time.Now().After(deadline) {
+				t.Fatal("prefetched go vet never started")
+			}
+			child = 0
+			time.Sleep(10 * time.Millisecond)
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 	started := time.Now()
 	release()
 	if elapsed := time.Since(started); elapsed >= unitcheckerStopDelay {
-		t.Fatalf("release took %s, so go vet was killed rather than interrupted", elapsed)
+		t.Fatalf("release took %s, so go vet's child kept its output open", elapsed)
 	}
-	if !marked("interrupted") {
-		t.Fatal("release stopped go vet without interrupting it")
+	if err := syscall.Kill(child, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("go vet's child %d still runs after release: %v", child, err)
+	}
+	if _, err := os.Stat(temporary); !os.IsNotExist(err) {
+		t.Fatalf(
+			"go vet's temporary directory %s remains after release: %v",
+			temporary,
+			err,
+		)
 	}
 	release()
 }

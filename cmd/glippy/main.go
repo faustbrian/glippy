@@ -38,7 +38,15 @@ func main() {
 		_, _ = fmt.Fprintf(os.Stderr, "glippy: configure analyzer runner: %v\n", err)
 		os.Exit(cli.ExitInternalError)
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// go vet runs in its own process group, which terminal signals do not
+	// reach, so each signal that ends a run cancels it, and cancelling
+	// stops go vet.
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+		syscall.SIGHUP,
+	)
 	ctx = analysis.WithPackageFactAnalyzerRunner(ctx, runner)
 	exitCode := cli.RunContext(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	stop()
