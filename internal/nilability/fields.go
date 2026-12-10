@@ -131,13 +131,13 @@ func (f *flow) zeroField(
 				return false
 			}
 		}
-		// Once the object escapes, a field store on another object may
-		// be this one seen through another type, as unsafe layout punning
-		// does.
-		if store, isStore := instruction.(*ssa.Store); isStore {
+		// In a function that converts pointers to unsafe.Pointer, a field
+		// store on an object of another struct type may be this escaped
+		// one seen through that type, as layout punning does.
+		if store, isStore := instruction.(*ssa.Store); isStore && f.convertsToUnsafe() {
 			if target, isField := store.Addr.(*ssa.FieldAddr);
 				isField &&
-					resolve(target.X) != allocation &&
+					!types.Identical(target.X.Type(), allocation.Type()) &&
 					escapes(allocation, 0, escaped) {
 				return true
 			}
@@ -147,6 +147,27 @@ func (f *flow) zeroField(
 	if !f.writesBetweenBy(allocation, load, writes) {
 		f.zeroFields[load] = allocation
 	}
+}
+
+// convertsToUnsafe reports whether the function converts a value to
+// unsafe.Pointer anywhere, remembering the answer.
+func (f *flow) convertsToUnsafe() bool {
+	if f.unsafeKnown {
+		return f.unsafe
+	}
+	f.unsafeKnown = true
+	for _, block := range f.function.Blocks {
+		for _, instruction := range block.Instrs {
+			if convert, isConvert := instruction.(*ssa.Convert); isConvert {
+				if basic, isBasic := convert.Type().Underlying().(*types.Basic);
+					isBasic && basic.Kind() == types.UnsafePointer {
+					f.unsafe = true
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // globalSource finds what a load of a package variable reads within this

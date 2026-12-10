@@ -76,6 +76,9 @@ type flow struct {
 	// zeroFields maps a load of a struct field to the allocation whose
 	// field it reads when nothing set that field since the allocation.
 	zeroFields map[*ssa.UnOp]*ssa.Alloc
+	// unsafe reports, once unsafeKnown, whether the function converts a
+	// value to unsafe.Pointer.
+	unsafe, unsafeKnown bool
 	// globalReassigned holds loads of a package variable that only direct
 	// stores to it may have changed since an earlier access, as after a
 	// lazy initialization, with the values that may reach them: the
