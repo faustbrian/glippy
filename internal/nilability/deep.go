@@ -191,7 +191,11 @@ func (f *flow) clearing(store *ssa.Store, address *ssa.IndexAddr, reads []*ssa.I
 		return false
 	}
 	root := f.deepRoot(address.X)
-	if f.boundedByLength(address.Index, root) || f.cutOff(store, address.Index, root) {
+	// A reslice cuts off only a store into the collection itself, not an
+	// appended value that lands at an index of another array.
+	direct := f.deepRootOf(address.X, false) == root
+	if f.boundedByLength(address.Index, root) ||
+		direct && f.cutOff(store, address.Index, root) {
 		return true
 	}
 	// An appended nil that a copy within the same collection shifts on,

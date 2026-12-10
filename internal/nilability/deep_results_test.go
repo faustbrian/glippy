@@ -141,6 +141,12 @@ func silentResultElementDiscarded(ps []*int) {
 		_ = *v
 	}
 }
+
+func reportedResultElementUnchecked() error {
+	s, err := deepGuarded()
+	_ = *s[0]
+	return err
+}
 `
 
 func TestDeepResultElements(t *testing.T) {
@@ -175,7 +181,7 @@ func TestDeepResultElements(t *testing.T) {
 			}
 		}
 	}
-	const probes = 11
+	const probes = 12
 	if checked != probes {
 		t.Errorf("checked %d probes, want %d", checked, probes)
 	}
