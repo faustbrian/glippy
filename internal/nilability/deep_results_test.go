@@ -120,6 +120,27 @@ func silentInsertAtResult(s []*int) {
 		_ = *v
 	}
 }
+
+func deepClone(p *int) (*int, error) {
+	if p == nil {
+		return nil, deepError{}
+	}
+	return p, nil
+}
+
+func deepClones(ps []*int) []*int {
+	r := make([]*int, len(ps))
+	for i, p := range ps {
+		r[i], _ = deepClone(p)
+	}
+	return r
+}
+
+func silentResultElementDiscarded(ps []*int) {
+	for _, v := range deepClones(ps) {
+		_ = *v
+	}
+}
 `
 
 func TestDeepResultElements(t *testing.T) {
@@ -154,7 +175,7 @@ func TestDeepResultElements(t *testing.T) {
 			}
 		}
 	}
-	const probes = 10
+	const probes = 11
 	if checked != probes {
 		t.Errorf("checked %d probes, want %d", checked, probes)
 	}
