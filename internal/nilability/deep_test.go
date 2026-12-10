@@ -1,0 +1,355 @@
+package nilability
+
+import (
+	"strings"
+	"testing"
+)
+
+const deepProbes = `
+func reportedIndexWrite(a []*int) {
+	a[1] = nil
+	_ = *a[0] // want
+}
+
+func reportedSameIndex(a []*int) {
+	a[0] = nil
+	_ = *a[0] // want
+}
+
+func reportedRange(a []*int) {
+	a[1] = nil
+	for _, v := range a {
+		_ = *v // want
+	}
+}
+
+func reportedMapWrite(m map[int]*int) {
+	m[1] = nil
+	for _, v := range m {
+		_ = *v // want
+	}
+}
+
+func reportedSend(c chan *int) {
+	c <- nil
+	_ = *<-c // want
+}
+
+func reportedCommaOkReceive(c chan *int) {
+	c <- nil
+	v, ok := <-c
+	if ok {
+		_ = *v // want
+	}
+}
+
+type deepHolder struct {
+	f []*int
+}
+
+func reportedField(s *deepHolder) {
+	s.f[1] = nil
+	x := 1
+	s.f[2] = &x
+	_ = *s.f[0] // want
+}
+
+func reportedAppend() {
+	a := []*int{new(int)}
+	a = append(a, nil)
+	_ = *a[1] // want
+}
+
+func reportedLoopCarried(a []*int, n int) {
+	for i := range n {
+		_ = *a[0] // want
+		if i == 3 {
+			a[1] = nil
+		}
+	}
+}
+
+func reportedArrayIndex(a [2]*int) {
+	a[1] = nil
+	_ = *a[0] // want
+}
+
+func silentNoWrite(a []*int) {
+	_ = *a[0]
+}
+
+func silentWriteAfter(a []*int) {
+	_ = *a[0]
+	a[1] = nil
+}
+
+func silentClearing(a []*int) {
+	item := a[len(a)-1]
+	a[len(a)-1] = nil
+	_ = *item
+	_ = *a[0]
+}
+
+func silentClearingIndex(a []*int, n int) {
+	item := a[n-1]
+	a[n-1] = nil
+	_ = *item
+	_ = *a[0]
+}
+
+func reportedNotClearing(a []*int, n int) {
+	_ = a[n]
+	a[n-1] = nil
+	_ = *a[0] // want
+}
+
+func silentCheckedElement(a []*int) {
+	a[1] = nil
+	if a[0] != nil {
+		_ = *a[0]
+	}
+}
+
+func silentCheckedAcrossCall(a []*int, f func()) {
+	a[1] = nil
+	if a[0] != nil {
+		f()
+		_ = *a[0]
+	}
+}
+
+func silentOverwritten(a []*int) {
+	a[0] = nil
+	x := 1
+	a[0] = &x
+	_ = *a[0]
+}
+
+func silentOtherCollection(a, b []*int) {
+	a[1] = nil
+	_ = *b[0]
+}
+
+func silentOtherField(s *deepHolder, t *deepHolder) {
+	s.f[1] = nil
+	_ = *t.f[0]
+}
+
+
+func undemandedAppendOtherIndex(p *int) {
+	a := []*int{new(int)}
+	a = append(a, p)
+	_ = *a[0]
+}
+
+func silentOffsetReslice(a []*int) {
+	if a[0] == nil {
+		b := a[1:]
+		_ = *b[0]
+	}
+}
+
+func silentCallFillsElement(a []*int, fill func(int)) {
+	if a[0] == nil {
+		fill(0)
+		_ = *a[0]
+	}
+}
+
+func silentCopyFillsElement(a, b []*int) {
+	if a[0] == nil {
+		copy(a, b)
+		_ = *a[0]
+	}
+}
+
+func silentRangeClearing(buffer []*int, rounds int) {
+	for range rounds {
+		for _, item := range buffer {
+			_ = *item
+		}
+		for i := range buffer {
+			buffer[i] = nil
+		}
+	}
+}
+
+func silentTailClearing(a []*int, j int) {
+	for k := j; k < len(a); k++ {
+		a[k] = nil
+	}
+	a = a[:j]
+	_ = *a[0]
+}
+
+func deepFatal() {}
+
+func silentAfterFatal(a []*int, b bool) {
+	if b {
+		a[1] = nil
+		deepFatal()
+	}
+	_ = *a[0]
+}
+
+func undemandedWholeArrayStore(p *int, other [2]*int) {
+	var arr [2]*int
+	arr[0] = p
+	arr = other
+	_ = *arr[0]
+}
+
+func undemandedOffsetReslice(p *int, a []*int) {
+	a[0] = p
+	b := a[1:]
+	_ = *b[0]
+}
+
+func undemandedResliceWrite(p *int, a []*int) {
+	a[1] = p
+	b := a[1:]
+	x := 1
+	b[0] = &x
+	_ = *a[1]
+}
+
+func undemandedParameterValue(p *int, a []*int) {
+	a[1] = p
+	_ = *a[0]
+}
+
+func silentSliceLiteral(x *int) {
+	a := []*int{x, nil}
+	for _, v := range a {
+		_ = *v
+	}
+}
+
+type deepPair [2]*int
+
+// A conversion is not addressable, so its element is read by an Index of
+// the array value.
+func reportedArrayValueIndex(a [2]*int) {
+	a[1] = nil
+	_ = *deepPair(a)[0] // want
+}
+
+func deepFetch() (*int, error) { return new(int), nil }
+
+// A value written with its error unchecked counts as Unknown, since the
+// read cannot see the guard.
+func silentGuardedWrite(a []*int) error {
+	v, err := deepFetch()
+	a[1] = v
+	_ = *a[0]
+	return err
+}
+
+func silentMapLiteral() {
+	m := map[int]*int{1: nil, 2: new(int)}
+	for _, v := range m {
+		_ = *v
+	}
+}
+
+func reportedMapAfterLiteral() {
+	m := map[int]*int{2: new(int)}
+	m[1] = nil
+	for _, v := range m {
+		_ = *v // want
+	}
+}
+`
+
+// deepResolver models deepFatal as never returning.
+var deepResolver = testResolver{
+	"deepFatal": {NoReturn: true},
+	"deepFetch": {
+		Results: []Result{
+			{State: ResultNilWithError, Guards: 1 << 1},
+			{State: ResultMayNil},
+		},
+	},
+}
+
+func TestDeepNilability(t *testing.T) {
+	pkg := buildTestPackage(t, testPrelude + deepProbes)
+	wantLines := markedLines(testPrelude + deepProbes)
+	checked := 0
+	for name := range pkg.Members {
+		function := pkg.Func(name)
+		if function == nil {
+			continue
+		}
+		sinks := Analyze(function, deepResolver).Sinks()
+		switch {
+		case strings.HasPrefix(name, "silent"):
+			checked++
+			if len(sinks) != 0 {
+				t.Errorf("%s: %v", name, sinkLabels(sinks))
+			}
+		case strings.HasPrefix(name, "reported"):
+			checked++
+			// Each reported probe marks the line of its one finding, whose
+			// nil is the literal it stores.
+			want := wantLines[name]
+			if len(sinks) != 1 || len(want) != 1 {
+				t.Errorf(
+					"%s: %v, want one finding at lines %v",
+					name,
+					sinkLabels(sinks),
+					want,
+				)
+				continue
+			}
+			line := pkg.Prog.Fset.Position(sinks[0].Instr.Pos()).Line
+			if line != want[0] || !sinkHasOrigin(sinks[0], LiteralNil) {
+				t.Errorf(
+					"%s: finding at line %d with %v, want line %d from a nil literal",
+					name,
+					line,
+					sinks[0].Value.Origins,
+					want[0],
+				)
+			}
+		}
+	}
+	const probes = 31
+	if checked != probes {
+		t.Errorf("checked %d probes, want %d", checked, probes)
+	}
+}
+
+// A parameter stored into an element is not what a read of another
+// element, or of an element through another key, reads.
+func TestDeepNilabilityParameterValue(t *testing.T) {
+	pkg := buildTestPackage(t, testPrelude + deepProbes)
+	checked := 0
+	for name := range pkg.Members {
+		if !strings.HasPrefix(name, "undemanded") {
+			continue
+		}
+		checked++
+		if demands := analyze(pkg.Func(name), deepResolver).demands[0]; demands != 0 {
+			t.Errorf("%s: parameter p demands %v", name, demands)
+		}
+	}
+	if checked != 5 {
+		t.Errorf("checked %d probes, want 5", checked)
+	}
+}
+
+// markedLines maps each function of source to the lines marked "// want".
+func markedLines(source string) map[string][]int {
+	marked := map[string][]int{}
+	function := ""
+	for index, line := range strings.Split(source, "\n") {
+		if name, found := strings.CutPrefix(line, "func "); found {
+			function, _, _ = strings.Cut(name, "(")
+		}
+		if strings.HasSuffix(line, "// want") {
+			marked[function] = append(marked[function], index + 1)
+		}
+	}
+	return marked
+}

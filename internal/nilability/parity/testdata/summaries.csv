@@ -257,18 +257,18 @@ go.uber.org/abnormalflow.testErrReturn,
 go.uber.org/arrays.dummyBool,non-nil/-/none
 go.uber.org/arrays.test2dArrayAssignment,unknown/-/none
 go.uber.org/arrays.testArrayAliasPtr,
-go.uber.org/arrays.testArrayCopy,unknown/-/none
+go.uber.org/arrays.testArrayCopy,non-nil/-/none
 go.uber.org/arrays.testArrayMultiLevelAssign,
 go.uber.org/arrays.testArrayRet,non-nil/-/none
 go.uber.org/arrays.testArrayWriteInit,non-nil/-/none
-go.uber.org/arrays.testArrayWriteNil,unknown/-/none
+go.uber.org/arrays.testArrayWriteNil,non-nil/-/none
 go.uber.org/arrays.testArrayWriteNilCall,
 go.uber.org/arrays.testEmptyArrayReturn,non-nil/-/none
-go.uber.org/arrays.testGlobalArrayWrite,unknown/-/none
+go.uber.org/arrays.testGlobalArrayWrite,non-nil/-/none
 go.uber.org/arrays.testGlobals,unknown/-/none
-go.uber.org/arrays.testLocalArrayWrite,unknown/-/none
-go.uber.org/arrays.testParamArrayWrite,unknown/-/none unknown/-/none
-go.uber.org/arrays.testParamNilableArrayWrite,unknown/-/none unknown/-/none
+go.uber.org/arrays.testLocalArrayWrite,non-nil/-/none
+go.uber.org/arrays.testParamArrayWrite,non-nil/-/none may-nil/-/returns-nil-literal
+go.uber.org/arrays.testParamNilableArrayWrite,non-nil/-/none non-nil/-/none
 go.uber.org/arrays.testParamNilableArrayWriteCall,
 go.uber.org/arrays.testPrimitiveArray,non-nil/-/none
 go.uber.org/arrays.testSlicingArrayIssue104,non-nil/-/none
@@ -473,9 +473,9 @@ go.uber.org/deepnil.retsNonNilArrBad,non-nil/-/none
 go.uber.org/deepnil.retsNonnilNilable,non-nil/-/none may-nil/-/returns-nil-literal
 go.uber.org/deepnil.retsNonnilNonnil,non-nil/-/none non-nil/-/none
 go.uber.org/deepnil.takesNonNilIntStar,
-go.uber.org/deepnil.takesStruct,unknown/-/none
-go.uber.org/deepnil.takesTwoPlainArrs,unknown/-/none
-go.uber.org/deepnil.takesTwoTypedArrs,unknown/-/none
+go.uber.org/deepnil.takesStruct,non-nil/-/none
+go.uber.org/deepnil.takesTwoPlainArrs,non-nil/-/none
+go.uber.org/deepnil.takesTwoTypedArrs,non-nil/-/none
 go.uber.org/deepnil.testArrRets,
 go.uber.org/deepnil.testDeepGlobal,
 go.uber.org/deepnil.testDeepLocalInterprocedural,
@@ -817,9 +817,9 @@ go.uber.org/maps.singleKeyUnguarded,
 go.uber.org/maps.takesNonnilPtr,
 go.uber.org/maps.testConsequentMapAccessesLiteral,may-nil/-/returns-map-miss
 go.uber.org/maps.testConsequentMapAccessesNonLiteral,may-nil/-/returns-map-miss
-go.uber.org/maps.testDeepReadsGlobal,may-nil/-/returns-map-read
-go.uber.org/maps.testDeepReadsParam,may-nil/-/returns-map-read
-go.uber.org/maps.testDeepReadsResult,may-nil/-/returns-map-read
+go.uber.org/maps.testDeepReadsGlobal,may-nil/-/returns-nil-literal
+go.uber.org/maps.testDeepReadsParam,may-nil/-/returns-nil-literal
+go.uber.org/maps.testDeepReadsResult,may-nil/-/returns-nil-literal
 go.uber.org/maps.testExplicitBoolFalseComparisons,may-nil/-/returns-map-miss
 go.uber.org/maps.testExplicitBoolMultiKey,may-nil/-/returns-map-miss
 go.uber.org/maps.testExplicitBoolNegatedTrue,may-nil/-/returns-map-miss

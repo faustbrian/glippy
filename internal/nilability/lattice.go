@@ -82,8 +82,8 @@ const (
 	maxOriginKind
 )
 
-// Value.kinds is a 16-bit set of origin kinds.
-var _ [16 - maxOriginKind]struct{}
+// Value.kinds is a 32-bit set of origin kinds.
+var _ [32 - maxOriginKind]struct{}
 
 // Origin is one piece of evidence for a value's nilability.
 type Origin struct {
@@ -120,7 +120,7 @@ type Value struct {
 	Assumed bool
 	// kinds holds every origin kind joined into the value, uncapped, so the
 	// origin cap cannot hide a non-parameter origin.
-	kinds uint16
+	kinds uint32
 	// params holds the summary bit of every parameter origin, uncapped, so a
 	// result derived from more than maxOrigins parameters keeps them all.
 	params uint64
@@ -192,8 +192,8 @@ func (v Value) Nilable() bool {
 // OnlyMapRead reports whether the value may be nil only because it is a
 // plain map read without comma-ok, or a callee result that returns one.
 func (v Value) OnlyMapRead() bool {
-	mapRead := uint16(1) << MapRead
-	callee := uint16(1) << CalleeResult | 1 << ResultField
+	mapRead := uint32(1) << MapRead
+	callee := uint32(1) << CalleeResult | 1 << ResultField
 	if v.State != MayNil || v.kinds &^ (mapRead | callee) != 0 || v.kinds == 0 {
 		return false
 	}
@@ -256,8 +256,8 @@ func (v Value) OnlyDiscardedGuard() bool {
 // onlyDiscarded reports whether every origin of the value is a discarded
 // guard or a source of one of the given kinds paired with a discarded guard
 // at its position. A cut origin list fails closed.
-func (v Value) onlyDiscarded(sources uint16) bool {
-	discarded := uint16(1) << ErrorDiscarded
+func (v Value) onlyDiscarded(sources uint32) bool {
+	discarded := uint32(1) << ErrorDiscarded
 	if !v.Nilable() || v.kinds & discarded == 0 || v.kinds &^ (sources | discarded) != 0 {
 		return false
 	}

@@ -317,7 +317,7 @@ func stripConversions(value ssa.Value) ssa.Value {
 
 // originReasons maps the kinds of a nilable value's origins, including
 // those past the origin cap, to result reason codes.
-func originReasons(kinds uint16) reasonSet {
+func originReasons(kinds uint32) reasonSet {
 	reasons := reasonSet(0)
 	for kind, reason := range
 		map[OriginKind]Reason{
