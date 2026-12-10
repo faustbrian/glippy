@@ -24,11 +24,6 @@ type packageRootIndex struct {
 	// and of every package it imports, transitively.
 	closures map[string]cache.Digest
 	groups []packageRootGroup
-	// effectFacts reports whether the run loads effect facts. Without
-	// them, the control-flow tier learns that a root's function never
-	// returns only when a rule asks, so which roots run rules would decide
-	// what it learns about a call cycle.
-	effectFacts bool
 }
 
 // packageRootGroup is one root package with its test variants.
@@ -65,7 +60,6 @@ func (x *packageRootIndex) index(
 	if err != nil {
 		return err
 	}
-	x.effectFacts = options.LoadEffectFacts
 	request, err := digestPackageCacheJSON(
 		[]any{
 			options.Tests,
@@ -169,9 +163,6 @@ func (c *packageRunCache) reuseRoots(
 	for _, selected := range selection {
 		metadata, _ := registry.Metadata(selected.ID)
 		if metadata.EffectiveScope() == rules.ScopeRun {
-			return nil, nil
-		}
-		if metadata.Requirement == rules.RequireControlFlow && !c.roots.effectFacts {
 			return nil, nil
 		}
 	}

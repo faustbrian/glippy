@@ -45,10 +45,14 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 		"probe/probe_test.go",
 		"package probe_test\nimport \"testing\"\nfunc TestProbe(t *testing.T) {}\n",
 	)
-	// a's finding depends on knowing that leaf.Stop, in another root,
-	// never returns.
-	write("leaf/leaf.go", "package leaf\nimport \"os\"\nfunc Stop() { os.Exit(1) }\n")
-	write("a/a.go", "package a\nimport \"" + module + "/leaf\"\nfunc A() { leaf.Stop() }\n")
+	// a's finding depends on knowing that a function of leaf, another
+	// root, never returns, and leaf's own findings on resolving a call
+	// cycle, which must not depend on which function a asks about.
+	write(
+		"leaf/leaf.go",
+		"package leaf\nimport \"os\"\nfunc Stop() { Y(); os.Exit(1) }\nfunc Y() { X(); Stop() }\nfunc X() { Y(); println() }\n",
+	)
+	write("a/a.go", "package a\nimport \"" + module + "/leaf\"\nfunc A() { leaf.Y() }\n")
 	for _, name := range []string{"b", "c", "d"} {
 		write(name + "/" + name + ".go", "package " + name + "\nfunc F() {}\n")
 	}
@@ -82,7 +86,7 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 						findings,
 						rules.Finding{
 							MessageKey: "stops",
-							Message: "stops",
+							Message: "calls " + function.Name(),
 							Range: range_,
 						},
 					)
@@ -198,25 +202,22 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 	write("d/d.go", "package d\nfunc F() { _ = 1 }\n")
 	backdate(t, root)
 	check("an edit of d", registry, []string{module + "/d"})
-	// leaf is reused, and a still knows that leaf.Stop never returns.
-	write(
-		"a/a.go",
-		"package a\nimport \"" +
-			module +
-			"/leaf\"\nfunc A() { leaf.Stop(); leaf.Stop() }\n",
-	)
+	// leaf is reused while a now enters its cycle at another function.
+	write("a/a.go", "package a\nimport \"" + module + "/leaf\"\nfunc A() { leaf.X() }\n")
 	backdate(t, root)
 	check("an edit of a", registry, []string{module + "/a"})
-	write("leaf/leaf.go", "package leaf\nimport \"os\"\nfunc Stop() { os.Exit(2) }\n")
+	write(
+		"leaf/leaf.go",
+		"package leaf\nimport \"os\"\nfunc Stop() { Y(); os.Exit(2) }\nfunc Y() { X(); Stop() }\nfunc X() { Y(); println() }\n",
+	)
 	backdate(t, root)
 	check(
 		"an edit of leaf, which a imports",
 		registry,
 		[]string{module + "/a", module + "/leaf"},
 	)
-	// Without effect facts, the control-flow tier learns that a function
-	// never returns only as its rules ask, so a control-flow rule turns
-	// reuse off.
+	// A control-flow rule reuses roots too; no-return answers do not
+	// depend on which roots run rules.
 	unscopedBlocks, err := rules.NewRegistry(
 		controlFlowRule{
 			metadata: controlFlowMetadata("root-cache-blocks"),
@@ -240,9 +241,7 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 	lint(blocks, true)
 	write("d/d.go", "package d\nfunc F() { _ = 4 }\n")
 	backdate(t, root)
-	if _, all := lint(blocks, true); len(all) < 5 {
-		t.Fatalf("with a control-flow rule the run analyzed %v, want every root", all)
-	}
+	check("an edit under a control-flow rule", blocks, []string{module + "/d"})
 	// A run-scoped rule reads the whole run, so nothing is reused.
 	write("b/b.go", "package b\nfunc F() { _ = 2 }\n")
 	backdate(t, root)
