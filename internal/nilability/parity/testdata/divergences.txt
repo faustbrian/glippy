@@ -200,3 +200,5 @@ missed go.uber.org/globalvars/globalvarinit.go:117#1 N25: only a nilable annotat
 missed go.uber.org/globalvars/globalvarinit.go:145#1 N25: only a nilable annotation comment makes the result nilable; the function returns new(int)
 missed go.uber.org/globalvars/globalvars.go:66#1 N30: the nil is stored into a slice's elements, which phase 1 does not track
 missed go.uber.org/globalvars/globalvars.go:78#1 N30: the nil is stored into a slice's elements, which phase 1 does not track
+extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
+extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO

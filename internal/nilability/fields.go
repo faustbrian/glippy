@@ -17,6 +17,7 @@ import (
 // allocations never share a field.
 func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 	sources := make(map[*ssa.UnOp]ssa.Value)
+	f.zeroFields = make(map[*ssa.UnOp]*ssa.Alloc)
 	escaped := make(map[*ssa.Alloc]bool)
 	f.globalReassigned = make(map[*ssa.UnOp][]ssa.Value)
 	var accesses, globalAccesses []ssa.Instruction
@@ -64,6 +65,7 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 					continue
 				}
 				base := resolve(address.X)
+				found := false
 				for index := len(accesses) - 1; index >= 0; index-- {
 					earlier := accesses[index]
 					earlierAddress := fieldAddress(earlier)
@@ -73,6 +75,7 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 						continue
 					}
 					// Only the nearest such access is tried, as for map reads.
+					found = true
 					writes := func(instruction ssa.Instruction) bool {
 						return mayWriteField(
 							instruction,
@@ -93,11 +96,78 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 					}
 					break
 				}
+				if !found {
+					f.zeroField(access, address, base, resolve, escaped)
+				}
 				accesses = append(accesses, access)
 			}
 		}
 	}
 	return sources
+}
+
+// zeroField records a field load as reading its zero value when its base
+// is an allocation of this function, which zeroes the object, that
+// dominates the load with nothing that could change the field between, as
+// in `b := &A{}; b.next.f` (divergence N11). A struct allocated in a loop
+// is zeroed on each iteration, so the allocation is the nearest write.
+func (f *flow) zeroField(
+	load *ssa.UnOp,
+	address *ssa.FieldAddr,
+	base ssa.Value,
+	resolve func(ssa.Value) ssa.Value,
+	escaped map[*ssa.Alloc]bool,
+) {
+	allocation, isAlloc := base.(*ssa.Alloc)
+	if !isAlloc || !nilCapable(load.Type()) || !f.dominates(allocation.Block(), load.Block()) {
+		return
+	}
+	writes := func(instruction ssa.Instruction) bool {
+		// Storing the zero value into the whole object, as `var b = A{}`
+		// builds, keeps every field zero.
+		if store, isStore := instruction.(*ssa.Store); isStore && store.Addr == allocation {
+			if constant, isConst := store.Val.(*ssa.Const);
+				isConst && constant.Value == nil {
+				return false
+			}
+		}
+		// In a function that converts pointers to unsafe.Pointer, a field
+		// store on an object of another struct type may be this escaped
+		// one seen through that type, as layout punning does.
+		if store, isStore := instruction.(*ssa.Store); isStore && f.convertsToUnsafe() {
+			if target, isField := store.Addr.(*ssa.FieldAddr);
+				isField &&
+					!types.Identical(target.X.Type(), allocation.Type()) &&
+					escapes(allocation, 0, escaped) {
+				return true
+			}
+		}
+		return mayWriteField(instruction, address, base, resolve, escaped)
+	}
+	if !f.writesBetweenBy(allocation, load, writes) {
+		f.zeroFields[load] = allocation
+	}
+}
+
+// convertsToUnsafe reports whether the function converts a value to
+// unsafe.Pointer anywhere, remembering the answer.
+func (f *flow) convertsToUnsafe() bool {
+	if f.unsafeKnown {
+		return f.unsafe
+	}
+	f.unsafeKnown = true
+	for _, block := range f.function.Blocks {
+		for _, instruction := range block.Instrs {
+			if convert, isConvert := instruction.(*ssa.Convert); isConvert {
+				if basic, isBasic := convert.Type().Underlying().(*types.Basic);
+					isBasic && basic.Kind() == types.UnsafePointer {
+					f.unsafe = true
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // globalSource finds what a load of a package variable reads within this

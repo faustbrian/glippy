@@ -65,7 +65,8 @@ const (
 	CalleeResult
 	// Parameter is a parameter or receiver of the analyzed function.
 	Parameter
-	// Field is a struct field read. Phase 2.
+	// Field is a read of a struct field nothing set since the struct was
+	// allocated in this function, which holds its nil zero value.
 	Field
 	// Global is a package variable read. Phase 2.
 	Global

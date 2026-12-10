@@ -1,10 +1,13 @@
 // N11: a struct field is tracked within one function. A load of a field
 // reads what the nearest dominating store or load of that field on the
 // same object gave, unless something that could change the field runs
-// between. A call counts as such a write unless the object is a local
+// between. A field nothing set since its struct was allocated in the
+// function reads its nil zero value. A call counts as such a write unless the object is a local
 // allocation whose address never escapes. NilAway assumes calls never
 // change fields.
 package p
+
+import "unsafe"
 
 type T struct {
 	f int
@@ -117,4 +120,76 @@ func silentEscapesThroughContainerCopy() int {
 	copied := *box
 	change(copied.t)
 	return inner.next.f
+}
+
+func reportedZeroField() int {
+	fresh := &T{}
+	return fresh.next.f
+}
+
+func reportedZeroValueStruct() int {
+	var value T
+	return value.next.f
+}
+
+func silentSetField() int {
+	fresh := &T{}
+	fresh.next = &T{}
+	return fresh.next.f
+}
+
+func silentZeroFieldChangedByCall() int {
+	fresh := &T{}
+	change(fresh)
+	return fresh.next.f
+}
+
+func reportedZeroLiteralStruct() int {
+	var value = T{}
+	return value.next.f
+}
+
+func silentWholeLiteralStruct() int {
+	var value = T{next: &T{}}
+	return value.next.f
+}
+
+func silentBranchStore(c bool) int {
+	var value T
+	if c {
+		value.next = &T{}
+	} else {
+		value.next = &T{}
+	}
+	return value.next.f
+}
+
+func silentClosureStore() int {
+	var value T
+	func() { value.next = &T{} }()
+	return value.next.f
+}
+
+func silentLoopBackEdgeStore(n int) int {
+	var value T
+	total := 0
+	for i := range n {
+		if i > 0 {
+			total += value.next.f
+		}
+		value.next = &T{}
+	}
+	return total
+}
+
+type punned struct {
+	n int
+	p unsafe.Pointer
+}
+
+func silentUnsafeStore() int {
+	fresh := &T{}
+	raw := (*punned)(unsafe.Pointer(fresh))
+	raw.p = unsafe.Pointer(&T{})
+	return fresh.next.f
 }
