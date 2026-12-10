@@ -274,7 +274,11 @@ func TestRunPackagesNilabilityDoesNotDependOnWhichPackagesAreRoots(t *testing.T)
 			"c/c.go": "package c\n\nimport \"example.com/m/b\"\n\nfunc Look(k string) *int { return b.Find(k) }\n",
 			"a/a.go": "package a\n\nimport \"example.com/m/c\"\n\nfunc Seek(k string) *int { return c.Look(k) }\n",
 			"a/a_test.go": "package a\n\nimport \"testing\"\n\nfunc TestSeek(t *testing.T) { _ = Seek(\"x\") }\n",
-			"r/r.go": "package r\n\nimport (\n\t\"example.com/m/a\"\n\t_ \"example.com/m/b\"\n\t\"example.com/m/d\"\n)\n\nfunc Run() { _, _, _ = d.Wrap(true), d.Sure(), a.Seek(\"x\") }\n",
+			// An internal test that stores nil into g's variable changes
+			// g's test variant only, never what r sees (DEVELOP-7124).
+			"g/g.go": "package g\n\ntype Client struct{ N int }\n\nvar client = &Client{}\n\nfunc Default() *Client { return client }\n",
+			"g/g_test.go": "package g\n\nimport \"testing\"\n\nfunc TestDefault(t *testing.T) {\n\tclient = nil\n\t_ = Default()\n}\n",
+			"r/r.go": "package r\n\nimport (\n\t\"example.com/m/a\"\n\t_ \"example.com/m/b\"\n\t\"example.com/m/d\"\n\t\"example.com/m/g\"\n)\n\nfunc Run() { _, _, _, _ = d.Wrap(true), d.Sure(), a.Seek(\"x\"), g.Default() }\n",
 		} {
 		writeTypesFixture(t, filepath.Join(root, path), contents)
 	}
@@ -343,8 +347,11 @@ func TestRunPackagesNilabilityDoesNotDependOnWhichPackagesAreRoots(t *testing.T)
 		return summaries
 	}
 	want := seen(false, "./r")
-	if len(want) != 7 {
-		t.Fatalf("Run reaches %d functions, want 7: %#v", len(want), want)
+	if len(want) != 8 {
+		t.Fatalf("Run reaches %d functions, want 8: %#v", len(want), want)
+	}
+	if !strings.Contains(want["example.com/m/g.Default"], "State:non-nil") {
+		t.Fatalf("g.Default is not non-nil: %s", want["example.com/m/g.Default"])
 	}
 	if !strings.Contains(want["example.com/m/a.Seek"], "State:non-nil") {
 		t.Fatalf("a.Seek does not see c.Look's fact: %s", want["example.com/m/a.Seek"])

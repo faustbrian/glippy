@@ -205,6 +205,10 @@ func runSSAPackageWave(
 	effects *nativeEffectFacts,
 	exportNilability bool,
 ) ([]rules.Diagnostic, error) {
+	// Readers and exports key a test variant's facts by its variant.
+	if effects != nil {
+		effects.noteTestVariants(packages_)
+	}
 	program, ssaPackages := ssautil.Packages(packages_, mode)
 	if len(ssaPackages) != len(packages_) {
 		return nil, fmt.Errorf(
