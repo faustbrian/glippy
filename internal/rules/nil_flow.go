@@ -23,7 +23,7 @@ func (nilFlowRule) Metadata() Metadata {
 	return Metadata{
 		ID: "nil-flow",
 		Summary: "detects values that may be nil reaching an operation that panics on nil",
-		Documentation: "Follows where a value may be nil: a nil literal, a map read, a failed type assertion, a result used after its error was discarded or not checked, or a function whose summary says it may return nil. It reports the operation that panics when the value is nil: a dereference, a field access, a method call through an interface or a value-receiver method called through a pointer, a call of a function value, a write into a map, closing a channel, or an argument to a parameter that the callee dereferences. Each finding explains the steps from where the nil comes from to where it panics. When the only nil comes from an error or ok result discarded with _ in the same function, the finding stands whatever invariant the code relies on and asks for that invariant: if the call, map read or assertion cannot fail, suppress the finding with the reason. Function summaries cross packages, and library models and project contracts declare what the summaries cannot infer. A dereference of a value proven nil is left to the nilness rule.",
+		Documentation: "Follows where a value may be nil: a nil literal, a map read, a failed type assertion, a result used after its error was discarded or not checked, or a function whose summary says it may return nil. It reports the operation that panics when the value is nil: a dereference, a field access, a method call through an interface or a value-receiver method called through a pointer, a call of a function value, a write into a map, closing a channel, an argument to a parameter that the callee dereferences, or a collection whose elements may be nil passed to a parameter whose elements the callee dereferences without checking them. Elements of slices, arrays, maps and channels are followed: a nil stored into a collection makes reads of its elements may-nil within the function, a returned collection carries that to its callers. Each finding explains the steps from where the nil comes from to where it panics. When the only nil comes from an error or ok result discarded with _ in the same function, the finding stands whatever invariant the code relies on and asks for that invariant: if the call, map read or assertion cannot fail, suppress the finding with the reason. Function summaries cross packages, and library models and project contracts declare what the summaries cannot infer. A dereference of a value proven nil is left to the nilness rule.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetNursery},
 		MinimumGoVersion: "1.25",
@@ -48,7 +48,7 @@ func (nilFlowRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"In test files, a call result that may be nil only because the error or ok result guarding it was discarded is not reported by default: a nil there panics and fails the test, which is a test failure rather than a production bug. Such a result joined with another call's nil result is skipped too, and so is the result of a callee that only returns such a discarded result, as a test helper's m, _ := New(); return m does. A comma-ok map read or type assertion whose ok was discarded is still reported. discarded-errors-in-tests reports them all.",
 			"A plain map read without comma-ok, a write into one such as m[a][b] = v, and a callee result whose only nil evidence is one, is not reported by default, because in measured code almost every such read was guaranteed by an invariant the engine does not track, such as keys taken from the same map or an entry created first. A callee that also returns nil beside an error, or returns a parameter, stays reported, and so does a result passed on through a further call or stored in a package variable. map-reads reports them all. A comma-ok read whose miss reaches the use, directly or through a callee, is always reported.",
-			"Values loaded from memory are tracked only for a struct field stored or read earlier in the same function with nothing between that could change it, and for a package variable of the package's own, whose state joins every value the package stores into it. Globals of other packages, function variables, and slice and map elements other than a direct map read are not tracked. A local whose address is taken is tracked within its function until a call that its address escaped to, other than one a library model or contract says fills it.",
+			"Values loaded from memory are tracked only for a struct field stored or read earlier in the same function with nothing between that could change it, and for a package variable of the package's own, whose state joins every value the package stores into it. Globals of other packages and function variables are not tracked. Collection elements are tracked without telling indexes apart, so a nil stored at one index makes every element read of that collection may-nil, except after clearing stores, removal and insertion idioms, and composite literal contents; a value stored into elements that is nil only through the storing function's parameters is not counted, and a map read gives no element demand on a parameter map. A local whose address is taken is tracked within its function until a call that its address escaped to, other than one a library model or contract says fills it.",
 			"A function value or interface method whose implementation is not known statically is assumed to return a value that is not nil, unless it follows the error or comma-ok convention.",
 			"Functions over 20,000 SSA instructions, and call-graph components that do not settle in 64 passes, are not analyzed, and the other functions of such a component keep summaries made without package variable states.",
 			"A dereference the compiler inserts with no position of its own, other than a value-receiver method call or method value through a pointer and a range over a function, is not reported.",
@@ -82,6 +82,7 @@ var nilFlowClasses = map[nilability.SinkKind]nilability.Class{
 	nilability.SinkMapUpdate: nilability.MapWrite,
 	nilability.SinkClose: nilability.Dereference,
 	nilability.SinkDemandedParam: nilability.Dereference,
+	nilability.SinkElements: nilability.Dereference,
 }
 
 // NilFlowClass returns the class of a nil-flow finding from its message key.
@@ -229,7 +230,11 @@ func demandedClass(ctx *SSAContext, sink nilability.Sink) nilability.Class {
 }
 
 func nilFlowMessage(sink nilability.Sink, explanation nilability.Explanation) string {
-	message := fmt.Sprintf("value that may be nil is %s", sink.Kind)
+	subject := "value that may be nil"
+	if sink.Kind == nilability.SinkElements {
+		subject = "collection whose elements may be nil"
+	}
+	message := fmt.Sprintf("%s is %s", subject, sink.Kind)
 	if len(explanation.Steps) != 0 {
 		message += ": " + explanation.Steps[0].Text
 	}

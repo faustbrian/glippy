@@ -132,6 +132,11 @@ type Value struct {
 	params uint64
 	// overflow reports a parameter origin past the last summary bit.
 	overflow bool
+	// deepParams holds the summary bit of every parameter whose element
+	// the value may be, unchecked: what the caller's collection holds. It
+	// rides on any state, Unknown included, so only a sink reads it, as an
+	// element demand on those parameters.
+	deepParams uint64
 }
 
 // Join returns the least upper bound of two values at a control-flow merge of
@@ -148,7 +153,10 @@ func Join(left, right Value) Value {
 	}
 	if !left.Nilable() && !right.Nilable() {
 		// Unknown already says the value was assumed.
-		return Value{State: max(left.State, right.State)}
+		return Value{
+			State: max(left.State, right.State),
+			deepParams: left.deepParams | right.deepParams,
+		}
 	}
 	joined := Value{
 		State: max(left.State, right.State),
@@ -160,6 +168,7 @@ func Join(left, right Value) Value {
 		kinds: left.kinds | right.kinds,
 		params: left.params | right.params,
 		overflow: left.overflow || right.overflow,
+		deepParams: left.deepParams | right.deepParams,
 	}
 	switch {
 	case joined.State == MayNil:
@@ -185,6 +194,7 @@ func (v Value) Equal(other Value) bool {
 		v.Assumed == other.Assumed &&
 		v.kinds == other.kinds &&
 		v.params == other.params &&
+		v.deepParams == other.deepParams &&
 		v.overflow == other.overflow &&
 		slices.Equal(v.Origins, other.Origins)
 }

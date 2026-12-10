@@ -27,8 +27,9 @@ type Sink struct {
 	Operand ssa.Value
 	Kind SinkKind
 	Value Value
-	// Callee and Param name the demanded parameter of a SinkDemandedParam,
-	// with Param -1 for the receiver.
+	// Callee and Param name the demanded parameter of a SinkDemandedParam
+	// or SinkElements, with Param -1 for the receiver. For SinkElements the
+	// operand is the passed collection and Value its elements' state.
 	Callee *types.Func
 	Param int
 }
@@ -68,6 +69,16 @@ func analyze(function *ssa.Function, resolver Resolver) *analyzed {
 				result.check(instruction, sink.kind, sink.operand, nil, 0, current)
 			}
 			for _, sink := range demandSinks(instruction, resolver) {
+				if sink.elements {
+					result.checkElements(
+						instruction,
+						sink.operand,
+						sink.callee,
+						sink.param,
+						current,
+					)
+					continue
+				}
 				result.check(
 					instruction,
 					SinkDemandedParam,
@@ -96,7 +107,44 @@ func (a *analyzed) check(
 	if !nilCapable(operand.Type()) {
 		return
 	}
-	value := a.flow.lookup(operand, current)
+	a.checkValue(instruction, kind, operand, a.flow.lookup(operand, current), callee, param)
+}
+
+// checkElements classifies an argument passed to a parameter whose
+// elements reach a sink, by the deep state of the argument's elements.
+func (a *analyzed) checkElements(
+	instruction ssa.Instruction,
+	operand ssa.Value,
+	callee *types.Func,
+	param int,
+	current *facts,
+) {
+	if !deepElements(operand.Type()) {
+		return
+	}
+	elements := a.flow.deepState(a.flow.deepRoot(operand), instruction, current)
+	a.checkValue(instruction, SinkElements, operand, elements, callee, param)
+}
+
+// checkValue classifies a sink by the operand's value there.
+func (a *analyzed) checkValue(
+	instruction ssa.Instruction,
+	kind SinkKind,
+	operand ssa.Value,
+	value Value,
+	callee *types.Func,
+	param int,
+) {
+	// The parameters whose elements the value may be, unchecked, get an
+	// element demand, whatever else it may be.
+	if value.State != NonNil && value.State != Bottom {
+		for _, index := range paramIndexes(value.deepParams) {
+			a.demands[index] = a.demands[index].With(SinkElements)
+			if kind != SinkDemandedParam && kind != SinkElements {
+				a.direct[index] = true
+			}
+		}
+	}
 	if !value.Nilable() {
 		return
 	}
@@ -106,9 +154,15 @@ func (a *analyzed) check(
 	// only when it has an origin that is not one of the function's own
 	// parameters. A parameter past the last summary bit gets no demand,
 	// which only loses findings in functions of over 63 parameters.
+	// A parameter stored into the passed collection is itself passed on,
+	// so it gets a plain demand.
+	paramKind := kind
+	if kind == SinkElements {
+		paramKind = SinkDemandedParam
+	}
 	for _, index := range paramIndexes(value.params) {
-		a.demands[index] = a.demands[index].With(kind)
-		if kind != SinkDemandedParam {
+		a.demands[index] = a.demands[index].With(paramKind)
+		if paramKind != SinkDemandedParam {
 			a.direct[index] = true
 		}
 	}

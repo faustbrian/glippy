@@ -60,6 +60,7 @@ var sinkNames = [...]string{
 	SinkMapUpdate: "written to as a map",
 	SinkClose: "closed",
 	SinkDemandedParam: "passed to a parameter that must not be nil",
+	SinkElements: "passed to a parameter whose elements must not be nil",
 }
 
 func (k SinkKind) String() string {
@@ -87,6 +88,13 @@ func (a *analyzed) Explain(sink Sink) Explanation {
 	if sink.Kind == SinkDemandedParam && sink.Callee != nil {
 		text = fmt.Sprintf(
 			"the value is passed to %s of %s, which must not be nil",
+			paramName(sink.Param),
+			sink.Callee.FullName(),
+		)
+	}
+	if sink.Kind == SinkElements && sink.Callee != nil {
+		text = fmt.Sprintf(
+			"the collection is passed to %s of %s, whose elements must not be nil",
 			paramName(sink.Param),
 			sink.Callee.FullName(),
 		)

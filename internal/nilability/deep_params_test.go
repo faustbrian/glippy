@@ -1,0 +1,315 @@
+package nilability
+
+import (
+	"go/types"
+	"strings"
+	"testing"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+const deepParamProbes = `
+func deepUseAll(s []*int) {
+	for _, v := range s {
+		_ = *v
+	}
+}
+
+func deepUseChecked(s []*int) {
+	for _, v := range s {
+		if v != nil {
+			_ = *v
+		}
+	}
+}
+
+func deepUseVariadic(s ...*int) {
+	for _, v := range s {
+		_ = *v
+	}
+}
+
+func deepPassOn(s []*int) {
+	deepUseAll(s)
+}
+
+func deepMapGet(m map[int]*int) {
+	if v, ok := m[0]; ok {
+		_ = *v
+	}
+}
+
+func reportedElementsPassed() {
+	s := make([]*int, 1)
+	s[0] = nil
+	deepUseAll(s)
+}
+
+func reportedElementsPassedOn() {
+	s := make([]*int, 1)
+	s[0] = nil
+	deepPassOn(s)
+}
+
+func reportedVariadicNil() {
+	deepUseVariadic(nil)
+}
+
+func silentElementsSet(x *int) {
+	s := make([]*int, 1)
+	s[0] = x
+	deepUseAll(s)
+}
+
+func silentElementsChecked() {
+	s := make([]*int, 1)
+	s[0] = nil
+	deepUseChecked(s)
+}
+
+func silentElementsUnknown(s []*int) {
+	deepUseAll(s)
+}
+
+func silentMapCommaOk() {
+	m := map[int]*int{}
+	m[0] = nil
+	deepMapGet(m)
+}
+
+type deepErr struct{}
+
+func (deepErr) Error() string { return "" }
+
+var deepCond bool
+
+func deepLoad() (*int, error) {
+	if deepCond {
+		return nil, deepErr{}
+	}
+	x := 1
+	return &x, nil
+}
+
+func deepFirstError(errs []error) (*int, error) {
+	if len(errs) > 0 {
+		return nil, errs[0]
+	}
+	x := 1
+	return &x, nil
+}
+
+func silentFirstErrorChecked(errs []error) {
+	v, err := deepFirstError(errs)
+	if err != nil {
+		return
+	}
+	_ = *v
+}
+
+func silentPhiElementOrResult(s []*int) error {
+	var v *int
+	var err error
+	if len(s) > 0 {
+		v = s[0]
+	} else {
+		v, err = deepLoad()
+	}
+	if err != nil {
+		return err
+	}
+	_ = *v
+	return nil
+}
+
+func deepCompact(items []*int) {
+	n := 0
+	for _, it := range items {
+		if it != nil {
+			items[n] = it
+			n++
+		}
+	}
+	for _, it := range items[:n] {
+		_ = *it
+	}
+}
+
+func deepStorePassed(p *int) {
+	s := make([]*int, 1)
+	s[0] = p
+	deepUseAll(s)
+}
+
+type deepBox struct{}
+
+func (b deepBox) use(s []*int) {
+	_ = *s[0]
+}
+
+func (b deepBoxes) first() {
+	_ = *b[0]
+}
+
+type deepBoxes []*int
+
+func deepRangeMap(m map[int]*int) {
+	for _, v := range m {
+		_ = *v
+	}
+}
+
+func deepReceive(c chan *int) {
+	_ = *<-c
+}
+
+func deepRegister(hs ...*int) bool {
+	for _, h := range hs {
+		if h == nil {
+			return false
+		}
+	}
+	for _, h := range hs {
+		_ = *h
+	}
+	return true
+}
+
+func deepContains(items []*int) {
+	for _, it := range items {
+		if it == nil {
+			return
+		}
+	}
+	_ = *items[0]
+}
+
+func silentValidatedVariadic() {
+	x := 1
+	deepRegister(&x, nil)
+}
+
+func silentValidatedSlice() {
+	s := make([]*int, 1)
+	s[0] = nil
+	deepContains(s)
+}
+`
+
+func TestDeepParameterElements(t *testing.T) {
+	solved, pkg := solveTest(t, deepParamProbes, Config{})
+	demands := func(name string) Demands {
+		summary, _ := solved.Summary(pkg.Func(name).Object().(*types.Func))
+		return summary.Param(0).Demands
+	}
+	for _, name := range []string{"deepUseAll", "deepUseVariadic", "deepPassOn"} {
+		if !demands(name).Has(SinkElements) {
+			t.Errorf("%s does not demand its parameter's elements", name)
+		}
+	}
+	for _, name := range []string{"deepRangeMap", "deepReceive"} {
+		if !demands(name).Has(SinkElements) {
+			t.Errorf("%s does not demand its parameter's elements", name)
+		}
+	}
+	boxes := pkg.Pkg.Scope().Lookup("deepBoxes").Type().(*types.Named)
+	for index := range boxes.NumMethods() {
+		method := boxes.Method(index)
+		if method.Name() != "first" {
+			continue
+		}
+		summary, _ := solved.Summary(method)
+		if !summary.Receiver.Demands.Has(SinkElements) {
+			t.Errorf(
+				"a method does not demand its receiver's elements: %v",
+				summary.Receiver.Demands,
+			)
+		}
+	}
+	// A pointer stored into a passed collection never gets an element
+	// demand of its own.
+	stored := demands("deepStorePassed")
+	if stored.Has(SinkElements) {
+		t.Errorf("a pointer stored into a passed collection demands %v", stored)
+	}
+	first, _ := solved.Summary(pkg.Func("deepFirstError").Object().(*types.Func))
+	if first.Results[0].State != ResultNilWithError {
+		t.Errorf("an element error does not guard the result: %+v", first.Results[0])
+	}
+	fact, err := NewFact(solvedSummary(t, solved, pkg, "deepUseAll"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := fact.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded FunctionNilability
+	if err := decoded.UnmarshalBinary(encoded); err != nil {
+		t.Fatal(err)
+	}
+	if !decoded.Summary().Param(0).Demands.Has(SinkElements) {
+		t.Error("an element demand does not survive a fact's encoding")
+	}
+	for _, name := range
+		[]string{"deepUseChecked", "deepMapGet", "deepCompact", "deepContains"} {
+		if demands(name) != 0 {
+			t.Errorf("%s demands %v", name, demands(name))
+		}
+	}
+	checked := 0
+	for name := range pkg.Members {
+		function := pkg.Func(name)
+		if function == nil {
+			continue
+		}
+		sinks := solved.Function(function).Sinks()
+		switch {
+		case strings.HasPrefix(name, "silent"):
+			checked++
+			if len(sinks) != 0 {
+				t.Errorf("%s: %v", name, sinkLabels(sinks))
+			}
+		case strings.HasPrefix(name, "reported"):
+			checked++
+			if len(sinks) != 1 || sinks[0].Kind != SinkElements {
+				t.Errorf(
+					"%s: %v, want one passed-elements finding",
+					name,
+					sinkLabels(sinks),
+				)
+			}
+		}
+	}
+	const probes = 11
+	if checked != probes {
+		t.Errorf("checked %d probes, want %d", checked, probes)
+	}
+}
+
+func solvedSummary(t *testing.T, solved *Package, pkg *ssa.Package, name string) Summary {
+	t.Helper()
+	summary, found := solved.Summary(pkg.Func(name).Object().(*types.Func))
+	if !found {
+		t.Fatalf("%s has no summary", name)
+	}
+	return summary
+}
+
+// A model or contract that declares a parameter non-nil keeps the
+// parameter's inferred element demand.
+func TestDeclaredParameterKeepsElementDemand(t *testing.T) {
+	declared := func(function *types.Func) (Declared, bool) {
+		if function.Name() != "deepUseAll" {
+			return Declared{}, false
+		}
+		return Declared{
+			Params: map[int]Param{0: {Demands: Demands(0).With(SinkDemandedParam)}},
+		}, true
+	}
+	solved, pkg := solveTest(t, deepParamProbes, Config{Declared: declared})
+	demands := solvedSummary(t, solved, pkg, "deepUseAll").Param(0).Demands
+	if !demands.Has(SinkElements) || !demands.Has(SinkDemandedParam) {
+		t.Errorf("a declared parameter demands %v", demands)
+	}
+}
