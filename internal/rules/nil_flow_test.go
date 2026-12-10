@@ -684,3 +684,46 @@ func Use(m map[string]*T) int { return get(m, true).f }
 		t.Fatalf("diagnostics = %v, want the mixed callee reported", got)
 	}
 }
+
+func TestNilFlowTreatsResultFieldsLikeResults(t *testing.T) {
+	t.Parallel()
+
+	const source = `package sample
+
+type T struct{ f int }
+
+type H struct{ svc *T }
+
+type failure struct{}
+
+func (failure) Error() string { return "" }
+
+func build(m map[string]*T) *H { return &H{svc: m["k"]} }
+
+func use(m map[string]*T) int { return build(m).svc.f }
+
+var ready bool
+
+func give() (*H, error) {
+	if ready {
+		return &H{svc: &T{}}, nil
+	}
+	return &H{}, failure{}
+}
+
+func discarded() int {
+	h, _ := give()
+	return h.svc.f
+}
+`
+	if got := runNilFlowFile(t, "sample.go", source, nil);
+		!reflect.DeepEqual(got, []string{"nil-flow nil-field-access:f"}) {
+		t.Fatalf("default diagnostics = %v, want only the discarded error's field", got)
+	}
+	if got := runNilFlowFile(t, "sample.go", source, mapReadsOn()); len(got) != 2 {
+		t.Fatalf("map-reads diagnostics = %v, want the map read's field too", got)
+	}
+	if got := runNilFlowFile(t, "sample_test.go", source, nil); len(got) != 0 {
+		t.Fatalf("test file diagnostics = %v, want none", got)
+	}
+}

@@ -38,6 +38,7 @@ extra go.uber.org/errorreturn/errorreturn2.go:756 nil-dereference N19: the fixtu
 extra go.uber.org/errorreturn/errorreturn2.go:934 nil-dereference N22: the guarded results of one call are passed straight into another, which NilAway does not track
 extra go.uber.org/errorreturn/errorreturn2.go:1064 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
 extra go.uber.org/errorreturn/errorreturn2.go:1077 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
+extra structinitv2/limitations/limitations.go:140 nil-field-access N19: the fixture marks this as a NilAway false negative; the naked return's field is nil here
 extra go.uber.org/errorreturn/errorreturn2.go:1122 nil-method-call N12: errors.Unwrap is modeled as returning nil for an error that wraps nothing
 extra go.uber.org/errorreturn/typeswitch/shadownil/shadownil.go:25 nil-method-call N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/errorreturn/typeswitch/typeswitch.go:112 nil-method-call N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
@@ -190,5 +191,7 @@ missed go.uber.org/globalvars/globalvarinit.go:117#1 N25: only a nilable annotat
 missed go.uber.org/globalvars/globalvarinit.go:145#1 N25: only a nilable annotation comment makes the result nilable; the function returns new(int)
 missed go.uber.org/globalvars/globalvars.go:66#1 N30: the nil is stored into a slice's elements, which phase 1 does not track
 missed go.uber.org/globalvars/globalvars.go:78#1 N30: the nil is stored into a slice's elements, which phase 1 does not track
+missed structinitv2/deep/deep.go:109#1 N35: giveNilWithFlag always returns false, so the line after the ok check cannot run
+missed structinitv2/limitations/caller_precluded_branch.go:46#1 N19: the fixture marks this as a NilAway false positive; the caller's check makes the unset branch dead
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO

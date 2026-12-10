@@ -1119,17 +1119,17 @@ structinit/funcreturnfields.m07,unknown/-/none
 structinit/funcreturnfields.m08,unknown/-/none
 structinit/funcreturnfields.m09,unknown/-/none
 structinit/funcreturnfields.m10,unknown/-/none
-structinit/funcreturnfields.m11,unknown/-/none
+structinit/funcreturnfields.m11,may-nil/-/returns-callee-result
 structinit/funcreturnfields.m12,unknown/-/none
 structinit/funcreturnfields.m122,unknown/-/none
 structinit/funcreturnfields.m123,
 structinit/funcreturnfields.m124,
 structinit/funcreturnfields.m125,
-structinit/funcreturnfields.m21,unknown/-/none
+structinit/funcreturnfields.m21,may-nil/-/returns-callee-result
 structinit/funcreturnfields.m22,unknown/-/none
 structinit/funcreturnfields.m3,
-structinit/funcreturnfields.m48,unknown/-/none
-structinit/funcreturnfields.m58,unknown/-/none
+structinit/funcreturnfields.m48,may-nil/-/returns-callee-result
+structinit/funcreturnfields.m58,may-nil/-/returns-callee-result
 structinit/funcreturnfields.m68,unknown/-/none
 structinit/funcreturnfields.m78,unknown/-/none
 structinit/funcreturnfields.m88,unknown/-/none
@@ -1160,7 +1160,7 @@ structinit/local.m7,
 structinit/local.m8,
 structinit/local.m9,
 structinit/multipackage.callF12,
-structinit/multipackage.m,unknown/-/none
+structinit/multipackage.m,may-nil/-/returns-callee-result
 structinit/multipackage.m2,non-nil/-/none
 structinit/multipackage/packageone.F12,
 structinit/multipackage/packageone.GiveEmptyA,non-nil/-/none
@@ -1487,7 +1487,7 @@ structinitv2/returncrosspkg/lib.ReturnDeepNonNil,non-nil/-/none
 structinitv2/returncrosspkg/lib.ReturnForwardedConstructor,non-nil/-/none
 structinitv2/returncrosspkg/mid.ForwardImportedResult,non-nil/-/none
 structinitv2/returnerr.checkedNilParamResult,
-structinitv2/returnerr.checkedParamFieldErrorPath,unknown/-/none
+structinitv2/returnerr.checkedParamFieldErrorPath,may-nil/-/returns-callee-result
 structinitv2/returnerr.checkedParamResult,
 structinitv2/returnerr.dummy,non-nil/-/none
 structinitv2/returnerr.giveACompositeFromLocalWithErr,non-nil/-/none may-nil/-/returns-nil-literal
@@ -1501,17 +1501,17 @@ structinitv2/returnerr.giveEmptyACompositeWithErr6,non-nil/-/none may-nil/-/retu
 structinitv2/returnerr.giveEmptyACompositeWithErrNew,non-nil/-/none may-nil/-/returns-nil-literal
 structinitv2/returnerr.giveEmptyACompositeWithErrf,non-nil/-/none may-nil/-/returns-nil-literal
 structinitv2/returnerr.giveNilLocalComposite,non-nil/-/none may-nil/-/returns-nil-literal
-structinitv2/returnerr.m07a,unknown/-/none
-structinitv2/returnerr.m07b,unknown/-/none
-structinitv2/returnerr.m08a,unknown/-/none
+structinitv2/returnerr.m07a,may-nil/-/returns-callee-result
+structinitv2/returnerr.m07b,may-nil/-/returns-callee-result
+structinitv2/returnerr.m08a,may-nil/-/returns-callee-result
 structinitv2/returnerr.m09,unknown/-/none
 structinitv2/returnerr.m09b,unknown/-/none
-structinitv2/returnerr.m10unchecked,unknown/-/none
-structinitv2/returnerr.m11discarded,unknown/-/none
-structinitv2/returnerr.m12errVarChecked,unknown/-/none
-structinitv2/returnerr.m13errVarUnchecked,unknown/-/none
-structinitv2/returnerr.m48,unknown/-/none
-structinitv2/returnerr.m58,unknown/-/none
+structinitv2/returnerr.m10unchecked,may-nil/-/returns-callee-result
+structinitv2/returnerr.m11discarded,may-nil/-/returns-callee-result
+structinitv2/returnerr.m12errVarChecked,may-nil/-/returns-callee-result
+structinitv2/returnerr.m13errVarUnchecked,may-nil/-/returns-callee-result
+structinitv2/returnerr.m48,may-nil/-/returns-callee-result
+structinitv2/returnerr.m58,may-nil/-/returns-callee-result
 structinitv2/returnerr.m68,unknown/-/none
 structinitv2/returnerr.m78,unknown/-/none
 structinitv2/returnerr.m88,unknown/-/none
@@ -1537,13 +1537,13 @@ structinitv2/returnlocal.giveTwoNonEmptyA12,non-nil/-/none non-nil/-/none
 structinitv2/returnlocal.m07,unknown/-/none
 structinitv2/returnlocal.m08,unknown/-/none
 structinitv2/returnlocal.m10,unknown/-/none
-structinitv2/returnlocal.m11,unknown/-/none
+structinitv2/returnlocal.m11,may-nil/-/returns-callee-result
 structinitv2/returnlocal.m12,unknown/-/none
 structinitv2/returnlocal.m122,unknown/-/none
 structinitv2/returnlocal.m123,
 structinitv2/returnlocal.m124,
 structinitv2/returnlocal.m125,
-structinitv2/returnlocal.m21,unknown/-/none
+structinitv2/returnlocal.m21,may-nil/-/returns-callee-result
 structinitv2/returnlocal.m22,unknown/-/none
 structinitv2/returnlocal.m3,
 structinitv2/returnlocal.mComposedParam,unknown/-/none
