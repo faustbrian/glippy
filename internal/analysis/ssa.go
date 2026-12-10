@@ -613,17 +613,31 @@ func importOrder(packages_ []*packages.Package) []*packages.Package {
 }
 
 // importedPaths returns the paths of every package the selected packages
-// import, transitively.
+// reach. Facts are joined across a package's variants, so reaching a path
+// reaches every loaded variant of it, and what those variants import too.
 func importedPaths(packages_ []*packages.Package, selected map[string]bool) map[string]bool {
+	variants := make(map[string][]*packages.Package)
+	for _, pkg := range packages_ {
+		variants[pkg.PkgPath] = append(variants[pkg.PkgPath], pkg)
+	}
 	paths := make(map[string]bool)
 	visited := make(map[*packages.Package]bool)
 	var visit func(*packages.Package)
 	visit = func(pkg *packages.Package) {
 		for _, imported := range pkg.Imports {
-			if imported != nil && !visited[imported] {
-				visited[imported] = true
+			if imported == nil || visited[imported] {
+				continue
+			}
+			visited[imported] = true
+			visit(imported)
+			if !paths[imported.PkgPath] {
 				paths[imported.PkgPath] = true
-				visit(imported)
+				for _, variant := range variants[imported.PkgPath] {
+					if !visited[variant] {
+						visited[variant] = true
+						visit(variant)
+					}
+				}
 			}
 		}
 	}

@@ -399,4 +399,45 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 	write("g/g_test.go", "package g\nimport \"testing\"\nfunc TestReset(t *testing.T) {}\n")
 	backdate(t, root)
 	check("an edit of a test file whose package another root imports", nils, nil)
+	// A package's test variant can import roots its importers do not:
+	// what they reach through it still decides the joined facts.
+	write("m/m.go", "package m\nfunc New() *int { return new(int) }\n")
+	write("f/f.go", "package f\nvar Shared = new(int)\nfunc Get() *int { return Shared }\n")
+	write(
+		"f/f_test.go",
+		"package f\nimport \"testing\"\nfunc TestF(t *testing.T) { Shared = nil }\n",
+	)
+	// Only j's own test imports m and f, and stores what they return in
+	// j's variables.
+	write(
+		"j/j.go",
+		"package j\nvar Default = new(int)\nvar Other = new(int)\nfunc Get() *int { return Default }\nfunc GetOther() *int { return Other }\n",
+	)
+	write(
+		"j/j_test.go",
+		"package j\nimport (\n\t\"testing\"\n\t\"" +
+			module +
+			"/f\"\n\t\"" +
+			module +
+			"/m\"\n)\nfunc TestJ(t *testing.T) {\n\tDefault = m.New()\n\tOther = f.Get()\n}\n",
+	)
+	write(
+		"l/l.go",
+		"package l\nimport \"" +
+			module +
+			"/j\"\nfunc L() int { return *j.Get() + *j.GetOther() }\n",
+	)
+	backdate(t, root)
+	lint(nils, true)
+	write(
+		"l/l.go",
+		"package l\nimport \"" +
+			module +
+			"/j\"\nfunc L() int { return *j.Get() + *j.GetOther() + 1 }\n",
+	)
+	backdate(t, root)
+	check("an edit of a root whose import's test variant imports other roots", nils, nil)
+	write("f/f_test.go", "package f\nimport \"testing\"\nfunc TestF(t *testing.T) {}\n")
+	backdate(t, root)
+	check("an edit of a test file a test variant reaches", nils, nil)
 }

@@ -26,10 +26,9 @@ type packageRootIndex struct {
 	// imports holds, by package ID, the IDs of the packages it imports.
 	imports map[string][]string
 	paths map[string]string
-	// testVariants holds, by package path, the IDs of the package's own
-	// test variants. Facts are joined across a package's variants, so an
-	// importer of the package sees what its test files do too.
-	testVariants map[string][]string
+	// variants holds, by package path, the IDs of every listed variant of
+	// the package.
+	variants map[string][]string
 	groups []packageRootGroup
 }
 
@@ -46,15 +45,13 @@ func (x *packageRootIndex) record(pkg *packages.Package, own []byte) {
 		x.closures = make(map[string]cache.Digest)
 		x.imports = make(map[string][]string)
 		x.paths = make(map[string]string)
-		x.testVariants = make(map[string][]string)
+		x.variants = make(map[string][]string)
 	}
 	x.paths[pkg.ID] = pkg.PkgPath
 	for _, imported := range pkg.Imports {
 		x.imports[pkg.ID] = append(x.imports[pkg.ID], imported.ID)
 	}
-	if pkg.ForTest != "" && pkg.ForTest == pkg.PkgPath {
-		x.testVariants[pkg.PkgPath] = append(x.testVariants[pkg.PkgPath], pkg.ID)
-	}
+	x.variants[pkg.PkgPath] = append(x.variants[pkg.PkgPath], pkg.ID)
 	encoded := slices.Clone(own)
 	for _, path := range slices.Sorted(maps.Keys(pkg.Imports)) {
 		closure := x.closures[pkg.Imports[path].ID]
@@ -118,7 +115,7 @@ func (x *packageRootIndex) index(
 			encoded = appendDigestField(encoded, id)
 			encoded = append(encoded, closure[:]...)
 		}
-		for _, id := range x.importedTestVariants(path, members) {
+		for _, id := range x.reachable(members) {
 			closure := x.closures[id]
 			encoded = appendDigestField(encoded, id)
 			encoded = append(encoded, closure[:]...)
@@ -160,34 +157,36 @@ func (x *packageRootIndex) index(
 	return nil
 }
 
-// importedTestVariants returns, sorted, the IDs of the own test variants
-// of every package the members import, transitively, other than the
-// members' own.
-func (x *packageRootIndex) importedTestVariants(path string, members []string) []string {
+// reachable returns, sorted, the IDs of every listed package the members
+// reach, other than the members. Facts are joined across a package's
+// variants, so reaching a package path reaches every variant of it, and
+// what those variants import too.
+func (x *packageRootIndex) reachable(members []string) []string {
 	visited := make(map[string]bool)
+	for _, id := range members {
+		visited[id] = true
+	}
 	pending := slices.Clone(members)
+	reached := make([]string, 0)
+	reach := func(id string) {
+		if !visited[id] {
+			visited[id] = true
+			reached = append(reached, id)
+			pending = append(pending, id)
+		}
+	}
 	for len(pending) > 0 {
 		id := pending[len(pending) - 1]
 		pending = pending[:len(pending) - 1]
 		for _, imported := range x.imports[id] {
-			if !visited[imported] {
-				visited[imported] = true
-				pending = append(pending, imported)
+			reach(imported)
+			for _, variant := range x.variants[x.paths[imported]] {
+				reach(variant)
 			}
 		}
 	}
-	paths := make(map[string]bool)
-	for id := range visited {
-		if x.paths[id] != path {
-			paths[x.paths[id]] = true
-		}
-	}
-	variants := make([]string, 0)
-	for importedPath := range paths {
-		variants = append(variants, x.testVariants[importedPath]...)
-	}
-	slices.Sort(variants)
-	return variants
+	slices.Sort(reached)
+	return reached
 }
 
 // packageRootReuse is the cached rule results of the roots a run reuses.
@@ -289,6 +288,7 @@ func (r *packageRootReuse) merge(
 	for _, file := range core.files {
 		loaded[file.Path()] = file
 	}
+	restored := make(map[string]bool)
 	for _, entry := range r.entries {
 		cached, _, _, ok := c.decode(registry, selection, overlay, entry)
 		if !ok {
@@ -300,8 +300,16 @@ func (r *packageRootReuse) merge(
 				return fmt.Errorf("reused root file %q changed", file.Path())
 			}
 			core.byPath[file.Path()] = cached.byPath[file.Path()]
+			restored[file.Path()] = true
 		}
 		core.abstentions = append(core.abstentions, cached.abstentions...)
+	}
+	// A file added to a reused root after the run was listed has no stored
+	// result.
+	for path, id := range core.packageIDsByPath {
+		if r.reused[id] && !restored[path] {
+			return fmt.Errorf("reused root file %q has no stored result", path)
+		}
 	}
 	return nil
 }
