@@ -81,6 +81,7 @@ func TestRunPackagesKeepsSyntaxResultsPerFile(t *testing.T) {
 			}
 		},
 	)
+	configuration := cache.DigestOf([]byte("configuration"))
 	run := func(cached bool) ([]analysis.Result, int64) {
 		t.Helper()
 		checked.Store(0)
@@ -91,7 +92,7 @@ func TestRunPackagesKeepsSyntaxResultsPerFile(t *testing.T) {
 				ToolVersion: "v0.1.0",
 				BuildGoVersion: "go1.27",
 				SourceGoVersion: "1.26",
-				Configuration: cache.DigestOf([]byte("configuration")),
+				Configuration: configuration,
 				FormatterMode: "glippy-v1",
 				WholeRun: true,
 			}
@@ -145,5 +146,26 @@ func TestRunPackagesKeepsSyntaxResultsPerFile(t *testing.T) {
 	}
 	if flagged != 2 {
 		t.Fatalf("after flagging b the run reported %d findings, want 2", flagged)
+	}
+	// A file saved just now leaves the whole run unkeyed; the unchanged
+	// directories still restore their syntax results.
+	write("c/c.go", "package c\n\n// FLAG\nconst C = 1\n")
+	files, fresh := run(true)
+	if fresh != 1 {
+		t.Fatalf("after a fresh edit of c the run checked %d files, want 1", fresh)
+	}
+	if uncached, _ := run(false); !reflect.DeepEqual(files, uncached) {
+		t.Fatalf(
+			"results after a fresh edit differ from an uncached run:\n%#v\n%#v",
+			files,
+			uncached,
+		)
+	}
+	configuration = cache.DigestOf([]byte("other configuration"))
+	if _, reconfigured := run(true); reconfigured != 3 {
+		t.Fatalf(
+			"after a configuration change the run checked %d files, want 3",
+			reconfigured,
+		)
 	}
 }

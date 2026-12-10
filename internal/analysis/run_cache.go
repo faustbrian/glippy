@@ -63,9 +63,6 @@ type packageRunCache struct {
 	stamps []packageFactSourceStamp
 	embeds []packageRunEmbeds
 	roots packageRootIndex
-	// keyInput holds the run's tool, rules and configuration, which the
-	// per-file syntax result keys share.
-	keyInput cache.KeyInput
 }
 
 type packageRunCacheEntry struct {
@@ -315,24 +312,12 @@ func preparePackageRunCache(
 	if err != nil {
 		return nil, err
 	}
-	keyInput := cache.KeyInput{
-		ToolVersion: plan.options.ToolVersion,
-		BuildGoVersion: plan.options.BuildGoVersion,
-		SourceGoVersion: plan.options.SourceGoVersion,
-		Configuration: plan.options.Configuration,
-		Rules: plan.rules,
-		BuildTags: options.BuildTags,
-		GOOS: options.GOOS,
-		GOARCH: options.GOARCH,
-		CGOEnabled: plan.options.CGOEnabled,
-		FormatterMode: plan.options.FormatterMode,
-	}
+	keyInput := plan.keyInput(options)
 	// The root groups are keyed only once the whole run misses.
 	listedRoots, err := canonicalPackages(loaded)
 	if err != nil {
 		return nil, err
 	}
-	run.keyInput = keyInput
 	rootIdentities := make([]packageRootIdentity, len(listedRoots))
 	for index, pkg := range listedRoots {
 		rootIdentities[index] = packageRootIdentity{pkg.ID, pkg.PkgPath, pkg.ForTest}

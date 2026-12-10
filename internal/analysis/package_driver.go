@@ -155,10 +155,12 @@ func RunPackages(
 		needsBuild = needsBuild || metadata.RequiresPackageBuild
 	}
 	var runCache *packageRunCache
+	var syntaxCache *syntaxResultCache
 	// A package session keeps loaded packages between runs, so its runs
 	// always load.
 	if ruleIdentity, err := digestPackageCacheJSON(ruleMetadata);
 		err == nil && options.PackageSession == nil {
+		syntaxCache = newSyntaxResultCache(cachePlan, loadOptions, ruleIdentity)
 		runCache, err = preparePackageRunCache(
 			ctx,
 			cachePlan,
@@ -191,7 +193,7 @@ func RunPackages(
 				syntaxSelection,
 				moduleFileSelection,
 				loadOptions.Overlay,
-				runCache.syntaxResultCache(),
+				syntaxCache,
 			)
 		}
 	}
@@ -405,7 +407,7 @@ func RunPackages(
 		syntaxSelection,
 		moduleFileSelection,
 		loadOptions.Overlay,
-		runCache.syntaxResultCache(),
+		syntaxCache,
 	);
 		err != nil {
 		return result, err
@@ -449,15 +451,15 @@ func finishPackageResult(
 	importNamesByPackage := core.importNames
 	dotImportsByPackage := core.dotImports
 
+	syntaxByPath, err := syntaxCache.run(ctx, core.files, registry, syntaxSelection)
+	if err != nil {
+		return err
+	}
 	for _, file := range core.files {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		diagnostics, err := syntaxCache.run(ctx, file, registry, syntaxSelection)
-		if err != nil {
-			return err
-		}
-		diagnostics = append(diagnostics, nativeByPath[file.Path()]...)
+		diagnostics := append(syntaxByPath[file.Path()], nativeByPath[file.Path()]...)
 		delete(nativeByPath, file.Path())
 		fileResolution, err := options.RuleResolutionForPath(file.Path())
 		if err != nil {
