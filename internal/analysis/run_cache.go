@@ -63,6 +63,9 @@ type packageRunCache struct {
 	stamps []packageFactSourceStamp
 	embeds []packageRunEmbeds
 	roots packageRootIndex
+	// keyInput holds the run's tool, rules and configuration, which the
+	// per-file syntax result keys share.
+	keyInput cache.KeyInput
 }
 
 type packageRunCacheEntry struct {
@@ -329,6 +332,7 @@ func preparePackageRunCache(
 	if err != nil {
 		return nil, err
 	}
+	run.keyInput = keyInput
 	rootIdentities := make([]packageRootIdentity, len(listedRoots))
 	for index, pkg := range listedRoots {
 		rootIdentities[index] = packageRootIdentity{pkg.ID, pkg.PkgPath, pkg.ForTest}
