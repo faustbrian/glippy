@@ -118,8 +118,8 @@ pre-commit setups.
 
 ## Contributing
 
-Run `scripts/install-hooks.sh` once per clone. It installs a pre-push hook
-that runs CI's format check and self-lint before each push.
+Run `scripts/install-hooks.sh` once per clone. Each worktree then runs its own
+`.githooks/pre-push`, which runs CI's format check and self-lint before each push.
 
 ## License
 
