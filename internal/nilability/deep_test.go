@@ -286,6 +286,9 @@ func silentRangeChannel(c chan *int) {
 	}
 }
 
+// Silent by a known gap, not by design: a select with more than one case
+// leaves its values Unknown, so its comma-ok receives are not guarded yet
+// (DEVELOP-7202).
 func silentSelectTwoCases(c, d chan *int) {
 	select {
 	case v, ok := <-c:
