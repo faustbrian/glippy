@@ -259,6 +259,26 @@ func reportedMapAfterLiteral() {
 		_ = *v // want
 	}
 }
+
+func reportedClosedReceive(c chan *int) {
+	v, ok := <-c
+	_ = *v // want
+	if !ok {
+		return
+	}
+}
+
+func silentClosedReceiveGuarded(c chan *int) {
+	v, ok := <-c
+	if ok {
+		_ = *v
+	}
+}
+
+func silentClosedReceiveDiscarded(c chan *int) {
+	v, _ := <-c
+	_ = *v
+}
 `
 
 // deepResolver models deepFatal as never returning.
@@ -302,19 +322,26 @@ func TestDeepNilability(t *testing.T) {
 				)
 				continue
 			}
+			// A probe named for a closed channel's nil is the zero value of
+			// a receive; every other one stores the nil literal.
+			origin := LiteralNil
+			if strings.Contains(name, "Closed") {
+				origin = ClosedChannel
+			}
 			line := pkg.Prog.Fset.Position(sinks[0].Instr.Pos()).Line
-			if line != want[0] || !sinkHasOrigin(sinks[0], LiteralNil) {
+			if line != want[0] || !sinkHasOrigin(sinks[0], origin) {
 				t.Errorf(
-					"%s: finding at line %d with %v, want line %d from a nil literal",
+					"%s: finding at line %d with %v, want line %d from origin %d",
 					name,
 					line,
 					sinks[0].Value.Origins,
 					want[0],
+					origin,
 				)
 			}
 		}
 	}
-	const probes = 31
+	const probes = 34
 	if checked != probes {
 		t.Errorf("checked %d probes, want %d", checked, probes)
 	}

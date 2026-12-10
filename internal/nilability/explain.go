@@ -39,6 +39,7 @@ var reasonNames = [...]string{
 	ReturnsMapMiss: "returns-map-miss",
 	ReturnsDiscardedResult: "returns-discarded-result",
 	ReturnsZeroField: "returns-zero-field",
+	ReturnsClosedChannel: "returns-closed-channel",
 }
 
 func (r Reason) String() string {
@@ -102,6 +103,8 @@ func originText(origin Origin) string {
 		return "the value is read from a map, which gives nil for a missing key"
 	case MapMiss:
 		return "the value is read from a map and is nil when ok is false"
+	case ClosedChannel:
+		return "the value is received from a channel and is nil when ok is false because the channel is closed"
 	case FailedAssertion:
 		return "the value is a type assertion result and is nil when ok is false"
 	case ErrorDiscarded:

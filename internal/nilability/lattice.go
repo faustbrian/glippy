@@ -79,6 +79,9 @@ const (
 	// ResultField is a field of a callee's result that the callee may
 	// leave nil.
 	ResultField
+	// ClosedChannel is the value of a comma-ok receive, the zero value
+	// when ok is false because the channel is closed.
+	ClosedChannel
 	maxOriginKind
 )
 
@@ -224,6 +227,7 @@ func (v Value) DiscardedGuard() bool {
 			1 << ResultField |
 			1 << OutParameter |
 			1 << MapMiss |
+			1 << ClosedChannel |
 			1 << FailedAssertion,
 	)
 }
