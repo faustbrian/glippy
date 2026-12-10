@@ -134,6 +134,16 @@ func (a *analyzed) checkValue(
 	callee *types.Func,
 	param int,
 ) {
+	// The parameters whose elements the value may be, unchecked, get an
+	// element demand, whatever else it may be.
+	if value.State != NonNil && value.State != Bottom {
+		for _, index := range paramIndexes(value.deepParams) {
+			a.demands[index] = a.demands[index].With(SinkElements)
+			if kind != SinkDemandedParam && kind != SinkElements {
+				a.direct[index] = true
+			}
+		}
+	}
 	if !value.Nilable() {
 		return
 	}
@@ -143,21 +153,19 @@ func (a *analyzed) checkValue(
 	// only when it has an origin that is not one of the function's own
 	// parameters. A parameter past the last summary bit gets no demand,
 	// which only loses findings in functions of over 63 parameters.
+	// A parameter stored into the passed collection is itself passed on,
+	// so it gets a plain demand.
+	paramKind := kind
+	if kind == SinkElements {
+		paramKind = SinkDemandedParam
+	}
 	for _, index := range paramIndexes(value.params) {
-		a.demands[index] = a.demands[index].With(kind)
-		if kind != SinkDemandedParam && kind != SinkElements {
+		a.demands[index] = a.demands[index].With(paramKind)
+		if paramKind != SinkDemandedParam {
 			a.direct[index] = true
 		}
 	}
-	// An element of a parameter that reaches the sink makes the
-	// parameter's elements demanded.
-	for _, index := range paramIndexes(value.deepParams) {
-		a.demands[index] = a.demands[index].With(SinkElements)
-		if kind != SinkDemandedParam && kind != SinkElements {
-			a.direct[index] = true
-		}
-	}
-	if onlyParameterLike(value) {
+	if value.kinds != 0 && value.kinds &^ (1 << Parameter) == 0 {
 		return
 	}
 	if value.State == NilWithError {
@@ -170,7 +178,7 @@ func (a *analyzed) checkValue(
 	value.Origins = slices.DeleteFunc(
 		slices.Clone(value.Origins),
 		func(origin Origin) bool {
-			return origin.Kind == Parameter || origin.Kind == DeepParameter
+			return origin.Kind == Parameter
 		},
 	)
 	a.sinks = append(

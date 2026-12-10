@@ -402,31 +402,34 @@ func (f *flow) deepStateOf(root deepKey, read ssa.Instruction, current *facts, p
 		if state.State != MayNil {
 			continue
 		}
-		if onlyParameterLike(state) && !params {
+		if _, _, only := onlyParameterOrigins(state); only && !params {
 			continue
 		}
 		joined = Join(joined, state)
 	}
-	// A parameter's elements are whatever the caller put there: nil only
-	// when the caller's collection holds a nil, which the call checks
-	// through the parameter's element demand.
-	if parameter, isParameter := root.root.(*ssa.Parameter); isParameter && root.fields == "" {
+	// A parameter's elements are whatever the caller put there, unless
+	// the function wrote into it on the way: the read carries the
+	// parameter's bit for a sink to turn into an element demand.
+	if parameter, isParameter := root.root.(*ssa.Parameter);
+		isParameter && root.fields == "" && !f.writtenBefore(root, read) {
 		if index, own := f.params[parameter]; own {
-			joined = Join(
-				joined,
-				Value{
-					State: MayNil,
-				}.withOrigin(
-					Origin{
-						Kind: DeepParameter,
-						Index: index,
-						Pos: parameter.Pos(),
-					},
-				),
-			)
+			if bit, fits := paramBit(index); fits {
+				joined.deepParams |= bit
+			}
 		}
 	}
 	return joined
+}
+
+// writtenBefore reports whether a write into the collection root can
+// reach the read, after which its elements are partly the function's own.
+func (f *flow) writtenBefore(root deepKey, read ssa.Instruction) bool {
+	for _, write := range f.writes[root] {
+		if f.reaches(write.at, read) {
+			return true
+		}
+	}
+	return false
 }
 
 // reaches reports whether instruction from can run before to: earlier in
@@ -614,9 +617,7 @@ func elementAddress(instruction ssa.Instruction) *ssa.IndexAddr {
 // joinDeep joins a read's own state with the deep state of what it reads,
 // when that is nilable.
 func joinDeep(read, deep Value) Value {
-	// A read nilable of its own, as a map read is, is judged by that;
-	// a parameter's elements add no demand to it.
-	if !deep.Nilable() || read.Nilable() && onlyParameterLike(deep) {
+	if !deep.Nilable() {
 		return read
 	}
 	return Join(read, deep)

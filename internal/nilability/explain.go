@@ -92,6 +92,13 @@ func (a *analyzed) Explain(sink Sink) Explanation {
 			sink.Callee.FullName(),
 		)
 	}
+	if sink.Kind == SinkElements && sink.Callee != nil {
+		text = fmt.Sprintf(
+			"the collection is passed to %s of %s, whose elements must not be nil",
+			paramName(sink.Param),
+			sink.Callee.FullName(),
+		)
+	}
 	steps = append(steps, Step{Text: text, Pos: sink.Instr.Pos()})
 	return Explanation{Steps: steps}
 }
@@ -143,8 +150,6 @@ func originText(origin Origin) string {
 			name,
 			origin.Reason,
 		)
-	case DeepParameter:
-		return fmt.Sprintf("an element of %s may be nil", paramName(origin.Index))
 	case ResultField:
 		return calleeText("a field of result", origin)
 	case ResultElement:

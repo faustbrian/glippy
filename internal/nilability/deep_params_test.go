@@ -4,6 +4,8 @@ import (
 	"go/types"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 const deepParamProbes = `
@@ -74,6 +76,92 @@ func silentMapCommaOk() {
 	m[0] = nil
 	deepMapGet(m)
 }
+
+type deepErr struct{}
+
+func (deepErr) Error() string { return "" }
+
+var deepCond bool
+
+func deepLoad() (*int, error) {
+	if deepCond {
+		return nil, deepErr{}
+	}
+	x := 1
+	return &x, nil
+}
+
+func deepFirstError(errs []error) (*int, error) {
+	if len(errs) > 0 {
+		return nil, errs[0]
+	}
+	x := 1
+	return &x, nil
+}
+
+func silentFirstErrorChecked(errs []error) {
+	v, err := deepFirstError(errs)
+	if err != nil {
+		return
+	}
+	_ = *v
+}
+
+func silentPhiElementOrResult(s []*int) error {
+	var v *int
+	var err error
+	if len(s) > 0 {
+		v = s[0]
+	} else {
+		v, err = deepLoad()
+	}
+	if err != nil {
+		return err
+	}
+	_ = *v
+	return nil
+}
+
+func deepCompact(items []*int) {
+	n := 0
+	for _, it := range items {
+		if it != nil {
+			items[n] = it
+			n++
+		}
+	}
+	for _, it := range items[:n] {
+		_ = *it
+	}
+}
+
+func deepStorePassed(p *int) {
+	s := make([]*int, 1)
+	s[0] = p
+	deepUseAll(s)
+}
+
+type deepBox struct{}
+
+func (b deepBox) use(s []*int) {
+	_ = *s[0]
+}
+
+func (b deepBoxes) first() {
+	_ = *b[0]
+}
+
+type deepBoxes []*int
+
+func deepRangeMap(m map[int]*int) {
+	for _, v := range m {
+		_ = *v
+	}
+}
+
+func deepReceive(c chan *int) {
+	_ = *<-c
+}
 `
 
 func TestDeepParameterElements(t *testing.T) {
@@ -87,7 +175,51 @@ func TestDeepParameterElements(t *testing.T) {
 			t.Errorf("%s does not demand its parameter's elements", name)
 		}
 	}
-	for _, name := range []string{"deepUseChecked", "deepMapGet"} {
+	for _, name := range []string{"deepRangeMap", "deepReceive"} {
+		if !demands(name).Has(SinkElements) {
+			t.Errorf("%s does not demand its parameter's elements", name)
+		}
+	}
+	boxes := pkg.Pkg.Scope().Lookup("deepBoxes").Type().(*types.Named)
+	for index := range boxes.NumMethods() {
+		method := boxes.Method(index)
+		if method.Name() != "first" {
+			continue
+		}
+		summary, _ := solved.Summary(method)
+		if !summary.Receiver.Demands.Has(SinkElements) {
+			t.Errorf(
+				"a method does not demand its receiver's elements: %v",
+				summary.Receiver.Demands,
+			)
+		}
+	}
+	// A pointer stored into a passed collection never gets an element
+	// demand of its own.
+	stored := demands("deepStorePassed")
+	if stored.Has(SinkElements) {
+		t.Errorf("a pointer stored into a passed collection demands %v", stored)
+	}
+	first, _ := solved.Summary(pkg.Func("deepFirstError").Object().(*types.Func))
+	if first.Results[0].State != ResultNilWithError {
+		t.Errorf("an element error does not guard the result: %+v", first.Results[0])
+	}
+	fact, err := NewFact(solvedSummary(t, solved, pkg, "deepUseAll"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := fact.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded FunctionNilability
+	if err := decoded.UnmarshalBinary(encoded); err != nil {
+		t.Fatal(err)
+	}
+	if !decoded.Summary().Param(0).Demands.Has(SinkElements) {
+		t.Error("an element demand does not survive a fact's encoding")
+	}
+	for _, name := range []string{"deepUseChecked", "deepMapGet", "deepCompact"} {
 		if demands(name) != 0 {
 			t.Errorf("%s demands %v", name, demands(name))
 		}
@@ -116,8 +248,17 @@ func TestDeepParameterElements(t *testing.T) {
 			}
 		}
 	}
-	const probes = 7
+	const probes = 9
 	if checked != probes {
 		t.Errorf("checked %d probes, want %d", checked, probes)
 	}
+}
+
+func solvedSummary(t *testing.T, solved *Package, pkg *ssa.Package, name string) Summary {
+	t.Helper()
+	summary, found := solved.Summary(pkg.Func(name).Object().(*types.Func))
+	if !found {
+		t.Fatalf("%s has no summary", name)
+	}
+	return summary
 }
