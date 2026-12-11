@@ -69,7 +69,7 @@ func (f *flow) returnAliases(ret *ssa.Return, index int) []ResultAlias {
 		return []ResultAlias{{Result: index, Param: param, Path: path}}
 	}
 	if call, callIndex, isCall := callRoot(value); isCall {
-		return f.forwardedAliases(call, callIndex, index, ret)
+		return f.forwardedAliases(call, callIndex, value, index, ret)
 	}
 	var aliases []ResultAlias
 	for _, resultPath := range shapePaths(value.Type()) {
@@ -107,9 +107,13 @@ func (f *flow) returnAliases(ret *ssa.Return, index int) []ResultAlias {
 
 // forwardedAliases returns the field path aliases of a returned call
 // result, as `return g(x)` gives g's own, put in this function's terms.
+// The returned value, the call or its Extract, is the root a write
+// after the call would change the field through.
 func (f *flow) forwardedAliases(
 	call *ssa.Call,
-	callIndex, index int,
+	callIndex int,
+	root ssa.Value,
+	index int,
 	ret *ssa.Return,
 ) []ResultAlias {
 	callee, known := f.resolver.Resolve(&call.Call)
@@ -122,7 +126,7 @@ func (f *flow) forwardedAliases(
 			continue
 		}
 		argument := argumentFor(&call.Call, alias.Param)
-		if argument == nil || f.resultPathWritten(call, call, alias.ResultPath, ret) {
+		if argument == nil || f.resultPathWritten(call, root, alias.ResultPath, ret) {
 			continue
 		}
 		var hops []aliasHop
@@ -315,6 +319,21 @@ func (f *flow) aliasPathState(
 			f.resultPathWritten(call, root, alias.ResultPath, at) {
 			return Value{}, false
 		}
+		// The alias is the argument's chain as the callee returned; a
+		// write after the call may move the chain off that object.
+		if alias.Path.Len > 0 &&
+			f.writesBetweenBy(
+				call,
+				at,
+				f.pathWrites(f.canonical(argument), alias.Path),
+			) {
+			return Value{}, false
+		}
+		// A path the callee's shape guards, as one left nil beside a
+		// failing error is, takes the shape's guards instead.
+		if guardedShapePrefix(callee.Summary, index, path) {
+			return Value{}, false
+		}
 		full := alias.Path
 		for _, step := range path.Fields[alias.ResultPath.Len:path.Len] {
 			full = full.with(int(step))
@@ -347,4 +366,20 @@ func (f *flow) aliasedResult(call *ssa.Call, index int, current *facts) (Value, 
 		return state, state.State != Unknown
 	}
 	return Value{}, false
+}
+
+// guardedShapePrefix reports whether result index's shape has a
+// NilWithError entry at path or a prefix of it.
+func guardedShapePrefix(summary Summary, index int, path FieldPath) bool {
+	if index >= len(summary.Shapes) {
+		return false
+	}
+	for _, entry := range summary.Shapes[index] {
+		if entry.Path.Len > 0 &&
+			entry.Path.prefixOf(path) &&
+			entry.Result.State == ResultNilWithError {
+			return true
+		}
+	}
+	return false
 }

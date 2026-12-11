@@ -248,6 +248,99 @@ func silentMustIn() *node {
 	return mustIn(&wrap{}).mid
 }
 
+// A write after project(w) moves w.in off the node project returned.
+func silentProjectMoved() *int {
+	w := &wrap{in: &node{child: &leaf{}}}
+	m := project(w)
+	w.in = &node{}
+	return m.child.p
+}
+
+// The returned node's nil child is not tracked once w.in moves, so it
+// stays unreported rather than read from the new node.
+func silentProjectMovedOld() *int {
+	w := &wrap{in: &node{}}
+	m := project(w)
+	w.in = &node{child: &leaf{}}
+	return m.child.p
+}
+
+func projectThenMove(w *wrap) *node {
+	r := project(w)
+	w.in = &node{}
+	return r
+}
+
+type config struct{ client *node }
+
+type errT struct{}
+
+func (errT) Error() string { return "bad" }
+
+var errBad error = errT{}
+
+func validate(c *config) (*config, error) {
+	if c.client == nil {
+		return c, errBad
+	}
+	return c, nil
+}
+
+func silentValidated() *node {
+	v, err := validate(&config{})
+	if err != nil {
+		return nil
+	}
+	return v.client.mid
+}
+
+func pairErr(existing, requested *leaf) (*pair, error) {
+	return &pair{existing: existing, requested: requested}, nil
+}
+
+func pairErrVia(existing, requested *leaf) (*pair, error) {
+	return pairErr(existing, requested)
+}
+
+func reportedPairErrVia() int {
+	p, err := pairErrVia(nil, &leaf{})
+	if err != nil {
+		return 0
+	}
+	return *p.existing.p
+}
+
+func (n *node) self() *node { return n }
+
+func reportedSelf() *int {
+	n := &node{}
+	return n.self().child.p
+}
+
+func silentSelfSet() *int {
+	n := &node{child: &leaf{}}
+	return n.self().child.p
+}
+
+func recurse(n *node, k int) *node {
+	if k > 0 {
+		return recurse(n, k - 1)
+	}
+	return n
+}
+
+func recurseSwap(a, b *node, k int) *node {
+	if k > 0 {
+		return recurseSwap(b, a, k - 1)
+	}
+	return a
+}
+
+func silentRecurseSwap(k int) *int {
+	m := recurseSwap(&node{child: &leaf{}}, &node{}, k)
+	return m.child.p
+}
+
 func silentWrittenAfter() *int {
 	n := &node{}
 	m := forward(n)
@@ -277,8 +370,8 @@ func silentWrittenAfter() *int {
 			}
 		}
 	}
-	if checked != 25 {
-		t.Errorf("checked %d probes, want 25", checked)
+	if checked != 32 {
+		t.Errorf("checked %d probes, want 32", checked)
 	}
 	for name, want := range
 		map[string][]ResultAlias{
@@ -304,6 +397,16 @@ func silentWrittenAfter() *int {
 			},
 			"newPairEither": nil,
 			"newPairStale": {{ResultPath: path(1), Param: 1}},
+			"projectThenMove": nil,
+			"validate": {{Param: 0}},
+			"pairErrVia": {
+				{ResultPath: path(0), Param: 0},
+				{ResultPath: path(1), Param: 1},
+			},
+			// The first analysis of a recursive component sees no alias
+			// for the recursive call, and aliases only shrink.
+			"recurse": nil,
+			"recurseSwap": nil,
 		} {
 		summary, found := solved.Summary(pkg.Func(name).Object().(*types.Func))
 		if !found {
@@ -312,6 +415,35 @@ func silentWrittenAfter() *int {
 		if !slices.Equal(summary.ResultAliases, want) {
 			t.Errorf("%s aliases %v, want %v", name, summary.ResultAliases, want)
 		}
+	}
+}
+
+// TestAliasMovedInCallee covers a callee that moves the chain its
+// alias names after the aliasing call: the node it returns is the old
+// one, so its shape must not take the new node's nil child.
+func TestAliasMovedInCallee(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+type leaf struct{ p *int }
+
+type node struct{ child *leaf }
+
+type wrap struct{ in *node }
+
+func project(w *wrap) *node { return w.in }
+
+func projectThenMove(w *wrap) *node {
+	r := project(w)
+	w.in = &node{}
+	return r
+}
+`,
+		Config{},
+	)
+	summary := summaryOf(t, solved, pkg, "projectThenMove")
+	if len(summary.Shapes) > 0 && len(summary.Shapes[0]) > 0 {
+		t.Errorf("projectThenMove shape %v, want none", summary.Shapes[0])
 	}
 }
 
@@ -375,5 +507,23 @@ func TestResultAliasFacts(t *testing.T) {
 				}
 			},
 		)
+	}
+}
+
+// TestDeclaredResultDropsAliases covers a declared result: its fields
+// are the declaration's business, so an inferred alias of it goes, and
+// another result's alias stays.
+func TestDeclaredResultDropsAliases(t *testing.T) {
+	base := Summary{
+		Results: []Result{{State: ResultUnknown}, {State: ResultUnknown}},
+		Params: []Param{{}},
+		ResultAliases: []ResultAlias{{Result: 0}, {Result: 1}},
+	}
+	declared := Declared{Results: map[int]Result{0: {State: ResultNonNil}}}.apply(base)
+	if want := []ResultAlias{{Result: 1}}; !slices.Equal(declared.ResultAliases, want) {
+		t.Errorf("aliases %v, want %v", declared.ResultAliases, want)
+	}
+	if len(base.ResultAliases) != 2 {
+		t.Errorf("apply changed the base aliases to %v", base.ResultAliases)
 	}
 }

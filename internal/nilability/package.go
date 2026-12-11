@@ -60,6 +60,12 @@ func (d Declared) apply(base Summary) Summary {
 			if summary.Shapes != nil {
 				summary.Shapes[index] = nil
 			}
+			summary.ResultAliases = slices.DeleteFunc(
+				slices.Clone(summary.ResultAliases),
+				func(alias ResultAlias) bool {
+					return alias.Result == index
+				},
+			)
 		}
 	}
 	for index, param := range d.Params {
