@@ -799,10 +799,10 @@ func selectsExternalFactAnalyzer(registry *rules.Registry, selection []rules.Sel
 // releaseTypedGraph collects the dropped typed package graph before the fact
 // phase. Returning every freed page to the system, and faulting it back in
 // for the allocations that follow, cost an eighth to a sixth of an edit run.
-// When go vet already runs beside the load, as the printf facts do in a CLI
-// run with the analysis cache on, the pages stay with the process: the
-// process tree's peak was the same either way on the release workload,
-// where it comes from compiling export data. They are still returned when
+// When go vet already runs beside the analysis, as the printf facts do in a
+// cached whole CLI run, the pages stay with the process; the release
+// workload's process-tree peak stayed within its budget, since it comes
+// from compiling export data during the load. They are still returned when
 // go vet starts only after this point, and under a soft memory limit, as in
 // a memory-limited container or with GOMEMLIMIT set, since the limit counts
 // them.
