@@ -1716,6 +1716,19 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 		// A conversion to a named bool type, such as flag(ok).
 		f.refineCondition(cond.X, truth, current, pos)
 		return
+	case *ssa.Extract:
+		// A bool first result beside others, as ok in `ok, err :=
+		// accepted(err)`, carries its callee's conditions too.
+		if call, isCall := cond.Tuple.(*ssa.Call); isCall && cond.Index == 0 {
+			if callee, known := f.resolver.Resolve(&call.Call); known {
+				conditions := callee.Summary.FalseOnlyIf
+				if truth {
+					conditions = callee.Summary.TrueOnlyIf
+				}
+				f.applyConditions(&call.Call, conditions, current, pos)
+				f.refineSiblingResults(call, current)
+			}
+		}
 	case *ssa.Call:
 		if callee, known := f.resolver.Resolve(&cond.Call); known {
 			if truth {
@@ -1736,6 +1749,24 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 		}
 	}
 	f.refineBool(cond, truth, current, pos)
+}
+
+// refineSiblingResults marks non-nil the other results of a call that,
+// passing a parameter through, are non-nil now that conditions refined
+// the arguments, as err in `ok, err := accepted(err)` once ok fails.
+func (f *flow) refineSiblingResults(call *ssa.Call, current *facts) {
+	if call.Referrers() == nil {
+		return
+	}
+	for _, user := range *call.Referrers() {
+		sibling, isExtract := user.(*ssa.Extract)
+		if !isExtract || sibling.Index == 0 || !nilCapable(sibling.Type()) {
+			continue
+		}
+		if f.callResult(call, sibling.Index, current).State == NonNil {
+			current.setNonNil(sibling)
+		}
+	}
 }
 
 // refineNil records that operand is nil or not, and so does the operand of
