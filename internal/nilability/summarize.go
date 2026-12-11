@@ -71,6 +71,7 @@ func summarize(result *analyzed) Summary {
 		}
 	}
 	summary.FieldDemands = fieldDemandsOf(result.fieldDemands)
+	summary.CompleteEffects = result.flow.completeEffects(written, summary.FieldEffects)
 	for param, demands := range result.demands {
 		reason := PassesToDemandedParameter
 		if result.direct[param] {
@@ -505,6 +506,16 @@ func joinSummaries(left, right Summary) Summary {
 	// Inferred conditions shrink as solving goes on: the first analysis
 	// gives them, and each later one keeps only those it confirms, so a
 	// recursive component still settles.
+	// Complete effects are a must-property too.
+	if left.analyzed {
+		joined.CompleteEffects = left.CompleteEffects & right.CompleteEffects
+	} else {
+		joined.CompleteEffects = right.CompleteEffects
+	}
+	// Effects cut at their bound may leave out a written path.
+	if len(joined.FieldEffects) >= maxFieldEffects {
+		joined.CompleteEffects = 0
+	}
 	joined.analyzed = left.analyzed || right.analyzed
 	if left.analyzed {
 		joined.TrueOnlyIf = intersectConditions(left.TrueOnlyIf, right.TrueOnlyIf)
@@ -556,7 +567,8 @@ func summariesEqual(left, right Summary) bool {
 		slices.Equal(left.NilErrorOnlyIf, right.NilErrorOnlyIf) &&
 		shapesEqual(left.Shapes, right.Shapes) &&
 		slices.Equal(left.FieldDemands, right.FieldDemands) &&
-		slices.Equal(left.FieldEffects, right.FieldEffects)
+		slices.Equal(left.FieldEffects, right.FieldEffects) &&
+		left.CompleteEffects == right.CompleteEffects
 }
 
 // pickReasons sets each result's reason code from the evidence seen while
