@@ -10,7 +10,7 @@ import (
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it.
-const FactSchema = 15
+const FactSchema = 16
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
@@ -76,8 +76,8 @@ type FunctionNilability struct {
 	Receiver ParamSummary
 	Params []ParamSummary
 	// Conditions are the inferred conditions, sorted by kind and then by
-	// parameter. WhenFalse and WhenTrue need exactly one result, and
-	// WhenNilError and WhenNilErrorNil at least one.
+	// parameter. WhenFalse and WhenTrue need a result, the bool first one,
+	// and WhenNilError and WhenNilErrorNil at least one.
 	Conditions []ConditionSummary
 	// Shapes are the result shapes' entries, sorted by result and path.
 	Shapes []ShapeSummary
@@ -422,8 +422,8 @@ func (f FunctionNilability) validateRest() error {
 			return fmt.Errorf("nilability condition %d has an invalid kind", index)
 		}
 		if (condition.Kind == WhenTrue || condition.Kind == WhenFalse) &&
-			len(f.Results) != 1 {
-			return fmt.Errorf("nilability condition %d needs exactly one result", index)
+			len(f.Results) == 0 {
+			return fmt.Errorf("nilability condition %d needs a bool result", index)
 		}
 		if (condition.Kind == WhenNilError || condition.Kind == WhenNilErrorNil) &&
 			len(f.Results) == 0 {
