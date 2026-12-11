@@ -196,7 +196,7 @@ func (x *packageRootIndex) key(
 			encoded = append(encoded, closure[:]...)
 		}
 		input := keyInput
-		input.Namespace = "package-root-v4"
+		input.Namespace = "package-root-v5"
 		input.Components = []cache.Component{
 			{
 				Kind: cache.ComponentSource,
