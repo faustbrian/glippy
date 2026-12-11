@@ -111,6 +111,21 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 				reasons: reasonSet(0).with(ReturnsParameter),
 			}
 		}
+		// A parameter returned beside an error known non-nil here, not
+		// merely assumed so, is not the caller's to use, as for a nil
+		// beside it.
+		for _, guard := range guardResults(ret.Parent().Signature, index) {
+			bit, fits := guardBit(guard)
+			if fits &&
+				nilCapable(ret.Results[guard].Type()) &&
+				f.lookup(ret.Results[guard], current).State == NonNil {
+				return Result{
+					State: ResultNilWithError,
+					Guards: bit,
+					reasons: reasonSet(0).with(ReturnsGuardedByError),
+				}
+			}
+		}
 		floor := NonNil
 		if state.Assumed {
 			floor = Unknown

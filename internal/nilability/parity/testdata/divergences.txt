@@ -120,7 +120,6 @@ missed go.uber.org/namedreturn/namedreturn.go:156#2 N3: glippy reports the nil a
 missed go.uber.org/namedreturn/namedreturn.go:156#3 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/namedreturn/namedreturn.go:228 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/namedreturn/namedreturn.go:268 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
-extra go.uber.org/namedreturn/namedreturn.go:170 nil-dereference N28: x is returned only with a non-nil error but stays in the result's parameters, so passing nil makes the result possibly nil
 missed go.uber.org/maps/maps.go:46#1 N32: both writes read the same nil variable; glippy reports the first, NilAway the second
 missed go.uber.org/maps/maps.go:50#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 missed go.uber.org/maps/maps.go:80#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
