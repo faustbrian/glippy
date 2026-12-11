@@ -2,6 +2,7 @@ package nilability
 
 import (
 	"go/token"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -425,7 +426,7 @@ func literalOnlyReads(closure *ssa.MakeClosure, cell ssa.Value) bool {
 
 // literalDereferences reports whether a literal passes a load of the
 // captured variable to a nil-panicking operation, and the operation's
-// kind, when no load of it is compared with nil.
+// kind, when no load of it is compared with nil or passed to a call.
 func literalDereferences(literal *ssa.Function, variable *ssa.FreeVar) (SinkKind, bool) {
 	if variable.Referrers() == nil {
 		return 0, false
@@ -439,6 +440,12 @@ func literalDereferences(literal *ssa.Function, variable *ssa.FreeVar) (SinkKind
 		for _, use := range *load.Referrers() {
 			if comparison, isBinOp := use.(*ssa.BinOp);
 				isBinOp && comparedWithNil(comparison) == load {
+				return 0, false
+			}
+			// A call given the value may check it, as a helper such as
+			// isNil(v) guarding the dereference does.
+			if call, isCall := use.(ssa.CallInstruction);
+				isCall && slices.Contains(call.Common().Args, ssa.Value(load)) {
 				return 0, false
 			}
 			for _, sink := range sinksOf(use) {

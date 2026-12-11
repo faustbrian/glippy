@@ -62,6 +62,17 @@ func guardedAfterOpaqueCall(p *int, check func() error) component {
 	return component(func() int { return *p })
 }
 
+func isNil(p *int) bool { return p == nil }
+
+func checkedByHelper(p *int) component {
+	return component(func() int {
+		if isNil(p) {
+			return 0
+		}
+		return *p
+	})
+}
+
 func writtenInSibling(p *int) component {
 	ensure := func() {
 		if p == nil {
@@ -106,6 +117,7 @@ func testCapturedParameterDemands(t *testing.T, solved *Package, pkg *ssa.Packag
 			"writtenInLiteral",
 			"guardedAfterCall",
 			"guardedAfterOpaqueCall",
+			"checkedByHelper",
 			"writtenInSibling",
 			"helperBeforeGuard",
 		} {
