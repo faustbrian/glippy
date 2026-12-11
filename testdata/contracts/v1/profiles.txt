@@ -889,6 +889,9 @@ rule standard-method-signature: warn (profile pedantic)
 rule statement-outside-transaction: warn (profile pedantic)
 rule string-concat-in-loop: warn (profile pedantic)
 rule string-range-rune-conversion: warn (profile pedantic)
+rule struct-field-padding: warn (profile pedantic)
+  option minimum-saving=8
+  option all-structs=false
 rule struct-literal-conversion: warn (profile pedantic)
 rule subsumed-condition: warn (profile pedantic)
 rule subtest-stops-parent: warn (profile pedantic)
@@ -971,8 +974,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/352
-type errors: enabled rules eligible=5/352
+generated files: readable; writes refused; enabled rules eligible=6/353
+type errors: enabled rules eligible=5/353
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

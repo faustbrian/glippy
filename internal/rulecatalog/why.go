@@ -570,4 +570,5 @@ var ruleWhy = map[string]string{
 	"unread-test-case-field": "an expected value that is set and never compared lets the test pass whatever the code does",
 	"large-value-copy": "a large struct or array copied on every call or iteration costs time and memory that a pointer or an index avoids",
 	"time-after-in-loop": "each iteration allocates a new timer or ticker where one reused time.Timer or time.Ticker would do",
+	"struct-field-padding": "padding between badly ordered fields is paid again by every element of a slice, array or map that stores the struct",
 }
