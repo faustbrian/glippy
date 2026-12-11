@@ -31,8 +31,30 @@ func silentOtherIndex(a [2]*holder) int {
 	a[0], a[1] = &holder{}, &holder{}
 	var x *int
 	a[1].i[0] = x
-	a[0].i[0] = new(int)
 	return *a[0].i[0]
+}
+
+func silentReassigned(a [2]*holder, h *holder) int {
+	a[0] = &holder{}
+	var x *int
+	a[0].i[0] = x
+	a[0] = h
+	return *a[0].i[0]
+}
+
+func silentAliasWritten(a [2]*holder, h *holder) int {
+	a[0] = h
+	var x *int
+	a[0].i[0] = x
+	h.i[0] = new(int)
+	return *a[0].i[0]
+}
+
+func silentOffsetSlice(s []*holder) int {
+	t := s[1:]
+	var x *int
+	t[0].i[0] = x
+	return *s[0].i[0]
 }
 
 func reportedThroughPointerField(h *holder) int {
@@ -63,7 +85,7 @@ func reportedThroughPointerField(h *holder) int {
 			}
 		}
 	}
-	if checked != 4 {
-		t.Errorf("checked %d probes, want 4", checked)
+	if checked != 7 {
+		t.Errorf("checked %d probes, want 7", checked)
 	}
 }
