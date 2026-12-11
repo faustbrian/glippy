@@ -356,11 +356,26 @@ func branchesOnFlag(block *ssa.BasicBlock) bool {
 		}
 		condition = negated.X
 	}
-	switch condition := condition.(type) {
+	return flagValue(condition, true)
+}
+
+// flagValue reports whether a value is a flag that may record an earlier
+// result: a Phi, a load, len of one, or, when compared is set, a
+// comparison of one, as `n > 0`, `len(hits) > 0` or `found == true`.
+func flagValue(value ssa.Value, compared bool) bool {
+	switch value := value.(type) {
 	case *ssa.Phi:
 		return true
 	case *ssa.UnOp:
-		return condition.Op == token.MUL
+		return value.Op == token.MUL
+	case *ssa.Call:
+		builtin, isBuiltin := value.Call.Value.(*ssa.Builtin)
+		return isBuiltin &&
+			builtin.Name() == "len" &&
+			len(value.Call.Args) == 1 &&
+			flagValue(value.Call.Args[0], false)
+	case *ssa.BinOp:
+		return compared && (flagValue(value.X, false) || flagValue(value.Y, false))
 	}
 	return false
 }

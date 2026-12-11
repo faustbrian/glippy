@@ -114,6 +114,51 @@ func silentFlagged(err error) int {
 	return 0
 }
 
+func silentCountedInLoop(errs []error) int {
+	var target *T
+	n := 0
+	for _, err := range errs {
+		if as(err, &target) {
+			n++
+			break
+		}
+	}
+	if n > 0 {
+		return target.f
+	}
+	return 0
+}
+
+func silentHitsInLoop(errs []error) int {
+	var target *T
+	var hits []error
+	for _, err := range errs {
+		if as(err, &target) {
+			hits = append(hits, err)
+			break
+		}
+	}
+	if len(hits) > 0 {
+		return target.f
+	}
+	return 0
+}
+
+func silentFoundEqualsTrue(errs []error) int {
+	var target *T
+	found := false
+	for _, err := range errs {
+		if as(err, &target) {
+			found = true
+			break
+		}
+	}
+	if found == true {
+		return target.f
+	}
+	return 0
+}
+
 func silentFoundInLoop(errs []error) int {
 	var target *T
 	found := false
@@ -165,7 +210,7 @@ func silentFoundInLoop(errs []error) int {
 			}
 		}
 	}
-	if checked != 10 {
-		t.Errorf("checked %d probes, want 10", checked)
+	if checked != 13 {
+		t.Errorf("checked %d probes, want 13", checked)
 	}
 }
