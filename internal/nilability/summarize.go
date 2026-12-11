@@ -334,17 +334,10 @@ func sameCallResults(value, guard ssa.Value) bool {
 	return isCall
 }
 
-// guardKnownFailing reports whether a guard result is known to fail: an
-// error known non-nil, or a bool known false. guardFails also counts a
-// guard it knows nothing about, which a callee's own summary decides for a
-// passthrough instead.
+// guardKnownFailing reports whether a bool guard result is known false
+// at the return. guardFails also counts a bool it knows nothing about,
+// which a callee's own summary decides for a passthrough instead.
 func (f *flow) guardKnownFailing(guard ssa.Value, current *facts) bool {
-	if nilCapable(guard.Type()) {
-		return f.lookup(guard, current).State == NonNil
-	}
-	if constant, isConst := guard.(*ssa.Const); isConst {
-		return constant.Value != nil && constant.Value.String() == "false"
-	}
 	truth, known := current.boolValue(guard)
 	return known && !truth
 }

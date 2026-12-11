@@ -74,6 +74,13 @@ func silentWrappedFailure(c bool) int {
 	}
 	return *v
 }
+func wrapNilOnFalse() (*int, bool) {
+	v, ok := nilWithTrue()
+	if !ok {
+		return v, ok
+	}
+	return new(int), true
+}
 func unknownErr() error
 func wrapUnknownError() (*int, error) { return failWith(unknownErr()) }
 func mutualA(n int) (*int, bool) {
@@ -111,6 +118,7 @@ func silentGuardedPassthrough() int {
 			"wrapOnError",
 			"wrapOnOk",
 			"wrapUnknownError",
+			"wrapNilOnFalse",
 		} {
 		if state := summaryOf(t, solved, pkg, name).Results[0].State;
 			state != ResultNilWithError {
