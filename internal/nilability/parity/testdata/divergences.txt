@@ -34,7 +34,6 @@ extra go.uber.org/errorreturn/errorreturn2.go:684 nil-dereference N19: the fixtu
 extra go.uber.org/errorreturn/errorreturn2.go:700 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
 extra go.uber.org/errorreturn/errorreturn2.go:730 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
 extra go.uber.org/errorreturn/errorreturn2.go:756 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
-extra go.uber.org/errorreturn/errorreturn2.go:934 nil-dereference N22: the guarded results of one call are passed straight into another, which NilAway does not track
 extra go.uber.org/errorreturn/errorreturn2.go:1064 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
 extra go.uber.org/errorreturn/errorreturn2.go:1077 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
 extra structinitv2/limitations/limitations.go:140 nil-field-access N19: the fixture marks this as a NilAway false negative; the naked return's field is nil here
