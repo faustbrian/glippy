@@ -315,9 +315,10 @@ func TestCompleteEffectFacts(t *testing.T) {
 	if _, err := invalid.MarshalBinary(); err == nil {
 		t.Error("MarshalBinary() accepted a complete parameter the function lacks")
 	}
-	// The encoding ends with the complete effects, so a bit past the
-	// parameters there is rejected on decoding too.
-	forged := append(slices.Clone(encoded[:len(encoded) - 1]), byte(second))
+	// The encoding ends with the complete effects and an empty result
+	// alias count, so a bit past the parameters there is rejected on
+	// decoding too.
+	forged := append(slices.Clone(encoded[:len(encoded) - 2]), byte(second), 0)
 	if err := decoded.UnmarshalBinary(forged); err == nil {
 		t.Errorf("UnmarshalBinary() accepted %x", forged)
 	}

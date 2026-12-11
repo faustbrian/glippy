@@ -51,6 +51,7 @@ func (d Declared) apply(base Summary) Summary {
 	summary.FieldDemands = base.FieldDemands
 	summary.FieldEffects = base.FieldEffects
 	summary.CompleteEffects = base.CompleteEffects
+	summary.ResultAliases = base.ResultAliases
 	for index, result := range d.Results {
 		if index >= 0 && index < len(summary.Results) {
 			result.Reason = DeclaredByModel
@@ -59,6 +60,12 @@ func (d Declared) apply(base Summary) Summary {
 			if summary.Shapes != nil {
 				summary.Shapes[index] = nil
 			}
+			summary.ResultAliases = slices.DeleteFunc(
+				slices.Clone(summary.ResultAliases),
+				func(alias ResultAlias) bool {
+					return alias.Result == index
+				},
+			)
 		}
 	}
 	for index, param := range d.Params {
@@ -286,6 +293,12 @@ func withoutReceiver(summary Summary) Summary {
 		slices.Clone(summary.FieldEffects),
 		func(effect FieldEffect) bool {
 			return effect.Param == -1
+		},
+	)
+	summary.ResultAliases = slices.DeleteFunc(
+		slices.Clone(summary.ResultAliases),
+		func(alias ResultAlias) bool {
+			return alias.Param == -1
 		},
 	)
 	receiverBit, _ := paramBit(-1)
