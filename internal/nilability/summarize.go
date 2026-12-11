@@ -800,9 +800,11 @@ func (f *flow) nilErrorConditions() []Condition {
 		return nil
 	}
 	nonNil := make(map[*ssa.Parameter]bool)
+	checkedNil := make(map[*ssa.Parameter]bool)
 	for param, index := range f.params {
 		if nilCapable(param.Type()) && conditionParam(index) {
 			nonNil[param] = true
+			checkedNil[param] = true
 		}
 	}
 	returns := 0
@@ -822,21 +824,44 @@ func (f *flow) nilErrorConditions() []Condition {
 					delete(nonNil, param)
 				}
 			}
+			// A parameter compared equal to nil, not assumed so from a
+			// discarded assertion, is nil there, as the error that
+			// `if err != nil { return nil, err }` passes on.
+			for param := range checkedNil {
+				_, checked := outcome.checkedNil[param]
+				_, assumed := outcome.assumed[param]
+				if !checked || assumed {
+					delete(checkedNil, param)
+				}
+			}
 		}
 	}
-	if returns == 0 || len(nonNil) == 0 {
+	if returns == 0 {
 		return nil
 	}
-	conditions := make([]Condition, 0, len(nonNil))
+	conditions := make([]Condition, 0, len(nonNil) + len(checkedNil))
 	for param := range nonNil {
 		conditions = append(
 			conditions,
 			Condition{Param: f.params[param], Holds: ConditionNonNil, Inferred: true},
 		)
 	}
+	for param := range checkedNil {
+		conditions = append(
+			conditions,
+			Condition{Param: f.params[param], Holds: ConditionNil, Inferred: true},
+		)
+	}
+	if len(conditions) == 0 {
+		return nil
+	}
+	// Non-nil conditions first, as their facts decode.
 	slices.SortFunc(
 		conditions,
 		func(left, right Condition) int {
+			if left.Holds != right.Holds {
+				return int(right.Holds) - int(left.Holds)
+			}
 			return left.Param - right.Param
 		},
 	)

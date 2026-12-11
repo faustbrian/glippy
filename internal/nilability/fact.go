@@ -10,7 +10,7 @@ import (
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it.
-const FactSchema = 14
+const FactSchema = 15
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
@@ -51,6 +51,10 @@ const (
 	WhenReturns
 	// WhenNilError holds when the function's final error result is nil.
 	WhenNilError
+	// WhenNilErrorNil holds when the final error result is nil, and says
+	// the parameter is nil then, as an error parameter that
+	// `if err != nil { return nil, err }` passes on.
+	WhenNilErrorNil
 	maxConditionKind
 )
 
@@ -128,9 +132,14 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 			{WhenTrue, ConditionNonNil, summary.TrueOnlyIf},
 			{WhenReturns, ConditionNil, summary.ReturnsOnlyIf},
 			{WhenNilError, ConditionNonNil, summary.NilErrorOnlyIf},
+			{WhenNilErrorNil, ConditionNil, summary.NilErrorOnlyIf},
 		} {
 		for _, condition := range list.conditions {
 			if !condition.Inferred {
+				continue
+			}
+			// The nil-error conditions of both states share one list.
+			if list.kind >= WhenNilError && condition.Holds != list.holds {
 				continue
 			}
 			if condition.Holds != list.holds ||
@@ -227,6 +236,9 @@ func (f FunctionNilability) Summary() Summary {
 			entry.Holds = ConditionNil
 			summary.ReturnsOnlyIf = append(summary.ReturnsOnlyIf, entry)
 		case WhenNilError:
+			summary.NilErrorOnlyIf = append(summary.NilErrorOnlyIf, entry)
+		case WhenNilErrorNil:
+			entry.Holds = ConditionNil
 			summary.NilErrorOnlyIf = append(summary.NilErrorOnlyIf, entry)
 		}
 	}
@@ -411,7 +423,8 @@ func (f FunctionNilability) validateRest() error {
 			len(f.Results) != 1 {
 			return fmt.Errorf("nilability condition %d needs exactly one result", index)
 		}
-		if condition.Kind == WhenNilError && len(f.Results) == 0 {
+		if (condition.Kind == WhenNilError || condition.Kind == WhenNilErrorNil) &&
+			len(f.Results) == 0 {
 			return fmt.Errorf("nilability condition %d needs an error result", index)
 		}
 		if index > 0 {
