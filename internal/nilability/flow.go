@@ -65,6 +65,9 @@ type flow struct {
 	// its operands, which may be the Phi itself on a back edge, are looked
 	// up without narrowing again.
 	narrowing bool
+	// copying holds the arrays whose copied elements are being read, so a
+	// cycle of whole-array copies ends.
+	copying map[deepKey]bool
 	// valueReceivers memoizes dynamicValueReceiver by call.
 	valueReceivers map[ssa.Instruction]ssa.Value
 	// untrusted is set while conditions apply that may not hold where the
