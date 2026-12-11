@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"math"
+	"runtime/debug"
 	"testing"
 )
 
@@ -23,5 +24,37 @@ func TestReturnsFreedPagesUnlessGoVetAlreadyRunsWithoutALimit(t *testing.T) {
 		if !returnsFreedPages(limit, true) {
 			t.Fatalf("a run under a %d-byte limit keeps its freed pages", limit)
 		}
+	}
+}
+
+// TestReleaseTypedGraphReadsTheSoftMemoryLimit covers the release itself: it
+// reads the process's soft memory limit and whether go vet runs, and makes
+// the one release they call for.
+func TestReleaseTypedGraphReadsTheSoftMemoryLimit(t *testing.T) {
+	var freed, collected int
+	previousFree, previousCollect := freeOSMemory, collectGarbage
+	freeOSMemory = func() {
+		freed++
+	}
+	collectGarbage = func() {
+		collected++
+	}
+	previousLimit := debug.SetMemoryLimit(math.MaxInt64)
+	t.Cleanup(
+		func() {
+			freeOSMemory, collectGarbage = previousFree, previousCollect
+			debug.SetMemoryLimit(previousLimit)
+		},
+	)
+	releaseTypedGraph(true)
+	releaseTypedGraph(false)
+	debug.SetMemoryLimit(4 << 30)
+	releaseTypedGraph(true)
+	if collected != 1 || freed != 2 {
+		t.Fatalf(
+			"releases collected %d times and freed %d times, want 1 and 2",
+			collected,
+			freed,
+		)
 	}
 }

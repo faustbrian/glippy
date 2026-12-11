@@ -265,8 +265,7 @@ func RunPackages(
 		ok &&
 			runCache != nil &&
 			selectsExternalFactAnalyzer(registry, packageAnalyzerSelection) {
-		releasePrefetch = runner.prefetchPackageFactAnalyzer(ctx, loadOptions)
-		prefetched = true
+		releasePrefetch, prefetched = runner.prefetchPackageFactAnalyzer(ctx, loadOptions)
 	}
 	defer releasePrefetch()
 	result.RootPackagePaths, result.DependencyPackagePaths, err = packageGraphPaths(packages_)
@@ -798,7 +797,7 @@ func selectsExternalFactAnalyzer(registry *rules.Registry, selection []rules.Sel
 
 // releaseTypedGraph collects the dropped typed package graph before the fact
 // phase. Returning every freed page to the system, and faulting it back in
-// for the allocations that follow, cost an eighth to a sixth of an edit run.
+// for the allocations that follow, cost a tenth to a sixth of an edit run.
 // When go vet already runs beside the analysis, as the printf facts do in a
 // cached whole CLI run, the pages stay with the process; the release
 // workload's process-tree peak stayed within its budget, since it comes
@@ -808,11 +807,17 @@ func selectsExternalFactAnalyzer(registry *rules.Registry, selection []rules.Sel
 // them.
 func releaseTypedGraph(goVetRunning bool) {
 	if returnsFreedPages(debug.SetMemoryLimit(-1), goVetRunning) {
-		debug.FreeOSMemory()
+		freeOSMemory()
 		return
 	}
-	runtime.GC()
+	collectGarbage()
 }
+
+// freeOSMemory and collectGarbage are the two releases, replaceable in tests.
+var (
+	freeOSMemory = debug.FreeOSMemory
+	collectGarbage = runtime.GC
+)
 
 // returnsFreedPages reports whether a run returns the freed typed graph to
 // the system, given its soft memory limit and whether go vet already runs.
