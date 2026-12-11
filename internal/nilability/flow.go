@@ -294,6 +294,11 @@ func (f *flow) repeatedLookups() map[*ssa.Lookup]ssa.Instruction {
 				}
 			case *ssa.Lookup:
 				if access.CommaOk {
+					// A plain read of the same key after it reads what the
+					// comma-ok read found, nil where its ok is false.
+					if _, isPhi := access.X.(*ssa.Phi); !isPhi {
+						accesses = append(accesses, access)
+					}
 					continue
 				}
 				if _, isMap := access.X.Type().Underlying().(*types.Map); !isMap {
@@ -339,7 +344,15 @@ func (f *flow) repeatedState(earlier ssa.Instruction, current *facts) Value {
 	if update, isUpdate := earlier.(*ssa.MapUpdate); isUpdate {
 		return f.lookup(update.Value, current)
 	}
-	return f.lookup(earlier.(*ssa.Lookup), current)
+	lookup := earlier.(*ssa.Lookup)
+	if lookup.CommaOk {
+		// What the comma-ok read found: nil only where its ok is false,
+		// which the facts here may have ruled out.
+		return current.applyGuards(
+			f.guarded(lookup, Origin{Kind: MapMiss, Pos: lookup.Pos()}),
+		)
+	}
+	return f.lookup(lookup, current)
 }
 
 func mapAccess(instruction ssa.Instruction) (ssa.Value, ssa.Value) {
@@ -890,7 +903,14 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 			return Value{State: Unknown}
 		}
 		if earlier, repeated := f.repeats[value]; repeated {
-			return f.repeatedState(earlier, current)
+			state := f.repeatedState(earlier, current)
+			if lookup, isLookup := earlier.(*ssa.Lookup); isLookup && lookup.CommaOk {
+				state = joinDeep(
+					state,
+					f.deepState(f.deepRoot(value.X), value, current),
+				)
+			}
+			return state
 		}
 		read := Value{State: MayNil}.withOrigin(Origin{Kind: MapRead, Pos: value.Pos()})
 		return joinDeep(read, f.deepState(f.deepRoot(value.X), value, current))
