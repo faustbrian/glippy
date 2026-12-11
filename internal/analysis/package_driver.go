@@ -795,15 +795,24 @@ func selectsExternalFactAnalyzer(registry *rules.Registry, selection []rules.Sel
 }
 
 // releaseTypedGraph collects the dropped typed package graph before the fact
-// phase loads its own, so that phase reuses the freed heap and the peak stays
-// that of the larger graph. The pages stay with the process: returning them
-// to the system and faulting them back in cost about a sixth of an edit
-// run. Under a soft memory limit, as in a memory-limited container, they are
-// still returned, since the container counts them.
+// phase. Returning every freed page to the system, and faulting it back in
+// for the allocations that follow, cost about a sixth of an edit run, so
+// without a soft memory limit the pages stay with the process: an
+// in-process fact phase reuses them, and in a default CLI run, where the
+// printf facts run in a go vet child, the process tree's peak was the same
+// either way on the release workload (it comes from compiling export data).
+// Under a soft memory limit, as in a memory-limited container or with
+// GOMEMLIMIT set, the pages are still returned, since the limit counts them.
 func releaseTypedGraph() {
-	if debug.SetMemoryLimit(-1) < math.MaxInt64 {
+	if returnsFreedPages(debug.SetMemoryLimit(-1)) {
 		debug.FreeOSMemory()
 		return
 	}
 	runtime.GC()
+}
+
+// returnsFreedPages reports whether a run under this soft memory limit
+// returns the freed typed graph to the system.
+func returnsFreedPages(limit int64) bool {
+	return limit < math.MaxInt64
 }
