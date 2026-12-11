@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"go/token"
+	"math"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -355,7 +357,7 @@ func RunPackages(
 		files = nil
 		packages_ = nil
 		loaded = PackageLoadResult{}
-		debug.FreeOSMemory()
+		releaseTypedGraph()
 		factDiagnostics, err := runPackageFactAnalyzers(
 			ctx,
 			factPlan,
@@ -790,4 +792,18 @@ func selectsExternalFactAnalyzer(registry *rules.Registry, selection []rules.Sel
 			return ok && adapted.externalFactExecution != nil
 		},
 	)
+}
+
+// releaseTypedGraph collects the dropped typed package graph before the fact
+// phase loads its own, so that phase reuses the freed heap and the peak stays
+// that of the larger graph. The pages stay with the process: returning them
+// to the system and faulting them back in cost about a sixth of an edit
+// run. Under a soft memory limit, as in a memory-limited container, they are
+// still returned, since the container counts them.
+func releaseTypedGraph() {
+	if debug.SetMemoryLimit(-1) < math.MaxInt64 {
+		debug.FreeOSMemory()
+		return
+	}
+	runtime.GC()
 }
