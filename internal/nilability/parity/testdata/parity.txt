@@ -18,5 +18,6 @@ methodimplementation
 slices
 anonymousfunction
 loopflow
+templ
 multifilepackage
 arrays
