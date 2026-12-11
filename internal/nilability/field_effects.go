@@ -83,6 +83,11 @@ func (f *flow) writtenParamPaths() []FieldDemand {
 		if !own || index > maxFactParam {
 			return
 		}
+		// A struct value parameter is the function's own copy, which its
+		// callers do not see.
+		if _, isPointer := pointedStruct(parameter.Type()); !isPointer {
+			return
+		}
 		key := FieldDemand{Param: index, Path: path}
 		if !seen[key] {
 			seen[key] = true

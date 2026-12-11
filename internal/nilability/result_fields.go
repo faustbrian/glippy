@@ -24,6 +24,21 @@ func pointedStruct(type_ types.Type) (*types.Struct, bool) {
 	return structure, isStruct
 }
 
+// valueStruct returns the struct a struct value's type is.
+func valueStruct(type_ types.Type) (*types.Struct, bool) {
+	structure, isStruct := type_.Underlying().(*types.Struct)
+	return structure, isStruct
+}
+
+// rootStruct returns the struct the first step of a field path selects
+// from: the one a pointer type points to, or a struct value's own.
+func rootStruct(type_ types.Type) (*types.Struct, bool) {
+	if structure, isStruct := valueStruct(type_); isStruct {
+		return structure, true
+	}
+	return pointedStruct(type_)
+}
+
 // elementStep is the step of a field path that reads an element of a
 // collection, and elementPath the path of a collection result's elements.
 const elementStep = 1 << 16 - 1
@@ -50,8 +65,8 @@ func deepElements(type_ types.Type) bool {
 	return nilCapable(element)
 }
 
-// shapePaths lists the field paths a shape of a pointer-to-struct type
-// tracks: its nil-capable fields, level by level in field order, going on
+// shapePaths lists the field paths a shape of a pointer-to-struct or
+// struct type tracks: its nil-capable fields, level by level in field order, going on
 // through pointer-to-struct fields up to maxFieldDepth, and stopping at
 // maxShapePaths.
 func shapePaths(type_ types.Type) []FieldPath {
@@ -69,6 +84,10 @@ func shapePaths(type_ types.Type) []FieldPath {
 		var next []parent
 		for _, current := range level {
 			structure, isStruct := pointedStruct(current.type_)
+			// A struct-valued result's own fields are its first steps.
+			if depth == 0 {
+				structure, isStruct = rootStruct(current.type_)
+			}
 			if !isStruct {
 				continue
 			}
@@ -93,9 +112,9 @@ func shapePaths(type_ types.Type) []FieldPath {
 }
 
 // fieldType returns the type of field of the struct a pointer type points
-// to.
+// to, or of a struct value's.
 func fieldType(structPointer types.Type, field int) types.Type {
-	structure, _ := pointedStruct(structPointer)
+	structure, _ := rootStruct(structPointer)
 	return structure.Field(field).Type()
 }
 
@@ -186,8 +205,17 @@ func (f *flow) pathValue(base ssa.Value, path FieldPath, at ssa.Instruction, cur
 		return f.deepStateOf(f.deepRoot(base), at, current, true)
 	}
 	base = f.canonical(base)
+	if _, isValue := valueStruct(base.Type()); isValue {
+		return f.valuePathValue(base, path, at, current)
+	}
 	if _, isStruct := pointedStruct(base.Type()); !isStruct {
 		return Value{State: Unknown}
+	}
+	// A local copy of a struct value holds that value's fields.
+	if local, isAlloc := base.(*ssa.Alloc); isAlloc {
+		if source, copied, isCopy := f.copiedValue(local, at); isCopy {
+			return f.pathValue(source, path, copied, current)
+		}
 	}
 	// A call that writes the path, with nothing after it that may, left
 	// what is there.
@@ -224,6 +252,90 @@ func (f *flow) pathValue(base ssa.Value, path FieldPath, at ssa.Instruction, cur
 		return f.lookup(value, current)
 	}
 	return f.pathValue(value, path.rest(), at, current)
+}
+
+// valuePathValue returns the state of the field at path from a struct
+// value, which nothing can change once it exists: a zero value's nil
+// field, what the object a load copied it from held there, or what a
+// callee's shape of its struct result gives. Anything else is Unknown.
+func (f *flow) valuePathValue(
+	base ssa.Value,
+	path FieldPath,
+	at ssa.Instruction,
+	current *facts,
+) Value {
+	switch value := base.(type) {
+	case *ssa.Const:
+		if path.Len > 1 {
+			// The field is nil, which the shorter path reports.
+			return Value{State: Unknown}
+		}
+		return Value{State: MayNil}.withOrigin(Origin{Kind: Field, Pos: at.Pos()})
+	case *ssa.UnOp:
+		if value.Op == token.MUL {
+			return f.pathValue(value.X, path, value, current)
+		}
+	}
+	if call, index, isCall := callRoot(base); isCall {
+		return current.applyGuards(f.resultPathState(call, index, base, path, at, current))
+	}
+	return Value{State: Unknown}
+}
+
+// copiedValue returns the struct value a local copy holds at instruction
+// at, and the store that put it there: the local's one whole store, which
+// runs before at, when its address is otherwise only loaded or used to
+// load its fields, as the copy of a value receiver or of a struct result
+// is.
+func (f *flow) copiedValue(local *ssa.Alloc, at ssa.Instruction) (ssa.Value, *ssa.Store, bool) {
+	if _, isStruct := valueStruct(derefType(local.Type()));
+		!isStruct || local.Referrers() == nil {
+		return nil, nil, false
+	}
+	var copied *ssa.Store
+	for _, user := range *local.Referrers() {
+		switch user := user.(type) {
+		case *ssa.Store:
+			if user.Addr != local || copied != nil {
+				return nil, nil, false
+			}
+			copied = user
+		case *ssa.FieldAddr:
+			if !onlyLoaded(user) {
+				return nil, nil, false
+			}
+		case *ssa.UnOp:
+			if user.Op != token.MUL {
+				return nil, nil, false
+			}
+		case *ssa.DebugRef:
+		default:
+			return nil, nil, false
+		}
+	}
+	if copied == nil || !f.dominatesInstruction(copied, at) {
+		return nil, nil, false
+	}
+	return f.canonical(copied.Val), copied, true
+}
+
+// onlyLoaded reports whether a field address is only loaded through.
+func onlyLoaded(address *ssa.FieldAddr) bool {
+	if address.Referrers() == nil {
+		return false
+	}
+	for _, user := range *address.Referrers() {
+		switch user := user.(type) {
+		case *ssa.UnOp:
+			if user.Op != token.MUL {
+				return false
+			}
+		case *ssa.DebugRef:
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // fieldAt finds what field of base holds just before at: the value the
@@ -278,11 +390,16 @@ func (f *flow) fieldAt(
 
 // fieldChain returns the path of field loads that value ends and the value
 // at its root, as `r.next.inner` gives [next, inner] and r; a value that is
-// not a field load is its own root with an empty path.
+// not a field load is its own root with an empty path. A field of a struct
+// value, or a field load from a local copy of one, ends the chain at that
+// struct value, as a value receiver's `c.aptr` gives [aptr] and c.
 func (f *flow) fieldChain(value ssa.Value) (FieldPath, ssa.Value, bool) {
 	var path FieldPath
 	base := f.canonical(value)
 	for path.Len < maxFieldDepth {
+		if field, isField := base.(*ssa.Field); isField {
+			return path.prepend(field.Field), f.canonical(field.X), true
+		}
 		load, isLoad := base.(*ssa.UnOp)
 		if !isLoad || load.Op != token.MUL {
 			return path, base, true
@@ -293,6 +410,11 @@ func (f *flow) fieldChain(value ssa.Value) (FieldPath, ssa.Value, bool) {
 		}
 		path = path.prepend(address.Field)
 		base = f.canonical(address.X)
+		if local, isAlloc := base.(*ssa.Alloc); isAlloc {
+			if source, _, isCopy := f.copiedValue(local, load); isCopy {
+				return path, source, true
+			}
+		}
 	}
 	return path, base, false
 }
@@ -327,6 +449,24 @@ func (f *flow) resultFieldState(load *ssa.UnOp, current *facts) (Value, bool) {
 		return Value{}, false
 	}
 	return f.resultPathState(call, index, base, prefix.with(address.Field), load, current), true
+}
+
+// valueFieldState returns the state a field read decided by the struct
+// value its chain of field reads starts from, as `r := f(); r.p` of a
+// struct result or `v := w{p: x}; v.p` of a local composite reads.
+func (f *flow) valueFieldState(value ssa.Value, at ssa.Instruction, current *facts) (Value, bool) {
+	if !nilCapable(value.Type()) {
+		return Value{}, false
+	}
+	path, root, chained := f.fieldChain(value)
+	if !chained || path.Len == 0 {
+		return Value{}, false
+	}
+	if _, isValue := valueStruct(root.Type()); !isValue {
+		return Value{}, false
+	}
+	state := f.valuePathValue(root, path, at, current)
+	return state, state.State != Unknown
 }
 
 // shapeGuard returns the guards of a field load that a callee's shape
@@ -380,8 +520,11 @@ func (f *flow) resultPathState(
 	}
 	types_ := make([]types.Type, path.Len)
 	structPointer := root.Type()
+	// Nothing can change a field of a struct value itself.
+	_, valueRoot := valueStruct(structPointer)
 	for step := range path.Len {
-		if _, isStruct := pointedStruct(structPointer); !isStruct {
+		if _, isStruct := pointedStruct(structPointer);
+			!isStruct && !(step == 0 && valueRoot) {
 			return Value{State: Unknown}
 		}
 		types_[step] = structPointer
@@ -389,6 +532,9 @@ func (f *flow) resultPathState(
 	}
 	writes := func(instruction ssa.Instruction) bool {
 		for step := range path.Len {
+			if step == 0 && valueRoot {
+				continue
+			}
 			// Only the first step's base is known; deeper objects may be
 			// anything a store reaches.
 			var base ssa.Value

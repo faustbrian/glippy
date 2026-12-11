@@ -37,6 +37,7 @@ extra go.uber.org/errorreturn/errorreturn2.go:756 nil-dereference N19: the fixtu
 extra go.uber.org/errorreturn/errorreturn2.go:1064 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
 extra go.uber.org/errorreturn/errorreturn2.go:1077 nil-dereference N19: the fixture marks this as a NilAway false negative; the value is nil here
 extra structinitv2/limitations/limitations.go:140 nil-field-access N19: the fixture marks this as a NilAway false negative; the naked return's field is nil here
+extra structinitv2/returnzerovalue/app/app.go:29 nil-field-access N19: the fixture marks this as a NilAway false negative; the naked return's field is nil here
 extra go.uber.org/errorreturn/errorreturn2.go:1122 nil-method-call N12: errors.Unwrap is modeled as returning nil for an error that wraps nothing
 extra go.uber.org/errorreturn/typeswitch/shadownil/shadownil.go:25 nil-method-call N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/errorreturn/typeswitch/typeswitch.go:112 nil-method-call N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
@@ -435,6 +436,7 @@ missed structinit/paramfield/paramfield.go:40#1 N3: glippy reports the nil at th
 missed structinit/paramfield/paramfield.go:86#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 missed structinit/paramfield/paramfield.go:99#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 missed structinit/paramfield/receiverfield.go:38#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinit/paramfield/receiverfield.go:51#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 missed structinit/paramfield/receiverfield.go:64#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 missed structinitv2/deep/deep.go:80#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 missed structinitv2/defaultfield/defaultfield.go:51#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
@@ -444,6 +446,7 @@ missed structinitv2/limitations/limitations.go:55#1 N3: glippy reports the nil a
 missed structinitv2/paramfield/paramfield.go:44#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 missed structinitv2/paramfield/paramfield.go:90#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 missed structinitv2/paramfield/receiverfield.go:37#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinitv2/paramfield/receiverfield.go:50#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 missed structinitv2/paramsideeffect/addrofpointerlevel.go:77#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 missed structinitv2/returnlocal/returncallboundary.go:32#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 missed structinitv2/returnlocal/returncallboundary.go:43#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
@@ -553,6 +556,7 @@ extra structinit/paramfield/paramfield.go:36 nil-field-access N3: glippy reports
 extra structinit/paramfield/paramfield.go:82 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 extra structinit/paramfield/paramfield.go:95 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 extra structinit/paramfield/receiverfield.go:34 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinit/paramfield/receiverfield.go:47 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 extra structinit/paramfield/receiverfield.go:60 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 extra structinitv2/deep/deep.go:84 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 extra structinitv2/defaultfield/defaultfield.go:55 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
@@ -562,6 +566,7 @@ extra structinitv2/limitations/limitations.go:60 nil-field-access N3: glippy rep
 extra structinitv2/paramfield/paramfield.go:40 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 extra structinitv2/paramfield/paramfield.go:86 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 extra structinitv2/paramfield/receiverfield.go:33 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinitv2/paramfield/receiverfield.go:46 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 extra structinitv2/paramsideeffect/addrofpointerlevel.go:73 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 extra structinitv2/returnlocal/returncallboundary.go:36 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 extra structinitv2/returnlocal/returncallboundary.go:47 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field

@@ -1218,6 +1218,9 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		if state, fromResult := f.resultFieldState(value, current); fromResult {
 			return state
 		}
+		if state, fromValue := f.valueFieldState(value, value, current); fromValue {
+			return state
+		}
 		if source, local := f.locals[value]; local {
 			return f.localState(value, source, current)
 		}
@@ -1254,6 +1257,10 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		}
 		if root, read := f.deepRead(value); read {
 			return f.deepState(root, value, current)
+		}
+	case *ssa.Field:
+		if state, fromValue := f.valueFieldState(value, value, current); fromValue {
+			return state
 		}
 	case *ssa.Index:
 		if root, read := f.deepRead(value); read {
