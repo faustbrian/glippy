@@ -313,6 +313,31 @@ missed go.uber.org/channels/channels.go:44#1 N3: glippy reports the nil at the c
 missed go.uber.org/channels/channels.go:62#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 missed go.uber.org/channels/channels.go:91#1 N48: the value stored into the collection's elements is nil only through the storing function's parameter, which counts as Unknown
 missed go.uber.org/channels/channels.go:122#1 N48: the value stored into the collection's elements is nil only through the storing function's parameter, which counts as Unknown
+missed go.uber.org/receivers/receivers.go:27#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers.go:44#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers.go:44#2 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers.go:44#3 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers.go:44#4 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers.go:51#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers.go:51#2 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers.go:51#3 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers.go:168#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers.go:203#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers.go:203#2 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers.go:203#3 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers.go:203#4 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers.go:210#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers.go:210#2 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers.go:210#3 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers2.go:35#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers2.go:35#2 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers2.go:121#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers2.go:142#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/receivers/receivers.go:164#1 N7: the receiver is a slice, which nil-flow treats as non-nil, and an index of a nil slice is out of range rather than a nil panic
+missed go.uber.org/receivers/named-types.go:33#1 N7: the receiver is a slice, which nil-flow treats as non-nil, and an index of a nil slice is out of range rather than a nil panic
+missed go.uber.org/receivers/named-types.go:49#1 N7: the receiver is a slice, which nil-flow treats as non-nil, and an index of a nil slice is out of range rather than a nil panic
+missed go.uber.org/receivers/receivers2.go:112#1 N49: the interface holds a typed nil pointer, so it is not nil; the method runs with a nil receiver
+missed go.uber.org/inference/inference.go:112#1 N25: the fixture annotates the parameter nonnil, which glippy does not read; the nil passed for it is reported at the call (N3)
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
@@ -382,3 +407,24 @@ extra go.uber.org/slices/slices.go:1098 nil-dereference N44: glippy reports the 
 extra go.uber.org/deepnil/deepnil.go:265 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/deepnil/deepnil2.go:273 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/channels/channels.go:80 nil-dereference x2 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers.go:88 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers.go:96 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers.go:106 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers.go:110 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers.go:124 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers.go:128 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers.go:179 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers.go:186 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers.go:225 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers.go:235 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers.go:245 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers.go:249 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers.go:263 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers.go:267 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers2.go:48 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers2.go:55 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers2.go:155 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/receivers/receivers2.go:166 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/inference/inference.go:118 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/inference/inference.go:143 nil-dereference N50: a true nil the fixture itself marks as a false negative of NilAway
+extra go.uber.org/loopflow/loopflow.go:120 nil-dereference N50: a true nil the fixture itself marks as a false negative of NilAway
