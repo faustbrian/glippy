@@ -6,10 +6,12 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/rules"
@@ -112,6 +114,7 @@ func runTypes(
 		return nil, nil, err
 	}
 	packageSyntax := make(map[string]*rules.PackageSyntax, len(packages_))
+	importPathsByPackage := make(map[string]func(string) ([]string, bool))
 	for _, work := range files {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -126,6 +129,11 @@ func runTypes(
 			continue
 		}
 		ruleContexts := make(map[string]*rules.TypesContext)
+		importPaths := importPathsByPackage[pkg.ID]
+		if importPaths == nil {
+			importPaths = packageImportPaths(pkg)
+			importPathsByPackage[pkg.ID] = importPaths
+		}
 		var runErr error
 		ast.Inspect(
 			file.syntax,
@@ -170,6 +178,9 @@ func runTypes(
 								pkg.Module.Path,
 							)
 						}
+						ruleContext = ruleContext.WithImportPaths(
+							importPaths,
+						)
 						ruleContexts[active.metadata.ID] = ruleContext
 					}
 					ruleStarted := beginStatisticsMeasurement(statistics)
@@ -921,4 +932,31 @@ func preferTypedPackage(candidate, current *packages.Package) bool {
 		return !candidateIsTest
 	}
 	return candidate.ID < current.ID
+}
+
+// packageImportPaths returns a lookup of the direct imports, as the go
+// command lists them, of every package in pkg's import closure. Each path
+// names one package there, since a test variant's closure holds only its
+// own recompiled variants.
+func packageImportPaths(pkg *packages.Package) func(path string) ([]string, bool) {
+	var once sync.Once
+	var byPath map[string][]string
+	return func(path string) ([]string, bool) {
+		once.Do(
+			func() {
+				byPath = make(map[string][]string)
+				packages.Visit(
+					[]*packages.Package{pkg},
+					nil,
+					func(visited *packages.Package) {
+						byPath[visited.PkgPath] = slices.Sorted(
+							maps.Keys(visited.Imports),
+						)
+					},
+				)
+			},
+		)
+		imports, found := byPath[path]
+		return slices.Clone(imports), found
+	}
 }

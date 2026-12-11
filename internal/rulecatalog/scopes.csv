@@ -431,7 +431,7 @@ sprint-of-literal,package,reads its own package and the exported API of its impo
 sprintf-concatenation,package,reads its own package and the exported API of its imports
 sprintf-for-conversion,package,reads its own package and the exported API of its imports
 sprintf-of-stringer,package,reads its own package and the exported API of its imports
-sql-multi-statement-arguments,package,reads its own package and the exported API of its imports
+sql-multi-statement-arguments,closure,reads the go command's import listing of the packages it calls into
 sql-placeholder-mismatch,package,reads its own package and the exported API of its imports
 sql-string-building,package,reads its own package and the exported API of its imports
 sql-transaction-not-committed,closure,reads dependency syntax or effect facts
@@ -469,6 +469,7 @@ test-os-call-not-t-method,package,reads its own package and the exported API of 
 test-pairing,package,reads its own package and the exported API of its imports
 testing-goroutine-call,package,reads its own package and the exported API of its imports
 text-template-response,package,reads its own package and the exported API of its imports
+time-after-in-loop,package,reads its own package and the exported API of its imports
 time-duration-unit,package,reads its own package and the exported API of its imports
 time-equality,package,reads its own package and the exported API of its imports
 time-key-or-struct-equality,package,reads its own package and the exported API of its imports

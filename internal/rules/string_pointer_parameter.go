@@ -26,6 +26,7 @@ func (stringPointerParameterRule) Metadata() Metadata {
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
+		ReadsImportSource: true,
 		NodeInterests: []NodeKind{NodeFuncDecl},
 		Categories: []Category{CategoryStyle},
 		KnownLimitations: []string{
