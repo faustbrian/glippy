@@ -244,8 +244,10 @@ An admitted fact-bearing analyzer may declare one versioned audited external
 execution mode when exact in-process fact propagation cannot satisfy the
 recorded resource budget. The first and only such mode is `printf-v1`. The CLI
 runs native and fact-free adapted consumers first, releases their package graph,
-and invokes its own executable as the exact upstream `printf` unitchecker
-through `go vet -json -p=2`. One process-wide semaphore serializes this phase.
+and takes the output of its own executable run as the exact upstream `printf`
+unitchecker through `go vet -json -p=2`. With the analysis cache on, that run
+starts once the packages are loaded, never during the load, whose compiles it
+would otherwise double in memory on a cold build cache. One process-wide semaphore serializes this phase.
 The runner inherits the loader's read-only, offline, local-toolchain, target,
 workspace, overlay, and cancellation policy; bounds stdout and stderr; and maps
 only exact retained root ranges and declared fixes back into the product result.
