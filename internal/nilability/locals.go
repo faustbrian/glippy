@@ -172,11 +172,12 @@ func (f *flow) outParameters(call *ssa.Call) map[*ssa.Alloc]int {
 			}
 		}
 	}
-	add(callee.Summary.TrueOnlyIf, -1)
 	switch results := call.Call.Signature().Results(); {
 	case results.Len() == 1:
+		add(callee.Summary.TrueOnlyIf, -1)
 		add(callee.Summary.NilErrorOnlyIf, -1)
 	case results.Len() > 1:
+		add(callee.Summary.TrueOnlyIf, 0)
 		add(callee.Summary.NilErrorOnlyIf, results.Len() - 1)
 	}
 	return filled

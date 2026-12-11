@@ -10,7 +10,7 @@ import (
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it.
-const FactSchema = 14
+const FactSchema = 16
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
@@ -51,13 +51,17 @@ const (
 	WhenReturns
 	// WhenNilError holds when the function's final error result is nil.
 	WhenNilError
+	// WhenNilErrorNil holds when the final error result is nil, and says
+	// the parameter is nil then, as an error parameter that
+	// `if err != nil { return nil, err }` passes on.
+	WhenNilErrorNil
 	maxConditionKind
 )
 
 // ConditionSummary is the fact form of one inferred condition: parameter
 // Param, or the receiver at -1, is non-nil when the function's bool result
-// is false or true or its final error result is nil, or is nil whenever the
-// function returns.
+// is false or true or its final error result is nil, is nil whenever the
+// function returns, or is nil when its final error result is.
 type ConditionSummary struct {
 	Kind ConditionKind
 	Param int8
@@ -72,8 +76,8 @@ type FunctionNilability struct {
 	Receiver ParamSummary
 	Params []ParamSummary
 	// Conditions are the inferred conditions, sorted by kind and then by
-	// parameter. WhenFalse and WhenTrue need exactly one result, and
-	// WhenNilError at least one.
+	// parameter. WhenFalse and WhenTrue need a result, the bool first one,
+	// and WhenNilError and WhenNilErrorNil at least one.
 	Conditions []ConditionSummary
 	// Shapes are the result shapes' entries, sorted by result and path.
 	Shapes []ShapeSummary
@@ -128,9 +132,16 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 			{WhenTrue, ConditionNonNil, summary.TrueOnlyIf},
 			{WhenReturns, ConditionNil, summary.ReturnsOnlyIf},
 			{WhenNilError, ConditionNonNil, summary.NilErrorOnlyIf},
+			{WhenNilErrorNil, ConditionNil, summary.NilErrorOnlyIf},
 		} {
 		for _, condition := range list.conditions {
 			if !condition.Inferred {
+				continue
+			}
+			// The nil-error conditions of both states share one list; each
+			// pass leaves the other's to it, and any other state fails.
+			if list.kind == WhenNilError && condition.Holds == ConditionNil ||
+				list.kind == WhenNilErrorNil && condition.Holds == ConditionNonNil {
 				continue
 			}
 			if condition.Holds != list.holds ||
@@ -227,6 +238,9 @@ func (f FunctionNilability) Summary() Summary {
 			entry.Holds = ConditionNil
 			summary.ReturnsOnlyIf = append(summary.ReturnsOnlyIf, entry)
 		case WhenNilError:
+			summary.NilErrorOnlyIf = append(summary.NilErrorOnlyIf, entry)
+		case WhenNilErrorNil:
+			entry.Holds = ConditionNil
 			summary.NilErrorOnlyIf = append(summary.NilErrorOnlyIf, entry)
 		}
 	}
@@ -408,10 +422,11 @@ func (f FunctionNilability) validateRest() error {
 			return fmt.Errorf("nilability condition %d has an invalid kind", index)
 		}
 		if (condition.Kind == WhenTrue || condition.Kind == WhenFalse) &&
-			len(f.Results) != 1 {
-			return fmt.Errorf("nilability condition %d needs exactly one result", index)
+			len(f.Results) == 0 {
+			return fmt.Errorf("nilability condition %d needs a bool result", index)
 		}
-		if condition.Kind == WhenNilError && len(f.Results) == 0 {
+		if (condition.Kind == WhenNilError || condition.Kind == WhenNilErrorNil) &&
+			len(f.Results) == 0 {
 			return fmt.Errorf("nilability condition %d needs an error result", index)
 		}
 		if index > 0 {
