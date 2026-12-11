@@ -359,7 +359,7 @@ func (f *flow) repeatedAccess(
 				return nil, false
 			}
 		}
-		if f.writesBetween(from, access) {
+		if f.writesBetweenBy(from, access, f.mayWriteAcross) {
 			return nil, false
 		}
 		return earlier, true
@@ -400,6 +400,23 @@ func mapAccess(instruction ssa.Instruction) (ssa.Value, ssa.Value) {
 // same global. A constant is never NaN, so constants of any type compare.
 // The caller rules out a write to the global between the two loads.
 func sameKey(left, right ssa.Value) bool {
+	// A key converted to an interface, as for a map keyed by any, is the
+	// same key when the converted values are; SSA converts it anew for
+	// each read. A loaded value is left out, since the load may differ.
+	leftMake, leftIsMake := left.(*ssa.MakeInterface)
+	rightMake, rightIsMake := right.(*ssa.MakeInterface)
+	if leftIsMake || rightIsMake {
+		if !leftIsMake ||
+			!rightIsMake ||
+			!types.Identical(left.Type(), right.Type()) ||
+			!types.Identical(leftMake.X.Type(), rightMake.X.Type()) {
+			return false
+		}
+		if _, isLoad := leftMake.X.(*ssa.UnOp); isLoad {
+			return false
+		}
+		return sameKey(leftMake.X, rightMake.X)
+	}
 	leftConst, leftIsConst := left.(*ssa.Const)
 	rightConst, rightIsConst := right.(*ssa.Const)
 	if leftIsConst || rightIsConst {
@@ -443,25 +460,17 @@ func instructionIndex(instruction ssa.Instruction) int {
 	return -1
 }
 
-// maxRepeatSpan bounds how many blocks writesBetween walks between two map
+// maxRepeatSpan bounds how many blocks writesBetweenBy walks between two map
 // accesses; a longer span counts as written, so a read far from the access
 // it would repeat stays a fresh read.
 const maxRepeatSpan = 256
 
-// writesBetween reports whether an instruction that could change a map or a
-// global key may run after from and before to, where from runs before to on
-// every path to it: a map write, a store, a call other than len and cap, or
-// a goroutine, defer or channel operation, which can hand control to code
-// that writes. A path that comes back through from's block runs from again,
-// so only blocks reachable from from's block without passing it again, and
-// reaching to's block, count whole; from's block counts after from and to's
-// block before to, or whole when a path returns to it without passing from.
-func (f *flow) writesBetween(from, to ssa.Instruction) bool {
-	return f.writesBetweenBy(from, to, mayWrite)
-}
-
-// writesBetweenBy is writesBetween with the predicate that decides what
-// counts as a write.
+// writesBetweenBy reports whether an instruction mayWrite counts may run
+// after from and before to, where from runs before to on every path to it.
+// A path that comes back through from's block runs from again, so only
+// blocks reachable from from's block without passing it again, and reaching
+// to's block, count whole; from's block counts after from and to's block
+// before to, or whole when a path returns to it without passing from.
 func (f *flow) writesBetweenBy(from, to ssa.Instruction, mayWrite func(ssa.Instruction) bool) bool {
 	fromBlock, toBlock := from.Block(), to.Block()
 	writes := func(block *ssa.BasicBlock, start, end int) bool {
@@ -614,6 +623,41 @@ func mayWrite(instruction ssa.Instruction) bool {
 		return !isBuiltin || (builtin.Name() != "len" && builtin.Name() != "cap")
 	}
 	return false
+}
+
+// mayWriteAcross reports whether instruction could change a map or a
+// global key between two reads: a map write, a store other than into a
+// local allocation, a call other than len,
+// cap and a static call of a function declared to write nothing its caller
+// can reach, such as a testify assertion, or a goroutine, defer or channel
+// operation, which can hand control to code that writes.
+func (f *flow) mayWriteAcross(instruction ssa.Instruction) bool {
+	// A store into a local allocation, such as the array a variadic call's
+	// arguments are put in, changes neither a map nor a global.
+	if store, isStore := instruction.(*ssa.Store); isStore {
+		address := store.Addr
+		for {
+			switch step := address.(type) {
+			case *ssa.IndexAddr:
+				address = step.X
+				continue
+			case *ssa.FieldAddr:
+				address = step.X
+				continue
+			}
+			break
+		}
+		if _, isAlloc := address.(*ssa.Alloc); isAlloc {
+			return false
+		}
+	}
+	if call, isCall := instruction.(*ssa.Call); isCall && !call.Call.IsInvoke() {
+		if callee, known := f.resolver.Resolve(&call.Call);
+			known && callee.Summary.WritesNothing {
+			return false
+		}
+	}
+	return mayWrite(instruction)
 }
 
 // dominates reports whether block dominates other in the private CFG.

@@ -18,6 +18,11 @@
 schema = 1
 module = "github.com/stretchr/testify"
 versions = ">=1.8.0, <2.0.0"
+# The modeled assertions compare their arguments by reflection or ==, and
+# it is assumed, as NilAway does, that the methods they call on t and on their
+# arguments, such as Helper, Errorf and Error, write no map, so a map read
+# repeated after one reads the same entry.
+writes-nothing = true
 
 # The assert functions.
 
