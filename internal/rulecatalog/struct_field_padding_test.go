@@ -132,7 +132,6 @@ var (
 	keys       map[mapKey]int
 	arrays     [4]arrayed
 	tails      []tail
-	nested     map[int][]embeds
 	instances  []pointers[int]
 	packs      []packed
 	smalls     []small
@@ -144,7 +143,24 @@ var (
 	instanced  []instance
 )
 
+func grid[E any]() [][]E { return nil }
+
+var nested = grid[embeds]()
+
+type funcLooped struct {
+	a bool
+	b int64
+	c bool
+}
+
 func build(count int) {
+	for item := range func(yield func(int) bool) {
+		for range 2 {
+			_ = &funcLooped{}
+		}
+	} {
+		_ = item
+	}
 	for range count {
 		_ = &looped{}
 		_ = new(newed)
@@ -226,6 +242,11 @@ func TestStructFieldPaddingReportsStructsStoredManyAtATime(t *testing.T) {
 			"b, a, c",
 		},
 		{
+			"funcLooped",
+			"struct funcLooped is 24 bytes, but ordering its fields by alignment makes it 16",
+			"b, a, c",
+		},
+		{
 			"inner",
 			"struct inner is 24 bytes, but ordering its fields by alignment makes it 16",
 			"b, a, c",
@@ -270,7 +291,7 @@ func TestStructFieldPaddingOptions(t *testing.T) {
 		names = append(names, strings.Fields(diagnostic.Message)[1])
 	}
 	if strings.Join(names, " ") !=
-		"element mapValue mapKey looped newed arrayed tail embeds pointers counted small unused referenced stacked inner" {
+		"element mapValue mapKey looped newed arrayed tail embeds pointers counted small unused referenced stacked funcLooped inner" {
 		t.Fatalf("struct-field-padding all-structs = %v", names)
 	}
 	strict := runRuleWithOptions(
