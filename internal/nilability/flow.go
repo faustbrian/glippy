@@ -904,6 +904,20 @@ func (f *flow) applyCondition(
 		} else {
 			f.refineNil(argument, false, current, pos, true)
 		}
+	case ConditionPasses:
+		// gotest.tools switches on the comparison's dynamic type: a true
+		// bool and a nil value pass, and any value implementing error, a
+		// typed nil among them, fails.
+		switch converted := argument.(type) {
+		case *ssa.MakeInterface:
+			if isBoolean(converted.X.Type()) {
+				f.refineCondition(converted.X, true, current, pos)
+			}
+		case *ssa.ChangeInterface:
+			if types.Implements(converted.X.Type(), errorInterface) {
+				f.refineNil(converted.X, true, current, pos, false)
+			}
+		}
 	default:
 		f.applyComparison(common, condition, argument, current, pos)
 	}
@@ -2261,3 +2275,6 @@ func comparedWithBool(comparison *ssa.BinOp) (ssa.Value, bool, bool) {
 func isErrorType(type_ types.Type) bool {
 	return types.Identical(type_, types.Universe.Lookup("error").Type())
 }
+
+// errorInterface is the error interface's method set.
+var errorInterface = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)

@@ -1,0 +1,42 @@
+# Nilability models for gotest.tools/v3/assert. Assert, NilError, Error and
+# ErrorContains call t.FailNow on failure, so each returns only if its
+# condition holds; Check returns whether it passed and continues, so it is
+# true-only-if its condition and assumes it when the result is discarded.
+# NilAway trusts Assert, NilError, Error and ErrorContains the same way
+# (hook/split_blocks_on.go:445-462) and does not model Check. ErrorIs and
+# ErrorType are not modeled: either can pass on a nil error. Checked against
+# v3.5.2; testdata/stubs holds the signatures.
+schema = 1
+module = "gotest.tools/v3"
+versions = ">=3.0.0, <4.0.0"
+
+# Documented: "Assert uses [testing.TB.FailNow] to fail the test." A comparison passes
+# when it is true, nil, or a passing cmp.Comparison; any error, a typed nil
+# among them, fails.
+[[functions]]
+symbol = "gotest.tools/v3/assert.Assert"
+returns-only-if = [{ param = 1, state = "passes" }]
+
+# Documented: "If the comparison is successful Check returns true."
+[[functions]]
+symbol = "gotest.tools/v3/assert.Check"
+true-only-if = [{ param = 1, state = "passes" }]
+assumes-only-if = [{ param = 1, state = "passes" }]
+
+# Documented: "NilError fails the test immediately if err is not nil." The error is
+# checked as a comparison, so a typed nil fails.
+[[functions]]
+symbol = "gotest.tools/v3/assert.NilError"
+returns-only-if = [{ param = 1, state = "nil" }]
+
+# Documented: "Error fails the test if err is nil, or if err.Error is not equal to
+# expected."
+[[functions]]
+symbol = "gotest.tools/v3/assert.Error"
+returns-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "ErrorContains fails the test if err is nil, or if err.Error does not
+# contain the expected substring."
+[[functions]]
+symbol = "gotest.tools/v3/assert.ErrorContains"
+returns-only-if = [{ param = 1, state = "non-nil" }]

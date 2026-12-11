@@ -1,0 +1,41 @@
+# Nilability models for the legacy gotest.tools/assert import path, whose
+# assertions behave as gotest.tools/v3's (see gotesttools.toml). Checked
+# against v2.2.0+incompatible; testdata/stubs holds the signatures.
+schema = 1
+module = "gotest.tools"
+versions = ">=2.0.0, <3.0.0"
+
+# Documented: "If the comparison fails the test is marked as failed, a
+# failure message is logged, and execution is stopped immediately." A
+# comparison passes
+# when it is true, nil, or a passing cmp.Comparison; any error, a typed nil
+# among them, fails.
+[[functions]]
+symbol = "gotest.tools/assert.Assert"
+returns-only-if = [{ param = 1, state = "passes" }]
+
+# Documented: "If the comparison fails the test is marked as failed, a
+# failure message is logged, and Check returns false. Otherwise returns
+# true."
+[[functions]]
+symbol = "gotest.tools/assert.Check"
+true-only-if = [{ param = 1, state = "passes" }]
+assumes-only-if = [{ param = 1, state = "passes" }]
+
+# Documented: "NilError fails the test immediately if err is not nil." The error is
+# checked as a comparison, so a typed nil fails.
+[[functions]]
+symbol = "gotest.tools/assert.NilError"
+returns-only-if = [{ param = 1, state = "nil" }]
+
+# Documented: "Error fails the test if err is nil, or the error message is
+# not the expected message."
+[[functions]]
+symbol = "gotest.tools/assert.Error"
+returns-only-if = [{ param = 1, state = "non-nil" }]
+
+# Documented: "ErrorContains fails the test if err is nil, or the error
+# message does not contain the expected substring."
+[[functions]]
+symbol = "gotest.tools/assert.ErrorContains"
+returns-only-if = [{ param = 1, state = "non-nil" }]

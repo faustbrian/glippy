@@ -225,7 +225,7 @@ func TestParseFilesRejectsInvalidNilabilityFields(t *testing.T) {
 			{
 				"unknown condition",
 				`returns-only-if = [{ param = 0, state = "maybe" }]`,
-				"length or non-empty",
+				"non-empty or passes",
 			},
 			{
 				"compared state without other",
@@ -545,6 +545,12 @@ func TestResolveValidatesNilabilityAgainstSignatures(t *testing.T) {
 				"Any",
 				`returns-only-if = [{ param = 0, state = "greater", other = 1 }]`,
 				"compares parameters that are not any",
+			},
+			{
+				"passes on a pointer",
+				"F",
+				`returns-only-if = [{ param = 0, state = "passes" }]`,
+				"parameter 0 cannot hold its state",
 			},
 			{
 				"non-empty on a pointer",
