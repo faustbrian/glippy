@@ -165,13 +165,14 @@ jobs:
           contracts="$RUNNER_TEMP/glippy-release-contracts"
           mkdir "$contracts"
           "$binary" --help >"$contracts/help.txt"
+          # The command list comes from the contract itself, so a command
+          # added to the contract is checked here without another edit.
           {
-            for command in \
-              fmt lint check lsp init config rules explain version \
-              completion help; do
-              printf '## %s\n' "$command"
-              "$binary" help "$command"
-            done
+            sed -n 's/^## //p' testdata/contracts/v1/commands.txt |
+              while IFS= read -r command; do
+                printf '## %s\n' "$command"
+                "$binary" help "$command"
+              done
           } >"$contracts/commands.txt"
           "$binary" rules >"$contracts/rules.txt"
           diff -u testdata/contracts/v1/help.txt "$contracts/help.txt"
