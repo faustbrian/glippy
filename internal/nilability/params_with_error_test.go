@@ -94,7 +94,9 @@ func reportedCheckedNilError() int {
 		Config{},
 	)
 	if result := summaryOf(t, solved, pkg, "besideKnownError").Results[0];
-		result.State != ResultNilWithError || result.Params != 0 {
+		result.State != ResultNilWithError ||
+			result.Params != 0 ||
+			result.Guards != 1 << 1 {
 		t.Errorf(
 			"besideKnownError: result 0 is %+v, want nil with an error and no parameters",
 			result,
@@ -105,14 +107,19 @@ func reportedCheckedNilError() int {
 			t.Errorf("%s: result 0 lost its parameter", name)
 		}
 	}
-	if sinks := Analyze(pkg.Func("silentCheckedKnown"), solved).Sinks(); len(sinks) != 0 {
-		t.Errorf("silentCheckedKnown: %v", sinkLabels(sinks))
+	for _, name := range []string{"silentCheckedKnown", "silentCheckedForward"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v", name, sinkLabels(sinks))
+		}
 	}
 	for _, name := range
 		[]string{
 			"reportedUncheckedKnown",
 			"reportedCheckedUnknown",
 			"reportedCheckedNilError",
+			// A discarded error leaves the result possibly nil even for a
+			// non-nil argument, as NilAway's lacking-guarding report has it.
+			"reportedDiscardedWithNonNil",
 		} {
 		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 1 {
 			t.Errorf("%s: %v, want one sink", name, sinkLabels(sinks))
