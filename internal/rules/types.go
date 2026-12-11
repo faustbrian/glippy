@@ -207,9 +207,10 @@ type Metadata struct {
 	RequiresDependencySyntax bool
 	// ReadsImportSource marks a rule that reads what only source type
 	// checking gives an imported package, such as its unexported names, so
-	// its findings depend on whether the imports were loaded as roots. A
-	// run that would read some imports from export data loads them all
-	// from source instead while such a rule is selected.
+	// its findings for a package depend on whether its imports were
+	// type-checked from source. Runs do not act on it yet; loading roots
+	// from export data must load every import from source while such a
+	// rule is selected.
 	ReadsImportSource bool
 	RequiresEffectFacts bool
 	// RequiresPurityFacts derives the SSA function facts, purity and

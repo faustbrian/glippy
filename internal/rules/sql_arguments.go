@@ -172,7 +172,10 @@ func runSQLArgumentRule(
 			ruleID,
 		)
 	}
-	parsed, found := parseSQLArgumentCall(ctx, call)
+	parsed, found, err := parseSQLArgumentCall(ctx, call)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", ruleID, err)
+	}
 	if !found {
 		return nil, nil
 	}
@@ -189,10 +192,10 @@ func runSQLArgumentRule(
 
 // parseSQLArgumentCall reads a recognized query call whose SQL text is a
 // constant and whose arguments can be counted.
-func parseSQLArgumentCall(ctx *TypesContext, call *ast.CallExpr) (sqlArgumentCall, bool) {
+func parseSQLArgumentCall(ctx *TypesContext, call *ast.CallExpr) (sqlArgumentCall, bool, error) {
 	info := ctx.Info()
 	if call.Ellipsis.IsValid() {
-		return sqlArgumentCall{}, false
+		return sqlArgumentCall{}, false, nil
 	}
 	index, _, recognized := queryArgument(info, call)
 	signature, _ := types.Unalias(info.TypeOf(call.Fun)).(*types.Signature)
@@ -201,28 +204,34 @@ func parseSQLArgumentCall(ctx *TypesContext, call *ast.CallExpr) (sqlArgumentCal
 		!signature.Variadic() ||
 		index != signature.Params().Len() - 2 ||
 		index >= len(call.Args) {
-		return sqlArgumentCall{}, false
+		return sqlArgumentCall{}, false, nil
 	}
 	text, isConstant := constantString(info, call.Args[index])
 	if !isConstant {
-		return sqlArgumentCall{}, false
+		return sqlArgumentCall{}, false, nil
 	}
 	parsed, scanned := scanSQLArguments(text)
 	if !scanned {
-		return sqlArgumentCall{}, false
+		return sqlArgumentCall{}, false, nil
 	}
 	target, _ := resolveMethodCall(info, call)
 	parsed.pgx = pgxDeclaredPath(target.path)
 	arguments := call.Args[index + 1:]
 	if target.path == databaseSQLPackagePath {
 		parsed.databaseSQL = true
-		return parsed, databaseSQLArguments(info, arguments, &parsed)
+		return parsed, databaseSQLArguments(info, arguments, &parsed), nil
 	}
 	if parsed.statementName {
-		return sqlArgumentCall{}, false
+		return sqlArgumentCall{}, false, nil
 	}
-	parsed.pgxWrapper = !parsed.pgx && importsPGX(ctx, call)
-	return parsed, pgxArguments(info, arguments, &parsed, target.method)
+	if !parsed.pgx {
+		wrapper, err := importsPGX(ctx, call)
+		if err != nil {
+			return sqlArgumentCall{}, false, err
+		}
+		parsed.pgxWrapper = wrapper
+	}
+	return parsed, pgxArguments(info, arguments, &parsed, target.method), nil
 }
 
 // scanSQLArguments reads the placeholders and statements of constant SQL
@@ -305,14 +314,20 @@ func asciiLetter(character byte) bool {
 // imports pgx or pgxpool. It reads the go command's listing of that
 // package's imports, which includes imports used only in function bodies;
 // a package read from export data lists only what its exported API
-// mentions.
-func importsPGX(ctx *TypesContext, call *ast.CallExpr) bool {
+// mentions. The load lists every package in the analyzed package's
+// closure, so a missing listing is an error rather than no imports.
+func importsPGX(ctx *TypesContext, call *ast.CallExpr) (bool, error) {
 	selector := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	// Every method with a variadic query signature is declared in a package.
 	declaring := ctx.Info().Selections[selector].Obj().Pkg()
-	// A package the load did not list has no known imports.
-	imports, _ := ctx.ImportPaths(declaring.Path())
-	return slices.ContainsFunc(imports, pgxDeclaredPath)
+	imports, listed := ctx.ImportPaths(declaring.Path())
+	if !listed {
+		return false, fmt.Errorf(
+			"the load did not list the imports of %s",
+			declaring.Path(),
+		)
+	}
+	return slices.ContainsFunc(imports, pgxDeclaredPath), nil
 }
 
 func pgxDeclaredPath(path string) bool {

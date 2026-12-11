@@ -2,9 +2,11 @@ package rulecatalog_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,10 +19,11 @@ import (
 // not read the whole run or its dependencies' syntax: what it reports for a
 // package must not depend on whether the local packages it imports are
 // type-checked from source, as other roots, or read from export data, as
-// dependencies, unless the rule declares ReadsImportSource, which makes
-// such runs load every import from source. The fixture's imported package
-// declares unexported interfaces, enum members, generic transitions and a
-// pgx-free wrapper that only source holds in full.
+// dependencies, unless the rule declares ReadsImportSource. The fixture's
+// imported package declares unexported interfaces, enum members and
+// generic transitions that only source holds. The sql rules' import
+// listing is covered by
+// TestSQLMultiStatementArgumentsFindsWrappersThatUsePGXInBodies.
 func TestRulesReportTheSameWhetherAnImportIsARoot(t *testing.T) {
 	t.Parallel()
 
@@ -236,10 +239,13 @@ func Check(value int) int {
 				for _, diagnostic := range file.Diagnostics {
 					found[diagnostic.RuleID] = append(
 						found[diagnostic.RuleID],
-						path + ": " + diagnostic.Message,
+						fmt.Sprintf("%s: %+v", path, diagnostic),
 					)
 				}
 			}
+		}
+		for _, entries := range found {
+			slices.Sort(entries)
 		}
 		return found
 	}
@@ -259,8 +265,8 @@ func Check(value int) int {
 			)
 		}
 	}
-	// The fixture exercises the declared rules: each that reports here
-	// reports differently, so the declarations stay needed.
+	// The fixture shows the interface rules' declarations are needed: each
+	// reports differently here.
 	for _, id := range
 		[]string{
 			"broad-interface-parameter",
