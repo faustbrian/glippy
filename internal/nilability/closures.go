@@ -2,6 +2,7 @@ package nilability
 
 import (
 	"go/token"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -322,4 +323,236 @@ func callsBefore(call *ssa.Call) bool {
 		block = block.Preds[0]
 		position = len(block.Instrs)
 	}
+}
+
+// capturedDereference is a parameter of the enclosing function that a
+// literal dereferences, and how.
+type capturedDereference struct {
+	parameter *ssa.Parameter
+	kind SinkKind
+}
+
+// capturedDereferences lists the parameters of the enclosing function that
+// a literal captures and dereferences: a binding that is a local holding
+// only the parameter's own value, stored once when the parameter was
+// spilled and only read by every literal it is bound to, whose loads in
+// this literal reach a nil-panicking operation without being compared with
+// nil or passed to a call that may check them: a predicate whose bool
+// result a branch takes, or a callee with conditions on that parameter. A
+// dereference in a literal nested in this one is not followed.
+func capturedDereferences(closure *ssa.MakeClosure, resolver Resolver) []capturedDereference {
+	literal, isFunction := closure.Fn.(*ssa.Function)
+	if !isFunction {
+		return nil
+	}
+	var found []capturedDereference
+	for index, binding := range closure.Bindings {
+		cell, isAlloc := binding.(*ssa.Alloc)
+		if !isAlloc || index >= len(literal.FreeVars) {
+			continue
+		}
+		parameter := spilledParameter(cell)
+		if parameter == nil || !nilCapable(parameter.Type()) {
+			continue
+		}
+		if kind, dereferenced := literalDereferences(
+			literal,
+			literal.FreeVars[index],
+			resolver,
+		);
+			dereferenced {
+			found = append(found, capturedDereference{parameter: parameter, kind: kind})
+		}
+	}
+	return found
+}
+
+// spilledParameter returns the parameter a local holds when its only
+// store is the parameter's own value, its other uses only load it or bind
+// it to literals, and every such literal only reads it.
+func spilledParameter(cell *ssa.Alloc) *ssa.Parameter {
+	if cell.Referrers() == nil {
+		return nil
+	}
+	var parameter *ssa.Parameter
+	for _, user := range *cell.Referrers() {
+		switch user := user.(type) {
+		case *ssa.Store:
+			stored, isParameter := user.Val.(*ssa.Parameter)
+			if user.Addr != cell || !isParameter || parameter != nil {
+				return nil
+			}
+			parameter = stored
+		case *ssa.UnOp:
+			if user.Op != token.MUL {
+				return nil
+			}
+		case *ssa.MakeClosure:
+			if !literalOnlyReads(user, cell) {
+				return nil
+			}
+		case *ssa.DebugRef:
+		default:
+			return nil
+		}
+	}
+	return parameter
+}
+
+// literalOnlyReads reports whether the literal a closure makes only loads
+// the variables cell is bound to.
+func literalOnlyReads(closure *ssa.MakeClosure, cell ssa.Value) bool {
+	literal, isFunction := closure.Fn.(*ssa.Function)
+	if !isFunction {
+		return false
+	}
+	for index, binding := range closure.Bindings {
+		if binding != cell || index >= len(literal.FreeVars) {
+			continue
+		}
+		variable := literal.FreeVars[index]
+		if variable.Referrers() == nil {
+			continue
+		}
+		for _, user := range *variable.Referrers() {
+			switch user := user.(type) {
+			case *ssa.UnOp:
+				if user.Op != token.MUL {
+					return false
+				}
+			case *ssa.DebugRef:
+			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// literalDereferences reports whether a literal passes a load of the
+// captured variable to a nil-panicking operation, and the operation's
+// kind, when no load of it is compared with nil or passed to a call that
+// may check it.
+func literalDereferences(
+	literal *ssa.Function,
+	variable *ssa.FreeVar,
+	resolver Resolver,
+) (SinkKind, bool) {
+	if variable.Referrers() == nil {
+		return 0, false
+	}
+	var kind SinkKind
+	for _, user := range *variable.Referrers() {
+		load, isLoad := user.(*ssa.UnOp)
+		if !isLoad || load.Op != token.MUL || load.Referrers() == nil {
+			continue
+		}
+		for _, use := range *load.Referrers() {
+			if comparison, isBinOp := use.(*ssa.BinOp);
+				isBinOp && comparedWithNil(comparison) == load {
+				return 0, false
+			}
+			// A call given the value may check it, as a helper such as
+			// isNil(v) guarding the dereference does.
+			if passedToCheck(load, use, resolver) {
+				return 0, false
+			}
+			for _, sink := range sinksOf(use) {
+				if sink.operand == load && kind == 0 {
+					kind = sink.kind
+				}
+			}
+		}
+	}
+	return kind, kind != 0
+}
+
+// closureCalls returns the direct calls of a closure value when calling it
+// is all that is done with it.
+func closureCalls(closure *ssa.MakeClosure) ([]*ssa.Call, bool) {
+	if closure.Referrers() == nil {
+		return nil, false
+	}
+	var calls []*ssa.Call
+	for _, user := range *closure.Referrers() {
+		switch user := user.(type) {
+		case *ssa.Call:
+			if user.Call.Value != closure {
+				return nil, false
+			}
+			calls = append(calls, user)
+		case *ssa.DebugRef:
+		default:
+			return nil, false
+		}
+	}
+	return calls, len(calls) > 0
+}
+
+// passedToCheck reports whether a use passes value, directly or
+// converted, as isNil(any(v)) does, to a call that may check it: one whose
+// bool result a branch takes, directly or negated, or whose callee has
+// conditions on that parameter. Another call, as v.Name() beside a read
+// of v.Email, checks nothing.
+func passedToCheck(value ssa.Value, use ssa.Instruction, resolver Resolver) bool {
+	switch use := use.(type) {
+	case *ssa.MakeInterface, *ssa.ChangeInterface, *ssa.ChangeType:
+		converted := use.(ssa.Value)
+		if converted.Referrers() == nil {
+			return false
+		}
+		for _, next := range *converted.Referrers() {
+			if passedToCheck(converted, next, resolver) {
+				return true
+			}
+		}
+	case *ssa.Call:
+		index := slices.Index(use.Call.Args, value)
+		if index < 0 {
+			return false
+		}
+		if branchedOn(use) {
+			return true
+		}
+		callee, known := resolver.Resolve(&use.Call)
+		if !known {
+			return false
+		}
+		param := index
+		if use.Call.Signature().Recv() != nil {
+			param = index - 1
+		}
+		for _, conditions := range
+			[][]Condition{
+				callee.Summary.TrueOnlyIf,
+				callee.Summary.FalseOnlyIf,
+				callee.Summary.ReturnsOnlyIf,
+				callee.Summary.NilErrorOnlyIf,
+			} {
+			for _, condition := range conditions {
+				if condition.Param == param {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// branchedOn reports whether a branch takes a value, directly or negated.
+func branchedOn(value ssa.Value) bool {
+	if value.Referrers() == nil {
+		return false
+	}
+	for _, user := range *value.Referrers() {
+		switch user := user.(type) {
+		case *ssa.If:
+			return true
+		case *ssa.UnOp:
+			if user.Op == token.NOT && branchedOn(user) {
+				return true
+			}
+		}
+	}
+	return false
 }

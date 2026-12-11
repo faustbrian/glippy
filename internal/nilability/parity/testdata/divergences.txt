@@ -413,6 +413,7 @@ missed go.uber.org/trustedfunc/xml.go:30#1 N9: xml.Unmarshal is not modeled, so 
 missed go.uber.org/trustedfunc/xml.go:35#1 N9: xml.Unmarshal is not modeled, so the target whose address it takes is Unknown after the call
 missed go.uber.org/trustedfunc/trustedfuncs.go:1082#1 N19: the fixture marks this as a NilAway false positive; ok is true only after As set the target
 missed go.uber.org/trustedfunc/trustedfuncs.go:1158#1 N19: the fixture marks this as a NilAway false positive; ok is true only after As set the target
+missed go.uber.org/templ/hello_world_templ.go:49#1 N54: the file is generated, so nothing in it is reported; Deref's captured, dereferenced parameter is demanded non-nil
 missed go.uber.org/contracts/alwayssafe.go:161#1 N19: the fixture marks this as a NilAway false positive; m1's result is always non-nil
 missed go.uber.org/contracts/alwayssafe.go:166#1 N19: the fixture marks this as a NilAway false positive; f1's result is always non-nil
 missed go.uber.org/contracts/userdefinedfunctions.go:172#1 N19: the fixture marks this as a NilAway false positive; ok is false wherever the result is nil
