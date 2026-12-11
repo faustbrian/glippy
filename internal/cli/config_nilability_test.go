@@ -19,6 +19,7 @@ func TestContractEffectDescriptionListsNilabilityFields(t *testing.T) {
 			},
 			RequiresNonNil: []int{1},
 			ReceiverRequiresNonNil: true,
+			WritesNothing: true,
 			ReturnsOnlyIf: []contracts.ParamCondition{
 				{Param: 1, State: contracts.ConditionNil},
 			},
@@ -39,7 +40,7 @@ func TestContractEffectDescriptionListsNilabilityFields(t *testing.T) {
 		},
 	)
 	want := "nil-results=0:may-nil,1:from-params(0,2); requires-non-nil=1; " +
-		"receiver-requires-non-nil; returns-only-if=1:nil; true-only-if=0:non-nil(when-non-nil=2); " +
+		"receiver-requires-non-nil; writes-nothing; returns-only-if=1:nil; true-only-if=0:non-nil(when-non-nil=2); " +
 		"nil-error-only-if=1:pointee-non-nil; assumes-only-if=2:false,3:equal(other=4)"
 	if got != want {
 		t.Fatalf("contractEffectDescription() =\n%s\nwant\n%s", got, want)

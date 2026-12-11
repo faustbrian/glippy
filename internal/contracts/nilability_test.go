@@ -160,6 +160,39 @@ symbol = "example.com/project/config.Lookup"
 		bytes.Equal(compared, otherCompared) {
 		t.Fatal("other is not bound into a version 3 identity")
 	}
+	writesNothing := parse(nilabilityContract + "writes-nothing = true\n")
+	if !bytes.Contains(writesNothing, []byte("nilability-v4")) ||
+		bytes.Equal(base, writesNothing) {
+		t.Fatal("writes-nothing is not bound into a version 4 identity")
+	}
+	onlyWritesNothing, err := ParseFiles(
+		[]File{
+			{
+				Path: "w.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"example.com/p.F\"\nwrites-nothing = true\n",
+				),
+			},
+		},
+	)
+	if err != nil ||
+		len(onlyWritesNothing.Functions()) != 1 ||
+		!onlyWritesNothing.Functions()[0].WritesNothing {
+		t.Fatalf("a writes-nothing-only contract parsed to %v, %v", onlyWritesNothing, err)
+	}
+	if _, err := ParseFiles(
+		[]File{
+			{
+				Path: "w.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"example.com/p.F\"\nwrites-nothing = false\n",
+				),
+			},
+		},
+	);
+		err == nil {
+		t.Fatal("a contract stating only writes-nothing = false was accepted")
+	}
 	plain := `version = 1
 [[functions]]
 symbol = "example.com/project/config.Lookup"

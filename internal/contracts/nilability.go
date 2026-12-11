@@ -78,6 +78,7 @@ func ValidateNilability(declaration Function, function *types.Func) error {
 // normalizeNilability fills the nilability fields other than nil-error and
 // noreturn, which every declaration kind already normalizes.
 func normalizeNilability(function *Function, raw NilabilityDeclaration, source Source) error {
+	function.WritesNothing = raw.WritesNothing
 	var err error
 	function.NilResults, err = normalizeNilResults(raw.NilResults, source)
 	if err != nil {
@@ -606,7 +607,8 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 			len(function.ReturnsOnlyIf) != 0 ||
 			len(function.TrueOnlyIf) != 0 ||
 			len(function.NilErrorOnlyIf) != 0 ||
-			len(function.AssumesOnlyIf) != 0 {
+			len(function.AssumesOnlyIf) != 0 ||
+			function.WritesNothing {
 			declaring = append(declaring, function)
 		}
 	}
@@ -616,9 +618,17 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 	// A snapshot without nil-error-only-if or when-non-nil keeps its
 	// version 1 identity, and one without a compared condition its version
 	// 2 identity.
-	version3 := slices.ContainsFunc(declaring, usesVersion3)
+	version4 := slices.ContainsFunc(
+		declaring,
+		func(function Function) bool {
+			return function.WritesNothing
+		},
+	)
+	version3 := version4 || slices.ContainsFunc(declaring, usesVersion3)
 	version2 := version3 || slices.ContainsFunc(declaring, usesVersion2)
 	switch {
+	case version4:
+		encoded = append(encoded, "nilability-v4"...)
 	case version3:
 		encoded = append(encoded, "nilability-v3"...)
 	case version2:
@@ -637,6 +647,9 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 		}
 		encoded = appendIndices(encoded, function.RequiresNonNil)
 		encoded = appendBool(encoded, function.ReceiverRequiresNonNil)
+		if version4 {
+			encoded = appendBool(encoded, function.WritesNothing)
+		}
 		lists := [][]ParamCondition{
 			function.ReturnsOnlyIf,
 			function.TrueOnlyIf,

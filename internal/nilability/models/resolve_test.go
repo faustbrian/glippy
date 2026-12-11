@@ -221,6 +221,7 @@ func (*Store) Lookup(key *string, fallback *string) (*string, *string, error) { 
 		`schema = 1
 module = "std"
 go = ">=1.22"
+writes-nothing = true
 
 [[functions]]
 symbol = "lib/sub.Store.Lookup"
@@ -294,6 +295,11 @@ noreturn = true
 	}
 	if !declared.NoReturn || declared.NoReturnOrigin != FromContract {
 		t.Error("NoReturn not taken from the contract")
+	}
+	// The model file's writes-nothing holds although the contract, which
+	// cannot retract it, does not state it.
+	if !declared.WritesNothing {
+		t.Error("WritesNothing not taken from the model file")
 	}
 	withoutContract := Lookup(contracts.Resolved{}, modelSet, method)
 	if result, _ := withoutContract.Result(0);

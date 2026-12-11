@@ -1075,6 +1075,9 @@ func describe(function contracts.Function) string {
 			}
 		}
 	}
+	if function.WritesNothing {
+		parts = append(parts, "writes-nothing")
+	}
 	return strings.Join(parts, " ")
 }
 

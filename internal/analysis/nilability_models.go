@@ -93,6 +93,7 @@ func declaredNilability(source models.Declared) (nilability.Declared, bool) {
 	}
 	declared := nilability.Declared{
 		NoReturn: source.NoReturn,
+		WritesNothing: source.WritesNothing,
 		Results: make(map[int]nilability.Result, len(source.Results)),
 		Params: make(map[int]nilability.Param, len(source.Params)),
 	}

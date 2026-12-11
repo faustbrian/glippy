@@ -18,6 +18,10 @@ func TestDeclaredNilabilityConversion(t *testing.T) {
 	if _, found := declaredNilability(models.Declared{}); found {
 		t.Error("an empty declaration was converted")
 	}
+	if writes, found := declaredNilability(models.Declared{WritesNothing: true});
+		!found || !writes.WritesNothing {
+		t.Errorf("a writes-nothing declaration converted to %+v, %v", writes, found)
+	}
 	condition := contracts.ConditionNil
 	truth := contracts.ConditionTrue
 	falsity := contracts.ConditionFalse
