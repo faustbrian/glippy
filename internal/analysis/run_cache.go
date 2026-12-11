@@ -43,6 +43,10 @@ type packageRunCore struct {
 	// directoryReads holds, by package ID and rule, the directory listings
 	// each package's findings rest on.
 	directoryReads map[string]map[string]map[string]cache.Digest
+	// sourceOwners holds, by path, the root group of each loaded source
+	// that is not an analyzed file, such as a test binary's generated main,
+	// so a root group keeps its sources whole. It is not stored.
+	sourceOwners map[string]string
 }
 
 // packageRunEmbeds keeps what a package's embed patterns left out when the
@@ -246,6 +250,7 @@ func preparePackageRunCache(
 					keyable = false
 					continue
 				}
+				run.roots.addSource(path, current.size)
 				if immutable(path) {
 					encoded = fmt.Appendf(
 						encoded,
@@ -322,9 +327,26 @@ func preparePackageRunCache(
 	if err != nil {
 		return nil, err
 	}
+	run.roots.rootPaths, run.roots.dependencyPaths, err = packageGraphPaths(listedRoots)
+	if err != nil {
+		return nil, err
+	}
 	rootIdentities := make([]packageRootIdentity, len(listedRoots))
 	for index, pkg := range listedRoots {
-		rootIdentities[index] = packageRootIdentity{pkg.ID, pkg.PkgPath, pkg.ForTest}
+		identity := packageRootIdentity{
+			ID: pkg.ID,
+			PkgPath: pkg.PkgPath,
+			ForTest: pkg.ForTest,
+		}
+		// A directory that holds only tests lists a package with no files.
+		identity.Dir = pkg.Dir
+		if identity.Dir == "" && len(pkg.GoFiles) > 0 {
+			identity.Dir = filepath.Dir(pkg.GoFiles[0])
+		}
+		if module := pkg.Module; module != nil && module.Main {
+			identity.GoMod = module.GoMod
+		}
+		rootIdentities[index] = identity
 	}
 	run.effectLayers = listedEffectLayers(listedRoots, options.LoadEffectFacts)
 	run.roots.index = func() error {

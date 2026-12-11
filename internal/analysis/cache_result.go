@@ -36,6 +36,12 @@ type PackageCacheOptions struct {
 	// before anything is loaded, so an unchanged run skips loading and
 	// type-checking entirely. Runs with a package session ignore it.
 	WholeRun bool
+	// PartialRoots lets a whole run that misses load only the roots a
+	// change reached, when what the others report cannot depend on which
+	// roots load. The unchanged roots they import then load as effect
+	// layers, which costs about what loading them as roots saves until
+	// their facts are restored too, so the CLI leaves it off.
+	PartialRoots bool
 }
 
 type packageCachePlan struct {
