@@ -50,6 +50,7 @@ func (d Declared) apply(base Summary) Summary {
 	}
 	summary.FieldDemands = base.FieldDemands
 	summary.FieldEffects = base.FieldEffects
+	summary.CompleteEffects = base.CompleteEffects
 	for index, result := range d.Results {
 		if index >= 0 && index < len(summary.Results) {
 			result.Reason = DeclaredByModel
@@ -288,6 +289,7 @@ func withoutReceiver(summary Summary) Summary {
 		},
 	)
 	receiverBit, _ := paramBit(-1)
+	summary.CompleteEffects &^= receiverBit
 	results := make([]Result, len(summary.Results))
 	for index, result := range summary.Results {
 		if result.Params & receiverBit != 0 {

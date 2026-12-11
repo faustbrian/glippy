@@ -274,12 +274,19 @@ func (f *flow) effectAt(
 			if !chained ||
 				argumentRoot != root ||
 				prefix.Len + candidate.Path.Len > maxFieldDepth {
-				continue
+				if !f.confinedEffect(root, path, argument, candidate.Path, call) ||
+					replacesContainer(callee.Summary.FieldEffects, candidate) {
+					continue
+				}
+			} else {
+				for _, step := range candidate.Path.Fields[:candidate.Path.Len] {
+					prefix = prefix.with(int(step))
+				}
+				if prefix != path {
+					continue
+				}
 			}
-			for _, step := range candidate.Path.Fields[:candidate.Path.Len] {
-				prefix = prefix.with(int(step))
-			}
-			if prefix == path && (found == nil || f.dominatesInstruction(found, call)) {
+			if found == nil || f.dominatesInstruction(found, call) {
 				found, effect = call, candidate
 			}
 		}
@@ -415,6 +422,21 @@ func (f *flow) reachesWithout(from, to ssa.Instruction, writes func(ssa.Instruct
 		}
 		if clear(block, 0, len(f.instructions(block))) {
 			pending = f.liveSuccessors(block, pending)
+		}
+	}
+	return false
+}
+
+// replacesContainer reports whether a callee's effects on the same
+// parameter include a proper prefix of an effect's path: the callee then
+// stores a new object on the way, so what the effect describes is not the
+// caller's object that was there.
+func replacesContainer(effects []FieldEffect, effect FieldEffect) bool {
+	for _, other := range effects {
+		if other.Param == effect.Param &&
+			other.Path.Len > 0 &&
+			hasPathPrefix(effect.Path, other.Path) {
+			return true
 		}
 	}
 	return false

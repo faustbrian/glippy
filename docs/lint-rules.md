@@ -20392,7 +20392,11 @@ None.
   or through a callee, is always reported. A plain read of a key after a comma-ok read of it whose
   ok is used, unless that read itself repeats an earlier read of or write to the key, with nothing
   between that could write the map, reads what the comma-ok read found: it is silent under a passed
-  ok and reported where the ok failed or is not checked.
+  ok and reported where the ok failed or is not checked. A plain read after a lazy initialization of
+  its key, as `if _, ok := m[k]; !ok { m[k] = v }` or `if m[k] == nil { m[k] = v }`, with nothing
+  between that could write the map but writes of that key or, outside generic functions, of maps of
+  another type, reads what was stored or, on the path that stored nothing, what the check found;
+  this follows nested maps whose entries are read again with nothing between that could change them.
 - Values loaded from memory are tracked only for a struct field stored or read earlier in the same
   function with nothing between that could change it, and for a package variable of the package's
   own, whose state joins every value the package stores into it. Globals of other packages and
