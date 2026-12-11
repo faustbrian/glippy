@@ -405,6 +405,7 @@ the documented compatibility policy.
 - [reslice-append-alias](#reslice-append-alias)
 - [resource-not-closed](#resource-not-closed)
 - [resource-used-after-close](#resource-used-after-close)
+- [retained-subslice](#retained-subslice)
 - [retried-request-body-reused](#retried-request-body-reused)
 - [retry-on-client-error](#retry-on-client-error)
 - [retry-without-backoff](#retry-without-backoff)
@@ -26605,6 +26606,89 @@ file, err := os.Open(path)
 if err != nil { return err }
 _, err = file.Read(buffer)
 file.Close()
+```
+
+## retained-subslice
+
+detects a small piece of a large buffer kept after the function returns
+
+Why it matters: a few bytes sliced from a large buffer keep the whole buffer alive for as long as
+they are reachable.
+
+Slicing a slice or a string shares its backing memory, so a short piece of a large buffer keeps the
+whole buffer alive for as long as the piece is reachable. A function that reads a whole file or
+response and keeps only a few bytes of it, in a field, a map, a package variable or a channel, or by
+returning them, holds on to the entire read. bytes.Clone, strings.Clone or slices.Clone copies the
+piece so the buffer can be collected. The rule reports a slice expression of constant length,
+written as b[i:j] or b[:j] with constant bounds or as b[i:i+n] with a constant n, of a local
+variable that holds the result of io.ReadAll or os.ReadFile, or their io/ioutil forms, a string
+conversion of one, or a make of at least 1024 bytes of constant length, when the piece is longer
+than zero and at most 1024 bytes of a whole read or at most a quarter of the made size, and the
+piece, or a local variable assigned only from it, is returned, sent on a channel, assigned to a
+package variable or to a field or map element of a value the function did not create, or is a field
+or element of a composite literal used that way. A field of a local struct value or an element of a
+map held in a variable declared in the function dies with the function and does not count; such a
+map is taken to be the function's own even when it was assigned from elsewhere. The buffer must not
+escape itself: when the function also keeps the buffer, another slice of it or a local alias of
+either, by returning, sending, storing, assigning, appending or capturing it, taking an element's
+address, or returning it as a named result, the buffer's lifetime already matches the piece's.
+
+- Default severity: `warn`
+- Presets: `performance`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only pieces of constant length are reported, so a piece cut at an index found at run time, such as
+  b[:bytes.IndexByte(b, '\n')], is not, although it can be just as small.
+- A whole read is taken to be large: a constant-length piece of a read that is itself only a few
+  bytes long is reported, though copying it saves nothing.
+- Calls are not followed: a piece passed to a function that stores it is not reported, and a buffer
+  passed to a function that stores it is taken not to escape, so its piece is still reported
+  although the buffer lives on anyway.
+- The buffer must be held in a local variable assigned once; a buffer reassigned, for example by
+  append, is not tracked, and a make with a constant capacity but a smaller length is measured by
+  its length.
+- A local struct or map that holds a piece is not followed when it escapes later, so a piece stored
+  in a local value that the function then returns is not reported.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Copy the piece so the buffer can be collected
+
+**Incorrect**
+
+```go
+data, err := os.ReadFile(path)
+if err != nil {
+	return nil, err
+}
+return data[:4], nil
+```
+
+**Correct**
+
+```go
+data, err := os.ReadFile(path)
+if err != nil {
+	return nil, err
+}
+return bytes.Clone(data[:4]), nil
 ```
 
 ## retried-request-body-reused

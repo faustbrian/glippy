@@ -467,6 +467,7 @@ rule request-csv-formula-injection: warn (profile strict)
 rule request-template-conversion: warn (profile strict)
 rule reslice-append-alias: warn (profile strict)
 rule resource-not-closed: warn (profile strict)
+rule retained-subslice: warn (profile strict)
 rule retried-request-body-reused: warn (profile strict)
 rule select-star-by-position: warn (profile strict)
 rule self-assignment: warn (profile strict)
@@ -572,8 +573,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/319
-type errors: enabled rules eligible=5/319
+generated files: readable; writes refused; enabled rules eligible=6/320
+type errors: enabled rules eligible=5/320
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -851,6 +852,7 @@ rule request-csv-formula-injection: warn (profile pedantic)
 rule request-template-conversion: warn (profile pedantic)
 rule reslice-append-alias: warn (profile pedantic)
 rule resource-not-closed: warn (profile pedantic)
+rule retained-subslice: warn (profile pedantic)
 rule retried-request-body-reused: warn (profile pedantic)
 rule select-star-by-position: warn (profile pedantic)
 rule self-assignment: warn (profile pedantic)
@@ -966,8 +968,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/350
-type errors: enabled rules eligible=5/350
+generated files: readable; writes refused; enabled rules eligible=6/351
+type errors: enabled rules eligible=5/351
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
