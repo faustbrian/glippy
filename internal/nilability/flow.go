@@ -447,12 +447,14 @@ func (f *flow) sameKeyAt(left, right ssa.Value) bool {
 
 // sameExpression reports whether two values, the earlier computed first,
 // are equal: one SSA value, equal constants, or the same pure expression
-// of equal operands. Pure are arithmetic, a conversion, a field of a
-// struct value, and len or cap of a value whose length is fixed; a load of
-// the same field of the same object or of the same global, a conversion
-// of a slice, which reads its elements, and len of a map count only with
-// nothing between the two that could change what they read. A call, as
-// of a function that may return another value each time, is never equal.
+// of equal operands. Pure are arithmetic, a conversion of a basic value, a
+// field of a struct value, the address of the same field of the same
+// object, and len or cap of a value whose length is fixed. A load of the
+// same field of the same object or of the same global, a conversion of
+// another value, as of a slice, which reads its elements, and len of a map
+// count only with nothing between the two that could change what they
+// read. A call, as of a function that may return another value each time,
+// is never equal.
 func (f *flow) sameExpression(left, right ssa.Value, depth int) bool {
 	if left == right {
 		return true
@@ -497,10 +499,17 @@ func (f *flow) sameExpression(left, right ssa.Value, depth int) bool {
 			!f.sameExpression(left.X, right.X, depth) {
 			return false
 		}
-		if _, isSlice := left.X.Type().Underlying().(*types.Slice); isSlice {
-			return f.unchangedBetween(left, right, f.mayWriteMemory)
+		// Only a basic value converts without reading memory; a slice's
+		// elements, or a type parameter's, which may be a slice, are read.
+		if _, isBasic := left.X.Type().Underlying().(*types.Basic); isBasic {
+			return true
 		}
-		return true
+		return f.unchangedBetween(left, right, f.mayWriteMemory)
+	case *ssa.FieldAddr:
+		right, isField := right.(*ssa.FieldAddr)
+		return isField &&
+			left.Field == right.Field &&
+			f.sameExpression(left.X, right.X, depth)
 	case *ssa.Field:
 		right, isField := right.(*ssa.Field)
 		return isField &&
@@ -515,7 +524,8 @@ func (f *flow) sameExpression(left, right ssa.Value, depth int) bool {
 
 // sameLength reports whether two calls are len or cap of the same value.
 // A slice's, string's or array's length is fixed by its value, a map's
-// holds with no write between, and a channel's may change at any time.
+// holds with no write between, and a channel's, or a type parameter's,
+// which may be a channel, may change at any time.
 func (f *flow) sameLength(left, right *ssa.Call, depth int) bool {
 	builtin, isBuiltin := left.Call.Value.(*ssa.Builtin)
 	if !isBuiltin ||
@@ -531,12 +541,13 @@ func (f *flow) sameLength(left, right *ssa.Call, depth int) bool {
 		return false
 	}
 	switch left.Call.Args[0].Type().Underlying().(type) {
-	case *types.Chan:
-		return false
+	case *types.Basic, *types.Slice, *types.Array, *types.Pointer:
+		return true
 	case *types.Map:
 		return f.unchangedBetween(left, right, f.mayWriteAcross)
 	}
-	return true
+	// A channel, or a type parameter, which may be one.
+	return false
 }
 
 // sameLoad reports whether two loads read the same value: the same global,

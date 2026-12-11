@@ -151,3 +151,112 @@ func reportedLengthOfMapWritten(m map[int]*T, keys map[string]int) int {
 	keys["new"] = 1
 	return m[len(keys)].f
 }
+
+type inner struct{ k int }
+
+type outer struct{ inner }
+
+type node struct {
+	m    map[string]*T
+	next *node
+}
+
+func silentNestedFieldKey(m map[int]*T, x *outer) int {
+	if m[x.inner.k] == nil {
+		return 0
+	}
+	return m[x.k].f
+}
+
+func reportedNestedFieldWritten(m map[int]*T, x *outer) int {
+	if m[x.inner.k] == nil {
+		return 0
+	}
+	x.inner.k = 2
+	return m[x.k].f
+}
+
+func reportedLocalKeyFieldWritten(m map[int]*T) int {
+	k := &keyed{}
+	if m[k.k] == nil {
+		return 0
+	}
+	k.k = 1
+	return m[k.k].f
+}
+
+func reportedArrayBackedBytesWritten(m map[string]*T) int {
+	var array [2]byte
+	b := array[:]
+	if m[string(b)] == nil {
+		return 0
+	}
+	array[0] = 'x'
+	return m[string(b)].f
+}
+
+func reportedGlobalKeyLoadedBeforeStore(m map[int]*T) int {
+	k := globalKey
+	globalKey = 2
+	if m[k] == nil {
+		return 0
+	}
+	return m[globalKey].f
+}
+
+func reportedLazyLengthKeyChanged(m map[int]*T, keys map[string]int) int {
+	if m[len(keys)] == nil {
+		keys["x"] = 1
+		m[len(keys)] = &T{}
+	}
+	return m[len(keys)].f
+}
+
+func silentAllocatedAfterRead(h *node) int {
+	if h.m["k"] == nil {
+		return 0
+	}
+	n := &node{m: map[string]*T{}}
+	return h.m["k"].f + len(n.m)
+}
+
+func reportedAllocatedBeforeRead(h *node, swap bool) int {
+	n := &node{m: map[string]*T{}}
+	if swap {
+		h = n
+	}
+	if h.m["k"] == nil {
+		return 0
+	}
+	n.m = nil
+	return h.m["k"].f
+}
+
+func reportedGenericLength[C chan int | []int](m map[int]*T, c C) int {
+	if m[len(c)] == nil {
+		return 0
+	}
+	return m[len(c)].f
+}
+
+// SSA converts a type parameter with several core types by a
+// multiconvert, which is never an equal key.
+func reportedGenericMultiConversion[B ~[]byte | ~string](m map[string]*T) int {
+	var array [2]byte
+	b := B(array[:])
+	if m[string(b)] == nil {
+		return 0
+	}
+	array[0] = 'x'
+	return m[string(b)].f
+}
+
+func reportedGenericConversion[B ~[]byte](m map[string]*T) int {
+	var array [2]byte
+	b := B(array[:])
+	if m[string(b)] == nil {
+		return 0
+	}
+	array[0] = 'x'
+	return m[string(b)].f
+}
