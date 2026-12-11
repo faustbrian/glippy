@@ -763,7 +763,8 @@ func listManifest(
 //   - the run has an overlay, which makes the load parse every dependency
 //     from source, so its sources follow which roots load;
 //   - a selected rule reads its imports' source or dependency syntax, which
-//     an unchanged root loaded as a dependency no longer has;
+//     an unchanged root loaded as a dependency no longer has, or the run
+//     loads nilability facts, whose models need complete types;
 //   - a control-flow or SSA rule runs without effect facts, since a root
 //     then knows that an imported function never returns only when its
 //     package loads with it;
@@ -791,7 +792,10 @@ func (c *packageRunCache) partialPatterns(
 			return nil, false
 		}
 	}
-	if options.LoadDependencySyntax {
+	// Nilability models resolve against the loaded packages' types, which
+	// a package that only an unchanged root imports lacks in a partial
+	// load.
+	if options.LoadDependencySyntax || options.LoadNilabilityFacts {
 		return nil, false
 	}
 	for _, selected := range selection {

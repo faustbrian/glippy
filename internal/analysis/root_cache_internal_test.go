@@ -193,6 +193,13 @@ func TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer(t *testing.T) {
 				false,
 			},
 			{
+				"nilability facts",
+				func(s *state) {
+					s.options.LoadNilabilityFacts = true
+				},
+				false,
+			},
+			{
 				"an overlay",
 				func(s *state) {
 					s.options.Overlay = map[string][]byte{"/module/a/a.go": nil}

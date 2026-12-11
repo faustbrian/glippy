@@ -108,9 +108,7 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 		rules.PresetPerformance,
 		rules.PresetPedantic,
 	}
-	// nil-flow reads b's nilability facts in a.
-	crossRoot := map[string]rules.Severity{"nil-flow": rules.SeverityWarn}
-	overrides := crossRoot
+	var overrides map[string]rules.Severity
 	partialRoots := true
 	run := func(cached bool) (analysis.PackageResult, analysis.StatisticsSnapshot) {
 		t.Helper()
@@ -173,7 +171,7 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 			)
 		}
 	}
-	first, full := run(true)
+	first, _ := run(true)
 	// b.Fail never returns, which a's findings know only through b's
 	// effect facts, so the comparisons below cover facts across roots.
 	reported := make(map[string]bool)
@@ -184,7 +182,7 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 			}
 		}
 	}
-	for _, rule := range []string{"unreachable-code", "printf-arguments", "nil-flow"} {
+	for _, rule := range []string{"unreachable-code", "printf-arguments"} {
 		if !reported[rule] {
 			t.Fatalf(
 				"the fixture's a reports no %s finding from b's facts: %v",
@@ -196,13 +194,15 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 	// A cached run that loads every root again loads this many files.
 	everyRootFiles := 0
 	// Editing b reaches most roots, so that run loads every root; the
-	// others load only what they reached.
+	// others load only what they reached, which a run of every root
+	// before them measures.
 	for _, edit := range
 		[]struct {
 			path string
 			contents string
 			partial bool
 		}{
+			{"b/b.go", bSource(2), false},
 			{
 				"c/c.go",
 				"package c\n\n// Same compares a value with itself.\nfunc Same(value int) bool { return value == value || false }\n",
@@ -214,7 +214,7 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 				"package b\n\nimport \"testing\"\n\nfunc TestValue(t *testing.T) {\n\tif Value() != 1 {\n\t\tt.Error(\"value\")\n\t}\n}\n",
 				true,
 			},
-			{"b/b.go", bSource(2), false},
+			{"b/b.go", bSource(3), false},
 		} {
 		write(edit.path, edit.contents)
 		backdate()
@@ -222,12 +222,12 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 		if !edit.partial {
 			everyRootFiles = statistics.Files
 		}
-		if edit.partial && statistics.Files >= full.Files {
+		if edit.partial && statistics.Files >= everyRootFiles {
 			t.Fatalf(
 				"after editing %s the run loaded %d files, a full run %d",
 				edit.path,
 				statistics.Files,
-				full.Files,
+				everyRootFiles,
 			)
 		}
 		same(edit.path, cached)
@@ -257,7 +257,9 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 		rule string
 		partial bool
 	}
-	modes := []mode{{"deprecated-identifier-use", true}, {"", false}}
+	// nil-flow loads nilability facts, whose models need every package's
+	// complete types.
+	modes := []mode{{"deprecated-identifier-use", true}, {"nil-flow", true}, {"", false}}
 	for _, id := range registry.IDs() {
 		if metadata, _ := registry.Metadata(id); metadata.ReadsImportSource {
 			modes = append(modes, mode{metadata.ID, true})

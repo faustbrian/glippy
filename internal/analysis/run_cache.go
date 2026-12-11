@@ -152,6 +152,11 @@ func preparePackageRunCache(
 		return nil, nil
 	}
 	immutable, generated := locations.immutable, locations.generated
+	// A cache program names its outputs itself, so the listing cannot tell
+	// which sources the go command generated.
+	if len(locations.roots) == 4 && locations.roots[3] != "" {
+		run.roots.unmeasured = true
+	}
 	stamp := func(path string, required bool) (packageFactSourceStamp, bool) {
 		current, err := stampPackageFactSource(path)
 		if err != nil {
