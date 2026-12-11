@@ -57,6 +57,51 @@ func TestFactRoundTrip(t *testing.T) {
 	}
 }
 
+// Element parameters belong on a collection's element entry only.
+func TestFactRejectsMisplacedElementParameters(t *testing.T) {
+	topLevel := sampleSummary()
+	topLevel.Results[1].ElementParams = 0b10
+	if _, err := NewFact(topLevel); err == nil {
+		t.Error("element parameters on a result were accepted")
+	}
+	field := sampleSummary()
+	field.Shapes = []Shape{
+		nil,
+		nil,
+		{
+			{
+				Path: FieldPath{Len: 1},
+				Result: Result{
+					State: ResultNilWithError,
+					Guards: 1 << 2,
+					ElementParams: 0b10,
+				},
+			},
+		},
+	}
+	if _, err := NewFact(field); err == nil {
+		t.Error("element parameters on a field entry were accepted")
+	}
+	outside := sampleSummary()
+	outside.Shapes = []Shape{
+		nil,
+		nil,
+		{
+			{
+				Path: elementPath,
+				Result: Result{
+					State: ResultFromParams,
+					ElementParams: 1 << 9,
+					Floor: NonNil,
+				},
+			},
+		},
+	}
+	if _, err := NewFact(outside); err == nil {
+		t.Error("element parameters past the parameter list were accepted")
+	}
+}
+
 // A result's element entry that follows a parameter's elements survives a
 // fact's encoding.
 func TestFactKeepsElementParameters(t *testing.T) {

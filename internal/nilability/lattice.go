@@ -138,8 +138,9 @@ type Value struct {
 	overflow bool
 	// deepParams holds the summary bit of every parameter whose element
 	// the value may be, unchecked: what the caller's collection holds. It
-	// rides on any state, Unknown included, so only a sink reads it, as an
-	// element demand on those parameters.
+	// rides on any state, Unknown included: a sink reads it as an element
+	// demand on those parameters, and a returned collection's element entry
+	// as the parameters whose elements it may be.
 	deepParams uint64
 }
 

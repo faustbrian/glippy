@@ -238,6 +238,10 @@ func (f FunctionNilability) validate() error {
 		return fmt.Errorf("nilability fact schema %d is not %d", f.Schema, FactSchema)
 	}
 	for index, result := range f.Results {
+		// Only a collection's element entry follows parameters' elements.
+		if result.ElementParams != 0 {
+			return fmt.Errorf("nilability result %d has element parameters", index)
+		}
 		if err := f.validateResult(index, result); err != nil {
 			return err
 		}
@@ -269,6 +273,12 @@ func (f FunctionNilability) validateShapes() error {
 			}
 		}
 		state := ResultState(entry.State.State)
+		if entry.State.ElementParams != 0 && entry.Path != elementPath {
+			return fmt.Errorf(
+				"nilability shape %d has element parameters on a field",
+				index,
+			)
+		}
 		elementParams := state == ResultFromParams && entry.Path == elementPath
 		if state != ResultNilWithError && state != ResultMayNil && !elementParams {
 			return fmt.Errorf("nilability shape %d has state %s", index, state)

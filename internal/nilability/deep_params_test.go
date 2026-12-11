@@ -89,8 +89,46 @@ func copiedNilElementDereferenced() int {
 }
 
 func copiedElementSafe() int {
-	o := []*int{new(int)}
+	o := make([]*int, 1)
+	o[0] = new(int)
 	return *copyElement(0, o)[0]
+}
+
+func wrapCopy(o []*int) []*int {
+	return copyElement(0, o)
+}
+
+func wrappedNilElementDereferenced() int {
+	o := make([]*int, 1)
+	o[0] = nil
+	return *wrapCopy(o)[0]
+}
+
+func useCopy(o []*int) int {
+	return *copyElement(0, o)[0]
+}
+
+func copyDefault(i int, o []*int) []*int {
+	s := make([]*int, 1)
+	s[i] = o[i]
+	if s[i] == nil {
+		s[i] = new(int)
+	}
+	return s
+}
+
+func defaultedNilElement() int {
+	o := make([]*int, 1)
+	o[0] = nil
+	return *copyDefault(0, o)[0]
+}
+
+func copyChecked(i int, o []*int) []*int {
+	s := make([]*int, 1)
+	if o[i] != nil {
+		s[i] = o[i]
+	}
+	return s
 }
 
 func reportedElementsPassed() {
@@ -368,8 +406,37 @@ func TestDeepParameterElements(t *testing.T) {
 			sinkLabels(sinks),
 		)
 	}
-	if sinks := solved.Function(pkg.Func("copiedElementSafe")).Sinks(); len(sinks) != 0 {
-		t.Errorf("copiedElementSafe: %v", sinkLabels(sinks))
+	for _, name := range []string{"copiedElementSafe", "defaultedNilElement"} {
+		if sinks := solved.Function(pkg.Func(name)).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v", name, sinkLabels(sinks))
+		}
+	}
+	// Through a function that passes its parameter on, too.
+	if sinks := solved.Function(pkg.Func("wrappedNilElementDereferenced")).Sinks();
+		len(sinks) != 1 || sinks[0].Kind != SinkLoad {
+		t.Errorf(
+			"wrappedNilElementDereferenced: %v, want one dereference",
+			sinkLabels(sinks),
+		)
+	}
+	if !demands("useCopy").Has(SinkElements) {
+		t.Error("useCopy: a parameter whose elements a result carries gets no demand")
+	}
+	elementEntry := func(name string) (Result, bool) {
+		summary := summaryOf(t, solved, pkg, name)
+		if len(summary.Shapes) == 0 {
+			return Result{}, false
+		}
+		return summary.Shapes[0].entry(elementPath)
+	}
+	if entry, found := elementEntry("copyElement");
+		!found || entry.State != ResultFromParams || entry.ElementParams != 0b100 {
+		t.Errorf("copyElement element entry = %+v, %v", entry, found)
+	}
+	for _, name := range []string{"copyChecked", "copyDefault"} {
+		if entry, found := elementEntry(name); found {
+			t.Errorf("%s element entry = %+v, want none", name, entry)
+		}
 	}
 }
 

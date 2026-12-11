@@ -1418,9 +1418,7 @@ func (f *flow) withArgumentElements(
 		if argument == nil || !deepElements(argument.Type()) {
 			continue
 		}
-		elements := f.deepState(f.deepRoot(argument), call, current)
-		state = Join(state, elements)
-		state.deepParams |= elements.deepParams
+		state = Join(state, f.deepState(f.deepRoot(argument), call, current))
 	}
 	return state
 }
