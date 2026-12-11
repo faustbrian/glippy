@@ -347,6 +347,8 @@ missed go.uber.org/functioncontracts/inferred_functioncontracts.go:71#1 N52: the
 missed go.uber.org/trustedfunc/trustedfuncs.go:788#1 N13: Equal(t, nil, x) fails for the nil pointer x, which testify compares as a non-nil interface, so require stops before the dereference
 missed go.uber.org/trustedfunc/trustedfuncs.go:793#1 N13: Equal(t, x, nil) fails for the nil pointer x, which testify compares as a non-nil interface, so require stops before the dereference
 missed go.uber.org/deepnil/deepnil2.go:253#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/trustedfunc/trustedfuncs.go:1082#1 N19: the fixture marks this as a NilAway false positive; ok is true only after As set the target
+missed go.uber.org/trustedfunc/trustedfuncs.go:1158#1 N19: the fixture marks this as a NilAway false positive; ok is true only after As set the target
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it

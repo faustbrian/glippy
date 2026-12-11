@@ -4,7 +4,11 @@
 # errutil.NewWithDepthf, which wraps a new &leafError or &withNewMessage;
 # withstack.WithStackDepth returns nil only for a nil input, so neither can
 # return nil. Join wraps join.Join the same way, which returns nil only when
-# no argument is non-nil. Signatures checked against v1.14.0;
+# no argument is non-nil. As is errutil.As, which panics on a nil target
+# and, like the standard library's, returns true only after walking a
+# non-nil err to a cause that was stored into target, by As itself or by
+# the cause's As method. Signatures checked against
+# v1.14.0;
 # testdata/stubs holds them.
 schema = 1
 module = "github.com/cockroachdb/errors"
@@ -25,3 +29,14 @@ nil-results = [{ result = 0, state = "non-nil" }]
 [[functions]]
 symbol = "github.com/cockroachdb/errors.Join"
 nil-results = [{ result = 0, state = "from-all-params", params = [0] }]
+
+# errutil/as.go: As "finds the first error in err's chain that matches the
+# type to which target points, and if so, sets the target to its value and
+# returns true"; it panics when target is nil.
+[[functions]]
+symbol = "github.com/cockroachdb/errors.As"
+requires-non-nil = [1]
+true-only-if = [
+	{ param = 0, state = "non-nil" },
+	{ param = 1, state = "pointee-non-nil" },
+]
