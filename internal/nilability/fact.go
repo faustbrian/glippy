@@ -10,7 +10,7 @@ import (
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it.
-const FactSchema = 19
+const FactSchema = 20
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
@@ -97,6 +97,27 @@ type FunctionNilability struct {
 	// CompleteEffects holds the parameters whose effects are complete, in
 	// Result.Params bits.
 	CompleteEffects uint64
+	// ResultAliases are the results, or field paths of them, that alias
+	// an argument or a field chain of it, sorted by result and result
+	// path, no result path a prefix of another of the same result.
+	ResultAliases []ResultAliasSummary
+}
+
+// ResultAliasSummary is the fact form of one ResultAlias.
+type ResultAliasSummary struct {
+	Result uint8
+	ResultPath FieldPath
+	Param int8
+	Path FieldPath
+}
+
+func (a ResultAliasSummary) alias() ResultAlias {
+	return ResultAlias{
+		Result: int(a.Result),
+		ResultPath: a.ResultPath,
+		Param: int(a.Param),
+		Path: a.Path,
+	}
 }
 
 // FieldEffectSummary is the fact form of one FieldEffect.
@@ -145,6 +166,23 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 	}
 	for index, param := range summary.Params {
 		fact.Params[index] = paramFact(param)
+	}
+	for _, alias := range summary.ResultAliases {
+		if alias.Param < -1 || alias.Param > maxFactParam || alias.Result > 0xff {
+			return FunctionNilability{}, fmt.Errorf(
+				"nilability result alias of result %d cannot be a fact",
+				alias.Result,
+			)
+		}
+		fact.ResultAliases = append(
+			fact.ResultAliases,
+			ResultAliasSummary{
+				Result: uint8(alias.Result),
+				ResultPath: alias.ResultPath,
+				Param: int8(alias.Param),
+				Path: alias.Path,
+			},
+		)
 	}
 	for _, effect := range summary.FieldEffects {
 		if effect.Param < -1 || effect.Param > maxFactParam {
@@ -279,6 +317,9 @@ func (f FunctionNilability) Summary() Summary {
 			Demands: Demands(param.Demands),
 			Reason: Reason(param.Reason),
 		}
+	}
+	for _, alias := range f.ResultAliases {
+		summary.ResultAliases = append(summary.ResultAliases, alias.alias())
 	}
 	for _, effect := range f.FieldEffects {
 		summary.FieldEffects = append(
@@ -518,6 +559,29 @@ func (f FunctionNilability) validateRest() error {
 			}
 		}
 	}
+	for index, alias := range f.ResultAliases {
+		if int(alias.Result) >= len(f.Results) ||
+			int(alias.Param) < -1 ||
+			int(alias.Param) >= len(f.Params) {
+			return fmt.Errorf(
+				"nilability result alias %d names a result or parameter the function lacks",
+				index,
+			)
+		}
+		if !canonicalFieldPath(alias.ResultPath) || !canonicalFieldPath(alias.Path) {
+			return fmt.Errorf("nilability result alias %d has an invalid path", index)
+		}
+		if index > 0 {
+			previous := f.ResultAliases[index - 1].alias()
+			if compareResultAliases(previous, alias.alias()) >= 0 ||
+				previous.Result == int(alias.Result) &&
+					previous.ResultPath.prefixOf(alias.ResultPath) {
+				return fmt.Errorf(
+					"nilability result aliases are not sorted, unique and disjoint",
+				)
+			}
+		}
+	}
 	if len(f.FieldEffects) > maxFieldEffects {
 		return fmt.Errorf("nilability fact has %d field effects", len(f.FieldEffects))
 	}
@@ -649,6 +713,13 @@ func (f *FunctionNilability) MarshalBinary() ([]byte, error) {
 		encoded = appendResult(encoded, effect.State)
 	}
 	encoded = binary.AppendUvarint(encoded, f.CompleteEffects)
+	encoded = binary.AppendUvarint(encoded, uint64(len(f.ResultAliases)))
+	for _, alias := range f.ResultAliases {
+		encoded = append(encoded, alias.Result)
+		encoded = appendPath(encoded, alias.ResultPath)
+		encoded = append(encoded, byte(alias.Param))
+		encoded = appendPath(encoded, alias.Path)
+	}
 	return encoded, nil
 }
 
@@ -761,6 +832,18 @@ func (f *FunctionNilability) UnmarshalBinary(data []byte) error {
 		decoded.FieldEffects = append(decoded.FieldEffects, entry)
 	}
 	decoded.CompleteEffects = reader.uvarint()
+	aliases := reader.count()
+	for range aliases {
+		entry := ResultAliasSummary{Result: reader.byte()}
+		if err := reader.path(&entry.ResultPath); err != nil {
+			return err
+		}
+		entry.Param = int8(reader.byte())
+		if err := reader.path(&entry.Path); err != nil {
+			return err
+		}
+		decoded.ResultAliases = append(decoded.ResultAliases, entry)
+	}
 	if reader.err != nil {
 		return reader.err
 	}
@@ -845,4 +928,43 @@ func (r *factReader) param() ParamSummary {
 		r.err = errors.New("nilability fact demands overflow")
 	}
 	return ParamSummary{Demands: uint16(demands), Reason: r.byte()}
+}
+
+// canonicalFieldPath reports whether a path a fact names fits, has no
+// element step and leaves its unused steps zero.
+func canonicalFieldPath(path FieldPath) bool {
+	if path.Len > maxFieldDepth || slices.Contains(path.Fields[:path.Len], elementStep) {
+		return false
+	}
+	for step := path.Len; step < maxFieldDepth; step++ {
+		if path.Fields[step] != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// appendPath appends a path's length and fields.
+func appendPath(encoded []byte, path FieldPath) []byte {
+	encoded = append(encoded, path.Len)
+	for _, field := range path.Fields[:path.Len] {
+		encoded = binary.AppendUvarint(encoded, uint64(field))
+	}
+	return encoded
+}
+
+// path reads a path's length and fields.
+func (r *factReader) path(path *FieldPath) error {
+	path.Len = r.byte()
+	if path.Len > maxFieldDepth {
+		return fmt.Errorf("nilability fact path of %d fields is too long", path.Len)
+	}
+	for step := range path.Len {
+		field := r.uvarint()
+		if field > 0xffff {
+			return errors.New("nilability fact field index overflow")
+		}
+		path.Fields[step] = uint16(field)
+	}
+	return nil
 }

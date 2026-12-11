@@ -454,6 +454,10 @@ type Summary struct {
 	// function writes only at the paths FieldEffects lists for them. It
 	// is inferred and holds only where every analysis agrees.
 	CompleteEffects uint64
+	// ResultAliases lists, sorted, the results, or field paths of them,
+	// that are an argument or one of its field chains at every normal
+	// return. It is inferred and holds only where every analysis agrees.
+	ResultAliases []ResultAlias
 }
 
 // Param returns the summary of parameter index, or of the receiver for -1.
