@@ -477,6 +477,7 @@ the documented compatibility policy.
 - [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [text-template-response](#text-template-response)
+- [time-after-in-loop](#time-after-in-loop)
 - [time-duration-unit](#time-duration-unit)
 - [time-equality](#time-equality)
 - [time-key-or-struct-equality](#time-key-or-struct-equality)
@@ -31473,6 +31474,95 @@ page.Execute(w, data)
 ```go
 page := template.Must(template.New("page").Parse(source)) // html/template
 page.Execute(w, data)
+```
+
+## time-after-in-loop
+
+detects time.After in a select loop and time.Tick in any loop
+
+Why it matters: each iteration creates a timer that the runtime keeps until it fires before Go 1.23,
+and allocates one after.
+
+time.After and time.Tick create a new timer or ticker on every call. In a loop, each iteration
+creates another one. Before Go 1.23 the runtime collects a timer only once it fires and never
+collects a ticker, so a select loop whose other cases keep firing before a long time.After timeout
+piles up live timers, and time.Tick in a loop leaks a ticker on every iteration. From Go 1.23, which
+the module's go directive or the file's //go:build go version selects, unreferenced timers and
+tickers are collected, but each iteration still allocates one. The rule reports time.After when it
+is the receive of a select case inside a for or range loop body and another case of that select, or
+its default, lets the loop run again, and reports time.Tick anywhere in a loop body, including the
+headers of nested loops. A time.After whose select's other cases all leave the loop, such as a
+polling loop whose only other case returns on ctx.Done, waits for each timer to fire and is not
+reported. One time.Timer reset on each iteration, or one time.Ticker made with time.NewTicker before
+the loop, does the same work without a new timer per iteration. The message says whether the
+module's Go version leaks the timer or only allocates it.
+
+- Default severity: `warn`
+- Presets: `performance`
+- Minimum Go: `1.21`
+- Analysis tier: types
+- Node interests: `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A case leaves the loop only when its last statement is a return, a call to panic, os.Exit or a
+  log.Fatal or log.Panic function, a goto, or a labelled break that does not name the select itself;
+  a case that leaves through an if with a return in every branch, or through a helper that never
+  returns, is taken to continue the loop and the time.After is reported.
+- time.After assigned to a variable inside the loop and received later, or passed to a helper, is
+  not followed and not reported.
+- The runtime picks the timer behaviour from the go line of the main module that builds the program,
+  while the rule reads the version of the file it checks; a library on an older go line built into a
+  newer program gets the 1.23 behaviour, so its message overstates the cost.
+- The rule does not know how often each case fires, so a loop whose other cases fire rarely compared
+  with the timeout is reported although the waste is small.
+- Loops in function literals are checked as their own loops; a time.After in a function literal that
+  the loop calls on every iteration is not reported.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Reset one timer instead of creating one per iteration
+
+**Incorrect**
+
+```go
+for {
+	select {
+	case message := <-messages:
+		handle(message)
+	case <-time.After(idle):
+		return
+	}
+}
+```
+
+**Correct**
+
+```go
+timer := time.NewTimer(idle)
+defer timer.Stop()
+for {
+	select {
+	case message := <-messages:
+		handle(message)
+		timer.Reset(idle)
+	case <-timer.C:
+		return
+	}
+}
 ```
 
 ## time-duration-unit

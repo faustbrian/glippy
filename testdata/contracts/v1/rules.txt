@@ -466,6 +466,7 @@ test-os-call-not-t-method	default=warn	presets=restriction	tier=types	fixes=none
 test-pairing	default=warn	presets=restriction	tier=types	fixes=none
 testing-goroutine-call	default=warn	presets=correctness	tier=types	fixes=none
 text-template-response	default=warn	presets=suspicious	tier=types	fixes=none
+time-after-in-loop	default=warn	presets=performance	tier=types	fixes=none
 time-duration-unit	default=warn	presets=suspicious	tier=types	fixes=none
 time-equality	default=warn	presets=restriction	tier=types	fixes=suggestion
 time-key-or-struct-equality	default=warn	presets=restriction	tier=types	fixes=none

@@ -467,6 +467,7 @@ test-os-call-not-t-method,package,reads its own package and the exported API of 
 test-pairing,package,reads its own package and the exported API of its imports
 testing-goroutine-call,package,reads its own package and the exported API of its imports
 text-template-response,package,reads its own package and the exported API of its imports
+time-after-in-loop,package,reads its own package and the exported API of its imports
 time-duration-unit,package,reads its own package and the exported API of its imports
 time-equality,package,reads its own package and the exported API of its imports
 time-key-or-struct-equality,package,reads its own package and the exported API of its imports
