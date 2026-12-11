@@ -36,6 +36,11 @@ type Param struct {
 	TrueOnlyIfWhenNonNil *int
 	NilErrorOnlyIf *contracts.Condition
 	AssumesOnlyIf *contracts.Condition
+	// ReturnsOnlyIfOther, TrueOnlyIfOther and AssumesOnlyIfOther name the
+	// parameter a compared condition relates the argument to.
+	ReturnsOnlyIfOther *int
+	TrueOnlyIfOther *int
+	AssumesOnlyIfOther *int
 	Origin Origin
 }
 
@@ -129,12 +134,14 @@ func (d *Declared) add(function contracts.Function, origin Origin) {
 	for _, condition := range function.ReturnsOnlyIf {
 		entry := param(condition.Param)
 		entry.ReturnsOnlyIf = &condition.State
+		entry.ReturnsOnlyIfOther = condition.Other
 		params[condition.Param] = entry
 	}
 	for _, condition := range function.TrueOnlyIf {
 		entry := param(condition.Param)
 		entry.TrueOnlyIf = &condition.State
 		entry.TrueOnlyIfWhenNonNil = condition.WhenNonNil
+		entry.TrueOnlyIfOther = condition.Other
 		params[condition.Param] = entry
 	}
 	for _, condition := range function.NilErrorOnlyIf {
@@ -145,6 +152,7 @@ func (d *Declared) add(function contracts.Function, origin Origin) {
 	for _, condition := range function.AssumesOnlyIf {
 		entry := param(condition.Param)
 		entry.AssumesOnlyIf = &condition.State
+		entry.AssumesOnlyIfOther = condition.Other
 		params[condition.Param] = entry
 	}
 	for index, entry := range params {

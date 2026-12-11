@@ -140,6 +140,26 @@ symbol = "example.com/project/config.Lookup"
 		bytes.Equal(conditional, otherWhen) {
 		t.Fatal("when-non-nil is not bound into a version 2 identity")
 	}
+	compared := parse(
+		strings.Replace(
+			nilabilityContract,
+			`true-only-if = [{ param = 0, state = "non-nil" }]`,
+			`true-only-if = [{ param = 0, state = "equal", other = 1 }]`,
+			1,
+		),
+	)
+	otherCompared := parse(
+		strings.Replace(
+			nilabilityContract,
+			`true-only-if = [{ param = 0, state = "non-nil" }]`,
+			`true-only-if = [{ param = 0, state = "equal", other = 2 }]`,
+			1,
+		),
+	)
+	if !bytes.Contains(compared, []byte("nilability-v3")) ||
+		bytes.Equal(compared, otherCompared) {
+		t.Fatal("other is not bound into a version 3 identity")
+	}
 	plain := `version = 1
 [[functions]]
 symbol = "example.com/project/config.Lookup"
@@ -205,7 +225,22 @@ func TestParseFilesRejectsInvalidNilabilityFields(t *testing.T) {
 			{
 				"unknown condition",
 				`returns-only-if = [{ param = 0, state = "maybe" }]`,
-				"nil, non-nil, true, false or pointee-non-nil",
+				"length or non-empty",
+			},
+			{
+				"compared state without other",
+				`returns-only-if = [{ param = 0, state = "equal" }]`,
+				"other must name another parameter",
+			},
+			{
+				"other on a plain state",
+				`returns-only-if = [{ param = 0, state = "nil", other = 1 }]`,
+				"other must name another parameter",
+			},
+			{
+				"other on itself",
+				`returns-only-if = [{ param = 0, state = "equal", other = 0 }]`,
+				"other must name another parameter",
 			},
 			{
 				"when-non-nil outside true-only-if",
@@ -310,6 +345,25 @@ func TestResolveValidatesNilabilityAgainstSignatures(t *testing.T) {
 		),
 	)
 	package_.Scope().Insert(check)
+	// func Any(v any, n int)
+	package_.Scope().Insert(
+		types.NewFunc(
+			token.NoPos,
+			package_,
+			"Any",
+			types.NewSignatureType(
+				nil,
+				nil,
+				nil,
+				types.NewTuple(
+					variable(types.NewInterfaceType(nil, nil)),
+					variable(types.Typ[types.Int]),
+				),
+				nil,
+				false,
+			),
+		),
+	)
 	// func Match(err error, n int, v any, target error) bool
 	errorType := types.Universe.Lookup("error").Type()
 	match := types.NewFunc(
@@ -473,6 +527,36 @@ func TestResolveValidatesNilabilityAgainstSignatures(t *testing.T) {
 				"F",
 				`assumes-only-if = [{ param = 0, state = "true" }]`,
 				"parameter 0 cannot hold its state",
+			},
+			{
+				"comparison of a pointer",
+				"F",
+				`returns-only-if = [{ param = 0, state = "equal", other = 1 }]`,
+				"compares parameters that are not any",
+			},
+			{
+				"compared other out of range",
+				"Check",
+				`returns-only-if = [{ param = 0, state = "length", other = 3 }]`,
+				"exceeds",
+			},
+			{
+				"integer other of a comparison",
+				"Any",
+				`returns-only-if = [{ param = 0, state = "greater", other = 1 }]`,
+				"compares parameters that are not any",
+			},
+			{
+				"non-empty on a pointer",
+				"F",
+				`returns-only-if = [{ param = 0, state = "non-empty" }]`,
+				"parameter 0 cannot hold its state",
+			},
+			{
+				"compared state in nil-error-only-if",
+				"F",
+				`nil-error-only-if = [{ param = 0, state = "non-empty" }]`,
+				"cannot use state non-empty",
 			},
 			{
 				"condition out of range",

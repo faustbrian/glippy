@@ -879,8 +879,103 @@ func (f *flow) applyConditions(
 			)
 		case ConditionTrue, ConditionFalse:
 			f.refineCondition(argument, condition.Holds == ConditionTrue, current, pos)
+		case ConditionNonEmpty:
+			// testify's isEmpty holds for false, so a bool passed as any
+			// passes only when true; anything else passes only when it is
+			// not nil, seen through its interface by reflection.
+			if converted, isMake := argument.(*ssa.MakeInterface);
+				isMake && isBoolean(converted.X.Type()) {
+				f.refineCondition(converted.X, true, current, pos)
+			} else {
+				f.refineNil(argument, false, current, pos, true)
+			}
+		default:
+			f.applyComparison(common, condition, argument, current, pos)
 		}
 	}
+}
+
+// applyComparison refines the arguments of a compared condition. Equal and
+// not-equal with a nil constant refine the other side as an interface
+// only: ObjectsAreEqual compares interfaces, so a typed nil pointer passed
+// as any is not equal to nil. A length above zero, as in
+// `Greater(t, len(s), 0)` or `Len(t, s, 1)`, makes its operand non-nil.
+func (f *flow) applyComparison(
+	common *ssa.CallCommon,
+	condition Condition,
+	argument ssa.Value,
+	current *facts,
+	pos token.Pos,
+) {
+	other := argumentFor(common, condition.Other)
+	if other == nil {
+		return
+	}
+	switch condition.Holds {
+	case ConditionEqual, ConditionNotEqual:
+		for _, pair := range [][2]ssa.Value{{argument, other}, {other, argument}} {
+			if isNilConst(pair[1]) {
+				f.refineNil(
+					pair[0],
+					condition.Holds == ConditionEqual,
+					current,
+					pos,
+					false,
+				)
+			}
+		}
+	case ConditionGreater, ConditionAtLeast:
+		least := int64(0)
+		if condition.Holds == ConditionAtLeast {
+			least = 1
+		}
+		bound, isConst := intConst(other)
+		if operand := lenOperand(argument); operand != nil && isConst && bound >= least {
+			f.refineNil(operand, false, current, pos, false)
+		}
+	case ConditionLength:
+		// reflect's Len gives a pointer to an array its array's length
+		// without dereferencing it, so a nil one passes Len and is not
+		// seen through.
+		through := true
+		if converted, isMake := argument.(*ssa.MakeInterface); isMake {
+			_, isPointer := converted.X.Type().Underlying().(*types.Pointer)
+			through = !isPointer
+		}
+		if length, isConst := intConst(other); isConst && length > 0 {
+			f.refineNil(argument, false, current, pos, through)
+		}
+	}
+}
+
+// intConst returns the integer constant value holds, seen through a
+// conversion to an interface.
+func intConst(value ssa.Value) (int64, bool) {
+	if converted, isMake := value.(*ssa.MakeInterface); isMake {
+		value = converted.X
+	}
+	constant_, isConst := value.(*ssa.Const)
+	if !isConst || constant_.Value == nil || constant_.Value.Kind() != constant.Int {
+		return 0, false
+	}
+	return constant.Int64Val(constant_.Value)
+}
+
+// lenOperand returns the operand of a call of the builtin len, seen through
+// a conversion to an interface, or nil.
+func lenOperand(value ssa.Value) ssa.Value {
+	if converted, isMake := value.(*ssa.MakeInterface); isMake {
+		value = converted.X
+	}
+	call, isCall := value.(*ssa.Call)
+	if !isCall {
+		return nil
+	}
+	builtin, isBuiltin := call.Call.Value.(*ssa.Builtin)
+	if !isBuiltin || builtin.Name() != "len" || len(call.Call.Args) != 1 {
+		return nil
+	}
+	return call.Call.Args[0]
 }
 
 // successorFacts returns the facts on each outgoing edge, refined by the
@@ -1206,6 +1301,11 @@ func (f *flow) instantiate(call *ssa.Call, result Result, origin Origin, current
 		if result.AllParams && f.someArgumentNonNil(call, result.Params, current) {
 			return Value{State: NonNil}
 		}
+		// With no argument at all for its variadic parameters, every
+		// argument is vacuously nil, as `errors.Join()` returns nil.
+		if result.AllParams && noArguments(call, result.Params) {
+			return Value{State: MayNil}.withOrigin(origin)
+		}
 		state := Value{State: result.Floor}
 		for _, param := range paramIndexes(result.Params) {
 			state = Join(state, f.argumentState(call, param, current))
@@ -1256,6 +1356,27 @@ func (f *flow) someArgumentNonNil(call *ssa.Call, params uint64, current *facts)
 		}
 	}
 	return false
+}
+
+// noArguments reports whether every one of params is a variadic parameter
+// the call passes no element for.
+func noArguments(call *ssa.Call, params uint64) bool {
+	common := &call.Call
+	signature := calleeSignature(common)
+	indexes := paramIndexes(params)
+	if len(indexes) == 0 {
+		return false
+	}
+	for _, param := range indexes {
+		if !signature.Variadic() || param != signature.Params().Len() - 1 {
+			return false
+		}
+		constant_, isConst := argumentFor(common, param).(*ssa.Const)
+		if !isConst || !constant_.IsNil() {
+			return false
+		}
+	}
+	return true
 }
 
 // nonNilOrUnsolved reports whether a state is NonNil, or Bottom, which a

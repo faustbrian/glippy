@@ -155,7 +155,8 @@ Writers create and sync a same-shard temporary file, then publish it with an
 atomic create-if-absent hard link. Equal concurrent values converge; different
 valid values for one key fail as nondeterministic instead of overwriting one
 another. Rooted filesystem operations refuse symlink traversal outside the
-cache. Explicit pruning removes canonical corruption and then the oldest
+cache. Explicit pruning checks the limits from listings and file sizes; only
+when they do not hold does it remove canonical corruption and then the oldest
 canonical entries until caller-supplied count and encoded-byte limits hold;
 unknown and temporary files remain untouched. Concurrent eviction can cause a
 miss but cannot supply invalid bytes. Cache data remains disposable and is never
@@ -194,8 +195,9 @@ display version. Cache enablement and retention limits do not invalidate
 compatible results.
 Cache-enabled loading makes GOOS, GOARCH, and CGO explicit and forces
 `GOENV=off`; it does not speculate about ambient Go environment files. After
-every non-canceled run, the CLI removes canonical corruption and prunes oldest
-entries to the configured count and encoded-byte limits. That pass also removes
+every non-canceled run, the CLI prunes to the configured count and encoded-byte
+limits, removing canonical corruption and then the oldest entries only when a
+limit does not hold. That pass also removes
 only canonical publication temporaries strictly older than 24 hours; newer and
 unrecognized files remain untouched. A writer suspended beyond the cutoff can
 fail visibly but cannot publish partial bytes. Formatting, syntax-only

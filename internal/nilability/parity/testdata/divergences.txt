@@ -444,3 +444,8 @@ extra go.uber.org/functioncontracts/functioncontracts.go:73 nil-dereference N3: 
 extra go.uber.org/functioncontracts/inferred_functioncontracts.go:70 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/functioncontracts/inferred_functioncontracts.go:120 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/functioncontracts/functioncontracts.go:165 nil-dereference N25: a call-site annotation declares the result non-nil, which glippy does not read; the callee returns nil on one path
+extra go.uber.org/trustedfunc/cockroach_errors.go:25 nil-method-call N1: cockroachdb/errors.Join with no non-nil argument returns nil, which NilAway models as non-nil
+extra go.uber.org/trustedfunc/trustedfuncs.go:783 nil-dereference N13: NotEqual(t, nil, x) passes for the nil pointer x, since testify compares it as a non-nil interface, so the dereference panics
+extra go.uber.org/trustedfunc/trustedfuncs.go:798 nil-dereference N13: NotEqual(t, x, nil) passes for the nil pointer x, since testify compares it as a non-nil interface, so the dereference panics
+extra go.uber.org/trustedfunc/trustedfuncs.go:957 nil-dereference N13: Empty passes for a non-nil error whose value is zero, so x can still be nil
+extra go.uber.org/trustedfunc/trustedfuncs.go:986 nil-dereference N13: Empty passes for a non-nil error whose value is zero, so x can still be nil

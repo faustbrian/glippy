@@ -1,6 +1,7 @@
 package models
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -13,13 +14,29 @@ import (
 var assertionConditions = map[string]string{
 	"Nil": "nil",
 	"NotNil": "non-nil",
-	"NotEmpty": "non-nil",
+	"NotEmpty": "non-empty",
 	"NoError": "nil",
 	"Error": "non-nil",
 	"EqualError": "non-nil",
 	"ErrorContains": "non-nil",
 	"True": "true",
 	"False": "false",
+}
+
+// comparisonConditions gives the compared condition each modeled testify
+// comparison checks, with its parameter and the other parameter it relates
+// to in the package function's signature.
+var comparisonConditions = map[string]struct {
+	state string
+	param, other int
+}{
+	"Equal": {"equal", 1, 2},
+	"NotEqual": {"not-equal", 1, 2},
+	"Greater": {"greater", 1, 2},
+	"GreaterOrEqual": {"at-least", 1, 2},
+	"Less": {"greater", 2, 1},
+	"LessOrEqual": {"at-least", 2, 1},
+	"Len": {"length", 1, 2},
 }
 
 // thirdPartyModels derives the model each third-party entry must decode
@@ -48,6 +65,33 @@ func thirdPartyModels() map[string]string {
 			}
 		}
 	}
+	for name, comparison := range comparisonConditions {
+		for _, suffix := range []string{"", "f"} {
+			for _, receiver := range []string{"", "Assertions."} {
+				param, other := comparison.param, comparison.other
+				if receiver != "" {
+					param, other = param - 1, other - 1
+				}
+				condition := fmt.Sprintf(
+					"%d:%s(other=%d)",
+					param,
+					comparison.state,
+					other,
+				)
+				models["github.com/stretchr/testify/assert." +
+					receiver +
+					name +
+					suffix] = "true-only-if=" +
+						condition +
+						" assumes-only-if=" +
+						condition
+				models["github.com/stretchr/testify/require." +
+					receiver +
+					name +
+					suffix] = "returns-only-if=" + condition
+			}
+		}
+	}
 	for _, name := range
 		[]string{
 			"Logger.Fatal",
@@ -58,6 +102,10 @@ func thirdPartyModels() map[string]string {
 		} {
 		models["go.uber.org/zap." + name] = "noreturn"
 	}
+	for _, name := range []string{"New", "Newf"} {
+		models["github.com/cockroachdb/errors." + name] = "0:non-nil"
+	}
+	models["github.com/cockroachdb/errors.Join"] = "0:from-all-params(0)"
 	return models
 }
 
@@ -110,6 +158,12 @@ func TestThirdPartyModels(t *testing.T) {
 			"v1.11.1",
 		},
 		{"go.uber.org/zap", "zap", "go.uber.org/zap", "v1.27.0"},
+		{
+			"github.com/cockroachdb/errors",
+			"errors",
+			"github.com/cockroachdb/errors",
+			"v1.14.0",
+		},
 	}
 	environment := Environment{GoVersion: "go1.27.4"}
 	for _, stub := range stubs {
@@ -142,9 +196,9 @@ func TestThirdPartyModels(t *testing.T) {
 		environment.Packages[index].Version = "v2.0.0"
 	}
 	if outside := library.Resolve(environment);
-		outside.Len() != 0 || outside.Statistics().SkippedFiles != 2 {
+		outside.Len() != 0 || outside.Statistics().SkippedFiles != 3 {
 		t.Fatalf(
-			"Resolve() at v2.0.0 bound %d entries with %+v, want both files skipped",
+			"Resolve() at v2.0.0 bound %d entries with %+v, want every file skipped",
 			outside.Len(),
 			outside.Statistics(),
 		)

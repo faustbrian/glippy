@@ -115,7 +115,31 @@ const (
 	// ConditionPointeeNonNil means the value the parameter points to is not
 	// nil, as for an out-parameter the call fills.
 	ConditionPointeeNonNil
+	// ConditionEqual means the argument equals the Other argument, as
+	// testify's ObjectsAreEqual compares them; ConditionNotEqual means it
+	// does not.
+	ConditionEqual
+	ConditionNotEqual
+	// ConditionGreater means the argument is greater than the Other
+	// argument, and ConditionAtLeast that it is at least it.
+	ConditionGreater
+	ConditionAtLeast
+	// ConditionLength means the argument's length is the Other argument.
+	ConditionLength
+	// ConditionNonEmpty means the argument is not empty as testify's
+	// ObjectsAreEqual-based isEmpty sees it: not nil, and not false.
+	ConditionNonEmpty
 )
+
+// Compared reports whether the condition relates the argument to the Other
+// argument.
+func (c Condition) Compared() bool {
+	switch c {
+	case ConditionEqual, ConditionNotEqual, ConditionGreater, ConditionAtLeast, ConditionLength:
+		return true
+	}
+	return false
+}
 
 // ParamCondition states that one parameter holds one condition. When
 // WhenNonNil is set, the condition holds unless that parameter is known to
@@ -125,6 +149,8 @@ type ParamCondition struct {
 	Param int
 	State Condition
 	WhenNonNil *int
+	// Other is the parameter a compared condition relates the argument to.
+	Other *int
 }
 
 // ReturnAlias states that one result aliases one argument.
@@ -306,6 +332,7 @@ type ConditionDeclaration struct {
 	Param int `toml:"param"`
 	State string `toml:"state"`
 	WhenNonNil *int `toml:"when-non-nil"`
+	Other *int `toml:"other"`
 }
 
 // NilErrorDeclaration is one nil-error relationship as written in TOML.
