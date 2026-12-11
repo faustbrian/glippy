@@ -789,7 +789,9 @@ func TestGuardShapes(t *testing.T) {
 		want []string
 	}{
 		{
-			"a loop that clears ok without reassigning v (DEVELOP-7022)",
+			// The flag cleared on one branch rules that branch out where
+			// the loop checks it, so v is the read its ok guards (N51).
+			"a loop that clears ok without reassigning v",
 			`func f(m map[int]*T) int {
 	s := 0
 	v, ok := m[0]
@@ -803,7 +805,7 @@ func TestGuardShapes(t *testing.T) {
 	}
 	return s
 }`,
-			[]string{field + ":may-nil"},
+			nil,
 		},
 		{
 			"the same loop with a statement after the branch (DEVELOP-7022)",
