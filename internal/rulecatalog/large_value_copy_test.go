@@ -10,6 +10,8 @@ import (
 
 const largeValueCopySource = `package sample
 
+import "slices"
+
 type big struct{ data [16]int64 }
 
 type medium struct{ data [10]int64 }
@@ -94,6 +96,42 @@ func generic[T any](value T) T { return value }
 
 func genericStruct[T any](value pair[T]) T { return value.value }
 
+type outer struct {
+	*big
+	data [16]int64
+}
+
+func (o outer) total() int64 {
+	o.Reset()
+	return o.data[0]
+}
+
+func (b big) String() string { return "big" }
+
+func methodValue(b big) func() {
+	return b.Reset
+}
+
+func sorted(items []big) {
+	slices.SortFunc(items, func(left, right big) int { return int(left.data[0] - right.data[0]) })
+	defer func(snapshot big) { _ = snapshot.data[0] }(items[0])
+	go func(snapshot big) { _ = snapshot.data[0] }(items[0])
+}
+
+func visited(nodes []big, array [2]big) (int, int64) {
+	count := 0
+	for index, node := range nodes {
+		nodes[index].data[0] = 1
+		if node.data[0] == 0 {
+			count++
+		}
+	}
+	for index, node := range array {
+		array[(index+1)%2] = node
+	}
+	return count, array[0].data[0]
+}
+
 func ranges(media []medium, table map[string]big, queue chan big, items []big) {
 	for _, item := range media {
 		_ = item
@@ -150,11 +188,6 @@ func TestLargeValueCopyReportsCopiesThatAreOnlyRead(t *testing.T) {
 			"pass a pointer instead",
 		},
 		{
-			"b big) int64 { return b.data[1] }",
-			"parameter b copies 128 bytes of sample.big on every call",
-			"pass a pointer instead",
-		},
-		{
 			"item := range items {\n\t\tsum",
 			"range value item copies 128 bytes of sample.big on every iteration",
 			"range over the index and read the element in place",
@@ -163,6 +196,11 @@ func TestLargeValueCopyReportsCopiesThatAreOnlyRead(t *testing.T) {
 			"item := range array",
 			"range value item copies 128 bytes of sample.big on every iteration",
 			"range over the index and read the element in place",
+		},
+		{
+			"o outer) total",
+			"receiver o copies 136 bytes of sample.outer on every call",
+			"use a pointer receiver",
 		},
 	}
 	diagnostics := result.Files[0].Diagnostics
@@ -206,11 +244,34 @@ func TestLargeValueCopyOptions(t *testing.T) {
 				"parameter l copies 136 bytes of sample.linked on every call",
 				"range value item copies 128 bytes of sample.big on every iteration",
 				"range value item copies 128 bytes of sample.big on every iteration",
+				"receiver o copies 136 bytes of sample.outer on every call",
 				"range value item copies 80 bytes of sample.medium on every iteration",
 			},
 			"\n",
 		) {
 		t.Fatalf("large-value-copy options = %q", messages)
+	}
+}
+
+func TestLargeValueCopySkipsTestFiles(t *testing.T) {
+	t.Parallel()
+
+	result := runRuleWithOptions(
+		t,
+		"large-value-copy",
+		map[string]string{
+			"sample.go": "package sample\n\ntype big struct{ data [16]int64 }\n",
+			"sample_test.go": "package sample\n\nfunc read(b big) int64 { return b.data[0] }\n",
+		},
+		nil,
+	)
+	if len(result.Files) == 0 {
+		t.Fatal("large-value-copy test files were not loaded")
+	}
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("large-value-copy test file result = %#v", file.Diagnostics)
+		}
 	}
 }
 
