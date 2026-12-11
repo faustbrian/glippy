@@ -41,6 +41,9 @@ type flow struct {
 	fieldEffectCalls *[]*ssa.Call
 	// alwaysReachedBlocks caches alwaysReached by block index.
 	alwaysReachedBlocks map[int]bool
+	// copies caches, by local, the whole store that makes it a copy of a
+	// struct value, nil for a local that is not one.
+	copies map[*ssa.Alloc]*ssa.Store
 	function *ssa.Function
 	resolver Resolver
 	// defs holds the state of each instruction value at its definition.

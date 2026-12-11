@@ -211,18 +211,20 @@ func (f *flow) pathValue(base ssa.Value, path FieldPath, at ssa.Instruction, cur
 	if _, isStruct := pointedStruct(base.Type()); !isStruct {
 		return Value{State: Unknown}
 	}
-	// A local copy of a struct value holds that value's fields.
-	if local, isAlloc := base.(*ssa.Alloc); isAlloc {
-		if source, copied, isCopy := f.copiedValue(local, at); isCopy {
-			return f.pathValue(source, path, copied, current)
-		}
-	}
 	// A call that writes the path, with nothing after it that may, left
 	// what is there.
 	if value, effected := f.effectAt(base, path, at, current); effected {
 		return value
 	}
 	value, zero, found, accessed := f.fieldAt(base, int(path.Fields[0]), at)
+	// A local copy of a struct value holds that value's fields, unless an
+	// earlier load of the field on the copy, which a check may have
+	// narrowed since, decides it.
+	if local, isAlloc := base.(*ssa.Alloc); isAlloc && !found {
+		if source, copied, isCopy := f.copiedValue(local, at); isCopy {
+			return f.snapshotPathValue(source, path, copied, at, current)
+		}
+	}
 	switch {
 	case !found && !accessed:
 		// Nothing in this function decides the field, so a call result's
@@ -273,7 +275,7 @@ func (f *flow) valuePathValue(
 		return Value{State: MayNil}.withOrigin(Origin{Kind: Field, Pos: at.Pos()})
 	case *ssa.UnOp:
 		if value.Op == token.MUL {
-			return f.pathValue(value.X, path, value, current)
+			return f.snapshotPathValue(value.X, path, value, at, current)
 		}
 	}
 	if call, index, isCall := callRoot(base); isCall {
@@ -282,41 +284,82 @@ func (f *flow) valuePathValue(
 	return Value{State: Unknown}
 }
 
+// snapshotPathValue returns the state of the field at path from base, as
+// it was at snapshot, where a struct value was taken from base, read at
+// instruction at: the value keeps the first step's field as it was, but
+// the objects deeper steps go through may change between.
+func (f *flow) snapshotPathValue(
+	base ssa.Value,
+	path FieldPath,
+	snapshot ssa.Instruction,
+	at ssa.Instruction,
+	current *facts,
+) Value {
+	if path.Len > 1 && snapshot != at {
+		var taken ssa.Value
+		switch snapshot := snapshot.(type) {
+		case *ssa.Store:
+			taken = snapshot.Val
+		case ssa.Value:
+			taken = snapshot
+		}
+		// pathWrites leaves out the first step of a struct value.
+		if f.writesBetweenBy(snapshot, at, f.pathWrites(taken, path)) {
+			return Value{State: Unknown}
+		}
+	}
+	return f.pathValue(base, path, snapshot, current)
+}
+
 // copiedValue returns the struct value a local copy holds at instruction
 // at, and the store that put it there: the local's one whole store, which
 // runs before at, when its address is otherwise only loaded or used to
 // load its fields, as the copy of a value receiver or of a struct result
 // is.
 func (f *flow) copiedValue(local *ssa.Alloc, at ssa.Instruction) (ssa.Value, *ssa.Store, bool) {
+	copied, known := f.copies[local]
+	if !known {
+		copied = copyStore(local)
+		if f.copies == nil {
+			f.copies = make(map[*ssa.Alloc]*ssa.Store)
+		}
+		f.copies[local] = copied
+	}
+	if copied == nil || !f.dominatesInstruction(copied, at) {
+		return nil, nil, false
+	}
+	return f.canonical(copied.Val), copied, true
+}
+
+// copyStore returns the one whole store of a struct local whose address
+// is otherwise only loaded or used to load its fields, or nil.
+func copyStore(local *ssa.Alloc) *ssa.Store {
 	if _, isStruct := valueStruct(derefType(local.Type()));
 		!isStruct || local.Referrers() == nil {
-		return nil, nil, false
+		return nil
 	}
 	var copied *ssa.Store
 	for _, user := range *local.Referrers() {
 		switch user := user.(type) {
 		case *ssa.Store:
 			if user.Addr != local || copied != nil {
-				return nil, nil, false
+				return nil
 			}
 			copied = user
 		case *ssa.FieldAddr:
 			if !onlyLoaded(user) {
-				return nil, nil, false
+				return nil
 			}
 		case *ssa.UnOp:
 			if user.Op != token.MUL {
-				return nil, nil, false
+				return nil
 			}
 		case *ssa.DebugRef:
 		default:
-			return nil, nil, false
+			return nil
 		}
 	}
-	if copied == nil || !f.dominatesInstruction(copied, at) {
-		return nil, nil, false
-	}
-	return f.canonical(copied.Val), copied, true
+	return copied
 }
 
 // onlyLoaded reports whether a field address is only loaded through.
@@ -625,10 +668,20 @@ func (f *flow) pathStored(base ssa.Value, path FieldPath, at ssa.Instruction) bo
 		}
 		return true
 	}
+	// A struct value holds what the object it was loaded from held then.
+	if _, isValue := valueStruct(base.Type()); isValue {
+		load, isLoad := base.(*ssa.UnOp)
+		return isLoad && load.Op == token.MUL && f.pathStored(load.X, path, load)
+	}
 	if _, isStruct := pointedStruct(base.Type()); !isStruct {
 		return false
 	}
 	value, zero, found, _ := f.fieldAt(base, int(path.Fields[0]), at)
+	if local, isAlloc := base.(*ssa.Alloc); isAlloc && !found {
+		if source, copied, isCopy := f.copiedValue(local, at); isCopy {
+			return f.pathStored(source, path, copied)
+		}
+	}
 	if !found || zero {
 		return false
 	}

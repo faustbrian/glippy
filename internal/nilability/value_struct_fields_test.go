@@ -96,6 +96,98 @@ func silentCopiedSet() *leaf {
 	copySet(b)
 	return b.next.child
 }
+
+type failure struct{}
+
+func (*failure) Error() string { return "" }
+
+func decode(b []byte) (node, error) {
+	if c {
+		return node{}, &failure{}
+	}
+	return node{child: &leaf{p: new(int)}}, nil
+}
+
+func silentGuardedDecode(b []byte) int {
+	v, err := decode(b)
+	if err != nil {
+		return 0
+	}
+	return *v.child.p
+}
+
+func silentGuardedMethod(b []byte) *int {
+	v, err := decode(b)
+	if err != nil {
+		return nil
+	}
+	return v.read()
+}
+
+func reportedBeforeCheck(b []byte) *int {
+	v, err := decode(b)
+	read := v.read()
+	if err != nil {
+		return nil
+	}
+	return read
+}
+
+func checkedCopy() node {
+	n := zero()
+	if n.child == nil {
+		panic("unset")
+	}
+	return n
+}
+
+func silentCheckedCopy() { print(checkedCopy().child.p) }
+
+func silentCheckedMethod() *int {
+	n := zero()
+	if n.child == nil {
+		panic("unset")
+	}
+	return n.read()
+}
+
+func silentNestedWrite() int {
+	n := &node{child: &leaf{}}
+	v := *n
+	n.child.p = new(int)
+	return *v.child.p
+}
+
+func broken(d *int) bool { return d == nil }
+
+func partial(d *int) node {
+	if broken(d) {
+		return node{}
+	}
+	return node{child: &leaf{}}
+}
+
+func silentPartial() { print(partial(new(int)).child.p) }
+
+func fill(n *node) { n.child = &leaf{} }
+
+func silentFieldStoreOnCopy() {
+	n := zero()
+	n.child = &leaf{}
+	print(n.child.p)
+}
+
+func silentAddressTaken() {
+	n := zero()
+	fill(&n)
+	print(n.child.p)
+}
+
+func silentTwoStores() {
+	n := zero()
+	n = built()
+	print(n.child.p)
+}
 `,
 		Config{},
 	)
@@ -119,8 +211,8 @@ func silentCopiedSet() *leaf {
 			}
 		}
 	}
-	if checkedProbes != 13 {
-		t.Errorf("checked %d probes, want 13", checkedProbes)
+	if checkedProbes != 23 {
+		t.Errorf("checked %d probes, want 23", checkedProbes)
 	}
 	read := summaryOf(t, solved, pkg, "readParam").FieldDemands
 	if len(read) != 1 || read[0].Param != 0 || read[0].Path.Len != 1 {
