@@ -20,6 +20,7 @@ func summarize(result *analyzed) Summary {
 		Params: make([]Param, signature.Params().Len()),
 	}
 	written := result.flow.writtenParamPaths()
+	var valueShapes []valueShape
 	for _, block := range result.flow.order {
 		instructions := result.flow.instructions(block)
 		if len(instructions) == 0 {
@@ -44,7 +45,20 @@ func summarize(result *analyzed) Summary {
 		for index := range summary.Results {
 			contribution := result.flow.returnContribution(ret, index, current)
 			summary.Results[index] = JoinResult(summary.Results[index], contribution)
-			if shape := result.flow.returnShape(ret, index, current); len(shape) > 0 {
+			shape := result.flow.returnShape(ret, index, current)
+			// A struct value's field set only on some successful returns,
+			// as a tagged union's variant field is, follows a part of the
+			// value a shape cannot say: only fields every successful
+			// return leaves nil are kept.
+			if _, isValue := valueStruct(ret.Results[index].Type());
+				isValue && !result.flow.failingReturn(ret, current) {
+				if valueShapes == nil {
+					valueShapes = make([]valueShape, len(summary.Results))
+				}
+				valueShapes[index].add(shape)
+				continue
+			}
+			if len(shape) > 0 {
 				if summary.Shapes == nil {
 					summary.Shapes = make([]Shape, len(summary.Results))
 				}
@@ -55,6 +69,16 @@ func summarize(result *analyzed) Summary {
 				)
 			}
 		}
+	}
+	for index, value := range valueShapes {
+		shape := value.shape()
+		if len(shape) == 0 {
+			continue
+		}
+		if summary.Shapes == nil {
+			summary.Shapes = make([]Shape, len(summary.Results))
+		}
+		summary.Shapes[index] = joinShapes(summary.Shapes[index], shape, JoinResult)
 	}
 	// A deferred call may recover a panic and return normally from any
 	// path, so a function that defers infers no conditions.
@@ -85,6 +109,45 @@ func summarize(result *analyzed) Summary {
 		}
 	}
 	return summary
+}
+
+// valueShape is the shape of a struct-valued result over its successful
+// returns: the entries nil on every one of them, and the entries some of
+// them leave nil only where a guard they return fails.
+type valueShape struct {
+	nilOnAll Shape
+	guarded Shape
+	returns int
+}
+
+// add takes in one more successful return's shape.
+func (v *valueShape) add(shape Shape) {
+	v.returns++
+	var nilable Shape
+	for _, entry := range shape {
+		if entry.Result.State == ResultNilWithError {
+			v.guarded = joinShapes(v.guarded, Shape{entry}, JoinResult)
+			continue
+		}
+		nilable = append(nilable, entry)
+	}
+	if v.returns == 1 {
+		v.nilOnAll = nilable
+		return
+	}
+	kept := v.nilOnAll[:0]
+	for _, entry := range v.nilOnAll {
+		if other, found := nilable.entry(entry.Path); found {
+			entry.Result = JoinResult(entry.Result, other)
+			kept = append(kept, entry)
+		}
+	}
+	v.nilOnAll = kept
+}
+
+// shape returns the result's shape over its successful returns.
+func (v valueShape) shape() Shape {
+	return joinShapes(v.guarded, v.nilOnAll, JoinResult)
 }
 
 // returnContribution returns what one Return contributes to result index.

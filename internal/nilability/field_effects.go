@@ -143,23 +143,8 @@ func (f *flow) returnEffects(ret *ssa.Return, paths []FieldDemand, current *fact
 	effects := make([]FieldEffect, 0, len(paths))
 	// A return beside an error known non-nil leaves fields its callers
 	// do not use once they check that error, as for its results.
-	results := ret.Parent().Signature.Results()
-	if last := results.Len() - 1;
-		last >= 0 &&
-			isErrorType(results.At(last).Type()) &&
-			f.lookup(ret.Results[last], current).State <= NonNil {
+	if f.failingReturn(ret, current) {
 		return effects
-	}
-	// Likewise beside a final bool known false, as `return false` after a
-	// failed load is.
-	if last := results.Len() - 1; last >= 0 && isBoolean(results.At(last).Type()) {
-		if constant, isConst := ret.Results[last].(*ssa.Const);
-			isConst && constant.Value != nil && constant.Value.String() == "false" {
-			return effects
-		}
-		if truth, known := current.boolValue(ret.Results[last]); known && !truth {
-			return effects
-		}
 	}
 	for _, key := range paths {
 		parameter := f.paramAt(key.Param)
@@ -183,6 +168,29 @@ func (f *flow) returnEffects(ret *ssa.Return, paths []FieldDemand, current *fact
 		)
 	}
 	return effects
+}
+
+// failingReturn reports whether a return gives a final error known
+// non-nil, or a final bool known false, as `return false` after a failed
+// load does.
+func (f *flow) failingReturn(ret *ssa.Return, current *facts) bool {
+	results := ret.Parent().Signature.Results()
+	last := results.Len() - 1
+	if last < 0 {
+		return false
+	}
+	if isErrorType(results.At(last).Type()) {
+		return f.lookup(ret.Results[last], current).State <= NonNil
+	}
+	if !isBoolean(results.At(last).Type()) {
+		return false
+	}
+	if constant, isConst := ret.Results[last].(*ssa.Const);
+		isConst && constant.Value != nil && constant.Value.String() == "false" {
+		return true
+	}
+	truth, known := current.boolValue(ret.Results[last])
+	return known && !truth
 }
 
 // paramAt returns the function's parameter index, or its receiver for -1.

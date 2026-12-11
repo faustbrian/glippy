@@ -183,6 +183,62 @@ func silentAddressTaken() {
 	print(n.child.p)
 }
 
+type job struct {
+	kind int
+	a *leaf
+	b *node
+}
+
+func decodeA() (job, error) { return job{kind: 1, a: &leaf{}}, nil }
+
+func decodeB() (job, error) {
+	if c {
+		return job{}, &failure{}
+	}
+	return job{kind: 2, b: &node{}}, nil
+}
+
+func decodeJob(kind int) (job, error) {
+	switch kind {
+	case 1:
+		return decodeA()
+	case 2:
+		return decodeB()
+	}
+	return job{}, &failure{}
+}
+
+func silentTaggedUnion(kind int) {
+	j, err := decodeJob(kind)
+	if err != nil {
+		return
+	}
+	switch j.kind {
+	case 1:
+		print(j.a.p)
+	case 2:
+		print(j.b.child)
+	}
+}
+
+func mustNil() (job, error) {
+	if c {
+		return job{}, &failure{}
+	}
+	if c {
+		return job{kind: 1}, nil
+	}
+	return job{kind: 2, b: &node{}}, nil
+}
+
+func reportedMustNil() {
+	j, err := mustNil()
+	if err != nil {
+		return
+	}
+	print(j.a.p)
+}
+
 func silentTwoStores() {
 	n := zero()
 	n = built()
@@ -211,8 +267,8 @@ func silentTwoStores() {
 			}
 		}
 	}
-	if checkedProbes != 23 {
-		t.Errorf("checked %d probes, want 23", checkedProbes)
+	if checkedProbes != 25 {
+		t.Errorf("checked %d probes, want 25", checkedProbes)
 	}
 	read := summaryOf(t, solved, pkg, "readParam").FieldDemands
 	if len(read) != 1 || read[0].Param != 0 || read[0].Path.Len != 1 {
@@ -230,6 +286,17 @@ func silentTwoStores() {
 		t.Errorf("built: shapes %+v, want one result's", shapes)
 	} else if _, nilable := shapes[0].entry(child); nilable {
 		t.Errorf("built: shapes %+v, want child set", shapes)
+	}
+	if shapes := summaryOf(t, solved, pkg, "decodeJob").Shapes;
+		len(shapes) == 2 && len(shapes[0]) != 0 {
+		for _, entry := range shapes[0] {
+			if entry.Result.State == ResultMayNil {
+				t.Errorf(
+					"decodeJob: shapes %+v, want no variant field may-nil",
+					shapes,
+				)
+			}
+		}
 	}
 	effects := summaryOf(t, solved, pkg, "copyNil").FieldEffects
 	if len(effects) != 1 || effects[0].Result.State != ResultMayNil {
