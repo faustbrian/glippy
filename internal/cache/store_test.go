@@ -823,3 +823,68 @@ func TestStoreMarksFilesystemFailuresAsStorage(t *testing.T) {
 		)
 	}
 }
+
+// TestStorePruneWithinLimitsReadsNoEntry covers the common prune, after a run
+// that left the store within its limits: no entry is read or removed, so a
+// corrupt entry stays in place as a miss, and the totals come from file
+// sizes alone.
+func TestStorePruneWithinLimitsReadsNoEntry(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	store, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	keys := make([]Key, 2)
+	for index := range keys {
+		input := testKeyInput()
+		input.Namespace = fmt.Sprintf("within-%d", index)
+		keys[index], err = BuildKey(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Put(context.Background(), keys[index], []byte("payload"));
+			err != nil {
+			t.Fatal(err)
+		}
+	}
+	corrupt := filepath.Join(root, entryName(keys[1]))
+	if err := os.WriteFile(corrupt, []byte("corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// An unreadable entry would fail any prune that reads it.
+	if err := os.Chmod(filepath.Join(root, entryName(keys[0])), 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			_ = os.Chmod(filepath.Join(root, entryName(keys[0])), 0o600)
+		},
+	)
+	encodedSize := int64(headerSize + len("payload"))
+	result, err := store.Prune(context.Background(), PruneOptions{MaxEntries: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	total := encodedSize + int64(len("corrupt"))
+	if result !=
+		(PruneResult{
+			EntriesBefore: 2,
+			BytesBefore: total,
+			EntriesAfter: 2,
+			BytesAfter: total,
+		}) {
+		t.Fatalf("Prune(within limits) = %#v", result)
+	}
+	if _, err := os.Stat(corrupt); err != nil {
+		t.Fatalf("a prune within its limits removed the corrupt entry: %v", err)
+	}
+}
