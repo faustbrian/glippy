@@ -438,8 +438,8 @@ type Summary struct {
 	// AssumesOnlyIf lists conditions assumed after the call when its result
 	// is discarded.
 	AssumesOnlyIf []Condition
-	// Shapes holds, by result, the field paths of a pointer-to-struct
-	// result that may be nil after the call. It is inferred, and nil when
+	// Shapes holds, by result, the field paths of a pointer-to-struct or
+	// struct result that may be nil after the call. It is inferred, and nil when
 	// no result has one.
 	Shapes []Shape
 	// FieldDemands lists, sorted by parameter and path, the demands on
