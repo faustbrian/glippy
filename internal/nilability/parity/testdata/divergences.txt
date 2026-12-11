@@ -119,7 +119,6 @@ missed go.uber.org/namedreturn/namedreturn.go:156#2 N3: glippy reports the nil a
 missed go.uber.org/namedreturn/namedreturn.go:156#3 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/namedreturn/namedreturn.go:228 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/namedreturn/namedreturn.go:268 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
-extra go.uber.org/namedreturn/namedreturn.go:170 nil-dereference N28: x is returned only with a non-nil error but stays in the result's parameters, so passing nil makes the result possibly nil
 missed go.uber.org/maps/maps.go:46#1 N32: both writes read the same nil variable; glippy reports the first, NilAway the second
 missed go.uber.org/maps/maps.go:50#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 missed go.uber.org/maps/maps.go:80#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
@@ -422,6 +421,16 @@ missed go.uber.org/contracts/userdefinedfunctions.go:188#1 N19: the fixture mark
 missed go.uber.org/contracts/userdefinedfunctions.go:195#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 missed go.uber.org/contracts/userdefinedfunctions.go:328#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 missed go.uber.org/multifilepackage/rootfile.go:43#1 N25: only the nilable(ptr) annotation comment makes Unbox's result nilable; glippy does not carry the receiver's field into it
+missed structinit/defaultfield/defaultfield.go:37#1 N55: the field's nilability comes only from an escaping-initialization default for a parameter with no caller
+missed structinit/defaultfield/defaultfield.go:48#1 N55: the field's nilability comes only from an escaping-initialization default for a parameter with no caller
+missed structinit/defaultfield/defaultfield.go:80#1 N55: the field's nilability comes only from an escaping-initialization default for a parameter with no caller
+missed structinit/defaultfield/defaultfield.go:105#1 N55: the field's nilability comes only from an escaping-initialization default for a parameter with no caller
+missed structinit/funcreturnfields/funcreturnbasic.go:150#1 N7: slices are not nilable by default, and nilness does not prove this one nil
+missed structinitv2/returnlocal/funcreturnbasic.go:151#1 N7: slices are not nilable by default, and nilness does not prove this one nil
+missed structinit/paramsideeffect/paramsideeffect.go:144#1 N19: the fixture marks this as a NilAway false positive; the second argument's non-nil write through the alias is the last
+missed structinitv2/paramsideeffect/paramsideeffect.go:145#1 N19: the fixture marks this as a NilAway false positive; the second argument's non-nil write through the alias is the last
+missed structinitv2/limitations/limitations.go:191#1 N19: the fixture marks this as a NilAway false positive; the second argument's non-nil write through the alias is the last
+missed structinitv2/paramsideeffect/addrofpointerlevel.go:136#1 N19: the fixture marks this as a NilAway false positive; the field is read only after the error check passed
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
