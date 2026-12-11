@@ -26,6 +26,11 @@ const (
 	cacheDirectoryEnvironment = "GLIPPY_CACHE_DIR"
 	formatterCacheMode = "glippy-v1"
 	staleCacheTemporaryAge = 24 * time.Hour
+	// cacheSettingHint follows errors about where the cache lives, which
+	// runs now meet by default.
+	cacheSettingHint = "; set " +
+		cacheDirectoryEnvironment +
+		" to a writable directory outside the project, or set [cache] enabled = false"
 )
 
 var (
@@ -138,8 +143,9 @@ func runPackageAnalysisWithOverlay(
 		}
 		return analysis.PackageResult{}, newPackageAnalysisError(
 			ExitFilesystemError,
-			"open analysis cache: %w",
+			"open analysis cache: %w%s",
 			err,
+			cacheSettingHint,
 		)
 	}
 	runOptions := task.options.analysis
@@ -253,8 +259,9 @@ func packageCacheRoot() (string, error) {
 	if err != nil {
 		return "", newPackageAnalysisError(
 			ExitFilesystemError,
-			"resolve user cache directory: %w",
+			"resolve user cache directory: %w%s",
 			err,
+			cacheSettingHint,
 		)
 	}
 	root, err = filepath.Abs(filepath.Join(root, "glippy", "analysis"))
@@ -310,8 +317,9 @@ func requireExternalCacheRoot(root, projectRoot string) error {
 	if inside {
 		return newPackageAnalysisError(
 			ExitInvalidInvocation,
-			"analysis cache root must remain outside project root %q",
+			"analysis cache root must remain outside project root %q%s",
 			projectRoot,
+			cacheSettingHint,
 		)
 	}
 	return nil

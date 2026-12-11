@@ -4377,6 +4377,10 @@ goarch = "arm64"
 [[analysis.targets]]
 goos = "linux"
 goarch = "amd64"
+
+# The failing registry counts rule runs, which a cached target skips.
+[cache]
+enabled = false
 `,
 	)
 	var stdout bytes.Buffer
@@ -4496,6 +4500,9 @@ goarch = "amd64"
 [lint.baseline]
 path = "baseline.json"
 report-stale = true
+
+[cache]
+enabled = false
 `,
 	)
 	stdout.Reset()

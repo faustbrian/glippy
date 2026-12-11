@@ -665,8 +665,8 @@ noncanonical, unordered, duplicate, unknown-type, wrong-analyzer, wrong-package,
 stale-object, and noncanonical-Gob data before mutating live facts. Restore MUST
 reject a different existing value and MUST NOT partially replace facts.
 Unsupported local object facts make that package snapshot uncacheable rather
-than producing a partial warm result. The opt-in typed analyzer cache persists
-one canonical entry per native-rule and analyzer-package pair. It restores
+than producing a partial warm result. The typed analyzer cache, on by default,
+persists one canonical entry per native-rule and analyzer-package pair. It restores
 imports dependency-first across independent type graphs and commits diagnostics
 and every analyzer-step snapshot only after complete validation. Direct
 dependency keys are imported-fact inputs, so a stale dependency prevents a

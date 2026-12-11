@@ -489,8 +489,7 @@ module/workspace state remain explicit analysis inputs and cache keys.
 
 `GLIPPY_CACHE_DIR` MAY select the normalized absolute cache root when persistent
 analysis caching is enabled. It does not change whether caching is enabled and
-MUST NOT override
-the configured retention limits. Without the variable, the CLI MUST use the
+MUST NOT override the configured retention limits. Without the variable, the CLI MUST use the
 platform user-cache directory beneath `glippy/analysis`. The store resolves and
 validates the prospective target outside the selected project before creation,
 then opens each resolved path component through pinned rooted handles so a
