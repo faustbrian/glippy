@@ -63,6 +63,7 @@ the IDs. A row changes or goes only with the same evidence that added it.
 | N53 | A trusted function called through a function value, as `f := NoError; f(t, err)`, narrows nothing (`testdata/src/go.uber.org/trustedfunc/dotimport.go:47-52`) | A call SSA resolves statically to a modeled function gets that function's model, as through a local SSA replaces with the function, which a single assignment such as `f := NoError` is | Fewer findings after such calls, which run the same code. Deliberate |
 | N54 | Generated files are analyzed and reported like any other, as the templ fixture's generated component is (`testdata/src/go.uber.org/templ/hello_world_templ.go`) | nil-flow does not run on generated files, as most of glippy's rules do not, so it reports nothing in a file marked generated; summaries still come from it, so a caller in a hand-written file that passes nil to a generated function is reported | Fewer findings inside generated code, whose fix belongs in its generator. Deliberate |
 | N55 | Its first struct-initialization fixtures give a field read two or more levels below a parameter with no caller the nilability of an escaping-initialization default: a field that some function lets escape uninitialized is nilable everywhere (`testdata/src/structinit/defaultfield/defaultfield.go:15-20`) | A parameter with no caller is optimistic at every depth, as NilAway's second struct-initialization fixtures also have it (`testdata/src/structinitv2/defaultfield/defaultfield.go:19-20`, `:71-74`) | Fewer findings where a field escapes uninitialized in one function and is read through an uncalled function's parameter elsewhere. Deliberate |
+| N56 | A result guarded by an error that the caller discards is reported unless the callee's return is directly non-nil, as `new(int)` or `&S{}` is; a returned parameter counts as unguarded (`testdata/src/structinitv2/returnerr/funcreturnwitherrors.go:253-258`) | A result the callee only passes a parameter into takes the argument's state at the call, so `t, _ := returnParamWithErr(&A11{})` gives a non-nil `t` | Fewer findings where a discarded-error result is a non-nil argument passed back. Deliberate |
 
 ## Engine Test Cases
 
@@ -81,6 +82,6 @@ a version the model covers and checks that nil-flow applies the model, and
 N15 by
 `TestNilnessSkipsCodeAfterInterfaceCallsThatNeverReturn`. N18, N19, N20, N22, N23, N25 to N32, N35, N38, N39, N41, N43, N44 and N47 are pinned by
 their entries in `divergences.txt`, N42 by `testdata/patches.txt`, N24 by its case, N40, N45, N46 and N47 by
-`TestDeepNilability`, N48, N49, N50, N51, N52, N53, N54 and N55 by their entries in `divergences.txt`, N35 also by
+`TestDeepNilability`, N48, N49, N50, N51, N52, N53, N54, N55 and N56 by their entries in `divergences.txt`, N35 also by
 `TestResultShapes`, N36 by `TestResultShapeSummaries`, and N37 by
 `TestConditionalConditions`.

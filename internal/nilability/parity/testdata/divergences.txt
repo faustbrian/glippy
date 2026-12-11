@@ -447,6 +447,7 @@ missed structinitv2/paramfield/receiverfield.go:37#1 N3: glippy reports the nil 
 missed structinitv2/paramsideeffect/addrofpointerlevel.go:77#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 missed structinitv2/returnlocal/returncallboundary.go:32#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 missed structinitv2/returnlocal/returncallboundary.go:43#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinitv2/returnerr/funcreturnwitherrors.go:257#1 N56: the callee returns its parameter, and the argument passed is non-nil
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
