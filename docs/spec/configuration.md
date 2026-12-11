@@ -89,7 +89,7 @@ require-ticket = true
 
 [cache]
 enabled = false
-max-entries = 4096
+max-entries = 65536
 max-bytes = 536870912
 ```
 
@@ -279,10 +279,10 @@ Formatter configuration MUST remain limited to adoption-significant choices.
 Brace placement, individual whitespace rules, and alternative layout dialects
 MUST NOT be configurable.
 
-Persistent analysis caching MUST default to disabled until a project opts in
-with `cache.enabled = true`. `cache.max-entries` and `cache.max-bytes` MUST be
+Persistent analysis caching MUST default to enabled; a project turns it off
+with `cache.enabled = false`. `cache.max-entries` and `cache.max-bytes` MUST be
 non-negative integers; zero leaves that dimension unlimited, and an enabled
-cache MUST retain at least one positive limit. Defaults are 4,096 entries and
+cache MUST retain at least one positive limit. Defaults are 65,536 entries and
 512 MiB. These limits govern disposable storage rather than diagnostic or
 formatting behavior and MUST NOT contribute to cached-result identity.
 Syntax-only linting, formatting, and fix planning MUST NOT open or prune the
@@ -488,8 +488,8 @@ GOOS, GOARCH, and cgo selection come from `[analysis]`; toolchain and
 module/workspace state remain explicit analysis inputs and cache keys.
 
 `GLIPPY_CACHE_DIR` MAY select the normalized absolute cache root when persistent
-analysis caching is enabled. It does not enable caching and MUST NOT override
-the configured retention limits. Without the variable, the CLI MUST use the
+analysis caching is enabled. It does not change whether caching is enabled and
+MUST NOT override the configured retention limits. Without the variable, the CLI MUST use the
 platform user-cache directory beneath `glippy/analysis`. The store resolves and
 validates the prospective target outside the selected project before creation,
 then opens each resolved path component through pinned rooted handles so a

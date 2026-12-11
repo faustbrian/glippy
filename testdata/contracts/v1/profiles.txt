@@ -99,7 +99,7 @@ analysis targets: 0
 semantic contracts: 0 files; 0 functions; 0 wire types
 baseline: unset
 suppressions: require-reason=false expiry-cutoff=unset report-unused-staticcheck=false
-cache: enabled=false max-entries=4096 max-bytes=536870912
+cache: enabled=true max-entries=65536 max-bytes=536870912
 ## recommended
 project root: <ROOT>
 configuration: <ROOT>/recommended.toml (explicit)
@@ -220,7 +220,7 @@ analysis targets: 0
 semantic contracts: 0 files; 0 functions; 0 wire types
 baseline: unset
 suppressions: require-reason=false expiry-cutoff=unset report-unused-staticcheck=false
-cache: enabled=false max-entries=4096 max-bytes=536870912
+cache: enabled=true max-entries=65536 max-bytes=536870912
 ## strict
 project root: <ROOT>
 configuration: <ROOT>/strict.toml (explicit)
@@ -582,7 +582,7 @@ analysis targets: 0
 semantic contracts: 0 files; 0 functions; 0 wire types
 baseline: unset
 suppressions: require-reason=false expiry-cutoff=unset report-unused-staticcheck=false
-cache: enabled=false max-entries=4096 max-bytes=536870912
+cache: enabled=true max-entries=65536 max-bytes=536870912
 ## pedantic
 project root: <ROOT>
 configuration: <ROOT>/pedantic.toml (explicit)
@@ -976,4 +976,4 @@ analysis targets: 0
 semantic contracts: 0 files; 0 functions; 0 wire types
 baseline: unset
 suppressions: require-reason=false expiry-cutoff=unset report-unused-staticcheck=false
-cache: enabled=false max-entries=4096 max-bytes=536870912
+cache: enabled=true max-entries=65536 max-bytes=536870912

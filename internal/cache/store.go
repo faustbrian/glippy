@@ -29,6 +29,20 @@ const (
 // ErrConflict reports two valid values for one deterministic cache key.
 var ErrConflict = errors.New("cache entry conflicts with an existing value")
 
+// ErrStorage marks a failure of the cache's files, such as a directory that
+// cannot be written, as opposed to a problem with the request.
+var ErrStorage = errors.New("cache storage failed")
+
+// markStorage marks a filesystem failure as ErrStorage.
+func markStorage(err error) error {
+	var pathErr *fs.PathError
+	var linkErr *os.LinkError
+	if (errors.As(err, &pathErr) || errors.As(err, &linkErr)) && !errors.Is(err, ErrStorage) {
+		return fmt.Errorf("%w: %w", ErrStorage, err)
+	}
+	return err
+}
+
 type entryState uint8
 
 const (
@@ -175,7 +189,10 @@ func (s *Store) Close() error {
 
 // Get returns an independently owned verified payload. Missing and corrupt
 // entries are cache misses so callers can recompute them.
-func (s *Store) Get(ctx context.Context, key Key) ([]byte, bool, error) {
+func (s *Store) Get(ctx context.Context, key Key) (payload []byte, found bool, resultErr error) {
+	defer func() {
+		resultErr = markStorage(resultErr)
+	}()
 	if ctx == nil {
 		return nil, false, fmt.Errorf("cache get requires a context")
 	}
@@ -206,6 +223,9 @@ func (s *Store) Get(ctx context.Context, key Key) ([]byte, bool, error) {
 // Put atomically publishes one verified payload. A valid different value for
 // the same key fails instead of hiding nondeterministic computation.
 func (s *Store) Put(ctx context.Context, key Key, payload []byte) (resultErr error) {
+	defer func() {
+		resultErr = markStorage(resultErr)
+	}()
 	if ctx == nil {
 		return fmt.Errorf("cache put requires a context")
 	}

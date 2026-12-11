@@ -81,8 +81,9 @@ authoritative.
 ## Current Boundary
 
 Fact-bearing typed `go/analysis` execution is the first integrated consumer.
-It is opt-in through a caller-owned store and explicit tool, build-toolchain,
-source-language, configuration, rule-option, cgo, and formatter identities.
+It is on by default for the CLI and uses a caller-owned store and explicit
+tool, build-toolchain, source-language, configuration, rule-option, cgo, and
+formatter identities.
 Cache-enabled package loading MUST also receive explicit GOOS and GOARCH,
 `GOENV=off`, and an exact `CGO_ENABLED` value. This prevents an unrecorded Go
 environment file or platform default from changing a reused result.
@@ -192,9 +193,10 @@ workload benchmarks prove zero callbacks on warm independent loads; their
 timing remains directional because package loading dominates and the reference
 host is not isolated.
 
-The CLI MAY enable this cache only through an explicit project configuration.
-An enabled invocation MUST own one store for the complete typed `lint` or
-`check` run, place it under `GLIPPY_CACHE_DIR` or the platform user-cache
+The CLI enables this cache by default; a project configuration turns it off
+with `cache.enabled = false`. An enabled invocation MUST own one store for each
+analyzed build target of a typed `lint`, `check`, baseline-generation or
+editor analysis run, place it under `GLIPPY_CACHE_DIR` or the platform user-cache
 directory, pass the resolved canonical configuration digest, and close the
 store before reporting. A versioned build MUST use its product version as tool
 identity; a `devel` build MUST bind the SHA-256 digest of its executable so two

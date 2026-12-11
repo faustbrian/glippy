@@ -776,3 +776,50 @@ func TestStoreTreatsTornEntriesAsMisses(t *testing.T) {
 		}
 	}
 }
+
+// TestStoreMarksFilesystemFailuresAsStorage covers a store whose directory
+// cannot be written: Put fails with ErrStorage, so callers can tell a broken
+// cache location from a problem with the request.
+func TestStoreMarksFilesystemFailuresAsStorage(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs directory permissions that bind the current user")
+	}
+	t.Parallel()
+
+	root := t.TempDir()
+	store, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	directory := filepath.Join(root, "v1")
+	if err := os.Chmod(directory, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			_ = os.Chmod(directory, 0o755)
+		},
+	)
+	key, err := BuildKey(testKeyInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(context.Background(), key, []byte("value"));
+		!errors.Is(err, ErrStorage) {
+		t.Fatalf("Put into a read-only store = %v, want ErrStorage", err)
+	}
+	if err := store.Put(context.Background(), Key{}, nil);
+		err == nil || errors.Is(err, ErrStorage) {
+		t.Fatalf(
+			"Put with a zero key = %v, want a request error not marked as storage",
+			err,
+		)
+	}
+}
