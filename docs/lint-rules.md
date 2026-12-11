@@ -478,6 +478,7 @@ the documented compatibility policy.
 - [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [text-template-response](#text-template-response)
+- [time-after-in-loop](#time-after-in-loop)
 - [time-duration-unit](#time-duration-unit)
 - [time-equality](#time-equality)
 - [time-key-or-struct-equality](#time-key-or-struct-equality)
@@ -31576,6 +31577,97 @@ page.Execute(w, data)
 ```go
 page := template.Must(template.New("page").Parse(source)) // html/template
 page.Execute(w, data)
+```
+
+## time-after-in-loop
+
+detects time.After in a select loop and time.Tick consumed on every loop iteration
+
+Why it matters: each iteration allocates a new timer or ticker where one reused time.Timer or
+time.Ticker would do.
+
+time.After and time.Tick create a new timer or ticker on every call, so in a loop each iteration
+allocates another one, and a timer abandoned before it fires stays in the runtime's timer heap until
+it is collected. The rule reports time.After when it is the receive of a select case inside a for or
+range loop body and another case of that select, or its default, lets the loop run again, and
+reports time.Tick when the loop consumes it on the same iteration: as the operand of a receive,
+including a select case, or as the range expression of a nested loop. A time.After whose select's
+other cases all leave the loop, such as a polling loop whose only other case returns on ctx.Done,
+waits for each timer to fire and is not reported; neither is a time.Tick stored or passed on, such
+as one ticker started per worker goroutine, which each need their own. One time.Timer reset on each
+iteration, or one time.Ticker made with time.NewTicker before the loop, does the same work without a
+new timer per iteration. Before Go 1.23 an abandoned timer lived until it fired and an unstopped
+ticker forever; Glippy supports Go 1.25 and later, where unreferenced timers and tickers are
+collected, so a report is an avoidable allocation per iteration rather than a leak.
+
+- Default severity: `warn`
+- Presets: `performance`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `for-stmt`, `range-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A case leaves the loop only when its last statement is a return, a call to panic, os.Exit or a
+  Fatal or Panic function or method of the log package, or a goto or labelled break whose label is
+  outside the loop body; a case that leaves through an if with a return in every branch, or through
+  a helper that never returns, is taken to continue the loop and the time.After is reported.
+- A select in an inner loop whose other case breaks out of the inner loop is not reported, although
+  an outer loop that enters the inner one again abandons a timer each time.
+- time.After assigned to a variable inside the loop and received later, or passed to a helper, is
+  not followed and not reported.
+- A program built with Go 1.25 or 1.26 that restores the old timers with the asynctimerchan=1
+  setting keeps abandoned timers until they fire and leaks tickers; the message still describes the
+  allocation. Go 1.27 removed that setting.
+- The rule does not know how often each case fires, so a loop whose other cases fire rarely compared
+  with the timeout is reported although the waste is small.
+- Loops in function literals are checked as their own loops; a time.After in a function literal that
+  the loop calls on every iteration is not reported.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Reset one timer instead of creating one per iteration
+
+**Incorrect**
+
+```go
+for {
+	select {
+	case message := <-messages:
+		handle(message)
+	case <-time.After(idle):
+		return
+	}
+}
+```
+
+**Correct**
+
+```go
+timer := time.NewTimer(idle)
+defer timer.Stop()
+for {
+	select {
+	case message := <-messages:
+		handle(message)
+		timer.Reset(idle)
+	case <-timer.C:
+		return
+	}
+}
 ```
 
 ## time-duration-unit
