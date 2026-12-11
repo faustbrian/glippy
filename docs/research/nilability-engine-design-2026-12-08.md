@@ -400,6 +400,13 @@ A summary records, for one function or method:
   summarized the same way from its initializer and every store in the
   declaring package. Other packages read these facts; a store from another
   package into a demanded field is checked against the demand at that store.
+  A function's own reads add per-parameter field demands: a field path of
+  the object a parameter points to that the function reads unchecked and
+  unset on every path to a normal return is demanded of its callers, who
+  are reported at the call when they pass an object whose field may be nil
+  there, and who pass the demand on when they forward their own parameter
+  undecided. These are the summary's `FieldDemands`, a fact section since
+  schema 17.
   Within one function, a field load reads what the nearest dominating store
   or load of that field on the same object gave, unless something that
   could change the field runs between (divergence N11); otherwise field

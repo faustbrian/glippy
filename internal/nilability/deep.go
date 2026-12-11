@@ -4,7 +4,9 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 	"strconv"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -68,6 +70,24 @@ func (f *flow) deepRootOf(value ssa.Value, exact bool) deepKey {
 		case *ssa.Field:
 			fields = "." + strconv.Itoa(converted.Field) + fields
 			value = converted.X
+		case *ssa.FieldAddr:
+			// An array field indexed through its address, as `p.i[0]`
+			// does, is the field of the object p points to.
+			if _, isArray := derefType(converted.Type()).Underlying().(*types.Array);
+				!isArray {
+				return deepKey{root: value, fields: fields}
+			}
+			fields = "." + strconv.Itoa(converted.Field) + fields
+			value = converted.X
+		case *ssa.IndexAddr:
+			// An array nested in another, as a[i] of a [5][5]*int, is
+			// part of the outer collection, whatever the index.
+			if _, isArray := derefType(converted.Type()).Underlying().(*types.Array);
+				!isArray {
+				return deepKey{root: value, fields: fields}
+			}
+			fields = nestedArrayElements + fields
+			value = converted.X
 		case *ssa.UnOp:
 			// A load of an address-taken local, a field or a pointer to an
 			// array reads the collection the address holds.
@@ -80,6 +100,15 @@ func (f *flow) deepRootOf(value ssa.Value, exact bool) deepKey {
 			case *ssa.FieldAddr:
 				fields = "." + strconv.Itoa(address.Field) + fields
 				value = address.X
+			case *ssa.IndexAddr:
+				// A pointer read from a slot its one store set, as a[0]
+				// in `a[0] = &t{}; a[0].i[0]`, is what that store put
+				// there.
+				source, single := f.slotSources[converted]
+				if !single {
+					return deepKey{root: value, fields: fields}
+				}
+				value = source
 			default:
 				return deepKey{root: value, fields: fields}
 			}
@@ -88,6 +117,113 @@ func (f *flow) deepRootOf(value ssa.Value, exact bool) deepKey {
 		}
 	}
 	return deepKey{root: value, fields: fields}
+}
+
+// localSlotSources maps a load from a constant index of a local array
+// to the value the one store into that slot put there: the only store
+// into the array at that index, at no non-constant index, dominating the
+// load, with the array's address kept in this function.
+func (f *flow) localSlotSources() map[*ssa.UnOp]ssa.Value {
+	type slot struct {
+		array ssa.Value
+		index int64
+	}
+	stores := map[slot][]*ssa.Store{}
+	unknown := map[ssa.Value]bool{}
+	var loads []*ssa.UnOp
+	for _, block := range f.order {
+		for _, instruction := range f.instructions(block) {
+			switch access := instruction.(type) {
+			case *ssa.Store:
+				address, isIndex := access.Addr.(*ssa.IndexAddr)
+				if !isIndex {
+					continue
+				}
+				index, isConst := intConst(address.Index)
+				if !isConst {
+					unknown[address.X] = true
+					continue
+				}
+				key := slot{address.X, index}
+				stores[key] = append(stores[key], access)
+			case *ssa.UnOp:
+				if _, isIndex := access.X.(*ssa.IndexAddr);
+					isIndex && access.Op == token.MUL {
+					loads = append(loads, access)
+				}
+			}
+		}
+	}
+	sources := map[*ssa.UnOp]ssa.Value{}
+	for _, load := range loads {
+		address := load.X.(*ssa.IndexAddr)
+		allocation, isAlloc := address.X.(*ssa.Alloc)
+		index, isConst := intConst(address.Index)
+		if !isAlloc || !isConst || unknown[address.X] || !arrayKeptLocal(allocation) {
+			continue
+		}
+		found := stores[slot{address.X, index}]
+		if len(found) != 1 || !f.precedes(found[0], load) {
+			continue
+		}
+		// A whole array stored over the slot's, as `a = b` or
+		// `a = [2]*T{}`, replaces it; one before the slot store, such as
+		// a parameter's spill, does not.
+		if f.writesBetweenBy(
+			found[0],
+			load,
+			func(instruction ssa.Instruction) bool {
+				store, isStore := instruction.(*ssa.Store)
+				return isStore && store.Addr == allocation
+			},
+		) {
+			continue
+		}
+		sources[load] = found[0].Val
+	}
+	return sources
+}
+
+// arrayKeptLocal reports whether a local array's address stays in this
+// function: it is only stored to, loaded and indexed, and each element
+// address is only stored to and loaded.
+func arrayKeptLocal(allocation *ssa.Alloc) bool {
+	only := func(value ssa.Value, address func(ssa.Instruction) bool) bool {
+		if value.Referrers() == nil {
+			return false
+		}
+		for _, user := range *value.Referrers() {
+			switch user := user.(type) {
+			case *ssa.Store:
+				if user.Addr != value {
+					return false
+				}
+			case *ssa.UnOp:
+				if user.Op != token.MUL {
+					return false
+				}
+			case *ssa.DebugRef:
+			default:
+				if !address(user) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return only(
+		allocation,
+		func(user ssa.Instruction) bool {
+			element, isIndex := user.(*ssa.IndexAddr)
+			return isIndex &&
+				only(
+					element,
+					func(ssa.Instruction) bool {
+						return false
+					},
+				)
+		},
+	)
 }
 
 // zeroBound reports whether a reslice's lower bound is absent or zero.
@@ -199,10 +335,10 @@ func (f *flow) deepWrites() map[deepKey][]deepWrite {
 }
 
 // arrayCopySource returns the array whose loaded value a store writes
-// whole, as `b = a` for arrays of nil-capable elements stores `*a`.
+// whole, as `b = a` for arrays of nil-capable elements, or of arrays of
+// them, stores `*a`.
 func arrayCopySource(store *ssa.Store) (ssa.Value, bool) {
-	array, isArray := store.Val.Type().Underlying().(*types.Array)
-	if !isArray || !nilCapable(array.Elem()) {
+	if !nilCapableArray(store.Val.Type()) {
 		return nil, false
 	}
 	load, isLoad := store.Val.(*ssa.UnOp)
@@ -211,6 +347,20 @@ func arrayCopySource(store *ssa.Store) (ssa.Value, bool) {
 	}
 	return load.X, true
 }
+
+// nilCapableArray reports whether a type is an array whose elements, or
+// its nested arrays' elements, can be nil.
+func nilCapableArray(typ types.Type) bool {
+	array, isArray := typ.Underlying().(*types.Array)
+	if !isArray {
+		return false
+	}
+	return nilCapable(array.Elem()) || nilCapableArray(array.Elem())
+}
+
+// nestedArrayElements is the key segment for the elements of an array
+// nested in another, whatever the outer index.
+const nestedArrayElements = "[]"
 
 // copiedElements returns what an array copied in at a store holds there.
 // A cycle of copies, as a loop swapping two arrays makes, reads nothing
@@ -258,6 +408,7 @@ func (f *flow) clearing(store *ssa.Store, address *ssa.IndexAddr, reads []*ssa.I
 	for _, earlier := range reads {
 		if f.sameCollection(f.deepRoot(earlier.X), root) &&
 			f.sameIndex(earlier.Index, address.Index) &&
+			f.sameOuterIndexes(earlier.X, address.X) &&
 			f.dominates(earlier.Block(), store.Block()) {
 			return true
 		}
@@ -488,6 +639,23 @@ func (f *flow) deepStateOf(root deepKey, read ssa.Instruction, current *facts, p
 			joined.deepParams |= elements.deepParams
 		}
 	}
+	// An outer array copied whole brings its nested arrays along.
+	for prefix := root.fields; strings.HasSuffix(prefix, nestedArrayElements); {
+		prefix = strings.TrimSuffix(prefix, nestedArrayElements)
+		suffix := root.fields[len(prefix):]
+		for _, write := range f.writes[deepKey{root: root.root, fields: prefix}] {
+			if write.copied == nil || !f.reaches(write.at, read) {
+				continue
+			}
+			source := deepKey{
+				root: write.copied.root,
+				fields: write.copied.fields + suffix,
+			}
+			copied := f.copiedElements(source, write.at, current, params)
+			joined = joinDeep(joined, copied)
+			joined.deepParams |= copied.deepParams
+		}
+	}
 	for _, write := range f.writes[root] {
 		if !f.reaches(write.at, read) {
 			continue
@@ -706,6 +874,7 @@ func (f *flow) elementSource(
 		earlierAddress := elementAddress(earlier)
 		if f.deepRootOf(earlierAddress.X, true) != key ||
 			!f.sameIndex(earlierAddress.Index, address.Index) ||
+			!f.sameOuterIndexes(earlierAddress.X, address.X) ||
 			!f.dominates(earlier.Block(), load.Block()) {
 			continue
 		}
@@ -713,7 +882,7 @@ func (f *flow) elementSource(
 			earlier,
 			load,
 			func(instruction ssa.Instruction) bool {
-				return f.writesElement(instruction, key, root, address.Index)
+				return f.writesElement(instruction, key, root, address)
 			},
 		) {
 			return elementSource{}, false
@@ -745,7 +914,11 @@ func (f *flow) elementSource(
 // key of the root, such as an append's argument array or an offset
 // reslice, a store of a whole array or struct, or a map write. A call,
 // copy included, only limits what is taken (elementSource.called).
-func (f *flow) writesElement(instruction ssa.Instruction, key, root deepKey, index ssa.Value) bool {
+func (f *flow) writesElement(
+	instruction ssa.Instruction,
+	key, root deepKey,
+	address *ssa.IndexAddr,
+) bool {
 	switch write := instruction.(type) {
 	case *ssa.MapUpdate:
 		return true
@@ -763,10 +936,53 @@ func (f *flow) writesElement(instruction ssa.Instruction, key, root deepKey, ind
 			}
 			return true
 		}
+		// A whole row stored, as `a[0] = row`, replaces the elements of
+		// that nested array.
+		if _, isArray := write.Val.Type().Underlying().(*types.Array); isArray {
+			return true
+		}
 		if f.deepRoot(target.X) != root {
 			return false
 		}
-		return f.deepRootOf(target.X, true) != key || !differentIndex(target.Index, index)
+		return f.deepRootOf(target.X, true) != key ||
+			!differentIndex(target.Index, address.Index) &&
+				!differentOuterIndex(f, target.X, address.X)
+	}
+	return false
+}
+
+// outerIndexes lists the indexes of the arrays an element's array is
+// nested in, innermost first, as [i] of a[i][j].
+func (f *flow) outerIndexes(array ssa.Value) []ssa.Value {
+	var indexes []ssa.Value
+	for range maxForwarding {
+		address, isIndex := f.canonical(array).(*ssa.IndexAddr)
+		if !isIndex {
+			break
+		}
+		if _, isArray := derefType(address.Type()).Underlying().(*types.Array); !isArray {
+			break
+		}
+		indexes = append(indexes, address.Index)
+		array = address.X
+	}
+	return indexes
+}
+
+// sameOuterIndexes reports whether two element addresses lie in nested
+// arrays at the same outer indexes.
+func (f *flow) sameOuterIndexes(left, right ssa.Value) bool {
+	return slices.EqualFunc(f.outerIndexes(left), f.outerIndexes(right), f.sameIndex)
+}
+
+// differentOuterIndex reports whether two element addresses lie in nested
+// arrays at an outer index that differs as constants.
+func differentOuterIndex(f *flow, left, right ssa.Value) bool {
+	leftIndexes, rightIndexes := f.outerIndexes(left), f.outerIndexes(right)
+	for level := range min(len(leftIndexes), len(rightIndexes)) {
+		if differentIndex(leftIndexes[level], rightIndexes[level]) {
+			return true
+		}
 	}
 	return false
 }

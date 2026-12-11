@@ -3,6 +3,7 @@ package nilability
 import (
 	"fmt"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -47,6 +48,7 @@ func (d Declared) apply(base Summary) Summary {
 	if base.Shapes != nil {
 		summary.Shapes = append([]Shape(nil), base.Shapes...)
 	}
+	summary.FieldDemands = base.FieldDemands
 	for index, result := range d.Results {
 		if index >= 0 && index < len(summary.Results) {
 			result.Reason = DeclaredByModel
@@ -272,6 +274,12 @@ func (p *Package) devirtualize(call *ssa.CallCommon) *ssa.Function {
 // receiver as a parameter results depend on, and its conditions.
 func withoutReceiver(summary Summary) Summary {
 	summary.Receiver = Param{}
+	summary.FieldDemands = slices.DeleteFunc(
+		slices.Clone(summary.FieldDemands),
+		func(demand FieldDemand) bool {
+			return demand.Param == -1
+		},
+	)
 	receiverBit, _ := paramBit(-1)
 	results := make([]Result, len(summary.Results))
 	for index, result := range summary.Results {

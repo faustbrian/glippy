@@ -460,6 +460,7 @@ the documented compatibility policy.
 - [string-range-rune-conversion](#string-range-rune-conversion)
 - [string-rune-truncation](#string-rune-truncation)
 - [struct-allocation-form](#struct-allocation-form)
+- [struct-field-padding](#struct-field-padding)
 - [struct-literal-conversion](#struct-literal-conversion)
 - [subsumed-condition](#subsumed-condition)
 - [subtest-stops-parent](#subtest-stops-parent)
@@ -20402,6 +20403,10 @@ None.
   gives no element demand on a parameter map. A local whose address is taken is tracked within its
   function until a call that its address escaped to, other than one a library model or contract says
   fills it.
+- A function literal that dereferences a parameter it captures, which nothing writes again, nothing
+  compares with nil and no predicate or callee with conditions on it is given, demands the parameter
+  non-nil where the literal is made, unless the enclosing function only calls the literal directly;
+  a dereference inside a literal nested in that one is not followed.
 - A function value or interface method whose implementation is not known statically is assumed to
   return a value that is not nil, unless it follows the error or comma-ok convention.
 - Functions over 20,000 SSA instructions, and call-graph components that do not settle in 64 passes,
@@ -30499,6 +30504,96 @@ client := new(Client)
 
 ```go
 client := &Client{}
+```
+
+## struct-field-padding
+
+detects struct types whose field order wastes padding in values stored many at a time
+
+Why it matters: padding between badly ordered fields is paid again by every element of a slice,
+array or map that stores the struct.
+
+The compiler lays struct fields out in the order they are declared and pads each field to its
+alignment, so a bool between two int64 fields costs eight bytes instead of one. Ordering the fields
+from the largest alignment to the smallest removes that padding. The rule computes the size of each
+struct type declared in the package for the analysis target, with types.Sizes, and the size of the
+same fields ordered by alignment and then size, with zero-size fields first, and reports the type
+when the difference is at least minimum-saving bytes. By default it reports only struct types whose
+values the package stores many at a time, where the padding is multiplied: a type used as the
+element of a slice or array or as the key or value of a map, also inside nested slices, arrays and
+maps such as [][]T, anywhere in the package, or allocated with &T{} or new(T) inside a loop. Set
+all-structs to report every struct type. The help lists the field order that gives the smallest
+size. Field order is also documentation, and it decides the order of encoding/json output, of
+positional struct literals and of binary encodings, so the rule offers no fix.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `minimum-saving` (`integer`; optional, default `8`, range `1..unbounded`): the least number of
+  bytes a better field order must save for a report
+- `all-structs` (`boolean`; optional, default `false`): report every struct type, not only those
+  stored many at a time
+
+### Known limitations
+
+- Only uses inside the package are seen: an exported struct type that other packages store in slices
+  or maps is not reported unless all-structs is set.
+- A slice of pointers, such as []*T, does not count as storing T many at a time, although each
+  element is still allocated with its padding.
+- Sizes are those of the analysis target, the host by default; a struct that packs well on 64-bit
+  targets can still waste padding on 32-bit ones, and the reverse.
+- The order only minimizes size; it does not keep fields that are used together next to each other,
+  which can matter more for cache behavior.
+- Struct types with a field whose size depends on a type parameter and struct types with a
+  structs.HostLayout field, whose layout is fixed on purpose, are skipped, as are defined types
+  whose fields come from another type, test files, generated files and packages with type errors.
+- The order can move a 64-bit field that sync/atomic functions use off the first word on 32-bit
+  targets, where only the first word of an allocation is 64-bit aligned; use atomic.Int64 or
+  atomic.Uint64 for such fields, and see misaligned-atomic-field.
+- A struct value made with T{} in a loop and kept on the stack does not count; only &T{}, new(T) and
+  slice, array and map element types do.
+
+### Example: Order fields from the largest alignment to the smallest
+
+**Incorrect**
+
+```go
+type entry struct {
+	active bool
+	id     int64
+	seen   bool
+	count  int64
+}
+
+var entries []entry
+```
+
+**Correct**
+
+```go
+type entry struct {
+	id     int64
+	count  int64
+	active bool
+	seen   bool
+}
+
+var entries []entry
 ```
 
 ## struct-literal-conversion

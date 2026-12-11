@@ -255,7 +255,7 @@ go.uber.org/abnormalflow.errReturn,nil-with-error/g2/returns-guarded-by-error ma
 go.uber.org/abnormalflow.testDirectDereference,
 go.uber.org/abnormalflow.testErrReturn,
 go.uber.org/arrays.dummyBool,non-nil/-/none
-go.uber.org/arrays.test2dArrayAssignment,unknown/-/none
+go.uber.org/arrays.test2dArrayAssignment,non-nil/-/none
 go.uber.org/arrays.testArrayAliasPtr,
 go.uber.org/arrays.testArrayCopy,non-nil/-/none
 go.uber.org/arrays.testArrayMultiLevelAssign,

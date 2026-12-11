@@ -450,6 +450,7 @@ string-pointer-parameter,package,reads its own package and the exported API of i
 string-range-rune-conversion,package,reads its own package and the exported API of its imports
 string-rune-truncation,package,reads its own package and the exported API of its imports
 struct-allocation-form,package,reads its own package and the exported API of its imports
+struct-field-padding,package,reads its own package and the exported API of its imports
 struct-literal-conversion,package,reads its own package and the exported API of its imports
 subsumed-condition,package,reads its own package and the exported API of its imports
 subtest-stops-parent,package,reads its own package and the exported API of its imports

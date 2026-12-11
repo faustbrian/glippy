@@ -332,10 +332,12 @@ func TestFactShapeDecodingIsStrict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prefix = prefix[:len(prefix) - 1]
-	state := encoded[len(prefix) + 4:]
+	// The bare encoding ends with the shape and field demand counts.
+	prefix = prefix[:len(prefix) - 2]
+	state := encoded[len(prefix) + 4:len(encoded) - 1]
 	shape := func(entry ...byte) []byte {
-		return append(append(append(slices.Clone(prefix), 1), entry...), state...)
+		encoded := append(append(append(slices.Clone(prefix), 1), entry...), state...)
+		return append(encoded, 0)
 	}
 	if !slices.Equal(shape(0, 1, 0), encoded) {
 		t.Fatalf("test layout %x does not match %x", shape(0, 1, 0), encoded)

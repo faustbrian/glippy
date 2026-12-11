@@ -10,7 +10,7 @@ import (
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it.
-const FactSchema = 14
+const FactSchema = 17
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
@@ -33,6 +33,13 @@ type ShapeSummary struct {
 	State ResultSummary
 }
 
+// FieldDemandSummary is the fact form of one FieldDemand.
+type FieldDemandSummary struct {
+	Param int8
+	Path FieldPath
+	Demands uint16
+}
+
 // ParamSummary is the fact form of one Param.
 type ParamSummary struct {
 	Demands uint16
@@ -51,13 +58,17 @@ const (
 	WhenReturns
 	// WhenNilError holds when the function's final error result is nil.
 	WhenNilError
+	// WhenNilErrorNil holds when the final error result is nil, and says
+	// the parameter is nil then, as an error parameter that
+	// `if err != nil { return nil, err }` passes on.
+	WhenNilErrorNil
 	maxConditionKind
 )
 
 // ConditionSummary is the fact form of one inferred condition: parameter
 // Param, or the receiver at -1, is non-nil when the function's bool result
-// is false or true or its final error result is nil, or is nil whenever the
-// function returns.
+// is false or true or its final error result is nil, is nil whenever the
+// function returns, or is nil when its final error result is.
 type ConditionSummary struct {
 	Kind ConditionKind
 	Param int8
@@ -72,11 +83,14 @@ type FunctionNilability struct {
 	Receiver ParamSummary
 	Params []ParamSummary
 	// Conditions are the inferred conditions, sorted by kind and then by
-	// parameter. WhenFalse and WhenTrue need exactly one result, and
-	// WhenNilError at least one.
+	// parameter. WhenFalse and WhenTrue need a result, the bool first one,
+	// and WhenNilError and WhenNilErrorNil at least one.
 	Conditions []ConditionSummary
 	// Shapes are the result shapes' entries, sorted by result and path.
 	Shapes []ShapeSummary
+	// FieldDemands are the demands on parameters' field paths, sorted by
+	// parameter, -1 the receiver, and path.
+	FieldDemands []FieldDemandSummary
 }
 
 // AFact marks FunctionNilability as an object fact.
@@ -118,6 +132,22 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 	for index, param := range summary.Params {
 		fact.Params[index] = paramFact(param)
 	}
+	for _, demand := range summary.FieldDemands {
+		if demand.Param < -1 || demand.Param > 127 {
+			return FunctionNilability{}, fmt.Errorf(
+				"nilability field demand on parameter %d cannot be a fact",
+				demand.Param,
+			)
+		}
+		fact.FieldDemands = append(
+			fact.FieldDemands,
+			FieldDemandSummary{
+				Param: int8(demand.Param),
+				Path: demand.Path,
+				Demands: uint16(demand.Demands),
+			},
+		)
+	}
 	for _, list := range
 		[]struct {
 			kind ConditionKind
@@ -128,9 +158,16 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 			{WhenTrue, ConditionNonNil, summary.TrueOnlyIf},
 			{WhenReturns, ConditionNil, summary.ReturnsOnlyIf},
 			{WhenNilError, ConditionNonNil, summary.NilErrorOnlyIf},
+			{WhenNilErrorNil, ConditionNil, summary.NilErrorOnlyIf},
 		} {
 		for _, condition := range list.conditions {
 			if !condition.Inferred {
+				continue
+			}
+			// The nil-error conditions of both states share one list; each
+			// pass leaves the other's to it, and any other state fails.
+			if list.kind == WhenNilError && condition.Holds == ConditionNil ||
+				list.kind == WhenNilErrorNil && condition.Holds == ConditionNonNil {
 				continue
 			}
 			if condition.Holds != list.holds ||
@@ -212,6 +249,16 @@ func (f FunctionNilability) Summary() Summary {
 			Reason: Reason(param.Reason),
 		}
 	}
+	for _, demand := range f.FieldDemands {
+		summary.FieldDemands = append(
+			summary.FieldDemands,
+			FieldDemand{
+				Param: int(demand.Param),
+				Path: demand.Path,
+				Demands: Demands(demand.Demands),
+			},
+		)
+	}
 	for _, condition := range f.Conditions {
 		entry := Condition{
 			Param: int(condition.Param),
@@ -227,6 +274,9 @@ func (f FunctionNilability) Summary() Summary {
 			entry.Holds = ConditionNil
 			summary.ReturnsOnlyIf = append(summary.ReturnsOnlyIf, entry)
 		case WhenNilError:
+			summary.NilErrorOnlyIf = append(summary.NilErrorOnlyIf, entry)
+		case WhenNilErrorNil:
+			entry.Holds = ConditionNil
 			summary.NilErrorOnlyIf = append(summary.NilErrorOnlyIf, entry)
 		}
 	}
@@ -408,10 +458,11 @@ func (f FunctionNilability) validateRest() error {
 			return fmt.Errorf("nilability condition %d has an invalid kind", index)
 		}
 		if (condition.Kind == WhenTrue || condition.Kind == WhenFalse) &&
-			len(f.Results) != 1 {
-			return fmt.Errorf("nilability condition %d needs exactly one result", index)
+			len(f.Results) == 0 {
+			return fmt.Errorf("nilability condition %d needs a bool result", index)
 		}
-		if condition.Kind == WhenNilError && len(f.Results) == 0 {
+		if (condition.Kind == WhenNilError || condition.Kind == WhenNilErrorNil) &&
+			len(f.Results) == 0 {
 			return fmt.Errorf("nilability condition %d needs an error result", index)
 		}
 		if index > 0 {
@@ -422,6 +473,37 @@ func (f FunctionNilability) validateRest() error {
 				return fmt.Errorf(
 					"nilability conditions are not sorted at %d",
 					index,
+				)
+			}
+		}
+	}
+	if len(f.FieldDemands) > maxFieldDemands {
+		return fmt.Errorf("nilability fact has %d field demands", len(f.FieldDemands))
+	}
+	for index, demand := range f.FieldDemands {
+		if int(demand.Param) < -1 || int(demand.Param) >= len(f.Params) {
+			return fmt.Errorf(
+				"nilability field demand %d names a parameter the function lacks",
+				index,
+			)
+		}
+		if demand.Path.Len == 0 ||
+			demand.Path.Len > maxFieldDepth ||
+			slices.Contains(demand.Path.Fields[:demand.Path.Len], elementStep) {
+			return fmt.Errorf("nilability field demand %d has an invalid path", index)
+		}
+		if demand.Demands == 0 || demand.Demands &^ validDemands != 0 {
+			return fmt.Errorf("nilability field demand %d has invalid demands", index)
+		}
+		if index > 0 {
+			previous := f.FieldDemands[index - 1]
+			order := compareFieldDemands(
+				FieldDemand{Param: int(previous.Param), Path: previous.Path},
+				FieldDemand{Param: int(demand.Param), Path: demand.Path},
+			)
+			if order >= 0 {
+				return fmt.Errorf(
+					"nilability field demands are not sorted and unique",
 				)
 			}
 		}
@@ -466,6 +548,14 @@ func (f *FunctionNilability) MarshalBinary() ([]byte, error) {
 			encoded = binary.AppendUvarint(encoded, uint64(field))
 		}
 		encoded = appendResult(encoded, entry.State)
+	}
+	encoded = binary.AppendUvarint(encoded, uint64(len(f.FieldDemands)))
+	for _, demand := range f.FieldDemands {
+		encoded = append(encoded, byte(demand.Param), demand.Path.Len)
+		for _, field := range demand.Path.Fields[:demand.Path.Len] {
+			encoded = binary.AppendUvarint(encoded, uint64(field))
+		}
+		encoded = binary.AppendUvarint(encoded, uint64(demand.Demands))
 	}
 	return encoded, nil
 }
@@ -533,6 +623,30 @@ func (f *FunctionNilability) UnmarshalBinary(data []byte) error {
 		}
 		entry.State = reader.result()
 		decoded.Shapes = append(decoded.Shapes, entry)
+	}
+	demands := reader.count()
+	for range demands {
+		entry := FieldDemandSummary{Param: int8(reader.byte())}
+		entry.Path.Len = reader.byte()
+		if entry.Path.Len > maxFieldDepth {
+			return fmt.Errorf(
+				"nilability field demand path of %d fields is too long",
+				entry.Path.Len,
+			)
+		}
+		for step := range entry.Path.Len {
+			field := reader.uvarint()
+			if field > 0xffff {
+				return errors.New("nilability fact field index overflow")
+			}
+			entry.Path.Fields[step] = uint16(field)
+		}
+		kinds := reader.uvarint()
+		if kinds > 0xffff {
+			return errors.New("nilability fact demand overflow")
+		}
+		entry.Demands = uint16(kinds)
+		decoded.FieldDemands = append(decoded.FieldDemands, entry)
 	}
 	if reader.err != nil {
 		return reader.err

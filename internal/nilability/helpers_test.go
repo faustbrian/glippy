@@ -289,8 +289,14 @@ func TestConditionFactsRejectInvalidEntries(t *testing.T) {
 	twoResults := base
 	twoResults.Results = append(twoResults.Results, ResultSummary{State: uint8(ResultNonNil)})
 	twoResults.Conditions = []ConditionSummary{{Kind: WhenTrue, Param: 0}}
-	if _, err := twoResults.MarshalBinary(); err == nil {
-		t.Error("MarshalBinary() accepted a bool condition on two results")
+	if _, err := twoResults.MarshalBinary(); err != nil {
+		t.Errorf("MarshalBinary() rejected a bool condition beside another result: %v", err)
+	}
+	noResults := base
+	noResults.Results = nil
+	noResults.Conditions = []ConditionSummary{{Kind: WhenTrue, Param: 0}}
+	if _, err := noResults.MarshalBinary(); err == nil {
+		t.Error("MarshalBinary() accepted a bool condition with no result")
 	}
 	twoResults.Conditions = []ConditionSummary{{Kind: WhenReturns, Param: 0}}
 	if _, err := twoResults.MarshalBinary(); err != nil {
