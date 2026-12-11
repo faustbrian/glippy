@@ -47,7 +47,7 @@ func (retainedSubsliceRule) Metadata() Metadata {
 	return Metadata{
 		ID: retainedSubsliceID,
 		Summary: "detects a small piece of a large buffer kept after the function returns",
-		Documentation: "Slicing a slice or a string shares its backing memory, so a short piece of a large buffer keeps the whole buffer alive for as long as the piece is reachable. A function that reads a whole file or response and keeps only a few bytes of it, in a field, a map, a package variable or a channel, or by returning them, holds on to the entire read. bytes.Clone, strings.Clone or slices.Clone copies the piece so the buffer can be collected. The rule reports a slice expression of constant length, written as b[i:j] or b[:j] with constant bounds or as b[i:i+n] with a constant n, of a local variable that holds the result of io.ReadAll or os.ReadFile, or their io/ioutil forms, a string conversion of one, or a make of at least 1024 bytes of constant size, when the piece is at most 1024 bytes of a whole read or at most a quarter of the made size, and the piece, or a local variable assigned only from it, is returned, sent on a channel, assigned to a field, a map element or a package variable, or is a field or element of a composite literal used that way. The buffer must not escape itself: when the function also returns, stores or sends the whole buffer, its lifetime already matches the piece's.",
+		Documentation: "Slicing a slice or a string shares its backing memory, so a short piece of a large buffer keeps the whole buffer alive for as long as the piece is reachable. A function that reads a whole file or response and keeps only a few bytes of it, in a field, a map, a package variable or a channel, or by returning them, holds on to the entire read. bytes.Clone, strings.Clone or slices.Clone copies the piece so the buffer can be collected. The rule reports a slice expression of constant length, written as b[i:j] or b[:j] with constant bounds or as b[i:i+n] with a constant n, of a local variable that holds the result of io.ReadAll or os.ReadFile, or their io/ioutil forms, a string conversion of one, or a make of at least 1024 bytes of constant length, when the piece is longer than zero and at most 1024 bytes of a whole read or at most a quarter of the made size, and the piece, or a local variable assigned only from it, is returned, sent on a channel, assigned to a package variable or to a field or map element of a value the function did not create, or is a field or element of a composite literal used that way. A field of a local struct value or an element of a map the function made dies with the function and does not count. The buffer must not escape itself: when the function also keeps the buffer, another slice of it or a local alias of either, by returning, sending, storing, assigning, appending or capturing it, taking an element's address, or returning it as a named result, the buffer's lifetime already matches the piece's.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPerformance},
 		MinimumGoVersion: "1.25",
@@ -57,7 +57,8 @@ func (retainedSubsliceRule) Metadata() Metadata {
 			"Only pieces of constant length are reported, so a piece cut at an index found at run time, such as b[:bytes.IndexByte(b, '\\n')], is not, although it can be just as small.",
 			"A whole read is taken to be large: a constant-length piece of a read that is itself only a few bytes long is reported, though copying it saves nothing.",
 			"Calls are not followed: a piece passed to a function that stores it is not reported, and a buffer passed to a function that stores it is taken not to escape, so its piece is still reported although the buffer lives on anyway.",
-			"The buffer must be held in a local variable assigned once; a buffer reassigned, for example by append, is not tracked.",
+			"The buffer must be held in a local variable assigned once; a buffer reassigned, for example by append, is not tracked, and a make with a constant capacity but a smaller length is measured by its length.",
+			"A local struct or map that holds a piece is not followed when it escapes later, so a piece stored in a local value that the function then returns is not reported.",
 			"Test files, generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -84,11 +85,12 @@ func (retainedSubsliceRule) RunPackage(ctx *PackageContext) ([]PackageFinding, e
 			file.Syntax(),
 			func(node ast.Node) bool {
 				var body *ast.BlockStmt
+				var signature *ast.FuncType
 				switch function := node.(type) {
 				case *ast.FuncDecl:
-					body = function.Body
+					body, signature = function.Body, function.Type
 				case *ast.FuncLit:
-					body = function.Body
+					body, signature = function.Body, function.Type
 				}
 				if body == nil || failure != nil {
 					return failure == nil
@@ -97,6 +99,7 @@ func (retainedSubsliceRule) RunPackage(ctx *PackageContext) ([]PackageFinding, e
 					info: ctx.Info(),
 					sizes: ctx.Sizes(),
 					body: body,
+					signature: signature,
 				}
 				for _, piece := range check.retainedPieces() {
 					range_, err := file.Range(piece.expression)
@@ -128,6 +131,7 @@ type retainedSubsliceCheck struct {
 	info *types.Info
 	sizes types.Sizes
 	body *ast.BlockStmt
+	signature *ast.FuncType
 }
 
 // largeBuffer is a local variable that holds a whole read or a large make.
@@ -171,7 +175,7 @@ func (c retainedSubsliceCheck) retainedPieces() []retainedPiece {
 			}
 			length, constantLength := c.pieceLength(slice)
 			bytes := length * c.elementSize(slice.X)
-			if !constantLength || !pieceIsSmall(buffer, bytes) {
+			if !constantLength || length == 0 || !pieceIsSmall(buffer, bytes) {
 				return
 			}
 			pieces[slice] = retainedPiece{
@@ -187,14 +191,21 @@ func (c retainedSubsliceCheck) retainedPieces() []retainedPiece {
 	}
 	c.inspect(
 		func(node ast.Node) {
-			assignment, isAssignment := node.(*ast.AssignStmt)
-			if !isAssignment || len(assignment.Lhs) != len(assignment.Rhs) {
+			var targets, values []ast.Expr
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				targets, values = node.Lhs, node.Rhs
+			case *ast.ValueSpec:
+				for _, name := range node.Names {
+					targets = append(targets, name)
+				}
+				values = node.Values
+			}
+			if len(targets) != len(values) {
 				return
 			}
-			for index, target := range assignment.Lhs {
-				slice, isPiece := ast.Unparen(
-					assignment.Rhs[index],
-				).(*ast.SliceExpr)
+			for index, target := range targets {
+				slice, isPiece := ast.Unparen(values[index]).(*ast.SliceExpr)
 				if !isPiece || pieces[slice].expression == nil {
 					continue
 				}
@@ -206,7 +217,7 @@ func (c retainedSubsliceCheck) retainedPieces() []retainedPiece {
 		},
 	)
 	escaping := make(map[*ast.SliceExpr]bool)
-	escapedBuffers := make(map[*types.Var]bool)
+	escapedBuffers := c.escapedBuffers(buffers, pieces)
 	c.inspectEscapes(
 		func(expression ast.Expr) {
 			expression = ast.Unparen(expression)
@@ -215,12 +226,8 @@ func (c retainedSubsliceCheck) retainedPieces() []retainedPiece {
 				escaping[slice] = true
 				return
 			}
-			variable := c.variableOf(expression)
-			if slice := pieceVariables[variable]; slice != nil {
+			if slice := pieceVariables[c.variableOf(expression)]; slice != nil {
 				escaping[slice] = true
-			}
-			if _, isBuffer := buffers[variable]; isBuffer {
-				escapedBuffers[variable] = true
 			}
 		},
 	)
@@ -236,6 +243,138 @@ func (c retainedSubsliceCheck) retainedPieces() []retainedPiece {
 		},
 	)
 	return retained
+}
+
+// escapedBuffers returns the buffers whose memory the function keeps by
+// other means than a recorded piece: the buffer, a slice of it or a local
+// alias of either returned, sent, stored, assigned to anything but a new
+// local, appended, held by a composite literal, its address or an element's
+// address taken, captured by a function literal, or the buffer being a named
+// result. Aliases are followed in the order the assignments appear.
+func (c retainedSubsliceCheck) escapedBuffers(
+	buffers map[*types.Var]largeBuffer,
+	pieces map[*ast.SliceExpr]retainedPiece,
+) map[*types.Var]bool {
+	escaped := make(map[*types.Var]bool)
+	isPiece := func(expression ast.Expr) bool {
+		slice, isSlice := ast.Unparen(expression).(*ast.SliceExpr)
+		return isSlice && pieces[slice].expression != nil
+	}
+	// aliases maps a local variable assigned the buffer, or a slice of it
+	// other than a recorded piece, to the buffer.
+	aliases := make(map[*types.Var]*types.Var)
+	for variable := range buffers {
+		aliases[variable] = variable
+	}
+	mark := func(expression ast.Expr) {
+		if isPiece(expression) {
+			return
+		}
+		if buffer := aliases[c.bufferRoot(expression)]; buffer != nil {
+			escaped[buffer] = true
+		}
+	}
+	assign := func(target, value ast.Expr) {
+		if isPiece(value) {
+			return
+		}
+		buffer := aliases[c.bufferRoot(value)]
+		if buffer == nil {
+			return
+		}
+		if variable := c.localVariable(target);
+			variable != nil && aliases[variable] == nil {
+			aliases[variable] = buffer
+			return
+		}
+		escaped[buffer] = true
+	}
+	c.inspect(
+		func(node ast.Node) {
+			switch node := node.(type) {
+			case *ast.AssignStmt:
+				if len(node.Lhs) != len(node.Rhs) {
+					return
+				}
+				for index := range node.Lhs {
+					assign(node.Lhs[index], node.Rhs[index])
+				}
+			case *ast.ValueSpec:
+				if len(node.Names) != len(node.Values) {
+					return
+				}
+				for index := range node.Names {
+					assign(node.Names[index], node.Values[index])
+				}
+			}
+		},
+	)
+	c.inspectEscapes(mark)
+	c.inspect(
+		func(node ast.Node) {
+			switch node := node.(type) {
+			case *ast.UnaryExpr:
+				if node.Op == token.AND {
+					mark(node.X)
+				}
+			case *ast.CallExpr:
+				if builtin, isBuiltin := typeutil.Callee(
+					c.info,
+					node,
+				).(*types.Builtin);
+					isBuiltin && builtin.Name() == "append" {
+					for _, argument := range node.Args {
+						mark(argument)
+					}
+				}
+			}
+		},
+	)
+	ast.Inspect(
+		c.body,
+		func(node ast.Node) bool {
+			literal, isLiteral := node.(*ast.FuncLit)
+			if !isLiteral {
+				return true
+			}
+			for variable, buffer := range aliases {
+				if usesObject(c.info, literal, variable) {
+					escaped[buffer] = true
+				}
+			}
+			return false
+		},
+	)
+	if c.signature != nil && c.signature.Results != nil {
+		for _, field := range c.signature.Results.List {
+			for _, name := range field.Names {
+				if variable, _ := c.info.Defs[name].(*types.Var); variable != nil {
+					if _, isBuffer := buffers[variable]; isBuffer {
+						escaped[variable] = true
+					}
+				}
+			}
+		}
+	}
+	return escaped
+}
+
+// bufferRoot returns the variable at the root of a chain of slice, index
+// and parenthesised expressions, as data in data[4:] or &data[0].
+func (c retainedSubsliceCheck) bufferRoot(expression ast.Expr) *types.Var {
+	for {
+		switch current := ast.Unparen(expression).(type) {
+		case *ast.Ident:
+			variable, _ := c.info.Uses[current].(*types.Var)
+			return variable
+		case *ast.SliceExpr:
+			expression = current.X
+		case *ast.IndexExpr:
+			expression = current.X
+		default:
+			return nil
+		}
+	}
 }
 
 // inspect visits every node of the body outside function literals.
@@ -300,25 +439,69 @@ func (c retainedSubsliceCheck) inspectEscapes(escape func(ast.Expr)) {
 	)
 }
 
-// outlivesFunction reports whether an assignment target is a field, a map
-// element or a package variable.
+// outlivesFunction reports whether an assignment target outlives the
+// function: a package variable, or a field or map element reached through a
+// pointer, a parameter, a package variable or another value the function
+// did not create. A field of a local struct value or an element of a map
+// the function made is short-lived unless the local escapes, which the rule
+// does not follow.
 func (c retainedSubsliceCheck) outlivesFunction(target ast.Expr) bool {
 	switch target := ast.Unparen(target).(type) {
 	case *ast.SelectorExpr:
 		selection := c.info.Selections[target]
-		if selection != nil {
-			return selection.Kind() == types.FieldVal
+		if selection == nil {
+			variable, _ := c.info.Uses[target.Sel].(*types.Var)
+			return variable != nil && isPackageVariable(variable)
 		}
-		variable, _ := c.info.Uses[target.Sel].(*types.Var)
-		return variable != nil && isPackageVariable(variable)
+		if selection.Kind() != types.FieldVal {
+			return false
+		}
+		if selection.Indirect() {
+			return true
+		}
+		if _, pointer := c.info.TypeOf(target.X).Underlying().(*types.Pointer); pointer {
+			return true
+		}
+		return !c.ownedLocal(target.X)
 	case *ast.IndexExpr:
-		_, isMap := c.info.TypeOf(target.X).Underlying().(*types.Map)
-		return isMap
+		if _, isMap := c.info.TypeOf(target.X).Underlying().(*types.Map); !isMap {
+			return false
+		}
+		return !c.ownedLocal(target.X)
 	case *ast.Ident:
 		variable, _ := c.info.Uses[target].(*types.Var)
 		return variable != nil && isPackageVariable(variable)
 	}
 	return false
+}
+
+// ownedLocal reports whether an expression is a variable declared in the
+// function body, or a field of one reached without a pointer, so that its
+// storage belongs to this call.
+func (c retainedSubsliceCheck) ownedLocal(expression ast.Expr) bool {
+	for {
+		switch current := ast.Unparen(expression).(type) {
+		case *ast.Ident:
+			variable, _ := c.info.Uses[current].(*types.Var)
+			return variable != nil &&
+				variable.Pos() >= c.body.Pos() &&
+				variable.Pos() < c.body.End()
+		case *ast.SelectorExpr:
+			selection := c.info.Selections[current]
+			if selection == nil ||
+				selection.Kind() != types.FieldVal ||
+				selection.Indirect() {
+				return false
+			}
+			if _, pointer := c.info.TypeOf(current.X).Underlying().(*types.Pointer);
+				pointer {
+				return false
+			}
+			expression = current.X
+		default:
+			return false
+		}
+	}
 }
 
 // assignmentCounts counts the definitions and assignments of each local
@@ -411,7 +594,7 @@ func (c retainedSubsliceCheck) largeBuffers(
 				}
 				if len(node.Lhs) == len(node.Rhs) {
 					for index := range node.Lhs {
-						define(node.Lhs[index], node.Rhs[index], false)
+						define(node.Lhs[index], node.Rhs[index], true)
 					}
 				}
 			case *ast.ValueSpec:
@@ -421,7 +604,7 @@ func (c retainedSubsliceCheck) largeBuffers(
 				}
 				if len(node.Names) == len(node.Values) {
 					for index := range node.Names {
-						define(node.Names[index], node.Values[index], false)
+						define(node.Names[index], node.Values[index], true)
 					}
 				}
 			}
@@ -463,6 +646,9 @@ func (c retainedSubsliceCheck) bufferSource(
 		}
 		slice, isSlice := c.info.TypeOf(call).Underlying().(*types.Slice)
 		if !isSlice {
+			return largeBuffer{}, false
+		}
+		if atomicSizeDependsOnTypeParameter(slice.Elem()) {
 			return largeBuffer{}, false
 		}
 		count, constantCount := constantInteger(c.info, call.Args[1])
@@ -565,8 +751,7 @@ func cloneFunction(type_ types.Type) string {
 	case *types.Basic:
 		return "strings.Clone"
 	case *types.Slice:
-		if element, isBasic := type_.Elem().Underlying().(*types.Basic);
-			isBasic && element.Kind() == types.Byte {
+		if types.Identical(type_.Elem(), types.Typ[types.Byte]) {
 			return "bytes.Clone"
 		}
 	}

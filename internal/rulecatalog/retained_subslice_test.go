@@ -115,6 +115,106 @@ func reassigned(path string) []byte {
 }
 
 func parameter(data []byte) []byte { return data[:4] }
+
+type node[T any] struct{ value T }
+
+func pair[T any](a, b T) ([]T, []node[T]) {
+	out := make([]T, 2048)
+	out[0], out[1] = a, b
+	nodes := make([]node[T], 2048)
+	return out[:1], nodes[:1]
+}
+
+func split(path string) ([]byte, []byte) {
+	data, _ := os.ReadFile(path)
+	return data[:4], data[4:]
+}
+
+func aliased(s *store, path string) []byte {
+	data, _ := os.ReadFile(path)
+	alias := data
+	s.id = alias
+	return data[:4]
+}
+
+func appended(list [][]byte, path string) ([][]byte, []byte) {
+	data, _ := os.ReadFile(path)
+	list = append(list, data)
+	return list, data[:4]
+}
+
+func captured(path string) ([]byte, func() []byte) {
+	data, _ := os.ReadFile(path)
+	return data[:4], func() []byte { return data }
+}
+
+func named(path string) (data []byte, head []byte) {
+	data, _ = os.ReadFile(path)
+	head = data[:4]
+	return
+}
+
+func localValues(path string) (bool, int) {
+	data, _ := os.ReadFile(path)
+	var h header
+	h.magic = data[:4]
+	table := map[string][]byte{}
+	table["k"] = data[4:8]
+	return len(h.magic) == 4, len(table)
+}
+
+func zero() []byte {
+	buffer := make([]byte, 4096)
+	return buffer[:0]
+}
+
+func under() []byte {
+	buffer := make([]byte, 1023)
+	return buffer[:8]
+}
+
+var literal = func(path string) []byte {
+	data, _ := os.ReadFile(path)
+	return data[:3]
+}
+
+func edge(path string) []byte {
+	data, _ := os.ReadFile(path)
+	return data[:1024]
+}
+
+func exactQuarter() []byte {
+	buffer := make([]byte, 1024)
+	return buffer[:256]
+}
+
+func swapped(path string, index int) []byte {
+	data, _ := os.ReadFile(path)
+	return data[index : 8+index]
+}
+
+func capped(path string) []byte {
+	data, _ := os.ReadFile(path)
+	return data[:4:4]
+}
+
+func varForm(path string) []byte {
+	var data, _ = os.ReadFile(path)
+	var head = data[:4]
+	return head
+}
+
+func pairwise() ([]byte, int) {
+	buffer, count := make([]byte, 4096), 0
+	return buffer[:8], count
+}
+
+type unit byte
+
+func units() []unit {
+	cells := make([]unit, 4096)
+	return cells[:8]
+}
 `
 
 func TestRetainedSubsliceReportsSmallPiecesThatOutliveTheFunction(t *testing.T) {
@@ -137,6 +237,26 @@ func TestRetainedSubsliceReportsSmallPiecesThatOutliveTheFunction(t *testing.T) 
 		{
 			"buffer[:16]",
 			"this 128-byte piece outlives the function and keeps all 8192 bytes of the buffer alive",
+			"slices.Clone",
+		},
+		{"data[:3]", "this 3-byte piece" + read, "bytes.Clone"},
+		{"data[:1024]", "this 1024-byte piece" + read, "bytes.Clone"},
+		{
+			"buffer[:256]",
+			"this 256-byte piece outlives the function and keeps all 1024 bytes of the buffer alive",
+			"bytes.Clone",
+		},
+		{"data[index : 8+index]", "this 8-byte piece" + read, "bytes.Clone"},
+		{"data[:4:4]", "this 4-byte piece" + read, "bytes.Clone"},
+		{"data[:4]\n\treturn head", "this 4-byte piece" + read, "bytes.Clone"},
+		{
+			"buffer[:8], count",
+			"this 8-byte piece outlives the function and keeps all 4096 bytes of the buffer alive",
+			"bytes.Clone",
+		},
+		{
+			"cells[:8]",
+			"this 8-byte piece outlives the function and keeps all 4096 bytes of the buffer alive",
 			"slices.Clone",
 		},
 	}
