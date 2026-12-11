@@ -1102,6 +1102,11 @@ func (f *flow) instantiate(call *ssa.Call, result Result, origin Origin, current
 		if result.AllParams && f.someArgumentNonNil(call, result.Params, current) {
 			return Value{State: NonNil}
 		}
+		// With no argument at all for its variadic parameters, every
+		// argument is vacuously nil, as `errors.Join()` returns nil.
+		if result.AllParams && noArguments(call, result.Params) {
+			return Value{State: MayNil}.withOrigin(origin)
+		}
 		state := Value{State: result.Floor}
 		for _, param := range paramIndexes(result.Params) {
 			state = Join(state, f.argumentState(call, param, current))
@@ -1152,6 +1157,27 @@ func (f *flow) someArgumentNonNil(call *ssa.Call, params uint64, current *facts)
 		}
 	}
 	return false
+}
+
+// noArguments reports whether every one of params is a variadic parameter
+// the call passes no element for.
+func noArguments(call *ssa.Call, params uint64) bool {
+	common := &call.Call
+	signature := calleeSignature(common)
+	indexes := paramIndexes(params)
+	if len(indexes) == 0 {
+		return false
+	}
+	for _, param := range indexes {
+		if !signature.Variadic() || param != signature.Params().Len() - 1 {
+			return false
+		}
+		constant_, isConst := argumentFor(common, param).(*ssa.Const)
+		if !isConst || !constant_.IsNil() {
+			return false
+		}
+	}
+	return true
 }
 
 // nonNilOrUnsolved reports whether a state is NonNil, or Bottom, which a

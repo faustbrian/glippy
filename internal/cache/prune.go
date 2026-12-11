@@ -42,10 +42,14 @@ type pruneCandidate struct {
 	size int64
 }
 
-// Prune removes eligible stale publication temporaries and canonical corrupt
-// entries, then evicts the oldest valid entries until both configured limits
-// are satisfied. Publication time is represented by file modification time;
-// equal times are ordered by key.
+// Prune removes eligible stale publication temporaries and, when the entries
+// exceed a configured limit, canonical corrupt entries and then the oldest
+// valid entries until both limits are satisfied. Publication time is
+// represented by file modification time; equal times are ordered by key.
+//
+// Limits are first checked from directory listings and file sizes alone, so
+// a cache within its limits is pruned without reading any entry. A corrupt
+// entry left in place is only a miss to Get, and Put replaces it.
 func (s *Store) Prune(ctx context.Context, options PruneOptions) (PruneResult, error) {
 	var result PruneResult
 	if ctx == nil {
@@ -72,7 +76,20 @@ func (s *Store) Prune(ctx context.Context, options PruneOptions) (PruneResult, e
 		return result, err
 	}
 
-	candidates, err := s.pruneCandidates(ctx, options, &result)
+	candidates, err := s.pruneCandidates(ctx, options, &result, false)
+	if err != nil {
+		return result, err
+	}
+	if !pruneLimitExceeded(options, result.EntriesBefore, result.BytesBefore) {
+		result.EntriesAfter = result.EntriesBefore
+		result.BytesAfter = result.BytesBefore
+		return result, nil
+	}
+	// Eviction removes corrupt entries first, so it reads every entry.
+	temporaryRemoved := result.TemporaryRemoved
+	result = PruneResult{}
+	candidates, err = s.pruneCandidates(ctx, options, &result, true)
+	result.TemporaryRemoved += temporaryRemoved
 	if err != nil {
 		return result, err
 	}
@@ -120,6 +137,7 @@ func (s *Store) pruneCandidates(
 	ctx context.Context,
 	options PruneOptions,
 	result *PruneResult,
+	validate bool,
 ) ([]pruneCandidate, error) {
 	shards, err := readCacheDirectory(s.root, entryVersion)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -195,9 +213,12 @@ func (s *Store) pruneCandidates(
 			if err != nil {
 				return nil, err
 			}
-			_, state, err := s.load(key)
-			if err != nil {
-				return nil, err
+			state := entryValid
+			if validate {
+				_, state, err = s.load(key)
+				if err != nil {
+					return nil, err
+				}
 			}
 			if state != entryValid {
 				err := s.root.Remove(path)
