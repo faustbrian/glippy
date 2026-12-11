@@ -568,4 +568,5 @@ var ruleWhy = map[string]string{
 	"non-failing-assertion-helper": "every test that relies on an assertion helper which cannot fail passes whatever the code does",
 	"unconditionally-skipped-test": "a test that always skips never runs, so the code it covered goes untested without anyone noticing",
 	"unread-test-case-field": "an expected value that is set and never compared lets the test pass whatever the code does",
+	"struct-field-padding": "padding between badly ordered fields is paid again by every element of a slice, array or map that stores the struct",
 }
