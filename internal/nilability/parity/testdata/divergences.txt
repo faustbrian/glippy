@@ -346,6 +346,7 @@ missed go.uber.org/contracts/contracts.go:648#1 N51: the flag that starts false 
 missed go.uber.org/contracts/contracts.go:656#1 N51: the flag that starts false is set only on the branch whose value it checks, so the value returned is checked; NilAway does not correlate the flags
 missed go.uber.org/functioncontracts/functioncontracts.go:74#1 N52: the callee returns nil only after dereferencing the nil argument, which panics first, so its result is never nil
 missed go.uber.org/functioncontracts/inferred_functioncontracts.go:71#1 N52: the callee returns nil only after dereferencing the nil argument, which panics first, so its result is never nil
+missed go.uber.org/deepnil/deepnil2.go:253#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
@@ -449,3 +450,4 @@ extra go.uber.org/trustedfunc/trustedfuncs.go:783 nil-dereference N13: NotEqual(
 extra go.uber.org/trustedfunc/trustedfuncs.go:798 nil-dereference N13: NotEqual(t, x, nil) passes for the nil pointer x, since testify compares it as a non-nil interface, so the dereference panics
 extra go.uber.org/trustedfunc/trustedfuncs.go:957 nil-dereference N13: Empty passes for a non-nil error whose value is zero, so x can still be nil
 extra go.uber.org/trustedfunc/trustedfuncs.go:986 nil-dereference N13: Empty passes for a non-nil error whose value is zero, so x can still be nil
+extra go.uber.org/deepnil/deepnil2.go:260 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it

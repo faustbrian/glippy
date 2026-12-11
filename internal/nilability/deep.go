@@ -497,8 +497,13 @@ func (f *flow) elementsCheckedNil(root deepKey) bool {
 				if !isConst || !constant_.IsNil() {
 					continue
 				}
-				if read, isRead := f.deepRead(f.canonical(operands[0]));
-					isRead && read == root {
+				compared := f.canonical(operands[0])
+				if read, isRead := f.deepRead(compared); isRead && read == root {
+					checked = true
+				}
+				// A map read compared with nil checks an element too.
+				if lookup := mapLookupOf(compared);
+					lookup != nil && f.deepRoot(lookup.X) == root {
 					checked = true
 				}
 			}
@@ -509,6 +514,22 @@ func (f *flow) elementsCheckedNil(root deepKey) bool {
 	}
 	f.nilChecked[root] = checked
 	return checked
+}
+
+// mapLookupOf returns the map read value is: a plain read, or the value
+// of a comma-ok read, or nil.
+func mapLookupOf(value ssa.Value) *ssa.Lookup {
+	switch value := value.(type) {
+	case *ssa.Lookup:
+		if !value.CommaOk {
+			return value
+		}
+	case *ssa.Extract:
+		if lookup, isLookup := value.Tuple.(*ssa.Lookup); isLookup && value.Index == 0 {
+			return lookup
+		}
+	}
+	return nil
 }
 
 // writtenBefore reports whether a write into the collection root can
