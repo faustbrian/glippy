@@ -79,7 +79,9 @@ func TestSQLArgumentRulesReportRangeErrors(t *testing.T) {
 			rules.NewSQLMultiStatementArgumentsRule(),
 		} {
 		findings, err := rule.(rules.TypesRule).RunTypes(ctx, call)
-		if err == nil || findings != nil {
+		if err == nil ||
+			!strings.Contains(err.Error(), "belong to another source file") ||
+			findings != nil {
 			t.Fatalf(
 				"%s RunTypes(mismatched source) = %#v, %v",
 				rule.Metadata().ID,
@@ -90,7 +92,7 @@ func TestSQLArgumentRulesReportRangeErrors(t *testing.T) {
 	}
 }
 
-func TestSQLArgumentRulesRejectAContextWithoutTheImportListing(t *testing.T) {
+func TestSQLMultiStatementArgumentsRejectsAContextWithoutTheImportListing(t *testing.T) {
 	t.Parallel()
 
 	fileSet := token.NewFileSet()
@@ -125,22 +127,18 @@ func TestSQLArgumentRulesRejectAContextWithoutTheImportListing(t *testing.T) {
 		nil,
 	)
 	call := syntax.Decls[2].(*ast.FuncDecl).Body.List[0].(*ast.ExprStmt).X
-	for _, rule := range
-		[]rules.Rule{
-			rules.NewSQLPlaceholderMismatchRule(),
-			rules.NewSQLMultiStatementArgumentsRule(),
-		} {
-		findings, err := rule.(rules.TypesRule).RunTypes(ctx, call)
-		if err == nil ||
-			!strings.Contains(err.Error(), "did not list the imports of sample") ||
-			findings != nil {
-			t.Fatalf(
-				"%s RunTypes(no listing) = %#v, %v",
-				rule.Metadata().ID,
-				findings,
-				err,
-			)
-		}
+	rule := rules.NewSQLMultiStatementArgumentsRule().(rules.TypesRule)
+	findings, err := rule.RunTypes(ctx, call)
+	if err == nil ||
+		!strings.Contains(err.Error(), "did not list the imports of sample") ||
+		findings != nil {
+		t.Fatalf("RunTypes(no listing) = %#v, %v", findings, err)
+	}
+	// The placeholder rule does not read wrappers, so it needs no listing.
+	placeholder := rules.NewSQLPlaceholderMismatchRule().(rules.TypesRule)
+	findings, err = placeholder.RunTypes(ctx, call)
+	if err != nil || findings != nil {
+		t.Fatalf("placeholder RunTypes(no listing) = %#v, %v", findings, err)
 	}
 }
 

@@ -135,6 +135,7 @@ func (sqlPlaceholderMismatchRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 		ctx,
 		node,
 		"sql-placeholder-mismatch",
+		false,
 		func(call sqlArgumentCall) (string, bool) {
 			return placeholderMismatch(ctx.Info(), call)
 		},
@@ -151,6 +152,7 @@ func (sqlMultiStatementArgumentsRule) RunTypes(
 		ctx,
 		node,
 		"sql-multi-statement-arguments",
+		true,
 		multiStatementArguments,
 		"multi-statement-arguments",
 		"send each statement in its own call, or queue them on a pgx.Batch",
@@ -161,6 +163,7 @@ func runSQLArgumentRule(
 	ctx *TypesContext,
 	node ast.Node,
 	ruleID string,
+	readsWrappers bool,
 	check func(sqlArgumentCall) (string, bool),
 	messageKey string,
 	help string,
@@ -172,7 +175,7 @@ func runSQLArgumentRule(
 			ruleID,
 		)
 	}
-	parsed, found, err := parseSQLArgumentCall(ctx, call)
+	parsed, found, err := parseSQLArgumentCall(ctx, call, readsWrappers)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", ruleID, err)
 	}
@@ -191,8 +194,13 @@ func runSQLArgumentRule(
 }
 
 // parseSQLArgumentCall reads a recognized query call whose SQL text is a
-// constant and whose arguments can be counted.
-func parseSQLArgumentCall(ctx *TypesContext, call *ast.CallExpr) (sqlArgumentCall, bool, error) {
+// constant and whose arguments can be counted. Only a rule that
+// readsWrappers decides pgxWrapper, which reads the import listing.
+func parseSQLArgumentCall(
+	ctx *TypesContext,
+	call *ast.CallExpr,
+	readsWrappers bool,
+) (sqlArgumentCall, bool, error) {
 	info := ctx.Info()
 	if call.Ellipsis.IsValid() {
 		return sqlArgumentCall{}, false, nil
@@ -224,7 +232,7 @@ func parseSQLArgumentCall(ctx *TypesContext, call *ast.CallExpr) (sqlArgumentCal
 	if parsed.statementName {
 		return sqlArgumentCall{}, false, nil
 	}
-	if !parsed.pgx {
+	if readsWrappers && !parsed.pgx {
 		wrapper, err := importsPGX(ctx, call)
 		if err != nil {
 			return sqlArgumentCall{}, false, err
