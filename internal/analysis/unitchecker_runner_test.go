@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -587,5 +588,263 @@ func TestUnitcheckerFactAnalyzerRunnerReportsEachCheckoutUnderTrimpath(t *testin
 		if len(diagnostics) != 1 || diagnostics[0].Path != path {
 			t.Fatalf("%s checkout diagnostics = %#v", name, diagnostics)
 		}
+	}
+}
+
+// TestUnitcheckerPrefetchRunsGoVetOncePerRun covers starting go vet ahead
+// of its request: the request takes the started process instead of running
+// another, and once a run releases an unclaimed process, a later request runs
+// go vet anew rather than reading the old output.
+func TestUnitcheckerPrefetchRunsGoVetOncePerRun(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Glippy does not support Windows runtime execution")
+	}
+
+	root := t.TempDir()
+	path := filepath.Join(root, "sample.go")
+	input := []byte("package sample\nfunc run() {}\n")
+	file, err := source.Load(path, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	invocations := filepath.Join(root, "invocations")
+	goBinary := filepath.Join(root, "go")
+	script := "#!/bin/sh\necho run >> \"$GLIPPY_TEST_INVOCATIONS\"\nprintf '{}'\n"
+	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := NewUnitcheckerFactAnalyzerRunner(
+		UnitcheckerFactAnalyzerRunnerOptions{Executable: "/opt/glippy", GoBinary: goBinary},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"./..."},
+		Tests: true,
+		ModuleMode: ModuleReadonly,
+		Env: append(os.Environ(), "GLIPPY_TEST_INVOCATIONS=" + invocations),
+	}
+	request := PackageFactAnalyzerRequest{
+		Identity: UnitcheckerPrintfIdentity,
+		Analyzer: "printf",
+		LoadOptions: options,
+		Sources: PackageSourceSet{
+			paths: []string{path},
+			files: map[string]*source.File{path: file},
+		},
+	}
+	count := func() int {
+		t.Helper()
+		contents, err := os.ReadFile(invocations)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return strings.Count(string(contents), "run")
+	}
+	unitchecker := runner.(*unitcheckerFactAnalyzerRunner)
+	release := unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
+	if _, err := runner.RunPackageFactAnalyzer(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if got := count(); got != 1 {
+		t.Fatalf("a prefetched request ran go vet %d times, want once", got)
+	}
+	// An unclaimed process is dropped when its run ends.
+	release = unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
+	unitchecker.mu.Lock()
+	for _, run := range unitchecker.pending {
+		unitchecker.mu.Unlock()
+		<-run.done
+		unitchecker.mu.Lock()
+	}
+	unitchecker.mu.Unlock()
+	release()
+	if _, err := runner.RunPackageFactAnalyzer(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(); got != 3 {
+		t.Fatalf("after a released prefetch go vet ran %d times, want 3", got)
+	}
+}
+
+// TestUnitcheckerPutsTheOverlayBeforeThePatterns covers a request with an
+// overlay whose only pattern is spelled like the vet command: the overlay
+// flag still goes before every pattern.
+func TestUnitcheckerPutsTheOverlayBeforeThePatterns(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Glippy does not support Windows runtime execution")
+	}
+
+	root := t.TempDir()
+	path := filepath.Join(root, "sample.go")
+	file, err := source.Load(path, []byte("package sample\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	logged := filepath.Join(root, "arguments")
+	goBinary := filepath.Join(root, "go")
+	script := "#!/bin/sh\nfor argument in \"$@\"; do echo \"$argument\" >> \"$GLIPPY_TEST_ARGUMENTS\"; done\nprintf '{}'\n"
+	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := NewUnitcheckerFactAnalyzerRunner(
+		UnitcheckerFactAnalyzerRunnerOptions{Executable: "/opt/glippy", GoBinary: goBinary},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.RunPackageFactAnalyzer(
+		context.Background(),
+		PackageFactAnalyzerRequest{
+			Identity: UnitcheckerPrintfIdentity,
+			Analyzer: "printf",
+			LoadOptions: PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"vet"},
+				Tests: true,
+				ModuleMode: ModuleReadonly,
+				Env: append(os.Environ(), "GLIPPY_TEST_ARGUMENTS=" + logged),
+				Overlay: map[string][]byte{path: []byte("package sample\n")},
+			},
+			Sources: PackageSourceSet{
+				paths: []string{path},
+				files: map[string]*source.File{path: file},
+			},
+		},
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	contents, err := os.ReadFile(logged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arguments := strings.Split(strings.TrimSpace(string(contents)), "\n")
+	overlay := slices.IndexFunc(
+		arguments,
+		func(argument string) bool {
+			return strings.HasPrefix(argument, "-overlay=")
+		},
+	)
+	if overlay < 0 || arguments[len(arguments) - 1] != "vet" || overlay > len(arguments) - 2 {
+		t.Fatalf(
+			"go vet arguments = %q, want the overlay flag before the vet pattern",
+			arguments,
+		)
+	}
+}
+
+// TestUnitcheckerRequestIgnoresAPrefetchWithOtherInputs covers requests
+// whose load options differ from the prefetch's: each runs its own go vet
+// instead of reading output the prefetch computed from other inputs.
+func TestUnitcheckerRequestIgnoresAPrefetchWithOtherInputs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Glippy does not support Windows runtime execution")
+	}
+
+	root := t.TempDir()
+	other := t.TempDir()
+	path := filepath.Join(root, "sample.go")
+	file, err := source.Load(path, []byte("package sample\nfunc run() {}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	invocations := filepath.Join(root, "invocations")
+	goBinary := filepath.Join(root, "go")
+	script := "#!/bin/sh\necho \"$PWD $GOOS $*\" >> \"$GLIPPY_TEST_INVOCATIONS\"\nprintf '{}'\n"
+	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	base := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"./..."},
+		Tests: true,
+		ModuleMode: ModuleReadonly,
+		Env: append(os.Environ(), "GLIPPY_TEST_INVOCATIONS=" + invocations),
+	}
+	for name, change := range
+		map[string]func(
+			*PackageLoadOptions,
+		){
+			"directory": func(options *PackageLoadOptions) {
+				options.Dir = other
+			},
+			"environment": func(options *PackageLoadOptions) {
+				options.Env = append(slices.Clone(options.Env), "GOFLAGS=-mod=mod")
+			},
+			"build tags": func(options *PackageLoadOptions) {
+				options.BuildTags = []string{"integration"}
+			},
+			"patterns": func(options *PackageLoadOptions) {
+				options.Patterns = []string{"./sample"}
+			},
+			"platform": func(options *PackageLoadOptions) {
+				options.GOOS = "windows"
+			},
+			"overlay": func(options *PackageLoadOptions) {
+				options.Overlay = map[string][]byte{
+					path: []byte("package sample\n"),
+				}
+			},
+		} {
+		if err := os.Remove(invocations); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		runner, err := NewUnitcheckerFactAnalyzerRunner(
+			UnitcheckerFactAnalyzerRunnerOptions{
+				Executable: "/opt/glippy",
+				GoBinary: goBinary,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unitchecker := runner.(*unitcheckerFactAnalyzerRunner)
+		release := unitchecker.prefetchPackageFactAnalyzer(context.Background(), base)
+		requested := base
+		change(&requested)
+		if _, err := runner.RunPackageFactAnalyzer(
+			context.Background(),
+			PackageFactAnalyzerRequest{
+				Identity: UnitcheckerPrintfIdentity,
+				Analyzer: "printf",
+				LoadOptions: requested,
+				Sources: PackageSourceSet{
+					paths: []string{path},
+					files: map[string]*source.File{path: file},
+				},
+			},
+		);
+			err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		unitchecker.mu.Lock()
+		claimed := len(unitchecker.pending) == 0
+		unitchecker.mu.Unlock()
+		release()
+		if claimed {
+			t.Errorf(
+				"%s: the request claimed a prefetch started with other inputs",
+				name,
+			)
+		}
+	}
+}
+
+// TestUnitcheckerRunKeyKeepsArgumentsAndEnvironmentApart covers inputs that
+// would read the same if joined: a pattern spelled like an environment entry
+// and that entry in the environment name different go vet runs.
+func TestUnitcheckerRunKeyKeepsArgumentsAndEnvironmentApart(t *testing.T) {
+	t.Parallel()
+
+	options := PackageLoadOptions{Dir: "/m", Env: []string{"HOME=/h"}}
+	withEntry := options
+	withEntry.Env = append(slices.Clone(options.Env), "AAA=1")
+	if unitcheckerRunKey([]string{"vet", "./...", "AAA=1"}, options) ==
+		unitcheckerRunKey([]string{"vet", "./..."}, withEntry) {
+		t.Fatal("a pattern and an environment entry with the same text give one key")
 	}
 }

@@ -200,6 +200,18 @@ func RunPackages(
 			)
 		}
 	}
+	// The go vet process an external fact analyzer runs needs only the
+	// load options, so it starts now and runs while the packages load. A
+	// run that starts over releases it first, so the new run's request
+	// never takes a process started before that run began.
+	releasePrefetch := func() {}
+	if runner, ok := packageFactAnalyzerRunnerFromContext(ctx).(*unitcheckerFactAnalyzerRunner);
+		ok &&
+			runCache != nil &&
+			selectsExternalFactAnalyzer(registry, packageAnalyzerSelection) {
+		releasePrefetch = runner.prefetchPackageFactAnalyzer(ctx, loadOptions)
+	}
+	defer releasePrefetch()
 	// After a change, a run reuses the rule results of the roots the change
 	// did not reach. It still loads every root and derives every fact, so
 	// what the others are analyzed with does not depend on the reuse.
@@ -246,6 +258,7 @@ func RunPackages(
 		return result, err
 	}
 	if loaded.analyze != nil && !reuse.covers(packages_) {
+		releasePrefetch()
 		options.analyzeEveryRoot = true
 		return RunPackages(ctx, registry, options, loadOptions)
 	}
@@ -394,6 +407,7 @@ func RunPackages(
 			&core,
 		);
 			err != nil {
+			releasePrefetch()
 			options.analyzeEveryRoot = true
 			return RunPackages(ctx, registry, options, loadOptions)
 		}
@@ -760,4 +774,17 @@ func dotImportExports(pkg *packages.Package) map[string][]string {
 		}
 	}
 	return result
+}
+
+// selectsExternalFactAnalyzer reports whether a selected rule runs its
+// analyzer in an external process.
+func selectsExternalFactAnalyzer(registry *rules.Registry, selection []rules.Selection) bool {
+	return slices.ContainsFunc(
+		selection,
+		func(selected rules.Selection) bool {
+			rule, _ := registry.Lookup(selected.ID)
+			adapted, ok := rule.(*packageAnalyzerRule)
+			return ok && adapted.externalFactExecution != nil
+		},
+	)
 }
