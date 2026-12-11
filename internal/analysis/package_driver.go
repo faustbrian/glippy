@@ -240,6 +240,12 @@ func RunPackages(
 	if runCache != nil {
 		effectLayers = runCache.effectLayers
 	}
+	// A full load's effect layers must be the ones the listing predicted,
+	// which key the roots' stored results; otherwise the run neither reuses
+	// nor stores them.
+	layersAsListed := partial ||
+		loaded.effectFacts == nil ||
+		loaded.effectFacts.layers == effectLayers
 	// With load problems, analyzers that vet the whole run report as a
 	// whole, such as the external vet run, which then reports nothing, so
 	// such a run analyzes every root. A partial load also checks its
@@ -250,6 +256,9 @@ func RunPackages(
 			options.analyzeEveryRoot = true
 			return RunPackages(ctx, registry, options, requested)
 		}
+		reuse = nil
+	}
+	if !layersAsListed {
 		reuse = nil
 	}
 	if reuse != nil {
@@ -438,6 +447,7 @@ func RunPackages(
 	var storedGroups []packageRootGroup
 	if reuse != nil {
 		storedGroups = reuse.misses
+		reuse.recordLookups(statistics)
 	}
 	if reuse != nil && reuse.analyze != nil {
 		if err := reuse.merge(

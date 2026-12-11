@@ -1,6 +1,7 @@
 package rulecatalog_test
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"path/filepath"
@@ -88,16 +89,20 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 			}
 		},
 	)
+	defaultPresets := []rules.Preset{
+		rules.PresetCorrectness,
+		rules.PresetSuspicious,
+		rules.PresetPerformance,
+		rules.PresetPedantic,
+	}
+	var overrides map[string]rules.Severity
+	partialRoots := true
 	run := func(cached bool) (analysis.PackageResult, analysis.StatisticsSnapshot) {
 		t.Helper()
 		statistics := analysis.NewStatistics()
 		options := analysis.RunOptions{
-			Presets: []rules.Preset{
-				rules.PresetCorrectness,
-				rules.PresetSuspicious,
-				rules.PresetPerformance,
-				rules.PresetPedantic,
-			},
+			Presets: defaultPresets,
+			Overrides: overrides,
 			SourceGoVersion: "go1.26",
 			Statistics: statistics,
 		}
@@ -110,7 +115,7 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 				Configuration: cache.DigestOf([]byte("configuration")),
 				FormatterMode: "glippy-v1",
 				WholeRun: true,
-				PartialRoots: true,
+				PartialRoots: partialRoots,
 			}
 		}
 		result, err := analysis.RunPackages(
@@ -132,7 +137,28 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 		}
 		return result, statistics.Snapshot()
 	}
+	same := func(name string, cached analysis.PackageResult) {
+		t.Helper()
+		uncached, _ := run(false)
+		if !reflect.DeepEqual(cached.Files, uncached.Files) ||
+			!reflect.DeepEqual(cached.LoadDiagnostics, uncached.LoadDiagnostics) ||
+			!reflect.DeepEqual(cached.RootPackagePaths, uncached.RootPackagePaths) ||
+			!reflect.DeepEqual(
+				cached.DependencyPackagePaths,
+				uncached.DependencyPackagePaths,
+			) ||
+			!reflect.DeepEqual(cached.Sources.Paths(), uncached.Sources.Paths()) {
+			t.Fatalf(
+				"after %s a partial run differs from a full run:\n%#v\n%#v",
+				name,
+				cached.Files,
+				uncached.Files,
+			)
+		}
+	}
 	_, full := run(true)
+	// A cached run that loads every root again loads this many files.
+	everyRootFiles := 0
 	// Editing b reaches most roots, so that run loads every root; the
 	// others load only what they reached.
 	for _, edit := range
@@ -165,6 +191,9 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 		write(edit.path, edit.contents)
 		backdate()
 		cached, statistics := run(true)
+		if !edit.partial {
+			everyRootFiles = statistics.Files
+		}
 		if edit.partial && statistics.Files >= full.Files {
 			t.Fatalf(
 				"after editing %s the run loaded %d files, a full run %d",
@@ -173,20 +202,61 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 				full.Files,
 			)
 		}
-		uncached, _ := run(false)
-		if !reflect.DeepEqual(cached.Files, uncached.Files) ||
-			!reflect.DeepEqual(cached.RootPackagePaths, uncached.RootPackagePaths) ||
-			!reflect.DeepEqual(
-				cached.DependencyPackagePaths,
-				uncached.DependencyPackagePaths,
-			) ||
-			!reflect.DeepEqual(cached.Sources.Paths(), uncached.Sources.Paths()) {
+		same(edit.path, cached)
+		// The unchanged run after it reads the whole-run entry the partial
+		// run stored.
+		again, _ := run(true)
+		same(edit.path + " again", again)
+	}
+	// A partial load with a type error runs again in full.
+	write(
+		"c/c.go",
+		"package c\n\n// Same compares a value with itself.\nfunc Same(value int) bool { return value == missing }\n",
+	)
+	backdate()
+	broken, _ := run(true)
+	same("a broken c", broken)
+	// Every rule that reads its imports' source, a rule that reads their
+	// syntax, and partial loading turned off each load every root.
+	type mode struct {
+		rule string
+		partial bool
+	}
+	modes := []mode{{"deprecated-identifier-use", true}, {"", false}}
+	for _, id := range registry.IDs() {
+		if metadata, _ := registry.Metadata(id); metadata.ReadsImportSource {
+			modes = append(modes, mode{metadata.ID, true})
+		}
+	}
+	if len(modes) < 3 {
+		t.Fatal("no rule declares ReadsImportSource")
+	}
+	for _, mode := range modes {
+		overrides, partialRoots = nil, mode.partial
+		if mode.rule != "" {
+			overrides = map[string]rules.Severity{mode.rule: rules.SeverityWarn}
+		}
+		name := cmp.Or(mode.rule, "partial off")
+		write(
+			"c/c.go",
+			"package c\n\n// Same compares a value with itself.\nfunc Same(value int) bool { return value == value }\n",
+		)
+		backdate()
+		run(true)
+		write(
+			"c/c.go",
+			"package c\n\n// Same compares a value with itself.\nfunc Same(value int) bool { return value == value || true }\n",
+		)
+		backdate()
+		cached, statistics := run(true)
+		if statistics.Files < everyRootFiles {
 			t.Fatalf(
-				"after editing %s a partial run differs from a full run:\n%#v\n%#v",
-				edit.path,
-				cached.Files,
-				uncached.Files,
+				"%s: after editing c the run loaded %d files, a run of every root %d",
+				name,
+				statistics.Files,
+				everyRootFiles,
 			)
 		}
+		same(name, cached)
 	}
 }

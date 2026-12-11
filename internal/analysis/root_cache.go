@@ -37,6 +37,9 @@ type packageRootIndex struct {
 	// listing, which a run that loads only some roots reports.
 	rootPaths []string
 	dependencyPaths []string
+	// unmeasured records a listed file whose size is unknown, so the load
+	// limits cannot be checked before the load.
+	unmeasured bool
 	// crossesIntoLocal records that a listed package outside the run's own
 	// source imports a package inside it. The effect layers reach such a
 	// local package only through a root that imports it directly, so which
@@ -241,6 +244,8 @@ type packageRootReuse struct {
 	analyze map[string]bool
 	reused map[string]bool
 	misses []packageRootGroup
+	// hits records, per root group, whether its lookup found a result.
+	hits []bool
 	// entries holds the stored results, decoded only once the run has
 	// released its load.
 	entries [][]byte
@@ -278,13 +283,12 @@ func (c *packageRunCache) reuseRoots(
 			misses++
 		}
 	}
-	statistics := statisticsFromContext(ctx)
 	reuse := &packageRootReuse{}
 	// Analyzing most roots again costs about as much as analyzing all.
 	if misses == 0 || misses * 2 > len(c.roots.groups) {
 		for index, group := range c.roots.groups {
 			if found[index] == nil {
-				statistics.recordCacheLookup(false, false)
+				reuse.hits = append(reuse.hits, false)
 				reuse.misses = append(reuse.misses, group)
 			}
 		}
@@ -293,7 +297,7 @@ func (c *packageRunCache) reuseRoots(
 	reuse.analyze = make(map[string]bool)
 	reuse.reused = make(map[string]bool)
 	for index, group := range c.roots.groups {
-		statistics.recordCacheLookup(found[index] != nil, false)
+		reuse.hits = append(reuse.hits, found[index] != nil)
 		if found[index] != nil {
 			reuse.entries = append(reuse.entries, found[index])
 			for _, id := range group.members {
@@ -309,15 +313,31 @@ func (c *packageRunCache) reuseRoots(
 	return reuse, nil
 }
 
-// covers reports whether every loaded root is either analyzed or reused.
-// A root that appeared after the run was listed is neither.
+// covers reports whether every loaded root is either analyzed or reused,
+// and every root to analyze loaded. A root that appeared after the run was
+// listed is neither; one that vanished did not load.
 func (r *packageRootReuse) covers(roots []*packages.Package) bool {
+	loaded := make(map[string]bool, len(roots))
 	for _, root := range roots {
 		if !r.analyze[root.ID] && !r.reused[root.ID] {
 			return false
 		}
+		loaded[root.ID] = true
+	}
+	for id := range r.analyze {
+		if !loaded[id] {
+			return false
+		}
 	}
 	return true
+}
+
+// recordLookups counts each root group's cache lookup once the run applies
+// the reuse.
+func (r *packageRootReuse) recordLookups(statistics *Statistics) {
+	for _, hit := range r.hits {
+		statistics.recordCacheLookup(hit, false)
+	}
 }
 
 // merge adds the reused roots' rule results to a run that analyzed only the
@@ -383,7 +403,12 @@ func (r *packageRootReuse) merge(
 			if !found && partial {
 				core.files = append(core.files, file)
 				core.packageIDsByPath[file.Path()] = cached.packageIDsByPath[file.Path()]
-				result.Sources.paths = append(result.Sources.paths, file.Path())
+				if _, listed := result.Sources.files[file.Path()]; !listed {
+					result.Sources.paths = append(
+						result.Sources.paths,
+						file.Path(),
+					)
+				}
 				result.Sources.files[file.Path()] = file
 			} else if !found || current.Digest() != file.Digest() {
 				return fmt.Errorf("reused root file %q changed", file.Path())
@@ -724,10 +749,13 @@ func listManifest(
 //     effect layers reach only through a root that imports it directly;
 //   - project contracts are configured, since they skip symbols of packages
 //     that did not load;
+//   - a selected rule reads its imports' source or dependency syntax, which
+//     an unchanged root loaded as a dependency no longer has;
 //   - a control-flow or SSA rule runs without effect facts, since a root
 //     then knows that an imported function never returns only when its
 //     package loads with it;
-//   - the listing exceeds a load limit, which a partial load could pass;
+//   - the listing exceeds a load limit, which a partial load could pass,
+//     or holds a file whose size it does not know;
 //   - a root to analyze has no directory to load it by.
 func (c *packageRunCache) partialPatterns(
 	reuse *packageRootReuse,
@@ -739,21 +767,27 @@ func (c *packageRunCache) partialPatterns(
 		reuse == nil ||
 		reuse.analyze == nil ||
 		c.roots.crossesIntoLocal ||
+		c.roots.unmeasured ||
 		!options.Contracts.Empty() {
 		return nil, false
 	}
 	for _, pattern := range options.Patterns {
-		if !strings.HasPrefix(pattern, ".") {
+		if pattern != "." && !strings.HasPrefix(pattern, "./") {
 			return nil, false
 		}
 	}
-	if !options.LoadEffectFacts {
-		for _, selected := range selection {
-			metadata, _ := registry.Metadata(selected.ID)
-			if metadata.Requirement == rules.RequireControlFlow ||
-				metadata.Requirement == rules.RequireSSA {
-				return nil, false
-			}
+	if options.LoadDependencySyntax {
+		return nil, false
+	}
+	for _, selected := range selection {
+		metadata, _ := registry.Metadata(selected.ID)
+		if metadata.ReadsImportSource || metadata.RequiresDependencySyntax {
+			return nil, false
+		}
+		if !options.LoadEffectFacts &&
+			(metadata.Requirement == rules.RequireControlFlow ||
+				metadata.Requirement == rules.RequireSSA) {
+			return nil, false
 		}
 	}
 	var bytes int64

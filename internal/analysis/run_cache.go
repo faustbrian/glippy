@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"os"
 	"context"
 	"encoding/json"
 	"errors"
@@ -237,12 +238,23 @@ func preparePackageRunCache(
 			}
 			for _, path := range paths {
 				encoded = appendDigestField(encoded, path)
+				// The typed load's limits count overlays and generated test
+				// mains too, so a partial load's check counts them.
 				if contents, found := options.Overlay[path]; found {
 					digest := cache.DigestOf(contents)
 					encoded = append(encoded, digest[:]...)
+					run.roots.addSource(path, int64(len(contents)))
 					continue
 				}
 				if generated(path) {
+					info, err := os.Stat(path)
+					if err != nil {
+						// An unmeasured file keeps the run from loading
+						// only some roots.
+						run.roots.unmeasured = true
+						continue
+					}
+					run.roots.addSource(path, info.Size())
 					continue
 				}
 				current, ok := stamp(path, true)
