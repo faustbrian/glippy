@@ -171,6 +171,13 @@ case "${1:-}" in
 			exit 2
 		fi
 		sleep "${FAKE_GLIPPY_TYPED_SLEEP_SECONDS:-0}"
+		if [ -n "${FAKE_GLIPPY_CACHE_LOG:-}" ]; then
+			if [ -e "${GLIPPY_CACHE_DIR:-}" ]; then
+				printf '%s\n' "reused $GLIPPY_CACHE_DIR" >>"$FAKE_GLIPPY_CACHE_LOG"
+			fi
+			mkdir -p "$GLIPPY_CACHE_DIR"
+			printf '%s\n' "$GLIPPY_CACHE_DIR" >>"$FAKE_GLIPPY_CACHE_LOG"
+		fi
 		if [ -n "${FAKE_GLIPPY_TYPED_OUTPUT:-}" ]; then
 			printf '%s\n' "$FAKE_GLIPPY_TYPED_OUTPUT"
 		fi
@@ -202,8 +209,10 @@ chmod +x "$output"
 			typedSleep string
 			typedOutput string
 			typedOutputSHA256 string
+			runs string
 			wantError bool
 			wantOutput string
+			wantColdCaches int
 		}{
 			{
 				name: "inside budgets",
@@ -262,6 +271,15 @@ chmod +x "$output"
 				wantOutput: "typed-lint diagnostic fingerprint changed",
 			},
 			{
+				name: "each typed sample starts with an empty cache",
+				memoryBudget: "999999999999",
+				latencyBudget: "10",
+				typedMemoryBudget: "999999999999",
+				typedLatencyBudget: "10",
+				runs: "3",
+				wantColdCaches: 3,
+			},
+			{
 				name: "typed diagnostic fingerprint matches",
 				memoryBudget: "999999999999",
 				latencyBudget: "10",
@@ -276,6 +294,11 @@ chmod +x "$output"
 			func(t *testing.T) {
 				t.Parallel()
 
+				runs := test.runs
+				if runs == "" {
+					runs = "1"
+				}
+				cacheLog := filepath.Join(t.TempDir(), "caches")
 				command := exec.Command("sh", "peak-rss.sh")
 				command.Dir = "."
 				command.Env = append(
@@ -284,7 +307,8 @@ chmod +x "$output"
 						toolDirectory +
 						string(os.PathListSeparator) +
 						os.Getenv("PATH"),
-					"GLIPPY_PEAK_RSS_RUNS=1",
+					"GLIPPY_PEAK_RSS_RUNS=" + runs,
+					"FAKE_GLIPPY_CACHE_LOG=" + cacheLog,
 					"GLIPPY_PEAK_RSS_FORMAT_ROOT=" + formatRoot,
 					"GLIPPY_PEAK_RSS_TYPED_ROOT=" + formatRoot,
 					"GLIPPY_PEAK_RSS_FORMAT_BUDGET_BYTES=" + test.memoryBudget,
@@ -312,6 +336,48 @@ chmod +x "$output"
 						output,
 						test.wantOutput,
 					)
+				}
+				if test.wantColdCaches > 0 {
+					logged, err := os.ReadFile(cacheLog)
+					if err != nil {
+						t.Fatal(err)
+					}
+					caches := strings.Split(
+						strings.TrimSpace(string(logged)),
+						"\n",
+					)
+					seen := make(map[string]bool, len(caches))
+					for _, cache := range caches {
+						if strings.HasPrefix(cache, "reused ") {
+							t.Fatalf(
+								"a typed sample reused a cache: %q",
+								caches,
+							)
+						}
+						if !filepath.IsAbs(cache) ||
+							filepath.Clean(cache) != cache ||
+							seen[cache] {
+							t.Fatalf(
+								"typed samples used caches %q, want distinct clean absolute paths",
+								caches,
+							)
+						}
+						seen[cache] = true
+						if _, err := os.Stat(cache); !os.IsNotExist(err) {
+							t.Fatalf(
+								"sample cache %s remains after the probe: %v",
+								cache,
+								err,
+							)
+						}
+					}
+					if len(caches) != test.wantColdCaches {
+						t.Fatalf(
+							"typed samples used caches %q, want %d empty ones",
+							caches,
+							test.wantColdCaches,
+						)
+					}
 				}
 			},
 		)

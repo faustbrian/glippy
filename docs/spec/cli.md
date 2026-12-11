@@ -568,8 +568,9 @@ observed. If cancellation follows an earlier replacement, the diagnostic lists
 the files already replaced. Reading an arbitrary standard-input stream cannot
 be interrupted until that stream's `Read` operation returns.
 
-Typed `lint` and combined `check` MAY use the persistent analysis cache only
-when the selected configuration enables it. One invocation MUST reuse one
+Typed `lint`, combined `check`, baseline generation and typed editor analysis
+use the persistent analysis cache unless the selected configuration turns it
+off. One invocation MUST reuse one
 caller-owned store across the package run, apply the resolved bounded-pruning
 policy after every non-canceled run, remove only canonical publication
 temporaries strictly older than 24 hours, and close the store before reporting.

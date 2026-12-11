@@ -168,7 +168,7 @@ func TestParseRequiresVersionAndUsesOptionalDefaults(t *testing.T) {
 					got.Analysis.CGOEnabled != build.Default.CgoEnabled {
 					t.Fatalf("Parse() analysis defaults = %#v", got.Analysis)
 				}
-				if got.Cache.Enabled ||
+				if !got.Cache.Enabled ||
 					got.Cache.MaxEntries != config.DefaultCacheMaxEntries ||
 					got.Cache.MaxBytes != config.DefaultCacheMaxBytes {
 					t.Fatalf("Parse() cache defaults = %#v", got.Cache)
@@ -393,7 +393,7 @@ func TestParseRejectsInvalidSemanticValues(t *testing.T) {
 		{
 			name: "enabled unbounded cache",
 			input: "version = 1\n[cache]\nenabled = true\nmax-entries = 0\nmax-bytes = 0\n",
-			wantError: "enabled cache requires a positive max-entries or max-bytes limit",
+			wantError: "the cache, on by default, requires a positive max-entries or max-bytes limit; set one, or set enabled = false",
 		},
 	}
 	for _, test := range tests {

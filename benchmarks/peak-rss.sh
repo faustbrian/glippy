@@ -244,6 +244,10 @@ measure() {
 		tree_peak_output="$task_root/tree-peak-$label-$sample"
 		tree_sample_ready="$task_root/tree-ready-$label-$sample"
 		tree_sample_done="$task_root/tree-done-$label-$sample"
+		# The analysis cache is on by default; each sample starts from an
+		# empty one so every sample times a cold run.
+		GLIPPY_CACHE_DIR="$(cd "$task_root" && pwd -P)/glippy-cache-$label-$sample"
+		export GLIPPY_CACHE_DIR
 		deferred_signal=
 		trap 'deferred_signal=129' HUP
 		trap 'deferred_signal=130' INT

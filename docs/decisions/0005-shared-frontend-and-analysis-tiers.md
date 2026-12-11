@@ -281,7 +281,8 @@ share immutable state.
 Syntax dispatch visits uninterested nodes once to avoid indexing or repeated
 walks; a secondary index requires new representative benchmark evidence.
 
-Fact-bearing adapted analyzers now have opt-in dependency-first cache reuse.
+Fact-bearing adapted analyzers now have dependency-first cache reuse, which
+the CLI has since turned on by default.
 Heterogeneous per-path package configuration remains separate tier-runner work;
 typed fix execution deliberately bypasses persistent analysis caching so
 validation cannot accept a stale package result. Types-only requests do not

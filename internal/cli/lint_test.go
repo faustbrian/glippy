@@ -2868,6 +2868,85 @@ func TestRunPackageCommandRefusesCacheInsideProject(t *testing.T) {
 	}
 }
 
+// TestRunPackageCommandSaysHowToFixAReadOnlyCache covers a cache directory
+// that opens but cannot be written, as with a read-only mount: the run fails
+// as a filesystem error that says how to move or turn off the cache.
+func TestRunPackageCommandSaysHowToFixAReadOnlyCache(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes to read-only directories")
+	}
+	root := t.TempDir()
+	writeChangedCLIFile(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/readonlycache\n\ngo 1.26.0\n",
+	)
+	path := filepath.Join(root, "source.go")
+	writeChangedCLIFile(
+		t,
+		path,
+		"package readonlycache\n\nfunc run() { target() }\nfunc target() {}\n",
+	)
+	cacheRoot := t.TempDir()
+	t.Setenv("GLIPPY_CACHE_DIR", cacheRoot)
+	registry := newCLITypesRegistry(t)
+	run := func() (int, string) {
+		t.Helper()
+		var stdout bytes.Buffer
+		var stderr bytes.Buffer
+		exitCode := runLintCheck(
+			context.Background(),
+			lintInvocation{paths: []string{path}},
+			&stdout,
+			&stderr,
+			registry,
+		)
+		return exitCode, stderr.String()
+	}
+	// A first run creates the cache's layout, as an earlier run would have.
+	if exitCode, stderr := run(); exitCode == ExitFilesystemError {
+		t.Fatalf("writable cache run = exit %d, stderr %q", exitCode, stderr)
+	}
+	if err := filepath.WalkDir(
+		cacheRoot,
+		func(entry string, info os.DirEntry, err error) error {
+			if err != nil || !info.IsDir() {
+				return err
+			}
+			return os.Chmod(entry, 0o555)
+		},
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			_ = filepath.WalkDir(
+				cacheRoot,
+				func(entry string, info os.DirEntry, err error) error {
+					if err == nil && info.IsDir() {
+						_ = os.Chmod(entry, 0o755)
+					}
+					return nil
+				},
+			)
+		},
+	)
+	writeChangedCLIFile(
+		t,
+		path,
+		"package readonlycache\n\nfunc run() { target(); target() }\nfunc target() {}\n",
+	)
+	exitCode, stderr := run()
+	if exitCode != ExitFilesystemError || !strings.Contains(stderr, cacheSettingHint) {
+		t.Fatalf(
+			"read-only cache run = exit %d, stderr %q, want a filesystem error with the cache hint",
+			exitCode,
+			stderr,
+		)
+	}
+}
+
 func TestRunPackageCommandReportsCacheOpenFailureAsFilesystemError(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(
@@ -2927,7 +3006,8 @@ func TestRunPackageCommandReportsCacheOpenFailureAsFilesystemError(t *testing.T)
 		}
 		if exitCode != ExitFilesystemError ||
 			stdout.Len() != 0 ||
-			!strings.Contains(stderr.String(), "open analysis cache") {
+			!strings.Contains(stderr.String(), "open analysis cache") ||
+			!strings.Contains(stderr.String(), cacheSettingHint) {
 			t.Fatalf(
 				"run%sCheck(cache open failure) = exit %d, stdout %q, stderr %q",
 				command,
@@ -3935,6 +4015,10 @@ goarch = "amd64"
 [[analysis.targets]]
 goos = "darwin"
 goarch = "arm64"
+
+# The statistics below count an uncached load.
+[cache]
+enabled = false
 `,
 	)
 	var stdout bytes.Buffer
@@ -4373,6 +4457,10 @@ goarch = "arm64"
 [[analysis.targets]]
 goos = "linux"
 goarch = "amd64"
+
+# The failing registry counts rule runs, which a cached target skips.
+[cache]
+enabled = false
 `,
 	)
 	var stdout bytes.Buffer
@@ -4492,6 +4580,9 @@ goarch = "amd64"
 [lint.baseline]
 path = "baseline.json"
 report-stale = true
+
+[cache]
+enabled = false
 `,
 	)
 	stdout.Reset()

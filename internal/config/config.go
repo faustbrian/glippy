@@ -46,7 +46,7 @@ const (
 	// DefaultTabWidth is the formatter's default visual tab width.
 	DefaultTabWidth = 8
 	// DefaultCacheMaxEntries bounds retained persistent analysis results.
-	DefaultCacheMaxEntries = 4096
+	DefaultCacheMaxEntries = 65536
 	// DefaultCacheMaxBytes bounds retained persistent analysis storage.
 	DefaultCacheMaxBytes int64 = 512 << 20
 )
@@ -237,7 +237,8 @@ type Suppressions struct {
 	ReportUnusedStaticcheck bool
 }
 
-// Cache contains the opt-in persistent analysis-cache lifecycle policy.
+// Cache contains the persistent analysis-cache lifecycle policy. The cache
+// is on unless a configuration turns it off.
 type Cache struct {
 	Enabled bool
 	MaxEntries int
@@ -359,7 +360,11 @@ func Defaults() Config {
 			FixFormatter: fixengine.FormatterGlippy,
 			Baseline: Baseline{ReportStale: true},
 		},
-		Cache: Cache{MaxEntries: DefaultCacheMaxEntries, MaxBytes: DefaultCacheMaxBytes},
+		Cache: Cache{
+			Enabled: true,
+			MaxEntries: DefaultCacheMaxEntries,
+			MaxBytes: DefaultCacheMaxBytes,
+		},
 	}
 	applyProfile(&result.Lint, ProfileDefault)
 	return result
@@ -764,7 +769,7 @@ func Parse(path string, input []byte, options ParseOptions) (Config, error) {
 	if result.Cache.Enabled && result.Cache.MaxEntries == 0 && result.Cache.MaxBytes == 0 {
 		return Config{}, semanticError(
 			path,
-			"enabled cache requires a positive max-entries or max-bytes limit",
+			"the cache, on by default, requires a positive max-entries or max-bytes limit; set one, or set enabled = false",
 		)
 	}
 	knownRules := make(map[string]struct{}, len(options.KnownRules))
