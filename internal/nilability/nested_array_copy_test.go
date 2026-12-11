@@ -92,6 +92,14 @@ func reportedClearedOtherRow() int {
 	return *b[1][0]
 }
 
+func reportedRowReplaced(row [2]*int) int {
+	var a [2][2]*int
+	a[0][1] = new(int)
+	row[1] = nil
+	a[0] = row
+	return *a[0][1]
+}
+
 func reportedThreeLevels() int {
 	var a, b [2][2][2]*int
 	a[1][1][1] = nil
@@ -121,7 +129,7 @@ func reportedThreeLevels() int {
 			}
 		}
 	}
-	if checked != 11 {
-		t.Errorf("checked %d probes, want 11", checked)
+	if checked != 12 {
+		t.Errorf("checked %d probes, want 12", checked)
 	}
 }

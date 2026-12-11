@@ -811,6 +811,11 @@ func (f *flow) writesElement(
 			}
 			return true
 		}
+		// A whole row stored, as `a[0] = row`, replaces the elements of
+		// that nested array.
+		if _, isArray := write.Val.Type().Underlying().(*types.Array); isArray {
+			return true
+		}
 		if f.deepRoot(target.X) != root {
 			return false
 		}
