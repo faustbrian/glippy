@@ -205,6 +205,13 @@ type Metadata struct {
 	Requirement Requirement
 	NodeInterests []NodeKind
 	RequiresDependencySyntax bool
+	// ReadsImportSource marks a rule that reads what only source type
+	// checking gives an imported package, such as its unexported names, so
+	// its findings for a package depend on whether its imports were
+	// type-checked from source. Runs do not act on it yet; loading roots
+	// from export data must load every import from source while such a
+	// rule is selected.
+	ReadsImportSource bool
 	RequiresEffectFacts bool
 	// RequiresPurityFacts derives the SSA function facts, purity and
 	// interface-result typedness, for the linted packages as well as their
@@ -359,6 +366,9 @@ type TypesContext struct {
 	illTyped bool
 	options OptionSet
 	modulePath string
+	// importPaths returns a loaded package's direct imports as listed by
+	// the go command, or false when the load did not list it.
+	importPaths func(path string) ([]string, bool)
 	memoLock sync.Mutex
 	memo map[string]any
 }
@@ -1852,7 +1862,41 @@ func (c *TypesContext) WithModulePath(path string) *TypesContext {
 		illTyped: c.illTyped,
 		options: c.options,
 		modulePath: path,
+		importPaths: c.importPaths,
 	}
+}
+
+// WithImportPaths returns a copy of the context that answers ImportPaths
+// from the load's package listing.
+func (c *TypesContext) WithImportPaths(lookup func(path string) ([]string, bool)) *TypesContext {
+	if c == nil {
+		return nil
+	}
+	return &TypesContext{
+		file: c.file,
+		syntax: c.syntax,
+		packageSyntax: c.packageSyntax,
+		fileSet: c.fileSet,
+		packageID: c.packageID,
+		package_: c.package_,
+		info: c.info,
+		illTyped: c.illTyped,
+		options: c.options,
+		modulePath: c.modulePath,
+		importPaths: lookup,
+	}
+}
+
+// ImportPaths returns the direct imports of a package the analyzed package
+// reaches, as the go command lists them, including imports used only in
+// function bodies. Unlike Imports on a *types.Package read from export
+// data, it does not depend on whether that package was type-checked from
+// source. It reports false when the load did not list the package.
+func (c *TypesContext) ImportPaths(path string) ([]string, bool) {
+	if c == nil || c.importPaths == nil {
+		return nil, false
+	}
+	return c.importPaths(path)
 }
 
 // ModulePath returns the path of the module containing the package, or an
