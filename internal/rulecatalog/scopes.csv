@@ -395,6 +395,7 @@ resilience/idempotent-mutation,closure,policy analyzer built from configuration;
 reslice-append-alias,package,reads its own package and the exported API of its imports
 resource-not-closed,closure,reads dependency syntax or effect facts
 resource-used-after-close,closure,reads dependency syntax or effect facts
+retained-subslice,package,reads its own package and the exported API of its imports
 retried-request-body-reused,package,reads its own package and the exported API of its imports
 retry-on-client-error,package,reads its own package and the exported API of its imports
 retry-without-backoff,package,reads its own package and the exported API of its imports
