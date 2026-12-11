@@ -1,8 +1,10 @@
 package rules
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
 	"strings"
@@ -31,7 +33,7 @@ func (structFieldPaddingRule) Metadata() Metadata {
 	return Metadata{
 		ID: structFieldPaddingID,
 		Summary: "detects struct types whose field order wastes padding in values stored many at a time",
-		Documentation: "The compiler lays struct fields out in the order they are declared and pads each field to its alignment, so a bool between two int64 fields costs eight bytes instead of one. Ordering the fields from the largest alignment to the smallest removes that padding. The rule computes the size of each struct type declared in the package for the analysis target, with types.Sizes, and the size of the same fields ordered by alignment and then size, with zero-size fields first, and reports the type when the difference is at least minimum-saving bytes. By default it reports only struct types whose values the package stores many at a time, where the padding is multiplied: a type used directly as the element of a slice or array, or as the key or value of a map, anywhere in the package, or allocated with a composite literal or new inside a loop. Set all-structs to report every struct type. The help lists the field order that gives the smallest size. Field order is also documentation, and it decides the order of encoding/json output, of positional struct literals and of binary encodings, so the rule offers no fix.",
+		Documentation: "The compiler lays struct fields out in the order they are declared and pads each field to its alignment, so a bool between two int64 fields costs eight bytes instead of one. Ordering the fields from the largest alignment to the smallest removes that padding. The rule computes the size of each struct type declared in the package for the analysis target, with types.Sizes, and the size of the same fields ordered by alignment and then size, with zero-size fields first, and reports the type when the difference is at least minimum-saving bytes. By default it reports only struct types whose values the package stores many at a time, where the padding is multiplied: a type used directly as the element of a slice or array, or as the key or value of a map, anywhere in the package, or allocated with &T{} or new(T) inside a loop. Set all-structs to report every struct type. The help lists the field order that gives the smallest size. Field order is also documentation, and it decides the order of encoding/json output, of positional struct literals and of binary encodings, so the rule offers no fix.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",
@@ -57,7 +59,9 @@ func (structFieldPaddingRule) Metadata() Metadata {
 			"A slice of pointers, such as []*T, does not count as storing T many at a time, although each element is still allocated with its padding.",
 			"Sizes are those of the analysis target, the host by default; a struct that packs well on 64-bit targets can still waste padding on 32-bit ones, and the reverse.",
 			"The order only minimizes size; it does not keep fields that are used together next to each other, which can matter more for cache behavior.",
-			"Struct types with a type parameter in their fields and struct types with a structs.HostLayout field, whose layout is fixed on purpose, are skipped, as are test files, generated files and packages with type errors.",
+			"Struct types with a field whose size depends on a type parameter and struct types with a structs.HostLayout field, whose layout is fixed on purpose, are skipped, as are defined types whose fields come from another type, test files, generated files and packages with type errors.",
+			"The order can move a 64-bit field that sync/atomic functions use off the first word on 32-bit targets, where only the first word of an allocation is 64-bit aligned; use atomic.Int64 or atomic.Uint64 for such fields, and see misaligned-atomic-field.",
+			"A struct value made with T{} in a loop and kept on the stack does not count; only &T{}, new(T) and slice, array and map element types do.",
 		},
 		Examples: []Example{
 			{
@@ -94,31 +98,40 @@ func (structFieldPaddingRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 		if !file.Target() || file.Syntax() == nil || isTestFilePath(file.Source().Path()) {
 			continue
 		}
-		for _, declaration := range file.Syntax().Decls {
-			general, isGeneral := declaration.(*ast.GenDecl)
-			if !isGeneral {
-				continue
-			}
-			for _, spec := range general.Specs {
-				typeSpec, isType := spec.(*ast.TypeSpec)
-				if !isType || typeSpec.Assign.IsValid() {
-					continue
+		var failure error
+		ast.Inspect(
+			file.Syntax(),
+			func(node ast.Node) bool {
+				typeSpec, isType := node.(*ast.TypeSpec)
+				if failure != nil || !isType {
+					return failure == nil
+				}
+				// Only a struct written in this declaration can be reordered
+				// here; a defined type such as type b a reuses a's fields.
+				if _, written := ast.Unparen(typeSpec.Type).(*ast.StructType);
+					!written || typeSpec.Assign.IsValid() {
+					return true
 				}
 				name, _ := info.Defs[typeSpec.Name].(*types.TypeName)
 				if name == nil || !allStructs && !stored[name] {
-					continue
+					return true
 				}
 				structure, isStruct := name.Type().Underlying().(*types.Struct)
 				if !isStruct {
-					continue
+					return true
 				}
-				padding, padded := structPadding(ctx.Sizes(), structure)
+				padding, padded := structPadding(
+					ctx.Sizes(),
+					ctx.Package(),
+					structure,
+				)
 				if !padded || padding.current - padding.optimal < minimumSaving {
-					continue
+					return true
 				}
 				range_, err := file.Range(typeSpec.Name)
 				if err != nil {
-					return nil, err
+					failure = err
+					return false
 				}
 				findings = append(
 					findings,
@@ -138,7 +151,11 @@ func (structFieldPaddingRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 						},
 					},
 				)
-			}
+				return true
+			},
+		)
+		if failure != nil {
+			return nil, failure
 		}
 	}
 	return findings, nil
@@ -150,14 +167,18 @@ type structLayout struct {
 	current int64
 	optimal int64
 	// order names the fields in the order that minimizes the size, with _
-	// for blank fields and the type name for embedded ones.
+	// and the type for blank fields and the type name for embedded ones.
 	order []string
 }
 
 // structPadding returns the struct's size and smallest size. It reports
 // false for a struct whose size depends on a type parameter or whose layout
 // a structs.HostLayout field fixes.
-func structPadding(sizes types.Sizes, structure *types.Struct) (structLayout, bool) {
+func structPadding(
+	sizes types.Sizes,
+	package_ *types.Package,
+	structure *types.Struct,
+) (structLayout, bool) {
 	fields := make([]*types.Var, structure.NumFields())
 	for index := range fields {
 		field := structure.Field(index)
@@ -181,9 +202,9 @@ func structPadding(sizes types.Sizes, structure *types.Struct) (structLayout, bo
 				left.Type(),
 			), sizes.Alignof(right.Type())
 			if leftAlignment != rightAlignment {
-				return int(rightAlignment - leftAlignment)
+				return cmp.Compare(rightAlignment, leftAlignment)
 			}
-			return int(rightSize - leftSize)
+			return cmp.Compare(rightSize, leftSize)
 		},
 	)
 	layout := structLayout{
@@ -194,7 +215,11 @@ func structPadding(sizes types.Sizes, structure *types.Struct) (structLayout, bo
 		return layout, true
 	}
 	for _, field := range ordered {
-		layout.order = append(layout.order, field.Name())
+		name := field.Name()
+		if name == "_" {
+			name += " " + types.TypeString(field.Type(), types.RelativeTo(package_))
+		}
+		layout.order = append(layout.order, name)
 	}
 	return layout, true
 }
@@ -211,7 +236,8 @@ func isHostLayout(type_ types.Type) bool {
 
 // structsStoredManyAtATime returns the struct types declared in the package
 // that it uses as the element of a slice or array, the key or value of a
-// map, or allocates with a composite literal or new inside a loop.
+// map, at any depth of nested containers, or allocates with &T{} or new(T)
+// inside a loop.
 func structsStoredManyAtATime(ctx *PackageContext) map[*types.TypeName]bool {
 	info := ctx.Info()
 	stored := make(map[*types.TypeName]bool)
@@ -227,15 +253,20 @@ func structsStoredManyAtATime(ctx *PackageContext) map[*types.TypeName]bool {
 			stored[name] = true
 		}
 	}
-	collect := func(type_ types.Type) {
+	var collect func(types.Type)
+	collect = func(type_ types.Type) {
+		var elements []types.Type
 		switch container := types.Unalias(type_).(type) {
 		case *types.Slice:
-			mark(container.Elem())
+			elements = []types.Type{container.Elem()}
 		case *types.Array:
-			mark(container.Elem())
+			elements = []types.Type{container.Elem()}
 		case *types.Map:
-			mark(container.Key())
-			mark(container.Elem())
+			elements = []types.Type{container.Key(), container.Elem()}
+		}
+		for _, element := range elements {
+			mark(element)
+			collect(element)
 		}
 	}
 	for _, value := range info.Types {
@@ -266,8 +297,13 @@ func structsStoredManyAtATime(ctx *PackageContext) map[*types.TypeName]bool {
 					body,
 					func(inner ast.Node) bool {
 						switch inner := inner.(type) {
-						case *ast.CompositeLit:
-							mark(info.TypeOf(inner))
+						case *ast.UnaryExpr:
+							if literal, isLiteral := ast.Unparen(
+								inner.X,
+							).(*ast.CompositeLit);
+								isLiteral && inner.Op == token.AND {
+								mark(info.TypeOf(literal))
+							}
 						case *ast.CallExpr:
 							if builtin, isBuiltin := typeutil.Callee(
 								info,
@@ -282,7 +318,8 @@ func structsStoredManyAtATime(ctx *PackageContext) map[*types.TypeName]bool {
 						return true
 					},
 				)
-				return true
+				// The inner walk already covered nested loops.
+				return false
 			},
 		)
 	}

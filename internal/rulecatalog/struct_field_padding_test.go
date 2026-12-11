@@ -49,6 +49,30 @@ type arrayed struct {
 	c byte
 }
 
+type tail struct {
+	a int64
+	b int64
+	_ [0]func()
+}
+
+type embeds struct {
+	ok bool
+	element
+	done bool
+}
+
+type pointers[T any] struct {
+	a bool
+	p *T
+	c bool
+}
+
+type counted struct {
+	a bool
+	b int64
+	c bool
+}
+
 type packed struct {
 	id    int64
 	count int64
@@ -67,7 +91,13 @@ type unused struct {
 	c bool
 }
 
-type pointers struct {
+type referenced struct {
+	a bool
+	b int64
+	c bool
+}
+
+type stacked struct {
 	a bool
 	b int64
 	c bool
@@ -92,25 +122,47 @@ type alias = struct {
 	c bool
 }
 
+type wrapped element
+
+type instance generic[int64]
+
 var (
-	elements  []element
-	values    map[string]mapValue
-	keys      map[mapKey]int
-	arrays    [4]arrayed
-	packs     []packed
-	smalls    []small
-	referenced []*pointers
-	hosts     []host
-	generics  []generic[int]
-	aliases   []alias
+	elements   []element
+	values     map[string]mapValue
+	keys       map[mapKey]int
+	arrays     [4]arrayed
+	tails      []tail
+	nested     map[int][]embeds
+	instances  []pointers[int]
+	packs      []packed
+	smalls     []small
+	references []*referenced
+	hosts      []host
+	generics   []generic[int]
+	aliases    []alias
+	wrappeds   []wrapped
+	instanced  []instance
 )
 
 func build(count int) {
 	for range count {
 		_ = &looped{}
 		_ = new(newed)
+		_ = stacked{}
+	}
+	for index := 0; index < count; index++ {
+		_ = &counted{}
 	}
 	_ = unused{}
+}
+
+func local() {
+	type inner struct {
+		a bool
+		b int64
+		c bool
+	}
+	_ = []inner{}
 }
 `
 
@@ -151,7 +203,32 @@ func TestStructFieldPaddingReportsStructsStoredManyAtATime(t *testing.T) {
 		{
 			"arrayed",
 			"struct arrayed is 24 bytes, but ordering its fields by alignment makes it 16",
-			"b, _, c",
+			"b, _ byte, c",
+		},
+		{
+			"tail",
+			"struct tail is 24 bytes, but ordering its fields by alignment makes it 16",
+			"_ [0]func(), a, b",
+		},
+		{
+			"embeds",
+			"struct embeds is 48 bytes, but ordering its fields by alignment makes it 40",
+			"element, ok, done",
+		},
+		{
+			"pointers",
+			"struct pointers is 24 bytes, but ordering its fields by alignment makes it 16",
+			"p, a, c",
+		},
+		{
+			"counted",
+			"struct counted is 24 bytes, but ordering its fields by alignment makes it 16",
+			"b, a, c",
+		},
+		{
+			"inner",
+			"struct inner is 24 bytes, but ordering its fields by alignment makes it 16",
+			"b, a, c",
 		},
 	}
 	diagnostics := result.Files[0].Diagnostics
@@ -159,11 +236,11 @@ func TestStructFieldPaddingReportsStructsStoredManyAtATime(t *testing.T) {
 		t.Fatalf("struct-field-padding result = %#v", diagnostics)
 	}
 	for index, diagnostic := range diagnostics {
-		start := strings.Index(
-			structFieldPaddingSource,
-			"type " + want[index].name + " struct",
-		) +
-			len("type ")
+		declaration := "type " + want[index].name + " struct"
+		if want[index].name == "pointers" {
+			declaration = "type pointers[T any] struct"
+		}
+		start := strings.Index(structFieldPaddingSource, declaration) + len("type ")
 		if diagnostic.RuleID != "struct-field-padding" ||
 			diagnostic.MessageKey != "struct-field-padding" ||
 			diagnostic.Message != want[index].message ||
@@ -193,7 +270,7 @@ func TestStructFieldPaddingOptions(t *testing.T) {
 		names = append(names, strings.Fields(diagnostic.Message)[1])
 	}
 	if strings.Join(names, " ") !=
-		"element mapValue mapKey looped newed arrayed small unused pointers" {
+		"element mapValue mapKey looped newed arrayed tail embeds pointers counted small unused referenced stacked inner" {
 		t.Fatalf("struct-field-padding all-structs = %v", names)
 	}
 	strict := runRuleWithOptions(
@@ -204,6 +281,28 @@ func TestStructFieldPaddingOptions(t *testing.T) {
 	)
 	if len(strict.Files[0].Diagnostics) != 0 {
 		t.Fatalf("struct-field-padding minimum-saving = %#v", strict.Files[0].Diagnostics)
+	}
+}
+
+func TestStructFieldPaddingSkipsTestFiles(t *testing.T) {
+	t.Parallel()
+
+	result := runRuleWithOptions(
+		t,
+		"struct-field-padding",
+		map[string]string{
+			"sample.go": "package sample\n",
+			"sample_test.go": "package sample\n\ntype padded struct {\n\ta bool\n\tb int64\n\tc bool\n}\n\nvar many []padded\n",
+		},
+		nil,
+	)
+	if len(result.Files) == 0 {
+		t.Fatal("struct-field-padding test files were not loaded")
+	}
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("struct-field-padding test file result = %#v", file.Diagnostics)
+		}
 	}
 }
 
