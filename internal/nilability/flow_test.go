@@ -771,6 +771,9 @@ func TestFlowPhiOperandMustCarryTheExpectedGuard(t *testing.T) {
 	// carry, as if its guard had not settled.
 	entryOK := header.Edges[0].(*ssa.Extract)
 	solved.guards[header] = guardOf(extractOf(entryOK.Tuple, 1))
+	// Correlating the edges proves the loop safe without the Phi's guard,
+	// so turn it off to check the guarded join alone.
+	solved.correlating = maxCorrelatingDepth
 	solved.defs = make(map[ssa.Value]Value)
 	solved.solve()
 	if got := solved.at(header, access); got.State != MayNil {
@@ -780,9 +783,7 @@ func TestFlowPhiOperandMustCarryTheExpectedGuard(t *testing.T) {
 
 // TestGuardShapes checks Phi guards over small CFG shapes: each solves within
 // its limit, reaches the same definitions whatever the block order, is a
-// fixed point, and refines as expected. Cases marked DEVELOP-7022 pin known
-// precision gaps of one guard per value: they report although the value is
-// checked.
+// fixed point, and refines as expected.
 func TestGuardShapes(t *testing.T) {
 	cases := []struct {
 		name, body string
@@ -808,7 +809,9 @@ func TestGuardShapes(t *testing.T) {
 			nil,
 		},
 		{
-			"the same loop with a statement after the branch (DEVELOP-7022)",
+			// The ok the loop checks is, on its back edge, the ok of the
+			// merge after the branch, which rules out the cleared branch.
+			"the same loop with a statement after the branch",
 			`func f(m map[int]*T) int {
 	s := 0
 	v, ok := m[0]
@@ -823,10 +826,11 @@ func TestGuardShapes(t *testing.T) {
 	}
 	return s
 }`,
-			[]string{field + ":may-nil"},
+			nil,
 		},
 		{
-			"a loop that sets ok without reassigning v (DEVELOP-7022)",
+			// Where ok is set to true, v is the read the loop's ok checked.
+			"a loop that sets ok without reassigning v",
 			`func f(m map[int]*T) int {
 	s := 0
 	v, ok := m[0]
@@ -843,12 +847,14 @@ func TestGuardShapes(t *testing.T) {
 	}
 	return s
 }`,
-			[]string{field + ":may-nil"},
+			nil,
 		},
 		{
-			"a guard Phi checked after a shared guard merge (DEVELOP-7022)",
+			// The checked ok is, on the edge that brings the read, the
+			// read's own ok.
+			"a guard Phi checked after a shared guard merge",
 			`func f(m map[int]*T) int { r, ok := m[1]; if c { r, ok = cached, true }; if !ok { return 0 }; return r.f }`,
-			[]string{field + ":nil-with-error"},
+			nil,
 		},
 		{
 			"reassignment in both branches",

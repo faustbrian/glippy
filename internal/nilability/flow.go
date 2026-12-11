@@ -69,6 +69,10 @@ type flow struct {
 	// its operands, which may be the Phi itself on a back edge, are looked
 	// up without narrowing again.
 	narrowing bool
+	// correlating counts the nested correlated joins of the lookup being
+	// answered, and correlations the operand lookups they may still make,
+	// so a web of Phis is correlated within a fixed budget per lookup.
+	correlating, correlations int
 	// copying holds the arrays whose copied elements are being read, so a
 	// cycle of whole-array copies ends.
 	copying map[deepKey]bool
@@ -1139,8 +1143,35 @@ func (f *flow) solve() {
 	}
 }
 
-// lookup returns value's state where current holds, after refinement.
+// lookup returns value's state where current holds, after refinement. A
+// Phi that is nilable there may still be checked on every edge once the
+// bools observed where it is used are carried back onto its edges, as an
+// ok checked after a later merge checks the read it guards; the
+// correlated join decides only when it shows the Phi is not nilable.
 func (f *flow) lookup(value ssa.Value, current *facts) Value {
+	result := f.lookupPlain(value, current)
+	phi, isPhi := value.(*ssa.Phi)
+	if !isPhi ||
+		!result.Nilable() ||
+		len(current.truth) == 0 ||
+		f.correlating == maxCorrelatingDepth ||
+		len(phi.Edges) > maxCorrelatedEdges {
+		return result
+	}
+	if f.correlating == 0 {
+		f.correlations = maxCorrelations
+	}
+	if joined, correlated := f.correlatedJoin(phi, current); correlated {
+		if state := current.apply(value, joined); !state.Nilable() {
+			return state
+		}
+	}
+	return result
+}
+
+// lookupPlain returns value's state where current holds, refined by the
+// facts and by the edges its observed flags rule out.
+func (f *flow) lookupPlain(value ssa.Value, current *facts) Value {
 	if !nilCapable(value.Type()) {
 		if _, typeParam := value.Type().(*types.TypeParam); typeParam {
 			return Value{State: Unknown}
@@ -2492,3 +2523,91 @@ func (f *flow) findValueReceiver(call ssa.CallInstruction) ssa.Value {
 
 // errorInterface is the error interface's method set.
 var errorInterface = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+
+// maxCorrelatingDepth bounds the Phis a correlated join looks through,
+// maxCorrelatedEdges the edges of a Phi it joins, and maxCorrelations the
+// operand lookups one outermost lookup may make. Past them the plain
+// lookup answers, which is sound, only less precise.
+const (
+	maxCorrelatingDepth = 3
+	maxCorrelatedEdges = 16
+	maxCorrelations = 64
+)
+
+// correlatedJoin joins a Phi's operands, each under the facts on its edge
+// together with the bools observed where the Phi is used that hold on
+// that edge too: a bool defined in a block that strictly dominates the
+// merge has the same value on every edge into it, and a bool Phi of the
+// merge is, on each edge, the operand it takes there. An edge whose
+// constant flag contradicts an observed value was not taken. Each operand
+// keeps its own guards, so no Phi guard is needed. It reports false when
+// nothing observed reaches the edges, or the budget ran out.
+func (f *flow) correlatedJoin(phi *ssa.Phi, current *facts) (Value, bool) {
+	block := phi.Block()
+	dominating := make(map[ssa.Value]truthFact)
+	for value, fact := range current.truth {
+		if _, isConst := value.(*ssa.Const); !isConst && f.guardDominates(value, block) {
+			dominating[value] = fact
+		}
+	}
+	var flags []*ssa.Phi
+	for _, instruction := range block.Instrs {
+		flag, isPhi := instruction.(*ssa.Phi)
+		if !isPhi {
+			break
+		}
+		if _, observed := current.truth[flag]; observed {
+			flags = append(flags, flag)
+		}
+	}
+	if len(dominating) == 0 && len(flags) == 0 {
+		return Value{}, false
+	}
+	f.correlating++
+	defer func() {
+		f.correlating--
+	}()
+	joined := Value{}
+	seen := make(map[*ssa.BasicBlock]int)
+	for index, edge := range phi.Edges {
+		pred := block.Preds[index]
+		occurrence := seen[pred]
+		seen[pred]++
+		edgeFacts := f.nthEdgeFacts(pred, block, occurrence)
+		if edgeFacts == nil || edgeFacts.dead {
+			continue
+		}
+		observed := edgeFacts.clone()
+		taken := true
+		for value, fact := range dominating {
+			taken = observe(observed, value, fact) && taken
+		}
+		for _, flag := range flags {
+			taken = observe(
+				observed,
+				f.canonical(flag.Edges[index]),
+				current.truth[flag],
+			) &&
+				taken
+		}
+		if !taken {
+			continue
+		}
+		if f.correlations == 0 {
+			return Value{}, false
+		}
+		f.correlations--
+		joined = Join(joined, f.lookup(edge, observed))
+	}
+	return joined, true
+}
+
+// observe records a bool's observed value on an edge's facts, and reports
+// false when the edge already knows the other value, so it was not taken.
+func observe(edge *facts, value ssa.Value, fact truthFact) bool {
+	if known, isKnown := edge.boolValue(value); isKnown {
+		return known == fact.value
+	}
+	edge.setTruth(value, fact.value, fact.pos)
+	return true
+}
