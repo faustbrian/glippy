@@ -132,7 +132,8 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 		// the guard passes stays MayNil, as `return inner()` of a function
 		// that returns nil, nil, true does.
 		if sameCallResults(ret.Results[index], ret.Results[guard]) &&
-			f.calleeResultMayNil(ret.Results[index]) {
+			f.calleeResultMayNil(ret.Results[index]) &&
+			!f.guardKnownFailing(ret.Results[guard], current) {
 			continue
 		}
 		if f.guardFails(ret.Results[guard], current) ||
@@ -327,6 +328,21 @@ func sameCallResults(value, guard ssa.Value) bool {
 	}
 	_, isCall := valueExtract.Tuple.(*ssa.Call)
 	return isCall
+}
+
+// guardKnownFailing reports whether a guard result is known to fail: an
+// error known non-nil, or a bool known false. guardFails also counts a
+// guard it knows nothing about, which a callee's own summary decides for a
+// passthrough instead.
+func (f *flow) guardKnownFailing(guard ssa.Value, current *facts) bool {
+	if nilCapable(guard.Type()) {
+		return f.lookup(guard, current).State == NonNil
+	}
+	if constant, isConst := guard.(*ssa.Const); isConst {
+		return constant.Value != nil && constant.Value.String() == "false"
+	}
+	truth, known := current.boolValue(guard)
+	return known && !truth
 }
 
 // calleeResultMayNil reports whether value is a call's result that the

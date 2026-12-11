@@ -60,6 +60,20 @@ func silentWrappedError() int {
 	}
 	return *v
 }
+func failWith(err error) (*int, error) { return nil, err }
+func wrapFailure(c bool) (*int, error) {
+	if c {
+		return failWith(errFailed)
+	}
+	return new(int), nil
+}
+func silentWrappedFailure(c bool) int {
+	v, err := wrapFailure(c)
+	if err != nil {
+		return 0
+	}
+	return *v
+}
 func mutualA(n int) (*int, bool) {
 	if n == 0 {
 		return nil, true
@@ -96,7 +110,8 @@ func silentGuardedPassthrough() int {
 		len(sinks) != 1 {
 		t.Errorf("reportedThroughPassthrough: %v, want one finding", sinkLabels(sinks))
 	}
-	for _, name := range []string{"silentGuardedPassthrough", "silentWrappedError"} {
+	for _, name := range
+		[]string{"silentGuardedPassthrough", "silentWrappedError", "silentWrappedFailure"} {
 		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
 			t.Errorf("%s: %v", name, sinkLabels(sinks))
 		}
