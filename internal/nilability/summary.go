@@ -353,6 +353,8 @@ type Condition struct {
 	// parameter WhenNonNil is known to be nil at the call (N37).
 	Conditional bool
 	WhenNonNil int
+	// Other is the parameter a compared condition relates the argument to.
+	Other int
 	// Inferred marks a condition the engine inferred from the function's
 	// body rather than one a model or contract declares. It refines only
 	// the argument itself, never a value converted into an empty interface
@@ -375,6 +377,20 @@ const (
 	// ConditionPointeeNonNil means the value the argument points to is not
 	// nil, as for an out-parameter the call fills.
 	ConditionPointeeNonNil
+	// ConditionEqual and ConditionNotEqual mean the argument does or does
+	// not equal the Other argument as testify compares them: a nil constant
+	// on one side makes the other nil, or non-nil, as an interface.
+	ConditionEqual
+	ConditionNotEqual
+	// ConditionGreater and ConditionAtLeast mean the argument is greater
+	// than, or at least, the Other argument: a length above zero makes its
+	// operand non-nil.
+	ConditionGreater
+	ConditionAtLeast
+	// ConditionLength means the argument's length is the Other argument.
+	ConditionLength
+	// ConditionNonEmpty means the argument is neither nil nor false.
+	ConditionNonEmpty
 )
 
 // Summary is everything the engine knows about one function: its results,

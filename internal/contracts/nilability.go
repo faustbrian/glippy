@@ -245,13 +245,40 @@ func normalizeConditions(
 			state = ConditionFalse
 		case "pointee-non-nil":
 			state = ConditionPointeeNonNil
+		case "equal":
+			state = ConditionEqual
+		case "not-equal":
+			state = ConditionNotEqual
+		case "greater":
+			state = ConditionGreater
+		case "at-least":
+			state = ConditionAtLeast
+		case "length":
+			state = ConditionLength
+		case "non-empty":
+			state = ConditionNonEmpty
 		default:
 			return nil, sourceError(
 				source,
-				"%s entry %d state must be nil, non-nil, true, false or pointee-non-nil",
+				"%s entry %d state must be nil, non-nil, true, false, pointee-non-nil, " +
+					"equal, not-equal, greater, at-least, length or non-empty",
 				name,
 				index + 1,
 			)
+		}
+		if state.Compared() != (raw.Other != nil) ||
+			raw.Other != nil && (*raw.Other < 0 || *raw.Other == raw.Param) {
+			return nil, sourceError(
+				source,
+				"%s entry %d other must name another parameter exactly for " +
+					"equal, not-equal, greater, at-least and length",
+				name,
+				index + 1,
+			)
+		}
+		if raw.Other != nil {
+			other := *raw.Other
+			raw.Other = &other
 		}
 		if raw.WhenNonNil != nil {
 			when := *raw.WhenNonNil
@@ -271,6 +298,7 @@ func normalizeConditions(
 			Param: raw.Param,
 			State: state,
 			WhenNonNil: raw.WhenNonNil,
+			Other: raw.Other,
 		}
 	}
 	sort.Slice(
@@ -443,6 +471,25 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 					)
 				}
 			}
+			if condition.Other != nil {
+				other, err := parameter(conditions.name, *condition.Other)
+				if err != nil {
+					return err
+				}
+				// Comparisons take their operands as any, as testify's do,
+				// and a length may also be a plain integer.
+				integer := condition.State == ConditionLength && isInteger(other)
+				if !isEmptyInterface(type_) ||
+					!isEmptyInterface(other) && !integer {
+					return sourceError(
+						contract.Source,
+						"function symbol %q %s parameter %d compares parameters that are not any",
+						contract.Symbol,
+						conditions.name,
+						condition.Param,
+					)
+				}
+			}
 			boolean := condition.State == ConditionTrue ||
 				condition.State == ConditionFalse
 			pointee := condition.State == ConditionPointeeNonNil
@@ -531,6 +578,11 @@ func elementNilCapable(element types.Type) bool {
 	return nilabilityCapable(element)
 }
 
+func isInteger(type_ types.Type) bool {
+	basic, _ := type_.Underlying().(*types.Basic)
+	return basic != nil && basic.Info() & types.IsInteger != 0
+}
+
 func isBool(type_ types.Type) bool {
 	basic, _ := type_.Underlying().(*types.Basic)
 	return basic != nil && basic.Info() & types.IsBoolean != 0
@@ -555,11 +607,16 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 		return encoded
 	}
 	// A snapshot without nil-error-only-if or when-non-nil keeps its
-	// version 1 identity.
-	version2 := slices.ContainsFunc(declaring, usesVersion2)
-	if version2 {
+	// version 1 identity, and one without a compared condition its version
+	// 2 identity.
+	version3 := slices.ContainsFunc(declaring, usesVersion3)
+	version2 := version3 || slices.ContainsFunc(declaring, usesVersion2)
+	switch {
+	case version3:
+		encoded = append(encoded, "nilability-v3"...)
+	case version2:
 		encoded = append(encoded, "nilability-v2"...)
-	} else {
+	default:
 		encoded = append(encoded, "nilability-v1"...)
 	}
 	encoded = binary.AppendUvarint(encoded, uint64(len(declaring)))
@@ -592,6 +649,13 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 						when = uint64(*condition.WhenNonNil) + 1
 					}
 					encoded = binary.AppendUvarint(encoded, when)
+				}
+				if version3 {
+					other := uint64(0)
+					if condition.Other != nil {
+						other = uint64(*condition.Other) + 1
+					}
+					encoded = binary.AppendUvarint(encoded, other)
 				}
 			}
 		}
@@ -642,6 +706,18 @@ func (c Condition) String() string {
 		return "false"
 	case ConditionPointeeNonNil:
 		return "pointee-non-nil"
+	case ConditionEqual:
+		return "equal"
+	case ConditionNotEqual:
+		return "not-equal"
+	case ConditionGreater:
+		return "greater"
+	case ConditionAtLeast:
+		return "at-least"
+	case ConditionLength:
+		return "length"
+	case ConditionNonEmpty:
+		return "non-empty"
 	default:
 		return fmt.Sprintf("Condition(%d)", c)
 	}
@@ -675,6 +751,28 @@ func usesVersion2(function Function) bool {
 			return condition.WhenNonNil != nil
 		},
 	)
+}
+
+// usesVersion3 reports whether a function declares a compared condition,
+// which version 2 of the identity cannot encode.
+func usesVersion3(function Function) bool {
+	for _, conditions := range
+		[][]ParamCondition{
+			function.ReturnsOnlyIf,
+			function.TrueOnlyIf,
+			function.NilErrorOnlyIf,
+			function.AssumesOnlyIf,
+		} {
+		if slices.ContainsFunc(
+			conditions,
+			func(condition ParamCondition) bool {
+				return condition.Other != nil
+			},
+		) {
+			return true
+		}
+	}
+	return false
 }
 
 func isEmptyInterface(type_ types.Type) bool {

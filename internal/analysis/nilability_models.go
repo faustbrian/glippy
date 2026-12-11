@@ -108,21 +108,31 @@ func declaredNilability(source models.Declared) (nilability.Declared, bool) {
 		for _, entry := range
 			[]struct {
 				condition *contracts.Condition
+				other *int
 				into *[]nilability.Condition
 			}{
-				{param.ReturnsOnlyIf, &declared.ReturnsOnlyIf},
-				{param.TrueOnlyIf, &declared.TrueOnlyIf},
-				{param.NilErrorOnlyIf, &declared.NilErrorOnlyIf},
-				{param.AssumesOnlyIf, &declared.AssumesOnlyIf},
+				{
+					param.ReturnsOnlyIf,
+					param.ReturnsOnlyIfOther,
+					&declared.ReturnsOnlyIf,
+				},
+				{param.TrueOnlyIf, param.TrueOnlyIfOther, &declared.TrueOnlyIf},
+				{param.NilErrorOnlyIf, nil, &declared.NilErrorOnlyIf},
+				{
+					param.AssumesOnlyIf,
+					param.AssumesOnlyIfOther,
+					&declared.AssumesOnlyIf,
+				},
 			} {
 			if entry.condition != nil {
-				*entry.into = append(
-					*entry.into,
-					nilability.Condition{
-						Param: index,
-						Holds: conditionState(*entry.condition),
-					},
-				)
+				condition := nilability.Condition{
+					Param: index,
+					Holds: conditionState(*entry.condition),
+				}
+				if entry.other != nil {
+					condition.Other = *entry.other
+				}
+				*entry.into = append(*entry.into, condition)
 			}
 		}
 		if when := param.TrueOnlyIfWhenNonNil; when != nil {
@@ -200,6 +210,18 @@ func conditionState(condition contracts.Condition) nilability.ConditionState {
 		return nilability.ConditionFalse
 	case contracts.ConditionPointeeNonNil:
 		return nilability.ConditionPointeeNonNil
+	case contracts.ConditionEqual:
+		return nilability.ConditionEqual
+	case contracts.ConditionNotEqual:
+		return nilability.ConditionNotEqual
+	case contracts.ConditionGreater:
+		return nilability.ConditionGreater
+	case contracts.ConditionAtLeast:
+		return nilability.ConditionAtLeast
+	case contracts.ConditionLength:
+		return nilability.ConditionLength
+	case contracts.ConditionNonEmpty:
+		return nilability.ConditionNonEmpty
 	}
 	// Contracts and models are validated when they are parsed.
 	panic(fmt.Sprintf("nilability condition %d is not valid", condition))

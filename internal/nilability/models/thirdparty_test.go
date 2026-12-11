@@ -1,6 +1,7 @@
 package models
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -13,13 +14,29 @@ import (
 var assertionConditions = map[string]string{
 	"Nil": "nil",
 	"NotNil": "non-nil",
-	"NotEmpty": "non-nil",
+	"NotEmpty": "non-empty",
 	"NoError": "nil",
 	"Error": "non-nil",
 	"EqualError": "non-nil",
 	"ErrorContains": "non-nil",
 	"True": "true",
 	"False": "false",
+}
+
+// comparisonConditions gives the compared condition each modeled testify
+// comparison checks, with its parameter and the other parameter it relates
+// to in the package function's signature.
+var comparisonConditions = map[string]struct {
+	state string
+	param, other int
+}{
+	"Equal": {"equal", 1, 2},
+	"NotEqual": {"not-equal", 1, 2},
+	"Greater": {"greater", 1, 2},
+	"GreaterOrEqual": {"at-least", 1, 2},
+	"Less": {"greater", 2, 1},
+	"LessOrEqual": {"at-least", 2, 1},
+	"Len": {"length", 1, 2},
 }
 
 // thirdPartyModels derives the model each third-party entry must decode
@@ -34,6 +51,33 @@ func thirdPartyModels() map[string]string {
 					param = "0"
 				}
 				condition := param + ":" + state
+				models["github.com/stretchr/testify/assert." +
+					receiver +
+					name +
+					suffix] = "true-only-if=" +
+						condition +
+						" assumes-only-if=" +
+						condition
+				models["github.com/stretchr/testify/require." +
+					receiver +
+					name +
+					suffix] = "returns-only-if=" + condition
+			}
+		}
+	}
+	for name, comparison := range comparisonConditions {
+		for _, suffix := range []string{"", "f"} {
+			for _, receiver := range []string{"", "Assertions."} {
+				param, other := comparison.param, comparison.other
+				if receiver != "" {
+					param, other = param - 1, other - 1
+				}
+				condition := fmt.Sprintf(
+					"%d:%s(other=%d)",
+					param,
+					comparison.state,
+					other,
+				)
 				models["github.com/stretchr/testify/assert." +
 					receiver +
 					name +
