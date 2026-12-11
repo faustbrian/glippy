@@ -2,11 +2,13 @@ package analysis_test
 
 import (
 	"context"
+	"go/ast"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,9 +20,10 @@ import (
 )
 
 // TestRunPackagesPrefetchesGoVetOnlyForRunsThatAnalyze covers the go vet
-// prefetch through RunPackages: a cached run that misses runs go vet once,
-// a run restored whole starts none, and a run whose load fails leaves no
-// go vet running once it returns.
+// prefetch through RunPackages: a cached run that misses starts go vet once
+// its packages are loaded, so it already runs while they are analyzed, and
+// runs it only once; a run restored whole starts none; and a run whose load
+// fails starts none, since go vet never runs during the load.
 func TestRunPackagesPrefetchesGoVetOnlyForRunsThatAnalyze(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Glippy does not support Windows runtime execution")
@@ -71,7 +74,35 @@ func TestRunPackagesPrefetchesGoVetOnlyForRunsThatAnalyze(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err := rules.NewRegistry(adapted)
+	// A typed rule, which runs after the load and before the fact phase,
+	// waits for go vet to start; it starts by then only through the
+	// prefetch, since the printf request comes in the fact phase.
+	var startedBeforeFacts atomic.Bool
+	var failAfterGoVet atomic.Bool
+	// expectedStarts is how many go vet starts the current run should see.
+	var expectedStarts atomic.Int64
+	expectedStarts.Store(1)
+	waitForGoVet := typesRule{
+		metadata: typesMetadata("waits-for-go-vet", rules.NodeFile),
+		run: func(*rules.TypesContext, ast.Node) ([]rules.Finding, error) {
+			for deadline := time.Now().Add(10 * time.Second);
+				time.Now().Before(deadline); {
+				if contents, err := os.ReadFile(invocations);
+					err == nil &&
+						int64(strings.Count(string(contents), "start")) >=
+							expectedStarts.Load() {
+					startedBeforeFacts.Store(true)
+					if failAfterGoVet.Load() {
+						return nil, errors.New("typed rule failed")
+					}
+					return nil, nil
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			return nil, nil
+		},
+	}
+	registry, err := rules.NewRegistry(adapted, waitForGoVet)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,6 +163,9 @@ func TestRunPackagesPrefetchesGoVetOnlyForRunsThatAnalyze(t *testing.T) {
 	if err := run(0); err != nil {
 		t.Fatal(err)
 	}
+	if !startedBeforeFacts.Load() {
+		t.Fatal("go vet did not start before the fact phase of a cached run that missed")
+	}
 	if starts, ends := count("start"), count("end"); starts != 1 || ends != 1 {
 		t.Fatalf(
 			"a cached run that missed ran go vet %d times (%d finished), want once",
@@ -148,18 +182,32 @@ func TestRunPackagesPrefetchesGoVetOnlyForRunsThatAnalyze(t *testing.T) {
 	if err := run(1); err == nil || !strings.Contains(err.Error(), "package graph exceeds") {
 		t.Fatalf("a run over its package limit = %v, want the limit error", err)
 	}
-	// The prefetch starts go vet before the load fails, and the run
-	// returns only once that unclaimed go vet has stopped, so the fake
-	// never gets to finish.
+	// go vet never runs during the load, so a run whose load fails starts
+	// none.
+	if starts := count("start"); starts != 1 {
+		t.Fatalf(
+			"a run whose load failed started go vet %d more times, want none",
+			starts - 1,
+		)
+	}
+	// A run that fails after go vet started returns only once go vet has
+	// stopped, so the fake never gets to finish.
+	writeTypesFixture(t, filepath.Join(root, "a", "a.go"), "package a\n\nfunc A() { _ = 1 }\n")
+	backdate(t, root)
+	failAfterGoVet.Store(true)
+	expectedStarts.Store(2)
+	if err := run(0); err == nil || !strings.Contains(err.Error(), "typed rule failed") {
+		t.Fatalf("a run whose typed rule failed = %v, want that failure", err)
+	}
 	if starts := count("start"); starts != 2 {
 		t.Fatalf(
-			"a run whose load failed started go vet %d more times, want once",
+			"a run that failed after its load started go vet %d more times, want once",
 			starts - 1,
 		)
 	}
 	ends := count("end")
 	time.Sleep(1500 * time.Millisecond)
 	if count("end") != ends {
-		t.Fatal("go vet kept running after a run whose load failed had returned")
+		t.Fatal("go vet kept running after a run that failed had returned")
 	}
 }

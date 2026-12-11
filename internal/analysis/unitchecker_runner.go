@@ -232,7 +232,8 @@ type unitcheckerRun struct {
 }
 
 // prefetchPackageFactAnalyzer starts the go vet process a later request
-// with the same load options would run, so it runs while the packages load.
+// with the same load options would run, so it runs while the packages are
+// analyzed.
 // The request claims its output. The returned release, called when the run
 // ends, drops an unclaimed process, stops it and waits for it to exit, so a
 // later run never reads its output and a run whose analyzer never asks
