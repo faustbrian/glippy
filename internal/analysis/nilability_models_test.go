@@ -99,9 +99,27 @@ func TestDeclaredNilabilityConversion(t *testing.T) {
 			},
 			Params: map[int]models.Param{
 				-1: {RequiresNonNil: true},
-				1: {ReturnsOnlyIf: &condition, TrueOnlyIf: &truth},
-				2: {AssumesOnlyIf: &condition},
-				3: {ReturnsOnlyIf: &falsity, TrueOnlyIf: &nonNil},
+				1: {
+					ReturnsOnlyIf: []contracts.ParamCondition{
+						{Param: 1, State: condition},
+					},
+					TrueOnlyIf: []contracts.ParamCondition{
+						{Param: 1, State: truth},
+					},
+				},
+				2: {
+					AssumesOnlyIf: []contracts.ParamCondition{
+						{Param: 2, State: condition},
+					},
+				},
+				3: {
+					ReturnsOnlyIf: []contracts.ParamCondition{
+						{Param: 3, State: falsity},
+					},
+					TrueOnlyIf: []contracts.ParamCondition{
+						{Param: 3, State: nonNil},
+					},
+				},
 			},
 		},
 	)

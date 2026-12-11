@@ -28,19 +28,13 @@ type Result struct {
 // index -1.
 type Param struct {
 	RequiresNonNil bool
-	ReturnsOnlyIf *contracts.Condition
-	TrueOnlyIf *contracts.Condition
-	// TrueOnlyIfWhenNonNil names the parameter the true-only-if condition
-	// depends on, when it holds unless that parameter is known to be nil at
-	// the call (N37).
-	TrueOnlyIfWhenNonNil *int
-	NilErrorOnlyIf *contracts.Condition
-	AssumesOnlyIf *contracts.Condition
-	// ReturnsOnlyIfOther, TrueOnlyIfOther and AssumesOnlyIfOther name the
-	// parameter a compared condition relates the argument to.
-	ReturnsOnlyIfOther *int
-	TrueOnlyIfOther *int
-	AssumesOnlyIfOther *int
+	// ReturnsOnlyIf, TrueOnlyIf, NilErrorOnlyIf and AssumesOnlyIf hold
+	// the parameter's conditions in each list. A parameter has more than
+	// one only when each names the argument it depends on (when).
+	ReturnsOnlyIf []contracts.ParamCondition
+	TrueOnlyIf []contracts.ParamCondition
+	NilErrorOnlyIf []contracts.ParamCondition
+	AssumesOnlyIf []contracts.ParamCondition
 	Origin Origin
 }
 
@@ -135,29 +129,42 @@ func (d *Declared) add(function contracts.Function, origin Origin) {
 		entry.RequiresNonNil = true
 		params[-1] = entry
 	}
-	for _, condition := range function.ReturnsOnlyIf {
-		entry := param(condition.Param)
-		entry.ReturnsOnlyIf = &condition.State
-		entry.ReturnsOnlyIfOther = condition.Other
-		params[condition.Param] = entry
-	}
-	for _, condition := range function.TrueOnlyIf {
-		entry := param(condition.Param)
-		entry.TrueOnlyIf = &condition.State
-		entry.TrueOnlyIfWhenNonNil = condition.WhenNonNil
-		entry.TrueOnlyIfOther = condition.Other
-		params[condition.Param] = entry
-	}
-	for _, condition := range function.NilErrorOnlyIf {
-		entry := param(condition.Param)
-		entry.NilErrorOnlyIf = &condition.State
-		params[condition.Param] = entry
-	}
-	for _, condition := range function.AssumesOnlyIf {
-		entry := param(condition.Param)
-		entry.AssumesOnlyIf = &condition.State
-		entry.AssumesOnlyIfOther = condition.Other
-		params[condition.Param] = entry
+	for _, list := range
+		[]struct {
+			conditions []contracts.ParamCondition
+			field func(*Param) *[]contracts.ParamCondition
+		}{
+			{
+				function.ReturnsOnlyIf,
+				func(p *Param) *[]contracts.ParamCondition {
+					return &p.ReturnsOnlyIf
+				},
+			},
+			{
+				function.TrueOnlyIf,
+				func(p *Param) *[]contracts.ParamCondition {
+					return &p.TrueOnlyIf
+				},
+			},
+			{
+				function.NilErrorOnlyIf,
+				func(p *Param) *[]contracts.ParamCondition {
+					return &p.NilErrorOnlyIf
+				},
+			},
+			{
+				function.AssumesOnlyIf,
+				func(p *Param) *[]contracts.ParamCondition {
+					return &p.AssumesOnlyIf
+				},
+			},
+		} {
+		for _, condition := range list.conditions {
+			entry := param(condition.Param)
+			field := list.field(&entry)
+			*field = append(*field, condition)
+			params[condition.Param] = entry
+		}
 	}
 	for index, entry := range params {
 		if _, declared := d.Params[index]; !declared {
