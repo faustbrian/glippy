@@ -420,6 +420,7 @@ missed go.uber.org/contracts/userdefinedfunctions.go:172#1 N19: the fixture mark
 missed go.uber.org/contracts/userdefinedfunctions.go:188#1 N19: the fixture marks this as a NilAway false positive; ok is false wherever the result is nil
 missed go.uber.org/contracts/userdefinedfunctions.go:195#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 missed go.uber.org/contracts/userdefinedfunctions.go:328#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/multifilepackage/rootfile.go:43#1 N25: only the nilable(ptr) annotation comment makes Unbox's result nilable; glippy does not carry the receiver's field into it
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it

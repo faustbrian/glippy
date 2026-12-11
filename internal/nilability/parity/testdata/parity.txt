@@ -18,3 +18,5 @@ methodimplementation
 slices
 anonymousfunction
 loopflow
+multifilepackage
+arrays
