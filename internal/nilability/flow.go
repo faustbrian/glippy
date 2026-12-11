@@ -1281,7 +1281,9 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 			return state
 		}
 		if lazy, found := f.lazyReads[value]; found {
-			return f.lazyState(value, lazy, current)
+			if state, settled := f.lazyState(value, lazy, current); settled {
+				return state
+			}
 		}
 		read := Value{State: MayNil}.withOrigin(Origin{Kind: MapRead, Pos: value.Pos()})
 		return joinDeep(read, f.deepState(f.deepRoot(value.X), value, current))

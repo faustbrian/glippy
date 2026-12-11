@@ -109,8 +109,10 @@ func (f *flow) lazyRegion(earlier ssa.Instruction, stores []*ssa.MapUpdate) (laz
 // changed, so each edge keeps the more precise of what arrived and what
 // its own facts give, as the found side of `!ok` does. A stored value
 // defined before the earlier access is the same value at the read, so the
-// read's facts about it hold too.
-func (f *flow) lazyState(read *ssa.Lookup, lazy lazyRead, current *facts) Value {
+// read's facts about it hold too. It reports false when the region's
+// states do not settle within the pass bound, and the read is then a
+// plain one.
+func (f *flow) lazyState(read *ssa.Lookup, lazy lazyRead, current *facts) (Value, bool) {
 	joined := Value{}
 	for _, store := range lazy.stores {
 		stored := f.at(store.Value, store)
@@ -139,6 +141,7 @@ func (f *flow) lazyState(read *ssa.Lookup, lazy lazyRead, current *facts) Value 
 	}
 	// The region's states only rise, as a loop in it is passed again, so
 	// as many passes as it has blocks settle them.
+	settled := false
 	for range len(lazy.region) + 1 {
 		changed := false
 		for _, block := range lazy.region {
@@ -162,8 +165,12 @@ func (f *flow) lazyState(read *ssa.Lookup, lazy lazyRead, current *facts) Value 
 			}
 		}
 		if !changed {
+			settled = true
 			break
 		}
+	}
+	if !settled {
+		return Value{}, false
 	}
 	joined = Join(joined, arriving[read.Block().Index])
 	if lookup, isLookup := lazy.earlier.(*ssa.Lookup);
@@ -172,7 +179,7 @@ func (f *flow) lazyState(read *ssa.Lookup, lazy lazyRead, current *facts) Value 
 		joined = joinDeep(joined, deep)
 		joined.deepParams |= deep.deepParams
 	}
-	return joined
+	return joined, true
 }
 
 // definedBefore reports whether value is defined where no path from
