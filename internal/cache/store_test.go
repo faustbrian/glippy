@@ -259,10 +259,32 @@ func TestStorePrunesCorruptAndOldestEntriesWithinLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	staleName, err := temporaryName(keys[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, staleName), []byte("abandoned"), 0o600);
+		err != nil {
+		t.Fatal(err)
+	}
+	cutoff := time.Unix(100, 0)
+	if err := os.Chtimes(
+		filepath.Join(root, staleName),
+		cutoff.Add(-time.Second),
+		cutoff.Add(-time.Second),
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+
 	encodedSize := int64(headerSize + len("payload"))
 	result, err := store.Prune(
 		context.Background(),
-		PruneOptions{MaxEntries: 3, MaxBytes: 2 * encodedSize},
+		PruneOptions{
+			MaxEntries: 3,
+			MaxBytes: 2 * encodedSize,
+			StaleTemporaryBefore: cutoff,
+		},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -274,6 +296,7 @@ func TestStorePrunesCorruptAndOldestEntriesWithinLimits(t *testing.T) {
 			EntriesRemoved: 2,
 			BytesRemoved: encodedSize + int64(len("corrupt")),
 			CorruptRemoved: 1,
+			TemporaryRemoved: 1,
 			EntriesAfter: 2,
 			BytesAfter: 2 * encodedSize,
 		}) {
@@ -863,6 +886,10 @@ func TestStorePruneWithinLimitsReadsNoEntry(t *testing.T) {
 	// An unreadable entry would fail any prune that reads it.
 	if err := os.Chmod(filepath.Join(root, entryName(keys[0])), 0); err != nil {
 		t.Fatal(err)
+	}
+	if file, err := os.Open(filepath.Join(root, entryName(keys[0]))); err == nil {
+		_ = file.Close()
+		t.Skip("mode 0 does not stop this user reading the entry")
 	}
 	t.Cleanup(
 		func() {
