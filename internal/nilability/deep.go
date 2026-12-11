@@ -438,6 +438,11 @@ func (f *flow) deepStateOf(root deepKey, read ssa.Instruction, current *facts, p
 			continue
 		}
 		state := f.at(write.value, write.at)
+		// For a result's elements, a parameter's elements stored here are
+		// nil where the caller's are.
+		if params && state.State != NonNil {
+			joined.deepParams |= state.deepParams
+		}
 		if state.State != MayNil {
 			continue
 		}

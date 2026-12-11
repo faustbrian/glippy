@@ -57,6 +57,42 @@ func TestFactRoundTrip(t *testing.T) {
 	}
 }
 
+// A result's element entry that follows a parameter's elements survives a
+// fact's encoding.
+func TestFactKeepsElementParameters(t *testing.T) {
+	summary := sampleSummary()
+	summary.Shapes = []Shape{
+		nil,
+		nil,
+		{
+			{
+				Path: elementPath,
+				Result: Result{
+					State: ResultFromParams,
+					ElementParams: 0b10,
+					Floor: NonNil,
+				},
+			},
+		},
+	}
+	fact, err := NewFact(summary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := fact.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded FunctionNilability
+	if err := decoded.UnmarshalBinary(encoded); err != nil {
+		t.Fatal(err)
+	}
+	entry, found := decoded.Summary().Shapes[2].entry(elementPath)
+	if !found || entry.ElementParams != 0b10 || entry.State != ResultFromParams {
+		t.Errorf("element entry = %+v, %v", entry, found)
+	}
+}
+
 func TestFactRejectsInvalidSummaries(t *testing.T) {
 	tests := map[string]Summary{
 		"guard out of range": {

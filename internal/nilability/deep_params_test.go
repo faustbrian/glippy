@@ -76,6 +76,23 @@ func deepMapValidatedPlain(m map[int]*int) {
 	}
 }
 
+func copyElement(i int, o []*int) []*int {
+	s := make([]*int, 1)
+	s[i] = o[i]
+	return s
+}
+
+func copiedNilElementDereferenced() int {
+	o := make([]*int, 1)
+	o[0] = nil
+	return *copyElement(0, o)[0]
+}
+
+func copiedElementSafe() int {
+	o := []*int{new(int)}
+	return *copyElement(0, o)[0]
+}
+
 func reportedElementsPassed() {
 	s := make([]*int, 1)
 	s[0] = nil
@@ -341,6 +358,18 @@ func TestDeepParameterElements(t *testing.T) {
 	const probes = 11
 	if checked != probes {
 		t.Errorf("checked %d probes, want %d", checked, probes)
+	}
+	// A result's elements copied from a parameter's elements are nil where
+	// the caller's are.
+	if sinks := solved.Function(pkg.Func("copiedNilElementDereferenced")).Sinks();
+		len(sinks) != 1 || sinks[0].Kind != SinkLoad {
+		t.Errorf(
+			"copiedNilElementDereferenced: %v, want one dereference",
+			sinkLabels(sinks),
+		)
+	}
+	if sinks := solved.Function(pkg.Func("copiedElementSafe")).Sinks(); len(sinks) != 0 {
+		t.Errorf("copiedElementSafe: %v", sinkLabels(sinks))
 	}
 }
 

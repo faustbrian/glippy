@@ -10,7 +10,7 @@ import (
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it.
-const FactSchema = 13
+const FactSchema = 14
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
@@ -20,6 +20,7 @@ type ResultSummary struct {
 	Guards uint64
 	Inverted uint64
 	Params uint64
+	ElementParams uint64
 	Floor uint8
 	Reason uint8
 }
@@ -158,6 +159,7 @@ func resultFact(result Result) ResultSummary {
 		Guards: result.Guards,
 		Inverted: result.Inverted,
 		Params: result.Params,
+		ElementParams: result.ElementParams,
 		Floor: uint8(result.Floor),
 		Reason: uint8(result.Reason),
 	}
@@ -169,6 +171,7 @@ func resultFromFact(result ResultSummary) Result {
 		Guards: result.Guards,
 		Inverted: result.Inverted,
 		Params: result.Params,
+		ElementParams: result.ElementParams,
 		Floor: State(result.Floor),
 		Reason: Reason(result.Reason),
 	}
@@ -332,9 +335,21 @@ func (f FunctionNilability) validateResult(index int, result ResultSummary) erro
 				state,
 			)
 		}
+		if result.ElementParams != 0 {
+			highest := 63 - bits.LeadingZeros64(result.ElementParams)
+			if state != ResultFromParams && state != ResultNilWithError ||
+				highest - 1 >= len(f.Params) {
+				return fmt.Errorf(
+					"nilability result %d has invalid element parameters",
+					index,
+				)
+			}
+		}
 		if state == ResultFromParams ||
 			(state == ResultNilWithError && result.Params != 0) {
-			if state == ResultFromParams && result.Params == 0 {
+			if state == ResultFromParams &&
+				result.Params == 0 &&
+				result.ElementParams == 0 {
 				return fmt.Errorf(
 					"nilability result %d has invalid parameters",
 					index,
@@ -353,7 +368,7 @@ func (f FunctionNilability) validateResult(index int, result ResultSummary) erro
 				)
 			}
 			highest := 63 - bits.LeadingZeros64(result.Params)
-			if highest - 1 >= len(f.Params) {
+			if result.Params != 0 && highest - 1 >= len(f.Params) {
 				return fmt.Errorf(
 					"nilability result %d names a parameter the function lacks",
 					index,
@@ -450,6 +465,7 @@ func appendResult(encoded []byte, result ResultSummary) []byte {
 	encoded = binary.AppendUvarint(encoded, result.Guards)
 	encoded = binary.AppendUvarint(encoded, result.Inverted)
 	encoded = binary.AppendUvarint(encoded, result.Params)
+	encoded = binary.AppendUvarint(encoded, result.ElementParams)
 	return append(encoded, result.Floor, result.Reason)
 }
 
@@ -580,6 +596,7 @@ func (r *factReader) result() ResultSummary {
 	result.Guards = r.uvarint()
 	result.Inverted = r.uvarint()
 	result.Params = r.uvarint()
+	result.ElementParams = r.uvarint()
 	result.Floor = r.byte()
 	result.Reason = r.byte()
 	return result
