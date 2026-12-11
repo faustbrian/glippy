@@ -532,7 +532,9 @@ func f(m map[int]*T) int {
 			[]string{field + ":may-nil"},
 		},
 		{
-			"different guards without a guard phi",
+			// ok starts false and only the first branch sets it, so the
+			// check rules the other branch out (N51).
+			"different guards ruled out by a flag that starts false",
 			`func f(m map[int]*T) int {
 	var r *T
 	var ok bool
@@ -546,7 +548,7 @@ func f(m map[int]*T) int {
 	}
 	return r.f
 }`,
-			[]string{field + ":may-nil"},
+			nil,
 		},
 	}
 	for _, test := range cases {

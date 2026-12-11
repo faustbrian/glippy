@@ -32,6 +32,10 @@ func summarize(result *analyzed) Summary {
 		for _, instruction := range instructions[:len(instructions) - 1] {
 			result.flow.step(instruction, current)
 		}
+		// A return no execution reaches contributes nothing.
+		if current.dead {
+			continue
+		}
 		for index := range summary.Results {
 			contribution := result.flow.returnContribution(ret, index, current)
 			summary.Results[index] = JoinResult(summary.Results[index], contribution)

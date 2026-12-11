@@ -27,6 +27,10 @@ type facts struct {
 	// which is read here rather than recorded, since facts are computed
 	// before guards.
 	truth map[ssa.Value]truthFact
+	// dead marks a point no execution reaches: past a dereference of a
+	// value compared equal to nil, or on a branch that contradicts the
+	// constant every incoming edge gives a decided bool.
+	dead bool
 	// assumed holds values whose checkedNil fact a library model's
 	// assumption gave, such as a discarded testify assertion, which may not
 	// hold.
@@ -41,6 +45,7 @@ func (f *facts) clone() *facts {
 		failed: maps.Clone(f.failed),
 		truth: maps.Clone(f.truth),
 		assumed: maps.Clone(f.assumed),
+		dead: f.dead,
 	}
 }
 
@@ -118,6 +123,7 @@ func (f *facts) intersect(other *facts) {
 // overlay adds other's facts, each replacing what f says about the same
 // value, as a later fact on a path does.
 func (f *facts) overlay(other *facts) {
+	f.dead = f.dead || other.dead
 	for value := range other.nonNil {
 		f.setNonNil(value)
 	}

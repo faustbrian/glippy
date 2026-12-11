@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"go/types"
 	"strings"
 	"testing"
 )
@@ -82,6 +83,50 @@ func reportedOkDisagrees(c bool) {
 	_ = *p
 }
 
+func silentFlagsCorrelated(c bool) {
+	var p *int
+	var ok1, ok2 bool
+	if c {
+		p, ok1 = mergeFetch()
+	} else {
+		p, ok2 = mergeFetch()
+	}
+	if !ok1 || !ok2 {
+		return
+	}
+	_ = *p
+}
+
+func silentFlagNarrowsMerge(c bool) {
+	var p *int
+	var ok1, ok2 bool
+	if c {
+		p, ok1 = mergeFetch()
+	} else {
+		p, ok2 = mergeFetch()
+	}
+	if !ok2 {
+		return
+	}
+	_, _ = ok1, ok2
+	_ = *p
+}
+
+func reportedFlagOtherValue(c bool) {
+	var p *int
+	var ok1, ok2 bool
+	if c {
+		p, ok1 = mergeFetch()
+	} else {
+		p, _ = mergeFetch()
+	}
+	if ok2 {
+		return
+	}
+	_, _ = ok1, ok2
+	_ = *p
+}
+
 func reportedOkInLoop(n int) {
 	p, ok := mergeFetch()
 	for range n {
@@ -130,7 +175,29 @@ func TestFactsHoldingOnEveryEdge(t *testing.T) {
 			}
 		}
 	}
-	if checked != 7 {
-		t.Errorf("checked %d probes, want 7", checked)
+	if checked != 10 {
+		t.Errorf("checked %d probes, want 10", checked)
+	}
+}
+
+// A return after a dereference of a parameter compared equal to nil never
+// runs, so it does not make the result nil.
+func TestDeadAfterNilDereference(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+func deadAfterDeref(p *int) *int {
+	if p == nil {
+		_ = *p
+		return nil
+	}
+	return p
+}
+`,
+		Config{},
+	)
+	summary, _ := solved.Summary(pkg.Func("deadAfterDeref").Object().(*types.Func))
+	if state := summary.Results[0].State; state == ResultMayNil || state == ResultNilWithError {
+		t.Errorf("result = %+v, want no nil from the dead return", summary.Results[0])
 	}
 }
