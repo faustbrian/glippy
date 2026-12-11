@@ -65,6 +65,8 @@ type flow struct {
 	// its operands, which may be the Phi itself on a back edge, are looked
 	// up without narrowing again.
 	narrowing bool
+	// valueReceivers memoizes dynamicValueReceiver by call.
+	valueReceivers map[ssa.Instruction]ssa.Value
 	// untrusted is set while conditions apply that may not hold where the
 	// call returns, so they refine but contradict nothing: a discarded
 	// assertion's, which continues when it fails, an inferred one, which
@@ -2277,6 +2279,19 @@ func (f *flow) dynamicValueReceiver(instruction ssa.Instruction) ssa.Value {
 	if !isCall || !call.Common().IsInvoke() {
 		return nil
 	}
+	if pointer, seen := f.valueReceivers[instruction]; seen {
+		return pointer
+	}
+	pointer := f.findValueReceiver(call)
+	if f.valueReceivers == nil {
+		f.valueReceivers = make(map[ssa.Instruction]ssa.Value)
+	}
+	f.valueReceivers[instruction] = pointer
+	return pointer
+}
+
+// findValueReceiver computes dynamicValueReceiver for one call.
+func (f *flow) findValueReceiver(call ssa.CallInstruction) ssa.Value {
 	value := call.Common().Value
 	for range maxForwarding {
 		value = f.canonical(value)
