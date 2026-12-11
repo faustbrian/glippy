@@ -115,6 +115,11 @@ func (f *flow) localSource(
 			if !mayWrite(instruction) {
 				return false
 			}
+			// A cell that only ever holds a parameter's own value, which
+			// literals only read, keeps it whatever runs.
+			if spilledParameter(local) != nil {
+				return false
+			}
 			return escapes(local, 0, escaped)
 		}
 		if f.writesBetweenBy(earlier, load, writes) {

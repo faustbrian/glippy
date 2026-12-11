@@ -324,18 +324,26 @@ func callsBefore(call *ssa.Call) bool {
 	}
 }
 
-// capturedDereferencedParameters lists the parameters of the enclosing
-// function that a literal captures and dereferences: a binding that is a
-// local holding only the parameter's own value, stored once when the
-// parameter was spilled and never written by the enclosing function or
-// the literal, whose loads in the literal reach a nil-panicking operation
-// without any comparison of them with nil.
-func capturedDereferencedParameters(closure *ssa.MakeClosure) []*ssa.Parameter {
+// capturedDereference is a parameter of the enclosing function that a
+// literal dereferences, and how.
+type capturedDereference struct {
+	parameter *ssa.Parameter
+	kind SinkKind
+}
+
+// capturedDereferences lists the parameters of the enclosing function that
+// a literal captures and dereferences: a binding that is a local holding
+// only the parameter's own value, stored once when the parameter was
+// spilled and only read by every literal it is bound to, whose loads in
+// this literal reach a nil-panicking operation without any comparison of
+// them with nil. A dereference in a literal nested in this one is not
+// followed.
+func capturedDereferences(closure *ssa.MakeClosure) []capturedDereference {
 	literal, isFunction := closure.Fn.(*ssa.Function)
 	if !isFunction {
 		return nil
 	}
-	var parameters []*ssa.Parameter
+	var found []capturedDereference
 	for index, binding := range closure.Bindings {
 		cell, isAlloc := binding.(*ssa.Alloc)
 		if !isAlloc || index >= len(literal.FreeVars) {
@@ -345,16 +353,17 @@ func capturedDereferencedParameters(closure *ssa.MakeClosure) []*ssa.Parameter {
 		if parameter == nil || !nilCapable(parameter.Type()) {
 			continue
 		}
-		if literalDereferences(literal, literal.FreeVars[index]) {
-			parameters = append(parameters, parameter)
+		if kind, dereferenced := literalDereferences(literal, literal.FreeVars[index]);
+			dereferenced {
+			found = append(found, capturedDereference{parameter: parameter, kind: kind})
 		}
 	}
-	return parameters
+	return found
 }
 
 // spilledParameter returns the parameter a local holds when its only
-// store is the parameter's own value and its other uses only load it or
-// bind it to literals.
+// store is the parameter's own value, its other uses only load it or bind
+// it to literals, and every such literal only reads it.
 func spilledParameter(cell *ssa.Alloc) *ssa.Parameter {
 	if cell.Referrers() == nil {
 		return nil
@@ -372,7 +381,11 @@ func spilledParameter(cell *ssa.Alloc) *ssa.Parameter {
 			if user.Op != token.MUL {
 				return nil
 			}
-		case *ssa.MakeClosure, *ssa.DebugRef:
+		case *ssa.MakeClosure:
+			if !literalOnlyReads(user, cell) {
+				return nil
+			}
+		case *ssa.DebugRef:
 		default:
 			return nil
 		}
@@ -380,30 +393,82 @@ func spilledParameter(cell *ssa.Alloc) *ssa.Parameter {
 	return parameter
 }
 
-// literalDereferences reports whether a literal loads the captured
-// variable only to read it, never compares a load with nil, never stores
-// to it, and passes a load to a nil-panicking operation.
-func literalDereferences(literal *ssa.Function, variable *ssa.FreeVar) bool {
-	if variable.Referrers() == nil {
+// literalOnlyReads reports whether the literal a closure makes only loads
+// the variables cell is bound to.
+func literalOnlyReads(closure *ssa.MakeClosure, cell ssa.Value) bool {
+	literal, isFunction := closure.Fn.(*ssa.Function)
+	if !isFunction {
 		return false
 	}
-	dereferenced := false
+	for index, binding := range closure.Bindings {
+		if binding != cell || index >= len(literal.FreeVars) {
+			continue
+		}
+		variable := literal.FreeVars[index]
+		if variable.Referrers() == nil {
+			continue
+		}
+		for _, user := range *variable.Referrers() {
+			switch user := user.(type) {
+			case *ssa.UnOp:
+				if user.Op != token.MUL {
+					return false
+				}
+			case *ssa.DebugRef:
+			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// literalDereferences reports whether a literal passes a load of the
+// captured variable to a nil-panicking operation, and the operation's
+// kind, when no load of it is compared with nil.
+func literalDereferences(literal *ssa.Function, variable *ssa.FreeVar) (SinkKind, bool) {
+	if variable.Referrers() == nil {
+		return 0, false
+	}
+	var kind SinkKind
 	for _, user := range *variable.Referrers() {
 		load, isLoad := user.(*ssa.UnOp)
 		if !isLoad || load.Op != token.MUL || load.Referrers() == nil {
-			return false
+			continue
 		}
 		for _, use := range *load.Referrers() {
 			if comparison, isBinOp := use.(*ssa.BinOp);
 				isBinOp && comparedWithNil(comparison) == load {
-				return false
+				return 0, false
 			}
 			for _, sink := range sinksOf(use) {
-				if sink.operand == load {
-					dereferenced = true
+				if sink.operand == load && kind == 0 {
+					kind = sink.kind
 				}
 			}
 		}
 	}
-	return dereferenced
+	return kind, kind != 0
+}
+
+// closureCalls returns the direct calls of a closure value when calling it
+// is all that is done with it.
+func closureCalls(closure *ssa.MakeClosure) ([]*ssa.Call, bool) {
+	if closure.Referrers() == nil {
+		return nil, false
+	}
+	var calls []*ssa.Call
+	for _, user := range *closure.Referrers() {
+		switch user := user.(type) {
+		case *ssa.Call:
+			if user.Call.Value != closure {
+				return nil, false
+			}
+			calls = append(calls, user)
+		case *ssa.DebugRef:
+		default:
+			return nil, false
+		}
+	}
+	return calls, len(calls) > 0
 }
