@@ -162,15 +162,11 @@ missed go.uber.org/maps/maps.go:1143#3 N23: NilAway reports each nil source of t
 missed go.uber.org/maps/maps.go:1203#2 N23: NilAway reports each nil source of this dereference separately; glippy reports the dereference once
 extra go.uber.org/maps/maps.go:867 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/maps/maps.go:54 nil-map-write N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
-extra go.uber.org/maps/maps.go:1300 nil-dereference N24: the key is recomputed or read through a field, so the second read is a fresh read
 extra go.uber.org/maps/maps.go:1342 nil-dereference N19: the fixture marks this as a NilAway false negative; the key changed after the check
 extra go.uber.org/maps/maps.go:934 nil-map-write N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/maps/maps.go:932 nil-map-write N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
-extra go.uber.org/maps/maps.go:1378 nil-dereference N24: the key is recomputed or read through a field, so the second read is a fresh read
 extra go.uber.org/maps/maps.go:1361 nil-dereference N19: the fixture marks this as a NilAway false negative; the key changed after the check
 extra go.uber.org/maps/maps.go:1351 nil-dereference N19: the fixture marks this as a NilAway false negative; the key changed after the check
-extra go.uber.org/maps/maps.go:1319 nil-dereference N24: the key is recomputed or read through a field, so the second read is a fresh read
-extra go.uber.org/maps/maps.go:1456 nil-field-access N24: the map is read through a field each time, so the read after the entry's lazy initialization is a fresh read
 extra go.uber.org/maps/maps.go:45 nil-map-write N32: both writes read the same nil variable; glippy reports the first, NilAway the second
 missed go.uber.org/globalvars/globalvars.go:33#1 N29: the function returns a package variable, and summaries read package variables as Unknown
 missed go.uber.org/globalvars/globalvars.go:45#1 N25: only a nilable annotation comment makes the stored parameter nilable

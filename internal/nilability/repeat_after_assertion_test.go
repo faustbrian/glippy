@@ -80,10 +80,18 @@ func reportedAssertionThroughInterface(m map[int]*int, x int, c checker) int {
 	return *m[x]
 }
 
-func reportedInterfaceKeyLoaded(m map[any]*int) int {
+func silentInterfaceKeyLoaded(m map[any]*int) int {
 	if _, ok := m[key]; !ok {
 		return 0
 	}
+	return *m[key]
+}
+
+func reportedInterfaceKeyReloaded(m map[any]*int, other *int) int {
+	if _, ok := m[key]; !ok {
+		return 0
+	}
+	key = other
 	return *m[key]
 }
 `
@@ -138,7 +146,7 @@ func reportedInterfaceKeyLoaded(m map[any]*int) int {
 			}
 		}
 	}
-	if checked != 11 {
-		t.Errorf("checked %d probes, want 11", checked)
+	if checked != 12 {
+		t.Errorf("checked %d probes, want 12", checked)
 	}
 }

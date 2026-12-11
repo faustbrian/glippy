@@ -371,22 +371,15 @@ func (f *flow) repeatedAccess(
 	for index := len(accesses) - 1; index >= 0; index-- {
 		earlier := accesses[index]
 		map_, key := mapAccess(earlier)
-		if !sameKey(key, access.Index) ||
-			!f.dominates(earlier.Block(), access.Block()) ||
+		if !f.dominates(earlier.Block(), access.Block()) ||
+			!f.sameKeyAt(key, access.Index) ||
 			!f.sameMap(map_, access.X) {
 			continue
 		}
-		// Only the nearest such access is tried. A global key is loaded
-		// before each access, so nothing may write between the earlier
-		// load and this access either.
-		from := earlier
-		if load, isLoad := key.(*ssa.UnOp); isLoad && key != access.Index {
-			from = load
-			if !f.precedes(load, access.Index.(*ssa.UnOp)) {
-				return nil, false
-			}
-		}
-		if f.writesBetweenBy(from, access, f.mayWriteAcross) {
+		// Only the nearest such access is tried. A key or map loaded anew
+		// is the same only with nothing between its loads that could
+		// change what they read, which sameKeyAt and sameMap check.
+		if f.writesBetweenBy(earlier, access, f.mayWriteAcross) {
 			return nil, false
 		}
 		return earlier, true
@@ -422,27 +415,22 @@ func mapAccess(instruction ssa.Instruction) (ssa.Value, ssa.Value) {
 	return lookup.X, lookup.Index
 }
 
-// sameKey reports whether two map keys are the same value: one SSA value of
-// a type whose values equal themselves, equal constants, or loads of the
-// same global. A constant is never NaN, so constants of any type compare.
-// The caller rules out a write to the global between the two loads.
-func sameKey(left, right ssa.Value) bool {
+// sameKeyAt reports whether two map keys, the earlier used first, are the
+// same key: equal constants, or the same value of a type whose values equal
+// themselves, which sameExpression decides (divergence N24). A constant is
+// never NaN, so constants of any type compare.
+func (f *flow) sameKeyAt(left, right ssa.Value) bool {
 	// A key converted to an interface, as for a map keyed by any, is the
 	// same key when the converted values are; SSA converts it anew for
-	// each read. A loaded value is left out, since the load may differ.
+	// each read.
 	leftMake, leftIsMake := left.(*ssa.MakeInterface)
 	rightMake, rightIsMake := right.(*ssa.MakeInterface)
 	if leftIsMake || rightIsMake {
-		if !leftIsMake ||
-			!rightIsMake ||
-			!types.Identical(left.Type(), right.Type()) ||
-			!types.Identical(leftMake.X.Type(), rightMake.X.Type()) {
-			return false
-		}
-		if _, isLoad := leftMake.X.(*ssa.UnOp); isLoad {
-			return false
-		}
-		return sameKey(leftMake.X, rightMake.X)
+		return leftIsMake &&
+			rightIsMake &&
+			types.Identical(left.Type(), right.Type()) &&
+			types.Identical(leftMake.X.Type(), rightMake.X.Type()) &&
+			f.sameKeyAt(leftMake.X, rightMake.X)
 	}
 	leftConst, leftIsConst := left.(*ssa.Const)
 	rightConst, rightIsConst := right.(*ssa.Const)
@@ -454,19 +442,157 @@ func sameKey(left, right ssa.Value) bool {
 			types.Identical(leftConst.Type(), rightConst.Type()) &&
 			constant.Compare(leftConst.Value, token.EQL, rightConst.Value)
 	}
-	if !reflexiveKey(left.Type()) {
-		return false
-	}
+	return reflexiveKey(left.Type()) && f.sameExpression(left, right, maxForwarding)
+}
+
+// sameExpression reports whether two values, the earlier computed first,
+// are equal: one SSA value, equal constants, or the same pure expression
+// of equal operands. Pure are arithmetic, a conversion, a field of a
+// struct value, and len or cap of a value whose length is fixed; a load of
+// the same field of the same object or of the same global, a conversion
+// of a slice, which reads its elements, and len of a map count only with
+// nothing between the two that could change what they read. A call, as
+// of a function that may return another value each time, is never equal.
+func (f *flow) sameExpression(left, right ssa.Value, depth int) bool {
 	if left == right {
 		return true
 	}
-	leftLoad, leftIsLoad := left.(*ssa.UnOp)
-	rightLoad, rightIsLoad := right.(*ssa.UnOp)
-	if !leftIsLoad || !rightIsLoad || leftLoad.Op != token.MUL || rightLoad.Op != token.MUL {
+	if depth == 0 || !types.Identical(left.Type(), right.Type()) {
 		return false
 	}
-	global, isGlobal := leftLoad.X.(*ssa.Global)
-	return isGlobal && rightLoad.X == global
+	depth--
+	switch left := left.(type) {
+	case *ssa.Const:
+		right, isConst := right.(*ssa.Const)
+		if !isConst {
+			return false
+		}
+		if left.Value == nil || right.Value == nil {
+			// The zero value of the type, as a nil slice is.
+			return left.Value == nil && right.Value == nil
+		}
+		return constant.Compare(left.Value, token.EQL, right.Value)
+	case *ssa.BinOp:
+		right, isBinOp := right.(*ssa.BinOp)
+		return isBinOp &&
+			left.Op == right.Op &&
+			f.sameExpression(left.X, right.X, depth) &&
+			f.sameExpression(left.Y, right.Y, depth)
+	case *ssa.UnOp:
+		right, isUnOp := right.(*ssa.UnOp)
+		switch {
+		case !isUnOp || left.Op != right.Op || left.Op == token.ARROW:
+			return false
+		case left.Op == token.MUL:
+			return f.sameLoad(left, right, depth)
+		}
+		return f.sameExpression(left.X, right.X, depth)
+	case *ssa.ChangeType:
+		right, isChange := right.(*ssa.ChangeType)
+		return isChange && f.sameExpression(left.X, right.X, depth)
+	case *ssa.Convert:
+		right, isConvert := right.(*ssa.Convert)
+		if !isConvert ||
+			!types.Identical(left.X.Type(), right.X.Type()) ||
+			!f.sameExpression(left.X, right.X, depth) {
+			return false
+		}
+		if _, isSlice := left.X.Type().Underlying().(*types.Slice); isSlice {
+			return f.unchangedBetween(left, right, f.mayWriteMemory)
+		}
+		return true
+	case *ssa.Field:
+		right, isField := right.(*ssa.Field)
+		return isField &&
+			left.Field == right.Field &&
+			f.sameExpression(left.X, right.X, depth)
+	case *ssa.Call:
+		right, isCall := right.(*ssa.Call)
+		return isCall && f.sameLength(left, right, depth)
+	}
+	return false
+}
+
+// sameLength reports whether two calls are len or cap of the same value.
+// A slice's, string's or array's length is fixed by its value, a map's
+// holds with no write between, and a channel's may change at any time.
+func (f *flow) sameLength(left, right *ssa.Call, depth int) bool {
+	builtin, isBuiltin := left.Call.Value.(*ssa.Builtin)
+	if !isBuiltin ||
+		builtin.Name() != "len" && builtin.Name() != "cap" ||
+		len(left.Call.Args) != 1 ||
+		len(right.Call.Args) != 1 {
+		return false
+	}
+	other, isBuiltin := right.Call.Value.(*ssa.Builtin)
+	if !isBuiltin ||
+		other.Name() != builtin.Name() ||
+		!f.sameExpression(left.Call.Args[0], right.Call.Args[0], depth) {
+		return false
+	}
+	switch left.Call.Args[0].Type().Underlying().(type) {
+	case *types.Chan:
+		return false
+	case *types.Map:
+		return f.unchangedBetween(left, right, f.mayWriteAcross)
+	}
+	return true
+}
+
+// sameLoad reports whether two loads read the same value: the same global,
+// or the same field of the same object, with nothing between the two loads
+// that could change it. A write to a map changes neither.
+func (f *flow) sameLoad(left, right *ssa.UnOp, depth int) bool {
+	switch address := left.X.(type) {
+	case *ssa.Global:
+		writes := func(instruction ssa.Instruction) bool {
+			if _, isUpdate := instruction.(*ssa.MapUpdate); isUpdate {
+				return false
+			}
+			return f.mayWriteAcross(instruction)
+		}
+		return right.X == address && f.unchangedBetween(left, right, writes)
+	case *ssa.FieldAddr:
+		other, isField := right.X.(*ssa.FieldAddr)
+		if !isField ||
+			other.Field != address.Field ||
+			!types.Identical(other.X.Type(), address.X.Type()) ||
+			!f.sameExpression(address.X, other.X, depth) {
+			return false
+		}
+		writes := func(instruction ssa.Instruction) bool {
+			// An object allocated after the earlier load is another
+			// object than the one it read through, which was there before.
+			if store, isStore := instruction.(*ssa.Store); isStore {
+				target, isField := store.Addr.(*ssa.FieldAddr)
+				if isField {
+					allocation, isAlloc := target.X.(*ssa.Alloc)
+					if isAlloc && f.precedes(left, allocation) {
+						return false
+					}
+				}
+			}
+			return mayWriteField(
+				instruction,
+				address.Field,
+				address.X.Type(),
+				address.X,
+				f.canonical,
+				f.returnEscapes,
+			)
+		}
+		return f.unchangedBetween(left, right, writes)
+	}
+	return false
+}
+
+// unchangedBetween reports whether earlier runs before later on every path
+// to it and nothing mayWrite counts runs between them.
+func (f *flow) unchangedBetween(
+	earlier, later ssa.Instruction,
+	mayWrite func(ssa.Instruction) bool,
+) bool {
+	return f.precedes(earlier, later) && !f.writesBetweenBy(earlier, later, mayWrite)
 }
 
 // precedes reports whether from runs before to on every path to to: it
@@ -650,6 +776,15 @@ func mayWrite(instruction ssa.Instruction) bool {
 		return !isBuiltin || (builtin.Name() != "len" && builtin.Name() != "cap")
 	}
 	return false
+}
+
+// mayWriteMemory reports whether instruction could change memory a slice
+// points into: any store, or what mayWriteAcross counts.
+func (f *flow) mayWriteMemory(instruction ssa.Instruction) bool {
+	if _, isStore := instruction.(*ssa.Store); isStore {
+		return true
+	}
+	return f.mayWriteAcross(instruction)
 }
 
 // mayWriteAcross reports whether instruction could change a map or a
