@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 	"strconv"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -67,6 +68,15 @@ func (f *flow) deepRootOf(value ssa.Value, exact bool) deepKey {
 			value = converted.Call.Args[0]
 		case *ssa.Field:
 			fields = "." + strconv.Itoa(converted.Field) + fields
+			value = converted.X
+		case *ssa.IndexAddr:
+			// An array nested in another, as a[i] of a [5][5]*int, is
+			// part of the outer collection, whatever the index.
+			if _, isArray := derefType(converted.Type()).Underlying().(*types.Array);
+				!isArray {
+				return deepKey{root: value, fields: fields}
+			}
+			fields = nestedArrayElements + fields
 			value = converted.X
 		case *ssa.UnOp:
 			// A load of an address-taken local, a field or a pointer to an
@@ -199,10 +209,10 @@ func (f *flow) deepWrites() map[deepKey][]deepWrite {
 }
 
 // arrayCopySource returns the array whose loaded value a store writes
-// whole, as `b = a` for arrays of nil-capable elements stores `*a`.
+// whole, as `b = a` for arrays of nil-capable elements, or of arrays of
+// them, stores `*a`.
 func arrayCopySource(store *ssa.Store) (ssa.Value, bool) {
-	array, isArray := store.Val.Type().Underlying().(*types.Array)
-	if !isArray || !nilCapable(array.Elem()) {
+	if !nilCapableArray(store.Val.Type()) {
 		return nil, false
 	}
 	load, isLoad := store.Val.(*ssa.UnOp)
@@ -211,6 +221,20 @@ func arrayCopySource(store *ssa.Store) (ssa.Value, bool) {
 	}
 	return load.X, true
 }
+
+// nilCapableArray reports whether a type is an array whose elements, or
+// its nested arrays' elements, can be nil.
+func nilCapableArray(typ types.Type) bool {
+	array, isArray := typ.Underlying().(*types.Array)
+	if !isArray {
+		return false
+	}
+	return nilCapable(array.Elem()) || nilCapableArray(array.Elem())
+}
+
+// nestedArrayElements is the key segment for the elements of an array
+// nested in another, whatever the outer index.
+const nestedArrayElements = "[]"
 
 // copiedElements returns what an array copied in at a store holds there.
 // A cycle of copies, as a loop swapping two arrays makes, reads nothing
@@ -486,6 +510,23 @@ func (f *flow) deepStateOf(root deepKey, read ssa.Instruction, current *facts, p
 		// elements for nil itself.
 		if !f.elementsCheckedNil(root) {
 			joined.deepParams |= elements.deepParams
+		}
+	}
+	// An outer array copied whole brings its nested arrays along.
+	for prefix := root.fields; strings.HasSuffix(prefix, nestedArrayElements); {
+		prefix = strings.TrimSuffix(prefix, nestedArrayElements)
+		suffix := root.fields[len(prefix):]
+		for _, write := range f.writes[deepKey{root: root.root, fields: prefix}] {
+			if write.copied == nil || !f.reaches(write.at, read) {
+				continue
+			}
+			source := deepKey{
+				root: write.copied.root,
+				fields: write.copied.fields + suffix,
+			}
+			copied := f.copiedElements(source, write.at, current, params)
+			joined = joinDeep(joined, copied)
+			joined.deepParams |= copied.deepParams
 		}
 	}
 	for _, write := range f.writes[root] {
