@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"go/types"
 	"strings"
 	"testing"
 )
@@ -79,10 +80,26 @@ func silentPrepend(other *A) {
 	}
 }
 
+func fatal() {}
+
+var cond2 bool
+
 func silentAfterNoReturn(other *A) {
 	p := other
 	if cond {
-		panic("x")
+		fatal()
+		p = &A{}
+	}
+	_ = p.f.f
+}
+
+func silentInCutOffBlock(other *A) {
+	p := other
+	if cond {
+		fatal()
+		if cond2 {
+			println()
+		}
 		p = &A{}
 	}
 	_ = p.f.f
@@ -109,7 +126,11 @@ func reportedAliasRead(b *A) {
 	_ = a.f.f
 }
 `,
-		Config{},
+		Config{
+			Declared: func(function *types.Func) (Declared, bool) {
+				return Declared{NoReturn: true}, function.Name() == "fatal"
+			},
+		},
 	)
 	checked := 0
 	for name := range pkg.Members {
@@ -131,7 +152,7 @@ func reportedAliasRead(b *A) {
 			}
 		}
 	}
-	if checked != 9 {
-		t.Errorf("checked %d probes, want 9", checked)
+	if checked != 10 {
+		t.Errorf("checked %d probes, want 10", checked)
 	}
 }
