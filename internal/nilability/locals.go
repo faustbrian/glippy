@@ -71,6 +71,9 @@ func (f *flow) localSource(
 	accesses []ssa.Instruction,
 	escaped *escapeMemo,
 ) (localSource, bool) {
+	// A local whose address only fill calls take changes at those calls
+	// alone.
+	onlyFilled := f.onlyFilled(local)
 	for index := len(accesses) - 1; index >= 0; index-- {
 		earlier := accesses[index]
 		var source localSource
@@ -115,9 +118,25 @@ func (f *flow) localSource(
 			if !mayWrite(instruction) {
 				return false
 			}
+			if onlyFilled {
+				call, isCall := instruction.(*ssa.Call)
+				if !isCall {
+					return false
+				}
+				_, fills := f.outParameters(call)[local]
+				return fills
+			}
 			return escapes(local, 0, escaped)
 		}
 		if f.writesBetweenBy(earlier, load, writes) {
+			// The zero value still reaches the load along a path that
+			// skips every fill call, as the second target of `as(err,
+			// &a) || as(err, &b)` does when the first call succeeds.
+			if source.zero != nil &&
+				onlyFilled &&
+				f.pathAvoiding(earlier, load, writes) {
+				return source, true
+			}
 			return localSource{}, false
 		}
 		return source, true
@@ -209,4 +228,103 @@ func trackedLocal(local *ssa.Alloc) bool {
 	element := derefType(local.Type())
 	basic, isBasic := element.Underlying().(*types.Basic)
 	return nilCapable(element) || isBasic && basic.Info() & types.IsBoolean != 0
+}
+
+// onlyFilled reports whether a local's address is only loaded, stored to,
+// or given to calls that fill it as an out-parameter, directly or through
+// a conversion to an interface those calls alone use.
+func (f *flow) onlyFilled(local *ssa.Alloc) bool {
+	if local.Referrers() == nil {
+		return false
+	}
+	fills := func(value ssa.Value, call ssa.Instruction) bool {
+		candidate, isCall := call.(*ssa.Call)
+		if !isCall || candidate.Call.Value == value {
+			return false
+		}
+		_, filled := f.outParameters(candidate)[local]
+		return filled
+	}
+	filledAny := false
+	for _, user := range *local.Referrers() {
+		switch user := user.(type) {
+		case *ssa.Store:
+			if user.Addr != local {
+				return false
+			}
+		case *ssa.UnOp:
+			if user.Op != token.MUL {
+				return false
+			}
+		case *ssa.DebugRef:
+		case *ssa.Call:
+			if !fills(local, user) {
+				return false
+			}
+			filledAny = true
+		case *ssa.MakeInterface:
+			if user.Referrers() == nil {
+				return false
+			}
+			for _, use := range *user.Referrers() {
+				if _, isDebug := use.(*ssa.DebugRef); isDebug {
+					continue
+				}
+				if !fills(user, use) {
+					return false
+				}
+			}
+			filledAny = true
+		default:
+			return false
+		}
+	}
+	return filledAny
+}
+
+// pathAvoiding reports whether some path from one instruction to a later
+// one in a block it dominates runs no instruction writes reports.
+func (f *flow) pathAvoiding(from, to ssa.Instruction, writes func(ssa.Instruction) bool) bool {
+	fromBlock, toBlock := from.Block(), to.Block()
+	clear := func(block *ssa.BasicBlock, start, end int) bool {
+		instructions := f.instructions(block)
+		for _, instruction := range
+			instructions[min(start, len(instructions)):min(end, len(instructions))] {
+			if writes(instruction) {
+				return false
+			}
+		}
+		return true
+	}
+	start := instructionIndex(from) + 1
+	if fromBlock == toBlock {
+		return false
+	}
+	if !clear(fromBlock, start, len(f.instructions(fromBlock))) {
+		return false
+	}
+	seen := map[int]bool{fromBlock.Index: true}
+	pending := []*ssa.BasicBlock{fromBlock}
+	for len(pending) > 0 {
+		block := pending[len(pending) - 1]
+		pending = pending[:len(pending) - 1]
+		for _, next := range block.Succs {
+			if next == toBlock {
+				if clear(toBlock, 0, instructionIndex(to)) {
+					return true
+				}
+				continue
+			}
+			if seen[next.Index] ||
+				f.rpo[next.Index] < 0 ||
+				!f.dominates(fromBlock, next) {
+				continue
+			}
+			seen[next.Index] = true
+			if clear(next, 0, len(f.instructions(next))) {
+				pending = append(pending, next)
+			}
+		}
+	}
+	return false
 }
