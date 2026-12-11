@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"go/version"
 
 	"golang.org/x/tools/go/types/typeutil"
 
@@ -17,8 +16,8 @@ const timeAfterInLoopID = "time-after-in-loop"
 type timeAfterInLoopRule struct{}
 
 // NewTimeAfterInLoopRule constructs the rule that reports time.After in a
-// select loop whose other cases keep the loop going, and time.Tick anywhere
-// in a loop body.
+// select loop whose other cases keep the loop going, and time.Tick that a
+// loop consumes on every iteration.
 func NewTimeAfterInLoopRule() Rule {
 	return timeAfterInLoopRule{}
 }
@@ -27,17 +26,18 @@ func (timeAfterInLoopRule) Metadata() Metadata {
 	return Metadata{
 		ID: timeAfterInLoopID,
 		Summary: "detects time.After in a select loop and time.Tick in any loop",
-		Documentation: "time.After and time.Tick create a new timer or ticker on every call. In a loop, each iteration creates another one. Before Go 1.23 the runtime collects a timer only once it fires and never collects a ticker, so a select loop whose other cases keep firing before a long time.After timeout piles up live timers, and time.Tick in a loop leaks a ticker on every iteration. From Go 1.23, which the module's go directive or the file's //go:build go version selects, unreferenced timers and tickers are collected, but each iteration still allocates one. The rule reports time.After when it is the receive of a select case inside a for or range loop body and another case of that select, or its default, lets the loop run again, and reports time.Tick anywhere in a loop body, including the headers of nested loops. A time.After whose select's other cases all leave the loop, such as a polling loop whose only other case returns on ctx.Done, waits for each timer to fire and is not reported. One time.Timer reset on each iteration, or one time.Ticker made with time.NewTicker before the loop, does the same work without a new timer per iteration. The message says whether the module's Go version leaks the timer or only allocates it.",
+		Documentation: "time.After and time.Tick create a new timer or ticker on every call, so in a loop each iteration allocates another one, and a timer abandoned before it fires stays in the runtime's timer heap until it is collected. The rule reports time.After when it is the receive of a select case inside a for or range loop body and another case of that select, or its default, lets the loop run again, and reports time.Tick when the loop consumes it on the same iteration: as the operand of a receive, including a select case, or as the range expression of a nested loop. A time.After whose select's other cases all leave the loop, such as a polling loop whose only other case returns on ctx.Done, waits for each timer to fire and is not reported; neither is a time.Tick stored or passed on, such as one ticker started per worker goroutine, which each need their own. One time.Timer reset on each iteration, or one time.Ticker made with time.NewTicker before the loop, does the same work without a new timer per iteration. Before Go 1.23 an abandoned timer lived until it fired and an unstopped ticker forever; Glippy supports Go 1.25 and later, where unreferenced timers and tickers are collected, so a report is an avoidable allocation per iteration rather than a leak.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPerformance},
-		MinimumGoVersion: "1.21",
+		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		NodeInterests: []NodeKind{NodeForStmt, NodeRangeStmt},
 		Categories: []Category{CategoryPerformance},
 		KnownLimitations: []string{
-			"A case leaves the loop only when its last statement is a return, a call to panic, os.Exit or a log.Fatal or log.Panic function, a goto, or a labelled break that does not name the select itself; a case that leaves through an if with a return in every branch, or through a helper that never returns, is taken to continue the loop and the time.After is reported.",
+			"A case leaves the loop only when its last statement is a return, a call to panic, os.Exit or a Fatal or Panic function or method of the log package, or a goto or labelled break whose label is outside the loop body; a case that leaves through an if with a return in every branch, or through a helper that never returns, is taken to continue the loop and the time.After is reported.",
+			"A select in an inner loop whose other case breaks out of the inner loop is not reported, although an outer loop that enters the inner one again abandons a timer each time.",
 			"time.After assigned to a variable inside the loop and received later, or passed to a helper, is not followed and not reported.",
-			"The runtime picks the timer behaviour from the go line of the main module that builds the program, while the rule reads the version of the file it checks; a library on an older go line built into a newer program gets the 1.23 behaviour, so its message overstates the cost.",
+			"A program built with Go 1.25 or 1.26 that restores the old timers with the asynctimerchan=1 setting keeps abandoned timers until they fire and leaks tickers; the message still describes the allocation. Go 1.27 removed that setting.",
 			"The rule does not know how often each case fires, so a loop whose other cases fire rarely compared with the timeout is reported although the waste is small.",
 			"Loops in function literals are checked as their own loops; a time.After in a function literal that the loop calls on every iteration is not reported.",
 			"Test files, generated files and packages with type errors are excluded.",
@@ -72,7 +72,6 @@ func (timeAfterInLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 	if len(calls) == 0 {
 		return nil, nil
 	}
-	collected := timersCollectedEarly(ctx)
 	keyword, err := ctx.PositionRange(node.Pos(), node.Pos() + token.Pos(len("for")))
 	if err != nil {
 		return nil, err
@@ -83,10 +82,7 @@ func (timeAfterInLoopRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 		if err != nil {
 			return nil, err
 		}
-		findings = append(
-			findings,
-			timeAfterInLoopFinding(call, collected, range_, keyword),
-		)
+		findings = append(findings, timeAfterInLoopFinding(call, range_, keyword))
 	}
 	return findings, nil
 }
@@ -100,15 +96,21 @@ type loopTimerCall struct {
 }
 
 // timerCallsInLoop returns the time.After calls received by a select case
-// whose select lets the loop continue without the timer firing, and every
-// time.Tick call, in a loop body. It does not enter function literals or the
-// bodies of nested loops, which are checked as loops of their own, but it
-// does check the headers of nested loops, which run on every iteration of
-// this one.
+// whose select lets the loop continue without the timer firing, and the
+// time.Tick calls the loop consumes on the same iteration, in a loop body. It
+// does not enter function literals or the bodies of nested loops, which are
+// checked as loops of their own, but it does check the headers of nested
+// loops, which run on every iteration of this one.
 func timerCallsInLoop(info *types.Info, body *ast.BlockStmt) []loopTimerCall {
+	labels := bodyLabels(body)
 	var calls []loopTimerCall
-	selectCalls := make(map[*ast.CallExpr]bool)
-	selectLabels := make(map[*ast.SelectStmt]string)
+	afters := make(map[*ast.CallExpr]bool)
+	ticks := make(map[*ast.CallExpr]bool)
+	consume := func(expression ast.Expr) {
+		if call, isCall := ast.Unparen(expression).(*ast.CallExpr); isCall {
+			ticks[call] = true
+		}
+	}
 	var visit func(ast.Node) bool
 	visit = func(current ast.Node) bool {
 		switch current := current.(type) {
@@ -123,27 +125,27 @@ func timerCallsInLoop(info *types.Info, body *ast.BlockStmt) []loopTimerCall {
 			}
 			return false
 		case *ast.RangeStmt:
+			consume(current.X)
 			ast.Inspect(current.X, visit)
 			return false
-		case *ast.LabeledStmt:
-			if statement, isSelect := current.Stmt.(*ast.SelectStmt); isSelect {
-				selectLabels[statement] = current.Label.Name
+		case *ast.UnaryExpr:
+			if current.Op == token.ARROW {
+				consume(current.X)
 			}
 		case *ast.SelectStmt:
-			for _, call := range
-				continuingSelectTimers(info, current, selectLabels[current]) {
-				selectCalls[call] = true
+			for _, call := range continuingSelectTimers(info, current, labels) {
+				afters[call] = true
 			}
 		case *ast.CallExpr:
 			function, _ := typeutil.Callee(info, current).(*types.Func)
 			switch {
 			case function == nil:
-			case isTimeFunction(function, "Tick"):
+			case isTimeFunction(function, "Tick") && ticks[current]:
 				calls = append(
 					calls,
 					loopTimerCall{expression: current, tick: true},
 				)
-			case isTimeFunction(function, "After") && selectCalls[current]:
+			case isTimeFunction(function, "After") && afters[current]:
 				calls = append(calls, loopTimerCall{expression: current})
 			}
 		}
@@ -153,14 +155,33 @@ func timerCallsInLoop(info *types.Info, body *ast.BlockStmt) []loopTimerCall {
 	return calls
 }
 
+// bodyLabels returns the labels declared in a loop body outside function
+// literals. A goto or break to one of them stays in the loop.
+func bodyLabels(body *ast.BlockStmt) map[string]bool {
+	labels := make(map[string]bool)
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.LabeledStmt:
+				labels[node.Label.Name] = true
+			}
+			return true
+		},
+	)
+	return labels
+}
+
 // continuingSelectTimers returns the time.After calls that a select's cases
 // receive from directly when another case, or the default, can let the
-// enclosing loop run again before the timer fires. label is the select's own
-// label, or empty.
+// enclosing loop run again before the timer fires. labels are the labels of
+// the loop body.
 func continuingSelectTimers(
 	info *types.Info,
 	statement *ast.SelectStmt,
-	label string,
+	labels map[string]bool,
 ) []*ast.CallExpr {
 	var reported []*ast.CallExpr
 	for _, clause := range statement.Body.List {
@@ -170,7 +191,7 @@ func continuingSelectTimers(
 		}
 		for _, other := range statement.Body.List {
 			if other != clause &&
-				!clauseLeavesLoop(info, other.(*ast.CommClause), label) {
+				!clauseLeavesLoop(info, other.(*ast.CommClause), labels) {
 				reported = append(reported, timer)
 				break
 			}
@@ -208,9 +229,10 @@ func receivedTimeAfter(info *types.Info, communication ast.Stmt) *ast.CallExpr {
 }
 
 // clauseLeavesLoop reports whether the last statement of a select clause
-// always leaves the enclosing loop. selectLabel is the select's own label,
-// which a break leaves only the select by.
-func clauseLeavesLoop(info *types.Info, clause *ast.CommClause, selectLabel string) bool {
+// always leaves the enclosing loop: a return, a call that never returns, or
+// a goto or labelled break to a label outside the loop body. A label in the
+// body, such as the select's own, keeps the loop going.
+func clauseLeavesLoop(info *types.Info, clause *ast.CommClause, labels map[string]bool) bool {
 	if len(clause.Body) == 0 {
 		return false
 	}
@@ -218,12 +240,10 @@ func clauseLeavesLoop(info *types.Info, clause *ast.CommClause, selectLabel stri
 	case *ast.ReturnStmt:
 		return true
 	case *ast.BranchStmt:
-		switch last.Tok {
-		case token.GOTO:
-			return true
-		case token.BREAK:
-			return last.Label != nil && last.Label.Name != selectLabel
+		if last.Tok != token.GOTO && last.Tok != token.BREAK || last.Label == nil {
+			return false
 		}
+		return !labels[last.Label.Name]
 	case *ast.ExprStmt:
 		call, _ := ast.Unparen(last.X).(*ast.CallExpr)
 		if call == nil {
@@ -233,17 +253,21 @@ func clauseLeavesLoop(info *types.Info, clause *ast.CommClause, selectLabel stri
 		case *types.Builtin:
 			return callee.Name() == "panic"
 		case *types.Func:
-			return callee.Pkg() != nil &&
-				callee.Signature().Recv() == nil &&
-				(callee.Pkg().Path() == "os" && callee.Name() == "Exit" ||
-					callee.Pkg().Path() == "log" &&
-						logTerminates[callee.Name()])
+			if callee.Pkg() == nil {
+				return false
+			}
+			path := callee.Pkg().Path()
+			return path == "os" &&
+				callee.Name() == "Exit" &&
+				callee.Signature().Recv() == nil ||
+				path == "log" && logTerminates[callee.Name()]
 		}
 	}
 	return false
 }
 
-// logTerminates names the log package functions that never return.
+// logTerminates names the log package functions and Logger methods that
+// never return.
 var logTerminates = map[string]bool{
 	"Fatal": true,
 	"Fatalf": true,
@@ -253,23 +277,7 @@ var logTerminates = map[string]bool{
 	"Panicln": true,
 }
 
-// timersCollectedEarly reports whether the file's Go version is 1.23 or
-// later, from which the runtime collects unreferenced timers and tickers
-// before they fire.
-func timersCollectedEarly(ctx *TypesContext) bool {
-	fileVersion := ctx.Info().FileVersions[ctx.Syntax()]
-	if fileVersion == "" && ctx.Package() != nil {
-		fileVersion = ctx.Package().GoVersion()
-	}
-	return fileVersion == "" || version.Compare(fileVersion, "go1.23") >= 0
-}
-
-func timeAfterInLoopFinding(
-	call loopTimerCall,
-	collected bool,
-	range_ source.Range,
-	keyword source.Range,
-) Finding {
+func timeAfterInLoopFinding(call loopTimerCall, range_ source.Range, keyword source.Range) Finding {
 	finding := Finding{
 		MessageKey: timeAfterInLoopID,
 		Range: range_,
@@ -277,20 +285,12 @@ func timeAfterInLoopFinding(
 			{Range: keyword, Message: "the loop repeats the call", Label: "loop"},
 		},
 	}
-	switch {
-	case call.tick && collected:
-		finding.Message = "time.Tick in a loop allocates a new ticker on every iteration"
-	case call.tick:
-		finding.Message = "time.Tick in a loop leaks a ticker on every iteration: before Go 1.23 a ticker is never stopped or collected"
-	case collected:
-		finding.Message = "time.After in a select loop allocates a new timer on every iteration"
-	default:
-		finding.Message = "time.After in a select loop leaves a timer on every iteration: before Go 1.23 it is not collected until it fires"
-	}
 	if call.tick {
+		finding.Message = "time.Tick in a loop allocates a new ticker on every iteration"
 		finding.Label = "new ticker on every iteration"
 		finding.Help = "create one time.Ticker with time.NewTicker before the loop and stop it after the loop"
 	} else {
+		finding.Message = "time.After in a select loop allocates a new timer on every iteration"
 		finding.Label = "new timer on every iteration"
 		finding.Help = "create one time.Timer before the loop and Reset it when the loop goes round"
 	}

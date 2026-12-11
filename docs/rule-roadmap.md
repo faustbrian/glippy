@@ -697,7 +697,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | ST1012 | `error-variable-prefix` | restriction | admitted, see [record](research/error-variable-prefix-rule-admission-2026-12-06.md) |
 | SA5012 | `odd-pair-argument` | restriction | admitted, see [record](research/odd-pair-argument-rule-admission-2026-12-05.md) |
 | SA9005 | `marshal-without-exported-fields` | suspicious | admitted, see [record](research/marshal-without-exported-fields-rule-admission-2026-12-05.md) |
-| SA1015 | none | not applicable | Go 1.23 collects unstopped tickers, see [record](research/staticcheck-sa1015-time-tick-2026-12-05.md) |
+| SA1015 | none | not applicable | Go 1.23 collects unstopped tickers, see [record](research/staticcheck-sa1015-time-tick-2026-12-05.md); `time-after-in-loop` reports a `time.Tick` consumed on every loop iteration as an allocation |
 | SA1024 | `duplicate-cutset-character` | suspicious | admitted, see [record](research/duplicate-cutset-character-rule-admission-2026-12-05.md) |
 | SA6001 | `map-key-conversion-not-inlined` | performance | admitted, see [record](research/map-key-conversion-not-inlined-rule-admission-2026-12-05.md) |
 | SA4004 | `single-iteration-loop` | suspicious | admitted, see [record](research/single-iteration-loop-rule-admission-2026-12-05.md) |

@@ -3,25 +3,36 @@
 ## Defect
 
 `time.After` and `time.Tick` create a new timer or ticker on every call. In
-a loop each iteration creates another one. Before Go 1.23 the runtime keeps a
-timer until it fires and never collects a ticker, so a select loop whose
-other cases keep firing before a long `time.After` timeout piles up live
-timers, and `time.Tick` in a loop leaks a ticker per iteration. From Go 1.23
-unreferenced timers and tickers are collected, but each iteration still
-allocates one. One `time.Timer` reset per iteration, or one `time.Ticker`
-made before the loop, does the same work. This is part of DEVELOP-7260.
+a loop each iteration allocates another one, and a timer abandoned before it
+fires, because another select case won, stays in the runtime's timer heap
+until it is collected. One `time.Timer` reset per iteration, or one
+`time.Ticker` made before the loop, does the same work. This is part of
+DEVELOP-7260.
 
 ## Sources
 
 The `time` package documentation for `After`, `Tick`, `NewTimer` and
 `NewTicker`, and the Go 1.23 release notes on timer collection and the
-`asynctimerchan` setting, which follows the module's `go` line.
+`asynctimerchan` setting, which Go 1.27 removed.
 
 ## Existing Coverage
 
 `elaborate-sleep` covers a select whose only case is `time.After`, and
-`retry-loops` reads `time.After` as a wait. Nothing reports a timer created
-on every iteration.
+`retry-loops` reads `time.After` as a wait. The
+[SA1015 record](staticcheck-sa1015-time-tick-2026-12-05.md) rejected a
+port of Staticcheck's `time.Tick` leak check, because Go 1.23 and later
+collect unstopped tickers. This rule does not report a leak: it reports the
+allocation a loop repeats, which every supported Go version still makes.
+
+## Version Handling
+
+The ticket asked for the explanation to follow the module's `go` line: a
+leak before Go 1.23, an allocation from it. Glippy accepts only modules on
+Go 1.25 to 1.27, so the leak explanation would never be shown, and the old
+timers come back only when a program built with Go 1.25 or 1.26 sets
+`asynctimerchan=1`, which the SA1015 record already decided not to detect.
+The rule therefore has one explanation, the per-iteration allocation, and
+lists the opt-out as a known limitation.
 
 ## Contract
 
@@ -29,31 +40,36 @@ Outside test files, the rule reports `time.After` when it is the received
 expression of a select case, as `case <-time.After(d)` or
 `case v := <-time.After(d)`, inside the body of a `for` or `range` loop, and
 another case of that select, or its default, lets the loop run again. A case
-leaves the loop when its last statement is a return, a goto, a labelled
-break that does not name the select, or a call to `panic`, `os.Exit` or a
-`log.Fatal` or `log.Panic` function. It also reports `time.Tick` anywhere in
-a loop body, including the headers of nested loops, which run on every
-iteration of the outer one. Function literals and the bodies of nested loops
-are checked as their own loops.
+leaves the loop when its last statement is a return, a call to `panic`,
+`os.Exit` or a `Fatal` or `Panic` function or `Logger` method of the `log`
+package, or a goto or labelled break to a label outside the loop body. A
+label inside the body, such as the select's own or a switch's, keeps the
+loop going.
 
-The message follows the file's Go version, from a `//go:build go1.N` line or
-the module's `go` line: before 1.23 it says the timer or ticker is kept, from
-1.23 that each iteration allocates one. The rule's minimum Go version is
-1.21 so that modules still on the older semantics are checked.
+It reports `time.Tick` when the loop consumes it on the same iteration: as
+the operand of a receive, including a select case, or as the range
+expression of a nested loop. A ticker stored or passed on, such as one
+started per worker goroutine, is meant to outlive the iteration and is not
+reported. Function literals and the bodies of nested loops are checked as
+their own loops, so a select in an inner loop is reported once, against the
+inner loop.
 
 ## Near Misses
 
 Each has a fixture: a polling loop whose only other case returns on
-`ctx.Done`, other cases that panic, exit, call `log.Fatal`, goto or break out
-of the loop by its label, a bare `<-time.After(d)` and a select with only a
-`time.After` case, which only sleep, a deadline assigned before the select,
-a select in a goroutine literal started by the loop, `time.Tick` and
-`time.After` outside any loop, a `range` over `time.Tick`, whose expression
-runs once, and a test file.
+`ctx.Done`; other cases that panic, exit, call `log.Fatal` or
+`(*log.Logger).Fatalf`, goto or break out of the loop by a label outside it;
+a bare `<-time.After(d)` and a select with only a `time.After` case, which
+only sleep; a deadline assigned before the select; a select in a goroutine
+literal started by the loop; `time.Tick` passed to a goroutine or stored in
+a field per iteration; `time.Tick` and `time.After` outside any loop; a
+`range` over `time.Tick`, whose expression runs once; and a test file.
 
 Positives: an idle-timeout select loop, a select with a default, a
-parenthesised receive, a break that names the select itself, `time.Tick` in a
-range loop body and `time.Tick` in a nested loop's range expression.
+parenthesised receive, a break naming the select itself, a break to a
+labelled switch and a goto to a label inside the loop, a `continue` case in
+an inner loop, the longer of two `time.After` cases, `time.Tick` received in
+a range loop body and `time.Tick` as a nested loop's range expression.
 
 ## False-Positive Boundary
 
@@ -62,10 +78,9 @@ cases are rare compared with the timeout is reported although the waste is
 small. A case that leaves the loop through an `if` with a return in every
 branch, or through a helper that never returns, counts as continuing the
 loop, so its `time.After` is reported. A timer assigned in the loop and
-received later is not followed. The runtime takes the timer behaviour from the
-go line of the main module that builds the program, while the rule reads the
-version of the file it checks, so a library on an older go line built into a
-newer program gets a message that overstates the cost.
+received later is not followed, and a select in an inner loop whose other
+case breaks out of the inner loop is not reported, although the outer loop
+abandons a timer each time it enters the inner one again.
 
 ## Frequency And Dogfood
 
@@ -76,14 +91,14 @@ loop, which the rule leaves alone, so the rule is preventive.
 
 ## Preset
 
-From Go 1.23 a report is an avoidable allocation per iteration, not a leak,
-so the rule joins the opt-in `performance` preset and not `suspicious`.
+A report is an avoidable allocation per iteration, not a defect, so the rule
+joins the opt-in `performance` preset and not `suspicious`.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
-The rule needs types to resolve `time.After` and `time.Tick` and the file
-version. It skips generated files, test files and packages with type
-errors, supports Go 1.21 and later, and honors ordinary suppressions.
+The rule needs types to resolve `time.After`, `time.Tick` and the `log`
+and `os` calls. It skips generated files, test files and packages with type
+errors, supports Go 1.25 and later, and honors ordinary suppressions.
 
 ## Fix
 

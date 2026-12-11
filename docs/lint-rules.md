@@ -31480,26 +31480,26 @@ page.Execute(w, data)
 
 detects time.After in a select loop and time.Tick in any loop
 
-Why it matters: each iteration creates a timer that the runtime keeps until it fires before Go 1.23,
-and allocates one after.
+Why it matters: each iteration allocates a new timer or ticker where one reused time.Timer or
+time.Ticker would do.
 
-time.After and time.Tick create a new timer or ticker on every call. In a loop, each iteration
-creates another one. Before Go 1.23 the runtime collects a timer only once it fires and never
-collects a ticker, so a select loop whose other cases keep firing before a long time.After timeout
-piles up live timers, and time.Tick in a loop leaks a ticker on every iteration. From Go 1.23, which
-the module's go directive or the file's //go:build go version selects, unreferenced timers and
-tickers are collected, but each iteration still allocates one. The rule reports time.After when it
-is the receive of a select case inside a for or range loop body and another case of that select, or
-its default, lets the loop run again, and reports time.Tick anywhere in a loop body, including the
-headers of nested loops. A time.After whose select's other cases all leave the loop, such as a
-polling loop whose only other case returns on ctx.Done, waits for each timer to fire and is not
-reported. One time.Timer reset on each iteration, or one time.Ticker made with time.NewTicker before
-the loop, does the same work without a new timer per iteration. The message says whether the
-module's Go version leaks the timer or only allocates it.
+time.After and time.Tick create a new timer or ticker on every call, so in a loop each iteration
+allocates another one, and a timer abandoned before it fires stays in the runtime's timer heap until
+it is collected. The rule reports time.After when it is the receive of a select case inside a for or
+range loop body and another case of that select, or its default, lets the loop run again, and
+reports time.Tick when the loop consumes it on the same iteration: as the operand of a receive,
+including a select case, or as the range expression of a nested loop. A time.After whose select's
+other cases all leave the loop, such as a polling loop whose only other case returns on ctx.Done,
+waits for each timer to fire and is not reported; neither is a time.Tick stored or passed on, such
+as one ticker started per worker goroutine, which each need their own. One time.Timer reset on each
+iteration, or one time.Ticker made with time.NewTicker before the loop, does the same work without a
+new timer per iteration. Before Go 1.23 an abandoned timer lived until it fired and an unstopped
+ticker forever; Glippy supports Go 1.25 and later, where unreferenced timers and tickers are
+collected, so a report is an avoidable allocation per iteration rather than a leak.
 
 - Default severity: `warn`
 - Presets: `performance`
-- Minimum Go: `1.21`
+- Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `for-stmt`, `range-stmt`
 - Dependency syntax: not required
@@ -31520,14 +31520,16 @@ None.
 ### Known limitations
 
 - A case leaves the loop only when its last statement is a return, a call to panic, os.Exit or a
-  log.Fatal or log.Panic function, a goto, or a labelled break that does not name the select itself;
-  a case that leaves through an if with a return in every branch, or through a helper that never
-  returns, is taken to continue the loop and the time.After is reported.
+  Fatal or Panic function or method of the log package, or a goto or labelled break whose label is
+  outside the loop body; a case that leaves through an if with a return in every branch, or through
+  a helper that never returns, is taken to continue the loop and the time.After is reported.
+- A select in an inner loop whose other case breaks out of the inner loop is not reported, although
+  an outer loop that enters the inner one again abandons a timer each time.
 - time.After assigned to a variable inside the loop and received later, or passed to a helper, is
   not followed and not reported.
-- The runtime picks the timer behaviour from the go line of the main module that builds the program,
-  while the rule reads the version of the file it checks; a library on an older go line built into a
-  newer program gets the 1.23 behaviour, so its message overstates the cost.
+- A program built with Go 1.25 or 1.26 that restores the old timers with the asynctimerchan=1
+  setting keeps abandoned timers until they fire and leaks tickers; the message still describes the
+  allocation. Go 1.27 removed that setting.
 - The rule does not know how often each case fires, so a loop whose other cases fire rarely compared
   with the timeout is reported although the waste is small.
 - Loops in function literals are checked as their own loops; a time.After in a function literal that

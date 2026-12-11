@@ -592,9 +592,7 @@ func TestPerformanceRulesHonorSharedPoliciesAndSourceVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// time-after-in-loop runs from Go 1.21, so it can explain the timer
-	// behaviour of modules before Go 1.23.
-	if len(selection) != 1 || selection[0].ID != "time-after-in-loop" {
+	if len(selection) != 0 {
 		t.Fatalf("pre-minimum performance selection = %#v", selection)
 	}
 	selection, err = registry.ResolveOptions(

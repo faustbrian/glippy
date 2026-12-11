@@ -1,13 +1,10 @@
 package rulecatalog_test
 
 import (
-	"context"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/faustbrian/glippy/internal/analysis"
-	"github.com/faustbrian/glippy/internal/rulecatalog"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -69,6 +66,50 @@ func labelledSelect(messages <-chan string) {
 	}
 }
 
+func inner(rounds int, messages <-chan string) {
+	for range rounds {
+		for {
+			select {
+			case <-messages:
+				continue
+			case <-time.After(time.Second):
+				return
+			}
+		}
+	}
+}
+
+func inLoopLabels(messages <-chan string, mode int) {
+	for {
+	retry:
+		switch mode {
+		case 1:
+			select {
+			case <-messages:
+				break retry
+			case <-time.After(time.Second):
+				return
+			}
+		}
+		select {
+		case <-messages:
+			goto retry
+		case <-time.After(time.Second):
+			return
+		}
+	}
+}
+
+func twoTimers(short, long time.Duration) {
+	for {
+		select {
+		case <-time.After(short):
+		case <-time.After(long):
+			return
+		}
+	}
+}
+
 func poll(ctx context.Context) {
 	for {
 		select {
@@ -79,7 +120,7 @@ func poll(ctx context.Context) {
 	}
 }
 
-func leaving(ctx context.Context, done chan struct{}) {
+func leaving(ctx context.Context, done chan struct{}, logger *log.Logger) {
 outer:
 	for {
 		select {
@@ -97,6 +138,11 @@ outer:
 		select {
 		case <-ctx.Done():
 			log.Fatal("stopped")
+		case <-time.After(time.Second):
+		}
+		select {
+		case <-ctx.Done():
+			logger.Fatalf("stopped")
 		case <-time.After(time.Second):
 		}
 		select {
@@ -139,6 +185,15 @@ func literal(messages <-chan string) {
 	}
 }
 
+type worker struct{ tick <-chan time.Time }
+
+func workers(pool []worker, run func(<-chan time.Time)) {
+	for index := range pool {
+		go run(time.Tick(time.Second))
+		pool[index].tick = time.Tick(time.Minute)
+	}
+}
+
 func outside(messages <-chan string) {
 	ticker := time.Tick(time.Second)
 	select {
@@ -158,6 +213,8 @@ func TestTimeAfterInLoopReportsTimersCreatedPerIteration(t *testing.T) {
 	t.Parallel()
 
 	result := runOnePedanticRule(t, "time-after-in-loop", timeAfterInLoopSource)
+	after := "time.After in a select loop allocates a new timer on every iteration"
+	tick := "time.Tick in a loop allocates a new ticker on every iteration"
 	want := []struct {
 		call string
 		loop string
@@ -166,28 +223,32 @@ func TestTimeAfterInLoopReportsTimersCreatedPerIteration(t *testing.T) {
 		{
 			"time.After(timeout):\n\t\t\treturn",
 			"for {\n\t\tselect {\n\t\tcase message",
-			"time.After in a select loop allocates a new timer on every iteration",
+			after,
 		},
+		{"time.After(timeout))", "for range 10", after},
+		{"time.Tick(time.Second)\n\t}", "for _, item := range items", tick},
+		{"time.Tick(time.Second) {\n\t\t\t_ = group", "for _, group := range groups", tick},
 		{
-			"time.After(timeout))",
-			"for range 10",
-			"time.After in a select loop allocates a new timer on every iteration",
-		},
-		{
-			"time.Tick(time.Second)\n\t}",
-			"for _, item := range items",
-			"time.Tick in a loop allocates a new ticker on every iteration",
-		},
-		{
-			"time.Tick(time.Second) {",
-			"for _, group := range groups",
-			"time.Tick in a loop allocates a new ticker on every iteration",
-		},
-		{
-			"time.After(time.Second):\n\t\t\treturn\n\t\t}\n\t}\n}\n\nfunc poll",
+			"time.After(time.Second):\n\t\t\treturn\n\t\t}\n\t}\n}\n\nfunc inner",
 			"for {\n\twait:",
-			"time.After in a select loop allocates a new timer on every iteration",
+			after,
 		},
+		{
+			"time.After(time.Second):\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t}\n}\n\nfunc inLoopLabels",
+			"for {\n\t\t\tselect {\n\t\t\tcase <-messages:\n\t\t\t\tcontinue",
+			after,
+		},
+		{
+			"time.After(time.Second):\n\t\t\t\treturn\n\t\t\t}\n\t\t}\n\t\tselect",
+			"for {\n\tretry:",
+			after,
+		},
+		{
+			"time.After(time.Second):\n\t\t\treturn\n\t\t}\n\t}\n}\n\nfunc twoTimers",
+			"for {\n\tretry:",
+			after,
+		},
+		{"time.After(long)", "for {\n\t\tselect {\n\t\tcase <-time.After(short)", after},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -221,75 +282,6 @@ func TestTimeAfterInLoopReportsTimersCreatedPerIteration(t *testing.T) {
 	}
 }
 
-func TestTimeAfterInLoopExplainsLeaksBeforeGo123(t *testing.T) {
-	t.Parallel()
-
-	root := t.TempDir()
-	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/timers\n\ngo 1.22\n")
-	writeFixture(t, filepath.Join(root, "sample.go"), timeAfterInLoopSource)
-	writeFixture(
-		t,
-		filepath.Join(root, "newer.go"),
-		"//go:build go1.23\n\npackage sample\n\nimport \"time\"\n\n" +
-			"func newer() {\n\tfor {\n\t\t<-time.Tick(time.Second)\n\t}\n}\n",
-	)
-	writeFixture(
-		t,
-		filepath.Join(root, "sample_test.go"),
-		"package sample\n\nimport \"time\"\n\n" +
-			"func tested() {\n\tfor {\n\t\t<-time.Tick(time.Second)\n\t}\n}\n",
-	)
-	registry, err := rulecatalog.NewRegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := runFixturePackages(
-		context.Background(),
-		registry,
-		analysis.RunOptions{
-			Presets: []rules.Preset{},
-			Overrides: map[string]rules.Severity{
-				"time-after-in-loop": rules.SeverityWarn,
-			},
-			SourceGoVersion: "go1.22",
-		},
-		analysis.PackageLoadOptions{
-			Dir: root,
-			Patterns: []string{"."},
-			Tests: true,
-			ModuleMode: analysis.ModuleReadonly,
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	messages := make(map[string][]string)
-	for _, file := range result.Files {
-		for _, diagnostic := range file.Diagnostics {
-			name := filepath.Base(file.Path)
-			messages[name] = append(messages[name], diagnostic.Message)
-		}
-	}
-	after := "time.After in a select loop leaves a timer on every iteration: before Go 1.23 it is not collected until it fires"
-	tick := "time.Tick in a loop leaks a ticker on every iteration: before Go 1.23 a ticker is never stopped or collected"
-	if len(messages) != 2 ||
-		strings.Join(messages["sample.go"], "\n") !=
-			strings.Join([]string{after, after, tick, tick, after}, "\n") ||
-		strings.Join(messages["newer.go"], "\n") !=
-			"time.Tick in a loop allocates a new ticker on every iteration" {
-		t.Fatalf("time-after-in-loop messages = %#v", messages)
-	}
-}
-
-func TestTimeAfterInLoopRequiresTypes(t *testing.T) {
-	t.Parallel()
-
-	rule := rules.NewTimeAfterInLoopRule().(rules.TypesRule)
-	if findings, err := rule.RunTypes(nil, nil); err == nil || findings != nil {
-		t.Fatalf("RunTypes(nil) = %#v, %v", findings, err)
-	}
-}
-
 func TestTimeAfterInLoopHonorsSuppressionsGeneratedFilesAndTypeErrors(t *testing.T) {
 	t.Parallel()
 
@@ -316,4 +308,36 @@ func TestTimeAfterInLoopHonorsSuppressionsGeneratedFilesAndTypeErrors(t *testing
 	)
 	result := runOneRulePackages(t, root, "time-after-in-loop")
 	requirePolicyFiles(t, "time-after-in-loop", result)
+}
+
+func TestTimeAfterInLoopSkipsTestFiles(t *testing.T) {
+	t.Parallel()
+
+	result := runRuleWithOptions(
+		t,
+		"time-after-in-loop",
+		map[string]string{
+			"sample.go": "package sample\n",
+			"sample_test.go": "package sample\n\nimport \"time\"\n\n" +
+				"func tested() {\n\tfor {\n\t\t<-time.Tick(time.Second)\n\t}\n}\n",
+		},
+		nil,
+	)
+	if len(result.Files) == 0 {
+		t.Fatal("time-after-in-loop test files were not loaded")
+	}
+	for _, file := range result.Files {
+		if len(file.Diagnostics) != 0 {
+			t.Fatalf("time-after-in-loop test file result = %#v", file.Diagnostics)
+		}
+	}
+}
+
+func TestTimeAfterInLoopRequiresTypes(t *testing.T) {
+	t.Parallel()
+
+	rule := rules.NewTimeAfterInLoopRule().(rules.TypesRule)
+	if findings, err := rule.RunTypes(nil, nil); err == nil || findings != nil {
+		t.Fatalf("RunTypes(nil) = %#v, %v", findings, err)
+	}
 }
