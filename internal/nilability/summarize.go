@@ -787,7 +787,10 @@ func (f *flow) returnOutcomes(block *ssa.BasicBlock, ret *ssa.Return, truth bool
 
 // nilErrorConditions infers, for a function whose final result is an
 // error, the parameters that are non-nil at every return whose error may
-// be nil: a caller that sees a nil error may rely on them. A return whose
+// be nil: a caller that sees a nil error may rely on them. It also infers
+// those compared equal to nil at every such return, not assumed so, as the
+// error parameter `if err != nil { return nil, err }` passes on: a caller
+// that sees a nil error knows the argument was nil. A return whose
 // error is known non-nil does not count, and a check that a callee's error
 // is nil applies that callee's conditions, so wrappers pass them on. Like
 // boolConditions, and unlike returnConditions, it counts non-nil facts a

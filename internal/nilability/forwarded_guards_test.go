@@ -32,6 +32,13 @@ func ignoreError(ptr *T, err error) (*T, error) {
 	return ptr, nil
 }
 
+func ignoreNotFound(ptr *T, err error) (*T, error) {
+	if err == nil || c {
+		return ptr, nil
+	}
+	return nil, err
+}
+
 func silentForwarded() int {
 	ptr, err := checkError(inner())
 	if err != nil {

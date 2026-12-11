@@ -60,8 +60,8 @@ const (
 
 // ConditionSummary is the fact form of one inferred condition: parameter
 // Param, or the receiver at -1, is non-nil when the function's bool result
-// is false or true or its final error result is nil, or is nil whenever the
-// function returns.
+// is false or true or its final error result is nil, is nil whenever the
+// function returns, or is nil when its final error result is.
 type ConditionSummary struct {
 	Kind ConditionKind
 	Param int8
@@ -77,7 +77,7 @@ type FunctionNilability struct {
 	Params []ParamSummary
 	// Conditions are the inferred conditions, sorted by kind and then by
 	// parameter. WhenFalse and WhenTrue need exactly one result, and
-	// WhenNilError at least one.
+	// WhenNilError and WhenNilErrorNil at least one.
 	Conditions []ConditionSummary
 	// Shapes are the result shapes' entries, sorted by result and path.
 	Shapes []ShapeSummary
@@ -138,8 +138,10 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 			if !condition.Inferred {
 				continue
 			}
-			// The nil-error conditions of both states share one list.
-			if list.kind >= WhenNilError && condition.Holds != list.holds {
+			// The nil-error conditions of both states share one list; each
+			// pass leaves the other's to it, and any other state fails.
+			if list.kind == WhenNilError && condition.Holds == ConditionNil ||
+				list.kind == WhenNilErrorNil && condition.Holds == ConditionNonNil {
 				continue
 			}
 			if condition.Holds != list.holds ||
