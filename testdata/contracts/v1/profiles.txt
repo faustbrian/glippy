@@ -749,6 +749,9 @@ rule invalid-unmarshal-target: warn (profile pedantic)
 rule invalid-url: warn (profile pedantic)
 rule invalid-utf8-cutset: warn (profile pedantic)
 rule invisible-character-literal: warn (profile pedantic)
+rule large-value-copy: warn (profile pedantic)
+  option parameter-size=80
+  option range-size=128
 rule legacy-octal-literal: warn (profile pedantic)
 rule literal-division-truncates-to-zero: warn (profile pedantic)
 rule lock-held-across-blocking-call: warn (profile pedantic)
@@ -966,8 +969,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/350
-type errors: enabled rules eligible=5/350
+generated files: readable; writes refused; enabled rules eligible=6/351
+type errors: enabled rules eligible=5/351
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
