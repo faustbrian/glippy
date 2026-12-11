@@ -222,6 +222,8 @@ func conditionState(condition contracts.Condition) nilability.ConditionState {
 		return nilability.ConditionLength
 	case contracts.ConditionNonEmpty:
 		return nilability.ConditionNonEmpty
+	case contracts.ConditionPasses:
+		return nilability.ConditionPasses
 	}
 	// Contracts and models are validated when they are parsed.
 	panic(fmt.Sprintf("nilability condition %d is not valid", condition))

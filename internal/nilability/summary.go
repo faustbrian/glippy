@@ -391,6 +391,9 @@ const (
 	ConditionLength
 	// ConditionNonEmpty means the argument is neither nil nor false.
 	ConditionNonEmpty
+	// ConditionPasses means the argument is a passing gotest.tools
+	// comparison: a bool passed as any is true, an error passed as any nil.
+	ConditionPasses
 )
 
 // Summary is everything the engine knows about one function: its results,

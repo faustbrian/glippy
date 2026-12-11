@@ -129,6 +129,9 @@ const (
 	// ConditionNonEmpty means the argument is not empty as testify's
 	// ObjectsAreEqual-based isEmpty sees it: not nil, and not false.
 	ConditionNonEmpty
+	// ConditionPasses means the argument is a gotest.tools comparison that
+	// passes: true when it holds a bool, nil when it holds an error.
+	ConditionPasses
 )
 
 // Compared reports whether the condition relates the argument to the Other

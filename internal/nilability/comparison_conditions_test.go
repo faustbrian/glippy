@@ -7,7 +7,8 @@ import (
 )
 
 // TestComparisonConditions covers the compared conditions testify's Equal,
-// NotEqual, ordering, Len and NotEmpty assertions declare: each silent probe
+// NotEqual, ordering, Len and NotEmpty assertions declare, and gotest.tools'
+// passing comparison: each silent probe
 // uses a value its assertion settles, and each reported probe one it does
 // not.
 func TestComparisonConditions(t *testing.T) {
@@ -29,6 +30,7 @@ func requireGreater(e1, e2 any) {}
 func requireAtLeast(e1, e2 any) {}
 func requireLen(object any, length int) {}
 func requireNonEmpty(object any) {}
+func requirePasses(comparison any) {}
 
 func silentEqualNil() int { x, err := fetch(true); requireEqual(nil, err); return x.f }
 func silentEqualNilSwapped() int { x, err := fetch(true); requireEqual(err, nil); return x.f }
@@ -44,6 +46,10 @@ func reportedLenZero() int { m := maybeMap(); requireLen(m, 0); m[0] = 1; return
 func silentNonEmptyBool(m map[int]*T) int { v, ok := m[0]; requireNonEmpty(ok); return v.f }
 func silentNonEmptyPointer() int { p := maybe(); requireNonEmpty(p); return p.f }
 func reportedNonEmptyOther(m map[int]*T) int { v, ok := m[0]; requireNonEmpty(!ok); return v.f }
+func silentPassesBool() int { p := maybe(); requirePasses(p != nil); return p.f }
+func silentPassesError() int { x, err := fetch(true); requirePasses(err); return x.f }
+func reportedPassesPointer() int { p := maybe(); requirePasses(p); return p.f }
+func reportedPassesFalse() int { p := maybe(); requirePasses(p == nil); return p.f }
 func reportedLenArrayPointer() { var p *[2]int; requireLen(p, 2); p[0] = 1 }
 `
 	compared := func(state ConditionState, param, other int) Declared {
@@ -60,6 +66,7 @@ func reportedLenArrayPointer() { var p *[2]int; requireLen(p, 2); p[0] = 1 }
 		"requireNonEmpty": {
 			ReturnsOnlyIf: []Condition{{Param: 0, Holds: ConditionNonEmpty}},
 		},
+		"requirePasses": {ReturnsOnlyIf: []Condition{{Param: 0, Holds: ConditionPasses}}},
 	}
 	solved, pkg := solveTest(
 		t,
@@ -91,7 +98,7 @@ func reportedLenArrayPointer() { var p *[2]int; requireLen(p, 2); p[0] = 1 }
 			}
 		}
 	}
-	if checked != 15 {
-		t.Errorf("checked %d probes, want 15", checked)
+	if checked != 19 {
+		t.Errorf("checked %d probes, want 19", checked)
 	}
 }
