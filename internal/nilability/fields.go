@@ -1,6 +1,9 @@
 package nilability
 
 import (
+	"strings"
+	"slices"
+	"maps"
 	"go/token"
 	"go/types"
 
@@ -170,6 +173,148 @@ func (f *flow) zeroField(
 		f.zeroAt(allocation, address.Field, address.X.Type(), load, resolve, escaped) {
 		f.zeroFields[load] = allocation
 	}
+	if phi, isPhi := base.(*ssa.Phi); isPhi && nilCapable(load.Type()) {
+		if allocation := f.zeroThroughPhi(load, address, phi, resolve, escaped);
+			allocation != nil {
+			f.zeroFields[load] = allocation
+		}
+	}
+}
+
+// zeroThroughPhi returns an allocation of this function whose field the
+// load may read still zero through base, a Phi, as a loop that walks a
+// list from `a := &A{}` with `a = a.f` does: some path from the
+// allocation reaches the load with base holding it and nothing that could
+// change the field running on the way. The load then may read nil.
+func (f *flow) zeroThroughPhi(
+	load *ssa.UnOp,
+	address *ssa.FieldAddr,
+	base *ssa.Phi,
+	resolve func(ssa.Value) ssa.Value,
+	escaped *escapeMemo,
+) *ssa.Alloc {
+	for _, allocation := range phiAllocations(base) {
+		if f.zeroReaches(allocation, load, address, base, resolve, escaped) {
+			return allocation
+		}
+	}
+	return nil
+}
+
+// phiAllocations lists the allocations a Phi may be, through nested Phis.
+func phiAllocations(phi *ssa.Phi) []*ssa.Alloc {
+	var allocations []*ssa.Alloc
+	seen := map[*ssa.Phi]bool{}
+	pending := []*ssa.Phi{phi}
+	for len(pending) > 0 {
+		current := pending[len(pending) - 1]
+		pending = pending[:len(pending) - 1]
+		if seen[current] {
+			continue
+		}
+		seen[current] = true
+		for _, edge := range current.Edges {
+			switch edge := edge.(type) {
+			case *ssa.Alloc:
+				if !slices.Contains(allocations, edge) {
+					allocations = append(allocations, edge)
+				}
+			case *ssa.Phi:
+				pending = append(pending, edge)
+			}
+		}
+	}
+	return allocations
+}
+
+// zeroReaches searches the paths from the allocation to the load for one
+// on which no instruction that could change the field runs and the Phis
+// passed take the allocation along, so that base holds it at the load.
+func (f *flow) zeroReaches(
+	allocation *ssa.Alloc,
+	load *ssa.UnOp,
+	address *ssa.FieldAddr,
+	base *ssa.Phi,
+	resolve func(ssa.Value) ssa.Value,
+	escaped *escapeMemo,
+) bool {
+	writes := func(instruction ssa.Instruction) bool {
+		return mayWriteField(
+			instruction,
+			address.Field,
+			address.X.Type(),
+			allocation,
+			resolve,
+			escaped,
+		)
+	}
+	clean := func(instructions []ssa.Instruction) bool {
+		return !slices.ContainsFunc(instructions, writes)
+	}
+	type state struct {
+		block *ssa.BasicBlock
+		names string
+	}
+	key := func(block *ssa.BasicBlock, names map[ssa.Value]bool) state {
+		list := make([]string, 0, len(names))
+		for name := range names {
+			list = append(list, name.Name())
+		}
+		slices.Sort(list)
+		return state{block: block, names: strings.Join(list, ",")}
+	}
+	start := allocation.Block()
+	rest := f.instructions(start)[instructionIndex(allocation) + 1:]
+	if load.Block() == start && instructionIndex(load) > instructionIndex(allocation) {
+		// The load in the allocation's own block reads base only through
+		// a Phi of an earlier block, so it is reached around a loop.
+		rest = rest[:0:0]
+	}
+	if !clean(rest) {
+		return false
+	}
+	seen := map[state]bool{}
+	type step struct {
+		block *ssa.BasicBlock
+		names map[ssa.Value]bool
+	}
+	pending := []step{{block: start, names: map[ssa.Value]bool{allocation: true}}}
+	for len(pending) > 0 && len(seen) < maxRepeatSpan {
+		current := pending[len(pending) - 1]
+		pending = pending[:len(pending) - 1]
+		for _, successor := range f.liveSuccessors(current.block, nil) {
+			if f.rpo[successor.Index] < 0 {
+				continue
+			}
+			names := maps.Clone(current.names)
+			index := slices.Index(successor.Preds, current.block)
+			for _, instruction := range successor.Instrs {
+				phi, isPhi := instruction.(*ssa.Phi)
+				if !isPhi {
+					break
+				}
+				if index >= 0 && names[phi.Edges[index]] {
+					names[phi] = true
+				}
+			}
+			instructions := f.instructions(successor)
+			if successor == load.Block() && names[base] {
+				if clean(instructions[:instructionIndex(load)]) {
+					return true
+				}
+			}
+			if !clean(instructions) || len(instructions) < len(successor.Instrs) {
+				continue
+			}
+			next := key(successor, names)
+			if seen[next] {
+				continue
+			}
+			seen[next] = true
+			pending = append(pending, step{block: successor, names: names})
+		}
+	}
+	return false
 }
 
 // zeroAt reports whether field of allocation, of the struct pointer type
@@ -510,6 +655,45 @@ func allocationEscapes(allocation *ssa.Alloc, depth int, memo *escapeMemo) bool 
 			}
 		case *ssa.Return:
 			if !memo.returnsLocal {
+				return true
+			}
+		case *ssa.Phi:
+			// A Phi that takes the allocation, as a loop over a list does,
+			// lets it escape only through its own uses.
+			if phiEscapes(user, map[*ssa.Phi]bool{}) {
+				return true
+			}
+		case *ssa.DebugRef:
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// phiEscapes reports whether a Phi's value can reach code elsewhere: any
+// use but a field address only loaded or stored through, a load, or
+// another Phi whose uses are such.
+func phiEscapes(phi *ssa.Phi, seen map[*ssa.Phi]bool) bool {
+	if seen[phi] {
+		return false
+	}
+	seen[phi] = true
+	if phi.Referrers() == nil {
+		return true
+	}
+	for _, user := range *phi.Referrers() {
+		switch user := user.(type) {
+		case *ssa.FieldAddr:
+			if !onlyLoadedOrStored(user, true) {
+				return true
+			}
+		case *ssa.UnOp:
+			if user.Op != token.MUL {
+				return true
+			}
+		case *ssa.Phi:
+			if phiEscapes(user, seen) {
 				return true
 			}
 		case *ssa.DebugRef:
