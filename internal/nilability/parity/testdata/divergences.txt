@@ -346,6 +346,7 @@ missed go.uber.org/functioncontracts/functioncontracts.go:74#1 N52: the callee r
 missed go.uber.org/functioncontracts/inferred_functioncontracts.go:71#1 N52: the callee returns nil only after dereferencing the nil argument, which panics first, so its result is never nil
 missed go.uber.org/trustedfunc/trustedfuncs.go:788#1 N13: Equal(t, nil, x) fails for the nil pointer x, which testify compares as a non-nil interface, so require stops before the dereference
 missed go.uber.org/trustedfunc/trustedfuncs.go:793#1 N13: Equal(t, x, nil) fails for the nil pointer x, which testify compares as a non-nil interface, so require stops before the dereference
+missed go.uber.org/deepnil/deepnil2.go:253#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
@@ -445,3 +446,4 @@ extra go.uber.org/trustedfunc/trustedfuncs.go:957 nil-dereference N13: Empty pas
 extra go.uber.org/trustedfunc/trustedfuncs.go:986 nil-dereference N13: Empty passes for a non-nil error whose value is zero, so x can still be nil
 extra go.uber.org/trustedfunc/trustedfuncs.go:64 nil-dereference N25: the unannotated parameter z is non-nil only in NilAway; require.Nil(t, z) passes only for a nil z, so the dereference after it always panics
 extra go.uber.org/trustedfunc/trustedfuncs.go:77 nil-dereference N25: the unannotated parameter z is non-nil only in NilAway; require.Nilf(t, z) passes only for a nil z, so the dereference after it always panics
+extra go.uber.org/deepnil/deepnil2.go:260 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it

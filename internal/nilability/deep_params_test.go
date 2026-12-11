@@ -39,6 +39,43 @@ func deepMapGet(m map[int]*int) {
 	}
 }
 
+func deepMapRepeat(m map[int]*int) {
+	if _, ok := m[0]; ok {
+		_ = *m[0]
+	}
+}
+
+func deepMapGetChecked(m map[int]*int) {
+	if v, ok := m[0]; ok && v != nil {
+		_ = *v
+	}
+}
+
+func deepMapWrittenFirst(m map[int]*int) {
+	m[1] = new(int)
+	if v, ok := m[0]; ok {
+		_ = *v
+	}
+}
+
+func deepMapValidated(m map[int]*int) {
+	if v, ok := m[1]; ok && v == nil {
+		return
+	}
+	if v, ok := m[0]; ok {
+		_ = *v
+	}
+}
+
+func deepMapValidatedPlain(m map[int]*int) {
+	if m[1] == nil {
+		return
+	}
+	if v, ok := m[0]; ok {
+		_ = *v
+	}
+}
+
 func reportedElementsPassed() {
 	s := make([]*int, 1)
 	s[0] = nil
@@ -71,7 +108,7 @@ func silentElementsUnknown(s []*int) {
 	deepUseAll(s)
 }
 
-func silentMapCommaOk() {
+func reportedMapCommaOk() {
 	m := map[int]*int{}
 	m[0] = nil
 	deepMapGet(m)
@@ -248,11 +285,31 @@ func TestDeepParameterElements(t *testing.T) {
 	if err := decoded.UnmarshalBinary(encoded); err != nil {
 		t.Fatal(err)
 	}
+	// Writing into the map demands the map itself, not its elements.
+	if demands("deepMapWrittenFirst").Has(SinkElements) {
+		t.Error("deepMapWrittenFirst: an element demand after its own write")
+	}
+	// A comma-ok read's value still holds what the caller's map held.
+	for _, name := range []string{"deepMapGet", "deepMapRepeat"} {
+		if !demands(name).Has(SinkElements) {
+			t.Errorf(
+				"%s: a comma-ok read of a parameter map gives no element demand",
+				name,
+			)
+		}
+	}
 	if !decoded.Summary().Param(0).Demands.Has(SinkElements) {
 		t.Error("an element demand does not survive a fact's encoding")
 	}
 	for _, name := range
-		[]string{"deepUseChecked", "deepMapGet", "deepCompact", "deepContains"} {
+		[]string{
+			"deepUseChecked",
+			"deepCompact",
+			"deepContains",
+			"deepMapGetChecked",
+			"deepMapValidated",
+			"deepMapValidatedPlain",
+		} {
 		if demands(name) != 0 {
 			t.Errorf("%s demands %v", name, demands(name))
 		}
