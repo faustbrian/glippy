@@ -473,7 +473,23 @@ func accessPath(info *types.Info, expression ast.Expr) []any {
 		if base == nil {
 			return nil
 		}
-		return append(slices.Clip(base), selection.Obj())
+		// A promoted field adds one step per embedded field, so c.items
+		// and c.inner.items name the same path.
+		path := slices.Clip(base)
+		type_ := info.TypeOf(current.X)
+		for _, index := range selection.Index() {
+			if pointer, isPointer := type_.Underlying().(*types.Pointer); isPointer {
+				type_ = pointer.Elem()
+			}
+			structure, isStruct := type_.Underlying().(*types.Struct)
+			if !isStruct {
+				return nil
+			}
+			field := structure.Field(index)
+			path = append(path, field)
+			type_ = field.Type()
+		}
+		return path
 	case *ast.IndexExpr:
 		base := accessPath(info, current.X)
 		if base == nil {

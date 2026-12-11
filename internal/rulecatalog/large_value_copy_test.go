@@ -179,6 +179,24 @@ func fromCall() int64 {
 	}
 	return sum
 }
+
+type shelf struct{ items []big }
+
+type wrapper struct {
+	shelf
+	total int64
+}
+
+func (w *wrapper) restock(fresh []big) {
+	for _, item := range w.items {
+		w.shelf.items = fresh
+		w.total += item.data[0]
+	}
+	for _, item := range w.shelf.items {
+		w.items = fresh
+		w.total += item.data[0]
+	}
+}
 `
 
 func TestLargeValueCopyReportsCopiesThatAreOnlyRead(t *testing.T) {
