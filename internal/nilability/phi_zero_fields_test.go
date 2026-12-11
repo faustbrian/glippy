@@ -15,7 +15,6 @@ func TestZeroFieldThroughPhi(t *testing.T) {
 		`
 type A struct{ f *A }
 var cond bool
-var sink *A
 func more() bool { return cond }
 func getA() *A { return &A{} }
 
@@ -57,15 +56,57 @@ func silentOtherRoute(other *A) {
 	_ = p.f.f
 }
 
+func keep(*A) {}
+
 func silentEscaped() {
 	a := &A{}
 	p := a
 	if cond {
 		p = getA()
 	}
-	sink = p
+	keep(p)
 	more()
 	_ = p.f.f
+}
+
+func silentPrepend(other *A) {
+	p := other
+	for cond {
+		a := &A{}
+		_ = p.f.f
+		a.f = &A{}
+		p = a
+	}
+}
+
+func silentAfterNoReturn(other *A) {
+	p := other
+	if cond {
+		panic("x")
+		p = &A{}
+	}
+	_ = p.f.f
+}
+
+func silentWriteThroughAlias(b *A) {
+	a := &A{}
+	p := a
+	if cond {
+		p = b
+	}
+	p.f = &A{}
+	_ = a.f.f
+}
+
+func reportedAliasRead(b *A) {
+	a := &A{}
+	p := a
+	if cond {
+		p = b
+	}
+	_ = p.f
+	more()
+	_ = a.f.f
 }
 `,
 		Config{},
@@ -85,12 +126,12 @@ func silentEscaped() {
 			}
 		case strings.HasPrefix(name, "reported"):
 			checked++
-			if len(sinks) == 0 {
-				t.Errorf("%s reports nothing", name)
+			if len(sinks) != 1 || sinks[0].Kind != SinkFieldAddr {
+				t.Errorf("%s: %v, want one field access", name, sinkLabels(sinks))
 			}
 		}
 	}
-	if checked != 5 {
-		t.Errorf("checked %d probes, want 5", checked)
+	if checked != 9 {
+		t.Errorf("checked %d probes, want 9", checked)
 	}
 }

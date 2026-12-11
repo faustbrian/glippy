@@ -264,13 +264,14 @@ func (f *flow) zeroReaches(
 		return state{block: block, names: strings.Join(list, ",")}
 	}
 	start := allocation.Block()
-	rest := f.instructions(start)[instructionIndex(allocation) + 1:]
-	if load.Block() == start && instructionIndex(load) > instructionIndex(allocation) {
-		// The load in the allocation's own block reads base only through
-		// a Phi of an earlier block, so it is reached around a loop.
-		rest = rest[:0:0]
+	// An allocation no execution reaches, past a call that never returns
+	// or in a block the private CFG cuts off, is never the base.
+	if f.rpo[start.Index] < 0 || instructionIndex(allocation) >= f.ends[start.Index] {
+		return false
 	}
-	if !clean(rest) {
+	// Every path from the allocation runs the rest of its block, the load
+	// in it included only around a loop through base's Phi.
+	if !clean(f.instructions(start)[instructionIndex(allocation) + 1:]) {
 		return false
 	}
 	seen := map[state]bool{}
