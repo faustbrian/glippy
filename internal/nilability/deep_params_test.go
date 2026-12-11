@@ -123,6 +123,16 @@ func defaultedNilElement() int {
 	return *copyDefault(0, o)[0]
 }
 
+func checkedCopy(o []*int) int {
+	r := copyElement(0, o)
+	for _, v := range r {
+		if v == nil {
+			return 0
+		}
+	}
+	return *r[0]
+}
+
 func copyChecked(i int, o []*int) []*int {
 	s := make([]*int, 1)
 	if o[i] != nil {
@@ -418,6 +428,9 @@ func TestDeepParameterElements(t *testing.T) {
 			"wrappedNilElementDereferenced: %v, want one dereference",
 			sinkLabels(sinks),
 		)
+	}
+	if demands("checkedCopy").Has(SinkElements) {
+		t.Error("checkedCopy: a demand although it checks the result's elements")
 	}
 	if !demands("useCopy").Has(SinkElements) {
 		t.Error("useCopy: a parameter whose elements a result carries gets no demand")

@@ -431,8 +431,11 @@ func (f *flow) deepStateOf(root deepKey, read ssa.Instruction, current *facts, p
 		elements := current.applyGuards(f.resultElementState(call, index, current))
 		joined = joinDeep(joined, elements)
 		// The caller's own collections the result's elements may be stay
-		// demanded, nilable or not.
-		joined.deepParams |= elements.deepParams
+		// demanded, nilable or not, unless the function checks those
+		// elements for nil itself.
+		if !f.elementsCheckedNil(root) {
+			joined.deepParams |= elements.deepParams
+		}
 	}
 	for _, write := range f.writes[root] {
 		if !f.reaches(write.at, read) {

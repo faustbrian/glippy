@@ -73,7 +73,7 @@ func TestFactRejectsMisplacedElementParameters(t *testing.T) {
 				Path: FieldPath{Len: 1},
 				Result: Result{
 					State: ResultNilWithError,
-					Guards: 1 << 2,
+					Guards: 1 << 0,
 					ElementParams: 0b10,
 				},
 			},
