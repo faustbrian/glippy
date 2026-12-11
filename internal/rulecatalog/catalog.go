@@ -456,6 +456,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewStringRangeRuneConversionRule(),
 		rules.NewPreallocatableSliceRule(),
 		rules.NewStringConcatInLoopRule(),
+		rules.NewLargeValueCopyRule(),
+		rules.NewTimeAfterInLoopRule(),
 		rules.NewInefficientIOStringWriteRule(),
 		rules.NewExcessiveNestingRule(),
 		rules.NewTooManyLinesRule(),

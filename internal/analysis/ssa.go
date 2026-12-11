@@ -299,19 +299,22 @@ func runSSAProgramPackage(
 				!anySSARuleRunsGenerated(activeRules)) {
 			continue
 		}
+		importPaths := packageImportPaths(pkg)
 		typesContexts := make(map[string]*rules.TypesContext, len(activeRules))
 		for _, active := range activeRules {
-			typesContexts[active.metadata.ID] = rules.NewTypesContext(
-				file.source,
-				file.syntax,
-				pkg.Fset,
-				pkg.ID,
-				pkg.Types,
-				pkg.TypesInfo,
-				pkg.IllTyped,
-				active.options,
-				packageSyntax,
-			)
+			typesContexts[active.metadata.ID] = rules.
+				NewTypesContext(
+					file.source,
+					file.syntax,
+					pkg.Fset,
+					pkg.ID,
+					pkg.Types,
+					pkg.TypesInfo,
+					pkg.IllTyped,
+					active.options,
+					packageSyntax,
+				).
+				WithImportPaths(importPaths)
 		}
 		runRule := func(
 			active activeSSARule,

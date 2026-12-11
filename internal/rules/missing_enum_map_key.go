@@ -23,6 +23,7 @@ func (missingEnumMapKeyRule) Metadata() Metadata {
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
+		ReadsImportSource: true,
 		NodeInterests: []NodeKind{NodeFile},
 		Categories: []Category{CategoryCorrectness, CategoryMaintainability},
 		Options: enumIgnoreOptions(),

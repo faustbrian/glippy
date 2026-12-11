@@ -306,6 +306,11 @@ func (p *Package) solveGlobalElements() map[*ssa.Global]Value {
 				continue
 			}
 			for _, write := range writes {
+				// A whole array copied into the variable is not followed
+				// across functions; its elements are left out.
+				if write.copied != nil {
+					continue
+				}
 				state := flow.at(write.value, write.at)
 				if state.State != MayNil {
 					continue

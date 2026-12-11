@@ -127,6 +127,19 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 		if !fits {
 			continue
 		}
+		// A callee's result returned beside its own ok keeps what the
+		// callee's summary says: one that may be nil even where ok is true
+		// stays MayNil, as `return inner()` of a function that returns
+		// nil, nil, true does.
+		// Only a bool guard: a nil beside an error the function cannot
+		// see keeps the convention that the error is non-nil, as a callee
+		// returning nil, errors.Join(cause, ...) for a non-nil cause has.
+		if isBoolean(ret.Results[guard].Type()) &&
+			sameCallResults(ret.Results[index], ret.Results[guard]) &&
+			f.calleeResultMayNil(ret.Results[index]) &&
+			!f.guardKnownFailing(ret.Results[guard], current) {
+			continue
+		}
 		if f.guardFails(ret.Results[guard], current) ||
 			(state.State == NilWithError &&
 				len(state.Guards) == 1 &&
@@ -308,6 +321,45 @@ func (f *flow) extendedGuards(
 		}
 	}
 	return guards, inverted, true
+}
+
+// sameCallResults reports whether two values are results of one call.
+func sameCallResults(value, guard ssa.Value) bool {
+	valueExtract, isValue := stripConversions(value).(*ssa.Extract)
+	guardExtract, isGuard := stripConversions(guard).(*ssa.Extract)
+	if !isValue || !isGuard || valueExtract.Tuple != guardExtract.Tuple {
+		return false
+	}
+	_, isCall := valueExtract.Tuple.(*ssa.Call)
+	return isCall
+}
+
+// guardKnownFailing reports whether a bool guard result is known false
+// at the return. guardFails also counts a bool it knows nothing about,
+// which a callee's own summary decides for a passthrough instead.
+func (f *flow) guardKnownFailing(guard ssa.Value, current *facts) bool {
+	truth, known := current.boolValue(guard)
+	return known && !truth
+}
+
+// calleeResultMayNil reports whether value is a call's result that the
+// callee's summary says may be nil whatever its other results are. The
+// summary, not the value's state at the return, decides: a branch that
+// checked the call's error refines the value without changing what the
+// callee returns.
+func (f *flow) calleeResultMayNil(value ssa.Value) bool {
+	extract, isExtract := stripConversions(value).(*ssa.Extract)
+	if !isExtract {
+		return false
+	}
+	call, isCall := extract.Tuple.(*ssa.Call)
+	if !isCall {
+		return false
+	}
+	callee, known := f.resolver.Resolve(&call.Call)
+	return known &&
+		extract.Index < len(callee.Summary.Results) &&
+		callee.Summary.Results[extract.Index].State == ResultMayNil
 }
 
 // stripConversions returns the value a chain of conversions starts from.
@@ -735,7 +787,10 @@ func (f *flow) returnOutcomes(block *ssa.BasicBlock, ret *ssa.Return, truth bool
 
 // nilErrorConditions infers, for a function whose final result is an
 // error, the parameters that are non-nil at every return whose error may
-// be nil: a caller that sees a nil error may rely on them. A return whose
+// be nil: a caller that sees a nil error may rely on them. It also infers
+// those compared equal to nil at every such return, not assumed so, as the
+// error parameter `if err != nil { return nil, err }` passes on: a caller
+// that sees a nil error knows the argument was nil. A return whose
 // error is known non-nil does not count, and a check that a callee's error
 // is nil applies that callee's conditions, so wrappers pass them on. Like
 // boolConditions, and unlike returnConditions, it counts non-nil facts a
@@ -748,9 +803,11 @@ func (f *flow) nilErrorConditions() []Condition {
 		return nil
 	}
 	nonNil := make(map[*ssa.Parameter]bool)
+	checkedNil := make(map[*ssa.Parameter]bool)
 	for param, index := range f.params {
 		if nilCapable(param.Type()) && conditionParam(index) {
 			nonNil[param] = true
+			checkedNil[param] = true
 		}
 	}
 	returns := 0
@@ -770,21 +827,44 @@ func (f *flow) nilErrorConditions() []Condition {
 					delete(nonNil, param)
 				}
 			}
+			// A parameter compared equal to nil, not assumed so from a
+			// discarded assertion, is nil there, as the error that
+			// `if err != nil { return nil, err }` passes on.
+			for param := range checkedNil {
+				_, checked := outcome.checkedNil[param]
+				_, assumed := outcome.assumed[param]
+				if !checked || assumed {
+					delete(checkedNil, param)
+				}
+			}
 		}
 	}
-	if returns == 0 || len(nonNil) == 0 {
+	if returns == 0 {
 		return nil
 	}
-	conditions := make([]Condition, 0, len(nonNil))
+	conditions := make([]Condition, 0, len(nonNil) + len(checkedNil))
 	for param := range nonNil {
 		conditions = append(
 			conditions,
 			Condition{Param: f.params[param], Holds: ConditionNonNil, Inferred: true},
 		)
 	}
+	for param := range checkedNil {
+		conditions = append(
+			conditions,
+			Condition{Param: f.params[param], Holds: ConditionNil, Inferred: true},
+		)
+	}
+	if len(conditions) == 0 {
+		return nil
+	}
+	// Non-nil conditions first, as their facts decode.
 	slices.SortFunc(
 		conditions,
 		func(left, right Condition) int {
+			if left.Holds != right.Holds {
+				return int(right.Holds) - int(left.Holds)
+			}
 			return left.Param - right.Param
 		},
 	)
