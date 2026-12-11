@@ -113,12 +113,14 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 		}
 		// A parameter returned beside an error known non-nil here, not
 		// merely assumed so, is not the caller's to use, as for a nil
-		// beside it.
+		// beside it. Bottom counts too: an error of a callee still rising
+		// from Bottom is at least NonNil, and if it rises past that, the
+		// summary join brings the parameter back.
 		for _, guard := range guardResults(ret.Parent().Signature, index) {
 			bit, fits := guardBit(guard)
 			if fits &&
 				nilCapable(ret.Results[guard].Type()) &&
-				f.lookup(ret.Results[guard], current).State == NonNil {
+				f.lookup(ret.Results[guard], current).State <= NonNil {
 				return Result{
 					State: ResultNilWithError,
 					Guards: bit,

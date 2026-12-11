@@ -30,6 +30,34 @@ func besideUnknownError(x *T) (*T, error) {
 	return &T{}, nil
 }
 
+func (t *T) add(x *T) (*T, error) {
+	if x == nil {
+		return t, &failure{}
+	}
+	return t, nil
+}
+
+func reportedDiscardedWithNonNil(x *T) int {
+	t := &T{}
+	v, _ := t.add(x)
+	return v.f
+}
+
+func forward(x *T) (*T, error) {
+	if err := opaque(); err != nil {
+		return x, err
+	}
+	return &T{}, nil
+}
+
+func silentCheckedForward() int {
+	v, err := forward(nil)
+	if err != nil {
+		return 0
+	}
+	return v.f
+}
+
 func besideNilError(x *T) (*T, error) {
 	return x, nil
 }
