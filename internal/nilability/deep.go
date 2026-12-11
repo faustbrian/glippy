@@ -151,6 +151,19 @@ func (f *flow) localSlotSources() map[*ssa.UnOp]ssa.Value {
 		if len(found) != 1 || !f.precedes(found[0], load) {
 			continue
 		}
+		// A whole array stored over the slot's, as `a = b` or
+		// `a = [2]*T{}`, replaces it; one before the slot store, such as
+		// a parameter's spill, does not.
+		if f.writesBetweenBy(
+			found[0],
+			load,
+			func(instruction ssa.Instruction) bool {
+				store, isStore := instruction.(*ssa.Store)
+				return isStore && store.Addr == allocation
+			},
+		) {
+			continue
+		}
 		sources[load] = found[0].Val
 	}
 	return sources

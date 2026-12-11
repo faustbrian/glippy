@@ -57,6 +57,31 @@ func silentOffsetSlice(s []*holder) int {
 	return *s[0].i[0]
 }
 
+func silentWholeArrayAssigned(a, b [2]*holder) int {
+	a[0] = &holder{}
+	var x *int
+	a[0].i[0] = x
+	a = b
+	return *a[0].i[0]
+}
+
+func silentWholeArrayLiteral(a [2]*holder) int {
+	a[0] = &holder{}
+	var x *int
+	a[0].i[0] = x
+	a = [2]*holder{&holder{}, &holder{}}
+	return *a[0].i[0]
+}
+
+func silentWholeArrayThroughPointer(a, b [2]*holder) int {
+	p := &a
+	a[0] = &holder{}
+	var x *int
+	a[0].i[0] = x
+	*p = b
+	return *a[0].i[0]
+}
+
 func reportedThroughPointerField(h *holder) int {
 	var x *int
 	h.i[1] = x
@@ -85,7 +110,7 @@ func reportedThroughPointerField(h *holder) int {
 			}
 		}
 	}
-	if checked != 7 {
-		t.Errorf("checked %d probes, want 7", checked)
+	if checked != 10 {
+		t.Errorf("checked %d probes, want 10", checked)
 	}
 }
