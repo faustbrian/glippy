@@ -41,6 +41,9 @@ type flow struct {
 	fieldEffectCalls *[]*ssa.Call
 	// alwaysReachedBlocks caches alwaysReached by block index.
 	alwaysReachedBlocks map[int]bool
+	// copies caches, by local, the whole store that makes it a copy of a
+	// struct value, nil for a local that is not one.
+	copies map[*ssa.Alloc]*ssa.Store
 	function *ssa.Function
 	resolver Resolver
 	// defs holds the state of each instruction value at its definition.
@@ -93,6 +96,9 @@ type flow struct {
 	// repeats maps a map read to an earlier read of, or write to, the same
 	// map with the same key that it repeats.
 	repeats map[*ssa.Lookup]ssa.Instruction
+	// lazyReads maps a map read that repeats no single access to the lazy
+	// initialization of its entry it follows (divergence N31).
+	lazyReads map[*ssa.Lookup]lazyRead
 	// fieldSources maps a load of a struct field to the value it reads:
 	// the value an earlier store put there, or an earlier load's, when
 	// nothing that could change the field runs between (divergence N11).
@@ -109,6 +115,9 @@ type flow struct {
 	// for its next iteration, with the values that may reach them.
 	fieldReassigned map[*ssa.UnOp][]reachingValue
 	returnEscapes *escapeMemo
+	// confinements holds, by root allocation, the confinement of its
+	// object, or nil when it is not confined.
+	confinements map[*ssa.Alloc]*confinement
 	// unsafe reports, once unsafeKnown, whether the function converts a
 	// value to unsafe.Pointer.
 	unsafe, unsafeKnown bool
@@ -156,6 +165,7 @@ func newFlow(function *ssa.Function, resolver Resolver) *flow {
 	for index, param := range function.Params {
 		f.params[param] = index - offset
 	}
+	f.returnEscapes.flow = f
 	if len(function.Blocks) == 0 {
 		return f
 	}
@@ -314,6 +324,7 @@ func (f *flow) dominators() {
 // the value written.
 func (f *flow) repeatedLookups() map[*ssa.Lookup]ssa.Instruction {
 	repeats := make(map[*ssa.Lookup]ssa.Instruction)
+	f.lazyReads = make(map[*ssa.Lookup]lazyRead)
 	var accesses []ssa.Instruction
 	for _, block := range f.order {
 		for _, instruction := range f.instructions(block) {
@@ -333,6 +344,9 @@ func (f *flow) repeatedLookups() map[*ssa.Lookup]ssa.Instruction {
 				if !access.CommaOk {
 					if repeated {
 						repeats[access] = earlier
+					} else if lazy, found := f.lazyAccess(access, accesses);
+						found {
+						f.lazyReads[access] = lazy
 					}
 					accesses = append(accesses, access)
 					continue
@@ -360,9 +374,9 @@ func (f *flow) repeatedAccess(
 	for index := len(accesses) - 1; index >= 0; index-- {
 		earlier := accesses[index]
 		map_, key := mapAccess(earlier)
-		if map_ != access.X ||
-			!sameKey(key, access.Index) ||
-			!f.dominates(earlier.Block(), access.Block()) {
+		if !sameKey(key, access.Index) ||
+			!f.dominates(earlier.Block(), access.Block()) ||
+			!f.sameMap(map_, access.X) {
 			continue
 		}
 		// Only the nearest such access is tried. A global key is loaded
@@ -1225,6 +1239,9 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		if state, fromResult := f.resultFieldState(value, current); fromResult {
 			return state
 		}
+		if state, fromValue := f.valueFieldState(value, value, current); fromValue {
+			return state
+		}
 		if source, local := f.locals[value]; local {
 			return f.localState(value, source, current)
 		}
@@ -1262,6 +1279,10 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		if root, read := f.deepRead(value); read {
 			return f.deepState(root, value, current)
 		}
+	case *ssa.Field:
+		if state, fromValue := f.valueFieldState(value, value, current); fromValue {
+			return state
+		}
 	case *ssa.Index:
 		if root, read := f.deepRead(value); read {
 			return f.deepState(root, value, current)
@@ -1279,6 +1300,11 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 				state.deepParams |= deep.deepParams
 			}
 			return state
+		}
+		if lazy, found := f.lazyReads[value]; found {
+			if state, settled := f.lazyState(value, lazy, current); settled {
+				return state
+			}
 		}
 		read := Value{State: MayNil}.withOrigin(Origin{Kind: MapRead, Pos: value.Pos()})
 		return joinDeep(read, f.deepState(f.deepRoot(value.X), value, current))

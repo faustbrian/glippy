@@ -23,6 +23,7 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 	f.zeroFields = make(map[*ssa.UnOp]*ssa.Alloc)
 	f.fieldReassigned = make(map[*ssa.UnOp][]reachingValue)
 	escaped := newEscapeMemo(false)
+	escaped.flow = f
 	f.globalReassigned = make(map[*ssa.UnOp][]reachingValue)
 	var accesses, globalAccesses []ssa.Instruction
 	resolve := func(value ssa.Value) ssa.Value {
@@ -540,6 +541,17 @@ func mayWriteField(
 			if !escapes(allocation, 0, escaped) {
 				return false
 			}
+			if escaped.flow != nil {
+				if writes, decided := escaped.flow.confinedWrite(
+					instruction,
+					allocation,
+					field,
+					structPointer,
+				);
+					decided {
+					return writes
+				}
+			}
 		}
 		return mayWrite(instruction)
 	}
@@ -617,9 +629,14 @@ func escapes(allocation *ssa.Alloc, depth int, memo *escapeMemo) bool {
 // escapeMemo remembers which allocations escape. With returnsLocal, a
 // return of the allocation does not count, for the state of its fields
 // at that return: code the return hands it to runs only after it.
+//
+// With flow, an escaped allocation whose object is confined, reached
+// elsewhere only through arguments to complete callee parameters, is
+// written by a call only where the callee's effects say.
 type escapeMemo struct {
 	known map[*ssa.Alloc]bool
 	returnsLocal bool
+	flow *flow
 }
 
 func newEscapeMemo(returnsLocal bool) *escapeMemo {

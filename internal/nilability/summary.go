@@ -438,8 +438,8 @@ type Summary struct {
 	// AssumesOnlyIf lists conditions assumed after the call when its result
 	// is discarded.
 	AssumesOnlyIf []Condition
-	// Shapes holds, by result, the field paths of a pointer-to-struct
-	// result that may be nil after the call. It is inferred, and nil when
+	// Shapes holds, by result, the field paths of a pointer-to-struct or
+	// struct result that may be nil after the call. It is inferred, and nil when
 	// no result has one.
 	Shapes []Shape
 	// FieldDemands lists, sorted by parameter and path, the demands on
@@ -449,6 +449,11 @@ type Summary struct {
 	// of the objects parameters point to that the function may write hold
 	// after it returns normally.
 	FieldEffects []FieldEffect
+	// CompleteEffects holds, in Result.Params bits, the parameters whose
+	// object, and the objects reached from it along field chains, the
+	// function writes only at the paths FieldEffects lists for them. It
+	// is inferred and holds only where every analysis agrees.
+	CompleteEffects uint64
 }
 
 // Param returns the summary of parameter index, or of the receiver for -1.

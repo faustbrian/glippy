@@ -12,8 +12,8 @@ const (
 )
 
 // FieldPath is a sequence of struct field indexes from a pointer to a
-// struct, each step loading a pointer-to-struct field and the last one any
-// nil-capable field, as in `r.next.inner.p`.
+// struct or a struct value, each step loading a pointer-to-struct field
+// and the last one any nil-capable field, as in `r.next.inner.p`.
 type FieldPath struct {
 	Fields [maxFieldDepth]uint16
 	Len uint8
@@ -34,9 +34,9 @@ type ShapeEntry struct {
 	Result Result
 }
 
-// Shape holds, sorted by path, the field paths of a pointer-to-struct
-// result that may be nil after the call: a path it leaves out is Unknown.
-// The paths come from the result's type alone (shapePaths), so a shape
+// Shape holds, sorted by path, the field paths of a pointer-to-struct or
+// struct result that may be nil after the call: a path it leaves out is
+// Unknown. The paths come from the result's type alone (shapePaths), so a shape
 // stays bounded and only rises as solving goes on.
 type Shape []ShapeEntry
 
