@@ -351,9 +351,6 @@ missed go.uber.org/goquirks/goquirks.go:32#1 N25: only a nilable annotation comm
 missed go.uber.org/goquirks/goquirks.go:34#1 N25: only a nilable annotation comment makes this value nilable
 missed go.uber.org/goquirks/goquirks.go:46#1 N25: only a nilable annotation comment makes this value nilable
 missed go.uber.org/goquirks/goquirks.go:48#1 N25: only a nilable annotation comment makes this value nilable
-missed go.uber.org/loopflow/loopflow.go:78#1 N11: the field is read through a loop Phi of the allocation and earlier loads, and field paths are tracked only on one object
-missed go.uber.org/loopflow/loopflow.go:83#1 N11: the field is read through a loop Phi of the allocation and earlier loads, and field paths are tracked only on one object
-missed go.uber.org/loopflow/loopflow.go:88#1 N11: the field is read through a loop Phi of the allocation and earlier loads, and field paths are tracked only on one object
 missed go.uber.org/looprange/looprange.go:142#1 N25: only a nilable annotation comment makes the collection's elements nilable
 missed go.uber.org/looprange/looprange.go:151#1 N25: only a nilable annotation comment makes the collection's elements nilable
 missed go.uber.org/looprange/looprange.go:169#1 N25: only a nilable annotation comment makes the collection's elements nilable
