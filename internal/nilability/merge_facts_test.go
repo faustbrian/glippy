@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"go/types"
 	"strings"
 	"testing"
 )
@@ -82,6 +83,20 @@ func reportedOkDisagrees(c bool) {
 	_ = *p
 }
 
+func reportedOkDisagreesMirrored(c bool) {
+	p, ok := mergeFetch()
+	if c {
+		if !ok {
+			return
+		}
+	} else {
+		if ok {
+			return
+		}
+	}
+	_ = *p
+}
+
 func reportedOkInLoop(n int) {
 	p, ok := mergeFetch()
 	for range n {
@@ -130,7 +145,43 @@ func TestFactsHoldingOnEveryEdge(t *testing.T) {
 			}
 		}
 	}
-	if checked != 7 {
-		t.Errorf("checked %d probes, want 7", checked)
+	if checked != 8 {
+		t.Errorf("checked %d probes, want 8", checked)
+	}
+}
+
+// A parameter checked nil on one branch and only assumed nil, by a discarded
+// assertion, on the other is not nil on every path to the return, so the nil
+// returned after the merge does not follow it.
+func TestMergedAssumptionDoesNotMakeFromParams(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+func assertNoError(err error) bool { return err == nil }
+func helper(c bool, err error) *T {
+	if c {
+		if err != nil {
+			return &T{}
+		}
+	} else {
+		assertNoError(err)
+	}
+	return nil
+}
+`,
+		Config{
+			Declared: func(function *types.Func) (Declared, bool) {
+				if function.Name() != "assertNoError" {
+					return Declared{}, false
+				}
+				return Declared{
+					AssumesOnlyIf: []Condition{{Param: 0, Holds: ConditionNil}},
+				}, true
+			},
+		},
+	)
+	summary, _ := solved.Summary(pkg.Func("helper").Object().(*types.Func))
+	if state := summary.Results[0].State; state == ResultFromParams {
+		t.Errorf("helper result = %+v, want no FromParams", summary.Results[0])
 	}
 }
