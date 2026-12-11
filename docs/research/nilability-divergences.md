@@ -57,6 +57,7 @@ the IDs. A row changes or goes only with the same evidence that added it.
 | N47 | The value of a comma-ok receive is nil whenever its ok is not checked, even when the ok is overwritten before the check (`testdata/src/go.uber.org/channels/channels.go:728-736`) | A comma-ok receive gives the zero value guarded by its ok, as a comma-ok map read does, joined with what was sent into the channel; when the ok is discarded or overwritten before any use, only what was sent counts | Fewer findings where a receive's ok is dropped: a closed channel is then the code's own protocol, as for a plain receive. Deliberate |
 | N48 | A nil a caller passes for a parameter that the callee stores into a collection's elements, such as a package variable's channel or a parameter's channel, makes those elements nil for their readers (`testdata/src/go.uber.org/channels/channels.go:106-131`) | A value stored into elements whose only nil origin is the storing function's parameter counts as Unknown, as for a package variable set by a setter (N29); a returned collection keeps it as a from-parameters element entry | Fewer findings where nil reaches elements only through a caller's argument to a storing function. Deliberate |
 | N49 | A function returning a typed nil pointer as an interface returns a nil value, so a method called on the result is reported (`testdata/src/go.uber.org/receivers/receivers2.go:104-113`, which the fixture itself marks as a false positive) | An interface holding a typed nil pointer is not nil; the method runs with a nil receiver, and only what that method does with the receiver can panic | Fewer findings: none where the method tolerates a nil receiver. Deliberate |
+| N50 | Some nils are missed by design, and the fixtures mark them as false negatives: a struct field set to nil in a returned value (`testdata/src/go.uber.org/inference/inference.go:139-143`, suppressed until object sensitivity, issue #339) and a nil that needs more than the stable round limit to travel around a loop (`testdata/src/go.uber.org/loopflow/loopflow.go:92-120`) | Result field shapes carry the field to the caller, and the loop's fixed point carries the nil around the loop, so both are reported | More findings, each a true nil dereference. Deliberate |
 
 ## Engine Test Cases
 
@@ -75,6 +76,6 @@ a version the model covers and checks that nil-flow applies the model, and
 N15 by
 `TestNilnessSkipsCodeAfterInterfaceCallsThatNeverReturn`. N18, N19, N20, N22, N23, N25 to N32, N35, N38, N39, N41, N43, N44 and N47 are pinned by
 their entries in `divergences.txt`, N42 by `testdata/patches.txt`, N24 by its case, N40, N45, N46 and N47 by
-`TestDeepNilability`, N48 and N49 by their entries in `divergences.txt`, N35 also by
+`TestDeepNilability`, N48, N49 and N50 by their entries in `divergences.txt`, N35 also by
 `TestResultShapes`, N36 by `TestResultShapeSummaries`, and N37 by
 `TestConditionalConditions`.

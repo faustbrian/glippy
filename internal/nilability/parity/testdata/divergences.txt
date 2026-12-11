@@ -337,6 +337,7 @@ missed go.uber.org/receivers/receivers.go:164#1 N7: the receiver is a slice, whi
 missed go.uber.org/receivers/named-types.go:33#1 N7: the receiver is a slice, which nil-flow treats as non-nil, and an index of a nil slice is out of range rather than a nil panic
 missed go.uber.org/receivers/named-types.go:49#1 N7: the receiver is a slice, which nil-flow treats as non-nil, and an index of a nil slice is out of range rather than a nil panic
 missed go.uber.org/receivers/receivers2.go:112#1 N49: the interface holds a typed nil pointer, so it is not nil; the method runs with a nil receiver
+missed go.uber.org/inference/inference.go:112#1 N25: the fixture annotates the parameter nonnil, which glippy does not read; the nil passed for it is reported at the call (N3)
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
@@ -424,3 +425,6 @@ extra go.uber.org/receivers/receivers2.go:48 nil-field-access N3: glippy reports
 extra go.uber.org/receivers/receivers2.go:55 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/receivers/receivers2.go:155 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/receivers/receivers2.go:166 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/inference/inference.go:118 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/inference/inference.go:143 nil-dereference N50: a true nil the fixture itself marks as a false negative of NilAway
+extra go.uber.org/loopflow/loopflow.go:120 nil-dereference N50: a true nil the fixture itself marks as a false negative of NilAway
