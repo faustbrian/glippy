@@ -805,9 +805,12 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 		return
 	}
 	// A value-receiver method called through an interface holding a
-	// pointer dereferenced it, so it was not nil.
-	if pointer := f.dynamicValueReceiver(instruction); pointer != nil {
-		current.setNonNil(pointer)
+	// pointer dereferenced it, so it was not nil. A deferred call or a go
+	// statement dereferences it only when the call runs.
+	if _, isCall := instruction.(*ssa.Call); isCall {
+		if pointer := f.dynamicValueReceiver(instruction); pointer != nil {
+			current.setNonNil(pointer)
+		}
 	}
 	for _, sink := range sinksOf(instruction) {
 		if nilCapable(sink.operand.Type()) {

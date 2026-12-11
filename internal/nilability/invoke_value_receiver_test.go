@@ -48,6 +48,20 @@ func reportedOnce() string {
 	return err.Error()
 }
 
+func reportedTwiceAfterDefer() string {
+	var p *valueErr
+	var err error = p
+	defer err.Error()
+	return err.Error()
+}
+
+func reportedTwiceAfterGo() string {
+	var p *valueErr
+	var err error = p
+	go err.Error()
+	return err.Error()
+}
+
 func silentGuarded(p *valueErr) string {
 	if p == nil {
 		return ""
@@ -93,6 +107,13 @@ func silentValueInInterface() string {
 			if len(sinks) != 0 {
 				t.Errorf("%s: %v", name, sinkLabels(sinks))
 			}
+		case strings.HasPrefix(name, "reportedTwice"):
+			// The deferred or go call dereferences only when it runs, so
+			// the call after it still reports.
+			checked++
+			if len(sinks) != 2 {
+				t.Errorf("%s: %v, want two findings", name, sinkLabels(sinks))
+			}
 		case name == "reportedOnce":
 			checked++
 			if len(sinks) != 1 {
@@ -110,8 +131,8 @@ func silentValueInInterface() string {
 			}
 		}
 	}
-	if checked != 9 {
-		t.Errorf("checked %d probes, want 9", checked)
+	if checked != 11 {
+		t.Errorf("checked %d probes, want 11", checked)
 	}
 	if !summaryOf(t, solved, pkg, "parameterDemand").Params[0].Demands.Has(SinkLoad) {
 		t.Error("a parameter dereferenced through an interface call gets no demand")
