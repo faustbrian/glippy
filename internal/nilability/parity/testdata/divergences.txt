@@ -408,6 +408,8 @@ missed go.uber.org/trustedfunc/trustedfuncs.go:1000#1 N25: only a nilable annota
 missed go.uber.org/trustedfunc/xml.go:25#1 N9: xml.Unmarshal is not modeled, so the target whose address it takes is Unknown after the call
 missed go.uber.org/trustedfunc/xml.go:30#1 N9: xml.Unmarshal is not modeled, so the target whose address it takes is Unknown after the call
 missed go.uber.org/trustedfunc/xml.go:35#1 N9: xml.Unmarshal is not modeled, so the target whose address it takes is Unknown after the call
+missed go.uber.org/trustedfunc/trustedfuncs.go:1082#1 N19: the fixture marks this as a NilAway false positive; ok is true only after As set the target
+missed go.uber.org/trustedfunc/trustedfuncs.go:1158#1 N19: the fixture marks this as a NilAway false positive; ok is true only after As set the target
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
