@@ -190,11 +190,15 @@ type Function struct {
 	// AssumesOnlyIf lists conditions assumed after a call whose result is
 	// discarded, although the call continues when they fail.
 	AssumesOnlyIf []ParamCondition
+	// WritesNothing states that the call writes no memory its caller can
+	// reach, as for an assertion that only reads its arguments.
+	WritesNothing bool
 	Source Source
 }
 
 // HasNilability reports whether the declaration states any nilability
-// effect: nil-error, nil-results, a demand, a condition or noreturn.
+// effect: nil-error, nil-results, a demand, a condition, noreturn or
+// writes-nothing.
 func (f Function) HasNilability() bool {
 	return f.NoReturn ||
 		len(f.NilError) != 0 ||
@@ -204,7 +208,8 @@ func (f Function) HasNilability() bool {
 		len(f.ReturnsOnlyIf) != 0 ||
 		len(f.TrueOnlyIf) != 0 ||
 		len(f.NilErrorOnlyIf) != 0 ||
-		len(f.AssumesOnlyIf) != 0
+		len(f.AssumesOnlyIf) != 0 ||
+		f.WritesNothing
 }
 
 // WireField is the encoded shape of one struct field under one tag key.
@@ -289,6 +294,7 @@ type wireFieldDocument struct {
 type functionDocument struct {
 	Symbol string `toml:"symbol"`
 	NoReturn bool `toml:"noreturn"`
+	WritesNothing bool `toml:"writes-nothing"`
 	MustUse []int `toml:"must-use"`
 	Closes []int `toml:"closes"`
 	TakesOwnership []int `toml:"takes-ownership"`
@@ -312,6 +318,7 @@ type functionDocument struct {
 type NilabilityDeclaration struct {
 	Symbol string `toml:"symbol"`
 	NoReturn bool `toml:"noreturn"`
+	WritesNothing bool `toml:"writes-nothing"`
 	NilError []NilErrorDeclaration `toml:"nil-error"`
 	NilResults []NilResultDeclaration `toml:"nil-results"`
 	RequiresNonNil []int `toml:"requires-non-nil"`
@@ -702,6 +709,7 @@ func normalizeFunction(raw functionDocument, source Source) (Function, error) {
 			TrueOnlyIf: raw.TrueOnlyIf,
 			NilErrorOnlyIf: raw.NilErrorOnlyIf,
 			AssumesOnlyIf: raw.AssumesOnlyIf,
+			WritesNothing: raw.WritesNothing,
 		},
 		source,
 	);

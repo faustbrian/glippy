@@ -21,6 +21,9 @@ type Declared struct {
 	// Params holds parameter entries by index, with -1 for the receiver.
 	Params map[int]Param
 	NoReturn bool
+	// WritesNothing states that the function writes no memory its caller
+	// can reach.
+	WritesNothing bool
 	ReturnsOnlyIf []Condition
 	TrueOnlyIf []Condition
 	NilErrorOnlyIf []Condition
@@ -34,6 +37,7 @@ func (d Declared) apply(base Summary) Summary {
 		Receiver: base.Receiver,
 		Params: append([]Param(nil), base.Params...),
 		NoReturn: base.NoReturn || d.NoReturn,
+		WritesNothing: d.WritesNothing,
 		ReturnsOnlyIf: append(base.ReturnsOnlyIf, d.ReturnsOnlyIf...),
 		TrueOnlyIf: append(base.TrueOnlyIf, d.TrueOnlyIf...),
 		FalseOnlyIf: base.FalseOnlyIf,

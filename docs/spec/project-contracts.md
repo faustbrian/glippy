@@ -180,6 +180,7 @@ assumes-only-if = [{ param = 1, state = "non-nil" }]
 | `true-only-if` | The call's single `bool` result is true only when each listed condition holds. An entry with `when-non-nil = n` holds unless parameter `n` is known to be nil on the facts at the call: the nil constant, or a value with a dominating nil fact from a comparison or a nil assertion |
 | `nil-error-only-if` | The call's final `error` result is nil only when each listed condition holds |
 | `assumes-only-if` | The call continues when a listed condition fails, but analysis assumes the condition after it |
+| `writes-nothing` | When `true`, the call is taken to write no memory its caller can reach, including through the methods it calls on its arguments, so a map read before a static call of it and repeated after reads the same entry. A library model file MAY set it at the top level for every entry |
 
 `params` MUST be present exactly when the state is `from-params` or
 `from-all-params`. The `value`
@@ -214,7 +215,9 @@ true, and an interface value implementing `error` passed to it is nil.
 Compared states, `non-empty` and `passes` MUST NOT appear in
 `nil-error-only-if`. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
 a function returning exactly one `bool`. `receiver-requires-non-nil = false`
-does not assert an effect.
+does not assert an effect. Nor does `writes-nothing = false`: writes-nothing holds
+when the contract or the model declares it, and a contract cannot retract a
+model's.
 
 For one function, nilability analysis takes the first source that states a
 result or parameter: the project contract, the embedded library model, the

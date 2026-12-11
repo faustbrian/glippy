@@ -79,6 +79,8 @@ type document struct {
 	Module string `toml:"module"`
 	Go string `toml:"go"`
 	Versions string `toml:"versions"`
+	// WritesNothing sets writes-nothing on every function of the file.
+	WritesNothing bool `toml:"writes-nothing"`
 	Functions []contracts.NilabilityDeclaration `toml:"functions"`
 	Globals []globalDocument `toml:"globals"`
 }
@@ -258,6 +260,7 @@ func parseFile(file contracts.File) (File, error) {
 		if index < len(locations) {
 			source.Line, source.Column = locations[index].Line, locations[index].Column
 		}
+		raw.WritesNothing = raw.WritesNothing || decoded.WritesNothing
 		function, err := contracts.NormalizeNilability(raw, source)
 		if err != nil {
 			return File{}, err

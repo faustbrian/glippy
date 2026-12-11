@@ -571,6 +571,9 @@ func contractEffectDescription(function contracts.Function) string {
 	if function.ReceiverRequiresNonNil {
 		effects = append(effects, "receiver-requires-non-nil")
 	}
+	if function.WritesNothing {
+		effects = append(effects, "writes-nothing")
+	}
 	for _, conditions := range
 		[]struct {
 			name string

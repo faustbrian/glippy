@@ -410,6 +410,9 @@ type Summary struct {
 	Params []Param
 	// NoReturn marks a call that never returns.
 	NoReturn bool
+	// WritesNothing marks a call that writes no memory its caller can
+	// reach. Only library models and project contracts declare it.
+	WritesNothing bool
 	// ReturnsOnlyIf lists conditions that hold whenever the call returns.
 	ReturnsOnlyIf []Condition
 	// TrueOnlyIf lists conditions that hold when the call returns true.

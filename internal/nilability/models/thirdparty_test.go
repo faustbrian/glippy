@@ -57,11 +57,12 @@ func thirdPartyModels() map[string]string {
 					suffix] = "true-only-if=" +
 						condition +
 						" assumes-only-if=" +
-						condition
+						condition +
+						" writes-nothing"
 				models["github.com/stretchr/testify/require." +
 					receiver +
 					name +
-					suffix] = "returns-only-if=" + condition
+					suffix] = "returns-only-if=" + condition + " writes-nothing"
 			}
 		}
 	}
@@ -84,11 +85,12 @@ func thirdPartyModels() map[string]string {
 					suffix] = "true-only-if=" +
 						condition +
 						" assumes-only-if=" +
-						condition
+						condition +
+						" writes-nothing"
 				models["github.com/stretchr/testify/require." +
 					receiver +
 					name +
-					suffix] = "returns-only-if=" + condition
+					suffix] = "returns-only-if=" + condition + " writes-nothing"
 			}
 		}
 	}

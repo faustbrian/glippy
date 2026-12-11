@@ -215,6 +215,8 @@ func stubContracts(t *testing.T, root string) contracts.Set {
 			keep = false
 		}
 		inFunction := false
+		// A file-level writes-nothing applies to each of its entries.
+		writesNothing := false
 		for _, line := range strings.Split(string(content), "\n") {
 			switch {
 			case strings.HasPrefix(line, "[["):
@@ -222,8 +224,12 @@ func stubContracts(t *testing.T, root string) contracts.Set {
 				inFunction = line == "[[functions]]"
 				if inFunction {
 					entry.WriteString("[[functions]]\n")
+					if writesNothing {
+						entry.WriteString("writes-nothing = true\n")
+					}
 				}
 			case !inFunction:
+				writesNothing = writesNothing || line == "writes-nothing = true"
 			case strings.HasPrefix(line, "symbol = \""):
 				symbol := strings.TrimSuffix(
 					strings.TrimPrefix(line, "symbol = \""),
