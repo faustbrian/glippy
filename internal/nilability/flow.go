@@ -1159,10 +1159,9 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 			state := f.repeatedState(earlier, current)
 			if lookup, isLookup := earlier.(*ssa.Lookup);
 				isLookup && lookup.CommaOk && extractOf(lookup, 0) == nil {
-				state = joinDeep(
-					state,
-					f.deepState(f.deepRoot(value.X), value, current),
-				)
+				deep := f.deepState(f.deepRoot(value.X), value, current)
+				state = joinDeep(state, deep)
+				state.deepParams |= deep.deepParams
 			}
 			return state
 		}
