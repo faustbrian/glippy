@@ -1,0 +1,192 @@
+package rulecatalog_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/cache"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+// TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings covers a cached
+// run after an edit that loads only the roots the edit reached, with the
+// catalog's rules: its findings, files and package paths equal a full
+// uncached run's, for an edit to a leaf, to a package other roots import,
+// and to a test file.
+func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	write := func(path, contents string) {
+		t.Helper()
+		full := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backdate := func() {
+		t.Helper()
+		old := time.Now().Add(-time.Hour)
+		if err := filepath.WalkDir(
+			root,
+			func(path string, _ os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				return os.Chtimes(path, old, old)
+			},
+		);
+			err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("go.mod", "module example.com/partial\n\ngo 1.26.0\n")
+	write(
+		"b/b.go",
+		"package b\n\nimport \"os\"\n\n// Fail never returns.\nfunc Fail() { os.Exit(1) }\n\n" +
+			"// Value returns a value.\nfunc Value() int { return 1 }\n",
+	)
+	write(
+		"b/b_test.go",
+		"package b\n\nimport \"testing\"\n\nfunc TestValue(t *testing.T) {\n\tif Value() != 1 {\n\t\tt.Fatal(\"value\")\n\t}\n}\n",
+	)
+	write(
+		"a/a.go",
+		"package a\n\nimport \"example.com/partial/b\"\n\n// Check fails on a negative value.\n" +
+			"func Check(value int) int {\n\tif value < 0 {\n\t\tb.Fail()\n\t\treturn 0\n\t}\n\treturn value + b.Value()\n}\n",
+	)
+	write(
+		"c/c.go",
+		"package c\n\n// Same compares a value with itself.\nfunc Same(value int) bool { return value == value }\n",
+	)
+	write(
+		"d/d.go",
+		"package d\n\nimport \"example.com/partial/a\"\n\n// Use checks one.\nfunc Use() int { return a.Check(1) }\n",
+	)
+	backdate()
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	run := func(cached bool) (analysis.PackageResult, analysis.StatisticsSnapshot) {
+		t.Helper()
+		statistics := analysis.NewStatistics()
+		options := analysis.RunOptions{
+			Presets: []rules.Preset{
+				rules.PresetCorrectness,
+				rules.PresetSuspicious,
+				rules.PresetPerformance,
+				rules.PresetPedantic,
+			},
+			SourceGoVersion: "go1.26",
+			Statistics: statistics,
+		}
+		if cached {
+			options.Cache = &analysis.PackageCacheOptions{
+				Store: store,
+				ToolVersion: "v0.1.0",
+				BuildGoVersion: "go1.27",
+				SourceGoVersion: "1.26",
+				Configuration: cache.DigestOf([]byte("configuration")),
+				FormatterMode: "glippy-v1",
+				WholeRun: true,
+				PartialRoots: true,
+			}
+		}
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			options,
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"./..."},
+				Tests: true,
+				ModuleMode: analysis.ModuleReadonly,
+				Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off"),
+				GOOS: "linux",
+				GOARCH: "amd64",
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result, statistics.Snapshot()
+	}
+	_, full := run(true)
+	// Editing b reaches most roots, so that run loads every root; the
+	// others load only what they reached.
+	for _, edit := range
+		[]struct {
+			path string
+			contents string
+			partial bool
+		}{
+			{
+				"c/c.go",
+				"package c\n\n// Same compares a value with itself.\nfunc Same(value int) bool { return value == value || false }\n",
+				true,
+			},
+			{
+				"a/a.go",
+				"package a\n\nimport \"example.com/partial/b\"\n\n// Check fails on a negative value.\nfunc Check(value int) int {\n\tif value < 0 {\n\t\tb.Fail()\n\t\treturn 1\n\t}\n\treturn value + b.Value()\n}\n",
+				true,
+			},
+			{
+				"b/b_test.go",
+				"package b\n\nimport \"testing\"\n\nfunc TestValue(t *testing.T) {\n\tif Value() != 1 {\n\t\tt.Error(\"value\")\n\t}\n}\n",
+				true,
+			},
+			{
+				"b/b.go",
+				"package b\n\nimport \"os\"\n\n// Fail never returns.\nfunc Fail() { os.Exit(2) }\n\n// Value returns a value.\nfunc Value() int { return 1 }\n",
+				false,
+			},
+		} {
+		write(edit.path, edit.contents)
+		backdate()
+		cached, statistics := run(true)
+		if edit.partial && statistics.Files >= full.Files {
+			t.Fatalf(
+				"after editing %s the run loaded %d files, a full run %d",
+				edit.path,
+				statistics.Files,
+				full.Files,
+			)
+		}
+		uncached, _ := run(false)
+		if !reflect.DeepEqual(cached.Files, uncached.Files) ||
+			!reflect.DeepEqual(cached.RootPackagePaths, uncached.RootPackagePaths) ||
+			!reflect.DeepEqual(
+				cached.DependencyPackagePaths,
+				uncached.DependencyPackagePaths,
+			) ||
+			!reflect.DeepEqual(cached.Sources.Paths(), uncached.Sources.Paths()) {
+			t.Fatalf(
+				"after editing %s a partial run differs from a full run:\n%#v\n%#v",
+				edit.path,
+				cached.Files,
+				uncached.Files,
+			)
+		}
+	}
+}

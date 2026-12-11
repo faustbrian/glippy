@@ -203,8 +203,29 @@ func RunPackages(
 		}
 	}
 	// After a change, a run reuses the rule results of the roots the change
-	// did not reach. It still loads every root and derives every fact, so
-	// what the others are analyzed with does not depend on the reuse.
+	// did not reach. When what the others report cannot depend on which
+	// roots load, it loads only the others, and the unchanged roots they
+	// import load as dependencies; otherwise it still loads every root.
+	requested := loadOptions
+	var reuse *packageRootReuse
+	partial := false
+	if runCache != nil && !options.analyzeEveryRoot {
+		reuse, err = runCache.reuseRoots(ctx, registry, selection, loadOptions.Overlay)
+		if err != nil {
+			return result, err
+		}
+		if patterns, ok := runCache.partialPatterns(
+			reuse,
+			loadOptions,
+			registry,
+			selection,
+		);
+			ok {
+			loadOptions = clonePackageLoadOptions(loadOptions)
+			loadOptions.Patterns = patterns
+			partial = true
+		}
+	}
 	statistics := statisticsFromContext(ctx)
 	loadStarted := beginStatisticsMeasurement(statistics)
 	loaded, err := options.PackageSession.load(ctx, options.SourceGoVersion, loadOptions)
@@ -221,21 +242,15 @@ func RunPackages(
 	}
 	// With load problems, analyzers that vet the whole run report as a
 	// whole, such as the external vet run, which then reports nothing, so
-	// such a run analyzes every root.
-	var reuse *packageRootReuse
-	if runCache != nil &&
-		!options.analyzeEveryRoot &&
-		len(loaded.Diagnostics) == 0 &&
-		len(loaded.Sources.Problems()) == 0 {
-		reuse, err = runCache.reuseRoots(
-			ctx,
-			registry,
-			selection,
-			loadOptions.Overlay,
-		)
-		if err != nil {
-			return result, err
+	// such a run analyzes every root. A partial load also checks its
+	// limits and reports its problems over less than the whole run, so it
+	// runs again in full.
+	if len(loaded.Diagnostics) > 0 || len(loaded.Sources.Problems()) > 0 {
+		if partial {
+			options.analyzeEveryRoot = true
+			return RunPackages(ctx, registry, options, requested)
 		}
+		reuse = nil
 	}
 	if reuse != nil {
 		loaded.analyze = reuse.analyze
@@ -249,7 +264,7 @@ func RunPackages(
 	}
 	if loaded.analyze != nil && !reuse.covers(packages_) {
 		options.analyzeEveryRoot = true
-		return RunPackages(ctx, registry, options, loadOptions)
+		return RunPackages(ctx, registry, options, requested)
 	}
 	// The go vet process an external fact analyzer runs needs only the
 	// load options, so it starts once the packages are loaded and runs
@@ -299,6 +314,26 @@ func RunPackages(
 			)
 		}
 		packageIDsByPath[work.source.Path()] = work.package_.ID
+	}
+	// Each loaded source that is not an analyzed file, such as a test
+	// binary's generated main, belongs to the root group of the package it
+	// builds or tests.
+	sourceOwners := make(map[string]string)
+	for _, pkg := range slices.Concat(loaded.Packages, loaded.testMains) {
+		group := pkg.PkgPath
+		if pkg.ForTest != "" {
+			group = pkg.ForTest
+		} else if pkg.Name == "main" && strings.HasSuffix(pkg.PkgPath, ".test") {
+			group = strings.TrimSuffix(pkg.PkgPath, ".test")
+		}
+		for _, path := range slices.Concat(pkg.GoFiles, pkg.CompiledGoFiles) {
+			if _, analyzed := packageIDsByPath[path]; analyzed {
+				continue
+			}
+			if _, found := loaded.Sources.Lookup(path); found {
+				sourceOwners[path] = group
+			}
+		}
 	}
 
 	// The fact analyzers release the package load before the go.mod files
@@ -391,6 +426,7 @@ func RunPackages(
 		byPath: nativeByPath,
 		abstentions: abstentions,
 		packageIDsByPath: packageIDsByPath,
+		sourceOwners: sourceOwners,
 		importNames: importNamesByPackage,
 		dotImports: dotImportsByPackage,
 		moduleFilePaths: moduleFilePaths,
@@ -409,13 +445,20 @@ func RunPackages(
 			registry,
 			selection,
 			loadOptions.Overlay,
+			partial,
 			&result,
 			&core,
 		);
 			err != nil {
 			releasePrefetch()
 			options.analyzeEveryRoot = true
-			return RunPackages(ctx, registry, options, loadOptions)
+			return RunPackages(ctx, registry, options, requested)
+		}
+		// A partial load saw only some roots; the run's package paths
+		// come from the listing.
+		if partial {
+			result.RootPackagePaths = slices.Clone(runCache.roots.rootPaths)
+			result.DependencyPackagePaths = slices.Clone(runCache.roots.dependencyPaths)
 		}
 	}
 	// The entry records the analysis before the result is finished, and is

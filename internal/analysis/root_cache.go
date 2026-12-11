@@ -1,13 +1,16 @@
 package analysis
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
+	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 
 	"golang.org/x/tools/go/packages"
@@ -30,6 +33,19 @@ type packageRootIndex struct {
 	// index keys the groups; it runs once a run misses the whole-run cache.
 	index func() error
 	groups []packageRootGroup
+	// rootPaths and dependencyPaths are the run's package paths from the
+	// listing, which a run that loads only some roots reports.
+	rootPaths []string
+	dependencyPaths []string
+	// crossesIntoLocal records that a listed package outside the run's own
+	// source imports a package inside it. The effect layers reach such a
+	// local package only through a root that imports it directly, so which
+	// roots load would decide whether a root sees its facts.
+	crossesIntoLocal bool
+	// packages counts every listed package, and sources holds the size of
+	// every listed Go file: bounds on what a full load of the run reads.
+	packages int
+	sources map[string]int64
 }
 
 // packageRootIdentity is what keying the groups needs of a listed root, so
@@ -38,19 +54,44 @@ type packageRootIdentity struct {
 	ID string
 	PkgPath string
 	ForTest string
+	// Dir is the directory that loads the root again, and GoMod the go.mod
+	// file of its main module, if any.
+	Dir string
+	GoMod string
 }
 
 // packageRootGroup is one root package with its test variants.
 type packageRootGroup struct {
 	path string
+	// pattern is the directory pattern, relative to the run's directory,
+	// that loads the group again, or "" when there is none.
+	pattern string
 	members []string
+	// goMods holds the go.mod files of the main modules owning the group.
+	goMods []string
 	key cache.Key
+}
+
+// addSource records a listed Go file's size.
+func (x *packageRootIndex) addSource(path string, size int64) {
+	if x.sources == nil {
+		x.sources = make(map[string]int64)
+	}
+	x.sources[path] = size
 }
 
 // record digests one listed package after the packages it imports.
 func (x *packageRootIndex) record(pkg *packages.Package, own []byte) {
 	if x.closures == nil {
 		x.closures = make(map[string]cache.Digest)
+	}
+	x.packages++
+	if !effectModuleProvidesLocalSource(pkg.Module) {
+		for _, imported := range pkg.Imports {
+			if imported != nil && effectModuleProvidesLocalSource(imported.Module) {
+				x.crossesIntoLocal = true
+			}
+		}
 	}
 	encoded := slices.Clone(own)
 	for _, path := range slices.Sorted(maps.Keys(pkg.Imports)) {
@@ -102,13 +143,38 @@ func (x *packageRootIndex) key(
 	for _, id := range ids {
 		rootSet = appendDigestField(rootSet, id)
 	}
+	directory, err := filepath.Abs(options.Dir)
+	if err != nil {
+		return err
+	}
 	byPath := make(map[string][]string)
+	patterns := make(map[string]string)
+	goMods := make(map[string][]string)
 	for _, pkg := range roots {
 		path := pkg.PkgPath
 		if pkg.ForTest != "" {
 			path = pkg.ForTest
 		}
 		byPath[path] = append(byPath[path], pkg.ID)
+		if pkg.GoMod != "" {
+			goMods[path] = append(goMods[path], pkg.GoMod)
+		}
+		// A group loads again by its directory, relative to the run's.
+		if _, found := patterns[path]; found {
+			continue
+		}
+		patterns[path] = ""
+		if pkg.Dir == "" || path == "command-line-arguments" {
+			continue
+		}
+		relative, err := filepath.Rel(directory, pkg.Dir)
+		if err != nil || relative != "." && !filepath.IsLocal(relative) {
+			continue
+		}
+		patterns[path] = "./" + filepath.ToSlash(relative)
+		if relative == "." {
+			patterns[path] = "."
+		}
 	}
 	for _, path := range slices.Sorted(maps.Keys(byPath)) {
 		members := slices.Sorted(slices.Values(byPath[path]))
@@ -154,7 +220,13 @@ func (x *packageRootIndex) key(
 		}
 		x.groups = append(
 			x.groups,
-			packageRootGroup{path: path, members: members, key: key},
+			packageRootGroup{
+				path: path,
+				pattern: patterns[path],
+				members: members,
+				goMods: slices.Compact(slices.Sorted(slices.Values(goMods[path]))),
+				key: key,
+			},
 		)
 	}
 	return nil
@@ -257,6 +329,7 @@ func (r *packageRootReuse) merge(
 	registry *rules.Registry,
 	selection []rules.Selection,
 	overlay map[string][]byte,
+	partial bool,
 	result *PackageResult,
 	core *packageRunCore,
 ) error {
@@ -272,7 +345,7 @@ func (r *packageRootReuse) merge(
 	}
 	restored := make(map[string]bool)
 	for _, entry := range r.entries {
-		cached, _, stored, ok := c.decode(registry, selection, overlay, entry)
+		cached, cachedSources, stored, ok := c.decode(registry, selection, overlay, entry)
 		if !ok {
 			return errors.New("a reused root result no longer decodes")
 		}
@@ -305,13 +378,47 @@ func (r *packageRootReuse) merge(
 		}
 		for _, file := range cached.files {
 			current, found := loaded[file.Path()]
-			if !found || current.Digest() != file.Digest() {
+			// A partial load did not load the reused roots: their files,
+			// as decoded from the current sources, join the run's.
+			if !found && partial {
+				core.files = append(core.files, file)
+				core.packageIDsByPath[file.Path()] = cached.packageIDsByPath[file.Path()]
+				result.Sources.paths = append(result.Sources.paths, file.Path())
+				result.Sources.files[file.Path()] = file
+			} else if !found || current.Digest() != file.Digest() {
 				return fmt.Errorf("reused root file %q changed", file.Path())
 			}
 			core.byPath[file.Path()] = cached.byPath[file.Path()]
 			restored[file.Path()] = true
 		}
+		if partial {
+			// Sources that are not analyzed files, such as a test binary's
+			// generated main, join the run's too.
+			for _, path := range cachedSources.paths {
+				if _, found := result.Sources.files[path]; !found {
+					result.Sources.paths = append(result.Sources.paths, path)
+					result.Sources.files[path] = cachedSources.files[path]
+				}
+			}
+			maps.Copy(core.importNames, cached.importNames)
+			maps.Copy(core.dotImports, cached.dotImports)
+			core.moduleFilePaths = append(
+				core.moduleFilePaths,
+				cached.moduleFilePaths...,
+			)
+		}
 		core.abstentions = append(core.abstentions, cached.abstentions...)
+	}
+	if partial {
+		slices.SortFunc(
+			core.files,
+			func(left, right *source.File) int {
+				return strings.Compare(left.Path(), right.Path())
+			},
+		)
+		slices.Sort(result.Sources.paths)
+		slices.Sort(core.moduleFilePaths)
+		core.moduleFilePaths = slices.Compact(core.moduleFilePaths)
 	}
 	// A file added to a reused root after the run was listed has no stored
 	// result.
@@ -349,6 +456,7 @@ func (c *packageRunCache) storeRoots(
 		}
 		cores[index] = packageRunCore{
 			effectLayers: core.effectLayers,
+			moduleFilePaths: groups[index].goMods,
 			byPath: make(map[string][]rules.Diagnostic),
 			packageIDsByPath: make(map[string]string),
 			importNames: make(map[string]map[string]string),
@@ -375,6 +483,22 @@ func (c *packageRunCache) storeRoots(
 		cores[index].packageIDsByPath[file.Path()] = id
 		sources[index].paths = append(sources[index].paths, file.Path())
 		sources[index].files[file.Path()] = file
+	}
+	groupIndex := make(map[string]int, len(groups))
+	for index, group := range groups {
+		groupIndex[group.path] = index
+	}
+	for _, path := range slices.Sorted(maps.Keys(core.sourceOwners)) {
+		index, found := groupIndex[core.sourceOwners[path]]
+		file, loaded := result.Sources.Lookup(path)
+		if !found || !loaded {
+			continue
+		}
+		sources[index].paths = append(sources[index].paths, path)
+		sources[index].files[path] = file
+	}
+	for index := range sources {
+		slices.Sort(sources[index].paths)
 	}
 	for _, abstention := range core.abstentions {
 		if index, found := owner[abstention.PackageID]; found {
@@ -586,4 +710,68 @@ func listManifest(
 		}
 	}
 	return reads, true
+}
+
+// partialPatterns returns the directory patterns that load only the roots
+// a run must analyze again, when the run may leave the others unloaded:
+// what those roots report must then not depend on which roots load. It
+// returns false, and the run loads every root, when
+//
+//   - the run's patterns are not all directories, since a directory selects
+//     every test variant of its package while a file selects only those
+//     that compile it;
+//   - a package outside the run's source imports one inside it, which the
+//     effect layers reach only through a root that imports it directly;
+//   - project contracts are configured, since they skip symbols of packages
+//     that did not load;
+//   - a control-flow or SSA rule runs without effect facts, since a root
+//     then knows that an imported function never returns only when its
+//     package loads with it;
+//   - the listing exceeds a load limit, which a partial load could pass;
+//   - a root to analyze has no directory to load it by.
+func (c *packageRunCache) partialPatterns(
+	reuse *packageRootReuse,
+	options PackageLoadOptions,
+	registry *rules.Registry,
+	selection []rules.Selection,
+) ([]string, bool) {
+	if !c.plan.options.PartialRoots ||
+		reuse == nil ||
+		reuse.analyze == nil ||
+		c.roots.crossesIntoLocal ||
+		!options.Contracts.Empty() {
+		return nil, false
+	}
+	for _, pattern := range options.Patterns {
+		if !strings.HasPrefix(pattern, ".") {
+			return nil, false
+		}
+	}
+	if !options.LoadEffectFacts {
+		for _, selected := range selection {
+			metadata, _ := registry.Metadata(selected.ID)
+			if metadata.Requirement == rules.RequireControlFlow ||
+				metadata.Requirement == rules.RequireSSA {
+				return nil, false
+			}
+		}
+	}
+	var bytes int64
+	for _, size := range c.roots.sources {
+		bytes += size
+	}
+	if c.roots.packages > cmp.Or(options.MaxPackages, DefaultMaxPackages) ||
+		len(c.roots.sources) > cmp.Or(options.MaxSourceFiles, DefaultMaxSourceFiles) ||
+		bytes > cmp.Or(options.MaxSourceBytes, DefaultMaxSourceBytes) {
+		return nil, false
+	}
+	patterns := make([]string, 0, len(reuse.misses))
+	for _, group := range reuse.misses {
+		if group.pattern == "" {
+			return nil, false
+		}
+		patterns = append(patterns, group.pattern)
+	}
+	slices.Sort(patterns)
+	return slices.Compact(patterns), true
 }

@@ -33,8 +33,14 @@ func TestListedEffectLayersMatchALoadsLayers(t *testing.T) {
 		"app/go.mod",
 		"module example.com/app\n\ngo 1.26.0\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n",
 	)
-	write("app/main.go", "package main\n\nimport \"example.com/lib/a\"\n\nfunc main() { a.A() }\n")
-	write("app/main_test.go", "package main\n\nimport \"testing\"\n\nfunc TestMain(t *testing.T) {}\n")
+	write(
+		"app/main.go",
+		"package main\n\nimport \"example.com/lib/a\"\n\nfunc main() { a.A() }\n",
+	)
+	write(
+		"app/main_test.go",
+		"package main\n\nimport \"testing\"\n\nfunc TestMain(t *testing.T) {}\n",
+	)
 	write("lib/go.mod", "module example.com/lib\n\ngo 1.26.0\n")
 	write("lib/a/a.go", "package a\n\nimport \"example.com/lib/b\"\n\nfunc A() { b.B() }\n")
 	write("lib/b/b.go", "package b\n\nfunc B() { panic(1) }\n")
@@ -76,7 +82,8 @@ func TestListedEffectLayersMatchALoadsLayers(t *testing.T) {
 	if loaded.effectFacts == nil {
 		t.Fatal("the load derived no effect facts")
 	}
-	if got, want := listedEffectLayers(listedRoots, true), loaded.effectFacts.layers; got != want {
+	if got, want := listedEffectLayers(listedRoots, true), loaded.effectFacts.layers;
+		got != want {
 		t.Fatalf("listed effect layers %x, a full load's %x", got, want)
 	}
 	if listedEffectLayers(listedRoots, true) == listedEffectLayers(listedRoots[:0], true) {
