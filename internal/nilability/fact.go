@@ -477,6 +477,9 @@ func (f FunctionNilability) validateRest() error {
 			}
 		}
 	}
+	if len(f.FieldDemands) > maxFieldDemands {
+		return fmt.Errorf("nilability fact has %d field demands", len(f.FieldDemands))
+	}
 	for index, demand := range f.FieldDemands {
 		if int(demand.Param) < -1 || int(demand.Param) >= len(f.Params) {
 			return fmt.Errorf(
@@ -484,7 +487,9 @@ func (f FunctionNilability) validateRest() error {
 				index,
 			)
 		}
-		if demand.Path.Len == 0 || demand.Path.Len > maxFieldDepth {
+		if demand.Path.Len == 0 ||
+			demand.Path.Len > maxFieldDepth ||
+			slices.Contains(demand.Path.Fields[:demand.Path.Len], elementStep) {
 			return fmt.Errorf("nilability field demand %d has an invalid path", index)
 		}
 		if demand.Demands == 0 || demand.Demands &^ validDemands != 0 {

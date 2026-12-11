@@ -69,6 +69,41 @@ func reportedForwarded() *int { return forward(&node{}) }
 func reportedForwardedField() *int { return forwardField(&node{next: &node{}}) }
 
 func silentUnknown(n *node) *int { return deref(n) }
+
+func setup(n *node) *int {
+	init_(n)
+	return deref(n)
+}
+
+func lazy(n *node) *int {
+	if n.child == nil {
+		n.child = &leaf{}
+	}
+	return deref(n)
+}
+
+func silentSetupForwarder() *int { return setup(&node{}) }
+
+func silentLazyForwarder() *int { return lazy(&node{}) }
+
+func (n *node) closeIt() { print(n.child.p) }
+
+func silentDeferred() {
+	n := &node{}
+	defer n.closeIt()
+	n.child = &leaf{}
+}
+
+var flag bool
+
+func sometimes(n *node) *int {
+	if flag {
+		return n.child.p
+	}
+	return nil
+}
+
+func silentSometimes() *int { return sometimes(&node{}) }
 `,
 		Config{},
 	)
@@ -94,10 +129,11 @@ func silentUnknown(n *node) *int { return deref(n) }
 			}
 		}
 	}
-	if checkedProbes != 10 {
-		t.Errorf("checked %d probes, want 10", checkedProbes)
+	if checkedProbes != 14 {
+		t.Errorf("checked %d probes, want 14", checkedProbes)
 	}
-	for _, name := range []string{"checked", "setFirst", "afterCall"} {
+	for _, name := range
+		[]string{"checked", "setFirst", "afterCall", "setup", "lazy", "sometimes"} {
 		if demands := summaryOf(t, solved, pkg, name).FieldDemands; len(demands) != 0 {
 			t.Errorf("%s: field demands %+v", name, demands)
 		}
@@ -147,4 +183,41 @@ func Deref(n *Node) *int { return n.Child.P }
 		return
 	}
 	t.Error("Deref was not exported")
+}
+
+// TestFieldDemandFactsAreStrict covers field demands a fact rejects.
+func TestFieldDemandFactsAreStrict(t *testing.T) {
+	base := FunctionNilability{Schema: FactSchema, Params: []ParamSummary{{}}}
+	demand := func(param int8, path FieldPath, demands uint16) FieldDemandSummary {
+		return FieldDemandSummary{Param: param, Path: path, Demands: demands}
+	}
+	load := uint16(Demands(0).With(SinkLoad))
+	one := FieldPath{Fields: [maxFieldDepth]uint16{0}, Len: 1}
+	two := FieldPath{Fields: [maxFieldDepth]uint16{1}, Len: 1}
+	cases := map[string][]FieldDemandSummary{
+		"missing parameter": {demand(1, one, load)},
+		"empty path": {demand(0, FieldPath{}, load)},
+		"element step": {
+			demand(
+				0,
+				FieldPath{Fields: [maxFieldDepth]uint16{elementStep}, Len: 1},
+				load,
+			),
+		},
+		"no demands": {demand(0, one, 0)},
+		"unsorted": {demand(0, two, load), demand(0, one, load)},
+		"duplicate": {demand(0, one, load), demand(0, one, load)},
+	}
+	for name, demands := range cases {
+		fact := base
+		fact.FieldDemands = demands
+		if _, err := fact.MarshalBinary(); err == nil {
+			t.Errorf("%s: MarshalBinary() accepted %+v", name, demands)
+		}
+	}
+	valid := base
+	valid.FieldDemands = []FieldDemandSummary{demand(-1, one, load), demand(0, one, load)}
+	if _, err := valid.MarshalBinary(); err != nil {
+		t.Errorf("MarshalBinary() rejected valid field demands: %v", err)
+	}
 }

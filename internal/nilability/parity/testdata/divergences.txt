@@ -560,7 +560,7 @@ extra structinitv2/limitations/limitations.go:60 nil-field-access N3: glippy rep
 extra structinitv2/paramfield/paramfield.go:40 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 extra structinitv2/paramfield/paramfield.go:86 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 extra structinitv2/paramfield/receiverfield.go:33 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
-extra structinitv2/paramsideeffect/addrofpointerlevel.go:73 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinitv2/paramsideeffect/addrofpointerlevel.go:73 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 extra structinitv2/returnlocal/returncallboundary.go:36 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 extra structinitv2/returnlocal/returncallboundary.go:47 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 extra structinit/paramfield/paramfield.go:145 nil-field-access N19: the fixture marks this as a NilAway false negative; the second result's field is nil here

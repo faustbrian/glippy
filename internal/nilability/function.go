@@ -138,7 +138,8 @@ func (a *analyzed) check(
 	// A field of a parameter the function reads unchecked and unset is
 	// demanded of its callers, as the parameter itself would be.
 	if value.State == Unknown {
-		if index, path, found := a.flow.paramFieldPath(operand, instruction); found {
+		if index, path, found := a.flow.paramFieldPath(operand);
+			found && a.flow.alwaysReached(instruction.Block()) {
 			if a.fieldDemands == nil {
 				a.fieldDemands = make(map[FieldDemand]struct{})
 			}

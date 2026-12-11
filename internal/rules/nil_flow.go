@@ -222,6 +222,14 @@ func demandedClass(ctx *SSAContext, sink nilability.Sink) nilability.Class {
 		return nilability.Dereference
 	}
 	demands := summary.Param(sink.Param).Demands
+	if sink.Field.Len > 0 {
+		demands = 0
+		for _, demand := range summary.FieldDemands {
+			if demand.Param == sink.Param && demand.Path == sink.Field {
+				demands = demand.Demands
+			}
+		}
+	}
 	for _, kind := range
 		[]nilability.SinkKind{
 			nilability.SinkFieldAddr,
@@ -240,10 +248,10 @@ func nilFlowMessage(sink nilability.Sink, explanation nilability.Explanation) st
 	if sink.Kind == nilability.SinkElements {
 		subject = "collection whose elements may be nil"
 	}
-	if sink.Field.Len > 0 {
-		subject = "value whose field may be nil"
-	}
 	message := fmt.Sprintf("%s is %s", subject, sink.Kind)
+	if sink.Field.Len > 0 {
+		message = "value whose field may be nil is passed to a parameter whose field must not be nil"
+	}
 	if len(explanation.Steps) != 0 {
 		message += ": " + explanation.Steps[0].Text
 	}
