@@ -34,7 +34,7 @@ func (nilnessRule) Metadata() Metadata {
 			"Functions defined in build-constrained or GOOS/GOARCH-suffixed files do not export return-state relationships because an unloaded platform or tag variant may have a different contract.",
 			"Return relationships require explicit results with exact nil, definitely non-nil allocation forms, errors.New, or fmt.Errorf. Exact static same-arity delegation may reuse a selected local-source relationship through a bounded recursion-rejecting summary. Bare returns, dynamic or recursive results, &*x expressions, unknown error construction, aliases, and conflicting returns remain unknown.",
 			"Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not represented faithfully in SSA.",
-			"An index of a slice proven nil is not reported where a dominating length check of the same variable and value, such as len(s) > 0, len(s)-1 >= 0, or i < len(s) for a loop index counting up from zero, shows the slice is not empty, since that code cannot run.",
+			"An index of a slice proven nil is not reported where a dominating length check of the same variable and value, such as len(s) > 0, len(s)-1 >= 0, or i < len(s) for a loop index counting up from zero, shows the slice is not empty, since that code cannot run. The body of a range loop over a nil slice never runs, so no index of a nil slice of the same type in it is reported.",
 			"A slice expression on a slice proven nil is reported when a bound is neither the constant zero nor bounded by the same slice's length (len(s), min with such an argument, max with only such arguments), even when it is zero at run time, as in s[:cap(s)] or s[:max(len(s), 0)]; under a length check that proves the slice not empty it is not reported, as for an index.",
 			"Code after a testing.TB method call that never returns, such as Fatal, FailNow or SkipNow, is not reported, even when the value is a type that embeds testing.TB and overrides the method to return.",
 			"Generated files and packages with type errors are excluded.",
@@ -386,8 +386,9 @@ func impliedNonEmpty(
 			return nil
 		}
 		// The other side is a constant, or a loop index that starts at a
-		// non-negative constant and only grows, plus a constant: both have
-		// a least value, which bounds the length from below for < and <=.
+		// constant and only grows, plus a constant: both have a least
+		// value, which bounds the length from below for < and <= when it
+		// is not negative.
 		value, lower, known := lowerBound(bound)
 		if !known {
 			return nil
@@ -478,9 +479,9 @@ func small(value int64) bool {
 }
 
 // lowerBound returns a constant's value, or the least value of a loop
-// index that starts at a non-negative constant and only grows by positive
-// constants, plus or minus constants, and reports whether it is only a
-// least value.
+// index that starts at a constant, negative as a range loop's -1 is too,
+// and only grows by positive constants, plus or minus constants, and
+// reports whether it is only a least value.
 func lowerBound(value ssa.Value) (int64, bool, bool) {
 	if constant_, known := intConstant(value); known {
 		return constant_, false, true

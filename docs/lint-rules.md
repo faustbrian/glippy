@@ -20568,7 +20568,8 @@ None.
   represented faithfully in SSA.
 - An index of a slice proven nil is not reported where a dominating length check of the same
   variable and value, such as len(s) > 0, len(s)-1 >= 0, or i < len(s) for a loop index counting up
-  from zero, shows the slice is not empty, since that code cannot run.
+  from zero, shows the slice is not empty, since that code cannot run. The body of a range loop over
+  a nil slice never runs, so no index of a nil slice of the same type in it is reported.
 - A slice expression on a slice proven nil is reported when a bound is neither the constant zero nor
   bounded by the same slice's length (len(s), min with such an argument, max with only such
   arguments), even when it is zero at run time, as in s[:cap(s)] or s[:max(len(s), 0)]; under a

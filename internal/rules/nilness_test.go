@@ -1300,6 +1300,19 @@ func ranged(s []*int) *int {
 	}
 	return s[0]
 }
+
+func rangedRepeating(s, t []*int) {
+	s = nil
+	t = nil
+	for range s {
+		if s[0] == nil {
+			continue
+		}
+	}
+	for range t {
+		_ = s[0]
+	}
+}
 `,
 	)
 	registry, err := rules.NewDefaultRegistry()
@@ -1333,8 +1346,10 @@ func ranged(s []*int) *int {
 			lines = append(lines, position.Line)
 		}
 	}
-	// A range over a nil slice never runs its body, but a loop whose index
-	// may start below zero proves nothing about the length.
+	// A range over a nil slice never runs its body, whether or not the
+	// body can loop again, whichever nil slice of its type it indexes;
+	// a loop whose index i itself may be below zero at i < len(s) proves
+	// nothing about the length.
 	if want := []int{19, 22, 42, 52, 67, 69}; !reflect.DeepEqual(lines, want) {
 		t.Fatalf("index of nil slice lines = %v, want %v", lines, want)
 	}
