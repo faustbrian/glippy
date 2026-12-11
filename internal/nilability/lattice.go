@@ -85,6 +85,9 @@ const (
 	// ClosedChannel is the value of a comma-ok receive, the zero value
 	// when ok is false because the channel is closed.
 	ClosedChannel
+	// ArgumentField is a field of an argument's object that a callee may
+	// leave nil, as `x.f = nil` in the callee does.
+	ArgumentField
 	maxOriginKind
 )
 
@@ -214,7 +217,10 @@ func (v Value) Nilable() bool {
 // plain map read without comma-ok, or a callee result that returns one.
 func (v Value) OnlyMapRead() bool {
 	mapRead := uint32(1) << MapRead
-	callee := uint32(1) << CalleeResult | 1 << ResultField | 1 << ResultElement
+	callee := uint32(1) << CalleeResult |
+		1 << ResultField |
+		1 << ArgumentField |
+		1 << ResultElement
 	if v.State != MayNil || v.kinds &^ (mapRead | callee) != 0 || v.kinds == 0 {
 		return false
 	}
@@ -228,6 +234,7 @@ func (v Value) OnlyMapRead() bool {
 	for _, origin := range v.Origins {
 		if (origin.Kind == CalleeResult ||
 			origin.Kind == ResultField ||
+			origin.Kind == ArgumentField ||
 			origin.Kind == ResultElement) &&
 			origin.Reason != ReturnsMapRead {
 			return false
@@ -245,6 +252,7 @@ func (v Value) DiscardedGuard() bool {
 	return v.onlyDiscarded(
 		1 << CalleeResult |
 			1 << ResultField |
+			1 << ArgumentField |
 			1 << ResultElement |
 			1 << OutParameter |
 			1 << MapMiss |
@@ -262,11 +270,17 @@ func (v Value) OnlyDiscardedGuard() bool {
 		return false
 	}
 	if v.onlyDiscarded(
-		1 << CalleeResult | 1 << ResultField | 1 << ResultElement | 1 << OutParameter,
+		1 << CalleeResult |
+			1 << ResultField |
+			1 << ArgumentField |
+			1 << ResultElement |
+			1 << OutParameter,
 	) {
 		return true
 	}
-	if v.kinds &^ (1 << CalleeResult | 1 << ResultField | 1 << ResultElement) != 0 ||
+	if v.kinds &^
+		(1 << CalleeResult | 1 << ResultField | 1 << ArgumentField | 1 << ResultElement) !=
+		0 ||
 		v.kinds == 0 ||
 		len(v.Origins) >= maxOrigins {
 		return false

@@ -445,6 +445,10 @@ type Summary struct {
 	// FieldDemands lists, sorted by parameter and path, the demands on
 	// fields of the objects parameters point to.
 	FieldDemands []FieldDemand
+	// FieldEffects lists, sorted by parameter and path, what the fields
+	// of the objects parameters point to that the function may write hold
+	// after it returns normally.
+	FieldEffects []FieldEffect
 }
 
 // Param returns the summary of parameter index, or of the receiver for -1.

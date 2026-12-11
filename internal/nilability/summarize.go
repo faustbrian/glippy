@@ -19,6 +19,7 @@ func summarize(result *analyzed) Summary {
 		Results: make([]Result, signature.Results().Len()),
 		Params: make([]Param, signature.Params().Len()),
 	}
+	written := result.flow.writtenParamPaths()
 	for _, block := range result.flow.order {
 		instructions := result.flow.instructions(block)
 		if len(instructions) == 0 {
@@ -36,6 +37,10 @@ func summarize(result *analyzed) Summary {
 		if current.dead {
 			continue
 		}
+		summary.FieldEffects = joinFieldEffects(
+			summary.FieldEffects,
+			result.flow.returnEffects(ret, written, current),
+		)
 		for index := range summary.Results {
 			contribution := result.flow.returnContribution(ret, index, current)
 			summary.Results[index] = JoinResult(summary.Results[index], contribution)
@@ -194,7 +199,11 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 		}
 	}
 	if state.onlyDiscarded(
-		1 << CalleeResult | 1 << ResultField | 1 << ResultElement | 1 << OutParameter,
+		1 << CalleeResult |
+			1 << ResultField |
+			1 << ArgumentField |
+			1 << ResultElement |
+			1 << OutParameter,
 	) {
 		return Result{
 			State: ResultMayNil,
@@ -413,6 +422,7 @@ func originReasons(kinds uint32) reasonSet {
 			Global: ReturnsPackageVariable,
 			Field: ReturnsZeroField,
 			ResultField: ReturnsCalleeResult,
+			ArgumentField: ReturnsCalleeResult,
 			ResultElement: ReturnsCalleeResult,
 			Unassigned: ReturnsNilLiteral,
 			OutParameter: ReturnsCalleeResult,
@@ -491,6 +501,7 @@ func joinSummaries(left, right Summary) Summary {
 	}
 	joined.Shapes = joinAllShapes(left.Shapes, right.Shapes, JoinResult)
 	joined.FieldDemands = joinFieldDemands(left.FieldDemands, right.FieldDemands)
+	joined.FieldEffects = joinFieldEffects(left.FieldEffects, right.FieldEffects)
 	// Inferred conditions shrink as solving goes on: the first analysis
 	// gives them, and each later one keeps only those it confirms, so a
 	// recursive component still settles.
@@ -544,7 +555,8 @@ func summariesEqual(left, right Summary) bool {
 		slices.Equal(left.ReturnsOnlyIf, right.ReturnsOnlyIf) &&
 		slices.Equal(left.NilErrorOnlyIf, right.NilErrorOnlyIf) &&
 		shapesEqual(left.Shapes, right.Shapes) &&
-		slices.Equal(left.FieldDemands, right.FieldDemands)
+		slices.Equal(left.FieldDemands, right.FieldDemands) &&
+		slices.Equal(left.FieldEffects, right.FieldEffects)
 }
 
 // pickReasons sets each result's reason code from the evidence seen while
@@ -564,6 +576,14 @@ func pickReasons(summary Summary) Summary {
 			}
 		}
 	}
+	for index, effect := range summary.FieldEffects {
+		if effect.Result.Reason == ReasonNone {
+			summary.FieldEffects[index].Result.Reason = effect.
+				Result.
+				reasons.
+				pickResult(effect.Result.State)
+		}
+	}
 	return summary
 }
 
@@ -580,6 +600,11 @@ func JoinSummaries(left, right Summary) Summary {
 		)
 	}
 	joined.Shapes = joinAllShapes(left.Shapes, right.Shapes, joinVariantResults)
+	joined.FieldEffects = joinFieldEffectsWith(
+		left.FieldEffects,
+		right.FieldEffects,
+		joinVariantResults,
+	)
 	return joined
 }
 

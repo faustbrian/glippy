@@ -189,6 +189,11 @@ func (f *flow) pathValue(base ssa.Value, path FieldPath, at ssa.Instruction, cur
 	if _, isStruct := pointedStruct(base.Type()); !isStruct {
 		return Value{State: Unknown}
 	}
+	// A call that writes the path, with nothing after it that may, left
+	// what is there.
+	if value, effected := f.effectAt(base, path, at, current); effected {
+		return value
+	}
 	value, zero, found, accessed := f.fieldAt(base, int(path.Fields[0]), at)
 	switch {
 	case !found && !accessed:
