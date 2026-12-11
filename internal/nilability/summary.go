@@ -184,6 +184,10 @@ type Result struct {
 	// ResultNilWithError result that is also nil when one of them is: bit 0
 	// is the receiver and bit j+1 is parameter j.
 	Params uint64
+	// ElementParams holds, in the same bits, the parameters whose elements
+	// a collection's element entry may be, as `s[i] = o[i]` makes the
+	// returned s's elements: they are nil when the argument's are.
+	ElementParams uint64
 	// Floor is NonNil or Unknown for a ResultFromParams result: the state of
 	// the result when every parameter in Params is non-nil.
 	Floor State
@@ -223,6 +227,7 @@ func JoinResult(left, right Result) Result {
 		return Result{
 			State: ResultFromParams,
 			Params: left.Params | right.Params,
+			ElementParams: left.ElementParams | right.ElementParams,
 			Floor: max(left.Floor, right.Floor),
 			reasons: reasons,
 		}
@@ -251,6 +256,7 @@ func JoinResult(left, right Result) Result {
 			Guards: guards,
 			Inverted: inverted,
 			Params: params,
+			ElementParams: left.ElementParams | right.ElementParams,
 			reasons: reasons,
 		}
 	}
@@ -355,6 +361,9 @@ type Condition struct {
 	WhenNonNil int
 	// Other is the parameter a compared condition relates the argument to.
 	Other int
+	// When makes the condition hold only when the argument for Other is
+	// the package-level variable or function the symbol names.
+	When string
 	// Inferred marks a condition the engine inferred from the function's
 	// body rather than one a model or contract declares. It refines only
 	// the argument itself, never a value converted into an empty interface

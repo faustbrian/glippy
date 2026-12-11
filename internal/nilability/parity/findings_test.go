@@ -240,7 +240,11 @@ func stubContracts(t *testing.T, root string) contracts.Set {
 				entry.WriteString("symbol = \"" + stub + "\"\n")
 			case strings.HasPrefix(line, "#"), strings.TrimSpace(line) == "":
 			default:
-				entry.WriteString(line + "\n")
+				// A condition's when names a symbol, renamed like the entry's.
+				entry.WriteString(
+					strings.ReplaceAll(line, `when = "`, `when = "stubs/`) +
+						"\n",
+				)
 			}
 		}
 		flush()

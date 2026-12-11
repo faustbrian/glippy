@@ -568,5 +568,6 @@ var ruleWhy = map[string]string{
 	"non-failing-assertion-helper": "every test that relies on an assertion helper which cannot fail passes whatever the code does",
 	"unconditionally-skipped-test": "a test that always skips never runs, so the code it covered goes untested without anyone noticing",
 	"unread-test-case-field": "an expected value that is set and never compared lets the test pass whatever the code does",
+	"large-value-copy": "a large struct or array copied on every call or iteration costs time and memory that a pointer or an index avoids",
 	"retained-subslice": "a few bytes sliced from a large buffer keep the whole buffer alive for as long as they are reachable",
 }

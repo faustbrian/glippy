@@ -631,9 +631,12 @@ policy plus `-Wsuspicious` within a provisional 240-second nearest-rank p80,
 runner. A normal five-sample campaign therefore requires four typed samples to
 finish within 240 seconds and rejects every sample above 480 seconds. Darwin
 arm64 additionally binds normalized diagnostic
-SHA-256 `77f989f585934478c95acff13a0671521696ad036b9430f033968bcd203baba7`, accepted
-after exact comparison run `32809489235` proved that only the two intended
-precision corrections changed diagnostic identity. Supplying the optional
+SHA-256 `e31389a34f107e5210a4314a12a2941c0e002e2853ab69191d227d97f185948c`. It
+replaced the 2026-08-25 value after a comparison with the last passing
+revision, `18004f2e`, run under its Go 1.27.0 toolchain, showed that every
+earlier finding remains: the 24 added findings come from rules added or
+widened in December 2026, and every finding gains the why, explain and
+level-origin notes. Supplying the optional
 `diagnostic_comparison_revision` dispatch input skips resource measurement and
 retains normalized historical and current Darwin arm64 typed outputs plus their
 unified diff. The other native targets retain their budget summaries; their

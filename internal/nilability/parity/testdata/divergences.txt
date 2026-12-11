@@ -347,6 +347,74 @@ missed go.uber.org/functioncontracts/inferred_functioncontracts.go:71#1 N52: the
 missed go.uber.org/trustedfunc/trustedfuncs.go:788#1 N13: Equal(t, nil, x) fails for the nil pointer x, which testify compares as a non-nil interface, so require stops before the dereference
 missed go.uber.org/trustedfunc/trustedfuncs.go:793#1 N13: Equal(t, x, nil) fails for the nil pointer x, which testify compares as a non-nil interface, so require stops before the dereference
 missed go.uber.org/deepnil/deepnil2.go:253#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/arrays/arrays.go:71#1 N18: the callee dereferences a[0], which is nil only when b is true and then panics there (reported), before returning it, so the returned value is never nil where the call returns
+missed go.uber.org/arrays/arrays.go:81#1 N18: the callee dereferences a[0] before returning it, so the returned value is never nil where the call returns
+missed go.uber.org/trustedfunc/dotimport.go:52#1 N53: the call through f, a local bound to NoError, gets NoError's model, so y is guarded
+missed go.uber.org/functioncontracts/functioncontracts.go:149#1 N25: the expectation checks the call-site annotation at line 164 against the function, which glippy does not read; the nil reaching *b at line 165 is reported (N25 extra)
+missed go.uber.org/functioncontracts/functioncontracts.go:149#2 N25: the expectation checks the call-site annotation at line 164 against the function, which glippy does not read; the nil reaching *b at line 165 is reported (N25 extra)
+missed go.uber.org/goquirks/goquirks.go:32#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/goquirks/goquirks.go:34#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/goquirks/goquirks.go:46#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/goquirks/goquirks.go:48#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/looprange/looprange.go:142#1 N25: only a nilable annotation comment makes the collection's elements nilable
+missed go.uber.org/looprange/looprange.go:151#1 N25: only a nilable annotation comment makes the collection's elements nilable
+missed go.uber.org/looprange/looprange.go:169#1 N25: only a nilable annotation comment makes the collection's elements nilable
+missed go.uber.org/looprange/looprange.go:178#1 N25: only a nilable annotation comment makes the collection's elements nilable
+missed go.uber.org/trustedfunc/cadence.go:26#1 N9: cadence Future.Get is not modeled, so the target whose address it takes is Unknown after the call
+missed go.uber.org/trustedfunc/cadence.go:31#1 N9: cadence Future.Get is not modeled, so the target whose address it takes is Unknown after the call
+missed go.uber.org/trustedfunc/cadence.go:36#1 N9: cadence Future.Get is not modeled, so the target whose address it takes is Unknown after the call
+missed go.uber.org/trustedfunc/json.go:25#1 N9: json.Unmarshal is not modeled, so the target whose address it takes is Unknown after the call
+missed go.uber.org/trustedfunc/json.go:30#1 N9: json.Unmarshal is not modeled, so the target whose address it takes is Unknown after the call
+missed go.uber.org/trustedfunc/json.go:35#1 N9: json.Unmarshal is not modeled, so the target whose address it takes is Unknown after the call
+missed go.uber.org/trustedfunc/trustedfuncs.go:49#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/trustedfunc/trustedfuncs.go:131#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/trustedfunc/trustedfuncs.go:137#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/trustedfunc/trustedfuncs.go:143#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/trustedfunc/trustedfuncs.go:158#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/trustedfunc/trustedfuncs.go:164#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/trustedfunc/trustedfuncs.go:170#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/trustedfunc/trustedfuncs.go:209#1 N7: require.True(len(...) == 0) leaves the slice empty, so the index panics out of range, and nil-flow does not track slices
+missed go.uber.org/trustedfunc/trustedfuncs.go:217#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/trustedfunc/trustedfuncs.go:220#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/trustedfunc/trustedfuncs.go:223#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/trustedfunc/trustedfuncs.go:232#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/trustedfunc/trustedfuncs.go:235#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/trustedfunc/trustedfuncs.go:247#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/trustedfunc/trustedfuncs.go:364#1 N25: only a nilable annotation comment makes this value nilable
+missed go.uber.org/trustedfunc/trustedfuncs.go:519#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:525#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:528#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:551#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:557#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:560#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:583#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:589#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:592#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:691#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:699#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:705#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:711#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:740#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:744#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:813#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:818#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:829#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:838#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:844#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:867#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:878#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:887#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:893#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:914#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:930#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:940#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:976#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/trustedfuncs.go:1000#1 N25: only a nilable annotation comment makes the parameter slice nilable, and nil-flow does not track slices (N7)
+missed go.uber.org/trustedfunc/xml.go:25#1 N9: xml.Unmarshal is not modeled, so the target whose address it takes is Unknown after the call
+missed go.uber.org/trustedfunc/xml.go:30#1 N9: xml.Unmarshal is not modeled, so the target whose address it takes is Unknown after the call
+missed go.uber.org/trustedfunc/xml.go:35#1 N9: xml.Unmarshal is not modeled, so the target whose address it takes is Unknown after the call
+missed go.uber.org/trustedfunc/trustedfuncs.go:1082#1 N19: the fixture marks this as a NilAway false positive; ok is true only after As set the target
+missed go.uber.org/trustedfunc/trustedfuncs.go:1158#1 N19: the fixture marks this as a NilAway false positive; ok is true only after As set the target
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
@@ -447,3 +515,4 @@ extra go.uber.org/trustedfunc/trustedfuncs.go:986 nil-dereference N13: Empty pas
 extra go.uber.org/trustedfunc/trustedfuncs.go:64 nil-dereference N25: the unannotated parameter z is non-nil only in NilAway; require.Nil(t, z) passes only for a nil z, so the dereference after it always panics
 extra go.uber.org/trustedfunc/trustedfuncs.go:77 nil-dereference N25: the unannotated parameter z is non-nil only in NilAway; require.Nilf(t, z) passes only for a nil z, so the dereference after it always panics
 extra go.uber.org/deepnil/deepnil2.go:260 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/trustedfunc/trustedfuncs.go:650 nil-slice-index N13: s.Assert().Less(1, len(a)) is a discarded assertion that continues when it fails, so the index after it runs on a nil slice

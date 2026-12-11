@@ -243,6 +243,7 @@ the documented compatibility policy.
 - [invalid-utf8-cutset](#invalid-utf8-cutset)
 - [invisible-character-literal](#invisible-character-literal)
 - [json-number-precision-loss](#json-number-precision-loss)
+- [large-value-copy](#large-value-copy)
 - [leaked-guarded-state](#leaked-guarded-state)
 - [legacy-octal-literal](#legacy-octal-literal)
 - [lifecycle/cleanup-ownership](#lifecyclecleanup-ownership)
@@ -15521,6 +15522,108 @@ decoder := json.NewDecoder(bytes.NewReader(body))
 decoder.UseNumber()
 decoder.Decode(&payload)
 id, err := payload["id"].(json.Number).Int64()
+```
+
+## large-value-copy
+
+detects large values copied into parameters, receivers and range variables that are only read
+
+Why it matters: a large struct or array copied on every call or iteration costs time and memory that
+a pointer or an index avoids.
+
+Go passes arguments and receivers by value and copies each element into the value variable of a
+range loop, so a large struct or array is copied on every call or iteration. When the function or
+loop only reads the value, a pointer, or an index into the slice, does the same work without the
+copy. The rule reports a named parameter or receiver of a function declaration or method with a body
+whose type is at least parameter-size bytes, 80 by default, and the value variable that a range over
+a slice, an array or a pointer to an array declares when its type is at least range-size bytes, 128
+by default, using types.Sizes for the analysis target. The defaults are gocritic's hugeParam and
+rangeValCopy thresholds. A value that the function or loop body changes, by assigning to it or to a
+part of it, taking its address or the address of a part, slicing an array in it, calling a
+pointer-receiver method on it, or using it in a function literal, is copied on purpose and not
+reported. So is a range value when the loop body changes the ranged slice or array, or reassigns the
+variable it comes from, since reading the element in place would then see the change. Interface
+values, values whose size depends on a type parameter, receivers of String, Error and the other
+methods that formatting, errors, logging, encoding and database drivers look up on values, function
+literal parameters, blank or unnamed parameters and receivers, and range values over maps, channels,
+strings, integers and functions, which a pointer cannot avoid copying, are not reported either.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `parameter-size` (`integer`; optional, default `80`, range `1..unbounded`): the size in bytes from
+  which a parameter or receiver is reported
+- `range-size` (`integer`; optional, default `128`, range `1..unbounded`): the size in bytes from
+  which a range value variable is reported
+
+### Known limitations
+
+- Changing a parameter or receiver to a pointer changes the function's signature: an exported
+  function's callers, a method that must keep a value receiver so that values of its type satisfy an
+  interface, and a function that must match a function type all need the value, and the rule cannot
+  tell them apart; only receivers of methods named String, GoString, Format, Error, Unwrap, Is, As,
+  LogValue, Value and the Marshal and Append encoding methods are left alone, whatever their
+  signatures.
+- Function literal parameters are not checked, since the function a literal is passed to usually
+  fixes their types, and go and defer copy their arguments on purpose.
+- The compiler may avoid some copies, for example when it inlines a small function, so a report is
+  about the code as written, not a measured cost.
+- Only changes made in the body itself are seen: a call that changes the ranged slice, or the
+  original value behind a parameter, while the body reads the copy is not followed.
+- A range over a value whose type is a type parameter, such as S ~[]T, is not checked.
+- Sizes are those of the analysis target, the host by default, and the message names the size, so a
+  run over several targets with different sizes reports the same copy once per size.
+- Test files, generated files and packages with type errors are excluded.
+
+### Example: Range over the index and read the element in place
+
+**Incorrect**
+
+```go
+for _, order := range orders {
+	total += order.Amount
+}
+```
+
+**Correct**
+
+```go
+for index := range orders {
+	total += orders[index].Amount
+}
+```
+
+### Example: Pass a large struct by pointer
+
+**Incorrect**
+
+```go
+func render(page Page) string {
+	return page.Title
+}
+```
+
+**Correct**
+
+```go
+func render(page *Page) string {
+	return page.Title
+}
 ```
 
 ## leaked-guarded-state

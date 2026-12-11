@@ -1,0 +1,26 @@
+# Nilability models for goconvey's So, whose assertion argument decides
+# what it checks: the condition on actual holds only when assert is the
+# named Should* variable. In the default FailureHalts mode a failed
+# assertion panics out of the Convey block, so So returns only when it
+# passed. Under FailureContinues, set by SetDefaultFailureMode or passed to
+# Convey, So returns after a failure too, so the model over-approximates
+# there as NilAway's does (hook/split_blocks_on.go); it is not modeled as
+# assumes-only-if because the default mode halts.
+# ShouldBeNil and ShouldNotBeNil check by reflection, which sees through a
+# typed nil. The Should* variables are re-exported functions of
+# github.com/smarty/assertions, converted to Assertion where So takes them.
+# Checked against v1.8.1; testdata/stubs holds the signatures.
+schema = 1
+module = "github.com/smartystreets/goconvey"
+versions = ">=1.8.0, <2.0.0"
+
+# Documented: "So is the means by which assertions are made against the
+# system under test."
+[[functions]]
+symbol = "github.com/smartystreets/goconvey/convey.So"
+returns-only-if = [
+	{ param = 0, state = "nil", other = 1, when = "github.com/smartystreets/goconvey/convey.ShouldBeNil" },
+	{ param = 0, state = "non-nil", other = 1, when = "github.com/smartystreets/goconvey/convey.ShouldNotBeNil" },
+	{ param = 0, state = "true", other = 1, when = "github.com/smartystreets/goconvey/convey.ShouldBeTrue" },
+	{ param = 0, state = "false", other = 1, when = "github.com/smartystreets/goconvey/convey.ShouldBeFalse" },
+]

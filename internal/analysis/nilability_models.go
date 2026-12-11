@@ -108,37 +108,28 @@ func declaredNilability(source models.Declared) (nilability.Declared, bool) {
 		}
 		for _, entry := range
 			[]struct {
-				condition *contracts.Condition
-				other *int
+				conditions []contracts.ParamCondition
 				into *[]nilability.Condition
 			}{
-				{
-					param.ReturnsOnlyIf,
-					param.ReturnsOnlyIfOther,
-					&declared.ReturnsOnlyIf,
-				},
-				{param.TrueOnlyIf, param.TrueOnlyIfOther, &declared.TrueOnlyIf},
-				{param.NilErrorOnlyIf, nil, &declared.NilErrorOnlyIf},
-				{
-					param.AssumesOnlyIf,
-					param.AssumesOnlyIfOther,
-					&declared.AssumesOnlyIf,
-				},
+				{param.ReturnsOnlyIf, &declared.ReturnsOnlyIf},
+				{param.TrueOnlyIf, &declared.TrueOnlyIf},
+				{param.NilErrorOnlyIf, &declared.NilErrorOnlyIf},
+				{param.AssumesOnlyIf, &declared.AssumesOnlyIf},
 			} {
-			if entry.condition != nil {
+			for _, source := range entry.conditions {
 				condition := nilability.Condition{
 					Param: index,
-					Holds: conditionState(*entry.condition),
+					Holds: conditionState(source.State),
+					When: source.When,
 				}
-				if entry.other != nil {
-					condition.Other = *entry.other
+				if source.Other != nil {
+					condition.Other = *source.Other
+				}
+				if source.WhenNonNil != nil {
+					condition.Conditional, condition.WhenNonNil = true, *source.WhenNonNil
 				}
 				*entry.into = append(*entry.into, condition)
 			}
-		}
-		if when := param.TrueOnlyIfWhenNonNil; when != nil {
-			last := &declared.TrueOnlyIf[len(declared.TrueOnlyIf) - 1]
-			last.Conditional, last.WhenNonNil = true, *when
 		}
 	}
 	return declared, true

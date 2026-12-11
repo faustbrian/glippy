@@ -65,6 +65,9 @@ type flow struct {
 	// its operands, which may be the Phi itself on a back edge, are looked
 	// up without narrowing again.
 	narrowing bool
+	// copying holds the arrays whose copied elements are being read, so a
+	// cycle of whole-array copies ends.
+	copying map[deepKey]bool
 	// valueReceivers memoizes dynamicValueReceiver by call.
 	valueReceivers map[ssa.Instruction]ssa.Value
 	// untrusted is set while conditions apply that may not hold where the
@@ -918,6 +921,10 @@ func (f *flow) applyConditions(
 		if argument == nil {
 			continue
 		}
+		if condition.When != "" &&
+			!namesSymbol(argumentFor(common, condition.Other), condition.When) {
+			continue
+		}
 		if condition.Conditional {
 			when := argumentFor(common, condition.WhenNonNil)
 			// errors.Is(err, target) with a target that may be nil is
@@ -947,6 +954,11 @@ func (f *flow) applyCondition(
 		through := !condition.Inferred && emptyInterfaceParam(common, condition.Param)
 		f.refineNil(argument, condition.Holds == ConditionNil, current, pos, through)
 	case ConditionTrue, ConditionFalse:
+		// A selected condition may test a bool passed as any.
+		if converted, isMake := argument.(*ssa.MakeInterface);
+			isMake && isBoolean(converted.X.Type()) {
+			argument = converted.X
+		}
 		f.refineCondition(argument, condition.Holds == ConditionTrue, current, pos)
 	case ConditionNonEmpty:
 		// testify's isEmpty holds for false, so a bool passed as any
@@ -1396,7 +1408,7 @@ func (f *flow) instantiate(call *ssa.Call, result Result, origin Origin, current
 		for _, param := range paramIndexes(result.Params) {
 			state = Join(state, f.argumentState(call, param, current))
 		}
-		return state
+		return f.withArgumentElements(call, result, state, current)
 	case ResultNilWithError:
 		// A discarded guard, even one of several, could be the one that
 		// failed, so the result is then MayNil.
@@ -1410,9 +1422,27 @@ func (f *flow) instantiate(call *ssa.Call, result Result, origin Origin, current
 		for _, param := range paramIndexes(result.Params) {
 			state = Join(state, f.argumentState(call, param, current))
 		}
-		return state
+		return f.withArgumentElements(call, result, state, current)
 	}
 	return Value{State: MayNil}.withOrigin(origin)
+}
+
+// withArgumentElements joins into state the elements of each argument a
+// result's element entry may be, as they are at the call.
+func (f *flow) withArgumentElements(
+	call *ssa.Call,
+	result Result,
+	state Value,
+	current *facts,
+) Value {
+	for _, param := range paramIndexes(result.ElementParams) {
+		argument := argumentFor(&call.Call, param)
+		if argument == nil || !deepElements(argument.Type()) {
+			continue
+		}
+		state = Join(state, f.deepState(f.deepRoot(argument), call, current))
+	}
+	return state
 }
 
 // someArgumentNonNil reports whether the argument for one of params is not
@@ -2328,6 +2358,33 @@ func comparedWithBool(comparison *ssa.BinOp) (ssa.Value, bool, bool) {
 
 func isErrorType(type_ types.Type) bool {
 	return types.Identical(type_, types.Universe.Lookup("error").Type())
+}
+
+// namesSymbol reports whether value is the package-level variable, read, or
+// the function that symbol names, as path.Name.
+func namesSymbol(value ssa.Value, symbol string) bool {
+	// A conversion to a named function type, as from goconvey's Should*
+	// variables to its Assertion parameter, keeps the same value.
+	for range maxForwarding {
+		converted, isChange := value.(*ssa.ChangeType)
+		if !isChange {
+			break
+		}
+		value = converted.X
+	}
+	switch value := value.(type) {
+	case *ssa.UnOp:
+		global, isGlobal := value.X.(*ssa.Global)
+		return value.Op == token.MUL &&
+			isGlobal &&
+			global.Pkg != nil &&
+			global.Pkg.Pkg.Path() + "." + global.Name() == symbol
+	case *ssa.Function:
+		return value.Pkg != nil &&
+			value.Signature.Recv() == nil &&
+			value.Pkg.Pkg.Path() + "." + value.Name() == symbol
+	}
+	return false
 }
 
 // dynamicValueReceiver returns, for a method call through an interface that

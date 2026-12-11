@@ -233,6 +233,7 @@ invalid-url,package,reads its own package and the exported API of its imports
 invalid-utf8-cutset,package,reads its own package and the exported API of its imports
 invisible-character-literal,file,reads only the file it reports on
 json-number-precision-loss,package,reads its own package and the exported API of its imports
+large-value-copy,package,reads its own package and the exported API of its imports
 leaked-guarded-state,package,reads its own package and the exported API of its imports
 legacy-octal-literal,file,reads only the file it reports on
 lifecycle/cleanup-ownership,closure,policy analyzer built from configuration; may follow imports
