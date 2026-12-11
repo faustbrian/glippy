@@ -72,6 +72,9 @@ type packageRunCache struct {
 	// are not roots and that a full load reaches through the roots' local
 	// imports, which the effect layers load. It keys the roots' results.
 	effectLayers cache.Digest
+	// effectPrefixes are the local module paths the whole run's effect
+	// layers follow, which a load of only some roots follows too.
+	effectPrefixes []string
 }
 
 type packageRunCacheEntry struct {
@@ -360,7 +363,12 @@ func preparePackageRunCache(
 		}
 		rootIdentities[index] = identity
 	}
-	run.effectLayers = listedEffectLayers(listedRoots, options.LoadEffectFacts)
+	run.effectPrefixes = effectModulePrefixes(listedRoots)
+	run.effectLayers = listedEffectLayers(
+		listedRoots,
+		run.effectPrefixes,
+		options.LoadEffectFacts,
+	)
 	run.roots.index = func() error {
 		return run.roots.key(
 			rootIdentities,

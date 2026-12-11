@@ -43,7 +43,10 @@ func TestListedEffectLayersMatchALoadsLayers(t *testing.T) {
 	)
 	write("lib/go.mod", "module example.com/lib\n\ngo 1.26.0\n")
 	write("lib/a/a.go", "package a\n\nimport \"example.com/lib/b\"\n\nfunc A() { b.B() }\n")
-	write("lib/b/b.go", "package b\n\nfunc B() { panic(1) }\n")
+	write(
+		"lib/b/b.go",
+		"package b\n\nimport \"strings\"\n\nfunc B() { panic(strings.ToUpper(\"b\")) }\n",
+	)
 	write("lib/c/c.go", "package c\n\nfunc C() {}\n")
 	directory := filepath.Join(root, "app")
 	environment := append(os.Environ(), "GOFLAGS=-mod=readonly", "GOENV=off", "CGO_ENABLED=0")
@@ -82,11 +85,45 @@ func TestListedEffectLayersMatchALoadsLayers(t *testing.T) {
 	if loaded.effectFacts == nil {
 		t.Fatal("the load derived no effect facts")
 	}
-	if got, want := listedEffectLayers(listedRoots, true), loaded.effectFacts.layers;
+	if got, want := listedEffectLayers(
+		listedRoots,
+		effectModulePrefixes(listedRoots),
+		true,
+	), loaded.effectFacts.layers;
 		got != want {
 		t.Fatalf("listed effect layers %x, a full load's %x", got, want)
 	}
-	if listedEffectLayers(listedRoots, true) == listedEffectLayers(listedRoots[:0], true) {
+	if listedEffectLayers(listedRoots, effectModulePrefixes(listedRoots), true) ==
+		listedEffectLayers(listedRoots[:0], nil, true) {
 		t.Fatal("the fixture has no effect layers to compare")
+	}
+	// A load given the whole run's module prefixes follows them, as a load
+	// of only some roots must, and still matches the listing.
+	prefixes := append(effectModulePrefixes(listedRoots), "strings")
+	widened, err := LoadPackages(
+		context.Background(),
+		PackageLoadOptions{
+			Dir: directory,
+			Patterns: []string{"./..."},
+			Tests: true,
+			ModuleMode: ModuleReadonly,
+			Env: environment,
+			Requirement: rules.RequireTypes,
+			LoadEffectFacts: true,
+			rootEffectLayer: true,
+			effectPrefixes: prefixes,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := listedEffectLayers(listedRoots, prefixes, true), widened.effectFacts.layers;
+		got != want || got == loaded.effectFacts.layers {
+		t.Fatalf(
+			"widened listed layers %x, load's %x, unwidened %x",
+			got,
+			want,
+			loaded.effectFacts.layers,
+		)
 	}
 }

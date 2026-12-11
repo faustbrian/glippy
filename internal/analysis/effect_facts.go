@@ -1346,7 +1346,10 @@ func loadNativeEffectFacts(
 			return nil, err
 		}
 	}
-	prefixes := effectModulePrefixes(roots)
+	prefixes := options.effectPrefixes
+	if prefixes == nil {
+		prefixes = effectModulePrefixes(roots)
+	}
 	// Roots outside any module, such as a file the go command builds as
 	// command-line-arguments, have no local imports, but in root-layer
 	// mode their own facts still come from here.
@@ -1773,11 +1776,14 @@ func effectPathWithinModules(path string, prefixes []string) bool {
 // imports and that are not roots themselves. It follows the same imports
 // as the layer loads, so it equals what a full load would load, without
 // depending on which roots a run loads.
-func listedEffectLayers(roots []*packages.Package, loadEffectFacts bool) cache.Digest {
+func listedEffectLayers(
+	roots []*packages.Package,
+	prefixes []string,
+	loadEffectFacts bool,
+) cache.Digest {
 	if !loadEffectFacts {
 		return cache.DigestOf(nil)
 	}
-	prefixes := effectModulePrefixes(roots)
 	seen := make(map[string]struct{})
 	for _, root := range roots {
 		if root != nil && root.PkgPath != "" {

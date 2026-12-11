@@ -223,6 +223,7 @@ func RunPackages(
 			ok {
 			loadOptions = clonePackageLoadOptions(loadOptions)
 			loadOptions.Patterns = patterns
+			loadOptions.effectPrefixes = slices.Clone(runCache.effectPrefixes)
 			partial = true
 		}
 	}

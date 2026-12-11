@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,7 +64,7 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 	write(
 		"a/a.go",
 		"package a\n\nimport \"example.com/partial/b\"\n\n// Check fails on a negative value.\n" +
-			"func Check(value int) int {\n\tif value < 0 {\n\t\tb.Fail()\n\t\treturn 0\n\t}\n\treturn value + b.Value()\n}\n",
+			"func Check(value int) int {\n\tif value < 0 {\n\t\tb.Fail()\n\t\tvalue = 0\n\t}\n\treturn value + b.Value()\n}\n",
 	)
 	write(
 		"c/c.go",
@@ -142,6 +143,8 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 		uncached, _ := run(false)
 		if !reflect.DeepEqual(cached.Files, uncached.Files) ||
 			!reflect.DeepEqual(cached.LoadDiagnostics, uncached.LoadDiagnostics) ||
+			!reflect.DeepEqual(cached.SourceProblems, uncached.SourceProblems) ||
+			!reflect.DeepEqual(cached.DirectoryReads, uncached.DirectoryReads) ||
 			!reflect.DeepEqual(cached.RootPackagePaths, uncached.RootPackagePaths) ||
 			!reflect.DeepEqual(
 				cached.DependencyPackagePaths,
@@ -156,7 +159,20 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 			)
 		}
 	}
-	_, full := run(true)
+	first, full := run(true)
+	// b.Fail never returns, which a's findings know only through b's
+	// effect facts, so the comparisons below cover facts across roots.
+	unreachable := false
+	for _, file := range first.Files {
+		for _, diagnostic := range file.Diagnostics {
+			unreachable = unreachable ||
+				diagnostic.RuleID == "unreachable-code" &&
+					strings.HasSuffix(file.Path, filepath.Join("a", "a.go"))
+		}
+	}
+	if !unreachable {
+		t.Fatal("the fixture reports no unreachable code after b.Fail")
+	}
 	// A cached run that loads every root again loads this many files.
 	everyRootFiles := 0
 	// Editing b reaches most roots, so that run loads every root; the
@@ -174,7 +190,7 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 			},
 			{
 				"a/a.go",
-				"package a\n\nimport \"example.com/partial/b\"\n\n// Check fails on a negative value.\nfunc Check(value int) int {\n\tif value < 0 {\n\t\tb.Fail()\n\t\treturn 1\n\t}\n\treturn value + b.Value()\n}\n",
+				"package a\n\nimport \"example.com/partial/b\"\n\n// Check fails on a negative value.\nfunc Check(value int) int {\n\tif value < 0 {\n\t\tb.Fail()\n\t\tvalue = 1\n\t}\n\treturn value + b.Value()\n}\n",
 				true,
 			},
 			{
