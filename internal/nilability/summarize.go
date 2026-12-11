@@ -65,6 +65,7 @@ func summarize(result *analyzed) Summary {
 			summary.Results[index] = Result{State: ResultNonNil}
 		}
 	}
+	summary.FieldDemands = fieldDemandsOf(result.fieldDemands)
 	for param, demands := range result.demands {
 		reason := PassesToDemandedParameter
 		if result.direct[param] {
@@ -489,6 +490,7 @@ func joinSummaries(left, right Summary) Summary {
 		joined.Params[index] = joinParams(left.Params[index], right.Params[index])
 	}
 	joined.Shapes = joinAllShapes(left.Shapes, right.Shapes, JoinResult)
+	joined.FieldDemands = joinFieldDemands(left.FieldDemands, right.FieldDemands)
 	// Inferred conditions shrink as solving goes on: the first analysis
 	// gives them, and each later one keeps only those it confirms, so a
 	// recursive component still settles.
@@ -541,7 +543,8 @@ func summariesEqual(left, right Summary) bool {
 		slices.Equal(left.FalseOnlyIf, right.FalseOnlyIf) &&
 		slices.Equal(left.ReturnsOnlyIf, right.ReturnsOnlyIf) &&
 		slices.Equal(left.NilErrorOnlyIf, right.NilErrorOnlyIf) &&
-		shapesEqual(left.Shapes, right.Shapes)
+		shapesEqual(left.Shapes, right.Shapes) &&
+		slices.Equal(left.FieldDemands, right.FieldDemands)
 }
 
 // pickReasons sets each result's reason code from the evidence seen while

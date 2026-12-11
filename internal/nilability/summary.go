@@ -442,6 +442,9 @@ type Summary struct {
 	// result that may be nil after the call. It is inferred, and nil when
 	// no result has one.
 	Shapes []Shape
+	// FieldDemands lists, sorted by parameter and path, the demands on
+	// fields of the objects parameters point to.
+	FieldDemands []FieldDemand
 }
 
 // Param returns the summary of parameter index, or of the receiver for -1.

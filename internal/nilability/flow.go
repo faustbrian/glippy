@@ -37,6 +37,8 @@ const maxSolvePasses = 128
 // point through those facts, from Bottom. The shared SSA function is never
 // changed.
 type flow struct {
+	// alwaysReachedBlocks caches alwaysReached by block index.
+	alwaysReachedBlocks map[int]bool
 	function *ssa.Function
 	resolver Resolver
 	// defs holds the state of each instruction value at its definition.

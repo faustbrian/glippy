@@ -431,6 +431,22 @@ missed structinit/paramsideeffect/paramsideeffect.go:144#1 N19: the fixture mark
 missed structinitv2/paramsideeffect/paramsideeffect.go:145#1 N19: the fixture marks this as a NilAway false positive; the second argument's non-nil write through the alias is the last
 missed structinitv2/limitations/limitations.go:191#1 N19: the fixture marks this as a NilAway false positive; the second argument's non-nil write through the alias is the last
 missed structinitv2/paramsideeffect/addrofpointerlevel.go:136#1 N19: the fixture marks this as a NilAway false positive; the field is read only after the error check passed
+missed structinit/paramfield/paramfield.go:40#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinit/paramfield/paramfield.go:86#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinit/paramfield/paramfield.go:99#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinit/paramfield/receiverfield.go:38#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinit/paramfield/receiverfield.go:64#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinitv2/deep/deep.go:80#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinitv2/defaultfield/defaultfield.go:51#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinitv2/defaultfield/defaultfield.go:93#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinitv2/defaultfield/defaultfield.go:102#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinitv2/limitations/limitations.go:55#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinitv2/paramfield/paramfield.go:44#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinitv2/paramfield/paramfield.go:90#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinitv2/paramfield/receiverfield.go:37#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinitv2/paramsideeffect/addrofpointerlevel.go:77#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinitv2/returnlocal/returncallboundary.go:32#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+missed structinitv2/returnlocal/returncallboundary.go:43#1 N3: glippy reports the nil at the call that passes it, not where the callee reads the field
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
@@ -532,3 +548,21 @@ extra go.uber.org/trustedfunc/trustedfuncs.go:64 nil-dereference N25: the unanno
 extra go.uber.org/trustedfunc/trustedfuncs.go:77 nil-dereference N25: the unannotated parameter z is non-nil only in NilAway; require.Nilf(t, z) passes only for a nil z, so the dereference after it always panics
 extra go.uber.org/deepnil/deepnil2.go:260 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/trustedfunc/trustedfuncs.go:650 nil-slice-index N13: s.Assert().Less(1, len(a)) is a discarded assertion that continues when it fails, so the index after it runs on a nil slice
+extra structinit/paramfield/paramfield.go:36 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinit/paramfield/paramfield.go:82 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinit/paramfield/paramfield.go:95 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinit/paramfield/receiverfield.go:34 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinit/paramfield/receiverfield.go:60 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinitv2/deep/deep.go:84 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinitv2/defaultfield/defaultfield.go:55 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinitv2/defaultfield/defaultfield.go:97 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinitv2/defaultfield/defaultfield.go:107 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinitv2/limitations/limitations.go:60 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinitv2/paramfield/paramfield.go:40 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinitv2/paramfield/paramfield.go:86 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinitv2/paramfield/receiverfield.go:33 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinitv2/paramsideeffect/addrofpointerlevel.go:73 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinitv2/returnlocal/returncallboundary.go:36 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinitv2/returnlocal/returncallboundary.go:47 nil-field-access N3: glippy reports the nil at the call that passes it, not where the callee reads the field
+extra structinit/paramfield/paramfield.go:145 nil-field-access N19: the fixture marks this as a NilAway false negative; the second result's field is nil here
+extra structinitv2/paramfield/paramfield.go:136 nil-field-access N19: the fixture marks this as a NilAway false negative; the second result's field is nil here
