@@ -342,9 +342,18 @@ chmod +x "$output"
 					if err != nil {
 						t.Fatal(err)
 					}
-					caches := strings.Fields(string(logged))
+					caches := strings.Split(
+						strings.TrimSpace(string(logged)),
+						"\n",
+					)
 					seen := make(map[string]bool, len(caches))
 					for _, cache := range caches {
+						if strings.HasPrefix(cache, "reused ") {
+							t.Fatalf(
+								"a typed sample reused a cache: %q",
+								caches,
+							)
+						}
 						if !filepath.IsAbs(cache) ||
 							filepath.Clean(cache) != cache ||
 							seen[cache] {
