@@ -118,19 +118,22 @@ func RunControlFlow(
 		if len(eligible) == 0 {
 			continue
 		}
+		importPaths := packageImportPaths(pkg)
 		typesContexts := make(map[string]*rules.TypesContext, len(eligible))
 		for _, active := range eligible {
-			typesContexts[active.metadata.ID] = rules.NewTypesContext(
-				file.source,
-				file.syntax,
-				pkg.Fset,
-				pkg.ID,
-				pkg.Types,
-				pkg.TypesInfo,
-				pkg.IllTyped,
-				active.options,
-				syntax,
-			)
+			typesContexts[active.metadata.ID] = rules.
+				NewTypesContext(
+					file.source,
+					file.syntax,
+					pkg.Fset,
+					pkg.ID,
+					pkg.Types,
+					pkg.TypesInfo,
+					pkg.IllTyped,
+					active.options,
+					syntax,
+				).
+				WithImportPaths(importPaths)
 		}
 		for _, function := range functionBodies(file.syntax) {
 			if err := ctx.Err(); err != nil {

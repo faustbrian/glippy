@@ -716,6 +716,9 @@ func validateMetadata(metadata Metadata, packageWide bool) error {
 			metadata.ID,
 		)
 	}
+	if metadata.ReadsImportSource && metadata.Requirement < RequireTypes {
+		return fmt.Errorf("%s: reading import source requires types", metadata.ID)
+	}
 	if metadata.RequiresEffectFacts && metadata.Requirement < RequireControlFlow {
 		return fmt.Errorf(
 			"%s: effect facts require control-flow or SSA analysis",

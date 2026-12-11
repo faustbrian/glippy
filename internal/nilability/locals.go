@@ -71,6 +71,9 @@ func (f *flow) localSource(
 	accesses []ssa.Instruction,
 	escaped *escapeMemo,
 ) (localSource, bool) {
+	// A cell that only ever holds a parameter's own value, which literals
+	// only read, keeps it whatever runs.
+	spilled := spilledParameter(local) != nil
 	for index := len(accesses) - 1; index >= 0; index-- {
 		earlier := accesses[index]
 		var source localSource
@@ -115,9 +118,7 @@ func (f *flow) localSource(
 			if !mayWrite(instruction) {
 				return false
 			}
-			// A cell that only ever holds a parameter's own value, which
-			// literals only read, keeps it whatever runs.
-			if spilledParameter(local) != nil {
+			if spilled {
 				return false
 			}
 			return escapes(local, 0, escaped)
