@@ -8,8 +8,12 @@
 # suite.Suite needs no entries: it embeds *assert.Assertions, and Require()
 # returns *require.Assertions. Nil and NotNil see through a typed nil; the
 # error assertions compare the error interface itself, so a typed nil error
-# passes Error. Comparisons such as Equal(t, nil, x), Len and Empty are not
-# expressible here (divergence N13). Signatures checked against v1.11.1 and
+# passes Error. Equal and NotEqual compare through interfaces, so a nil
+# constant on one side settles an interface on the other, never a typed nil
+# pointer; Greater, Less and their OrEqual forms settle the operand of a
+# len() they compare above zero, and Len one checked for a positive length.
+# Empty is not modeled: a non-nil value whose referent is zero is empty
+# (divergence N13). Signatures checked against v1.11.1 and
 # v1.12.1; testdata/stubs holds them.
 schema = 1
 module = "github.com/stretchr/testify"
@@ -42,20 +46,20 @@ true-only-if = [{ param = 1, state = "non-nil" }]
 assumes-only-if = [{ param = 1, state = "non-nil" }]
 
 # Documented: "NotEmpty asserts that the specified object is NOT [Empty]." A
-# nil pointer, interface, slice, map, channel or function is empty, so
-# passing means non-nil.
+# nil pointer, interface, slice, map, channel or function is empty, and so
+# is false, so passing means non-nil, or true for a bool.
 [[functions]]
 symbol = "github.com/stretchr/testify/assert.NotEmpty"
-true-only-if = [{ param = 1, state = "non-nil" }]
-assumes-only-if = [{ param = 1, state = "non-nil" }]
+true-only-if = [{ param = 1, state = "non-empty" }]
+assumes-only-if = [{ param = 1, state = "non-empty" }]
 
 # Documented: "NotEmpty asserts that the specified object is NOT [Empty]." A
-# nil pointer, interface, slice, map, channel or function is empty, so
-# passing means non-nil.
+# nil pointer, interface, slice, map, channel or function is empty, and so
+# is false, so passing means non-nil, or true for a bool.
 [[functions]]
 symbol = "github.com/stretchr/testify/assert.NotEmptyf"
-true-only-if = [{ param = 1, state = "non-nil" }]
-assumes-only-if = [{ param = 1, state = "non-nil" }]
+true-only-if = [{ param = 1, state = "non-empty" }]
+assumes-only-if = [{ param = 1, state = "non-empty" }]
 
 # Documented: "NoError asserts that a function returned no error (i.e.
 # `nil`)."
@@ -164,20 +168,20 @@ true-only-if = [{ param = 0, state = "non-nil" }]
 assumes-only-if = [{ param = 0, state = "non-nil" }]
 
 # Documented: "NotEmpty asserts that the specified object is NOT [Empty]." A
-# nil pointer, interface, slice, map, channel or function is empty, so
-# passing means non-nil.
+# nil pointer, interface, slice, map, channel or function is empty, and so
+# is false, so passing means non-nil, or true for a bool.
 [[functions]]
 symbol = "github.com/stretchr/testify/assert.Assertions.NotEmpty"
-true-only-if = [{ param = 0, state = "non-nil" }]
-assumes-only-if = [{ param = 0, state = "non-nil" }]
+true-only-if = [{ param = 0, state = "non-empty" }]
+assumes-only-if = [{ param = 0, state = "non-empty" }]
 
 # Documented: "NotEmpty asserts that the specified object is NOT [Empty]." A
-# nil pointer, interface, slice, map, channel or function is empty, so
-# passing means non-nil.
+# nil pointer, interface, slice, map, channel or function is empty, and so
+# is false, so passing means non-nil, or true for a bool.
 [[functions]]
 symbol = "github.com/stretchr/testify/assert.Assertions.NotEmptyf"
-true-only-if = [{ param = 0, state = "non-nil" }]
-assumes-only-if = [{ param = 0, state = "non-nil" }]
+true-only-if = [{ param = 0, state = "non-empty" }]
+assumes-only-if = [{ param = 0, state = "non-empty" }]
 
 # Documented: "NoError asserts that a function returned no error (i.e.
 # `nil`)."
@@ -282,18 +286,18 @@ symbol = "github.com/stretchr/testify/require.NotNilf"
 returns-only-if = [{ param = 1, state = "non-nil" }]
 
 # Documented: "NotEmpty asserts that the specified object is NOT [Empty]." A
-# nil pointer, interface, slice, map, channel or function is empty, so
-# passing means non-nil.
+# nil pointer, interface, slice, map, channel or function is empty, and so
+# is false, so passing means non-nil, or true for a bool.
 [[functions]]
 symbol = "github.com/stretchr/testify/require.NotEmpty"
-returns-only-if = [{ param = 1, state = "non-nil" }]
+returns-only-if = [{ param = 1, state = "non-empty" }]
 
 # Documented: "NotEmpty asserts that the specified object is NOT [Empty]." A
-# nil pointer, interface, slice, map, channel or function is empty, so
-# passing means non-nil.
+# nil pointer, interface, slice, map, channel or function is empty, and so
+# is false, so passing means non-nil, or true for a bool.
 [[functions]]
 symbol = "github.com/stretchr/testify/require.NotEmptyf"
-returns-only-if = [{ param = 1, state = "non-nil" }]
+returns-only-if = [{ param = 1, state = "non-empty" }]
 
 # Documented: "NoError asserts that a function returned no error (i.e.
 # `nil`)."
@@ -386,18 +390,18 @@ symbol = "github.com/stretchr/testify/require.Assertions.NotNilf"
 returns-only-if = [{ param = 0, state = "non-nil" }]
 
 # Documented: "NotEmpty asserts that the specified object is NOT [Empty]." A
-# nil pointer, interface, slice, map, channel or function is empty, so
-# passing means non-nil.
+# nil pointer, interface, slice, map, channel or function is empty, and so
+# is false, so passing means non-nil, or true for a bool.
 [[functions]]
 symbol = "github.com/stretchr/testify/require.Assertions.NotEmpty"
-returns-only-if = [{ param = 0, state = "non-nil" }]
+returns-only-if = [{ param = 0, state = "non-empty" }]
 
 # Documented: "NotEmpty asserts that the specified object is NOT [Empty]." A
-# nil pointer, interface, slice, map, channel or function is empty, so
-# passing means non-nil.
+# nil pointer, interface, slice, map, channel or function is empty, and so
+# is false, so passing means non-nil, or true for a bool.
 [[functions]]
 symbol = "github.com/stretchr/testify/require.Assertions.NotEmptyf"
-returns-only-if = [{ param = 0, state = "non-nil" }]
+returns-only-if = [{ param = 0, state = "non-empty" }]
 
 # Documented: "NoError asserts that a function returned no error (i.e.
 # `nil`)."
@@ -466,3 +470,314 @@ returns-only-if = [{ param = 0, state = "false" }]
 [[functions]]
 symbol = "github.com/stretchr/testify/require.Assertions.Falsef"
 returns-only-if = [{ param = 0, state = "false" }]
+
+# Comparisons. Less and LessOrEqual are Greater and GreaterOrEqual with
+# the operands swapped.
+
+# Documented: "Equal asserts that two objects are equal."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Equal"
+true-only-if = [{ param = 1, state = "equal", other = 2 }]
+assumes-only-if = [{ param = 1, state = "equal", other = 2 }]
+
+# Documented: "Equal asserts that two objects are equal."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Equalf"
+true-only-if = [{ param = 1, state = "equal", other = 2 }]
+assumes-only-if = [{ param = 1, state = "equal", other = 2 }]
+
+# Documented: "NotEqual asserts that the specified values are NOT equal."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.NotEqual"
+true-only-if = [{ param = 1, state = "not-equal", other = 2 }]
+assumes-only-if = [{ param = 1, state = "not-equal", other = 2 }]
+
+# Documented: "NotEqual asserts that the specified values are NOT equal."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.NotEqualf"
+true-only-if = [{ param = 1, state = "not-equal", other = 2 }]
+assumes-only-if = [{ param = 1, state = "not-equal", other = 2 }]
+
+# Documented: "Greater asserts that the first element is greater than the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Greater"
+true-only-if = [{ param = 1, state = "greater", other = 2 }]
+assumes-only-if = [{ param = 1, state = "greater", other = 2 }]
+
+# Documented: "Greater asserts that the first element is greater than the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Greaterf"
+true-only-if = [{ param = 1, state = "greater", other = 2 }]
+assumes-only-if = [{ param = 1, state = "greater", other = 2 }]
+
+# Documented: "GreaterOrEqual asserts that the first element is greater than or equal to the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.GreaterOrEqual"
+true-only-if = [{ param = 1, state = "at-least", other = 2 }]
+assumes-only-if = [{ param = 1, state = "at-least", other = 2 }]
+
+# Documented: "GreaterOrEqual asserts that the first element is greater than or equal to the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.GreaterOrEqualf"
+true-only-if = [{ param = 1, state = "at-least", other = 2 }]
+assumes-only-if = [{ param = 1, state = "at-least", other = 2 }]
+
+# Documented: "Less asserts that the first element is less than the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Less"
+true-only-if = [{ param = 2, state = "greater", other = 1 }]
+assumes-only-if = [{ param = 2, state = "greater", other = 1 }]
+
+# Documented: "Less asserts that the first element is less than the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Lessf"
+true-only-if = [{ param = 2, state = "greater", other = 1 }]
+assumes-only-if = [{ param = 2, state = "greater", other = 1 }]
+
+# Documented: "LessOrEqual asserts that the first element is less than or equal to the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.LessOrEqual"
+true-only-if = [{ param = 2, state = "at-least", other = 1 }]
+assumes-only-if = [{ param = 2, state = "at-least", other = 1 }]
+
+# Documented: "LessOrEqual asserts that the first element is less than or equal to the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.LessOrEqualf"
+true-only-if = [{ param = 2, state = "at-least", other = 1 }]
+assumes-only-if = [{ param = 2, state = "at-least", other = 1 }]
+
+# Documented: "Len asserts that the specified object has specific length."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Len"
+true-only-if = [{ param = 1, state = "length", other = 2 }]
+assumes-only-if = [{ param = 1, state = "length", other = 2 }]
+
+# Documented: "Len asserts that the specified object has specific length."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Lenf"
+true-only-if = [{ param = 1, state = "length", other = 2 }]
+assumes-only-if = [{ param = 1, state = "length", other = 2 }]
+
+# Documented: "Equal asserts that two objects are equal."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.Equal"
+true-only-if = [{ param = 0, state = "equal", other = 1 }]
+assumes-only-if = [{ param = 0, state = "equal", other = 1 }]
+
+# Documented: "Equal asserts that two objects are equal."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.Equalf"
+true-only-if = [{ param = 0, state = "equal", other = 1 }]
+assumes-only-if = [{ param = 0, state = "equal", other = 1 }]
+
+# Documented: "NotEqual asserts that the specified values are NOT equal."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.NotEqual"
+true-only-if = [{ param = 0, state = "not-equal", other = 1 }]
+assumes-only-if = [{ param = 0, state = "not-equal", other = 1 }]
+
+# Documented: "NotEqual asserts that the specified values are NOT equal."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.NotEqualf"
+true-only-if = [{ param = 0, state = "not-equal", other = 1 }]
+assumes-only-if = [{ param = 0, state = "not-equal", other = 1 }]
+
+# Documented: "Greater asserts that the first element is greater than the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.Greater"
+true-only-if = [{ param = 0, state = "greater", other = 1 }]
+assumes-only-if = [{ param = 0, state = "greater", other = 1 }]
+
+# Documented: "Greater asserts that the first element is greater than the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.Greaterf"
+true-only-if = [{ param = 0, state = "greater", other = 1 }]
+assumes-only-if = [{ param = 0, state = "greater", other = 1 }]
+
+# Documented: "GreaterOrEqual asserts that the first element is greater than or equal to the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.GreaterOrEqual"
+true-only-if = [{ param = 0, state = "at-least", other = 1 }]
+assumes-only-if = [{ param = 0, state = "at-least", other = 1 }]
+
+# Documented: "GreaterOrEqual asserts that the first element is greater than or equal to the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.GreaterOrEqualf"
+true-only-if = [{ param = 0, state = "at-least", other = 1 }]
+assumes-only-if = [{ param = 0, state = "at-least", other = 1 }]
+
+# Documented: "Less asserts that the first element is less than the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.Less"
+true-only-if = [{ param = 1, state = "greater", other = 0 }]
+assumes-only-if = [{ param = 1, state = "greater", other = 0 }]
+
+# Documented: "Less asserts that the first element is less than the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.Lessf"
+true-only-if = [{ param = 1, state = "greater", other = 0 }]
+assumes-only-if = [{ param = 1, state = "greater", other = 0 }]
+
+# Documented: "LessOrEqual asserts that the first element is less than or equal to the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.LessOrEqual"
+true-only-if = [{ param = 1, state = "at-least", other = 0 }]
+assumes-only-if = [{ param = 1, state = "at-least", other = 0 }]
+
+# Documented: "LessOrEqual asserts that the first element is less than or equal to the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.LessOrEqualf"
+true-only-if = [{ param = 1, state = "at-least", other = 0 }]
+assumes-only-if = [{ param = 1, state = "at-least", other = 0 }]
+
+# Documented: "Len asserts that the specified object has specific length."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.Len"
+true-only-if = [{ param = 0, state = "length", other = 1 }]
+assumes-only-if = [{ param = 0, state = "length", other = 1 }]
+
+# Documented: "Len asserts that the specified object has specific length."
+[[functions]]
+symbol = "github.com/stretchr/testify/assert.Assertions.Lenf"
+true-only-if = [{ param = 0, state = "length", other = 1 }]
+assumes-only-if = [{ param = 0, state = "length", other = 1 }]
+
+# Documented: "Equal asserts that two objects are equal."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Equal"
+returns-only-if = [{ param = 1, state = "equal", other = 2 }]
+
+# Documented: "Equal asserts that two objects are equal."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Equalf"
+returns-only-if = [{ param = 1, state = "equal", other = 2 }]
+
+# Documented: "NotEqual asserts that the specified values are NOT equal."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.NotEqual"
+returns-only-if = [{ param = 1, state = "not-equal", other = 2 }]
+
+# Documented: "NotEqual asserts that the specified values are NOT equal."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.NotEqualf"
+returns-only-if = [{ param = 1, state = "not-equal", other = 2 }]
+
+# Documented: "Greater asserts that the first element is greater than the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Greater"
+returns-only-if = [{ param = 1, state = "greater", other = 2 }]
+
+# Documented: "Greater asserts that the first element is greater than the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Greaterf"
+returns-only-if = [{ param = 1, state = "greater", other = 2 }]
+
+# Documented: "GreaterOrEqual asserts that the first element is greater than or equal to the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/require.GreaterOrEqual"
+returns-only-if = [{ param = 1, state = "at-least", other = 2 }]
+
+# Documented: "GreaterOrEqual asserts that the first element is greater than or equal to the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/require.GreaterOrEqualf"
+returns-only-if = [{ param = 1, state = "at-least", other = 2 }]
+
+# Documented: "Less asserts that the first element is less than the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Less"
+returns-only-if = [{ param = 2, state = "greater", other = 1 }]
+
+# Documented: "Less asserts that the first element is less than the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Lessf"
+returns-only-if = [{ param = 2, state = "greater", other = 1 }]
+
+# Documented: "LessOrEqual asserts that the first element is less than or equal to the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/require.LessOrEqual"
+returns-only-if = [{ param = 2, state = "at-least", other = 1 }]
+
+# Documented: "LessOrEqual asserts that the first element is less than or equal to the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/require.LessOrEqualf"
+returns-only-if = [{ param = 2, state = "at-least", other = 1 }]
+
+# Documented: "Len asserts that the specified object has specific length."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Len"
+returns-only-if = [{ param = 1, state = "length", other = 2 }]
+
+# Documented: "Len asserts that the specified object has specific length."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Lenf"
+returns-only-if = [{ param = 1, state = "length", other = 2 }]
+
+# Documented: "Equal asserts that two objects are equal."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.Equal"
+returns-only-if = [{ param = 0, state = "equal", other = 1 }]
+
+# Documented: "Equal asserts that two objects are equal."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.Equalf"
+returns-only-if = [{ param = 0, state = "equal", other = 1 }]
+
+# Documented: "NotEqual asserts that the specified values are NOT equal."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.NotEqual"
+returns-only-if = [{ param = 0, state = "not-equal", other = 1 }]
+
+# Documented: "NotEqual asserts that the specified values are NOT equal."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.NotEqualf"
+returns-only-if = [{ param = 0, state = "not-equal", other = 1 }]
+
+# Documented: "Greater asserts that the first element is greater than the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.Greater"
+returns-only-if = [{ param = 0, state = "greater", other = 1 }]
+
+# Documented: "Greater asserts that the first element is greater than the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.Greaterf"
+returns-only-if = [{ param = 0, state = "greater", other = 1 }]
+
+# Documented: "GreaterOrEqual asserts that the first element is greater than or equal to the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.GreaterOrEqual"
+returns-only-if = [{ param = 0, state = "at-least", other = 1 }]
+
+# Documented: "GreaterOrEqual asserts that the first element is greater than or equal to the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.GreaterOrEqualf"
+returns-only-if = [{ param = 0, state = "at-least", other = 1 }]
+
+# Documented: "Less asserts that the first element is less than the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.Less"
+returns-only-if = [{ param = 1, state = "greater", other = 0 }]
+
+# Documented: "Less asserts that the first element is less than the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.Lessf"
+returns-only-if = [{ param = 1, state = "greater", other = 0 }]
+
+# Documented: "LessOrEqual asserts that the first element is less than or equal to the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.LessOrEqual"
+returns-only-if = [{ param = 1, state = "at-least", other = 0 }]
+
+# Documented: "LessOrEqual asserts that the first element is less than or equal to the second"
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.LessOrEqualf"
+returns-only-if = [{ param = 1, state = "at-least", other = 0 }]
+
+# Documented: "Len asserts that the specified object has specific length."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.Len"
+returns-only-if = [{ param = 0, state = "length", other = 1 }]
+
+# Documented: "Len asserts that the specified object has specific length."
+[[functions]]
+symbol = "github.com/stretchr/testify/require.Assertions.Lenf"
+returns-only-if = [{ param = 0, state = "length", other = 1 }]

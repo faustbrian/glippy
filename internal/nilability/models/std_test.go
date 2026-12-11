@@ -1070,6 +1070,9 @@ func describe(function contracts.Function) string {
 					*condition.WhenNonNil,
 				)
 			}
+			if condition.Other != nil {
+				parts[len(parts) - 1] += fmt.Sprintf("(other=%d)", *condition.Other)
+			}
 		}
 	}
 	return strings.Join(parts, " ")

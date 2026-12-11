@@ -176,7 +176,7 @@ assumes-only-if = [{ param = 1, state = "non-nil" }]
 | `nil-results` | One nil-capable result is `non-nil`, `may-nil`, `unknown`, `from-params`: nil only when one of the listed nil-capable `params` is nil, or `from-all-params`: nil only when every listed parameter is nil, each element of a variadic one counted |
 | `requires-non-nil` | Each listed nil-capable parameter must not be nil |
 | `receiver-requires-non-nil` | The method's receiver must not be nil when `true` |
-| `returns-only-if` | The call returns normally only when each listed parameter is `nil`, `non-nil`, `true`, or `false` |
+| `returns-only-if` | The call returns normally only when each listed condition holds |
 | `true-only-if` | The call's single `bool` result is true only when each listed condition holds. An entry with `when-non-nil = n` holds unless parameter `n` is known to be nil on the facts at the call: the nil constant, or a value with a dominating nil fact from a comparison or a nil assertion |
 | `nil-error-only-if` | The call's final `error` result is nil only when each listed condition holds |
 | `assumes-only-if` | The call continues when a listed condition fails, but analysis assumes the condition after it |
@@ -195,7 +195,21 @@ and `nil-error-only-if` MUST contain only `pointee-non-nil` and `non-nil`
 conditions.
 `when-non-nil` MUST name another nil-capable parameter that is not an empty
 interface and MAY appear only on
-a `nil` or `non-nil` entry of `true-only-if`. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
+a `nil` or `non-nil` entry of `true-only-if`.
+The compared states relate the parameter to the parameter `other = n`
+names, which MUST be present exactly on them and MUST name another
+parameter: `equal` and `not-equal` say the two are or are not equal as
+testify's `ObjectsAreEqual` compares them, so a nil constant on one side
+settles an interface on the other; `greater` and `at-least` say the
+parameter is greater than, or at least, the other, so a `len(s)` compared
+above zero settles `s` as non-nil; and `length` says the parameter's
+length is the other, so a positive constant settles it as non-nil. Both
+parameters of a compared state MUST be empty interfaces, except that the
+other parameter of `length` MAY be an integer. `non-empty` says the
+parameter, which MUST be an empty interface, is neither nil nor `false`,
+as testify's `NotEmpty` checks by reflection, which sees through a typed
+nil.
+Compared states and `non-empty` MUST NOT appear in `nil-error-only-if`. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
 a function returning exactly one `bool`. `receiver-requires-non-nil = false`
 does not assert an effect.
 

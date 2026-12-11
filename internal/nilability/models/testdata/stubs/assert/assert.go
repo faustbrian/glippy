@@ -79,3 +79,59 @@ func NotEmptyf(t TestingT, object interface{}, msg string, args ...interface{}) 
 func (a *Assertions) NotEmpty(object interface{}, msgAndArgs ...interface{}) bool { return true }
 
 func (a *Assertions) NotEmptyf(object interface{}, msg string, args ...interface{}) bool { return true }
+
+func Equal(t TestingT, expected, actual interface{}, msgAndArgs ...interface{}) bool { return true }
+
+func Equalf(t TestingT, expected, actual interface{}, msg string, args ...interface{}) bool { return true }
+
+func (a *Assertions) Equal(expected, actual interface{}, msgAndArgs ...interface{}) bool { return true }
+
+func (a *Assertions) Equalf(expected, actual interface{}, msg string, args ...interface{}) bool { return true }
+
+func NotEqual(t TestingT, expected, actual interface{}, msgAndArgs ...interface{}) bool { return true }
+
+func NotEqualf(t TestingT, expected, actual interface{}, msg string, args ...interface{}) bool { return true }
+
+func (a *Assertions) NotEqual(expected, actual interface{}, msgAndArgs ...interface{}) bool { return true }
+
+func (a *Assertions) NotEqualf(expected, actual interface{}, msg string, args ...interface{}) bool { return true }
+
+func Greater(t TestingT, e1 interface{}, e2 interface{}, msgAndArgs ...interface{}) bool { return true }
+
+func Greaterf(t TestingT, e1 interface{}, e2 interface{}, msg string, args ...interface{}) bool { return true }
+
+func (a *Assertions) Greater(e1 interface{}, e2 interface{}, msgAndArgs ...interface{}) bool { return true }
+
+func (a *Assertions) Greaterf(e1 interface{}, e2 interface{}, msg string, args ...interface{}) bool { return true }
+
+func GreaterOrEqual(t TestingT, e1 interface{}, e2 interface{}, msgAndArgs ...interface{}) bool { return true }
+
+func GreaterOrEqualf(t TestingT, e1 interface{}, e2 interface{}, msg string, args ...interface{}) bool { return true }
+
+func (a *Assertions) GreaterOrEqual(e1 interface{}, e2 interface{}, msgAndArgs ...interface{}) bool { return true }
+
+func (a *Assertions) GreaterOrEqualf(e1 interface{}, e2 interface{}, msg string, args ...interface{}) bool { return true }
+
+func Less(t TestingT, e1 interface{}, e2 interface{}, msgAndArgs ...interface{}) bool { return true }
+
+func Lessf(t TestingT, e1 interface{}, e2 interface{}, msg string, args ...interface{}) bool { return true }
+
+func (a *Assertions) Less(e1 interface{}, e2 interface{}, msgAndArgs ...interface{}) bool { return true }
+
+func (a *Assertions) Lessf(e1 interface{}, e2 interface{}, msg string, args ...interface{}) bool { return true }
+
+func LessOrEqual(t TestingT, e1 interface{}, e2 interface{}, msgAndArgs ...interface{}) bool { return true }
+
+func LessOrEqualf(t TestingT, e1 interface{}, e2 interface{}, msg string, args ...interface{}) bool { return true }
+
+func (a *Assertions) LessOrEqual(e1 interface{}, e2 interface{}, msgAndArgs ...interface{}) bool { return true }
+
+func (a *Assertions) LessOrEqualf(e1 interface{}, e2 interface{}, msg string, args ...interface{}) bool { return true }
+
+func Len(t TestingT, object interface{}, length int, msgAndArgs ...interface{}) bool { return true }
+
+func Lenf(t TestingT, object interface{}, length int, msg string, args ...interface{}) bool { return true }
+
+func (a *Assertions) Len(object interface{}, length int, msgAndArgs ...interface{}) bool { return true }
+
+func (a *Assertions) Lenf(object interface{}, length int, msg string, args ...interface{}) bool { return true }
