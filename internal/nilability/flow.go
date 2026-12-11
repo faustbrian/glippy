@@ -2261,3 +2261,48 @@ func comparedWithBool(comparison *ssa.BinOp) (ssa.Value, bool, bool) {
 func isErrorType(type_ types.Type) bool {
 	return types.Identical(type_, types.Universe.Lookup("error").Type())
 }
+
+// dynamicValueReceiver returns, for a method call through an interface that
+// holds a value converted from a pointer, the pointer and the method when
+// the method has a value receiver: the call dereferences the pointer to get
+// the receiver, so a nil one panics, as `var p *T; var e error = p;
+// e.Error()` does for `func (T) Error() string`.
+func (f *flow) dynamicValueReceiver(instruction ssa.Instruction) (ssa.Value, *types.Func) {
+	call, isCall := instruction.(ssa.CallInstruction)
+	if !isCall || !call.Common().IsInvoke() {
+		return nil, nil
+	}
+	value := call.Common().Value
+	for range maxForwarding {
+		value = f.canonical(value)
+		converted, isChange := value.(*ssa.ChangeInterface)
+		if !isChange {
+			break
+		}
+		value = converted.X
+	}
+	made, isMake := value.(*ssa.MakeInterface)
+	if !isMake {
+		return nil, nil
+	}
+	if _, isPointer := made.X.Type().Underlying().(*types.Pointer); !isPointer {
+		return nil, nil
+	}
+	method := call.Common().Method
+	selection := types.NewMethodSet(made.X.Type()).Lookup(method.Pkg(), method.Name())
+	if selection == nil {
+		return nil, nil
+	}
+	object, isFunc := selection.Obj().(*types.Func)
+	if !isFunc {
+		return nil, nil
+	}
+	receiver := object.Type().(*types.Signature).Recv()
+	if receiver == nil || len(selection.Index()) != 1 {
+		return nil, nil
+	}
+	if _, pointerReceiver := receiver.Type().Underlying().(*types.Pointer); pointerReceiver {
+		return nil, nil
+	}
+	return made.X, object
+}

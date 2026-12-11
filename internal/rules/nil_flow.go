@@ -176,6 +176,15 @@ func nilFlowSite(ctx *SSAContext, sink nilability.Sink) (token.Pos, nilability.C
 	if sink.Kind == nilability.SinkDemandedParam && sink.Callee != nil {
 		class = demandedClass(ctx, sink)
 	}
+	// A pointer whose value-receiver method is called through an
+	// interface panics at the method call.
+	if call, isCall := sink.Instr.(ssa.CallInstruction);
+		isCall &&
+			sink.Kind == nilability.SinkDemandedParam &&
+			sink.Param == -1 &&
+			call.Common().IsInvoke() {
+		class = nilability.MethodCall
+	}
 	if position := sink.Instr.Pos(); position.IsValid() {
 		return position, class, nil
 	}
