@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -128,6 +129,46 @@ func reportedOtherMapStore(m, other map[string]*int) {
 	_ = *m["a"]
 }
 
+func silentStoredChecked(m map[string]*int, cond bool) {
+	var v *int
+	if cond {
+		v = new(int)
+	}
+	if _, ok := m["a"]; !ok {
+		m["a"] = v
+	}
+	if v == nil {
+		return
+	}
+	_ = *m["a"]
+}
+
+func reportedDeleteBetween(m map[string]*int) {
+	if _, ok := m["a"]; !ok {
+		m["a"] = new(int)
+	}
+	delete(m, "a")
+	_ = *m["a"]
+}
+
+func reportedStoreAfterReadInLoop(m map[string]*int, n int) {
+	if _, ok := m["a"]; !ok {
+		m["a"] = new(int)
+	}
+	for i := 0; i < n; i++ {
+		_ = *m["a"]
+		m["a"] = nil
+	}
+}
+
+func reportedGenericOtherMap[M ~map[string]*int](a M, b map[string]*int) {
+	if _, ok := b["x"]; !ok {
+		b["x"] = new(int)
+	}
+	a["x"] = nil
+	_ = *b["x"]
+}
+
 func reportedInnerOuterUninitialized(m map[string]map[string]map[string]*int) {
 	if _, ok := m["a"]["b"]; !ok {
 		m["a"]["b"] = make(map[string]*int)
@@ -135,8 +176,52 @@ func reportedInnerOuterUninitialized(m map[string]map[string]map[string]*int) {
 }
 `
 
+// farLazyProbe stores on only one side of a miss and reads after it, with
+// more blocks after the read than a lazy region spans, which the search
+// reaches before the miss's branch, as `ok == false` orders it: the read
+// must still see the miss.
+func farLazyProbe() string {
+	var body strings.Builder
+	body.WriteString(
+		`
+func reportedFarRegion(m map[string]*int, cond bool, n int) int {
+	if _, ok := m["a"]; ok == false {
+		if cond {
+			m["a"] = new(int)
+		}
+	}
+	_ = *m["a"]
+	total := 0
+`,
+	)
+	for index := range maxRepeatSpan + 8 {
+		fmt.Fprintf(&body, "\tif n > %d {\n\t\ttotal += %d\n\t}\n", index, index)
+	}
+	body.WriteString("\treturn total\n}\n")
+	return body.String()
+}
+
+// lazyReported maps each reported probe to whether its finding is only a
+// plain map read, which the map-reads option governs, so the default
+// options leave it out.
+var lazyReported = map[string]bool{
+	"reportedNoStore": true,
+	"reportedStoreOnFoundPath": false,
+	"reportedKeyChanged": true,
+	"reportedStoredMaybeNil": false,
+	"reportedStoredNil": false,
+	"reportedOtherKeyStoredBetween": false,
+	"reportedCallBetween": true,
+	"reportedOtherMapStore": true,
+	"reportedDeleteBetween": true,
+	"reportedStoreAfterReadInLoop": false,
+	"reportedGenericOtherMap": true,
+	"reportedInnerOuterUninitialized": true,
+	"reportedFarRegion": true,
+}
+
 func TestLazyMapInitialization(t *testing.T) {
-	pkg := buildTestPackage(t, testPrelude + lazyMapProbes)
+	pkg := buildTestPackage(t, testPrelude + lazyMapProbes + farLazyProbe())
 	checked := 0
 	for name := range pkg.Members {
 		function := pkg.Func(name)
@@ -152,12 +237,22 @@ func TestLazyMapInitialization(t *testing.T) {
 			}
 		case strings.HasPrefix(name, "reported"):
 			checked++
-			if len(sinks) == 0 {
-				t.Errorf("%s: no finding", name)
+			onlyMapRead, listed := lazyReported[name]
+			if !listed {
+				t.Errorf("%s: not in lazyReported", name)
+				continue
+			}
+			if len(sinks) != 1 || sinks[0].Value.OnlyMapRead() != onlyMapRead {
+				t.Errorf(
+					"%s: %v, want one finding with only a map read %v",
+					name,
+					sinkLabels(sinks),
+					onlyMapRead,
+				)
 			}
 		}
 	}
-	const probes = 15
+	const probes = 7 + 13
 	if checked != probes {
 		t.Errorf("checked %d probes, want %d", checked, probes)
 	}

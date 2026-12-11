@@ -56,14 +56,16 @@ func (f *flow) lazyAccess(access *ssa.Lookup, accesses []ssa.Instruction) (lazyR
 		if f.writesBetweenBy(earlier, access, writes) {
 			return lazyRead{}, false
 		}
-		return f.lazyRegion(earlier, stores), true
+		return f.lazyRegion(earlier, stores)
 	}
 	return lazyRead{}, false
 }
 
 // lazyRegion collects the blocks a path from earlier reaches without
-// passing one of the stores or earlier's block again.
-func (f *flow) lazyRegion(earlier ssa.Instruction, stores []*ssa.MapUpdate) lazyRead {
+// passing one of the stores or earlier's block again. A region over
+// maxRepeatSpan blocks is not collected, since a path left out of it could
+// bring the read a nil.
+func (f *flow) lazyRegion(earlier ssa.Instruction, stores []*ssa.MapUpdate) (lazyRead, bool) {
 	lazy := lazyRead{
 		earlier: earlier,
 		stores: stores,
@@ -76,11 +78,14 @@ func (f *flow) lazyRegion(earlier ssa.Instruction, stores []*ssa.MapUpdate) lazy
 	}
 	start := earlier.Block()
 	pending := f.liveSuccessors(start, nil)
-	for len(pending) > 0 && len(lazy.inRegion) < maxRepeatSpan {
+	for len(pending) > 0 {
 		block := pending[len(pending) - 1]
 		pending = pending[:len(pending) - 1]
 		if block == start || lazy.inRegion[block.Index] || f.rpo[block.Index] < 0 {
 			continue
+		}
+		if len(lazy.inRegion) == maxRepeatSpan {
+			return lazyRead{}, false
 		}
 		lazy.inRegion[block.Index] = true
 		if storing[block.Index] || f.ends[block.Index] < len(block.Instrs) {
@@ -94,7 +99,7 @@ func (f *flow) lazyRegion(earlier ssa.Instruction, stores []*ssa.MapUpdate) lazy
 			lazy.region = append(lazy.region, block)
 		}
 	}
-	return lazy
+	return lazy, true
 }
 
 // lazyState is the state of a read after a lazy initialization: what one
@@ -102,11 +107,19 @@ func (f *flow) lazyRegion(earlier ssa.Instruction, stores []*ssa.MapUpdate) lazy
 // the earlier access gives where the path left a block. The facts on every
 // edge of such a path hold of the earlier access's value, which nothing
 // changed, so each edge keeps the more precise of what arrived and what
-// its own facts give, as the found side of `!ok` does.
+// its own facts give, as the found side of `!ok` does. A stored value
+// defined before the earlier access is the same value at the read, so the
+// read's facts about it hold too.
 func (f *flow) lazyState(read *ssa.Lookup, lazy lazyRead, current *facts) Value {
 	joined := Value{}
 	for _, store := range lazy.stores {
-		joined = Join(joined, f.at(store.Value, store))
+		stored := f.at(store.Value, store)
+		if f.definedBefore(store.Value, lazy.earlier) {
+			if here := f.lookup(store.Value, current); here.State < stored.State {
+				stored = here
+			}
+		}
+		joined = Join(joined, stored)
 	}
 	start := lazy.earlier.Block()
 	arriving := make(map[int]Value, len(lazy.region))
@@ -162,13 +175,27 @@ func (f *flow) lazyState(read *ssa.Lookup, lazy lazyRead, current *facts) Value 
 	return joined
 }
 
+// definedBefore reports whether value is defined where no path from
+// earlier that does not pass earlier's block again defines it anew: it is
+// not an instruction, or its block strictly dominates earlier's, or it
+// comes first in earlier's block.
+func (f *flow) definedBefore(value ssa.Value, earlier ssa.Instruction) bool {
+	instruction, isInstruction := value.(ssa.Instruction)
+	if !isInstruction || instruction.Block() == nil {
+		return true
+	}
+	if instruction.Block() == earlier.Block() {
+		return instructionIndex(instruction) < instructionIndex(earlier)
+	}
+	return f.dominates(instruction.Block(), earlier.Block())
+}
+
 // sameMap reports whether two map values are the same map: one SSA value,
-// loads that read the same value, or plain reads of the same entry of the
-// same map, the earlier preceding the later, with nothing between that
-// could change that entry.
+// or plain reads of the same entry of the same map, the earlier preceding
+// the later, with nothing between that could change that entry.
 func (f *flow) sameMap(earlier, later ssa.Value) bool {
 	for range maxForwarding {
-		if earlier == later || f.canonical(earlier) == f.canonical(later) {
+		if earlier == later {
 			return true
 		}
 		left, leftIsLookup := earlier.(*ssa.Lookup)
@@ -199,10 +226,23 @@ func (f *flow) sameMap(earlier, later ssa.Value) bool {
 
 // mayAliasMap reports whether a write to one map may change another: maps
 // of different types are different maps, unless the function converts
-// pointers to unsafe.Pointer.
+// pointers to unsafe.Pointer or is generic, or nested in a generic
+// function, where a type parameter may stand for the other type.
 func (f *flow) mayAliasMap(written, read ssa.Value) bool {
 	return f.convertsToUnsafe() ||
+		f.generic() ||
 		types.Identical(written.Type().Underlying(), read.Type().Underlying())
+}
+
+// generic reports whether the function or one it is nested in has type
+// parameters.
+func (f *flow) generic() bool {
+	for function := f.function; function != nil; function = function.Parent() {
+		if function.TypeParams().Len() > 0 || len(function.TypeArgs()) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // stableKey reports whether two map keys are the same key without a load
