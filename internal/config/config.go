@@ -769,7 +769,7 @@ func Parse(path string, input []byte, options ParseOptions) (Config, error) {
 	if result.Cache.Enabled && result.Cache.MaxEntries == 0 && result.Cache.MaxBytes == 0 {
 		return Config{}, semanticError(
 			path,
-			"enabled cache requires a positive max-entries or max-bytes limit",
+			"the cache, on by default, requires a positive max-entries or max-bytes limit; set one, or set enabled = false",
 		)
 	}
 	knownRules := make(map[string]struct{}, len(options.KnownRules))

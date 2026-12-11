@@ -180,7 +180,9 @@ native callbacks and CFG or SSA construction. Error-bearing loads remain
 uncached. Package loading still dominates and host variance prevents a latency
 threshold.
 
-The first CLI policy is explicit and opt-in through versioned configuration.
+The first CLI policy was explicit and opt-in through versioned configuration.
+The cache has since become the default; a configuration turns it off with
+`cache.enabled = false`, and the rest of this policy is unchanged.
 One typed `lint` or combined `check` invocation opens one store under
 `GLIPPY_CACHE_DIR` or the platform user-cache directory, supplies the resolved
 result-affecting canonical configuration and fixed candidate

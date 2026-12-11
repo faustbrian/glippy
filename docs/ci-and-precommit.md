@@ -96,39 +96,62 @@ with `complete: false` is not a successful partial check.
 
 ## Keeping The Analysis Cache Between Runs
 
-Glippy keeps typed analysis results in a cache, on by default, so a run
-whose sources did not change restores its findings instead of analyzing
-again, and a run after an edit reanalyzes only the packages the edit reached.
-Every entry is keyed by the Glippy build, the Go toolchain, the configuration
-and the exact sources it describes, and each read is checked against a digest,
-so a stale or damaged entry is only a miss. A CI job gains from the cache when
-it keeps the cache directory between runs. Point `GLIPPY_CACHE_DIR` at a
-directory outside the project and save it with the runner's cache:
+From the first release with the cache on by default, Glippy keeps typed
+analysis results in a cache. A run whose sources did not change restores its
+findings instead of analyzing again, and a run after an edit reuses the rule
+results of the packages the edit did not reach. Every entry is keyed by the
+Glippy build, the Go toolchain, the configuration and the exact sources it
+describes, and each read is checked against a digest, so a stale or damaged
+entry is only a miss. Releases before it, such as the `v1.2.0` pinned above,
+keep the cache off unless a configuration sets `[cache]` `enabled = true`.
+
+A CI job gains from the cache when it keeps the cache directory between runs.
+Point `GLIPPY_CACHE_DIR` at a directory outside the project, key the saved
+directory by the Glippy version, and save it whether or not the check finds
+anything:
 
 ```yaml
+      - name: Name the Glippy analysis cache
+        id: glippy-cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$("$RUNNER_TEMP/glippy" version | tr ' ' '-')
+          echo "prefix=$RUNNER_OS-$version-" >> "$GITHUB_OUTPUT"
       - name: Restore the Glippy analysis cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/glippy-cache
-          key: glippy-${{ runner.os }}-v1.2.0-${{ github.sha }}
-          restore-keys: |
-            glippy-${{ runner.os }}-v1.2.0-
+          key: ${{ steps.glippy-cache.outputs.prefix }}${{ github.sha }}
+          restore-keys: ${{ steps.glippy-cache.outputs.prefix }}
       - name: Check formatting and lint
         working-directory: project
         env:
           GLIPPY_CACHE_DIR: ${{ runner.temp }}/glippy-cache
         run: "$RUNNER_TEMP/glippy check ./..."
+      - name: Save the Glippy analysis cache
+        if: ${{ always() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/glippy-cache
+          key: ${{ steps.glippy-cache.outputs.prefix }}${{ github.sha }}
 ```
 
 The key ends with the commit so each run saves its own state, and the restore
-prefix picks the newest earlier state for the same Glippy version. Glippy
-prunes the directory to `cache.max-entries` and `cache.max-bytes` after each
-run. Keep the Glippy version in the key: a new release cannot use the old
-entries, and starting from an empty directory avoids restoring them. On other
-runners, the same applies: keep one directory per Glippy version, set
-`GLIPPY_CACHE_DIR` to it, and never place it inside the project, which Glippy
-refuses. Turn the cache off with `[cache]` `enabled = false` when a job must
-always analyze from scratch.
+prefix picks the newest earlier state for the same Glippy version. A new
+release cannot use the old entries, so its first run starts from an empty
+directory. Glippy prunes the directory to `cache.max-entries` and
+`cache.max-bytes` after each run; a lower `max-bytes` for CI keeps each saved
+cache small against the repository's cache quota. On other runners the same
+applies: keep one directory per Glippy version and set `GLIPPY_CACHE_DIR` to
+it.
+
+Glippy refuses a cache inside the project, and a run fails when its cache
+directory cannot be created or written, for example when `HOME` is unset or
+read-only in a container. The error says to set `GLIPPY_CACHE_DIR` to a
+writable directory outside the project, or to turn the cache off with
+`[cache]` `enabled = false`, which a job that must always analyze from scratch
+also does.
 
 ## Incremental Pull-request Adoption
 

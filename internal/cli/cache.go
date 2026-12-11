@@ -175,8 +175,9 @@ func runPackageAnalysisWithOverlay(
 		if pruneErr != nil {
 			pruneErr = newPackageAnalysisError(
 				ExitFilesystemError,
-				"prune analysis cache: %w",
+				"prune analysis cache: %w%s",
 				pruneErr,
+				cacheSettingHint,
 			)
 		}
 	}
@@ -184,11 +185,25 @@ func runPackageAnalysisWithOverlay(
 	if closeErr != nil {
 		closeErr = newPackageAnalysisError(
 			ExitFilesystemError,
-			"close analysis cache: %w",
+			"close analysis cache: %w%s",
 			closeErr,
+			cacheSettingHint,
 		)
 	}
-	return result, errors.Join(classifyPackageRunError(runErr), pruneErr, closeErr)
+	return result, errors.Join(
+		withCacheSettingHint(classifyPackageRunError(runErr)),
+		pruneErr,
+		closeErr,
+	)
+}
+
+// withCacheSettingHint adds the cache setting hint to a run error caused by
+// the cache's files, such as a write to a read-only cache.
+func withCacheSettingHint(err error) error {
+	if !errors.Is(err, cache.ErrStorage) {
+		return err
+	}
+	return newPackageAnalysisError(ExitFilesystemError, "%w%s", err, cacheSettingHint)
 }
 
 func classifyPackageRunError(err error) error {
