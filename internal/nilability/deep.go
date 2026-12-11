@@ -64,6 +64,15 @@ func (f *flow) deepRootOf(value ssa.Value, exact bool) deepKey {
 		case *ssa.Field:
 			fields = "." + strconv.Itoa(converted.Field) + fields
 			value = converted.X
+		case *ssa.FieldAddr:
+			// An array field indexed through its address, as `p.i[0]`
+			// does, is the field of the object p points to.
+			if _, isArray := derefType(converted.Type()).Underlying().(*types.Array);
+				!isArray {
+				return deepKey{root: value, fields: fields}
+			}
+			fields = "." + strconv.Itoa(converted.Field) + fields
+			value = converted.X
 		case *ssa.UnOp:
 			// A load of an address-taken local, a field or a pointer to an
 			// array reads the collection the address holds.
@@ -75,6 +84,15 @@ func (f *flow) deepRootOf(value ssa.Value, exact bool) deepKey {
 				value = address
 			case *ssa.FieldAddr:
 				fields = "." + strconv.Itoa(address.Field) + fields
+				value = address.X
+			case *ssa.IndexAddr:
+				// A pointer read from a constant index, as a[0] in
+				// `a[0].i[0]`, is the same path wherever it is read.
+				index, isConst := intConst(address.Index)
+				if !isConst {
+					return deepKey{root: value, fields: fields}
+				}
+				fields = "[" + strconv.FormatInt(index, 10) + "]" + fields
 				value = address.X
 			default:
 				return deepKey{root: value, fields: fields}
