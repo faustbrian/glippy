@@ -172,7 +172,7 @@ func runSQLArgumentRule(
 			ruleID,
 		)
 	}
-	parsed, found := parseSQLArgumentCall(ctx.Info(), call)
+	parsed, found := parseSQLArgumentCall(ctx, call)
 	if !found {
 		return nil, nil
 	}
@@ -189,7 +189,8 @@ func runSQLArgumentRule(
 
 // parseSQLArgumentCall reads a recognized query call whose SQL text is a
 // constant and whose arguments can be counted.
-func parseSQLArgumentCall(info *types.Info, call *ast.CallExpr) (sqlArgumentCall, bool) {
+func parseSQLArgumentCall(ctx *TypesContext, call *ast.CallExpr) (sqlArgumentCall, bool) {
+	info := ctx.Info()
 	if call.Ellipsis.IsValid() {
 		return sqlArgumentCall{}, false
 	}
@@ -220,7 +221,7 @@ func parseSQLArgumentCall(info *types.Info, call *ast.CallExpr) (sqlArgumentCall
 	if parsed.statementName {
 		return sqlArgumentCall{}, false
 	}
-	parsed.pgxWrapper = !parsed.pgx && importsPGX(info, call)
+	parsed.pgxWrapper = !parsed.pgx && importsPGX(ctx, call)
 	return parsed, pgxArguments(info, arguments, &parsed, target.method)
 }
 
@@ -301,16 +302,21 @@ func asciiLetter(character byte) bool {
 }
 
 // importsPGX reports whether the package declaring the called method
-// imports pgx or pgxpool.
-func importsPGX(info *types.Info, call *ast.CallExpr) bool {
+// imports pgx or pgxpool. It reads the go command's listing of that
+// package's imports, which includes imports used only in function bodies;
+// a package read from export data lists only what its exported API
+// mentions.
+func importsPGX(ctx *TypesContext, call *ast.CallExpr) bool {
 	selector := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	// Every method with a variadic query signature is declared in a package.
-	for _, imported := range info.Selections[selector].Obj().Pkg().Imports() {
-		if pgxDeclaredPath(imported.Path()) {
-			return true
+	declaring := ctx.Info().Selections[selector].Obj().Pkg()
+	imports, listed := ctx.ImportPaths(declaring.Path())
+	if !listed {
+		for _, imported := range declaring.Imports() {
+			imports = append(imports, imported.Path())
 		}
 	}
-	return false
+	return slices.ContainsFunc(imports, pgxDeclaredPath)
 }
 
 func pgxDeclaredPath(path string) bool {

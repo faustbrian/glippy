@@ -322,3 +322,108 @@ func TestSQLArgumentRulesRejectMissingTypeInformation(t *testing.T) {
 		}
 	}
 }
+
+// TestSQLMultiStatementArgumentsFindsWrappersThatUsePGXInBodies covers a
+// wrapper package that uses pgx only inside a function body, so its
+// exported API never mentions pgx: the go command still lists the import,
+// so the call through the wrapper is reported whether the wrapper is type
+// checked from source as a root or read from export data as a dependency.
+func TestSQLMultiStatementArgumentsFindsWrappersThatUsePGXInBodies(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/sqlargs\n\ngo 1.25.0\n\nrequire github.com/jackc/pgx/v5 v5.0.0\n\nreplace github.com/jackc/pgx/v5 => ./pgx\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "pgx", "go.mod"),
+		"module github.com/jackc/pgx/v5\n\ngo 1.25.0\n",
+	)
+	writeFixture(t, filepath.Join(root, "pgx", "pgx.go"), sqlArgumentsPGX)
+	writeFixture(
+		t,
+		filepath.Join(root, "pgdb", "pgdb.go"),
+		`package pgdb
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// DB runs statements.
+type DB struct{ conn any }
+
+// Exec runs a statement. Its loop keeps it from being inlined, so export
+// data holds no body that mentions pgx.
+func (db DB) Exec(ctx context.Context, query string, arguments ...any) error {
+	var err error
+	for attempt := 0; attempt < 3; attempt++ {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+		if _, err = db.conn.(*pgx.Conn).Exec(ctx, query, arguments...); err == nil {
+			return nil
+		}
+	}
+	return err
+}
+`,
+	)
+	const sample = `package sample
+
+import (
+	"context"
+
+	"example.com/sqlargs/pgdb"
+)
+
+func run(ctx context.Context, db pgdb.DB, id int) error {
+	return db.Exec(ctx, "DELETE FROM a WHERE id = $1; DELETE FROM b", id)
+}
+`
+	writeFixture(t, filepath.Join(root, "sample", "sample.go"), sample)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pattern := range []string{"./...", "./sample/..."} {
+		result, err := runFixturePackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{},
+				Overrides: map[string]rules.Severity{
+					"sql-multi-statement-arguments": rules.SeverityWarn,
+				},
+				SourceGoVersion: "go1.25",
+			},
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{pattern},
+				ModuleMode: analysis.ModuleReadonly,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reported := 0
+		for _, file := range result.Files {
+			if filepath.Base(file.Path) == "sample.go" {
+				reported += len(file.Diagnostics)
+			}
+		}
+		if reported != 1 {
+			t.Fatalf(
+				"with patterns %s the wrapper call was reported %d times, want once",
+				pattern,
+				reported,
+			)
+		}
+	}
+}
