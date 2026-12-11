@@ -2,6 +2,7 @@ package nilability
 
 import (
 	"cmp"
+	"go/token"
 	"slices"
 	"strings"
 
@@ -117,8 +118,12 @@ const maxFactParam = 127
 func (f *flow) pathWrites(root ssa.Value, path FieldPath) func(ssa.Instruction) bool {
 	structTypes := make([]types.Type, 0, path.Len)
 	structPointer := root.Type()
+	// Nothing can change a field of a struct value itself, as of a value
+	// receiver.
+	_, valueRoot := valueStruct(structPointer)
 	for step := range path.Len {
-		if _, isStruct := pointedStruct(structPointer); !isStruct {
+		if _, isStruct := pointedStruct(structPointer);
+			!isStruct && !(step == 0 && valueRoot) {
 			return func(ssa.Instruction) bool {
 				return true
 			}
@@ -128,6 +133,9 @@ func (f *flow) pathWrites(root ssa.Value, path FieldPath) func(ssa.Instruction) 
 	}
 	return func(instruction ssa.Instruction) bool {
 		for step := range path.Len {
+			if step == 0 && valueRoot {
+				continue
+			}
 			// Only the first step's base is known; deeper objects may be
 			// anything a store reaches.
 			var base ssa.Value
@@ -245,7 +253,17 @@ func (a *analyzed) passFieldDemand(argument ssa.Value, demand FieldDemand, at ss
 	var index int
 	var prefix FieldPath
 	var root ssa.Value
-	switch base := a.flow.canonical(argument).(type) {
+	base := a.flow.canonical(argument)
+	// A struct value loaded from a local copy is the value copied, as a
+	// value parameter passed on is.
+	if load, isLoad := base.(*ssa.UnOp); isLoad && load.Op == token.MUL {
+		if local, isAlloc := load.X.(*ssa.Alloc); isAlloc {
+			if source, _, isCopy := a.flow.copiedValue(local, load); isCopy {
+				base = source
+			}
+		}
+	}
+	switch base := base.(type) {
 	case *ssa.Parameter:
 		own, found := a.flow.params[base]
 		if !found || own > maxFactParam {
@@ -284,12 +302,15 @@ func (a *analyzed) passFieldDemand(argument ssa.Value, demand FieldDemand, at ss
 }
 
 // FieldPathName returns the names of a path's fields from a pointer to a
-// struct, joined by dots, as "aptr.ptr", or "" when the type does not
-// have them.
+// struct or a struct value, joined by dots, as "aptr.ptr", or "" when the
+// type does not have them.
 func FieldPathName(typ types.Type, path FieldPath) string {
 	names := make([]string, 0, path.Len)
-	for _, step := range path.Fields[:path.Len] {
+	for index, step := range path.Fields[:path.Len] {
 		structure, isStruct := pointedStruct(typ)
+		if index == 0 {
+			structure, isStruct = rootStruct(typ)
+		}
 		if !isStruct || int(step) >= structure.NumFields() {
 			return ""
 		}

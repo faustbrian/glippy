@@ -9,8 +9,10 @@ import (
 )
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
-// the meaning of any field changes it.
-const FactSchema = 20
+// the meaning of any field changes it. Schema 19 adds complete effects,
+// schema 20 lets shapes and field demands name paths from struct values
+// as well as pointers to structs, and schema 21 adds result aliases.
+const FactSchema = 21
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {

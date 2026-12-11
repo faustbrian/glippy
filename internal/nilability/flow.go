@@ -41,6 +41,9 @@ type flow struct {
 	fieldEffectCalls *[]*ssa.Call
 	// alwaysReachedBlocks caches alwaysReached by block index.
 	alwaysReachedBlocks map[int]bool
+	// copies caches, by local, the whole store that makes it a copy of a
+	// struct value, nil for a local that is not one.
+	copies map[*ssa.Alloc]*ssa.Store
 	function *ssa.Function
 	resolver Resolver
 	// defs holds the state of each instruction value at its definition.
@@ -1229,6 +1232,9 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		if state, fromResult := f.resultFieldState(value, current); fromResult {
 			return state
 		}
+		if state, fromValue := f.valueFieldState(value, value, current); fromValue {
+			return state
+		}
 		if source, local := f.locals[value]; local {
 			return f.localState(value, source, current)
 		}
@@ -1265,6 +1271,10 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 		}
 		if root, read := f.deepRead(value); read {
 			return f.deepState(root, value, current)
+		}
+	case *ssa.Field:
+		if state, fromValue := f.valueFieldState(value, value, current); fromValue {
+			return state
 		}
 	case *ssa.Index:
 		if root, read := f.deepRead(value); read {
