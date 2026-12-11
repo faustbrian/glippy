@@ -82,6 +82,12 @@ func analyze(function *ssa.Function, resolver Resolver) *analyzed {
 			for _, sink := range sinksOf(instruction) {
 				result.check(instruction, sink.kind, sink.operand, nil, 0, current)
 			}
+			// A method called through an interface holding a pointer, whose
+			// method has a value receiver, dereferences that pointer.
+			if pointer := result.flow.dynamicValueReceiver(instruction);
+				pointer != nil {
+				result.check(instruction, SinkLoad, pointer, nil, 0, current)
+			}
 			for _, sink := range demandSinks(instruction, resolver) {
 				if sink.elements {
 					result.checkElements(

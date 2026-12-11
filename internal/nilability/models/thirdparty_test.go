@@ -108,6 +108,21 @@ func thirdPartyModels() map[string]string {
 		models["github.com/cockroachdb/errors." + name] = "0:non-nil"
 	}
 	models["github.com/cockroachdb/errors.Join"] = "0:from-all-params(0)"
+	models["github.com/cockroachdb/errors.As"] = "requires=1 true-only-if=0:non-nil true-only-if=1:pointee-non-nil"
+	convey := "github.com/smartystreets/goconvey/convey."
+	// Conditions on one parameter sort by their when symbol.
+	models[convey + "So"] = "returns-only-if=0:false(other=1)(when=" +
+		convey +
+		"ShouldBeFalse)" +
+		" returns-only-if=0:nil(other=1)(when=" +
+		convey +
+		"ShouldBeNil)" +
+		" returns-only-if=0:true(other=1)(when=" +
+		convey +
+		"ShouldBeTrue)" +
+		" returns-only-if=0:non-nil(other=1)(when=" +
+		convey +
+		"ShouldNotBeNil)"
 	for _, module := range []string{"gotest.tools/v3", "gotest.tools"} {
 		for name, model := range
 			map[string]string{
@@ -179,6 +194,12 @@ func TestThirdPartyModels(t *testing.T) {
 			"v1.14.0",
 		},
 		{"gotest.tools/v3/assert", "gotestassert", "gotest.tools/v3", "v3.5.2"},
+		{
+			"github.com/smartystreets/goconvey/convey",
+			"goconvey",
+			"github.com/smartystreets/goconvey",
+			"v1.8.1",
+		},
 		{"gotest.tools/assert", "gotestassertv2", "gotest.tools", "v2.2.0+incompatible"},
 	}
 	environment := Environment{GoVersion: "go1.27.4"}
@@ -214,7 +235,7 @@ func TestThirdPartyModels(t *testing.T) {
 			environment.Packages[index].Version = version
 		}
 		if outside := library.Resolve(environment);
-			outside.Len() != 0 || outside.Statistics().SkippedFiles != 5 {
+			outside.Len() != 0 || outside.Statistics().SkippedFiles != 6 {
 			t.Fatalf(
 				"Resolve() at %s bound %d entries with %+v, want every file skipped",
 				version,
