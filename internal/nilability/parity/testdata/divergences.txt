@@ -428,3 +428,11 @@ extra go.uber.org/receivers/receivers2.go:166 nil-dereference N3: glippy reports
 extra go.uber.org/inference/inference.go:118 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
 extra go.uber.org/inference/inference.go:143 nil-dereference N50: a true nil the fixture itself marks as a false negative of NilAway
 extra go.uber.org/loopflow/loopflow.go:120 nil-dereference N50: a true nil the fixture itself marks as a false negative of NilAway
+extra go.uber.org/contracts/alwayssafe.go:296 nil-dereference N50: a true nil the fixture itself marks as a false negative of NilAway (generics)
+extra go.uber.org/contracts/userdefinedfunctions.go:246 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/contracts/userdefinedfunctions.go:352 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/functioncontracts/written_contracts.go:41 nil-dereference N50: a true nil; the callee returns nil on a path its function contract does not allow, and NilAway trusts the contract
+extra go.uber.org/functioncontracts/functioncontracts.go:73 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/functioncontracts/inferred_functioncontracts.go:70 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/functioncontracts/inferred_functioncontracts.go:120 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+extra go.uber.org/functioncontracts/functioncontracts.go:165 nil-dereference N25: a call-site annotation declares the result non-nil, which glippy does not read; the callee returns nil on one path
