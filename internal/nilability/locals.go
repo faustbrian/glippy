@@ -249,7 +249,7 @@ func (f *flow) onlyFilled(local *ssa.Alloc) bool {
 	for _, user := range *local.Referrers() {
 		switch user := user.(type) {
 		case *ssa.Store:
-			if user.Addr != local {
+			if user.Addr != local || user.Val == local {
 				return false
 			}
 		case *ssa.UnOp:
@@ -283,7 +283,10 @@ func (f *flow) onlyFilled(local *ssa.Alloc) bool {
 }
 
 // pathAvoiding reports whether some path from one instruction to a later
-// one in a block it dominates runs no instruction writes reports.
+// one in a block it dominates runs no instruction writes reports. A path
+// leaves a block only by an edge that runs, and not through a branch on a
+// merged or stored flag, such as found in `if found { ... }` after a loop
+// that sets it beside a fill, whose value may say the fill ran.
 func (f *flow) pathAvoiding(from, to ssa.Instruction, writes func(ssa.Instruction) bool) bool {
 	fromBlock, toBlock := from.Block(), to.Block()
 	clear := func(block *ssa.BasicBlock, start, end int) bool {
@@ -308,7 +311,13 @@ func (f *flow) pathAvoiding(from, to ssa.Instruction, writes func(ssa.Instructio
 	for len(pending) > 0 {
 		block := pending[len(pending) - 1]
 		pending = pending[:len(pending) - 1]
-		for _, next := range block.Succs {
+		if branchesOnFlag(block) {
+			continue
+		}
+		for index, next := range block.Succs {
+			if !f.live(block, index) {
+				continue
+			}
 			if next == toBlock {
 				if clear(toBlock, 0, instructionIndex(to)) {
 					return true
@@ -325,6 +334,33 @@ func (f *flow) pathAvoiding(from, to ssa.Instruction, writes func(ssa.Instructio
 				pending = append(pending, next)
 			}
 		}
+	}
+	return false
+}
+
+// branchesOnFlag reports whether a block ends in a branch on a Phi or a
+// load, a flag that may carry what an earlier call found.
+func branchesOnFlag(block *ssa.BasicBlock) bool {
+	if len(block.Instrs) == 0 {
+		return false
+	}
+	branch, isIf := block.Instrs[len(block.Instrs) - 1].(*ssa.If)
+	if !isIf {
+		return false
+	}
+	condition := branch.Cond
+	for {
+		negated, isUnOp := condition.(*ssa.UnOp)
+		if !isUnOp || negated.Op != token.NOT {
+			break
+		}
+		condition = negated.X
+	}
+	switch condition := condition.(type) {
+	case *ssa.Phi:
+		return true
+	case *ssa.UnOp:
+		return condition.Op == token.MUL
 	}
 	return false
 }

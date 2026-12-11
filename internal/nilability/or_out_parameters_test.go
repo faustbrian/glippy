@@ -75,17 +75,65 @@ func silentAfterOtherFill(err error) int {
 
 func escaped(p **T) {}
 
-func silentEscapedThenCalled(err error) int {
+func silentSetOnOtherBranch(err error) int {
 	var target *T
-	if !as(err, &target) {
-		return 0
+	if c {
+		if !as(err, &target) {
+			return 0
+		}
+	} else {
+		escaped(&target)
 	}
-	escaped(&target)
+	return target.f
+}
+
+func fatal() {}
+
+func silentOtherBranchNeverReturns(err, other error) int {
+	var target *T
+	if err != nil {
+		if !as(err, &target) {
+			return 0
+		}
+	} else if other != nil {
+		if !as(other, &target) {
+			return 0
+		}
+	} else {
+		fatal()
+	}
+	return target.f
+}
+
+func silentFlagged(err error) int {
+	var target *T
+	matched := err != nil && as(err, &target)
+	if matched {
+		return target.f
+	}
+	return 0
+}
+
+func silentFoundInLoop(errs []error) int {
+	var target *T
+	found := false
+	for _, err := range errs {
+		if as(err, &target) {
+			found = true
+			break
+		}
+	}
+	if found {
+		return target.f
+	}
 	return 0
 }
 `,
 		Config{
 			Declared: func(function *types.Func) (Declared, bool) {
+				if function.Name() == "fatal" {
+					return Declared{NoReturn: true}, true
+				}
 				if function.Name() != "as" {
 					return Declared{}, false
 				}
@@ -117,7 +165,7 @@ func silentEscapedThenCalled(err error) int {
 			}
 		}
 	}
-	if checked != 7 {
-		t.Errorf("checked %d probes, want 7", checked)
+	if checked != 10 {
+		t.Errorf("checked %d probes, want 10", checked)
 	}
 }
