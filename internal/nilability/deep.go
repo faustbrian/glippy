@@ -4,6 +4,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -282,6 +283,7 @@ func (f *flow) clearing(store *ssa.Store, address *ssa.IndexAddr, reads []*ssa.I
 	for _, earlier := range reads {
 		if f.sameCollection(f.deepRoot(earlier.X), root) &&
 			f.sameIndex(earlier.Index, address.Index) &&
+			f.sameOuterIndexes(earlier.X, address.X) &&
 			f.dominates(earlier.Block(), store.Block()) {
 			return true
 		}
@@ -747,6 +749,7 @@ func (f *flow) elementSource(
 		earlierAddress := elementAddress(earlier)
 		if f.deepRootOf(earlierAddress.X, true) != key ||
 			!f.sameIndex(earlierAddress.Index, address.Index) ||
+			!f.sameOuterIndexes(earlierAddress.X, address.X) ||
 			!f.dominates(earlier.Block(), load.Block()) {
 			continue
 		}
@@ -754,7 +757,7 @@ func (f *flow) elementSource(
 			earlier,
 			load,
 			func(instruction ssa.Instruction) bool {
-				return f.writesElement(instruction, key, root, address.Index)
+				return f.writesElement(instruction, key, root, address)
 			},
 		) {
 			return elementSource{}, false
@@ -786,7 +789,11 @@ func (f *flow) elementSource(
 // key of the root, such as an append's argument array or an offset
 // reslice, a store of a whole array or struct, or a map write. A call,
 // copy included, only limits what is taken (elementSource.called).
-func (f *flow) writesElement(instruction ssa.Instruction, key, root deepKey, index ssa.Value) bool {
+func (f *flow) writesElement(
+	instruction ssa.Instruction,
+	key, root deepKey,
+	address *ssa.IndexAddr,
+) bool {
 	switch write := instruction.(type) {
 	case *ssa.MapUpdate:
 		return true
@@ -807,7 +814,45 @@ func (f *flow) writesElement(instruction ssa.Instruction, key, root deepKey, ind
 		if f.deepRoot(target.X) != root {
 			return false
 		}
-		return f.deepRootOf(target.X, true) != key || !differentIndex(target.Index, index)
+		return f.deepRootOf(target.X, true) != key ||
+			!differentIndex(target.Index, address.Index) &&
+				!differentOuterIndex(f, target.X, address.X)
+	}
+	return false
+}
+
+// outerIndexes lists the indexes of the arrays an element's array is
+// nested in, innermost first, as [i] of a[i][j].
+func (f *flow) outerIndexes(array ssa.Value) []ssa.Value {
+	var indexes []ssa.Value
+	for range maxForwarding {
+		address, isIndex := f.canonical(array).(*ssa.IndexAddr)
+		if !isIndex {
+			break
+		}
+		if _, isArray := derefType(address.Type()).Underlying().(*types.Array); !isArray {
+			break
+		}
+		indexes = append(indexes, address.Index)
+		array = address.X
+	}
+	return indexes
+}
+
+// sameOuterIndexes reports whether two element addresses lie in nested
+// arrays at the same outer indexes.
+func (f *flow) sameOuterIndexes(left, right ssa.Value) bool {
+	return slices.EqualFunc(f.outerIndexes(left), f.outerIndexes(right), f.sameIndex)
+}
+
+// differentOuterIndex reports whether two element addresses lie in nested
+// arrays at an outer index that differs as constants.
+func differentOuterIndex(f *flow, left, right ssa.Value) bool {
+	leftIndexes, rightIndexes := f.outerIndexes(left), f.outerIndexes(right)
+	for level := range min(len(leftIndexes), len(rightIndexes)) {
+		if differentIndex(leftIndexes[level], rightIndexes[level]) {
+			return true
+		}
 	}
 	return false
 }

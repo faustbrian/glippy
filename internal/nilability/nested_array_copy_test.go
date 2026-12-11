@@ -58,6 +58,40 @@ func silentCopiedBeforeNil() int {
 	return *b[0][0]
 }
 
+func silentOtherRowGuarded(a *[2][2]*int) int {
+	if a[0][0] == nil {
+		return *a[1][0]
+	}
+	return 0
+}
+
+func silentOtherRowSet() int {
+	var a [2][2]*int
+	a[0][0], a[0][1] = new(int), new(int)
+	a[1][0], a[1][1] = new(int), new(int)
+	a[0][1] = nil
+	return *a[1][1]
+}
+
+func reportedSameRowNil() int {
+	var a [2][2]*int
+	a[0][0], a[0][1] = new(int), new(int)
+	a[1][0], a[1][1] = new(int), new(int)
+	a[1][1] = nil
+	return *a[1][1]
+}
+
+func reportedClearedOtherRow() int {
+	var a, b [2][2]*int
+	a[0][0], a[0][1] = new(int), new(int)
+	a[1][0], a[1][1] = new(int), new(int)
+	x := a[0][0]
+	print(x)
+	a[1][0] = nil
+	b = a
+	return *b[1][0]
+}
+
 func reportedThreeLevels() int {
 	var a, b [2][2][2]*int
 	a[1][1][1] = nil
@@ -87,7 +121,7 @@ func reportedThreeLevels() int {
 			}
 		}
 	}
-	if checked != 7 {
-		t.Errorf("checked %d probes, want 7", checked)
+	if checked != 11 {
+		t.Errorf("checked %d probes, want 11", checked)
 	}
 }
