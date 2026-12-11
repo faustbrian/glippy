@@ -248,7 +248,10 @@ jobs:
             expected_exit=$2
             shift 2
             set +e
-            "$binary" "$@" \
+            # Outside the repository, so paths below the working directory,
+            # such as the configuration a rule level came from, are reported
+            # in full and normalize to <ROOT> as the contract expects.
+            (cd "$task_root" && "$binary" "$@") \
               >"$task_root/contract-stdout" \
               2>"$task_root/contract-stderr"
             contract_exit=$?
