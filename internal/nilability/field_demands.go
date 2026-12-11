@@ -154,6 +154,18 @@ func (f *flow) pathWrites(root ssa.Value, path FieldPath) func(ssa.Instruction) 
 // A field a function reads only on some paths, such as after checking a
 // flag or another field, demands nothing: a caller may well leave it nil.
 func (f *flow) alwaysReached(block *ssa.BasicBlock) bool {
+	if reached, known := f.alwaysReachedBlocks[block.Index]; known {
+		return reached
+	}
+	if f.alwaysReachedBlocks == nil {
+		f.alwaysReachedBlocks = make(map[int]bool)
+	}
+	reached := f.reachedOnEveryReturn(block)
+	f.alwaysReachedBlocks[block.Index] = reached
+	return reached
+}
+
+func (f *flow) reachedOnEveryReturn(block *ssa.BasicBlock) bool {
 	seen := map[int]bool{block.Index: true}
 	pending := []*ssa.BasicBlock{f.function.Blocks[0]}
 	if f.function.Blocks[0] == block {

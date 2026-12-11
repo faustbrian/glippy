@@ -208,6 +208,18 @@ func TestFieldDemandFactsAreStrict(t *testing.T) {
 		"unsorted": {demand(0, two, load), demand(0, one, load)},
 		"duplicate": {demand(0, one, load), demand(0, one, load)},
 	}
+	many := make([]FieldDemandSummary, 0, maxFieldDemands + 1)
+	for field := range maxFieldDemands + 1 {
+		many = append(
+			many,
+			demand(
+				0,
+				FieldPath{Fields: [maxFieldDepth]uint16{uint16(field)}, Len: 1},
+				load,
+			),
+		)
+	}
+	cases["too many"] = many
 	for name, demands := range cases {
 		fact := base
 		fact.FieldDemands = demands
