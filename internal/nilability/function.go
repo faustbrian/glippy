@@ -36,6 +36,10 @@ type Sink struct {
 	// operand is the passed collection and Value its elements' state.
 	Callee *types.Func
 	Param int
+	// Field, when not empty, is the field path of the operand's object
+	// whose value Value is: a SinkDemandedParam on a field the callee
+	// reads from the parameter, as `c.aptr` for parameter c.
+	Field FieldPath
 }
 
 // analyzed is the Function implementation: a solved flow plus the sinks and
@@ -48,6 +52,8 @@ type analyzed struct {
 	// only from passing the parameter on.
 	demands map[int]Demands
 	direct map[int]bool
+	// fieldDemands holds the demands on parameters' field paths.
+	fieldDemands map[FieldDemand]struct{}
 	// unreached holds the instructions no execution reaches.
 	unreached map[ssa.Instruction]struct{}
 }
@@ -88,6 +94,7 @@ func analyze(function *ssa.Function, resolver Resolver) *analyzed {
 				pointer != nil {
 				result.check(instruction, SinkLoad, pointer, nil, 0, current)
 			}
+			result.checkFieldDemands(instruction, current)
 			for _, sink := range demandSinks(instruction, resolver) {
 				if sink.elements {
 					result.checkElements(
@@ -127,7 +134,26 @@ func (a *analyzed) check(
 	if !nilCapable(operand.Type()) {
 		return
 	}
-	a.checkValue(instruction, kind, operand, a.flow.lookup(operand, current), callee, param)
+	value := a.flow.lookup(operand, current)
+	// A field of a parameter the function reads unchecked and unset is
+	// demanded of its callers, as the parameter itself would be.
+	if value.State == Unknown {
+		if index, path, found := a.flow.paramFieldPath(operand, instruction); found {
+			if a.fieldDemands == nil {
+				a.fieldDemands = make(map[FieldDemand]struct{})
+			}
+			demandKind := kind
+			if kind == SinkElements {
+				demandKind = SinkDemandedParam
+			}
+			a.fieldDemands[FieldDemand{
+				Param: index,
+				Path: path,
+				Demands: Demands(0).With(demandKind),
+			}] = struct{}{}
+		}
+	}
+	a.checkValue(instruction, kind, operand, value, callee, param, FieldPath{})
 }
 
 // checkElements classifies an argument passed to a parameter whose
@@ -143,7 +169,7 @@ func (a *analyzed) checkElements(
 		return
 	}
 	elements := a.flow.deepState(a.flow.deepRoot(operand), instruction, current)
-	a.checkValue(instruction, SinkElements, operand, elements, callee, param)
+	a.checkValue(instruction, SinkElements, operand, elements, callee, param, FieldPath{})
 }
 
 // checkValue classifies a sink by the operand's value there.
@@ -154,6 +180,7 @@ func (a *analyzed) checkValue(
 	value Value,
 	callee *types.Func,
 	param int,
+	field FieldPath,
 ) {
 	// The parameters whose elements the value may be, unchecked, get an
 	// element demand, whatever else it may be.
@@ -211,6 +238,7 @@ func (a *analyzed) checkValue(
 			Value: value,
 			Callee: callee,
 			Param: param,
+			Field: field,
 		},
 	)
 }

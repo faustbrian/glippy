@@ -85,7 +85,14 @@ func (a *analyzed) Explain(sink Sink) Explanation {
 		}
 	}
 	text := "the value is " + sink.Kind.String()
-	if sink.Kind == SinkDemandedParam && sink.Callee != nil {
+	if sink.Kind == SinkDemandedParam && sink.Callee != nil && sink.Field.Len > 0 {
+		text = fmt.Sprintf(
+			"the value is passed to %s of %s, whose field %s must not be nil",
+			paramName(sink.Param),
+			sink.Callee.FullName(),
+			FieldPathName(sink.Operand.Type(), sink.Field),
+		)
+	} else if sink.Kind == SinkDemandedParam && sink.Callee != nil {
 		text = fmt.Sprintf(
 			"the value is passed to %s of %s, which must not be nil",
 			paramName(sink.Param),

@@ -10,7 +10,7 @@ import (
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it.
-const FactSchema = 16
+const FactSchema = 17
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
@@ -31,6 +31,13 @@ type ShapeSummary struct {
 	Result uint8
 	Path FieldPath
 	State ResultSummary
+}
+
+// FieldDemandSummary is the fact form of one FieldDemand.
+type FieldDemandSummary struct {
+	Param int8
+	Path FieldPath
+	Demands uint16
 }
 
 // ParamSummary is the fact form of one Param.
@@ -81,6 +88,9 @@ type FunctionNilability struct {
 	Conditions []ConditionSummary
 	// Shapes are the result shapes' entries, sorted by result and path.
 	Shapes []ShapeSummary
+	// FieldDemands are the demands on parameters' field paths, sorted by
+	// parameter, -1 the receiver, and path.
+	FieldDemands []FieldDemandSummary
 }
 
 // AFact marks FunctionNilability as an object fact.
@@ -121,6 +131,22 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 	}
 	for index, param := range summary.Params {
 		fact.Params[index] = paramFact(param)
+	}
+	for _, demand := range summary.FieldDemands {
+		if demand.Param < -1 || demand.Param > 127 {
+			return FunctionNilability{}, fmt.Errorf(
+				"nilability field demand on parameter %d cannot be a fact",
+				demand.Param,
+			)
+		}
+		fact.FieldDemands = append(
+			fact.FieldDemands,
+			FieldDemandSummary{
+				Param: int8(demand.Param),
+				Path: demand.Path,
+				Demands: uint16(demand.Demands),
+			},
+		)
 	}
 	for _, list := range
 		[]struct {
@@ -222,6 +248,16 @@ func (f FunctionNilability) Summary() Summary {
 			Demands: Demands(param.Demands),
 			Reason: Reason(param.Reason),
 		}
+	}
+	for _, demand := range f.FieldDemands {
+		summary.FieldDemands = append(
+			summary.FieldDemands,
+			FieldDemand{
+				Param: int(demand.Param),
+				Path: demand.Path,
+				Demands: Demands(demand.Demands),
+			},
+		)
 	}
 	for _, condition := range f.Conditions {
 		entry := Condition{
@@ -441,6 +477,32 @@ func (f FunctionNilability) validateRest() error {
 			}
 		}
 	}
+	for index, demand := range f.FieldDemands {
+		if int(demand.Param) < -1 || int(demand.Param) >= len(f.Params) {
+			return fmt.Errorf(
+				"nilability field demand %d names a parameter the function lacks",
+				index,
+			)
+		}
+		if demand.Path.Len == 0 || demand.Path.Len > maxFieldDepth {
+			return fmt.Errorf("nilability field demand %d has an invalid path", index)
+		}
+		if demand.Demands == 0 || demand.Demands &^ validDemands != 0 {
+			return fmt.Errorf("nilability field demand %d has invalid demands", index)
+		}
+		if index > 0 {
+			previous := f.FieldDemands[index - 1]
+			order := compareFieldDemands(
+				FieldDemand{Param: int(previous.Param), Path: previous.Path},
+				FieldDemand{Param: int(demand.Param), Path: demand.Path},
+			)
+			if order >= 0 {
+				return fmt.Errorf(
+					"nilability field demands are not sorted and unique",
+				)
+			}
+		}
+	}
 	params := append([]ParamSummary{f.Receiver}, f.Params...)
 	for index, param := range params {
 		if param.Demands &^ validDemands != 0 {
@@ -481,6 +543,14 @@ func (f *FunctionNilability) MarshalBinary() ([]byte, error) {
 			encoded = binary.AppendUvarint(encoded, uint64(field))
 		}
 		encoded = appendResult(encoded, entry.State)
+	}
+	encoded = binary.AppendUvarint(encoded, uint64(len(f.FieldDemands)))
+	for _, demand := range f.FieldDemands {
+		encoded = append(encoded, byte(demand.Param), demand.Path.Len)
+		for _, field := range demand.Path.Fields[:demand.Path.Len] {
+			encoded = binary.AppendUvarint(encoded, uint64(field))
+		}
+		encoded = binary.AppendUvarint(encoded, uint64(demand.Demands))
 	}
 	return encoded, nil
 }
@@ -548,6 +618,30 @@ func (f *FunctionNilability) UnmarshalBinary(data []byte) error {
 		}
 		entry.State = reader.result()
 		decoded.Shapes = append(decoded.Shapes, entry)
+	}
+	demands := reader.count()
+	for range demands {
+		entry := FieldDemandSummary{Param: int8(reader.byte())}
+		entry.Path.Len = reader.byte()
+		if entry.Path.Len > maxFieldDepth {
+			return fmt.Errorf(
+				"nilability field demand path of %d fields is too long",
+				entry.Path.Len,
+			)
+		}
+		for step := range entry.Path.Len {
+			field := reader.uvarint()
+			if field > 0xffff {
+				return errors.New("nilability fact field index overflow")
+			}
+			entry.Path.Fields[step] = uint16(field)
+		}
+		kinds := reader.uvarint()
+		if kinds > 0xffff {
+			return errors.New("nilability fact demand overflow")
+		}
+		entry.Demands = uint16(kinds)
+		decoded.FieldDemands = append(decoded.FieldDemands, entry)
 	}
 	if reader.err != nil {
 		return reader.err
