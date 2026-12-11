@@ -293,44 +293,64 @@ func (f *flow) repeatedLookups() map[*ssa.Lookup]ssa.Instruction {
 					accesses = append(accesses, access)
 				}
 			case *ssa.Lookup:
-				if access.CommaOk {
-					continue
-				}
 				if _, isMap := access.X.Type().Underlying().(*types.Map); !isMap {
 					continue
 				}
 				if _, isPhi := access.X.(*ssa.Phi); isPhi {
 					continue
 				}
-				for index := len(accesses) - 1; index >= 0; index-- {
-					earlier := accesses[index]
-					map_, key := mapAccess(earlier)
-					if map_ != access.X ||
-						!sameKey(key, access.Index) ||
-						!f.dominates(earlier.Block(), access.Block()) {
-						continue
-					}
-					// Only the nearest such access is tried. A global key is
-					// loaded before each access, so nothing may write between
-					// the earlier load and this access either.
-					from := earlier
-					if load, isLoad := key.(*ssa.UnOp);
-						isLoad && key != access.Index {
-						from = load
-						if !f.precedes(load, access.Index.(*ssa.UnOp)) {
-							break
-						}
-					}
-					if !f.writesBetween(from, access) {
+				earlier, repeated := f.repeatedAccess(access, accesses)
+				if !access.CommaOk {
+					if repeated {
 						repeats[access] = earlier
 					}
-					break
+					accesses = append(accesses, access)
+					continue
 				}
-				accesses = append(accesses, access)
+				// A comma-ok read whose ok is checked is what a later plain
+				// read of the same key finds, nil where the ok is false,
+				// unless it only repeats an earlier access, which then stays
+				// the more precise source.
+				if guard := extractOf(access, 1);
+					!repeated && guard != nil && hasUses(guard) {
+					accesses = append(accesses, access)
+				}
 			}
 		}
 	}
 	return repeats
+}
+
+// repeatedAccess finds the nearest earlier access to the same map and key
+// that dominates a read, with nothing between that could write the map.
+func (f *flow) repeatedAccess(
+	access *ssa.Lookup,
+	accesses []ssa.Instruction,
+) (ssa.Instruction, bool) {
+	for index := len(accesses) - 1; index >= 0; index-- {
+		earlier := accesses[index]
+		map_, key := mapAccess(earlier)
+		if map_ != access.X ||
+			!sameKey(key, access.Index) ||
+			!f.dominates(earlier.Block(), access.Block()) {
+			continue
+		}
+		// Only the nearest such access is tried. A global key is loaded
+		// before each access, so nothing may write between the earlier
+		// load and this access either.
+		from := earlier
+		if load, isLoad := key.(*ssa.UnOp); isLoad && key != access.Index {
+			from = load
+			if !f.precedes(load, access.Index.(*ssa.UnOp)) {
+				return nil, false
+			}
+		}
+		if f.writesBetween(from, access) {
+			return nil, false
+		}
+		return earlier, true
+	}
+	return nil, false
 }
 
 // repeatedState returns the state a repeated map read gives: the earlier
@@ -339,7 +359,18 @@ func (f *flow) repeatedState(earlier ssa.Instruction, current *facts) Value {
 	if update, isUpdate := earlier.(*ssa.MapUpdate); isUpdate {
 		return f.lookup(update.Value, current)
 	}
-	return f.lookup(earlier.(*ssa.Lookup), current)
+	lookup := earlier.(*ssa.Lookup)
+	if lookup.CommaOk {
+		// What the comma-ok read found, with what the function knows of
+		// its value here: nil only where its ok is false.
+		if value := extractOf(lookup, 0); value != nil {
+			return f.lookup(value, current)
+		}
+		return current.applyGuards(
+			f.guarded(lookup, Origin{Kind: MapMiss, Pos: lookup.Pos()}),
+		)
+	}
+	return f.lookup(lookup, current)
 }
 
 func mapAccess(instruction ssa.Instruction) (ssa.Value, ssa.Value) {
@@ -890,7 +921,15 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 			return Value{State: Unknown}
 		}
 		if earlier, repeated := f.repeats[value]; repeated {
-			return f.repeatedState(earlier, current)
+			state := f.repeatedState(earlier, current)
+			if lookup, isLookup := earlier.(*ssa.Lookup);
+				isLookup && lookup.CommaOk && extractOf(lookup, 0) == nil {
+				state = joinDeep(
+					state,
+					f.deepState(f.deepRoot(value.X), value, current),
+				)
+			}
+			return state
 		}
 		read := Value{State: MayNil}.withOrigin(Origin{Kind: MapRead, Pos: value.Pos()})
 		return joinDeep(read, f.deepState(f.deepRoot(value.X), value, current))
