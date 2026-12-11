@@ -40,6 +40,10 @@ type packageRootIndex struct {
 	// unmeasured records a listed file whose size is unknown, so the load
 	// limits cannot be checked before the load.
 	unmeasured bool
+	// generatedSources holds, by root group, the listed sources the go
+	// command generates for it, such as a test binary's main, whose paths
+	// name the build cache of this run.
+	generatedSources map[string][]string
 	// outsideModules records a root outside any module that provides local
 	// source, such as a GOPATH package, which the effect layers do not
 	// reach when it loads as a dependency.
@@ -250,6 +254,8 @@ type packageRootReuse struct {
 	misses []packageRootGroup
 	// hits records, per root group, whether its lookup found a result.
 	hits []bool
+	// reusedGroups holds the paths of the groups whose results are reused.
+	reusedGroups []string
 	// entries holds the stored results, decoded only once the run has
 	// released its load.
 	entries [][]byte
@@ -304,6 +310,7 @@ func (c *packageRunCache) reuseRoots(
 		reuse.hits = append(reuse.hits, found[index] != nil)
 		if found[index] != nil {
 			reuse.entries = append(reuse.entries, found[index])
+			reuse.reusedGroups = append(reuse.reusedGroups, group.path)
 			for _, id := range group.members {
 				reuse.reused[id] = true
 			}
@@ -369,7 +376,7 @@ func (r *packageRootReuse) merge(
 	}
 	restored := make(map[string]bool)
 	for _, entry := range r.entries {
-		cached, cachedSources, stored, ok := c.decode(registry, selection, overlay, entry)
+		cached, _, stored, ok := c.decode(registry, selection, overlay, entry)
 		if !ok {
 			return errors.New("a reused root result no longer decodes")
 		}
@@ -421,14 +428,6 @@ func (r *packageRootReuse) merge(
 			restored[file.Path()] = true
 		}
 		if partial {
-			// Sources that are not analyzed files, such as a test binary's
-			// generated main, join the run's too.
-			for _, path := range cachedSources.paths {
-				if _, found := result.Sources.files[path]; !found {
-					result.Sources.paths = append(result.Sources.paths, path)
-					result.Sources.files[path] = cachedSources.files[path]
-				}
-			}
 			maps.Copy(core.importNames, cached.importNames)
 			maps.Copy(core.dotImports, cached.dotImports)
 			core.moduleFilePaths = append(
@@ -439,6 +438,25 @@ func (r *packageRootReuse) merge(
 		core.abstentions = append(core.abstentions, cached.abstentions...)
 	}
 	if partial {
+		// The sources the go command generated for the reused roots, such
+		// as a test binary's main, join the run's as this run listed them.
+		for _, group := range r.reusedGroups {
+			for _, path := range c.roots.generatedSources[group] {
+				if _, found := result.Sources.files[path]; found {
+					continue
+				}
+				input, err := source.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				file, err := source.Load(path, input)
+				if err != nil {
+					return err
+				}
+				result.Sources.paths = append(result.Sources.paths, path)
+				result.Sources.files[path] = file
+			}
+		}
 		slices.SortFunc(
 			core.files,
 			func(left, right *source.File) int {
@@ -512,19 +530,6 @@ func (c *packageRunCache) storeRoots(
 		cores[index].packageIDsByPath[file.Path()] = id
 		sources[index].paths = append(sources[index].paths, file.Path())
 		sources[index].files[file.Path()] = file
-	}
-	groupIndex := make(map[string]int, len(groups))
-	for index, group := range groups {
-		groupIndex[group.path] = index
-	}
-	for _, path := range slices.Sorted(maps.Keys(core.sourceOwners)) {
-		index, found := groupIndex[core.sourceOwners[path]]
-		file, loaded := result.Sources.Lookup(path)
-		if !found || !loaded {
-			continue
-		}
-		sources[index].paths = append(sources[index].paths, path)
-		sources[index].files[path] = file
 	}
 	for index := range sources {
 		slices.Sort(sources[index].paths)

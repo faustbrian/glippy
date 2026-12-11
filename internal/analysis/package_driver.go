@@ -325,27 +325,6 @@ func RunPackages(
 		}
 		packageIDsByPath[work.source.Path()] = work.package_.ID
 	}
-	// Each loaded source that is not an analyzed file, such as a test
-	// binary's generated main, belongs to the root group of the package it
-	// builds or tests.
-	sourceOwners := make(map[string]string)
-	for _, pkg := range slices.Concat(loaded.Packages, loaded.testMains) {
-		group := pkg.PkgPath
-		if pkg.ForTest != "" {
-			group = pkg.ForTest
-		} else if pkg.Name == "main" && strings.HasSuffix(pkg.PkgPath, ".test") {
-			group = strings.TrimSuffix(pkg.PkgPath, ".test")
-		}
-		for _, path := range slices.Concat(pkg.GoFiles, pkg.CompiledGoFiles) {
-			if _, analyzed := packageIDsByPath[path]; analyzed {
-				continue
-			}
-			if _, found := loaded.Sources.Lookup(path); found {
-				sourceOwners[path] = group
-			}
-		}
-	}
-
 	// The fact analyzers release the package load before the go.mod files
 	// are checked, so the main modules are recorded now.
 	moduleFilePaths := mainModuleFiles(files)
@@ -436,7 +415,6 @@ func RunPackages(
 		byPath: nativeByPath,
 		abstentions: abstentions,
 		packageIDsByPath: packageIDsByPath,
-		sourceOwners: sourceOwners,
 		importNames: importNamesByPackage,
 		dotImports: dotImportsByPackage,
 		moduleFilePaths: moduleFilePaths,
@@ -448,7 +426,6 @@ func RunPackages(
 	var storedGroups []packageRootGroup
 	if reuse != nil {
 		storedGroups = reuse.misses
-		reuse.recordLookups(statistics)
 	}
 	if reuse != nil && reuse.analyze != nil {
 		if err := reuse.merge(
@@ -471,6 +448,9 @@ func RunPackages(
 			result.RootPackagePaths = slices.Clone(runCache.roots.rootPaths)
 			result.DependencyPackagePaths = slices.Clone(runCache.roots.dependencyPaths)
 		}
+	}
+	if reuse != nil {
+		reuse.recordLookups(statistics)
 	}
 	// The entry records the analysis before the result is finished, and is
 	// stored only once finishing succeeds.

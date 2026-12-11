@@ -52,21 +52,32 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// b's facts reach a across roots: Fail never returns, Logf is a printf
+	// wrapper, and Lookup may return nil.
+	bSource := func(code int) string {
+		return fmt.Sprintf(
+			"package b\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\n// Fail never returns.\nfunc Fail() { os.Exit(%d) }\n\n" +
+				"// Value returns a value.\nfunc Value() int { return 1 }\n\n" +
+				"// Logf prints a formatted line.\nfunc Logf(format string, args ...any) { fmt.Printf(format, args...) }\n\n" +
+				"// Lookup returns a value only when found.\nfunc Lookup(found bool) *int {\n\tif found {\n\t\tvalue := 1\n\t\treturn &value\n\t}\n\treturn nil\n}\n",
+			code,
+		)
+	}
+	aSource := func(assigned int) string {
+		return fmt.Sprintf(
+			"package a\n\nimport \"example.com/partial/b\"\n\n// Check fails on a negative value.\n" +
+				"func Check(value int) int {\n\tif value < 0 {\n\t\tb.Fail()\n\t\tvalue = %d\n\t}\n" +
+				"\tb.Logf(\"%%d\\n\", \"text\")\n\treturn value + b.Value() + *b.Lookup(value > 1)\n}\n",
+			assigned,
+		)
+	}
 	write("go.mod", "module example.com/partial\n\ngo 1.26.0\n")
-	write(
-		"b/b.go",
-		"package b\n\nimport \"os\"\n\n// Fail never returns.\nfunc Fail() { os.Exit(1) }\n\n" +
-			"// Value returns a value.\nfunc Value() int { return 1 }\n",
-	)
+	write("b/b.go", bSource(1))
 	write(
 		"b/b_test.go",
 		"package b\n\nimport \"testing\"\n\nfunc TestValue(t *testing.T) {\n\tif Value() != 1 {\n\t\tt.Fatal(\"value\")\n\t}\n}\n",
 	)
-	write(
-		"a/a.go",
-		"package a\n\nimport \"example.com/partial/b\"\n\n// Check fails on a negative value.\n" +
-			"func Check(value int) int {\n\tif value < 0 {\n\t\tb.Fail()\n\t\tvalue = 0\n\t}\n\treturn value + b.Value()\n}\n",
-	)
+	write("a/a.go", aSource(0))
 	write(
 		"c/c.go",
 		"package c\n\n// Same compares a value with itself.\nfunc Same(value int) bool { return value == value }\n",
@@ -97,7 +108,9 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 		rules.PresetPerformance,
 		rules.PresetPedantic,
 	}
-	var overrides map[string]rules.Severity
+	// nil-flow reads b's nilability facts in a.
+	crossRoot := map[string]rules.Severity{"nil-flow": rules.SeverityWarn}
+	overrides := crossRoot
 	partialRoots := true
 	run := func(cached bool) (analysis.PackageResult, analysis.StatisticsSnapshot) {
 		t.Helper()
@@ -163,16 +176,22 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 	first, full := run(true)
 	// b.Fail never returns, which a's findings know only through b's
 	// effect facts, so the comparisons below cover facts across roots.
-	unreachable := false
+	reported := make(map[string]bool)
 	for _, file := range first.Files {
-		for _, diagnostic := range file.Diagnostics {
-			unreachable = unreachable ||
-				diagnostic.RuleID == "unreachable-code" &&
-					strings.HasSuffix(file.Path, filepath.Join("a", "a.go"))
+		if strings.HasSuffix(file.Path, filepath.Join("a", "a.go")) {
+			for _, diagnostic := range file.Diagnostics {
+				reported[diagnostic.RuleID] = true
+			}
 		}
 	}
-	if !unreachable {
-		t.Fatal("the fixture reports no unreachable code after b.Fail")
+	for _, rule := range []string{"unreachable-code", "printf-arguments", "nil-flow"} {
+		if !reported[rule] {
+			t.Fatalf(
+				"the fixture's a reports no %s finding from b's facts: %v",
+				rule,
+				reported,
+			)
+		}
 	}
 	// A cached run that loads every root again loads this many files.
 	everyRootFiles := 0
@@ -189,21 +208,13 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 				"package c\n\n// Same compares a value with itself.\nfunc Same(value int) bool { return value == value || false }\n",
 				true,
 			},
-			{
-				"a/a.go",
-				"package a\n\nimport \"example.com/partial/b\"\n\n// Check fails on a negative value.\nfunc Check(value int) int {\n\tif value < 0 {\n\t\tb.Fail()\n\t\tvalue = 1\n\t}\n\treturn value + b.Value()\n}\n",
-				true,
-			},
+			{"a/a.go", aSource(1), true},
 			{
 				"b/b_test.go",
 				"package b\n\nimport \"testing\"\n\nfunc TestValue(t *testing.T) {\n\tif Value() != 1 {\n\t\tt.Error(\"value\")\n\t}\n}\n",
 				true,
 			},
-			{
-				"b/b.go",
-				"package b\n\nimport \"os\"\n\n// Fail never returns.\nfunc Fail() { os.Exit(2) }\n\n// Value returns a value.\nfunc Value() int { return 1 }\n",
-				false,
-			},
+			{"b/b.go", bSource(2), false},
 		} {
 		write(edit.path, edit.contents)
 		backdate()
@@ -410,5 +421,129 @@ func TestRunPackagesKeepsEffectFactsAcrossGOPATHRoots(t *testing.T) {
 			cached.Files,
 			uncached.Files,
 		)
+	}
+}
+
+// TestRunPackagesReadsGeneratedSourcesFromTheCurrentBuildCache covers a run
+// whose build cache moved since the reused roots were stored: a test
+// binary's generated main then lies in the new cache, and the run's
+// sources name it there, as a full run's do, whether or not it loads only
+// some roots.
+func TestRunPackagesReadsGeneratedSourcesFromTheCurrentBuildCache(t *testing.T) {
+	t.Parallel()
+
+	for _, partial := range []bool{true, false} {
+		root := t.TempDir()
+		write := func(path, contents string) {
+			t.Helper()
+			full := filepath.Join(root, path)
+			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(full, []byte(contents), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			old := time.Now().Add(-time.Hour)
+			if err := filepath.WalkDir(
+				root,
+				func(path string, _ os.DirEntry, err error) error {
+					if err != nil {
+						return err
+					}
+					return os.Chtimes(path, old, old)
+				},
+			);
+				err != nil {
+				t.Fatal(err)
+			}
+		}
+		write("go.mod", "module example.com/moved\n\ngo 1.26.0\n")
+		write("a/a.go", "package a\n\n// A returns one.\nfunc A() int { return 1 }\n")
+		write("b/b.go", "package b\n\n// B returns two.\nfunc B() int { return 2 }\n")
+		write(
+			"b/b_test.go",
+			"package b\n\nimport \"testing\"\n\nfunc TestB(t *testing.T) {\n\tif B() != 2 {\n\t\tt.Fatal(\"b\")\n\t}\n}\n",
+		)
+		write("c/c.go", "package c\n\n// C returns three.\nfunc C() int { return 3 }\n")
+		registry, err := rulecatalog.NewRegistry()
+		if err != nil {
+			t.Fatal(err)
+		}
+		store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(
+			func() {
+				if err := store.Close(); err != nil {
+					t.Error(err)
+				}
+			},
+		)
+		run := func(cached bool, buildCache string) analysis.PackageResult {
+			t.Helper()
+			options := analysis.RunOptions{
+				Presets: []rules.Preset{rules.PresetCorrectness},
+				SourceGoVersion: "go1.26",
+			}
+			if cached {
+				options.Cache = &analysis.PackageCacheOptions{
+					Store: store,
+					ToolVersion: "v0.1.0",
+					BuildGoVersion: "go1.27",
+					SourceGoVersion: "1.26",
+					Configuration: cache.DigestOf([]byte("configuration")),
+					FormatterMode: "glippy-v1",
+					WholeRun: true,
+					PartialRoots: partial,
+				}
+			}
+			result, err := analysis.RunPackages(
+				context.Background(),
+				registry,
+				options,
+				analysis.PackageLoadOptions{
+					Dir: root,
+					Patterns: []string{"./..."},
+					Tests: true,
+					ModuleMode: analysis.ModuleReadonly,
+					Env: append(
+						os.Environ(),
+						"CGO_ENABLED=0",
+						"GOENV=off",
+						"GOCACHE=" + buildCache,
+					),
+					GOOS: "linux",
+					GOARCH: "amd64",
+				},
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return result
+		}
+		first, second := t.TempDir(), t.TempDir()
+		// The old cache stays, as another session's would.
+		run(true, first)
+		write("a/a.go", "package a\n\n// A returns one.\nfunc A() int { return 1 + 0 }\n")
+		cached, uncached := run(true, second), run(false, second)
+		if !reflect.DeepEqual(cached.Files, uncached.Files) ||
+			!reflect.DeepEqual(cached.Sources.Paths(), uncached.Sources.Paths()) {
+			t.Fatalf(
+				"partial %v: after the build cache moved the run differs from a full run:\n%v\n%v",
+				partial,
+				cached.Sources.Paths(),
+				uncached.Sources.Paths(),
+			)
+		}
+		for _, path := range cached.Sources.Paths() {
+			if strings.HasPrefix(path, first) {
+				t.Fatalf(
+					"partial %v: the run kept %s from the old build cache",
+					partial,
+					path,
+				)
+			}
+		}
 	}
 }

@@ -44,10 +44,6 @@ type packageRunCore struct {
 	// directoryReads holds, by package ID and rule, the directory listings
 	// each package's findings rest on.
 	directoryReads map[string]map[string]map[string]cache.Digest
-	// sourceOwners holds, by path, the root group of each loaded source
-	// that is not an analyzed file, such as a test binary's generated main,
-	// so a root group keeps its sources whole. It is not stored.
-	sourceOwners map[string]string
 }
 
 // packageRunEmbeds keeps what a package's embed patterns left out when the
@@ -367,6 +363,34 @@ func preparePackageRunCache(
 	for _, root := range listedRoots {
 		if !effectModuleProvidesLocalSource(root.Module) {
 			run.roots.outsideModules = true
+		}
+	}
+	// The go command generates some roots' sources into the build cache,
+	// such as a test binary's main, which belongs to the group of the
+	// package it tests. The canonical roots leave test mains out.
+	for _, root := range loaded {
+		for _, path := range slices.Concat(root.GoFiles, root.CompiledGoFiles) {
+			if !generated(path) {
+				continue
+			}
+			group := root.PkgPath
+			if root.ForTest != "" {
+				group = root.ForTest
+			} else if root.Name == "main" &&
+				strings.HasSuffix(root.PkgPath, ".test") &&
+				len(root.GoFiles) > 0 &&
+				generated(root.GoFiles[0]) {
+				group = strings.TrimSuffix(root.PkgPath, ".test")
+			}
+			if run.roots.generatedSources == nil {
+				run.roots.generatedSources = make(map[string][]string)
+			}
+			if !slices.Contains(run.roots.generatedSources[group], path) {
+				run.roots.generatedSources[group] = append(
+					run.roots.generatedSources[group],
+					path,
+				)
+			}
 		}
 	}
 	run.effectLayers = listedEffectLayers(

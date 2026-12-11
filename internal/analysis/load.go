@@ -135,9 +135,6 @@ type PackageLoadResult struct {
 	// wireTypes are the configured wire-contract types that package rules
 	// compare with the loaded source.
 	wireTypes []contracts.WireType
-	// testMains are the loaded test binaries' main packages, which Packages
-	// leaves out but whose generated sources Sources holds.
-	testMains []*packages.Package
 	builds *packageBuildMemo
 }
 
@@ -416,19 +413,6 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 		rootEffects: effects != nil && options.rootEffectLayer,
 		wireTypes: options.Contracts.WireTypes(),
 		builds: newPackageBuildMemo(),
-		testMains: slices.DeleteFunc(
-			slices.Clone(loaded),
-			func(pkg *packages.Package) bool {
-				_, kept := slices.BinarySearchFunc(
-					ordered,
-					pkg.ID,
-					func(candidate *packages.Package, id string) int {
-						return strings.Compare(candidate.ID, id)
-					},
-				)
-				return kept
-			},
-		),
 	}, nil
 }
 
