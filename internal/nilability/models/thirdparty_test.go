@@ -108,6 +108,7 @@ func thirdPartyModels() map[string]string {
 		models["github.com/cockroachdb/errors." + name] = "0:non-nil"
 	}
 	models["github.com/cockroachdb/errors.Join"] = "0:from-all-params(0)"
+	models["github.com/cockroachdb/errors.As"] = "requires=1 true-only-if=0:non-nil true-only-if=1:pointee-non-nil"
 	convey := "github.com/smartystreets/goconvey/convey."
 	// Conditions on one parameter sort by their when symbol.
 	models[convey + "So"] = "returns-only-if=0:false(other=1)(when=" +
