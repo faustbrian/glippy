@@ -178,6 +178,12 @@ func originText(origin Origin) string {
 		return "the value is read from a package variable that may be nil"
 	case Unassigned:
 		return "the variable is unassigned, so it holds its nil zero value"
+	case ArgumentField:
+		name := "the called function"
+		if origin.Callee != nil {
+			name = origin.Callee.FullName()
+		}
+		return fmt.Sprintf("%s may leave the field nil", name)
 	case OutParameter:
 		name := "the called function"
 		if origin.Callee != nil {

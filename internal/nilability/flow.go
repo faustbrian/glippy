@@ -37,6 +37,8 @@ const maxSolvePasses = 128
 // point through those facts, from Bottom. The shared SSA function is never
 // changed.
 type flow struct {
+	// fieldEffectCalls caches the calls whose callee has field effects.
+	fieldEffectCalls *[]*ssa.Call
 	// alwaysReachedBlocks caches alwaysReached by block index.
 	alwaysReachedBlocks map[int]bool
 	function *ssa.Function
@@ -1208,6 +1210,10 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 			return Value{
 				State: MayNil,
 			}.withOrigin(Origin{Kind: Field, Pos: allocation.Pos()})
+		}
+		// A call's field effect is newer than the object's constructor.
+		if state, effected := f.loadEffect(value, current); effected {
+			return state
 		}
 		if state, fromResult := f.resultFieldState(value, current); fromResult {
 			return state

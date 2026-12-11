@@ -10,7 +10,7 @@ import (
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it.
-const FactSchema = 17
+const FactSchema = 18
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
@@ -91,6 +91,16 @@ type FunctionNilability struct {
 	// FieldDemands are the demands on parameters' field paths, sorted by
 	// parameter, -1 the receiver, and path.
 	FieldDemands []FieldDemandSummary
+	// FieldEffects are what parameters' written field paths hold after a
+	// normal return, sorted by parameter, -1 the receiver, and path.
+	FieldEffects []FieldEffectSummary
+}
+
+// FieldEffectSummary is the fact form of one FieldEffect.
+type FieldEffectSummary struct {
+	Param int8
+	Path FieldPath
+	State ResultSummary
 }
 
 // AFact marks FunctionNilability as an object fact.
@@ -131,6 +141,22 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 	}
 	for index, param := range summary.Params {
 		fact.Params[index] = paramFact(param)
+	}
+	for _, effect := range summary.FieldEffects {
+		if effect.Param < -1 || effect.Param > maxFactParam {
+			return FunctionNilability{}, fmt.Errorf(
+				"nilability field effect on parameter %d cannot be a fact",
+				effect.Param,
+			)
+		}
+		fact.FieldEffects = append(
+			fact.FieldEffects,
+			FieldEffectSummary{
+				Param: int8(effect.Param),
+				Path: effect.Path,
+				State: resultFact(effect.Result),
+			},
+		)
 	}
 	for _, demand := range summary.FieldDemands {
 		if demand.Param < -1 || demand.Param > 127 {
@@ -248,6 +274,16 @@ func (f FunctionNilability) Summary() Summary {
 			Demands: Demands(param.Demands),
 			Reason: Reason(param.Reason),
 		}
+	}
+	for _, effect := range f.FieldEffects {
+		summary.FieldEffects = append(
+			summary.FieldEffects,
+			FieldEffect{
+				Param: int(effect.Param),
+				Path: effect.Path,
+				Result: resultFromFact(effect.State),
+			},
+		)
 	}
 	for _, demand := range f.FieldDemands {
 		summary.FieldDemands = append(
@@ -477,6 +513,45 @@ func (f FunctionNilability) validateRest() error {
 			}
 		}
 	}
+	if len(f.FieldEffects) > maxFieldEffects {
+		return fmt.Errorf("nilability fact has %d field effects", len(f.FieldEffects))
+	}
+	for index, effect := range f.FieldEffects {
+		if int(effect.Param) < -1 || int(effect.Param) >= len(f.Params) {
+			return fmt.Errorf(
+				"nilability field effect %d names a parameter the function lacks",
+				index,
+			)
+		}
+		if effect.Path.Len == 0 ||
+			effect.Path.Len > maxFieldDepth ||
+			slices.Contains(effect.Path.Fields[:effect.Path.Len], elementStep) {
+			return fmt.Errorf("nilability field effect %d has an invalid path", index)
+		}
+		state := ResultState(effect.State.State)
+		if state == ResultBottom ||
+			state == ResultNilWithError ||
+			effect.State.Guards != 0 ||
+			effect.State.Inverted != 0 ||
+			effect.State.ElementParams != 0 {
+			return fmt.Errorf("nilability field effect %d has an invalid state", index)
+		}
+		if err := f.validateResult(0, effect.State); err != nil {
+			return fmt.Errorf("nilability field effect %d: %w", index, err)
+		}
+		if index > 0 {
+			previous := f.FieldEffects[index - 1]
+			order := compareFieldDemands(
+				FieldDemand{Param: int(previous.Param), Path: previous.Path},
+				FieldDemand{Param: int(effect.Param), Path: effect.Path},
+			)
+			if order >= 0 {
+				return fmt.Errorf(
+					"nilability field effects are not sorted and unique",
+				)
+			}
+		}
+	}
 	if len(f.FieldDemands) > maxFieldDemands {
 		return fmt.Errorf("nilability fact has %d field demands", len(f.FieldDemands))
 	}
@@ -556,6 +631,14 @@ func (f *FunctionNilability) MarshalBinary() ([]byte, error) {
 			encoded = binary.AppendUvarint(encoded, uint64(field))
 		}
 		encoded = binary.AppendUvarint(encoded, uint64(demand.Demands))
+	}
+	encoded = binary.AppendUvarint(encoded, uint64(len(f.FieldEffects)))
+	for _, effect := range f.FieldEffects {
+		encoded = append(encoded, byte(effect.Param), effect.Path.Len)
+		for _, field := range effect.Path.Fields[:effect.Path.Len] {
+			encoded = binary.AppendUvarint(encoded, uint64(field))
+		}
+		encoded = appendResult(encoded, effect.State)
 	}
 	return encoded, nil
 }
@@ -647,6 +730,26 @@ func (f *FunctionNilability) UnmarshalBinary(data []byte) error {
 		}
 		entry.Demands = uint16(kinds)
 		decoded.FieldDemands = append(decoded.FieldDemands, entry)
+	}
+	effects := reader.count()
+	for range effects {
+		entry := FieldEffectSummary{Param: int8(reader.byte())}
+		entry.Path.Len = reader.byte()
+		if entry.Path.Len > maxFieldDepth {
+			return fmt.Errorf(
+				"nilability field effect path of %d fields is too long",
+				entry.Path.Len,
+			)
+		}
+		for step := range entry.Path.Len {
+			field := reader.uvarint()
+			if field > 0xffff {
+				return errors.New("nilability fact field index overflow")
+			}
+			entry.Path.Fields[step] = uint16(field)
+		}
+		entry.State = reader.result()
+		decoded.FieldEffects = append(decoded.FieldEffects, entry)
 	}
 	if reader.err != nil {
 		return reader.err

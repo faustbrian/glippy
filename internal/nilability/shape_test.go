@@ -234,6 +234,13 @@ func TestShapesTakePartInSummaryEqualityReasonsAndVariants(t *testing.T) {
 			},
 		},
 	}
+	key := FieldPath{Fields: [maxFieldDepth]uint16{0}, Len: 1}
+	first.FieldEffects = []FieldEffect{
+		{Path: key, Result: Result{State: ResultMayNil, Reason: ReturnsDiscardedResult}},
+	}
+	second.FieldEffects = []FieldEffect{
+		{Path: key, Result: Result{State: ResultMayNil, Reason: ReturnsNilLiteral}},
+	}
 	forward, backward := JoinSummaries(first, second), JoinSummaries(second, first)
 	if !shapesEqual(forward.Shapes, backward.Shapes) {
 		t.Errorf(
@@ -244,6 +251,13 @@ func TestShapesTakePartInSummaryEqualityReasonsAndVariants(t *testing.T) {
 	}
 	if _, kept := forward.Shapes[0].entry(path(1)); !kept {
 		t.Error("variant join dropped a one-sided entry")
+	}
+	if forward.FieldEffects[0].Result.Reason != backward.FieldEffects[0].Result.Reason {
+		t.Errorf(
+			"variant join of field effects depends on order: %s, %s",
+			forward.FieldEffects[0].Result.Reason,
+			backward.FieldEffects[0].Result.Reason,
+		)
 	}
 	if reason := forward.Shapes[0][0].Result.Reason; reason != ReturnsNilLiteral {
 		t.Errorf("variant join picked %s, want %s", reason, ReturnsNilLiteral)
@@ -332,12 +346,13 @@ func TestFactShapeDecodingIsStrict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The bare encoding ends with the shape and field demand counts.
-	prefix = prefix[:len(prefix) - 2]
-	state := encoded[len(prefix) + 4:len(encoded) - 1]
+	// The bare encoding ends with the shape, field demand and field
+	// effect counts.
+	prefix = prefix[:len(prefix) - 3]
+	state := encoded[len(prefix) + 4:len(encoded) - 2]
 	shape := func(entry ...byte) []byte {
 		encoded := append(append(append(slices.Clone(prefix), 1), entry...), state...)
-		return append(encoded, 0)
+		return append(encoded, 0, 0)
 	}
 	if !slices.Equal(shape(0, 1, 0), encoded) {
 		t.Fatalf("test layout %x does not match %x", shape(0, 1, 0), encoded)

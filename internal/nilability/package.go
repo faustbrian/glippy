@@ -49,6 +49,7 @@ func (d Declared) apply(base Summary) Summary {
 		summary.Shapes = append([]Shape(nil), base.Shapes...)
 	}
 	summary.FieldDemands = base.FieldDemands
+	summary.FieldEffects = base.FieldEffects
 	for index, result := range d.Results {
 		if index >= 0 && index < len(summary.Results) {
 			result.Reason = DeclaredByModel
@@ -278,6 +279,12 @@ func withoutReceiver(summary Summary) Summary {
 		slices.Clone(summary.FieldDemands),
 		func(demand FieldDemand) bool {
 			return demand.Param == -1
+		},
+	)
+	summary.FieldEffects = slices.DeleteFunc(
+		slices.Clone(summary.FieldEffects),
+		func(effect FieldEffect) bool {
+			return effect.Param == -1
 		},
 	)
 	receiverBit, _ := paramBit(-1)
