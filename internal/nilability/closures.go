@@ -444,8 +444,7 @@ func literalDereferences(literal *ssa.Function, variable *ssa.FreeVar) (SinkKind
 			}
 			// A call given the value may check it, as a helper such as
 			// isNil(v) guarding the dereference does.
-			if call, isCall := use.(ssa.CallInstruction);
-				isCall && slices.Contains(call.Common().Args, ssa.Value(load)) {
+			if passedToCall(load, use) {
 				return 0, false
 			}
 			for _, sink := range sinksOf(use) {
@@ -478,4 +477,24 @@ func closureCalls(closure *ssa.MakeClosure) ([]*ssa.Call, bool) {
 		}
 	}
 	return calls, len(calls) > 0
+}
+
+// passedToCall reports whether a use passes value to a call as an
+// argument, directly or converted, as isNil(any(v)) does.
+func passedToCall(value ssa.Value, use ssa.Instruction) bool {
+	switch use := use.(type) {
+	case *ssa.MakeInterface, *ssa.ChangeInterface, *ssa.ChangeType:
+		converted := use.(ssa.Value)
+		if converted.Referrers() == nil {
+			return false
+		}
+		for _, next := range *converted.Referrers() {
+			if passedToCall(converted, next) {
+				return true
+			}
+		}
+	case ssa.CallInstruction:
+		return slices.Contains(use.Common().Args, value)
+	}
+	return false
 }

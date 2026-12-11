@@ -73,6 +73,17 @@ func checkedByHelper(p *int) component {
 	})
 }
 
+func isNilAny(v any) bool { return v == nil }
+
+func checkedByConvertingHelper(p *int) component {
+	return component(func() int {
+		if isNilAny(p) {
+			return 0
+		}
+		return *p
+	})
+}
+
 func writtenInSibling(p *int) component {
 	ensure := func() {
 		if p == nil {
@@ -118,6 +129,7 @@ func testCapturedParameterDemands(t *testing.T, solved *Package, pkg *ssa.Packag
 			"guardedAfterCall",
 			"guardedAfterOpaqueCall",
 			"checkedByHelper",
+			"checkedByConvertingHelper",
 			"writtenInSibling",
 			"helperBeforeGuard",
 		} {
