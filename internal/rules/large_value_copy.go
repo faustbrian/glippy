@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"github.com/faustbrian/glippy/internal/source"
 )
@@ -34,7 +35,7 @@ func (largeValueCopyRule) Metadata() Metadata {
 	return Metadata{
 		ID: largeValueCopyID,
 		Summary: "detects large values copied into parameters, receivers and range variables that are only read",
-		Documentation: "Go passes arguments and receivers by value and copies each element into the value variable of a range loop, so a large struct or array is copied on every call or iteration. When the function or loop only reads the value, a pointer, or an index into the slice, does the same work without the copy. The rule reports a named parameter or receiver of a function declaration or method with a body whose type is at least parameter-size bytes, 80 by default, and the value variable that a range over a slice, an array or a pointer to an array declares when its type is at least range-size bytes, 128 by default, using types.Sizes for the analysis target. The defaults are gocritic's hugeParam and rangeValCopy thresholds. A value that the function or loop body changes, by assigning to it or to a part of it, taking its address or the address of a part, slicing an array in it, calling a pointer-receiver method on it, or using it in a function literal, is copied on purpose and not reported. So is a range value when the loop body changes the ranged slice or array, or reassigns the variable it comes from, since reading the element in place would then see the change. Interface values, values whose size depends on a type parameter, receivers of String, Error and the other methods formatting and encoding look up on values, function literal parameters, blank or unnamed parameters and receivers, and range values over maps, channels, strings, integers and functions, which a pointer cannot avoid copying, are not reported either.",
+		Documentation: "Go passes arguments and receivers by value and copies each element into the value variable of a range loop, so a large struct or array is copied on every call or iteration. When the function or loop only reads the value, a pointer, or an index into the slice, does the same work without the copy. The rule reports a named parameter or receiver of a function declaration or method with a body whose type is at least parameter-size bytes, 80 by default, and the value variable that a range over a slice, an array or a pointer to an array declares when its type is at least range-size bytes, 128 by default, using types.Sizes for the analysis target. The defaults are gocritic's hugeParam and rangeValCopy thresholds. A value that the function or loop body changes, by assigning to it or to a part of it, taking its address or the address of a part, slicing an array in it, calling a pointer-receiver method on it, or using it in a function literal, is copied on purpose and not reported. So is a range value when the loop body changes the ranged slice or array, or reassigns the variable it comes from, since reading the element in place would then see the change. Interface values, values whose size depends on a type parameter, receivers of String, Error and the other methods that formatting, errors, logging, encoding and database drivers look up on values, function literal parameters, blank or unnamed parameters and receivers, and range values over maps, channels, strings, integers and functions, which a pointer cannot avoid copying, are not reported either.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",
@@ -57,7 +58,7 @@ func (largeValueCopyRule) Metadata() Metadata {
 			},
 		},
 		KnownLimitations: []string{
-			"Changing a parameter or receiver to a pointer changes the function's signature: an exported function's callers, a method that must keep a value receiver so that values of its type satisfy an interface, and a function that must match a function type all need the value, and the rule cannot tell them apart; only receivers of String, Error, Format, GoString and the Marshal and Append encoding methods are left alone.",
+			"Changing a parameter or receiver to a pointer changes the function's signature: an exported function's callers, a method that must keep a value receiver so that values of its type satisfy an interface, and a function that must match a function type all need the value, and the rule cannot tell them apart; only receivers of methods named String, GoString, Format, Error, Unwrap, Is, As, LogValue, Value and the Marshal and Append encoding methods are left alone, whatever their signatures.",
 			"Function literal parameters are not checked, since the function a literal is passed to usually fixes their types, and go and defer copy their arguments on purpose.",
 			"The compiler may avoid some copies, for example when it inlines a small function, so a report is about the code as written, not a measured cost.",
 			"Only changes made in the body itself are seen: a call that changes the ranged slice, or the original value behind a parameter, while the body reads the copy is not followed.",
@@ -181,19 +182,38 @@ func (c largeValueCheck) copies(node ast.Node) []largeCopy {
 			!rangeCopiesElements(c.info.TypeOf(node.X)) {
 			return nil
 		}
-		if source := anyRoot(c.info, node.X);
-			source == nil ||
+		// A body that writes the ranged elements, or reassigns the ranged
+		// expression or a part of the path to it, would make reading the
+		// element in place see the change, so the copy is kept on purpose.
+		// A range over a call, a literal or a conversion ranges over a
+		// temporary the body cannot write.
+		sourceChanged := func() bool {
+			source := accessPath(c.info, node.X)
+			if source == nil {
+				return false
+			}
+			root, _ := source[0].(*types.Var)
+			return root == nil ||
 				changedInBody(
 					c.info,
-					source,
+					root,
 					node.Body,
 					func(expression ast.Expr) bool {
-						return anyRoot(c.info, expression) == source
+						return accessPathsOverlap(
+							accessPath(c.info, expression),
+							source,
+						)
 					},
-				) {
-			return nil
+				)
 		}
-		copies = c.appendVariable(copies, name, node.Body, largeCopyRangeValue, c.rangeSize)
+		copies = c.appendVariable(
+			copies,
+			name,
+			node.Body,
+			largeCopyRangeValue,
+			c.rangeSize,
+			sourceChanged,
+		)
 	}
 	return copies
 }
@@ -211,20 +231,22 @@ func (c largeValueCheck) appendFields(
 	}
 	for _, field := range fields.List {
 		for _, name := range field.Names {
-			copies = c.appendVariable(copies, name, body, kind, c.parameterSize)
+			copies = c.appendVariable(copies, name, body, kind, c.parameterSize, nil)
 		}
 	}
 	return copies
 }
 
 // appendVariable appends the variable a name declares when its value is at
-// least limit bytes and body only reads it.
+// least limit bytes, body only reads it, and alsoChanged, when set, reports
+// no other reason to keep the copy.
 func (c largeValueCheck) appendVariable(
 	copies []largeCopy,
 	name *ast.Ident,
 	body *ast.BlockStmt,
 	kind largeCopyKind,
 	limit int64,
+	alsoChanged func() bool,
 ) []largeCopy {
 	if name.Name == "_" {
 		return copies
@@ -244,6 +266,7 @@ func (c largeValueCheck) appendVariable(
 	}
 	size := c.sizes.Sizeof(type_)
 	if size < limit ||
+		alsoChanged != nil && alsoChanged() ||
 		changedInBody(
 			c.info,
 			variable,
@@ -402,40 +425,79 @@ func (c largeCopy) finding(range_ source.Range) Finding {
 // type, so the copy is kept on purpose.
 var valueMethodNames = map[string]bool{
 	"AppendBinary": true,
+	"As": true,
 	"AppendText": true,
 	"Error": true,
 	"Format": true,
 	"GoString": true,
+	"Is": true,
+	"LogValue": true,
 	"MarshalBinary": true,
 	"MarshalJSON": true,
 	"MarshalText": true,
+	"MarshalXML": true,
 	"MarshalYAML": true,
 	"String": true,
+	"Unwrap": true,
+	"Value": true,
 }
 
-// anyRoot returns the variable at the root of a chain of selectors, indexes,
-// slices and dereferences, whatever they pass through, as items in
-// s.items[0], or nil for a call or another expression it cannot follow.
-func anyRoot(info *types.Info, expression ast.Expr) *types.Var {
-	for {
-		switch current := ast.Unparen(expression).(type) {
-		case *ast.Ident:
-			variable, _ := info.Uses[current].(*types.Var)
-			return variable
-		case *ast.SelectorExpr:
-			if info.Selections[current] == nil {
-				variable, _ := info.Uses[current.Sel].(*types.Var)
-				return variable
-			}
-			expression = current.X
-		case *ast.IndexExpr:
-			expression = current.X
-		case *ast.SliceExpr:
-			expression = current.X
-		case *ast.StarExpr:
-			expression = current.X
-		default:
+// elementsStep marks an index into a slice, array or map in an access path.
+type elementsStep struct{}
+
+// accessPath returns the steps from a variable to the storage an expression
+// names: the variable, then each field object, elementsStep for an index,
+// and nothing for a slice expression, which names the same elements. It
+// returns nil for a call or another expression it cannot follow.
+func accessPath(info *types.Info, expression ast.Expr) []any {
+	switch current := ast.Unparen(expression).(type) {
+	case *ast.Ident:
+		variable, _ := info.Uses[current].(*types.Var)
+		if variable == nil {
 			return nil
 		}
+		return []any{variable}
+	case *ast.SelectorExpr:
+		selection := info.Selections[current]
+		if selection == nil {
+			variable, _ := info.Uses[current.Sel].(*types.Var)
+			if variable == nil {
+				return nil
+			}
+			return []any{variable}
+		}
+		if selection.Kind() != types.FieldVal {
+			return nil
+		}
+		base := accessPath(info, current.X)
+		if base == nil {
+			return nil
+		}
+		return append(slices.Clip(base), selection.Obj())
+	case *ast.IndexExpr:
+		base := accessPath(info, current.X)
+		if base == nil {
+			return nil
+		}
+		return append(slices.Clip(base), elementsStep{})
+	case *ast.SliceExpr:
+		return accessPath(info, current.X)
+	case *ast.StarExpr:
+		return accessPath(info, current.X)
 	}
+	return nil
+}
+
+// accessPathsOverlap reports whether one access path is a prefix of the other, so
+// a write through one can change what the other names.
+func accessPathsOverlap(left, right []any) bool {
+	if left == nil || right == nil {
+		return false
+	}
+	for index := range min(len(left), len(right)) {
+		if left[index] != right[index] {
+			return false
+		}
+	}
+	return true
 }

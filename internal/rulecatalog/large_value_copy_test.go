@@ -151,6 +151,34 @@ func ranges(media []medium, table map[string]big, queue chan big, items []big) {
 		_ = item
 	}
 }
+
+type cart struct {
+	items []big
+	total int64
+}
+
+func (c *cart) sum() {
+	for _, item := range c.items {
+		c.total += item.data[0]
+	}
+}
+
+func (c *cart) refill(fresh []big) {
+	for _, item := range c.items {
+		c.items = fresh
+		c.total += item.data[0]
+	}
+}
+
+func load() []big { return nil }
+
+func fromCall() int64 {
+	var sum int64
+	for _, item := range load() {
+		sum += item.data[0]
+	}
+	return sum
+}
 `
 
 func TestLargeValueCopyReportsCopiesThatAreOnlyRead(t *testing.T) {
@@ -202,6 +230,16 @@ func TestLargeValueCopyReportsCopiesThatAreOnlyRead(t *testing.T) {
 			"receiver o copies 136 bytes of sample.outer on every call",
 			"use a pointer receiver",
 		},
+		{
+			"item := range c.items {\n\t\tc.total",
+			"range value item copies 128 bytes of sample.big on every iteration",
+			"range over the index and read the element in place",
+		},
+		{
+			"item := range load()",
+			"range value item copies 128 bytes of sample.big on every iteration",
+			"range over the index and read the element in place",
+		},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -246,6 +284,8 @@ func TestLargeValueCopyOptions(t *testing.T) {
 				"range value item copies 128 bytes of sample.big on every iteration",
 				"receiver o copies 136 bytes of sample.outer on every call",
 				"range value item copies 80 bytes of sample.medium on every iteration",
+				"range value item copies 128 bytes of sample.big on every iteration",
+				"range value item copies 128 bytes of sample.big on every iteration",
 			},
 			"\n",
 		) {
@@ -265,8 +305,12 @@ func TestLargeValueCopySkipsTestFiles(t *testing.T) {
 		},
 		nil,
 	)
-	if len(result.Files) == 0 {
-		t.Fatal("large-value-copy test files were not loaded")
+	loaded := false
+	for _, file := range result.Files {
+		loaded = loaded || filepath.Base(file.Path) == "sample_test.go"
+	}
+	if !loaded {
+		t.Fatalf("large-value-copy did not load sample_test.go: %#v", result.Files)
 	}
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {
