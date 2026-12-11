@@ -28,8 +28,8 @@ type facts struct {
 	// before guards.
 	truth map[ssa.Value]truthFact
 	// dead marks a point no execution reaches: past a dereference of a
-	// value compared equal to nil, or on a branch that contradicts the
-	// constant every incoming edge gives a decided bool.
+	// non-interface value a comparison or model found nil, or on a branch
+	// whose observed flags contradict every edge into their merge.
 	dead bool
 	// assumed holds values whose checkedNil fact a library model's
 	// assumption gave, such as a discarded testify assertion, which may not
