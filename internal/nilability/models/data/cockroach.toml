@@ -6,7 +6,8 @@
 # return nil. Join wraps join.Join the same way, which returns nil only when
 # no argument is non-nil. As is errutil.As, which panics on a nil target
 # and, like the standard library's, returns true only after walking a
-# non-nil err to a cause it stored into target. Signatures checked against
+# non-nil err to a cause that was stored into target, by As itself or by
+# the cause's As method. Signatures checked against
 # v1.14.0;
 # testdata/stubs holds them.
 schema = 1
