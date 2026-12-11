@@ -14,6 +14,10 @@ import (
 type deepWrite struct {
 	value ssa.Value
 	at ssa.Instruction
+	// copied, when set, names the array whose elements a whole-array
+	// store copies in, as `b = a` does; value is then nil, so every
+	// reader of writes must handle it.
+	copied *deepKey
 }
 
 // deepKey names a collection within a function: the value its forwarded
@@ -145,6 +149,19 @@ func (f *flow) deepWrites() map[deepKey][]deepWrite {
 					reads = append(reads, address)
 				}
 			case *ssa.Store:
+				// A whole array copied in, as `b = a` stores the load of a,
+				// brings a's elements along.
+				if source, copies := arrayCopySource(access); copies {
+					root := f.deepRoot(access.Addr)
+					copied := f.deepRoot(source)
+					if copied != root {
+						writes[root] = append(
+							writes[root],
+							deepWrite{at: access, copied: &copied},
+						)
+					}
+					continue
+				}
 				address, isIndex := access.Addr.(*ssa.IndexAddr)
 				if !isIndex ||
 					!nilCapable(access.Val.Type()) ||
@@ -179,6 +196,40 @@ func (f *flow) deepWrites() map[deepKey][]deepWrite {
 		}
 	}
 	return writes
+}
+
+// arrayCopySource returns the array whose loaded value a store writes
+// whole, as `b = a` for arrays of nil-capable elements stores `*a`.
+func arrayCopySource(store *ssa.Store) (ssa.Value, bool) {
+	array, isArray := store.Val.Type().Underlying().(*types.Array)
+	if !isArray || !nilCapable(array.Elem()) {
+		return nil, false
+	}
+	load, isLoad := store.Val.(*ssa.UnOp)
+	if !isLoad || load.Op != token.MUL {
+		return nil, false
+	}
+	return load.X, true
+}
+
+// copiedElements returns what an array copied in at a store holds there.
+// A cycle of copies, as a loop swapping two arrays makes, reads nothing
+// more around it.
+func (f *flow) copiedElements(
+	source deepKey,
+	at ssa.Instruction,
+	current *facts,
+	params bool,
+) Value {
+	if f.copying[source] {
+		return Value{State: Unknown}
+	}
+	if f.copying == nil {
+		f.copying = make(map[deepKey]bool)
+	}
+	f.copying[source] = true
+	defer delete(f.copying, source)
+	return f.deepStateOf(source, at, current, params)
 }
 
 // clearing reports whether a store of the nil constant clears an element:
@@ -428,16 +479,36 @@ func (f *flow) deepStateOf(root deepKey, read ssa.Instruction, current *facts, p
 	// A collection a call returned holds what its callee's summary says
 	// it stored, unless it is only a field of that result.
 	if call, index, isCall := callRoot(root.root); isCall && root.fields == "" {
-		joined = joinDeep(
-			joined,
-			current.applyGuards(f.resultElementState(call, index, current)),
-		)
+		elements := current.applyGuards(f.resultElementState(call, index, current))
+		joined = joinDeep(joined, elements)
+		// The caller's own collections the result's elements may be stay
+		// demanded, nilable or not, unless the function checks those
+		// elements for nil itself.
+		if !f.elementsCheckedNil(root) {
+			joined.deepParams |= elements.deepParams
+		}
 	}
 	for _, write := range f.writes[root] {
 		if !f.reaches(write.at, read) {
 			continue
 		}
+		if write.copied != nil {
+			// Index by index precision is lost: a copy brings every
+			// element the source may hold, as reads of it without an
+			// element source of their own get.
+			copied := f.copiedElements(*write.copied, write.at, current, params)
+			joined = joinDeep(joined, copied)
+			joined.deepParams |= copied.deepParams
+			continue
+		}
 		state := f.at(write.value, write.at)
+		// For a result's elements, a parameter's elements stored here are
+		// nil where the caller's are.
+		// A destination whose elements the function checks for nil, as a
+		// default filled in, does not pass the source's nil on.
+		if params && state.State != NonNil && !f.elementsCheckedNil(root) {
+			joined.deepParams |= state.deepParams
+		}
 		if state.State != MayNil {
 			continue
 		}

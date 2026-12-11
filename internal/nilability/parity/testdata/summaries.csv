@@ -345,8 +345,8 @@ go.uber.org/contracts.overridesNotOk2,may-nil/-/returns-nil-literal
 go.uber.org/contracts.overridesOk1,unknown/-/none
 go.uber.org/contracts.overridesOk2,unknown/-/none
 go.uber.org/contracts.passesNilToNilableParam,
-go.uber.org/contracts.passthroughNilableNilable,nil-with-error/g4/returns-guarded-by-error nil-with-error/g4/returns-guarded-by-error non-nil/-/none
-go.uber.org/contracts.passthroughNilableNonnil,nil-with-error/g4/returns-guarded-by-error nil-with-error/g4/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.passthroughNilableNilable,may-nil/-/returns-callee-result may-nil/-/returns-callee-result non-nil/-/none
+go.uber.org/contracts.passthroughNilableNonnil,may-nil/-/returns-callee-result nil-with-error/g4/returns-guarded-by-error non-nil/-/none
 go.uber.org/contracts.retAlwaysNilPtrBool,may-nil/-/returns-nil-literal non-nil/-/none
 go.uber.org/contracts.retAlwaysNonnilPtrBool,non-nil/-/none non-nil/-/none
 go.uber.org/contracts.retInt,non-nil/-/none non-nil/-/none
@@ -410,7 +410,7 @@ go.uber.org/contracts.testConstants,
 go.uber.org/contracts.testLibraryFunction,
 go.uber.org/contracts.testMethod,
 go.uber.org/contracts.testMixedReturns,
-go.uber.org/contracts.testMixedReturnsPassToAnotherFunc,non-nil/-/none nil-with-error/g4/returns-guarded-by-error non-nil/-/none
+go.uber.org/contracts.testMixedReturnsPassToAnotherFunc,non-nil/-/none may-nil/-/returns-callee-result non-nil/-/none
 go.uber.org/contracts.testMixedReturnsPassToAnotherFuncCaller,
 go.uber.org/contracts.testMultipleBools,nil-with-error/g4/returns-guarded-by-error non-nil/-/none non-nil/-/none
 go.uber.org/contracts.testMultipleBoolsCaller,
