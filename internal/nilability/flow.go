@@ -120,6 +120,9 @@ type flow struct {
 	writes map[deepKey][]deepWrite
 	appended map[deepKey]deepKey
 	elements map[*ssa.UnOp]elementSource
+	// slotSources maps a load from a constant index of a local array to
+	// the value the slot's one store put there.
+	slotSources map[*ssa.UnOp]ssa.Value
 	// nilChecked memoizes elementsCheckedNil.
 	nilChecked map[deepKey]bool
 	// captured maps a load of a variable a function literal captures to
@@ -159,6 +162,9 @@ func newFlow(function *ssa.Function, resolver Resolver) *flow {
 	f.repeats = f.repeatedLookups()
 	f.fieldSources = f.localFieldSources()
 	f.locals = f.localSources()
+	// Slot sources come first: an appended array's root may be read
+	// through a slot.
+	f.slotSources = f.localSlotSources()
 	f.appended = f.appendedArrays()
 	f.writes = f.deepWrites()
 	f.elements = f.elementSources()

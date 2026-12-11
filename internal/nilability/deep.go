@@ -70,6 +70,15 @@ func (f *flow) deepRootOf(value ssa.Value, exact bool) deepKey {
 		case *ssa.Field:
 			fields = "." + strconv.Itoa(converted.Field) + fields
 			value = converted.X
+		case *ssa.FieldAddr:
+			// An array field indexed through its address, as `p.i[0]`
+			// does, is the field of the object p points to.
+			if _, isArray := derefType(converted.Type()).Underlying().(*types.Array);
+				!isArray {
+				return deepKey{root: value, fields: fields}
+			}
+			fields = "." + strconv.Itoa(converted.Field) + fields
+			value = converted.X
 		case *ssa.IndexAddr:
 			// An array nested in another, as a[i] of a [5][5]*int, is
 			// part of the outer collection, whatever the index.
@@ -91,6 +100,15 @@ func (f *flow) deepRootOf(value ssa.Value, exact bool) deepKey {
 			case *ssa.FieldAddr:
 				fields = "." + strconv.Itoa(address.Field) + fields
 				value = address.X
+			case *ssa.IndexAddr:
+				// A pointer read from a slot its one store set, as a[0]
+				// in `a[0] = &t{}; a[0].i[0]`, is what that store put
+				// there.
+				source, single := f.slotSources[converted]
+				if !single {
+					return deepKey{root: value, fields: fields}
+				}
+				value = source
 			default:
 				return deepKey{root: value, fields: fields}
 			}
@@ -99,6 +117,113 @@ func (f *flow) deepRootOf(value ssa.Value, exact bool) deepKey {
 		}
 	}
 	return deepKey{root: value, fields: fields}
+}
+
+// localSlotSources maps a load from a constant index of a local array
+// to the value the one store into that slot put there: the only store
+// into the array at that index, at no non-constant index, dominating the
+// load, with the array's address kept in this function.
+func (f *flow) localSlotSources() map[*ssa.UnOp]ssa.Value {
+	type slot struct {
+		array ssa.Value
+		index int64
+	}
+	stores := map[slot][]*ssa.Store{}
+	unknown := map[ssa.Value]bool{}
+	var loads []*ssa.UnOp
+	for _, block := range f.order {
+		for _, instruction := range f.instructions(block) {
+			switch access := instruction.(type) {
+			case *ssa.Store:
+				address, isIndex := access.Addr.(*ssa.IndexAddr)
+				if !isIndex {
+					continue
+				}
+				index, isConst := intConst(address.Index)
+				if !isConst {
+					unknown[address.X] = true
+					continue
+				}
+				key := slot{address.X, index}
+				stores[key] = append(stores[key], access)
+			case *ssa.UnOp:
+				if _, isIndex := access.X.(*ssa.IndexAddr);
+					isIndex && access.Op == token.MUL {
+					loads = append(loads, access)
+				}
+			}
+		}
+	}
+	sources := map[*ssa.UnOp]ssa.Value{}
+	for _, load := range loads {
+		address := load.X.(*ssa.IndexAddr)
+		allocation, isAlloc := address.X.(*ssa.Alloc)
+		index, isConst := intConst(address.Index)
+		if !isAlloc || !isConst || unknown[address.X] || !arrayKeptLocal(allocation) {
+			continue
+		}
+		found := stores[slot{address.X, index}]
+		if len(found) != 1 || !f.precedes(found[0], load) {
+			continue
+		}
+		// A whole array stored over the slot's, as `a = b` or
+		// `a = [2]*T{}`, replaces it; one before the slot store, such as
+		// a parameter's spill, does not.
+		if f.writesBetweenBy(
+			found[0],
+			load,
+			func(instruction ssa.Instruction) bool {
+				store, isStore := instruction.(*ssa.Store)
+				return isStore && store.Addr == allocation
+			},
+		) {
+			continue
+		}
+		sources[load] = found[0].Val
+	}
+	return sources
+}
+
+// arrayKeptLocal reports whether a local array's address stays in this
+// function: it is only stored to, loaded and indexed, and each element
+// address is only stored to and loaded.
+func arrayKeptLocal(allocation *ssa.Alloc) bool {
+	only := func(value ssa.Value, address func(ssa.Instruction) bool) bool {
+		if value.Referrers() == nil {
+			return false
+		}
+		for _, user := range *value.Referrers() {
+			switch user := user.(type) {
+			case *ssa.Store:
+				if user.Addr != value {
+					return false
+				}
+			case *ssa.UnOp:
+				if user.Op != token.MUL {
+					return false
+				}
+			case *ssa.DebugRef:
+			default:
+				if !address(user) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return only(
+		allocation,
+		func(user ssa.Instruction) bool {
+			element, isIndex := user.(*ssa.IndexAddr)
+			return isIndex &&
+				only(
+					element,
+					func(ssa.Instruction) bool {
+						return false
+					},
+				)
+		},
+	)
 }
 
 // zeroBound reports whether a reslice's lower bound is absent or zero.
