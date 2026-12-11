@@ -30,6 +30,43 @@ func recursive(n int) (*int, bool) {
 	}
 	return recursive(n - 1)
 }
+func withError() (*int, error) {
+	if dummy {
+		return nil, errFailed
+	}
+	return new(int), nil
+}
+type failed struct{}
+func (failed) Error() string { return "" }
+var errFailed error = failed{}
+func wrapOnError() (*int, error) {
+	v, err := withError()
+	if err != nil {
+		return v, err
+	}
+	return v, nil
+}
+func wrapOnOk() (*int, bool) {
+	v, ok := guarded()
+	if !ok {
+		return v, ok
+	}
+	return v, true
+}
+func silentWrappedError() int {
+	v, err := wrapOnError()
+	if err != nil {
+		return 0
+	}
+	return *v
+}
+func mutualA(n int) (*int, bool) {
+	if n == 0 {
+		return nil, true
+	}
+	return mutualB(n - 1)
+}
+func mutualB(n int) (*int, bool) { return mutualA(n) }
 func reportedThroughPassthrough() int {
 	if v, ok := passNilWithTrue(); ok {
 		return *v
@@ -49,7 +86,7 @@ func silentGuardedPassthrough() int {
 		state != ResultMayNil {
 		t.Errorf("passNilWithTrue result 0 = %v, want may-nil", state)
 	}
-	for _, name := range []string{"passGuarded", "recursive"} {
+	for _, name := range []string{"passGuarded", "recursive", "wrapOnError", "wrapOnOk"} {
 		if state := summaryOf(t, solved, pkg, name).Results[0].State;
 			state != ResultNilWithError {
 			t.Errorf("%s result 0 = %v, want nil-with-error", name, state)
@@ -59,7 +96,16 @@ func silentGuardedPassthrough() int {
 		len(sinks) != 1 {
 		t.Errorf("reportedThroughPassthrough: %v, want one finding", sinkLabels(sinks))
 	}
-	if sinks := Analyze(pkg.Func("silentGuardedPassthrough"), solved).Sinks(); len(sinks) != 0 {
-		t.Errorf("silentGuardedPassthrough: %v", sinkLabels(sinks))
+	for _, name := range []string{"silentGuardedPassthrough", "silentWrappedError"} {
+		if sinks := Analyze(pkg.Func(name), solved).Sinks(); len(sinks) != 0 {
+			t.Errorf("%s: %v", name, sinkLabels(sinks))
+		}
+	}
+	// A cycle whose function returns nil beside true stays may-nil.
+	for _, name := range []string{"mutualA", "mutualB"} {
+		if state := summaryOf(t, solved, pkg, name).Results[0].State;
+			state != ResultMayNil {
+			t.Errorf("%s result 0 = %v, want may-nil", name, state)
+		}
 	}
 }

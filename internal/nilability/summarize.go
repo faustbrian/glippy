@@ -131,8 +131,8 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 		// what the callee's summary says: one that may be nil even where
 		// the guard passes stays MayNil, as `return inner()` of a function
 		// that returns nil, nil, true does.
-		if state.State == MayNil &&
-			sameCallResults(ret.Results[index], ret.Results[guard], ret.Parent()) {
+		if sameCallResults(ret.Results[index], ret.Results[guard]) &&
+			f.calleeResultMayNil(ret.Results[index]) {
 			continue
 		}
 		if f.guardFails(ret.Results[guard], current) ||
@@ -319,16 +319,34 @@ func (f *flow) extendedGuards(
 }
 
 // sameCallResults reports whether two values are results of one call.
-// A call of the function itself is left out: while its summary rises,
-// the call reads a state the function's own returns have not settled.
-func sameCallResults(value, guard ssa.Value, function *ssa.Function) bool {
+func sameCallResults(value, guard ssa.Value) bool {
 	valueExtract, isValue := stripConversions(value).(*ssa.Extract)
 	guardExtract, isGuard := stripConversions(guard).(*ssa.Extract)
 	if !isValue || !isGuard || valueExtract.Tuple != guardExtract.Tuple {
 		return false
 	}
-	call, isCall := valueExtract.Tuple.(*ssa.Call)
-	return isCall && call.Call.StaticCallee() != function
+	_, isCall := valueExtract.Tuple.(*ssa.Call)
+	return isCall
+}
+
+// calleeResultMayNil reports whether value is a call's result that the
+// callee's summary says may be nil whatever its other results are. The
+// summary, not the value's state at the return, decides: a branch that
+// checked the call's error refines the value without changing what the
+// callee returns.
+func (f *flow) calleeResultMayNil(value ssa.Value) bool {
+	extract, isExtract := stripConversions(value).(*ssa.Extract)
+	if !isExtract {
+		return false
+	}
+	call, isCall := extract.Tuple.(*ssa.Call)
+	if !isCall {
+		return false
+	}
+	callee, known := f.resolver.Resolve(&call.Call)
+	return known &&
+		extract.Index < len(callee.Summary.Results) &&
+		callee.Summary.Results[extract.Index].State == ResultMayNil
 }
 
 // stripConversions returns the value a chain of conversions starts from.
