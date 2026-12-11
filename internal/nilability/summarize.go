@@ -607,16 +607,18 @@ func comparedWithNilAt(param *ssa.Parameter, pos token.Pos) bool {
 	return false
 }
 
-// boolConditions infers, for a function whose only result is a bool, which
+// boolConditions infers, for a function whose first result is a bool, which
 // parameters are non-nil whenever it returns true and whenever it returns
 // false, as for helpers such as `func isNil(v any) bool { return v == nil }`
 // or `func provided(ctx context.Context) bool { return ctx != nil }`. Each
 // normal return that can give the value is refined as if the result were
 // that value; a parameter that is non-nil at all of them gives a condition.
-// A value no return can give gives no condition.
+// A value no return can give gives no condition. A bool beside other
+// results, as `func accepted(err error) (bool, error) { return err == nil,
+// err }` returns, says the same about its parameters.
 func (f *flow) boolConditions() (trueOnlyIf, falseOnlyIf []Condition) {
 	results := f.function.Signature.Results()
-	if results.Len() != 1 || !isBoolean(results.At(0).Type()) || len(f.params) == 0 {
+	if results.Len() == 0 || !isBoolean(results.At(0).Type()) || len(f.params) == 0 {
 		return nil, nil
 	}
 	for _, truth := range []bool{true, false} {
