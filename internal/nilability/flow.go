@@ -106,6 +106,9 @@ type flow struct {
 	// for its next iteration, with the values that may reach them.
 	fieldReassigned map[*ssa.UnOp][]reachingValue
 	returnEscapes *escapeMemo
+	// confinements holds, by root allocation, the confinement of its
+	// object, or nil when it is not confined.
+	confinements map[*ssa.Alloc]*confinement
 	// unsafe reports, once unsafeKnown, whether the function converts a
 	// value to unsafe.Pointer.
 	unsafe, unsafeKnown bool
@@ -153,6 +156,7 @@ func newFlow(function *ssa.Function, resolver Resolver) *flow {
 	for index, param := range function.Params {
 		f.params[param] = index - offset
 	}
+	f.returnEscapes.flow = f
 	if len(function.Blocks) == 0 {
 		return f
 	}

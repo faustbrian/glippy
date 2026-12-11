@@ -1205,13 +1205,13 @@ structinit/paramsideeffect.initializeFirst,
 structinit/paramsideeffect.initializeSecond,
 structinit/paramsideeffect.initializeSecond2,
 structinit/paramsideeffect.m,
-structinit/paramsideeffect.m1,unknown/-/none
-structinit/paramsideeffect.m12,unknown/-/none
+structinit/paramsideeffect.m1,may-nil/-/returns-zero-field
+structinit/paramsideeffect.m12,may-nil/-/returns-zero-field
 structinit/paramsideeffect.m14,unknown/-/none
 structinit/paramsideeffect.m15,may-nil/-/returns-zero-field
-structinit/paramsideeffect.m21,unknown/-/none
-structinit/paramsideeffect.m22,unknown/-/none
-structinit/paramsideeffect.m3,unknown/-/none
+structinit/paramsideeffect.m21,may-nil/-/returns-zero-field
+structinit/paramsideeffect.m22,may-nil/-/returns-zero-field
+structinit/paramsideeffect.m3,may-nil/-/returns-zero-field
 structinit/paramsideeffect.populate11,
 structinit/paramsideeffect.populate12,
 structinit/paramsideeffect.populate14,
@@ -1420,14 +1420,14 @@ structinitv2/paramsideeffect.initializeFirst,
 structinitv2/paramsideeffect.initializeSecond,
 structinitv2/paramsideeffect.initializeSecond2,
 structinitv2/paramsideeffect.m,
-structinitv2/paramsideeffect.m1,unknown/-/none
-structinitv2/paramsideeffect.m12,unknown/-/none
+structinitv2/paramsideeffect.m1,may-nil/-/returns-zero-field
+structinitv2/paramsideeffect.m12,may-nil/-/returns-zero-field
 structinitv2/paramsideeffect.m14,unknown/-/none
 structinitv2/paramsideeffect.m15,may-nil/-/returns-zero-field
 structinitv2/paramsideeffect.m16,
-structinitv2/paramsideeffect.m21,unknown/-/none
-structinitv2/paramsideeffect.m22,unknown/-/none
-structinitv2/paramsideeffect.m3,unknown/-/none
+structinitv2/paramsideeffect.m21,may-nil/-/returns-zero-field
+structinitv2/paramsideeffect.m22,may-nil/-/returns-zero-field
+structinitv2/paramsideeffect.m3,may-nil/-/returns-zero-field
 structinitv2/paramsideeffect.makePayload,non-nil/-/none may-nil/-/returns-nil-literal
 structinitv2/paramsideeffect.makePayloadPtr,nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
 structinitv2/paramsideeffect.nilA,may-nil/-/returns-nil-literal
@@ -1457,10 +1457,10 @@ structinitv2/paramsideeffect.storeAddrWithNilField,
 structinitv2/paramsideeffect.storePtrThenCheck,may-nil/-/returns-callee-result
 structinitv2/paramsideeffect.tFieldChainForward,unknown/-/none
 structinitv2/paramsideeffect.tForwardNegative,unknown/-/none
-structinitv2/paramsideeffect.tForwardOnlyAffectsWrittenField,unknown/-/none
+structinitv2/paramsideeffect.tForwardOnlyAffectsWrittenField,may-nil/-/returns-zero-field
 structinitv2/paramsideeffect.tForwardPositive,unknown/-/none
 structinitv2/paramsideeffect.tMutualRecursion,unknown/-/none
-structinitv2/paramsideeffect.tNonForwardNoFalsePositive,unknown/-/none
+structinitv2/paramsideeffect.tNonForwardNoFalsePositive,may-nil/-/returns-zero-field
 structinitv2/paramsideeffect.tReceiverForward,unknown/-/none
 structinitv2/paramsideeffect.tReceiverForwardedAsArg,unknown/-/none
 structinitv2/paramsideeffect.tRecursiveFieldForward,unknown/-/none

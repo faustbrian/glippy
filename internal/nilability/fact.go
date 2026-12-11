@@ -10,7 +10,7 @@ import (
 
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it.
-const FactSchema = 18
+const FactSchema = 19
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
@@ -94,6 +94,9 @@ type FunctionNilability struct {
 	// FieldEffects are what parameters' written field paths hold after a
 	// normal return, sorted by parameter, -1 the receiver, and path.
 	FieldEffects []FieldEffectSummary
+	// CompleteEffects holds the parameters whose effects are complete, in
+	// Result.Params bits.
+	CompleteEffects uint64
 }
 
 // FieldEffectSummary is the fact form of one FieldEffect.
@@ -117,6 +120,7 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 		Results: make([]ResultSummary, len(summary.Results)),
 		Receiver: paramFact(summary.Receiver),
 		Params: make([]ParamSummary, len(summary.Params)),
+		CompleteEffects: summary.CompleteEffects,
 	}
 	for index, result := range summary.Results {
 		fact.Results[index] = resultFact(result)
@@ -256,6 +260,7 @@ func (f FunctionNilability) Summary() Summary {
 			Reason: Reason(f.Receiver.Reason),
 		},
 		Params: make([]Param, len(f.Params)),
+		CompleteEffects: f.CompleteEffects,
 	}
 	for index, result := range f.Results {
 		summary.Results[index] = resultFromFact(result)
@@ -516,6 +521,9 @@ func (f FunctionNilability) validateRest() error {
 	if len(f.FieldEffects) > maxFieldEffects {
 		return fmt.Errorf("nilability fact has %d field effects", len(f.FieldEffects))
 	}
+	if len(f.Params) < 63 && f.CompleteEffects >> (len(f.Params) + 1) != 0 {
+		return errors.New("nilability complete effects name a parameter the function lacks")
+	}
 	for index, effect := range f.FieldEffects {
 		if int(effect.Param) < -1 || int(effect.Param) >= len(f.Params) {
 			return fmt.Errorf(
@@ -640,6 +648,7 @@ func (f *FunctionNilability) MarshalBinary() ([]byte, error) {
 		}
 		encoded = appendResult(encoded, effect.State)
 	}
+	encoded = binary.AppendUvarint(encoded, f.CompleteEffects)
 	return encoded, nil
 }
 
@@ -751,6 +760,7 @@ func (f *FunctionNilability) UnmarshalBinary(data []byte) error {
 		entry.State = reader.result()
 		decoded.FieldEffects = append(decoded.FieldEffects, entry)
 	}
+	decoded.CompleteEffects = reader.uvarint()
 	if reader.err != nil {
 		return reader.err
 	}
