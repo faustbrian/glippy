@@ -28,7 +28,7 @@ type packageRootIndex struct {
 	// and of every package it imports, transitively.
 	closures map[string]cache.Digest
 	// index keys the groups; it runs once a run misses the whole-run cache.
-	index func(effectLayers cache.Digest) error
+	index func() error
 	groups []packageRootGroup
 }
 
@@ -119,7 +119,7 @@ func (x *packageRootIndex) key(
 			encoded = append(encoded, closure[:]...)
 		}
 		input := keyInput
-		input.Namespace = "package-root-v3"
+		input.Namespace = "package-root-v4"
 		input.Components = []cache.Component{
 			{
 				Kind: cache.ComponentSource,
@@ -182,7 +182,6 @@ func (c *packageRunCache) reuseRoots(
 	registry *rules.Registry,
 	selection []rules.Selection,
 	overlay map[string][]byte,
-	effectLayers cache.Digest,
 ) (*packageRootReuse, error) {
 	for _, selected := range selection {
 		metadata, _ := registry.Metadata(selected.ID)
@@ -190,7 +189,7 @@ func (c *packageRunCache) reuseRoots(
 			return nil, nil
 		}
 	}
-	if err := c.roots.index(effectLayers); err != nil {
+	if err := c.roots.index(); err != nil {
 		return nil, err
 	}
 	found := make([][]byte, len(c.roots.groups))

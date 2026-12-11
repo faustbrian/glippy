@@ -63,6 +63,10 @@ type packageRunCache struct {
 	stamps []packageFactSourceStamp
 	embeds []packageRunEmbeds
 	roots packageRootIndex
+	// effectLayers identifies, from the listing, the local packages that
+	// are not roots and that a full load reaches through the roots' local
+	// imports, which the effect layers load. It keys the roots' results.
+	effectLayers cache.Digest
 }
 
 type packageRunCacheEntry struct {
@@ -322,10 +326,11 @@ func preparePackageRunCache(
 	for index, pkg := range listedRoots {
 		rootIdentities[index] = packageRootIdentity{pkg.ID, pkg.PkgPath, pkg.ForTest}
 	}
-	run.roots.index = func(effectLayers cache.Digest) error {
+	run.effectLayers = listedEffectLayers(listedRoots, options.LoadEffectFacts)
+	run.roots.index = func() error {
 		return run.roots.key(
 			rootIdentities,
-			effectLayers,
+			run.effectLayers,
 			keyInput,
 			environment,
 			options,
