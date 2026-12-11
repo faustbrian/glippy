@@ -605,9 +605,9 @@ go.uber.org/errorreturn.testAlwaysSafe,
 go.uber.org/errorreturn.testAlwaysSafeMultipleHops,
 go.uber.org/errorreturn.testErrInNonLastPos,may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
 go.uber.org/errorreturn.testErrorWrapper,may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
-go.uber.org/errorreturn.testErrorWrapper1,nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testErrorWrapper1,nil-with-error/g2/returns-guarded-by-error non-nil/-/none
 go.uber.org/errorreturn.testErrorWrapper10,nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
-go.uber.org/errorreturn.testErrorWrapper2,nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/errorreturn.testErrorWrapper2,non-nil/-/none may-nil/-/returns-nil-literal
 go.uber.org/errorreturn.testErrorWrapper3,nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
 go.uber.org/errorreturn.testErrorWrapper4,nil-with-error/g2/returns-guarded-by-error may-nil/-/returns-nil-literal
 go.uber.org/errorreturn.testErrorWrapper5,unknown/-/none
@@ -945,8 +945,8 @@ go.uber.org/namedreturn.retsNonnilNilableWithErr3,may-nil/-/returns-nil-literal 
 go.uber.org/namedreturn.retsNonnilNilableWithErr4,from-params/-/returns-parameter may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
 go.uber.org/namedreturn.retsNonnilNilableWithErr5,may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
 go.uber.org/namedreturn.retsNonnilNilableWithErr6,may-nil/-/returns-callee-result may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
-go.uber.org/namedreturn.retsNonnilNilableWithErr7,nil-with-error/g4/returns-guarded-by-error nil-with-error/g4/returns-guarded-by-error may-nil/-/returns-nil-literal
-go.uber.org/namedreturn.retsNonnilNilableWithErr8,nil-with-error/g4/returns-guarded-by-error nil-with-error/g4/returns-guarded-by-error may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.retsNonnilNilableWithErr7,non-nil/-/none non-nil/-/none may-nil/-/returns-nil-literal
+go.uber.org/namedreturn.retsNonnilNilableWithErr8,non-nil/-/none non-nil/-/none may-nil/-/returns-nil-literal
 go.uber.org/namedreturn.retsNonnilNilableWithErr9,may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal may-nil/-/returns-nil-literal
 go.uber.org/namedreturn.takesNonnilRetsNilable,may-nil/-/returns-nil-literal
 go.uber.org/namedreturn.testErrRets,

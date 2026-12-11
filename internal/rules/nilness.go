@@ -37,6 +37,7 @@ func (nilnessRule) Metadata() Metadata {
 			"An index of a slice proven nil is not reported where a dominating length check of the same variable and value, such as len(s) > 0, len(s)-1 >= 0, or i < len(s) for a loop index counting up from zero, shows the slice is not empty, since that code cannot run. The body of a range loop over a nil slice never runs, so no index of a nil slice of the same type in it is reported.",
 			"A slice expression on a slice proven nil is reported when a bound is neither the constant zero nor bounded by the same slice's length (len(s), min with such an argument, max with only such arguments), even when it is zero at run time, as in s[:cap(s)] or s[:max(len(s), 0)]; under a length check that proves the slice not empty it is not reported, as for an index.",
 			"Code after a testing.TB method call that never returns, such as Fatal, FailNow or SkipNow, is not reported, even when the value is a type that embeds testing.TB and overrides the method to return.",
+			"Code nil-flow proves unreachable is not reported: past a call whose model or contract cannot hold, such as require.Nil on a value made by new, past a dereference of a value found nil, and on a branch whose condition contradicts a known value. A discarded testify assert call continues when it fails, so it rules nothing out.",
 			"Generated files and packages with type errors are excluded.",
 			"An impossible return-state comparison in a _test.go file is treated as an intentional contract assertion when its only branch action is an exact testing failure-reporting method with side-effect-free receiver and arguments.",
 		},
@@ -580,7 +581,19 @@ func dropUnreachableFindings(ctx *SSAContext, findings []Finding) ([]Finding, er
 			}
 		}
 	}
-	if !cut {
+	// nil-flow knows more paths that cannot run: past a call whose model
+	// cannot hold, such as require.Nil on a value made by new, and on
+	// branches the observed values rule out.
+	flow := ctx.Nilability()
+	reachesAll := true
+	for _, block := range function.Blocks {
+		for _, instruction := range block.Instrs {
+			if !flow.Reaches(instruction) {
+				reachesAll = false
+			}
+		}
+	}
+	if !cut && reachesAll {
 		return findings, nil
 	}
 	reached := make([]bool, len(function.Blocks))
@@ -617,7 +630,9 @@ func dropUnreachableFindings(ctx *SSAContext, findings []Finding) ([]Finding, er
 			if err != nil {
 				return nil, err
 			}
-			runs := reached[index] && position < ends[index]
+			runs := reached[index] &&
+				position < ends[index] &&
+				flow.Reaches(instruction)
 			live[range_.Start] = live[range_.Start] || runs
 		}
 	}

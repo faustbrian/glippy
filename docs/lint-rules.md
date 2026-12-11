@@ -20579,6 +20579,10 @@ None.
   length check that proves the slice not empty it is not reported, as for an index.
 - Code after a testing.TB method call that never returns, such as Fatal, FailNow or SkipNow, is not
   reported, even when the value is a type that embeds testing.TB and overrides the method to return.
+- Code nil-flow proves unreachable is not reported: past a call whose model or contract cannot hold,
+  such as require.Nil on a value made by new, past a dereference of a value found nil, and on a
+  branch whose condition contradicts a known value. A discarded testify assert call continues when
+  it fails, so it rules nothing out.
 - Generated files and packages with type errors are excluded.
 - An impossible return-state comparison in a _test.go file is treated as an intentional contract
   assertion when its only branch action is an exact testing failure-reporting method with

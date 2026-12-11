@@ -18,6 +18,10 @@ type Function interface {
 	Sinks() []Sink
 	// Explain returns the steps from origin to sink.
 	Explain(s Sink) Explanation
+	// Reaches reports whether some execution can reach instruction: false
+	// past a call whose model or contract cannot hold, a dereference of a
+	// value found nil, or on a branch the observed values rule out.
+	Reaches(instruction ssa.Instruction) bool
 }
 
 // Sink is one candidate finding: an instruction that panics when its operand
@@ -44,6 +48,8 @@ type analyzed struct {
 	// only from passing the parameter on.
 	demands map[int]Demands
 	direct map[int]bool
+	// unreached holds the instructions no execution reaches.
+	unreached map[ssa.Instruction]struct{}
 }
 
 // Analyze solves one SSA function, resolving calls through resolver. A
@@ -67,7 +73,11 @@ func analyze(function *ssa.Function, resolver Resolver) *analyzed {
 		for _, instruction := range result.flow.instructions(block) {
 			// Nothing reaches the rest of the block.
 			if current.dead {
-				break
+				if result.unreached == nil {
+					result.unreached = make(map[ssa.Instruction]struct{})
+				}
+				result.unreached[instruction] = struct{}{}
+				continue
 			}
 			for _, sink := range sinksOf(instruction) {
 				result.check(instruction, sink.kind, sink.operand, nil, 0, current)
@@ -205,6 +215,11 @@ func (a *analyzed) At(value ssa.Value, at ssa.Instruction) Value {
 
 func (a *analyzed) Sinks() []Sink {
 	return a.sinks
+}
+
+func (a *analyzed) Reaches(instruction ssa.Instruction) bool {
+	_, unreached := a.unreached[instruction]
+	return !unreached
 }
 
 // guardPos returns where a guard comes from: the call or comma-ok
