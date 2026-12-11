@@ -394,19 +394,15 @@ func (c retainedSubsliceCheck) bufferRoot(expression ast.Expr, throughIndex bool
 	}
 }
 
-// elementsHoldPointers reports whether the elements of a slice or string
-// type can point into other memory.
+// elementsHoldPointers reports whether the elements of a spread append
+// argument can point into other memory; a string spreads bytes.
 func elementsHoldPointers(type_ types.Type) bool {
-	if type_ == nil {
-		return true
-	}
 	slice, isSlice := type_.Underlying().(*types.Slice)
 	if !isSlice {
-		_, isBasic := type_.Underlying().(*types.Basic)
-		return !isBasic
+		return false
 	}
-	_, basic := slice.Elem().Underlying().(*types.Basic)
-	return !basic || slice.Elem().Underlying().(*types.Basic).Info() & types.IsString != 0
+	basic, isBasic := slice.Elem().Underlying().(*types.Basic)
+	return !isBasic || basic.Info() & types.IsString != 0
 }
 
 // inspect visits every node of the body outside function literals.
