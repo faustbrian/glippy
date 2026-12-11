@@ -103,6 +103,14 @@ func TestRegistryValidatesPackageWideRuleMetadata(t *testing.T) {
 		t.Fatalf("NewRegistry() cheap effect-fact error = %v", err)
 	}
 
+	cheapImportSource := validMetadata("cheap-import-source")
+	cheapImportSource.ReadsImportSource = true
+	if _, err := rules.NewRegistry(metadataRule{metadata: cheapImportSource});
+		err == nil ||
+			!strings.Contains(err.Error(), "reading import source requires types") {
+		t.Fatalf("NewRegistry() cheap import-source error = %v", err)
+	}
+
 	purity := validMetadata("purity-facts")
 	purity.Requirement = rules.RequireControlFlow
 	purity.NodeInterests = nil

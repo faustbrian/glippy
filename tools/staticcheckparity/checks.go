@@ -135,7 +135,7 @@ var checks = []Check{
 	{
 		ID: "SA1015",
 		Status: OutOfScope,
-		Note: "Since Go 1.23 an unstopped ticker is collected, and Staticcheck skips go1.23 and later; Glippy supports only newer toolchains.",
+		Note: "Since Go 1.23 an unstopped ticker is collected, and Staticcheck skips go1.23 and later; Glippy supports only newer toolchains. `time-after-in-loop` reports a `time.Tick` that a loop consumes on every iteration as an allocation.",
 	},
 	{ID: "SA1016", Status: Covered, Rules: []string{"uncatchable-signal"}},
 	{ID: "SA1017", Status: Covered, Rules: []string{"unbuffered-signal-channel"}},
