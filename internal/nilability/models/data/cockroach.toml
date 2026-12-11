@@ -1,0 +1,20 @@
+# Nilability models for github.com/cockroachdb/errors, which NilAway also
+# models (trustedfunc). Checked against v1.14.0: New returns
+# errutil.NewWithDepth, which wraps a new &leafError, and Newf returns
+# errutil.NewWithDepthf, which wraps a new &leafError or &withNewMessage;
+# neither has a path that returns nil. Join is not modeled: it returns nil
+# when no argument is non-nil. Signatures checked against v1.14.0;
+# testdata/stubs holds them.
+schema = 1
+module = "github.com/cockroachdb/errors"
+versions = ">=1.14.0, <2.0.0"
+
+# errutil_api.go: New "creates an error with a simple error message".
+[[functions]]
+symbol = "github.com/cockroachdb/errors.New"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+# errutil_api.go: Newf "creates an error with a formatted error message".
+[[functions]]
+symbol = "github.com/cockroachdb/errors.Newf"
+nil-results = [{ result = 0, state = "non-nil" }]

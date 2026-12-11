@@ -58,6 +58,9 @@ func thirdPartyModels() map[string]string {
 		} {
 		models["go.uber.org/zap." + name] = "noreturn"
 	}
+	for _, name := range []string{"New", "Newf"} {
+		models["github.com/cockroachdb/errors." + name] = "0:non-nil"
+	}
 	return models
 }
 
@@ -110,6 +113,12 @@ func TestThirdPartyModels(t *testing.T) {
 			"v1.11.1",
 		},
 		{"go.uber.org/zap", "zap", "go.uber.org/zap", "v1.27.0"},
+		{
+			"github.com/cockroachdb/errors",
+			"errors",
+			"github.com/cockroachdb/errors",
+			"v1.14.0",
+		},
 	}
 	environment := Environment{GoVersion: "go1.27.4"}
 	for _, stub := range stubs {
@@ -142,9 +151,9 @@ func TestThirdPartyModels(t *testing.T) {
 		environment.Packages[index].Version = "v2.0.0"
 	}
 	if outside := library.Resolve(environment);
-		outside.Len() != 0 || outside.Statistics().SkippedFiles != 2 {
+		outside.Len() != 0 || outside.Statistics().SkippedFiles != 3 {
 		t.Fatalf(
-			"Resolve() at v2.0.0 bound %d entries with %+v, want both files skipped",
+			"Resolve() at v2.0.0 bound %d entries with %+v, want every file skipped",
 			outside.Len(),
 			outside.Statistics(),
 		)

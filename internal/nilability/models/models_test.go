@@ -1,6 +1,7 @@
 package models
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -323,7 +324,12 @@ func TestEmbeddedModelsParse(t *testing.T) {
 	if library.Digest() != EmbeddedDigest() {
 		t.Fatal("EmbeddedDigest() differs from the parsed library's digest")
 	}
-	if len(library.Files()) == 0 || library.Files()[0].Module != StandardLibrary {
+	if !slices.ContainsFunc(
+		library.Files(),
+		func(file File) bool {
+			return file.Module == StandardLibrary
+		},
+	) {
 		t.Fatalf("embedded library files = %+v, want the std file", library.Files())
 	}
 }
