@@ -213,7 +213,14 @@ nil. `passes` says the parameter, which MUST be an empty
 interface, is a passing gotest.tools comparison: a `bool` passed to it is
 true, and an interface value implementing `error` passed to it is nil.
 Compared states, `non-empty` and `passes` MUST NOT appear in
-`nil-error-only-if`. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
+`nil-error-only-if`.
+A `nil`, `non-nil`, `true` or `false` entry MAY name a symbol with `when`,
+together with `other`: it then holds only when the argument for `other` is
+the package-level variable read, or the function, that the symbol names,
+as goconvey's `So(actual, ShouldBeNil)` checks what its assertion
+argument says. Such a `true` or `false` entry MAY name an empty interface
+parameter holding a `bool`. A parameter MAY repeat within one field only
+in entries with distinct `when` symbols. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
 a function returning exactly one `bool`. `receiver-requires-non-nil = false`
 does not assert an effect. Nor does `writes-nothing = false`: writes-nothing holds
 when the contract or the model declares it, and a contract cannot retract a

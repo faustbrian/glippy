@@ -599,6 +599,9 @@ func contractEffectDescription(function contracts.Function) string {
 			if condition.Other != nil {
 				values[index] += fmt.Sprintf("(other=%d)", *condition.Other)
 			}
+			if condition.When != "" {
+				values[index] += fmt.Sprintf("(when=%s)", condition.When)
+			}
 		}
 		effects = append(effects, conditions.name + "=" + strings.Join(values, ","))
 	}
