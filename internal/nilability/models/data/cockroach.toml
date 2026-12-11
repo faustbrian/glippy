@@ -1,9 +1,10 @@
-# Nilability models for github.com/cockroachdb/errors, which NilAway also
-# models (trustedfunc). Checked against v1.14.0: New returns
+# Nilability models for github.com/cockroachdb/errors, which NilAway models
+# too (hook/assume_return.go:160-184). Checked against v1.14.0: New returns
 # errutil.NewWithDepth, which wraps a new &leafError, and Newf returns
 # errutil.NewWithDepthf, which wraps a new &leafError or &withNewMessage;
-# neither has a path that returns nil. Join is not modeled: it returns nil
-# when no argument is non-nil. Signatures checked against v1.14.0;
+# withstack.WithStackDepth returns nil only for a nil input, so neither can
+# return nil. Join wraps join.Join the same way, which returns nil only when
+# no argument is non-nil. Signatures checked against v1.14.0;
 # testdata/stubs holds them.
 schema = 1
 module = "github.com/cockroachdb/errors"
@@ -18,3 +19,9 @@ nil-results = [{ result = 0, state = "non-nil" }]
 [[functions]]
 symbol = "github.com/cockroachdb/errors.Newf"
 nil-results = [{ result = 0, state = "non-nil" }]
+
+# join/join.go: "Any nil error values are discarded. Join returns nil if
+# errs contains no non-nil values." NilAway assumes non-nil instead; N1.
+[[functions]]
+symbol = "github.com/cockroachdb/errors.Join"
+nil-results = [{ result = 0, state = "from-all-params", params = [0] }]

@@ -61,6 +61,7 @@ func thirdPartyModels() map[string]string {
 	for _, name := range []string{"New", "Newf"} {
 		models["github.com/cockroachdb/errors." + name] = "0:non-nil"
 	}
+	models["github.com/cockroachdb/errors.Join"] = "0:from-all-params(0)"
 	return models
 }
 
