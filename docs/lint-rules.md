@@ -20283,7 +20283,9 @@ None.
   map or an entry created first. A callee that also returns nil beside an error, or returns a
   parameter, stays reported, and so does a result passed on through a further call or stored in a
   package variable. map-reads reports them all. A comma-ok read whose miss reaches the use, directly
-  or through a callee, is always reported.
+  or through a callee, is always reported. A plain read of a key after a comma-ok read of it, with
+  nothing between that could write the map, reads what the comma-ok read found: it is silent under a
+  passed ok and reported where the ok failed or is not checked.
 - Values loaded from memory are tracked only for a struct field stored or read earlier in the same
   function with nothing between that could change it, and for a package variable of the package's
   own, whose state joins every value the package stores into it. Globals of other packages and
