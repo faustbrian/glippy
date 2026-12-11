@@ -802,6 +802,11 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 	if deferred, isDefer := instruction.(*ssa.Defer); isDefer && !deferred.Call.IsInvoke() {
 		return
 	}
+	// A value-receiver method called through an interface holding a
+	// pointer dereferenced it, so it was not nil.
+	if pointer := f.dynamicValueReceiver(instruction); pointer != nil {
+		current.setNonNil(pointer)
+	}
 	for _, sink := range sinksOf(instruction) {
 		if nilCapable(sink.operand.Type()) {
 			// A dereference of a pointer, map, channel or function a
@@ -2263,14 +2268,14 @@ func isErrorType(type_ types.Type) bool {
 }
 
 // dynamicValueReceiver returns, for a method call through an interface that
-// holds a value converted from a pointer, the pointer and the method when
-// the method has a value receiver: the call dereferences the pointer to get
+// holds a value converted from a pointer, the pointer when the method has a
+// value receiver declared on the pointee: the call dereferences the pointer to get
 // the receiver, so a nil one panics, as `var p *T; var e error = p;
 // e.Error()` does for `func (T) Error() string`.
-func (f *flow) dynamicValueReceiver(instruction ssa.Instruction) (ssa.Value, *types.Func) {
+func (f *flow) dynamicValueReceiver(instruction ssa.Instruction) ssa.Value {
 	call, isCall := instruction.(ssa.CallInstruction)
 	if !isCall || !call.Common().IsInvoke() {
-		return nil, nil
+		return nil
 	}
 	value := call.Common().Value
 	for range maxForwarding {
@@ -2283,26 +2288,26 @@ func (f *flow) dynamicValueReceiver(instruction ssa.Instruction) (ssa.Value, *ty
 	}
 	made, isMake := value.(*ssa.MakeInterface)
 	if !isMake {
-		return nil, nil
+		return nil
 	}
 	if _, isPointer := made.X.Type().Underlying().(*types.Pointer); !isPointer {
-		return nil, nil
+		return nil
 	}
 	method := call.Common().Method
 	selection := types.NewMethodSet(made.X.Type()).Lookup(method.Pkg(), method.Name())
 	if selection == nil {
-		return nil, nil
+		return nil
 	}
 	object, isFunc := selection.Obj().(*types.Func)
 	if !isFunc {
-		return nil, nil
+		return nil
 	}
 	receiver := object.Type().(*types.Signature).Recv()
 	if receiver == nil || len(selection.Index()) != 1 {
-		return nil, nil
+		return nil
 	}
 	if _, pointerReceiver := receiver.Type().Underlying().(*types.Pointer); pointerReceiver {
-		return nil, nil
+		return nil
 	}
-	return made.X, object
+	return made.X
 }

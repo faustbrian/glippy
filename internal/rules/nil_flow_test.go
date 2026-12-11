@@ -122,6 +122,13 @@ func mapWrite(values map[string]map[string]int) {
 func load(values map[string]*int) int {
 	return *values["f"]
 }
+
+type holder struct{ getter interface{ Value() int } }
+
+func throughInterface(h *holder, values map[string]*T) int {
+	h.getter = values["g"]
+	return h.getter.Value()
+}
 `,
 	)
 	want := []string{
@@ -131,6 +138,7 @@ func load(values map[string]*int) int {
 		"nil-flow nil-method-call:(",
 		"nil-flow nil-map-write:[",
 		"nil-flow nil-dereference:*",
+		"nil-flow nil-method-call:(",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("diagnostics = %#v, want %#v", got, want)

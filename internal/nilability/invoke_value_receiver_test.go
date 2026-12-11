@@ -41,6 +41,38 @@ func silentPointerReceiver() string {
 	return err.Error()
 }
 
+func reportedOnce() string {
+	var p *valueErr
+	var err error = p
+	_ = err.Error()
+	return err.Error()
+}
+
+func silentGuarded(p *valueErr) string {
+	if p == nil {
+		return ""
+	}
+	var err error = p
+	return err.Error()
+}
+
+type outer struct{ valueErr }
+
+func silentPromoted() string {
+	var p *outer
+	var err error = p
+	return err.Error()
+}
+
+func parameterDemand(p *valueErr) string {
+	var err error = p
+	return err.Error()
+}
+
+func reportedCaller() string {
+	return parameterDemand(nil)
+}
+
 func silentValueInInterface() string {
 	var err error = valueErr{}
 	return err.Error()
@@ -61,14 +93,27 @@ func silentValueInInterface() string {
 			if len(sinks) != 0 {
 				t.Errorf("%s: %v", name, sinkLabels(sinks))
 			}
+		case name == "reportedOnce":
+			checked++
+			if len(sinks) != 1 {
+				t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+			}
 		case strings.HasPrefix(name, "reported"):
 			checked++
 			if len(sinks) == 0 {
 				t.Errorf("%s reports nothing", name)
 			}
+			for _, sink := range sinks {
+				if name != "reportedCaller" && sink.Kind != SinkLoad {
+					t.Errorf("%s: sink kind %v, want a load", name, sink.Kind)
+				}
+			}
 		}
 	}
-	if checked != 5 {
-		t.Errorf("checked %d probes, want 5", checked)
+	if checked != 9 {
+		t.Errorf("checked %d probes, want 9", checked)
+	}
+	if !summaryOf(t, solved, pkg, "parameterDemand").Params[0].Demands.Has(SinkLoad) {
+		t.Error("a parameter dereferenced through an interface call gets no demand")
 	}
 }
