@@ -114,6 +114,7 @@ func runTypes(
 		return nil, nil, err
 	}
 	packageSyntax := make(map[string]*rules.PackageSyntax, len(packages_))
+	importPathsByPackage := make(map[string]func(string) ([]string, bool))
 	for _, work := range files {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -128,7 +129,11 @@ func runTypes(
 			continue
 		}
 		ruleContexts := make(map[string]*rules.TypesContext)
-		importPaths := packageImportPaths(pkg)
+		importPaths := importPathsByPackage[pkg.ID]
+		if importPaths == nil {
+			importPaths = packageImportPaths(pkg)
+			importPathsByPackage[pkg.ID] = importPaths
+		}
 		var runErr error
 		ast.Inspect(
 			file.syntax,

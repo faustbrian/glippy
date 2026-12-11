@@ -310,12 +310,8 @@ func importsPGX(ctx *TypesContext, call *ast.CallExpr) bool {
 	selector := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	// Every method with a variadic query signature is declared in a package.
 	declaring := ctx.Info().Selections[selector].Obj().Pkg()
-	imports, listed := ctx.ImportPaths(declaring.Path())
-	if !listed {
-		for _, imported := range declaring.Imports() {
-			imports = append(imports, imported.Path())
-		}
-	}
+	// A package the load did not list has no known imports.
+	imports, _ := ctx.ImportPaths(declaring.Path())
 	return slices.ContainsFunc(imports, pgxDeclaredPath)
 }
 

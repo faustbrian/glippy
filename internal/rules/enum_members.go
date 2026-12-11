@@ -224,16 +224,12 @@ func enumMembersOf(ctx *TypesContext, typeName *types.TypeName) ([]enumMember, b
 }
 
 // importedEnums collects the enums of one imported package once per
-// analyzed package, from its exported constants: the importer can name
-// only those, and a package loaded from export data lacks the others.
+// analyzed package.
 func importedEnums(ctx *TypesContext, imported *types.Package) map[*types.TypeName][]enumMember {
 	build := func() any {
 		result := make(map[*types.TypeName][]enumMember)
 		scope := imported.Scope()
 		for _, name := range scope.Names() {
-			if !token.IsExported(name) {
-				continue
-			}
 			constant, ok := scope.Lookup(name).(*types.Const)
 			if !ok {
 				continue

@@ -3,7 +3,6 @@ package rules
 import (
 	"fmt"
 	"go/ast"
-	"go/token"
 	"go/types"
 	"sort"
 	"strings"
@@ -28,6 +27,7 @@ func (broadInterfaceParameterRule) Metadata() Metadata {
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
+		ReadsImportSource: true,
 		NodeInterests: []NodeKind{NodeFuncDecl},
 		Categories: []Category{CategoryStyle, CategoryMaintainability},
 		KnownLimitations: []string{
@@ -146,9 +146,8 @@ func signatureFixedElsewhere(ctx *TypesContext, declaration *ast.FuncDecl) bool 
 
 // implementsKnownInterfaceMethod reports whether the method's receiver type
 // implements an interface, declared at the top level of the method's
-// package or exported by one of its direct imports, that has a method of
-// the same name. An import's unexported interfaces are not the importer's
-// to satisfy, and a package loaded from export data does not have them.
+// package or of one of its direct imports, that has a method of the same
+// name.
 func implementsKnownInterfaceMethod(package_ *types.Package, method *types.Func) bool {
 	receiver := method.Signature().Recv().Type()
 	if pointer, ok := receiver.(*types.Pointer); ok {
@@ -157,9 +156,6 @@ func implementsKnownInterfaceMethod(package_ *types.Package, method *types.Func)
 	pointer := types.NewPointer(receiver)
 	for _, scope := range append([]*types.Package{package_}, package_.Imports()...) {
 		for _, name := range scope.Scope().Names() {
-			if scope != package_ && !token.IsExported(name) {
-				continue
-			}
 			typeName, ok := scope.Scope().Lookup(name).(*types.TypeName)
 			if !ok {
 				continue

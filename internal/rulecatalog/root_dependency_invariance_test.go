@@ -17,10 +17,10 @@ import (
 // not read the whole run or its dependencies' syntax: what it reports for a
 // package must not depend on whether the local packages it imports are
 // type-checked from source, as other roots, or read from export data, as
-// dependencies. An importer can use only its imports' exported API, which
-// export data holds; the fixture's imported package also declares
-// unexported interfaces, enum members and generic transitions that only
-// source holds.
+// dependencies, unless the rule declares ReadsImportSource, which makes
+// such runs load every import from source. The fixture's imported package
+// declares unexported interfaces, enum members, generic transitions and a
+// pgx-free wrapper that only source holds in full.
 func TestRulesReportTheSameWhetherAnImportIsARoot(t *testing.T) {
 	t.Parallel()
 
@@ -228,27 +228,47 @@ func Check(value int) int {
 	if len(asRoot) == 0 {
 		t.Fatal("the run analyzed none of the importing package's files")
 	}
-	if !reflect.DeepEqual(asRoot, asDependency) {
-		for path, results := range asRoot {
-			if !reflect.DeepEqual(results, asDependency[path]) {
-				for _, diagnostic := range results[0].Diagnostics {
-					t.Logf(
-						"with the import as a root: %s %s",
-						diagnostic.RuleID,
-						diagnostic.Message,
+	differing := make(map[string]bool)
+	byRule := func(results map[string][]analysis.Result) map[string][]string {
+		found := make(map[string][]string)
+		for path, files := range results {
+			for _, file := range files {
+				for _, diagnostic := range file.Diagnostics {
+					found[diagnostic.RuleID] = append(
+						found[diagnostic.RuleID],
+						path + ": " + diagnostic.Message,
 					)
-				}
-				for _, result := range asDependency[path] {
-					for _, diagnostic := range result.Diagnostics {
-						t.Logf(
-							"with the import as a dependency: %s %s",
-							diagnostic.RuleID,
-							diagnostic.Message,
-						)
-					}
 				}
 			}
 		}
-		t.Fatal("findings in the importing package depend on whether its import is a root")
+		return found
+	}
+	rootFindings, dependencyFindings := byRule(asRoot), byRule(asDependency)
+	for id := range overrides {
+		if !reflect.DeepEqual(rootFindings[id], dependencyFindings[id]) {
+			differing[id] = true
+		}
+	}
+	for id := range differing {
+		if metadata, _ := registry.Metadata(id); !metadata.ReadsImportSource {
+			t.Errorf(
+				"%s reports differently when its import is a dependency but does not declare ReadsImportSource:\nroot: %q\ndependency: %q",
+				id,
+				rootFindings[id],
+				dependencyFindings[id],
+			)
+		}
+	}
+	// The fixture exercises the declared rules: each that reports here
+	// reports differently, so the declarations stay needed.
+	for _, id := range
+		[]string{
+			"broad-interface-parameter",
+			"get-prefixed-getter",
+			"string-pointer-parameter",
+		} {
+		if !differing[id] {
+			t.Errorf("%s no longer depends on its imports' source in this fixture", id)
+		}
 	}
 }

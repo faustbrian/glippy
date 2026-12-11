@@ -357,8 +357,10 @@ import (
 // DB runs statements.
 type DB struct{ conn any }
 
-// Exec runs a statement. Its loop keeps it from being inlined, so export
-// data holds no body that mentions pgx.
+// Exec runs a statement. It is not inlined, so export data holds no body
+// that mentions pgx.
+//
+//go:noinline
 func (db DB) Exec(ctx context.Context, query string, arguments ...any) error {
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {

@@ -205,6 +205,12 @@ type Metadata struct {
 	Requirement Requirement
 	NodeInterests []NodeKind
 	RequiresDependencySyntax bool
+	// ReadsImportSource marks a rule that reads what only source type
+	// checking gives an imported package, such as its unexported names, so
+	// its findings depend on whether the imports were loaded as roots. A
+	// run that would read some imports from export data loads them all
+	// from source instead while such a rule is selected.
+	ReadsImportSource bool
 	RequiresEffectFacts bool
 	// RequiresPurityFacts derives the SSA function facts, purity and
 	// interface-result typedness, for the linted packages as well as their

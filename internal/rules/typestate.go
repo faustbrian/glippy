@@ -29,6 +29,7 @@ func (typestateRule) Metadata() Metadata {
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireControlFlow,
+		ReadsImportSource: true,
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
@@ -425,11 +426,6 @@ func (m *typestateModel) stateOrigin(origin *types.Named) *typestateOrigin {
 			}
 			package_ := origin.Obj().Pkg()
 			for _, name := range package_.Scope().Names() {
-				// An imported package's unexported functions are not the
-				// importer's transitions, and export data lacks them.
-				if package_ != m.ctx.Package() && !token.IsExported(name) {
-					continue
-				}
 				if function, ok := package_.Scope().Lookup(name).(*types.Func); ok {
 					functions = append(functions, function)
 				}

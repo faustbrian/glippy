@@ -429,7 +429,7 @@ sprint-of-literal,package,reads its own package and the exported API of its impo
 sprintf-concatenation,package,reads its own package and the exported API of its imports
 sprintf-for-conversion,package,reads its own package and the exported API of its imports
 sprintf-of-stringer,package,reads its own package and the exported API of its imports
-sql-multi-statement-arguments,package,reads its own package and the exported API of its imports
+sql-multi-statement-arguments,closure,reads the go command's import listing of the packages it calls into
 sql-placeholder-mismatch,package,reads its own package and the exported API of its imports
 sql-string-building,package,reads its own package and the exported API of its imports
 sql-transaction-not-committed,closure,reads dependency syntax or effect facts

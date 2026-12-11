@@ -3,7 +3,6 @@ package rules
 import (
 	"fmt"
 	"go/ast"
-	"go/token"
 	"go/types"
 	"strings"
 	"unicode"
@@ -29,6 +28,7 @@ func (getPrefixedGetterRule) Metadata() Metadata {
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
+		ReadsImportSource: true,
 		NodeInterests: []NodeKind{NodeFuncDecl},
 		Categories: []Category{CategoryStyle},
 		KnownLimitations: []string{
@@ -96,13 +96,8 @@ func interfaceRequiresMethod(ctx *TypesContext, method *ast.FuncDecl) bool {
 	for _, imported := range ctx.Package().Imports() {
 		scopes = append(scopes, imported.Scope())
 	}
-	for index, scope := range scopes {
+	for _, scope := range scopes {
 		for _, name := range scope.Names() {
-			// An import's unexported interfaces are not the importer's to
-			// satisfy, and a package loaded from export data lacks them.
-			if index > 0 && !token.IsExported(name) {
-				continue
-			}
 			typeName, ok := scope.Lookup(name).(*types.TypeName)
 			if !ok {
 				continue
