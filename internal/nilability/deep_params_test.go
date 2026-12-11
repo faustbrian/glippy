@@ -67,6 +67,15 @@ func deepMapValidated(m map[int]*int) {
 	}
 }
 
+func deepMapValidatedPlain(m map[int]*int) {
+	if m[1] == nil {
+		return
+	}
+	if v, ok := m[0]; ok {
+		_ = *v
+	}
+}
+
 func reportedElementsPassed() {
 	s := make([]*int, 1)
 	s[0] = nil
@@ -276,11 +285,11 @@ func TestDeepParameterElements(t *testing.T) {
 	if err := decoded.UnmarshalBinary(encoded); err != nil {
 		t.Fatal(err)
 	}
-	// A comma-ok read's value still holds what the caller's map held.
 	// Writing into the map demands the map itself, not its elements.
 	if demands("deepMapWrittenFirst").Has(SinkElements) {
 		t.Error("deepMapWrittenFirst: an element demand after its own write")
 	}
+	// A comma-ok read's value still holds what the caller's map held.
 	for _, name := range []string{"deepMapGet", "deepMapRepeat"} {
 		if !demands(name).Has(SinkElements) {
 			t.Errorf(
@@ -299,6 +308,7 @@ func TestDeepParameterElements(t *testing.T) {
 			"deepContains",
 			"deepMapGetChecked",
 			"deepMapValidated",
+			"deepMapValidatedPlain",
 		} {
 		if demands(name) != 0 {
 			t.Errorf("%s demands %v", name, demands(name))
