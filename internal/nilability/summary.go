@@ -355,6 +355,9 @@ type Condition struct {
 	WhenNonNil int
 	// Other is the parameter a compared condition relates the argument to.
 	Other int
+	// When makes the condition hold only when the argument for Other is
+	// the package-level variable or function the symbol names.
+	When string
 	// Inferred marks a condition the engine inferred from the function's
 	// body rather than one a model or contract declares. It refines only
 	// the argument itself, never a value converted into an empty interface

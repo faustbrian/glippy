@@ -908,6 +908,10 @@ func (f *flow) applyConditions(
 		if argument == nil {
 			continue
 		}
+		if condition.When != "" &&
+			!namesSymbol(argumentFor(common, condition.Other), condition.When) {
+			continue
+		}
 		if condition.Conditional {
 			when := argumentFor(common, condition.WhenNonNil)
 			// errors.Is(err, target) with a target that may be nil is
@@ -937,6 +941,11 @@ func (f *flow) applyCondition(
 		through := !condition.Inferred && emptyInterfaceParam(common, condition.Param)
 		f.refineNil(argument, condition.Holds == ConditionNil, current, pos, through)
 	case ConditionTrue, ConditionFalse:
+		// A selected condition may test a bool passed as any.
+		if converted, isMake := argument.(*ssa.MakeInterface);
+			isMake && isBoolean(converted.X.Type()) {
+			argument = converted.X
+		}
 		f.refineCondition(argument, condition.Holds == ConditionTrue, current, pos)
 	case ConditionNonEmpty:
 		// testify's isEmpty holds for false, so a bool passed as any
@@ -2318,6 +2327,33 @@ func comparedWithBool(comparison *ssa.BinOp) (ssa.Value, bool, bool) {
 
 func isErrorType(type_ types.Type) bool {
 	return types.Identical(type_, types.Universe.Lookup("error").Type())
+}
+
+// namesSymbol reports whether value is the package-level variable, read, or
+// the function that symbol names, as path.Name.
+func namesSymbol(value ssa.Value, symbol string) bool {
+	// A conversion to a named function type, as from goconvey's Should*
+	// variables to its Assertion parameter, keeps the same value.
+	for range maxForwarding {
+		converted, isChange := value.(*ssa.ChangeType)
+		if !isChange {
+			break
+		}
+		value = converted.X
+	}
+	switch value := value.(type) {
+	case *ssa.UnOp:
+		global, isGlobal := value.X.(*ssa.Global)
+		return value.Op == token.MUL &&
+			isGlobal &&
+			global.Pkg != nil &&
+			global.Pkg.Pkg.Path() + "." + global.Name() == symbol
+	case *ssa.Function:
+		return value.Pkg != nil &&
+			value.Signature.Recv() == nil &&
+			value.Pkg.Pkg.Path() + "." + value.Name() == symbol
+	}
+	return false
 }
 
 // errorInterface is the error interface's method set.

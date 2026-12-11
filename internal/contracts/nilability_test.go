@@ -160,6 +160,26 @@ symbol = "example.com/project/config.Lookup"
 		bytes.Equal(compared, otherCompared) {
 		t.Fatal("other is not bound into a version 3 identity")
 	}
+	selected := parse(
+		strings.Replace(
+			nilabilityContract,
+			`true-only-if = [{ param = 0, state = "non-nil" }]`,
+			`true-only-if = [{ param = 0, state = "non-nil", other = 1, when = "example.com/p.A" }, { param = 0, state = "nil", other = 1, when = "example.com/p.B" }]`,
+			1,
+		),
+	)
+	otherSelected := parse(
+		strings.Replace(
+			nilabilityContract,
+			`true-only-if = [{ param = 0, state = "non-nil" }]`,
+			`true-only-if = [{ param = 0, state = "non-nil", other = 1, when = "example.com/p.C" }, { param = 0, state = "nil", other = 1, when = "example.com/p.B" }]`,
+			1,
+		),
+	)
+	if !bytes.Contains(selected, []byte("nilability-v5")) ||
+		bytes.Equal(selected, otherSelected) {
+		t.Fatal("when is not bound into a version 5 identity")
+	}
 	writesNothing := parse(nilabilityContract + "writes-nothing = true\n")
 	if !bytes.Contains(writesNothing, []byte("nilability-v4")) ||
 		bytes.Equal(base, writesNothing) {
@@ -259,6 +279,36 @@ func TestParseFilesRejectsInvalidNilabilityFields(t *testing.T) {
 				"unknown condition",
 				`returns-only-if = [{ param = 0, state = "maybe" }]`,
 				"non-empty or passes",
+			},
+			{
+				"when without other",
+				`returns-only-if = [{ param = 0, state = "nil", when = "example.com/p.V" }]`,
+				"when must name a valid symbol",
+			},
+			{
+				"when on a compared state",
+				`returns-only-if = [{ param = 0, state = "equal", other = 1, when = "example.com/p.V" }]`,
+				"when must name a valid symbol",
+			},
+			{
+				"when with when-non-nil",
+				`true-only-if = [{ param = 0, state = "nil", other = 1, when-non-nil = 1, when = "example.com/p.V" }]`,
+				"when must name a valid symbol",
+			},
+			{
+				"invalid when symbol",
+				`returns-only-if = [{ param = 0, state = "nil", other = 1, when = "not a symbol" }]`,
+				"when must name a valid symbol",
+			},
+			{
+				"unselected entry beside a selected one",
+				`returns-only-if = [{ param = 0, state = "nil" }, { param = 0, state = "non-nil", other = 1, when = "example.com/p.V" }]`,
+				"repeats parameter 0",
+			},
+			{
+				"when repeated for one parameter",
+				`returns-only-if = [{ param = 0, state = "nil", other = 1, when = "example.com/p.V" }, { param = 0, state = "non-nil", other = 1, when = "example.com/p.V" }]`,
+				"repeats parameter 0",
 			},
 			{
 				"compared state without other",
@@ -554,6 +604,12 @@ func TestResolveValidatesNilabilityAgainstSignatures(t *testing.T) {
 				"F",
 				`returns-only-if = [{ param = 1, state = "nil" }]`,
 				"parameter 1 cannot hold its state",
+			},
+			{
+				"bool condition on any without when",
+				"Any",
+				`returns-only-if = [{ param = 0, state = "true" }]`,
+				"parameter 0 cannot hold its state",
 			},
 			{
 				"bool condition on pointer",
