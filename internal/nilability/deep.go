@@ -15,7 +15,8 @@ type deepWrite struct {
 	value ssa.Value
 	at ssa.Instruction
 	// copied, when set, names the array whose elements a whole-array
-	// store copies in, as `b = a` does; value is then unused.
+	// store copies in, as `b = a` does; value is then nil, so every
+	// reader of writes must handle it.
 	copied *deepKey
 }
 
@@ -488,10 +489,12 @@ func (f *flow) deepStateOf(root deepKey, read ssa.Instruction, current *facts, p
 			continue
 		}
 		if write.copied != nil {
-			joined = joinDeep(
-				joined,
-				f.copiedElements(*write.copied, write.at, current, params),
-			)
+			// Index by index precision is lost: a copy brings every
+			// element the source may hold, as reads of it without an
+			// element source of their own get.
+			copied := f.copiedElements(*write.copied, write.at, current, params)
+			joined = joinDeep(joined, copied)
+			joined.deepParams |= copied.deepParams
 			continue
 		}
 		state := f.at(write.value, write.at)

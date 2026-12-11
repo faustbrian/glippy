@@ -37,6 +37,38 @@ func reportedThroughTwoCopies() int {
 	return *c[1]
 }
 
+func silentCopiedBeforeNil() int {
+	var a, b [2]*int
+	a[1] = new(int)
+	b = a
+	a[1] = nil
+	return *b[1]
+}
+
+var table = &[2]*int{}
+
+func silentCopiedIntoGlobal() {
+	var a [2]*int
+	a[0] = new(int)
+	*table = a
+}
+
+func reportedOtherIndexNil() int {
+	// A copy brings every element the source may hold, not index by
+	// index as a direct read gets: a known limitation.
+	var a, b [2]*int
+	a[0] = nil
+	a[1] = new(int)
+	b = a
+	return *b[1]
+}
+
+func copyFromPointer(p *[2]*int) int {
+	var b [2]*int
+	b = *p
+	return *b[0]
+}
+
 func silentSwapLoop() int {
 	var a, b [2]*int
 	a[0], b[0] = new(int), new(int)
@@ -68,7 +100,10 @@ func silentSwapLoop() int {
 			}
 		}
 	}
-	if checked != 4 {
-		t.Errorf("checked %d probes, want 4", checked)
+	if checked != 7 {
+		t.Errorf("checked %d probes, want 7", checked)
+	}
+	if !summaryOf(t, solved, pkg, "copyFromPointer").Params[0].Demands.Has(SinkElements) {
+		t.Error("copyFromPointer: a copied parameter's elements get no demand")
 	}
 }
