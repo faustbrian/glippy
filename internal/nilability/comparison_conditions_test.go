@@ -43,6 +43,8 @@ func silentLen() int { m := maybeMap(); requireLen(m, 2); m[0] = 1; return 0 }
 func reportedLenZero() int { m := maybeMap(); requireLen(m, 0); m[0] = 1; return 0 }
 func silentNonEmptyBool(m map[int]*T) int { v, ok := m[0]; requireNonEmpty(ok); return v.f }
 func silentNonEmptyPointer() int { p := maybe(); requireNonEmpty(p); return p.f }
+func reportedNonEmptyOther(m map[int]*T) int { v, ok := m[0]; requireNonEmpty(!ok); return v.f }
+func reportedLenArrayPointer() { var p *[2]int; requireLen(p, 2); p[0] = 1 }
 `
 	compared := func(state ConditionState, param, other int) Declared {
 		return Declared{
@@ -89,7 +91,7 @@ func silentNonEmptyPointer() int { p := maybe(); requireNonEmpty(p); return p.f 
 			}
 		}
 	}
-	if checked != 13 {
-		t.Errorf("checked %d probes, want 13", checked)
+	if checked != 15 {
+		t.Errorf("checked %d probes, want 15", checked)
 	}
 }

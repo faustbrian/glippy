@@ -1,5 +1,6 @@
 # Minimal patches the harness applies, through a load overlay, to fixture
-# files that do not type-check, so glippy analyzes them. Each line names
+# files that do not type-check, so glippy analyzes them, and to stubs whose
+# signatures differ from the library a model is validated against. Each line names
 # <file>:<line> and replaces the exact text before " => " with the text
 # after it; the fixture files themselves stay as NilAway ships them. A
 # patch keeps the dereference the line's expectation is about.

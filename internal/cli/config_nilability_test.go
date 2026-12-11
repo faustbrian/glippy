@@ -10,6 +10,7 @@ func TestContractEffectDescriptionListsNilabilityFields(t *testing.T) {
 	t.Parallel()
 
 	whenNonNil := 2
+	other := 4
 	got := contractEffectDescription(
 		contracts.Function{
 			NilResults: []contracts.NilResult{
@@ -33,12 +34,13 @@ func TestContractEffectDescriptionListsNilabilityFields(t *testing.T) {
 			},
 			AssumesOnlyIf: []contracts.ParamCondition{
 				{Param: 2, State: contracts.ConditionFalse},
+				{Param: 3, State: contracts.ConditionEqual, Other: &other},
 			},
 		},
 	)
 	want := "nil-results=0:may-nil,1:from-params(0,2); requires-non-nil=1; " +
 		"receiver-requires-non-nil; returns-only-if=1:nil; true-only-if=0:non-nil(when-non-nil=2); " +
-		"nil-error-only-if=1:pointee-non-nil; assumes-only-if=2:false"
+		"nil-error-only-if=1:pointee-non-nil; assumes-only-if=2:false,3:equal(other=4)"
 	if got != want {
 		t.Fatalf("contractEffectDescription() =\n%s\nwant\n%s", got, want)
 	}

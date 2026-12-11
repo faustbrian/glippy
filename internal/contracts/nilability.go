@@ -514,7 +514,10 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 			}
 			if boolean && !isBool(type_) ||
 				pointee && !pointerOrAny(type_) ||
-				!boolean && !pointee && !nilabilityCapable(type_) {
+				!boolean && !pointee && !nilabilityCapable(type_) ||
+				// non-empty follows testify's reflection, which sees through
+				// a typed nil, so it holds only of an empty interface.
+				condition.State == ConditionNonEmpty && !isEmptyInterface(type_) {
 				return sourceError(
 					contract.Source,
 					"function symbol %q %s parameter %d cannot hold its state",

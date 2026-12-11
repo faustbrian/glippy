@@ -345,6 +345,25 @@ func TestResolveValidatesNilabilityAgainstSignatures(t *testing.T) {
 		),
 	)
 	package_.Scope().Insert(check)
+	// func Any(v any, n int)
+	package_.Scope().Insert(
+		types.NewFunc(
+			token.NoPos,
+			package_,
+			"Any",
+			types.NewSignatureType(
+				nil,
+				nil,
+				nil,
+				types.NewTuple(
+					variable(types.NewInterfaceType(nil, nil)),
+					variable(types.Typ[types.Int]),
+				),
+				nil,
+				false,
+			),
+		),
+	)
 	// func Match(err error, n int, v any, target error) bool
 	errorType := types.Universe.Lookup("error").Type()
 	match := types.NewFunc(
@@ -520,6 +539,18 @@ func TestResolveValidatesNilabilityAgainstSignatures(t *testing.T) {
 				"Check",
 				`returns-only-if = [{ param = 0, state = "length", other = 3 }]`,
 				"exceeds",
+			},
+			{
+				"integer other of a comparison",
+				"Any",
+				`returns-only-if = [{ param = 0, state = "greater", other = 1 }]`,
+				"compares parameters that are not any",
+			},
+			{
+				"non-empty on a pointer",
+				"F",
+				`returns-only-if = [{ param = 0, state = "non-empty" }]`,
+				"parameter 0 cannot hold its state",
 			},
 			{
 				"compared state in nil-error-only-if",

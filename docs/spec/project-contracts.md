@@ -206,7 +206,9 @@ above zero settles `s` as non-nil; and `length` says the parameter's
 length is the other, so a positive constant settles it as non-nil. Both
 parameters of a compared state MUST be empty interfaces, except that the
 other parameter of `length` MAY be an integer. `non-empty` says the
-parameter is neither nil nor `false`, as testify's `NotEmpty` checks.
+parameter, which MUST be an empty interface, is neither nil nor `false`,
+as testify's `NotEmpty` checks by reflection, which sees through a typed
+nil.
 Compared states and `non-empty` MUST NOT appear in `nil-error-only-if`. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
 a function returning exactly one `bool`. `receiver-requires-non-nil = false`
 does not assert an effect.

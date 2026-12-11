@@ -806,8 +806,16 @@ func (f *flow) applyComparison(
 			f.refineNil(operand, false, current, pos, false)
 		}
 	case ConditionLength:
+		// reflect's Len gives a pointer to an array its array's length
+		// without dereferencing it, so a nil one passes Len and is not
+		// seen through.
+		through := true
+		if converted, isMake := argument.(*ssa.MakeInterface); isMake {
+			_, isPointer := converted.X.Type().Underlying().(*types.Pointer)
+			through = !isPointer
+		}
 		if length, isConst := intConst(other); isConst && length > 0 {
-			f.refineNil(argument, false, current, pos, true)
+			f.refineNil(argument, false, current, pos, through)
 		}
 	}
 }
