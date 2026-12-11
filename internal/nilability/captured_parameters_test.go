@@ -75,6 +75,17 @@ func checkedByHelper(p *int) component {
 
 func isNilAny(v any) bool { return v == nil }
 
+type user struct{ email *int }
+
+func (u *user) name() string { return "" }
+
+func card(u *user) component {
+	return component(func() int {
+		print(u.name())
+		return *u.email
+	})
+}
+
 func checkedByConvertingHelper(p *int) component {
 	return component(func() int {
 		if isNilAny(p) {
@@ -117,6 +128,9 @@ func testCapturedParameterDemands(t *testing.T, solved *Package, pkg *ssa.Packag
 	t.Helper()
 	if !summaryOf(t, solved, pkg, "deref").Params[0].Demands.Has(SinkLoad) {
 		t.Error("deref: a captured, dereferenced parameter gets no demand")
+	}
+	if !summaryOf(t, solved, pkg, "card").Params[0].Demands.Has(SinkFieldAddr) {
+		t.Error("card: a method call beside a field read drops the demand")
 	}
 	if !summaryOf(t, solved, pkg, "fieldAccess").Params[0].Demands.Has(SinkFieldAddr) {
 		t.Error("fieldAccess: no field-access demand")

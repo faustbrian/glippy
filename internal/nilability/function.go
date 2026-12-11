@@ -83,13 +83,15 @@ func analyze(function *ssa.Function, resolver Resolver) *analyzed {
 				result.check(instruction, sink.kind, sink.operand, nil, 0, current)
 			}
 			// A literal made here that dereferences a parameter it
-			// captures, never written again, demands it non-nil, as
-			// templ's components that take a pointer do. A literal only
-			// called right here is left to the captured-variable rules,
-			// which read the value at each call.
+			// captures, never written again and not checked by a
+			// comparison or a predicate, demands it non-nil, as templ's
+			// components that take a pointer do. A literal only called
+			// right here is left to the captured-variable rules, which
+			// read the value at each call.
 			if closure, isClosure := instruction.(*ssa.MakeClosure); isClosure {
 				if _, onlyCalled := closureCalls(closure); !onlyCalled {
-					for _, captured := range capturedDereferences(closure) {
+					for _, captured := range
+						capturedDereferences(closure, resolver) {
 						result.check(
 							instruction,
 							captured.kind,
