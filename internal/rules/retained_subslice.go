@@ -249,8 +249,9 @@ func (c retainedSubsliceCheck) retainedPieces() []retainedPiece {
 // other means than a recorded piece: the buffer, a slice of it or a local
 // alias of either returned, sent, stored, assigned to anything but a new
 // local, appended, held by a composite literal, its address or an element's
-// address taken, captured by a function literal, or the buffer being a named
-// result. Aliases are followed in the order the assignments appear.
+// address taken, captured by a function literal, or the buffer or an alias
+// of it being a named result. Aliases are followed in the order the
+// assignments appear.
 func (c retainedSubsliceCheck) escapedBuffers(
 	buffers map[*types.Var]largeBuffer,
 	pieces map[*ast.SliceExpr]retainedPiece,
@@ -474,8 +475,8 @@ func (c retainedSubsliceCheck) inspectEscapes(escape func(ast.Expr)) {
 // function: a package variable, or a field or map element reached through a
 // pointer, a parameter, a package variable or another value the function
 // did not create. A field of a local struct value or an element of a map
-// the function made is short-lived unless the local escapes, which the rule
-// does not follow.
+// held in a variable declared in the function is short-lived unless the
+// local escapes, which the rule does not follow.
 func (c retainedSubsliceCheck) outlivesFunction(target ast.Expr) bool {
 	switch target := ast.Unparen(target).(type) {
 	case *ast.SelectorExpr:
