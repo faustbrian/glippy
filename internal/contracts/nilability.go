@@ -269,7 +269,26 @@ func normalizeConditions(
 				index + 1,
 			)
 		}
-		if state.Compared() != (raw.Other != nil) ||
+		selected := raw.When != ""
+		if selected {
+			plain := state == ConditionNil ||
+				state == ConditionNonNil ||
+				state == ConditionTrue ||
+				state == ConditionFalse
+			if !plain ||
+				raw.Other == nil ||
+				raw.WhenNonNil != nil ||
+				!validSymbol(raw.When) {
+				return nil, sourceError(
+					source,
+					"%s entry %d when must name a valid symbol, with other, on a " +
+						"nil, non-nil, true or false entry",
+					name,
+					index + 1,
+				)
+			}
+		}
+		if state.Compared() != (raw.Other != nil && !selected) ||
 			raw.Other != nil && (*raw.Other < 0 || *raw.Other == raw.Param) {
 			return nil, sourceError(
 				source,
@@ -302,16 +321,25 @@ func normalizeConditions(
 			State: state,
 			WhenNonNil: raw.WhenNonNil,
 			Other: raw.Other,
+			When: raw.When,
 		}
 	}
-	sort.Slice(
+	sort.SliceStable(
 		result,
 		func(left, right int) bool {
-			return result[left].Param < result[right].Param
+			if result[left].Param != result[right].Param {
+				return result[left].Param < result[right].Param
+			}
+			return result[left].When < result[right].When
 		},
 	)
 	for index := 1; index < len(result); index++ {
-		if result[index - 1].Param == result[index].Param {
+		// A parameter may repeat only with conditions selected by distinct
+		// values of another argument.
+		if result[index - 1].Param == result[index].Param &&
+			(result[index - 1].When == "" ||
+				result[index].When == "" ||
+				result[index - 1].When == result[index].When) {
 			return nil, sourceError(
 				source,
 				"%s repeats parameter %d",
@@ -482,8 +510,9 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 				// Comparisons take their operands as any, as testify's do,
 				// and a length may also be a plain integer.
 				integer := condition.State == ConditionLength && isInteger(other)
-				if !isEmptyInterface(type_) ||
-					!isEmptyInterface(other) && !integer {
+				if condition.When == "" &&
+					(!isEmptyInterface(type_) ||
+						!isEmptyInterface(other) && !integer) {
 					return sourceError(
 						contract.Source,
 						"function symbol %q %s parameter %d compares parameters that are not any",
@@ -515,7 +544,11 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 					condition.State,
 				)
 			}
-			if boolean && !isBool(type_) ||
+			// A selected condition may test a bool passed as any, as So's
+			// actual is.
+			if boolean &&
+				!isBool(type_) &&
+				!(condition.When != "" && isEmptyInterface(type_)) ||
 				pointee && !pointerOrAny(type_) ||
 				!boolean && !pointee && !nilabilityCapable(type_) ||
 				// non-empty follows testify's reflection, which sees through
@@ -618,15 +651,19 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 	// A snapshot without nil-error-only-if or when-non-nil keeps its
 	// version 1 identity, and one without a compared condition its version
 	// 2 identity.
-	version4 := slices.ContainsFunc(
-		declaring,
-		func(function Function) bool {
-			return function.WritesNothing
-		},
-	)
+	version5 := slices.ContainsFunc(declaring, usesVersion5)
+	version4 := version5 ||
+		slices.ContainsFunc(
+			declaring,
+			func(function Function) bool {
+				return function.WritesNothing
+			},
+		)
 	version3 := version4 || slices.ContainsFunc(declaring, usesVersion3)
 	version2 := version3 || slices.ContainsFunc(declaring, usesVersion2)
 	switch {
+	case version5:
+		encoded = append(encoded, "nilability-v5"...)
 	case version4:
 		encoded = append(encoded, "nilability-v4"...)
 	case version3:
@@ -677,10 +714,32 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 					}
 					encoded = binary.AppendUvarint(encoded, other)
 				}
+				if version5 {
+					encoded = appendString(encoded, condition.When)
+				}
 			}
 		}
 	}
 	return encoded
+}
+
+// usesVersion5 reports whether a function declares a condition selected by
+// another argument's value, which version 4 of the identity cannot encode.
+func usesVersion5(function Function) bool {
+	for _, conditions := range
+		[][]ParamCondition{
+			function.ReturnsOnlyIf,
+			function.TrueOnlyIf,
+			function.NilErrorOnlyIf,
+			function.AssumesOnlyIf,
+		} {
+		for _, condition := range conditions {
+			if condition.When != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func cloneNilability(function *Function) {

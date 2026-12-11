@@ -1073,6 +1073,9 @@ func describe(function contracts.Function) string {
 			if condition.Other != nil {
 				parts[len(parts) - 1] += fmt.Sprintf("(other=%d)", *condition.Other)
 			}
+			if condition.When != "" {
+				parts[len(parts) - 1] += fmt.Sprintf("(when=%s)", condition.When)
+			}
 		}
 	}
 	if function.WritesNothing {

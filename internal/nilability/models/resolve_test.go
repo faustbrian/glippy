@@ -282,8 +282,8 @@ noreturn = true
 	if param0.Origin != FromContract ||
 		param0.RequiresNonNil ||
 		param0.ReturnsOnlyIf != nil ||
-		param0.AssumesOnlyIf == nil ||
-		*param0.AssumesOnlyIf != contracts.ConditionNil {
+		len(param0.AssumesOnlyIf) != 1 ||
+		param0.AssumesOnlyIf[0].State != contracts.ConditionNil {
 		t.Errorf("Param(0) = %+v, want only the contract's assumes-only-if", param0)
 	}
 	if param1, _ := declared.Param(1); param1.Origin != FromModel || !param1.RequiresNonNil {
