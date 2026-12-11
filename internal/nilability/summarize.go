@@ -179,6 +179,11 @@ func (f *flow) nilForNilParameter(current *facts) (Result, bool) {
 	best, found := 0, false
 	for param, index := range f.params {
 		pos, checked := current.checkedNil[param]
+		// An assumption, as a discarded testify assertion gives, may not
+		// hold, even where a comparison on another path set the same fact.
+		if _, assumed := current.assumed[param]; assumed {
+			continue
+		}
 		if !checked || !comparedWithNilAt(param, pos) {
 			continue
 		}

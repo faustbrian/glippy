@@ -22,7 +22,10 @@ func silentOkOnBothBranches(c bool) {
 	_ = *p
 }
 
-func silentNilCheckedOnBothBranches(c bool, p *int) {
+func mergeMaybe() *int { return nil }
+
+func silentNilCheckedOnBothBranches(c bool) {
+	p := mergeMaybe()
 	if c {
 		if p == nil {
 			return
@@ -38,6 +41,40 @@ func silentNilCheckedOnBothBranches(c bool, p *int) {
 func reportedOkOnOneBranch(c bool) {
 	p, ok := mergeFetch()
 	if c {
+		if !ok {
+			return
+		}
+	}
+	_ = *p
+}
+
+func silentUsedThenRechecked(c bool) {
+	p := mergeMaybe()
+	_ = *p
+	if p != nil && c {
+		println()
+	}
+	_ = *p
+}
+
+func silentGuardThenRechecked(c bool) {
+	p, ok := mergeFetch()
+	if !ok {
+		return
+	}
+	if ok && c {
+		println()
+	}
+	_ = *p
+}
+
+func reportedOkDisagrees(c bool) {
+	p, ok := mergeFetch()
+	if c {
+		if ok {
+			return
+		}
+	} else {
 		if !ok {
 			return
 		}
@@ -65,6 +102,7 @@ func TestFactsHoldingOnEveryEdge(t *testing.T) {
 				{State: ResultUnknown},
 			},
 		},
+		"mergeMaybe": {Results: []Result{{State: ResultMayNil, Reason: ReturnsNilLiteral}}},
 	}
 	checked := 0
 	for name := range pkg.Members {
@@ -74,6 +112,12 @@ func TestFactsHoldingOnEveryEdge(t *testing.T) {
 		}
 		sinks := Analyze(function, resolver).Sinks()
 		switch {
+		case name == "silentUsedThenRechecked":
+			// The first use reports; the one after the merge does not.
+			checked++
+			if len(sinks) != 1 {
+				t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+			}
 		case strings.HasPrefix(name, "silent"):
 			checked++
 			if len(sinks) != 0 {
@@ -86,7 +130,7 @@ func TestFactsHoldingOnEveryEdge(t *testing.T) {
 			}
 		}
 	}
-	if checked != 4 {
-		t.Errorf("checked %d probes, want 4", checked)
+	if checked != 7 {
+		t.Errorf("checked %d probes, want 7", checked)
 	}
 }

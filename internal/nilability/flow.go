@@ -620,7 +620,9 @@ func (f *flow) dominates(block, other *ssa.BasicBlock) bool {
 // computeFacts walks the reachable blocks in reverse postorder, so each
 // block's immediate dominator is done first. A block starts from the facts
 // on the edge from its immediate dominator when that edge dominates it, and
-// otherwise from the facts at the end of its immediate dominator.
+// otherwise from the facts at the end of its immediate dominator, with the
+// facts every incoming edge carries added at a merge whose predecessors are
+// all done.
 func (f *flow) computeFacts() {
 	ends := make([]*facts, len(f.function.Blocks))
 	for _, block := range f.order {
@@ -633,10 +635,11 @@ func (f *flow) computeFacts() {
 			default:
 				current = ends[dominator.Index]
 				// At a merge every predecessor of which has been seen, what
-				// holds on every incoming edge holds, as an ok checked on
-				// both branches of an if does.
+				// holds on every incoming edge holds too, as an ok checked on
+				// both branches of an if does, over the dominator's facts.
 				if merged, complete := f.mergedFacts(block); complete {
-					current = merged
+					current = current.clone()
+					current.overlay(merged)
 				}
 			}
 		}

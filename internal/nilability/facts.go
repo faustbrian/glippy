@@ -12,8 +12,8 @@ import (
 // that dominate it. Facts are structural: they name values and guards, not
 // states, so they are computed once by walking the dominator tree, and a
 // value's state at a point is its definition's state mapped through them. A
-// fact holds only where what established it dominates, as the design note
-// requires, so facts never merge.
+// fact holds where what established it dominates, as the design note
+// requires, and at a merge whose every incoming edge carries it.
 type facts struct {
 	nonNil map[ssa.Value]struct{}
 	// checkedNil holds values compared equal to nil, with the comparison.
@@ -112,6 +112,32 @@ func (f *facts) intersect(other *facts) {
 			}
 			f.assumed[value] = struct{}{}
 		}
+	}
+}
+
+// overlay adds other's facts, each replacing what f says about the same
+// value, as a later fact on a path does.
+func (f *facts) overlay(other *facts) {
+	for value := range other.nonNil {
+		f.setNonNil(value)
+	}
+	for value, pos := range other.checkedNil {
+		f.setCheckedNil(value, pos)
+		if _, assumed := other.assumed[value]; assumed {
+			if f.assumed == nil {
+				f.assumed = make(map[ssa.Value]struct{})
+			}
+			f.assumed[value] = struct{}{}
+		}
+	}
+	for guard := range other.passed {
+		f.pass(guard)
+	}
+	for guard, origin := range other.failed {
+		f.fail(guard, origin)
+	}
+	for value, fact := range other.truth {
+		f.setTruth(value, fact.value, fact.pos)
 	}
 }
 
