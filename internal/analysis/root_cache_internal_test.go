@@ -130,7 +130,9 @@ func TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer(t *testing.T) {
 		partialRoots bool
 		crossesIntoLocal bool
 		unmeasured bool
+		outsideModules bool
 		sources map[string]int64
+		packages int
 		pattern string
 		options PackageLoadOptions
 		selection []rules.Selection
@@ -139,6 +141,7 @@ func TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer(t *testing.T) {
 		return state{
 			partialRoots: true,
 			sources: map[string]int64{"/module/a/a.go": 10},
+			packages: 1,
 			pattern: "./a",
 			options: PackageLoadOptions{
 				Patterns: []string{"./..."},
@@ -179,6 +182,28 @@ func TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer(t *testing.T) {
 				"contracts",
 				func(s *state) {
 					s.options.Contracts = set
+				},
+				false,
+			},
+			{
+				"a root outside any module",
+				func(s *state) {
+					s.outsideModules = true
+				},
+				false,
+			},
+			{
+				"an overlay",
+				func(s *state) {
+					s.options.Overlay = map[string][]byte{"/module/a/a.go": nil}
+				},
+				false,
+			},
+			{
+				"more packages than the load allows",
+				func(s *state) {
+					s.packages = 2
+					s.options.MaxPackages = 1
 				},
 				false,
 			},
@@ -256,8 +281,9 @@ func TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer(t *testing.T) {
 			roots: packageRootIndex{
 				crossesIntoLocal: current.crossesIntoLocal,
 				unmeasured: current.unmeasured,
+				outsideModules: current.outsideModules,
 				sources: current.sources,
-				packages: 1,
+				packages: current.packages,
 			},
 		}
 		reuse := &packageRootReuse{

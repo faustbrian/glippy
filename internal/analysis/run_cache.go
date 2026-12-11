@@ -364,6 +364,11 @@ func preparePackageRunCache(
 		rootIdentities[index] = identity
 	}
 	run.effectPrefixes = effectModulePrefixes(listedRoots)
+	for _, root := range listedRoots {
+		if !effectModuleProvidesLocalSource(root.Module) {
+			run.roots.outsideModules = true
+		}
+	}
 	run.effectLayers = listedEffectLayers(
 		listedRoots,
 		run.effectPrefixes,

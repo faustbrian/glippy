@@ -40,6 +40,10 @@ type packageRootIndex struct {
 	// unmeasured records a listed file whose size is unknown, so the load
 	// limits cannot be checked before the load.
 	unmeasured bool
+	// outsideModules records a root outside any module that provides local
+	// source, such as a GOPATH package, which the effect layers do not
+	// reach when it loads as a dependency.
+	outsideModules bool
 	// crossesIntoLocal records that a listed package outside the run's own
 	// source imports a package inside it. The effect layers reach such a
 	// local package only through a root that imports it directly, so which
@@ -749,6 +753,10 @@ func listManifest(
 //     effect layers reach only through a root that imports it directly;
 //   - project contracts are configured, since they skip symbols of packages
 //     that did not load;
+//   - a root lies outside a module that provides local source, such as a
+//     GOPATH package, whose facts the effect layers reach only as a root;
+//   - the run has an overlay, which makes the load parse every dependency
+//     from source, so its sources follow which roots load;
 //   - a selected rule reads its imports' source or dependency syntax, which
 //     an unchanged root loaded as a dependency no longer has;
 //   - a control-flow or SSA rule runs without effect facts, since a root
@@ -768,6 +776,8 @@ func (c *packageRunCache) partialPatterns(
 		reuse.analyze == nil ||
 		c.roots.crossesIntoLocal ||
 		c.roots.unmeasured ||
+		c.roots.outsideModules ||
+		len(options.Overlay) > 0 ||
 		!options.Contracts.Empty() {
 		return nil, false
 	}

@@ -3,6 +3,7 @@ package rulecatalog_test
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -221,7 +222,14 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 		same(edit.path, cached)
 		// The unchanged run after it reads the whole-run entry the partial
 		// run stored.
-		again, _ := run(true)
+		again, againStatistics := run(true)
+		if againStatistics.Cache.Hits == 0 || againStatistics.Cache.Misses != 0 {
+			t.Fatalf(
+				"after editing %s the next run missed the cache: %+v",
+				edit.path,
+				againStatistics.Cache,
+			)
+		}
 		same(edit.path + " again", again)
 	}
 	// A partial load with a type error runs again in full.
@@ -274,5 +282,133 @@ func TestRunPackagesLoadsOnlyReachedRootsWithAFullRunsFindings(t *testing.T) {
 			)
 		}
 		same(name, cached)
+	}
+}
+
+// TestRunPackagesKeepsEffectFactsAcrossGOPATHRoots covers a GOPATH run, whose
+// packages belong to no module, so an unchanged root's facts reach the
+// others only while it loads as a root: after an edit, the run still
+// reports what a full run reports from those facts.
+func TestRunPackagesKeepsEffectFactsAcrossGOPATHRoots(t *testing.T) {
+	t.Parallel()
+
+	gopath := t.TempDir()
+	root := filepath.Join(gopath, "src", "example.com", "partial")
+	write := func(path, contents string) {
+		t.Helper()
+		full := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-time.Hour)
+		if err := filepath.WalkDir(
+			gopath,
+			func(path string, _ os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				return os.Chtimes(path, old, old)
+			},
+		);
+			err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(
+		"b/b.go",
+		"package b\n\nimport \"os\"\n\n// Fail never returns.\nfunc Fail() { os.Exit(1) }\n",
+	)
+	check := func(value int) string {
+		return fmt.Sprintf(
+			"package a\n\nimport \"example.com/partial/b\"\n\n// Check fails on a negative value.\n" +
+				"func Check(value int) int {\n\tif value < 0 {\n\t\tb.Fail()\n\t\tvalue = %d\n\t}\n\treturn value\n}\n",
+			value,
+		)
+	}
+	write("a/a.go", check(0))
+	write("c/c.go", "package c\n\n// C returns one.\nfunc C() int { return 1 }\n")
+	write("d/d.go", "package d\n\n// D returns two.\nfunc D() int { return 2 }\n")
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	run := func(cached bool) analysis.PackageResult {
+		t.Helper()
+		options := analysis.RunOptions{
+			Presets: []rules.Preset{rules.PresetCorrectness},
+			SourceGoVersion: "go1.26",
+		}
+		if cached {
+			options.Cache = &analysis.PackageCacheOptions{
+				Store: store,
+				ToolVersion: "v0.1.0",
+				BuildGoVersion: "go1.27",
+				SourceGoVersion: "1.26",
+				Configuration: cache.DigestOf([]byte("configuration")),
+				FormatterMode: "glippy-v1",
+				WholeRun: true,
+				PartialRoots: true,
+			}
+		}
+		result, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			options,
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"./..."},
+				ModuleMode: analysis.ModuleGOPATH,
+				Env: append(
+					os.Environ(),
+					"GOPATH=" + gopath,
+					"GOFLAGS=",
+					"CGO_ENABLED=0",
+					"GOENV=off",
+				),
+				GOOS: "linux",
+				GOARCH: "amd64",
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	unreachable := func(result analysis.PackageResult) bool {
+		for _, file := range result.Files {
+			for _, diagnostic := range file.Diagnostics {
+				if diagnostic.RuleID == "unreachable-code" &&
+					strings.HasSuffix(file.Path, filepath.Join("a", "a.go")) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if !unreachable(run(true)) {
+		t.Fatal("a full run reports no unreachable code after b.Fail")
+	}
+	write("a/a.go", check(1))
+	cached, uncached := run(true), run(false)
+	if !unreachable(cached) || !reflect.DeepEqual(cached.Files, uncached.Files) {
+		t.Fatalf(
+			"after editing a the run differs from a full run:\n%#v\n%#v",
+			cached.Files,
+			uncached.Files,
+		)
 	}
 }
