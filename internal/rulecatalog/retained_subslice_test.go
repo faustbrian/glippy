@@ -148,9 +148,10 @@ func captured(path string) ([]byte, func() []byte) {
 	return data[:4], func() []byte { return data }
 }
 
-func named(path string) (data []byte, head []byte) {
-	data, _ = os.ReadFile(path)
-	head = data[:4]
+func named(path string) (out []byte) {
+	data, _ := os.ReadFile(path)
+	out = data
+	latest = data[:4]
 	return
 }
 
@@ -215,6 +216,23 @@ func units() []unit {
 	cells := make([]unit, 4096)
 	return cells[:8]
 }
+
+type record struct {
+	kind byte
+	name []byte
+}
+
+func (r *record) parse(path string) {
+	data, _ := os.ReadFile(path)
+	r.kind = data[0]
+	r.name = data[1:9]
+}
+
+func appendCopy(destination []byte, path string) ([]byte, []byte) {
+	data, _ := os.ReadFile(path)
+	destination = append(destination, data...)
+	return destination, data[:5]
+}
 `
 
 func TestRetainedSubsliceReportsSmallPiecesThatOutliveTheFunction(t *testing.T) {
@@ -259,6 +277,8 @@ func TestRetainedSubsliceReportsSmallPiecesThatOutliveTheFunction(t *testing.T) 
 			"this 8-byte piece outlives the function and keeps all 4096 bytes of the buffer alive",
 			"slices.Clone",
 		},
+		{"data[1:9]", "this 8-byte piece" + read, "bytes.Clone"},
+		{"data[:5]", "this 5-byte piece" + read, "bytes.Clone"},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {

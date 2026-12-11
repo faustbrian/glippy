@@ -47,7 +47,7 @@ func (retainedSubsliceRule) Metadata() Metadata {
 	return Metadata{
 		ID: retainedSubsliceID,
 		Summary: "detects a small piece of a large buffer kept after the function returns",
-		Documentation: "Slicing a slice or a string shares its backing memory, so a short piece of a large buffer keeps the whole buffer alive for as long as the piece is reachable. A function that reads a whole file or response and keeps only a few bytes of it, in a field, a map, a package variable or a channel, or by returning them, holds on to the entire read. bytes.Clone, strings.Clone or slices.Clone copies the piece so the buffer can be collected. The rule reports a slice expression of constant length, written as b[i:j] or b[:j] with constant bounds or as b[i:i+n] with a constant n, of a local variable that holds the result of io.ReadAll or os.ReadFile, or their io/ioutil forms, a string conversion of one, or a make of at least 1024 bytes of constant length, when the piece is longer than zero and at most 1024 bytes of a whole read or at most a quarter of the made size, and the piece, or a local variable assigned only from it, is returned, sent on a channel, assigned to a package variable or to a field or map element of a value the function did not create, or is a field or element of a composite literal used that way. A field of a local struct value or an element of a map the function made dies with the function and does not count. The buffer must not escape itself: when the function also keeps the buffer, another slice of it or a local alias of either, by returning, sending, storing, assigning, appending or capturing it, taking an element's address, or returning it as a named result, the buffer's lifetime already matches the piece's.",
+		Documentation: "Slicing a slice or a string shares its backing memory, so a short piece of a large buffer keeps the whole buffer alive for as long as the piece is reachable. A function that reads a whole file or response and keeps only a few bytes of it, in a field, a map, a package variable or a channel, or by returning them, holds on to the entire read. bytes.Clone, strings.Clone or slices.Clone copies the piece so the buffer can be collected. The rule reports a slice expression of constant length, written as b[i:j] or b[:j] with constant bounds or as b[i:i+n] with a constant n, of a local variable that holds the result of io.ReadAll or os.ReadFile, or their io/ioutil forms, a string conversion of one, or a make of at least 1024 bytes of constant length, when the piece is longer than zero and at most 1024 bytes of a whole read or at most a quarter of the made size, and the piece, or a local variable assigned only from it, is returned, sent on a channel, assigned to a package variable or to a field or map element of a value the function did not create, or is a field or element of a composite literal used that way. A field of a local struct value or an element of a map held in a variable declared in the function dies with the function and does not count; such a map is taken to be the function's own even when it was assigned from elsewhere. The buffer must not escape itself: when the function also keeps the buffer, another slice of it or a local alias of either, by returning, sending, storing, assigning, appending or capturing it, taking an element's address, or returning it as a named result, the buffer's lifetime already matches the piece's.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPerformance},
 		MinimumGoVersion: "1.25",
@@ -266,19 +266,22 @@ func (c retainedSubsliceCheck) escapedBuffers(
 	for variable := range buffers {
 		aliases[variable] = variable
 	}
-	mark := func(expression ast.Expr) {
+	markRoot := func(expression ast.Expr, throughIndex bool) {
 		if isPiece(expression) {
 			return
 		}
-		if buffer := aliases[c.bufferRoot(expression)]; buffer != nil {
+		if buffer := aliases[c.bufferRoot(expression, throughIndex)]; buffer != nil {
 			escaped[buffer] = true
 		}
+	}
+	mark := func(expression ast.Expr) {
+		markRoot(expression, false)
 	}
 	assign := func(target, value ast.Expr) {
 		if isPiece(value) {
 			return
 		}
-		buffer := aliases[c.bufferRoot(value)]
+		buffer := aliases[c.bufferRoot(value, false)]
 		if buffer == nil {
 			return
 		}
@@ -315,7 +318,7 @@ func (c retainedSubsliceCheck) escapedBuffers(
 			switch node := node.(type) {
 			case *ast.UnaryExpr:
 				if node.Op == token.AND {
-					mark(node.X)
+					markRoot(node.X, true)
 				}
 			case *ast.CallExpr:
 				if builtin, isBuiltin := typeutil.Callee(
@@ -323,7 +326,16 @@ func (c retainedSubsliceCheck) escapedBuffers(
 					node,
 				).(*types.Builtin);
 					isBuiltin && builtin.Name() == "append" {
-					for _, argument := range node.Args {
+					for index, argument := range node.Args {
+						// append(dst, data...) copies elements; it keeps
+						// data only when they hold pointers into it.
+						if node.Ellipsis.IsValid() &&
+							index == len(node.Args) - 1 &&
+							!elementsHoldPointers(
+								c.info.TypeOf(argument),
+							) {
+							continue
+						}
 						mark(argument)
 					}
 				}
@@ -348,10 +360,9 @@ func (c retainedSubsliceCheck) escapedBuffers(
 	if c.signature != nil && c.signature.Results != nil {
 		for _, field := range c.signature.Results.List {
 			for _, name := range field.Names {
-				if variable, _ := c.info.Defs[name].(*types.Var); variable != nil {
-					if _, isBuffer := buffers[variable]; isBuffer {
-						escaped[variable] = true
-					}
+				variable, _ := c.info.Defs[name].(*types.Var)
+				if buffer := aliases[variable]; variable != nil && buffer != nil {
+					escaped[buffer] = true
 				}
 			}
 		}
@@ -359,9 +370,11 @@ func (c retainedSubsliceCheck) escapedBuffers(
 	return escaped
 }
 
-// bufferRoot returns the variable at the root of a chain of slice, index
-// and parenthesised expressions, as data in data[4:] or &data[0].
-func (c retainedSubsliceCheck) bufferRoot(expression ast.Expr) *types.Var {
+// bufferRoot returns the variable at the root of a chain of slice and
+// parenthesised expressions, as data in data[4:]. With throughIndex it also
+// follows index expressions, as data in &data[0]; without it an element
+// such as data[0] is a copied value, not the buffer.
+func (c retainedSubsliceCheck) bufferRoot(expression ast.Expr, throughIndex bool) *types.Var {
 	for {
 		switch current := ast.Unparen(expression).(type) {
 		case *ast.Ident:
@@ -370,11 +383,29 @@ func (c retainedSubsliceCheck) bufferRoot(expression ast.Expr) *types.Var {
 		case *ast.SliceExpr:
 			expression = current.X
 		case *ast.IndexExpr:
+			if !throughIndex {
+				return nil
+			}
 			expression = current.X
 		default:
 			return nil
 		}
 	}
+}
+
+// elementsHoldPointers reports whether the elements of a slice or string
+// type can point into other memory.
+func elementsHoldPointers(type_ types.Type) bool {
+	if type_ == nil {
+		return true
+	}
+	slice, isSlice := type_.Underlying().(*types.Slice)
+	if !isSlice {
+		_, isBasic := type_.Underlying().(*types.Basic)
+		return !isBasic
+	}
+	_, basic := slice.Elem().Underlying().(*types.Basic)
+	return !basic || slice.Elem().Underlying().(*types.Basic).Info() & types.IsString != 0
 }
 
 // inspect visits every node of the body outside function literals.
