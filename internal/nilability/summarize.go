@@ -96,7 +96,7 @@ func (f *flow) returnContribution(ret *ssa.Return, index int, current *facts) Re
 	if !nilCapable(value.Type()) {
 		return Result{State: ResultNonNil}
 	}
-	return f.stateContribution(ret, index, f.lookup(value, current), current)
+	return f.stateContribution(ret, index, f.lookupAt(value, ret, current), current)
 }
 
 // stateContribution returns what a nil-capable state at a Return

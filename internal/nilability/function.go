@@ -155,7 +155,7 @@ func (a *analyzed) check(
 	if !nilCapable(operand.Type()) {
 		return
 	}
-	value := a.flow.lookup(operand, current)
+	value := a.flow.lookupAt(operand, instruction, current)
 	// A field of a parameter the function reads unchecked and unset is
 	// demanded of its callers, as the parameter itself would be.
 	if value.State == Unknown {
