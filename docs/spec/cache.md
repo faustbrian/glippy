@@ -63,9 +63,12 @@ diagnostics, facts, formatted output, or configuration. A cache miss or corrupt
 entry MUST therefore degrade to normal computation.
 
 Callers MAY explicitly prune canonical entries by a positive maximum entry
-count, encoded-byte count, or both. Pruning MUST remove canonical corrupt
-entries first, then evict valid entries by oldest publication modification time
-with canonical key order as the tie-breaker until every supplied limit holds.
+count, encoded-byte count, or both. Pruning MUST first check the limits from
+directory listings and file sizes alone, and MUST NOT read any entry when they
+already hold; a corrupt entry left in place remains a miss. When a limit does
+not hold, pruning MUST remove canonical corrupt entries first, then evict valid
+entries by oldest publication modification time with canonical key order as
+the tie-breaker until every supplied limit holds.
 Zero leaves one dimension unlimited; negative limits and a request with no
 positive limit MUST fail. Counts and byte totals cover only canonical entry
 files, including their storage headers. A caller MAY also supply an explicit
