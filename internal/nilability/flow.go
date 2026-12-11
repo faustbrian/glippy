@@ -90,6 +90,9 @@ type flow struct {
 	// repeats maps a map read to an earlier read of, or write to, the same
 	// map with the same key that it repeats.
 	repeats map[*ssa.Lookup]ssa.Instruction
+	// lazyReads maps a map read that repeats no single access to the lazy
+	// initialization of its entry it follows (divergence N31).
+	lazyReads map[*ssa.Lookup]lazyRead
 	// fieldSources maps a load of a struct field to the value it reads:
 	// the value an earlier store put there, or an earlier load's, when
 	// nothing that could change the field runs between (divergence N11).
@@ -311,6 +314,7 @@ func (f *flow) dominators() {
 // the value written.
 func (f *flow) repeatedLookups() map[*ssa.Lookup]ssa.Instruction {
 	repeats := make(map[*ssa.Lookup]ssa.Instruction)
+	f.lazyReads = make(map[*ssa.Lookup]lazyRead)
 	var accesses []ssa.Instruction
 	for _, block := range f.order {
 		for _, instruction := range f.instructions(block) {
@@ -330,6 +334,9 @@ func (f *flow) repeatedLookups() map[*ssa.Lookup]ssa.Instruction {
 				if !access.CommaOk {
 					if repeated {
 						repeats[access] = earlier
+					} else if lazy, found := f.lazyAccess(access, accesses);
+						found {
+						f.lazyReads[access] = lazy
 					}
 					accesses = append(accesses, access)
 					continue
@@ -357,9 +364,9 @@ func (f *flow) repeatedAccess(
 	for index := len(accesses) - 1; index >= 0; index-- {
 		earlier := accesses[index]
 		map_, key := mapAccess(earlier)
-		if map_ != access.X ||
-			!sameKey(key, access.Index) ||
-			!f.dominates(earlier.Block(), access.Block()) {
+		if !sameKey(key, access.Index) ||
+			!f.dominates(earlier.Block(), access.Block()) ||
+			!f.sameMap(map_, access.X) {
 			continue
 		}
 		// Only the nearest such access is tried. A global key is loaded
@@ -1272,6 +1279,11 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 				state.deepParams |= deep.deepParams
 			}
 			return state
+		}
+		if lazy, found := f.lazyReads[value]; found {
+			if state, settled := f.lazyState(value, lazy, current); settled {
+				return state
+			}
 		}
 		read := Value{State: MayNil}.withOrigin(Origin{Kind: MapRead, Pos: value.Pos()})
 		return joinDeep(read, f.deepState(f.deepRoot(value.X), value, current))
