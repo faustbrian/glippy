@@ -323,3 +323,87 @@ func callsBefore(call *ssa.Call) bool {
 		position = len(block.Instrs)
 	}
 }
+
+// capturedDereferencedParameters lists the parameters of the enclosing
+// function that a literal captures and dereferences: a binding that is a
+// local holding only the parameter's own value, stored once when the
+// parameter was spilled and never written by the enclosing function or
+// the literal, whose loads in the literal reach a nil-panicking operation
+// without any comparison of them with nil.
+func capturedDereferencedParameters(closure *ssa.MakeClosure) []*ssa.Parameter {
+	literal, isFunction := closure.Fn.(*ssa.Function)
+	if !isFunction {
+		return nil
+	}
+	var parameters []*ssa.Parameter
+	for index, binding := range closure.Bindings {
+		cell, isAlloc := binding.(*ssa.Alloc)
+		if !isAlloc || index >= len(literal.FreeVars) {
+			continue
+		}
+		parameter := spilledParameter(cell)
+		if parameter == nil || !nilCapable(parameter.Type()) {
+			continue
+		}
+		if literalDereferences(literal, literal.FreeVars[index]) {
+			parameters = append(parameters, parameter)
+		}
+	}
+	return parameters
+}
+
+// spilledParameter returns the parameter a local holds when its only
+// store is the parameter's own value and its other uses only load it or
+// bind it to literals.
+func spilledParameter(cell *ssa.Alloc) *ssa.Parameter {
+	if cell.Referrers() == nil {
+		return nil
+	}
+	var parameter *ssa.Parameter
+	for _, user := range *cell.Referrers() {
+		switch user := user.(type) {
+		case *ssa.Store:
+			stored, isParameter := user.Val.(*ssa.Parameter)
+			if user.Addr != cell || !isParameter || parameter != nil {
+				return nil
+			}
+			parameter = stored
+		case *ssa.UnOp:
+			if user.Op != token.MUL {
+				return nil
+			}
+		case *ssa.MakeClosure, *ssa.DebugRef:
+		default:
+			return nil
+		}
+	}
+	return parameter
+}
+
+// literalDereferences reports whether a literal loads the captured
+// variable only to read it, never compares a load with nil, never stores
+// to it, and passes a load to a nil-panicking operation.
+func literalDereferences(literal *ssa.Function, variable *ssa.FreeVar) bool {
+	if variable.Referrers() == nil {
+		return false
+	}
+	dereferenced := false
+	for _, user := range *variable.Referrers() {
+		load, isLoad := user.(*ssa.UnOp)
+		if !isLoad || load.Op != token.MUL || load.Referrers() == nil {
+			return false
+		}
+		for _, use := range *load.Referrers() {
+			if comparison, isBinOp := use.(*ssa.BinOp);
+				isBinOp && comparedWithNil(comparison) == load {
+				return false
+			}
+			for _, sink := range sinksOf(use) {
+				if sink.operand == load {
+					dereferenced = true
+				}
+			}
+		}
+	}
+	return dereferenced
+}
