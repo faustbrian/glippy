@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"slices"
 	"go/token"
 	"maps"
 
@@ -40,6 +41,77 @@ func (f *facts) clone() *facts {
 		failed: maps.Clone(f.failed),
 		truth: maps.Clone(f.truth),
 		assumed: maps.Clone(f.assumed),
+	}
+}
+
+// intersect keeps only the facts other holds too, as at a merge where
+// either may have run. An assumption stays wherever its fact stays, since
+// it may hold on either side.
+func (f *facts) intersect(other *facts) {
+	keep := func(present func(ssa.Value) bool, delete_ func(ssa.Value), values []ssa.Value) {
+		for _, value := range values {
+			if !present(value) {
+				delete_(value)
+			}
+		}
+	}
+	keep(
+		func(value ssa.Value) bool {
+			_, found := other.nonNil[value]
+			return found
+		},
+		func(value ssa.Value) {
+			delete(f.nonNil, value)
+		},
+		slices.Collect(maps.Keys(f.nonNil)),
+	)
+	keep(
+		func(value ssa.Value) bool {
+			_, found := other.checkedNil[value]
+			return found
+		},
+		func(value ssa.Value) {
+			delete(f.checkedNil, value)
+		},
+		slices.Collect(maps.Keys(f.checkedNil)),
+	)
+	keep(
+		func(value ssa.Value) bool {
+			_, found := other.passed[value]
+			return found
+		},
+		func(value ssa.Value) {
+			delete(f.passed, value)
+		},
+		slices.Collect(maps.Keys(f.passed)),
+	)
+	keep(
+		func(value ssa.Value) bool {
+			_, found := other.failed[value]
+			return found
+		},
+		func(value ssa.Value) {
+			delete(f.failed, value)
+		},
+		slices.Collect(maps.Keys(f.failed)),
+	)
+	keep(
+		func(value ssa.Value) bool {
+			fact, found := other.truth[value]
+			return found && fact.value == f.truth[value].value
+		},
+		func(value ssa.Value) {
+			delete(f.truth, value)
+		},
+		slices.Collect(maps.Keys(f.truth)),
+	)
+	for value := range other.assumed {
+		if _, checked := f.checkedNil[value]; checked {
+			if f.assumed == nil {
+				f.assumed = make(map[ssa.Value]struct{})
+			}
+			f.assumed[value] = struct{}{}
+		}
 	}
 }
 

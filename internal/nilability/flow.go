@@ -627,10 +627,17 @@ func (f *flow) computeFacts() {
 		current := &facts{}
 		if block.Index != 0 {
 			dominator := f.function.Blocks[f.idom[block.Index]]
-			if f.edgeDominates(dominator, block) {
+			switch {
+			case f.edgeDominates(dominator, block):
 				current = f.liveEdgeFacts(dominator, block)
-			} else {
+			default:
 				current = ends[dominator.Index]
+				// At a merge every predecessor of which has been seen, what
+				// holds on every incoming edge holds, as an ok checked on
+				// both branches of an if does.
+				if merged, complete := f.mergedFacts(block); complete {
+					current = merged
+				}
 			}
 		}
 		f.entry[block.Index] = current
@@ -641,6 +648,32 @@ func (f *flow) computeFacts() {
 		ends[block.Index] = end
 		f.exit[block.Index] = f.successorFacts(block, end)
 	}
+}
+
+// mergedFacts returns the facts every live edge into a merge block
+// carries, and reports whether every predecessor was already seen, as
+// none is when a loop's back edge enters the block.
+func (f *flow) mergedFacts(block *ssa.BasicBlock) (*facts, bool) {
+	preds := f.livePreds(block)
+	if len(preds) < 2 {
+		return nil, false
+	}
+	var merged *facts
+	for _, pred := range preds {
+		if f.exit[pred.Index] == nil || f.rpo[pred.Index] >= f.rpo[block.Index] {
+			return nil, false
+		}
+		edge := f.liveEdgeFacts(pred, block)
+		if edge == nil {
+			return nil, false
+		}
+		if merged == nil {
+			merged = edge.clone()
+			continue
+		}
+		merged.intersect(edge)
+	}
+	return merged, true
 }
 
 // liveEdgeFacts returns the facts on the live edge from block to to.
