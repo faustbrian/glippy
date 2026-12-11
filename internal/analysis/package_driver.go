@@ -260,11 +260,13 @@ func RunPackages(
 	// the new run's request never takes a process started before that run
 	// began.
 	releasePrefetch := func() {}
+	prefetched := false
 	if runner, ok := packageFactAnalyzerRunnerFromContext(ctx).(*unitcheckerFactAnalyzerRunner);
 		ok &&
 			runCache != nil &&
 			selectsExternalFactAnalyzer(registry, packageAnalyzerSelection) {
 		releasePrefetch = runner.prefetchPackageFactAnalyzer(ctx, loadOptions)
+		prefetched = true
 	}
 	defer releasePrefetch()
 	result.RootPackagePaths, result.DependencyPackagePaths, err = packageGraphPaths(packages_)
@@ -357,7 +359,7 @@ func RunPackages(
 		files = nil
 		packages_ = nil
 		loaded = PackageLoadResult{}
-		releaseTypedGraph()
+		releaseTypedGraph(prefetched)
 		factDiagnostics, err := runPackageFactAnalyzers(
 			ctx,
 			factPlan,
@@ -796,23 +798,24 @@ func selectsExternalFactAnalyzer(registry *rules.Registry, selection []rules.Sel
 
 // releaseTypedGraph collects the dropped typed package graph before the fact
 // phase. Returning every freed page to the system, and faulting it back in
-// for the allocations that follow, cost about a sixth of an edit run, so
-// without a soft memory limit the pages stay with the process: an
-// in-process fact phase reuses them, and in a default CLI run, where the
-// printf facts run in a go vet child, the process tree's peak was the same
-// either way on the release workload (it comes from compiling export data).
-// Under a soft memory limit, as in a memory-limited container or with
-// GOMEMLIMIT set, the pages are still returned, since the limit counts them.
-func releaseTypedGraph() {
-	if returnsFreedPages(debug.SetMemoryLimit(-1)) {
+// for the allocations that follow, cost an eighth to a sixth of an edit run.
+// When go vet already runs beside the load, as the printf facts do in a CLI
+// run with the analysis cache on, the pages stay with the process: the
+// process tree's peak was the same either way on the release workload,
+// where it comes from compiling export data. They are still returned when
+// go vet starts only after this point, and under a soft memory limit, as in
+// a memory-limited container or with GOMEMLIMIT set, since the limit counts
+// them.
+func releaseTypedGraph(goVetRunning bool) {
+	if returnsFreedPages(debug.SetMemoryLimit(-1), goVetRunning) {
 		debug.FreeOSMemory()
 		return
 	}
 	runtime.GC()
 }
 
-// returnsFreedPages reports whether a run under this soft memory limit
-// returns the freed typed graph to the system.
-func returnsFreedPages(limit int64) bool {
-	return limit < math.MaxInt64
+// returnsFreedPages reports whether a run returns the freed typed graph to
+// the system, given its soft memory limit and whether go vet already runs.
+func returnsFreedPages(limit int64, goVetRunning bool) bool {
+	return limit < math.MaxInt64 || !goVetRunning
 }

@@ -89,8 +89,9 @@ Every corpus child command receives Go's `GOMEMLIMIT=4GiB` soft limit so a
 single large analysis degrades into recorded incomplete evidence instead of
 exhausting the isolated CI worker. This is a harness containment policy, not a
 release peak-memory budget. Under that limit Glippy also returns its freed
-typed package graph to the system before the fact phase, which runs without a
-limit do not, so corpus timings do not show the time that saves.
+typed package graph to the system before the fact phase. Runs without a limit
+skip that step when go vet already runs, so corpus timings include a cost that
+default runs do not pay.
 
 Each repository audit has a 180-minute job ceiling. The previous 120-minute
 ceiling was rejected by pinned Kubernetes run `32832151515`: formatter,
