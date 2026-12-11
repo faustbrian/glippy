@@ -106,6 +106,18 @@ func thirdPartyModels() map[string]string {
 		models["github.com/cockroachdb/errors." + name] = "0:non-nil"
 	}
 	models["github.com/cockroachdb/errors.Join"] = "0:from-all-params(0)"
+	for _, module := range []string{"gotest.tools/v3", "gotest.tools"} {
+		for name, model := range
+			map[string]string{
+				"Assert": "returns-only-if=1:passes",
+				"Check": "true-only-if=1:passes assumes-only-if=1:passes",
+				"NilError": "returns-only-if=1:nil",
+				"Error": "returns-only-if=1:non-nil",
+				"ErrorContains": "returns-only-if=1:non-nil",
+			} {
+			models[module + "/assert." + name] = model
+		}
+	}
 	return models
 }
 
@@ -164,6 +176,8 @@ func TestThirdPartyModels(t *testing.T) {
 			"github.com/cockroachdb/errors",
 			"v1.14.0",
 		},
+		{"gotest.tools/v3/assert", "gotestassert", "gotest.tools/v3", "v3.5.2"},
+		{"gotest.tools/assert", "gotestassertv2", "gotest.tools", "v2.2.0+incompatible"},
 	}
 	environment := Environment{GoVersion: "go1.27.4"}
 	for _, stub := range stubs {
@@ -192,15 +206,19 @@ func TestThirdPartyModels(t *testing.T) {
 		)
 	}
 
-	for index := range environment.Packages {
-		environment.Packages[index].Version = "v2.0.0"
-	}
-	if outside := library.Resolve(environment);
-		outside.Len() != 0 || outside.Statistics().SkippedFiles != 3 {
-		t.Fatalf(
-			"Resolve() at v2.0.0 bound %d entries with %+v, want every file skipped",
-			outside.Len(),
-			outside.Statistics(),
-		)
+	// Below every range and above every range, each file is skipped.
+	for _, version := range []string{"v0.1.0", "v4.0.0"} {
+		for index := range environment.Packages {
+			environment.Packages[index].Version = version
+		}
+		if outside := library.Resolve(environment);
+			outside.Len() != 0 || outside.Statistics().SkippedFiles != 5 {
+			t.Fatalf(
+				"Resolve() at %s bound %d entries with %+v, want every file skipped",
+				version,
+				outside.Len(),
+				outside.Statistics(),
+			)
+		}
 	}
 }

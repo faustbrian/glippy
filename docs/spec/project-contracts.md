@@ -208,8 +208,11 @@ parameters of a compared state MUST be empty interfaces, except that the
 other parameter of `length` MAY be an integer. `non-empty` says the
 parameter, which MUST be an empty interface, is neither nil nor `false`,
 as testify's `NotEmpty` checks by reflection, which sees through a typed
-nil.
-Compared states and `non-empty` MUST NOT appear in `nil-error-only-if`. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
+nil. `passes` says the parameter, which MUST be an empty
+interface, is a passing gotest.tools comparison: a `bool` passed to it is
+true, and an interface value implementing `error` passed to it is nil.
+Compared states, `non-empty` and `passes` MUST NOT appear in
+`nil-error-only-if`. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
 a function returning exactly one `bool`. `receiver-requires-non-nil = false`
 does not assert an effect.
 

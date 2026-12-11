@@ -257,11 +257,13 @@ func normalizeConditions(
 			state = ConditionLength
 		case "non-empty":
 			state = ConditionNonEmpty
+		case "passes":
+			state = ConditionPasses
 		default:
 			return nil, sourceError(
 				source,
 				"%s entry %d state must be nil, non-nil, true, false, pointee-non-nil, " +
-					"equal, not-equal, greater, at-least, length or non-empty",
+					"equal, not-equal, greater, at-least, length, non-empty or passes",
 				name,
 				index + 1,
 			)
@@ -517,7 +519,9 @@ func validateNilabilitySignature(contract Function, signature *types.Signature) 
 				!boolean && !pointee && !nilabilityCapable(type_) ||
 				// non-empty follows testify's reflection, which sees through
 				// a typed nil, so it holds only of an empty interface.
-				condition.State == ConditionNonEmpty && !isEmptyInterface(type_) {
+				(condition.State == ConditionNonEmpty ||
+					condition.State == ConditionPasses) &&
+					!isEmptyInterface(type_) {
 				return sourceError(
 					contract.Source,
 					"function symbol %q %s parameter %d cannot hold its state",
@@ -721,6 +725,8 @@ func (c Condition) String() string {
 		return "length"
 	case ConditionNonEmpty:
 		return "non-empty"
+	case ConditionPasses:
+		return "passes"
 	default:
 		return fmt.Sprintf("Condition(%d)", c)
 	}
