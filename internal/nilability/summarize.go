@@ -127,11 +127,15 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 		if !fits {
 			continue
 		}
-		// A callee's result returned beside its own guard result keeps
-		// what the callee's summary says: one that may be nil even where
-		// the guard passes stays MayNil, as `return inner()` of a function
-		// that returns nil, nil, true does.
-		if sameCallResults(ret.Results[index], ret.Results[guard]) &&
+		// A callee's result returned beside its own ok keeps what the
+		// callee's summary says: one that may be nil even where ok is true
+		// stays MayNil, as `return inner()` of a function that returns
+		// nil, nil, true does.
+		// Only a bool guard: a nil beside an error the function cannot
+		// see keeps the convention that the error is non-nil, as a callee
+		// returning nil, errors.Join(cause, ...) for a non-nil cause has.
+		if isBoolean(ret.Results[guard].Type()) &&
+			sameCallResults(ret.Results[index], ret.Results[guard]) &&
 			f.calleeResultMayNil(ret.Results[index]) &&
 			!f.guardKnownFailing(ret.Results[guard], current) {
 			continue

@@ -74,6 +74,8 @@ func silentWrappedFailure(c bool) int {
 	}
 	return *v
 }
+func unknownErr() error
+func wrapUnknownError() (*int, error) { return failWith(unknownErr()) }
 func mutualA(n int) (*int, bool) {
 	if n == 0 {
 		return nil, true
@@ -100,7 +102,16 @@ func silentGuardedPassthrough() int {
 		state != ResultMayNil {
 		t.Errorf("passNilWithTrue result 0 = %v, want may-nil", state)
 	}
-	for _, name := range []string{"passGuarded", "recursive", "wrapOnError", "wrapOnOk"} {
+	// An error the function cannot see keeps the convention that a nil
+	// beside it is guarded by it.
+	for _, name := range
+		[]string{
+			"passGuarded",
+			"recursive",
+			"wrapOnError",
+			"wrapOnOk",
+			"wrapUnknownError",
+		} {
 		if state := summaryOf(t, solved, pkg, name).Results[0].State;
 			state != ResultNilWithError {
 			t.Errorf("%s result 0 = %v, want nil-with-error", name, state)
