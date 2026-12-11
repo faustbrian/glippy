@@ -347,6 +347,12 @@ missed go.uber.org/functioncontracts/inferred_functioncontracts.go:71#1 N52: the
 missed go.uber.org/trustedfunc/trustedfuncs.go:788#1 N13: Equal(t, nil, x) fails for the nil pointer x, which testify compares as a non-nil interface, so require stops before the dereference
 missed go.uber.org/trustedfunc/trustedfuncs.go:793#1 N13: Equal(t, x, nil) fails for the nil pointer x, which testify compares as a non-nil interface, so require stops before the dereference
 missed go.uber.org/deepnil/deepnil2.go:253#1 N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
+missed go.uber.org/arrays/arrays.go:71#1 N18: the callee dereferences a[0] before returning it, so the returned value is never nil where the call returns
+missed go.uber.org/arrays/arrays.go:81#1 N18: the callee dereferences a[0] before returning it, so the returned value is never nil where the call returns
+missed go.uber.org/templ/hello_world_templ.go:49#1 N43: p is captured by a function literal returned to the caller and called later, so the nil Deref(nil) passes is not followed into it
+missed go.uber.org/trustedfunc/dotimport.go:52#1 N53: the call through f, a local bound to NoError, gets NoError's model, so y is guarded
+missed go.uber.org/functioncontracts/functioncontracts.go:149#1 N25: the expectation checks annotation comments against the code, which glippy does not read
+missed go.uber.org/functioncontracts/functioncontracts.go:149#2 N25: the expectation checks annotation comments against the code, which glippy does not read
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it
