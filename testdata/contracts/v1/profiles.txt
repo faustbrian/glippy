@@ -511,6 +511,7 @@ rule tautological-comparison: warn (profile strict)
 rule temporary-variable-swap: warn (profile strict)
 rule testing-goroutine-call: warn (profile strict)
 rule text-template-response: warn (profile strict)
+rule time-after-in-loop: warn (profile strict)
 rule time-duration-unit: warn (profile strict)
 rule time-layout: warn (profile strict)
 rule timer-channel-len: warn (profile strict)
@@ -572,8 +573,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/319
-type errors: enabled rules eligible=5/319
+generated files: readable; writes refused; enabled rules eligible=6/320
+type errors: enabled rules eligible=5/320
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -903,6 +904,7 @@ rule test-context-not-t-context: warn (profile pedantic)
 rule test-failure-omits-value: warn (profile pedantic)
 rule testing-goroutine-call: warn (profile pedantic)
 rule text-template-response: warn (profile pedantic)
+rule time-after-in-loop: warn (profile pedantic)
 rule time-duration-unit: warn (profile pedantic)
 rule time-layout: warn (profile pedantic)
 rule time-since: warn (profile pedantic)
@@ -969,8 +971,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/351
-type errors: enabled rules eligible=5/351
+generated files: readable; writes refused; enabled rules eligible=6/352
+type errors: enabled rules eligible=5/352
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
