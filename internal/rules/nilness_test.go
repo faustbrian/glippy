@@ -1286,6 +1286,20 @@ func mapLength(m map[int]int) int {
 	}
 	return 0
 }
+
+func ranged(s []*int) *int {
+	s = nil
+	for range s {
+		return s[0]
+	}
+	for _, v := range s {
+		return v
+	}
+	for i := -1; i < len(s); i++ {
+		return s[0]
+	}
+	return s[0]
+}
 `,
 	)
 	registry, err := rules.NewDefaultRegistry()
@@ -1319,7 +1333,9 @@ func mapLength(m map[int]int) int {
 			lines = append(lines, position.Line)
 		}
 	}
-	if want := []int{19, 22, 42, 52}; !reflect.DeepEqual(lines, want) {
+	// A range over a nil slice never runs its body, but a loop whose index
+	// may start below zero proves nothing about the length.
+	if want := []int{19, 22, 42, 52, 67, 69}; !reflect.DeepEqual(lines, want) {
 		t.Fatalf("index of nil slice lines = %v, want %v", lines, want)
 	}
 }

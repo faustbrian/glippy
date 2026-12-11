@@ -207,7 +207,10 @@ func dropLengthCheckedIndexes(ctx *SSAContext, findings []Finding) ([]Finding, e
 				continue
 			}
 			variable := variables[position]
-			if variable == nil || !lengthPositive(block, variable, operand, variables) {
+			// An index a range loop emits has no variable of its own; a
+			// nil constant's is any nil constant's (nilConstant).
+			if variable == nil && !nilConstant(operand) ||
+				!lengthPositive(block, variable, operand, variables) {
 				continue
 			}
 			range_, err := ctx.TokenRange(position)
@@ -302,6 +305,15 @@ func knownNonEmpty(positive map[types.Object][]ssa.Value, slice nonEmpty) bool {
 	for _, known := range positive[slice.variable] {
 		if sameSlice(known, slice.value) {
 			return true
+		}
+	}
+	// A nil constant known non-empty through no variable, as a range loop
+	// over it shows in its body, is one that body never runs with.
+	if nilConstant(slice.value) {
+		for _, known := range positive[nil] {
+			if sameSlice(known, slice.value) {
+				return true
+			}
 		}
 	}
 	return false
@@ -492,7 +504,10 @@ func lowerBound(value ssa.Value) (int64, bool, bool) {
 	least, found := int64(0), false
 	for _, edge := range phi.Edges {
 		if constant_, known := intConstant(edge); known {
-			if constant_ < 0 {
+			// A negative start, as a range loop's index takes before its
+			// first increment, is a least value like any other; callers
+			// prove a length only from bounds that are not negative.
+			if !small(constant_) {
 				return 0, false, false
 			}
 			if !found || constant_ < least {
@@ -528,7 +543,18 @@ func lengthOperand(value ssa.Value, variables map[token.Pos]types.Object) (nonEm
 		return nonEmpty{}, false
 	}
 	variable := variables[call.Pos()]
+	// A range loop's length call has no position; over a nil constant its
+	// length is the nil slice's, whatever variable held it.
+	if variable == nil && !call.Pos().IsValid() && nilConstant(argument) {
+		return nonEmpty{value: argument}, true
+	}
 	return nonEmpty{variable: variable, value: argument}, variable != nil
+}
+
+// nilConstant reports whether a value is the nil constant.
+func nilConstant(value ssa.Value) bool {
+	constant_, isConst := value.(*ssa.Const)
+	return isConst && constant_.IsNil()
 }
 
 // dropUnreachableFindings removes findings in code that follows an interface
