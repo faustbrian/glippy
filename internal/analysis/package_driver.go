@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"go/token"
+	"math"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -258,11 +260,12 @@ func RunPackages(
 	// the new run's request never takes a process started before that run
 	// began.
 	releasePrefetch := func() {}
+	prefetched := false
 	if runner, ok := packageFactAnalyzerRunnerFromContext(ctx).(*unitcheckerFactAnalyzerRunner);
 		ok &&
 			runCache != nil &&
 			selectsExternalFactAnalyzer(registry, packageAnalyzerSelection) {
-		releasePrefetch = runner.prefetchPackageFactAnalyzer(ctx, loadOptions)
+		releasePrefetch, prefetched = runner.prefetchPackageFactAnalyzer(ctx, loadOptions)
 	}
 	defer releasePrefetch()
 	result.RootPackagePaths, result.DependencyPackagePaths, err = packageGraphPaths(packages_)
@@ -355,7 +358,7 @@ func RunPackages(
 		files = nil
 		packages_ = nil
 		loaded = PackageLoadResult{}
-		debug.FreeOSMemory()
+		releaseTypedGraph(prefetched)
 		factDiagnostics, err := runPackageFactAnalyzers(
 			ctx,
 			factPlan,
@@ -790,4 +793,34 @@ func selectsExternalFactAnalyzer(registry *rules.Registry, selection []rules.Sel
 			return ok && adapted.externalFactExecution != nil
 		},
 	)
+}
+
+// releaseTypedGraph collects the dropped typed package graph before the fact
+// phase. Returning every freed page to the system, and faulting it back in
+// for the allocations that follow, cost a tenth to a sixth of an edit run.
+// When go vet already runs beside the analysis, as the printf facts do in a
+// cached whole CLI run, the pages stay with the process; the release
+// workload's process-tree peak stayed within its budget, since it comes
+// from compiling export data during the load. They are still returned when
+// go vet starts only after this point, and under a soft memory limit, as in
+// a memory-limited container or with GOMEMLIMIT set, since the limit counts
+// them.
+func releaseTypedGraph(goVetRunning bool) {
+	if returnsFreedPages(debug.SetMemoryLimit(-1), goVetRunning) {
+		freeOSMemory()
+		return
+	}
+	collectGarbage()
+}
+
+// freeOSMemory and collectGarbage are the two releases, replaceable in tests.
+var (
+	freeOSMemory = debug.FreeOSMemory
+	collectGarbage = runtime.GC
+)
+
+// returnsFreedPages reports whether a run returns the freed typed graph to
+// the system, given its soft memory limit and whether go vet already runs.
+func returnsFreedPages(limit int64, goVetRunning bool) bool {
+	return limit < math.MaxInt64 || !goVetRunning
 }
