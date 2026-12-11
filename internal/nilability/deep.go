@@ -479,10 +479,14 @@ func (f *flow) deepStateOf(root deepKey, read ssa.Instruction, current *facts, p
 	// A collection a call returned holds what its callee's summary says
 	// it stored, unless it is only a field of that result.
 	if call, index, isCall := callRoot(root.root); isCall && root.fields == "" {
-		joined = joinDeep(
-			joined,
-			current.applyGuards(f.resultElementState(call, index, current)),
-		)
+		elements := current.applyGuards(f.resultElementState(call, index, current))
+		joined = joinDeep(joined, elements)
+		// The caller's own collections the result's elements may be stay
+		// demanded, nilable or not, unless the function checks those
+		// elements for nil itself.
+		if !f.elementsCheckedNil(root) {
+			joined.deepParams |= elements.deepParams
+		}
 	}
 	for _, write := range f.writes[root] {
 		if !f.reaches(write.at, read) {
@@ -498,6 +502,13 @@ func (f *flow) deepStateOf(root deepKey, read ssa.Instruction, current *facts, p
 			continue
 		}
 		state := f.at(write.value, write.at)
+		// For a result's elements, a parameter's elements stored here are
+		// nil where the caller's are.
+		// A destination whose elements the function checks for nil, as a
+		// default filled in, does not pass the source's nil on.
+		if params && state.State != NonNil && !f.elementsCheckedNil(root) {
+			joined.deepParams |= state.deepParams
+		}
 		if state.State != MayNil {
 			continue
 		}

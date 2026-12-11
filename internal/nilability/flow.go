@@ -1408,7 +1408,7 @@ func (f *flow) instantiate(call *ssa.Call, result Result, origin Origin, current
 		for _, param := range paramIndexes(result.Params) {
 			state = Join(state, f.argumentState(call, param, current))
 		}
-		return state
+		return f.withArgumentElements(call, result, state, current)
 	case ResultNilWithError:
 		// A discarded guard, even one of several, could be the one that
 		// failed, so the result is then MayNil.
@@ -1422,9 +1422,27 @@ func (f *flow) instantiate(call *ssa.Call, result Result, origin Origin, current
 		for _, param := range paramIndexes(result.Params) {
 			state = Join(state, f.argumentState(call, param, current))
 		}
-		return state
+		return f.withArgumentElements(call, result, state, current)
 	}
 	return Value{State: MayNil}.withOrigin(origin)
+}
+
+// withArgumentElements joins into state the elements of each argument a
+// result's element entry may be, as they are at the call.
+func (f *flow) withArgumentElements(
+	call *ssa.Call,
+	result Result,
+	state Value,
+	current *facts,
+) Value {
+	for _, param := range paramIndexes(result.ElementParams) {
+		argument := argumentFor(&call.Call, param)
+		if argument == nil || !deepElements(argument.Type()) {
+			continue
+		}
+		state = Join(state, f.deepState(f.deepRoot(argument), call, current))
+	}
+	return state
 }
 
 // someArgumentNonNil reports whether the argument for one of params is not

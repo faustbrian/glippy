@@ -17,3 +17,4 @@ globalvars
 methodimplementation
 slices
 anonymousfunction
+loopflow

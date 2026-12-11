@@ -123,6 +123,27 @@ func (f *flow) returnShape(ret *ssa.Return, index int, current *facts) Shape {
 	var shape Shape
 	for _, path := range shapePaths(value.Type()) {
 		state := f.pathValue(value, path, ret, current)
+		// Elements that are a parameter's own elements, unchecked, are nil
+		// where the caller's are.
+		if path == elementPath && state.deepParams != 0 && state.State != NonNil {
+			result := Result{
+				State: ResultFromParams,
+				ElementParams: state.deepParams,
+				Floor: NonNil,
+			}
+			if state.State == NilWithError || state.State == MayNil {
+				result = JoinResult(
+					result,
+					f.stateContribution(ret, index, state, current),
+				)
+			}
+			if result.State == ResultFromParams ||
+				result.State == ResultNilWithError ||
+				result.State == ResultMayNil {
+				shape = append(shape, ShapeEntry{Path: path, Result: result})
+			}
+			continue
+		}
 		if state.State != NilWithError && state.State != MayNil {
 			continue
 		}
