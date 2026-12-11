@@ -210,21 +210,6 @@ func RunPackages(
 		return result, err
 	}
 	statistics.recordPackageLoad(loadStarted, loaded)
-	// The go vet process an external fact analyzer runs needs only the
-	// load options, so it starts once the packages are loaded and runs
-	// while they are analyzed. It never runs during the load: with a cold
-	// build cache, its builds beside go list's export compiles nearly
-	// doubled the process tree's peak memory. A run that starts over
-	// releases it first, so the new run's request never takes a process
-	// started before that run began.
-	releasePrefetch := func() {}
-	if runner, ok := packageFactAnalyzerRunnerFromContext(ctx).(*unitcheckerFactAnalyzerRunner);
-		ok &&
-			runCache != nil &&
-			selectsExternalFactAnalyzer(registry, packageAnalyzerSelection) {
-		releasePrefetch = runner.prefetchPackageFactAnalyzer(ctx, loadOptions)
-	}
-	defer releasePrefetch()
 	// Which local packages the effect layers load follows from every
 	// root's direct imports, so it keys the roots' results too.
 	effectLayers := cache.DigestOf(nil)
@@ -261,10 +246,25 @@ func RunPackages(
 		return result, err
 	}
 	if loaded.analyze != nil && !reuse.covers(packages_) {
-		releasePrefetch()
 		options.analyzeEveryRoot = true
 		return RunPackages(ctx, registry, options, loadOptions)
 	}
+	// The go vet process an external fact analyzer runs needs only the
+	// load options, so it starts once the packages are loaded and runs
+	// while they are analyzed. It never runs during the load: with a cold
+	// build cache, its builds beside go list's export compiles nearly
+	// doubled the process tree's peak memory. It starts after the check
+	// that may start the run over; a later restart releases it first, so
+	// the new run's request never takes a process started before that run
+	// began.
+	releasePrefetch := func() {}
+	if runner, ok := packageFactAnalyzerRunnerFromContext(ctx).(*unitcheckerFactAnalyzerRunner);
+		ok &&
+			runCache != nil &&
+			selectsExternalFactAnalyzer(registry, packageAnalyzerSelection) {
+		releasePrefetch = runner.prefetchPackageFactAnalyzer(ctx, loadOptions)
+	}
+	defer releasePrefetch()
 	result.RootPackagePaths, result.DependencyPackagePaths, err = packageGraphPaths(packages_)
 	if err != nil {
 		return result, err

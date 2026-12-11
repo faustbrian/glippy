@@ -78,14 +78,23 @@ func TestRunPackagesPrefetchesGoVetOnlyForRunsThatAnalyze(t *testing.T) {
 	// waits for go vet to start; it starts by then only through the
 	// prefetch, since the printf request comes in the fact phase.
 	var startedBeforeFacts atomic.Bool
+	var failAfterGoVet atomic.Bool
+	// expectedStarts is how many go vet starts the current run should see.
+	var expectedStarts atomic.Int64
+	expectedStarts.Store(1)
 	waitForGoVet := typesRule{
 		metadata: typesMetadata("waits-for-go-vet", rules.NodeFile),
 		run: func(*rules.TypesContext, ast.Node) ([]rules.Finding, error) {
 			for deadline := time.Now().Add(10 * time.Second);
 				time.Now().Before(deadline); {
 				if contents, err := os.ReadFile(invocations);
-					err == nil && strings.Contains(string(contents), "start") {
+					err == nil &&
+						int64(strings.Count(string(contents), "start")) >=
+							expectedStarts.Load() {
 					startedBeforeFacts.Store(true)
+					if failAfterGoVet.Load() {
+						return nil, errors.New("typed rule failed")
+					}
 					return nil, nil
 				}
 				time.Sleep(10 * time.Millisecond)
@@ -180,5 +189,25 @@ func TestRunPackagesPrefetchesGoVetOnlyForRunsThatAnalyze(t *testing.T) {
 			"a run whose load failed started go vet %d more times, want none",
 			starts - 1,
 		)
+	}
+	// A run that fails after go vet started returns only once go vet has
+	// stopped, so the fake never gets to finish.
+	writeTypesFixture(t, filepath.Join(root, "a", "a.go"), "package a\n\nfunc A() { _ = 1 }\n")
+	backdate(t, root)
+	failAfterGoVet.Store(true)
+	expectedStarts.Store(2)
+	if err := run(0); err == nil || !strings.Contains(err.Error(), "typed rule failed") {
+		t.Fatalf("a run whose typed rule failed = %v, want that failure", err)
+	}
+	if starts := count("start"); starts != 2 {
+		t.Fatalf(
+			"a run that failed after its load started go vet %d more times, want once",
+			starts - 1,
+		)
+	}
+	ends := count("end")
+	time.Sleep(1500 * time.Millisecond)
+	if count("end") != ends {
+		t.Fatal("go vet kept running after a run that failed had returned")
 	}
 }
