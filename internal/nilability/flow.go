@@ -162,8 +162,10 @@ func newFlow(function *ssa.Function, resolver Resolver) *flow {
 	f.repeats = f.repeatedLookups()
 	f.fieldSources = f.localFieldSources()
 	f.locals = f.localSources()
-	f.appended = f.appendedArrays()
+	// Slot sources come first: an appended array's root may be read
+	// through a slot.
 	f.slotSources = f.localSlotSources()
+	f.appended = f.appendedArrays()
 	f.writes = f.deepWrites()
 	f.elements = f.elementSources()
 	f.captured = f.capturedSources()

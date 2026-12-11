@@ -82,6 +82,13 @@ func silentWholeArrayThroughPointer(a, b [2]*holder) int {
 	return *a[0].i[0]
 }
 
+func reportedAppendToSlot() int {
+	var a [2][]*int
+	a[0] = make([]*int, 0)
+	s := append(a[0], nil)
+	return *s[0]
+}
+
 func reportedThroughPointerField(h *holder) int {
 	var x *int
 	h.i[1] = x
@@ -110,7 +117,7 @@ func reportedThroughPointerField(h *holder) int {
 			}
 		}
 	}
-	if checked != 10 {
-		t.Errorf("checked %d probes, want 10", checked)
+	if checked != 11 {
+		t.Errorf("checked %d probes, want 11", checked)
 	}
 }
