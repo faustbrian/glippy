@@ -52,6 +52,7 @@ func wrapOther(p *T, err error) error { if err == nil { return nil }; return fai
 func wrapInverted(err error) error { if err != nil { return nil }; return errFailed }
 func wrapAssumed(err error) error { assumeNil(err); return nil }
 func assumeNil(any) bool { return true }
+func derefAssumed(p *T) *T { assumeNil(p); _ = p.f; return nil }
 type failed struct{}
 func (failed) Error() string { return "" }
 var errFailed error = failed{}
@@ -136,6 +137,9 @@ var errFailed error = failed{}
 		},
 		"wrapInverted": {State: ResultMayNil, Reason: ReturnsNilLiteral},
 		"wrapAssumed": {State: ResultMayNil, Reason: ReturnsNilLiteral},
+		// A dereference after a discarded assertion that p is nil does not
+		// end what runs, since the assertion may not have held.
+		"derefAssumed": {State: ResultMayNil, Reason: ReturnsNilLiteral},
 	}
 	for name, want := range cases {
 		got := summaryOf(t, solved, pkg, name).Results[0]

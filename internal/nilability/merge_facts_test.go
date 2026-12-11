@@ -83,6 +83,119 @@ func reportedOkDisagrees(c bool) {
 	_ = *p
 }
 
+func silentFlagsCorrelated(c bool) {
+	var p *int
+	var ok1, ok2 bool
+	if c {
+		p, ok1 = mergeFetch()
+	} else {
+		p, ok2 = mergeFetch()
+	}
+	if !ok1 || !ok2 {
+		return
+	}
+	_ = *p
+}
+
+func silentFlagNarrowsMerge(c bool) {
+	var p *int
+	var ok1, ok2 bool
+	if c {
+		p, ok1 = mergeFetch()
+	} else {
+		p, ok2 = mergeFetch()
+	}
+	if !ok2 {
+		return
+	}
+	_, _ = ok1, ok2
+	_ = *p
+}
+
+func reportedFlagOtherValue(c bool) {
+	var p *int
+	var ok1, ok2 bool
+	if c {
+		p, ok1 = mergeFetch()
+	} else {
+		p, _ = mergeFetch()
+	}
+	if ok2 {
+		return
+	}
+	_, _ = ok1, ok2
+	_ = *p
+}
+
+func oneFindingAfterNilDeref(p *int) {
+	q := mergeMaybe()
+	if p == nil {
+		_ = *p
+		_ = *q
+	}
+}
+
+func oneFindingDeadEdgeAtMerge(p *int, c bool) {
+	q := mergeMaybe()
+	if c {
+		if p == nil {
+			_ = *p
+		} else {
+			return
+		}
+	} else if q == nil {
+		return
+	}
+	_ = *q
+}
+
+func reportedGuardNotAFlag(c bool) {
+	var p *int
+	var ok1, ok2 bool
+	if c {
+		p, ok1 = mergeFetch()
+	} else {
+		p, _ = mergeFetch()
+		ok2 = true
+	}
+	if !ok2 {
+		return
+	}
+	_ = ok1
+	_ = *p
+}
+
+func reportedFlagPolarity(c bool) {
+	var p *int
+	var ok1, ok2 bool
+	if c {
+		p, ok1 = mergeFetch()
+	} else {
+		p, ok2 = mergeFetch()
+	}
+	if ok1 {
+		return
+	}
+	_ = ok2
+	_ = *p
+}
+
+func probeLoopContinueKeepsValue() {
+	s := 0
+	p, ok := mergeFetch()
+	for ok {
+		s += *p
+		if s > 9 {
+			ok = false
+			continue
+		}
+		if s > 5 {
+			continue
+		}
+		p, ok = mergeFetch()
+	}
+}
+
 func reportedOkDisagreesMirrored(c bool) {
 	p, ok := mergeFetch()
 	if c {
@@ -127,6 +240,20 @@ func TestFactsHoldingOnEveryEdge(t *testing.T) {
 		}
 		sinks := Analyze(function, resolver).Sinks()
 		switch {
+		case name == "probeLoopContinueKeepsValue":
+			// A Phi that is its own operand on a feasible back edge is
+			// joined without narrowing again, so solving ends. The value
+			// kept across continue has no settled guard (DEVELOP-7022).
+			checked++
+			if len(sinks) != 1 {
+				t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+			}
+		case strings.HasPrefix(name, "oneFinding"):
+			// The dereference of the nil p reports; nothing after it runs.
+			checked++
+			if len(sinks) != 1 {
+				t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+			}
 		case name == "silentUsedThenRechecked":
 			// The first use reports; the one after the merge does not.
 			checked++
@@ -145,8 +272,30 @@ func TestFactsHoldingOnEveryEdge(t *testing.T) {
 			}
 		}
 	}
-	if checked != 8 {
-		t.Errorf("checked %d probes, want 8", checked)
+	if checked != 16 {
+		t.Errorf("checked %d probes, want 16", checked)
+	}
+}
+
+// A return after a dereference of a parameter compared equal to nil never
+// runs, so it does not make the result nil.
+func TestDeadAfterNilDereference(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+func deadAfterDeref(p *int) *int {
+	if p == nil {
+		_ = *p
+		return nil
+	}
+	return p
+}
+`,
+		Config{},
+	)
+	summary, _ := solved.Summary(pkg.Func("deadAfterDeref").Object().(*types.Func))
+	if state := summary.Results[0].State; state == ResultMayNil || state == ResultNilWithError {
+		t.Errorf("result = %+v, want no nil from the dead return", summary.Results[0])
 	}
 }
 

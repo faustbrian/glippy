@@ -532,7 +532,9 @@ func f(m map[int]*T) int {
 			[]string{field + ":may-nil"},
 		},
 		{
-			"different guards without a guard phi",
+			// ok starts false and only the first branch sets it, so the
+			// check rules the other branch out (N51).
+			"different guards ruled out by a flag that starts false",
 			`func f(m map[int]*T) int {
 	var r *T
 	var ok bool
@@ -546,7 +548,7 @@ func f(m map[int]*T) int {
 	}
 	return r.f
 }`,
-			[]string{field + ":may-nil"},
+			nil,
 		},
 	}
 	for _, test := range cases {
@@ -787,7 +789,9 @@ func TestGuardShapes(t *testing.T) {
 		want []string
 	}{
 		{
-			"a loop that clears ok without reassigning v (DEVELOP-7022)",
+			// The flag cleared on one branch rules that branch out where
+			// the loop checks it, so v is the read its ok guards (N51).
+			"a loop that clears ok without reassigning v",
 			`func f(m map[int]*T) int {
 	s := 0
 	v, ok := m[0]
@@ -801,7 +805,7 @@ func TestGuardShapes(t *testing.T) {
 	}
 	return s
 }`,
-			[]string{field + ":may-nil"},
+			nil,
 		},
 		{
 			"the same loop with a statement after the branch (DEVELOP-7022)",

@@ -338,6 +338,14 @@ missed go.uber.org/receivers/named-types.go:33#1 N7: the receiver is a slice, wh
 missed go.uber.org/receivers/named-types.go:49#1 N7: the receiver is a slice, which nil-flow treats as non-nil, and an index of a nil slice is out of range rather than a nil panic
 missed go.uber.org/receivers/receivers2.go:112#1 N49: the interface holds a typed nil pointer, so it is not nil; the method runs with a nil receiver
 missed go.uber.org/inference/inference.go:112#1 N25: the fixture annotates the parameter nonnil, which glippy does not read; the nil passed for it is reported at the call (N3)
+missed go.uber.org/contracts/contracts.go:633#1 N51: the flag that starts false is set only on the branch whose value it checks, so the value returned is checked; NilAway does not correlate the flags
+missed go.uber.org/contracts/contracts.go:634#1 N51: the flag that starts false is set only on the branch whose value it checks, so the value returned is checked; NilAway does not correlate the flags
+missed go.uber.org/contracts/contracts.go:637#1 N51: the flag that starts false is set only on the branch whose value it checks, so the value returned is checked; NilAway does not correlate the flags
+missed go.uber.org/contracts/contracts.go:642#1 N51: the flag that starts false is set only on the branch whose value it checks, so the value returned is checked; NilAway does not correlate the flags
+missed go.uber.org/contracts/contracts.go:648#1 N51: the flag that starts false is set only on the branch whose value it checks, so the value returned is checked; NilAway does not correlate the flags
+missed go.uber.org/contracts/contracts.go:656#1 N51: the flag that starts false is set only on the branch whose value it checks, so the value returned is checked; NilAway does not correlate the flags
+missed go.uber.org/functioncontracts/functioncontracts.go:74#1 N52: the callee returns nil only after dereferencing the nil argument, which panics first, so its result is never nil
+missed go.uber.org/functioncontracts/inferred_functioncontracts.go:71#1 N52: the callee returns nil only after dereferencing the nil argument, which panics first, so its result is never nil
 extra structinit/local/local.go:101 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra structinitv2/local/local.go:103 nil-field-access N11: a zero field of an unnamed struct type, which NilAway leaves as a TODO
 extra go.uber.org/methodimplementation/embedding/embedding.go:26 nil-dereference N3: glippy reports the nil at the call that passes it, not where the callee dereferences it

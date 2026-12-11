@@ -58,6 +58,13 @@ type flow struct {
 	// maxGuards; they carry no guard from then on, so assigning guards
 	// stays monotone.
 	guardsTop map[ssa.Value]bool
+	// flags holds each block's bool Phis that take a constant on some
+	// edge, computed on first use.
+	flags map[*ssa.BasicBlock][]*ssa.Phi
+	// narrowing is set while a Phi is joined over its feasible edges, so
+	// its operands, which may be the Phi itself on a back edge, are looked
+	// up without narrowing again.
+	narrowing bool
 	// exceeded reports that solving hit maxSolvePasses.
 	exceeded bool
 	params map[*ssa.Parameter]int
@@ -653,6 +660,74 @@ func (f *flow) computeFacts() {
 	}
 }
 
+// infeasible reports whether the observed bools contradict every edge into
+// some merge, as flags that start false and are set on one branch each do.
+func (f *flow) infeasible(current *facts) bool {
+	if len(current.truth) == 0 {
+		return false
+	}
+	for block := range f.flagPhis() {
+		if feasible := f.feasibleEdges(block, current);
+			feasible != nil && !slices.Contains(feasible, true) {
+			return true
+		}
+	}
+	return false
+}
+
+// flagPhis maps each block to its bool Phis that take a constant on some
+// edge, the flags whose observed value can rule edges out.
+func (f *flow) flagPhis() map[*ssa.BasicBlock][]*ssa.Phi {
+	if f.flags != nil {
+		return f.flags
+	}
+	f.flags = make(map[*ssa.BasicBlock][]*ssa.Phi)
+	for _, block := range f.order {
+		for _, instruction := range block.Instrs {
+			phi, isPhi := instruction.(*ssa.Phi)
+			if !isPhi {
+				break
+			}
+			if slices.ContainsFunc(phi.Edges, isFlagConst) {
+				f.flags[block] = append(f.flags[block], phi)
+			}
+		}
+	}
+	return f.flags
+}
+
+// isFlagConst reports whether value is a bool constant.
+func isFlagConst(value ssa.Value) bool {
+	constant_, isConst := value.(*ssa.Const)
+	return isConst && constant_.Value != nil && constant_.Value.Kind() == constant.Bool
+}
+
+// feasibleEdges returns which edges into block agree with the observed
+// values of its flags, or nil when none is ruled out: an edge on which an
+// observed flag is a constant of the other value cannot have been taken.
+func (f *flow) feasibleEdges(block *ssa.BasicBlock, current *facts) []bool {
+	var feasible []bool
+	for _, flag := range f.flagPhis()[block] {
+		fact, observed := current.truth[flag]
+		if !observed {
+			continue
+		}
+		for index, edge := range flag.Edges {
+			if isFlagConst(edge) &&
+				constant.BoolVal(edge.(*ssa.Const).Value) != fact.value {
+				if feasible == nil {
+					feasible = make([]bool, len(flag.Edges))
+					for edge := range feasible {
+						feasible[edge] = true
+					}
+				}
+				feasible[index] = false
+			}
+		}
+	}
+	return feasible
+}
+
 // mergedFacts returns the facts every live edge into a merge block
 // carries, and reports whether every predecessor was already seen, as
 // none is when a loop's back edge enters the block.
@@ -670,11 +745,18 @@ func (f *flow) mergedFacts(block *ssa.BasicBlock) (*facts, bool) {
 		if edge == nil {
 			return nil, false
 		}
+		// An edge no execution takes constrains nothing.
+		if edge.dead {
+			continue
+		}
 		if merged == nil {
 			merged = edge.clone()
 			continue
 		}
 		merged.intersect(edge)
+	}
+	if merged == nil {
+		return &facts{dead: true}, true
 	}
 	return merged, true
 }
@@ -717,6 +799,16 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 	}
 	for _, sink := range sinksOf(instruction) {
 		if nilCapable(sink.operand.Type()) {
+			// A dereference of a pointer, map, channel or function a
+			// comparison or model found nil panics, so nothing after it
+			// runs. An interface is left out: one holding a typed nil
+			// pointer is not nil, yet its refinement reaches the pointer.
+			if _, checked := current.checkedNil[sink.operand];
+				checked && !types.IsInterface(sink.operand.Type()) {
+				if _, assumed := current.assumed[sink.operand]; !assumed {
+					current.dead = true
+				}
+			}
 			current.setNonNil(sink.operand)
 		}
 	}
@@ -901,6 +993,8 @@ func (f *flow) successorFacts(block *ssa.BasicBlock, end *facts) []*facts {
 	f.refineCondition(branch.Cond, true, whenTrue, conditionPos(branch.Cond))
 	whenFalse := end.clone()
 	f.refineCondition(branch.Cond, false, whenFalse, conditionPos(branch.Cond))
+	whenTrue.dead = whenTrue.dead || f.infeasible(whenTrue)
+	whenFalse.dead = whenFalse.dead || f.infeasible(whenFalse)
 	edges[0], edges[1] = whenTrue, whenFalse
 	return edges
 }
@@ -948,6 +1042,16 @@ func (f *flow) lookup(value ssa.Value, current *facts) Value {
 			return Value{State: Unknown}
 		}
 		return Value{State: NonNil}
+	}
+	// A Phi whose merge some observed bools narrow to fewer edges is the
+	// join of those edges alone.
+	if phi, isPhi := value.(*ssa.Phi); isPhi && !f.narrowing && len(current.truth) != 0 {
+		if feasible := f.feasibleEdges(phi.Block(), current); feasible != nil {
+			f.narrowing = true
+			joined := f.joinPhiOver(phi, feasible)
+			f.narrowing = false
+			return current.apply(value, joined)
+		}
 	}
 	return current.apply(value, f.base(value))
 }
@@ -1837,8 +1941,17 @@ func (f *flow) failingGuardPhi(phi *ssa.Phi) ssa.Value {
 // each operand's guards are among those the Phi's guards expect on its
 // edge; anything else that may be nil makes the Phi MayNil.
 func (f *flow) joinPhi(phi *ssa.Phi) Value {
+	return f.joinPhiOver(phi, nil)
+}
+
+// joinPhiOver joins a Phi over the edges feasible marks, or all of them
+// when feasible is nil, as where observed bools rule some edges out.
+func (f *flow) joinPhiOver(phi *ssa.Phi, feasible []bool) Value {
 	joined := Value{}
 	guards := f.guards[phi]
+	if guards == nil && feasible != nil {
+		guards = f.feasibleGuards(phi, feasible)
+	}
 	consistent, guarded, mayNil := guards != nil, false, false
 	block := phi.Block()
 	seen := make(map[*ssa.BasicBlock]int)
@@ -1847,7 +1960,7 @@ func (f *flow) joinPhi(phi *ssa.Phi) Value {
 		occurrence := seen[pred]
 		seen[pred]++
 		edgeFacts := f.nthEdgeFacts(pred, block, occurrence)
-		if edgeFacts == nil {
+		if edgeFacts == nil || edgeFacts.dead || feasible != nil && !feasible[index] {
 			continue
 		}
 		state := f.lookup(edge, edgeFacts)
@@ -1881,6 +1994,59 @@ func (f *flow) joinPhi(phi *ssa.Phi) Value {
 		joined.State, joined.Guards = MayNil, nil
 	}
 	return joined
+}
+
+// feasibleGuards returns the guards a Phi has over its feasible edges
+// alone: the guards every feasible operand carries, each named by the
+// merge's Phi that takes it on that edge, so facts about the merge's flags
+// reach them. It is nil unless every feasible operand agrees.
+func (f *flow) feasibleGuards(phi *ssa.Phi, feasible []bool) guardSet {
+	block := phi.Block()
+	var common guardSet
+	for index, edge := range phi.Edges {
+		if !feasible[index] {
+			continue
+		}
+		state := f.defs[edge]
+		// Operands that cannot be nil need no guard; one that may be nil
+		// unguarded leaves the Phi unguarded.
+		switch state.State {
+		case MayNil:
+			return nil
+		case NilWithError:
+		default:
+			continue
+		}
+		renamed := make(guardSet, 0, len(state.Guards))
+		for _, guard := range state.Guards {
+			found := false
+			for _, instruction := range block.Instrs {
+				flag, isPhi := instruction.(*ssa.Phi)
+				if !isPhi {
+					break
+				}
+				if f.canonical(flag.Edges[index]) == f.canonical(guard.value) {
+					guard.value = flag
+					found = true
+					break
+				}
+			}
+			if !found {
+				return nil
+			}
+			renamed = append(renamed, guard)
+		}
+		renamed, valid := renamed.normalize()
+		if !valid {
+			return nil
+		}
+		if common == nil {
+			common = renamed
+		} else if !common.equal(renamed) {
+			return nil
+		}
+	}
+	return common
 }
 
 // expectedGuards returns the guards an operand on edge index may carry for

@@ -65,6 +65,10 @@ func analyze(function *ssa.Function, resolver Resolver) *analyzed {
 	for _, block := range result.flow.order {
 		current := result.flow.entry[block.Index].clone()
 		for _, instruction := range result.flow.instructions(block) {
+			// Nothing reaches the rest of the block.
+			if current.dead {
+				break
+			}
 			for _, sink := range sinksOf(instruction) {
 				result.check(instruction, sink.kind, sink.operand, nil, 0, current)
 			}
