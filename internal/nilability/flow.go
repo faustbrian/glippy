@@ -65,6 +65,8 @@ type flow struct {
 	// its operands, which may be the Phi itself on a back edge, are looked
 	// up without narrowing again.
 	narrowing bool
+	// valueReceivers memoizes dynamicValueReceiver by call.
+	valueReceivers map[ssa.Instruction]ssa.Value
 	// untrusted is set while conditions apply that may not hold where the
 	// call returns, so they refine but contradict nothing: a discarded
 	// assertion's, which continues when it fails, an inferred one, which
@@ -845,6 +847,14 @@ func (f *flow) edgeDominates(dominator, block *ssa.BasicBlock) bool {
 func (f *flow) step(instruction ssa.Instruction, current *facts) {
 	if deferred, isDefer := instruction.(*ssa.Defer); isDefer && !deferred.Call.IsInvoke() {
 		return
+	}
+	// A value-receiver method called through an interface holding a
+	// pointer dereferenced it, so it was not nil. A deferred call or a go
+	// statement dereferences it only when the call runs.
+	if _, isCall := instruction.(*ssa.Call); isCall {
+		if pointer := f.dynamicValueReceiver(instruction); pointer != nil {
+			current.setNonNil(pointer)
+		}
 	}
 	for _, sink := range sinksOf(instruction) {
 		if nilCapable(sink.operand.Type()) {
@@ -2354,6 +2364,64 @@ func namesSymbol(value ssa.Value, symbol string) bool {
 			value.Pkg.Pkg.Path() + "." + value.Name() == symbol
 	}
 	return false
+}
+
+// dynamicValueReceiver returns, for a method call through an interface that
+// holds a value converted from a pointer, the pointer when the method has a
+// value receiver declared on the pointee: the call dereferences the pointer to get
+// the receiver, so a nil one panics, as `var p *T; var e error = p;
+// e.Error()` does for `func (T) Error() string`.
+func (f *flow) dynamicValueReceiver(instruction ssa.Instruction) ssa.Value {
+	call, isCall := instruction.(ssa.CallInstruction)
+	if !isCall || !call.Common().IsInvoke() {
+		return nil
+	}
+	if pointer, seen := f.valueReceivers[instruction]; seen {
+		return pointer
+	}
+	pointer := f.findValueReceiver(call)
+	if f.valueReceivers == nil {
+		f.valueReceivers = make(map[ssa.Instruction]ssa.Value)
+	}
+	f.valueReceivers[instruction] = pointer
+	return pointer
+}
+
+// findValueReceiver computes dynamicValueReceiver for one call.
+func (f *flow) findValueReceiver(call ssa.CallInstruction) ssa.Value {
+	value := call.Common().Value
+	for range maxForwarding {
+		value = f.canonical(value)
+		converted, isChange := value.(*ssa.ChangeInterface)
+		if !isChange {
+			break
+		}
+		value = converted.X
+	}
+	made, isMake := value.(*ssa.MakeInterface)
+	if !isMake {
+		return nil
+	}
+	if _, isPointer := made.X.Type().Underlying().(*types.Pointer); !isPointer {
+		return nil
+	}
+	method := call.Common().Method
+	selection := types.NewMethodSet(made.X.Type()).Lookup(method.Pkg(), method.Name())
+	if selection == nil {
+		return nil
+	}
+	object, isFunc := selection.Obj().(*types.Func)
+	if !isFunc {
+		return nil
+	}
+	receiver := object.Type().(*types.Signature).Recv()
+	if receiver == nil || len(selection.Index()) != 1 {
+		return nil
+	}
+	if _, pointerReceiver := receiver.Type().Underlying().(*types.Pointer); pointerReceiver {
+		return nil
+	}
+	return made.X
 }
 
 // errorInterface is the error interface's method set.
