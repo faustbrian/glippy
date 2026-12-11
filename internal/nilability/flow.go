@@ -65,6 +65,11 @@ type flow struct {
 	// its operands, which may be the Phi itself on a back edge, are looked
 	// up without narrowing again.
 	narrowing bool
+	// untrusted is set while conditions apply that may not hold where the
+	// call returns, so they refine but contradict nothing: a discarded
+	// assertion's, which continues when it fails, an inferred one, which
+	// may rest on such an assertion, and a conditional one (N37).
+	untrusted bool
 	// exceeded reports that solving hit maxSolvePasses.
 	exceeded bool
 	params map[*ssa.Parameter]int
@@ -825,7 +830,9 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 		// Everything the assumption compares nil, through conversions and
 		// forwarded loads included, is assumed rather than checked.
 		before := maps.Clone(current.checkedNil)
+		f.untrusted = true
 		f.applyConditions(&call.Call, callee.Summary.AssumesOnlyIf, current, call.Pos())
+		f.untrusted = false
 		// A value checked before the assumption keeps its fact as it was:
 		// genuine if it was, assumed if an earlier assumption made it.
 		for value := range current.checkedNil {
@@ -866,46 +873,53 @@ func (f *flow) applyConditions(
 				continue
 			}
 		}
-		switch condition.Holds {
-		case ConditionNil, ConditionNonNil:
-			through := !condition.Inferred &&
-				emptyInterfaceParam(common, condition.Param)
-			f.refineNil(
-				argument,
-				condition.Holds == ConditionNil,
-				current,
-				pos,
-				through,
-			)
-		case ConditionTrue, ConditionFalse:
-			f.refineCondition(argument, condition.Holds == ConditionTrue, current, pos)
-		case ConditionNonEmpty:
-			// testify's isEmpty holds for false, so a bool passed as any
-			// passes only when true; anything else passes only when it is
-			// not nil, seen through its interface by reflection.
-			if converted, isMake := argument.(*ssa.MakeInterface);
-				isMake && isBoolean(converted.X.Type()) {
-				f.refineCondition(converted.X, true, current, pos)
-			} else {
-				f.refineNil(argument, false, current, pos, true)
-			}
-		case ConditionPasses:
-			// gotest.tools switches on the comparison's dynamic type: a
-			// true bool and a nil value pass, and any value implementing
-			// error, a typed nil among them, fails.
-			switch converted := argument.(type) {
-			case *ssa.MakeInterface:
-				if isBoolean(converted.X.Type()) {
-					f.refineCondition(converted.X, true, current, pos)
-				}
-			case *ssa.ChangeInterface:
-				if types.Implements(converted.X.Type(), errorInterface) {
-					f.refineNil(converted.X, true, current, pos, false)
-				}
-			}
-		default:
-			f.applyComparison(common, condition, argument, current, pos)
+		untrusted := f.untrusted
+		f.untrusted = untrusted || condition.Inferred || condition.Conditional
+		f.applyCondition(common, condition, argument, current, pos)
+		f.untrusted = untrusted
+	}
+}
+
+// applyCondition refines one argument by one condition.
+func (f *flow) applyCondition(
+	common *ssa.CallCommon,
+	condition Condition,
+	argument ssa.Value,
+	current *facts,
+	pos token.Pos,
+) {
+	switch condition.Holds {
+	case ConditionNil, ConditionNonNil:
+		through := !condition.Inferred && emptyInterfaceParam(common, condition.Param)
+		f.refineNil(argument, condition.Holds == ConditionNil, current, pos, through)
+	case ConditionTrue, ConditionFalse:
+		f.refineCondition(argument, condition.Holds == ConditionTrue, current, pos)
+	case ConditionNonEmpty:
+		// testify's isEmpty holds for false, so a bool passed as any
+		// passes only when true; anything else passes only when it is
+		// not nil, seen through its interface by reflection.
+		if converted, isMake := argument.(*ssa.MakeInterface);
+			isMake && isBoolean(converted.X.Type()) {
+			f.refineCondition(converted.X, true, current, pos)
+		} else {
+			f.refineNil(argument, false, current, pos, true)
 		}
+	case ConditionPasses:
+		// gotest.tools switches on the comparison's dynamic type: a true
+		// bool and a nil value pass, and any value implementing error, a
+		// typed nil among them, fails.
+		switch converted := argument.(type) {
+		case *ssa.MakeInterface:
+			if isBoolean(converted.X.Type()) {
+				f.refineCondition(converted.X, true, current, pos)
+			}
+		case *ssa.ChangeInterface:
+			if types.Implements(converted.X.Type(), errorInterface) {
+				f.refineNil(converted.X, true, current, pos, false)
+			}
+		}
+	default:
+		f.applyComparison(common, condition, argument, current, pos)
 	}
 }
 
@@ -1651,6 +1665,12 @@ func (f *flow) refineNil(
 	pos token.Pos,
 	throughInterface bool,
 ) {
+	// A value that cannot be in the refined state ends the path: a branch
+	// that requires it is never taken, and an assertion that requires it
+	// does not return.
+	if !f.untrusted && f.contradicts(operand, isNil, current, throughInterface) {
+		current.dead = true
+	}
 	if isNil {
 		current.pass(operand)
 		if nilCapable(operand.Type()) {
@@ -1676,6 +1696,33 @@ func (f *flow) refineNil(
 			f.refineNil(converted.X, isNil, current, pos, throughInterface)
 		}
 	}
+}
+
+// contradicts reports whether operand cannot be in the refined state: the
+// nil constant refined as non-nil, or a value made by an allocation, or an
+// interface made from a concrete value that the refinement does not see
+// through, refined as nil. Facts are not consulted: a nil fact may come
+// from a check that sees through a typed nil in an interface, or from an
+// assertion that continued.
+func (f *flow) contradicts(operand ssa.Value, isNil bool, _ *facts, throughInterface bool) bool {
+	for range maxForwarding {
+		converted, isChange := operand.(*ssa.ChangeType)
+		if !isChange {
+			break
+		}
+		operand = converted.X
+	}
+	if !isNil {
+		constant_, isConst := operand.(*ssa.Const)
+		return isConst && constant_.IsNil()
+	}
+	switch operand.(type) {
+	case *ssa.Alloc, *ssa.MakeMap, *ssa.MakeChan, *ssa.MakeClosure, *ssa.MakeSlice:
+		return true
+	case *ssa.MakeInterface:
+		return !throughInterface
+	}
+	return false
 }
 
 // applyNilErrorConditions applies, where a call's final error result is

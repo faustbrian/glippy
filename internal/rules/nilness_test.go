@@ -1225,6 +1225,79 @@ func crossFile(tb testing.TB) {
 	}
 }
 
+// TestNilnessSkipsCodeNilFlowProvesUnreachable covers code nil-flow marks
+// unreached: a branch the flags set on either side of a merge rule out.
+func TestNilnessSkipsCodeNilFlowProvesUnreachable(t *testing.T) {
+	t.Parallel()
+
+	root, path := writeNilnessModule(
+		t,
+		`package sample
+
+func flags(c bool) {
+	var pointer *int
+	var ok1, ok2 bool
+	if c {
+		ok1 = true
+	} else {
+		ok2 = true
+	}
+	if !ok1 && !ok2 {
+		_ = *pointer
+	}
+}
+
+func oneFlag(c bool) {
+	var pointer *int
+	var ok1, ok2 bool
+	if c {
+		ok1 = true
+	} else {
+		ok2 = true
+	}
+	if !ok1 {
+		_ = *pointer
+	}
+	_ = ok2
+}
+`,
+	)
+	registry, err := rules.NewDefaultRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := analysis.RunPackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{Preset: rules.PresetSuspicious},
+		analysis.PackageLoadOptions{Dir: root, Patterns: []string{"."}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 || result.Files[0].Path != path {
+		t.Fatalf("RunPackages() files = %#v", result.Files)
+	}
+	source, found := result.Sources.Lookup(path)
+	if !found {
+		t.Fatalf("RunPackages() did not retain %q", path)
+	}
+	var lines []int
+	for _, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.RuleID != "nilness" {
+			continue
+		}
+		position, valid := source.Position(diagnostic.Range.Start)
+		if !valid {
+			t.Fatalf("diagnostic %#v has no position", diagnostic)
+		}
+		lines = append(lines, position.Line)
+	}
+	if want := []int{25}; !reflect.DeepEqual(lines, want) {
+		t.Fatalf("nilness lines = %v, want %v", lines, want)
+	}
+}
+
 func TestNilnessSkipsIndexesALengthCheckGuards(t *testing.T) {
 	t.Parallel()
 
