@@ -213,10 +213,11 @@ func RunPackages(
 	}
 	statistics.recordPackageLoad(loadStarted, loaded)
 	// Which local packages the effect layers load follows from every
-	// root's direct imports, so it keys the roots' results too.
+	// root's direct imports, so it keys the roots' results too. It comes
+	// from the listing, so it does not depend on which roots were loaded.
 	effectLayers := cache.DigestOf(nil)
-	if loaded.effectFacts != nil {
-		effectLayers = loaded.effectFacts.layers
+	if runCache != nil {
+		effectLayers = runCache.effectLayers
 	}
 	// With load problems, analyzers that vet the whole run report as a
 	// whole, such as the external vet run, which then reports nothing, so
@@ -231,7 +232,6 @@ func RunPackages(
 			registry,
 			selection,
 			loadOptions.Overlay,
-			effectLayers,
 		)
 		if err != nil {
 			return result, err

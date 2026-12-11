@@ -1766,3 +1766,46 @@ func effectPathWithinModules(path string, prefixes []string) bool {
 	}
 	return false
 }
+
+// listedEffectLayers identifies, from a listing with every dependency, the
+// local packages a full load's effect layers load: those of the roots'
+// modules and directory replacements that the roots reach through local
+// imports and that are not roots themselves. It follows the same imports
+// as the layer loads, so it equals what a full load would load, without
+// depending on which roots a run loads.
+func listedEffectLayers(roots []*packages.Package, loadEffectFacts bool) cache.Digest {
+	if !loadEffectFacts {
+		return cache.DigestOf(nil)
+	}
+	prefixes := effectModulePrefixes(roots)
+	seen := make(map[string]struct{})
+	for _, root := range roots {
+		if root != nil && root.PkgPath != "" {
+			seen[root.PkgPath] = struct{}{}
+		}
+	}
+	var layers []string
+	current := roots
+	for len(current) != 0 {
+		var next []*packages.Package
+		for _, pkg := range current {
+			if pkg == nil {
+				continue
+			}
+			for path, imported := range pkg.Imports {
+				if imported == nil || !effectPathWithinModules(path, prefixes) {
+					continue
+				}
+				if _, found := seen[imported.PkgPath]; found {
+					continue
+				}
+				seen[imported.PkgPath] = struct{}{}
+				layers = append(layers, imported.PkgPath)
+				next = append(next, imported)
+			}
+		}
+		current = next
+	}
+	slices.Sort(layers)
+	return cache.DigestOf([]byte(strings.Join(layers, "\x00")))
+}
