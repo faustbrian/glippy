@@ -184,7 +184,7 @@ The first CLI policy was explicit and opt-in through versioned configuration.
 The cache has since become the default; a configuration turns it off with
 `cache.enabled = false`, and the rest of this policy is unchanged.
 One typed `lint`, combined `check`, baseline-generation or editor analysis
-invocation opens one store under
+invocation opens one store per analyzed build target under
 `GLIPPY_CACHE_DIR` or the platform user-cache directory, supplies the resolved
 result-affecting canonical configuration and fixed candidate
 language/formatter identities, and closes the store before reporting.

@@ -194,9 +194,9 @@ timing remains directional because package loading dominates and the reference
 host is not isolated.
 
 The CLI enables this cache by default; a project configuration turns it off
-with `cache.enabled = false`. An enabled invocation MUST own one store for the
-complete typed `lint`, `check`, baseline-generation or editor analysis run,
-place it under `GLIPPY_CACHE_DIR` or the platform user-cache
+with `cache.enabled = false`. An enabled invocation MUST own one store for each
+analyzed build target of a typed `lint`, `check`, baseline-generation or
+editor analysis run, place it under `GLIPPY_CACHE_DIR` or the platform user-cache
 directory, pass the resolved canonical configuration digest, and close the
 store before reporting. A versioned build MUST use its product version as tool
 identity; a `devel` build MUST bind the SHA-256 digest of its executable so two
