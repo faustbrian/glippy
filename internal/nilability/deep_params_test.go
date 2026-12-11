@@ -71,7 +71,7 @@ func silentElementsUnknown(s []*int) {
 	deepUseAll(s)
 }
 
-func silentMapCommaOk() {
+func reportedMapCommaOk() {
 	m := map[int]*int{}
 	m[0] = nil
 	deepMapGet(m)
@@ -248,11 +248,14 @@ func TestDeepParameterElements(t *testing.T) {
 	if err := decoded.UnmarshalBinary(encoded); err != nil {
 		t.Fatal(err)
 	}
+	// A comma-ok read's value still holds what the caller's map held.
+	if !demands("deepMapGet").Has(SinkElements) {
+		t.Error("a comma-ok read of a parameter map gives no element demand")
+	}
 	if !decoded.Summary().Param(0).Demands.Has(SinkElements) {
 		t.Error("an element demand does not survive a fact's encoding")
 	}
-	for _, name := range
-		[]string{"deepUseChecked", "deepMapGet", "deepCompact", "deepContains"} {
+	for _, name := range []string{"deepUseChecked", "deepCompact", "deepContains"} {
 		if demands(name) != 0 {
 			t.Errorf("%s demands %v", name, demands(name))
 		}

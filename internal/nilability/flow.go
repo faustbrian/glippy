@@ -1224,7 +1224,12 @@ func (f *flow) extract(value *ssa.Extract, current *facts) Value {
 	case *ssa.Lookup:
 		if value.Index == 0 && tuple.CommaOk {
 			miss := f.guarded(tuple, Origin{Kind: MapMiss, Pos: tuple.Pos()})
-			return joinDeep(miss, f.deepState(f.deepRoot(tuple.X), value, current))
+			deep := f.deepState(f.deepRoot(tuple.X), value, current)
+			// What a parameter map holds still reaches the sinks of a value
+			// its ok guards, as for a channel.
+			read := joinDeep(miss, deep)
+			read.deepParams |= deep.deepParams
+			return read
 		}
 	case *ssa.UnOp:
 		// A closed channel gives the zero value, guarded by ok; what was
