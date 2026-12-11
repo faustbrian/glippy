@@ -317,3 +317,20 @@ func helper(c bool, err error) *T {
 	}
 	return nil
 }
+`,
+		Config{
+			Declared: func(function *types.Func) (Declared, bool) {
+				if function.Name() != "assertNoError" {
+					return Declared{}, false
+				}
+				return Declared{
+					AssumesOnlyIf: []Condition{{Param: 0, Holds: ConditionNil}},
+				}, true
+			},
+		},
+	)
+	summary, _ := solved.Summary(pkg.Func("helper").Object().(*types.Func))
+	if state := summary.Results[0].State; state == ResultFromParams {
+		t.Errorf("helper result = %+v, want no FromParams", summary.Results[0])
+	}
+}
