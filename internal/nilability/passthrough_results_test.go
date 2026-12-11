@@ -1,0 +1,65 @@
+package nilability
+
+import "testing"
+
+// TestPassthroughKeepsCalleeResults covers returning a callee's results
+// directly: a result the callee may return nil beside a passing guard stays
+// may-nil, while one the callee guards by its own result stays guarded.
+func TestPassthroughKeepsCalleeResults(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+var dummy bool
+func nilWithTrue() (*int, bool) {
+	if dummy {
+		return nil, true
+	}
+	return nil, false
+}
+func guarded() (*int, bool) {
+	if dummy {
+		return new(int), true
+	}
+	return nil, false
+}
+func passNilWithTrue() (*int, bool) { return nilWithTrue() }
+func passGuarded() (*int, bool) { return guarded() }
+func recursive(n int) (*int, bool) {
+	if n == 0 {
+		return nil, false
+	}
+	return recursive(n - 1)
+}
+func reportedThroughPassthrough() int {
+	if v, ok := passNilWithTrue(); ok {
+		return *v
+	}
+	return 0
+}
+func silentGuardedPassthrough() int {
+	if v, ok := passGuarded(); ok {
+		return *v
+	}
+	return 0
+}
+`,
+		Config{},
+	)
+	if state := summaryOf(t, solved, pkg, "passNilWithTrue").Results[0].State;
+		state != ResultMayNil {
+		t.Errorf("passNilWithTrue result 0 = %v, want may-nil", state)
+	}
+	for _, name := range []string{"passGuarded", "recursive"} {
+		if state := summaryOf(t, solved, pkg, name).Results[0].State;
+			state != ResultNilWithError {
+			t.Errorf("%s result 0 = %v, want nil-with-error", name, state)
+		}
+	}
+	if sinks := Analyze(pkg.Func("reportedThroughPassthrough"), solved).Sinks();
+		len(sinks) != 1 {
+		t.Errorf("reportedThroughPassthrough: %v, want one finding", sinkLabels(sinks))
+	}
+	if sinks := Analyze(pkg.Func("silentGuardedPassthrough"), solved).Sinks(); len(sinks) != 0 {
+		t.Errorf("silentGuardedPassthrough: %v", sinkLabels(sinks))
+	}
+}

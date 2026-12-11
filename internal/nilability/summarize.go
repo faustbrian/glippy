@@ -127,6 +127,14 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 		if !fits {
 			continue
 		}
+		// A callee's result returned beside its own guard result keeps
+		// what the callee's summary says: one that may be nil even where
+		// the guard passes stays MayNil, as `return inner()` of a function
+		// that returns nil, nil, true does.
+		if state.State == MayNil &&
+			sameCallResults(ret.Results[index], ret.Results[guard], ret.Parent()) {
+			continue
+		}
 		if f.guardFails(ret.Results[guard], current) ||
 			(state.State == NilWithError &&
 				len(state.Guards) == 1 &&
@@ -308,6 +316,19 @@ func (f *flow) extendedGuards(
 		}
 	}
 	return guards, inverted, true
+}
+
+// sameCallResults reports whether two values are results of one call.
+// A call of the function itself is left out: while its summary rises,
+// the call reads a state the function's own returns have not settled.
+func sameCallResults(value, guard ssa.Value, function *ssa.Function) bool {
+	valueExtract, isValue := stripConversions(value).(*ssa.Extract)
+	guardExtract, isGuard := stripConversions(guard).(*ssa.Extract)
+	if !isValue || !isGuard || valueExtract.Tuple != guardExtract.Tuple {
+		return false
+	}
+	call, isCall := valueExtract.Tuple.(*ssa.Call)
+	return isCall && call.Call.StaticCallee() != function
 }
 
 // stripConversions returns the value a chain of conversions starts from.
