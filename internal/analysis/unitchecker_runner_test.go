@@ -644,7 +644,7 @@ func TestUnitcheckerPrefetchRunsGoVetOncePerRun(t *testing.T) {
 		return strings.Count(string(contents), "run")
 	}
 	unitchecker := runner.(*unitcheckerFactAnalyzerRunner)
-	release := unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
+	release, _ := unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
 	if _, err := runner.RunPackageFactAnalyzer(context.Background(), request); err != nil {
 		t.Fatal(err)
 	}
@@ -653,7 +653,7 @@ func TestUnitcheckerPrefetchRunsGoVetOncePerRun(t *testing.T) {
 		t.Fatalf("a prefetched request ran go vet %d times, want once", got)
 	}
 	// An unclaimed process is dropped when its run ends.
-	release = unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
+	release, _ = unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
 	unitchecker.mu.Lock()
 	for _, run := range unitchecker.pending {
 		unitchecker.mu.Unlock()
@@ -803,7 +803,7 @@ func TestUnitcheckerRequestIgnoresAPrefetchWithOtherInputs(t *testing.T) {
 			t.Fatal(err)
 		}
 		unitchecker := runner.(*unitcheckerFactAnalyzerRunner)
-		release := unitchecker.prefetchPackageFactAnalyzer(context.Background(), base)
+		release, _ := unitchecker.prefetchPackageFactAnalyzer(context.Background(), base)
 		requested := base
 		change(&requested)
 		if _, err := runner.RunPackageFactAnalyzer(
@@ -846,5 +846,58 @@ func TestUnitcheckerRunKeyKeepsArgumentsAndEnvironmentApart(t *testing.T) {
 	if unitcheckerRunKey([]string{"vet", "./...", "AAA=1"}, options) ==
 		unitcheckerRunKey([]string{"vet", "./..."}, withEntry) {
 		t.Fatal("a pattern and an environment entry with the same text give one key")
+	}
+}
+
+// TestUnitcheckerPrefetchReportsWhetherItStarted covers the prefetch's
+// report, which decides whether the freed typed graph stays with the
+// process: it is true only for a run it started, not for an overlay or a
+// key already pending.
+func TestUnitcheckerPrefetchReportsWhetherItStarted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Glippy does not support Windows runtime execution")
+	}
+	t.Parallel()
+
+	root := t.TempDir()
+	goBinary := filepath.Join(root, "go")
+	if err := os.WriteFile(goBinary, []byte("#!/bin/sh\nprintf '{}'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := NewUnitcheckerFactAnalyzerRunner(
+		UnitcheckerFactAnalyzerRunnerOptions{Executable: "/opt/glippy", GoBinary: goBinary},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unitchecker := runner.(*unitcheckerFactAnalyzerRunner)
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"./..."},
+		Tests: true,
+		ModuleMode: ModuleReadonly,
+		Env: os.Environ(),
+	}
+	release, started := unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
+	t.Cleanup(release)
+	if !started {
+		t.Fatal("a first prefetch reported no started go vet")
+	}
+	if again, startedAgain := unitchecker.prefetchPackageFactAnalyzer(
+		context.Background(),
+		options,
+	);
+		startedAgain {
+		again()
+		t.Fatal("a prefetch whose key is pending reported a started go vet")
+	}
+	overlaid := options
+	overlaid.Overlay = map[string][]byte{filepath.Join(root, "a.go"): []byte("package a\n")}
+	if _, startedOverlaid := unitchecker.prefetchPackageFactAnalyzer(
+		context.Background(),
+		overlaid,
+	);
+		startedOverlaid {
+		t.Fatal("a prefetch with an overlay reported a started go vet")
 	}
 }

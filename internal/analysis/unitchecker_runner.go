@@ -237,23 +237,23 @@ type unitcheckerRun struct {
 // The request claims its output. The returned release, called when the run
 // ends, drops an unclaimed process, stops it and waits for it to exit, so a
 // later run never reads its output and a run whose analyzer never asks
-// leaves no go vet behind.
+// leaves no go vet behind. It also reports whether it started a process.
 func (r *unitcheckerFactAnalyzerRunner) prefetchPackageFactAnalyzer(
 	ctx context.Context,
 	options PackageLoadOptions,
-) func() {
+) (func(), bool) {
 	if !options.Tests || len(options.Overlay) != 0 {
-		return func() {}
+		return func() {}, false
 	}
 	arguments, flags, err := r.vetArguments(options)
 	if err != nil {
-		return func() {}
+		return func() {}, false
 	}
 	key := unitcheckerRunKey(arguments, options)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, started := r.pending[key]; started {
-		return func() {}
+		return func() {}, false
 	}
 	if r.pending == nil {
 		r.pending = make(map[string]*unitcheckerRun)
@@ -261,7 +261,7 @@ func (r *unitcheckerFactAnalyzerRunner) prefetchPackageFactAnalyzer(
 	ctx, cancel := context.WithCancel(ctx)
 	run := r.start(ctx, arguments, flags, options)
 	r.pending[key] = run
-	return sync.OnceFunc(
+	release := sync.OnceFunc(
 		func() {
 			r.mu.Lock()
 			if r.pending[key] == run {
@@ -272,6 +272,7 @@ func (r *unitcheckerFactAnalyzerRunner) prefetchPackageFactAnalyzer(
 			<-run.done
 		},
 	)
+	return release, true
 }
 
 // claim takes the started process with these arguments, if any.

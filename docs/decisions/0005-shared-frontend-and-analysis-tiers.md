@@ -243,8 +243,9 @@ results after every serialized transaction.
 An admitted fact-bearing analyzer may declare one versioned audited external
 execution mode when exact in-process fact propagation cannot satisfy the
 recorded resource budget. The first and only such mode is `printf-v1`. The CLI
-runs native and fact-free adapted consumers first, releases their package graph,
-and takes the output of its own executable run as the exact upstream `printf`
+runs native and fact-free adapted consumers first, collects their package graph
+(returning its pages to the system when go vet starts only then or a soft
+memory limit applies), and takes the output of its own executable run as the exact upstream `printf`
 unitchecker through `go vet -json -p=2`. For a cached whole run, without an
 editor overlay or package session, that run starts once the packages are
 loaded, never during the load, whose compiles it would otherwise double in
