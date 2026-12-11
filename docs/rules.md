@@ -290,7 +290,7 @@ Code that wastes time or resources, often with a cheaper equivalent. The
 | [`string-concat-in-loop`](lint-rules.md#string-concat-in-loop) | `strict`, `pedantic` | suggestion | detects strings built by concatenation in a loop |
 | [`string-range-rune-conversion`](lint-rules.md#string-range-rune-conversion) | `strict`, `pedantic` | none | detects rune-slice conversions used only to range over a string |
 | [`sync-pool-non-pointer`](lint-rules.md#sync-pool-non-pointer) | `strict`, `pedantic` | none | detects non-pointer values stored in sync.Pool |
-| [`time-after-in-loop`](lint-rules.md#time-after-in-loop) | `strict`, `pedantic` | none | detects time.After in a select loop and time.Tick in any loop |
+| [`time-after-in-loop`](lint-rules.md#time-after-in-loop) | `strict`, `pedantic` | none | detects time.After in a select loop and time.Tick consumed on every loop iteration |
 
 ## complexity
 

@@ -144,7 +144,7 @@ as part of the module. Files above the directory are not read. Staticcheck's
 | SA2001 | Empty critical section, did you mean to defer the unlock? | `empty-critical-section` | partial | Reports all of Staticcheck's test cases. Intended: the Lock and Unlock receivers must be the same expression, so two different expressions are never treated as one mutex. |
 | SA2002 | Called testing.T.FailNow or SkipNow in a goroutine, which isn't allowed | `goroutine-test-termination` | covered |  |
 | SA2003 | Deferred Lock right after locking, likely meant to defer Unlock instead | `deferred-lock` | covered |  |
-| SA3000 | TestMain doesn't call os.Exit, hiding test failures |  | out of scope | Since Go 1.15 TestMain need not call os.Exit; Glippy supports only newer toolchains. `time-after-in-loop` reports a `time.Tick` that a loop consumes on every iteration as an allocation. |
+| SA3000 | TestMain doesn't call os.Exit, hiding test failures |  | out of scope | Since Go 1.15 TestMain need not call os.Exit; Glippy supports only newer toolchains. |
 | SA3001 | Assigning to b.N in benchmarks distorts the results | `benchmark-n-assignment` | covered |  |
 | SA4000 | Binary operator has identical expressions on both sides | `identical-operands` | partial | Reports all of Staticcheck's test cases. Intended: operands containing a call other than a conversion or a pure builtin, or a channel receive, can differ between evaluations, and complex operands and type parameters that admit a float can be NaN, so they are left out to stay sound. |
 | SA4001 | &*x gets simplified to x, it does not copy x | `ineffective-copy` | covered |  |

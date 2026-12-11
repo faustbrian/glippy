@@ -45,6 +45,15 @@ func ticking(items []int) {
 	}
 }
 
+func selectTick(messages <-chan string) {
+	for {
+		select {
+		case <-messages:
+		case <-time.Tick(time.Second):
+		}
+	}
+}
+
 func nestedHeader(groups [][]int) {
 	for _, group := range groups {
 		for range time.Tick(time.Second) {
@@ -227,6 +236,11 @@ func TestTimeAfterInLoopReportsTimersCreatedPerIteration(t *testing.T) {
 		},
 		{"time.After(timeout))", "for range 10", after},
 		{"time.Tick(time.Second)\n\t}", "for _, item := range items", tick},
+		{
+			"time.Tick(time.Second):",
+			"for {\n\t\tselect {\n\t\tcase <-messages:\n\t\tcase <-time.Tick",
+			tick,
+		},
 		{"time.Tick(time.Second) {\n\t\t\t_ = group", "for _, group := range groups", tick},
 		{
 			"time.After(time.Second):\n\t\t\treturn\n\t\t}\n\t}\n}\n\nfunc inner",
@@ -323,8 +337,12 @@ func TestTimeAfterInLoopSkipsTestFiles(t *testing.T) {
 		},
 		nil,
 	)
-	if len(result.Files) == 0 {
-		t.Fatal("time-after-in-loop test files were not loaded")
+	loaded := false
+	for _, file := range result.Files {
+		loaded = loaded || filepath.Base(file.Path) == "sample_test.go"
+	}
+	if !loaded {
+		t.Fatalf("time-after-in-loop did not load sample_test.go: %#v", result.Files)
 	}
 	for _, file := range result.Files {
 		if len(file.Diagnostics) != 0 {

@@ -31478,7 +31478,7 @@ page.Execute(w, data)
 
 ## time-after-in-loop
 
-detects time.After in a select loop and time.Tick in any loop
+detects time.After in a select loop and time.Tick consumed on every loop iteration
 
 Why it matters: each iteration allocates a new timer or ticker where one reused time.Timer or
 time.Ticker would do.

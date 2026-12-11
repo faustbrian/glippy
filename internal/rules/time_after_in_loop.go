@@ -25,7 +25,7 @@ func NewTimeAfterInLoopRule() Rule {
 func (timeAfterInLoopRule) Metadata() Metadata {
 	return Metadata{
 		ID: timeAfterInLoopID,
-		Summary: "detects time.After in a select loop and time.Tick in any loop",
+		Summary: "detects time.After in a select loop and time.Tick consumed on every loop iteration",
 		Documentation: "time.After and time.Tick create a new timer or ticker on every call, so in a loop each iteration allocates another one, and a timer abandoned before it fires stays in the runtime's timer heap until it is collected. The rule reports time.After when it is the receive of a select case inside a for or range loop body and another case of that select, or its default, lets the loop run again, and reports time.Tick when the loop consumes it on the same iteration: as the operand of a receive, including a select case, or as the range expression of a nested loop. A time.After whose select's other cases all leave the loop, such as a polling loop whose only other case returns on ctx.Done, waits for each timer to fire and is not reported; neither is a time.Tick stored or passed on, such as one ticker started per worker goroutine, which each need their own. One time.Timer reset on each iteration, or one time.Ticker made with time.NewTicker before the loop, does the same work without a new timer per iteration. Before Go 1.23 an abandoned timer lived until it fired and an unstopped ticker forever; Glippy supports Go 1.25 and later, where unreferenced timers and tickers are collected, so a report is an avoidable allocation per iteration rather than a leak.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPerformance},
