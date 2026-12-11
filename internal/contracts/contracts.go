@@ -152,8 +152,13 @@ type ParamCondition struct {
 	Param int
 	State Condition
 	WhenNonNil *int
-	// Other is the parameter a compared condition relates the argument to.
+	// Other is the parameter a compared condition relates the argument to,
+	// or the one When names the value of.
 	Other *int
+	// When, with Other, makes the condition hold only when the argument for
+	// Other is the package-level variable or function the symbol names, as
+	// for goconvey's So(actual, ShouldBeNil).
+	When string
 }
 
 // ReturnAlias states that one result aliases one argument.
@@ -343,6 +348,7 @@ type ConditionDeclaration struct {
 	State string `toml:"state"`
 	WhenNonNil *int `toml:"when-non-nil"`
 	Other *int `toml:"other"`
+	When string `toml:"when"`
 }
 
 // NilErrorDeclaration is one nil-error relationship as written in TOML.

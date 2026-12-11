@@ -31,6 +31,10 @@ func requireAtLeast(e1, e2 any) {}
 func requireLen(object any, length int) {}
 func requireNonEmpty(object any) {}
 func requirePasses(comparison any) {}
+type assertion func(actual any, expected ...any) string
+func check(actual any, expected ...any) string { return "" }
+var shouldBeNil, shouldBeTrue, shouldBeFalse, shouldNotBeNil, shouldEqual = check, check, check, check, check
+func so(actual any, assert assertion, expected ...any) {}
 
 func silentEqualNil() int { x, err := fetch(true); requireEqual(nil, err); return x.f }
 func silentEqualNilSwapped() int { x, err := fetch(true); requireEqual(err, nil); return x.f }
@@ -50,6 +54,19 @@ func silentPassesBool() int { p := maybe(); requirePasses(p != nil); return p.f 
 func silentPassesError() int { x, err := fetch(true); requirePasses(err); return x.f }
 func reportedPassesPointer() int { p := maybe(); requirePasses(p); return p.f }
 func reportedPassesFalse() int { p := maybe(); requirePasses(p == nil); return p.f }
+func silentSoNil() int { x, err := fetch(true); so(err, shouldBeNil); return x.f }
+func silentSoTrue() int { p := maybe(); so(p != nil, shouldBeTrue); return p.f }
+func reportedSoOtherAssertion() int { x, err := fetch(true); so(err, shouldEqual, nil); return x.f }
+func silentSoLocalCopy() int {
+	x, err := fetch(true)
+	copied := shouldBeNil
+	so(err, copied)
+	return x.f
+}
+func silentSoFalse() int { p := maybe(); so(p == nil, shouldBeFalse); return p.f }
+func silentSoNotNil() int { p := maybe(); so(p, shouldNotBeNil); return p.f }
+func reportedSoNilOnlyForItsSymbol() int { p := maybe(); so(p, shouldBeNil); return p.f }
+func reportedSoTrueWithNilAssertion() int { p := maybe(); so(p != nil, shouldBeNil); return p.f }
 func reportedLenArrayPointer() { var p *[2]int; requireLen(p, 2); p[0] = 1 }
 `
 	compared := func(state ConditionState, param, other int) Declared {
@@ -65,6 +82,34 @@ func reportedLenArrayPointer() { var p *[2]int; requireLen(p, 2); p[0] = 1 }
 		"requireLen": compared(ConditionLength, 0, 1),
 		"requireNonEmpty": {
 			ReturnsOnlyIf: []Condition{{Param: 0, Holds: ConditionNonEmpty}},
+		},
+		"so": {
+			ReturnsOnlyIf: []Condition{
+				{
+					Param: 0,
+					Holds: ConditionNil,
+					Other: 1,
+					When: "example.com/p.shouldBeNil",
+				},
+				{
+					Param: 0,
+					Holds: ConditionTrue,
+					Other: 1,
+					When: "example.com/p.shouldBeTrue",
+				},
+				{
+					Param: 0,
+					Holds: ConditionFalse,
+					Other: 1,
+					When: "example.com/p.shouldBeFalse",
+				},
+				{
+					Param: 0,
+					Holds: ConditionNonNil,
+					Other: 1,
+					When: "example.com/p.shouldNotBeNil",
+				},
+			},
 		},
 		"requirePasses": {ReturnsOnlyIf: []Condition{{Param: 0, Holds: ConditionPasses}}},
 	}
@@ -98,7 +143,7 @@ func reportedLenArrayPointer() { var p *[2]int; requireLen(p, 2); p[0] = 1 }
 			}
 		}
 	}
-	if checked != 19 {
-		t.Errorf("checked %d probes, want 19", checked)
+	if checked != 27 {
+		t.Errorf("checked %d probes, want 27", checked)
 	}
 }
