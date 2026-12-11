@@ -799,7 +799,7 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 	}
 	for _, sink := range sinksOf(instruction) {
 		if nilCapable(sink.operand.Type()) {
-			// A dereference of a pointer, map, slice, channel or function a
+			// A dereference of a pointer, map, channel or function a
 			// comparison or model found nil panics, so nothing after it
 			// runs. An interface is left out: one holding a typed nil
 			// pointer is not nil, yet its refinement reaches the pointer.
