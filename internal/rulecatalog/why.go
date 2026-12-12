@@ -491,6 +491,7 @@ var ruleWhy = map[string]string{
 	"too-many-results": "many results make calls hard to read and suggest the values belong in a struct",
 	"cyclomatic-complexity": "each independent path is one more case to test and to keep in mind when changing the function",
 	"cognitive-complexity": "nested and interrupted control flow makes a function hard to follow and easy to break",
+	"maintainability-index": "a long function dense with operators, operands and branches is costly to read and change",
 	"type-switch-reassertion": "re-asserting the switched value to the case type repeats work the type switch already did",
 	"typed-nil-error-return": "a nil concrete pointer returned as `error` is a non-nil interface, so `err != nil` checks see a failure",
 	"typestate": "reusing, discarding, hand-building or sharing a typestate value by pointer breaks the state its type promises",

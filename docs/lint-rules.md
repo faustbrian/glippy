@@ -276,6 +276,7 @@ the documented compatibility policy.
 - [loop-condition-unchanged](#loop-condition-unchanged)
 - [loopback-listen-address](#loopback-listen-address)
 - [lost-map-value-update](#lost-map-value-update)
+- [maintainability-index](#maintainability-index)
 - [malformed-deprecation-notice](#malformed-deprecation-notice)
 - [malformed-generated-header](#malformed-generated-header)
 - [manual-append-loop](#manual-append-loop)
@@ -17772,6 +17773,70 @@ order.Status = "sent"
 order := orders[id]
 order.Status = "sent"
 orders[id] = order
+```
+
+## maintainability-index
+
+detects function declarations with a low maintainability index
+
+Why it matters: a long function dense with operators, operands and branches is costly to read and
+change.
+
+The maintainability index combines a function's Halstead volume, its cyclomatic complexity and its
+line count into one score from 0 to 100: max(0, (171 - 5.2 ln(volume) - 0.23 complexity - 16.2
+ln(lines)) * 100 / 171), truncated. A low score marks a long function dense with operators and
+operands as well as branches. The rule is a port of golangci-lint's maintidx, which implements the
+formula as yagipy/maintidx v1.0.0 does, and reports a function declaration whose index is below the
+minimum, 20 by default as in maintidx.
+
+- Default severity: `warn`
+- Presets: `complexity`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `complexity`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `minimum` (`integer`; optional, default `20`, range `1..100`): lowest permitted maintainability
+  index
+- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
+  files
+
+### Known limitations
+
+- Operators and operands are counted exactly as maintidx counts them, including its quirks: an index
+  expression counts as braces, and an identifier that the parser does not resolve within the file,
+  such as a package name, a field or method selected from a value, a builtin, or a declaration in
+  another file, counts as an operator rather than an operand. The file is parsed a second time, with
+  object resolution, to reproduce this.
+- Like maintidx, a declaration is measured with the closures inside it, function literals are not
+  measured on their own, and lines are counted from the func keyword to the closing brace as //line
+  directives report them; a function whose directives put its end before its start is skipped.
+- In a cgo file the original source is measured, while golangci-lint measures the code the cgo tool
+  generates, so a function that calls C gets a different score.
+
+### Example: Split a long, dense function
+
+**Incorrect**
+
+```go
+func process(input Input) Output { /* hundreds of lines of branching arithmetic */ }
+```
+
+**Correct**
+
+```go
+func process(input Input) Output { return finish(transform(validate(input))) }
 ```
 
 ## malformed-deprecation-notice
