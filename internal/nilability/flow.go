@@ -44,6 +44,8 @@ type flow struct {
 	// copies caches, by local, the whole store that makes it a copy of a
 	// struct value, nil for a local that is not one.
 	copies map[*ssa.Alloc]*ssa.Store
+	// stale caches redefinedBetween.
+	stale map[staleKey]bool
 	function *ssa.Function
 	resolver Resolver
 	// defs holds the state of each instruction value at its definition.
@@ -1473,6 +1475,9 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 type reachingValue struct {
 	value ssa.Value
 	store ssa.Instruction
+	// after is the earlier access the read follows: a path that passes it
+	// again brings the read that access's value, not the store's.
+	after ssa.Instruction
 	// ahead marks a store that reaches the read without going around a
 	// loop, so the read's facts about its value hold too and the more
 	// precise of the two states applies.
@@ -1484,27 +1489,29 @@ type reachingValue struct {
 func (f *flow) reachingState(load ssa.Instruction, reaching []reachingValue, current *facts) Value {
 	joined := Value{}
 	for _, candidate := range reaching {
-		if candidate.store != nil {
-			stored := f.at(candidate.value, candidate.store)
-			if fresh, stale := f.dropStaleGuards(stored, candidate.store, load); stale {
-				// The read's facts about a stale guard describe a later
-				// run of it, so they do not refine the stored value.
-				joined = Join(joined, fresh)
-				continue
-			}
-		}
-		switch {
-		case candidate.store == nil:
+		if candidate.store == nil {
 			joined = Join(joined, f.lookup(candidate.value, current))
-		case candidate.ahead:
-			stored := f.at(candidate.value, candidate.store)
+			continue
+		}
+		stored := f.at(candidate.value, candidate.store)
+		if fresh, stale := f.dropStaleGuards(
+			stored,
+			candidate.store,
+			load,
+			candidate.after,
+		);
+			stale {
+			// The read's facts about a stale guard describe a later run of
+			// it, so they do not refine the stored value.
+			joined = Join(joined, fresh)
+			continue
+		}
+		if candidate.ahead {
 			if read := f.lookup(candidate.value, current); read.State < stored.State {
 				stored = read
 			}
-			joined = Join(joined, stored)
-		default:
-			joined = Join(joined, f.at(candidate.value, candidate.store))
 		}
+		joined = Join(joined, stored)
 	}
 	if joined.Nilable() {
 		return joined
@@ -1513,11 +1520,13 @@ func (f *flow) reachingState(load ssa.Instruction, reaching []reachingValue, cur
 }
 
 // dropStaleGuards makes a NilWithError value stored at store MayNil when
-// one of its guards is defined on a path from store to load, as a guard
-// defined inside the loop that carries the store around to load is: at
-// load the guard holds the value of a later run, which says nothing about
-// the one that guarded the stored value (DEVELOP-7340).
-func (f *flow) dropStaleGuards(stored Value, store, load ssa.Instruction) (Value, bool) {
+// one of its guards is defined again on a path that carries the value from
+// store to load without passing after, as a guard defined inside the loop
+// that carries the store around to load is: at load the guard holds the
+// value of a later run, which says nothing about the one that guarded the
+// stored value (DEVELOP-7340). A path through after brings load that
+// access's value instead, so it does not count.
+func (f *flow) dropStaleGuards(stored Value, store, load, after ssa.Instruction) (Value, bool) {
 	if stored.State != NilWithError {
 		return stored, false
 	}
@@ -1526,13 +1535,38 @@ func (f *flow) dropStaleGuards(stored Value, store, load ssa.Instruction) (Value
 		if !defined || definition.Block() == nil {
 			continue
 		}
-		if f.reaches(store, definition) && f.reaches(definition, load) {
+		if f.redefinedBetween(definition, store, load, after) {
 			stored.State = MayNil
 			stored.Guards = nil
 			return stored, true
 		}
 	}
 	return stored, false
+}
+
+// staleKey names a guard's definition on the way from a store to a read.
+type staleKey struct {
+	definition, store, load, after ssa.Instruction
+}
+
+// redefinedBetween reports whether some path from store reaches load
+// through definition without passing after. It depends on the graph
+// alone, so each answer is kept for the solver's later passes.
+func (f *flow) redefinedBetween(definition, store, load, after ssa.Instruction) bool {
+	key := staleKey{definition, store, load, after}
+	if answer, known := f.stale[key]; known {
+		return answer
+	}
+	passes := func(instruction ssa.Instruction) bool {
+		return instruction == after
+	}
+	answer := f.reachesWithout(store, definition, passes) &&
+		f.reachesWithout(definition, load, passes)
+	if f.stale == nil {
+		f.stale = make(map[staleKey]bool)
+	}
+	f.stale[key] = answer
+	return answer
 }
 
 func (f *flow) extract(value *ssa.Extract, current *facts) Value {

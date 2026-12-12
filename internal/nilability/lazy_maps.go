@@ -119,6 +119,10 @@ func (f *flow) lazyState(read *ssa.Lookup, lazy lazyRead, current *facts) (Value
 	joined := Value{}
 	for _, store := range lazy.stores {
 		stored := f.at(store.Value, store)
+		if fresh, stale := f.dropStaleGuards(stored, store, read, lazy.earlier); stale {
+			joined = Join(joined, fresh)
+			continue
+		}
 		if f.definedBefore(store.Value, lazy.earlier) {
 			if here := f.lookup(store.Value, current); here.State < stored.State {
 				stored = here

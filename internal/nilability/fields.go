@@ -133,6 +133,7 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 									reachingValue{
 										value: store.Val,
 										store: store,
+										after: earlier,
 									},
 								)
 								return false
@@ -443,6 +444,7 @@ func (f *flow) globalSource(
 						reachingValue{
 							value: store.Val,
 							store: store,
+							after: earlier,
 							ahead: f.precedesInOrder(store, load),
 						},
 					)
