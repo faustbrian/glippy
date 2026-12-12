@@ -825,7 +825,6 @@ rule overlapping-encoder-slices: warn (profile pedantic)
 rule oversized-shift: warn (profile pedantic)
 rule overwritten-error: warn (profile pedantic)
 rule overwritten-parameter: warn (profile pedantic)
-rule parallel-subtests-without-parallel-parent: warn (profile pedantic)
 rule parallel-test-mutates-process-state: warn (profile pedantic)
 rule partial-read: warn (profile pedantic)
 rule partially-typed-const-group: warn (profile pedantic)
@@ -995,8 +994,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/364
-type errors: enabled rules eligible=5/364
+generated files: readable; writes refused; enabled rules eligible=6/363
+type errors: enabled rules eligible=5/363
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

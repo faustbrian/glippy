@@ -30,7 +30,8 @@ reports a Test function whose subtests call `t.Parallel` while it does
 not and calls neither `t.Setenv` nor `t.Chdir`, which make `t.Parallel`
 panic, and, under `parallel-parent-without-parallel-subtests`, one that
 calls `t.Parallel` while none of its subtests does, unless a subtest is
-run by name or passes its `t` to a helper, which may call `t.Parallel`.
+run by name or passes its `t` to a helper whose parameter has a
+`Parallel` method, which may call it.
 
 `missing-parallel-test`, adapted from paralleltest, reports a Test
 function that does not call `t.Parallel`, and, under
@@ -60,8 +61,8 @@ testing parameter.
 ## False-Positive And False-Negative Boundaries
 
 A reported test or subtest does not call `t.Parallel` in its own body.
-For `missing-parallel-test` that does not prove it never runs in
-parallel, since a helper or method value may call it, and many tests
+For both rules that does not prove it never runs in parallel, since a
+helper or method value may call it, and many tests
 must stay serial, such as those that use `os.Setenv` or
 `cryptotest.SetGlobalRandom`, share fixtures or measure timing. Subtests
 run by name, below the first level, or through an alias of `t` are not
@@ -69,9 +70,9 @@ checked.
 
 ## Presets, Tier And Fix
 
-`parallel-subtests-without-parallel-parent` joins `pedantic` and
-`missing-parallel-test` joins `restriction`, as the gap analysis
-proposed. Both need types to recognize testing methods, walk each Test
+Both rules join `restriction`: the gap analysis proposed `pedantic` for
+the tparallel port, but its hits below are mostly deliberate serial
+subtests of parallel tests, not defects to block CI on. Both need types to recognize testing methods, walk each Test
 function once, skip generated files and packages with type errors,
 support Go 1.25 and later, and honor ordinary suppressions. No fix is
 offered, because whether a test can run in parallel is a test decision.
@@ -81,8 +82,8 @@ offered, because whether a test can run in parallel is a test decision.
 A read-only run over 248 Golib modules, seven of which did not load,
 and nine private application modules reports:
 
-- `parallel-subtests-without-parallel-parent`: 661 tests, 135 in the
-  private monorepo. 640 call `t.Parallel` with serial subtests, often
+- `parallel-subtests-without-parallel-parent`: 693 tests, 143 in the
+  private monorepo. 672 call `t.Parallel` with serial subtests, often
   table tests sharing a fixture, such as go-adaptive-throttle's
   `TestGoogleSREReferenceEquationBoundaries`; 21 have parallel subtests
   under a serial test, such as go-identity's `TestGeneratedIDsRoundTrip`.
@@ -94,5 +95,5 @@ and nine private application modules reports:
 
 ## Compatibility
 
-The pedantic rule adds findings for presets that include pedantic; the
-restriction rule needs exact selection. This is a minor change.
+Both rules are in `restriction`, which only exact rule selection
+enables, so this is a minor change.

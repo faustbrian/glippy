@@ -33,7 +33,7 @@ func (parallelSubtestsWithoutParallelParentRule) Metadata() Metadata {
 		Summary: "detects tests whose subtests run in parallel while the test itself does not, or the reverse",
 		Documentation: "Subtests that call t.Parallel pause until their parent test's function returns, and run in parallel only with each other unless the parent also calls t.Parallel, so the top-level test still runs alone among the package's tests. A parent that calls t.Parallel while none of its subtests do runs its subtests one after another. Either way the test is slower than its author meant. The rule is adapted from golangci-lint's tparallel check. It reports a Test function whose t.Run function literals call t.Parallel when the test does not and calls neither t.Setenv nor t.Chdir, and, under the message key parallel-parent-without-parallel-subtests, one that calls t.Parallel and has t.Run function literals none of which does.",
 		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetPedantic},
+		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		NodeInterests: []NodeKind{NodeFuncDecl},
@@ -41,7 +41,7 @@ func (parallelSubtestsWithoutParallelParentRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only Test functions in _test.go files and the function literals they pass directly to their own t.Run are checked; a named subtest function or a helper that runs subtests is not followed.",
 			"A call to t.Parallel counts anywhere in the function's own body, outside nested function literals; a call through a helper or a method value does not.",
-			"A test with parallel subtests is not reported when it calls t.Setenv or t.Chdir, which make t.Parallel panic, and a parallel test is not reported when any of its subtests is run by name or passes its t to a helper, which may call t.Parallel.",
+			"A test with parallel subtests is not reported when it calls t.Setenv or t.Chdir, which make t.Parallel panic, though cryptotest.SetGlobalRandom, which does too, is not recognized, and a parallel test is not reported when any of its subtests is run by name or passes its t to a helper whose parameter has a Parallel method, which may call it.",
 			"No fix is offered, because a test may stay serial on purpose.",
 		},
 		Examples: []Example{
@@ -228,7 +228,9 @@ func runsNamedSubtest(info *types.Info, body *ast.BlockStmt, test types.Object) 
 }
 
 // passesTestingValue reports whether a body passes its testing parameter
-// as an argument to a call, outside nested function literals.
+// to a call whose parameter has a Parallel method, such as a helper taking
+// a *testing.T, outside nested function literals. An assertion library's
+// TestingT interface has none, so it cannot call t.Parallel.
 func passesTestingValue(info *types.Info, body *ast.BlockStmt, test types.Object) bool {
 	if test == nil {
 		return false
@@ -241,14 +243,36 @@ func passesTestingValue(info *types.Info, body *ast.BlockStmt, test types.Object
 			case *ast.FuncLit:
 				return false
 			case *ast.CallExpr:
-				for _, argument := range value.Args {
-					found = found || directObject(info, argument) == test
+				signature, _ := info.TypeOf(value.Fun).(*types.Signature)
+				for index, argument := range value.Args {
+					if signature == nil ||
+						directObject(info, argument) != test {
+						continue
+					}
+					parameter := signatureParameterType(signature, index)
+					method, _, _ := types.LookupFieldOrMethod(
+						parameter,
+						true,
+						nil,
+						"Parallel",
+					)
+					found = found || method != nil
 				}
 			}
 			return !found
 		},
 	)
 	return found
+}
+
+// signatureParameterType returns the type of the parameter an argument at
+// the index binds to, following a variadic parameter.
+func signatureParameterType(signature *types.Signature, index int) types.Type {
+	parameters := signature.Params()
+	if signature.Variadic() && index >= parameters.Len() - 1 {
+		return parameters.At(parameters.Len() - 1).Type().(*types.Slice).Elem()
+	}
+	return parameters.At(index).Type()
 }
 
 // mayStaySerial reports whether a test body calls t.Parallel, or t.Setenv

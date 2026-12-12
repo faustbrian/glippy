@@ -22948,7 +22948,7 @@ parallel-parent-without-parallel-subtests, one that calls t.Parallel and has t.R
 none of which does.
 
 - Default severity: `warn`
-- Presets: `pedantic`
+- Presets: `restriction`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `func-decl`
@@ -22974,8 +22974,9 @@ None.
 - A call to t.Parallel counts anywhere in the function's own body, outside nested function literals;
   a call through a helper or a method value does not.
 - A test with parallel subtests is not reported when it calls t.Setenv or t.Chdir, which make
-  t.Parallel panic, and a parallel test is not reported when any of its subtests is run by name or
-  passes its t to a helper, which may call t.Parallel.
+  t.Parallel panic, though cryptotest.SetGlobalRandom, which does too, is not recognized, and a
+  parallel test is not reported when any of its subtests is run by name or passes its t to a helper
+  whose parameter has a Parallel method, which may call it.
 - No fix is offered, because a test may stay serial on purpose.
 
 ### Example: Run the parent in parallel as well
