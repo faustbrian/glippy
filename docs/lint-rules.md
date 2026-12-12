@@ -146,6 +146,7 @@ the documented compatibility policy.
 - [errors-new-sprintf](#errors-new-sprintf)
 - [escaped-regexp-literal](#escaped-regexp-literal)
 - [exact-suffix-as-cutset](#exact-suffix-as-cutset)
+- [example-without-output](#example-without-output)
 - [excessive-nesting](#excessive-nesting)
 - [exec-cmd-reused](#exec-cmd-reused)
 - [exec-command-shell-string](#exec-command-shell-string)
@@ -9470,6 +9471,69 @@ if strings.HasSuffix(value, suffix) {
 ```go
 if strings.HasSuffix(value, suffix) {
 	value = strings.TrimSuffix(value, suffix)
+}
+```
+
+## example-without-output
+
+detects examples without an Output comment, which go test never runs
+
+Why it matters: an example without an Output comment is compiled but never run, so it can break
+without any test failing.
+
+go test runs an Example function only when it ends with an // Output: or // Unordered output:
+comment, and then fails it when the printed output differs. An example without one is compiled and
+shown in documentation but never run, so it can break without any test failing. That is a documented
+choice for examples that need a live service, so the rule is in the restriction preset for projects
+that want every example run. It reports, in a _test.go file, each function go/doc recognizes as an
+example that has no output comment. golangci-lint reports the same as testableexamples.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Examples are recognized as go/doc recognizes them: a function named Example, or Example followed
+  by a character that is not a lower-case letter, with no receiver, parameters or results, in a
+  _test.go file. Generated files are skipped, although go test runs their examples.
+- An empty // Output: comment counts as output, since go test then runs the example and checks that
+  it prints nothing.
+- No fix is offered, because the expected output and whether the example should run are author
+  decisions.
+
+### Example: State the expected output
+
+**Incorrect**
+
+```go
+func ExampleParse() {
+	fmt.Println(Parse("1"))
+}
+```
+
+**Correct**
+
+```go
+func ExampleParse() {
+	fmt.Println(Parse("1"))
+	// Output: 1
 }
 ```
 

@@ -135,6 +135,7 @@ errors-is-arguments	default=warn	presets=suspicious	tier=types	fixes=none
 errors-new-sprintf	default=warn	presets=style	tier=types	fixes=safe
 escaped-regexp-literal	default=warn	presets=style	tier=types	fixes=safe
 exact-suffix-as-cutset	default=warn	presets=nursery	tier=types	fixes=unsafe
+example-without-output	default=warn	presets=restriction	tier=syntax	fixes=none
 excessive-nesting	default=warn	presets=complexity	tier=syntax	fixes=none
 exec-cmd-reused	default=warn	presets=correctness	tier=control-flow	fixes=none
 exec-command-shell-string	default=warn	presets=suspicious	tier=types	fixes=none
