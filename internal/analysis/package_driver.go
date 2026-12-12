@@ -254,11 +254,7 @@ func RunPackages(
 	if runCache != nil {
 		effectLayers = runCache.effectLayers
 	}
-	// A partial load's layers differ from the listing's by design; it keys
-	// its results by the listing's prediction of a full load's layers.
-	layersAsListed := partial ||
-		loaded.effectFacts == nil ||
-		loaded.effectFacts.layers == effectLayers
+	layersAsListed := layersMatchListing(partial, loaded.effectFacts, effectLayers)
 	// With load problems, analyzers that vet the whole run report as a
 	// whole, such as the external vet run, which then reports nothing, so
 	// such a run analyzes every root. A cgo boundary does not stop them:
@@ -932,4 +928,13 @@ func onlyCgoBoundaries(diagnostics []PackageDiagnostic) bool {
 		}
 	}
 	return true
+}
+
+// layersMatchListing reports whether a load's effect layers are the ones
+// the listing predicts, which key the roots' stored results. Only a full
+// load is checked: a partial load's layers include the unchanged roots by
+// design, and its results are keyed by the listing's prediction of a full
+// load's layers.
+func layersMatchListing(partial bool, facts *nativeEffectFacts, listed cache.Digest) bool {
+	return partial || facts == nil || facts.layers == listed
 }
