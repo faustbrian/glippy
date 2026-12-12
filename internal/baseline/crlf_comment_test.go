@@ -219,46 +219,91 @@ func TestApplyCountsOnlyTheCarriageReturnsTheScannerStrips(t *testing.T) {
 	}
 }
 
-// TestApplyMatchesBaselinesWhoseLineCommentRangeEndedAtACarriageReturn covers
-// a line comment holding a lone carriage return. Before DEVELOP-7371 the
-// comment ended at that carriage return, so a baseline generated then holds
-// the shorter range.
-func TestApplyMatchesBaselinesWhoseLineCommentRangeEndedAtACarriageReturn(t *testing.T) {
+// TestApplyMatchesBaselinesWhoseLineCommentRangeEndedShort covers line
+// comments holding a lone carriage return. Before DEVELOP-7371 such a
+// comment ended at its first carriage return, so a range taken from the
+// token, as comment-sentence-end's, stopped there; and a range taken from
+// go/ast's comment end, as package-comment-form's, ended one byte short per
+// carriage return. Baselines generated then hold those shorter ranges.
+func TestApplyMatchesBaselinesWhoseLineCommentRangeEndedShort(t *testing.T) {
 	t.Parallel()
 
-	const input = "package sample\n\n//one\rtwo\nfunc run() {}\n"
+	const input = "// Package sample does one\rthing\npackage sample\n\n// one\rtwo\nfunc run() {}\n"
 	root := t.TempDir()
 	file := loadBaselineFileWithSource(t, filepath.Join(root, "file.go"), input)
-	start := strings.Index(input, "//one")
-	diagnostic := func(end int) rules.Diagnostic {
-		return baselineDiagnostic(
-			file,
-			"comment-sentence-end",
-			"comment-sentence-end",
-			source.Range{Start: start, End: end},
+	packageComment := strings.Index(input, "// Package")
+	packageEnd := packageComment + len("// Package sample does one\rthing")
+	sentence := strings.Index(input, "one\rtwo")
+	sentenceEnd := sentence + len("one\rtwo")
+	for _, test := range
+		[]struct {
+			name, rule string
+			start, shortEnd, end int
+		}{
+			{
+				name: "comment token range",
+				rule: "comment-sentence-end",
+				start: sentence,
+				shortEnd: sentence + len("one"),
+				end: sentenceEnd,
+			},
+			{
+				name: "go/ast comment end",
+				rule: "package-comment-form",
+				start: packageComment,
+				shortEnd: packageEnd - 1,
+				end: packageEnd,
+			},
+		} {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				diagnostic := func(end int) rules.Diagnostic {
+					return baselineDiagnostic(
+						file,
+						test.rule,
+						test.rule,
+						source.Range{Start: test.start, End: end},
+					)
+				}
+				document, err := baseline.Generate(
+					root,
+					[]baseline.InputFile{
+						{
+							File: file,
+							Diagnostics: []rules.Diagnostic{
+								diagnostic(test.shortEnd),
+							},
+						},
+					},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				result, err := baseline.Apply(
+					root,
+					document,
+					[]baseline.InputFile{
+						{
+							File: file,
+							Diagnostics: []rules.Diagnostic{
+								diagnostic(test.end),
+							},
+						},
+					},
+					baseline.ApplyOptions{ReportStale: true},
+				)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(result.Files[0].Baselined) != 1 ||
+					len(result.Files[0].Diagnostics) != 0 ||
+					len(result.Problems) != 0 {
+					t.Fatalf("Apply() = %#v", result)
+				}
+			},
 		)
-	}
-	short := diagnostic(start + len("//one"))
-	full := diagnostic(start + len("//one\rtwo"))
-	document, err := baseline.Generate(
-		root,
-		[]baseline.InputFile{{File: file, Diagnostics: []rules.Diagnostic{short}}},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := baseline.Apply(
-		root,
-		document,
-		[]baseline.InputFile{{File: file, Diagnostics: []rules.Diagnostic{full}}},
-		baseline.ApplyOptions{ReportStale: true},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(result.Files[0].Baselined) != 1 ||
-		len(result.Files[0].Diagnostics) != 0 ||
-		len(result.Problems) != 0 {
-		t.Fatalf("Apply() = %#v", result)
 	}
 }
