@@ -26,30 +26,9 @@ import (
 // to the fixture root.
 func nilabilityFindings(t *testing.T) []Finding {
 	t.Helper()
-	gopath, err := filepath.Abs(filepath.Dir(fixtureRoot))
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := filepath.Join(gopath, "src")
-	var patterns []string
-	for _, directory := range fixtureDirectories(t) {
-		patterns = append(patterns, directory + "/...")
-	}
-	overlay := fixturePatches(t, root)
-	loaded, err := analysis.LoadPackages(
-		context.Background(),
-		analysis.PackageLoadOptions{
-			Dir: root,
-			Patterns: patterns,
-			Requirement: rules.RequireSSA,
-			LoadEffectFacts: true,
-			LoadNilabilityFacts: true,
-			ModuleMode: analysis.ModuleGOPATH,
-			Env: append(os.Environ(), "GOPATH=" + gopath, "GOFLAGS="),
-			Contracts: stubContracts(t, root),
-			Overlay: overlay,
-		},
-	)
+	options := fixtureLoadOptions(t)
+	root, overlay := options.Dir, options.Overlay
+	loaded, err := analysis.LoadPackages(context.Background(), options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,6 +430,34 @@ func stubSymbolExists(root, symbol string) bool {
 		}
 	}
 	return false
+}
+
+// fixtureLoadOptions is the one load configuration of the NilAway
+// fixtures, shared by the scoreboard and the summaries harness so they
+// cannot score the same fixture differently (DEVELOP-7144): the fixtures'
+// GOPATH, their patches, and the library models as stub contracts.
+func fixtureLoadOptions(t *testing.T) analysis.PackageLoadOptions {
+	t.Helper()
+	gopath, err := filepath.Abs(filepath.Dir(fixtureRoot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(gopath, "src")
+	var patterns []string
+	for _, directory := range fixtureDirectories(t) {
+		patterns = append(patterns, directory + "/...")
+	}
+	return analysis.PackageLoadOptions{
+		Dir: root,
+		Patterns: patterns,
+		Requirement: rules.RequireSSA,
+		LoadEffectFacts: true,
+		LoadNilabilityFacts: true,
+		ModuleMode: analysis.ModuleGOPATH,
+		Env: append(os.Environ(), "GOPATH=" + gopath, "GOFLAGS="),
+		Contracts: stubContracts(t, root),
+		Overlay: fixturePatches(t, root),
+	}
 }
 
 // fixturePatches reads testdata/patches.txt and returns the load overlay
