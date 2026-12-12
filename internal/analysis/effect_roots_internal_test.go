@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -58,11 +59,12 @@ func Add(a, b int) int { return a + b }
 			"c/c.go": "package c\n\nimport \"example.com/m/b\"\n\nfunc Halt() { b.Stop() }\n",
 			"a/a.go": "package a\n\nimport \"example.com/m/c\"\n\nfunc End() { c.Halt() }\n",
 			"r/r.go": "package r\n\nimport (\n\t\"example.com/m/a\"\n\t_ \"example.com/m/b\"\n\t\"example.com/m/d\"\n)\n\nfunc Run() { d.Wrap(); a.End() }\n",
-			// g imports r and only r's internal test imports g, so with tests
-			// the graph holds only g recompiled for r's test, and dependency
-			// syntax cannot supply g as a layer.
-			"g/g.go": "package g\n\nimport _ \"example.com/m/r\"\n",
-			"r/r_internal_test.go": "package r\n\nimport _ \"example.com/m/g\"\n",
+			// g imports r, only r's external test imports g, and r has an
+			// internal test, so with tests the graph holds only g recompiled
+			// for r's test, and dependency syntax cannot supply g as a layer.
+			"g/g.go": "package g\n\nimport _ \"example.com/m/r\"\n\nfunc Die() { panic(\"g\") }\n",
+			"r/r_internal_test.go": "package r\n",
+			"r/r_test.go": "package r_test\n\nimport _ \"example.com/m/g\"\n",
 		} {
 		full := filepath.Join(root, path)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -72,7 +74,13 @@ func Add(a, b int) int { return a + b }
 			t.Fatal(err)
 		}
 	}
-	facts := func(tests, syntax bool, patterns ...string) map[string]map[string]string {
+	// facts returns the facts about the named packages, by fact kind, and
+	// the digest of the effect layers the load used.
+	facts := func(
+		tests, syntax bool,
+		names []string,
+		patterns ...string,
+	) (map[string]map[string]string, cache.Digest) {
 		t.Helper()
 		loaded, err := LoadPackages(
 			context.Background(),
@@ -92,7 +100,7 @@ func Add(a, b int) int { return a + b }
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Every fact about p, d, a, b and c, by fact kind.
+		// Every fact about the named packages, by fact kind.
 		of := make(map[string]map[string]string)
 		value := reflect.ValueOf(loaded.effectFacts).Elem()
 		for index := range value.NumField() {
@@ -113,7 +121,7 @@ func Add(a, b int) int { return a + b }
 				if strings.Contains(key.String(), ".Test") {
 					continue
 				}
-				for _, name := range []string{"p", "d", "a", "b", "c"} {
+				for _, name := range names {
 					if strings.Contains(
 						key.String(),
 						"example.com/m/" + name + ".",
@@ -127,9 +135,10 @@ func Add(a, b int) int { return a + b }
 			}
 			of[value.Type().Field(index).Name] = kept
 		}
-		return of
+		return of, loaded.effectFacts.layers
 	}
-	want := facts(false, false, "./r")
+	base := []string{"p", "d", "a", "b", "c"}
+	want, _ := facts(false, false, base, "./r")
 	for kind, minimum := range
 		map[string]int{"noReturns": 5, "parameters": 1, "results": 1, "pure": 1} {
 		if len(want[kind]) < minimum {
@@ -149,21 +158,18 @@ func Add(a, b int) int { return a + b }
 			"every package as a root": {"./..."},
 		} {
 		// With dependency syntax the main load's own packages serve as the
-		// layers; the facts must not change.
-		for _, syntax := range []bool{false, true} {
-			if got := facts(false, syntax, roots...); !reflect.DeepEqual(got, want) {
-				t.Errorf(
-					"%s, dependency syntax %t:\n%#v\nwant\n%#v",
-					name,
-					syntax,
-					got,
-					want,
-				)
-			}
+		// layers; the facts and the layers must not change.
+		plain, plainLayers := facts(false, false, base, roots...)
+		syntax, syntaxLayers := facts(false, true, base, roots...)
+		if !reflect.DeepEqual(plain, want) || !reflect.DeepEqual(syntax, want) {
+			t.Errorf("%s:\n%#v\n%#v\nwant\n%#v", name, plain, syntax, want)
+		}
+		if plainLayers != syntaxLayers {
+			t.Errorf("%s: dependency syntax changed the effect layers", name)
 		}
 	}
 	for _, syntax := range []bool{false, true} {
-		if got := facts(true, syntax, "./..."); !reflect.DeepEqual(got, want) {
+		if got, _ := facts(true, syntax, base, "./..."); !reflect.DeepEqual(got, want) {
 			t.Errorf(
 				"every package as a root with tests, dependency syntax %t:\n%#v\nwant\n%#v",
 				syntax,
@@ -171,16 +177,21 @@ func Add(a, b int) int { return a + b }
 				want,
 			)
 		}
-		// Only g recompiled for r's test is in the graph, so g loads as a
-		// layer of its own.
-		if got := facts(true, syntax, "./r"); !reflect.DeepEqual(got, want) {
-			t.Errorf(
-				"r with tests, dependency syntax %t:\n%#v\nwant\n%#v",
-				syntax,
-				got,
-				want,
-			)
-		}
+	}
+	// With tests, only g recompiled for r's test is in r's graph, so g
+	// loads as a layer of its own and gets the facts it has as a root.
+	withG := append(slices.Clone(base), "g")
+	asRoot, _ := facts(true, false, withG, "./...")
+	if len(asRoot["noReturns"]) <= len(want["noReturns"]) {
+		t.Fatalf("g's Die has no never-return fact as a root: %#v", asRoot["noReturns"])
+	}
+	plain, plainLayers := facts(true, false, withG, "./r")
+	syntax, syntaxLayers := facts(true, true, withG, "./r")
+	if !reflect.DeepEqual(plain, asRoot) || !reflect.DeepEqual(syntax, asRoot) {
+		t.Errorf("r with tests:\n%#v\n%#v\nwant\n%#v", plain, syntax, asRoot)
+	}
+	if plainLayers != syntaxLayers {
+		t.Error("r with tests: dependency syntax changed the effect layers")
 	}
 }
 
