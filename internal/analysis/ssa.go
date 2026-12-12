@@ -334,7 +334,7 @@ func runSSAProgramPackage(
 			)
 			ruleContext.UseNilability(nilabilityPackages)
 			ruleContext.UseNoReturn(noReturn)
-			ruleStarted := beginStatisticsMeasurement(statistics)
+			ruleStarted := beginRuleMeasurement(statistics)
 			findings, err := active.rule.RunSSA(ruleContext)
 			statistics.recordRule(
 				active.metadata.ID,

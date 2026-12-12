@@ -203,7 +203,7 @@ func runPackageAnalyzers(
 			) {
 				continue
 			}
-			ruleStarted := beginStatisticsMeasurement(statistics)
+			ruleStarted := beginRuleMeasurement(statistics)
 			produced, err := analyzer.rule.runPackage(
 				ctx,
 				pkg,
@@ -279,7 +279,7 @@ func runPackageFactAnalyzers(
 			inProcess = append(inProcess, analyzer)
 			continue
 		}
-		ruleStarted := beginStatisticsMeasurement(statistics)
+		ruleStarted := beginRuleMeasurement(statistics)
 		produced, err := analyzer.rule.runExternalFactAnalyzer(
 			ctx,
 			runner,

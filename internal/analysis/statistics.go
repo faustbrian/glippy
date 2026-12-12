@@ -2,10 +2,12 @@ package analysis
 
 import (
 	"context"
+	"maps"
 	"runtime/metrics"
 	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/faustbrian/glippy/internal/rules"
@@ -23,6 +25,10 @@ type Statistics struct {
 	packageLoads StatisticsMetric
 	tiers map[rules.Requirement]StatisticsMetric
 	rules map[string]StatisticsRule
+	// callbacks accumulates per-call rule costs by rule ID, as
+	// *ruleCallbackCost, without taking mu: rule callbacks run on every
+	// worker, often once per syntax node.
+	callbacks sync.Map
 	cache StatisticsCache
 	packageIDs map[string]struct{}
 	filePaths map[string]struct{}
@@ -196,15 +202,42 @@ func (s *Statistics) recordTier(requirement rules.Requirement, started statistic
 	s.mu.Unlock()
 }
 
+// ruleCallbackCost is one rule's accumulated callback calls and duration.
+type ruleCallbackCost struct {
+	requirement rules.Requirement
+	calls atomic.Uint64
+	duration atomic.Int64
+}
+
+// beginRuleMeasurement starts timing one rule callback. A callback's
+// allocations are not read: the process-wide counters would also count
+// what concurrent workers allocate meanwhile, and reading them takes a
+// runtime lock that every worker contends for, once per callback. Tiers
+// and phases still measure allocations.
+func beginRuleMeasurement(statistics *Statistics) time.Time {
+	if statistics == nil {
+		return time.Time{}
+	}
+	return time.Now()
+}
+
+// recordRule adds one timed callback to a rule.
 func (s *Statistics) recordRule(
 	id string,
 	requirement rules.Requirement,
-	started statisticsMeasurement,
+	started time.Time,
 ) {
-	if s == nil {
+	if s == nil || started.IsZero() {
 		return
 	}
-	s.recordRuleMetric(id, requirement, finishStatisticsMeasurement(started))
+	elapsed := time.Since(started)
+	loaded, found := s.callbacks.Load(id)
+	if !found {
+		loaded, _ = s.callbacks.LoadOrStore(id, &ruleCallbackCost{requirement: requirement})
+	}
+	cost := loaded.(*ruleCallbackCost)
+	cost.calls.Add(1)
+	cost.duration.Add(int64(elapsed))
 }
 
 // recordRuleMetric adds an already measured cost to one rule.
@@ -344,14 +377,28 @@ func (s *Statistics) Snapshot() StatisticsSnapshot {
 			},
 		)
 	}
-	ruleIDs := make([]string, 0, len(s.rules))
-	for id := range s.rules {
+	merged := maps.Clone(s.rules)
+	s.callbacks.Range(
+		func(key, value any) bool {
+			id := key.(string)
+			cost := value.(*ruleCallbackCost)
+			entry := merged[id]
+			entry.ID = id
+			entry.Requirement = cost.requirement
+			entry.Metric.Calls += cost.calls.Load()
+			entry.Metric.Duration += time.Duration(cost.duration.Load())
+			merged[id] = entry
+			return true
+		},
+	)
+	ruleIDs := make([]string, 0, len(merged))
+	for id := range merged {
 		ruleIDs = append(ruleIDs, id)
 	}
 	sort.Strings(ruleIDs)
 	ruleStatistics := make([]StatisticsRule, 0, len(ruleIDs))
 	for _, id := range ruleIDs {
-		ruleStatistics = append(ruleStatistics, s.rules[id])
+		ruleStatistics = append(ruleStatistics, merged[id])
 	}
 	return StatisticsSnapshot{
 		Total: finishStatisticsMeasurement(s.started),
