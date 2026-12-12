@@ -54,14 +54,28 @@ not a constant, so it is never fixed.
 
 Named constants are not fixed, since `runtime.GOOS` and constants in files
 with build constraints differ between builds, and neither are variables
-assigned from them. Comparisons whose operands are spelled the same are
-left to `identical-operands`; floating-point and complex values that are
-the same SSA value are not reported, since `x != x` detects NaN.
+assigned from them. A constant any part of which is an `int`, `uint` or
+`uintptr` outside the 32-bit range, such as `^uint(0)`, is not fixed
+either, since its value differs between 32-bit and 64-bit targets.
+
+Two operands that are the same SSA value are reported only for types whose
+values always equal themselves: booleans, integers, strings, pointers,
+channels, and structs and arrays built only from them. A float or complex
+NaN is unequal to itself, an interface or a type parameter may hold one,
+and comparing an interface that holds an uncomparable value panics, so
+those types are not reported. Comparisons whose operands are spelled the
+same are left to `identical-operands`; testify assertions with the same
+argument twice are reported, since nothing else covers them.
 
 ## Near Misses
 
 Each has a fixture: a result of the code under test, a variable written
-by a closure, one whose address is passed to a function, a loop variable,
+by a closure, a variable a closure sets to a literal, which only SSA
+rejects, a variable a loop sets to another literal after the check, one
+whose address is passed to a function or taken by a pointer-method call,
+`^uint(0)` directly and through a variable, an `any` value compared with
+a copy, a struct with a float field passed to testify with a copy, a type
+parameter compared with a copy, a loop variable,
 an incremented or `+=`-updated variable, one assigned from `runtime.GOOS`,
 a comparison with `runtime.GOARCH`, a named constant, two calls bound
 together, a float compared with a copy of itself, identically spelled
@@ -74,7 +88,8 @@ Positive fixtures cover a just-assigned literal, a zero `var error`, a
 variable reassigned to another literal, an `else if` between literals, a
 conversion of a literal, a `var` with a literal value, a copy compared
 with its source, testify `Equal`, `EqualValues`, `True`, `False`,
-`Exactly`, `Assertions` methods, the same argument twice, and a benchmark.
+`Exactly`, `Assertions` methods, the same argument twice, a channel, an
+array and a struct of integers compared with copies, and a benchmark.
 
 ## False-Positive Boundary
 

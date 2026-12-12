@@ -31357,15 +31357,20 @@ None.
 
 ### Known limitations
 
-- A constant counts only when it is written with literals, true, false, nil and conversions of them.
-  Named constants, such as runtime.GOOS or a package's own constants, are not treated as fixed,
-  since they may differ between builds.
+- A constant counts only when it is written with literals, true, false, nil and conversions of them,
+  and no part of it is an int, uint or uintptr outside the 32-bit range, such as ^uint(0). Named
+  constants, such as runtime.GOOS or a package's own constants, are not treated as fixed, since they
+  may differ between builds; a conversion to a named type whose underlying type differs between
+  build-constrained files is not detected.
 - A local variable counts only when every assignment to it in the function stores such a constant
   and SSA proves the check reads one of them: a variable whose address is taken, that a closure
   writes, or that a loop changes is not reported.
-- A comparison whose two operands are spelled the same is left to identical-operands, and
-  floating-point and complex values compared with themselves are not reported, since x != x detects
-  NaN. A testify assertion with the same argument twice is reported.
+- A comparison whose two operands are spelled the same is left to identical-operands; a testify
+  assertion with the same argument twice is reported. Two operands that are the same value are
+  reported only for types whose values always equal themselves: booleans, integers, strings,
+  pointers, channels, and structs and arrays of them. Floats, complex numbers, interfaces and type
+  parameters are not, since NaN is unequal to itself and an interface may hold an uncomparable
+  value.
 - Only the then-branch of an if statement is checked for a failure call, and a failure call inside a
   closure does not count. Testify assertions are recognized by package path and name, as package
   functions or Assertions methods.

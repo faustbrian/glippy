@@ -98,6 +98,19 @@ func TestTestify(t *testing.T) {
 	alias := got
 	require.Exactly(t, got, alias)
 	assert.Equal(t, got, got)
+	ch := make(chan int)
+	other := ch
+	if ch != other {
+		t.Fatal("channels")
+	}
+	pair := [2]int{compute(), 1}
+	pairCopy := pair
+	if pair != pairCopy {
+		t.Fatal("arrays")
+	}
+	point := struct{ x int }{compute()}
+	pointCopy := point
+	assert.Equal(t, point, pointCopy)
 }
 
 func BenchmarkFixed(b *testing.B) {
@@ -124,6 +137,9 @@ func BenchmarkFixed(b *testing.B) {
 		"is.True(1 < 2)",
 		"require.Exactly(t, got, alias)",
 		"assert.Equal(t, got, got)",
+		"ch != other",
+		"pair != pairCopy",
+		"assert.Equal(t, point, pointCopy)",
 		"n != 1",
 	}
 	var diagnostics []rules.Diagnostic
@@ -267,6 +283,58 @@ func TestCanFail(t *testing.T) {
 	assert.Equal(t, compute(), compute())
 	is := assert.New(t)
 	is.True(got > 0)
+}
+
+type counter int
+
+func (c *counter) inc() { *c++ }
+
+type measured struct{ value float64 }
+
+func parse() any { return 1 }
+
+func generic[T comparable](t *testing.T, got T) {
+	want := got
+	if got != want {
+		t.Fatal(got)
+	}
+}
+
+func TestOnlySSAProvesChanged(t *testing.T) {
+	done := false
+	finish := func() { done = true }
+	finish()
+	if done != true {
+		t.Fatal("not done")
+	}
+	state := 1
+	for range 3 {
+		if state != 1 {
+			t.Fatal(state)
+		}
+		state = 2
+	}
+	var count counter
+	count.inc()
+	if count != 0 {
+		t.Fatal(count)
+	}
+	if ^uint(0)>>32 == 0 {
+		t.Fatal("needs a 64-bit target")
+	}
+	width := ^uint(0)
+	if width == 0 {
+		t.Fatal(width)
+	}
+	value := parse()
+	alias := value
+	if value != alias {
+		t.Fatal(value)
+	}
+	sample := measured{value: 1}
+	copied := sample
+	assert.Equal(t, sample, copied)
+	generic(t, 1)
 }
 
 func TestLoopVariable(t *testing.T) {
