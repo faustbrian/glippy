@@ -483,6 +483,7 @@ the documented compatibility policy.
 - [temporary-variable-swap](#temporary-variable-swap)
 - [test-context-not-t-context](#test-context-not-t-context)
 - [test-failure-omits-value](#test-failure-omits-value)
+- [test-never-reaches-package](#test-never-reaches-package)
 - [test-os-call-not-t-method](#test-os-call-not-t-method)
 - [test-pairing](#test-pairing)
 - [testing-goroutine-call](#testing-goroutine-call)
@@ -32022,6 +32023,84 @@ if len(items) != 0 { t.Fatal("unexpected items") }
 
 ```go
 if len(items) != 0 { t.Fatalf("unexpected items: %v", items) }
+```
+
+## test-never-reaches-package
+
+detects tests that use nothing of the package under test
+
+Why it matters: a test that uses nothing of its package passes whatever the package does.
+
+A test that never calls, references or builds anything declared in the non-test files of its package
+exercises only literals, test doubles and other packages, so it passes whatever the package does; it
+is often a test left behind after the code it covered moved, or a check of the standard library. The
+rule follows each Test function through its typed reference graph, which contains its call graph:
+every function, method, method value and generic function declared in the package's _test.go files
+that it names, directly or through other test helpers, every method of a test-file type it has a
+value of, since an interface call may run it, and the initializers of the test files' package-level
+variables it reads. The test reaches its package when anything it follows references a function,
+method, variable or type declared in the package's non-test files, or, from an external _test
+package, anything of the package it tests, when any expression it follows has a type that mentions a
+type declared there, or when it names anything of another package that imports the package under
+test, such as a shared test helper. Testing the standard library or a dependency is sometimes the
+point, so the rule is in the restriction preset.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only Test functions in _test.go files of a package that has non-test files are checked; an
+  external _test package that does not import its package is not checked.
+- Using any type of the package, even only to build a value, counts as reaching it, since methods
+  such as MarshalJSON may run through reflection.
+- A package-level variable declared in a _test.go file is followed through its initializer only; a
+  value an init function or another test stores in it later is not.
+- Naming anything of another package counts as reaching the package under test when that package
+  imports it, directly or indirectly, whatever the callee does.
+- A value of a test-file type counts as running all of that type's methods, since an interface call
+  may run any of them.
+- A test that runs the package's command as a separate process, or reaches it only through
+  reflection or a plugin, is reported; suppress it with the reason.
+- No fix is offered, because what the test should exercise is a test decision.
+
+### Example: Test the package, not the standard library
+
+**Incorrect**
+
+```go
+func TestTrim(t *testing.T) {
+	if strings.TrimSpace(" a ") != "a" {
+		t.Fatal("trim")
+	}
+}
+```
+
+**Correct**
+
+```go
+func TestNormalize(t *testing.T) {
+	if Normalize(" a ") != "a" {
+		t.Fatal("normalize")
+	}
+}
 ```
 
 ## test-os-call-not-t-method

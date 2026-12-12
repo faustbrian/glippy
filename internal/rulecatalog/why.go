@@ -568,6 +568,7 @@ var ruleWhy = map[string]string{
 	"flag-outside-main": "a library flag lands in every importing binary and can collide with the program's own flags",
 	"global-logger-in-library": "a library logging through the default logger decides output for every program and cannot be given a logger",
 	"never-failing-test": "a test that cannot fail passes whatever the code does, so it checks nothing its name promises",
+	"test-never-reaches-package": "a test that uses nothing of its package passes whatever the package does",
 	"non-failing-assertion-helper": "every test that relies on an assertion helper which cannot fail passes whatever the code does",
 	"unconditionally-skipped-test": "a test that always skips never runs, so the code it covered goes untested without anyone noticing",
 	"single-case-table": "a table with one case adds a loop without covering a second case, which usually means the other cases were never written",

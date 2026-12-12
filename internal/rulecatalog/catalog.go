@@ -419,6 +419,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewStructLiteralConversionRule(),
 		rules.NewSleepInTestRule(),
 		rules.NewNeverFailingTestRule(),
+		rules.NewTestNeverReachesPackageRule(),
 		rules.NewNonFailingAssertionHelperRule(),
 		rules.NewUnconditionallySkippedTestRule(),
 		rules.NewSingleCaseTableRule(),

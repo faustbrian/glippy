@@ -514,7 +514,7 @@ admitted, and the survey's syntax estimates before.
 | 6 | `non-failing-assertion-helper` | suspicious | 0; admitted, see [record](research/non-failing-assertion-helper-rule-admission-2026-12-09.md) |
 | 7 | `duplicate-subtest-name` | suspicious | 2, both real repeated names; admitted, see [record](research/duplicate-subtest-name-rule-admission-2026-12-12.md) |
 | 8 | `single-case-table` | restriction | 6, all correct one-case tables; admitted, see [record](research/single-case-table-rule-admission-2026-12-12.md) |
-| 9 | `test-never-reaches-package` | restriction | not measured |
+| 9 | `test-never-reaches-package` | restriction | 273, all correct, mostly repository and architecture checks; admitted, see [record](research/test-never-reaches-package-rule-admission-2026-12-12.md) |
 | 10 | `unconditionally-skipped-test` | restriction | 0; admitted, see [record](research/unconditionally-skipped-test-rule-admission-2026-12-09.md) |
 
 ## Expert Guidance Queue
