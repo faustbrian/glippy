@@ -1075,6 +1075,7 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 		// Everything the assumption compares nil, through conversions and
 		// forwarded loads included, is assumed rather than checked.
 		before := maps.Clone(current.checkedNil)
+		wasAssumed := maps.Clone(current.assumed)
 		beforeOrigins := maps.Clone(current.conditioned)
 		f.untrusted = true
 		f.applyConditions(
@@ -1096,7 +1097,11 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 				} else {
 					delete(current.conditioned, value)
 				}
-				continue
+				// Restating the fact clears its mark, so an earlier
+				// assumption's is put back (DEVELOP-7367).
+				if _, assumed := wasAssumed[value]; !assumed {
+					continue
+				}
 			}
 			if current.assumed == nil {
 				current.assumed = make(map[ssa.Value]struct{})
