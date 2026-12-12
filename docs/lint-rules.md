@@ -32342,8 +32342,11 @@ error is ErrNotFound. assert.ErrorIs follows the wrap chain. Comparing an error 
 Equal also prints a less useful message than NoError or Error. The rule is adapted from
 golangci-lint's testifylint error-is-as and error-nil checks, for equality assertions. It reports a
 call to Equal, EqualValues, Exactly, NotEqual or NotEqualValues, or their f variants, of testify's
-assert or require package or of their Assertions, whose two compared values both have types that
-implement error, or one of which is nil and the other an error.
+assert or require package or of their Assertions, whose two compared values both have interface
+types that implement error, such as error itself, or one of which is nil and the other such an
+error. Only the equality form of testifylint's error-nil check is ported, and the check of two
+errors compared by value is glippy's own: testifylint's error-is-as reports misuse of Error, NoError
+and True with errors.Is instead.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -32367,7 +32370,10 @@ None.
 
 ### Known limitations
 
-- Errors compared as any or another interface that does not implement error are not reported.
+- Errors compared as any or another interface that does not implement error, and values of concrete
+  error types, which cannot hold a wrapped error, are not reported.
+- testifylint's other error checks, such as Nil(t, err), Error(t, err, target), True(t,
+  errors.Is(err, target)) and ErrorIs(t, err, nil), are not ported.
 - No fix is offered, because ErrorIs and Equal differ for errors that are equal but not in each
   other's chain, such as two values of a comparable struct error type.
 

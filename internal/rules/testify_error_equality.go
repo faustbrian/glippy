@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/types"
 	"strings"
 )
 
@@ -29,7 +30,7 @@ func (testifyErrorEqualityRule) Metadata() Metadata {
 	return Metadata{
 		ID: testifyErrorEqualityID,
 		Summary: "detects testify equality assertions on errors",
-		Documentation: "assert.Equal(t, ErrNotFound, err) compares errors with ObjectsAreEqual, which fails as soon as the code wraps the error with fmt.Errorf(\"load: %w\", err), although the test means to check that the error is ErrNotFound. assert.ErrorIs follows the wrap chain. Comparing an error with nil through Equal also prints a less useful message than NoError or Error. The rule is adapted from golangci-lint's testifylint error-is-as and error-nil checks, for equality assertions. It reports a call to Equal, EqualValues, Exactly, NotEqual or NotEqualValues, or their f variants, of testify's assert or require package or of their Assertions, whose two compared values both have types that implement error, or one of which is nil and the other an error.",
+		Documentation: "assert.Equal(t, ErrNotFound, err) compares errors with ObjectsAreEqual, which fails as soon as the code wraps the error with fmt.Errorf(\"load: %w\", err), although the test means to check that the error is ErrNotFound. assert.ErrorIs follows the wrap chain. Comparing an error with nil through Equal also prints a less useful message than NoError or Error. The rule is adapted from golangci-lint's testifylint error-is-as and error-nil checks, for equality assertions. It reports a call to Equal, EqualValues, Exactly, NotEqual or NotEqualValues, or their f variants, of testify's assert or require package or of their Assertions, whose two compared values both have interface types that implement error, such as error itself, or one of which is nil and the other such an error. Only the equality form of testifylint's error-nil check is ported, and the check of two errors compared by value is glippy's own: testifylint's error-is-as reports misuse of Error, NoError and True with errors.Is instead.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -37,7 +38,8 @@ func (testifyErrorEqualityRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeCallExpr},
 		Categories: []Category{CategorySuspicious, CategoryCorrectness},
 		KnownLimitations: []string{
-			"Errors compared as any or another interface that does not implement error are not reported.",
+			"Errors compared as any or another interface that does not implement error, and values of concrete error types, which cannot hold a wrapped error, are not reported.",
+			"testifylint's other error checks, such as Nil(t, err), Error(t, err, target), True(t, errors.Is(err, target)) and ErrorIs(t, err, nil), are not ported.",
 			"No fix is offered, because ErrorIs and Equal differ for errors that are equal but not in each other's chain, such as two values of a comparable struct error type.",
 		},
 		Examples: []Example{
@@ -64,13 +66,13 @@ func (testifyErrorEqualityRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 		return nil, nil
 	}
 	first, second := arguments[0], arguments[1]
-	firstNil, secondNil := info.Types[first].IsNil(), info.Types[second].IsNil()
-	firstError := !firstNil && implementsError(info.TypeOf(first))
-	secondError := !secondNil && implementsError(info.TypeOf(second))
+	firstNil, secondNil := nilOrInterfaceNil(info, first), nilOrInterfaceNil(info, second)
+	firstError := !firstNil && errorInterfaceValue(info, first)
+	secondError := !secondNil && errorInterfaceValue(info, second)
 	var finding Finding
 	switch {
 	case firstError && secondError:
-		help := "use ErrorIs, which follows the wrap chain, or EqualError when only the message matters"
+		help := "use ErrorIs for a sentinel, ErrorAs for an error type, or EqualError when only the message matters"
 		if strings.HasPrefix(name, "Not") {
 			help = "use NotErrorIs, which follows the wrap chain"
 		}
@@ -83,16 +85,14 @@ func (testifyErrorEqualityRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 			Help: help,
 		}
 	case firstNil && secondError || secondNil && firstError:
-		replacement := "NoError"
+		help := "use NoError, which reports the error itself when the assertion fails"
 		if strings.HasPrefix(name, "Not") {
-			replacement = "Error"
+			help = "use Error, which states that an error was expected"
 		}
 		finding = Finding{
 			MessageKey: "testify-error-nil",
 			Message: fmt.Sprintf("%s compares an error with nil", name),
-			Help: "use " +
-				replacement +
-				", which reports the error itself when the assertion fails",
+			Help: help,
 		}
 	default:
 		return nil, nil
@@ -103,4 +103,27 @@ func (testifyErrorEqualityRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	}
 	finding.Range = range_
 	return []Finding{finding}, nil
+}
+
+// nilOrInterfaceNil reports whether an expression is nil, untyped or converted to
+// an interface, such as error(nil).
+func nilOrInterfaceNil(info *types.Info, expression ast.Expr) bool {
+	expression = ast.Unparen(expression)
+	if info.Types[expression].IsNil() {
+		return true
+	}
+	conversion, _ := expression.(*ast.CallExpr)
+	return conversion != nil &&
+		info.Types[conversion.Fun].IsType() &&
+		len(conversion.Args) == 1 &&
+		info.Types[ast.Unparen(conversion.Args[0])].IsNil()
+}
+
+// errorInterfaceValue reports whether an expression's static type is an
+// interface that implements error, so that it may hold a wrapped error. A
+// concrete error type cannot hold one, and comparing it with nil boxes a
+// typed nil that is never equal to nil.
+func errorInterfaceValue(info *types.Info, expression ast.Expr) bool {
+	type_ := info.TypeOf(expression)
+	return type_ != nil && types.IsInterface(type_) && implementsError(type_)
 }

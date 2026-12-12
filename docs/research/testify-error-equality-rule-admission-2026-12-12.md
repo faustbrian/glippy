@@ -12,10 +12,14 @@ assert.Equal(t, nil, err)         // NoError reports the error better
 The first breaks as soon as the code wraps the error with
 `fmt.Errorf("load: %w", err)`, although the test means to check the
 error's identity; `assert.ErrorIs` follows the wrap chain. The second
-passes, but a failure prints less than `NoError` does. The rule is
-adapted from golangci-lint's testifylint error-is-as and error-nil
-checks, part of the defect subset of testifylint that DEVELOP-6751
-ports.
+passes, but a failure prints less than `NoError` does. The nil check
+ports the equality form of golangci-lint's testifylint error-nil check,
+part of the defect subset of testifylint that DEVELOP-6751 ports. The
+check of two errors compared by value is glippy's own: testifylint's
+error-is-as reports misuse of `Error`, `NoError` and `True` with
+`errors.Is` instead, and the claim rests on testify's `ObjectsAreEqual`,
+which compares errors with `==` or `reflect.DeepEqual`, never through
+their chain.
 
 ## Existing Coverage
 
@@ -31,20 +35,33 @@ and of their `Assertions`, as methods or method expressions, and their
 `f` variants, through the recognizer `testify-expected-actual` and
 `tautological-test-assertion` share. It reports a call to `Equal`,
 `EqualValues`, `Exactly`, `NotEqual` or `NotEqualValues` whose two
-compared values both have types that implement `error`, suggesting
-`ErrorIs` or `EqualError`, or `NotErrorIs` for the negative forms, and,
-under the message key `testify-error-nil`, one whose values are `nil` and
-an error, suggesting `NoError` or `Error`. It reports at the call.
+compared values both have interface types that implement `error`, such
+as `error` itself, suggesting `ErrorIs` for a sentinel, `ErrorAs` for an
+error type or `EqualError`, or `NotErrorIs` for the negative forms, and,
+under the message key `testify-error-nil`, one whose values are `nil`,
+untyped or converted as in `error(nil)`, and such an error, suggesting
+`NoError` or `Error`. It reports at the call.
+
+Values of concrete error types are not reported: they cannot hold a
+wrapped error, and comparing a typed nil pointer with `nil` through
+`Equal` boxes it into an interface that is never nil, so `NoError` and
+`Error` would be wrong advice there. testifylint's other error checks,
+such as `Nil(t, err)`, `Error(t, err, target)`,
+`True(t, errors.Is(err, target))` and `ErrorIs(t, err, nil)`, are not
+ported.
 
 ## Near Misses
 
 Each has a fixture: `ErrorIs`, an error message compared as a string, an
 error held as `any` compared with an error and with `nil`, `Contains` on
-errors, and two constants.
+errors, two constants, a typed nil pointer of a concrete error type
+compared with `nil`, and two values of a concrete error type.
 
-Positive fixtures cover errors compared with `Equal`, `NotEqual` and
-`require.Exactly`, a concrete error type, and errors compared with `nil`
-through `Equal`, `NotEqual` and an `Assertions` method.
+Positive fixtures cover errors compared with `Equal`, `NotEqual`,
+`require.Exactly`, `Equalf`, `NotEqualValues` and a method expression,
+and errors compared with `nil` through `Equal`, `NotEqual`, an
+`Assertions` method, `require.EqualValues` and `NotEqualf` with
+`error(nil)`.
 
 ## False-Positive Boundary
 

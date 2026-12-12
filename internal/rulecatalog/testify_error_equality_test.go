@@ -32,51 +32,92 @@ func TestErrors(t *testing.T) {
 	err := load()
 	assert.Equal(t, ErrNotFound, err)
 	assert.NotEqual(t, ErrNotFound, err)
-	require.Exactly(t, err, &parseError{})
+	require.Exactly(t, err, error(&parseError{}))
+	assert.Equalf(t, ErrNotFound, err, "load")
+	assert.NotEqualValues(t, ErrNotFound, err)
+	(*assert.Assertions).Equal(assert.New(t), ErrNotFound, err)
 	assert.Equal(t, nil, err)
 	assert.NotEqual(t, err, nil)
 	assert.New(t).Equal(err, nil)
+	require.EqualValues(t, nil, err)
+	assert.NotEqualf(t, error(nil), err, "load")
 }
 `
 	diagnostics := runTestifyRules(t, "testify-error-equality", input)
+	value := " compares two errors by value, which fails once the code wraps the error"
+	isHelp := "use ErrorIs for a sentinel, ErrorAs for an error type, or EqualError when only the message matters"
+	notIsHelp := "use NotErrorIs, which follows the wrap chain"
+	nilMessage := " compares an error with nil"
+	noErrorHelp := "use NoError, which reports the error itself when the assertion fails"
+	errorHelp := "use Error, which states that an error was expected"
 	want := []struct {
 		key, call, message, help string
 	}{
 		{
 			"testify-error-equality",
 			"assert.Equal(t, ErrNotFound, err)",
-			"Equal compares two errors by value, which fails once the code wraps the error",
-			"use ErrorIs, which follows the wrap chain, or EqualError when only the message matters",
+			"Equal" + value,
+			isHelp,
 		},
 		{
 			"testify-error-equality",
 			"assert.NotEqual(t, ErrNotFound, err)",
-			"NotEqual compares two errors by value, which fails once the code wraps the error",
-			"use NotErrorIs, which follows the wrap chain",
+			"NotEqual" + value,
+			notIsHelp,
 		},
 		{
 			"testify-error-equality",
-			"require.Exactly(t, err, &parseError{})",
-			"Exactly compares two errors by value, which fails once the code wraps the error",
-			"use ErrorIs, which follows the wrap chain, or EqualError when only the message matters",
+			"require.Exactly(t, err, error(&parseError{}))",
+			"Exactly" + value,
+			isHelp,
+		},
+		{
+			"testify-error-equality",
+			"assert.Equalf(t, ErrNotFound, err, \"load\")",
+			"Equalf" + value,
+			isHelp,
+		},
+		{
+			"testify-error-equality",
+			"assert.NotEqualValues(t, ErrNotFound, err)",
+			"NotEqualValues" + value,
+			notIsHelp,
+		},
+		{
+			"testify-error-equality",
+			"(*assert.Assertions).Equal(assert.New(t), ErrNotFound, err)",
+			"Equal" + value,
+			isHelp,
 		},
 		{
 			"testify-error-nil",
 			"assert.Equal(t, nil, err)",
-			"Equal compares an error with nil",
-			"use NoError, which reports the error itself when the assertion fails",
+			"Equal" + nilMessage,
+			noErrorHelp,
 		},
 		{
 			"testify-error-nil",
 			"assert.NotEqual(t, err, nil)",
-			"NotEqual compares an error with nil",
-			"use Error, which reports the error itself when the assertion fails",
+			"NotEqual" + nilMessage,
+			errorHelp,
 		},
 		{
 			"testify-error-nil",
 			"assert.New(t).Equal(err, nil)",
-			"Equal compares an error with nil",
-			"use NoError, which reports the error itself when the assertion fails",
+			"Equal" + nilMessage,
+			noErrorHelp,
+		},
+		{
+			"testify-error-nil",
+			"require.EqualValues(t, nil, err)",
+			"EqualValues" + nilMessage,
+			noErrorHelp,
+		},
+		{
+			"testify-error-nil",
+			"assert.NotEqualf(t, error(nil), err, \"load\")",
+			"NotEqualf" + nilMessage,
+			errorHelp,
 		},
 	}
 	if len(diagnostics) != len(want) {
@@ -120,7 +161,16 @@ func TestOther(t *testing.T) {
 	assert.Equal(t, nil, value)
 	assert.Contains(t, []error{err}, ErrNotFound)
 	assert.Equal(t, 1, 2)
+	var target *parseError
+	assert.NotEqual(t, nil, target)
+	assert.Equal(t, &parseError{}, newParseError())
 }
+
+type parseError struct{}
+
+func (*parseError) Error() string { return "parse" }
+
+func newParseError() *parseError { return &parseError{} }
 `
 	if diagnostics := runTestifyRules(t, "testify-error-equality", input);
 		len(diagnostics) != 0 {
