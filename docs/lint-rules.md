@@ -25212,6 +25212,10 @@ None.
   wrappers.
 - The CLI isolates the exact upstream fact graph in one serialized same-binary unitchecker process;
   internal callers without that runner use the bounded in-process fact scheduler.
+- The in-process fact scheduler, which a run whose packages failed to load also falls back to,
+  analyzes a dependency that a test recompiles once, against the non-test package, so findings
+  through a wrapper that only an internal test file makes one can differ from go vet's in the
+  external test.
 - The configurable upstream funcs flag is not exposed as a Glippy rule option in this release.
 - The non-constant-format repair is suggestion-only because adding %s may not reflect the caller's
   intended formatting contract.
@@ -37784,6 +37788,9 @@ None.
   and the = form.
 - As upstream, any other read or write of the same field anywhere in the function counts as a use,
   so two dead writes to one field hide each other.
+- A dependency that a test recompiles is analyzed against the non-test package, so whether one of
+  its functions never returns can differ from go vet's when an internal test file adds a method that
+  shadows a promoted one.
 
 ### Example: Update the element, not a copy
 

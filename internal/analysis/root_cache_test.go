@@ -226,6 +226,12 @@ func TestRunPackagesReusesRootsAChangeDidNotReach(t *testing.T) {
 		registry,
 		[]string{module + "/a", module + "/leaf"},
 	)
+	// Other patterns naming the same roots miss the whole-run cache but
+	// find every root, as an unchanged run whose whole-run entry is too
+	// large to store does; no root is analyzed.
+	patterns = []string{module + "/..."}
+	check("the same roots under other patterns", registry, []string{})
+	patterns = []string{"./..."}
 	// A control-flow rule reuses roots too; no-return answers do not
 	// depend on which roots run rules.
 	unscopedBlocks, err := rules.NewRegistry(

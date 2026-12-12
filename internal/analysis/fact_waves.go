@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"go/types"
 	"slices"
@@ -107,9 +108,10 @@ func packageFactWaveLoadOptions(
 			limits.maxSourceBytes,
 		)
 	}
+	// The wave load counts the retained sources itself, once each, so a
+	// root the wave reads again does not take room twice.
 	result := clonePackageLoadOptions(options)
-	result.MaxSourceFiles = max(1, limits.maxSourceFiles - files)
-	result.MaxSourceBytes = max(1, limits.maxSourceBytes - bytes_)
+	result.retainedSources = retained
 	return result, limits, nil
 }
 
@@ -119,7 +121,7 @@ func validatePackageFactWaveSources(
 	limits packageResourceLimits,
 ) error {
 	retainedFiles, retainedBytes := packageSourceUsage(retained)
-	waveFiles, waveBytes := packageSourceUsage(wave)
+	waveFiles, waveBytes := packageSourceUsageOutside(wave, retained)
 	if retainedFiles + waveFiles > limits.maxSourceFiles {
 		return fmt.Errorf(
 			"package fact source set exceeds %d-file limit after retained roots",
@@ -141,6 +143,21 @@ func packageSourceUsage(sources PackageSourceSet) (int, int64) {
 		bytes_ += file.ByteSize()
 	}
 	return len(sources.files), bytes_
+}
+
+// packageSourceUsageOutside counts the sources in sources that retained does
+// not already hold, since the limits count each physical source once.
+func packageSourceUsageOutside(sources, retained PackageSourceSet) (int, int64) {
+	files := 0
+	bytes_ := int64(0)
+	for path, file := range sources.files {
+		if _, held := retained.files[path]; held {
+			continue
+		}
+		files++
+		bytes_ += file.ByteSize()
+	}
+	return files, bytes_
 }
 
 func loadPackageFactRoots(
@@ -267,11 +284,17 @@ func loadPackageFactWave(
 	waveOptions.compactDependencySource = false
 	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
 	wave, err := LoadPackages(ctx, waveOptions)
-	if err != nil {
+	if limit := packageSourceLimitError(""); errors.As(err, &limit) {
 		return PackageLoadResult{}, PackageLoadOptions{}, nil, fmt.Errorf(
 			"load package fact wave after retained roots within %d-file/%d-byte source limits: %w",
 			sourceLimits.maxSourceFiles,
 			sourceLimits.maxSourceBytes,
+			err,
+		)
+	}
+	if err != nil {
+		return PackageLoadResult{}, PackageLoadOptions{}, nil, fmt.Errorf(
+			"load package fact wave after retained roots: %w",
 			err,
 		)
 	}
@@ -480,13 +503,23 @@ func packagesByTypePath(packages_ []*packages.Package) (map[string]*packages.Pac
 	return result, nil
 }
 
-// packageCacheBaseMemo holds one rule's cache base key for one load. The
-// key digests the export data of the load's whole graph, so it is computed
-// once per load instead of once for every package in it.
+// packageCacheBaseMemo holds what one rule computes once for one load: the
+// cache base key, which digests the export data of the load's whole graph,
+// and the IDs of the load's packages by their types.
 type packageCacheBaseMemo struct {
 	done bool
 	key cache.Key
 	ok bool
+	ids map[*types.Package]string
+}
+
+// packageIDs returns the IDs of every package in loaded that has types,
+// keyed by those types, collecting them on first use.
+func (m *packageCacheBaseMemo) packageIDs(loaded []*packages.Package) map[*types.Package]string {
+	if m.ids == nil {
+		m.ids = packageIDsByTypes(loaded)
+	}
+	return m.ids
 }
 
 func (m *packageCacheBaseMemo) get(
@@ -531,7 +564,15 @@ func (r *packageAnalyzerRule) runRetainedFactPackage(
 		}
 	}
 	facts := newAnalyzerFactSet()
-	if err := r.restoreImportedFactClosure(pkg, facts, store); err != nil {
+	if err := r.restoreImportedFactClosure(
+		pkg,
+		func() map[*types.Package]string {
+			return base.packageIDs(loaded.Packages)
+		},
+		facts,
+		store,
+	);
+		err != nil {
 		return nil, err
 	}
 	files, err := packageSyntaxFiles(pkg, loaded.Sources)
@@ -658,8 +699,17 @@ func retainedDependencyCacheKeys(
 	return result, true, nil
 }
 
+// restoreImportedFactClosure attaches the retained facts of every package
+// pkg imports, directly or not, to its types. An import is looked up by the
+// ID of the loaded package whose types it is, so a package that has a test
+// variant, such as a root's `p [p.test]` reached through another import,
+// gets its own variant's facts rather than the non-test package's facts,
+// which a lookup by path alone selects. packageIDs returns the IDs of the
+// loaded packages by their types; it is called only where two variants
+// share a path.
 func (r *packageAnalyzerRule) restoreImportedFactClosure(
 	pkg *packages.Package,
+	packageIDs func() map[*types.Package]string,
 	facts *analyzerFactSet,
 	store *retainedPackageFactStore,
 ) error {
@@ -673,6 +723,9 @@ func (r *packageAnalyzerRule) restoreImportedFactClosure(
 			return nil
 		}
 		visited[current] = struct{}{}
+		if id == "" && len(store.byPath[current.Path()]) > 1 {
+			id = packageIDs()[current]
+		}
 		imports := slices.Clone(current.Imports())
 		sort.Slice(
 			imports,
@@ -732,6 +785,22 @@ func (r *packageAnalyzerRule) restoreImportedFactClosure(
 		}
 	}
 	return nil
+}
+
+// packageIDsByTypes returns the ID of every package in the loaded graph that
+// has types, keyed by those types.
+func packageIDsByTypes(loaded []*packages.Package) map[*types.Package]string {
+	ids := make(map[*types.Package]string)
+	packages.Visit(
+		loaded,
+		nil,
+		func(pkg *packages.Package) {
+			if pkg.Types != nil && pkg.ID != "" {
+				ids[pkg.Types] = pkg.ID
+			}
+		},
+	)
+	return ids
 }
 
 func importedPackageID(pkg *packages.Package, path string) string {
