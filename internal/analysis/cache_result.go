@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/tools/go/packages"
 
@@ -41,6 +42,89 @@ type PackageCacheOptions struct {
 type packageCachePlan struct {
 	options PackageCacheOptions
 	rules []cache.RuleInput
+	// keepListing tells the whole-run cache to keep its key listing for an
+	// in-process fact analyzer's metadata; listing is that listing.
+	keepListing bool
+	listing *packageCacheListing
+}
+
+// packageCacheListing is one go list run of a load's patterns with every
+// package's dependencies, and the time it started.
+type packageCacheListing struct {
+	options PackageLoadOptions
+	packages []*packages.Package
+	listed time.Time
+}
+
+// reusableListing returns the packages a listing without tests of the
+// dependencies and the load's patterns would have as roots, and when the
+// key listing started, if that listing was of the same load and holds every
+// dependency. A non-test package imports only non-test packages, so these
+// roots reach the same graph that listing would. The listing is released
+// either way, since nothing else reads it.
+func (p *packageCachePlan) reusableListing(
+	options PackageLoadOptions,
+	dependencies []string,
+) (time.Time, []*packages.Package, bool) {
+	if p == nil || p.listing == nil {
+		return time.Time{}, nil, false
+	}
+	listing := p.listing
+	p.listing = nil
+	if !samePackageListing(listing.options, options) {
+		return time.Time{}, nil, false
+	}
+	plain := make(map[string]*packages.Package)
+	testMains := make(map[string]bool)
+	packages.Visit(
+		listing.packages,
+		nil,
+		func(pkg *packages.Package) {
+			if pkg.ForTest != "" {
+				testMains[pkg.ForTest + ".test"] = true
+				return
+			}
+			plain[pkg.ID] = pkg
+		},
+	)
+	isTestMain := func(pkg *packages.Package) bool {
+		return testMains[pkg.ID] && pkg.ID == pkg.PkgPath && pkg.Name == "main"
+	}
+	byPath := make(map[string]*packages.Package, len(plain))
+	for _, pkg := range plain {
+		if !isTestMain(pkg) {
+			byPath[pkg.PkgPath] = pkg
+		}
+	}
+	roots := make([]*packages.Package, 0, len(dependencies) + len(listing.packages))
+	for _, path := range dependencies {
+		pkg, found := byPath[path]
+		if !found {
+			return time.Time{}, nil, false
+		}
+		roots = append(roots, pkg)
+	}
+	for _, root := range listing.packages {
+		if root.ForTest == "" && !isTestMain(root) {
+			roots = append(roots, root)
+		}
+	}
+	return listing.listed, roots, true
+}
+
+// samePackageListing reports whether two loads give go list the same
+// directory, patterns, environment, build flags and overlay, so it lists the
+// same packages for both, apart from whether tests are included.
+func samePackageListing(left, right PackageLoadOptions) bool {
+	return left.Dir == right.Dir &&
+		slices.Equal(left.Patterns, right.Patterns) &&
+		slices.Equal(left.Env, right.Env) &&
+		slices.Equal(left.BuildTags, right.BuildTags) &&
+		left.ModuleMode == right.ModuleMode &&
+		left.AllowNetwork == right.AllowNetwork &&
+		left.GOOS == right.GOOS &&
+		left.GOARCH == right.GOARCH &&
+		reflect.DeepEqual(left.Overlay, right.Overlay)
 }
 
 // keyInput returns the identity a run's cache keys share: the tool, its
