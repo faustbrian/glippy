@@ -331,7 +331,8 @@ glippy lint --reporter=json --stats=json ./... \
 Statistics include package-loading and analysis cost, process-local
 allocations, selected tiers and their rule reasons, rule callback cost and
 finding dispositions, cache hits, misses, semantic invalidations and writes,
-and the exact rules that required dependency syntax or effect facts. Timings
+the reasons the whole-run cache could not key a run or store its result, and
+the exact rules that required dependency syntax or effect facts. Timings
 and allocation counts are observations rather than deterministic values; the
 schema, ordering, identities, and counts derived from the analyzed result are
 deterministic for the same inputs.

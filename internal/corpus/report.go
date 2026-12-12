@@ -29,6 +29,9 @@ var findingClassifications = []string{
 }
 
 var (
+	recordedStatisticsReasonShape = &jsonShape{
+		Fields: map[string]*jsonShape{"reason": jsonString, "count": jsonNumber},
+	}
 	recordedStatisticsMetricShape = &jsonShape{
 		Fields: map[string]*jsonShape{
 			"calls": jsonNumber,
@@ -94,7 +97,19 @@ var (
 					"misses": jsonNumber,
 					"invalidations": jsonNumber,
 					"writes": jsonNumber,
+					"whole_run": {
+						Fields: map[string]*jsonShape{
+							"unkeyed": {
+								Element: recordedStatisticsReasonShape,
+							},
+							"skipped_stores": {
+								Element: recordedStatisticsReasonShape,
+							},
+						},
+					},
 				},
+				// Statistics written before the whole-run reasons lack it.
+				Optional: map[string]struct{}{"whole_run": {}},
 			},
 			"dependency_syntax": {
 				Fields: map[string]*jsonShape{

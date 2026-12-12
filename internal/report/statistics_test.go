@@ -63,7 +63,15 @@ func TestLintStatisticsOrdersRulesAndCountsFinalDispositions(t *testing.T) {
 				Hits: 1,
 				Invalidations: 1,
 				Writes: 1,
+				WholeRunUnkeyed: map[string]uint64{
+					"recent-or-unreadable-source": 2,
+				},
+				WholeRunSkipped: map[string]uint64{
+					"source-changed": 1,
+					"oversized": 3,
+				},
 			},
+			AnalysisLoads: 1,
 			DependencySyntaxReasons: []string{"alpha"},
 			EffectFactReasons: []string{"beta"},
 			Packages: 2,
@@ -115,7 +123,19 @@ func TestLintStatisticsOrdersRulesAndCountsFinalDispositions(t *testing.T) {
 		statistics.Cache.Invalidations != 1 ||
 		statistics.Cache.Writes != 1 ||
 		!statistics.DependencySyntax.Loaded ||
-		!statistics.EffectFacts.Loaded {
+		!statistics.EffectFacts.Loaded ||
+		!reflect.DeepEqual(
+			statistics.Cache.WholeRun,
+			report.LintStatisticsWholeRun{
+				Unkeyed: []report.LintStatisticsReason{
+					{Reason: "recent-or-unreadable-source", Count: 2},
+				},
+				SkippedStores: []report.LintStatisticsReason{
+					{Reason: "oversized", Count: 3},
+					{Reason: "source-changed", Count: 1},
+				},
+			},
+		) {
 		t.Fatalf("load and cache statistics = %#v", statistics)
 	}
 
@@ -142,6 +162,72 @@ func TestLintStatisticsOrdersRulesAndCountsFinalDispositions(t *testing.T) {
 		} {
 		if !strings.Contains(text, expected) {
 			t.Fatalf("text statistics missing %q:\n%s", expected, text)
+		}
+	}
+}
+
+// TestLintStatisticsReportsWholeRunReasonsAndRestoredLoads covers the
+// whole-run cache fields: empty reason lists encode as empty arrays, reasons
+// appear in the JSON and text, and a run that only listed packages for the
+// cache key reports neither dependency syntax nor effect facts as loaded.
+func TestLintStatisticsReportsWholeRunReasonsAndRestoredLoads(t *testing.T) {
+	t.Parallel()
+
+	restored := report.NewLintStatistics(
+		"lint",
+		"clean",
+		0,
+		analysis.StatisticsSnapshot{
+			PackageLoads: analysis.StatisticsMetric{Calls: 1},
+			DependencySyntaxReasons: []string{"alpha"},
+			EffectFactReasons: []string{"beta"},
+		},
+		nil,
+	)
+	if restored.DependencySyntax.Loaded || restored.EffectFacts.Loaded {
+		t.Fatalf(
+			"a key listing alone reported loads: %#v %#v",
+			restored.DependencySyntax,
+			restored.EffectFacts,
+		)
+	}
+	encoded, err := report.MarshalLintStatisticsJSON(restored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document struct {
+		Cache struct {
+			WholeRun map[string]json.RawMessage `json:"whole_run"`
+		} `json:"cache"`
+	}
+	if err := json.Unmarshal(encoded, &document); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"unkeyed", "skipped_stores"} {
+		if got := string(document.Cache.WholeRun[field]); got != "[]" {
+			t.Fatalf("empty whole_run.%s encoded as %q, want []", field, got)
+		}
+	}
+	skipped := report.NewLintStatistics(
+		"lint",
+		"clean",
+		0,
+		analysis.StatisticsSnapshot{
+			Cache: analysis.StatisticsCache{
+				WholeRunUnkeyed: map[string]uint64{"recent-module-file": 1},
+				WholeRunSkipped: map[string]uint64{"result-conflict": 2},
+			},
+		},
+		nil,
+	)
+	text := string(report.RenderLintStatisticsText(skipped))
+	for _, want := range
+		[]string{
+			"whole-run cache unkeyed: recent-module-file=1\n",
+			"whole-run cache skipped store: result-conflict=2\n",
+		} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("text statistics lack %q:\n%s", want, text)
 		}
 	}
 }

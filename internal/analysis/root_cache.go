@@ -470,7 +470,7 @@ func (c *packageRunCache) storeRoot(
 	encoded []byte,
 	listings map[string]cache.Digest,
 ) error {
-	if err := c.storeManifestChain(ctx, group.key, reads, encoded, listings); err != nil {
+	if _, err := c.storeManifestChain(ctx, group.key, reads, encoded, listings); err != nil {
 		return fmt.Errorf("write package root cache: %w", err)
 	}
 	return nil
@@ -522,71 +522,78 @@ func (c *packageRunCache) storeManifestChain(
 	reads map[string]map[string]cache.Digest,
 	encoded []byte,
 	listings map[string]cache.Digest,
-) error {
+) (string, error) {
 	directories := make(map[string][]string, len(reads))
 	for ruleID, listed := range reads {
 		directories[ruleID] = slices.Sorted(maps.Keys(listed))
 	}
 	resultKey, ok := readsKey(base, reads)
 	if !ok {
-		return nil
+		return "unlisted-reads", nil
 	}
-	put := func(key cache.Key, payload []byte) error {
+	// put stores a payload and names a conflict: the store keeps the first
+	// entry under a key, and a different one means the same inputs produced
+	// another manifest or result, which is left uncached.
+	put := func(key cache.Key, payload []byte, conflict string) (string, error) {
 		if err := c.plan.options.Store.Put(ctx, key, payload); err != nil {
-			// The store keeps the first entry under a key. A different one
-			// means the same inputs produced another result; it is left
-			// uncached.
 			if errors.Is(err, cache.ErrConflict) {
-				return nil
+				return conflict, nil
 			}
-			return err
+			return "", err
 		}
 		statisticsFromContext(ctx).recordCacheWrite()
-		return nil
+		return "", nil
 	}
 	// A directory that changed since the result read it would file the
 	// result under listings it did not see.
 	current, ok := listManifest(rootManifest{Directories: directories}, listings)
 	if !ok || !maps.EqualFunc(current, reads, maps.Equal) {
-		return nil
+		return "listing-changed", nil
 	}
 	// Whether a result reads any directory follows from what its key
 	// covers, so a result that read none is stored at the key itself.
 	if len(directories) == 0 {
-		return put(base, encoded)
+		return put(base, encoded, "result-conflict")
 	}
 	key := base
 	for range maxRootManifests {
 		payload, found, err := c.plan.options.Store.Get(ctx, key)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if !found {
 			manifest, err := json.Marshal(rootManifest{Directories: directories})
 			if err != nil {
-				return fmt.Errorf("encode cache manifest: %w", err)
+				return "", fmt.Errorf("encode cache manifest: %w", err)
 			}
-			if err := put(key, manifest); err != nil {
-				return err
+			manifestSkipped, err := put(key, manifest, "manifest-conflict")
+			if err != nil {
+				return "", err
 			}
-			return put(resultKey, encoded)
+			// The result is stored even when the manifest conflicted, as
+			// before; the conflict is still counted.
+			skipped, err := put(resultKey, encoded, "result-conflict")
+			if err != nil || skipped != "" {
+				return skipped, err
+			}
+			return manifestSkipped, nil
 		}
 		var manifest rootManifest
 		if json.Unmarshal(payload, &manifest) != nil || manifest.Directories == nil {
-			return nil
+			return "manifest-unreadable", nil
 		}
 		if maps.EqualFunc(manifest.Directories, directories, slices.Equal) {
-			return put(resultKey, encoded)
+			return put(resultKey, encoded, "result-conflict")
 		}
 		current, ok := listManifest(manifest, listings)
 		if !ok {
-			return nil
+			return "manifest-unreadable", nil
 		}
 		if key, ok = readsKey(base, current); !ok {
-			return nil
+			return "manifest-unreadable", nil
 		}
 	}
-	return nil
+	return "manifest-chain-full", nil
 }
 
 // listManifest lists again each directory a manifest names.
