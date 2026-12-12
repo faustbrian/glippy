@@ -339,3 +339,46 @@ func BenchmarkErrorsNewSprintfPackageAnalysis(b *testing.B) {
 		"package sample\nimport (\n\t\"errors\"\n\t\"fmt\"\n)\nfunc run(n int) error { return errors.New(fmt.Sprintf(\"%d\", n)) }\n",
 	)
 }
+
+func TestErrorsNewSprintfPrunesTheDotImportItLeavesUnused(t *testing.T) {
+	t.Parallel()
+
+	// errors and fmt are both dot-imported; the fix removes the last use of
+	// errors, whose dot import then goes, and a local Errorf declared after
+	// the call does not hide fmt.Errorf at it.
+	input := `package sample
+
+import (
+	. "errors"
+	. "fmt"
+)
+
+func run(id int) error {
+	err := New(Sprintf("%d", id))
+	Errorf := 1
+	_ = Errorf
+	return err
+}
+`
+	applied := applyAllSafeFixes(t, runOnePedanticRule(t, "errors-new-sprintf", input))
+	want := `package sample
+
+import (
+	. "fmt"
+)
+
+func run(id int) error {
+	err := Errorf("%d", id)
+	Errorf := 1
+	_ = Errorf
+	return err
+}
+`
+	if applied != want {
+		t.Fatalf("errors-new-sprintf fixed source = %q", applied)
+	}
+	if second := runOnePedanticRule(t, "errors-new-sprintf", applied);
+		len(second.Files) != 1 || len(second.Files[0].Diagnostics) != 0 {
+		t.Fatalf("fixed errors-new-sprintf result = %#v", second)
+	}
+}

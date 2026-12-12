@@ -761,3 +761,20 @@ func BenchmarkPrintOfSprintfPackageAnalysis(b *testing.B) {
 		"package sample\nimport \"fmt\"\nfunc run(n int) { fmt.Println(fmt.Sprintf(\"%d\", n)) }\n",
 	)
 }
+
+func TestPrintOfSprintfFixesDotImportedLog(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\nimport (\n\t\"fmt\"\n\t. \"log\"\n)\n\n" +
+		"func run(s string) {\n\tPrint(fmt.Sprintf(\"g %s\", s))\n}\n"
+	applied := applyAllSafeFixes(t, runOnePedanticRule(t, "print-of-sprintf", input))
+	want := "package sample\n\nimport (\n\t. \"log\"\n)\n\n" +
+		"func run(s string) {\n\tPrintf(\"g %s\", s)\n}\n"
+	if applied != want {
+		t.Fatalf("print-of-sprintf fixed source = %q", applied)
+	}
+	if second := runOnePedanticRule(t, "print-of-sprintf", applied);
+		len(second.Files) != 1 || len(second.Files[0].Diagnostics) != 0 {
+		t.Fatalf("fixed print-of-sprintf result = %#v", second)
+	}
+}
