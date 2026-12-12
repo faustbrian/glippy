@@ -972,6 +972,9 @@ Glippy rule that already covers it.
 | DEVELOP-6751 | testifylint expected-actual | `testify-expected-actual` | suspicious | admitted, see [record](research/testify-expected-actual-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | testifylint go-require, apart from HTTP handlers | `goroutine-test-termination` | suspicious | extended, see [record](research/goroutine-test-termination-rule-admission-2026-12-04.md#testify-require-in-goroutines-2026-12-12) |
 | DEVELOP-6751 | testifylint error-is-as and error-nil, equality form | `testify-error-equality` | suspicious | admitted, see [record](research/testify-error-equality-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | nilnil | `nil-nil-return` | restriction | already covered: DEVELOP-6714 ported it, see [record](research/nil-nil-return-rule-admission-2026-12-07.md) |
+| DEVELOP-6751 | err113 dynamic errors, returns of exported functions | `dynamic-error-return` | restriction | admitted, see [record](research/dynamic-error-return-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | paralleltest | `missing-parallel-test` | restriction | admitted, see [record](research/missing-parallel-test-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | errname, types | `error-type-name` | restriction | admitted, see [record](research/error-type-name-rule-admission-2026-12-12.md) |
 
 ## Admission Evidence
