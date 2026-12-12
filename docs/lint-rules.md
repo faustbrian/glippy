@@ -17779,10 +17779,15 @@ None.
   followed out of it, a bare return of named results is not followed, and a log call in a helper is
   not recognized.
 - A log in a branch is reported only when no path from it to the later return contains a return,
-  break, continue, goto, or fallthrough statement, a call to panic or to a function named Exit,
-  Fatal, Panic, FailNow, Skip, or Goexit, a loop without a condition, an empty select, or a write to
-  the variable, and when no function literal in the file writes the variable or takes its address;
-  any of these suppresses the report even when it cannot change the outcome.
+  break, continue, goto, or fallthrough statement, a call to panic or a selector call named Exit,
+  Fatal*, Panic*, FailNow, Skip*, or Goexit, a loop without a condition, an empty select, or a write
+  to the variable outside function literals; any of these suppresses the report even when it cannot
+  change the outcome.
+- A log in a branch is never followed for a variable that may change out of sight: a package-level
+  variable, a variable whose address is taken anywhere in the file, or a variable that a function
+  literal in the file assigns.
+- Logs in the init statement or condition of an if or switch, and logs in defer or go statements,
+  are not followed out of a branch.
 - Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and
   leveled methods such as Error, Errorf, Errorln, Errorw, Warn, Info, Debug, and Trace on types or
   interfaces named Logger, SugaredLogger, or Entry, including an error passed earlier in the chain

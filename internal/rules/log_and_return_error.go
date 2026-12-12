@@ -88,7 +88,9 @@ func (logAndReturnErrorRule) Metadata() Metadata {
 		Categories: []Category{CategorySuspicious, CategoryMaintainability},
 		KnownLimitations: []string{
 			"A logging call is followed to a return in the same block, or out of if, switch, select, and nested blocks to a return in an enclosing block; a log inside a loop or a labeled statement is not followed out of it, a bare return of named results is not followed, and a log call in a helper is not recognized.",
-			"A log in a branch is reported only when no path from it to the later return contains a return, break, continue, goto, or fallthrough statement, a call to panic or to a function named Exit, Fatal, Panic, FailNow, Skip, or Goexit, a loop without a condition, an empty select, or a write to the variable, and when no function literal in the file writes the variable or takes its address; any of these suppresses the report even when it cannot change the outcome.",
+			"A log in a branch is reported only when no path from it to the later return contains a return, break, continue, goto, or fallthrough statement, a call to panic or a selector call named Exit, Fatal*, Panic*, FailNow, Skip*, or Goexit, a loop without a condition, an empty select, or a write to the variable outside function literals; any of these suppresses the report even when it cannot change the outcome.",
+			"A log in a branch is never followed for a variable that may change out of sight: a package-level variable, a variable whose address is taken anywhere in the file, or a variable that a function literal in the file assigns.",
+			"Logs in the init statement or condition of an if or switch, and logs in defer or go statements, are not followed out of a branch.",
 			"Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and leveled methods such as Error, Errorf, Errorln, Errorw, Warn, Info, Debug, and Trace on types or interfaces named Logger, SugaredLogger, or Entry, including an error passed earlier in the chain as in logger.With(\"err\", err).Error(...); third-party package-level functions such as logrus.Errorf, interfaces that only embed another logger interface, and builders such as zerolog events are not recognized.",
 			"Any statement list is checked, not only an if err != nil body, so logging a possibly nil error and then returning it is reported too.",
 			"Error-typed struct fields are not followed, and an error variable that is reassigned or has its address taken between the logging call and the return is treated as a different error.",
@@ -164,7 +166,7 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 			*ast.SelectStmt,
 			*ast.BlockStmt:
 			for _, entry := range logAndReturnFallingOut(info, value) {
-				if !logAndReturnClosureWrites(ctx)[entry.object] {
+				if !logAndReturnOutOfSight(ctx, entry.object) {
 					branchLogs = append(branchLogs, entry)
 				}
 			}
@@ -341,7 +343,7 @@ func logAndReturnPassesThrough(info *types.Info, statement ast.Stmt, object type
 			switch value := node.(type) {
 			case *ast.FuncLit:
 				// Writes in function literals are excluded file-wide by
-				// logAndReturnClosureWrites, and their returns and branches
+				// logAndReturnOutOfSight, and their returns and branches
 				// are their own.
 				return false
 			case *ast.ReturnStmt, *ast.BranchStmt:
@@ -359,35 +361,48 @@ func logAndReturnPassesThrough(info *types.Info, statement ast.Stmt, object type
 	return passes && !slices.Contains(errorVariablesWritten(info, statement), object)
 }
 
-// logAndReturnClosureWrites returns the variables of the file that a
-// function literal assigns or takes the address of. A call between a log
-// and a later return may run such a literal and replace the error, so a
-// log in a branch of these variables is not followed.
-func logAndReturnClosureWrites(ctx *TypesContext) map[types.Object]bool {
+// logAndReturnOutOfSight reports whether a call between a log and a later
+// return may change the variable without a visible write: a package-level
+// variable, which any function may assign, a variable whose address is
+// taken anywhere in the file, which a callee may write through, or a
+// variable that a function literal of the file assigns, which a call may
+// run. A log in a branch of such a variable is not followed.
+func logAndReturnOutOfSight(ctx *TypesContext, object types.Object) bool {
+	if object.Pkg() != nil && object.Parent() == object.Pkg().Scope() {
+		return true
+	}
 	return ctx.memoized(
-		"log-and-return-error-closure-writes",
+		"log-and-return-error-out-of-sight",
 		func() any {
-			written := make(map[types.Object]bool)
+			changed := make(map[types.Object]bool)
 			ast.Inspect(
 				ctx.Syntax(),
 				func(node ast.Node) bool {
-					// errorVariablesWritten stops at nested literals, which
-					// this walk visits in turn.
-					if literal, isLiteral := node.(*ast.FuncLit); isLiteral {
-						for _, object := range
+					switch value := node.(type) {
+					case *ast.FuncLit:
+						// errorVariablesWritten stops at nested literals,
+						// which this walk visits in turn.
+						for _, written := range
 							errorVariablesWritten(
 								ctx.Info(),
-								literal.Body,
+								value.Body,
 							) {
-							written[object] = true
+							changed[written] = true
+						}
+					case *ast.UnaryExpr:
+						identifier, _ := ast.Unparen(value.X).(*ast.Ident)
+						if value.Op == token.AND && identifier != nil {
+							changed[ctx.Info().ObjectOf(
+								identifier,
+							)] = true
 						}
 					}
 					return true
 				},
 			)
-			return written
+			return changed
 		},
-	).(map[types.Object]bool)
+	).(map[types.Object]bool)[object]
 }
 
 // errorVariablesIn returns the identifiers in the expression that use a

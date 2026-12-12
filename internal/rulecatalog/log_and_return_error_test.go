@@ -387,13 +387,105 @@ func TestLogAndReturnErrorIgnoresBranchLogsWithAnotherPath(t *testing.T) {
 import (
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"net"
 	"os"
 )
 
 func load() error { return errors.New("load") }
 
 func work() {}
+
+func ignoreClosed(errp *error) {
+	if errors.Is(*errp, net.ErrClosed) {
+		*errp = nil
+	}
+}
+
+func serve(conn net.Conn) (err error) {
+	defer ignoreClosed(&err)
+	_, err = io.Copy(io.Discard, conn)
+	if err != nil {
+		log.Printf("copy: %v", err)
+	}
+	return err
+}
+
+var lastErr error
+
+func reset() { lastErr = nil }
+
+func step() error {
+	if lastErr != nil {
+		log.Print(lastErr)
+	}
+	reset()
+	return lastErr
+}
+
+func shadowedInArm() error {
+	err := load()
+	if err != nil {
+		err := fmt.Errorf("inner: %w", err)
+		log.Print(err)
+	}
+	return err
+}
+
+func initScoped() error {
+	err := load()
+	if err := load(); err != nil {
+		log.Print(err)
+	}
+	return err
+}
+
+func typeSwitchSymbol() error {
+	err := load()
+	switch typed := err.(type) {
+	case interface{ Timeout() bool }:
+		work()
+	case error:
+		log.Print(typed)
+	}
+	return err
+}
+
+func logInInit() error {
+	err := load()
+	if log.Print(err); err != nil {
+		work()
+	}
+	switch log.Print(err); {
+	default:
+		work()
+	}
+	return err
+}
+
+func breaksSwitch(kind int) error {
+	err := load()
+	switch kind {
+	case 1:
+		log.Print(err)
+		break
+	}
+	return err
+}
+
+func breaksSelect(done chan struct{}, stop bool) error {
+	err := load()
+	select {
+	case <-done:
+		log.Print(err)
+		if stop {
+			break
+		}
+		work()
+	}
+	return err
+}
 
 func reassignedAfter() error {
 	err := load()

@@ -109,8 +109,15 @@ checkouts had type errors from work in progress and were skipped. The rule
 is preventive.
 
 Each visited statement list is scanned once, and each logging call's
-arguments and each return's results are walked once, with no extra package
-loading. The focused benchmark is `BenchmarkLogAndReturnErrorPackageAnalysis`.
+arguments and each return's results are walked once, with no extra
+package loading. The focused benchmark is
+`BenchmarkLogAndReturnErrorPackageAnalysis`. Since the 2026-12-12
+update, each visited list also walks the if, switch, select, and block
+statements inside it for branch logs, so a statement nested d levels
+deep is walked again by each of its d enclosing lists, and each
+statement between a branch log and the return is walked once for each
+pending candidate. The set of variables that may change out of sight is
+built once per file.
 
 ## Compatibility
 
@@ -143,16 +150,26 @@ logged variable. A return of `nil`, of another error, or a bare return
 ends the candidate without a report, as does the end of the function.
 
 A statement stops a candidate when it contains a `return`, `break`,
-`continue`, `goto`, or `fallthrough` statement, a call to `panic` or to
-a function named `Exit`, `Fatal`, `Panic`, `FailNow`, `Skip`, or
+`continue`, `goto`, or `fallthrough` statement, a call to `panic` or a
+selector call named `Exit`, `Fatal*`, `Panic*`, `FailNow`, `Skip*`, or
 `Goexit`, a loop without a condition, or an empty `select`, outside
-function literals, or when it assigns the variable or takes its address.
-A variable that any function literal in the file assigns or takes the
-address of is never followed out of a branch, because a call on the way
-may run that literal. Loops and labeled statements are not entered, so a
-log in a loop body that can come round again and replace the error is
-not reported. These checks are deliberately coarse: a `break` that only
-leaves an inner loop also stops the candidate. Same-list reports are
+function literals, or when it assigns the variable or takes its address
+outside function literals.
+
+A branch log is never followed for a variable that may change out of
+sight, because a call between the log and the return could replace it
+without a write the walk sees. That set holds package-level variables,
+which any function may assign; variables whose address is taken anywhere
+in the file, such as `defer ignoreClosed(&err)` before the log, which a
+callee may write through; and variables that any function literal in the
+file assigns, which a call on the way may run.
+
+Loops and labeled statements are not entered, so a log in a loop body
+that can come round again and replace the error is not reported. Logs in
+the init statement or condition of an `if` or `switch`, and logs in
+`defer` or `go` statements, are not followed out of a branch. These
+checks are deliberately coarse: a `break` that only leaves an inner loop
+or a `switch` case also stops the candidate. Same-list reports are
 unchanged and do not use these checks.
 
 A log in one arm whose other arm returns without the error is reported,
@@ -175,7 +192,12 @@ the arm or between the branch and the return, a loop that reassigns the
 error before its logging branch, `os.Exit`, `panic`, a loop without a
 condition, an empty `select`, `fallthrough`, a labeled statement, the
 end of the function, a bare return, a deferred log, a log of another
-variable, and a log inside a function literal.
+variable, and a log inside a function literal. Further near misses cover
+an error whose address a deferred call takes, a package-level error
+reset by a call, an `err :=` shadowed inside the arm, an `if` init `err`
+beside a different outer `err`, a type switch's symbolic variable, logs
+in an `if` or `switch` init statement, and a `break` inside a `switch`
+case or a `select` clause.
 
 A read-only run over 248 Golib modules and nine private application
 modules after the change reports no finding, as before.
