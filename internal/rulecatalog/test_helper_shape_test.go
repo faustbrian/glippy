@@ -87,6 +87,39 @@ func otherFirst(t *testing.T, other *testing.T) { //@ diag
 	t.Helper()
 }
 
+func farParameter(a int, b string, t *testing.T) { //@ diag
+	t.Helper()
+}
+
+func contextThird(ctx context.Context, x int, t *testing.T) { //@ diag
+	t.Helper()
+}
+
+func groupedContexts(a, b context.Context, t *testing.T) { //@ diag
+	t.Helper()
+}
+
+func pointerContext(ctx *context.Context, t *testing.T) { //@ diag
+	t.Helper()
+}
+
+type contextAlias = context.Context
+
+func aliasContext(ctx contextAlias, t *testing.T) {
+	t.Helper()
+}
+
+func newCheck(t *testing.T) func(int) {
+	return func(v int) {
+		t.Helper()
+		if v != 0 {
+			t.Fatal(v)
+		}
+	}
+}
+
+func variadic(ts ...*testing.T) {}
+
 func receiveFirst(t *testing.T, done chan int) { //@ diag
 	<-done
 	t.Helper()
@@ -112,6 +145,37 @@ func receiveFirst(t *testing.T, done chan int) { //@ diag
 		findings["sample/helpers_test.go:21"].diagnostic.Help !=
 			"rename the testing parameter to the name thelper expects" {
 		t.Fatalf("findings = %#v", findings)
+	}
+}
+
+func TestTestHelperShapeReportsEachProblemOnce(t *testing.T) {
+	t.Parallel()
+
+	_, result := runToolingRule(
+		t,
+		"test-helper-shape",
+		map[string]string{
+			"go.mod": "module example.com/helpers\n\ngo 1.25.0\n",
+			"sample/helpers_test.go": "package sample\n\nimport \"testing\"\n\nfunc bad(ok bool, test *testing.T) {\n\ttest.Log(ok)\n\ttest.Helper()\n}\n",
+		},
+	)
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 3 {
+		t.Fatalf("result = %#v", result.Files)
+	}
+	want := map[string]string{
+		"testing-parameter-not-first": "move the testing parameter to the front, after a context.Context if there is one",
+		"testing-parameter-name": "rename the testing parameter to the name thelper expects",
+		"helper-call-not-first": "call Helper as the first statement of the helper",
+	}
+	diagnostics := result.Files[0].Diagnostics
+	for index, diagnostic := range diagnostics {
+		if help, found := want[diagnostic.MessageKey];
+			!found ||
+				diagnostic.Help != help ||
+				diagnostic.Range != diagnostics[0].Range {
+			t.Fatalf("diagnostic[%d] = %#v", index, diagnostic)
+		}
+		delete(want, diagnostic.MessageKey)
 	}
 }
 

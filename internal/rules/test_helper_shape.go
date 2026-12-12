@@ -32,9 +32,10 @@ func (testHelperShapeRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl},
 		Categories: []Category{CategoryStyle},
 		KnownLimitations: []string{
-			"A helper that never calls Helper is left to missing-test-helper-call, which reports it when it fails the test; thelper reports any helper that does not start with Helper.",
-			"Only the first testing parameter is checked. An unnamed or blank testing parameter is not checked for its name or for Helper.",
-			"Test entry points, named subtest bodies and function literals are skipped, as missing-test-helper-call skips them.",
+			"Unlike thelper, which reports any helper that does not start with Helper, a helper that never calls Helper outside its function literals is left to missing-test-helper-call, which reports it when it fails the test.",
+			"Unlike thelper, which checks the first parameter of each testing type, only the first testing parameter of any type is checked, and Helper must be called on that parameter, not on another testing value.",
+			"Unlike thelper, which skips functions, methods and literals named with a Test, Benchmark or Fuzz prefix, only test entry points that go test runs and named subtest bodies are skipped, as missing-test-helper-call skips them; function literals are not checked.",
+			"As in thelper, an unnamed or blank testing parameter is checked only for its position, and a variadic testing parameter is not checked.",
 		},
 		Examples: []Example{
 			{
@@ -61,16 +62,18 @@ func (testHelperShapeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 	}
 	info := ctx.Info()
 	fields := declaration.Type.Params.List
-	for index, field := range fields {
+	// position counts parameters, not fields, so a, b context.Context
+	// counts as two.
+	position := 0
+	for _, field := range fields {
 		kind := testingContextType(info.TypeOf(field.Type))
 		if kind == "" {
+			position += max(len(field.Names), 1)
 			continue
 		}
 		var messages []string
 		var keys []string
-		if index > 1 ||
-			index == 1 &&
-				!namedReceiver(info.TypeOf(fields[0].Type), "context", "Context") {
+		if position > 1 || position == 1 && !contextParameter(info.TypeOf(fields[0].Type)) {
 			keys = append(keys, "testing-parameter-not-first")
 			messages = append(
 				messages,
@@ -96,7 +99,7 @@ func (testHelperShapeRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding
 					),
 				)
 			}
-			_, helped := testingParameterUse(
+			helped := callsHelperDirectly(
 				info,
 				declaration.Body,
 				info.Defs[field.Names[0]],
@@ -170,4 +173,40 @@ func startsWithHelper(info *types.Info, body *ast.BlockStmt, parameter types.Obj
 	}
 	receiver, _ := ast.Unparen(selector.X).(*ast.Ident)
 	return receiver != nil && info.Uses[receiver] == parameter
+}
+
+// contextParameter reports whether a parameter's type is context.Context
+// itself, or an alias of it, and not a pointer to it.
+func contextParameter(type_ types.Type) bool {
+	named, ok := types.Unalias(type_).(*types.Named)
+	return ok &&
+		named.Obj().Pkg() != nil &&
+		named.Obj().Pkg().Path() == "context" &&
+		named.Obj().Name() == "Context"
+}
+
+// callsHelperDirectly reports whether the body, outside function literals,
+// calls Helper on the parameter; a literal that calls it is a helper of
+// its own.
+func callsHelperDirectly(info *types.Info, body *ast.BlockStmt, parameter types.Object) bool {
+	called := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			if _, literal := node.(*ast.FuncLit); literal || called {
+				return false
+			}
+			call, _ := node.(*ast.CallExpr)
+			if call == nil {
+				return true
+			}
+			selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+			if selector != nil && selector.Sel.Name == "Helper" {
+				receiver, _ := ast.Unparen(selector.X).(*ast.Ident)
+				called = receiver != nil && info.Uses[receiver] == parameter
+			}
+			return !called
+		},
+	)
+	return called
 }

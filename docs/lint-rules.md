@@ -19947,7 +19947,7 @@ nothing.
   Function literals are not checked.
 - Unlike thelper, a helper is reported only when it reports a failure through its testing parameter,
   and a Helper call anywhere in the body counts; thelper's checks that Helper comes first and of the
-  parameter's name and position are not ported.
+  parameter's name and position are ported as test-helper-shape.
 - A failure counts when Error, Errorf, Fail, FailNow, Fatal or Fatalf is called on the parameter
   anywhere in the body, including nested function literals that use it; a failure reported through
   another helper the function calls is not seen.
@@ -33282,12 +33282,17 @@ None.
 
 ### Known limitations
 
-- A helper that never calls Helper is left to missing-test-helper-call, which reports it when it
-  fails the test; thelper reports any helper that does not start with Helper.
-- Only the first testing parameter is checked. An unnamed or blank testing parameter is not checked
-  for its name or for Helper.
-- Test entry points, named subtest bodies and function literals are skipped, as
-  missing-test-helper-call skips them.
+- Unlike thelper, which reports any helper that does not start with Helper, a helper that never
+  calls Helper outside its function literals is left to missing-test-helper-call, which reports it
+  when it fails the test.
+- Unlike thelper, which checks the first parameter of each testing type, only the first testing
+  parameter of any type is checked, and Helper must be called on that parameter, not on another
+  testing value.
+- Unlike thelper, which skips functions, methods and literals named with a Test, Benchmark or Fuzz
+  prefix, only test entry points that go test runs and named subtest bodies are skipped, as
+  missing-test-helper-call skips them; function literals are not checked.
+- As in thelper, an unnamed or blank testing parameter is checked only for its position, and a
+  variadic testing parameter is not checked.
 
 ### Example: Call Helper first
 
