@@ -33,7 +33,7 @@ func (goroutineTestTerminationRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only a goroutine whose function is a function literal, a local function value, a function or method declared in the same package, or a bound method value is followed, and only calls directly in that function's body count; calls in nested function literals, further callees, and functions of other packages are not followed.",
 			"A call testing-goroutine-call reports is left to it, so the two rules report each mistake once: a call x.Method() with x a variable, in a package that imports testing, in a goroutine started inside a function declaring a *testing.T or *testing.B parameter or outside any function declaration, whose function the go vet analyzer resolves from syntax. With testing-goroutine-call turned off, those calls are not reported.",
-			"A go statement inside a function that a test starts with go, such as go s.run() where run starts its own goroutine, can be reported by both rules, because the go vet analyzer also reads nested goroutines of the function it follows.",
+			"A go statement inside a function that a test starts with go, such as go s.run() where run starts its own goroutine, and a WaitGroup.Go call inside a declared function a test starts with go, such as go helper(), can be reported by both rules, because the go vet analyzer also reads nested goroutines and function literals of the function it follows. A WaitGroup.Go call nested in a function literal the analyzer follows is left to it, unless a testing Run lies in between, where the analyzer stops.",
 			"Calls through the testing.TB interface are not reported, because the callee is not static.",
 			"Any exported function of github.com/stretchr/testify/require other than New, any method of require.Assertions, including those a testify suite's Require() returns, and assert's FailNow and FailNowf, as functions or as methods of assert.Assertions, including a suite's promoted s.FailNow(), count as calling FailNow; other assertion packages are not recognized.",
 			"Goroutines started with (*sync.WaitGroup).Go are followed like go statements; testifylint's check of HTTP handler functions is not ported.",
@@ -106,7 +106,10 @@ func (goroutineTestTerminationRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 				// testing-goroutine-call reads the function literals nested
 				// in a goroutine it follows, so it reports this one too.
 				vetFollows := false
-				if outer, started := enclosingGoStatement(ctx.Function());
+				if outer, started := enclosingGoStatement(
+					ctx.Info(),
+					ctx.Function(),
+				);
 					outer != nil {
 					vetFollows = vetScans &&
 						testingGoroutineVetFollows(
@@ -175,21 +178,28 @@ func goroutineTerminationFinding(name string, range_ source.Range) Finding {
 	}
 }
 
-// enclosingGoStatement returns the go statement that starts the function or
-// one of the function literals around it, and the function it starts.
-func enclosingGoStatement(function *ssa.Function) (*ast.GoStmt, *ssa.Function) {
+// enclosingGoStatement returns the go statement whose goroutine the go vet
+// testinggoroutine analyzer follows into the function, through the plain
+// function literals around it, and the function that statement starts. It
+// returns nil when the walk reaches a function passed to a testing Run,
+// where the analyzer stops, or a declared function.
+func enclosingGoStatement(info *types.Info, function *ssa.Function) (*ast.GoStmt, *ssa.Function) {
 	for ; function.Parent() != nil; function = function.Parent() {
-		// A range-over-func body has no function literal and never
-		// matches.
-		literal, _ := function.Syntax().(*ast.FuncLit)
+		parent := function.Parent().Syntax()
+		if testingRunArgument(info, parent, function.Syntax()) {
+			return nil, nil
+		}
 		var found *ast.GoStmt
 		ast.Inspect(
-			function.Parent().Syntax(),
+			parent,
 			func(node ast.Node) bool {
 				if statement, ok := node.(*ast.GoStmt);
 					ok &&
-						literal != nil &&
-						ast.Unparen(statement.Call.Fun) == literal {
+						testingGoroutineVetFollows(
+							info,
+							statement,
+							function,
+						) {
 					found = statement
 				}
 				return found == nil
@@ -200,6 +210,36 @@ func enclosingGoStatement(function *ssa.Function) (*ast.GoStmt, *ssa.Function) {
 		}
 	}
 	return nil, nil
+}
+
+// testingRunArgument reports whether a function's syntax is passed to a
+// testing Run inside the parent, directly or through an identifier first
+// assigned to it, as the go vet analyzer finds subtests.
+func testingRunArgument(info *types.Info, parent, syntax ast.Node) bool {
+	found := false
+	ast.Inspect(
+		parent,
+		func(node ast.Node) bool {
+			call, _ := node.(*ast.CallExpr)
+			if call == nil || len(call.Args) != 2 {
+				return !found
+			}
+			method, _ := typeutil.Callee(info, call).(*types.Func)
+			if method == nil ||
+				method.Name() != "Run" ||
+				method.Pkg() == nil ||
+				method.Pkg().Path() != "testing" {
+				return !found
+			}
+			argument := ast.Unparen(call.Args[1])
+			if identifier, ok := argument.(*ast.Ident); ok {
+				found = found || initialFunctionLiteral(identifier) == syntax
+			}
+			found = found || argument == syntax
+			return !found
+		},
+	)
+	return found
 }
 
 // waitGroupGoArgument returns the function a (*sync.WaitGroup).Go call

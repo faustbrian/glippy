@@ -493,6 +493,18 @@ func TestGoroutineTestTerminationAndVetReportEachMistakeOnce(t *testing.T) {
 			"func TestA(t *testing.T) {\n\tvar wg sync.WaitGroup\n\twg.Go(func() { t.Fatal() })\n\twg.Wait()\n}\n",
 			"goroutine-test-termination",
 		},
+		"waitgroupInSubtestInGoroutine": {
+			"func TestA(t *testing.T) {\n\tgo func() {\n\t\tt.Run(\"x\", func(t *testing.T) {\n\t\t\tvar wg sync.WaitGroup\n\t\t\twg.Go(func() { t.Fatal() })\n\t\t\twg.Wait()\n\t\t})\n\t}()\n}\n",
+			"goroutine-test-termination",
+		},
+		"waitgroupInNamedSubtestInGoroutine": {
+			"func TestA(t *testing.T) {\n\tgo func() {\n\t\tbuffer := make([]byte, 1)\n\t\t_ = copy(buffer, buffer)\n\t\tsub := func(t *testing.T) {\n\t\t\tvar wg sync.WaitGroup\n\t\t\twg.Go(func() { t.Fatal() })\n\t\t\twg.Wait()\n\t\t}\n\t\tt.Run(\"x\", sub)\n\t}()\n}\n",
+			"goroutine-test-termination",
+		},
+		"waitgroupLocalClosure": {
+			"func TestA(t *testing.T) {\n\tfn := func() {\n\t\tvar wg sync.WaitGroup\n\t\twg.Go(func() { t.Fatal() })\n\t\twg.Wait()\n\t}\n\tgo fn()\n}\n",
+			"testing-goroutine-call",
+		},
 		"waitgroupNested": {
 			"func TestA(t *testing.T) {\n\tgo func() {\n\t\tvar wg sync.WaitGroup\n\t\twg.Go(func() { t.Fatal() })\n\t\twg.Wait()\n\t}()\n}\n",
 			"testing-goroutine-call",
@@ -847,8 +859,13 @@ import (
 
 type runner struct{ Go func(func()) }
 
+func makeStop(t *testing.T) func() { return func() {} }
+
 func TestParent(t *testing.T) {
 	t.Run("child", func(st *testing.T) {
+		var other sync.WaitGroup
+		other.Go(makeStop(t))
+		other.Wait()
 		inline := runner{Go: func(run func()) { run() }}
 		inline.Go(func() {})
 		var wg sync.WaitGroup
@@ -873,6 +890,7 @@ func TestParent(t *testing.T) {
 			Overrides: map[string]rules.Severity{
 				"goroutine-test-termination": rules.SeverityWarn,
 				"subtest-stops-parent": rules.SeverityWarn,
+				"subtest-uses-parent-test": rules.SeverityWarn,
 				"testing-goroutine-call": rules.SeverityWarn,
 			},
 			SourceGoVersion: "go1.25",
@@ -891,9 +909,13 @@ func TestParent(t *testing.T) {
 	for _, file := range result.Files {
 		diagnostics = append(diagnostics, file.Diagnostics...)
 	}
-	if len(diagnostics) != 1 ||
-		diagnostics[0].RuleID != "goroutine-test-termination" ||
-		diagnostics[0].Range.Start != strings.Index(input, "wg.Go(") {
+	// makeStop(t) passed to WaitGroup.Go still uses the parent.
+	if len(diagnostics) != 2 ||
+		diagnostics[0].RuleID != "subtest-uses-parent-test" ||
+		diagnostics[0].Range.Start !=
+			strings.Index(input, "makeStop(t))") + len("makeStop(") ||
+		diagnostics[1].RuleID != "goroutine-test-termination" ||
+		diagnostics[1].Range.Start != strings.Index(input, "wg.Go(") {
 		t.Fatalf("diagnostics = %#v", diagnostics)
 	}
 }

@@ -159,9 +159,13 @@ statement that starts such a call directly, such as
 statements. `testing-goroutine-call` does not know testify, so these calls
 are reported even where that analyzer covers the goroutine. A testing
 method called in a `WaitGroup.Go` function that is nested in a goroutine
-the analyzer follows is left to it, since it reads nested function
-literals, and `subtest-stops-parent` leaves function literals passed to
-`WaitGroup.Go` to this rule, so each mistake is reported once. The help no
+the analyzer follows, directly or through a local function value, is
+left to it, since it reads nested function literals, unless a testing
+`Run` lies in between, where the analyzer stops. `subtest-stops-parent`
+and `subtest-uses-parent-test` leave function literals passed to
+`WaitGroup.Go` to this rule but still check its other arguments, so each
+mistake is reported once. A `WaitGroup.Go` call in a declared function a
+test starts with `go helper()` can still be reported by both rules. The help no
 longer suggests switching to `assert`, which testifylint calls masking
 the problem; it asks to assert in the test goroutine.
 

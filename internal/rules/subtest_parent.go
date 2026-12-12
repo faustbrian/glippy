@@ -38,7 +38,7 @@ func (subtestStopsParentRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only _test.go files are checked, and only function literals passed directly as the second argument of testing.T.Run or testing.B.Run; a named function or a function value is not followed.",
 			"The parent is a local variable or parameter of type *testing.T, *testing.B, or testing.TB declared outside the literal; a testing value reached through a struct field, such as a suite's s.t, is not reported.",
-			"Calls inside a function literal started by a go statement or WaitGroup.Go are left to goroutine-test-termination, which reports them for any test value.",
+			"Calls inside a function literal started by a go statement or passed directly to WaitGroup.Go are left to goroutine-test-termination, which reports them for any test value.",
 			"Helpers that receive the parent and call FailNow are not followed, except testify's require package functions with the parent as their first argument, and methods of *require.Assertions values declared outside the subtest and not assigned inside it, which always do.",
 			"Function literals passed to the parent's Cleanup run on the parent's goroutine at its end and are not walked.",
 			"No fix is offered, because the subtest's own parameter may be blank or named differently.",
@@ -192,6 +192,7 @@ func parentUsesIn(info *types.Info, literal *ast.FuncLit, own types.Object) []su
 		}
 		return nil
 	}
+	started := make(map[*ast.FuncLit]bool)
 	ast.Inspect(
 		literal.Body,
 		func(node ast.Node) bool {
@@ -201,11 +202,22 @@ func parentUsesIn(info *types.Info, literal *ast.FuncLit, own types.Object) []su
 					isLiteral {
 					return false
 				}
-			case *ast.CallExpr:
-				// A function wg.Go starts runs in its own goroutine, which
-				// goroutine-test-termination checks.
-				if waitGroupGoSyntax(info, typed) {
+			case *ast.FuncLit:
+				// A function literal wg.Go starts runs in its own goroutine,
+				// which goroutine-test-termination checks.
+				if started[typed] {
 					return false
+				}
+			case *ast.CallExpr:
+				if waitGroupGoSyntax(info, typed) {
+					for _, argument := range typed.Args {
+						if literal, ok := ast.Unparen(
+							argument,
+						).(*ast.FuncLit);
+							ok {
+							started[literal] = true
+						}
+					}
 				}
 				if selector, _ := ast.Unparen(typed.Fun).(*ast.SelectorExpr);
 					selector != nil {

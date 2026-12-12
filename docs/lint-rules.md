@@ -11417,8 +11417,11 @@ None.
   declaration, whose function the go vet analyzer resolves from syntax. With testing-goroutine-call
   turned off, those calls are not reported.
 - A go statement inside a function that a test starts with go, such as go s.run() where run starts
-  its own goroutine, can be reported by both rules, because the go vet analyzer also reads nested
-  goroutines of the function it follows.
+  its own goroutine, and a WaitGroup.Go call inside a declared function a test starts with go, such
+  as go helper(), can be reported by both rules, because the go vet analyzer also reads nested
+  goroutines and function literals of the function it follows. A WaitGroup.Go call nested in a
+  function literal the analyzer follows is left to it, unless a testing Run lies in between, where
+  the analyzer stops.
 - Calls through the testing.TB interface are not reported, because the callee is not static.
 - Any exported function of github.com/stretchr/testify/require other than New, any method of
   require.Assertions, including those a testify suite's Require() returns, and assert's FailNow and
@@ -31280,8 +31283,8 @@ None.
 - The parent is a local variable or parameter of type *testing.T, *testing.B, or testing.TB declared
   outside the literal; a testing value reached through a struct field, such as a suite's s.t, is not
   reported.
-- Calls inside a function literal started by a go statement or WaitGroup.Go are left to
-  goroutine-test-termination, which reports them for any test value.
+- Calls inside a function literal started by a go statement or passed directly to WaitGroup.Go are
+  left to goroutine-test-termination, which reports them for any test value.
 - Helpers that receive the parent and call FailNow are not followed, except testify's require
   package functions with the parent as their first argument, and methods of *require.Assertions
   values declared outside the subtest and not assigned inside it, which always do.
