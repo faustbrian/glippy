@@ -27,6 +27,7 @@ func TestRunPackagesNeverReturnFactsDoNotDependOnWhichPackagesAreRoots(t *testin
 			name string
 			files map[string]string
 			contract string
+			vendored bool
 		}{
 			{
 				name: "third-party model",
@@ -39,6 +40,7 @@ func TestRunPackagesNeverReturnFactsDoNotDependOnWhichPackagesAreRoots(t *testin
 					// zap and the leaf's types never reach it.
 					"mid/mid.go": "package mid\n\nimport \"go.uber.org/zap\"\n\n//go:noinline\nfunc Wrap() { zap.L().Fatal(\"stop\") }\n",
 				},
+				vendored: true,
 			},
 			{
 				name: "project contract",
@@ -48,6 +50,35 @@ func TestRunPackagesNeverReturnFactsDoNotDependOnWhichPackagesAreRoots(t *testin
 					"mid/mid.go": "package mid\n\nimport \"example.com/rootset/stop\"\n\n//go:noinline\nfunc Wrap() { stop.Stop() }\n",
 				},
 				contract: "version = 1\n[[functions]]\nsymbol = \"example.com/rootset/stop.Stop\"\nnoreturn = true\n",
+			},
+			{
+				// A contract on a vendored package that only the effect layer
+				// imports binds in that layer's load.
+				name: "project contract on a vendored package",
+				files: map[string]string{
+					"go.mod": "module example.com/rootset\n\ngo 1.26.0\n\nrequire example.com/vendored v1.0.0\n",
+					"vendor/modules.txt": "# example.com/vendored v1.0.0\n## explicit; go 1.26.0\nexample.com/vendored\n",
+					"vendor/example.com/vendored/vendored.go": "package vendored\n\nfunc Stop() {}\n",
+					"mid/mid.go": "package mid\n\nimport \"example.com/vendored\"\n\n//go:noinline\nfunc Wrap() { vendored.Stop() }\n",
+				},
+				contract: "version = 1\n[[functions]]\nsymbol = \"example.com/vendored.Stop\"\nnoreturn = true\n",
+				vendored: true,
+			},
+			{
+				// model reaches the layer mid only through store's API, so in
+				// mid's load it is an incomplete package without Close. The
+				// contract on Close stays deferred there instead of failing the
+				// run, and binds in model's own load.
+				name: "project contract on a package an import's API names",
+				files: map[string]string{
+					"go.mod": "module example.com/rootset\n\ngo 1.26.0\n",
+					"model/model.go": "package model\n\ntype Thing struct{}\n\nfunc Close() {}\n",
+					"store/store.go": "package store\n\nimport \"example.com/rootset/model\"\n\nfunc Get() *model.Thing { return nil }\n",
+					"stop/stop.go": "package stop\n\nimport \"example.com/rootset/model\"\n\n//go:noinline\nfunc Stop() { model.Close() }\n",
+					"mid/mid.go": "package mid\n\nimport (\n\t\"example.com/rootset/stop\"\n\t\"example.com/rootset/store\"\n)\n\n" +
+						"//go:noinline\nfunc Wrap() { _ = store.Get(); stop.Stop() }\n",
+				},
+				contract: "version = 1\n[[functions]]\nsymbol = \"example.com/rootset/model.Close\"\nnoreturn = true\n",
 			},
 		} {
 		t.Run(
@@ -61,7 +92,6 @@ func TestRunPackagesNeverReturnFactsDoNotDependOnWhichPackagesAreRoots(t *testin
 					writeTypesFixture(t, filepath.Join(root, path), contents)
 				}
 				var set contracts.Set
-				mode := analysis.ModuleReadonly
 				if test.contract != "" {
 					var err error
 					set, err = contracts.ParseFiles(
@@ -75,7 +105,9 @@ func TestRunPackagesNeverReturnFactsDoNotDependOnWhichPackagesAreRoots(t *testin
 					if err != nil {
 						t.Fatal(err)
 					}
-				} else {
+				}
+				mode := analysis.ModuleReadonly
+				if test.vendored {
 					mode = analysis.ModuleVendor
 				}
 				for _, pattern := range []string{"./...", "./leaf"} {
@@ -155,6 +187,7 @@ func neverReturningCalls(
 				"GOENV=off",
 				"GOFLAGS=",
 				"GOPROXY=off",
+				"GOWORK=off",
 			),
 		},
 	)

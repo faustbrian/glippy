@@ -608,6 +608,12 @@ noreturn = true
 	if err != nil {
 		t.Fatal(err)
 	}
+	// An incomplete package, as an import's export data leaves one, may
+	// not mention the function, so the declaration stays deferred.
+	if _, err := Resolve(unresolved, []*types.Package{package_}); err != nil {
+		t.Fatalf("Resolve(incomplete package) error = %v, want deferred", err)
+	}
+	package_.MarkComplete()
 	if _, err := Resolve(unresolved, []*types.Package{package_});
 		err == nil || !strings.Contains(err.Error(), "does not resolve in loaded package") {
 		t.Fatalf("Resolve() error = %v, want unresolved symbol", err)
