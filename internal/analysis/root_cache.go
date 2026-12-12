@@ -327,15 +327,18 @@ func (r *packageRootReuse) merge(
 // storeRoots stores, for each given root group, the part of a run's result
 // that belongs to it, keyed by the directory listings its packages'
 // findings rest on. A run with any load or source problem is not split,
-// since those belong to the whole run.
+// since those belong to the whole run, except for cgo boundaries: each one
+// follows from its own root's sources, which that root's key covers, and
+// every run's load reports them again, so they are never stored with a
+// group.
 func (c *packageRunCache) storeRoots(
 	ctx context.Context,
 	result PackageResult,
 	core packageRunCore,
 	groups []packageRootGroup,
 ) error {
-	if len(result.LoadDiagnostics) > 0 ||
-		len(result.SourceProblems) > 0 ||
+	if len(result.SourceProblems) > 0 ||
+		!onlyCgoBoundaries(result.LoadDiagnostics) ||
 		!c.storable(result) {
 		return nil
 	}
