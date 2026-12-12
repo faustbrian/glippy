@@ -33,10 +33,12 @@ type packageFactPlan struct {
 	// reporting holds the owners of the files whose findings the run
 	// reports: those of the roots whose results are not reused.
 	reporting map[string]string
-	// recompiled lists the packages that are not roots but that a root's
-	// test recompiles, such as a helper its external test imports that
-	// imports the root, in dependency order. go vet analyzes each against
-	// the test build of the root.
+	// recompiled lists, in dependency order, the packages that are not roots
+	// but that a test recompiles, such as a helper an external test imports
+	// that imports the package under test. go vet analyzes each against
+	// that test build. When only an external test is a root, as with a
+	// file= pattern, the package under test's own test variant is listed
+	// too, as go vet widens such a request to the whole directory.
 	recompiled []packageFactRecompiled
 }
 
@@ -44,7 +46,7 @@ type packageFactPlan struct {
 type packageFactRecompiled struct {
 	id string
 	path string
-	// forTest is the import path of the root whose test recompiles it.
+	// forTest is the import path of the package whose test recompiles it.
 	forTest string
 }
 
@@ -84,9 +86,10 @@ func preparePackageFactPlan(loaded PackageLoadResult) (packageFactPlan, error) {
 }
 
 // recompiledPackages returns, in dependency order, the packages reachable
-// from the loaded roots that are not roots themselves but that a root's
-// test recompiles. The load lists them without any cache, so a cached and
-// an uncached run see the same ones.
+// from the loaded roots that are not roots themselves but that a test
+// recompiles. They come from the package load, not the whole-run cache's
+// listing, so a run lists the same ones with or without that cache. A
+// package session that resolves a new import without tests can miss one.
 func recompiledPackages(loaded []*packages.Package, roots []string) []packageFactRecompiled {
 	isRoot := make(map[string]bool, len(roots))
 	for _, id := range roots {
@@ -97,7 +100,7 @@ func recompiledPackages(loaded []*packages.Package, roots []string) []packageFac
 		loaded,
 		nil,
 		func(pkg *packages.Package) {
-			if pkg.ForTest == "" || isRoot[pkg.ID] || pkg.ID == pkg.PkgPath {
+			if pkg.ForTest == "" || isRoot[pkg.ID] {
 				return
 			}
 			result = append(
