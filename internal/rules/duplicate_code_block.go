@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/token"
 	"hash/fnv"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -28,7 +29,7 @@ func (duplicateCodeBlockRule) Metadata() Metadata {
 	return Metadata{
 		ID: duplicateCodeBlockID,
 		Summary: "detects blocks of code a package repeats with the same syntax shape",
-		Documentation: "Copied code has to be fixed in every copy, and the copies drift apart. The rule is adapted from golangci-lint's dupl: it compares the shape of syntax trees, the kinds of their nodes in order while ignoring names, literal values and operators, and reports each run of consecutive sibling nodes, such as statements in a block or declarations in a file, whose subtrees together hold at least threshold nodes, 150 by default as in dupl, and whose shape another run in the package's non-test files repeats. Each copy is reported once, at its largest match, naming the other copy.",
+		Documentation: "Copied code has to be fixed in every copy, and the copies drift apart. The rule is adapted from golangci-lint's dupl: it compares the shape of syntax trees, the kinds of their nodes in order while ignoring names, literal values and operators, and reports each run of consecutive sibling nodes, such as statements in a block or declarations in a file, whose subtrees together hold at least threshold nodes, 150 by default as in dupl, and whose shape another run in the package's non-test files repeats. Matches are reported largest first, naming another copy; a copy inside an already reported match is not reported again.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -47,8 +48,8 @@ func (duplicateCodeBlockRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Each package is compared on its own, and test files and generated files are not compared.",
 			"Copies that differ in a single node kind, such as a call where the other has a conversion, are not matched, while code with the same shape but different meaning is.",
-			"Literal values do not count toward the threshold, unlike dupl's token count, so lookup tables of literals are not reported.",
-			"A run whose copies directly follow each other in the same block, such as a table of similar statements, is not reported, much as dupl leaves out repetitive matches.",
+			"Literal values, and entries, rows and signs made only of them, do not count toward the threshold, unlike dupl's token count, so lookup tables are not reported.",
+			"A run made of one repeating pattern, such as a list of similar registration calls, or whose copies directly follow each other in one block, is not reported, much as dupl leaves out repetitive matches.",
 			"Unlike dupl, which finds repeated runs with a suffix tree over the whole token stream, the rule compares runs of siblings, so the node counts and the extent of a match can differ from dupl's.",
 		},
 		Examples: []Example{
@@ -61,8 +62,8 @@ func (duplicateCodeBlockRule) Metadata() Metadata {
 	}
 }
 
-// shapeNode is a syntax node reduced to its kind, with the hash and node
-// count of its subtree.
+// shapeNode is a syntax node reduced to its kind, with the hash and the
+// counted node size of its subtree.
 type shapeNode struct {
 	node ast.Node
 	hash uint64
@@ -70,27 +71,64 @@ type shapeNode struct {
 	children []*shapeNode
 }
 
-// shapeRun is a run of consecutive siblings in one file.
-type shapeRun struct {
+// shapeList is one list of sibling shapes, with prefix sums of their
+// sizes and rolling hashes, so any run's size and key cost O(1).
+type shapeList struct {
 	file PackageFile
 	siblings []*shapeNode
+	sizes []int
+	prefixes []uint64
+	powers []uint64
+}
+
+const shapeBase = 1099511628211
+
+func newShapeList(file PackageFile, siblings []*shapeNode) *shapeList {
+	list := &shapeList{
+		file: file,
+		siblings: siblings,
+		sizes: make([]int, len(siblings) + 1),
+		prefixes: make([]uint64, len(siblings) + 1),
+		powers: make([]uint64, len(siblings) + 1),
+	}
+	list.powers[0] = 1
+	for index, sibling := range siblings {
+		list.sizes[index + 1] = list.sizes[index] + sibling.size
+		list.prefixes[index + 1] = list.prefixes[index] * shapeBase + sibling.hash
+		list.powers[index + 1] = list.powers[index] * shapeBase
+	}
+	return list
+}
+
+// shapeRun is a run of consecutive siblings in one list.
+type shapeRun struct {
+	list *shapeList
 	start, end int
 }
 
 func (run shapeRun) size() int {
-	total := 0
-	for _, sibling := range run.siblings[run.start:run.end] {
-		total += sibling.size
-	}
-	return total
+	return run.list.sizes[run.end] - run.list.sizes[run.start]
 }
 
 func (run shapeRun) key() uint64 {
-	digest := fnv.New64a()
-	for _, sibling := range run.siblings[run.start:run.end] {
-		fmt.Fprintf(digest, "%x,", sibling.hash)
-	}
-	return digest.Sum64()
+	list := run.list
+	return list.prefixes[run.end] - list.prefixes[run.start] * list.powers[run.end - run.start]
+}
+
+func (run shapeRun) hashes() []*shapeNode {
+	return run.list.siblings[run.start:run.end]
+}
+
+func (run shapeRun) first() ast.Node {
+	return run.list.siblings[run.start].node
+}
+
+func (run shapeRun) last() ast.Node {
+	return run.list.siblings[run.end - 1].node
+}
+
+func sameShape(left, right *shapeNode) bool {
+	return left.hash == right.hash
 }
 
 func (duplicateCodeBlockRule) RunPackage(ctx *PackageContext) ([]PackageFinding, error) {
@@ -102,9 +140,15 @@ func (duplicateCodeBlockRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 		return nil, fmt.Errorf("%s requires the threshold option", duplicateCodeBlockID)
 	}
 	// Each sibling list yields, from every start, the shortest run that
-	// reaches the threshold.
-	groups := make(map[uint64][]shapeRun)
-	var keys []uint64
+	// reaches the threshold. Runs with the same rolling key are compared
+	// in full, so a hash collision only splits a key into groups.
+	keyed := make(map[uint64][]int)
+	var groups [][]shapeRun
+	type groupList struct {
+		group int
+		list *shapeList
+	}
+	lastEnd := make(map[groupList]int)
 	for _, file := range ctx.Files() {
 		if !file.Target() ||
 			!ctx.OwnsTarget(file) ||
@@ -114,28 +158,43 @@ func (duplicateCodeBlockRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 		}
 		var visit func(*shapeNode)
 		visit = func(parent *shapeNode) {
+			list := newShapeList(file, parent.children)
 			// Sizes are never negative, so the shortest run's end only
 			// moves forward as its start does.
-			end, total := 0, 0
-			for start, sibling := range parent.children {
-				for end < len(parent.children) && int64(total) < threshold {
-					total += parent.children[end].size
+			end := 0
+			for start := range list.siblings {
+				for end < len(list.siblings) &&
+					int64(list.sizes[end] - list.sizes[start]) < threshold {
 					end++
 				}
-				if int64(total) >= threshold {
-					run := shapeRun{
-						file: file,
-						siblings: parent.children,
-						start: start,
-						end: end,
-					}
-					key := run.key()
-					if _, seen := groups[key]; !seen {
-						keys = append(keys, key)
-					}
-					groups[key] = append(groups[key], run)
+				run := shapeRun{list: list, start: start, end: end}
+				if int64(run.size()) < threshold || periodic(run) {
+					continue
 				}
-				total -= sibling.size
+				index := slices.IndexFunc(
+					keyed[run.key()],
+					func(group int) bool {
+						return slices.EqualFunc(
+							groups[group][0].hashes(),
+							run.hashes(),
+							sameShape,
+						)
+					},
+				)
+				if index < 0 {
+					keyed[run.key()] = append(keyed[run.key()], len(groups))
+					groups = append(groups, nil)
+					index = len(keyed[run.key()]) - 1
+				}
+				group := keyed[run.key()][index]
+				// Runs of one list arrive by start, so a run that overlaps
+				// the group's last kept run in the list is dropped.
+				if kept, found := lastEnd[groupList{group, list}];
+					found && start < kept {
+					continue
+				}
+				groups[group] = append(groups[group], run)
+				lastEnd[groupList{group, list}] = end
 			}
 			for _, child := range parent.children {
 				visit(child)
@@ -144,12 +203,10 @@ func (duplicateCodeBlockRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 		visit(syntaxShape(file.Syntax()))
 	}
 	var matches [][]shapeRun
-	for _, key := range keys {
-		runs := separateRuns(groups[key])
-		if len(runs) < 2 {
-			continue
+	for _, runs := range groups {
+		if len(runs) >= 2 {
+			matches = append(matches, extendRuns(runs))
 		}
-		matches = append(matches, extendRuns(runs))
 	}
 	slices.SortStableFunc(
 		matches,
@@ -157,13 +214,15 @@ func (duplicateCodeBlockRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 			return cmp.Compare(right[0].size(), left[0].size())
 		},
 	)
-	var covered []shapeRun
-	contains := func(outer, inner shapeRun) bool {
-		return outer.file.Source().Path() == inner.file.Source().Path() &&
-			outer.siblings[outer.start].node.Pos() <=
-				inner.siblings[inner.start].node.Pos() &&
-			inner.siblings[inner.end - 1].node.End() <=
-				outer.siblings[outer.end - 1].node.End()
+	covered := make(map[string][]shapeRun)
+	inside := func(run shapeRun) bool {
+		return slices.ContainsFunc(
+			covered[run.list.file.Source().Path()],
+			func(outer shapeRun) bool {
+				return outer.first().Pos() <= run.first().Pos() &&
+					run.last().End() <= outer.last().End()
+			},
+		)
 	}
 	var findings []PackageFinding
 	for _, runs := range matches {
@@ -172,34 +231,36 @@ func (duplicateCodeBlockRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 		}
 		var fresh []int
 		for index, run := range runs {
-			if !slices.ContainsFunc(
-				covered,
-				func(outer shapeRun) bool {
-					return contains(outer, run)
-				},
-			) {
+			if !inside(run) {
 				fresh = append(fresh, index)
 			}
 		}
-		covered = append(covered, runs...)
+		for _, run := range runs {
+			path := run.list.file.Source().Path()
+			covered[path] = append(covered[path], run)
+		}
 		for _, index := range fresh {
 			run, other := runs[index], runs[(index + 1) % len(runs)]
-			first, last := run.siblings[run.start].node, run.siblings[run.end - 1].node
-			range_, err := run.file.PositionRange(first.Pos(), last.End())
+			range_, err := run.list.file.PositionRange(
+				run.first().Pos(),
+				run.last().End(),
+			)
 			if err != nil {
 				return nil, err
 			}
-			otherStart := ctx.FileSet().Position(other.siblings[other.start].node.Pos())
-			otherEnd := ctx.FileSet().Position(other.siblings[other.end - 1].node.End())
+			otherStart := ctx.FileSet().PositionFor(other.first().Pos(), false)
+			otherEnd := ctx.FileSet().PositionFor(other.last().End(), false)
 			findings = append(
 				findings,
 				PackageFinding{
-					File: run.file,
+					File: run.list.file,
 					Finding: Finding{
 						MessageKey: duplicateCodeBlockID,
 						Message: fmt.Sprintf(
 							"this block repeats the shape of %s:%d-%d (%d syntax nodes)",
-							baseName(otherStart.Filename),
+							filepath.Base(
+								other.list.file.Source().Path(),
+							),
 							otherStart.Line,
 							otherEnd.Line,
 							run.size(),
@@ -214,24 +275,20 @@ func (duplicateCodeBlockRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 	return findings, nil
 }
 
-// separateRuns keeps the runs that do not overlap an earlier kept run in
-// the same sibling list.
-func separateRuns(runs []shapeRun) []shapeRun {
-	var kept []shapeRun
-	for _, run := range runs {
-		overlaps := slices.ContainsFunc(
-			kept,
-			func(other shapeRun) bool {
-				return sameList(run, other) &&
-					run.start < other.end &&
-					other.start < run.end
-			},
-		)
-		if !overlaps {
-			kept = append(kept, run)
+// periodic reports whether a run of at least two siblings repeats one
+// pattern, as a list of similar statements does.
+func periodic(run shapeRun) bool {
+	siblings := run.hashes()
+	for period := 1; period <= len(siblings) / 2; period++ {
+		repeats := true
+		for index := period; index < len(siblings) && repeats; index++ {
+			repeats = siblings[index].hash == siblings[index - period].hash
+		}
+		if repeats {
+			return true
 		}
 	}
-	return kept
+	return false
 }
 
 // extendRuns grows every run to the right while all runs' next siblings
@@ -239,15 +296,17 @@ func separateRuns(runs []shapeRun) []shapeRun {
 func extendRuns(runs []shapeRun) []shapeRun {
 	runs = slices.Clone(runs)
 	for {
+		if runs[0].end >= len(runs[0].list.siblings) {
+			return runs
+		}
+		next := runs[0].list.siblings[runs[0].end].hash
 		for _, run := range runs {
-			if run.end >= len(run.siblings) ||
-				run.siblings[run.end].hash != runs[0].siblings[runs[0].end].hash {
+			if run.end >= len(run.list.siblings) ||
+				run.list.siblings[run.end].hash != next {
 				return runs
 			}
-		}
-		for _, run := range runs {
 			for _, other := range runs {
-				if sameList(run, other) && other.start == run.end {
+				if run.list == other.list && other.start == run.end {
 					return runs
 				}
 			}
@@ -261,8 +320,8 @@ func extendRuns(runs []shapeRun) []shapeRun {
 // adjacentInOneList reports whether the runs follow each other directly in
 // one sibling list, a repetitive pattern rather than a copy.
 func adjacentInOneList(runs []shapeRun) bool {
-	for index := 1; index < len(runs); index++ {
-		if !sameList(runs[0], runs[index]) {
+	for _, run := range runs[1:] {
+		if run.list != runs[0].list {
 			return false
 		}
 	}
@@ -281,19 +340,9 @@ func adjacentInOneList(runs []shapeRun) bool {
 	return true
 }
 
-func sameList(left, right shapeRun) bool {
-	return left.file.Source().Path() == right.file.Source().Path() &&
-		len(left.siblings) > 0 &&
-		len(right.siblings) > 0 &&
-		left.siblings[0] == right.siblings[0]
-}
-
-func baseName(path string) string {
-	return path[strings.LastIndexAny(path, `/\`) + 1:]
-}
-
 // syntaxShape reduces a syntax tree to node kinds, leaving out comments,
-// the package clause and imports.
+// the package clause and imports. A literal, and an entry, row or sign
+// made only of literals, is data and has size 0.
 func syntaxShape(root ast.Node) *shapeNode {
 	var stack []*shapeNode
 	var result *shapeNode
@@ -305,17 +354,21 @@ func syntaxShape(root ast.Node) *shapeNode {
 				stack = stack[:len(stack) - 1]
 				digest := fnv.New64a()
 				digest.Write([]byte(reflect.TypeOf(done.node).Elem().Name()))
-				// A literal value is data, so a lookup table of literals does
-			// not count toward the threshold.
-			done.size = 1
-			if _, literal := done.node.(*ast.BasicLit); literal {
-				done.size = 0
-			}
+				size := 0
 				for _, child := range done.children {
 					fmt.Fprintf(digest, "(%x)", child.hash)
-					done.size += child.size
+					size += child.size
 				}
 				done.hash = digest.Sum64()
+				switch done.node.(type) {
+				case *ast.BasicLit:
+				case *ast.KeyValueExpr, *ast.UnaryExpr, *ast.CompositeLit:
+					if size > 0 {
+						done.size = size + 1
+					}
+				default:
+					done.size = size + 1
+				}
 				if len(stack) == 0 {
 					result = done
 				} else {

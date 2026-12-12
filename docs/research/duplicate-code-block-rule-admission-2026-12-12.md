@@ -18,15 +18,17 @@ expressions, not blocks.
 non-generated file of the package to the shape of its syntax tree: node
 kinds in order, ignoring names, literal values, operators, comments, the
 package clause and imports. Every node counts toward the size of its
-subtree except literal values. For each list of sibling nodes, such as
-the statements of a block or the declarations of a file, it takes from
-every start the shortest run whose size reaches `threshold`, 150 by
-default as in dupl, groups runs with the same shape, keeps runs that do
-not overlap in one list, and extends a group's runs together while their
+subtree except literal values and entries, rows and signs made only of
+them. For each list of sibling nodes, such as the statements of a block
+or the declarations of a file, it takes from every start the shortest
+run whose size reaches `threshold`, 150 by default as in dupl, leaves
+out runs that repeat one pattern, groups runs with the same shape,
+comparing them in full after a rolling hash, keeps runs that do not
+overlap in one list, and extends a group's runs together while their
 next siblings still match. Groups are reported largest first, each run
-once, naming another run of the group; a run inside an already reported
-one is not reported again, and a group whose runs directly follow each
-other in one list is left out as a repetitive pattern.
+naming another run of the group; a run inside an already reported one is
+not reported again, and a group whose runs directly follow each other in
+one list is left out.
 
 Differences from dupl: dupl finds repeated runs with a suffix tree over
 the token stream of all files of the package and keeps complete syntax
@@ -36,12 +38,15 @@ package's test variant, are not compared.
 
 ## Near Misses
 
-Fixtures cover a function with a different shape, a table of ten similar
-statements in one block, a copy in a test file paired with another test
-file, two lookup tables of literals, a threshold above the match, the
-package clause and imports, and the copy in the in-package test variant.
-The positive fixture covers two functions in different files followed by
-two more matching functions, so the match extends to both.
+Fixtures cover a function with a different shape, a table of thirteen
+similar statements, two registration functions of different lengths made
+of one repeating call, a block alternating two statements, a doc comment
+on one copy, a copy in a test file paired with another test file, lookup
+tables of literals, map entries and rows with irregular signs, a
+threshold above the match, the package clause and imports, and the copy
+in the in-package test variant. The positive fixture covers two
+functions in different files followed by two more matching functions, so
+the match extends to both.
 
 ## False-Positive And False-Negative Boundaries
 
@@ -62,11 +67,11 @@ in the number of nodes apart from hashing each candidate run.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over 248 Golib modules, seven of which did not load, and
-nine private application modules reports 1,284 blocks, 301 in the
-private monorepo and 571 in go-identity, with a median of 188 syntax
-nodes, such as go-organization's repeated redaction methods. Before
-literal values stopped counting, the run reported 1,376, including
-go-barcode's lookup tables.
+nine private application modules reports 1,130 blocks, 299 in the
+private monorepo and 453 in go-identity, with a median of 193 syntax
+nodes, such as go-organization's repeated redaction methods. Counting
+literal values and keeping repeating patterns, the run reported 1,376,
+including go-barcode's lookup tables.
 
 ## Compatibility
 

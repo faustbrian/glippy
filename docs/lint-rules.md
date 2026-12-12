@@ -7657,7 +7657,8 @@ golangci-lint's dupl: it compares the shape of syntax trees, the kinds of their 
 ignoring names, literal values and operators, and reports each run of consecutive sibling nodes,
 such as statements in a block or declarations in a file, whose subtrees together hold at least
 threshold nodes, 150 by default as in dupl, and whose shape another run in the package's non-test
-files repeats. Each copy is reported once, at its largest match, naming the other copy.
+files repeats. Matches are reported largest first, naming another copy; a copy inside an already
+reported match is not reported again.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -7685,10 +7686,11 @@ None.
 - Each package is compared on its own, and test files and generated files are not compared.
 - Copies that differ in a single node kind, such as a call where the other has a conversion, are not
   matched, while code with the same shape but different meaning is.
-- Literal values do not count toward the threshold, unlike dupl's token count, so lookup tables of
-  literals are not reported.
-- A run whose copies directly follow each other in the same block, such as a table of similar
-  statements, is not reported, much as dupl leaves out repetitive matches.
+- Literal values, and entries, rows and signs made only of them, do not count toward the threshold,
+  unlike dupl's token count, so lookup tables are not reported.
+- A run made of one repeating pattern, such as a list of similar registration calls, or whose copies
+  directly follow each other in one block, is not reported, much as dupl leaves out repetitive
+  matches.
 - Unlike dupl, which finds repeated runs with a suffix tree over the whole token stream, the rule
   compares runs of siblings, so the node counts and the extent of a match can differ from dupl's.
 
