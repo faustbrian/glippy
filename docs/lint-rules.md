@@ -254,6 +254,7 @@ the documented compatibility policy.
 - [invalid-utf8-cutset](#invalid-utf8-cutset)
 - [invisible-character-literal](#invisible-character-literal)
 - [iota-mixed-const-group](#iota-mixed-const-group)
+- [json-error-check-unneeded](#json-error-check-unneeded)
 - [json-number-precision-loss](#json-number-precision-loss)
 - [large-value-copy](#large-value-copy)
 - [leaked-guarded-state](#leaked-guarded-state)
@@ -16297,6 +16298,77 @@ const (
 )
 
 const MaxColors = 8
+```
+
+## json-error-check-unneeded
+
+detects checked errors of json.Marshal calls whose argument cannot fail to encode
+
+Why it matters: an error branch for an encoding that cannot fail is dead code that suggests a
+failure mode that does not exist.
+
+json.Marshal and json.MarshalIndent fail only for values they cannot encode: floats that are NaN or
+infinite, invalid json.Number strings, cyclic values, unsupported types, and marshal methods that
+return an error. When the argument's static type reaches none of these, the error is always nil, and
+a branch that handles it is dead code. The rule is adapted from golangci-lint's errchkjson with
+check-error-free-encoding, and reports a call whose error result is assigned to a variable while the
+argument's type is error-free: booleans, integers and strings other than json.Number, byte slices,
+and arrays, slices, pointers, structs and maps with string or integer keys made only of such types,
+without any marshal method and without recursion, following the fields encoding/json encodes,
+embedded structs included.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`, `value-spec`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only json.Marshal and json.MarshalIndent are checked; an Encoder's Encode can still fail when it
+  writes.
+- Unlike errchkjson, a recursive type counts as able to fail, because encoding/json rejects cyclic
+  values, and fields promoted from unexported embedded structs are followed, because encoding/json
+  encodes them.
+- An argument of interface or type parameter type counts as able to fail, since its dynamic type is
+  unknown.
+- Only an error result assigned to anything other than _ is reported; a returned error or one passed
+  straight to a function is the caller's choice.
+- A type with a MarshalJSON, MarshalText, MarshalJSONTo or AppendText method, or a candidate field,
+  including one a dominant field hides, whose tag has an option other than omitempty, string and
+  omitzero or a name the legacy encoder rejects, counts as able to fail, covering the
+  encoding/json/v2-based build that Go 1.27 uses by default; a string-kind map key with a
+  MarshalText method, which the default build ignores, counts as able to fail as well.
+
+### Example: Drop the dead error branch
+
+**Incorrect**
+
+```go
+body, err := json.Marshal(Point{X: 1, Y: 2})
+if err != nil {
+	return err
+}
+```
+
+**Correct**
+
+```go
+body, _ := json.Marshal(Point{X: 1, Y: 2})
 ```
 
 ## json-number-precision-loss

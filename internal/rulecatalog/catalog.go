@@ -166,6 +166,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewDuplicateCutsetCharacterRule(),
 		rules.NewMapKeyConversionNotInlinedRule(),
 		rules.NewUnsupportedMarshalRule(),
+		rules.NewJSONErrorCheckUnneededRule(),
 		rules.NewMarshalWithoutExportedFieldsRule(),
 		rules.NewOddPairArgumentRule(),
 		rules.NewCalleeDropsContextRule(),
