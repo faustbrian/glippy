@@ -510,7 +510,7 @@ admitted, and the survey's syntax estimates before.
 | 2 | `tautological-test-assertion` | suspicious | 1, a fixture guard that cannot fail; admitted, see [record](research/tautological-test-assertion-rule-admission-2026-12-12.md) |
 | 3 | `unread-test-case-field` | suspicious | 5, 2 real defects; admitted, see [record](research/unread-test-case-field-rule-admission-2026-12-09.md) |
 | 4 | `error-path-silent-pass` | restriction | 55 |
-| 5 | `example-without-output` | restriction | 32 |
+| 5 | `example-without-output` | restriction | 38, deliberate compile-only examples; admitted, see [record](research/example-without-output-rule-admission-2026-12-12.md) |
 | 6 | `non-failing-assertion-helper` | suspicious | 0; admitted, see [record](research/non-failing-assertion-helper-rule-admission-2026-12-09.md) |
 | 7 | `duplicate-subtest-name` | suspicious | 2, both real repeated names; admitted, see [record](research/duplicate-subtest-name-rule-admission-2026-12-12.md) |
 | 8 | `single-case-table` | restriction | 4 |
@@ -934,6 +934,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6746 | `single-argument-path-join` | suspicious | admitted, see [record](research/single-argument-path-join-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `malformed-generated-header` | suspicious | admitted, see [record](research/malformed-generated-header-rule-admission-2026-12-07.md) |
 | DEVELOP-6738 | `duplicate-switch-case` (gocritic dupCase) | suspicious | admitted, see [record](research/duplicate-switch-case-rule-admission-2026-12-12.md) |
+| DEVELOP-7356 | `duplicate-select-case` (gocritic dupCase, select form) | suspicious | admitted, see [record](research/duplicate-select-case-rule-admission-2026-12-12.md) |
 | DEVELOP-6744 | `unused-struct-write` | suspicious | admitted, see [record](research/unused-struct-write-rule-admission-2026-12-07.md) |
 | DEVELOP-6744 | `go-fix-inline` | migration | admitted, see [record](research/go-fix-inline-rule-admission-2026-12-07.md) |
 | DEVELOP-6744 | `deep-equal-errors` | correctness | admitted, see [record](research/govet-extras-rule-admission-2026-12-07.md) |

@@ -48,9 +48,6 @@ type unitcheckerFactAnalyzerRunner struct {
 	goBinary string
 	parallelism int
 	semaphore chan struct{}
-	mu sync.Mutex
-	// pending holds started go vet processes by their arguments.
-	pending map[string]*unitcheckerRun
 }
 
 type unitcheckerJSONEdit struct {
@@ -168,7 +165,10 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	// A prefetch never has an overlay, so a request with one runs its own.
 	var run *unitcheckerRun
 	if len(request.LoadOptions.Overlay) == 0 {
-		run = r.claim(arguments, request.LoadOptions)
+		run = claimUnitcheckerPrefetch(
+			ctx,
+			unitcheckerRunKey(arguments, request.LoadOptions),
+		)
 	}
 	owned := run == nil
 	if owned {
@@ -231,60 +231,67 @@ type unitcheckerRun struct {
 	setupErr error
 }
 
+// unitcheckerPrefetch is the go vet process one run started ahead of its
+// request. It travels in that run's context, so only a request of the same
+// run can claim it.
+type unitcheckerPrefetch struct {
+	key string
+	mu sync.Mutex
+	run *unitcheckerRun
+}
+
+type unitcheckerPrefetchContextKey struct{}
+
 // prefetchPackageFactAnalyzer starts the go vet process a later request
 // with the same load options would run, so it runs while the packages are
-// analyzed.
-// The request claims its output. The returned release, called when the run
-// ends, drops an unclaimed process, stops it and waits for it to exit, so a
-// later run never reads its output and a run whose analyzer never asks
-// leaves no go vet behind. It also reports whether it started a process.
+// analyzed. The returned context carries the process, and a request made
+// with it, or with a context derived from it, claims the output. The
+// returned release, called when the run ends, stops an unclaimed process
+// and waits for it to exit, so a run whose analyzer never asks leaves no
+// go vet behind. It also reports whether it started a process. A process
+// always belongs to the run that started it: a prefetch on a context that
+// already carries one starts its own, which shadows the earlier one.
 func (r *unitcheckerFactAnalyzerRunner) prefetchPackageFactAnalyzer(
 	ctx context.Context,
 	options PackageLoadOptions,
-) (func(), bool) {
+) (context.Context, func(), bool) {
 	if !options.Tests || len(options.Overlay) != 0 {
-		return func() {}, false
+		return ctx, func() {}, false
 	}
 	arguments, flags, err := r.vetArguments(options)
 	if err != nil {
-		return func() {}, false
+		return ctx, func() {}, false
 	}
 	key := unitcheckerRunKey(arguments, options)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if _, started := r.pending[key]; started {
-		return func() {}, false
-	}
-	if r.pending == nil {
-		r.pending = make(map[string]*unitcheckerRun)
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	run := r.start(ctx, arguments, flags, options)
-	r.pending[key] = run
+	runContext, cancel := context.WithCancel(ctx)
+	run := r.start(runContext, arguments, flags, options)
+	prefetch := &unitcheckerPrefetch{key: key, run: run}
 	release := sync.OnceFunc(
 		func() {
-			r.mu.Lock()
-			if r.pending[key] == run {
-				delete(r.pending, key)
-			}
-			r.mu.Unlock()
+			prefetch.mu.Lock()
+			prefetch.run = nil
+			prefetch.mu.Unlock()
 			cancel()
 			<-run.done
 		},
 	)
-	return release, true
+	return context.WithValue(ctx, unitcheckerPrefetchContextKey{}, prefetch), release, true
 }
 
-// claim takes the started process with these arguments, if any.
-func (r *unitcheckerFactAnalyzerRunner) claim(
-	arguments []string,
-	options PackageLoadOptions,
-) *unitcheckerRun {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	key := unitcheckerRunKey(arguments, options)
-	run := r.pending[key]
-	delete(r.pending, key)
+// claimUnitcheckerPrefetch takes the process the context's run started
+// for this key, if it has not been claimed or released.
+func claimUnitcheckerPrefetch(ctx context.Context, key string) *unitcheckerRun {
+	prefetch, _ := ctx.Value(unitcheckerPrefetchContextKey{}).(*unitcheckerPrefetch)
+	if prefetch == nil {
+		return nil
+	}
+	prefetch.mu.Lock()
+	defer prefetch.mu.Unlock()
+	if prefetch.key != key {
+		return nil
+	}
+	run := prefetch.run
+	prefetch.run = nil
 	return run
 }
 

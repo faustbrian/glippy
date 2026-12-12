@@ -108,6 +108,7 @@ duplicate-call-argument,package,reads its own package and the exported API of it
 duplicate-condition,file,reads only the file it reports on
 duplicate-cutset-character,package,reads its own package and the exported API of its imports
 duplicate-import,file,reads only the file it reports on
+duplicate-select-case,file,reads only the file it reports on
 duplicate-subtest-name,package,reads its own package and the exported API of its imports
 duplicate-switch-case,file,reads only the file it reports on
 duplicated-sentinel-error,package,reads its own package and the exported API of its imports
@@ -135,6 +136,7 @@ errors-is-arguments,package,reads its own package and the exported API of its im
 errors-new-sprintf,package,reads its own package and the exported API of its imports
 escaped-regexp-literal,package,reads its own package and the exported API of its imports
 exact-suffix-as-cutset,package,reads its own package and the exported API of its imports
+example-without-output,file,reads only the file it reports on
 excessive-nesting,file,reads only the file it reports on
 exec-cmd-reused,closure,control flow or SSA can use what callees in dependencies do
 exec-command-shell-string,package,reads its own package and the exported API of its imports

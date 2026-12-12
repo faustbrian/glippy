@@ -294,6 +294,7 @@ rule duplicate-build-constraint: warn (profile strict)
 rule duplicate-call-argument: warn (profile strict)
 rule duplicate-condition: warn (profile strict)
 rule duplicate-cutset-character: warn (profile strict)
+rule duplicate-select-case: warn (profile strict)
 rule duplicate-subtest-name: warn (profile strict)
 rule duplicate-switch-case: warn (profile strict)
 rule duration-times-duration: warn (profile strict)
@@ -578,8 +579,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/325
-type errors: enabled rules eligible=5/325
+generated files: readable; writes refused; enabled rules eligible=6/326
+type errors: enabled rules eligible=5/326
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -665,6 +666,7 @@ rule duplicate-build-constraint: warn (profile pedantic)
 rule duplicate-call-argument: warn (profile pedantic)
 rule duplicate-condition: warn (profile pedantic)
 rule duplicate-cutset-character: warn (profile pedantic)
+rule duplicate-select-case: warn (profile pedantic)
 rule duplicate-subtest-name: warn (profile pedantic)
 rule duplicate-switch-case: warn (profile pedantic)
 rule duplicated-sentinel-error: warn (profile pedantic)
@@ -984,8 +986,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/358
-type errors: enabled rules eligible=5/358
+generated files: readable; writes refused; enabled rules eligible=6/359
+type errors: enabled rules eligible=5/359
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
