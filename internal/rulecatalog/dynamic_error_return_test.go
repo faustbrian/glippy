@@ -128,6 +128,8 @@ func Indexed(err error) error { return fmt.Errorf("load %[1]w", err) }
 
 func Unparsed(err error) error { return fmt.Errorf("load %", err) }
 
+func Spread(parts ...any) error { return fmt.Errorf("op %s: %w", parts...) }
+
 func Nested() error { return fmt.Errorf("load: %w", errors.New("boom")) }
 
 type store struct{}

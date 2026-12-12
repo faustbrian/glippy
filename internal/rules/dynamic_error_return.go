@@ -33,7 +33,7 @@ func (dynamicErrorReturnRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only an error that is itself a return operand is reported; an error assigned to a variable first, created in an unexported helper, returned from a function literal, or created inside a return operand, such as fmt.Errorf(\"load: %w\", errors.New(\"boom\")) or errors.Join, is not.",
 			"Exported methods of unexported types are not checked, although an exported constructor may return one behind an interface.",
-			"fmt.Errorf with a format that is not a constant, or that fmt cannot parse, is not reported, since it may wrap.",
+			"fmt.Errorf with a format that is not a constant, or that fmt cannot parse, or a call that spreads its arguments, is not reported, since it may wrap.",
 			"_test.go files are not checked, since the errors of test fakes are no API that callers match against.",
 			"err113 also reports dynamic errors outside returns and in unexported functions, and comparisons with ==, which sentinel-error-comparison covers; those are not ported here.",
 			"No fix is offered, because naming the sentinel or error type is an API decision.",
@@ -121,6 +121,10 @@ func dynamicErrorCall(info *types.Info, call *ast.CallExpr) bool {
 	case "errors.New":
 		return true
 	case "fmt.Errorf":
+		// fmt.Errorf(format, parts...) may pass an error to %w.
+		if call.Ellipsis.IsValid() {
+			return false
+		}
 		format := info.Types[call.Args[0]].Value
 		if format == nil || format.Kind() != constant.String {
 			return false

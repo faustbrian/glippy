@@ -8147,8 +8147,8 @@ None.
   operand, such as fmt.Errorf("load: %w", errors.New("boom")) or errors.Join, is not.
 - Exported methods of unexported types are not checked, although an exported constructor may return
   one behind an interface.
-- fmt.Errorf with a format that is not a constant, or that fmt cannot parse, is not reported, since
-  it may wrap.
+- fmt.Errorf with a format that is not a constant, or that fmt cannot parse, or a call that spreads
+  its arguments, is not reported, since it may wrap.
 - _test.go files are not checked, since the errors of test fakes are no API that callers match
   against.
 - err113 also reports dynamic errors outside returns and in unexported functions, and comparisons

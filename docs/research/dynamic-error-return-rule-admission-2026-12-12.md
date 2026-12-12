@@ -33,7 +33,8 @@ nothing imports, in the body of an exported function or of an exported
 method of an exported type, outside nested function literals, a return
 operand that is a call to `errors.New`, under any import name, or to
 `fmt.Errorf` whose constant format, parsed as fmt parses it, has no `%w`
-verb that formats an argument, at the call. An error created inside a
+verb that formats an argument, and that does not spread its arguments
+with `...`, at the call. An error created inside a
 return operand, such as `fmt.Errorf("load: %w", errors.New("boom"))` or
 an `errors.Join` operand, is not reported, and neither are exported
 methods of unexported types, although an exported constructor may return
@@ -46,7 +47,7 @@ port to returns of exported functions, where callers see the error.
 Each has a fixture: a wrap with `%w`, `%+w` and `%[1]w`, a returned
 sentinel, an error type, an unexported function, an error assigned to a
 variable first, a function literal, a format that is not a constant, a
-format fmt cannot parse, a conversion `error(nil)`, a call that does not
+format fmt cannot parse, a call that spreads its arguments, a conversion `error(nil)`, a call that does not
 create an error, an inline error inside a wrap, an exported method of an
 unexported type, an exported fake's method in a `_test.go` file, and an
 exported function in a main package.
