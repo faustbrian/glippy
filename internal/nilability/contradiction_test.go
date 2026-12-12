@@ -171,6 +171,20 @@ func reachedAfterInferredReceiverSibling(r *receiverCheck, c bool) {
 	}
 }
 
+func reachedAfterInferredBoundReceiverSibling(r *receiverCheck, c bool) {
+	check := r.self
+	ok, s := check()
+	if s != nil {
+		return
+	}
+	if c {
+		touch()
+	}
+	if ok {
+		use(1)
+	}
+}
+
 func reachedAfterInferredPointerMerged(p *T, c bool) {
 	if p != nil {
 		return
@@ -340,6 +354,7 @@ func reachedAfterConditional(target error) {
 			"reachedAfterInferredSibling": true,
 			"reachedAfterInferredPointerMerged": true,
 			"reachedAfterInferredReceiverSibling": true,
+			"reachedAfterInferredBoundReceiverSibling": true,
 		} {
 		function := pkg.Func(name)
 		analyzed := Analyze(function, solved)

@@ -2328,11 +2328,12 @@ func (f *flow) refineSiblingResults(call *ssa.Call, current *facts) {
 			current.setNonNil(sibling)
 			// A sibling made non-nil from an argument whose fact may not
 			// hold may be nil too.
-			// An interface method call's receiver is its Value, not an
-			// argument, and its conditions refine that too.
+			// The receiver the conditions refine, as an interface method
+			// call's Value or a bound method value's binding, need not be
+			// among the arguments. An interface receiver is never sure.
 			arguments := call.Call.Args
-			if call.Call.IsInvoke() {
-				arguments = append([]ssa.Value{call.Call.Value}, arguments...)
+			if receiver := argumentFor(&call.Call, -1); receiver != nil {
+				arguments = append([]ssa.Value{receiver}, arguments...)
 			}
 			if slices.ContainsFunc(
 				arguments,
