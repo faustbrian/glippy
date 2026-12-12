@@ -536,6 +536,7 @@ var ruleWhy = map[string]string{
 	"unsynchronized-shared-state": "accesses that nothing orders race, so updates can be lost and reads can see stale or torn values",
 	"untagged-marshaled-field": "an untagged field takes its encoded name from Go, so renaming the field silently changes the format",
 	"unused-identifier": "an unused unexported identifier is dead code that still costs reading and maintenance",
+	"duplicate-code-block": "copied code has to be fixed in every copy, and the copies drift apart",
 	"unused-interface-or-generic": "an interface nothing implements or a generic never instantiated is dead code that still costs maintenance",
 	"unused-result": "discarding the result of a side-effect-free operation makes the call useless and usually hides a mistake",
 	"unused-struct-write": "writing to a copy that nothing reads has no effect and usually means the original was meant",

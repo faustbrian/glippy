@@ -106,6 +106,7 @@ double-negation	default=warn	presets=suspicious	tier=syntax	fixes=suggestion
 dropped-context-cancellation	default=warn	presets=restriction	tier=types	fixes=none
 duplicate-build-constraint	default=warn	presets=suspicious	tier=syntax	fixes=none
 duplicate-call-argument	default=warn	presets=suspicious	tier=types	fixes=none
+duplicate-code-block	default=warn	presets=restriction	tier=types	fixes=none
 duplicate-condition	default=warn	presets=correctness	tier=syntax	fixes=none
 duplicate-cutset-character	default=warn	presets=suspicious	tier=types	fixes=none
 duplicate-import	default=warn	presets=restriction	tier=syntax	fixes=none
