@@ -10571,8 +10571,8 @@ None.
 
 ### Known limitations
 
-- Package-clause documentation is not checked because the syntax-tier scheduler analyzes files
-  independently and cannot prove that another file does not document the package.
+- Package-clause documentation is not checked here; package-comment reports a package with no
+  package comment or one that does not start with Package and the package name.
 - Grouped declaration comments are accepted as documentation for the complete group and are not
   required to begin with every declared name.
 - Exported embedded fields are excluded because one embedded declaration can expose a promoted API
