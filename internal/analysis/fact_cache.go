@@ -88,6 +88,10 @@ func loadPackageFactMetadata(
 		stamps: make(map[string][]packageFactSourceStamp),
 	}
 	if len(dependencies) == 0 {
+		// Nothing reads the key listing then; it is released as on reuse.
+		if cachePlan != nil {
+			cachePlan.listing = nil
+		}
 		return metadata, nil
 	}
 	buildFlags, err := packageBuildFlags(options)

@@ -86,69 +86,108 @@ func TestPackageFactMetadataFromTheKeyListingEqualsItsOwnListing(t *testing.T) {
 			},
 		}
 	}
-	ctx := context.Background()
-	dependencies := []string{
-		"example.com/metadata/helper",
-		"example.com/metadata/q",
-		"example.com/metadata/testonly",
-	}
-	own, err := loadPackageFactMetadata(ctx, dependencies, options, newPlan())
-	if err != nil {
-		t.Fatal(err)
-	}
-	reusing := newPlan()
-	if runCache, err := preparePackageRunCache(
-		ctx,
-		reusing,
-		options,
-		cache.DigestOf(nil),
-		false,
-	);
-		err != nil || runCache == nil || reusing.listing == nil {
-		t.Fatalf(
-			"preparePackageRunCache() = %v, %v, listing %v",
-			runCache,
-			err,
-			reusing.listing,
+	compare := func(t *testing.T, dependencies []string, wantReuse bool) {
+		t.Helper()
+		own, err := loadPackageFactMetadata(
+			context.Background(),
+			dependencies,
+			options,
+			newPlan(),
 		)
-	}
-	reused, err := loadPackageFactMetadata(ctx, dependencies, options, reusing)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reusing.listing != nil {
-		t.Fatal("the key listing was kept after the metadata read it")
-	}
-	if !own.cacheable || !reused.cacheable || own.environment != reused.environment {
-		t.Fatalf(
-			"environment = %v/%t, own listing %v/%t",
-			reused.environment,
-			reused.cacheable,
-			own.environment,
-			own.cacheable,
+		if err != nil {
+			t.Fatal(err)
+		}
+		reusing := newPlan()
+		reusing.keepListing = true
+		runCache, err := preparePackageRunCache(
+			context.Background(),
+			reusing,
+			options,
+			cache.DigestOf(nil),
+			false,
 		)
-	}
-	for _, path := range dependencies {
-		if own.ids[path] != reused.ids[path] ||
-			own.sizes[path] != reused.sizes[path] ||
-			own.sources[path] != reused.sources[path] ||
-			!slices.Equal(own.imports[path], reused.imports[path]) {
+		if err != nil || runCache == nil || reusing.listing == nil {
 			t.Fatalf(
-				"%s: reused %q %d %v %v, own listing %q %d %v %v",
-				path,
-				reused.ids[path],
-				reused.sizes[path],
-				reused.sources[path],
-				reused.imports[path],
-				own.ids[path],
-				own.sizes[path],
-				own.sources[path],
-				own.imports[path],
+				"preparePackageRunCache() = %v, %v, listing %v",
+				runCache,
+				err,
+				reusing.listing,
 			)
 		}
+		// The metadata records a package load only when it lists for itself.
+		statistics := NewStatistics()
+		reused, err := loadPackageFactMetadata(
+			withStatistics(context.Background(), statistics),
+			dependencies,
+			options,
+			reusing,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if listed := statistics.Snapshot().PackageLoads.Calls; (listed == 0) != wantReuse {
+			t.Fatalf("the metadata listed %d times, want reuse %t", listed, wantReuse)
+		}
+		if reusing.listing != nil {
+			t.Fatal("the key listing was kept after the metadata read it")
+		}
+		if !own.cacheable || !reused.cacheable || own.environment != reused.environment {
+			t.Fatalf(
+				"environment = %v/%t, own listing %v/%t",
+				reused.environment,
+				reused.cacheable,
+				own.environment,
+				own.cacheable,
+			)
+		}
+		for _, path := range dependencies {
+			if own.ids[path] != reused.ids[path] ||
+				own.sizes[path] != reused.sizes[path] ||
+				own.sources[path] != reused.sources[path] ||
+				!slices.Equal(own.imports[path], reused.imports[path]) {
+				t.Fatalf(
+					"%s: reused %q %d %v %v, own listing %q %d %v %v",
+					path,
+					reused.ids[path],
+					reused.sizes[path],
+					reused.sources[path],
+					reused.imports[path],
+					own.ids[path],
+					own.sizes[path],
+					own.sources[path],
+					own.imports[path],
+				)
+			}
+		}
+		if got, want := slices.Sorted(
+			maps.Keys(reused.ids),
+		), slices.Sorted(maps.Keys(own.ids));
+			!slices.Equal(got, want) {
+			t.Fatalf("reused metadata lists %v, own listing %v", got, want)
+		}
 	}
-	if got, want := slices.Sorted(maps.Keys(reused.ids)), slices.Sorted(maps.Keys(own.ids));
-		!slices.Equal(got, want) {
-		t.Fatalf("reused metadata lists %v, own listing %v", got, want)
-	}
+	// Each dependency has a plain package in the key listing, so it is
+	// reused.
+	t.Run(
+		"reused",
+		func(t *testing.T) {
+			compare(
+				t,
+				[]string{"example.com/metadata/q", "example.com/metadata/testonly"},
+				true,
+			)
+		},
+	)
+	// helper imports p, whose test recompiles it, so the key listing holds
+	// only helper [p.test]; the metadata lists for itself.
+	t.Run(
+		"recompiled for a test",
+		func(t *testing.T) {
+			compare(
+				t,
+				[]string{"example.com/metadata/helper", "example.com/metadata/q"},
+				false,
+			)
+		},
+	)
 }

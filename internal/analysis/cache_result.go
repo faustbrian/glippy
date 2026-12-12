@@ -42,8 +42,9 @@ type PackageCacheOptions struct {
 type packageCachePlan struct {
 	options PackageCacheOptions
 	rules []cache.RuleInput
-	// listing is the whole-run cache's key listing of this run's load, when
-	// it made one.
+	// keepListing tells the whole-run cache to keep its key listing for an
+	// in-process fact analyzer's metadata; listing is that listing.
+	keepListing bool
 	listing *packageCacheListing
 }
 

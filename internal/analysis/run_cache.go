@@ -136,10 +136,12 @@ func preparePackageRunCache(
 		started,
 		PackageLoadResult{Requirement: rules.RequireTypes, Packages: loaded},
 	)
-	plan.listing = &packageCacheListing{
-		options: clonePackageLoadOptions(options),
-		packages: loaded,
-		listed: listed,
+	if plan.keepListing {
+		plan.listing = &packageCacheListing{
+			options: clonePackageLoadOptions(options),
+			packages: loaded,
+			listed: listed,
+		}
 	}
 	run := &packageRunCache{plan: plan}
 	var encoded []byte
