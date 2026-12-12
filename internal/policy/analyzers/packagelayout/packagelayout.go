@@ -586,20 +586,51 @@ type leadAnswer struct {
 }
 
 // passReader lists directories for one package and records every listing
-// its answers rest on, including those behind memoized answers.
+// its answers rest on, including those behind memoized answers. Each
+// directory is listed once per package, so every layout the package checks
+// sees the same listing.
 type passReader struct {
 	shared *directoryReader
 	reads map[string]cache.Digest
+	listings map[string]directoryListing
 }
 
-// list lists directory and records what was read.
+// conflictingListing stands for a directory whose answers rest on two
+// different listings, read at different times. No current listing equals
+// it, so a result that recorded it is never cached.
+var conflictingListing = cache.DigestOf([]byte("conflicting directory listings"))
+
+// list lists directory, once per package, and records what was read.
 func (r *passReader) list(directory string) (directoryListing, error) {
+	if listing, listed := r.listings[directory]; listed {
+		return listing, nil
+	}
 	listing, err := listDirectory(directory)
 	if err != nil {
 		return directoryListing{}, err
 	}
-	r.reads[directory] = listing.digest()
+	if r.listings == nil {
+		r.listings = make(map[string]directoryListing)
+	}
+	r.listings[directory] = listing
+	r.record(directory, listing.digest())
 	return listing, nil
+}
+
+// record notes that an answer rests on a directory's listing. A second,
+// different listing of the same directory marks it conflicting.
+func (r *passReader) record(directory string, digest cache.Digest) {
+	if recorded, found := r.reads[directory]; found && recorded != digest {
+		digest = conflictingListing
+	}
+	r.reads[directory] = digest
+}
+
+// recordAll records every listing another answer rests on.
+func (r *passReader) recordAll(reads map[string]cache.Digest) {
+	for directory, digest := range reads {
+		r.record(directory, digest)
+	}
 }
 
 // readSet returns the directories this package's findings rest on.
@@ -615,7 +646,7 @@ func (r *passReader) leadsToPackage(directory string) (bool, error) {
 	answer, cached := r.shared.leads[directory]
 	r.shared.mu.Unlock()
 	if cached {
-		maps.Copy(r.reads, answer.reads)
+		r.recordAll(answer.reads)
 		return answer.found, nil
 	}
 	own := &passReader{shared: r.shared, reads: make(map[string]cache.Digest)}
@@ -639,7 +670,7 @@ func (r *passReader) leadsToPackage(directory string) (bool, error) {
 	}
 	r.shared.leads[directory] = leadAnswer{found: found, reads: own.reads}
 	r.shared.mu.Unlock()
-	maps.Copy(r.reads, own.reads)
+	r.recordAll(own.reads)
 	return found, nil
 }
 
