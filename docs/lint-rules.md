@@ -3018,7 +3018,7 @@ tests such a result against a constant string containing an ASCII letter of the 
 match, so the branch is dead and the intended input is silently unhandled.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `correctness`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `switch-stmt`, `binary-expr`
@@ -14754,7 +14754,7 @@ inside deferred functions, and the specification makes the return value nil when
 called directly by a deferred function.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `correctness`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `file`
@@ -19833,14 +19833,14 @@ processed incorrectly.
 
 Go has no closed sum type, but an interface with an unexported method can only be implemented in its
 own package. A //sumtype:decl comment on such a sealed interface declares its variants to be every
-named type in that package implementing it. This restriction rule requires a type switch on the
-interface to name every variant, so adding one fails each switch that does not handle it. A default
-clause does not count unless default-signifies-exhaustive is enabled, and then not when its only
-statement is a panic call. It follows alecthomas/go-check-sumtype and also reports //sumtype:decl
-comments on declarations that cannot be sum types.
+named type in that package implementing it. This rule requires a type switch on the interface to
+name every variant, so adding one fails each switch that does not handle it. A default clause does
+not count unless default-signifies-exhaustive is enabled, and then not when its only statement is a
+panic call. It follows alecthomas/go-check-sumtype and also reports //sumtype:decl comments on
+declarations that cannot be sum types.
 
 - Default severity: `warn`
-- Presets: `restriction`
+- Presets: `correctness`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `file`
@@ -25139,7 +25139,7 @@ the Put, for example with bytes.Clone or buf.String(), or return the value to th
 its last use.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `correctness`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `func-decl`, `func-lit`
@@ -29581,7 +29581,7 @@ similar methods return context.Canceled at once instead of draining in-flight wo
 shutdown context from context.Background or context.WithoutCancel with its own timeout.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `correctness`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `file`

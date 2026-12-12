@@ -98,3 +98,15 @@ statements, with set copies per nested block. The focused benchmark is
 
 This is a new opt-in rule in the suspicious preset and does not change the
 default preset or any existing rule, so it is a minor change.
+
+## Promotion To Correctness, 2026-12-12
+
+DEVELOP-6724 gathers the noise evidence this record asks for. A
+read-only run on 2026-12-12 over 248 Golib modules, seven of which did
+not load, and nine private application modules reports nothing, so the
+rule has no false positive in the corpus, and its fixtures pin the
+contexts it does not report. It moves from `suspicious` to the default
+`correctness` preset. The release notes of the next minor release must
+announce it as an adoption-affecting change for projects on the
+`default` and `recommended` profiles, which can allow it with
+`-A shutdown-with-done-context` while they fix a finding.

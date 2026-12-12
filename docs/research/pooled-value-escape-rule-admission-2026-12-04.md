@@ -119,3 +119,17 @@ loading. The focused benchmark is `BenchmarkPooledValueEscapePackageAnalysis`.
 
 This is a new opt-in rule in the suspicious preset and does not change the
 default preset or any existing rule, so it is a minor change.
+
+## Promotion To Correctness, 2026-12-12
+
+DEVELOP-6724 gathers the noise evidence this record asks for. A
+read-only run on 2026-12-12 over 248 Golib modules, seven of which did
+not load, and nine private application modules reports one finding, a
+true positive: go-queue's `stack` returns `buf.Bytes()` from a pooled
+buffer whose deferred `Put` runs before the caller reads it, filed as
+DEVELOP-7395. With no false positive, the rule moves from `suspicious`
+to the default `correctness` preset. The release notes of the next minor
+release must announce it as an adoption-affecting change: projects on
+the `default` and `recommended` profiles see its findings for the first
+time, and can suppress a finding with a reason or allow the rule with
+`-A pooled-value-escape` while they fix it.

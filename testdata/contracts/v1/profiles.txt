@@ -13,6 +13,7 @@ path overrides: configured=0 matched=none path=.
 rule append-no-values: warn (profile default)
 rule atomic-update-assignment: warn (profile default)
 rule bad-bit-mask: warn (profile default)
+rule case-folded-literal-mismatch: warn (profile default)
 rule changed-wire-tag: warn (profile default)
 rule channel-used-after-close: warn (profile default)
 rule context-cancel-leak: warn (profile default)
@@ -35,6 +36,7 @@ rule impossible-comparison: warn (profile default)
 rule impossible-interface-nil-comparison: warn (profile default)
 rule impossible-type-assertion: warn (profile default)
 rule ineffective-break: warn (profile default)
+rule ineffective-recover: warn (profile default)
 rule ineffective-url-query-mutation: warn (profile default)
 rule infinite-recursion: warn (profile default)
 rule invalid-binary-write: warn (profile default)
@@ -49,6 +51,9 @@ rule invalid-test-signature: warn (profile default)
 rule invalid-unmarshal-target: warn (profile default)
 rule loop-capture: warn (profile default)
 rule misaligned-atomic-field: warn (profile default)
+rule missing-sum-type-case: warn (profile default)
+  option default-signifies-exhaustive=false
+  option include-shared-interfaces=false
 rule must-use-result: warn (profile default)
 rule nan-comparison: warn (profile default)
 rule net-ip-bytes-equal: warn (profile default)
@@ -64,9 +69,11 @@ rule pgx-batch-result-count: warn (profile default)
 rule pgx-conn-not-released: warn (profile default)
 rule pgx-listen-on-pool: warn (profile default)
 rule pgx-rows-not-closed: warn (profile default)
+rule pooled-value-escape: warn (profile default)
 rule printf-arguments: warn (profile default)
 rule reflect-value-compare: warn (profile default)
 rule self-assignment: warn (profile default)
+rule shutdown-with-done-context: warn (profile default)
 rule sql-multi-statement-arguments: warn (profile default)
 rule sql-placeholder-mismatch: warn (profile default)
 rule sql-transaction-not-committed: warn (profile default)
@@ -89,8 +96,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/77
-type errors: enabled rules eligible=5/77
+generated files: readable; writes refused; enabled rules eligible=0/82
+type errors: enabled rules eligible=5/82
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -116,6 +123,7 @@ rule almost-swapped: warn (profile recommended)
 rule append-no-values: warn (profile recommended)
 rule atomic-update-assignment: warn (profile recommended)
 rule bad-bit-mask: warn (profile recommended)
+rule case-folded-literal-mismatch: warn (profile recommended)
 rule changed-wire-tag: warn (profile recommended)
 rule channel-used-after-close: warn (profile recommended)
 rule context-cancel-leak: warn (profile recommended)
@@ -144,6 +152,7 @@ rule impossible-comparison: warn (profile recommended)
 rule impossible-interface-nil-comparison: warn (profile recommended)
 rule impossible-type-assertion: warn (profile recommended)
 rule ineffective-break: warn (profile recommended)
+rule ineffective-recover: warn (profile recommended)
 rule ineffective-url-query-mutation: warn (profile recommended)
 rule ineffective-value-receiver-assignment: warn (profile recommended)
 rule infinite-recursion: warn (profile recommended)
@@ -159,6 +168,9 @@ rule invalid-test-signature: warn (profile recommended)
 rule invalid-unmarshal-target: warn (profile recommended)
 rule loop-capture: warn (profile recommended)
 rule misaligned-atomic-field: warn (profile recommended)
+rule missing-sum-type-case: warn (profile recommended)
+  option default-signifies-exhaustive=false
+  option include-shared-interfaces=false
 rule must-use-result: warn (profile recommended)
 rule nan-comparison: warn (profile recommended)
 rule net-ip-bytes-equal: warn (profile recommended)
@@ -177,10 +189,12 @@ rule pgx-batch-result-count: warn (profile recommended)
 rule pgx-conn-not-released: warn (profile recommended)
 rule pgx-listen-on-pool: warn (profile recommended)
 rule pgx-rows-not-closed: warn (profile recommended)
+rule pooled-value-escape: warn (profile recommended)
 rule printf-arguments: warn (profile recommended)
 rule reflect-value-compare: warn (profile recommended)
 rule self-assignment: warn (profile recommended)
 rule shadowed-error: warn (profile recommended)
+rule shutdown-with-done-context: warn (profile recommended)
 rule sql-multi-statement-arguments: warn (profile recommended)
 rule sql-placeholder-mismatch: warn (profile recommended)
 rule sql-transaction-not-committed: warn (profile recommended)
@@ -210,8 +224,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/96
-type errors: enabled rules eligible=5/96
+generated files: readable; writes refused; enabled rules eligible=0/101
+type errors: enabled rules eligible=5/101
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -414,6 +428,9 @@ rule marshal-without-exported-fields: warn (profile strict)
 rule math-rand-token: warn (profile strict)
 rule misaligned-atomic-field: warn (profile strict)
 rule mismatched-bit-width: warn (profile strict)
+rule missing-sum-type-case: warn (profile strict)
+  option default-signifies-exhaustive=false
+  option include-shared-interfaces=false
 rule mixed-atomic-access: warn (profile strict)
 rule modulo-by-one: warn (profile strict)
 rule month-as-minutes-layout: warn (profile strict)
@@ -595,8 +612,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/334
-type errors: enabled rules eligible=5/334
+generated files: readable; writes refused; enabled rules eligible=6/335
+type errors: enabled rules eligible=5/335
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -815,6 +832,9 @@ rule marshal-without-exported-fields: warn (profile pedantic)
 rule math-rand-token: warn (profile pedantic)
 rule misaligned-atomic-field: warn (profile pedantic)
 rule mismatched-bit-width: warn (profile pedantic)
+rule missing-sum-type-case: warn (profile pedantic)
+  option default-signifies-exhaustive=false
+  option include-shared-interfaces=false
 rule misspelled-word: warn (profile pedantic)
   option identifiers=false
 rule mixed-atomic-access: warn (profile pedantic)
@@ -1018,8 +1038,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/367
-type errors: enabled rules eligible=5/367
+generated files: readable; writes refused; enabled rules eligible=6/368
+type errors: enabled rules eligible=5/368
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
