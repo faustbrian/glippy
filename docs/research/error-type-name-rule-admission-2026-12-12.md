@@ -16,8 +16,10 @@ The rule is adapted from golangci-lint's errname check for types, one of
 the policy checks DEVELOP-6751 ports. errname's check of sentinel
 variables, `ErrFoo` and `errFoo`, is `error-variable-prefix`'s, so the
 gap analysis proposed extending that rule to types. A separate rule keeps
-each ID's name true to what it reports and lets projects select the two
-conventions apart.
+each ID's name true to what it reports, lets projects select the two
+conventions apart, and keeps `error-variable-prefix` the exact port of
+Staticcheck's ST1012, which `//lint:ignore ST1012` suppressions map to;
+folding types into it would let those suppressions hide type findings.
 
 ## Existing Coverage
 
@@ -29,29 +31,44 @@ prefix; Staticcheck's ST1012 is the same variable check.
 
 The rule reports a package-level named type, other than an interface or
 an alias, whose value or pointer has an `Error() string` method declared
-on it, when its name does not end in `Error`, or in `Errors` for a slice
-or map type, as errname allows. It reports at the type name and suggests
-a name with the suffix, dropping an `Err` prefix or suffix so the
-suggestion is not `ErrMissingError`.
+on it, unless its name follows errname: `Error` as its last camel-case
+word and nowhere else, `Errors` instead for a slice or array type, or a
+name all in lower case or all in upper case, such as `timeout` or `EOF`,
+which errname accepts as an initialism. It reports at the type name and
+suggests a name with the suffix, dropping a leading `Err` or `Error`
+word and a trailing `Err`, `Error` or `Errors` word, and keeping the
+first letter's case, so `ErrMissing` becomes `MissingError`,
+`ErrorResponse` `ResponseError` and `errTimeout` `timeoutError`.
+
+Unlike errname, a type that gets `Error` by embedding, and an alias of
+an error type, are not reported.
 
 ## Near Misses
 
-Each has a fixture: `PathError`, a slice type `ValidationErrors`, a map
-type `FieldErrors`, an interface with an `Error` method, a struct that
+Each has a fixture: `PathError`, `HTTPError`, a slice type
+`ValidationErrors`, an array type `BatchErrors`, the all-lower-case
+`timeout` and all-upper-case `EOF`, an interface with an `Error` method, a struct that
 embeds `error`, a type with only `String`, `Error` methods with a
 parameter and with a `[]byte` result, an alias, a sentinel variable, and
 a type declared in a function.
 
 Positive fixtures cover a struct with a pointer-receiver `Error`, an
-unexported named int, an `Err`-prefixed and an `Err`-suffixed type in a
-grouped declaration, and a slice type whose name does not end in
-`Errors`.
+`Err`-prefixed and an `Err`-suffixed type in a grouped declaration, a
+slice type whose name does not end in `Errors`, `Errno`, `ErrorResponse`,
+`errTimeout`, a map type `FieldErrors`, `ErrorKindError` with the word
+twice, and a generic slice type, each with its exact suggestion.
 
 ## False-Positive Boundary
 
 The claim is exact: a reported type implements `error` through its own
 method and its name lacks the suffix. Whether the name should change is
 style, and renaming an exported type breaks callers.
+
+## False-Negative Boundary
+
+A type that gets `Error` by embedding `error` or another error type, an
+alias of an error type, and an all-lower-case or all-upper-case name are
+not reported.
 
 ## Preset
 
@@ -71,7 +88,7 @@ No fix is offered, because renaming an exported type breaks callers.
 
 A read-only run over 248 Golib modules and the nine modules of the
 private application monorepo, apart from two applications under rework,
-reports 129 types, 24 in the private application monorepo and 62 in
+reports 120 types, 24 in the private application monorepo and 62 in
 `_test.go` files, where test doubles such as `panicErrorOnly` are named
 for what they do. The rest are error types named for the condition, such
 as `Violations`, `Failure` or `discoveryRateDenial`. errname reports test

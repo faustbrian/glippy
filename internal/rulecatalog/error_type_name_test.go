@@ -20,10 +20,6 @@ type BadInput struct{ Field string }
 
 func (e *BadInput) Error() string { return "bad " + e.Field }
 
-type timeout int
-
-func (timeout) Error() string { return "timeout" }
-
 type (
 	ErrMissing struct{}
 	ParseErr struct{}
@@ -36,22 +32,58 @@ func (ParseErr) Error() string { return "parse" }
 type Problems []error
 
 func (Problems) Error() string { return "problems" }
+
+type Errno uintptr
+
+func (Errno) Error() string { return "errno" }
+
+type ErrorResponse struct{}
+
+func (*ErrorResponse) Error() string { return "response" }
+
+type errTimeout struct{}
+
+func (errTimeout) Error() string { return "timeout" }
+
+type FieldErrors map[string]error
+
+func (FieldErrors) Error() string { return "fields" }
+
+type ErrorKindError int
+
+func (ErrorKindError) Error() string { return "kind" }
+
+type Errs[T any] []T
+
+func (Errs[T]) Error() string { return "errs" }
 `
 	diagnostics := runErrorTypeName(t, input)
 	want := []struct {
 		name, suggestion string
 	}{
 		{"BadInput", "BadInputError"},
-		{"timeout", "timeoutError"},
 		{"ErrMissing", "MissingError"},
 		{"ParseErr", "ParseError"},
 		{"Problems", "ProblemsError"},
+		{"Errno", "ErrnoError"},
+		{"ErrorResponse", "ResponseError"},
+		{"errTimeout", "timeoutError"},
+		{"FieldErrors", "FieldError"},
+		{"ErrorKindError", "KindError"},
+		{"Errs", "ErrsError"},
 	}
 	if len(diagnostics) != len(want) {
 		t.Fatalf("diagnostics = %#v", diagnostics)
 	}
 	for index, diagnostic := range diagnostics {
-		start := strings.Index(input, want[index].name + " ")
+		start := strings.Index(input, "type " + want[index].name + " ") + len("type ")
+		if want[index].name == "Errs" {
+			start = strings.Index(input, "type Errs[") + len("type ")
+		}
+		if index == 1 || index == 2 {
+			// ErrMissing and ParseErr sit in a grouped declaration.
+			start = strings.Index(input, "\t" + want[index].name) + 1
+		}
 		if diagnostic.MessageKey != "error-type-name" ||
 			diagnostic.Range.Start != start ||
 			diagnostic.Range.End != start + len(want[index].name) ||
@@ -82,9 +114,21 @@ type ValidationErrors []error
 
 func (ValidationErrors) Error() string { return "validation" }
 
-type FieldErrors map[string]error
+type BatchErrors [4]error
 
-func (FieldErrors) Error() string { return "fields" }
+func (BatchErrors) Error() string { return "batch" }
+
+type timeout int
+
+func (timeout) Error() string { return "timeout" }
+
+type EOF struct{}
+
+func (EOF) Error() string { return "eof" }
+
+type HTTPError struct{}
+
+func (HTTPError) Error() string { return "http" }
 
 type Failure interface{ Error() string }
 

@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"strings"
+	"unicode"
 )
 
 const errorTypeNameID = "error-type-name"
@@ -22,7 +23,7 @@ func (errorTypeNameRule) Metadata() Metadata {
 	return Metadata{
 		ID: errorTypeNameID,
 		Summary: "detects error types whose names do not end in Error",
-		Documentation: "Go names error types with an Error suffix, such as os.PathError and json.SyntaxError, so a reader recognizes an error type in errors.As(err, &target) and in signatures. A type named Timeout or BadInput that implements error hides that it is one. The convention is style, so the rule is in the restriction preset. It is adapted from golangci-lint's errname check for types; error-variable-prefix covers its check of sentinel variables. The rule reports a package-level named type, other than an interface, whose value or pointer has an Error() string method declared in the package, when its name does not end in Error, or in Errors for a slice or map of errors.",
+		Documentation: "Go names error types with an Error suffix, such as os.PathError and json.SyntaxError, so a reader recognizes an error type in errors.As(err, &target) and in signatures. A type named Timeout or BadInput that implements error hides that it is one. The convention is style, so the rule is in the restriction preset. It is adapted from golangci-lint's errname check for types; error-variable-prefix covers its check of sentinel variables. The rule reports a package-level named type, other than an interface or an alias, whose value or pointer has an Error() string method declared on it, unless Error is the last camel-case word of its name and appears nowhere else in it, Errors is for a slice or array type, or the name is all lower case or all upper case, which errname accepts as an initialism.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -30,8 +31,8 @@ func (errorTypeNameRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeGenDecl},
 		Categories: []Category{CategoryStyle},
 		KnownLimitations: []string{
-			"Only types with an Error method of their own, value or pointer receiver, count; a type that gets Error by embedding is not reported.",
-			"A slice or map type may end in Errors instead, as in errname.",
+			"Only types with an Error method of their own, value or pointer receiver, count; unlike errname, a type that gets Error by embedding, and an alias of an error type, are not reported.",
+			"As in errname, a slice or array type may end in Errors instead, a map type may not, and an all-lower-case or all-upper-case name, such as timeout or EOF, is accepted.",
 			"No fix is offered, because renaming an exported type breaks callers.",
 		},
 		Examples: []Example{
@@ -106,25 +107,69 @@ func declaresErrorMethod(object *types.TypeName) bool {
 	return false
 }
 
-// errorTypeNamed reports whether a type's name follows errname: an Error
-// suffix, or an Errors suffix for a slice or map.
+// errorTypeNamed reports whether a type's name follows errname: Error as
+// its last camel-case word and nowhere else, Errors instead for a slice or
+// array, or an all-lower-case or all-upper-case name, which errname treats
+// as an initialism.
 func errorTypeNamed(object *types.TypeName) bool {
-	if strings.HasSuffix(object.Name(), "Error") {
+	name := object.Name()
+	if name == strings.ToLower(name) || name == strings.ToUpper(name) {
 		return true
 	}
+	suffix := "Error"
 	switch object.Type().Underlying().(type) {
-	case *types.Slice, *types.Map:
-		return strings.HasSuffix(object.Name(), "Errors")
+	case *types.Slice, *types.Array:
+		if strings.HasSuffix(name, "Errors") {
+			suffix = "Errors"
+		}
 	}
-	return false
+	words := camelWords(name)
+	count := 0
+	for _, word := range words {
+		if strings.EqualFold(word, "error") || strings.EqualFold(word, "errors") {
+			count++
+		}
+	}
+	return count == 1 && words[len(words) - 1] == suffix
 }
 
-// suggestedErrorTypeName proposes a name with an Error suffix, keeping an
-// Err prefix or suffix from turning into ErrError.
-func suggestedErrorTypeName(name string) string {
-	name = strings.TrimSuffix(name, "Err")
-	if trimmed, ok := strings.CutPrefix(name, "Err"); ok && trimmed != "" {
-		name = trimmed
+// camelWords splits a Go identifier into its camel-case words.
+func camelWords(name string) []string {
+	words := make([]string, 0)
+	start := 0
+	runes := []rune(name)
+	for index := 1; index < len(runes); index++ {
+		if unicode.IsUpper(runes[index]) &&
+			(!unicode.IsUpper(runes[index - 1]) ||
+				index + 1 < len(runes) && !unicode.IsUpper(runes[index + 1])) {
+			words = append(words, string(runes[start:index]))
+			start = index
+		}
 	}
-	return name + "Error"
+	return append(words, string(runes[start:]))
+}
+
+// suggestedErrorTypeName proposes a name with an Error suffix. A leading
+// Err or Error word, and a trailing Err, Error or Errors word, is dropped,
+// so ErrMissing becomes MissingError and ParseErr ParseError, and the first letter keeps
+// its case, so the name keeps its visibility.
+func suggestedErrorTypeName(name string) string {
+	words := camelWords(name)
+	exported := unicode.IsUpper([]rune(name)[0])
+	switch last := strings.ToLower(words[len(words) - 1]); {
+	case len(words) > 1 && (last == "err" || last == "error" || last == "errors"):
+		words = words[:len(words) - 1]
+	}
+	if len(words) > 1 &&
+		(strings.EqualFold(words[0], "err") || strings.EqualFold(words[0], "error")) {
+		words = words[1:]
+	}
+	base := strings.Join(words, "")
+	first := []rune(base)
+	if exported {
+		first[0] = unicode.ToUpper(first[0])
+	} else {
+		first[0] = unicode.ToLower(first[0])
+	}
+	return string(first) + "Error"
 }

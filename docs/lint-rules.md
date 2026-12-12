@@ -9233,8 +9233,10 @@ recognizes an error type in errors.As(err, &target) and in signatures. A type na
 BadInput that implements error hides that it is one. The convention is style, so the rule is in the
 restriction preset. It is adapted from golangci-lint's errname check for types;
 error-variable-prefix covers its check of sentinel variables. The rule reports a package-level named
-type, other than an interface, whose value or pointer has an Error() string method declared in the
-package, when its name does not end in Error, or in Errors for a slice or map of errors.
+type, other than an interface or an alias, whose value or pointer has an Error() string method
+declared on it, unless Error is the last camel-case word of its name and appears nowhere else in it,
+Errors is for a slice or array type, or the name is all lower case or all upper case, which errname
+accepts as an initialism.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -9258,9 +9260,10 @@ None.
 
 ### Known limitations
 
-- Only types with an Error method of their own, value or pointer receiver, count; a type that gets
-  Error by embedding is not reported.
-- A slice or map type may end in Errors instead, as in errname.
+- Only types with an Error method of their own, value or pointer receiver, count; unlike errname, a
+  type that gets Error by embedding, and an alias of an error type, are not reported.
+- As in errname, a slice or array type may end in Errors instead, a map type may not, and an
+  all-lower-case or all-upper-case name, such as timeout or EOF, is accepted.
 - No fix is offered, because renaming an exported type breaks callers.
 
 ### Example: Name an error type with an Error suffix
