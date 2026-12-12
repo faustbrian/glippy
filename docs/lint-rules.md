@@ -3678,8 +3678,8 @@ None.
 
 - Closures are measured on their own and do not add to their enclosing function, unlike gocognit,
   which counts them with an extra level of nesting.
-- Recursion is recognized syntactically, as a call of the function's own name or a method of the
-  same name on any receiver, as gocognit does.
+- Recursion is recognized syntactically, as gocognit does: a function's call of its own bare name,
+  or a method's call of its own name on one of its receiver names.
 
 ### Example: Flatten nested conditions
 
@@ -5215,7 +5215,8 @@ None.
 
 - Closures are measured on their own and do not add to their enclosing function, unlike gocyclo,
   which counts them in the enclosing function.
-- cyclop's package-average limit is not ported.
+- cyclop's package-average limit is not ported, and unlike cyclop, which counts default clauses and
+  defaults to a maximum of 10, the rule follows gocyclo, which counts neither.
 
 ### Example: Split a function with many paths
 

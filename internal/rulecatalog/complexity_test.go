@@ -23,6 +23,8 @@ func TestComplexityPresetRegistersCalibratedRules(t *testing.T) {
 		"too-many-lines": 100,
 		"too-many-parameters": 7,
 		"too-many-results": 3,
+		"cyclomatic-complexity": 30,
+		"cognitive-complexity": 30,
 	}
 	for id, defaultValue := range wantDefaults {
 		metadata, found := registry.Metadata(id)

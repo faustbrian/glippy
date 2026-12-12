@@ -36,7 +36,7 @@ func (cyclomaticComplexityRule) Metadata() Metadata {
 		Options: complexityOptions(30, 1000, "maximum permitted cyclomatic complexity"),
 		KnownLimitations: []string{
 			"Closures are measured on their own and do not add to their enclosing function, unlike gocyclo, which counts them in the enclosing function.",
-			"cyclop's package-average limit is not ported.",
+			"cyclop's package-average limit is not ported, and unlike cyclop, which counts default clauses and defaults to a maximum of 10, the rule follows gocyclo, which counts neither.",
 		},
 		Examples: []Example{
 			{
@@ -62,7 +62,7 @@ func (cognitiveComplexityRule) Metadata() Metadata {
 		Options: complexityOptions(30, 1000, "maximum permitted cognitive complexity"),
 		KnownLimitations: []string{
 			"Closures are measured on their own and do not add to their enclosing function, unlike gocognit, which counts them with an extra level of nesting.",
-			"Recursion is recognized syntactically, as a call of the function's own name or a method of the same name on any receiver, as gocognit does.",
+			"Recursion is recognized syntactically, as gocognit does: a function's call of its own bare name, or a method's call of its own name on one of its receiver names.",
 		},
 		Examples: []Example{
 			{
@@ -81,7 +81,7 @@ func (cyclomaticComplexityRule) RunSyntax(ctx *Context, node ast.Node) ([]Findin
 		"cyclomatic-complexity",
 		"function has too high a cyclomatic complexity (%d/%d)",
 		"split the function, or replace branches with a table or polymorphism",
-		func(body *ast.BlockStmt, _ string) int {
+		func(body *ast.BlockStmt, _ *ast.FuncDecl) int {
 			return cyclomaticComplexity(body)
 		},
 	)
@@ -106,7 +106,7 @@ func reportComplexityMetric(
 	ruleID string,
 	message string,
 	help string,
-	measure func(*ast.BlockStmt, string) int,
+	measure func(*ast.BlockStmt, *ast.FuncDecl) int,
 ) ([]Finding, error) {
 	eligible, err := complexityFileEligible(ctx)
 	if err != nil || !eligible {
@@ -120,11 +120,8 @@ func reportComplexityMetric(
 	if !found {
 		return nil, fmt.Errorf("%s requires the maximum option", ruleID)
 	}
-	name := ""
-	if declaration, ok := node.(*ast.FuncDecl); ok {
-		name = declaration.Name.Name
-	}
-	value := measure(body, name)
+	declaration, _ := node.(*ast.FuncDecl)
+	value := measure(body, declaration)
 	if int64(value) <= maximum {
 		return nil, nil
 	}
@@ -174,16 +171,16 @@ func cyclomaticComplexity(body *ast.BlockStmt) int {
 }
 
 // cognitiveComplexity computes Sonar's cognitive complexity of a body,
-// outside nested function literals; name is the declared function's name
-// for recursion, or empty.
-func cognitiveComplexity(body *ast.BlockStmt, name string) int {
-	visitor := &cognitiveVisitor{name: name, counted: make(map[ast.Expr]bool)}
+// outside nested function literals; declaration is the declared function,
+// for recursion, or nil for a literal.
+func cognitiveComplexity(body *ast.BlockStmt, declaration *ast.FuncDecl) int {
+	visitor := &cognitiveVisitor{declaration: declaration, counted: make(map[ast.Expr]bool)}
 	visitor.statements(body.List, 0)
 	return visitor.complexity
 }
 
 type cognitiveVisitor struct {
-	name string
+	declaration *ast.FuncDecl
 	complexity int
 	counted map[ast.Expr]bool
 }
@@ -205,7 +202,7 @@ func (v *cognitiveVisitor) statement(statement ast.Stmt, nesting int) {
 		v.statements(value.Body.List, nesting + 1)
 	case *ast.RangeStmt:
 		v.complexity += 1 + nesting
-		v.expressions(nesting, value.X)
+		v.expressions(nesting, value.Key, value.Value, value.X)
 		v.statements(value.Body.List, nesting + 1)
 	case *ast.SwitchStmt:
 		v.complexity += 1 + nesting
@@ -283,7 +280,7 @@ func (v *cognitiveVisitor) expressions(_ int, nodes ...ast.Node) {
 						)
 					}
 				case *ast.CallExpr:
-					if v.name != "" && callsName(value, v.name) {
+					if recursiveCall(v.declaration, value) {
 						v.complexity++
 					}
 				}
@@ -318,13 +315,37 @@ func booleanOperatorRuns(expression *ast.BinaryExpr, counted map[ast.Expr]bool) 
 	return runs
 }
 
-// callsName reports whether a call calls a function or method by name.
-func callsName(call *ast.CallExpr, name string) bool {
-	switch function := ast.Unparen(call.Fun).(type) {
+// recursiveCall reports whether a call calls the declared function itself,
+// as gocognit recognizes it without types: a function by its bare name, or
+// a method by its name on one of its own receiver names.
+func recursiveCall(declaration *ast.FuncDecl, call *ast.CallExpr) bool {
+	if declaration == nil {
+		return false
+	}
+	function := ast.Unparen(call.Fun)
+	switch value := function.(type) {
+	case *ast.IndexExpr:
+		function = ast.Unparen(value.X)
+	case *ast.IndexListExpr:
+		function = ast.Unparen(value.X)
+	}
+	switch value := function.(type) {
 	case *ast.Ident:
-		return function.Name == name
+		return declaration.Recv == nil && value.Name == declaration.Name.Name
 	case *ast.SelectorExpr:
-		return function.Sel.Name == name
+		receiver, _ := ast.Unparen(value.X).(*ast.Ident)
+		if declaration.Recv == nil ||
+			receiver == nil ||
+			value.Sel.Name != declaration.Name.Name {
+			return false
+		}
+		for _, field := range declaration.Recv.List {
+			for _, name := range field.Names {
+				if name.Name == receiver.Name {
+					return true
+				}
+			}
+		}
 	}
 	return false
 }

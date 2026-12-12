@@ -29,6 +29,7 @@ func paths(a, b bool, n int, c chan int) {
 	}
 	_ = func() {
 		if a {
+			println()
 		}
 	}
 }
@@ -78,6 +79,40 @@ func (s server) handle() {
 		s.handle()
 	}
 }
+
+func Marshal(v any) ([]byte, error) {
+	if v == nil {
+	}
+	return json.Marshal(v)
+}
+
+type wrapper struct{ f server }
+
+func (w *wrapper) Close() error {
+	if w == nil {
+	}
+	return w.f.Close()
+}
+
+func Walk[T any](v T) {
+	if true {
+		Walk[T](v)
+	}
+}
+
+func (s server) Run() {
+	if true {
+		Run()
+	}
+}
+
+func Pair[K comparable, V any](k K, v V) {
+	if true {
+		Pair[K, V](k, v)
+	}
+}
+
+func external()
 `
 
 func TestCyclomaticComplexityCountsDecisionPoints(t *testing.T) {
@@ -90,6 +125,11 @@ func TestCyclomaticComplexityCountsDecisionPoints(t *testing.T) {
 		"flow": "function has too high a cyclomatic complexity (8/1)",
 		"more": "function has too high a cyclomatic complexity (6/1)",
 		"handle": "function has too high a cyclomatic complexity (2/1)",
+		"Marshal": "function has too high a cyclomatic complexity (2/1)",
+		"Close": "function has too high a cyclomatic complexity (2/1)",
+		"Walk": "function has too high a cyclomatic complexity (2/1)",
+		"Run": "function has too high a cyclomatic complexity (2/1)",
+		"Pair": "function has too high a cyclomatic complexity (2/1)",
 	}
 	assertComplexityMessages(t, got, want)
 	if quiet := complexityMetricMessages(t, "cyclomatic-complexity", 8); len(quiet) != 0 {
@@ -106,6 +146,8 @@ func TestCognitiveComplexityWeighsNestingAndBreaks(t *testing.T) {
 		"more": "function has too high a cognitive complexity (9/1)",
 		"handle": "function has too high a cognitive complexity (2/1)",
 		"paths": "function has too high a cognitive complexity (6/1)",
+		"Walk": "function has too high a cognitive complexity (2/1)",
+		"Pair": "function has too high a cognitive complexity (2/1)",
 	}
 	assertComplexityMessages(t, got, want)
 	if quiet := complexityMetricMessages(t, "cognitive-complexity", 11); len(quiet) != 0 {
