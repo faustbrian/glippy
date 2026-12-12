@@ -192,6 +192,11 @@ function whose final result is `error`. `nil` and `non-nil` conditions
 MUST name nil-capable parameters, `true` and `false` conditions `bool`
 parameters, and `pointee-non-nil` conditions, which say the value the
 parameter points to is not nil, pointer or empty interface parameters.
+A `pointee-non-nil` condition also states that the callee keeps no
+pointer to its target: nilability analysis treats a local whose address
+only such calls receive as written only at those calls, as for
+`errors.As`, so a contract on a function that stores the pointer would
+hide later writes through it.
 `pointee-non-nil` MAY appear only in `true-only-if` and `nil-error-only-if`,
 and `nil-error-only-if` MUST contain only `pointee-non-nil` and `non-nil`
 conditions.
@@ -222,8 +227,11 @@ as goconvey's `So(actual, ShouldBeNil)` checks what its assertion
 argument says. Such a `true` or `false` entry MAY name an empty interface
 parameter holding a `bool`. A parameter MAY repeat within one field only
 in entries with distinct `when` symbols. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
-a function returning exactly one `bool`. `receiver-requires-non-nil = false`
-does not assert an effect. Nor does `writes-nothing = false`: writes-nothing holds
+a function returning exactly one `bool`. Nilability analysis also infers
+`true-only-if` and false-only-if conditions for a function whose first
+result is a `bool` beside other results, such as a `(bool, error)` helper,
+but a contract or library model cannot declare them for such a function.
+`receiver-requires-non-nil = false` does not assert an effect. Nor does `writes-nothing = false`: writes-nothing holds
 when the contract or the model declares it, and a contract cannot retract a
 model's.
 
