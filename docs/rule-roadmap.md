@@ -958,6 +958,17 @@ gap between those linters and Glippy.
 | DEVELOP-6747 | revive `var-declaration` zero value | `redundant-type-declaration` | pedantic | extended, see [record](research/pedantic-control-rule-admission-2026-08-15.md#zero-value-initializers-2026-12-07) |
 | DEVELOP-6747 | copyloopvar | `redundant-loop-variable-copy` | style | extended, see [record](research/redundant-loop-variable-copy-rule-admission-2026-12-04.md#copies-later-in-the-body-2026-12-07) |
 
+## Sound Linter Port Queue
+
+These golangci-lint checks are sound, but the private application
+monorepo does not enable them. Each row ports one of them or records the
+Glippy rule that already covers it.
+
+| Ticket | Linter check | Rule | Preset | State |
+| --- | --- | --- | --- | --- |
+| DEVELOP-6751 | sqlclosecheck | `resource-not-closed` | suspicious | already covered: it reports `database/sql` Rows and Stmt not closed on every path, see [record](research/iota-mixed-const-group-rule-admission-2026-12-12.md#sqlclosecheck) |
+| DEVELOP-6751 | iotamixing | `iota-mixed-const-group` | suspicious | admitted, see [record](research/iota-mixed-const-group-rule-admission-2026-12-12.md) |
+
 ## Admission Evidence
 
 Before implementation, each candidate receives its own record under
