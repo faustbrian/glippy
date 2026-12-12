@@ -11,8 +11,9 @@ import (
 // FactSchema is the version of the fact encoding. Changing the encoding or
 // the meaning of any field changes it. Schema 19 adds complete effects,
 // schema 20 lets shapes and field demands name paths from struct values
-// as well as pointers to structs, and schema 21 adds result aliases.
-const FactSchema = 21
+// as well as pointers to structs, schema 21 adds result aliases, and
+// schema 22 adds inferred conditions on bool parameters.
+const FactSchema = 22
 
 // ResultSummary is the fact form of one Result.
 type ResultSummary struct {
@@ -64,13 +65,22 @@ const (
 	// the parameter is nil then, as an error parameter that
 	// `if err != nil { return nil, err }` passes on.
 	WhenNilErrorNil
+	// WhenFalseTrue and WhenFalseFalse hold when the function's bool
+	// result is false and say the bool parameter is true or false;
+	// WhenTrueTrue and WhenTrueFalse likewise when the result is true, as
+	// exists in `return exists && v.Content != nil` (DEVELOP-7338).
+	WhenFalseTrue
+	WhenFalseFalse
+	WhenTrueTrue
+	WhenTrueFalse
 	maxConditionKind
 )
 
 // ConditionSummary is the fact form of one inferred condition: parameter
 // Param, or the receiver at -1, is non-nil when the function's bool result
 // is false or true or its final error result is nil, is nil whenever the
-// function returns, or is nil when its final error result is.
+// function returns, or is nil when its final error result is; or, for a
+// bool parameter, is true or false when the bool result is false or true.
 type ConditionSummary struct {
 	Kind ConditionKind
 	Param int8
@@ -85,8 +95,9 @@ type FunctionNilability struct {
 	Receiver ParamSummary
 	Params []ParamSummary
 	// Conditions are the inferred conditions, sorted by kind and then by
-	// parameter. WhenFalse and WhenTrue need a result, the bool first one,
-	// and WhenNilError and WhenNilErrorNil at least one.
+	// parameter. WhenFalse, WhenTrue and the bool parameter kinds need a
+	// result, the bool first one, and WhenNilError and WhenNilErrorNil at
+	// least one.
 	Conditions []ConditionSummary
 	// Shapes are the result shapes' entries, sorted by result and path.
 	Shapes []ShapeSummary
@@ -229,15 +240,19 @@ func NewFact(summary Summary) (FunctionNilability, error) {
 			{WhenReturns, ConditionNil, summary.ReturnsOnlyIf},
 			{WhenNilError, ConditionNonNil, summary.NilErrorOnlyIf},
 			{WhenNilErrorNil, ConditionNil, summary.NilErrorOnlyIf},
+			{WhenFalseTrue, ConditionTrue, summary.FalseOnlyIf},
+			{WhenFalseFalse, ConditionFalse, summary.FalseOnlyIf},
+			{WhenTrueTrue, ConditionTrue, summary.TrueOnlyIf},
+			{WhenTrueFalse, ConditionFalse, summary.TrueOnlyIf},
 		} {
 		for _, condition := range list.conditions {
 			if !condition.Inferred {
 				continue
 			}
-			// The nil-error conditions of both states share one list; each
-			// pass leaves the other's to it, and any other state fails.
-			if list.kind == WhenNilError && condition.Holds == ConditionNil ||
-				list.kind == WhenNilErrorNil && condition.Holds == ConditionNonNil {
+			// Several kinds share one list, each for one state; each pass
+			// leaves the others' states to them, and any other state fails.
+			if condition.Holds != list.holds &&
+				sharedState(list.kind, condition.Holds) {
 				continue
 			}
 			if condition.Holds != list.holds ||
@@ -362,6 +377,12 @@ func (f FunctionNilability) Summary() Summary {
 		case WhenNilErrorNil:
 			entry.Holds = ConditionNil
 			summary.NilErrorOnlyIf = append(summary.NilErrorOnlyIf, entry)
+		case WhenFalseTrue, WhenFalseFalse:
+			entry.Holds = boolHolds(condition.Kind)
+			summary.FalseOnlyIf = append(summary.FalseOnlyIf, entry)
+		case WhenTrueTrue, WhenTrueFalse:
+			entry.Holds = boolHolds(condition.Kind)
+			summary.TrueOnlyIf = append(summary.TrueOnlyIf, entry)
 		}
 	}
 	return summary
@@ -541,7 +562,9 @@ func (f FunctionNilability) validateRest() error {
 		if condition.Kind >= maxConditionKind {
 			return fmt.Errorf("nilability condition %d has an invalid kind", index)
 		}
-		if (condition.Kind == WhenTrue || condition.Kind == WhenFalse) &&
+		if (condition.Kind == WhenTrue ||
+			condition.Kind == WhenFalse ||
+			condition.Kind >= WhenFalseTrue) &&
 			len(f.Results) == 0 {
 			return fmt.Errorf("nilability condition %d needs a bool result", index)
 		}
@@ -969,4 +992,24 @@ func (r *factReader) path(path *FieldPath) error {
 		path.Fields[step] = uint16(field)
 	}
 	return nil
+}
+
+// sharedState reports whether a condition of state holds belongs to
+// another kind that reads the same summary list as kind.
+func sharedState(kind ConditionKind, holds ConditionState) bool {
+	switch kind {
+	case WhenNilError, WhenNilErrorNil:
+		return holds == ConditionNil || holds == ConditionNonNil
+	case WhenTrue, WhenFalse, WhenTrueTrue, WhenTrueFalse, WhenFalseTrue, WhenFalseFalse:
+		return holds == ConditionNonNil || holds == ConditionTrue || holds == ConditionFalse
+	}
+	return false
+}
+
+// boolHolds is the state a bool parameter condition kind gives.
+func boolHolds(kind ConditionKind) ConditionState {
+	if kind == WhenTrueTrue || kind == WhenFalseTrue {
+		return ConditionTrue
+	}
+	return ConditionFalse
 }

@@ -620,7 +620,7 @@ func joinSummaries(left, right Summary) Summary {
 	return joined
 }
 
-// intersectConditions returns the conditions in both sorted lists.
+// intersectConditions returns the conditions in both lists.
 func intersectConditions(left, right []Condition) []Condition {
 	var both []Condition
 	for _, condition := range left {
@@ -743,7 +743,11 @@ func comparedWithNilAt(param *ssa.Parameter, pos token.Pos) bool {
 // that value; a parameter that is non-nil at all of them gives a condition.
 // A value no return can give gives no condition. A bool beside other
 // results, as `func accepted(err error) (bool, error) { return err == nil,
-// err }` returns, says the same about its parameters.
+// err }` returns, says the same about its parameters. A bool parameter
+// whose value all of them know gives a condition on that value, as exists
+// in `return exists && v.Content != nil` does. Such a value may come from
+// an assumption in the body; a caller refines by it but rules out nothing,
+// since inferred conditions are untrusted there.
 func (f *flow) boolConditions() (trueOnlyIf, falseOnlyIf []Condition) {
 	results := f.function.Signature.Results()
 	if results.Len() == 0 || !isBoolean(results.At(0).Type()) || len(f.params) == 0 {
@@ -754,6 +758,16 @@ func (f *flow) boolConditions() (trueOnlyIf, falseOnlyIf []Condition) {
 		for param, index := range f.params {
 			if nilCapable(param.Type()) && conditionParam(index) {
 				nonNil[param] = true
+			}
+		}
+		// A bool parameter whose value every such return knows, as exists
+		// in `return exists && v.Content != nil`, gives a condition too
+		// (DEVELOP-7338).
+		flags := make(map[*ssa.Parameter]bool)
+		agreed := make(map[*ssa.Parameter]bool)
+		for param, index := range f.params {
+			if isBoolean(param.Type()) && conditionParam(index) {
+				agreed[param] = true
 			}
 		}
 		returns := 0
@@ -773,12 +787,25 @@ func (f *flow) boolConditions() (trueOnlyIf, falseOnlyIf []Condition) {
 						delete(nonNil, param)
 					}
 				}
+				for param := range agreed {
+					value, known := outcome.boolValue(param)
+					if !known {
+						delete(agreed, param)
+						continue
+					}
+					if previous, seen := flags[param];
+						seen && previous != value {
+						delete(agreed, param)
+						continue
+					}
+					flags[param] = value
+				}
 			}
 		}
 		if returns == 0 {
 			continue
 		}
-		conditions := make([]Condition, 0, len(nonNil))
+		conditions := make([]Condition, 0, len(nonNil) + len(agreed))
 		for param := range nonNil {
 			conditions = append(
 				conditions,
@@ -787,6 +814,16 @@ func (f *flow) boolConditions() (trueOnlyIf, falseOnlyIf []Condition) {
 					Holds: ConditionNonNil,
 					Inferred: true,
 				},
+			)
+		}
+		for param := range agreed {
+			holds := ConditionFalse
+			if flags[param] {
+				holds = ConditionTrue
+			}
+			conditions = append(
+				conditions,
+				Condition{Param: f.params[param], Holds: holds, Inferred: true},
 			)
 		}
 		slices.SortFunc(
