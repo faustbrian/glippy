@@ -101,7 +101,8 @@ bodies, not reported, and a named body also called directly, reported,
 plus `prefixed-names-only`.
 
 The same read-only run reports 18 functions, 5 in the private monorepo,
-up from 1, mostly delegated test bodies such as `testTimeParsing` that a
-table test calls directly, where Helper moves a failure's line to the
+up from 1, mostly delegated test bodies such as `testTimeParsing`, which a
+table test runs as a subtest body through a table field, a hand-off the
+rule does not follow, and where Helper moves a failure's line to the
 caller; the rule stays in `restriction`, and codebases that keep
 delegated bodies can set `prefixed-names-only`.

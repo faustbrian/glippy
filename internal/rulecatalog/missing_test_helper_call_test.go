@@ -23,7 +23,10 @@ func TestMissingTestHelperCallReportsNamedHelpers(t *testing.T) {
 			"sample/sample.go": "package sample\n",
 			"sample/helpers_test.go": `package sample
 
-import "testing"
+import (
+	"testing"
+	"testing/synctest"
+)
 
 type suite struct{}
 
@@ -102,6 +105,10 @@ func benchBody(b *testing.B) { b.Fatal("a sub-benchmark body") }
 
 func FuzzRuns(f *testing.F) { f.Fuzz(fuzzBody) }
 
+func syncBody(t *testing.T) { t.Fatal("a synctest bubble body") }
+
+func TestSync(t *testing.T) { synctest.Test(t, syncBody) }
+
 func assertSubtest(t *testing.T) {
 	t.Run("case", func(t *testing.T) { t.Fatal("the subtest's own t") })
 }
@@ -135,18 +142,18 @@ func AssertTrue(t testing.TB, ok bool) { //@ diag
 	requireToolingFinding(
 		t,
 		findings,
-		"sample/helpers_test.go:7",
+		"sample/helpers_test.go:10",
 		"assertEqual reports test failures through t but never calls t.Helper(), so a failure points at this function instead of its caller",
 		"assertEqual",
 	)
 	requireToolingFinding(
 		t,
 		findings,
-		"sample/helpers_test.go:13",
+		"sample/helpers_test.go:16",
 		"requireNoError reports test failures through tb but never calls tb.Helper(), so a failure points at this function instead of its caller",
 		"requireNoError",
 	)
-	finding := findings["sample/helpers_test.go:7"].diagnostic
+	finding := findings["sample/helpers_test.go:10"].diagnostic
 	if finding.Help != "call t.Helper() at the start of the helper" ||
 		len(finding.Fixes) != 1 ||
 		finding.Fixes[0].Name != "add-helper-call" ||

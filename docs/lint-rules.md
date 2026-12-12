@@ -19941,7 +19941,8 @@ nothing.
   _test.go files are never helpers, as go test runs them; a method or a function in another file
   with such a name, or a name such as Testing where a lower-case letter follows, is checked, unlike
   thelper, which skips every Test name. A function passed by name to t.Run, b.Run, f.Fuzz or
-  synctest.Test and never called directly is a subtest body and is not checked, as in thelper.
+  synctest.Test and never called directly is a subtest body and is not checked, as in thelper; a
+  body passed through a variable or a struct field, such as a table field, is still reported.
   Function literals are not checked.
 - Unlike thelper, a helper is reported only when it reports a failure through its testing parameter,
   and a Helper call anywhere in the body counts; thelper's checks that Helper comes first and of the
