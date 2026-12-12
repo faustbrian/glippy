@@ -575,7 +575,13 @@ func (f *flow) sameLoad(left, right *ssa.UnOp, depth int) bool {
 			!f.sameExpression(address.X, other.X, depth) {
 			return false
 		}
-		fieldWrites := f.fieldWrites(address, f.canonical(address.X), f.canonical)
+		// Repeats are found before loads are forwarded, so the base and
+		// the stores' targets are compared as they are, which is the
+		// conservative side of the forwarding's resolved comparison.
+		identity := func(value ssa.Value) ssa.Value {
+			return value
+		}
+		fieldWrites := f.fieldWrites(address, address.X, identity)
 		writes := func(instruction ssa.Instruction) bool {
 			// An object allocated after the earlier load is another
 			// object than the one it read through, which was there before.

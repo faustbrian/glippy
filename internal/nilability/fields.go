@@ -904,7 +904,9 @@ func (f *flow) globalWrites(global *ssa.Global) func(ssa.Instruction) bool {
 		case *ssa.Alloc:
 			return false
 		}
-		return !projected || aggregate
+		// An unsafe conversion can reinterpret any variable's address as
+		// one with fields or elements.
+		return !projected || aggregate || f.convertsToUnsafe()
 	}
 }
 
@@ -929,8 +931,11 @@ func (f *flow) fieldWrites(
 	}
 }
 
-// fieldEscapes returns the function's memo of allocations that escape
-// other than by being returned, shared by every field write question.
+// fieldEscapes returns the function's memo of allocations that escape,
+// being returned included, shared by every field write question. Counting
+// a return is more than two loads in one function need, since no return
+// runs between them; it costs only the precision of repeated reads of a
+// returned local's fields under map-reads.
 func (f *flow) fieldEscapes() *escapeMemo {
 	if f.escapes == nil {
 		f.escapes = newEscapeMemo(false)

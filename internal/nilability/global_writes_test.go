@@ -28,9 +28,11 @@ func reportedArrayGlobalElementCleared() int {
 	return v[0].f
 }
 
-func silentPointerGlobalPointeeWritten() int {
+func clearGlobal() { g = nil }
+
+func silentPointerGlobalKeptAcrossPointeeWrite(h *T) int {
 	g = &T{}
-	g.f = 1
+	h.f = 1
 	v := g
 	return v.f
 }
@@ -40,7 +42,7 @@ func silentPointerGlobalPointeeWritten() int {
 		map[string]bool{
 			"reportedStructGlobalFieldCleared": true,
 			"reportedArrayGlobalElementCleared": true,
-			"silentPointerGlobalPointeeWritten": false,
+			"silentPointerGlobalKeptAcrossPointeeWrite": false,
 		} {
 		function := pkg.Func(name)
 		if function == nil {
