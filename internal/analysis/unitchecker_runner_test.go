@@ -101,6 +101,7 @@ func TestUnitcheckerPositionRejectsColumnsBeyondPhysicalLine(t *testing.T) {
 	_, _, _, err = unitcheckerPosition(
 		path + ":1:16",
 		PackageSourceSet{paths: []string{path}, files: map[string]*source.File{path: file}},
+		nil,
 	)
 	if err == nil || !strings.Contains(err.Error(), "position column is outside") {
 		t.Fatalf("unitcheckerPosition() error = %v", err)
@@ -1108,10 +1109,10 @@ func TestUnitcheckerPrefetchStaysWithItsRun(t *testing.T) {
 }
 
 // TestUnitcheckerFactAnalyzerRunnerVetsOverlays covers unsaved buffers:
-// go vet analyzes the overlay bytes, its findings map back to the overlaid
-// source, a later run without the overlay that the build cache replays still
-// maps them, and an unsaved external test file the load never saw is left
-// out of the vet run.
+// go vet analyzes the overlay bytes, its findings and fix edits map back to
+// the overlaid source, an unsaved dependency and an unsaved package beside
+// an external test query stay in the vet run, and an unsaved external test
+// file the load never saw is left out of it.
 func TestUnitcheckerFactAnalyzerRunnerVetsOverlays(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Glippy does not support Windows runtime execution")
@@ -1148,15 +1149,35 @@ func TestUnitcheckerFactAnalyzerRunnerVetsOverlays(t *testing.T) {
 		}
 	}
 	write(filepath.Join(root, "go.mod"), "module example.com/overlay\n\ngo 1.25\n")
-	path := filepath.Join(root, "app", "app.go")
-	write(path, "package app\n\nimport \"fmt\"\n\nfunc run() { fmt.Println(\"saved\") }\n")
-	unsaved := "package app\n\nimport \"fmt\"\n\nfunc run() { fmt.Printf(\"%d\\n\", \"unsaved\") }\n"
-	vet := func(overlay map[string][]byte, input string) []PackageFactAnalyzerDiagnostic {
+	appPath := filepath.Join(root, "app", "app.go")
+	libPath := filepath.Join(root, "lib", "lib.go")
+	externalPath := filepath.Join(root, "app", "app_external_test.go")
+	// On disk, neither Logf is a printf wrapper, and app has no misuse.
+	write(
+		appPath,
+		"package app\n\nimport \"example.com/overlay/lib\"\n\nfunc run() { lib.Logf(\"saved\") }\n\nfunc Logf(format string, arguments ...any) {}\n",
+	)
+	write(libPath, "package lib\n\nfunc Logf(format string, arguments ...any) {}\n")
+	write(externalPath, "package app_test\n")
+	unsavedApp := "package app\n\nimport (\n\t\"fmt\"\n\n\t\"example.com/overlay/lib\"\n)\n\nfunc run(format string) {\n\tfmt.Printf(\"%d\\n\", \"unsaved\")\n\tfmt.Printf(format)\n\tlib.Logf(\"%d\", \"through lib\")\n}\n\nfunc Logf(format string, arguments ...any) { fmt.Printf(format, arguments...) }\n"
+	unsavedLib := "package lib\n\nimport \"fmt\"\n\nfunc Logf(format string, arguments ...any) { fmt.Printf(format, arguments...) }\n"
+	unsavedExternal := "package app_test\n\nimport \"example.com/overlay/app\"\n\nfunc use() { app.Logf(\"%d\", \"external\") }\n"
+	vet := func(
+		query string,
+		overlay map[string][]byte,
+		retained map[string]string,
+	) []PackageFactAnalyzerDiagnostic {
 		t.Helper()
-		file, err := source.Load(path, []byte(input))
-		if err != nil {
-			t.Fatal(err)
+		sources := PackageSourceSet{files: map[string]*source.File{}}
+		for path, input := range retained {
+			file, err := source.Load(path, []byte(input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			sources.paths = append(sources.paths, path)
+			sources.files[path] = file
 		}
+		slices.Sort(sources.paths)
 		diagnostics, err := runner.RunPackageFactAnalyzer(
 			context.Background(),
 			PackageFactAnalyzerRequest{
@@ -1164,7 +1185,7 @@ func TestUnitcheckerFactAnalyzerRunnerVetsOverlays(t *testing.T) {
 				Analyzer: "printf",
 				LoadOptions: PackageLoadOptions{
 					Dir: root,
-					Patterns: []string{"./app"},
+					Patterns: []string{"file=" + query},
 					Tests: true,
 					ModuleMode: ModuleReadonly,
 					Env: append(
@@ -1175,10 +1196,7 @@ func TestUnitcheckerFactAnalyzerRunnerVetsOverlays(t *testing.T) {
 					),
 					Overlay: overlay,
 				},
-				Sources: PackageSourceSet{
-					paths: []string{path},
-					files: map[string]*source.File{path: file},
-				},
+				Sources: sources,
 			},
 		)
 		if err != nil {
@@ -1186,29 +1204,112 @@ func TestUnitcheckerFactAnalyzerRunnerVetsOverlays(t *testing.T) {
 		}
 		return diagnostics
 	}
-	assertUnsavedFinding := func(name string, diagnostics []PackageFactAnalyzerDiagnostic) {
+	texts := func(
+		diagnostics []PackageFactAnalyzerDiagnostic,
+		inputs map[string]string,
+	) []string {
 		t.Helper()
-		if len(diagnostics) != 1 ||
-			diagnostics[0].Path != path ||
-			unsaved[diagnostics[0].Range.Start:diagnostics[0].Range.End] != "%d" {
-			t.Fatalf("%s: diagnostics = %#v", name, diagnostics)
+		result := make([]string, 0, len(diagnostics))
+		for _, diagnostic := range diagnostics {
+			text := filepath.Base(diagnostic.Path) +
+				":" +
+				inputs[diagnostic.Path][diagnostic.Range.Start:diagnostic.Range.End]
+			for _, fix := range diagnostic.SuggestedFixes {
+				for _, edit := range fix.Edits {
+					if edit.Path != diagnostic.Path {
+						t.Fatalf(
+							"fix edit path %q, want %q",
+							edit.Path,
+							diagnostic.Path,
+						)
+					}
+				}
+				text += " fix"
+			}
+			result = append(result, text)
 		}
+		slices.Sort(result)
+		return result
 	}
-	// A broken unsaved external test file beside the buffer would make go
-	// vet fail if it were compiled.
-	external := filepath.Join(root, "app", "app_external_test.go")
-	assertUnsavedFinding(
-		"overlay",
+	// A query on app.go retains app.go only. The unsaved lib must stay in
+	// the vet run for its wrapper fact, and a broken unsaved external test
+	// beside app.go, which the load never saw, must be left out.
+	retained := map[string]string{appPath: unsavedApp}
+	got := texts(
 		vet(
+			appPath,
 			map[string][]byte{
-				path: []byte(unsaved),
-				external: []byte("package app_test\n\nfunc broken( {\n"),
+				appPath: []byte(unsavedApp),
+				libPath: []byte(unsavedLib),
+				externalPath: []byte("package app_test\n\nfunc broken( {\n"),
 			},
-			unsaved,
+			retained,
 		),
+		retained,
 	)
-	// The same bytes saved: go vet replays its cached result, which names
-	// the earlier run's replacement file.
-	write(path, unsaved)
-	assertUnsavedFinding("replay", vet(nil, unsaved))
+	// The second %d is the call through lib's unsaved wrapper.
+	if want := []string{"app.go:%d", "app.go:%d", "app.go:format fix"};
+		!slices.Equal(got, want) {
+		t.Fatalf("query on app.go = %q, want %q", got, want)
+	}
+	// A query on the external test retains its own file; the unsaved
+	// app.go it imports stays in the vet run.
+	retained = map[string]string{externalPath: unsavedExternal}
+	got = texts(
+		vet(
+			externalPath,
+			map[string][]byte{
+				appPath: []byte(unsavedApp),
+				externalPath: []byte(unsavedExternal),
+			},
+			retained,
+		),
+		retained,
+	)
+	if want := []string{"app_external_test.go:%d"}; !slices.Equal(got, want) {
+		t.Fatalf("query on the external test = %q, want %q", got, want)
+	}
+}
+
+// TestUnitcheckerPositionMapsAnyRunsReplacementFile covers a result the
+// build cache replays from an earlier run with an overlay: it names that
+// run's replacement file in a directory long removed, and still maps to the
+// retained source by the digest in its name.
+func TestUnitcheckerPositionMapsAnyRunsReplacementFile(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "sample.go")
+	file, err := source.Load(path, []byte("package sample\nfunc run() {}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := PackageSourceSet{
+		paths: []string{path},
+		files: map[string]*source.File{path: file},
+	}
+	replacements := unitcheckerReplacements(sources)
+	replayed := filepath.Join(
+		"/tmp/glippy-unitchecker-overlay-earlier",
+		unitcheckerReplacementName(path),
+	)
+	mapped, offset, found, err := unitcheckerPosition(replayed + ":2:6", sources, replacements)
+	if err != nil || !found || mapped != path || offset != len("package sample\nfunc ") {
+		t.Fatalf(
+			"unitcheckerPosition(replayed) = %q, %d, %t, %v",
+			mapped,
+			offset,
+			found,
+			err,
+		)
+	}
+	other := filepath.Join("/tmp", unitcheckerReplacementName("/elsewhere/other.go"))
+	if mapped, _, found, err := unitcheckerPosition(other + ":1:1", sources, replacements);
+		err != nil || found || mapped != other {
+		t.Fatalf(
+			"unitcheckerPosition(unknown replacement) = %q, %t, %v",
+			mapped,
+			found,
+			err,
+		)
+	}
 }

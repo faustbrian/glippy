@@ -102,8 +102,9 @@ stdout plus 1 MiB stderr. Unsaved editor buffers and fix validation reach it
 as a go command overlay, so it analyzes the same bytes as the rest of the
 run; an unsaved external test file the load did not include is left out,
 since `go vet` would otherwise compile it with its package. Temporary overlay
-files are task-owned and removed, and are named after their original paths,
-so a result the build cache replays still maps to its source.
+files are task-owned and removed, and are named after a SHA-256 digest of
+their original paths, so a result the build cache replays still maps to its
+source.
 
 Decoded diagnostics are rebound to Glippy's exact retained source versions.
 Dependency and ineligible generated-file diagnostics remain hidden, duplicate

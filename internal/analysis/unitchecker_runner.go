@@ -508,18 +508,26 @@ func unitcheckerReplacementName(path string) string {
 	return unitcheckerReplacementPrefix + hex.EncodeToString(digest[:]) + ".go"
 }
 
+// unitcheckerReplacements maps the replacement file name each retained
+// source would have back to that source.
+func unitcheckerReplacements(sources PackageSourceSet) map[string]string {
+	result := make(map[string]string, len(sources.paths))
+	for _, path := range sources.paths {
+		result[unitcheckerReplacementName(path)] = path
+	}
+	return result
+}
+
 // unitcheckerSourcePath maps a path vet reports, which names a replacement
 // file for an overlaid source, back to the retained source it stands for.
-func unitcheckerSourcePath(path string, sources PackageSourceSet) string {
+func unitcheckerSourcePath(path string, replacements map[string]string) string {
 	path = filepath.Clean(path)
 	name := filepath.Base(path)
 	if !strings.HasPrefix(name, unitcheckerReplacementPrefix) {
 		return path
 	}
-	for _, candidate := range sources.Paths() {
-		if unitcheckerReplacementName(candidate) == name {
-			return candidate
-		}
+	if original, found := replacements[name]; found {
+		return original
 	}
 	return path
 }
@@ -627,6 +635,7 @@ func decodeUnitcheckerDiagnostics(
 	)
 	result := make([]PackageFactAnalyzerDiagnostic, 0)
 	seen := make(map[string]struct{})
+	replacements := unitcheckerReplacements(sources)
 	for _, output := range outputs {
 		var failure struct {
 			Error string `json:"error"`
@@ -650,6 +659,7 @@ func decodeUnitcheckerDiagnostics(
 		}
 		for index, diagnostic := range diagnostics {
 			mapped, found, err := mapUnitcheckerDiagnostic(
+				replacements,
 				analyzer,
 				diagnostic,
 				sources,
@@ -697,17 +707,22 @@ func decodeUnitcheckerDiagnostics(
 }
 
 func mapUnitcheckerDiagnostic(
+	replacements map[string]string,
 	analyzer string,
 	diagnostic unitcheckerJSONDiagnostic,
 	sources PackageSourceSet,
 ) (PackageFactAnalyzerDiagnostic, bool, error) {
-	path, start, found, err := unitcheckerPosition(diagnostic.Posn, sources)
+	path, start, found, err := unitcheckerPosition(diagnostic.Posn, sources, replacements)
 	if err != nil || !found {
 		return PackageFactAnalyzerDiagnostic{}, found, err
 	}
 	end := start
 	if diagnostic.End != "" {
-		endPath, resolved, endFound, err := unitcheckerPosition(diagnostic.End, sources)
+		endPath, resolved, endFound, err := unitcheckerPosition(
+			diagnostic.End,
+			sources,
+			replacements,
+		)
 		if err != nil {
 			return PackageFactAnalyzerDiagnostic{}, false, err
 		}
@@ -729,7 +744,7 @@ func mapUnitcheckerDiagnostic(
 	for fixIndex, suggested := range diagnostic.SuggestedFixes {
 		edits := make([]PackageFactAnalyzerEdit, len(suggested.Edits))
 		for editIndex, edit := range suggested.Edits {
-			editPath := unitcheckerSourcePath(edit.Filename, sources)
+			editPath := unitcheckerSourcePath(edit.Filename, replacements)
 			if editPath != path {
 				return PackageFactAnalyzerDiagnostic{}, false, fmt.Errorf(
 					"suggested fix %q edit %d belongs to another source file",
@@ -765,7 +780,11 @@ func mapUnitcheckerDiagnostic(
 	}, true, nil
 }
 
-func unitcheckerPosition(position string, sources PackageSourceSet) (string, int, bool, error) {
+func unitcheckerPosition(
+	position string,
+	sources PackageSourceSet,
+	replacements map[string]string,
+) (string, int, bool, error) {
 	lastColon := strings.LastIndexByte(position, ':')
 	if lastColon <= 0 {
 		return "", 0, false, fmt.Errorf("invalid position %q", position)
@@ -782,7 +801,7 @@ func unitcheckerPosition(position string, sources PackageSourceSet) (string, int
 	if err != nil || column < 1 {
 		return "", 0, false, fmt.Errorf("invalid position column in %q", position)
 	}
-	path := unitcheckerSourcePath(position[:previousColon], sources)
+	path := unitcheckerSourcePath(position[:previousColon], replacements)
 	file, found := sources.Lookup(path)
 	if !found {
 		return path, 0, false, nil
