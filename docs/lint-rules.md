@@ -32370,8 +32370,9 @@ None.
 
 ### Known limitations
 
-- Errors compared as any or another interface that does not implement error, and values of concrete
-  error types, which cannot hold a wrapped error, are not reported.
+- Errors compared as any or another interface that does not implement error, values of concrete
+  error types, which cannot hold a wrapped error, and values of type parameters constrained by
+  error, which may be instantiated with one, are not reported.
 - testifylint's other error checks, such as Nil(t, err), Error(t, err, target), True(t,
   errors.Is(err, target)) and ErrorIs(t, err, nil), are not ported.
 - No fix is offered, because ErrorIs and Equal differ for errors that are equal but not in each

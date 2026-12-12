@@ -38,7 +38,7 @@ func (testifyErrorEqualityRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeCallExpr},
 		Categories: []Category{CategorySuspicious, CategoryCorrectness},
 		KnownLimitations: []string{
-			"Errors compared as any or another interface that does not implement error, and values of concrete error types, which cannot hold a wrapped error, are not reported.",
+			"Errors compared as any or another interface that does not implement error, values of concrete error types, which cannot hold a wrapped error, and values of type parameters constrained by error, which may be instantiated with one, are not reported.",
 			"testifylint's other error checks, such as Nil(t, err), Error(t, err, target), True(t, errors.Is(err, target)) and ErrorIs(t, err, nil), are not ported.",
 			"No fix is offered, because ErrorIs and Equal differ for errors that are equal but not in each other's chain, such as two values of a comparable struct error type.",
 		},
@@ -115,6 +115,7 @@ func nilOrInterfaceNil(info *types.Info, expression ast.Expr) bool {
 	conversion, _ := expression.(*ast.CallExpr)
 	return conversion != nil &&
 		info.Types[conversion.Fun].IsType() &&
+		types.IsInterface(info.Types[conversion.Fun].Type) &&
 		len(conversion.Args) == 1 &&
 		info.Types[ast.Unparen(conversion.Args[0])].IsNil()
 }
@@ -125,5 +126,9 @@ func nilOrInterfaceNil(info *types.Info, expression ast.Expr) bool {
 // typed nil that is never equal to nil.
 func errorInterfaceValue(info *types.Info, expression ast.Expr) bool {
 	type_ := info.TypeOf(expression)
+	if _, parameter := type_.(*types.TypeParam); parameter {
+		// A type parameter may be instantiated with a concrete type.
+		return false
+	}
 	return type_ != nil && types.IsInterface(type_) && implementsError(type_)
 }

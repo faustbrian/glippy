@@ -39,10 +39,12 @@ compared values both have interface types that implement `error`, such
 as `error` itself, suggesting `ErrorIs` for a sentinel, `ErrorAs` for an
 error type or `EqualError`, or `NotErrorIs` for the negative forms, and,
 under the message key `testify-error-nil`, one whose values are `nil`,
-untyped or converted as in `error(nil)`, and such an error, suggesting
+untyped or converted to an interface as in `error(nil)`, and such an
+error, suggesting
 `NoError` or `Error`. It reports at the call.
 
-Values of concrete error types are not reported: they cannot hold a
+Values of concrete error types and of type parameters constrained by
+`error`, which may be instantiated with one, are not reported: they cannot hold a
 wrapped error, and comparing a typed nil pointer with `nil` through
 `Equal` boxes it into an interface that is never nil, so `NoError` and
 `Error` would be wrong advice there. testifylint's other error checks,
@@ -55,7 +57,9 @@ ported.
 Each has a fixture: `ErrorIs`, an error message compared as a string, an
 error held as `any` compared with an error and with `nil`, `Contains` on
 errors, two constants, a typed nil pointer of a concrete error type
-compared with `nil`, and two values of a concrete error type.
+compared with `nil`, two values of a concrete error type, an error
+compared with a nil pointer converted to a concrete error type, and a
+value of a type parameter constrained by `error` compared with `nil`.
 
 Positive fixtures cover errors compared with `Equal`, `NotEqual`,
 `require.Exactly`, `Equalf`, `NotEqualValues` and a method expression,

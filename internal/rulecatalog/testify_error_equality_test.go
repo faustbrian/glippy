@@ -163,6 +163,8 @@ func TestOther(t *testing.T) {
 	assert.Equal(t, 1, 2)
 	var target *parseError
 	assert.NotEqual(t, nil, target)
+	assert.Equal(t, (*parseError)(nil), err)
+	check(t, err)
 	assert.Equal(t, &parseError{}, newParseError())
 }
 
@@ -171,6 +173,8 @@ type parseError struct{}
 func (*parseError) Error() string { return "parse" }
 
 func newParseError() *parseError { return &parseError{} }
+
+func check[E error](t *testing.T, e E) { assert.Equal(t, nil, e) }
 `
 	if diagnostics := runTestifyRules(t, "testify-error-equality", input);
 		len(diagnostics) != 0 {
