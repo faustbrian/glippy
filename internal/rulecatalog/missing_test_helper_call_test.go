@@ -82,7 +82,25 @@ func (suite) TestLike(t *testing.T) { t.Fatal("a method, not a test") } //@ diag
 
 func Testing(t *testing.T) { t.Fatal("a lower-case letter follows Test") } //@ diag
 
-func Example_helper(t *testing.T) { t.Fatal("an example") }
+func Example_helper(t *testing.T) { t.Fatal("an example takes no parameters") } //@ diag
+
+func namedBody(t *testing.T) { t.Fatal("a subtest body") }
+
+func namedCalled(t *testing.T) { t.Fatal("also called directly") } //@ diag
+
+func fuzzBody(t *testing.T, data []byte) { t.Fatal(data) }
+
+func TestRuns(t *testing.T) {
+	t.Run("named", namedBody)
+	t.Run("called", namedCalled)
+	namedCalled(t)
+}
+
+func BenchmarkRuns(b *testing.B) { b.Run("named", benchBody) }
+
+func benchBody(b *testing.B) { b.Fatal("a sub-benchmark body") }
+
+func FuzzRuns(f *testing.F) { f.Fuzz(fuzzBody) }
 
 func assertSubtest(t *testing.T) {
 	t.Run("case", func(t *testing.T) { t.Fatal("the subtest's own t") })
@@ -103,6 +121,8 @@ func FuzzVerify(f *testing.F) { f.Fatal("a fuzz test") }
 			"testutil/assert.go": `package testutil
 
 import "testing"
+
+func TestServer(t testing.TB) { t.Fatal("a helper in a non-test file") } //@ diag
 
 func AssertTrue(t testing.TB, ok bool) { //@ diag
 	if !ok {
