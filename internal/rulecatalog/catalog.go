@@ -68,6 +68,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewPackageCommentRule(),
 		rules.NewPackageNameStutterRule(),
 		rules.NewPersistedIotaEnumRule(),
+		rules.NewIotaMixedConstGroupRule(),
 		rules.NewMapOrderOutputRule(),
 		rules.NewMapOrderHashRule(),
 		rules.NewUnconditionalMessageAckRule(),
