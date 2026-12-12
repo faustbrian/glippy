@@ -987,7 +987,7 @@ Glippy rule that already covers it.
 | DEVELOP-6751 | errchkjson check-error-free-encoding | `json-error-check-unneeded` | restriction | admitted, see [record](research/json-error-check-unneeded-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | dupl | `duplicate-code-block` | restriction | admitted, see [record](research/duplicate-code-block-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | loggercheck for logr | `invalid-logr-arguments` | restriction | admitted, see [record](research/invalid-logr-arguments-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | thelper | `missing-test-helper-call` | restriction | partly covered: it reports test helpers of any name that never call `Helper`, or with `prefixed-names-only` only those with six name prefixes, see [record](research/missing-test-helper-call-rule-admission-2026-12-07.md); thelper's checks that the call comes first and of the testing parameter's name and position are queued as DEVELOP-7392 |
+| DEVELOP-6751 | thelper | `missing-test-helper-call`, `test-helper-shape` | restriction | covered: helpers of any name that never call `Helper`, see [record](research/missing-test-helper-call-rule-admission-2026-12-07.md), and a late `Helper` call or a misplaced or misnamed testing parameter, see [record](research/test-helper-shape-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | usetesting | `test-os-call-not-t-method`, `test-context-not-t-context` | restriction, pedantic | covered: Setenv, Chdir, MkdirTemp, CreateTemp and TempDir, see [record](research/test-os-call-not-t-method-rule-admission-2026-12-07.md), and context.Background and TODO, see [record](research/test-context-not-t-context-rule-admission-2026-12-04.md) |
 
 ## Admission Evidence

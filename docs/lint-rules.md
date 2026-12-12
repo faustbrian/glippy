@@ -500,6 +500,7 @@ the documented compatibility policy.
 - [temporary-variable-swap](#temporary-variable-swap)
 - [test-context-not-t-context](#test-context-not-t-context)
 - [test-failure-omits-value](#test-failure-omits-value)
+- [test-helper-shape](#test-helper-shape)
 - [test-never-reaches-package](#test-never-reaches-package)
 - [test-os-call-not-t-method](#test-os-call-not-t-method)
 - [test-pairing](#test-pairing)
@@ -19946,7 +19947,7 @@ nothing.
   Function literals are not checked.
 - Unlike thelper, a helper is reported only when it reports a failure through its testing parameter,
   and a Helper call anywhere in the body counts; thelper's checks that Helper comes first and of the
-  parameter's name and position are not ported.
+  parameter's name and position are ported as test-helper-shape.
 - A failure counts when Error, Errorf, Fail, FailNow, Fatal or Fatalf is called on the parameter
   anywhere in the body, including nested function literals that use it; a failure reported through
   another helper the function calls is not seen.
@@ -33241,6 +33242,82 @@ if len(items) != 0 { t.Fatal("unexpected items") }
 
 ```go
 if len(items) != 0 { t.Fatalf("unexpected items: %v", items) }
+```
+
+## test-helper-shape
+
+detects test helpers whose Helper call is not first or whose testing parameter is out of place or misnamed
+
+Why it matters: a late Helper call or a misplaced testing parameter makes failures name the wrong
+line and helpers inconsistent.
+
+golangci-lint's thelper asks a test helper to call Helper as its first statement, so a failure in
+any statement names the caller's line, to take its testing parameter first or right after a
+context.Context, and to name it t, b, f or tb for *testing.T, *testing.B, *testing.F and testing.TB.
+This restriction rule ports those three checks for the helpers missing-test-helper-call considers:
+functions and methods with a testing parameter that are not test entry points or named subtest
+bodies. It reports a helper that calls Helper on the parameter but not as its first statement, whose
+testing parameter is not first or second after a context.Context, or whose named testing parameter
+has another name.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Unlike thelper, which reports any helper that does not start with Helper, a helper that never
+  calls Helper outside its function literals is left to missing-test-helper-call, which reports it
+  when it fails the test.
+- Unlike thelper, which checks the first parameter of each testing type, only the first testing
+  parameter of any type is checked, and Helper must be called on that parameter, not on another
+  testing value.
+- Unlike thelper, which counts fields, parameters are counted one by one, so in func(a, b
+  context.Context, t *testing.T) the testing parameter is third and reported.
+- Unlike thelper, which skips functions, methods and literals named with a Test, Benchmark or Fuzz
+  prefix, only test entry points that go test runs and named subtest bodies are skipped, as
+  missing-test-helper-call skips them; function literals are not checked.
+- As in thelper, an unnamed or blank testing parameter is checked only for its position, and a
+  variadic testing parameter is not checked.
+
+### Example: Call Helper first
+
+**Incorrect**
+
+```go
+func assertEqual(got, want int, t *testing.T) {
+	if got != want {
+		t.Helper()
+		t.Fatalf("got %d, want %d", got, want)
+	}
+}
+```
+
+**Correct**
+
+```go
+func assertEqual(t *testing.T, got, want int) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("got %d, want %d", got, want)
+	}
+}
 ```
 
 ## test-never-reaches-package

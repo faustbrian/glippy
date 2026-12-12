@@ -366,6 +366,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewGenericPackageNameRule(),
 		rules.NewContextParameterNameRule(),
 		rules.NewMissingTestHelperCallRule(),
+		rules.NewTestHelperShapeRule(),
 		rules.NewTestOSCallNotTMethodRule(),
 		rules.NewBenchmarkNInLoopRule(),
 		rules.NewMathRandV1ImportRule(),
