@@ -503,13 +503,23 @@ func packagesByTypePath(packages_ []*packages.Package) (map[string]*packages.Pac
 	return result, nil
 }
 
-// packageCacheBaseMemo holds one rule's cache base key for one load. The
-// key digests the export data of the load's whole graph, so it is computed
-// once per load instead of once for every package in it.
+// packageCacheBaseMemo holds what one rule computes once for one load: the
+// cache base key, which digests the export data of the load's whole graph,
+// and the IDs of the load's packages by their types.
 type packageCacheBaseMemo struct {
 	done bool
 	key cache.Key
 	ok bool
+	ids map[*types.Package]string
+}
+
+// packageIDs returns the IDs of every package in loaded that has types,
+// keyed by those types, collecting them on first use.
+func (m *packageCacheBaseMemo) packageIDs(loaded []*packages.Package) map[*types.Package]string {
+	if m.ids == nil {
+		m.ids = packageIDsByTypes(loaded)
+	}
+	return m.ids
 }
 
 func (m *packageCacheBaseMemo) get(
@@ -554,7 +564,15 @@ func (r *packageAnalyzerRule) runRetainedFactPackage(
 		}
 	}
 	facts := newAnalyzerFactSet()
-	if err := r.restoreImportedFactClosure(pkg, facts, store); err != nil {
+	if err := r.restoreImportedFactClosure(
+		pkg,
+		func() map[*types.Package]string {
+			return base.packageIDs(loaded.Packages)
+		},
+		facts,
+		store,
+	);
+		err != nil {
 		return nil, err
 	}
 	files, err := packageSyntaxFiles(pkg, loaded.Sources)
@@ -681,8 +699,17 @@ func retainedDependencyCacheKeys(
 	return result, true, nil
 }
 
+// restoreImportedFactClosure attaches the retained facts of every package
+// pkg imports, directly or not, to its types. An import is looked up by the
+// ID of the loaded package whose types it is, so a package that has a test
+// variant, such as a root's `p [p.test]` reached through another import,
+// gets its own variant's facts rather than the non-test package's facts,
+// which a lookup by path alone selects. packageIDs returns the IDs of the
+// loaded packages by their types; it is called only where two variants
+// share a path.
 func (r *packageAnalyzerRule) restoreImportedFactClosure(
 	pkg *packages.Package,
+	packageIDs func() map[*types.Package]string,
 	facts *analyzerFactSet,
 	store *retainedPackageFactStore,
 ) error {
@@ -696,6 +723,9 @@ func (r *packageAnalyzerRule) restoreImportedFactClosure(
 			return nil
 		}
 		visited[current] = struct{}{}
+		if id == "" && len(store.byPath[current.Path()]) > 1 {
+			id = packageIDs()[current]
+		}
 		imports := slices.Clone(current.Imports())
 		sort.Slice(
 			imports,
@@ -755,6 +785,22 @@ func (r *packageAnalyzerRule) restoreImportedFactClosure(
 		}
 	}
 	return nil
+}
+
+// packageIDsByTypes returns the ID of every package in the loaded graph that
+// has types, keyed by those types.
+func packageIDsByTypes(loaded []*packages.Package) map[*types.Package]string {
+	ids := make(map[*types.Package]string)
+	packages.Visit(
+		loaded,
+		nil,
+		func(pkg *packages.Package) {
+			if pkg.Types != nil && pkg.ID != "" {
+				ids[pkg.Types] = pkg.ID
+			}
+		},
+	)
+	return ids
 }
 
 func importedPackageID(pkg *packages.Package, path string) string {

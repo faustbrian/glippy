@@ -404,11 +404,11 @@ func (c *packageRunCache) store(
 		statistics.recordRunSkipped("unlisted-reads")
 		return nil
 	}
-	marked, found, err := c.plan.options.Store.Get(ctx, markerKey)
+	marked, err := c.markedOversized(ctx, markerKey)
 	if err != nil {
 		return fmt.Errorf("read package run cache: %w", err)
 	}
-	if found && bytes.Equal(marked, packageRunOversizedMarker) {
+	if marked {
 		statistics.recordRunSkipped("oversized")
 		return nil
 	}
@@ -418,12 +418,8 @@ func (c *packageRunCache) store(
 	}
 	if encoded == nil {
 		statistics.recordRunSkipped("oversized")
-		err := c.plan.options.Store.Put(ctx, markerKey, packageRunOversizedMarker)
-		if err != nil && !errors.Is(err, cache.ErrConflict) {
+		if err := c.markOversized(ctx, markerKey); err != nil {
 			return fmt.Errorf("write package run cache: %w", err)
-		}
-		if err == nil {
-			statisticsFromContext(ctx).recordCacheWrite()
 		}
 		return nil
 	}
@@ -451,6 +447,29 @@ func (c *packageRunCache) store(
 // the listings it read. It is not JSON, so it is never read as a manifest or
 // a result.
 var packageRunOversizedMarker = []byte("glippy-package-run-oversized-v1")
+
+// markedOversized reports whether key holds the oversized marker.
+func (c *packageRunCache) markedOversized(ctx context.Context, key cache.Key) (bool, error) {
+	marked, found, err := c.plan.options.Store.Get(ctx, key)
+	if err != nil {
+		return false, err
+	}
+	return found && bytes.Equal(marked, packageRunOversizedMarker), nil
+}
+
+// markOversized stores the oversized marker under key. A key another run
+// filled first keeps what it holds.
+func (c *packageRunCache) markOversized(ctx context.Context, key cache.Key) error {
+	err := c.plan.options.Store.Put(ctx, key, packageRunOversizedMarker)
+	if errors.Is(err, cache.ErrConflict) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	statisticsFromContext(ctx).recordCacheWrite()
+	return nil
+}
 
 // consistentDirectoryReads reports whether every package that read a
 // directory saw the same listing. Packages that saw one directory list
