@@ -7739,9 +7739,9 @@ None.
 
 ```go
 switch status {
-case active:
+case cfg.active:
 	serve()
-case active:
+case cfg.active:
 	retire()
 }
 ```
@@ -7750,9 +7750,9 @@ case active:
 
 ```go
 switch status {
-case active:
+case cfg.active:
 	serve()
-case retired:
+case cfg.retired:
 	retire()
 }
 ```

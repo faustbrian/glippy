@@ -36,8 +36,8 @@ func (duplicateSwitchCaseRule) Metadata() Metadata {
 		Examples: []Example{
 			{
 				Title: "Repeated case",
-				Incorrect: "switch status {\ncase active:\n\tserve()\ncase active:\n\tretire()\n}",
-				Correct: "switch status {\ncase active:\n\tserve()\ncase retired:\n\tretire()\n}",
+				Incorrect: "switch status {\ncase cfg.active:\n\tserve()\ncase cfg.active:\n\tretire()\n}",
+				Correct: "switch status {\ncase cfg.active:\n\tserve()\ncase cfg.retired:\n\tretire()\n}",
 			},
 		},
 	}

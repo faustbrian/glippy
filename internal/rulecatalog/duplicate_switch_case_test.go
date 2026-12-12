@@ -3,6 +3,7 @@ package rulecatalog_test
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
@@ -73,13 +74,12 @@ func classify(value, low, high int, p point, s []int) string {
 		t.Fatalf("duplicate-switch-case ranges = %#v, want %#v", got, want)
 	}
 	first := result.Diagnostics[0]
-	if first.Range.Start != indexAfter(input, "case high, low", "low") ||
+	if first.Range.Start != indexAfter(t, input, "case high, low", "low") ||
 		first.Message != "case expression occurs more than once in this switch" ||
 		first.Label != "repeated here" ||
-		first.Help !=
-			"change the repeated case expression, since it never matches" ||
+		first.Help != "change the repeated case expression, since it never matches" ||
 		len(first.Related) != 1 ||
-		first.Related[0].Range.Start != indexAfter(input, "case low", "low") ||
+		first.Related[0].Range.Start != indexAfter(t, input, "case low", "low") ||
 		first.Related[0].Label != "first matched here" ||
 		len(first.Fixes) != 0 {
 		t.Fatalf("duplicate-switch-case diagnostic = %#v", first)
@@ -191,20 +191,13 @@ func pick(value, low int) int {
 	}
 }
 
-func indexAfter(input, anchor, text string) int {
-	start := 0
-	for index := range len(input) - len(anchor) + 1 {
-		if input[index:index + len(anchor)] == anchor {
-			start = index
-			break
-		}
+func indexAfter(t *testing.T, input, anchor, text string) int {
+	t.Helper()
+	start := strings.Index(input, anchor)
+	if start < 0 {
+		t.Fatalf("anchor %q is missing from the fixture", anchor)
 	}
-	for index := start; index + len(text) <= len(input); index++ {
-		if input[index:index + len(text)] == text {
-			return index
-		}
-	}
-	return -1
+	return start + strings.Index(input[start:], text)
 }
 
 func runDuplicateSwitchCase(t testing.TB, input string) analysis.Result {

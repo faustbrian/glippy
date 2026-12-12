@@ -8,9 +8,9 @@ the later case can never match:
 
 ```go
 switch status {
-case active:
+case cfg.active:
 	serve()
-case active: // copied, never matches
+case cfg.active: // copied, never matches
 	retire()
 }
 ```
