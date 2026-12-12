@@ -408,10 +408,11 @@ func (p *Package) ExportedGlobalIdentities(name func(*types.Var) (string, bool))
 }
 
 // ExportedGlobalStates returns the state of each of the package's exported
-// variables that is NonNil or MayNil after its initialization, so dependent
-// packages read it: an error sentinel is non-nil, and a variable the
-// package never sets, or sets to nil, may be nil (DEVELOP-7150). A
-// variable set outside initialization is Unknown and left out.
+// variables that is NonNil or MayNil, as solveGlobals joins what the package
+// stores into it, so dependent packages read it: an error sentinel is
+// non-nil, and a variable the package never sets, or stores a value that
+// may be nil into, may be nil (DEVELOP-7150). A variable set only outside
+// initialization with values that are not nil is Unknown and left out.
 func (p *Package) ExportedGlobalStates() map[*types.Var]State {
 	states := make(map[*types.Var]State)
 	for _, member := range p.pkg.Members {

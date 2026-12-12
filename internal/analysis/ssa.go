@@ -73,6 +73,9 @@ func RunSSA(
 	}
 	noReturns := newNoReturnAnalysis(ctx, ssaInputs, loaded.effectFacts)
 	effects := cloneNativeEffectFacts(loaded.effectFacts)
+	// A root that sets another package's variable, as main does, keeps
+	// that variable's recorded state from its readers (DEVELOP-7150).
+	effects.noteForeignGlobalWrites(ssaInputs)
 	if loaded.effectFacts != nil && !loaded.rootEffects {
 		returnStates := newReturnStateAnalysis(ctx, ssaInputs, effects, noReturns)
 		returnStates.buildAll()

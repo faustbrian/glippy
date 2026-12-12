@@ -252,7 +252,7 @@ func TestNilabilityFactsRecordNonNilSentinels(t *testing.T) {
 	writePurityInternalFile(
 		t,
 		filepath.Join(root, "dep", "dep.go"),
-		"package dep\n\nimport \"errors\"\n\nvar ErrSentinel = errors.New(\"sentinel\")\n\nvar Unset error\n\nvar Set error\n\nfunc Configure() { Set = errors.New(\"set\") }\n\nvar hidden = errors.New(\"hidden\")\n\nfunc Hidden() error { return hidden }\n",
+		"package dep\n\nimport \"errors\"\n\nvar ErrSentinel = errors.New(\"sentinel\")\n\nvar Unset error\n\nvar Set error\n\nfunc Configure() { Set = errors.New(\"set\") }\n\nvar Out error\n\nfunc init() { setup(&Out) }\n\nfunc setup(target *error) { *target = errors.New(\"out\") }\n\nvar Hook func()\n\nvar hidden = errors.New(\"hidden\")\n\nfunc Hidden() error { return hidden }\n",
 	)
 	writePurityInternalFile(
 		t,
@@ -285,6 +285,9 @@ func TestNilabilityFactsRecordNonNilSentinels(t *testing.T) {
 			"ErrSentinel": nilability.NonNil,
 			"Unset": nilability.MayNil,
 			"Set": nilability.Unknown,
+			// An escaped variable and a function variable record nothing.
+			"Out": nilability.Unknown,
+			"Hook": nilability.Unknown,
 		} {
 		got, known := facts.DependencyGlobalState(variable(name))
 		if got != want || known != (want != nilability.Unknown) {

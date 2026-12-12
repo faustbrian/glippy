@@ -16,8 +16,10 @@ import (
 // exported variable that may be nil after its package's initialization
 // carries that state into a dependent package (DEVELOP-7150): a variable
 // its package never sets, or sets to nil in initialization, reports where a
-// dependent dereferences it, while one set outside initialization, as by a
-// setter or main, stays Unknown and does not.
+// dependent dereferences it, while one its package sets outside
+// initialization, as a setter does, stays Unknown and does not. One that a
+// loaded package other than its own sets, as main sets a default, does not
+// report either; when that package is not loaded, it does.
 func TestNilFlowReadsDependencyNilGlobals(t *testing.T) {
 	t.Parallel()
 
@@ -37,6 +39,20 @@ var Configured *T
 func Configure() { Configured = &T{} }
 
 var Ready = &T{}
+
+var Defaulted *T
+`,
+		"cmd/app/main.go": `package main
+
+import (
+	"example.com/m/dep"
+	"example.com/m/user"
+)
+
+func main() {
+	dep.Defaulted = &dep.T{}
+	_ = user.Use()
+}
 `,
 		"user/user.go": `package user
 
@@ -46,7 +62,8 @@ func Use() int {
 	return dep.Unset.F /* unset */ +
 		dep.InitNil.F /* init nil */ +
 		dep.Configured.F +
-		dep.Ready.F
+		dep.Ready.F +
+		dep.Defaulted.F /* defaulted */
 }
 `,
 	}
@@ -96,6 +113,11 @@ func Use() int {
 		want := []string{
 			"dep.InitNil.F /* init nil */ +",
 			"return dep.Unset.F /* unset */ +",
+		}
+		if patterns[0] == "./user" {
+			// main, which sets Defaulted, is not loaded, so its store is
+			// not seen: a deliberate limit.
+			want = append([]string{"dep.Defaulted.F /* defaulted */"}, want...)
 		}
 		if !slices.Equal(reported, want) {
 			t.Fatalf("%v: diagnostics on %q, want %q", patterns, reported, want)

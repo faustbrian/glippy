@@ -59,6 +59,11 @@ type nativeEffectFacts struct {
 	// exported package variable has after its package's initialization,
 	// NonNil or MayNil, or Unknown where variants solved it differently.
 	globalStates map[string]nilability.State
+	// foreignWrittenGlobals holds, by the same identities, the exported
+	// package variables a loaded package other than their own stores into
+	// or takes the address of, as main setting a library's default; their
+	// recorded state does not apply (DEVELOP-7150).
+	foreignWrittenGlobals map[string]bool
 	// contracts and models are the declarations that take precedence over
 	// inferred nilability summaries.
 	contracts contracts.Resolved
@@ -101,6 +106,7 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		nilability: make(map[string]nilability.FunctionNilability),
 		nilabilityPaths: make(map[string]bool),
 		globalStates: make(map[string]nilability.State),
+		foreignWrittenGlobals: make(map[string]bool),
 		nilabilityIdentities: make(map[*types.Func]string),
 		testVariants: make(map[*types.Package]string),
 		nilabilityDeclared: make(map[*types.Func]declaredEntry),
@@ -203,6 +209,9 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	}
 	for identity, state := range facts.globalStates {
 		result.globalStates[identity] = state
+	}
+	for identity := range facts.foreignWrittenGlobals {
+		result.foreignWrittenGlobals[identity] = true
 	}
 	for types_, forTest := range facts.testVariants {
 		result.testVariants[types_] = forTest

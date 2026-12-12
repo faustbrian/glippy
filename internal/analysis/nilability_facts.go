@@ -3,6 +3,8 @@ package analysis
 import (
 	"context"
 	"encoding/binary"
+	"go/ast"
+	"go/token"
 	"go/types"
 	"hash"
 	"slices"
@@ -31,6 +33,7 @@ func addNilabilityFacts(
 	noReturn func(*types.Func) bool,
 ) error {
 	facts.noteTestVariants(packages_)
+	facts.noteForeignGlobalWrites(packages_)
 	// A package recompiled for another package's test shares the ordinary
 	// package's identity; solving it would join a test's view into the
 	// facts its ordinary importers read.
@@ -165,6 +168,84 @@ func (f *nativeEffectFacts) variantPrefix(pkg *types.Package) string {
 	return ""
 }
 
+// noteForeignGlobalWrites records the exported package variables that a
+// package stores into, or takes the address of, from outside the package
+// that declares them, as main setting a library's default before use. Such
+// a variable's state after its package's initialization says nothing about
+// what its readers see, so it reads as Unknown.
+func (f *nativeEffectFacts) noteForeignGlobalWrites(packages_ []*packages.Package) {
+	if f == nil {
+		return
+	}
+	f.nilabilityMutex.Lock()
+	defer f.nilabilityMutex.Unlock()
+	encoder := new(objectpath.Encoder)
+	for _, pkg := range packages_ {
+		if pkg == nil || pkg.TypesInfo == nil || pkg.Types == nil {
+			continue
+		}
+		for _, variable := range foreignGlobalWrites(pkg) {
+			if identity, named := f.variantIdentity(variable, encoder); named {
+				f.foreignWrittenGlobals[identity] = true
+			}
+		}
+	}
+}
+
+// foreignGlobalWrites lists the exported package variables of other
+// packages that pkg's syntax assigns, increments or takes the address of.
+func foreignGlobalWrites(pkg *packages.Package) []*types.Var {
+	var written []*types.Var
+	note := func(expression ast.Expr) {
+		expression = ast.Unparen(expression)
+		var name *ast.Ident
+		switch target := expression.(type) {
+		case *ast.Ident:
+			name = target
+		case *ast.SelectorExpr:
+			name = target.Sel
+		default:
+			return
+		}
+		variable, isVar := pkg.TypesInfo.Uses[name].(*types.Var)
+		if isVar &&
+			variable.Exported() &&
+			variable.Pkg() != nil &&
+			variable.Pkg() != pkg.Types &&
+			variable.Parent() == variable.Pkg().Scope() {
+			written = append(written, variable)
+		}
+	}
+	for _, file := range pkg.Syntax {
+		ast.Inspect(
+			file,
+			func(node ast.Node) bool {
+				switch node := node.(type) {
+				case *ast.AssignStmt:
+					if node.Tok != token.DEFINE {
+						for _, target := range node.Lhs {
+							note(target)
+						}
+					}
+				case *ast.IncDecStmt:
+					note(node.X)
+				case *ast.RangeStmt:
+					if node.Tok == token.ASSIGN {
+						note(node.Key)
+						note(node.Value)
+					}
+				case *ast.UnaryExpr:
+					if node.Op == token.AND {
+						note(node.X)
+					}
+				}
+				return true
+			},
+		)
+	}
+	return written
+}
+
 // DependencyGlobalState returns the state a dependency's facts record for
 // an exported package variable after its package's initialization, NonNil
 // or MayNil, and whether one is recorded.
@@ -178,7 +259,7 @@ func (f *nativeEffectFacts) DependencyGlobalState(variable *types.Var) (nilabili
 	f.nilabilityMutex.Lock()
 	identity, named := f.variantIdentity(variable, new(objectpath.Encoder))
 	f.nilabilityMutex.Unlock()
-	if !named {
+	if !named || f.foreignWrittenGlobals[identity] {
 		return nilability.Unknown, false
 	}
 	switch state := f.globalStates[identity]; state {
@@ -352,6 +433,17 @@ func writeNilabilityDigest(f *nativeEffectFacts, digest hash.Hash, scratch []byt
 			case nilability.NonNil, nilability.MayNil:
 				globals = append(globals, identity)
 			}
+		}
+	}
+	if f != nil {
+		written := make([]string, 0, len(f.foreignWrittenGlobals))
+		for identity := range f.foreignWrittenGlobals {
+			written = append(written, identity)
+		}
+		sort.Strings(written)
+		for _, identity := range written {
+			_, _ = digest.Write([]byte{23})
+			writeEffectIdentity(digest, scratch, identity)
 		}
 	}
 	sort.Strings(globals)
