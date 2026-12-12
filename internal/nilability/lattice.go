@@ -61,6 +61,11 @@ const (
 	GuardFailed
 	// CheckedNil is a value on the branch where it compared equal to nil.
 	CheckedNil
+	// CalleeCondition is a value a callee's condition refined to nil: the
+	// call returned, returned true or false, or returned a nil error, which
+	// the callee does only when this argument is nil. Index names which
+	// (DEVELOP-7335).
+	CalleeCondition
 	// CalleeResult is a result of a called function whose summary may be nil.
 	CalleeResult
 	// Parameter is a parameter or receiver of the analyzed function.
@@ -91,16 +96,28 @@ const (
 	maxOriginKind
 )
 
+// The conditions a CalleeCondition origin's Index names.
+const (
+	whenReturns = iota
+	whenTrue
+	whenFalse
+	whenNilError
+	whenAssumed
+)
+
 // Value.kinds is a 32-bit set of origin kinds.
 var _ [32 - maxOriginKind]struct{}
 
 // Origin is one piece of evidence for a value's nilability.
 type Origin struct {
 	Kind OriginKind
-	// Callee is the called function for CalleeResult, and nil otherwise.
+	// Callee is the called function for CalleeResult, ResultField,
+	// ResultElement, ArgumentField, OutParameter and CalleeCondition, and nil
+	// otherwise or for an anonymous function.
 	Callee *types.Func
-	// Index is the result index for CalleeResult and the parameter index for
-	// Parameter, with -1 for the receiver.
+	// Index is the result index for CalleeResult, the parameter index for
+	// Parameter, with -1 for the receiver, and the condition for
+	// CalleeCondition.
 	Index int
 	// Reason is the callee's reason code for CalleeResult.
 	Reason Reason

@@ -243,6 +243,8 @@ func TestSubtests(t *testing.T) {
 			{"never-failing-test", "TestRaceOnly", 0},
 			{"never-failing-test", "TestTimeoutOnly", 0},
 			{"never-failing-test", "TestNamedSmokeSubtest", 0},
+			{"never-failing-subtest", "func(t *testing.T) { var _ Shape", 18},
+			{"never-failing-subtest", "func(t *testing.T) {})", 18},
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics
@@ -792,6 +794,257 @@ func assertTestFailureDiagnostics(
 			)
 		}
 		searchFrom = start + length
+	}
+}
+
+func TestNeverFailingTestReportsSubtestsThatCaptureNothingThatCanFail(t *testing.T) {
+	t.Parallel()
+
+	library := `package sample
+
+func compute() (int, error) { return 1, nil }
+
+func Compute() (int, error) { return compute() }
+
+type options struct{ onErr func(error) }
+
+func process(o options) { _ = o }
+`
+	input := `package sample
+
+import (
+	"sync/atomic"
+	"testing"
+
+	"example.com/subtests/counters"
+	"github.com/stretchr/testify/require"
+)
+
+type stack[T any] struct{}
+
+func (stack[T]) push() {}
+
+type plainRow struct {
+	name string
+	n int
+	sizes [2]int
+}
+
+type caseRow struct {
+	name string
+	in []int
+}
+
+type node struct{ next *node }
+
+type harness struct{ t *testing.T }
+
+func (h harness) check(ok bool) {
+	if !ok {
+		h.t.Fatal("check failed")
+	}
+}
+
+type deeper struct{ h harness }
+
+type suite struct{ t *testing.T }
+
+func (s *suite) Require() *require.Assertions { return require.New(s.t) }
+
+type checker interface{ Check() }
+
+var shared *require.Assertions
+
+var limit = 3
+
+func checkShared(n int) { shared.True(n == 1) }
+
+func TestCaptures(t *testing.T) {
+	if _, err := compute(); err != nil {
+		t.Fatal(err)
+	}
+	row := plainRow{name: "a"}
+	count := 3
+	grid := [2]int{}
+	t.Run("free", func(t *testing.T) {
+		_, _ = compute()
+		_ = row.sizes[0]
+		_ = count + limit
+		_ = grid[0]
+	})
+	is := require.New(t)
+	t.Run("assertion object", func(t *testing.T) { is.True(true) })
+	s := &suite{t: t}
+	t.Run("suite accessor", func(t *testing.T) { s.Require().True(true) })
+	alias := is
+	t.Run("alias", func(t *testing.T) { alias.True(true) })
+	h := deeper{h: harness{t: t}}
+	t.Run("nested harness", func(t *testing.T) { h.h.check(true) })
+	t.Run("nested harness log", func(t *testing.T) { h.h.t.Log("x") })
+	verify := func() { t.Error("x") }
+	t.Run("closure", func(t *testing.T) { verify() })
+	method := h.h.check
+	t.Run("method value", func(t *testing.T) { method(true) })
+	var c checker
+	t.Run("interface", func(t *testing.T) { c.Check() })
+	t.Run("parent test", func(t2 *testing.T) { t.Log("x") })
+	t.Run("own failure", func(t *testing.T) { t.Error("x") })
+	opts := options{onErr: func(err error) { t.Error(err) }}
+	t.Run("function field", func(t *testing.T) { process(opts) })
+	shared = require.New(t)
+	t.Run("package assertion", func(t *testing.T) { shared.True(true) })
+	t.Run("test helper", func(t *testing.T) { checkShared(1) })
+	var id int
+	t.Run("writes", func(t *testing.T) { id, _ = compute() })
+	t.Run("increments", func(t *testing.T) { count++ })
+	t.Run("address", func(t *testing.T) { _ = &row })
+	t.Run("range assign", func(t *testing.T) {
+		for count = range 2 {
+		}
+	})
+	t.Run("array write", func(t *testing.T) { grid[1] = 2 })
+	t.Run("deref write", func(t *testing.T) { (*&row).n = 2 })
+	var hits atomic.Int64
+	t.Run("pointer method", func(t *testing.T) { hits.Add(1) })
+	t.Run("pointer method value", func(t *testing.T) { add := hits.Add; _ = add })
+	var buffer [4]int
+	t.Run("array slice", func(t *testing.T) { copy(buffer[:], []int{1}) })
+	var pending stack[int]
+	t.Run("generic test method", func(t *testing.T) { pending.push() })
+	t.Run("package write", func(t *testing.T) { counters.Count = 1 })
+	t.Run("package pointer method", func(t *testing.T) { counters.Hits.Add(1) })
+	if hits.Load() != 1 || buffer[0] != 1 {
+		t.Fatal(hits.Load(), buffer)
+	}
+	results := make([]int, 1)
+	t.Run("slice", func(t *testing.T) { results[0] = 1 })
+	t.Run("reference", func(t *testing.T) { _ = caseRow{}.in; _ = (&node{}).next; _ = len(results) })
+	if id != 1 || results[0] != 1 {
+		t.Fatal(id, results)
+	}
+	t.Run("skipped", func(t *testing.T) {
+		t.Skip("later")
+		t.Run("inner", func(t *testing.T) {})
+	})
+}
+
+func TestCannotFail(t *testing.T) {
+	t.Run("only", func(t *testing.T) {})
+}
+`
+	external := `package sample_test
+
+import (
+	"testing"
+
+	"example.com/subtests"
+)
+
+func TestExternal(t *testing.T) {
+	if _, err := sample.Compute(); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("export helper", func(t *testing.T) { sample.ExportedCheck(1) })
+	t.Run("external free", func(t *testing.T) { _, _ = sample.Compute() })
+}
+`
+	testify := `package require
+
+type TestingT interface {
+	Errorf(string, ...any)
+	FailNow()
+}
+
+type Assertions struct{ t TestingT }
+
+func New(t TestingT) *Assertions { return &Assertions{t} }
+
+func (a *Assertions) True(value bool, _ ...any) {
+	if !value {
+		a.t.FailNow()
+	}
+}
+`
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/subtests\n\ngo 1.25.0\n\nrequire github.com/stretchr/testify v1.0.0\n\nreplace github.com/stretchr/testify => ./testify\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "testify", "go.mod"),
+		"module github.com/stretchr/testify\n\ngo 1.25.0\n",
+	)
+	writeFixture(t, filepath.Join(root, "testify", "require", "require.go"), testify)
+	writeFixture(t, filepath.Join(root, "sample.go"), library)
+	writeFixture(t, filepath.Join(root, "sample_test.go"), input)
+	writeFixture(
+		t,
+		filepath.Join(root, "export_test.go"),
+		"package sample\n\nfunc ExportedCheck(n int) { _ = n }\n",
+	)
+	writeFixture(t, filepath.Join(root, "external_test.go"), external)
+	writeFixture(
+		t,
+		filepath.Join(root, "counters", "counters.go"),
+		"package counters\n\nimport \"sync/atomic\"\n\nvar Count int\n\nvar Hits atomic.Int64\n",
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				neverFailingTestID: rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
+		},
+	)
+	if err != nil || len(result.LoadDiagnostics) != 0 {
+		t.Fatalf("fixture = %#v, %v", result, err)
+	}
+	var diagnostics, externalDiagnostics []rules.Diagnostic
+	for _, file := range result.Files {
+		switch filepath.Base(file.Path) {
+		case "sample_test.go":
+			diagnostics = file.Diagnostics
+		case "external_test.go":
+			externalDiagnostics = file.Diagnostics
+		}
+	}
+	if len(externalDiagnostics) != 1 ||
+		externalDiagnostics[0].MessageKey != "never-failing-subtest" ||
+		externalDiagnostics[0].Range.Start !=
+			strings.Index(external, "func(t *testing.T) { _, _ = sample.Compute()") {
+		t.Fatalf("external diagnostics = %#v", externalDiagnostics)
+	}
+	if len(diagnostics) != 2 {
+		t.Fatalf("never-failing-test diagnostics = %#v", diagnostics)
+	}
+	free := strings.Index(input, "func(t *testing.T) {\n\t\t_, _ = compute()")
+	if diagnostics[0].MessageKey != "never-failing-subtest" ||
+		diagnostics[0].Range.Start != free ||
+		diagnostics[0].Message !=
+			"this subtest has no path to a failure: it never calls Error, Fatal or Fail, directly or through a helper, and captures nothing that could, so it passes unless the code panics" ||
+		diagnostics[0].Help !=
+			"check the results the subtest computes, or suppress the finding with the reason when the race detector, a panic or the timeout is its oracle" {
+		t.Fatalf("subtest diagnostic = %#v", diagnostics[0])
+	}
+	// A test that cannot fail is reported once, as a test.
+	if diagnostics[1].MessageKey != "never-failing-test" ||
+		diagnostics[1].Range.Start != strings.Index(input, "TestCannotFail") {
+		t.Fatalf("test diagnostic = %#v", diagnostics[1])
 	}
 }
 

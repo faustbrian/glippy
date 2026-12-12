@@ -86,6 +86,9 @@ type flow struct {
 	copying map[deepKey]bool
 	// valueReceivers memoizes dynamicValueReceiver by call.
 	valueReceivers map[ssa.Instruction]ssa.Value
+	// conditionOrigin, when its Kind is set, is the origin a nil fact gets
+	// while a callee's conditions apply.
+	conditionOrigin Origin
 	// untrusted is set while conditions apply that may not hold where the
 	// call returns, so they refine but contradict nothing: a discarded
 	// assertion's, which continues when it fails, an inferred one, which
@@ -1061,19 +1064,39 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 	if !known {
 		return
 	}
-	f.applyConditions(&call.Call, callee.Summary.ReturnsOnlyIf, current, call.Pos())
+	f.applyConditions(
+		&call.Call,
+		callee.Summary.ReturnsOnlyIf,
+		current,
+		call.Pos(),
+		whenReturns,
+	)
 	if !hasUses(call) {
 		// Everything the assumption compares nil, through conversions and
 		// forwarded loads included, is assumed rather than checked.
 		before := maps.Clone(current.checkedNil)
 		wasAssumed := maps.Clone(current.assumed)
+		beforeOrigins := maps.Clone(current.conditioned)
 		f.untrusted = true
-		f.applyConditions(&call.Call, callee.Summary.AssumesOnlyIf, current, call.Pos())
+		f.applyConditions(
+			&call.Call,
+			callee.Summary.AssumesOnlyIf,
+			current,
+			call.Pos(),
+			whenAssumed,
+		)
 		f.untrusted = false
 		// A value checked before the assumption keeps its fact as it was:
 		// genuine if it was, assumed if an earlier assumption made it.
 		for value := range current.checkedNil {
-			if _, existed := before[value]; existed {
+			if pos, existed := before[value]; existed {
+				// It keeps its explanation too.
+				current.checkedNil[value] = pos
+				if origin, conditioned := beforeOrigins[value]; conditioned {
+					current.conditioned[value] = origin
+				} else {
+					delete(current.conditioned, value)
+				}
 				// Restating the fact clears its mark, so an earlier
 				// assumption's is put back (DEVELOP-7367).
 				if _, assumed := wasAssumed[value]; !assumed {
@@ -1099,7 +1122,18 @@ func (f *flow) applyConditions(
 	conditions []Condition,
 	current *facts,
 	pos token.Pos,
+	when int,
 ) {
+	// A nil fact the conditions give explains with the callee and the
+	// condition, not as a nil comparison the caller never wrote.
+	previous := f.conditionOrigin
+	f.conditionOrigin = Origin{Kind: CalleeCondition, Index: when, Pos: pos}
+	if callee, known := f.resolver.Resolve(common); known {
+		f.conditionOrigin.Callee = callee.Object
+	}
+	defer func() {
+		f.conditionOrigin = previous
+	}()
 	for _, condition := range conditions {
 		argument := argumentFor(common, condition.Param)
 		if argument == nil {
@@ -2278,7 +2312,12 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 			return
 		}
 		if operand := comparedWithNil(cond); operand != nil {
+			// The comparison is the caller's own, even inside a callee's
+			// argument, as `require.True(t, p == nil)`.
+			inherited := f.conditionOrigin
+			f.conditionOrigin = Origin{}
 			f.refineNil(operand, (cond.Op == token.EQL) == truth, current, pos, false)
+			f.conditionOrigin = inherited
 			return
 		}
 		// `ok == true`, `false != ok` and the like branch on ok itself.
@@ -2309,11 +2348,11 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 		// accepted(err)`, carries its callee's conditions too.
 		if call, isCall := cond.Tuple.(*ssa.Call); isCall && cond.Index == 0 {
 			if callee, known := f.resolver.Resolve(&call.Call); known {
-				conditions := callee.Summary.FalseOnlyIf
+				conditions, when := callee.Summary.FalseOnlyIf, whenFalse
 				if truth {
-					conditions = callee.Summary.TrueOnlyIf
+					conditions, when = callee.Summary.TrueOnlyIf, whenTrue
 				}
-				f.applyConditions(&call.Call, conditions, current, pos)
+				f.applyConditions(&call.Call, conditions, current, pos, when)
 				f.refineSiblingResults(call, current)
 			}
 		}
@@ -2325,6 +2364,7 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 					callee.Summary.TrueOnlyIf,
 					current,
 					pos,
+					whenTrue,
 				)
 			} else {
 				f.applyConditions(
@@ -2332,6 +2372,7 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 					callee.Summary.FalseOnlyIf,
 					current,
 					pos,
+					whenFalse,
 				)
 			}
 		}
@@ -2395,6 +2436,9 @@ func (f *flow) refineNil(
 		current.pass(operand)
 		if nilCapable(operand.Type()) {
 			current.setCheckedNil(operand, pos)
+			if f.conditionOrigin.Kind == CalleeCondition {
+				current.condition(operand, f.conditionOrigin)
+			}
 			if f.untrusted || throughInterface {
 				current.markUnsure(operand)
 			}
@@ -2474,7 +2518,7 @@ func (f *flow) applyNilErrorConditions(operand ssa.Value, current *facts, pos to
 	if !known || len(callee.Summary.NilErrorOnlyIf) == 0 {
 		return
 	}
-	f.applyConditions(&call.Call, callee.Summary.NilErrorOnlyIf, current, pos)
+	f.applyConditions(&call.Call, callee.Summary.NilErrorOnlyIf, current, pos, whenNilError)
 }
 
 // refineBool records a bool's value as a guard: an ok guard passes when true

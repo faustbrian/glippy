@@ -495,6 +495,7 @@ func originReasons(kinds uint32) reasonSet {
 			ClosedChannel: ReturnsClosedChannel,
 			FailedAssertion: ReturnsFailedAssertion,
 			CheckedNil: ReturnsCheckedNil,
+			CalleeCondition: ReturnsCheckedNil,
 			CalleeResult: ReturnsCalleeResult,
 			ErrorDiscarded: ReturnsCalleeResult,
 			Global: ReturnsPackageVariable,

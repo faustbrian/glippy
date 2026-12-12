@@ -127,6 +127,7 @@ errgroup-parent-context	default=warn	presets=suspicious	tier=types	fixes=none
 errgroup-without-limit	default=warn	presets=restriction	tier=types	fixes=none
 error-message-match	default=warn	presets=pedantic	tier=types	fixes=none
 error-not-last-result	default=warn	presets=style	tier=types	fixes=none
+error-path-silent-pass	default=warn	presets=restriction	tier=types	fixes=none
 error-string-format	default=warn	presets=restriction	tier=types	fixes=none
 error-type-assertion	default=warn	presets=restriction	tier=types	fixes=none
 error-variable-prefix	default=warn	presets=restriction	tier=types	fixes=none
