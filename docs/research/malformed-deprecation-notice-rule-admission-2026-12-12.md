@@ -46,8 +46,8 @@ the first that:
   `this type is deprecated`, `this function is deprecated`,
   `[[deprecated]]`, `note: deprecated`, `deprecated in`,
   `deprecated. use`, `deprecated! use` or `deprecated use`;
-- begins, in any case, with one of gocritic's thirteen one-letter
-  misspellings of `Deprecated: `;
+- begins, in any case, with one of gocritic's thirteen misspellings,
+  each missing or swapping a letter, of `Deprecated: `;
 - begins with `Deprecated: ` but does not start a paragraph.
 
 The finding is at the matched opening, and only the first match in a doc
@@ -60,8 +60,9 @@ Deliberate differences from gocritic:
   since they are the notice's text, so a continuation line that begins
   "deprecated in v2" is not reported;
 - directive lines such as `//go:noinline` are dropped before paragraphs
-  are found, as go/doc drops them, so a notice after one still starts a
-  paragraph;
+  are found, as go/doc drops them, so a notice after a blank line and a
+  directive still starts a paragraph, while a notice after a directive
+  in the middle of a paragraph does not;
 - block comments are checked, which gocritic skips;
 - the doc comments gocritic does not visit are checked too: the package
   clause and struct fields outside type declarations; import
@@ -83,11 +84,14 @@ sentence whose second line begins "deprecated. It", `Deprecated:use`
 without a space, a line too short for a prefix, a local declaration, a
 recognized notice in a block comment, a recognized notice whose wrapped
 line begins "deprecated in", a sentence wrapped onto a line that begins
-"deprecated, ", a suppressed notice and a generated file.
+"deprecated, ", a notice after a blank line and a directive, a
+suppressed notice and a generated file. A metadata test pins the preset,
+tier, categories and the Go 1.25 minimum.
 
 Positive fixtures cover each case and comma form, including gocritic's
-exact `Deprecated, `, a notice after a directive line that still starts
-a paragraph, a prose opening after a recognized notice's paragraph ends, each of the thirteen
+exact `Deprecated, `, a notice after a directive in the middle of a
+paragraph, a prose opening after a recognized notice's paragraph ends,
+an opening split by a carriage return, each of the thirteen
 misspellings in its own case and in lower case, each prose opening, a block comment, an indented
 comment, a notice inside the first paragraph, and a CRLF block comment.
 

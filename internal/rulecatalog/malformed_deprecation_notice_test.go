@@ -93,6 +93,11 @@ func Comma() {}
 //
 // deprecated in v3 as well.
 func Ended() {}
+
+// Inline is old.
+//go:noinline
+// Deprecated: Use Outline.
+func Inline() {}
 `
 	result := runMalformedDeprecationNotice(t, "sample.go", input)
 	want := []string{
@@ -112,6 +117,7 @@ func Ended() {}
 		"Deprecated:",
 		"Deprecated, ",
 		"deprecated in",
+		"Deprecated:",
 	}
 	if got := diagnosticNames(input, result); !reflect.DeepEqual(got, want) {
 		t.Fatalf("malformed-deprecation-notice ranges = %#v, want %#v", got, want)
@@ -303,6 +309,53 @@ func TestMalformedDeprecationNoticeHandlesCRLFBlockComment(t *testing.T) {
 	if got := diagnosticNames(input, result);
 		!reflect.DeepEqual(got, []string{"deprecated: "}) {
 		t.Fatalf("CRLF malformed-deprecation-notice ranges = %#v", got)
+	}
+}
+
+func TestMalformedDeprecationNoticeFindsOpeningsSplitByCarriageReturns(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\n// Old is old.\n//\n// deprecated:\r use New.\nfunc Old() {}\n"
+	result := runMalformedDeprecationNotice(t, "sample.go", input)
+	if got := diagnosticNames(input, result);
+		!reflect.DeepEqual(got, []string{"deprecated:\r "}) {
+		t.Fatalf("carriage-return malformed-deprecation-notice ranges = %#v", got)
+	}
+}
+
+func TestMalformedDeprecationNoticeMetadata(t *testing.T) {
+	t.Parallel()
+
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	older, err := registry.ResolveOptions(
+		rules.ResolveOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"malformed-deprecation-notice": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.24",
+		},
+	)
+	if err != nil || len(older) != 0 {
+		t.Fatalf("go1.24 malformed-deprecation-notice selection = %#v, %v", older, err)
+	}
+	metadata, found := registry.Metadata("malformed-deprecation-notice")
+	if !found ||
+		metadata.DefaultSeverity != rules.SeverityWarn ||
+		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetSuspicious}) ||
+		metadata.MinimumGoVersion != "1.25" ||
+		metadata.Requirement != rules.RequireSyntax ||
+		!reflect.DeepEqual(metadata.NodeInterests, []rules.NodeKind{rules.NodeFile}) ||
+		!reflect.DeepEqual(
+			metadata.Categories,
+			[]rules.Category{rules.CategorySuspicious, rules.CategoryMaintainability},
+		) ||
+		metadata.RunOnGenerated ||
+		len(metadata.Fixes) != 0 {
+		t.Fatalf("malformed-deprecation-notice metadata = %#v, found = %v", metadata, found)
 	}
 }
 

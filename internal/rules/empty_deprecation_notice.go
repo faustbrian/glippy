@@ -238,17 +238,20 @@ func goCommentDirective(text string) bool {
 // deprecationMarkerRange returns the physical range of the "Deprecated:"
 // text.
 func deprecationMarkerRange(ctx *Context, marker deprecationLine) (source.Range, error) {
-	return commentLineTextRange(ctx, marker, "Deprecated:", "empty-deprecation-notice")
+	return commentLineTextRange(ctx, marker, "Deprecated:", "empty-deprecation-notice marker")
 }
 
 // commentLineTextRange returns the physical range of the first occurrence of
 // text on a doc comment line. It is located in the physical source, because
-// the parser drops carriage returns from block comment text.
+// the scanner drops carriage returns from comment text, so the line is
+// searched with its carriage returns skipped and the match mapped back.
+// what names the text in errors.
 func commentLineTextRange(
 	ctx *Context,
 	marker deprecationLine,
-	text, rule string,
+	text, what string,
 ) (source.Range, error) {
+	rule, _, _ := strings.Cut(what, " ")
 	start, found := ctx.File().PhysicalOffset(marker.comment.Slash)
 	content := ctx.File().Bytes()
 	if !found || start >= len(content) {
@@ -269,9 +272,23 @@ func commentLineTextRange(
 	if next := bytes.IndexByte(content[offset:], '\n'); next >= 0 {
 		end = offset + next
 	}
-	column := bytes.Index(content[offset:end], []byte(text))
-	if column < 0 {
-		return source.Range{}, fmt.Errorf("%s text is missing from the source line", rule)
+	var stripped []byte
+	var positions []int
+	for index := offset; index < end; index++ {
+		if content[index] != '\r' {
+			stripped = append(stripped, content[index])
+			positions = append(positions, index)
+		}
 	}
-	return source.Range{Start: offset + column, End: offset + column + len(text)}, nil
+	column := bytes.Index(stripped, []byte(text))
+	if column < 0 {
+		if what == rule {
+			what += " text"
+		}
+		return source.Range{}, fmt.Errorf("%s is missing from the source line", what)
+	}
+	return source.Range{
+		Start: positions[column],
+		End: positions[column + len(text) - 1] + 1,
+	}, nil
 }
