@@ -168,7 +168,7 @@ extra go.uber.org/maps/maps.go:932 nil-map-write N3: glippy reports the nil at t
 extra go.uber.org/maps/maps.go:1361 nil-dereference N19: the fixture marks this as a NilAway false negative; the key changed after the check
 extra go.uber.org/maps/maps.go:1351 nil-dereference N19: the fixture marks this as a NilAway false negative; the key changed after the check
 extra go.uber.org/maps/maps.go:45 nil-map-write N32: both writes read the same nil variable; glippy reports the first, NilAway the second
-missed go.uber.org/globalvars/globalvars.go:33#1 N29: the function returns a package variable, and summaries read package variables as Unknown
+missed go.uber.org/globalvars/globalvars.go:33#1 N29 and N25: writeToGlobals stores its parameters into the variable, a setter whose stores count as Unknown, so the never-initialized variable is not read as nil; NilAway also has a nilable(nilable) annotation comment
 missed go.uber.org/globalvars/globalvars.go:45#1 N25: only a nilable annotation comment makes the stored parameter nilable
 missed go.uber.org/globalvars/globalvars.go:52#1 N25: the expectation checks a nonnil annotation comment
 missed go.uber.org/globalvars/globalvars.go:55#1 N25: the expectation checks a nonnil annotation comment
