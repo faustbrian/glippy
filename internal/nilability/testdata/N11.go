@@ -222,6 +222,34 @@ func silentUnsafeParamStoreAfterRead(x *T) int {
 	return x.next.f
 }
 
+type punnedNext struct {
+	n int
+	next *T
+}
+
+// Read through the punned type and store through the original one.
+func silentOriginalStoreAfterPunnedRead(x *T) int {
+	raw := (*punnedNext)(unsafe.Pointer(x))
+	if raw.next != nil {
+		return 0
+	}
+	x.next = &T{}
+	return raw.next.f
+}
+
+// A store into a fresh allocation of another type cannot write x, so the
+// checked nil is still forwarded.
+func reportedUnsafeFreshStoreKeepsNil(x *T, p unsafe.Pointer) int {
+	_ = uintptr(p)
+	if x.next != nil {
+		return 0
+	}
+	tmp := &punnedNext{}
+	tmp.n = 1
+	_ = unsafe.Pointer(&tmp.n)
+	return x.next.f
+}
+
 func reportedLoopCarriedStore(values []*T) int {
 	var holder struct {
 		last *T
