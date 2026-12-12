@@ -405,8 +405,9 @@ func portablePath(root string, file *source.File) (string, error) {
 
 // diagnosticKeys returns the entry key that identifies a diagnostic, and the
 // keys of the earlier ranges older releases reported for the same finding:
-// its start alone, when the diagnostic was widened from a point, and a range
-// that ended short at a block comment holding carriage returns. A finding
+// its start alone, when the diagnostic was widened from a point, and the
+// ranges that ended short at a block or line comment holding carriage
+// returns. A finding
 // that never had such an earlier range has no earlier keys, so it never
 // matches an entry of a different finding.
 func diagnosticKeys(
