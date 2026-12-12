@@ -44,7 +44,7 @@ type pruneCandidate struct {
 
 // Prune removes eligible stale publication temporaries and, when the entries
 // exceed a configured limit, canonical corrupt entries and then the oldest
-// valid entries until both limits are satisfied. Publication time is
+// valid entries until every limit is satisfied with a tenth to spare. Publication time is
 // represented by file modification time; equal times are ordered by key.
 //
 // Limits are first checked from directory listings and file sizes alone, so
@@ -110,8 +110,9 @@ func (s *Store) Prune(ctx context.Context, options PruneOptions) (PruneResult, e
 			return result, err
 		}
 	}
+	target := pruneLowWater(options)
 	for _, candidate := range candidates {
-		if !pruneLimitExceeded(options, remainingEntries, remainingBytes) {
+		if !pruneLimitExceeded(target, remainingEntries, remainingBytes) {
 			break
 		}
 		if err := ctx.Err(); err != nil {
@@ -310,6 +311,15 @@ func canonicalCacheEntryKey(shard, name string) (Key, bool) {
 	var key Key
 	copy(key[:], decoded)
 	return key, true
+}
+
+// pruneLowWater returns the limits eviction prunes down to: a tenth below
+// each supplied limit, rounded down, so a full cache that one write takes
+// over its limit is not read in full again on the next run.
+func pruneLowWater(options PruneOptions) PruneOptions {
+	options.MaxEntries -= options.MaxEntries / 10
+	options.MaxBytes -= options.MaxBytes / 10
+	return options
 }
 
 func pruneLimitExceeded(options PruneOptions, entries int, bytes int64) bool {

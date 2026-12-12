@@ -68,7 +68,9 @@ directory listings and file sizes alone, and MUST NOT read any entry when they
 already hold; a corrupt entry left in place remains a miss. When a limit does
 not hold, pruning MUST remove canonical corrupt entries first, then evict valid
 entries by oldest publication modification time with canonical key order as
-the tie-breaker until every supplied limit holds.
+the tie-breaker until every supplied limit holds with a tenth of it, rounded
+down, to spare, so a full cache that one later write takes over its limit is
+not read in full again on the next run.
 Zero leaves one dimension unlimited; negative limits and a request with no
 positive limit MUST fail. Counts and byte totals cover only canonical entry
 files, including their storage headers. A caller MAY also supply an explicit

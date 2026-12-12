@@ -282,7 +282,9 @@ func TestStorePrunesCorruptAndOldestEntriesWithinLimits(t *testing.T) {
 		context.Background(),
 		PruneOptions{
 			MaxEntries: 3,
-			MaxBytes: 2 * encodedSize,
+			// Eviction prunes to a tenth below this, which leaves room for
+			// two entries but not three.
+			MaxBytes: 3 * encodedSize - 1,
 			StaleTemporaryBefore: cutoff,
 		},
 	)
@@ -913,5 +915,95 @@ func TestStorePruneWithinLimitsReadsNoEntry(t *testing.T) {
 	}
 	if _, err := os.Stat(corrupt); err != nil {
 		t.Fatalf("a prune within its limits removed the corrupt entry: %v", err)
+	}
+}
+
+// A full cache that one write puts over its limit must not read every
+// entry again on the next run: eviction leaves room below the limit.
+func TestStorePruneEvictsBelowTheLimitSoOneWriteDoesNotReadAgain(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	store, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	put := func(index int) Key {
+		t.Helper()
+		input := testKeyInput()
+		input.Namespace = fmt.Sprintf("low-water-%d", index)
+		key, err := BuildKey(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Put(context.Background(), key, []byte("payload")); err != nil {
+			t.Fatal(err)
+		}
+		modified := time.Unix(int64(1000 + index), 0)
+		if err := os.Chtimes(filepath.Join(root, entryName(key)), modified, modified);
+			err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	for index := range 21 {
+		put(index)
+	}
+	encodedSize := int64(headerSize + len("payload"))
+	result, err := store.Prune(context.Background(), PruneOptions{MaxBytes: 20 * encodedSize})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 90% of 20 entries' bytes leaves room for 18.
+	if result.EntriesRemoved != 3 || result.BytesAfter != 18 * encodedSize {
+		t.Fatalf(
+			"Prune(21 entries, 20 entries' bytes) = %#v, want 3 removed down to 18",
+			result,
+		)
+	}
+	result, err = store.Prune(context.Background(), PruneOptions{MaxEntries: 18})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.EntriesRemoved != 0 {
+		t.Fatalf("Prune(at the entry limit) = %#v, want nothing removed", result)
+	}
+	result, err = store.Prune(context.Background(), PruneOptions{MaxEntries: 17})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 17 less a tenth, rounded down, is 16.
+	if result.EntriesRemoved != 2 || result.EntriesAfter != 16 {
+		t.Fatalf("Prune(18 entries, limit 17) = %#v, want 2 removed down to 16", result)
+	}
+	// The next write fits below the limit, so the next prune reads nothing,
+	// which an unreadable entry would otherwise turn into a failure.
+	unreadable := put(100)
+	path := filepath.Join(root, entryName(unreadable))
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			_ = os.Chmod(path, 0o600)
+		},
+	)
+	if file, err := os.Open(path); err == nil {
+		_ = file.Close()
+		t.Skip("mode 0 does not stop this user reading the entry")
+	}
+	result, err = store.Prune(context.Background(), PruneOptions{MaxEntries: 17})
+	if err != nil {
+		t.Fatalf("Prune(one write after eviction) read an entry: %v", err)
+	}
+	if result.EntriesBefore != 17 || result.EntriesRemoved != 0 {
+		t.Fatalf("Prune(one write after eviction) = %#v", result)
 	}
 }
