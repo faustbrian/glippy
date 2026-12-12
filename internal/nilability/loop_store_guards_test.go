@@ -163,17 +163,18 @@ func silentGlobalResetByCallAfterRead(m map[int]*T, ks []int) int {
 	return s
 }
 
-func silentFieldResetByCallInNestedLoop(b *box, m map[int]*T, ks [][]int, touch func(*box)) int {
+func resetBox(b *box) { b.p = &T{} }
+
+func silentFieldResetByCallInNestedLoop(b *box, m map[int]*T, kss [][]int) int {
+	b.p = &T{}
 	s := 0
-	for _, inner := range ks {
+	for _, ks := range kss {
+		v, ok := m[len(ks)]
+		resetBox(b)
 		if b.p == nil {
 			s--
 		}
-		for _, k := range inner {
-			v, ok := m[k]
-			if b.p == nil {
-				s--
-			}
+		for _, k := range ks {
 			if ok {
 				s += b.p.f
 			}
@@ -184,7 +185,30 @@ func silentFieldResetByCallInNestedLoop(b *box, m map[int]*T, ks [][]int, touch 
 				}
 				b.p = x
 			}
-			touch(b)
+		}
+	}
+	return s
+}
+
+func reportedFieldStoredInEarlierOuterIteration(b *box, m map[int]*T, kss [][]int) int {
+	b.p = &T{}
+	s := 0
+	for _, ks := range kss {
+		v, ok := m[len(ks)]
+		if b.p == nil {
+			s--
+		}
+		for _, k := range ks {
+			if ok {
+				s += b.p.f
+			}
+			if k > 0 {
+				var x *T
+				if ok {
+					x = v
+				}
+				b.p = x
+			}
 		}
 	}
 	return s
@@ -300,6 +324,7 @@ func silentResetInOuterLoop(m map[int]*T, ks [][]int) int {
 			"silentGuardDefinedBeforeLoop": false,
 			"silentGlobalResetByCallAfterRead": false,
 			"silentFieldResetByCallInNestedLoop": false,
+			"reportedFieldStoredInEarlierOuterIteration": true,
 			"silentFieldResetAfterStore": false,
 			"silentLazyMapResetAfterStore": false,
 			"silentResetAndReadBeforeStore": false,
