@@ -55,10 +55,14 @@ not a constant, so it is never fixed.
 Named constants are not fixed, since `runtime.GOOS` and constants in files
 with build constraints differ between builds, and neither are variables
 assigned from them. A constant any part of which is an `int`, `uint` or
-`uintptr` outside the 32-bit range, or the complement of a `uint` or
-`uintptr`, such as `^uint(0)`, is not fixed either, since its value
-differs between 32-bit and 64-bit targets; the complement is checked
-itself because on a 32-bit target its value stays in range.
+`uintptr` outside the 32-bit range, or the complement of a `uint`, a
+`uintptr` or a named or alias type, such as `^uint(0)`, is not fixed
+either, since its value differs between 32-bit and 64-bit targets, or
+between build-constrained declarations of the type; the complement is
+checked itself because on a 32-bit target its value stays in range.
+`EqualValues` and `NotEqualValues` on two fixed operands of different
+types are not reported, since testify converts between them by type
+size, which depends on the target.
 
 Two operands that are the same SSA value are reported only for types whose
 values always equal themselves: booleans, integers, strings, pointers,
@@ -76,7 +80,10 @@ by a closure, a variable a closure sets to a literal, which only SSA
 rejects, a variable a loop sets to another literal after the check, one
 whose address is passed to a function or taken by a pointer-method call,
 `^uint(0)` directly and through a variable, `^uintptr(0)` compared with
-the 32-bit maximum, an `any` value compared with
+the 32-bit maximum, the complement of an alias and of a named type,
+`EqualValues` on an integer and a float, a method expression on a nil
+`Assertions`, `for` and range loop variables compared with their first
+value, an `any` value compared with
 a copy, a struct with a float field passed to testify with a copy, a type
 parameter compared with a copy, a loop variable,
 an incremented or `+=`-updated variable, one assigned from `runtime.GOOS`,
@@ -92,7 +99,10 @@ variable reassigned to another literal, an `else if` between literals,
 the complement of an untyped integer, a conversion of a literal, a `var` with a literal value, a copy compared
 with its source, testify `Equal`, `EqualValues`, `True`, `False`,
 `Exactly`, `Assertions` methods, the same argument twice, a channel, an
-array and a struct of integers compared with copies, and a benchmark.
+array and a struct of integers compared with copies, a method
+expression, and a benchmark. The near-miss fixture also runs with
+32-bit type sizes, and the helper fails on any load diagnostic so a
+fixture that stops compiling cannot pass.
 
 ## False-Positive Boundary
 

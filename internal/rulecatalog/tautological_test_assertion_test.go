@@ -17,6 +17,7 @@ type TestingT interface{ Errorf(string, ...any) }
 
 func Equal(TestingT, any, any, ...any) bool { return true }
 func NotEqual(TestingT, any, any, ...any) bool { return true }
+func EqualValues(TestingT, any, any, ...any) bool { return true }
 func True(TestingT, bool, ...any) bool { return true }
 func False(TestingT, bool, ...any) bool { return true }
 func Contains(TestingT, any, any, ...any) bool { return true }
@@ -98,6 +99,7 @@ func TestTestify(t *testing.T) {
 	is := assert.New(t)
 	is.Equal(1, 1)
 	is.True(1 < 2)
+	(*assert.Assertions).True(is, true)
 	got := compute()
 	alias := got
 	require.Exactly(t, got, alias)
@@ -140,6 +142,7 @@ func BenchmarkFixed(b *testing.B) {
 		"assert.False(t, ok)",
 		"is.Equal(1, 1)",
 		"is.True(1 < 2)",
+		"(*assert.Assertions).True(is, true)",
 		"require.Exactly(t, got, alias)",
 		"assert.Equal(t, got, got)",
 		"ch != other",
@@ -290,6 +293,10 @@ func TestCanFail(t *testing.T) {
 	is.True(got > 0)
 }
 
+type limb = uint32
+
+type word uint16
+
 type counter int
 
 func (c *counter) inc() { *c++ }
@@ -334,6 +341,30 @@ func TestOnlySSAProvesChanged(t *testing.T) {
 	if ^uintptr(0) == 1 << 32 - 1 {
 		t.Fatal("32-bit target")
 	}
+	if ^limb(0) != 0xFFFFFFFF {
+		t.Fatal("64-bit limb")
+	}
+	if ^word(0) != 0xFFFF {
+		t.Fatal("wide word")
+	}
+	assert.EqualValues(t, 1, 1.5)
+	var nilAssertions *assert.Assertions
+	(*assert.Assertions).True(nilAssertions, compute() > 0)
+	for i := 0; i < 3; i++ {
+		if i != 0 {
+			t.Fatal(i)
+		}
+	}
+	for i := range 3 {
+		if i != 0 {
+			t.Fatal(i)
+		}
+	}
+	for _, want := range []int{1, 2} {
+		if want != 1 {
+			t.Error(want)
+		}
+	}
 	value := parse()
 	alias := value
 	if value != alias {
@@ -371,10 +402,17 @@ func helper(t *testing.T) {
 	}
 }
 `
-	result := runTautologicalTestAssertion(t, input, "helper.go", other)
-	for _, file := range result.Files {
-		if len(file.Diagnostics) != 0 {
-			t.Fatalf("%s diagnostics = %#v", file.Path, file.Diagnostics)
+	for _, goarch := range []string{"", "386"} {
+		result := runTautologicalTestAssertionOn(t, goarch, input, "helper.go", other)
+		for _, file := range result.Files {
+			if len(file.Diagnostics) != 0 {
+				t.Fatalf(
+					"%s %s diagnostics = %#v",
+					goarch,
+					file.Path,
+					file.Diagnostics,
+				)
+			}
 		}
 	}
 
@@ -391,6 +429,16 @@ func helper(t *testing.T) {
 
 func runTautologicalTestAssertion(
 	t *testing.T,
+	input string,
+	extra ...string,
+) analysis.PackageResult {
+	t.Helper()
+	return runTautologicalTestAssertionOn(t, "", input, extra...)
+}
+
+func runTautologicalTestAssertionOn(
+	t *testing.T,
+	goarch string,
 	input string,
 	extra ...string,
 ) analysis.PackageResult {
@@ -439,10 +487,12 @@ func runTautologicalTestAssertion(
 			Patterns: []string{"."},
 			ModuleMode: analysis.ModuleReadonly,
 			Tests: true,
+			GOOS: map[bool]string{true: "linux"}[goarch != ""],
+			GOARCH: goarch,
 		},
 	)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(result.LoadDiagnostics) != 0 || len(result.SourceProblems) != 0 {
+		t.Fatalf("tautological-test-assertion fixture = %#v, %v", result, err)
 	}
 	return result
 }
