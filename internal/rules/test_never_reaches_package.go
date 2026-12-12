@@ -30,11 +30,12 @@ func (testNeverReachesPackageRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeFuncDecl},
 		Categories: []Category{CategorySuspicious, CategoryMaintainability},
 		KnownLimitations: []string{
-			"Only Test functions in _test.go files of a package that has non-test files are checked; an external _test package that does not import its package is not checked.",
+			"Only Test functions in _test.go files are checked, in a package that has non-test files without an init function, or in an external _test package that imports its package by name; an init function may register the package's code in a registry, such as a database driver or an image format, that a test reaches without naming the package.",
+			"A test that reaches the package only through a registry filled by a package-level variable initializer of a non-test file, or through a test-file variable that TestMain or an init function assigns, is reported.",
 			"Using any type of the package, even only to build a value, counts as reaching it, since methods such as MarshalJSON may run through reflection.",
-			"A package-level variable declared in a _test.go file is followed through its initializer only; a value an init function or another test stores in it later is not.",
+			"A package-level variable or constant declared in a _test.go file is followed through its initializer only; a value an init function, TestMain or another test stores in it later is not, and a constant that repeats an earlier value in its group is not followed.",
 			"Naming anything of another package counts as reaching the package under test when that package imports it, directly or indirectly, whatever the callee does.",
-			"A value of a test-file type counts as running all of that type's methods, since an interface call may run any of them.",
+			"A value of a test-file type counts as running all of that type's methods, including those of the types it embeds, and as holding the types of its fields, since an interface call or reflection may run any of them.",
 			"A test that runs the package's command as a separate process, or reaches it only through reflection or a plugin, is reported; suppress it with the reason.",
 			"No fix is offered, because what the test should exercise is a test decision.",
 		},
@@ -97,17 +98,20 @@ type packageReachSearch struct {
 	underTest *types.Package
 	external bool
 	functions map[*types.Func]*ast.FuncDecl
-	initializers map[*types.Var]ast.Expr
+	initializers map[types.Object]ast.Expr
 	importers map[*types.Package]bool
 	visited map[ast.Node]bool
 	typesSeen map[*types.TypeName]bool
 }
 
 // newPackageReachSearch finds the package under test, which is the package
-// itself or, for an external _test package, the package it imports under
-// the path without the suffix. It reports false when there is nothing to
-// reach: a package without non-test files, or an external test package
-// that does not import its package.
+// itself or, for an external _test package, a package of test files only,
+// the package it imports under the path without the suffix. It reports
+// false when the rule cannot decide: a package without non-test files, one
+// whose non-test files declare an init function, which may register its
+// code where a test reaches it without naming it, or an external test
+// package that imports its package only for its side effects, or not at
+// all.
 func newPackageReachSearch(ctx *TypesContext) (*packageReachSearch, bool) {
 	search := &packageReachSearch{
 		info: ctx.Info(),
@@ -126,37 +130,43 @@ func newPackageReachSearch(ctx *TypesContext) (*packageReachSearch, bool) {
 	).(testReachIndex)
 	search.functions = index.functions
 	search.initializers = index.initializers
-	if path, external := strings.CutSuffix(search.own.Path(), "_test"); external {
+	path, external := strings.CutSuffix(search.own.Path(), "_test")
+	if external && !index.hasSource {
 		search.external = true
 		search.underTest = nil
 		for _, imported := range search.own.Imports() {
-			if imported.Path() == path {
+			if imported.Path() == path && index.namedImports[path] {
 				search.underTest = imported
 			}
 		}
 		return search, search.underTest != nil
 	}
-	return search, index.hasSource
+	return search, index.hasSource && !index.sourceInit
 }
 
 // testReachIndex holds the declarations of a package's test files that a
-// test follows, and whether the package has non-test files.
+// test follows, the import paths its test files import by name, and
+// whether the package has non-test files and an init function in them.
 type testReachIndex struct {
 	functions map[*types.Func]*ast.FuncDecl
-	initializers map[*types.Var]ast.Expr
+	initializers map[types.Object]ast.Expr
+	namedImports map[string]bool
 	hasSource bool
+	sourceInit bool
 }
 
 func buildTestReachIndex(ctx *TypesContext) testReachIndex {
 	index := testReachIndex{
 		functions: make(map[*types.Func]*ast.FuncDecl),
-		initializers: make(map[*types.Var]ast.Expr),
+		initializers: make(map[types.Object]ast.Expr),
+		namedImports: make(map[string]bool),
 	}
 	syntax := ctx.PackageSyntax()
 	for position := range syntax.Len() {
 		file := syntax.At(position)
 		if !isTestFilePath(ctx.fileSet.PositionFor(file.Package, false).Filename) {
 			index.hasSource = true
+			index.sourceInit = index.sourceInit || declaresInit(file)
 			continue
 		}
 		index.add(ctx.Info(), file)
@@ -164,10 +174,26 @@ func buildTestReachIndex(ctx *TypesContext) testReachIndex {
 	return index
 }
 
+// declaresInit reports whether a file declares an init function.
+func declaresInit(file *ast.File) bool {
+	for _, declaration := range file.Decls {
+		if function, ok := declaration.(*ast.FuncDecl);
+			ok && function.Recv == nil && function.Name.Name == "init" {
+			return true
+		}
+	}
+	return false
+}
+
 // add records the functions and methods a test file declares,
 // which a test follows when it names them, and the initializer of each
 // package-level variable, which a test reading the variable runs.
 func (index testReachIndex) add(info *types.Info, file *ast.File) {
+	for _, imported := range file.Imports {
+		if imported.Name == nil || imported.Name.Name != "_" {
+			index.namedImports[strings.Trim(imported.Path.Value, "`\"")] = true
+		}
+	}
 	for _, declaration := range file.Decls {
 		switch declaration := declaration.(type) {
 		case *ast.FuncDecl:
@@ -175,20 +201,21 @@ func (index testReachIndex) add(info *types.Info, file *ast.File) {
 				index.functions[function] = declaration
 			}
 		case *ast.GenDecl:
-			if declaration.Tok != token.VAR {
+			if declaration.Tok != token.VAR && declaration.Tok != token.CONST {
 				continue
 			}
 			for _, spec := range declaration.Specs {
 				value := spec.(*ast.ValueSpec)
 				for position, name := range value.Names {
-					variable, _ := info.Defs[name].(*types.Var)
-					// One call may initialize several variables.
+					object := info.Defs[name]
+					// One call may initialize several variables; a constant
+					// without a value repeats an earlier one.
 					values := value.Values
 					if len(values) == len(value.Names) {
 						values = values[position:position + 1]
 					}
 					if len(values) == 1 {
-						index.initializers[variable] = values[0]
+						index.initializers[object] = values[0]
 					}
 				}
 			}
@@ -249,7 +276,7 @@ func (s *packageReachSearch) reachesObject(object types.Object) bool {
 		// A method of a test-file interface has no declaration to follow.
 		declaration, ok := s.functions[object]
 		return ok && s.reaches(declaration)
-	case *types.Var:
+	case *types.Var, *types.Const:
 		return s.reaches(s.initializers[object])
 	}
 	return false
@@ -271,6 +298,11 @@ func (s *packageReachSearch) mentions(type_ types.Type, seen map[types.Type]bool
 	case *types.Named:
 		object := value.Origin().Obj()
 		if s.declaredUnderTest(object) || s.methodsReach(value.Origin()) {
+			return true
+		}
+		// A test-file type may embed a package type or hold a package
+		// value in a field, whose methods run through it.
+		if object.Pkg() == s.own && s.mentions(value.Underlying(), seen) {
 			return true
 		}
 		for argument := range value.TypeArgs().Types() {

@@ -47,9 +47,12 @@ checked. The test reaches its package when anything it follows:
 
 It follows every function and method declared in the package's test files
 that it names, including generic functions and method values, the
-initializer of every test-file package variable it reads, and every
-method of a test-file type it has a value of, since an interface call,
-such as `io.ReadAll` calling a fake reader's `Read`, may run any of them.
+initializer of every test-file package variable and constant it reads,
+and every method of a test-file type it has a value of, including the
+methods and field types of the types it embeds or holds, since an
+interface call, such as `io.ReadAll` calling a fake reader's `Read`, or
+reflection, such as `json.Marshal` calling a field's `MarshalJSON`, may
+run any of them.
 
 Building a value counts: a bare constructor call or a struct literal of a
 package type reaches the package, since its methods, such as
@@ -57,8 +60,10 @@ package type reaches the package, since its methods, such as
 interface counts too, because the interface type is the package's.
 
 Only `Test` functions in `_test.go` files of a package with non-test files
-are checked. An external test package that does not import its package,
-and tests that start with an unconditional skip, are not checked.
+are checked. A package counts as an external test package when its path
+ends in `_test` and it has no non-test files. An external test package
+that does not import its package by name, and tests that start with an
+unconditional skip, are not checked.
 
 ## Why Not SSA
 
@@ -87,21 +92,35 @@ variables, values of package types returned by another package as a
 slice, map key, channel element, array, struct field, function result,
 second result and type argument, an external test using a constructor and
 a constant, an external test reaching the package through a helper
-package, a skipped test, a package with only test files, and an external
-test package that does not import its package.
+package and through a helper in `export_test.go`, a fake reader whose
+`Read` is promoted from an embedded test-file type, a test-file struct
+with a package-typed field passed to `json.Marshal`, a mock embedding a
+package interface, a test-file constant derived from a package constant,
+a generic test helper whose body is its only reach, a skipped test, a
+package with only test files, a package whose non-test files declare
+`init`, an external test package that imports its package only blank or
+not at all, and a regular package whose path ends in `_test`.
 
 Positive fixtures cover tests of the standard library, a test-file global
 table, a local literal, a test-file global of function literals, a local
 constant, a test of another package that does not import this one, a fake
-of a foreign interface, and an external test that uses nothing.
+of a foreign interface, a test-file interface method call, a test that
+uses only another package from a regular package whose path ends in
+`_test`, and an external test that uses nothing.
 
 ## False-Positive Boundary
 
-The claim is conservative: anything a test can call is a reference the
-rule follows, apart from reflection, plugins and separate processes, and
-a test-file package variable is followed through its initializer only,
-not through values an `init` function stores in it later. A reported test
-therefore uses nothing of its package in-process. Whether that is a
+The claim is conservative within its stated limits: anything a test can
+call is a reference the rule follows, apart from reflection, plugins,
+separate processes and registries. A package whose non-test files declare
+an `init` function, and an external test package that imports its
+package only for its side effects, are not checked, because `init` may
+register the package's code, such as a database driver or an image
+format, where a test reaches it through another package without naming
+it. A registry filled by a package-level variable initializer is not
+seen, and a test-file variable or constant is followed through its
+initializer only, not through values `init`, `TestMain` or another test
+store in it later. Whether that is a
 defect is not exact: many such tests check repository files, architecture
 or a dependency on purpose.
 
@@ -130,20 +149,29 @@ reports 273 tests: 233 in Golib, 92 of them in go-library-tools, and 40
 in the private application monorepo. Seven go-identity and go-passkey
 modules did not load because of in-progress work and were not analyzed.
 
-Every report sampled is correct: the test uses nothing of its package.
-By the operations in each test body:
+All 273 were classified by the operations in each test body, and about
+60 were read in full: every subprocess hit and a sample across the other
+groups.
 
 - 144 check repository files: workflows, documentation, manifests,
   `go.mod`, evidence files or source trees.
-- 22 run a subprocess, such as `go list` or a built command, which the
-  rule cannot follow.
+- 17 run a subprocess that is not the package, such as `go list`, `git`,
+  a script or another command.
+- 5 run the package itself as a separate process: three `go run .` tests
+  of a command, a test that builds a fixture command from the package,
+  and a test that re-runs the test binary to exercise the package in a
+  child. These are false positives against the defect, since a change to
+  the package fails them, and are the known limitation for separate
+  processes; suppress them with the reason.
 - 107 exercise other code: a sibling or internal package from a parent
   package's tests, a standard library behaviour the package relies on, a
   test-file harness or model, or a dependency.
 
-None was a defect in the sense of a test whose name promises a check of
-the package it never makes; the closest are tests of a sibling package
-that belong beside it.
+The other 268 claims hold: those tests use nothing of their package
+in-process, and none was a defect in the sense of a test whose name
+promises a check of the package it never makes; the closest are tests of
+a sibling package that belong beside it. About 2% false positives and a
+correct but mostly deliberate remainder fit the restriction preset.
 
 The whole corpus run took 51 seconds with a warm build cache, about the
 time the types tier takes to load the same modules for any rule. An

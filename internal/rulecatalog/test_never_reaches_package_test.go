@@ -74,6 +74,58 @@ func Pair() (reach.Config, error) { return reach.Config{}, nil }
 
 func Boxed() Box[reach.Config] { return Box[reach.Config]{} }
 `,
+		"export_test.go": `package reach
+
+func ExportedDouble(n int) int { return Double(n) }
+`,
+		"driver/driver.go": `package driver
+
+func init() {}
+
+func Used() {}
+`,
+		"driver/driver_test.go": `package driver
+
+import "testing"
+
+func TestRegisteredByInit(t *testing.T) {}
+`,
+		"blank/blank.go": `package blank
+
+func Used() {}
+`,
+		"blank/blank_test.go": `package blank_test
+
+import (
+	"testing"
+
+	_ "example.com/reach/blank"
+)
+
+func TestRegisteredByImport(t *testing.T) {}
+`,
+		"x/x.go": `package x
+
+func X() int { return 1 }
+`,
+		"x_test/helper.go": `package x_test
+
+import "example.com/reach/x"
+
+func Help() int { return x.X() }
+`,
+		"x_test/helper_test.go": `package x_test
+
+import (
+	"testing"
+
+	"example.com/reach/x"
+)
+
+func TestRegularPackageNamedLikeATest(t *testing.T) { _ = Help() }
+
+func TestUsesOtherPackage(t *testing.T) { _ = x.X() }
+`,
 		"other/other.go": `package other
 
 func Twice(n int) int { return n + n }
@@ -81,6 +133,7 @@ func Twice(n int) int { return n + n }
 		"lib_test.go": `package reach
 
 import (
+	"encoding/json"
 	"io"
 	"strings"
 	"testing"
@@ -126,6 +179,33 @@ func TestMockThatCallsThePackage(t *testing.T) {
 	var reader io.Reader = fakeDoubler{}
 	_, _ = reader.Read(nil)
 }
+
+type base struct{}
+
+func (base) Read([]byte) (int, error) { return Double(1), io.EOF }
+
+type wrapper struct{ base }
+
+type row struct{ C Config }
+
+type mockShape struct{ Shape }
+
+const want = MaxSize * 2
+
+func viaGeneric[T any](value T) T {
+	_ = Double(1)
+	return value
+}
+
+func TestEmbeddedFake(t *testing.T) { _, _ = io.ReadAll(wrapper{}) }
+
+func TestMarshalledField(t *testing.T) { _, _ = json.Marshal(row{}) }
+
+func TestEmbeddedInterfaceMock(t *testing.T) { _ = mockShape{} }
+
+func TestTestConstant(t *testing.T) { _ = want }
+
+func TestGenericHelper(t *testing.T) { _ = viaGeneric(1) }
 
 func TestDirect(t *testing.T) { _ = Double(1) }
 
@@ -208,6 +288,8 @@ func TestViaHelperPackage(t *testing.T) { _ = helper.Run() }
 
 func TestExternalNothing(t *testing.T) { _ = 1 + 1 }
 
+func TestExportedHelper(t *testing.T) { _ = reach.ExportedDouble(1) }
+
 func TestSliceValue(t *testing.T) { _ = maker.Slice() }
 
 func TestMapKeyValue(t *testing.T) { _ = maker.Keys() }
@@ -246,6 +328,7 @@ func TestDoesNotImport(t *testing.T) { _ = 1 }
 	got := runTestNeverReachesPackage(t, files)
 	want := []string{
 		"ext_test.go:TestExternalNothing",
+		"helper_test.go:TestUsesOtherPackage",
 		"lib_test.go:TestForeignMock",
 		"lib_test.go:TestGlobalLiteral",
 		"lib_test.go:TestLocalConst",

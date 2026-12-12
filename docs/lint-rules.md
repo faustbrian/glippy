@@ -32067,16 +32067,23 @@ None.
 
 ### Known limitations
 
-- Only Test functions in _test.go files of a package that has non-test files are checked; an
-  external _test package that does not import its package is not checked.
+- Only Test functions in _test.go files are checked, in a package that has non-test files without an
+  init function, or in an external _test package that imports its package by name; an init function
+  may register the package's code in a registry, such as a database driver or an image format, that
+  a test reaches without naming the package.
+- A test that reaches the package only through a registry filled by a package-level variable
+  initializer of a non-test file, or through a test-file variable that TestMain or an init function
+  assigns, is reported.
 - Using any type of the package, even only to build a value, counts as reaching it, since methods
   such as MarshalJSON may run through reflection.
-- A package-level variable declared in a _test.go file is followed through its initializer only; a
-  value an init function or another test stores in it later is not.
+- A package-level variable or constant declared in a _test.go file is followed through its
+  initializer only; a value an init function, TestMain or another test stores in it later is not,
+  and a constant that repeats an earlier value in its group is not followed.
 - Naming anything of another package counts as reaching the package under test when that package
   imports it, directly or indirectly, whatever the callee does.
-- A value of a test-file type counts as running all of that type's methods, since an interface call
-  may run any of them.
+- A value of a test-file type counts as running all of that type's methods, including those of the
+  types it embeds, and as holding the types of its fields, since an interface call or reflection may
+  run any of them.
 - A test that runs the package's command as a separate process, or reaches it only through
   reflection or a plugin, is reported; suppress it with the reason.
 - No fix is offered, because what the test should exercise is a test decision.
