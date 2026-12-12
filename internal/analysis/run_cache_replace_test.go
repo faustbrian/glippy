@@ -230,6 +230,13 @@ func TestRunPackagesReplacesWholeRunAndRootEntriesThatFailToRestore(t *testing.T
 			rewritten,
 		)
 	}
+	// The replacing run also stored the group it analyzed, d's under its
+	// new key, so an edit of another root reuses d.
+	write("c/c.go", "package c\nfunc F() { _ = 1 }\n")
+	backdate(t, root)
+	if got := lint(); !slices.Equal(got, []string{module + "/c"}) {
+		t.Fatalf("an edit of c after the replace analyzed %v, want only c", got)
+	}
 	write("d/d.go", "package d\nfunc F() { _ = 2 }\n")
 	backdate(t, root)
 	if got := lint(); !slices.Equal(got, []string{module + "/d"}) {
