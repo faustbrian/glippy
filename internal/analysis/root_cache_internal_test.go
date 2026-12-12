@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/cache"
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
 	"github.com/faustbrian/glippy/internal/rules"
 )
@@ -84,5 +85,255 @@ func TestStoreRootFilesResultsUnderTheListingsTheyRead(t *testing.T) {
 			found,
 			err,
 		)
+	}
+}
+
+// TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer covers each
+// case in which a run must load every root: only a run that passes every
+// check loads just the roots it must analyze again.
+func TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer(t *testing.T) {
+	t.Parallel()
+
+	registry, err := rules.NewRegistry(
+		rules.NewIdenticalOperandsRule(),
+		rules.NewUnreachableCodeRule(),
+		rules.NewMissingEnumSwitchCaseRule(),
+		rules.NewDeprecatedIdentifierUseRule(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "contracts.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"example.com/limits.Stop\"\nnoreturn = true\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected := func(ids ...string) []rules.Selection {
+		selection := make([]rules.Selection, 0, len(ids))
+		for _, id := range ids {
+			selection = append(
+				selection,
+				rules.Selection{ID: id, Severity: rules.SeverityWarn},
+			)
+		}
+		return selection
+	}
+	type state struct {
+		partialRoots bool
+		crossesIntoLocal bool
+		cgo bool
+		noMisses bool
+		unmeasured bool
+		outsideModules bool
+		sources map[string]int64
+		packages int
+		pattern string
+		options PackageLoadOptions
+		selection []rules.Selection
+	}
+	base := func() state {
+		return state{
+			partialRoots: true,
+			sources: map[string]int64{"/module/a/a.go": 10},
+			packages: 1,
+			pattern: "./a",
+			options: PackageLoadOptions{
+				Patterns: []string{"./..."},
+				LoadEffectFacts: true,
+			},
+			selection: selected("identical-operands", "unreachable-code"),
+		}
+	}
+	for _, test := range
+		[]struct {
+			name string
+			change func(*state)
+			partial bool
+		}{
+			{"every check passes", func(*state) {}, true},
+			{
+				"partial roots off",
+				func(s *state) {
+					s.partialRoots = false
+				},
+				false,
+			},
+			{
+				"a non-local package imports a local one",
+				func(s *state) {
+					s.crossesIntoLocal = true
+				},
+				false,
+			},
+			{
+				"a cgo root",
+				func(s *state) {
+					s.cgo = true
+				},
+				false,
+			},
+			{
+				"every root reused",
+				func(s *state) {
+					s.noMisses = true
+				},
+				false,
+			},
+			{
+				"a listed file has no size",
+				func(s *state) {
+					s.unmeasured = true
+				},
+				false,
+			},
+			{
+				"contracts",
+				func(s *state) {
+					s.options.Contracts = set
+				},
+				false,
+			},
+			{
+				"a root outside any module",
+				func(s *state) {
+					s.outsideModules = true
+				},
+				false,
+			},
+			{
+				"nilability facts",
+				func(s *state) {
+					s.options.LoadNilabilityFacts = true
+				},
+				false,
+			},
+			{
+				"an overlay",
+				func(s *state) {
+					s.options.Overlay = map[string][]byte{"/module/a/a.go": nil}
+				},
+				false,
+			},
+			{
+				"more packages than the load allows",
+				func(s *state) {
+					s.packages = 2
+					s.options.MaxPackages = 1
+				},
+				false,
+			},
+			{
+				"a parent directory pattern",
+				func(s *state) {
+					s.options.Patterns = []string{"../x/..."}
+				},
+				false,
+			},
+			{
+				"a package pattern",
+				func(s *state) {
+					s.options.Patterns = []string{"example.com/a"}
+				},
+				false,
+			},
+			{
+				"dependency syntax",
+				func(s *state) {
+					s.options.LoadDependencySyntax = true
+				},
+				false,
+			},
+			{
+				"a rule that reads import source",
+				func(s *state) {
+					s.selection = selected("missing-enum-switch-case")
+				},
+				false,
+			},
+			{
+				"a rule that reads dependency syntax",
+				func(s *state) {
+					s.selection = selected("deprecated-identifier-use")
+				},
+				false,
+			},
+			{
+				"a control-flow rule without effect facts",
+				func(s *state) {
+					s.options.LoadEffectFacts = false
+				},
+				false,
+			},
+			{
+				"more files than the load allows",
+				func(s *state) {
+					s.options.MaxSourceFiles = 1
+					s.sources["/module/b/b.go"] = 1
+				},
+				false,
+			},
+			{
+				"more bytes than the load allows",
+				func(s *state) {
+					s.options.MaxSourceBytes = 5
+				},
+				false,
+			},
+			{
+				"a root without a directory pattern",
+				func(s *state) {
+					s.pattern = ""
+				},
+				false,
+			},
+		} {
+		current := base()
+		test.change(&current)
+		run := &packageRunCache{
+			plan: &packageCachePlan{
+				options: PackageCacheOptions{PartialRoots: current.partialRoots},
+			},
+			roots: packageRootIndex{
+				crossesIntoLocal: current.crossesIntoLocal,
+				cgo: current.cgo,
+				unmeasured: current.unmeasured,
+				outsideModules: current.outsideModules,
+				sources: current.sources,
+				packages: current.packages,
+			},
+		}
+		reuse := &packageRootReuse{
+			analyze: map[string]bool{"a": true},
+			misses: []packageRootGroup{
+				{path: "example.com/a", pattern: current.pattern},
+			},
+		}
+		if current.noMisses {
+			reuse.analyze = map[string]bool{}
+			reuse.misses = nil
+		}
+		patterns, partial := run.partialPatterns(
+			reuse,
+			current.options,
+			registry,
+			current.selection,
+		)
+		if partial != test.partial {
+			t.Errorf(
+				"%s: partialPatterns() = %v, %v, want partial %v",
+				test.name,
+				patterns,
+				partial,
+				test.partial,
+			)
+		}
 	}
 }

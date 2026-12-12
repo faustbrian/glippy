@@ -213,8 +213,30 @@ func RunPackages(
 		}
 	}
 	// After a change, a run reuses the rule results of the roots the change
-	// did not reach. It still loads every root and derives every fact, so
-	// what the others are analyzed with does not depend on the reuse.
+	// did not reach. When what the others report cannot depend on which
+	// roots load, it loads only the others, and the unchanged roots they
+	// import load as dependencies; otherwise it still loads every root.
+	requested := loadOptions
+	var reuse *packageRootReuse
+	partial := false
+	if runCache != nil && !options.analyzeEveryRoot {
+		reuse, err = runCache.reuseRoots(ctx, registry, selection, loadOptions.Overlay)
+		if err != nil {
+			return result, err
+		}
+		if patterns, ok := runCache.partialPatterns(
+			reuse,
+			loadOptions,
+			registry,
+			selection,
+		);
+			ok {
+			loadOptions = clonePackageLoadOptions(loadOptions)
+			loadOptions.Patterns = patterns
+			loadOptions.effectPrefixes = slices.Clone(runCache.effectPrefixes)
+			partial = true
+		}
+	}
 	statistics := statisticsFromContext(ctx)
 	loadStarted := beginStatisticsMeasurement(statistics)
 	loaded, err := options.PackageSession.load(ctx, options.SourceGoVersion, loadOptions)
@@ -223,32 +245,32 @@ func RunPackages(
 	}
 	statistics.recordPackageLoad(loadStarted, loaded)
 	statistics.recordAnalysisLoad()
-	// Which local packages the effect layers load follows from every
-	// root's direct imports, so it keys the roots' results too.
+	// Which local packages the effect layers load follows from the roots'
+	// local imports, so it keys the roots' results too. It comes from the
+	// listing, so it does not depend on which roots were loaded. A load
+	// whose layers differ from the listing's would key results by facts
+	// they were not computed with, so it neither reuses nor stores them.
 	effectLayers := cache.DigestOf(nil)
-	if loaded.effectFacts != nil {
-		effectLayers = loaded.effectFacts.layers
+	if runCache != nil {
+		effectLayers = runCache.effectLayers
 	}
+	layersAsListed := layersMatchListing(partial, loaded.effectFacts, effectLayers)
 	// With load problems, analyzers that vet the whole run report as a
 	// whole, such as the external vet run, which then reports nothing, so
 	// such a run analyzes every root. A cgo boundary does not stop them:
 	// the go command builds cgo packages itself, so go vet still vets every
 	// package, though the vet request is still told the load had problems.
-	var reuse *packageRootReuse
-	if runCache != nil &&
-		!options.analyzeEveryRoot &&
-		onlyCgoBoundaries(loaded.Diagnostics) &&
-		len(loaded.Sources.Problems()) == 0 {
-		reuse, err = runCache.reuseRoots(
-			ctx,
-			registry,
-			selection,
-			loadOptions.Overlay,
-			effectLayers,
-		)
-		if err != nil {
-			return result, err
+	// A partial load also checks its limits and reports its problems over
+	// less than the whole run, so it runs again in full.
+	if !onlyCgoBoundaries(loaded.Diagnostics) || len(loaded.Sources.Problems()) > 0 {
+		if partial {
+			options.analyzeEveryRoot = true
+			return RunPackages(ctx, registry, options, requested)
 		}
+		reuse = nil
+	}
+	if !layersAsListed {
+		reuse = nil
 	}
 	if reuse != nil {
 		loaded.analyze = reuse.analyze
@@ -262,7 +284,7 @@ func RunPackages(
 	}
 	if loaded.analyze != nil && !reuse.covers(packages_) {
 		options.analyzeEveryRoot = true
-		return RunPackages(ctx, registry, options, loadOptions)
+		return RunPackages(ctx, registry, options, requested)
 	}
 	// The go vet process an external fact analyzer runs needs only the
 	// load options, so it starts once the packages are loaded and runs
@@ -322,7 +344,6 @@ func RunPackages(
 		}
 		packageIDsByPath[work.source.Path()] = work.package_.ID
 	}
-
 	// The fact analyzers release the package load before the go.mod files
 	// are checked, so the main modules are recorded now.
 	moduleFilePaths := mainModuleFiles(files)
@@ -433,7 +454,7 @@ func RunPackages(
 		storedGroups = reuse.misses
 	}
 	if runCache != nil && reuse == nil && len(options.rejectedRoots) > 0 {
-		storedGroups, err = runCache.rejectedGroups(options.rejectedRoots, effectLayers)
+		storedGroups, err = runCache.rejectedGroups(options.rejectedRoots)
 		if err != nil {
 			return result, err
 		}
@@ -444,6 +465,7 @@ func RunPackages(
 			registry,
 			selection,
 			loadOptions.Overlay,
+			partial,
 			&result,
 			&core,
 		);
@@ -454,8 +476,17 @@ func RunPackages(
 			if errors.As(err, &decodeErr) {
 				options.rejectedRoots = decodeErr.rejected
 			}
-			return RunPackages(ctx, registry, options, loadOptions)
+			return RunPackages(ctx, registry, options, requested)
 		}
+		// A partial load saw only some roots; the run's package paths
+		// come from the listing.
+		if partial {
+			result.RootPackagePaths = slices.Clone(runCache.roots.rootPaths)
+			result.DependencyPackagePaths = slices.Clone(runCache.roots.dependencyPaths)
+		}
+	}
+	if reuse != nil {
+		reuse.recordLookups(statistics)
 	}
 	// The entry records the analysis before the result is finished, and is
 	// stored only once finishing succeeds.
@@ -478,8 +509,11 @@ func RunPackages(
 		if err := runCache.store(ctx, analyzed, core); err != nil {
 			return result, err
 		}
-		if err := runCache.storeRoots(ctx, analyzed, core, storedGroups); err != nil {
-			return result, err
+		if layersAsListed {
+			if err := runCache.storeRoots(ctx, analyzed, core, storedGroups);
+				err != nil {
+				return result, err
+			}
 		}
 	}
 	return result, nil
@@ -894,4 +928,13 @@ func onlyCgoBoundaries(diagnostics []PackageDiagnostic) bool {
 		}
 	}
 	return true
+}
+
+// layersMatchListing reports whether a load's effect layers are the ones
+// the listing predicts, which key the roots' stored results. Only a full
+// load is checked: a partial load's layers include the unchanged roots by
+// design, and its results are keyed by the listing's prediction of a full
+// load's layers.
+func layersMatchListing(partial bool, facts *nativeEffectFacts, listed cache.Digest) bool {
+	return partial || facts == nil || facts.layers == listed
 }

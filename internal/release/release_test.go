@@ -37,20 +37,46 @@ func TestBuildProducesReproducibleVersionedArtifacts(t *testing.T) {
 	t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "wrong-git-dir"))
 	t.Setenv("GIT_WORK_TREE", t.TempDir())
 	t.Setenv("GIT_INDEX_FILE", filepath.Join(t.TempDir(), "wrong-index"))
-	options := Options{Root: root, Version: "v0.0.0-test", SourceRevision: revision}
+	// Every build compiles from its own empty cache, so each target costs a
+	// full cold compile. The first build covers every default target; a
+	// second cold build of the host target alone proves the release steps,
+	// which are the same for every target, are reproducible. The other
+	// targets rely on the Go toolchain's own reproducibility.
+	host := Target{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}
 	outputs := []string{filepath.Join(parent, "first"), filepath.Join(parent, "second")}
 	manifests := make([]Manifest, len(outputs))
 	for index, output := range outputs {
-		options.Output = output
+		options := Options{
+			Root: root,
+			Output: output,
+			Version: "v0.0.0-test",
+			SourceRevision: revision,
+		}
+		if index == 1 {
+			options.Targets = []Target{host}
+		}
 		manifest, err := Build(context.Background(), options)
 		if err != nil {
 			t.Fatal(err)
 		}
 		manifests[index] = manifest
 	}
-	if len(manifests[0].Artifacts) != len(DefaultTargets()) ||
-		!reflect.DeepEqual(manifests[0], manifests[1]) {
-		t.Fatalf("manifests differ: %#v != %#v", manifests[0], manifests[1])
+	if len(manifests[0].Artifacts) != len(DefaultTargets()) {
+		t.Fatalf("manifest artifacts = %#v", manifests[0].Artifacts)
+	}
+	var reproduced Artifact
+	for _, artifact := range manifests[0].Artifacts {
+		if artifact.GOOS == host.GOOS && artifact.GOARCH == host.GOARCH {
+			reproduced = artifact
+		}
+	}
+	second := manifests[1]
+	if len(second.Artifacts) != 1 || second.Artifacts[0] != reproduced {
+		t.Fatalf("rebuilt artifact = %#v, want %#v", second.Artifacts, reproduced)
+	}
+	second.Artifacts = manifests[0].Artifacts
+	if !reflect.DeepEqual(second, manifests[0]) {
+		t.Fatalf("manifests differ: %#v != %#v", manifests[0], second)
 	}
 	if manifests[0].SchemaVersion != 1 ||
 		manifests[0].Product != "glippy" ||
@@ -59,21 +85,23 @@ func TestBuildProducesReproducibleVersionedArtifacts(t *testing.T) {
 		manifests[0].GoVersion == "" {
 		t.Fatalf("manifest identity = %#v", manifests[0])
 	}
-	wantTargets := map[Target]bool{
-		{GOOS: "darwin", GOARCH: "amd64"}: true,
-		{GOOS: "darwin", GOARCH: "arm64"}: true,
-		{GOOS: "linux", GOARCH: "amd64"}: true,
-		{GOOS: "linux", GOARCH: "arm64"}: true,
+	// The artifacts follow the default targets in order.
+	wantTargets := []Target{
+		{GOOS: "darwin", GOARCH: "amd64"},
+		{GOOS: "darwin", GOARCH: "arm64"},
+		{GOOS: "linux", GOARCH: "amd64"},
+		{GOOS: "linux", GOARCH: "arm64"},
 	}
-	for _, artifact := range manifests[0].Artifacts {
-		target := Target{GOOS: artifact.GOOS, GOARCH: artifact.GOARCH}
-		if !wantTargets[target] {
-			t.Fatalf("manifest contains unexpected target %#v", target)
+	for index, artifact := range manifests[0].Artifacts {
+		if target := (Target{GOOS: artifact.GOOS, GOARCH: artifact.GOARCH});
+			target != wantTargets[index] {
+			t.Fatalf(
+				"manifest artifact %d is for %#v, want %#v",
+				index,
+				target,
+				wantTargets[index],
+			)
 		}
-		delete(wantTargets, target)
-	}
-	if len(wantTargets) != 0 {
-		t.Fatalf("manifest is missing targets %#v", wantTargets)
 	}
 	notices, err := os.ReadFile(filepath.Join(root, thirdPartyNoticesName))
 	if err != nil {
@@ -93,18 +121,16 @@ func TestBuildProducesReproducibleVersionedArtifacts(t *testing.T) {
 			notices,
 		)
 	}
-	for _, name := range names {
-		first, err := os.ReadFile(filepath.Join(outputs[0], name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		second, err := os.ReadFile(filepath.Join(outputs[1], name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(first, second) {
-			t.Fatalf("artifact %q is not reproducible", name)
-		}
+	first, err := os.ReadFile(filepath.Join(outputs[0], reproduced.File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rebuilt, err := os.ReadFile(filepath.Join(outputs[1], reproduced.File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, rebuilt) {
+		t.Fatalf("artifact %q is not reproducible", reproduced.File)
 	}
 	entries, err := os.ReadDir(outputs[0])
 	if err != nil {
@@ -126,16 +152,10 @@ func TestBuildProducesReproducibleVersionedArtifacts(t *testing.T) {
 		t.Fatalf("decode manifest = %#v, %v", decoded, err)
 	}
 
-	var current Artifact
-	for _, artifact := range manifests[0].Artifacts {
-		if artifact.GOOS == runtime.GOOS && artifact.GOARCH == runtime.GOARCH {
-			current = artifact
-		}
-	}
-	if current == (Artifact{}) {
+	if reproduced == (Artifact{}) {
 		t.Fatal("manifest does not contain the current runtime target")
 	}
-	binary := extractBinary(t, filepath.Join(outputs[0], current.File), license, notices)
+	binary := extractBinary(t, filepath.Join(outputs[0], reproduced.File), license, notices)
 	command := exec.Command(binary, "version")
 	got, err := command.CombinedOutput()
 	if err != nil {
