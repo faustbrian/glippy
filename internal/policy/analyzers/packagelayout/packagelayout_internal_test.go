@@ -559,3 +559,68 @@ func TestPassReaderRecordsTheListingsBehindMemoizedAnswers(t *testing.T) {
 		t.Fatalf("memoized reads = %v, computed reads = %v", second.reads, first.reads)
 	}
 }
+
+// TestPassReaderListsEachDirectoryOncePerPackage covers a directory that
+// changes during one package's analysis: the package keeps the listing it
+// read first, so every layout it checks sees the same one.
+func TestPassReaderListsEachDirectoryOncePerPackage(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	reader := &passReader{shared: &directoryReader{}, reads: map[string]cache.Digest{}}
+	first, err := reader.list(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorded := reader.reads[root]
+	if err := os.Mkdir(filepath.Join(root, "later"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	second, err := reader.list(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.digest() != first.digest() || reader.reads[root] != recorded {
+		t.Fatalf("a second listing in one package changed what it read: %v", reader.reads)
+	}
+	// Another package lists it afresh.
+	other := &passReader{shared: reader.shared, reads: map[string]cache.Digest{}}
+	if _, err := other.list(root); err != nil {
+		t.Fatal(err)
+	}
+	if other.reads[root] == recorded {
+		t.Fatal("another package did not list the changed directory again")
+	}
+}
+
+// TestPassReaderMarksAnAnswerReadFromAnotherListing covers a memoized answer
+// that rests on a listing taken before the directory changed, while this
+// package listed it afterwards: the directory is marked conflicting, so no
+// cache stores a result under either listing.
+func TestPassReaderMarksAnAnswerReadFromAnotherListing(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "root.go"), []byte("package root\n"), 0o600);
+		err != nil {
+		t.Fatal(err)
+	}
+	shared := &directoryReader{}
+	earlier := &passReader{shared: shared, reads: map[string]cache.Digest{}}
+	if found, err := earlier.leadsToPackage(root); err != nil || !found {
+		t.Fatalf("leadsToPackage() = %t, %v", found, err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "later"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	reader := &passReader{shared: shared, reads: map[string]cache.Digest{}}
+	if _, err := reader.list(root); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := reader.leadsToPackage(root); err != nil || !found {
+		t.Fatalf("leadsToPackage() = %t, %v", found, err)
+	}
+	if reader.reads[root] != conflictingListing {
+		t.Fatalf("reads = %v, want the directory marked conflicting", reader.reads)
+	}
+}

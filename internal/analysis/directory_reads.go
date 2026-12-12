@@ -15,7 +15,8 @@ import (
 // listed for one package, with a digest of what it read there, in a form
 // the analyzer itself defines and can recompute; a caller that keeps a
 // result across file system changes revalidates it with that analyzer's
-// own listing. [PackageResult.DirectoryReads] collects them by rule.
+// own listing. A digest no listing produces marks a directory the analyzer
+// read inconsistently, so the result is never current. [PackageResult.DirectoryReads] collects them by rule.
 //
 // Only the adapted analyzer itself may return this result; a prerequisite
 // that does is refused at adaptation. An analyzer with facts in any step may
