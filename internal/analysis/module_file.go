@@ -259,60 +259,20 @@ func appendModuleFileResults(
 	}
 	added := PackageSourceSet{files: make(map[string]*source.File, len(paths))}
 	for _, path := range paths {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		file, err := loadModuleFile(path, overlay)
-		if err != nil {
-			return err
-		}
-		diagnostics, wholeFileRules, err := moduleFileDiagnostics(
+		fileResult, file, err := moduleFileResult(
+			ctx,
 			registry,
+			options,
 			selection,
-			options.Policy,
-			file,
+			path,
+			overlay,
 		)
 		if err != nil {
 			return err
 		}
-		fileResolution, err := options.RuleResolutionForPath(path)
-		if err != nil {
-			return fmt.Errorf("resolve go.mod policy: %w", err)
-		}
-		fileSelection, err := registry.ResolveOptions(fileResolution)
-		if err != nil {
-			return fmt.Errorf("resolve go.mod policy: %w", err)
-		}
-		diagnostics = OrderDiagnostics(selectFileDiagnostics(diagnostics, fileSelection))
-		index, problems := suppressions.Parse(
-			file.source,
-			suppressions.ParseOptions{
-				KnownRules: registry.IDs(),
-				RequireReason: options.RequireSuppressionReason,
-				ExpiryCutoff: options.SuppressionExpiryCutoff,
-				SelectedRules: selectedRuleIDs(fileSelection),
-			},
-		)
-		application := index.Apply(diagnostics)
-		result.Files = append(
-			result.Files,
-			Result{
-				Path: path,
-				Digest: file.source.Digest(),
-				ModuleFile: true,
-				WholeFileRules: wholeFileRules,
-				Requirement: rules.MaximumRequirement(fileSelection),
-				Selection: slices.Clone(fileSelection),
-				Diagnostics: application.Diagnostics,
-				Suppressed: application.Suppressed,
-				UnusedSuppressions: application.Unused,
-				SuppressionProblems: problems,
-				Abstentions: []RuleAbstention{},
-				AdvisoryWarnings: options.AdvisoryWarnings,
-			},
-		)
+		result.Files = append(result.Files, fileResult)
 		added.paths = append(added.paths, path)
-		added.files[path] = file.source
+		added.files[path] = file
 	}
 	merged, err := MergePackageSourceSets(result.Sources, added)
 	if err != nil {
@@ -322,10 +282,71 @@ func appendModuleFileResults(
 	return nil
 }
 
+// moduleFileResult checks one go.mod file and returns its result and the
+// source it was read from.
+func moduleFileResult(
+	ctx context.Context,
+	registry *rules.Registry,
+	options RunOptions,
+	selection []rules.Selection,
+	path string,
+	overlay map[string][]byte,
+) (Result, *source.File, error) {
+	if err := ctx.Err(); err != nil {
+		return Result{}, nil, err
+	}
+	file, err := loadModuleFile(path, overlay)
+	if err != nil {
+		return Result{}, nil, err
+	}
+	diagnostics, wholeFileRules, err := moduleFileDiagnostics(
+		registry,
+		selection,
+		options.Policy,
+		file,
+	)
+	if err != nil {
+		return Result{}, nil, err
+	}
+	fileResolution, err := options.RuleResolutionForPath(path)
+	if err != nil {
+		return Result{}, nil, fmt.Errorf("resolve go.mod policy: %w", err)
+	}
+	fileSelection, err := registry.ResolveOptions(fileResolution)
+	if err != nil {
+		return Result{}, nil, fmt.Errorf("resolve go.mod policy: %w", err)
+	}
+	diagnostics = OrderDiagnostics(selectFileDiagnostics(diagnostics, fileSelection))
+	index, problems := suppressions.Parse(
+		file.source,
+		suppressions.ParseOptions{
+			KnownRules: registry.IDs(),
+			RequireReason: options.RequireSuppressionReason,
+			ExpiryCutoff: options.SuppressionExpiryCutoff,
+			SelectedRules: selectedRuleIDs(fileSelection),
+		},
+	)
+	application := index.Apply(diagnostics)
+	return Result{
+		Path: path,
+		Digest: file.source.Digest(),
+		ModuleFile: true,
+		WholeFileRules: wholeFileRules,
+		Requirement: rules.MaximumRequirement(fileSelection),
+		Selection: slices.Clone(fileSelection),
+		Diagnostics: application.Diagnostics,
+		Suppressed: application.Suppressed,
+		UnusedSuppressions: application.Unused,
+		SuppressionProblems: problems,
+		Abstentions: []RuleAbstention{},
+		AdvisoryWarnings: options.AdvisoryWarnings,
+	}, file.source, nil
+}
+
 // RunModuleFile analyzes one go.mod file with the go.mod rules of selection,
 // as a package run analyzes the go.mod file of a main module, with text in
 // place of the file on disk. Without a selected go.mod rule the result has no
-// files.
+// files and no source.
 func RunModuleFile(
 	ctx context.Context,
 	registry *rules.Registry,
@@ -333,17 +354,27 @@ func RunModuleFile(
 	selection []rules.Selection,
 	path string,
 	text []byte,
-) (PackageResult, error) {
+) (PackageResult, *source.File, error) {
 	_, moduleFileSelection := partitionModuleFileRules(registry, selection)
-	result := PackageResult{Files: []Result{}}
-	err := appendModuleFileResults(
+	if len(moduleFileSelection) == 0 {
+		return PackageResult{Files: []Result{}}, nil, nil
+	}
+	result, file, err := moduleFileResult(
 		ctx,
-		&result,
 		registry,
 		options,
 		moduleFileSelection,
-		[]string{path},
+		path,
 		map[string][]byte{path: text},
 	)
-	return result, err
+	if err != nil {
+		return PackageResult{}, nil, err
+	}
+	return PackageResult{
+		Files: []Result{result},
+		Sources: PackageSourceSet{
+			paths: []string{path},
+			files: map[string]*source.File{path: file},
+		},
+	}, file, nil
 }

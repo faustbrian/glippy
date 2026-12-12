@@ -1117,7 +1117,7 @@ func (b *lspBackend) analyzeModuleFileDocument(
 	if err != nil {
 		return lsp.Analysis{}, err
 	}
-	packageResult, err := analysis.RunModuleFile(
+	packageResult, file, err := analysis.RunModuleFile(
 		ctx,
 		b.registry,
 		task.options.analysis,
@@ -1133,7 +1133,7 @@ func (b *lspBackend) analyzeModuleFileDocument(
 		err != nil {
 		return lsp.Analysis{}, err
 	}
-	if len(packageResult.Files) == 0 {
+	if file == nil {
 		file, err := source.LoadModuleFile(document.Path, document.Text, nil)
 		if err != nil {
 			return lsp.Analysis{}, err
@@ -1141,10 +1141,6 @@ func (b *lspBackend) analyzeModuleFileDocument(
 		return editorAnalysis(file, analysis.Result{}, &lspAnalysisState{task: task}), nil
 	}
 	result := packageResult.Files[0]
-	file, found := packageResult.Sources.Lookup(result.Path)
-	if !found {
-		return lsp.Analysis{}, fmt.Errorf("go.mod analysis did not retain %q", result.Path)
-	}
 	return editorAnalysis(file, result, &lspAnalysisState{task: task, result: result}), nil
 }
 

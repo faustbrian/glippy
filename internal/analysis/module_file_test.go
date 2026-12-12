@@ -357,7 +357,7 @@ func TestRunModuleFileChecksOnlyGoModRules(t *testing.T) {
 		t.Fatalf("selection = %#v", selection)
 	}
 	path := filepath.Join(t.TempDir(), "go.mod")
-	result, err := analysis.RunModuleFile(
+	result, file, err := analysis.RunModuleFile(
 		context.Background(),
 		registry,
 		options,
@@ -377,7 +377,8 @@ func TestRunModuleFileChecksOnlyGoModRules(t *testing.T) {
 		len(result.Files[0].Suppressed) != 1 {
 		t.Fatalf("RunModuleFile() = %#v", result.Files)
 	}
-	if _, found := result.Sources.Lookup(path); !found {
+	if retained, found := result.Sources.Lookup(path);
+		!found || retained != file || file.Path() != path {
 		t.Fatalf("RunModuleFile() sources = %#v", result.Sources.Paths())
 	}
 }
