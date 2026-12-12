@@ -1276,16 +1276,21 @@ func (f *flow) successorFacts(block *ssa.BasicBlock, end *facts) []*facts {
 }
 
 // correlateMerge adds to refined, the facts on one edge out of block,
-// what held on every edge into the nearest merge above block that the
-// facts the branch learned still allow (DEVELOP-7347). A fact about a
-// value defined before the merge holds on each edge into it, and a fact
+// what held on every edge into a merge above block that the facts the
+// branch learned still allow (DEVELOP-7347). It looks at the nearest
+// merge and at the merge of each Phi the branch learned about, however
+// far above it is, at most maxCorrelatedMerges of them. A fact about a
+// value defined before a merge holds on each edge into it, and a fact
 // about a Phi of the merge holds of the operand it takes there; an edge
-// that knows the opposite was not taken. What every remaining edge knows
-// of a value then holds here, and so does a Phi of the merge whose operand
-// is non-nil on each of them; an operand merely not known to be nil, as a
-// value its guard passed, does not count. With no edge left, the branch is dead. A merge a
-// back edge enters is left alone, since its edges' facts describe other
-// executions of it too.
+// that knows the opposite was not taken. Only sure facts count on either
+// side: a fact from an assumption, an inferred or conditional library
+// condition, or a nil check of an interface never rules out an edge.
+// What every remaining edge knows of a value then holds here, and the
+// merge is narrowed to the remaining edges, so a Phi of it is the join of
+// their operands alone, even where an operand is merely Unknown, as a
+// result whose error was checked. With no edge left, the branch is dead.
+// A merge a back edge enters is left alone, since its edges' facts
+// describe other executions of it too.
 func (f *flow) correlateMerge(block *ssa.BasicBlock, before, refined *facts) {
 	if refined.dead {
 		return
@@ -2321,6 +2326,16 @@ func (f *flow) refineSiblingResults(call *ssa.Call, current *facts) {
 		}
 		if f.callResult(call, sibling.Index, current).State == NonNil {
 			current.setNonNil(sibling)
+			// A sibling made non-nil from an argument whose fact may not
+			// hold may be nil too.
+			if slices.ContainsFunc(
+				call.Call.Args,
+				func(argument ssa.Value) bool {
+					return !current.sure(argument)
+				},
+			) {
+				current.markUnsure(sibling)
+			}
 		}
 	}
 }

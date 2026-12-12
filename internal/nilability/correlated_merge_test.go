@@ -103,6 +103,24 @@ func silentCorrelatedAcrossMerges(c, d bool) int {
 	return s
 }
 
+func reportedIndependentAcrossMerges(c, d, e bool) int {
+	var provider, base *T
+	if c {
+		provider = &T{}
+	}
+	if d {
+		base = &T{}
+	}
+	s := 0
+	if e {
+		s++
+	}
+	if provider != nil {
+		return base.f + s
+	}
+	return s
+}
+
 func reportedIndependentVariables(c, d bool) int {
 	var provider, base *T
 	if c {
@@ -125,6 +143,9 @@ func reportedIndependentVariables(c, d bool) int {
 			"silentGuardInConjunction": false,
 			"reportedConjunctionLeavesOtherNil": true,
 			"silentCorrelatedVariables": false,
+			"silentCorrelatedResults": false,
+			"silentCorrelatedAcrossMerges": false,
+			"reportedIndependentAcrossMerges": true,
 			"reportedIndependentVariables": true,
 		} {
 		function := pkg.Func(name)
@@ -157,16 +178,18 @@ func reportedAfterAssertedEdge(p *T, c bool) int {
 	return 0
 }
 
-func reportedLoopGuardInBool(ok bool, ks []int) int {
+func reportedLoopCarriedPhi(ks []int) int {
+	var prev, base *T
 	s := 0
 	for _, k := range ks {
-		var p *T
-		if k > 0 {
-			p = &T{}
+		if prev != nil {
+			s += base.f
 		}
-		guard := ok || p != nil
-		if guard {
-			s += p.f
+		prev = &T{}
+		if k > 0 {
+			base = &T{}
+		} else {
+			base = nil
 		}
 	}
 	return s
@@ -205,7 +228,7 @@ func callSwitch() int { return silentSwitchGuardInBool(1, nil) }
 	for name, reported := range
 		map[string]bool{
 			"reportedAfterAssertedEdge": true,
-			"reportedLoopGuardInBool": true,
+			"reportedLoopCarriedPhi": true,
 			"callSwitch": false,
 		} {
 		function := pkg.Func(name)

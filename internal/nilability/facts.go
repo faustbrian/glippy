@@ -142,7 +142,13 @@ func (f *facts) intersect(other *facts) {
 			delete(f.narrowed, block)
 			continue
 		}
-		f.narrowed[block] = orEdges(mine, theirs)
+		joined := orEdges(mine, theirs)
+		if !slices.Contains(joined, false) {
+			// Every edge is possible again, which says nothing.
+			delete(f.narrowed, block)
+			continue
+		}
+		f.narrowed[block] = joined
 	}
 }
 
