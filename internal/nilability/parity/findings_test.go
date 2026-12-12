@@ -5,11 +5,15 @@ import (
 	"os"
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/pelletier/go-toml/v2"
 
 	"github.com/faustbrian/glippy/internal/analysis"
 	"github.com/faustbrian/glippy/internal/contracts"
@@ -198,7 +202,7 @@ func stubContracts(t *testing.T, root string) contracts.Set {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, dropped := stubContractText(t, root, paths)
+	text, dropped := stubContractText(t, root, paths, intentionallyUnmapped)
 	if len(dropped) > 0 {
 		t.Fatalf(
 			"model entries the stub contracts would drop; map them or list them as intentionally unmapped:\n%s",
@@ -226,15 +230,18 @@ func stubContracts(t *testing.T, root string) contracts.Set {
 
 // stubContractText maps the model files at paths to stub contracts on the
 // fixtures' stubs/ paths, and lists the entries it would drop.
-func stubContractText(t *testing.T, root string, paths []string) (string, []string) {
+func stubContractText(
+	t *testing.T,
+	root string,
+	paths []string,
+	unmapped map[string]string,
+) (string, []string) {
 	t.Helper()
 	var builder strings.Builder
 	builder.WriteString("version = 1\n")
-	// dropped lists the model entries the mapping would lose without
-	// notice: one with no symbol line or another spelling of it, and one
-	// of another kind than [[functions]] for a stub package the fixtures
-	// have (DEVELOP-7143).
-	var dropped []string
+	// kept counts the entries of each model symbol the line mapping
+	// carried over.
+	kept := map[string]int{}
 	for _, path := range paths {
 		content, err := os.ReadFile(path)
 		if err != nil {
@@ -242,46 +249,25 @@ func stubContractText(t *testing.T, root string, paths []string) (string, []stri
 		}
 		var entry strings.Builder
 		keep := false
-		section := ""
 		symbol := ""
 		flush := func() {
-			switch {
-			case keep:
+			if keep {
 				builder.WriteString(entry.String())
-			case section == "":
-			case symbol == "":
-				dropped = append(
-					dropped,
-					fmt.Sprintf(
-						"%s: a %s entry without a symbol line",
-						path,
-						section,
-					),
-				)
-			case section != "[[functions]]" &&
-				stubPackageExists(root, "stubs/" + symbol):
-				// A function a stub package does not declare is one no
-				// fixture can call; any other entry kind has no stub
-				// contract form.
-				if _, intended := intentionallyUnmapped[symbol]; !intended {
-					dropped = append(
-						dropped,
-						fmt.Sprintf("%s: %s %s", path, section, symbol),
-					)
-				}
+				kept[symbol]++
 			}
 			entry.Reset()
 			keep = false
-			section, symbol = "", ""
+			symbol = ""
 		}
 		inFunction := false
 		// A file-level writes-nothing applies to each of its entries.
 		writesNothing := false
+		inEntry := false
 		for _, line := range strings.Split(string(content), "\n") {
 			switch {
 			case strings.HasPrefix(line, "[["):
 				flush()
-				section = line
+				inEntry = true
 				inFunction = line == "[[functions]]"
 				if inFunction {
 					entry.WriteString("[[functions]]\n")
@@ -289,26 +275,17 @@ func stubContractText(t *testing.T, root string, paths []string) (string, []stri
 						entry.WriteString("writes-nothing = true\n")
 					}
 				}
-			case section == "":
+			case !inEntry:
 				writesNothing = writesNothing || line == "writes-nothing = true"
+			case !inFunction:
 			case strings.HasPrefix(line, "symbol = \""):
 				symbol = strings.TrimSuffix(
 					strings.TrimPrefix(line, "symbol = \""),
 					"\"",
 				)
-				if !inFunction {
-					continue
-				}
 				stub := "stubs/" + symbol
 				keep = stubSymbolExists(root, stub)
 				entry.WriteString("symbol = \"" + stub + "\"\n")
-			case strings.HasPrefix(strings.TrimSpace(line), "symbol"):
-				// Another spelling of the symbol key would drop the entry.
-				dropped = append(
-					dropped,
-					fmt.Sprintf("%s: unrecognized symbol line %q", path, line),
-				)
-			case !inFunction:
 			case strings.HasPrefix(line, "#"), strings.TrimSpace(line) == "":
 			default:
 				// A condition's when names a symbol, renamed like the entry's.
@@ -320,14 +297,99 @@ func stubContractText(t *testing.T, root string, paths []string) (string, []stri
 		}
 		flush()
 	}
-	return builder.String(), dropped
+	return builder.String(), droppedEntries(t, root, paths, kept, unmapped)
+}
+
+// droppedEntries lists the model entries for a stub package the fixtures
+// have that the line mapping did not carry over and that are not listed as
+// intentionally unmapped, plus each listed symbol that is not such an
+// entry (DEVELOP-7143). It reads the files as TOML, as the model loader
+// does, so an entry the line mapping cannot recognize, such as one with a
+// trailing comment or in an inline array, still counts.
+func droppedEntries(
+	t *testing.T,
+	root string,
+	paths []string,
+	kept map[string]int,
+	unmapped map[string]string,
+) []string {
+	t.Helper()
+	type entry struct {
+		Symbol string `toml:"symbol"`
+	}
+	var dropped []string
+	listed := map[string]bool{}
+	for _, path := range paths {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded struct {
+			Functions []entry `toml:"functions"`
+			Globals []entry `toml:"globals"`
+		}
+		if err := toml.Unmarshal(content, &decoded); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		check := func(kind string, symbol string, mapped bool) {
+			if mapped || !stubPackageExists(root, "stubs/" + symbol) {
+				return
+			}
+			if _, intended := unmapped[symbol]; intended {
+				listed[symbol] = true
+				return
+			}
+			dropped = append(dropped, fmt.Sprintf("%s: %s %s", path, kind, symbol))
+		}
+		for _, function := range decoded.Functions {
+			mapped := kept[function.Symbol] > 0
+			if mapped {
+				kept[function.Symbol]--
+			}
+			check("function", function.Symbol, mapped)
+		}
+		for _, global := range decoded.Globals {
+			// Project contracts cannot declare package variables.
+			check("global", global.Symbol, false)
+		}
+	}
+	for _, symbol := range slices.Sorted(maps.Keys(unmapped)) {
+		if !listed[symbol] {
+			dropped = append(
+				dropped,
+				"intentionally unmapped " +
+					symbol +
+					" is not an unmapped model entry",
+			)
+		}
+	}
+	return dropped
 }
 
 // intentionallyUnmapped lists model entries, by symbol, whose stub package
 // the fixtures have but that deliberately map to no stub contract, with the
 // reason. Project contracts cannot declare package variables, so a
-// [[globals]] entry for a stub package belongs here.
-var intentionallyUnmapped = map[string]string{}
+// [[globals]] entry for a stub package belongs here, and so does a function
+// the stub package does not declare.
+var intentionallyUnmapped = func() map[string]string {
+	const absent = "the stub package does not declare it, so no fixture calls it"
+	return map[string]string{
+		"gotest.tools/assert.Assert": absent,
+		"gotest.tools/assert.Check": absent,
+		"gotest.tools/assert.ErrorContains": absent,
+		"gotest.tools/v3/assert.Check": absent,
+		"github.com/stretchr/testify/assert.EqualErrorf": absent,
+		"github.com/stretchr/testify/assert.ErrorContainsf": absent,
+		"github.com/stretchr/testify/assert.Assertions.EqualError": absent,
+		"github.com/stretchr/testify/assert.Assertions.ErrorContains": absent,
+		"github.com/stretchr/testify/assert.Assertions.ErrorContainsf": absent,
+		"github.com/stretchr/testify/require.Assertions.NotEmpty": absent,
+		"github.com/stretchr/testify/require.Assertions.NotEmptyf": absent,
+		"github.com/stretchr/testify/require.Assertions.EqualError": absent,
+		"github.com/stretchr/testify/require.Assertions.EqualErrorf": absent,
+		"github.com/stretchr/testify/require.Assertions.ErrorContains": absent,
+	}
+}()
 
 // stubPackageExists reports whether the fixtures have the stub package a
 // model symbol names.
@@ -443,14 +505,16 @@ func fixturePatches(t *testing.T, root string) map[string][]byte {
 }
 
 // TestStubContractsReportDroppedEntries checks that a model entry the stub
-// mapping cannot carry fails rather than vanishing (DEVELOP-7143).
+// mapping cannot carry fails rather than vanishing, and that a stale
+// intentionally unmapped symbol fails too (DEVELOP-7143).
 func TestStubContractsReportDroppedEntries(t *testing.T) {
 	root := t.TempDir()
 	stub := filepath.Join(root, "stubs", "example.com", "lib.v2")
 	if err := os.MkdirAll(stub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	source := "package lib\n\nvar Out *int\n\nfunc Read() *int { return nil }\n"
+	source := "package lib\n\nvar Out *int\n\ntype T struct{}\n\n" +
+		"func Read() *int { return nil }\n\nfunc (T) Get() *int { return nil }\n"
 	if err := os.WriteFile(filepath.Join(stub, "lib.go"), []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -462,11 +526,20 @@ symbol = "example.com/lib.v2.Read"
 nil-results = [{ result = 0, state = "non-nil" }]
 
 [[functions]]
+symbol = "example.com/lib.v2.T.Get"
+nil-results = [{ result = 0, state = "non-nil" }]
+
+[[functions]]
+symbol = "example.com/lib.v2.Read" # a trailing comment
+noreturn = true
+
+[[functions]]
 symbol = "example.com/lib.v2.Missing"
 noreturn = true
 
 [[functions]]
-symbol="example.com/lib.v2.Read"
+symbol = "example.com/lib.v2.Listed"
+noreturn = true
 
 [[globals]]
 symbol = "example.com/lib.v2.Out"
@@ -479,23 +552,39 @@ state = "non-nil"
 	if err := os.WriteFile(model, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	text, dropped := stubContractText(t, root, []string{model})
-	// The dotted package name maps, and a function the stub does not
-	// declare is not dropped: no fixture can call it.
-	if !strings.Contains(text, `symbol = "stubs/example.com/lib.v2.Read"`) {
-		t.Errorf("stub text lacks the dotted package's function:\n%s", text)
-	}
-	joined := strings.Join(dropped, "\n")
+	text, dropped := stubContractText(
+		t,
+		root,
+		[]string{model},
+		map[string]string{
+			"example.com/lib.v2.Listed": "test",
+			"example.com/lib.v2.Gone": "test",
+		},
+	)
 	for _, want := range
-		[]string{"unrecognized symbol line", "[[globals]] example.com/lib.v2.Out"} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("dropped = %q, want an entry for %q", dropped, want)
+		[]string{
+			`symbol = "stubs/example.com/lib.v2.Read"`,
+			`symbol = "stubs/example.com/lib.v2.T.Get"`,
+		} {
+		if !strings.Contains(text, want) {
+			t.Errorf("stub text lacks %s:\n%s", want, text)
 		}
 	}
-	if len(dropped) != 3 {
-		t.Errorf(
-			"dropped = %q, want the bad spelling, its symbol-less entry and the stub global",
-			dropped,
-		)
+	var got []string
+	for _, line := range dropped {
+		_, after, found := strings.Cut(line, model + ": ")
+		if !found {
+			after = line
+		}
+		got = append(got, after)
+	}
+	want := []string{
+		"function example.com/lib.v2.Read",
+		"function example.com/lib.v2.Missing",
+		"global example.com/lib.v2.Out",
+		"intentionally unmapped example.com/lib.v2.Gone is not an unmapped model entry",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("dropped = %q, want %q", got, want)
 	}
 }
