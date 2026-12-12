@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/faustbrian/glippy/internal/lsp"
 	glippyreport "github.com/faustbrian/glippy/internal/report"
@@ -216,55 +215,6 @@ func lspPublishedAfter(publications []lspPublication, uri string, version int, l
 	return false
 }
 
-// runCLILSPSteps sends each batch of client messages once the output that
-// the previous batch waits for has appeared, and returns the output.
-func runCLILSPSteps(
-	t *testing.T,
-	steps []struct {
-		input []byte
-		ready func([]lspPublication) bool
-	},
-) (string, string, int) {
-	t.Helper()
-	reader, writer := io.Pipe()
-	defer reader.Close()
-	output := &cliLSPOutput{}
-	var stderr bytes.Buffer
-	done := make(chan int, 1)
-	ctx, cancel := context.WithTimeout(context.Background(), 60 * time.Second)
-	defer cancel()
-	go func() {
-		done <- RunContext(ctx, []string{"lsp"}, reader, output, &stderr)
-	}()
-	for _, step := range steps {
-		if _, err := writer.Write(step.input); err != nil {
-			t.Fatal(err)
-		}
-		for step.ready != nil && !step.ready(lspPublications(t, output.String())) {
-			select {
-			case exitCode := <-done:
-				t.Fatalf(
-					"RunContext(lsp) exited early: exit %d, stdout %q, stderr %q",
-					exitCode,
-					output.String(),
-					stderr.String(),
-				)
-			case <-ctx.Done():
-				t.Fatalf(
-					"timed out waiting for LSP diagnostics: %s",
-					output.String(),
-				)
-			case <-time.After(time.Millisecond):
-			}
-		}
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	exitCode := <-done
-	return output.String(), stderr.String(), exitCode
-}
-
 // TestRunLSPPublishesGoModDiagnosticsLikeCheck covers an open go.mod beside
 // an open Go document: the go.mod buffer gets the finding that glippy check
 // reports, without the suppressed or baselined one, editing it refreshes the
@@ -303,99 +253,71 @@ func TestRunLSPPublishesGoModDiagnosticsLikeCheck(t *testing.T) {
 	var opened, changed, closed lspPublication
 	stdout, stderr, exitCode := runCLILSPSteps(
 		t,
-		[]struct {
-			input []byte
-			ready func([]lspPublication) bool
-		}{
-			{
-				input: cliLSPFrames(
-					t,
-					map[string]any{
-						"jsonrpc": "2.0",
-						"id": 1,
-						"method": "initialize",
-					},
-					open(sampleURI, "go", "package sample\n"),
-					open(goModURI, "go.mod", lspModuleFileGoMod),
-				),
-				ready: func(publications []lspPublication) bool {
-					var found bool
-					opened, found = lastLSPPublication(
-						publications,
-						goModURI,
-						1,
-					)
-					return found && cleanSample(publications)
-				},
+		[]string{"lsp"},
+		cliLSPStep{
+			input: cliLSPFrames(
+				t,
+				map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+				open(sampleURI, "go", "package sample\n"),
+				open(goModURI, "go.mod", lspModuleFileGoMod),
+			),
+			ready: func(output string) bool {
+				publications := lspPublications(t, output)
+				var found bool
+				opened, found = lastLSPPublication(publications, goModURI, 1)
+				return found && cleanSample(publications)
 			},
-			{
-				input: cliLSPFrames(
-					t,
-					map[string]any{
-						"jsonrpc": "2.0",
-						"method": "textDocument/didChange",
-						"params": map[string]any{
-							"textDocument": map[string]any{
-								"uri": goModURI,
-								"version": 2,
-							},
-							"contentChanges": []any{
-								map[string]any{"text": edited},
-							},
+		},
+		cliLSPStep{
+			input: cliLSPFrames(
+				t,
+				map[string]any{
+					"jsonrpc": "2.0",
+					"method": "textDocument/didChange",
+					"params": map[string]any{
+						"textDocument": map[string]any{
+							"uri": goModURI,
+							"version": 2,
+						},
+						"contentChanges": []any{
+							map[string]any{"text": edited},
 						},
 					},
-				),
-				ready: func(publications []lspPublication) bool {
-					var found bool
-					changed, found = lastLSPPublication(
-						publications,
-						goModURI,
-						2,
-					)
-					// The Go document's analysis of the same cycle follows.
-					return found &&
-						lspPublishedAfter(
-							publications,
-							goModURI,
-							2,
-							sampleURI,
-						)
 				},
+			),
+			ready: func(output string) bool {
+				publications := lspPublications(t, output)
+				var found bool
+				changed, found = lastLSPPublication(publications, goModURI, 2)
+				// The Go document's analysis of the same cycle follows.
+				return found &&
+					lspPublishedAfter(publications, goModURI, 2, sampleURI)
 			},
-			{
-				input: cliLSPFrames(
-					t,
-					map[string]any{
-						"jsonrpc": "2.0",
-						"method": "textDocument/didClose",
-						"params": map[string]any{
-							"textDocument": map[string]any{
-								"uri": goModURI,
-							},
-						},
+		},
+		cliLSPStep{
+			input: cliLSPFrames(
+				t,
+				map[string]any{
+					"jsonrpc": "2.0",
+					"method": "textDocument/didClose",
+					"params": map[string]any{
+						"textDocument": map[string]any{"uri": goModURI},
 					},
-				),
-				ready: func(publications []lspPublication) bool {
-					var found bool
-					closed, found = lastLSPPublication(
-						publications,
-						goModURI,
-						-1,
-					)
-					return found
 				},
+			),
+			ready: func(output string) bool {
+				publications := lspPublications(t, output)
+				var found bool
+				closed, found = lastLSPPublication(publications, goModURI, -1)
+				return found
 			},
-			{
-				input: cliLSPFrames(
-					t,
-					map[string]any{
-						"jsonrpc": "2.0",
-						"id": 2,
-						"method": "shutdown",
-					},
-					map[string]any{"jsonrpc": "2.0", "method": "exit"},
-				),
-			},
+		},
+		cliLSPStep{
+			input: cliLSPFrames(
+				t,
+				map[string]any{"jsonrpc": "2.0", "id": 2, "method": "shutdown"},
+				map[string]any{"jsonrpc": "2.0", "method": "exit"},
+			),
 		},
 	)
 	if exitCode != ExitSuccess || stderr != "" {
