@@ -415,6 +415,7 @@ retained-subslice,package,reads its own package and the exported API of its impo
 retried-request-body-reused,package,reads its own package and the exported API of its imports
 retry-on-client-error,package,reads its own package and the exported API of its imports
 retry-without-backoff,package,reads its own package and the exported API of its imports
+returns-interface,package,reads its own package and the exported API of its imports
 reversed-search-arguments,package,reads its own package and the exported API of its imports
 safety/no-mutable-global,closure,policy analyzer built from configuration; may follow imports
 security/no-unsafe,closure,policy analyzer built from configuration; may follow imports
