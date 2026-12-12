@@ -401,6 +401,7 @@ reflect-value-compare,package,reads its own package and the exported API of its 
 regexp-compile-constant,package,reads its own package and the exported API of its imports
 regexp-compile-in-loop,package,reads its own package and the exported API of its imports
 relative-path-in-service,package,reads its own package and the exported API of its imports
+repeated-string-literal,package,reads only the non-test files of its own package
 request-context-in-goroutine,package,reads its own package and the exported API of its imports
 request-csv-formula-injection,package,reads its own package and the exported API of its imports
 request-forgery,package,reads its own package and the exported API of its imports
