@@ -21,6 +21,46 @@ import (
 func TestRunPackagesGivesARootsFactsToTheHelperItsExternalTestImports(t *testing.T) {
 	t.Parallel()
 
+	result, err := runExternalTestOrder(t, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var messages []string
+	for _, file := range result.Files {
+		if filepath.Base(file.Path) != "p_test.go" {
+			continue
+		}
+		for _, diagnostic := range file.Diagnostics {
+			messages = append(messages, diagnostic.Message)
+		}
+	}
+	if len(messages) != 1 || !strings.Contains(messages[0], `p="root"`) {
+		t.Fatalf(
+			"p_test's import of helper = %q, want helper's facts to include p's",
+			messages,
+		)
+	}
+}
+
+// TestRunPackagesCountsARootTheFactWaveReloadsOnce covers the same root
+// under a file limit equal to its unique sources: p_test.go, p.go, helper.go
+// and the test main. helper's fact wave reads p again, and the limit counts
+// p.go once, as it counts every physical source.
+func TestRunPackagesCountsARootTheFactWaveReloadsOnce(t *testing.T) {
+	t.Parallel()
+
+	if _, err := runExternalTestOrder(t, 3); err == nil {
+		t.Fatal("a limit below the unique sources passed")
+	}
+	if _, err := runExternalTestOrder(t, 4); err != nil {
+		t.Fatalf("a limit equal to the unique sources failed: %v", err)
+	}
+}
+
+// runExternalTestOrder runs pkgfact on a root p whose external test imports
+// helper, which imports p, with maxSourceFiles as the file limit.
+func runExternalTestOrder(t *testing.T, maxSourceFiles int) (analysis.PackageResult, error) {
+	t.Helper()
 	root := t.TempDir()
 	for path, contents := range
 		map[string]string{
@@ -42,7 +82,7 @@ func TestRunPackagesGivesARootsFactsToTheHelperItsExternalTestImports(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := analysis.RunPackages(
+	return analysis.RunPackages(
 		context.Background(),
 		registry,
 		analysis.RunOptions{Preset: rules.PresetCorrectness},
@@ -54,24 +94,7 @@ func TestRunPackagesGivesARootsFactsToTheHelperItsExternalTestImports(t *testing
 			Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off"),
 			GOOS: runtime.GOOS,
 			GOARCH: runtime.GOARCH,
+			MaxSourceFiles: maxSourceFiles,
 		},
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var messages []string
-	for _, file := range result.Files {
-		if filepath.Base(file.Path) != "p_test.go" {
-			continue
-		}
-		for _, diagnostic := range file.Diagnostics {
-			messages = append(messages, diagnostic.Message)
-		}
-	}
-	if len(messages) != 1 || !strings.Contains(messages[0], `p="root"`) {
-		t.Fatalf(
-			"p_test's import of helper = %q, want helper's facts to include p's",
-			messages,
-		)
-	}
 }

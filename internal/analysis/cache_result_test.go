@@ -238,7 +238,6 @@ func TestPackageAnalyzerCacheEntryRejectsStaleIdentityWithoutPartialRestore(t *t
 			Path: path,
 			Digest: file.Digest(),
 			Range: source.Range{Start: 0, End: 7},
-			Related: []rules.Related{},
 			Notes: []string{},
 			Fixes: []rules.Fix{},
 			WithheldFixes: []rules.WithheldFix{
@@ -331,6 +330,19 @@ func TestPackageAnalyzerCacheEntryRejectsStaleIdentityWithoutPartialRestore(t *t
 				entry.FactSnapshots[0].Analyzer = "other-analyzer"
 			},
 		},
+	}
+	// The unmutated entry restores, so each case below is refused by its
+	// own check.
+	if _, err := rule.restorePackageCacheEntry(
+		&packages.Package{ID: pkg.ID, Types: secondTypes},
+		packageAnalyzerCacheSources(path, file),
+		map[string]string{path: pkg.ID},
+		rules.SeverityWarn,
+		newAnalyzerFactSet(),
+		encoded,
+	);
+		err != nil {
+		t.Fatalf("restorePackageCacheEntry(unmutated) = %v", err)
 	}
 	for _, test := range tests {
 		t.Run(

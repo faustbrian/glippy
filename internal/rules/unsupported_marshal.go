@@ -346,9 +346,21 @@ type jsonField struct {
 	index []int
 }
 
-// structure walks the fields encoding/json encodes, breadth first through
-// embedded structs, keeping the dominant field for each name.
+// structure checks the fields encoding/json encodes.
 func (model *jsonModel) structure(t marshalType, path string) *unsupportedType {
+	for _, field := range jsonEncodedFields(t) {
+		fieldType, fieldPath := fieldByIndex(t, field.index)
+		if failure := model.encoder(fieldType, path + fieldPath); failure != nil {
+			return failure
+		}
+	}
+	return nil
+}
+
+// jsonEncodedFields returns the fields encoding/json encodes for a struct,
+// found breadth first through embedded structs, keeping the dominant field
+// for each name, in index order.
+func jsonEncodedFields(t marshalType) []jsonField {
 	type level struct {
 		typ marshalType
 		index []int
@@ -445,13 +457,7 @@ func (model *jsonModel) structure(t marshalType, path string) *unsupportedType {
 			return indexLess(kept[i].index, kept[j].index)
 		},
 	)
-	for _, field := range kept {
-		fieldType, fieldPath := fieldByIndex(t, field.index)
-		if failure := model.encoder(fieldType, path + fieldPath); failure != nil {
-			return failure
-		}
-	}
-	return nil
+	return kept
 }
 
 func indexLess(left, right []int) bool {

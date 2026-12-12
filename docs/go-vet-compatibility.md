@@ -112,13 +112,14 @@ test variants collapse deterministically, and suggested edits remain subject to
 the declared Glippy safety class and complete fix coordinator. Internal callers
 without the executable runner retain the bounded in-process fact scheduler.
 
-`go vet` vets nothing when any package in the run fails to load, for example
-an import whose module is not yet in go.mod, and vets only the test variant
-of a package whose test files fail. When the load reported package errors and
+`go vet` vets nothing when any package in the run fails to load, for example an
+import whose module is not yet in go.mod, and vets only the test variant of a
+package whose test files fail. When the load reported package errors and
 `go vet` fails, `printf-arguments` therefore runs in process for that run
-instead, so healthy packages keep their findings. As in `go vet`, a package
-with type errors is skipped and exports no facts; its load errors are reported
-on their own.
+instead, so healthy packages keep their findings; that fallback analyzes a
+dependency that a test recompiles as the behavioral differences below describe.
+As in `go vet`, a package with type errors is skipped and exports no facts; its
+load errors are reported on their own.
 This is not a generic vettool, runtime plugin, or external-analyzer API. The
 decision and resource evidence are in
 [`research/v0.5-printf-fact-execution-2026-08-19.md`](research/v0.5-printf-fact-execution-2026-08-19.md).
@@ -133,6 +134,27 @@ decision and resource evidence are in
   interface.
 - `printf` uses the upstream default formatting-function set; Glippy does not
   expose `-printf.funcs`.
+- When an analyzer runs in process, a dependency that a test recompiles, such
+  as a helper that imports the package under test and that its external test
+  imports, is analyzed once against the package's non-test build. `go vet`
+  analyzes it again against the package recompiled with its internal test
+  files, so the dependency's facts can differ from `go vet`'s wherever those
+  test files change what it sees:
+  - An internal test file that assigns a type whose method is a printf
+    wrapper to one of the package's interfaces makes that interface method
+    a wrapper too, when the file declaring the interface is go1.26 or
+    later, and with it a dependency function that forwards to it.
+    `printf-arguments` running in process then misses that function's
+    format errors in the external test.
+  - A method an internal test file adds at a shallower embedding depth
+    shadows a promoted method, which can change the wrapper facts of
+    `printf` and the never-returning functions of `ctrlflow`, which
+    `unused-struct-write` reads.
+  - Package-level facts that collect an import's package facts, as the
+    `pkgfact` example analyzer does, leave out the internal test files'.
+
+  The CLI runs `printf` through `go vet` itself, so this reaches
+  `printf-arguments` only in the in-process fallback described above.
 - `unused-result` uses the upstream default function and string-method sets;
   Glippy does not expose `-unusedresult.funcs` or
   `-unusedresult.stringmethods`.

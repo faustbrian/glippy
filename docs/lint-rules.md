@@ -117,6 +117,7 @@ the documented compatibility policy.
 - [dropped-context-cancellation](#dropped-context-cancellation)
 - [duplicate-build-constraint](#duplicate-build-constraint)
 - [duplicate-call-argument](#duplicate-call-argument)
+- [duplicate-code-block](#duplicate-code-block)
 - [duplicate-condition](#duplicate-condition)
 - [duplicate-cutset-character](#duplicate-cutset-character)
 - [duplicate-import](#duplicate-import)
@@ -234,6 +235,7 @@ the documented compatibility policy.
 - [infinite-recursion](#infinite-recursion)
 - [insecure-cookie](#insecure-cookie)
 - [integer-division-before-conversion](#integer-division-before-conversion)
+- [interface-method-count](#interface-method-count)
 - [interrupt-without-sigterm](#interrupt-without-sigterm)
 - [invalid-binary-write](#invalid-binary-write)
 - [invalid-build-constraint](#invalid-build-constraint)
@@ -253,6 +255,7 @@ the documented compatibility policy.
 - [invalid-utf8-cutset](#invalid-utf8-cutset)
 - [invisible-character-literal](#invisible-character-literal)
 - [iota-mixed-const-group](#iota-mixed-const-group)
+- [json-error-check-unneeded](#json-error-check-unneeded)
 - [json-number-precision-loss](#json-number-precision-loss)
 - [large-value-copy](#large-value-copy)
 - [leaked-guarded-state](#leaked-guarded-state)
@@ -411,6 +414,7 @@ the documented compatibility policy.
 - [regexp-compile-constant](#regexp-compile-constant)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [relative-path-in-service](#relative-path-in-service)
+- [repeated-string-literal](#repeated-string-literal)
 - [request-context-in-goroutine](#request-context-in-goroutine)
 - [request-csv-formula-injection](#request-csv-formula-injection)
 - [request-forgery](#request-forgery)
@@ -425,6 +429,7 @@ the documented compatibility policy.
 - [retried-request-body-reused](#retried-request-body-reused)
 - [retry-on-client-error](#retry-on-client-error)
 - [retry-without-backoff](#retry-without-backoff)
+- [returns-interface](#returns-interface)
 - [reversed-search-arguments](#reversed-search-arguments)
 - [safety/no-mutable-global](#safetyno-mutable-global)
 - [security/no-unsafe](#securityno-unsafe)
@@ -1127,8 +1132,8 @@ Exported package-scope interfaces usable as runtime values are reported in the e
 trailing /... trees listed in interface-provider-packages. Overlapping entries are rejected. Move
 the smallest required interface to its consumer.
 
-golangci-lint ireturn keeps return-site interface policy and interfacebloat method-count thresholds;
-this rule owns configured declaration placement.
+returns-interface owns return-site interface policy and interface-method-count owns method-count
+thresholds; this rule owns configured declaration placement.
 
 Configured by [lint.policy] `interface-provider-packages`. Owner: platform-architecture.
 
@@ -3674,8 +3679,7 @@ None.
 
 - `maximum` (`integer`; optional, default `30`, range `1..1000`): maximum permitted cognitive
   complexity
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -5212,8 +5216,7 @@ None.
 
 - `maximum` (`integer`; optional, default `30`, range `1..1000`): maximum permitted cyclomatic
   complexity
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -7645,6 +7648,69 @@ if strings.HasPrefix(name, name) {
 if strings.HasPrefix(name, prefix) {
 ```
 
+## duplicate-code-block
+
+detects blocks of code a package repeats with the same syntax shape
+
+Why it matters: copied code has to be fixed in every copy, and the copies drift apart.
+
+Copied code has to be fixed in every copy, and the copies drift apart. The rule is adapted from
+golangci-lint's dupl: it compares the shape of syntax trees, the kinds of their nodes in order while
+ignoring names, literal values and operators, and reports each run of consecutive sibling nodes,
+such as statements in a block or declarations in a file, whose subtrees together hold at least
+threshold nodes, 150 by default as in dupl, and whose shape another run in the package's non-test
+files repeats. Matches are reported largest first, naming another copy; a copy inside an already
+reported match is not reported again.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `threshold` (`integer`; optional, default `150`, range `10..100000`): minimum number of syntax
+  nodes in a reported block
+
+### Known limitations
+
+- Each package is compared on its own, and test files and generated files are not compared.
+- Copies that differ in a single node kind, such as a call where the other has a conversion, are not
+  matched, while code with the same shape but different meaning is.
+- Literal values, and entries, rows and signs made only of them, do not count toward the threshold,
+  unlike dupl's token count, so lookup tables are not reported.
+- A run made of one repeating pattern, such as a list of similar registration calls, also after one
+  leading sibling such as a setup line or a map literal's type, or whose copies directly follow each
+  other in one block, is not reported, much as dupl leaves out repetitive matches.
+
+### Example: Extract the repeated steps
+
+**Incorrect**
+
+```go
+func a() { /* twenty statements */ }
+func b() { /* the same twenty statements */ }
+```
+
+**Correct**
+
+```go
+func steps() { /* twenty statements */ }
+func a() { steps() }
+func b() { steps() }
+```
+
 ## duplicate-condition
 
 detects repeated conditions in an if/else-if chain
@@ -9965,8 +10031,7 @@ None.
 
 - `maximum` (`integer`; optional, default `5`, range `1..100`): maximum permitted control-flow
   nesting depth
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -15162,6 +15227,67 @@ float64(total / count)
 float64(total) / float64(count)
 ```
 
+## interface-method-count
+
+detects interfaces that declare too many methods
+
+Why it matters: a large interface is hard to implement and fake, and most consumers need only a few
+of its methods.
+
+An interface with many methods is hard to implement and to fake in tests, and it usually serves
+several consumers that each need only a few of its methods. The rule is adapted from golangci-lint's
+interfacebloat, and reports an interface type that declares more methods than the maximum, 10 by
+default as in interfacebloat. Embedded interfaces and type-set terms are not counted, since
+composing small interfaces is the remedy.
+
+- Default severity: `warn`
+- Presets: `complexity`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `interface-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `complexity`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `maximum` (`integer`; optional, default `10`, range `1..1000`): maximum permitted methods declared
+  in one interface
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
+
+### Known limitations
+
+- Unlike interfacebloat, which counts every element of the interface body, embedded interfaces and
+  type-set terms are not counted, and an embedded interface's methods are not added.
+- Each interface type is measured where it is written, including anonymous interfaces in signatures
+  and type parameter constraints.
+
+### Example: Split a large interface by consumer
+
+**Incorrect**
+
+```go
+type Store interface {
+	Get(id string) (Item, error)
+	Put(item Item) error
+	/* nine more methods */
+}
+```
+
+**Correct**
+
+```go
+type Getter interface{ Get(id string) (Item, error) }
+type Putter interface{ Put(item Item) error }
+```
+
 ## interrupt-without-sigterm
 
 detects signal handling for an interrupt without SIGTERM
@@ -16236,6 +16362,77 @@ const (
 )
 
 const MaxColors = 8
+```
+
+## json-error-check-unneeded
+
+detects checked errors of json.Marshal calls whose argument cannot fail to encode
+
+Why it matters: an error branch for an encoding that cannot fail is dead code that suggests a
+failure mode that does not exist.
+
+json.Marshal and json.MarshalIndent fail only for values they cannot encode: floats that are NaN or
+infinite, invalid json.Number strings, cyclic values, unsupported types, and marshal methods that
+return an error. When the argument's static type reaches none of these, the error is always nil, and
+a branch that handles it is dead code. The rule is adapted from golangci-lint's errchkjson with
+check-error-free-encoding, and reports a call whose error result is assigned to a variable while the
+argument's type is error-free: booleans, integers and strings other than json.Number, byte slices,
+and arrays, slices, pointers, structs and maps with string or integer keys made only of such types,
+without any marshal method and without recursion, following the fields encoding/json encodes,
+embedded structs included.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `assign-stmt`, `value-spec`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only json.Marshal and json.MarshalIndent are checked; an Encoder's Encode can still fail when it
+  writes.
+- Unlike errchkjson, a recursive type counts as able to fail, because encoding/json rejects cyclic
+  values, and fields promoted from unexported embedded structs are followed, because encoding/json
+  encodes them.
+- An argument of interface or type parameter type counts as able to fail, since its dynamic type is
+  unknown.
+- Only an error result assigned to anything other than _ is reported; a returned error or one passed
+  straight to a function is the caller's choice.
+- A type with a MarshalJSON, MarshalText, MarshalJSONTo or AppendText method, or a candidate field,
+  including one a dominant field hides, whose tag has an option other than omitempty, string and
+  omitzero or a name the legacy encoder rejects, counts as able to fail, covering the
+  encoding/json/v2-based build that Go 1.27 uses by default; a string-kind map key with a
+  MarshalText method, which the default build ignores, counts as able to fail as well.
+
+### Example: Drop the dead error branch
+
+**Incorrect**
+
+```go
+body, err := json.Marshal(Point{X: 1, Y: 2})
+if err != nil {
+	return err
+}
+```
+
+**Correct**
+
+```go
+body, _ := json.Marshal(Point{X: 1, Y: 2})
 ```
 
 ## json-number-precision-loss
@@ -25153,6 +25350,10 @@ None.
   wrappers.
 - The CLI isolates the exact upstream fact graph in one serialized same-binary unitchecker process;
   internal callers without that runner use the bounded in-process fact scheduler.
+- The in-process fact scheduler, which a run whose packages failed to load also falls back to,
+  analyzes a dependency that a test recompiles once, against the non-test package, so findings
+  through a wrapper that only an internal test file makes one can differ from go vet's in the
+  external test.
 - The configurable upstream funcs flag is not exposed as a Glippy rule option in this release.
 - The non-constant-format repair is suggestion-only because adding %s may not reflect the caller's
   intended formatting contract.
@@ -26995,6 +27196,72 @@ rates, err := os.ReadFile("config/rates.yaml")
 rates, err := os.ReadFile(filepath.Join(config.Directory, "rates.yaml"))
 ```
 
+## repeated-string-literal
+
+detects string literals a package repeats where a named constant would do
+
+Why it matters: a value written out in several places must change in all of them at once, and a typo
+in one copy goes unnoticed.
+
+A string written out in several places, such as a status, a key or a header name, has to be changed
+in every place at once, and a typo in one copy goes unnoticed. The rule is adapted from
+golangci-lint's goconst with golangci-lint's defaults, and reports the first occurrence of a string
+literal of at least min-length characters that the package's non-test files repeat at least
+min-occurrences times in assignments, == and != comparisons, case clauses, return statements and
+composite literals. When a constant with the same value already exists, the message names it.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `min-length` (`integer`; optional, default `3`, range `1..1000`): minimum number of characters in
+  a reported string
+- `min-occurrences` (`integer`; optional, default `3`, range `2..1000`): minimum number of
+  occurrences of a reported string
+
+### Known limitations
+
+- Literals passed as call arguments are not counted, as in goconst's default, nor are numbers, var
+  declarations and constant declarations.
+- Each package is counted on its own and reported once, at the first occurrence, where goconst
+  reports once per file; test files and generated files are not counted, and a constant in a
+  generated file is not named.
+- As with golangci-lint's default number range, a string that parses as an integer other than 3,
+  such as "200" or "0644", is not counted.
+- goconst's ignore lists, number options and constant-expression evaluation have no counterpart.
+
+### Example: Name the repeated value
+
+**Incorrect**
+
+```go
+if status == "pending" { ... }
+return "pending"
+job.Status = "pending"
+```
+
+**Correct**
+
+```go
+const statusPending = "pending"
+
+if status == statusPending { ... }
+```
+
 ## request-context-in-goroutine
 
 detects goroutines that use a request's context after the handler may have returned
@@ -28119,6 +28386,72 @@ for attempt := 0; attempt < 5; attempt++ {
 	delay := time.Duration(1<<attempt) * 100 * time.Millisecond
 	time.Sleep(delay/2 + rand.N(delay/2))
 }
+```
+
+## returns-interface
+
+detects functions that return a named interface instead of a concrete type
+
+Why it matters: returning an interface hides the concrete methods and keeps consumers from declaring
+the small interface they need.
+
+Go code review guidance is to accept interfaces and return concrete types: a constructor that
+returns an interface hides the methods the caller could use, forces every new method into the
+interface, and keeps the consumer from declaring the small interface it needs. The rule is adapted
+from golangci-lint's ireturn with its default allow list, and reports each named interface, or
+instance of a generic one, that a function declaration returns, other than error and interfaces from
+the standard library. any, interface{}, anonymous interfaces and type parameters are not reported; a
+named empty interface is.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A package counts as standard library when the first element of its import path has no dot and
+  differs from that of the package being checked, so a module without a dot in its path is treated
+  as the standard library when imported from another module.
+- Unlike ireturn, a result whose type is a type parameter is not reported, since each instantiation
+  returns a concrete type.
+- A method whose signature must return an interface to satisfy another interface is reported too;
+  suppress it with the reason.
+- ireturn's allow and reject lists have no counterpart. ireturn matches its default allow keywords
+  as regular expressions against the qualified name, so it also allows any interface whose name
+  contains error, empty, anon or stdlib; the rule does not.
+- Types are resolved: an instance of a generic interface such as I[int] is reported, which ireturn
+  never does, and an alias is followed to the type it names, so an alias to a standard-library or
+  anonymous interface is not reported, while ireturn reports it under the alias name. The finding is
+  on the result type rather than the function.
+
+### Example: Return the concrete type
+
+**Incorrect**
+
+```go
+func NewStore(db *sql.DB) Store { return &sqlStore{db: db} }
+```
+
+**Correct**
+
+```go
+func NewStore(db *sql.DB) *SQLStore { return &SQLStore{db: db} }
 ```
 
 ## reversed-search-arguments
@@ -34213,8 +34546,7 @@ None.
 
 - `maximum` (`integer`; optional, default `100`, range `1..10000`): maximum permitted logical source
   lines
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -34266,8 +34598,7 @@ None.
 ### Configuration
 
 - `maximum` (`integer`; optional, default `7`, range `1..100`): maximum permitted parameters
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -34318,8 +34649,7 @@ None.
 ### Configuration
 
 - `maximum` (`integer`; optional, default `3`, range `1..100`): maximum permitted results
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -37728,6 +38058,9 @@ None.
   and the = form.
 - As upstream, any other read or write of the same field anywhere in the function counts as a use,
   so two dead writes to one field hide each other.
+- A dependency that a test recompiles is analyzed against the non-test package, so whether one of
+  its functions never returns can differ from go vet's when an internal test file adds a method that
+  shadows a promoted one.
 
 ### Example: Update the element, not a copy
 

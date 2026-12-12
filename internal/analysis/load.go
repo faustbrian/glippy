@@ -77,6 +77,11 @@ type PackageLoadOptions struct {
 	// so they do not depend on which packages are roots. A package session
 	// keeps facts across edits to its roots and leaves roots to the tiers.
 	rootEffectLayer bool
+	// retainedSources are the sources an earlier load of the run still
+	// holds. The source limits count unique physical sources across the run,
+	// so the load starts with them counted, and a source it reads again with
+	// the same contents is not counted twice.
+	retainedSources PackageSourceSet
 }
 
 // PackageDiagnostic is one canonical package-loading or type-checking error.
@@ -336,6 +341,9 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 		return PackageLoadResult{}, err
 	}
 	sourceCollector := newPackageSourceCollector(limits, options.compactDependencySource)
+	if err := sourceCollector.reserveRetained(options.retainedSources); err != nil {
+		return PackageLoadResult{}, err
+	}
 
 	loaded, err := packages.Load(
 		&packages.Config{
@@ -578,6 +586,8 @@ type packageSourceCollector struct {
 	problems map[string]PackageSourceProblem
 	errors map[string]map[string]error
 	seen map[string]sourceReservation
+	// retained holds the paths reserveRetained counted for an earlier load.
+	retained map[string]bool
 	limits packageResourceLimits
 	bytes int64
 	deferSourceIndexing bool
@@ -709,6 +719,14 @@ func (c *packageSourceCollector) admit(filename string, input []byte) error {
 	}
 	reservation := sourceReservation{digest: sha256.Sum256(input), size: int64(len(input))}
 	if previous, found := c.seen[path]; found {
+		if previous != reservation && c.retained[path] {
+			err := fmt.Errorf(
+				"source %q changed since an earlier load of the run",
+				path,
+			)
+			c.addError(path, err)
+			return err
+		}
 		if previous != reservation {
 			err := fmt.Errorf(
 				"package parser returned incompatible source versions for %q",
@@ -720,18 +738,73 @@ func (c *packageSourceCollector) admit(filename string, input []byte) error {
 		return nil
 	}
 	if len(c.seen) + 1 > c.limits.maxSourceFiles {
-		err := fmt.Errorf("typed source set exceeds %d-file limit", c.limits.maxSourceFiles)
+		err := packageSourceLimitError(
+			fmt.Sprintf(
+				"typed source set exceeds %d-file limit",
+				c.limits.maxSourceFiles,
+			),
+		)
 		c.addError("", err)
 		return err
 	}
 	if int64(len(input)) > c.limits.maxSourceBytes - c.bytes {
-		err := fmt.Errorf("typed source set exceeds %d-byte limit", c.limits.maxSourceBytes)
+		err := packageSourceLimitError(
+			fmt.Sprintf(
+				"typed source set exceeds %d-byte limit",
+				c.limits.maxSourceBytes,
+			),
+		)
 		c.addError("", err)
 		return err
 	}
 	c.seen[path] = reservation
 	c.bytes += int64(len(input))
 	return nil
+}
+
+// reserveRetained counts the sources an earlier load retains against the
+// limits before this load admits any source. A retained source this load
+// reads again must have the same contents, as any source read twice must.
+func (c *packageSourceCollector) reserveRetained(retained PackageSourceSet) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, path := range retained.paths {
+		file := retained.files[path]
+		if file == nil {
+			continue
+		}
+		if len(c.seen) + 1 > c.limits.maxSourceFiles {
+			return packageSourceLimitError(
+				fmt.Sprintf(
+					"retained source set exceeds %d-file limit",
+					c.limits.maxSourceFiles,
+				),
+			)
+		}
+		if file.ByteSize() > c.limits.maxSourceBytes - c.bytes {
+			return packageSourceLimitError(
+				fmt.Sprintf(
+					"retained source set exceeds %d-byte limit",
+					c.limits.maxSourceBytes,
+				),
+			)
+		}
+		c.seen[path] = sourceReservation{digest: file.Digest(), size: file.ByteSize()}
+		c.bytes += file.ByteSize()
+		if c.retained == nil {
+			c.retained = make(map[string]bool)
+		}
+		c.retained[path] = true
+	}
+	return nil
+}
+
+// packageSourceLimitError reports a load refused by its source file or byte
+// limit, so a caller can tell it from other load failures.
+type packageSourceLimitError string
+
+func (e packageSourceLimitError) Error() string {
+	return string(e)
 }
 
 func (c *packageSourceCollector) captured(path string) bool {
