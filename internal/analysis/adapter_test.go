@@ -2911,11 +2911,13 @@ func TestAdaptAnalyzerRunsDependenciesExportDataDoesNotMention(t *testing.T) {
 	}
 }
 
-func TestAdaptAnalyzerNeverSchedulesARootAsADependency(t *testing.T) {
+func TestAdaptAnalyzerKeepsResultsWhenADependencyImportsARoot(t *testing.T) {
 	t.Parallel()
 
 	// p's external test imports helper, which imports p: the go list graph
-	// reaches the root p from a dependency, but p must run only as a root.
+	// reaches the root p from a dependency, so p also runs as a dependency
+	// before helper. Its root run must not meet its own facts twice, and
+	// cached and uncached runs must agree.
 	root := t.TempDir()
 	writeTypesFixture(
 		t,

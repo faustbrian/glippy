@@ -28,7 +28,6 @@ const packageFactWaveBytes int64 = 32 << 20
 type packageFactPlan struct {
 	dependencies []string
 	roots []string
-	rootPaths map[string]bool
 	owners map[string]string
 	// reporting holds the owners of the files whose findings the run
 	// reports: those of the roots whose results are not reused.
@@ -61,16 +60,9 @@ func preparePackageFactPlan(loaded PackageLoadResult) (packageFactPlan, error) {
 			reporting[owned.file.path] = owned.package_.ID
 		}
 	}
-	rootPaths := make(map[string]bool, len(loaded.Packages))
-	for _, root := range loaded.Packages {
-		if root != nil && root.Types != nil {
-			rootPaths[root.Types.Path()] = true
-		}
-	}
 	return packageFactPlan{
 		dependencies: dependencies,
 		roots: roots,
-		rootPaths: rootPaths,
 		owners: owners,
 		reporting: reporting,
 	}, nil
@@ -333,6 +325,24 @@ func (s *retainedPackageFactStore) put(entry *retainedPackageFact) error {
 	s.byID[entry.id] = entry
 	s.byPath[entry.path] = append(s.byPath[entry.path], entry)
 	return nil
+}
+
+// remove drops the facts kept under id, if any.
+func (s *retainedPackageFactStore) remove(id string) {
+	entry := s.byID[id]
+	if entry == nil {
+		return
+	}
+	delete(s.byID, id)
+	s.byPath[entry.path] = slices.DeleteFunc(
+		s.byPath[entry.path],
+		func(kept *retainedPackageFact) bool {
+			return kept == entry
+		},
+	)
+	if len(s.byPath[entry.path]) == 0 {
+		delete(s.byPath, entry.path)
+	}
 }
 
 func (s *retainedPackageFactStore) lookup(id, path string) (*retainedPackageFact, error) {

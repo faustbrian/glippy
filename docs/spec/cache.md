@@ -123,9 +123,10 @@ cannot be built, for example in vendor mode without a main module, the
 dependency fact cache is off for the run; the run itself does not fail.
 
 Only a complete dependency is restored or stored: one whose every import
-has complete facts in the store when it runs. An import that is a root, is
-missing from the fact schedule, or is scheduled after its importer makes the
-importer incomplete, because the importer's facts would then depend on the
+has complete facts in the store when it runs. A root that a dependency imports
+runs as a dependency first, so it counts like any other import. An import that
+is missing from the fact schedule, or is scheduled after its importer, makes
+the importer incomplete, because the importer's facts would then depend on the
 run's schedule and not only on the sources its key covers. An import that the
 analyzer's dependency filter rules out is complete only when its own imports
 are, since importers still see those facts through it.
