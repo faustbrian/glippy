@@ -121,7 +121,14 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 	sort.Strings(paths)
 	paths = slices.Compact(paths)
 	retainedFiles, retainedBytes := packageSourceUsage(retainedSources)
-	if retainedFiles + len(paths) > limits.maxSourceFiles {
+	// A candidate source the retained set already holds is counted there.
+	added := 0
+	for _, path := range paths {
+		if _, held := retainedSources.files[filepath.Clean(path)]; !held {
+			added++
+		}
+	}
+	if retainedFiles + added > limits.maxSourceFiles {
 		return nil, nil, false, fmt.Errorf(
 			"package fact candidate source set exceeds %d-file limit after retained roots",
 			limits.maxSourceFiles,
@@ -209,7 +216,9 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 				err,
 			)
 		}
-		totalBytes += size
+		if _, held := retainedSources.files[path]; !held {
+			totalBytes += size
+		}
 		if totalBytes > limits.maxSourceBytes {
 			return nil, nil, false, fmt.Errorf(
 				"package fact candidate source set exceeds %d-byte limit after retained roots",

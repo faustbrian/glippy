@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"go/types"
 	"slices"
@@ -107,9 +108,10 @@ func packageFactWaveLoadOptions(
 			limits.maxSourceBytes,
 		)
 	}
+	// The wave load counts the retained sources itself, once each, so a
+	// root the wave reads again does not take room twice.
 	result := clonePackageLoadOptions(options)
-	result.MaxSourceFiles = max(1, limits.maxSourceFiles - files)
-	result.MaxSourceBytes = max(1, limits.maxSourceBytes - bytes_)
+	result.retainedSources = retained
 	return result, limits, nil
 }
 
@@ -119,7 +121,7 @@ func validatePackageFactWaveSources(
 	limits packageResourceLimits,
 ) error {
 	retainedFiles, retainedBytes := packageSourceUsage(retained)
-	waveFiles, waveBytes := packageSourceUsage(wave)
+	waveFiles, waveBytes := packageSourceUsageOutside(wave, retained)
 	if retainedFiles + waveFiles > limits.maxSourceFiles {
 		return fmt.Errorf(
 			"package fact source set exceeds %d-file limit after retained roots",
@@ -141,6 +143,21 @@ func packageSourceUsage(sources PackageSourceSet) (int, int64) {
 		bytes_ += file.ByteSize()
 	}
 	return len(sources.files), bytes_
+}
+
+// packageSourceUsageOutside counts the sources in sources that retained does
+// not already hold, since the limits count each physical source once.
+func packageSourceUsageOutside(sources, retained PackageSourceSet) (int, int64) {
+	files := 0
+	bytes_ := int64(0)
+	for path, file := range sources.files {
+		if _, held := retained.files[path]; held {
+			continue
+		}
+		files++
+		bytes_ += file.ByteSize()
+	}
+	return files, bytes_
 }
 
 func loadPackageFactRoots(
@@ -267,11 +284,17 @@ func loadPackageFactWave(
 	waveOptions.compactDependencySource = false
 	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
 	wave, err := LoadPackages(ctx, waveOptions)
-	if err != nil {
+	if limit := packageSourceLimitError(""); errors.As(err, &limit) {
 		return PackageLoadResult{}, PackageLoadOptions{}, nil, fmt.Errorf(
 			"load package fact wave after retained roots within %d-file/%d-byte source limits: %w",
 			sourceLimits.maxSourceFiles,
 			sourceLimits.maxSourceBytes,
+			err,
+		)
+	}
+	if err != nil {
+		return PackageLoadResult{}, PackageLoadOptions{}, nil, fmt.Errorf(
+			"load package fact wave after retained roots: %w",
 			err,
 		)
 	}
