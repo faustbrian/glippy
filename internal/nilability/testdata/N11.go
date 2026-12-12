@@ -239,8 +239,7 @@ func silentOriginalStoreAfterPunnedRead(x *T) int {
 
 // A store into a fresh allocation of another type cannot write x, so the
 // checked nil is still forwarded.
-func reportedUnsafeFreshStoreKeepsNil(x *T, p unsafe.Pointer) int {
-	_ = uintptr(p)
+func reportedUnsafeFreshStoreKeepsNil(x *T) int {
 	if x.next != nil {
 		return 0
 	}
