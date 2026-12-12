@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"errors"
 	"fmt"
 	"go/types"
 	"os"
@@ -272,5 +273,28 @@ func TestRetainedSourcesAreReservedOnce(t *testing.T) {
 	err := collector.admit("/m/root.go", []byte("package root\n\nvar x int\n"))
 	if err == nil || !strings.Contains(err.Error(), "changed since an earlier load") {
 		t.Fatalf("changed retained source = %v", err)
+	}
+
+	// With room for another file, only the byte limit refuses it.
+	bytesOnly := newPackageSourceCollector(
+		packageResourceLimits{
+			maxSourceFiles: 3,
+			maxSourceBytes: int64(len(rootInput) + len(dependencyInput)),
+		},
+		false,
+	)
+	if err := bytesOnly.reserveRetained(retained); err != nil {
+		t.Fatal(err)
+	}
+	for path, input := range
+		map[string][]byte{"/m/root.go": rootInput, "/m/dep/dep.go": dependencyInput} {
+		if err := bytesOnly.admit(path, input); err != nil {
+			t.Fatalf("source within the unique limits = %v", err)
+		}
+	}
+	err = bytesOnly.admit("/m/other.go", []byte("x"))
+	if limit := packageSourceLimitError("");
+		!errors.As(err, &limit) || !strings.Contains(err.Error(), "-byte limit") {
+		t.Fatalf("source above the byte limit alone = %v, want a byte-limit refusal", err)
 	}
 }

@@ -2,6 +2,7 @@ package analysis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"go/types"
 	"slices"
@@ -283,11 +284,17 @@ func loadPackageFactWave(
 	waveOptions.compactDependencySource = false
 	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
 	wave, err := LoadPackages(ctx, waveOptions)
-	if err != nil {
+	if limit := packageSourceLimitError(""); errors.As(err, &limit) {
 		return PackageLoadResult{}, PackageLoadOptions{}, nil, fmt.Errorf(
 			"load package fact wave after retained roots within %d-file/%d-byte source limits: %w",
 			sourceLimits.maxSourceFiles,
 			sourceLimits.maxSourceBytes,
+			err,
+		)
+	}
+	if err != nil {
+		return PackageLoadResult{}, PackageLoadOptions{}, nil, fmt.Errorf(
+			"load package fact wave after retained roots: %w",
 			err,
 		)
 	}

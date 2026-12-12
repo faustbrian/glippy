@@ -738,12 +738,22 @@ func (c *packageSourceCollector) admit(filename string, input []byte) error {
 		return nil
 	}
 	if len(c.seen) + 1 > c.limits.maxSourceFiles {
-		err := fmt.Errorf("typed source set exceeds %d-file limit", c.limits.maxSourceFiles)
+		err := packageSourceLimitError(
+			fmt.Sprintf(
+				"typed source set exceeds %d-file limit",
+				c.limits.maxSourceFiles,
+			),
+		)
 		c.addError("", err)
 		return err
 	}
 	if int64(len(input)) > c.limits.maxSourceBytes - c.bytes {
-		err := fmt.Errorf("typed source set exceeds %d-byte limit", c.limits.maxSourceBytes)
+		err := packageSourceLimitError(
+			fmt.Sprintf(
+				"typed source set exceeds %d-byte limit",
+				c.limits.maxSourceBytes,
+			),
+		)
 		c.addError("", err)
 		return err
 	}
@@ -764,15 +774,19 @@ func (c *packageSourceCollector) reserveRetained(retained PackageSourceSet) erro
 			continue
 		}
 		if len(c.seen) + 1 > c.limits.maxSourceFiles {
-			return fmt.Errorf(
-				"retained source set exceeds %d-file limit",
-				c.limits.maxSourceFiles,
+			return packageSourceLimitError(
+				fmt.Sprintf(
+					"retained source set exceeds %d-file limit",
+					c.limits.maxSourceFiles,
+				),
 			)
 		}
 		if file.ByteSize() > c.limits.maxSourceBytes - c.bytes {
-			return fmt.Errorf(
-				"retained source set exceeds %d-byte limit",
-				c.limits.maxSourceBytes,
+			return packageSourceLimitError(
+				fmt.Sprintf(
+					"retained source set exceeds %d-byte limit",
+					c.limits.maxSourceBytes,
+				),
 			)
 		}
 		c.seen[path] = sourceReservation{digest: file.Digest(), size: file.ByteSize()}
@@ -783,6 +797,14 @@ func (c *packageSourceCollector) reserveRetained(retained PackageSourceSet) erro
 		c.retained[path] = true
 	}
 	return nil
+}
+
+// packageSourceLimitError reports a load refused by its source file or byte
+// limit, so a caller can tell it from other load failures.
+type packageSourceLimitError string
+
+func (e packageSourceLimitError) Error() string {
+	return string(e)
 }
 
 func (c *packageSourceCollector) captured(path string) bool {
