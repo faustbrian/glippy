@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/faustbrian/glippy/internal/source"
 )
@@ -182,7 +183,9 @@ func duplicateWords(text, redacted string, offset int, comment bool) []Finding {
 		previous, current := fields[index - 1], fields[index]
 		first := text[previous[0]:previous[1]]
 		second := duplicateWordSecond.FindStringSubmatch(text[current[0]:current[1]])
-		if second == nil || second[1] != first {
+		if second == nil ||
+			second[1] != first ||
+			!duplicateWordBounded(text, previous[0], current[1], comment) {
 			continue
 		}
 		// Text blanked out between the words, such as a URL or an escape
@@ -249,7 +252,14 @@ func duplicateWordAcrossLines(previous, current source.Comment) (Finding, bool) 
 	if second == nil ||
 		second[1] != first ||
 		strings.TrimSpace(previous.Raw[end:]) != "" ||
-		strings.TrimSpace(current.Raw[2:2 + word[0]]) != "" {
+		strings.TrimSpace(current.Raw[2:2 + word[0]]) != "" ||
+		!duplicateWordBounded(
+			previous.Raw,
+			2 + last[len(last) - 1][0],
+			len(previous.Raw),
+			true,
+		) ||
+		!duplicateWordBounded(current.Raw, 2, 2 + word[1], true) {
 		return Finding{}, false
 	}
 	start := current.Range.Start + 2 + word[0]
@@ -291,6 +301,25 @@ func withoutPairStartingAt(findings []Finding, end int) []Finding {
 		}
 	}
 	return kept
+}
+
+// duplicateWordBounded reports whether the text from start to end stands
+// alone in text, a comment or a quoted string literal: whitespace, the
+// comment markers or the string's quotes on both sides, so a field that
+// redaction cut short, such as the in the[0], does not pair.
+func duplicateWordBounded(text string, start, end int, comment bool) bool {
+	before := start == 0 || unicode.IsSpace(rune(text[start - 1]))
+	after := end == len(text) || unicode.IsSpace(rune(text[end]))
+	if comment {
+		before = before ||
+			start == 2 &&
+				(strings.HasPrefix(text, "//") || strings.HasPrefix(text, "/*"))
+		after = after || strings.HasPrefix(text[end:], "*/")
+	} else {
+		before = before || start == 1
+		after = after || end == len(text) - 1
+	}
+	return before && after
 }
 
 // withoutQuotes blanks out the delimiters of a string literal, keeping its

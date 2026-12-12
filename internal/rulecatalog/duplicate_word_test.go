@@ -44,6 +44,12 @@ func messages() {
 	`
 	// end of the the.
 	// Done done.
+	// Index the the[0] slot, and x.the the.
+	_ = "pick the the[0] item"
+	// A slot index follows the
+	// the[0] slot.
+	// A cut word ends [x]the
+	// the rest.
 	// See [the the Load].
 	/* paragraph the
 
@@ -78,6 +84,8 @@ func messages() {
 	// the  wide gap.
 	// Then ends the
 	// the the end.
+	// Last ends so
+	// so it is very very clear.
 }
 
 func ExampleLoad() {
@@ -108,6 +116,8 @@ func TestDuplicateWordReportsRepeatedWords(t *testing.T) {
 		{"loads the\n\t// ", "the", true},
 		{"gap ends the\n\t// ", "the", true},
 		{"Then ends the\n\t// ", "the", true},
+		{"Last ends so\n\t// ", "so", true},
+		{"is very ", "very", true},
 		{"\"done ", "done", false},
 	}
 	if len(result.Diagnostics) != len(want) {
