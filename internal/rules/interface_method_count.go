@@ -33,7 +33,7 @@ func (interfaceMethodCountRule) Metadata() Metadata {
 			"maximum permitted methods declared in one interface",
 		),
 		KnownLimitations: []string{
-			"Unlike interfacebloat, which counts every line of the interface body, embedded interfaces and type-set terms are not counted, and an embedded interface's methods are not added.",
+			"Unlike interfacebloat, which counts every element of the interface body, embedded interfaces and type-set terms are not counted, and an embedded interface's methods are not added.",
 			"Each interface type is measured where it is written, including anonymous interfaces in signatures and type parameter constraints.",
 		},
 		Examples: []Example{
@@ -61,7 +61,9 @@ func (interfaceMethodCountRule) RunSyntax(ctx *Context, node ast.Node) ([]Findin
 	}
 	methods := 0
 	for _, field := range interfaceType.Methods.List {
-		if _, method := field.Type.(*ast.FuncType); method {
+		// Only a method has a name; embedded interfaces and type-set
+		// terms, a function type among them, do not.
+		if len(field.Names) > 0 {
 			methods++
 		}
 	}

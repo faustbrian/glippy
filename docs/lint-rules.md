@@ -1128,8 +1128,8 @@ Exported package-scope interfaces usable as runtime values are reported in the e
 trailing /... trees listed in interface-provider-packages. Overlapping entries are rejected. Move
 the smallest required interface to its consumer.
 
-golangci-lint ireturn keeps return-site interface policy and interfacebloat method-count thresholds;
-this rule owns configured declaration placement.
+golangci-lint ireturn keeps return-site interface policy, and interface-method-count owns
+method-count thresholds; this rule owns configured declaration placement.
 
 Configured by [lint.policy] `interface-provider-packages`. Owner: platform-architecture.
 
@@ -3675,8 +3675,7 @@ None.
 
 - `maximum` (`integer`; optional, default `30`, range `1..1000`): maximum permitted cognitive
   complexity
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -5213,8 +5212,7 @@ None.
 
 - `maximum` (`integer`; optional, default `30`, range `1..1000`): maximum permitted cyclomatic
   complexity
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -9966,8 +9964,7 @@ None.
 
 - `maximum` (`integer`; optional, default `5`, range `1..100`): maximum permitted control-flow
   nesting depth
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -15196,12 +15193,11 @@ None.
 
 - `maximum` (`integer`; optional, default `10`, range `1..1000`): maximum permitted methods declared
   in one interface
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
-- Unlike interfacebloat, which counts every line of the interface body, embedded interfaces and
+- Unlike interfacebloat, which counts every element of the interface body, embedded interfaces and
   type-set terms are not counted, and an embedded interface's methods are not added.
 - Each interface type is measured where it is written, including anonymous interfaces in signatures
   and type parameter constraints.
@@ -34276,8 +34272,7 @@ None.
 
 - `maximum` (`integer`; optional, default `100`, range `1..10000`): maximum permitted logical source
   lines
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -34329,8 +34324,7 @@ None.
 ### Configuration
 
 - `maximum` (`integer`; optional, default `7`, range `1..100`): maximum permitted parameters
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -34381,8 +34375,7 @@ None.
 ### Configuration
 
 - `maximum` (`integer`; optional, default `3`, range `1..100`): maximum permitted results
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 

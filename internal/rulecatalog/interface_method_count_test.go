@@ -30,6 +30,12 @@ type Number interface {
 	Format() string
 }
 
+type Funcs interface {
+	func()
+	A()
+	B()
+}
+
 func Use(v interface {
 	A()
 	B()
@@ -73,7 +79,7 @@ func TestInterfaceMethodCountReportsDeclaredMethods(t *testing.T) {
 	}
 }
 
-func TestInterfaceMethodCountRejectsUnexpectedInput(t *testing.T) {
+func TestInterfaceMethodCountRequiresItsOptions(t *testing.T) {
 	t.Parallel()
 
 	rule := rules.NewInterfaceMethodCountRule().(rules.SyntaxRule)

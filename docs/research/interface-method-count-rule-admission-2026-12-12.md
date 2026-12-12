@@ -21,15 +21,17 @@ anonymous, that declares more methods than `maximum`, 10 by default as
 in interfacebloat, on its `interface` keyword. It skips `_test.go` files
 unless `include-tests` is set, like the other complexity rules.
 
-Differences from interfacebloat: interfacebloat counts every line of the
-body, so embedded interfaces and type-set terms count as methods; the
-rule counts only declared methods, since composing small interfaces is
-the remedy it asks for.
+Differences from interfacebloat: interfacebloat counts every element of
+the body, so embedded interfaces and type-set terms count as methods;
+the rule counts only declared methods, the elements with a name, so a
+function-type term in a constraint is not counted either, since
+composing small interfaces is the remedy it asks for.
 
 ## Near Misses
 
 Fixtures cover an interface with embedded interfaces whose declared
-methods are within the limit, a constraint with a type-set term, the
+methods are within the limit, constraints with a type-set term and with
+a function-type term, the
 maximum's boundary on both sides, and test files with and without
 `include-tests`. Positive fixtures cover a named interface and an
 anonymous one in a parameter.
