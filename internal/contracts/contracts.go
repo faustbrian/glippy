@@ -1175,8 +1175,10 @@ func (r Resolved) Bindings() []Binding {
 }
 
 // Resolve binds declarations to exact functions available in a loaded type graph.
-// Declarations for packages absent from the graph remain deferred. A declaration
-// whose package is present but whose function or method is absent is invalid.
+// Declarations for packages absent from the graph, or present only as an
+// incomplete package that an import's export data filled in part way, remain
+// deferred. A declaration whose package is present and complete but whose
+// function or method is absent is invalid.
 func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 	bySymbol := make(map[string][]*types.Func)
 	packagePaths := make([]string, 0, len(packages))
@@ -1185,7 +1187,10 @@ func Resolve(set Set, packages []*types.Package) (Resolved, error) {
 		if package_ == nil || package_.Path() == "" {
 			continue
 		}
-		if _, seen := seenPackages[package_.Path()]; !seen {
+		// Only a complete package proves a symbol it lacks is wrong. An
+		// incomplete one, which an import's export data filled in part
+		// way, may simply not mention the function.
+		if _, seen := seenPackages[package_.Path()]; !seen && package_.Complete() {
 			seenPackages[package_.Path()] = struct{}{}
 			packagePaths = append(packagePaths, package_.Path())
 		}

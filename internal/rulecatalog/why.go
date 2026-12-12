@@ -236,6 +236,7 @@ var ruleWhy = map[string]string{
 	"invalid-random-bound": "a nonpositive bound panics and a bound of one always returns zero",
 	"invalid-regexp": "an invalid pattern makes `MustCompile` panic or every match return an error",
 	"invalid-slog-arguments": "misaligned keys and values produce malformed log records",
+	"invalid-logr-arguments": "misaligned keys and values produce malformed logr records",
 	"invalid-strconv-argument": "an invalid base, bit size or format panics, errors or yields a placeholder instead of the number",
 	"invalid-struct-tag": "a malformed or ineffective tag is ignored or misread by encoders, so fields encode unexpectedly",
 	"invalid-template": "a template with a syntax error fails at run time on every call",

@@ -103,12 +103,14 @@ func (p *Package) GlobalState(global *ssa.Global) (Value, bool) {
 	if state, known := p.globals[global]; known {
 		return state, true
 	}
-	// Another package's variable is non-nil when its facts say so and this
-	// package does not write it, as for an imported error sentinel.
+	// Another package's variable has the state its facts record when this
+	// package does not write it: non-nil for an imported error sentinel,
+	// may be nil for one its package never sets (DEVELOP-7150).
 	if global.Pkg != p.pkg && p.config.DependencyGlobal != nil && !p.foreignWritten[global] {
-		if variable, isVar := global.Object().(*types.Var);
-			isVar && p.config.DependencyGlobal(variable) {
-			return Value{State: NonNil}, true
+		if variable, isVar := global.Object().(*types.Var); isVar {
+			if state, known := p.config.DependencyGlobal(variable); known {
+				return Value{State: state}, true
+			}
 		}
 	}
 	return Value{}, false
@@ -226,6 +228,10 @@ func (p *Package) solveGlobals() {
 		}
 	}
 	p.globals = make(map[*ssa.Global]Value)
+	p.usedGlobals = make(map[*ssa.Global]bool, len(byGlobal))
+	for global := range byGlobal {
+		p.usedGlobals[global] = true
+	}
 	for range maxGlobalPasses {
 		next := make(map[*ssa.Global]Value)
 		for global, uses := range byGlobal {

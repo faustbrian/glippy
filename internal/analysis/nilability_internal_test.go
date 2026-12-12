@@ -252,7 +252,7 @@ func TestNilabilityFactsRecordNonNilSentinels(t *testing.T) {
 	writePurityInternalFile(
 		t,
 		filepath.Join(root, "dep", "dep.go"),
-		"package dep\n\nimport \"errors\"\n\nvar ErrSentinel = errors.New(\"sentinel\")\n\nvar Unset error\n\nvar Set error\n\nfunc Configure() { Set = errors.New(\"set\") }\n\nvar hidden = errors.New(\"hidden\")\n\nfunc Hidden() error { return hidden }\n",
+		"package dep\n\nimport \"errors\"\n\nvar ErrSentinel = errors.New(\"sentinel\")\n\nvar Unset error\n\nvar Set error\n\nfunc Configure() { Set = errors.New(\"set\") }\n\nvar Out error\n\nfunc init() { setup(&Out) }\n\nfunc setup(target *error) { *target = errors.New(\"out\") }\n\nvar Hook func()\n\nvar hidden = errors.New(\"hidden\")\n\nfunc Hidden() error { return hidden }\n",
 	)
 	writePurityInternalFile(
 		t,
@@ -277,16 +277,39 @@ func TestNilabilityFactsRecordNonNilSentinels(t *testing.T) {
 	variable := func(name string) *types.Var {
 		return dep.Types.Scope().Lookup(name).(*types.Var)
 	}
-	for name, want := range map[string]bool{"ErrSentinel": true, "Unset": false, "Set": false} {
-		if got := facts.NonNilGlobal(variable(name)); got != want {
-			t.Errorf("NonNilGlobal(%s) = %t, want %t", name, got, want)
+	// Unset is never stored, so it may be nil (DEVELOP-7150); Set is
+	// stored outside initialization, so it is Unknown and recorded as
+	// nothing.
+	for name, want := range
+		map[string]nilability.State{
+			"ErrSentinel": nilability.NonNil,
+			"Unset": nilability.MayNil,
+			"Set": nilability.Unknown,
+			// An escaped variable and a function variable record nothing.
+			"Out": nilability.Unknown,
+			"Hook": nilability.Unknown,
+		} {
+		got, known := facts.DependencyGlobalState(variable(name))
+		if got != want || known != (want != nilability.Unknown) {
+			t.Errorf(
+				"DependencyGlobalState(%s) = %s, %t, want %s",
+				name,
+				got,
+				known,
+				want,
+			)
 		}
 	}
-	if !cloneNativeEffectFacts(facts).NonNilGlobal(variable("ErrSentinel")) {
+	if state, _ := cloneNativeEffectFacts(facts).DependencyGlobalState(variable("ErrSentinel"));
+		state != nilability.NonNil {
 		t.Error("cloning lost a sentinel fact")
 	}
 	before := facts.digest()
-	delete(facts.nonNilGlobals, "example.com/project/dep\x00ErrSentinel")
+	facts.globalStates["example.com/project/dep\x00ErrSentinel"] = nilability.MayNil
+	if facts.digest() == before {
+		t.Error("a changed sentinel state kept the effect digest")
+	}
+	delete(facts.globalStates, "example.com/project/dep\x00ErrSentinel")
 	if facts.digest() == before {
 		t.Error("a dropped sentinel fact kept the effect digest")
 	}
