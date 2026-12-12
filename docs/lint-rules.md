@@ -20921,9 +20921,9 @@ None.
   unknown.
 - Functions marked with //go:cgo_unsafe_args are excluded because their runtime behavior is not
   represented faithfully in SSA.
-- A dereference of a value that an earlier dereference of the same value dominates is not reported,
-  as the second and third loads of x in *(&(*(&(*x)))), since the earlier one panics when the value
-  is nil.
+- A load, store, field or index address, or array slice of a pointer that an earlier such
+  dereference of the same value dominates is not reported, as the second and third loads of x in
+  *(&(*(&(*x)))) or the second of x.a; x.b, since the earlier one panics when the pointer is nil.
 - An index of a slice proven nil is not reported where a dominating length check of the same
   variable and value, such as len(s) > 0, len(s)-1 >= 0, or i < len(s) for a loop index counting up
   from zero, shows the slice is not empty, since that code cannot run. The body of a range loop over

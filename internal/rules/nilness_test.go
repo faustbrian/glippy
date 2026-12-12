@@ -1604,6 +1604,44 @@ func separate(c bool) int {
 	}
 	return second.value
 }
+
+type pair struct{ a, b int }
+
+func fields() int {
+	var x *pair
+	a := x.a
+	b := x.b
+	return a + b
+}
+
+func indexes() int {
+	var p *[2]int
+	return p[0] + p[1]
+}
+
+func update() {
+	var x *pair
+	_ = x.a
+	x.b += 1
+}
+
+func dominated(c bool) {
+	var x *int
+	_ = *x
+	if c {
+		_ = *x
+	}
+}
+
+func siblings(p *int, c bool) {
+	if p == nil {
+		if c {
+			_ = *p
+		} else {
+			_ = *p
+		}
+	}
+}
 `,
 	)
 	registry, err := rules.NewDefaultRegistry()
@@ -1632,8 +1670,11 @@ func separate(c bool) int {
 			lines[1 + strings.Count(string(source[:diagnostic.Range.Start]), "\n")]++
 		}
 	}
-	// One finding for the nested loads on line 7, and one in each branch.
-	want := map[int]int{7: 1, 13: 1, 15: 1}
+	// One finding for the nested loads on line 7, one in each branch of
+	// separate, one for the first field and index read, one for the
+	// read before the update, one before the branch in dominated, and one
+	// in each non-dominating sibling branch.
+	want := map[int]int{7: 1, 13: 1, 15: 1, 22: 1, 29: 1, 34: 1, 40: 1, 49: 1, 51: 1}
 	if !reflect.DeepEqual(lines, want) {
 		t.Fatalf("nilness findings by line = %v, want %v", lines, want)
 	}
