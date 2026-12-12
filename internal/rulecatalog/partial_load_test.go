@@ -486,11 +486,17 @@ func TestRunPackagesReadsGeneratedSourcesFromTheCurrentBuildCache(t *testing.T) 
 				}
 			},
 		)
+		var files int
 		run := func(cached bool, buildCache string) analysis.PackageResult {
 			t.Helper()
+			statistics := analysis.NewStatistics()
+			defer func() {
+				files = statistics.Snapshot().Files
+			}()
 			options := analysis.RunOptions{
 				Presets: []rules.Preset{rules.PresetCorrectness},
 				SourceGoVersion: "go1.26",
+				Statistics: statistics,
 			}
 			if cached {
 				options.Cache = &analysis.PackageCacheOptions{
@@ -532,7 +538,14 @@ func TestRunPackagesReadsGeneratedSourcesFromTheCurrentBuildCache(t *testing.T) 
 		// The old cache stays, as another session's would.
 		run(true, first)
 		write("a/a.go", "package a\n\n// A returns one.\nfunc A() int { return 1 + 0 }\n")
-		cached, uncached := run(true, second), run(false, second)
+		cached := run(true, second)
+		cachedFiles := files
+		uncached := run(false, second)
+		// With partial roots on, the edit of a loads less than a run of
+		// every root.
+		if partial && cachedFiles >= files {
+			t.Fatalf("partial run loaded %d files, a full run %d", cachedFiles, files)
+		}
 		if !reflect.DeepEqual(cached.Files, uncached.Files) ||
 			!reflect.DeepEqual(cached.Sources.Paths(), uncached.Sources.Paths()) {
 			t.Fatalf(
@@ -693,8 +706,9 @@ func TestRunPackagesWithPartialRootsReusesEveryRoot(t *testing.T) {
 	)
 	run(true, "./...")
 	cached, statistics := run(true, "./a", "./b")
-	if statistics.Cache.Hits == 0 {
-		t.Fatalf("the run found no root group: %+v", statistics.Cache)
+	// Only the whole-run lookup misses; every root group and package hits.
+	if statistics.Cache.Hits == 0 || statistics.Cache.Misses != 1 {
+		t.Fatalf("the run did not reuse every root: %+v", statistics.Cache)
 	}
 	uncached, _ := run(false, "./a", "./b")
 	samePartialResult(t, "every root reused", cached, uncached)
@@ -711,7 +725,11 @@ func TestRunPackagesWithPartialRootsLoadsEveryRootBesideACgoRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := exec.LookPath(strings.TrimSpace(string(compiler))); err != nil {
+	fields := strings.Fields(string(compiler))
+	if len(fields) == 0 {
+		t.Skip("the go command has no C compiler")
+	}
+	if _, err := exec.LookPath(fields[0]); err != nil {
 		t.Skip("cgo needs the go command's C compiler")
 	}
 	files := map[string]string{
@@ -738,6 +756,19 @@ func TestRunPackagesWithPartialRootsLoadsEveryRootBesideACgoRoot(t *testing.T) {
 		return cached, statistics, run
 	}
 	_, everyRoot, _ := edit(false)
+	// Without cgo the same edit loads only what it reached, so the cgo
+	// root is what keeps this run loading every root.
+	plain := files["native/native.go"]
+	files["native/native.go"] = "package native\n\n// Answer answers.\nfunc Answer() int { return 42 }\n"
+	_, withoutCgo, _ := edit(true)
+	files["native/native.go"] = plain
+	if withoutCgo.Files >= everyRoot.Files {
+		t.Fatalf(
+			"without cgo the edit loaded %d files, a run of every root %d",
+			withoutCgo.Files,
+			everyRoot.Files,
+		)
+	}
 	cached, statistics, run := edit(true)
 	if statistics.Files != everyRoot.Files {
 		t.Fatalf(
