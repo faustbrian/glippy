@@ -6,6 +6,8 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
+	"slices"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
@@ -155,37 +157,97 @@ func reportedThroughChain() int { return chained.f }
 	}
 }
 
-// TestGlobalStatesIgnoreTestFileStores checks that a store from a _test.go
-// file does not change the state of a variable a non-test file declares,
-// so production code and test code read the same state in every variant
-// (DEVELOP-7174). A variable a test file declares keeps its test stores.
-func TestGlobalStatesIgnoreTestFileStores(t *testing.T) {
+// TestGlobalStatesIgnoreTestFiles checks that a variable a non-test file
+// declares has, in the test variant, the state the ordinary variant gives
+// it, whatever the test files store, take the address of or run during
+// initialization (DEVELOP-7174). A variable only test files set is
+// Unknown, and one a test file declares keeps its test stores.
+func TestGlobalStatesIgnoreTestFiles(t *testing.T) {
 	production := testPrelude +
 		`
 var shared = &T{}
-var unset *T
+var configured *T
+func Setup() { configured = &T{} }
+var addressed = &T{}
+var seeded *T
+func seed() { seeded = &T{} }
+var seam *T
+var passed = &T{}
+func take(p **T) {}
 func silentProductionReader() int { return shared.f }
-func reportedUnsetReader() int { return unset.f }
 `
 	test := `package p
 
 var testOwned = &T{}
 var testInitialized *T
+var hold **T
 
 func init() {
-	unset = &T{}
+	configured = nil
 	testInitialized = &T{}
+	seed()
+	seam = &T{}
+	hold = &addressed
 }
 func resetForTest() { shared = nil; testOwned = nil }
+func useAddress() { take(&passed) }
 func silentTestReader() int { return shared.f }
+func silentSeamReader() int { return seam.f }
 func reportedTestOwned() int { return testOwned.f }
-
 func silentTestInitialized() int { return testInitialized.f }
 `
+	ordinary, _ := buildGlobalsPackage(t, map[string]string{"p.go": production})
+	variant, pkg := buildGlobalsPackage(
+		t,
+		map[string]string{"p.go": production, "p_test.go": test},
+	)
+	for _, name := range []string{"shared", "configured", "addressed", "seeded", "passed"} {
+		want, wantKnown := ordinary.GlobalState(ordinaryGlobal(t, ordinary, name))
+		got, gotKnown := variant.GlobalState(pkg.Var(name))
+		if got.State != want.State || gotKnown != wantKnown {
+			t.Errorf(
+				"%s is %s (%v) in the test variant, want the ordinary %s (%v)",
+				name,
+				got.State,
+				gotKnown,
+				want.State,
+				wantKnown,
+			)
+		}
+	}
+	if got, _ := variant.GlobalState(pkg.Var("seam")); got.State != Unknown {
+		t.Errorf("seam is %s, want Unknown", got.State)
+	}
+	for name, reported := range
+		map[string]bool{
+			"silentProductionReader": false,
+			"silentTestReader": false,
+			"silentSeamReader": false,
+			"reportedTestOwned": true,
+			"silentTestInitialized": false,
+		} {
+		function := pkg.Func(name)
+		if function == nil {
+			t.Fatalf("no function %s", name)
+		}
+		if got := len(variant.Function(function).Sinks()) > 0; got != reported {
+			t.Errorf("%s reports %v, want %v", name, got, reported)
+		}
+	}
+}
+
+// buildGlobalsPackage builds and solves one package from named files.
+func buildGlobalsPackage(t *testing.T, sources map[string]string) (*Package, *ssa.Package) {
+	t.Helper()
 	fileSet := token.NewFileSet()
 	var files []*ast.File
-	for name, source := range map[string]string{"p.go": production, "p_test.go": test} {
-		file, err := parser.ParseFile(fileSet, name, source, parser.SkipObjectResolution)
+	for _, name := range slices.Sorted(maps.Keys(sources)) {
+		file, err := parser.ParseFile(
+			fileSet,
+			name,
+			sources[name],
+			parser.SkipObjectResolution,
+		)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -201,21 +263,15 @@ func silentTestInitialized() int { return testInitialized.f }
 	if err != nil {
 		t.Fatal(err)
 	}
-	solved := NewPackage(pkg, Config{})
-	for name, reported := range
-		map[string]bool{
-			"silentProductionReader": false,
-			"reportedUnsetReader": true,
-			"silentTestReader": false,
-			"reportedTestOwned": true,
-			"silentTestInitialized": false,
-		} {
-		function := pkg.Func(name)
-		if function == nil {
-			t.Fatalf("no function %s", name)
-		}
-		if got := len(solved.Function(function).Sinks()) > 0; got != reported {
-			t.Errorf("%s reports %v, want %v", name, got, reported)
-		}
+	return NewPackage(pkg, Config{}), pkg
+}
+
+// ordinaryGlobal returns a package variable of a solved package by name.
+func ordinaryGlobal(t *testing.T, solved *Package, name string) *ssa.Global {
+	t.Helper()
+	global := solved.pkg.Var(name)
+	if global == nil {
+		t.Fatalf("no variable %s", name)
 	}
+	return global
 }
