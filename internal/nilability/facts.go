@@ -17,8 +17,9 @@ import (
 // requires, and at a merge whose every incoming edge carries it.
 type facts struct {
 	nonNil map[ssa.Value]struct{}
-	// checkedNil holds values compared equal to nil, with the comparison.
-	checkedNil map[ssa.Value]token.Pos
+	// checkedNil holds values compared equal to nil, each with one record
+	// of where and how (DEVELOP-7369).
+	checkedNil map[ssa.Value]checkedFact
 	// passed holds error guards known not to have failed.
 	passed map[ssa.Value]struct{}
 	// failed holds error guards known to have failed, with the origin to add.
@@ -32,18 +33,11 @@ type facts struct {
 	// non-interface value a comparison or model found nil, or on a branch
 	// whose observed flags contradict every edge into their merge.
 	dead bool
-	// assumed holds values whose checkedNil fact a library model's
-	// assumption gave, such as a discarded testify assertion, which may not
-	// hold.
-	assumed map[ssa.Value]struct{}
 	// unsure holds values whose nil, non-nil or truth fact came from a
 	// condition that may not hold, such as an assumption or an inferred
 	// library condition. Such facts refine but rule out no edge when a
 	// branch correlates its merge (DEVELOP-7347).
 	unsure map[ssa.Value]struct{}
-	// conditioned holds, for a checkedNil fact a callee's condition gave,
-	// the origin that names that callee and condition.
-	conditioned map[ssa.Value]Origin
 	// narrowed holds, by merge block, which of its incoming edges the last
 	// run through it may have taken, when a branch since has ruled some
 	// out: a Phi of the merge is the join of those edges' operands alone
@@ -58,10 +52,8 @@ func (f *facts) clone() *facts {
 		passed: maps.Clone(f.passed),
 		failed: maps.Clone(f.failed),
 		truth: maps.Clone(f.truth),
-		assumed: maps.Clone(f.assumed),
 		unsure: maps.Clone(f.unsure),
 		narrowed: maps.Clone(f.narrowed),
-		conditioned: maps.Clone(f.conditioned),
 		dead: f.dead,
 	}
 }
@@ -127,32 +119,9 @@ func (f *facts) intersect(other *facts) {
 		},
 		slices.Collect(maps.Keys(f.truth)),
 	)
-	for value := range other.assumed {
-		if _, checked := f.checkedNil[value]; checked {
-			if f.assumed == nil {
-				f.assumed = make(map[ssa.Value]struct{})
-			}
-			f.assumed[value] = struct{}{}
-		}
-	}
-	// Where both sides refined a value by a callee's condition, one of
-	// them, chosen by position, explains it. Where only one did, the other
-	// side's own comparison does, at its position.
-	for value, origin := range f.conditioned {
-		if _, checked := f.checkedNil[value]; !checked {
-			delete(f.conditioned, value)
-			continue
-		}
-		theirs, conditioned := other.conditioned[value]
-		if !conditioned {
-			delete(f.conditioned, value)
-			f.checkedNil[value] = other.checkedNil[value]
-			continue
-		}
-		if theirs.Pos < origin.Pos ||
-			theirs.Pos == origin.Pos && theirs.Index < origin.Index {
-			f.conditioned[value] = theirs
-		}
+	for value, mine := range f.checkedNil {
+		theirs := other.checkedNil[value]
+		f.checkedNil[value] = mine.intersect(theirs)
 	}
 	// A fact either side is unsure of stays unsure.
 	for value := range other.unsure {
@@ -182,17 +151,8 @@ func (f *facts) overlay(other *facts) {
 	for value := range other.nonNil {
 		f.setNonNil(value)
 	}
-	for value, pos := range other.checkedNil {
-		f.setCheckedNil(value, pos)
-		if origin, conditioned := other.conditioned[value]; conditioned {
-			f.condition(value, origin)
-		}
-		if _, assumed := other.assumed[value]; assumed {
-			if f.assumed == nil {
-				f.assumed = make(map[ssa.Value]struct{})
-			}
-			f.assumed[value] = struct{}{}
-		}
+	for value, fact := range other.checkedNil {
+		f.setChecked(value, fact)
 	}
 	for guard := range other.passed {
 		f.pass(guard)
@@ -242,22 +202,62 @@ func orEdges(one, other []bool) []bool {
 func (f *facts) setNonNil(value ssa.Value) {
 	delete(f.checkedNil, value)
 	delete(f.unsure, value)
-	delete(f.conditioned, value)
 	if f.nonNil == nil {
 		f.nonNil = make(map[ssa.Value]struct{})
 	}
 	f.nonNil[value] = struct{}{}
 }
 
+// setCheckedNil records that a comparison at pos found value nil, with a
+// fresh record. A later fact on a path replaces an earlier one about the
+// same value.
 func (f *facts) setCheckedNil(value ssa.Value, pos token.Pos) {
+	f.setChecked(value, checkedFact{pos: pos})
+}
+
+// setChecked records value's checked-nil fact as a whole record.
+func (f *facts) setChecked(value ssa.Value, fact checkedFact) {
 	delete(f.nonNil, value)
-	delete(f.assumed, value)
 	delete(f.unsure, value)
-	delete(f.conditioned, value)
 	if f.checkedNil == nil {
-		f.checkedNil = make(map[ssa.Value]token.Pos)
+		f.checkedNil = make(map[ssa.Value]checkedFact)
 	}
-	f.checkedNil[value] = pos
+	f.checkedNil[value] = fact
+}
+
+// checkedFact is one value's checked-nil fact: the comparison that found
+// it nil, whether a library model's assumption gave it, which may not
+// hold, and, where a callee's condition gave it, the origin naming that
+// callee and condition.
+type checkedFact struct {
+	pos token.Pos
+	assumed bool
+	conditioned bool
+	origin Origin
+}
+
+// intersect joins the records two paths into a merge hold for the same
+// value. An assumption stays wherever its fact stays, since it may hold on
+// either side. Where both sides refined the value by a callee's
+// condition, one of them, chosen by position, explains it; where only
+// this side did, the other side's own comparison does, at its position.
+func (fact checkedFact) intersect(other checkedFact) checkedFact {
+	fact.assumed = fact.assumed || other.assumed
+	switch {
+	case !fact.conditioned:
+	case !other.conditioned:
+		fact.conditioned, fact.origin, fact.pos = false, Origin{}, other.pos
+	case other.origin.Pos < fact.origin.Pos ||
+		other.origin.Pos == fact.origin.Pos && other.origin.Index < fact.origin.Index:
+		fact.origin = other.origin
+	}
+	return fact
+}
+
+// assumedNil reports whether value's checked-nil fact came from a library
+// model's assumption.
+func (f *facts) assumedNil(value ssa.Value) bool {
+	return f.checkedNil[value].assumed
 }
 
 // pass records that guard did not fail.
@@ -293,7 +293,7 @@ func (f *facts) sure(value ssa.Value) bool {
 	if _, unsure := f.unsure[value]; unsure {
 		return false
 	}
-	if _, assumed := f.assumed[value]; assumed {
+	if f.assumedNil(value) {
 		return false
 	}
 	return !types.IsInterface(value.Type())
@@ -354,13 +354,13 @@ func (f *facts) apply(value ssa.Value, state Value) Value {
 	if _, nonNil := f.nonNil[value]; nonNil {
 		return Value{State: NonNil}
 	}
-	if pos, checked := f.checkedNil[value]; checked {
+	if fact, checked := f.checkedNil[value]; checked {
 		state.State = MayNil
 		state.Guards = nil
-		if origin, conditioned := f.conditioned[value]; conditioned {
-			return state.withOrigin(origin)
+		if fact.conditioned {
+			return state.withOrigin(fact.origin)
 		}
-		return state.withOrigin(Origin{Kind: CheckedNil, Pos: pos})
+		return state.withOrigin(Origin{Kind: CheckedNil, Pos: fact.pos})
 	}
 	return f.applyGuards(state)
 }
@@ -397,8 +397,10 @@ func (f *facts) applyGuards(state Value) Value {
 // condition records the origin of value's checkedNil fact, which a
 // callee's condition gave.
 func (f *facts) condition(value ssa.Value, origin Origin) {
-	if f.conditioned == nil {
-		f.conditioned = make(map[ssa.Value]Origin)
+	fact, checked := f.checkedNil[value]
+	if !checked {
+		panic("nilability: a condition's origin for a value not checked nil")
 	}
-	f.conditioned[value] = origin
+	fact.conditioned, fact.origin = true, origin
+	f.checkedNil[value] = fact
 }
