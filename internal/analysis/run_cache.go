@@ -38,8 +38,9 @@ type packageRunCore struct {
 	importNames map[string]map[string]string
 	dotImports map[string]map[string][]string
 	moduleFilePaths []string
-	// effectLayers identifies the packages the effect layers loaded, which
-	// the roots' direct imports choose; facts come only from those.
+	// effectLayers identifies the packages the effect layers load, which the
+	// roots' local imports choose, as the listing predicts them; facts come
+	// only from those.
 	effectLayers cache.Digest
 	// directoryReads holds, by package ID and rule, the directory listings
 	// each package's findings rest on.
@@ -67,6 +68,10 @@ type packageRunCache struct {
 	stamps []packageFactSourceStamp
 	embeds []packageRunEmbeds
 	roots packageRootIndex
+	// effectLayers identifies, from the listing, the local packages that
+	// are not roots and that a full load reaches through the roots' local
+	// imports, which the effect layers load. It keys the roots' results.
+	effectLayers cache.Digest
 }
 
 type packageRunCacheEntry struct {
@@ -350,10 +355,14 @@ func preparePackageRunCache(
 	for index, pkg := range listedRoots {
 		rootIdentities[index] = packageRootIdentity{pkg.ID, pkg.PkgPath, pkg.ForTest}
 	}
-	run.roots.index = func(effectLayers cache.Digest) error {
+	run.effectLayers, err = listedEffectLayers(listedRoots, options.LoadEffectFacts)
+	if err != nil {
+		return nil, fmt.Errorf("list effect layers: %w", err)
+	}
+	run.roots.index = func() error {
 		return run.roots.key(
 			rootIdentities,
-			effectLayers,
+			run.effectLayers,
 			keyInput,
 			environment,
 			options,
