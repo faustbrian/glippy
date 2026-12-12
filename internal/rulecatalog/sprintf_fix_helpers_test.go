@@ -57,6 +57,10 @@ func applyFixesWithPolicy(
 		fixengine.Options{
 			AllowSuggestion: allowSuggestion,
 			Format: glippyformat.Options{Width: 100, TabWidth: 8, FitBudget: 10_000},
+			// As lint passes them, so the coordinator can prune a dot
+			// import that fixes leave unused.
+			PackageNames: result.Files[0].ImportNames,
+			DotImportExports: result.Files[0].DotImportExports,
 		},
 	)
 	if err != nil {

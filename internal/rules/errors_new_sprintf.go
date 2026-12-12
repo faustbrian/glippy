@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
 )
 
@@ -37,7 +38,7 @@ func (errorsNewSprintfRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"The fix is offered only for a constant format without a %w verb or an explicit argument index. fmt.Errorf wraps the operand of %w and prints its message, while fmt.Sprintf prints %!w(...), so a format with %w, or one that is not constant, would change the error.",
-			"A diagnostic has no automatic fix when the fix would remove a comment, or when fmt.Sprintf is reached through a dot import. When the fix leaves the errors import unused, the fix coordinator removes it. When unnecessary-sprintf or unnecessary-format also reports the inner fmt.Sprintf call, the two fixes overlap and the fix coordinator applies neither.",
+			"A diagnostic has no automatic fix when the fix would remove a comment, or when fmt.Sprintf is reached through a dot import where Errorf does not name fmt.Errorf at the call. When the fix leaves the errors import unused, the fix coordinator removes it. When unnecessary-sprintf or unnecessary-format also reports the inner fmt.Sprintf call, the two fixes overlap and the fix coordinator applies neither.",
 		},
 		Examples: []Example{
 			{
@@ -74,8 +75,8 @@ func (errorsNewSprintfRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 		Range: callRange,
 		Help: "pass the format and its arguments to fmt.Errorf",
 	}
-	selector, isSelector := ast.Unparen(inner.Fun).(*ast.SelectorExpr)
-	if !isSelector || !errorsNewSprintfFixable(ctx.Info(), inner) {
+	name := sprintfCallName(ctx, inner, "Errorf")
+	if name == nil || !errorsNewSprintfFixable(ctx.Info(), inner) {
 		return []Finding{finding}, nil
 	}
 	innerRange, err := ctx.Range(inner)
@@ -93,7 +94,7 @@ func (errorsNewSprintfRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 	if err != nil {
 		return nil, err
 	}
-	nameRange, err := ctx.Range(selector.Sel)
+	nameRange, err := ctx.Range(name)
 	if err != nil {
 		return nil, err
 	}
@@ -125,4 +126,39 @@ func errorsNewSprintfFixable(info *types.Info, inner *ast.CallExpr) bool {
 	}
 	shape := scanFormat(constant.StringVal(value))
 	return shape.known && !shape.wraps
+}
+
+// sprintfCallName returns the identifier that names the called function of
+// a fmt call, which a fix renames to alternative: the selector of fmt.Name,
+// or the bare name through a dot import of fmt when alternative names the
+// fmt function of that name at the call. It returns nil when no rename keeps
+// the call on fmt.
+func sprintfCallName(ctx *TypesContext, call *ast.CallExpr, alternative string) *ast.Ident {
+	switch function := ast.Unparen(call.Fun).(type) {
+	case *ast.SelectorExpr:
+		return function.Sel
+	case *ast.Ident:
+		if dotImportedFunction(ctx, function.Pos(), "fmt", alternative) {
+			return function
+		}
+	}
+	return nil
+}
+
+// dotImportedFunction reports whether name, written unqualified at pos,
+// names the function name of the package at packagePath.
+func dotImportedFunction(ctx *TypesContext, pos token.Pos, packagePath, name string) bool {
+	if ctx.Package() == nil {
+		return false
+	}
+	scope := ctx.Package().Scope().Innermost(pos)
+	if scope == nil {
+		return false
+	}
+	_, object := scope.LookupParent(name, pos)
+	function, isFunction := object.(*types.Func)
+	return isFunction &&
+		function.Pkg() != nil &&
+		function.Pkg().Path() == packagePath &&
+		function.Name() == name
 }
