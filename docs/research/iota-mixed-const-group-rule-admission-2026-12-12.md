@@ -28,42 +28,66 @@ whose values are stored, a different defect.
 
 ## Contract
 
-In a parenthesized const group in which some constant's value uses the
-predeclared iota, resolved through types so a local constant named iota
-does not count, the rule reports each constant specification that has a
-value which does not use iota, at its first name. When the next
-specification has no value, the message says that the constants after it
-repeat the explicit value instead of counting.
+The rule is adapted from iotamixing. In a const group in which some
+constant's value uses the predeclared iota anywhere in its expression,
+resolved through types so a local constant named iota does not count, it
+reports each constant whose value does not use iota, at its name, so a
+specification that names several constants is checked value by value.
+The message says when the next specification has no value, so the
+constants after it repeat the explicit value instead of counting, and
+when the constant comes before the first counted one, so iota counts it
+and the counted constants start above zero.
 
 A value built only from other constants of the same group, with
-conversions and operators, such as a mask of counted flags or an alias of
-a counted value, belongs to the sequence and is not reported. A value
-that also names a constant outside the group, a function or a builtin is
-reported.
+operators, conversions and literals, such as a mask of counted flags, an
+alias of a counted value or a count sentinel such as `NumKinds = KindC +
+1`, belongs to the sequence and is not reported, unless the next
+specification has no value and so repeats it. A value that also names a
+constant outside the group, a function or a builtin is reported.
+
+Unlike iotamixing, which counts only a bare `iota` value and reports once
+per group by default, the rule accepts expressions such as `1 << iota`
+as counting, reports each constant, and exempts values derived from the
+group.
 
 ## Near Misses
 
 Each has a fixture: a single `const x = iota`, a group without iota, a
 group where every value uses iota, including `iota + 1` and `iota * 2`, a
-group inside a function whose iota is a local constant, a `var` group,
-a mask of the group's flags, and a conversion of one of its constants.
+group inside a function whose iota is a local constant, a `var` group, a
+parenthesized `type` group, and a flag group closed by a mask of its
+flags, a conversion of one of its constants and a count sentinel.
 
 Positive fixtures cover an explicit value followed by a constant that
-repeats it, a value before the first iota, a specification with two
-names, a string constant after shifted iota values, a value mixing a
-member with an outside constant, and one using `len`.
+repeats it, a typed explicit value, a value before the first iota, a
+specification with two fixed names, a string constant after shifted iota
+values, a value mixing a member with an outside constant, one using
+`len`, a mask of the group's flags followed by a constant that repeats
+it, and a two-name specification mixing iota with a fixed value followed
+by a specification that repeats it.
 
 ## False-Positive Boundary
 
 The claim is exact: a reported constant has an explicit value that does
 not count in a group that does. Whether the mix is a defect depends on
-whether a constant after it repeats the value, which the message states.
+whether a constant after it repeats the value or the counted constants
+shift, which the message states.
+
+## False-Negative Boundary
+
+A value that names a constant of the group and adds a literal, such as
+`FlagA + 100`, counts as derived and is not reported unless a constant
+after it repeats it. Single-specification declarations cannot mix and are
+not checked.
 
 ## Preset
 
-The rule joins `suspicious`, as the gap analysis proposed: its only
-remaining reports are unrelated constants kept in an enum's group, and
-the repeated value it names is a counting defect.
+DEVELOP-6751 and the gap analysis place the rule in `suspicious`, for the
+repeated value and the shifted count it names, both counting defects.
+The run below observed neither: its two reports are unrelated size limits
+kept in an enum's group, a mix that no defect followed yet. The rule
+stays in `suspicious` because its reports are rare and each names a group
+that the next added constant can break.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
@@ -90,11 +114,15 @@ modules did not load because of in-progress work and were not analyzed.
 ## sqlclosecheck
 
 sqlclosecheck, the other check of this batch, needs no new rule. A
-fixture with `db.QueryContext` rows iterated without `Close` and a
-`db.PrepareContext` statement executed without `Close` gets a
-`resource-not-closed` report for each, because `*sql.Rows` and
-`*sql.Stmt` have a conventional `Close` method and that rule follows
-every path to a return.
+fixture in the `resource-not-closed` tests, with `db.QueryContext` rows
+iterated and scanned without `Close` and a `db.PrepareContext` statement
+executed without `Close`, gets a report for each, and rows closed with
+`defer` get none, because `*sql.Rows` and `*sql.Stmt` have a
+conventional `Close` method, `Next` and `Scan` do not discharge it, and
+that rule follows every path to a return. The policy-rule overlap notes
+that named golangci-lint sqlclosecheck as authoritative for database/sql
+now name `resource-not-closed`. pgx query results belong to
+`pgx-rows-not-closed`.
 
 ## Compatibility
 

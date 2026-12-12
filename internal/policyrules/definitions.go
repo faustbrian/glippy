@@ -672,8 +672,8 @@ var definitions = []definition{
 		},
 		policyKeys: []string{"resource-constructors"},
 		owner: "platform-runtime",
-		overlaps: "http-response-body-not-closed owns HTTP response bodies and golangci-lint " +
-			"sqlclosecheck remains authoritative for database/sql resources; do not configure " +
+		overlaps: "http-response-body-not-closed owns HTTP response bodies and Glippy's " +
+			"resource-not-closed owns database/sql rows and statements; do not configure " +
 			"those contracts here.",
 		documentation: "Calls to the exact package functions or Type.Method symbols listed in " +
 			"resource-constructors are reported when their zero-based cleanup-result position is " +
@@ -824,9 +824,9 @@ var definitions = []definition{
 		},
 		policyKeys: []string{"transactions"},
 		owner: "platform-runtime",
-		overlaps: "golangci-lint sqlclosecheck remains authoritative for database/sql rows, " +
-			"statements, and named statements; Glippy's pgx-rows-not-closed covers pgx query " +
-			"results. Glippy's sql-transaction-not-completed proves " +
+		overlaps: "Glippy's resource-not-closed covers database/sql rows and statements, and " +
+			"pgx-rows-not-closed covers pgx query results. Glippy's " +
+			"sql-transaction-not-completed proves " +
 			"pgx and database/sql completion on every path; this rule owns the configured " +
 			"immediate-defer " +
 			"contract, so enabling both can report one missing rollback twice.",

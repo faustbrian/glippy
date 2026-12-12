@@ -15836,11 +15836,17 @@ Why it matters: a constant with an explicit value in an iota group breaks the co
 constants after it repeat that value.
 
 A const group that counts with iota reads as a sequence, but a constant in it with an explicit value
-that does not use iota breaks the sequence, and every constant after it without a value repeats that
-explicit value instead of counting: in const ( A = iota; B = 5; C ), C is 5, not 6. Even when no
-constant follows, the explicit value hides among the counted ones. This is golangci-lint's
-iotamixing check. The rule reports, in a parenthesized const group in which some constant's value
-uses the predeclared iota, each constant specification with a value that does not use iota.
+that does not use iota breaks the sequence. Every constant after it without a value repeats that
+explicit value instead of counting: in const ( A = iota; B = 5; C ), C is 5, not 6. One placed
+before the counted constants shifts them, since iota counts every specification of the group. Even
+when neither happens, the explicit value hides among the counted ones. The rule is adapted from
+golangci-lint's iotamixing check. In a const group in which some constant's value uses the
+predeclared iota, anywhere in its expression, it reports each constant whose value does not use
+iota, at its name. A value built only from other constants of the group with operators, conversions
+and literals, such as a mask of counted flags, an alias or a count sentinel, belongs to the sequence
+and is not reported unless a constant after it repeats it. Unlike iotamixing, it accepts expressions
+such as 1 << iota as counting, reports each constant rather than the group, and exempts such derived
+values.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -15864,10 +15870,8 @@ None.
 
 ### Known limitations
 
-- Only parenthesized const groups are checked, since iota restarts in each declaration.
-- A value built only from other constants of the group, and conversions, such as a mask of counted
-  flags or an alias of a counted value, belongs to the sequence and is not reported.
-- A specification that names several constants is reported once, at its first name.
+- A value that names a constant of the group and adds a literal, such as FlagA + 100, counts as
+  derived from the group and is not reported unless a constant after it repeats it.
 - No fix is offered, because whether the constant belongs in its own block or should count is a
   design decision.
 
@@ -16202,8 +16206,8 @@ Calls to the exact package functions or Type.Method symbols listed in resource-c
 reported when their zero-based cleanup-result position is blank or all results are discarded,
 outside the reviewed allowed-packages. Messages number results from 1.
 
-http-response-body-not-closed owns HTTP response bodies and golangci-lint sqlclosecheck remains
-authoritative for database/sql resources; do not configure those contracts here.
+http-response-body-not-closed owns HTTP response bodies and Glippy's resource-not-closed owns
+database/sql rows and statements; do not configure those contracts here.
 
 Configured by [lint.policy] `resource-constructors`. Owner: platform-runtime.
 
@@ -16582,10 +16586,10 @@ _ = tx.Rollback(ctx) }(), and the constructor's := declared the transaction vari
 the function assigns it again, ranges into it, increments it, or takes its address. Returning the
 transaction at once transfers ownership to the caller.
 
-golangci-lint sqlclosecheck remains authoritative for database/sql rows, statements, and named
-statements; Glippy's pgx-rows-not-closed covers pgx query results. Glippy's
-sql-transaction-not-completed proves pgx and database/sql completion on every path; this rule owns
-the configured immediate-defer contract, so enabling both can report one missing rollback twice.
+Glippy's resource-not-closed covers database/sql rows and statements, and pgx-rows-not-closed covers
+pgx query results. Glippy's sql-transaction-not-completed proves pgx and database/sql completion on
+every path; this rule owns the configured immediate-defer contract, so enabling both can report one
+missing rollback twice.
 
 Configured by [lint.policy] `transactions`. Owner: platform-runtime.
 

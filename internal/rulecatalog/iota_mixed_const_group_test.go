@@ -41,20 +41,41 @@ const (
 )
 
 const Outside = 3
+
+const (
+	BitA = 1 << iota
+	BitB
+	BitAll = BitA | BitB
+	BitC
+	Typed Kind = 7
+)
+
+const (
+	P, Q = iota, 5
+	R, S
+)
 `
 	result := runIotaMixedConstGroup(t, input)
+	repeat := ", so the constants after it repeat that value instead of counting"
+	plain := " has an explicit value in a const group that counts with iota"
 	want := []struct {
 		name, message string
 	}{
+		{"KindB", "KindB" + plain + repeat},
 		{
-			"KindB",
-			"KindB has an explicit value in a const group that counts with iota, so the constants after it repeat that value instead of counting",
+			"Unknown",
+			"Unknown" +
+				plain +
+				", and iota counts it, so the counted constants start above zero",
 		},
-		{"Unknown", "Unknown has an explicit value in a const group that counts with iota"},
-		{"Limit", "Limit has an explicit value in a const group that counts with iota"},
-		{"Name", "Name has an explicit value in a const group that counts with iota"},
-		{"Mixed", "Mixed has an explicit value in a const group that counts with iota"},
-		{"Sized", "Sized has an explicit value in a const group that counts with iota"},
+		{"Limit", "Limit" + plain},
+		{"Ceiling", "Ceiling" + plain},
+		{"Name", "Name" + plain},
+		{"Mixed", "Mixed" + plain},
+		{"Sized", "Sized" + plain},
+		{"BitAll", "BitAll" + plain + repeat},
+		{"Typed", "Typed" + plain},
+		{"Q", "Q" + plain + repeat},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -62,6 +83,9 @@ const Outside = 3
 	}
 	for index, diagnostic := range diagnostics {
 		start := strings.Index(input, "\n\t" + want[index].name) + 2
+		if want[index].name == "Ceiling" || want[index].name == "Q" {
+			start = strings.Index(input, ", " + want[index].name + " =") + 2
+		}
 		if diagnostic.Range.Start != start ||
 			diagnostic.Range.End != start + len(want[index].name) ||
 			diagnostic.Message != want[index].message ||
@@ -118,6 +142,11 @@ var (
 
 const iota2 = 0
 
+type (
+	First int
+	Second string
+)
+
 type Flag uint8
 
 const (
@@ -125,6 +154,7 @@ const (
 	FlagB
 	FlagAll = FlagA | FlagB
 	FlagAlias = Flag(FlagB)
+	NumFlags = FlagB + 1
 )
 `
 	result := runIotaMixedConstGroup(t, input)
