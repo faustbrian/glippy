@@ -138,6 +138,7 @@ the documented compatibility policy.
 - [errgroup-without-limit](#errgroup-without-limit)
 - [error-message-match](#error-message-match)
 - [error-not-last-result](#error-not-last-result)
+- [error-path-silent-pass](#error-path-silent-pass)
 - [error-string-format](#error-string-format)
 - [error-type-assertion](#error-type-assertion)
 - [error-variable-prefix](#error-variable-prefix)
@@ -9014,6 +9015,75 @@ func load() (error, *Config)
 
 ```go
 func load() (*Config, error)
+```
+
+## error-path-silent-pass
+
+detects test error checks that never report a non-nil error as a failure
+
+Why it matters: an error check that only returns, continues or logs lets an unexpected error pass
+the test.
+
+In a test, if err != nil { return } ends the test, or the subtest, as a pass, and continue moves a
+table loop to the next case, so an unexpected error is never reported; t.Log records it where nobody
+looks. Some tests do this on purpose, such as a case that either of two layers may reject, so the
+rule is in the restriction preset. It reports, in a function or function literal in a _test.go file
+that takes a *testing.T, *testing.B or testing.TB, an if statement whose condition compares a value
+of an error type with nil using != and whose body holds only bare returns, continue statements and
+calls to the test's Log or Logf.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only the if statement's own body is checked; its else branch and later uses of the error do not
+  change the report.
+- A body that skips with t.Skip or fails the test is not reported, and neither is one that returns a
+  value, including a bare return from a function with an error result, breaks out of a loop, or
+  calls anything other than Log or Logf.
+- Function literals passed to (*testing.F).Fuzz are not checked, because a fuzz target returns to
+  reject an input it cannot use. Named functions passed to Fuzz, and helpers a fuzz target calls,
+  are still checked.
+- Error checks in closures that take no test, such as goroutine bodies, are not checked.
+- No fix is offered, because whether the error is expected or should fail the test is a test
+  decision.
+
+### Example: Fail on an unexpected error
+
+**Incorrect**
+
+```go
+got, err := Parse(in)
+if err != nil {
+	return
+}
+```
+
+**Correct**
+
+```go
+got, err := Parse(in)
+if err != nil {
+	t.Fatal(err)
+}
 ```
 
 ## error-string-format
