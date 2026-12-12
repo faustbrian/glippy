@@ -18,7 +18,10 @@ func TestPackageImportPathsListsOnlyTheRequestedPath(t *testing.T) {
 	middle := &packages.Package{
 		ID: "example.com/middle",
 		PkgPath: "example.com/middle",
-		Imports: map[string]*packages.Package{"example.com/leaf": leaf, "fmt": {ID: "fmt", PkgPath: "fmt"}},
+		Imports: map[string]*packages.Package{
+			"example.com/leaf": leaf,
+			"fmt": {ID: "fmt", PkgPath: "fmt"},
+		},
 	}
 	root := &packages.Package{
 		ID: "example.com/root",
@@ -37,7 +40,8 @@ func TestPackageImportPathsListsOnlyTheRequestedPath(t *testing.T) {
 	// The first lookup listed only middle, so leaf's list is read when leaf
 	// is asked for; an eager build would still answer with none.
 	leaf.Imports = map[string]*packages.Package{"errors": {ID: "errors", PkgPath: "errors"}}
-	if imports, listed := lookup("example.com/leaf"); !listed || !slices.Equal(imports, []string{"errors"}) {
+	if imports, listed := lookup("example.com/leaf");
+		!listed || !slices.Equal(imports, []string{"errors"}) {
 		t.Fatalf("leaf's imports = %v, %t", imports, listed)
 	}
 	if imports, listed := lookup("example.com/elsewhere"); listed || imports != nil {

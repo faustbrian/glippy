@@ -100,10 +100,7 @@ func RunControlFlow(
 
 	diagnostics := make([]rules.Diagnostic, 0)
 	packageSyntax := make(map[string]*rules.PackageSyntax, len(packages_))
-	importPathsByPackage := make(
-		map[string]func(string) ([]string, bool),
-		len(packages_),
-	)
+	importPathsByPackage := make(map[string]func(string) ([]string, bool), len(packages_))
 	for _, work := range files {
 		if err := ctx.Err(); err != nil {
 			return nil, err
