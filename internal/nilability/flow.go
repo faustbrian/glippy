@@ -121,6 +121,8 @@ type flow struct {
 	// for its next iteration, with the values that may reach them.
 	fieldReassigned map[*ssa.UnOp][]reachingValue
 	returnEscapes *escapeMemo
+	// escapes is fieldEscapes's memo.
+	escapes *escapeMemo
 	// confinements holds, by root allocation, the confinement of its
 	// object, or nil when it is not confined.
 	confinements map[*ssa.Alloc]*confinement
@@ -565,13 +567,8 @@ func (f *flow) sameLength(left, right *ssa.Call, depth int) bool {
 func (f *flow) sameLoad(left, right *ssa.UnOp, depth int) bool {
 	switch address := left.X.(type) {
 	case *ssa.Global:
-		writes := func(instruction ssa.Instruction) bool {
-			if _, isUpdate := instruction.(*ssa.MapUpdate); isUpdate {
-				return false
-			}
-			return f.mayWriteAcross(instruction)
-		}
-		return right.X == address && f.unchangedBetween(left, right, writes)
+		return right.X == address &&
+			f.unchangedBetween(left, right, f.globalWrites(address))
 	case *ssa.FieldAddr:
 		other, isField := right.X.(*ssa.FieldAddr)
 		if !isField ||
@@ -580,6 +577,13 @@ func (f *flow) sameLoad(left, right *ssa.UnOp, depth int) bool {
 			!f.sameExpression(address.X, other.X, depth) {
 			return false
 		}
+		// Repeats are found before loads are forwarded, so the base and
+		// the stores' targets are compared as they are, which is the
+		// conservative side of the forwarding's resolved comparison.
+		identity := func(value ssa.Value) ssa.Value {
+			return value
+		}
+		fieldWrites := f.fieldWrites(address, address.X, identity)
 		writes := func(instruction ssa.Instruction) bool {
 			// An object allocated after the earlier load is another
 			// object than the one it read through, which was there before.
@@ -592,14 +596,7 @@ func (f *flow) sameLoad(left, right *ssa.UnOp, depth int) bool {
 					}
 				}
 			}
-			return mayWriteField(
-				instruction,
-				address.Field,
-				address.X.Type(),
-				address.X,
-				f.canonical,
-				f.returnEscapes,
-			)
+			return fieldWrites(instruction)
 		}
 		return f.unchangedBetween(left, right, writes)
 	}
