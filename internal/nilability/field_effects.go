@@ -258,6 +258,7 @@ func (f *flow) effectAt(
 	root = f.canonical(root)
 	var found *ssa.Call
 	var effect FieldEffect
+	var method *types.Func
 	for _, call := range f.effectCalls() {
 		if !f.dominatesInstruction(call, at) {
 			continue
@@ -287,18 +288,20 @@ func (f *flow) effectAt(
 				}
 			}
 			if found == nil || f.dominatesInstruction(found, call) {
-				found, effect = call, candidate
+				found, effect, method = call, candidate, callee.Object
 			}
 		}
 	}
 	if found == nil || f.writesBetweenBy(found, at, f.pathWrites(root, path)) {
 		return Value{}, false
 	}
-	origin := Origin{Kind: ArgumentField, Pos: found.Pos(), Reason: effect.Result.Reason}
-	if callee := found.Call.StaticCallee(); callee != nil {
-		if object, isFunc := callee.Object().(*types.Func); isFunc {
-			origin.Callee = object
-		}
+	// The resolver's object names the method of a call devirtualized
+	// through an interface, which has no static callee.
+	origin := Origin{
+		Kind: ArgumentField,
+		Pos: found.Pos(),
+		Reason: effect.Result.Reason,
+		Callee: method,
 	}
 	return f.instantiate(found, effect.Result, origin, current), true
 }
