@@ -575,6 +575,7 @@ var ruleWhy = map[string]string{
 	"zero-regexp-match-limit": "a zero limit makes FindAll return no matches at all, so the call does nothing",
 	"zero-replace-count": "a replacement count of zero replaces nothing, so the call returns its input unchanged",
 	"missing-test-helper-call": "without t.Helper a failure names the helper's line, not the test case that failed",
+	"test-helper-shape": "a late Helper call or a misplaced testing parameter makes failures name the wrong line and helpers inconsistent",
 	"test-os-call-not-t-method": "the os call leaks environment, directory or temp files into later tests unless the test undoes it on every path",
 	"benchmark-n-in-loop": "inside a b.Loop loop `b.N` is not the iteration count, so code using it measures the wrong thing",
 	"math-rand-v1-import": "math/rand/v2 replaces the original API, dropping global seeding and renaming Intn to IntN",
