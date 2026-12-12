@@ -487,6 +487,8 @@ the documented compatibility policy.
 - [test-never-reaches-package](#test-never-reaches-package)
 - [test-os-call-not-t-method](#test-os-call-not-t-method)
 - [test-pairing](#test-pairing)
+- [testify-error-equality](#testify-error-equality)
+- [testify-expected-actual](#testify-expected-actual)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [text-template-response](#text-template-response)
 - [time-after-in-loop](#time-after-in-loop)
@@ -32325,6 +32327,119 @@ func Parse(input string) (Value, error) { ... }
 func Parse(input string) (Value, error) { ... }
 // parse_test.go
 func TestParse(t *testing.T) { ... }
+```
+
+## testify-error-equality
+
+detects testify equality assertions on errors
+
+Why it matters: comparing errors by value fails once the code wraps them, while ErrorIs follows the
+chain.
+
+assert.Equal(t, ErrNotFound, err) compares errors with ObjectsAreEqual, which fails as soon as the
+code wraps the error with fmt.Errorf("load: %w", err), although the test means to check that the
+error is ErrNotFound. assert.ErrorIs follows the wrap chain. Comparing an error with nil through
+Equal also prints a less useful message than NoError or Error. This is golangci-lint's testifylint
+error-is-as and error-nil checks for equality assertions. The rule reports a call to Equal,
+EqualValues, Exactly, NotEqual or NotEqualValues, or their f variants, of testify's assert or
+require package or of their Assertions, whose two compared values both have types that implement
+error, or one of which is nil and the other an error.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Errors compared as any or another interface that does not implement error are not reported.
+- No fix is offered, because ErrorIs and Equal differ for errors that are equal but not in each
+  other's chain, such as two values of a comparable struct error type.
+
+### Example: Check the error chain
+
+**Incorrect**
+
+```go
+assert.Equal(t, ErrNotFound, err)
+```
+
+**Correct**
+
+```go
+assert.ErrorIs(t, err, ErrNotFound)
+```
+
+## testify-expected-actual
+
+detects testify comparisons with the expected and actual values swapped
+
+Why it matters: testify labels its arguments as expected then actual, so swapped arguments print a
+misleading failure.
+
+testify's comparisons, such as assert.Equal(t, expected, actual), take the expected value first, and
+the failure message labels the two values that way. Passing a literal or constant as the actual
+value and the computed value as the expected one prints a misleading failure: expected: <the
+result>, actual: <the literal>. This is golangci-lint's testifylint expected-actual check. The rule
+reports a call to Equal, EqualValues, Exactly, EqualExportedValues, NotEqual, NotEqualValues, Same,
+NotSame, InDelta, InEpsilon, JSONEq or YAMLEq, or their f variants, of testify's assert or require
+package or of their Assertions, whose actual argument is a constant, nil, or a composite literal or
+conversion built only from them, and whose expected argument is not.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constants, nil, and composite literals, address-taken composite literals and conversions
+  built from them count as expected values; a variable named want or expected does not.
+- No fix is offered, although swapping the arguments is usually right, because the arguments may
+  have side effects whose order the swap changes.
+
+### Example: Pass the expected value first
+
+**Incorrect**
+
+```go
+assert.Equal(t, got, 3)
+```
+
+**Correct**
+
+```go
+assert.Equal(t, 3, got)
 ```
 
 ## testing-goroutine-call
