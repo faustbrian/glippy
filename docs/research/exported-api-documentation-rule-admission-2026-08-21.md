@@ -61,6 +61,12 @@ syntax invocation cannot prove that another file in the package lacks the
 canonical package comment, and moving this entire policy to the types tier
 would violate the cheapest-representation contract. Package documentation
 belongs in a later syntax-package aggregation boundary or a separate rule.
+Since 2026-12-06 the separate rule is `package-comment`, the ST1000 port,
+which reads every non-test file of a package and reports a package with no
+package comment or one that does not start with "Package" and the package
+name; see [its record](package-comment-rule-admission-2026-12-06.md). This
+rule stays limited to declarations, so the two never report the same
+comment.
 Exported embedded fields are also excluded because promotion and documentation
 ownership require package-level type information.
 

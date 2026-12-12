@@ -82,6 +82,10 @@ type PackageLoadOptions struct {
 	// so the load starts with them counted, and a source it reads again with
 	// the same contents is not counted twice.
 	retainedSources PackageSourceSet
+	// effectPrefixes, when set, are the local module paths the effect layers
+	// follow, taken from the whole run's listing. A load of only some roots
+	// must follow the same modules a load of every root does.
+	effectPrefixes []string
 }
 
 // PackageDiagnostic is one canonical package-loading or type-checking error.
