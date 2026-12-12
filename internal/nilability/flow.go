@@ -1827,10 +1827,15 @@ func (f *flow) dropStaleGuards(
 	}
 	for _, guard := range stored.Guards {
 		definition, defined := guard.value.(ssa.Instruction)
-		if !defined || definition.Block() == nil {
+		if !defined || definition.Block() == nil || definition.Parent() != f.function {
 			continue
 		}
-		if f.redefinedBetween(definition, store, load, overwrites) {
+		// A guard not defined before the load on every path to it, as one
+		// a loop defines below a read that a later read forwards to, tests
+		// a later run where its check is seen, whatever the path from the
+		// store (DEVELOP-7352).
+		if !f.precedes(definition, load) ||
+			f.redefinedBetween(definition, store, load, overwrites) {
 			stored.State = MayNil
 			stored.Guards = nil
 			return stored, true
