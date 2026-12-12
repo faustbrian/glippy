@@ -254,6 +254,9 @@ rule changed-wire-tag: warn (profile strict)
 rule changed-wire-type: warn (profile strict)
 rule channel-used-after-close: warn (profile strict)
 rule closed-channel-spin: warn (profile strict)
+rule cognitive-complexity: warn (profile strict)
+  option maximum=30
+  option include-tests=false
 rule comment-missing-space: warn (profile strict)
 rule compare-for-equal: warn (profile strict)
 rule constant-negative-zero: warn (profile strict)
@@ -266,6 +269,9 @@ rule copied-buffer: warn (profile strict)
 rule copied-lock: warn (profile strict)
 rule copy-into-empty-slice: warn (profile strict)
 rule cross-origin-bypass-pattern: warn (profile strict)
+rule cyclomatic-complexity: warn (profile strict)
+  option maximum=30
+  option include-tests=false
 rule dangerous-remove-all: warn (profile strict)
 rule database-call-without-context: warn (profile strict)
 rule database-pool-per-request: warn (profile strict)
@@ -583,8 +589,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/330
-type errors: enabled rules eligible=5/330
+generated files: readable; writes refused; enabled rules eligible=6/332
+type errors: enabled rules eligible=5/332
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -628,6 +634,9 @@ rule changed-wire-tag: warn (profile pedantic)
 rule changed-wire-type: warn (profile pedantic)
 rule channel-used-after-close: warn (profile pedantic)
 rule closed-channel-spin: warn (profile pedantic)
+rule cognitive-complexity: warn (profile pedantic)
+  option maximum=30
+  option include-tests=false
 rule comment-missing-space: warn (profile pedantic)
 rule comment-sentence-end: warn (profile pedantic)
 rule commented-out-code: warn (profile pedantic)
@@ -642,6 +651,9 @@ rule copied-buffer: warn (profile pedantic)
 rule copied-lock: warn (profile pedantic)
 rule copy-into-empty-slice: warn (profile pedantic)
 rule cross-origin-bypass-pattern: warn (profile pedantic)
+rule cyclomatic-complexity: warn (profile pedantic)
+  option maximum=30
+  option include-tests=false
 rule dangerous-remove-all: warn (profile pedantic)
 rule database-call-without-context: warn (profile pedantic)
 rule database-pool-per-request: warn (profile pedantic)
@@ -994,8 +1006,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/363
-type errors: enabled rules eligible=5/363
+generated files: readable; writes refused; enabled rules eligible=6/365
+type errors: enabled rules eligible=5/365
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

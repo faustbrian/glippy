@@ -977,6 +977,9 @@ Glippy rule that already covers it.
 | DEVELOP-6751 | paralleltest | `missing-parallel-test` | restriction | admitted, see [record](research/missing-parallel-test-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | errname, types | `error-type-name` | restriction | admitted, see [record](research/error-type-name-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | tparallel | `parallel-subtests-without-parallel-parent` | restriction | admitted, see [record](research/parallel-subtests-without-parallel-parent-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | gocyclo, cyclop | `cyclomatic-complexity` | complexity | admitted, see [record](research/complexity-metrics-rules-admission-2026-12-12.md) |
+| DEVELOP-6751 | gocognit | `cognitive-complexity` | complexity | admitted, see [record](research/complexity-metrics-rules-admission-2026-12-12.md) |
+| DEVELOP-6751 | maintidx | `maintainability-index` | complexity | queued: a fixed formula, ported in its own change |
 
 ## Admission Evidence
 
