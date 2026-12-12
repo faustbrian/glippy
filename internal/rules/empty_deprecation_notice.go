@@ -125,14 +125,34 @@ type deprecationLine struct {
 }
 
 // emptyDeprecationMarker returns the line holding a paragraph that is exactly
-// "Deprecated:", following the go/doc/comment rules: directive lines are
-// removed, the common indentation is stripped, and a line that is still
-// indented belongs to a code block rather than a paragraph.
+// "Deprecated:".
 func emptyDeprecationMarker(group *ast.CommentGroup) (deprecationLine, bool) {
+	lines := docCommentLines(group, false)
+	for index, current := range lines {
+		if strings.TrimRight(current.text, " \t") != "Deprecated:" {
+			continue
+		}
+		endsParagraph := index == len(lines) - 1 || blankCommentLine(lines[index + 1].text)
+		if startsCommentParagraph(lines, index) && endsParagraph {
+			return current, true
+		}
+	}
+	return deprecationLine{}, false
+}
+
+// docCommentLines returns the text lines of a doc comment following the
+// go/doc/comment rules: directive lines are removed and the common
+// indentation is stripped, so a line that is still indented belongs to a
+// code block rather than a paragraph. With dropSpace, one space after the
+// slashes of a line comment is dropped first, as go/ast does.
+func docCommentLines(group *ast.CommentGroup, dropSpace bool) []deprecationLine {
 	var lines []deprecationLine
 	for _, comment := range group.List {
 		if text, found := strings.CutPrefix(comment.Text, "//"); found {
 			if !goCommentDirective(text) {
+				if dropSpace {
+					text = strings.TrimPrefix(text, " ")
+				}
 				lines = append(lines, deprecationLine{text: text, comment: comment})
 			}
 			continue
@@ -153,17 +173,13 @@ func emptyDeprecationMarker(group *ast.CommentGroup) (deprecationLine, bool) {
 	for index := range lines {
 		lines[index].text = strings.TrimPrefix(lines[index].text, indent)
 	}
-	for index, current := range lines {
-		if strings.TrimRight(current.text, " \t") != "Deprecated:" {
-			continue
-		}
-		startsParagraph := index == 0 || blankCommentLine(lines[index - 1].text)
-		endsParagraph := index == len(lines) - 1 || blankCommentLine(lines[index + 1].text)
-		if startsParagraph && endsParagraph {
-			return current, true
-		}
-	}
-	return deprecationLine{}, false
+	return lines
+}
+
+// startsCommentParagraph reports whether the line at index begins a
+// paragraph: it is the first line or follows a blank one.
+func startsCommentParagraph(lines []deprecationLine, index int) bool {
+	return index == 0 || blankCommentLine(lines[index - 1].text)
 }
 
 // commonIndentation returns the longest run of leading spaces and tabs shared
@@ -220,22 +236,34 @@ func goCommentDirective(text string) bool {
 }
 
 // deprecationMarkerRange returns the physical range of the "Deprecated:"
-// text. It is located in the physical source, because the parser drops
-// carriage returns from block comment text.
+// text.
 func deprecationMarkerRange(ctx *Context, marker deprecationLine) (source.Range, error) {
+	return commentLineTextRange(ctx, marker, "Deprecated:", "empty-deprecation-notice marker")
+}
+
+// commentLineTextRange returns the physical range of the first occurrence of
+// text on a doc comment line. It is located in the physical source, because
+// the scanner drops carriage returns from comment text, so the line is
+// searched with its carriage returns skipped and the match mapped back.
+// what names the text in errors.
+func commentLineTextRange(
+	ctx *Context,
+	marker deprecationLine,
+	text, what string,
+) (source.Range, error) {
+	rule, _, _ := strings.Cut(what, " ")
 	start, found := ctx.File().PhysicalOffset(marker.comment.Slash)
 	content := ctx.File().Bytes()
 	if !found || start >= len(content) {
-		return source.Range{}, fmt.Errorf(
-			"empty-deprecation-notice comment has an invalid source position",
-		)
+		return source.Range{}, fmt.Errorf("%s comment has an invalid source position", rule)
 	}
 	offset := start
 	for line := 0; line < marker.line; line++ {
 		next := bytes.IndexByte(content[offset:], '\n')
 		if next < 0 {
 			return source.Range{}, fmt.Errorf(
-				"empty-deprecation-notice comment line is outside the source",
+				"%s comment line is outside the source",
+				rule,
 			)
 		}
 		offset += next + 1
@@ -244,11 +272,23 @@ func deprecationMarkerRange(ctx *Context, marker deprecationLine) (source.Range,
 	if next := bytes.IndexByte(content[offset:], '\n'); next >= 0 {
 		end = offset + next
 	}
-	column := bytes.Index(content[offset:end], []byte("Deprecated:"))
-	if column < 0 {
-		return source.Range{}, fmt.Errorf(
-			"empty-deprecation-notice marker is missing from the source line",
-		)
+	var stripped []byte
+	var positions []int
+	for index := offset; index < end; index++ {
+		if content[index] != '\r' {
+			stripped = append(stripped, content[index])
+			positions = append(positions, index)
+		}
 	}
-	return source.Range{Start: offset + column, End: offset + column + len("Deprecated:")}, nil
+	column := bytes.Index(stripped, []byte(text))
+	if column < 0 {
+		if what == rule {
+			what += " text"
+		}
+		return source.Range{}, fmt.Errorf("%s is missing from the source line", what)
+	}
+	return source.Range{
+		Start: positions[column],
+		End: positions[column + len(text) - 1] + 1,
+	}, nil
 }

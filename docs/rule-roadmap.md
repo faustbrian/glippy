@@ -926,6 +926,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6746 | `switch-true` (gocritic switchTrue) | style | admitted, see [record](research/switch-true-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `dereferenced-new` (gocritic newDeref) | style | admitted, see [record](research/dereferenced-new-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `redundant-dereference` (gocritic underef) | style | admitted, see [record](research/redundant-dereference-rule-admission-2026-12-07.md) |
+| DEVELOP-6738 | `malformed-deprecation-notice` (gocritic deprecatedComment) | suspicious | admitted, see [record](research/malformed-deprecation-notice-rule-admission-2026-12-12.md) |
 | DEVELOP-6745 | `untagged-marshaled-field` | restriction | admitted, see [record](research/untagged-marshaled-field-rule-admission-2026-12-07.md) |
 | DEVELOP-6745 | `foreign-package-variable-assignment` | suspicious | admitted, see [record](research/foreign-package-variable-assignment-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `reversed-search-arguments` | restriction | admitted, see [record](research/reversed-search-arguments-rule-admission-2026-12-07.md) |
