@@ -185,6 +185,12 @@ func (f *nativeEffectFacts) noteForeignGlobalWrites(packages_ []*packages.Packag
 			continue
 		}
 		for _, variable := range foreignGlobalWrites(pkg) {
+			// A test package's write into an ordinary package's variable
+			// runs only in a test binary, so it leaves what production
+			// readers see alone (DEVELOP-7174).
+			if pkg.ForTest != "" && f.variantPrefix(variable.Pkg()) == "" {
+				continue
+			}
 			if identity, named := f.variantIdentity(variable, encoder); named {
 				f.foreignWrittenGlobals[identity] = true
 			}

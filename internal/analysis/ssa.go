@@ -75,7 +75,12 @@ func RunSSA(
 	effects := cloneNativeEffectFacts(loaded.effectFacts)
 	// A root that sets another package's variable, as main does, keeps
 	// that variable's recorded state from its readers (DEVELOP-7150).
-	effects.noteForeignGlobalWrites(ssaInputs)
+	// Test variants are registered first, so a test's write keys the test
+	// variant's identity, not the one production code reads.
+	if effects != nil {
+		effects.noteTestVariants(ssaInputs)
+		effects.noteForeignGlobalWrites(ssaInputs)
+	}
 	if loaded.effectFacts != nil && !loaded.rootEffects {
 		returnStates := newReturnStateAnalysis(ctx, ssaInputs, effects, noReturns)
 		returnStates.buildAll()

@@ -1486,6 +1486,17 @@ func loadNativeEffectFacts(
 		}
 		facts.layerNilability = make(map[string]bool)
 	}
+	if options.LoadNilabilityFacts {
+		// Every loaded writer of another package's variable is known
+		// before any reader is solved, whatever layer it is in
+		// (DEVELOP-7150).
+		scanned := slices.Clone(roots)
+		for _, layer := range layers {
+			scanned = append(scanned, layer...)
+		}
+		facts.noteTestVariants(scanned)
+		facts.noteForeignGlobalWrites(scanned)
+	}
 	for _, group := range groups {
 		var nilabilityGroup []*packages.Package
 		for _, pkg := range group {

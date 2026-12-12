@@ -89,6 +89,11 @@ func use(r *R) int {
 func TestResetInTests(t *testing.T) {
 	_ = use(nil) /* reset in tests */
 }
+
+// An external test's write into the sentinel runs only in the test binary.
+func TestWriteInTests(t *testing.T) {
+	dep.ErrResetInTests = nil
+}
 `,
 		"user/user.go": `package user
 
