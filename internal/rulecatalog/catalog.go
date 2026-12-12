@@ -76,6 +76,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewEmptyBranchRule(),
 		rules.NewEmptyDeprecationNoticeRule(),
 		rules.NewMalformedDeprecationNoticeRule(),
+		rules.NewDuplicateSwitchCaseRule(),
 		rules.NewElaborateSleepRule(),
 		rules.NewErrorMessageMatchRule(),
 		rules.NewErrorTypeAssertionRule(),

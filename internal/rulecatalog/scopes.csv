@@ -108,6 +108,7 @@ duplicate-call-argument,package,reads its own package and the exported API of it
 duplicate-condition,file,reads only the file it reports on
 duplicate-cutset-character,package,reads its own package and the exported API of its imports
 duplicate-import,file,reads only the file it reports on
+duplicate-switch-case,file,reads only the file it reports on
 duplicated-sentinel-error,package,reads its own package and the exported API of its imports
 duration-times-duration,package,reads its own package and the exported API of its imports
 duration-unit-suffix,package,reads its own package and the exported API of its imports

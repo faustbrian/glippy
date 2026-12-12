@@ -2,7 +2,7 @@ package analysis
 
 import (
 	"context"
-	"runtime"
+	"runtime/metrics"
 	"slices"
 	"sort"
 	"sync"
@@ -115,13 +115,8 @@ func beginStatisticsMeasurement(statistics *Statistics) statisticsMeasurement {
 	if statistics == nil {
 		return statisticsMeasurement{}
 	}
-	var memory runtime.MemStats
-	runtime.ReadMemStats(&memory)
-	return statisticsMeasurement{
-		started: time.Now(),
-		mallocs: memory.Mallocs,
-		totalAlloc: memory.TotalAlloc,
-	}
+	mallocs, totalAlloc := readAllocationCounters()
+	return statisticsMeasurement{started: time.Now(), mallocs: mallocs, totalAlloc: totalAlloc}
 }
 
 func finishStatisticsMeasurement(started statisticsMeasurement) StatisticsMetric {
@@ -129,14 +124,50 @@ func finishStatisticsMeasurement(started statisticsMeasurement) StatisticsMetric
 		return StatisticsMetric{}
 	}
 	finished := time.Now()
-	var memory runtime.MemStats
-	runtime.ReadMemStats(&memory)
+	mallocs, totalAlloc := readAllocationCounters()
 	return StatisticsMetric{
 		Calls: 1,
 		Duration: finished.Sub(started.started),
-		Allocations: positiveDelta(memory.Mallocs, started.mallocs),
-		AllocatedBytes: positiveDelta(memory.TotalAlloc, started.totalAlloc),
+		Allocations: positiveDelta(mallocs, started.mallocs),
+		AllocatedBytes: positiveDelta(totalAlloc, started.totalAlloc),
 	}
+}
+
+// allocationMetrics are the runtime/metrics counters that add up to
+// runtime.MemStats.Mallocs and TotalAlloc. Reading them does not stop the
+// world, as runtime.ReadMemStats does: every rule callback is measured, and
+// stopping every worker twice per callback dominated a large run. Unlike
+// ReadMemStats, a read does not first flush each processor's cached spans,
+// so allocations reach the process-wide counters a span at a time: a
+// measurement can miss up to a cached span's worth of its own allocations
+// per size class and include as many made before it.
+var allocationMetrics = [...]string{
+	"/gc/heap/allocs:objects",
+	"/gc/heap/tiny/allocs:objects",
+	"/gc/heap/allocs:bytes",
+}
+
+// allocationSamples reuses sample buffers, because metrics.Read makes its
+// argument escape and a fresh buffer per read would itself be counted.
+var allocationSamples = sync.Pool{
+	New: func() any {
+		samples := new([len(allocationMetrics)]metrics.Sample)
+		for index, name := range allocationMetrics {
+			samples[index].Name = name
+		}
+		return samples
+	},
+}
+
+// readAllocationCounters returns the process's cumulative heap allocation
+// count, tiny allocations included, and allocated bytes.
+func readAllocationCounters() (mallocs, totalAlloc uint64) {
+	samples := allocationSamples.Get().(*[len(allocationMetrics)]metrics.Sample)
+	metrics.Read(samples[:])
+	mallocs = samples[0].Value.Uint64() + samples[1].Value.Uint64()
+	totalAlloc = samples[2].Value.Uint64()
+	allocationSamples.Put(samples)
+	return mallocs, totalAlloc
 }
 
 func positiveDelta(after, before uint64) uint64 {
