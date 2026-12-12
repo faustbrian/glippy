@@ -17,6 +17,8 @@ var g *T
 
 type box struct{ p *T }
 
+func reset() { g = &T{} }
+
 func reportedGlobalStoredInEarlierIteration(m map[int]*T, ks []int) int {
 	g = &T{}
 	s := 0
@@ -139,6 +141,55 @@ func silentLazyMapResetAfterStore(lazy, m map[int]*T, ks []int) int {
 	return s
 }
 
+func silentGlobalResetByCallAfterRead(m map[int]*T, ks []int) int {
+	s := 0
+	for _, k := range ks {
+		v, ok := m[k]
+		if g == nil {
+			s--
+		}
+		if k > 0 {
+			var x *T
+			if ok {
+				x = v
+			}
+			g = x
+		}
+		if ok {
+			s += g.f
+		}
+		reset()
+	}
+	return s
+}
+
+func silentFieldResetByCallInNestedLoop(b *box, m map[int]*T, ks [][]int, touch func(*box)) int {
+	s := 0
+	for _, inner := range ks {
+		if b.p == nil {
+			s--
+		}
+		for _, k := range inner {
+			v, ok := m[k]
+			if b.p == nil {
+				s--
+			}
+			if ok {
+				s += b.p.f
+			}
+			if k > 0 {
+				var x *T
+				if ok {
+					x = v
+				}
+				b.p = x
+			}
+			touch(b)
+		}
+	}
+	return s
+}
+
 func silentGuardDefinedBeforeLoop(m map[int]*T, ks []int) int {
 	v, ok := m[0]
 	g = &T{}
@@ -247,6 +298,8 @@ func silentResetInOuterLoop(m map[int]*T, ks [][]int) int {
 			"reportedFieldStoredInEarlierIteration": true,
 			"reportedGlobalCheckedBeforeStore": true,
 			"silentGuardDefinedBeforeLoop": false,
+			"silentGlobalResetByCallAfterRead": false,
+			"silentFieldResetByCallInNestedLoop": false,
 			"silentFieldResetAfterStore": false,
 			"silentLazyMapResetAfterStore": false,
 			"silentResetAndReadBeforeStore": false,
