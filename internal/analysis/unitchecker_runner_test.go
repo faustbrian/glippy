@@ -644,8 +644,11 @@ func TestUnitcheckerPrefetchRunsGoVetOncePerRun(t *testing.T) {
 		return strings.Count(string(contents), "run")
 	}
 	unitchecker := runner.(*unitcheckerFactAnalyzerRunner)
-	release, _ := unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
-	if _, err := runner.RunPackageFactAnalyzer(context.Background(), request); err != nil {
+	runContext, release, _ := unitchecker.prefetchPackageFactAnalyzer(
+		context.Background(),
+		options,
+	)
+	if _, err := runner.RunPackageFactAnalyzer(runContext, request); err != nil {
 		t.Fatal(err)
 	}
 	release()
@@ -653,16 +656,14 @@ func TestUnitcheckerPrefetchRunsGoVetOncePerRun(t *testing.T) {
 		t.Fatalf("a prefetched request ran go vet %d times, want once", got)
 	}
 	// An unclaimed process is dropped when its run ends.
-	release, _ = unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
-	unitchecker.mu.Lock()
-	for _, run := range unitchecker.pending {
-		unitchecker.mu.Unlock()
-		<-run.done
-		unitchecker.mu.Lock()
-	}
-	unitchecker.mu.Unlock()
+	runContext, release, _ = unitchecker.prefetchPackageFactAnalyzer(
+		context.Background(),
+		options,
+	)
+	prefetch := runContext.Value(unitcheckerPrefetchContextKey{}).(*unitcheckerPrefetch)
+	<-prefetch.run.done
 	release()
-	if _, err := runner.RunPackageFactAnalyzer(context.Background(), request); err != nil {
+	if _, err := runner.RunPackageFactAnalyzer(runContext, request); err != nil {
 		t.Fatal(err)
 	}
 	if got := count(); got != 3 {
@@ -803,11 +804,14 @@ func TestUnitcheckerRequestIgnoresAPrefetchWithOtherInputs(t *testing.T) {
 			t.Fatal(err)
 		}
 		unitchecker := runner.(*unitcheckerFactAnalyzerRunner)
-		release, _ := unitchecker.prefetchPackageFactAnalyzer(context.Background(), base)
+		runContext, release, _ := unitchecker.prefetchPackageFactAnalyzer(
+			context.Background(),
+			base,
+		)
 		requested := base
 		change(&requested)
 		if _, err := runner.RunPackageFactAnalyzer(
-			context.Background(),
+			runContext,
 			PackageFactAnalyzerRequest{
 				Identity: UnitcheckerPrintfIdentity,
 				Analyzer: "printf",
@@ -821,9 +825,10 @@ func TestUnitcheckerRequestIgnoresAPrefetchWithOtherInputs(t *testing.T) {
 			err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		unitchecker.mu.Lock()
-		claimed := len(unitchecker.pending) == 0
-		unitchecker.mu.Unlock()
+		prefetch := runContext.Value(unitcheckerPrefetchContextKey{}).(*unitcheckerPrefetch)
+		prefetch.mu.Lock()
+		claimed := prefetch.run == nil
+		prefetch.mu.Unlock()
 		release()
 		if claimed {
 			t.Errorf(
@@ -878,26 +883,140 @@ func TestUnitcheckerPrefetchReportsWhetherItStarted(t *testing.T) {
 		ModuleMode: ModuleReadonly,
 		Env: os.Environ(),
 	}
-	release, started := unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
+	runContext, release, started := unitchecker.prefetchPackageFactAnalyzer(
+		context.Background(),
+		options,
+	)
 	t.Cleanup(release)
 	if !started {
 		t.Fatal("a first prefetch reported no started go vet")
 	}
-	if again, startedAgain := unitchecker.prefetchPackageFactAnalyzer(
-		context.Background(),
-		options,
-	);
+	if _, again, startedAgain := unitchecker.prefetchPackageFactAnalyzer(runContext, options);
 		startedAgain {
 		again()
-		t.Fatal("a prefetch whose key is pending reported a started go vet")
+		t.Fatal("a prefetch whose run already holds one reported a started go vet")
 	}
 	overlaid := options
 	overlaid.Overlay = map[string][]byte{filepath.Join(root, "a.go"): []byte("package a\n")}
-	if _, startedOverlaid := unitchecker.prefetchPackageFactAnalyzer(
+	if _, _, startedOverlaid := unitchecker.prefetchPackageFactAnalyzer(
 		context.Background(),
 		overlaid,
 	);
 		startedOverlaid {
 		t.Fatal("a prefetch with an overlay reported a started go vet")
+	}
+	// Once the run released its process, a restart of the run starts anew.
+	release()
+	_, restarted, startedAfterRelease := unitchecker.prefetchPackageFactAnalyzer(
+		runContext,
+		options,
+	)
+	t.Cleanup(restarted)
+	if !startedAfterRelease {
+		t.Fatal("a prefetch after its run's release reported no started go vet")
+	}
+}
+
+// TestUnitcheckerPrefetchStaysWithItsRun covers two overlapping runs with
+// the same load options: each run's request reads the go vet its own run
+// started, and one run's release does not stop the other's process.
+func TestUnitcheckerPrefetchStaysWithItsRun(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Glippy does not support Windows runtime execution")
+	}
+	t.Parallel()
+
+	root := t.TempDir()
+	path := filepath.Join(root, "sample.go")
+	file, err := source.Load(path, []byte("package sample\nfunc run() {}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	counter := filepath.Join(root, "counter")
+	goBinary := filepath.Join(root, "go")
+	script := "#!/bin/sh\n" +
+		"n=$(( $(cat \"$GLIPPY_TEST_COUNTER\" 2>/dev/null || echo 0) + 1 ))\n" +
+		"echo $n > \"$GLIPPY_TEST_COUNTER\"\n" +
+		"printf '{\"example.com/sample\":{\"printf\":[{\"posn\":\"%s:2:6\",\"end\":\"%s:2:9\",\"message\":\"go vet %s\"}]}}' \"$GLIPPY_TEST_SOURCE\" \"$GLIPPY_TEST_SOURCE\" \"$n\"\n" +
+		"exit 1\n"
+	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := NewUnitcheckerFactAnalyzerRunner(
+		UnitcheckerFactAnalyzerRunnerOptions{Executable: "/opt/glippy", GoBinary: goBinary},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unitchecker := runner.(*unitcheckerFactAnalyzerRunner)
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"./..."},
+		Tests: true,
+		ModuleMode: ModuleReadonly,
+		Env: append(
+			os.Environ(),
+			"GLIPPY_TEST_COUNTER=" + counter,
+			"GLIPPY_TEST_SOURCE=" + path,
+		),
+	}
+	request := PackageFactAnalyzerRequest{
+		Identity: UnitcheckerPrintfIdentity,
+		Analyzer: "printf",
+		LoadOptions: options,
+		Sources: PackageSourceSet{
+			paths: []string{path},
+			files: map[string]*source.File{path: file},
+		},
+	}
+	read := func(ctx context.Context) string {
+		t.Helper()
+		diagnostics, err := runner.RunPackageFactAnalyzer(ctx, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(diagnostics) != 1 {
+			t.Fatalf("diagnostics = %#v", diagnostics)
+		}
+		return diagnostics[0].Message
+	}
+	first, releaseFirst, startedFirst := unitchecker.prefetchPackageFactAnalyzer(
+		context.Background(),
+		options,
+	)
+	t.Cleanup(releaseFirst)
+	// The first run's go vet finishes before the second starts, so the
+	// counter numbers them in order.
+	<-first.Value(unitcheckerPrefetchContextKey{}).(*unitcheckerPrefetch).run.done
+	second, releaseSecond, startedSecond := unitchecker.prefetchPackageFactAnalyzer(
+		context.Background(),
+		options,
+	)
+	t.Cleanup(releaseSecond)
+	if !startedFirst || !startedSecond {
+		t.Fatalf("overlapping runs started go vet: %v, %v", startedFirst, startedSecond)
+	}
+	<-second.Value(unitcheckerPrefetchContextKey{}).(*unitcheckerPrefetch).run.done
+	if got := read(second); got != "go vet 2" {
+		t.Fatalf("the second run read %q, want its own go vet 2", got)
+	}
+	if got := read(first); got != "go vet 1" {
+		t.Fatalf("the first run read %q, want its own go vet 1", got)
+	}
+	// A third run's process survives an earlier run's release, and a
+	// released run's request runs go vet anew.
+	third, releaseThird, _ := unitchecker.prefetchPackageFactAnalyzer(
+		context.Background(),
+		options,
+	)
+	t.Cleanup(releaseThird)
+	<-third.Value(unitcheckerPrefetchContextKey{}).(*unitcheckerPrefetch).run.done
+	releaseFirst()
+	releaseSecond()
+	if got := read(third); got != "go vet 3" {
+		t.Fatalf("the third run read %q, want its own go vet 3", got)
+	}
+	if got := read(second); got != "go vet 4" {
+		t.Fatalf("the released second run read %q, want a new go vet 4", got)
 	}
 }

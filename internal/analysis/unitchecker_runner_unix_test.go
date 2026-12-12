@@ -44,7 +44,7 @@ func TestUnitcheckerPrefetchStopsAnUnclaimedGoVet(t *testing.T) {
 		Env: append(os.Environ(), "GLIPPY_TEST_MARKS=" + marks),
 	}
 	unitchecker := runner.(*unitcheckerFactAnalyzerRunner)
-	release, _ := unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
+	_, release, _ := unitchecker.prefetchPackageFactAnalyzer(context.Background(), options)
 	t.Cleanup(release)
 	var child int
 	var temporary string
