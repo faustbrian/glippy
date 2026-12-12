@@ -57,6 +57,19 @@ func obligationReachesOpenReturnWithEdgeDischarge(
 	classify func(ast.Node) obligationEffect,
 	discharged func(*cfg.Block, *cfg.Block) bool,
 ) bool {
+	return obligationReachesLeak(start, classify, discharged, true)
+}
+
+// obligationReachesLeak reports whether the obligation is lost, or, when
+// returnsLeak is set, reaches a return open. A release already deferred
+// before the acquisition covers every return but not a loss, such as an
+// overwrite.
+func obligationReachesLeak(
+	start obligationStart,
+	classify func(ast.Node) obligationEffect,
+	discharged func(*cfg.Block, *cfg.Block) bool,
+	returnsLeak bool,
+) bool {
 	if start.block == nil || classify == nil {
 		return false
 	}
@@ -85,7 +98,7 @@ func obligationReachesOpenReturnWithEdgeDischarge(
 		case obligationLost:
 			return true
 		}
-		if current.block.Return() != nil {
+		if returnsLeak && current.block.Return() != nil {
 			return true
 		}
 		for _, successor := range current.block.Succs {

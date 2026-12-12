@@ -132,6 +132,38 @@ func printAddress(ctx context.Context, tracer trace.Tracer) {
 	slog.Info("started", "span", &span)
 }
 
+func earlyRestart(ctx context.Context, tracer trace.Tracer) {
+	var span trace.Span
+	defer func() { span.End() }()
+	ctx, span = tracer.Start(ctx, "early-first")
+	ctx, span = tracer.Start(ctx, "early-second")
+}
+
+func earlyLoop(ctx context.Context, tracer trace.Tracer, n int) {
+	var span trace.Span
+	defer func() { span.End() }()
+	for range n {
+		ctx, span = tracer.Start(ctx, "early-loop")
+	}
+}
+
+func lateDefer(ctx context.Context, tracer trace.Tracer) {
+	_, span := tracer.Start(ctx, "late")
+	if err := load(ctx); err != nil {
+		return
+	}
+	defer func() { span.End() }()
+}
+
+func shadowed(ctx context.Context, tracer trace.Tracer) {
+	var span trace.Span
+	defer func() { span.End() }()
+	{
+		_, span := tracer.Start(ctx, "shadow")
+		_ = span
+	}
+}
+
 func earlyMethod(ctx context.Context, tracer trace.Tracer) {
 	var span trace.Span
 	defer span.End()
@@ -159,6 +191,10 @@ func discarded(ctx context.Context, tracer trace.Tracer) {
 		"ctx, span = tracer.Start(ctx, \"early-no-end\")",
 		"ctx, span = tracer.Start(ctx, \"early-branch\")",
 		"_, span := tracer.Start(ctx, \"print-address\")",
+		"ctx, span = tracer.Start(ctx, \"early-first\")",
+		"ctx, span = tracer.Start(ctx, \"early-loop\")",
+		"_, span := tracer.Start(ctx, \"late\")",
+		"_, span := tracer.Start(ctx, \"shadow\")",
 		"ctx, span = tracer.Start(ctx, \"early-method\")",
 	}
 	discards := []struct {
@@ -336,6 +372,15 @@ func earlyDefer(ctx context.Context, tracer trace.Tracer) {
 		}
 	}()
 	ctx, span = tracer.Start(ctx, "early")
+}
+
+func earlyInCase(ctx context.Context, tracer trace.Tracer, kind int) {
+	switch kind {
+	case 1:
+		var span trace.Span
+		defer func() { span.End() }()
+		ctx, span = tracer.Start(ctx, "early-case")
+	}
 }
 
 func caseEnded(ctx context.Context, tracer trace.Tracer, kind int, ready chan int) {

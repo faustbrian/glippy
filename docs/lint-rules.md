@@ -4303,6 +4303,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
+  what the holder of the pointer does, except as a formatting argument.
 - A statically resolved helper in a selected local-source module that provably borrows the
   cancellation function does not discharge the obligation; guaranteed invocation or ownership
   transfer must cover every normally returning helper path.
@@ -12600,6 +12602,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
+  what the holder of the pointer does, except as a formatting argument.
 - Responses are recognized from net/http Get, Head, Post, and PostForm functions, Client.Do, Get,
   Head, Post, and PostForm methods, and statically resolved functions and methods whose
   owned-response fact holds, bound by an assignment or by any specification of a local var
@@ -12765,6 +12769,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in reopen(&value), makes its state unknown afterwards, since the
+  callee may replace it through the pointer.
 - Responses are tracked only from direct net/http package or Client helpers followed immediately by
   a returning err != nil guard, a narrower set than http-response-body-not-closed follows.
 - The rule recognizes direct Body.Read and Body.Close calls plus exact io.ReadAll, ReadAtLeast,
@@ -24445,6 +24451,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
+  what the holder of the pointer does, except as a formatting argument.
 - Candidates are identifier-backed local assignments or one-spec initialized local var declarations
   of a call whose result has the exact type pgx.BatchResults; results stored in fields or containers
   transfer ownership and are not followed.
@@ -24600,9 +24608,10 @@ None.
   obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
   and transfers ownership.
 - Taking the connection's address, as in defer cleanup(&conn) or p := &conn, hands it off; a
-  deferred function literal declared before Acquire, in a block that encloses it, counts as
-  releasing it when it calls Release on it; connections acquired in case bodies and if init
-  statements are followed too.
+  deferred function literal declared before Acquire, in a block or case body that encloses it,
+  counts as releasing it on every return when it calls Release or Hijack on it anywhere in its body,
+  even conditionally, though overwriting the connection still reports; connections acquired in case
+  bodies and if init statements are followed too.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Release an acquired connection
@@ -24754,9 +24763,10 @@ None.
   obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
   and transfers ownership.
 - Taking the rows' address, as in defer cleanup(&rows) or p := &rows, hands them off; a deferred
-  function literal declared before the acquisition, in a block that encloses it, counts as closing
-  the rows when it calls Close on them; rows acquired in case bodies and if init statements are
-  followed too.
+  function literal declared before the acquisition, in a block or case body that encloses it, counts
+  as closing the rows on every return when it calls Close on them anywhere in its body, even
+  conditionally, though overwriting the rows still reports; rows acquired in case bodies and if init
+  statements are followed too.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Close rows before an early return
@@ -27910,6 +27920,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
+  what the holder of the pointer does, except as a formatting argument.
 - Only direct resource == nil and resource != nil conditions discharge the nil branch; compound
   nilness, aliases, and indirect comparisons remain conservative.
 - Acquisitions recognize one call returning into an assignment or a one-spec initialized local var
@@ -28023,6 +28035,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in reopen(&value), makes its state unknown afterwards, since the
+  callee may replace it through the pointer.
 - The initial contract tracks direct local call results whose static type has Close() error and a
   curated set of I/O, file, deadline, synchronization, and accept operations.
 - An exact selected-module Close() error method whose complete body only returns a field reached
@@ -30323,8 +30337,9 @@ None.
   obligation open.
 - Taking the span's address, as in defer finish(&span, &err), p := &span or return &span, hands it
   off without checking that the holder of the pointer ends it, except as a formatting argument.
-- A deferred function literal declared before Start assigns the span counts as ending it when it
-  calls End on the span anywhere in its body and its block encloses the Start call; a deferred
+- A deferred function literal declared before Start assigns the span counts as ending it on every
+  return when it calls End on the span anywhere in its body, even conditionally, and its block or
+  case body encloses the Start call, though overwriting the span still reports; a deferred
   span.End() written before Start does not, since it captures the span's value at that point.
 - spancheck's other checks, RecordError and SetStatus on error paths, are not ported.
 - Generated files and packages with type errors are excluded.
@@ -30913,6 +30928,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
+  what the holder of the pointer does, except as a formatting argument.
 - Transactions are the ones sql-transaction-not-completed recognizes: a call to a function or method
   whose name starts with begin and that returns (pgx.Tx, error), database/sql DB.Begin, DB.BeginTx
   and Conn.BeginTx, and sqlx Beginx and BeginTxx, each followed directly by a returning err != nil
@@ -31048,6 +31065,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking
+  what the holder of the pointer does, except as a formatting argument.
 - The contract recognizes calls to a function or method whose name starts with begin, in any letter
   case, and that returns (pgx.Tx, error), database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx calls,
   in assignments or one-spec initialized local var declarations followed immediately by an err !=
@@ -31157,6 +31176,8 @@ None.
 
 ### Known limitations
 
+- Taking the value's address, as in reopen(&value), makes its state unknown afterwards, since the
+  callee may replace it through the pointer.
 - The contract recognizes direct database/sql DB.Begin, DB.BeginTx, and Conn.BeginTx assignments and
   sqlx Beginx and BeginTxx assignments followed immediately by a returning acquisition-error guard,
   and sqlx DB.MustBegin and DB.MustBeginTx assignments.
@@ -31613,6 +31634,8 @@ None.
 
 ### Known limitations
 
+- Taking the transaction's address, as in run(&tx), ends the window in which statements outside it
+  are reported, since the callee may complete it.
 - On an *sqlx.DB, the statement methods are the promoted database/sql ones and sqlx Get, Select,
   Queryx, QueryRowx, NamedExec, NamedQuery and MustExec with their Context variants; package-level
   sqlx functions that receive the pool, such as sqlx.Get(db, &value, query), are not reported.

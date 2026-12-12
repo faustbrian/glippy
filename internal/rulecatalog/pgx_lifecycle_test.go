@@ -1711,6 +1711,7 @@ func TestPGXResourceRulesCoverAddressesEarlyDefersAndClauses(t *testing.T) {
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -1746,6 +1747,56 @@ func caseConn(ctx context.Context, pool *pgxpool.Pool, kind int) {
 	}
 }
 
+func commConn(ctx context.Context, pool *pgxpool.Pool, ready chan int) {
+	select {
+	case <-ready:
+		conn, _ := pool.Acquire(ctx)
+		_ = conn
+	}
+}
+
+func initConn(ctx context.Context, pool *pgxpool.Pool) {
+	if conn, err := pool.Acquire(ctx); err == nil {
+		_ = conn
+	}
+}
+
+func loggedRows(ctx context.Context, pool *pgxpool.Pool) {
+	rows, _ := pool.Query(ctx, "SELECT 8")
+	slog.Info("rows", "rows", &rows)
+}
+
+func earlyRestartRows(ctx context.Context, pool *pgxpool.Pool) {
+	var rows pgx.Rows
+	defer func() { rows.Close() }()
+	rows, _ = pool.Query(ctx, "SELECT 9")
+	rows, _ = pool.Query(ctx, "SELECT 10")
+}
+
+func lateDeferRows(ctx context.Context, pool *pgxpool.Pool) error {
+	rows, _ := pool.Query(ctx, "SELECT 11")
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	defer func() { rows.Close() }()
+	return nil
+}
+
+func shadowedRows(ctx context.Context, pool *pgxpool.Pool) {
+	var rows pgx.Rows
+	defer func() { rows.Close() }()
+	{
+		rows, _ := pool.Query(ctx, "SELECT 12")
+		_ = rows.Scan()
+	}
+}
+
+func noCloseRows(ctx context.Context, pool *pgxpool.Pool) {
+	var rows pgx.Rows
+	defer func() { _ = rows }()
+	rows, _ = pool.Query(ctx, "SELECT 13")
+}
+
 func closeRows(rows *pgx.Rows) {}
 
 func addressRows(ctx context.Context, pool *pgxpool.Pool) {
@@ -1775,17 +1826,41 @@ func earlyConn(ctx context.Context, pool *pgxpool.Pool) {
 	conn, _ = pool.Acquire(ctx)
 }
 
-func caseClosed(ctx context.Context, pool *pgxpool.Pool, kind int) {
+func caseClosed(ctx context.Context, pool *pgxpool.Pool, kind int, ready chan int) {
 	switch kind {
 	case 1:
 		rows, _ := pool.Query(ctx, "SELECT 7")
 		rows.Close()
+	case 2:
+		var conn *pgxpool.Conn
+		defer func() { conn.Release() }()
+		conn, _ = pool.Acquire(ctx)
+	}
+	select {
+	case <-ready:
+		rows, _ := pool.Query(ctx, "SELECT 14")
+		rows.Close()
+	}
+	if rows, err := pool.Query(ctx, "SELECT 15"); err == nil {
+		rows.Close()
+	}
+	if conn, err := pool.Acquire(ctx); err == nil {
+		conn.Release()
 	}
 }
 `
 	root := pgxLifecycleModule(t, map[string]string{"sample/sample.go": input})
 	rows := runPGXLifecycleRule(t, root, "pgx-rows-not-closed")
-	want := []string{"SELECT 1", "SELECT 2", "SELECT 3"}
+	want := []string{
+		"SELECT 1",
+		"SELECT 2",
+		"SELECT 3",
+		"SELECT 8",
+		"SELECT 9",
+		"SELECT 11",
+		"SELECT 12",
+		"SELECT 13",
+	}
 	if len(rows.Files) != 1 || len(rows.Files[0].Diagnostics) != len(want) {
 		t.Fatalf("rows result = %#v", rows)
 	}
@@ -1802,10 +1877,20 @@ func caseClosed(ctx context.Context, pool *pgxpool.Pool, kind int) {
 		}
 	}
 	conns := runPGXLifecycleRule(t, root, "pgx-conn-not-released")
-	start := strings.Index(input, "conn, _ := pool.Acquire(ctx)")
-	if len(conns.Files) != 1 ||
-		len(conns.Files[0].Diagnostics) != 1 ||
-		conns.Files[0].Diagnostics[0].Range.Start != start {
-		t.Fatalf("conn result = %#v, want start %d", conns, start)
+	first := strings.Index(input, "conn, _ := pool.Acquire(ctx)")
+	second := first + 1 + strings.Index(input[first + 1:], "conn, _ := pool.Acquire(ctx)")
+	third := strings.Index(input, "conn, err := pool.Acquire(ctx); err == nil {\n\t\t_ = conn")
+	if len(conns.Files) != 1 || len(conns.Files[0].Diagnostics) != 3 {
+		t.Fatalf("conn result = %#v", conns)
+	}
+	for index, start := range []int{first, second, third} {
+		if conns.Files[0].Diagnostics[index].Range.Start != start {
+			t.Fatalf(
+				"conn diagnostic[%d] = %#v, want start %d",
+				index,
+				conns.Files[0].Diagnostics[index],
+				start,
+			)
+		}
 	}
 }

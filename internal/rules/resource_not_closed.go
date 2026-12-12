@@ -37,6 +37,7 @@ func (resourceNotClosedRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety, CategorySuspicious},
 		KnownLimitations: []string{
+			"Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking what the holder of the pointer does, except as a formatting argument.",
 			"Only direct resource == nil and resource != nil conditions discharge the nil branch; compound nilness, aliases, and indirect comparisons remain conservative.",
 			"Acquisitions recognize one call returning into an assignment or a one-spec initialized local var declaration; declarations containing multiple specifications and parallel multi-expression declarations remain conservative.",
 			"Exact tar, gzip, and multipart writer constructors belong to writer-not-finalized, and pgx.BatchResults belongs to pgx-batch-not-closed; both are excluded from this generic closer rule.",

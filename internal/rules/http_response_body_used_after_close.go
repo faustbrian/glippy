@@ -79,6 +79,7 @@ func (httpResponseBodyUsedAfterCloseRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety, CategorySuspicious},
 		KnownLimitations: []string{
+			"Taking the value's address, as in reopen(&value), makes its state unknown afterwards, since the callee may replace it through the pointer.",
 			"Responses are tracked only from direct net/http package or Client helpers followed immediately by a returning err != nil guard, a narrower set than http-response-body-not-closed follows.",
 			"The rule recognizes direct Body.Read and Body.Close calls plus exact io.ReadAll, ReadAtLeast, ReadFull, Copy, CopyN, and CopyBuffer reader arguments.",
 			"A finding requires every reaching path to have closed the body; conditional closure, aliases, reassignment, ownership transfer, asynchronous or deferred execution, and unknown helpers become conservative unknown state.",

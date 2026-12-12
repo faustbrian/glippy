@@ -35,6 +35,7 @@ func (pgxBatchNotClosedRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySafety},
 		KnownLimitations: []string{
+			"Taking the value's address, as in cleanup(&value) or p := &value, hands it off, without checking what the holder of the pointer does, except as a formatting argument.",
 			"Candidates are identifier-backed local assignments or one-spec initialized local var declarations of a call whose result has the exact type pgx.BatchResults; results stored in fields or containers transfer ownership and are not followed.",
 			"A statically resolved helper in a selected local-source module that provably borrows the results leaves the obligation open; helpers outside those modules, dynamic calls, and function literals that capture the results transfer ownership conservatively.",
 			"Generated files and packages with type errors are excluded.",

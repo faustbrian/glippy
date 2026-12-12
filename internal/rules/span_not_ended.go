@@ -31,7 +31,7 @@ func (spanNotEndedRule) Metadata() Metadata {
 			"Passing the span to any call other than the formatting calls below, including a helper in the same module, hands it off without checking that the helper ends it, and a function literal that captures the span, such as a deferred closure, hands it off whatever its paths do.",
 			"Passing the span to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open.",
 			"Taking the span's address, as in defer finish(&span, &err), p := &span or return &span, hands it off without checking that the holder of the pointer ends it, except as a formatting argument.",
-			"A deferred function literal declared before Start assigns the span counts as ending it when it calls End on the span anywhere in its body and its block encloses the Start call; a deferred span.End() written before Start does not, since it captures the span's value at that point.",
+			"A deferred function literal declared before Start assigns the span counts as ending it on every return when it calls End on the span anywhere in its body, even conditionally, and its block or case body encloses the Start call, though overwriting the span still reports; a deferred span.End() written before Start does not, since it captures the span's value at that point.",
 			"spancheck's other checks, RecordError and SetStatus on error paths, are not ported.",
 			"Generated files and packages with type errors are excluded.",
 		},
