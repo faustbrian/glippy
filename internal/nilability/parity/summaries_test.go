@@ -8,7 +8,6 @@ import (
 	"go/types"
 	"math/bits"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -72,27 +71,7 @@ func (r summaryRule) RunSSA(ctx *rules.SSAContext) ([]rules.Finding, error) {
 // name and each result's state, guards and reason.
 func fixtureSummaries(t *testing.T) map[string]string {
 	t.Helper()
-	gopath, err := filepath.Abs(filepath.Dir(fixtureRoot))
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := filepath.Join(gopath, "src")
-	var patterns []string
-	for _, directory := range fixtureDirectories(t) {
-		patterns = append(patterns, directory + "/...")
-	}
-	loaded, err := analysis.LoadPackages(
-		context.Background(),
-		analysis.PackageLoadOptions{
-			Dir: root,
-			Patterns: patterns,
-			Requirement: rules.RequireSSA,
-			LoadEffectFacts: true,
-			LoadNilabilityFacts: true,
-			ModuleMode: analysis.ModuleGOPATH,
-			Env: append(os.Environ(), "GOPATH=" + gopath, "GOFLAGS="),
-		},
-	)
+	loaded, err := analysis.LoadPackages(context.Background(), fixtureLoadOptions(t))
 	if err != nil {
 		t.Fatal(err)
 	}
