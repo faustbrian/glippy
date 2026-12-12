@@ -55,13 +55,13 @@ func TestReuseRootsReusesEveryCachedGroup(t *testing.T) {
 	c := &packageRunCache{
 		plan: &packageCachePlan{options: PackageCacheOptions{Store: store}},
 		roots: packageRootIndex{
-			index: func(cache.Digest) error {
+			index: func() error {
 				return nil
 			},
 			groups: groups,
 		},
 	}
-	reuse, err := c.reuseRoots(ctx, nil, nil, nil, cache.Digest{})
+	reuse, err := c.reuseRoots(ctx, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestReuseRootsReusesEveryCachedGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.roots.groups = append(groups, marked)
-	reuse, err = c.reuseRoots(ctx, nil, nil, nil, cache.Digest{})
+	reuse, err = c.reuseRoots(ctx, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

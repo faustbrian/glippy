@@ -712,11 +712,8 @@ func listManifest(
 // rejectedGroups returns the root groups whose stored results an earlier
 // attempt of this run could not decode, and marks those results for
 // replacement.
-func (c *packageRunCache) rejectedGroups(
-	rejected []rejectedRootEntry,
-	effectLayers cache.Digest,
-) ([]packageRootGroup, error) {
-	if err := c.roots.index(effectLayers); err != nil {
+func (c *packageRunCache) rejectedGroups(rejected []rejectedRootEntry) ([]packageRootGroup, error) {
+	if err := c.roots.index(); err != nil {
 		return nil, err
 	}
 	groups := make(map[cache.Key]bool, len(rejected))

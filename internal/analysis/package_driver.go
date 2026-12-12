@@ -240,12 +240,7 @@ func RunPackages(
 		!options.analyzeEveryRoot &&
 		onlyCgoBoundaries(loaded.Diagnostics) &&
 		len(loaded.Sources.Problems()) == 0 {
-		reuse, err = runCache.reuseRoots(
-			ctx,
-			registry,
-			selection,
-			loadOptions.Overlay,
-		)
+		reuse, err = runCache.reuseRoots(ctx, registry, selection, loadOptions.Overlay)
 		if err != nil {
 			return result, err
 		}
@@ -433,7 +428,7 @@ func RunPackages(
 		storedGroups = reuse.misses
 	}
 	if runCache != nil && reuse == nil && len(options.rejectedRoots) > 0 {
-		storedGroups, err = runCache.rejectedGroups(options.rejectedRoots, effectLayers)
+		storedGroups, err = runCache.rejectedGroups(options.rejectedRoots)
 		if err != nil {
 			return result, err
 		}

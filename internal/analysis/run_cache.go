@@ -354,7 +354,10 @@ func preparePackageRunCache(
 	for index, pkg := range listedRoots {
 		rootIdentities[index] = packageRootIdentity{pkg.ID, pkg.PkgPath, pkg.ForTest}
 	}
-	run.effectLayers = listedEffectLayers(listedRoots, options.LoadEffectFacts)
+	run.effectLayers, err = listedEffectLayers(listedRoots, options.LoadEffectFacts)
+	if err != nil {
+		return nil, err
+	}
 	run.roots.index = func() error {
 		return run.roots.key(
 			rootIdentities,
