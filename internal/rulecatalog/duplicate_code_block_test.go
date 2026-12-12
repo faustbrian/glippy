@@ -47,44 +47,6 @@ func pattern(n int) {
 	}
 }
 
-func registerSome() {
-	fmt.Println("r0")
-	fmt.Println("r1")
-	fmt.Println("r2")
-	fmt.Println("r3")
-	fmt.Println("r4")
-	fmt.Println("r5")
-	fmt.Println("r6")
-	fmt.Println("r7")
-}
-
-func registerMore() {
-	fmt.Println("s0")
-	fmt.Println("s1")
-	fmt.Println("s2")
-	fmt.Println("s3")
-	fmt.Println("s4")
-	fmt.Println("s5")
-	fmt.Println("s6")
-	fmt.Println("s7")
-	fmt.Println("s8")
-}
-
-func table() {
-	fmt.Println("a", 0)
-	fmt.Println("b", 1)
-	fmt.Println("c", 2)
-	fmt.Println("d", 3)
-	fmt.Println("e", 4)
-	fmt.Println("f", 5)
-	fmt.Println("g", 6)
-	fmt.Println("h", 7)
-	fmt.Println("i", 8)
-	fmt.Println("j", 9)
-	fmt.Println("k", 10)
-	fmt.Println("l", 11)
-	fmt.Println("m", 12)
-}
 `
 
 const duplicateCodeBlockB = `package sample
@@ -135,7 +97,9 @@ func TestDuplicateCodeBlockReportsSameShapedBlocks(t *testing.T) {
 
 	files := runDuplicateCodeBlock(t, 30)
 	a, b := files["a.go"], files["b.go"]
-	if len(a) != 1 || len(b) != 1 || len(files["a_test.go"]) + len(files["b_test.go"]) != 0 {
+	if len(a) != 1 ||
+		len(b) != 1 ||
+		len(files["a_test.go"]) + len(files["b_test.go"]) + len(files["table.go"]) != 0 {
 		t.Fatalf("diagnostics = %#v", files)
 	}
 	firstStart := strings.Index(duplicateCodeBlockA, "func first")
@@ -170,7 +134,17 @@ func runDuplicateCodeBlock(t *testing.T, threshold int64) map[string][]rules.Dia
 	t.Helper()
 	root := t.TempDir()
 	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/sample\n\ngo 1.25.0\n")
-	writeFixture(t, filepath.Join(root, "a.go"), duplicateCodeBlockA)
+	// A table of thirteen similar statements and two registration
+	// functions made of one repeating call are repetitive patterns.
+	writeFixture(
+		t,
+		filepath.Join(root, "a.go"),
+		duplicateCodeBlockA +
+			printCalls("table", 13, 2) +
+			printCalls("registerSome", 8, 1) +
+			printCalls("registerMore", 9, 1),
+	)
+	writeFixture(t, filepath.Join(root, "table.go"), duplicateCodeBlockTables())
 	writeFixture(t, filepath.Join(root, "b.go"), duplicateCodeBlockB)
 	writeFixture(t, filepath.Join(root, "a_test.go"), duplicateCodeBlockTest)
 	writeFixture(
@@ -223,83 +197,47 @@ func runDuplicateCodeBlock(t *testing.T, threshold int64) map[string][]rules.Dia
 	return files
 }
 
-func TestDuplicateCodeBlockSkipsCompositeLiteralData(t *testing.T) {
-	t.Parallel()
+func printCalls(name string, count, arguments int) string {
+	body := "\nfunc " + name + "() {\n"
+	for range count {
+		body += "\tfmt.Println(" + strings.Repeat(`"x", `, arguments) + ")\n"
+	}
+	return body + "}\n"
+}
 
-	row := strings.Repeat("1, ", 40)
-	// Negative values at prime positions keep the entries from forming
-	// one repeating pattern.
+// duplicateCodeBlockTables holds lookup tables of literals, map entries and
+// rows, with negative values at prime positions so the entries do not
+// form one repeating pattern.
+func duplicateCodeBlockTables() string {
 	var entries, rows strings.Builder
 	for index := 2; index < 60; index++ {
-		prime := !slices.ContainsFunc(
+		sign := ""
+		if !slices.ContainsFunc(
 			[]int{2, 3, 5, 7},
 			func(divisor int) bool {
 				return index != divisor && index % divisor == 0
 			},
-		)
-		if prime {
-			entries.WriteString(`"k` + strconv.Itoa(index) + `": -1, `)
-			rows.WriteString(`{"a", -1}, `)
-		} else {
-			entries.WriteString(`"k` + strconv.Itoa(index) + `": 1, `)
-			rows.WriteString(`{"a", 1}, `)
+		) {
+			sign = "-"
 		}
+		entries.WriteString(`"k` + strconv.Itoa(index) + `": ` + sign + "1, ")
+		rows.WriteString(`{"a", ` + sign + "1}, ")
 	}
+	row := strings.Repeat("1, ", 40)
 	pair := "[]struct {\n\tk string\n\tv int\n}{"
-	table := "package sample\n\nvar left = []int{" +
+	return "package sample\n\nvar left = []int{" +
 		row +
-		"}\n\n" +
-		"var codes = map[string]int{" +
+		"}\n\nvar codes = map[string]int{" +
 		entries.String() +
-		"}\n\n" +
-		"var pairs = " +
+		"}\n\nvar pairs = " +
 		pair +
 		rows.String() +
-		"}\n\n" +
-		"var right = []int{" +
+		"}\n\nvar right = []int{" +
 		row +
-		"}\n\n" +
-		"var names = map[string]int{" +
+		"}\n\nvar names = map[string]int{" +
 		entries.String() +
-		"}\n\n" +
-		"var more = " +
+		"}\n\nvar more = " +
 		pair +
 		rows.String() +
 		"}\n"
-	root := t.TempDir()
-	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/sample\n\ngo 1.25.0\n")
-	writeFixture(t, filepath.Join(root, "table.go"), table)
-	registry, err := rulecatalog.NewRegistry()
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := runFixturePackages(
-		context.Background(),
-		registry,
-		analysis.RunOptions{
-			Presets: []rules.Preset{},
-			Overrides: map[string]rules.Severity{
-				"duplicate-code-block": rules.SeverityWarn,
-			},
-			RuleOptions: map[string]rules.OptionSet{
-				"duplicate-code-block": rules.NewOptionSet(
-					map[string]rules.OptionValue{
-						"threshold": rules.IntegerOption(30),
-					},
-				),
-			},
-			SourceGoVersion: "go1.25",
-		},
-		analysis.PackageLoadOptions{
-			Dir: root,
-			Patterns: []string{"."},
-			ModuleMode: analysis.ModuleReadonly,
-		},
-	)
-	if err != nil ||
-		len(result.LoadDiagnostics) != 0 ||
-		len(result.Files) != 1 ||
-		len(result.Files[0].Diagnostics) != 0 {
-		t.Fatalf("result = %#v, %v", result, err)
-	}
 }
