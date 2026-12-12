@@ -27009,10 +27009,10 @@ in one copy goes unnoticed.
 
 A string written out in several places, such as a status, a key or a header name, has to be changed
 in every place at once, and a typo in one copy goes unnoticed. The rule is adapted from
-golangci-lint's goconst with its defaults, and reports the first occurrence of a string literal of
-at least min-length characters that the package's non-test files repeat at least min-occurrences
-times in assignments, == and != comparisons, case clauses, return statements and composite literals.
-When a constant with the same value already exists, the message names it.
+golangci-lint's goconst with golangci-lint's defaults, and reports the first occurrence of a string
+literal of at least min-length characters that the package's non-test files repeat at least
+min-occurrences times in assignments, == and != comparisons, case clauses, return statements and
+composite literals. When a constant with the same value already exists, the message names it.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -27041,7 +27041,11 @@ None.
 
 - Literals passed as call arguments are not counted, as in goconst's default, nor are numbers, var
   declarations and constant declarations.
-- Each package is counted on its own, and test files and generated files are not counted.
+- Each package is counted on its own and reported once, at the first occurrence, where goconst
+  reports once per file; test files and generated files are not counted, and a constant in a
+  generated file is not named.
+- As with golangci-lint's default number range, a string that parses as an integer other than 3,
+  such as "200" or "0644", is not counted.
 - goconst's ignore lists, number options and constant-expression evaluation have no counterpart.
 
 ### Example: Name the repeated value
