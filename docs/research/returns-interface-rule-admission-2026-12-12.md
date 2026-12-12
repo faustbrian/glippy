@@ -11,10 +11,10 @@ DEVELOP-6751 ports.
 
 ## Existing Coverage
 
-`api/interface-placement` owns where configured interfaces are declared
-and notes that return-site policy belongs to ireturn. No compiler,
-`go vet` or Staticcheck check reports interface results, and no Glippy
-rule did.
+`api/interface-placement` owns where configured interfaces are declared;
+its overlap note, which named ireturn for return-site policy, now names
+this rule. No compiler, `go vet` or Staticcheck check reports interface
+results, and no Glippy rule did.
 
 ## Contract
 
