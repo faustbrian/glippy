@@ -77,7 +77,7 @@ func classify(value, low, high int, p point, s []int) string {
 		first.Message != "case expression occurs more than once in this switch" ||
 		first.Label != "repeated here" ||
 		first.Help !=
-			"change the repeated case or remove it, since the later one never matches" ||
+			"change the repeated case expression, since it never matches" ||
 		len(first.Related) != 1 ||
 		first.Related[0].Range.Start != indexAfter(input, "case low", "low") ||
 		first.Related[0].Label != "first matched here" ||
