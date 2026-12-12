@@ -140,9 +140,10 @@ anything:
 The key ends with the commit so each run saves its own state, and the restore
 prefix picks the newest earlier state for the same Glippy version. A new
 release cannot use the old entries, so its first run starts from an empty
-directory. Glippy prunes the directory to `cache.max-entries` and
-`cache.max-bytes` after each run; a lower `max-bytes` for CI keeps each saved
-cache small against the repository's cache quota. On other runners the same
+directory. Glippy prunes the directory after each run once it exceeds
+`cache.max-entries` or `cache.max-bytes`, down to a tenth below the limit;
+a lower `max-bytes` for CI keeps each saved cache small against the
+repository's cache quota. On other runners the same
 applies: keep one directory per Glippy version and set `GLIPPY_CACHE_DIR` to
 it.
 
