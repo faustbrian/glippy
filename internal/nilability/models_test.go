@@ -116,6 +116,35 @@ func fatal() {}
 	}
 }
 
+// TestGenericPointerFieldStores checks that a nil stored through a
+// type-parameter pointer to the same struct counts as a write of the
+// field, so a later read is not forwarded as the earlier non-nil value
+// (DEVELOP-7108).
+func TestGenericPointerFieldStores(t *testing.T) {
+	body := `func f[P interface{ *T }](x *T, p P) *T {
+	x.next = &T{}
+	(*p).next = nil
+	return x.next
+}`
+	result := analyzeFunction(t, body, testResolver{})
+	var last *ssa.UnOp
+	for _, block := range result.flow.function.Blocks {
+		for _, instruction := range block.Instrs {
+			if load, isLoad := instruction.(*ssa.UnOp); isLoad {
+				if _, isField := load.X.(*ssa.FieldAddr); isField {
+					last = load
+				}
+			}
+		}
+	}
+	if last == nil {
+		t.Fatal("no field load")
+	}
+	if got := result.At(last, last).State; got == NonNil {
+		t.Errorf("x.next after a nil store through p is %s, want not non-nil", got)
+	}
+}
+
 func TestPromotedMethodExpression(t *testing.T) {
 	resolver := testResolver{
 		"Inner.self": {
