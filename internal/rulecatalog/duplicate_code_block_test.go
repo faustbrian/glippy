@@ -253,9 +253,9 @@ func duplicateCodeBlockTables() string {
 		"}\n"
 }
 
-// setupCalls is a function whose repeating calls follow a setup line.
+// setupCalls makes repeating calls after one setup call.
 func setupCalls(name string, count int) string {
-	return strings.Replace(printCalls(name, count, 1), "{\n", "{\n\tfmt.Println(\"setup\", 0, 0)\n", 1)
+	return strings.Replace(printCalls(name, count, 1), "{\n", "{\n\tfmt.Println(0, 0, 0)\n", 1)
 }
 
 func handlerEntries(count int) string {
