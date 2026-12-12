@@ -98,3 +98,21 @@ statements, with set copies per nested block. The focused benchmark is
 
 This is a new opt-in rule in the suspicious preset and does not change the
 default preset or any existing rule, so it is a minor change.
+
+## Promotion To Correctness, 2026-12-12
+
+DEVELOP-6724 gathers the noise evidence this record asks for. A
+read-only run on 2026-12-12 over 248 Golib modules, seven of which did
+not load, and nine private application modules reports nothing, so the
+rule has no false positive in the corpus, and its fixtures pin the
+shapes it leaves alone. On go-identity, a default-profile run without
+the cache took 3.0 seconds before the promotion and 2.7 seconds after,
+and 1.0 second warm in both, so the added rules cost nothing measurable.
+
+The rule now belongs to both `correctness` and `suspicious`, so
+configurations that select only `suspicious` keep it. The release notes
+of the next minor release must announce it as an adoption-affecting
+change: projects on the `default` and `recommended` profiles see its
+findings for the first time and can allow it with
+`-A shutdown-with-done-context` while they fix them. The roadmap lists
+it under Pending Adoption-Affecting Changes.

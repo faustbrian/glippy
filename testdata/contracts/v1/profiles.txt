@@ -13,6 +13,7 @@ path overrides: configured=0 matched=none path=.
 rule append-no-values: warn (profile default)
 rule atomic-update-assignment: warn (profile default)
 rule bad-bit-mask: warn (profile default)
+rule case-folded-literal-mismatch: warn (profile default)
 rule changed-wire-tag: warn (profile default)
 rule channel-used-after-close: warn (profile default)
 rule context-cancel-leak: warn (profile default)
@@ -35,6 +36,7 @@ rule impossible-comparison: warn (profile default)
 rule impossible-interface-nil-comparison: warn (profile default)
 rule impossible-type-assertion: warn (profile default)
 rule ineffective-break: warn (profile default)
+rule ineffective-recover: warn (profile default)
 rule ineffective-url-query-mutation: warn (profile default)
 rule infinite-recursion: warn (profile default)
 rule invalid-binary-write: warn (profile default)
@@ -64,9 +66,11 @@ rule pgx-batch-result-count: warn (profile default)
 rule pgx-conn-not-released: warn (profile default)
 rule pgx-listen-on-pool: warn (profile default)
 rule pgx-rows-not-closed: warn (profile default)
+rule pooled-value-escape: warn (profile default)
 rule printf-arguments: warn (profile default)
 rule reflect-value-compare: warn (profile default)
 rule self-assignment: warn (profile default)
+rule shutdown-with-done-context: warn (profile default)
 rule sql-multi-statement-arguments: warn (profile default)
 rule sql-placeholder-mismatch: warn (profile default)
 rule sql-transaction-not-committed: warn (profile default)
@@ -89,8 +93,8 @@ rule writer-not-finalized: warn (profile default)
 rule zero-regexp-match-limit: warn (profile default)
 rule zero-replace-count: warn (profile default)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/77
-type errors: enabled rules eligible=5/77
+generated files: readable; writes refused; enabled rules eligible=0/81
+type errors: enabled rules eligible=5/81
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -116,6 +120,7 @@ rule almost-swapped: warn (profile recommended)
 rule append-no-values: warn (profile recommended)
 rule atomic-update-assignment: warn (profile recommended)
 rule bad-bit-mask: warn (profile recommended)
+rule case-folded-literal-mismatch: warn (profile recommended)
 rule changed-wire-tag: warn (profile recommended)
 rule channel-used-after-close: warn (profile recommended)
 rule context-cancel-leak: warn (profile recommended)
@@ -144,6 +149,7 @@ rule impossible-comparison: warn (profile recommended)
 rule impossible-interface-nil-comparison: warn (profile recommended)
 rule impossible-type-assertion: warn (profile recommended)
 rule ineffective-break: warn (profile recommended)
+rule ineffective-recover: warn (profile recommended)
 rule ineffective-url-query-mutation: warn (profile recommended)
 rule ineffective-value-receiver-assignment: warn (profile recommended)
 rule infinite-recursion: warn (profile recommended)
@@ -177,10 +183,12 @@ rule pgx-batch-result-count: warn (profile recommended)
 rule pgx-conn-not-released: warn (profile recommended)
 rule pgx-listen-on-pool: warn (profile recommended)
 rule pgx-rows-not-closed: warn (profile recommended)
+rule pooled-value-escape: warn (profile recommended)
 rule printf-arguments: warn (profile recommended)
 rule reflect-value-compare: warn (profile recommended)
 rule self-assignment: warn (profile recommended)
 rule shadowed-error: warn (profile recommended)
+rule shutdown-with-done-context: warn (profile recommended)
 rule sql-multi-statement-arguments: warn (profile recommended)
 rule sql-placeholder-mismatch: warn (profile recommended)
 rule sql-transaction-not-committed: warn (profile recommended)
@@ -210,8 +218,8 @@ rule writer-not-finalized: warn (profile recommended)
 rule zero-regexp-match-limit: warn (profile recommended)
 rule zero-replace-count: warn (profile recommended)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=0/96
-type errors: enabled rules eligible=5/96
+generated files: readable; writes refused; enabled rules eligible=0/100
+type errors: enabled rules eligible=5/100
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

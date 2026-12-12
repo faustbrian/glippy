@@ -107,3 +107,18 @@ Each function costs two walks over its body. The focused benchmark is
 
 This is a new opt-in rule in the nursery preset and does not change the
 default preset or any existing rule, so it is a minor change.
+
+## Promotion Evidence, 2026-12-12
+
+DEVELOP-6724 checks the bar this record sets: reports in real code must
+be mostly unvalidated input. A read-only run on 2026-12-12 over 248
+Golib modules, seven of which did not load, and nine private application
+modules reports 95 sites, 83 in test files on fixture input and 12 in
+production code, none of them unvalidated input. Five index fields of
+the trusted Unicode data file in `go-ecma-regexp`'s generator, one
+splits a lexical value `go-xsd` validated, one indexes comment fields
+that always start with a marker, the JWT claims decoder runs after
+`inspectCompactJWT` checked the token's structure, and four index a
+captcha reference that `ParseCaptchaEvidenceRef` validated first. The
+rule stays in `nursery`; the shortfall is that it cannot see validation
+done by another function.

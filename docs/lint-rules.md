@@ -3019,7 +3019,7 @@ tests such a result against a constant string containing an ASCII letter of the 
 match, so the branch is dead and the intended input is silently unhandled.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `correctness`, `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `switch-stmt`, `binary-expr`
@@ -14755,7 +14755,7 @@ inside deferred functions, and the specification makes the return value nil when
 called directly by a deferred function.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `correctness`, `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `file`
@@ -25140,7 +25140,7 @@ the Put, for example with bytes.Clone or buf.String(), or return the value to th
 its last use.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `correctness`, `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `func-decl`, `func-lit`
@@ -29582,7 +29582,7 @@ similar methods return context.Canceled at once instead of draining in-flight wo
 shutdown context from context.Background or context.WithoutCancel with its own timeout.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `correctness`, `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `file`
