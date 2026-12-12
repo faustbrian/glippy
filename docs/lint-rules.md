@@ -7463,17 +7463,27 @@ None.
 ### Known limitations
 
 - Only the operation's context counts: a context.Context parameter of the function, the Context of
-  an *http.Request parameter, or a local variable assigned once from context.WithCancel,
-  WithCancelCause or WithValue applied to one of those. A context with its own deadline from
-  WithTimeout or WithDeadline does not count, because a function may rightly report the expiry of
-  its own budget as its own timeout, and neither does a then branch whose condition has X.Err() ==
-  nil for the operation's context as any operand of its && chain. Aliases that are not derived with
-  a context.With function, such as ctx := r.Context() or ctx := parent, are not recognised, and a
-  context parameter that the function reassigns still counts as the operation's context. A context
-  from WithCancel counts even when the function cancels it itself, so a function that stops its own
-  work that way and returns a package error is reported. A component's own lifetime context, such as
-  a struct field, does not, because when it is done the component is closed and returning a package
-  error such as ErrClosed is right.
+  an *http.Request parameter the function does not reassign, or a local variable assigned once from
+  one of those, from an alias of one, or from context.WithCancel, WithCancelCause or WithValue
+  applied to one, so c := ctx, ctx := r.Context() and chains of such aliases count. A parameter the
+  function reassigns counts only when every reassignment that may run before the read derives it
+  with one of those functions from itself or another operation context, as in ctx =
+  context.WithValue(ctx, k, v); one reassigned to anything else, such as context.Background() when
+  it is nil or a WithTimeout budget, does not. A reassignment may run before a read when it comes
+  earlier in the function, when a for or range loop encloses both, or when the function uses goto,
+  so a check before ctx, span := startSpan(ctx) still counts. A variable assigned more than once or
+  whose address is taken does not count, even when every value it holds is the operation's, and
+  neither does an alias whose chain passes through such a variable. A context with its own deadline
+  from WithTimeout, WithDeadline, WithTimeoutCause or WithDeadlineCause does not count, nor does an
+  alias of one: when it is done, either its own budget ran out or the caller gave up, its Err()
+  cannot tell which, and a function may rightly report the expiry of its own budget as its own
+  timeout; a condition that also checks the operation's context, as in budget.Err() != nil &&
+  ctx.Err() != nil, tells them apart and counts. Neither does a then branch whose condition has
+  X.Err() == nil for the operation's context as any operand of its && chain. A context from
+  WithCancel counts even when the function cancels it itself, so a function that stops its own work
+  that way and returns a package error is reported. A component's own lifetime context, such as a
+  struct field or the result of a method other than (*http.Request).Context, does not, because when
+  it is done the component is closed and returning a package error such as ErrClosed is right.
 - A path counts as cancelled only inside the body of a select case that receives from the Done
   method of context.Context, or inside the then branch of an if whose condition, or one operand of
   && in it, is X.Err() != nil for a context.Context X, a comparison with context.Canceled or
@@ -7495,7 +7505,7 @@ None.
   boundary is worth a suppression that says so.
 - Function literals are checked as functions of their own; a return inside one is not on the
   enclosing function's cancelled path, and the context a closure captures from the enclosing
-  function is not its operation's context.
+  function, or an alias of it taken inside the closure, is not its operation's context.
 - No fix is offered: whether to return ctx.Err(), context.Cause(ctx) or a wrapped error is a design
   decision.
 
