@@ -17,13 +17,21 @@ import "context"
 
 type SpanEndOption interface{ spanEnd() }
 
+type SpanStartOption interface{ spanStart() }
+
+type timestamp struct{}
+
+func (timestamp) spanEnd() {}
+
+func WithTimestamp() SpanEndOption { return timestamp{} }
+
 type Span interface {
 	End(options ...SpanEndOption)
 	RecordError(err error)
 }
 
 type Tracer interface {
-	Start(ctx context.Context, name string) (context.Context, Span)
+	Start(ctx context.Context, name string, options ...SpanStartOption) (context.Context, Span)
 }
 
 func SpanFromContext(ctx context.Context) Span { return nil }
@@ -37,6 +45,7 @@ func TestSpanNotEndedReportsSpansLeftOpen(t *testing.T) {
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"go.opentelemetry.io/otel/trace"
 )
@@ -65,18 +74,72 @@ func promoted(ctx context.Context, tracer wrapper) {
 	var _, span = tracer.Start(ctx, "promoted")
 	_ = span
 }
+
+func logged(ctx context.Context, tracer trace.Tracer) {
+	_, span := tracer.Start(ctx, "logged")
+	slog.Info("started", "span", span)
+}
+
+func restarted(ctx context.Context, tracer trace.Tracer) {
+	ctx, span := tracer.Start(ctx, "first")
+	ctx, span = tracer.Start(ctx, "second")
+	span.End()
+}
+
+func generic[T trace.Tracer](ctx context.Context, tracer T) {
+	_, span := tracer.Start(ctx, "generic")
+	_ = span
+}
+
+func discarded(ctx context.Context, tracer trace.Tracer) {
+	ctx, _ = tracer.Start(ctx, "blank")
+	var other, _ = tracer.Start(ctx, "declared")
+	_ = other
+	tracer.Start(ctx, "dropped")
+}
 `
 	result := runSpanNotEnded(t, input)
 	want := []string{
 		"ctx, span := tracer.Start(ctx, \"load\")",
 		"_, span := tracer.Start(ctx, \"never\")",
 		"var _, span = tracer.Start(ctx, \"promoted\")",
+		"_, span := tracer.Start(ctx, \"logged\")",
+		"ctx, span := tracer.Start(ctx, \"first\")",
+		"_, span := tracer.Start(ctx, \"generic\")",
+	}
+	discards := []struct {
+		line, target string
+	}{
+		{"ctx, _ = tracer.Start(ctx, \"blank\")", "_"},
+		{"var other, _ = tracer.Start(ctx, \"declared\")", "_"},
+		{"tracer.Start(ctx, \"dropped\")", "tracer"},
 	}
 	diagnostics := result.Files[0].Diagnostics
-	if len(diagnostics) != len(want) {
+	if len(diagnostics) != len(want) + len(discards) {
 		t.Fatalf("diagnostics = %#v", diagnostics)
 	}
-	for index, diagnostic := range diagnostics {
+	for index, discard := range discards {
+		diagnostic := diagnostics[len(want) + index]
+		line := strings.Index(input, "\t" + discard.line) + 1
+		start := line + strings.Index(discard.line, discard.target)
+		if index < 2 {
+			start = line + strings.Index(discard.line, ", _") + 2
+		}
+		if diagnostic.MessageKey != "span-discarded" ||
+			diagnostic.Range.Start != start ||
+			diagnostic.Message !=
+				"the span that Start returns is discarded, so it is never ended" ||
+			diagnostic.Help !=
+				"assign the span and defer span.End() right after starting it" {
+			t.Fatalf(
+				"discard diagnostic[%d] = %#v, want start %d",
+				index,
+				diagnostic,
+				start,
+			)
+		}
+	}
+	for index, diagnostic := range diagnostics[:len(want)] {
 		line := strings.Index(input, want[index])
 		start := line + strings.Index(want[index], "span")
 		if diagnostic.MessageKey != "span-not-ended" ||
@@ -162,6 +225,31 @@ func fieldStart(ctx context.Context, s starter) {
 	_ = span
 }
 
+func endOptions(ctx context.Context, tracer trace.Tracer) {
+	_, span := tracer.Start(ctx, "options")
+	defer span.End(trace.WithTimestamp())
+}
+
+func deferredClosure(ctx context.Context, tracer trace.Tracer) {
+	_, span := tracer.Start(ctx, "closure")
+	defer func() { span.End() }()
+}
+
+func methodValue(ctx context.Context, tracer trace.Tracer, cleanup func(func(...trace.SpanEndOption))) {
+	_, span := tracer.Start(ctx, "cleanup")
+	cleanup(span.End)
+}
+
+func goroutine(ctx context.Context, tracer trace.Tracer) {
+	_, span := tracer.Start(ctx, "goroutine")
+	go func() { defer span.End() }()
+}
+
+func genericEnded[T trace.Tracer](ctx context.Context, tracer T) {
+	_, span := tracer.Start(ctx, "generic")
+	defer span.End()
+}
+
 func panics(ctx context.Context, tracer trace.Tracer) {
 	_, span := tracer.Start(ctx, "panics")
 	_ = span
@@ -211,4 +299,13 @@ func runSpanNotEnded(t *testing.T, input string) analysis.PackageResult {
 		t.Fatalf("fixture = %#v, %v", result, err)
 	}
 	return result
+}
+
+func TestSpanNotEndedRequiresControlFlow(t *testing.T) {
+	t.Parallel()
+
+	rule := rules.NewSpanNotEndedRule().(rules.ControlFlowRule)
+	if _, err := rule.RunControlFlow(nil); err == nil {
+		t.Fatal("RunControlFlow(nil) error = nil")
+	}
 }

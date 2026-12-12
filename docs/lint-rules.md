@@ -29325,8 +29325,11 @@ ending a span it started loses the span and its timing, and a span processor tha
 spans keeps them in memory. The rule is adapted from golangci-lint's spancheck. It follows the
 trace.Span that a Start method returns, such as tracer.Start(ctx, name) on a trace.Tracer, through
 the shared control-flow graph, and reports when a normally returning path reaches neither End nor an
-ownership hand-off. A deferred End covers every path. Returning the span, storing it, or passing it
-to any function hands it off, since a helper may end it.
+ownership hand-off. It also reports a span that Start returns into the blank identifier or a Start
+call whose results are discarded, since nothing can end that span. A deferred End covers every path.
+Returning the span, storing it, sending it, capturing it in a function literal, taking its End
+method value, or passing it to a call other than a formatting or logging call hands it off, since
+the receiver may end it.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -29355,7 +29358,15 @@ None.
   go.opentelemetry.io/otel/trace.Span; spans from trace.SpanFromContext, which the caller does not
   own, and from a struct field of function type named Start are not candidates.
 - Passing the span to any call, including a helper in the same module, hands it off without checking
-  that the helper ends it.
+  that the helper ends it, and a function literal that captures the span, such as a deferred
+  closure, hands it off whatever its paths do.
+- Passing the span to a fmt function, or as an any-typed argument of a log or log/slog function or
+  method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
+  obligation open.
+- A span whose address is passed to a call, such as defer finish(&span, &err), and a span ended by a
+  deferred function declared before Start assigns it are reported.
+- Spans started in a switch or select case body or in an if statement's init statement are not
+  tracked.
 - spancheck's other checks, RecordError and SetStatus on error paths, are not ported.
 - Generated files and packages with type errors are excluded.
 

@@ -34,24 +34,55 @@ when it is assigned to a local identifier. It uses the control-flow
 obligation that the pgx resource rules use, and reports the span when a
 normally returning path reaches neither `End`, with or without options,
 nor an ownership hand-off. A deferred `End` covers every path, a path
-that panics needs nothing, and returning the span, storing it in a field
-or passing it to any call hands it off, since a helper may end it.
+that panics needs nothing, and returning the span, storing it in a field,
+sending it, capturing it in a function literal, taking its `End` method
+value or passing it to a call hands it off, since the receiver may end it.
+Passing it to a fmt function or as an any-typed argument of a log or
+log/slog call only lends it, so the span stays open. A span that `Start`
+returns into the blank identifier, or a `Start` call whose results are
+dropped, is reported at once, since nothing can end that span.
+
+## Deliberate Differences From spancheck
+
+- spancheck still reports a span passed to a helper; this rule treats the
+  call as a hand-off, trading missed leaks in helpers for no false
+  reports from helpers that end the span.
+- spancheck accepts a deferred closure only when every return path inside
+  it calls `End`; this rule accepts any function literal that captures
+  the span.
+- spancheck matches configured signatures, `Tracer.Start` by default; this
+  rule matches any method named `Start` whose results are a context and a
+  span.
+- spancheck's `RecordError` and `SetStatus` checks are not ported.
+
+## Known Gaps In The Shared Obligation
+
+A span whose address is passed to a call, such as `defer finish(&span,
+&err)`, and a span ended by a deferred function declared before `Start`
+assigns it are reported, and spans started in a `switch` or `select` case
+body or an `if` init statement are not tracked. The pgx rules share these
+gaps; DEVELOP-7370 tracks them.
 
 ## Near Misses
 
-Each has a fixture: a deferred `End`, `End` on every path, a returned
-span, a span passed to a helper, a span stored in a field, a span from
-`trace.SpanFromContext`, which the caller does not own, a `Start` method
-that returns something other than a span, a function-typed struct field
-named `Start`, and a path that panics.
+Each has a fixture: a deferred `End`, a deferred `End` with an option,
+`End` on every path, a deferred closure, an `End` method value passed to a
+cleanup function, a goroutine that ends the span, a generic tracer whose
+span is ended, a returned span, a span passed to a helper, a span stored in
+a field, a span from `trace.SpanFromContext`, which the caller does not
+own, a `Start` method that returns something other than a span, a
+function-typed struct field named `Start`, and a path that panics.
 
 Positive fixtures cover a span ended only after an early return, a span
-never ended, and a span from a promoted `Start` declared with `var`.
+never ended, a span from a promoted `Start` declared with `var`, a span
+only passed to `slog.Info`, a span lost to a second `Start` into the same
+variable, a span from a generic tracer, and spans assigned to the blank
+identifier, declared into it with `var`, and dropped with the call.
 
 ## False-Positive Boundary
 
-The claim is exact within the obligation's limits: a reported span has a
-returning path with no `End` and no hand-off. Handing off on every call
+The claim is exact within the obligation's limits above: a reported span
+has a returning path with no `End` and no hand-off, or was never assigned. Handing off on every call
 trades missed leaks in helpers for no false reports from helpers that
 end the span.
 
