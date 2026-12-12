@@ -311,6 +311,13 @@ func withoutReceiver(summary Summary) Summary {
 		results[index] = result
 	}
 	summary.Results = results
+	// A field effect's value from the receiver is unknown too, as such a
+	// result is (DEVELOP-7337). FieldEffects is a clone by now.
+	for index, effect := range summary.FieldEffects {
+		if effect.Result.Params & receiverBit != 0 {
+			summary.FieldEffects[index].Result = Result{State: ResultUnknown}
+		}
+	}
 	drop := func(conditions []Condition) []Condition {
 		kept := make([]Condition, 0, len(conditions))
 		for _, condition := range conditions {

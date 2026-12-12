@@ -14,6 +14,9 @@ type localSource struct {
 	value ssa.Value
 	zero *ssa.Alloc
 	call *ssa.Call
+	// callee is the resolver's object for call, which names an interface
+	// call's method too; nil for an anonymous function.
+	callee *types.Func
 	// guarded is the index of the call's final error result for a
 	// nil-error-only-if condition, or -1 for a true-only-if condition on
 	// the call's bool result and for a call whose only result is the
@@ -102,6 +105,9 @@ func (f *flow) localSource(
 				continue
 			}
 			source = localSource{call: access, guarded: guarded}
+			if callee, known := f.resolver.Resolve(&access.Call); known {
+				source.callee = callee.Object
+			}
 		}
 		if !f.dominates(earlier.Block(), load.Block()) {
 			continue
@@ -201,12 +207,9 @@ func (f *flow) localState(load *ssa.UnOp, source localSource, current *facts) Va
 	}
 	call := source.call
 	guard := source.guard()
-	origin := Origin{Kind: OutParameter, Pos: call.Pos()}
-	if callee := call.Call.StaticCallee(); callee != nil {
-		if object, isFunc := callee.Object().(*types.Func); isFunc {
-			origin.Callee = object
-		}
-	}
+	// The resolver's object names the method of a call devirtualized
+	// through an interface, which has no static callee (DEVELOP-7366).
+	origin := Origin{Kind: OutParameter, Pos: call.Pos(), Callee: source.callee}
 	if guard == nil || !hasUses(guard) {
 		return Value{State: MayNil}.withOrigin(origin).withOrigin(
 			Origin{Kind: ErrorDiscarded, Pos: call.Pos()},

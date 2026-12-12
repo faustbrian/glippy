@@ -152,6 +152,31 @@ func originText(origin Origin) string {
 		return "the value is used on the path where a result that guards it failed: an error was non-nil, or a bool had the value that marks it nil"
 	case CheckedNil:
 		return "the value was compared equal to nil"
+	case CalleeCondition:
+		name := "the called function"
+		if origin.Callee != nil {
+			name = origin.Callee.FullName()
+		}
+		switch origin.Index {
+		case whenReturns:
+			return fmt.Sprintf("%s returns only when this argument is nil", name)
+		case whenTrue:
+			return fmt.Sprintf(
+				"%s returned true, which it does only when this argument is nil",
+				name,
+			)
+		case whenFalse:
+			return fmt.Sprintf(
+				"%s returned false, which it does only when this argument is nil",
+				name,
+			)
+		case whenNilError:
+			return fmt.Sprintf(
+				"the call's error was nil, which %s returns only when this argument is nil",
+				name,
+			)
+		}
+		return fmt.Sprintf("%s assumes this argument is nil", name)
 	case CalleeResult:
 		name := "the called function"
 		if origin.Callee != nil {

@@ -128,6 +128,7 @@ errgroup-parent-context,package,reads its own package and the exported API of it
 errgroup-without-limit,package,reads its own package and the exported API of its imports
 error-message-match,package,reads its own package and the exported API of its imports
 error-not-last-result,package,reads its own package and the exported API of its imports
+error-path-silent-pass,package,reads its own package and the exported API of its imports
 error-string-format,package,reads its own package and the exported API of its imports
 error-type-assertion,package,reads its own package and the exported API of its imports
 error-variable-prefix,package,reads its own package and the exported API of its imports

@@ -464,3 +464,70 @@ func TestModuleVersionSkipsDirectoryReplacements(t *testing.T) {
 		)
 	}
 }
+
+// TestLookupContractReturnsOverridesModelNoReturn checks that a project
+// contract declaring that a call returns retracts the library model's
+// noreturn, as for a logger whose fatal hook returns (DEVELOP-7020).
+func TestLookupContractReturnsOverridesModelNoReturn(t *testing.T) {
+	t.Parallel()
+
+	sub := check(
+		t,
+		"lib/sub",
+		`package sub
+
+type Logger struct{}
+
+func (*Logger) Fatal(message string) {}
+`,
+	)
+	method := sub.Scope().Lookup("Logger").Type().(*types.Named).Method(0)
+	library := parse(
+		t,
+		`schema = 1
+module = "std"
+go = ">=1.22"
+
+[[functions]]
+symbol = "lib/sub.Logger.Fatal"
+noreturn = true
+`,
+	)
+	modelSet := library.Resolve(
+		Environment{
+			GoVersion: "go1.27.4",
+			Packages: []Package{{Types: sub, Standard: true}},
+		},
+	)
+	if declared := Lookup(contracts.Resolved{}, modelSet, method); !declared.NoReturn {
+		t.Fatal("the model's noreturn does not apply without a contract")
+	}
+	contractFiles, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "c.toml",
+				Bytes: []byte(
+					`version = 1
+[[functions]]
+symbol = "lib/sub.Logger.Fatal"
+returns = true
+`,
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	contractSet, err := contracts.Resolve(contractFiles, []*types.Package{sub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	declared := Lookup(contractSet, modelSet, method)
+	if declared.NoReturn || !declared.Returns {
+		t.Errorf(
+			"Lookup() = %+v, want the contract's returns to retract noreturn",
+			declared,
+		)
+	}
+}

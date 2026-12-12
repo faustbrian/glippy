@@ -213,6 +213,64 @@ symbol = "example.com/project/config.Lookup"
 		err == nil {
 		t.Fatal("a contract stating only writes-nothing = false was accepted")
 	}
+	returns := parse(nilabilityContract + "returns = true\n")
+	if !bytes.Contains(returns, []byte("nilability-v6")) || bytes.Equal(base, returns) {
+		t.Fatal("returns is not bound into a version 6 identity")
+	}
+	onlyReturns, err := ParseFiles(
+		[]File{
+			{
+				Path: "r.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"example.com/p.F\"\nreturns = true\n",
+				),
+			},
+		},
+	)
+	if err != nil || len(onlyReturns.Functions()) != 1 || !onlyReturns.Functions()[0].Returns {
+		t.Fatalf("a returns-only contract parsed to %v, %v", onlyReturns, err)
+	}
+	if _, err := ParseFiles(
+		[]File{
+			{
+				Path: "r.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"example.com/p.F\"\nnoreturn = true\nreturns = true\n",
+				),
+			},
+		},
+	);
+		err == nil {
+		t.Fatal("a contract stating both noreturn and returns was accepted")
+	}
+	if _, err := ParseFiles(
+		[]File{
+			{
+				Path: "r.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"example.com/p.F\"\nreturns = false\n",
+				),
+			},
+		},
+	);
+		err == nil {
+		t.Fatal("a contract stating only returns = false was accepted")
+	}
+	two := "version = 1\n[[functions]]\nsymbol = \"example.com/p.F\"\nreturns = true\n" +
+		"[[functions]]\nsymbol = \"example.com/p.G\"\nwrites-nothing = true\n"
+	moved := "version = 1\n[[functions]]\nsymbol = \"example.com/p.F\"\nwrites-nothing = true\n" +
+		"[[functions]]\nsymbol = \"example.com/p.G\"\nreturns = true\n"
+	twoSet, err := ParseFiles([]File{{Path: "a.toml", Bytes: []byte(two)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	movedSet, err := ParseFiles([]File{{Path: "a.toml", Bytes: []byte(moved)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(twoSet.CanonicalBytes(), movedSet.CanonicalBytes()) {
+		t.Fatal("which function declares returns is not bound into the identity")
+	}
 	plain := `version = 1
 [[functions]]
 symbol = "example.com/project/config.Lookup"

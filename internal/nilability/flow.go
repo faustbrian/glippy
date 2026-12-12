@@ -37,8 +37,10 @@ const maxSolvePasses = 128
 // point through those facts, from Bottom. The shared SSA function is never
 // changed.
 type flow struct {
-	// fieldEffectCalls caches the calls whose callee has field effects.
-	fieldEffectCalls *[]*ssa.Call
+	// fieldEffectCalls caches the calls whose callee has field effects,
+	// each resolved once, and effectsAt the call each load reads.
+	fieldEffectCalls *[]effectCall
+	effectsAt map[effectKey]foundEffect
 	// alwaysReachedBlocks caches alwaysReached by block index.
 	alwaysReachedBlocks map[int]bool
 	// copies caches, by local, the whole store that makes it a copy of a
@@ -84,6 +86,9 @@ type flow struct {
 	copying map[deepKey]bool
 	// valueReceivers memoizes dynamicValueReceiver by call.
 	valueReceivers map[ssa.Instruction]ssa.Value
+	// conditionOrigin, when its Kind is set, is the origin a nil fact gets
+	// while a callee's conditions apply.
+	conditionOrigin Origin
 	// untrusted is set while conditions apply that may not hold where the
 	// call returns, so they refine but contradict nothing: a discarded
 	// assertion's, which continues when it fails, an inferred one, which
@@ -119,6 +124,8 @@ type flow struct {
 	// for its next iteration, with the values that may reach them.
 	fieldReassigned map[*ssa.UnOp][]reachingValue
 	returnEscapes *escapeMemo
+	// escapes is fieldEscapes's memo.
+	escapes *escapeMemo
 	// confinements holds, by root allocation, the confinement of its
 	// object, or nil when it is not confined.
 	confinements map[*ssa.Alloc]*confinement
@@ -563,13 +570,8 @@ func (f *flow) sameLength(left, right *ssa.Call, depth int) bool {
 func (f *flow) sameLoad(left, right *ssa.UnOp, depth int) bool {
 	switch address := left.X.(type) {
 	case *ssa.Global:
-		writes := func(instruction ssa.Instruction) bool {
-			if _, isUpdate := instruction.(*ssa.MapUpdate); isUpdate {
-				return false
-			}
-			return f.mayWriteAcross(instruction)
-		}
-		return right.X == address && f.unchangedBetween(left, right, writes)
+		return right.X == address &&
+			f.unchangedBetween(left, right, f.globalWrites(address))
 	case *ssa.FieldAddr:
 		other, isField := right.X.(*ssa.FieldAddr)
 		if !isField ||
@@ -578,6 +580,13 @@ func (f *flow) sameLoad(left, right *ssa.UnOp, depth int) bool {
 			!f.sameExpression(address.X, other.X, depth) {
 			return false
 		}
+		// Repeats are found before loads are forwarded, so the base and
+		// the stores' targets are compared as they are, which is the
+		// conservative side of the forwarding's resolved comparison.
+		identity := func(value ssa.Value) ssa.Value {
+			return value
+		}
+		fieldWrites := f.fieldWrites(address, address.X, identity)
 		writes := func(instruction ssa.Instruction) bool {
 			// An object allocated after the earlier load is another
 			// object than the one it read through, which was there before.
@@ -590,14 +599,7 @@ func (f *flow) sameLoad(left, right *ssa.UnOp, depth int) bool {
 					}
 				}
 			}
-			return mayWriteField(
-				instruction,
-				address.Field,
-				address.X.Type(),
-				address.X,
-				f.canonical,
-				f.returnEscapes,
-			)
+			return fieldWrites(instruction)
 		}
 		return f.unchangedBetween(left, right, writes)
 	}
@@ -943,7 +945,7 @@ func (f *flow) feasibleEdges(block *ssa.BasicBlock, current *facts) []bool {
 	}
 	for _, flag := range f.flagPhis()[block] {
 		fact, observed := current.truth[flag]
-		if !observed {
+		if !observed || !current.sure(flag) {
 			continue
 		}
 		for index, edge := range flag.Edges {
@@ -1062,19 +1064,44 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 	if !known {
 		return
 	}
-	f.applyConditions(&call.Call, callee.Summary.ReturnsOnlyIf, current, call.Pos())
+	f.applyConditions(
+		&call.Call,
+		callee.Summary.ReturnsOnlyIf,
+		current,
+		call.Pos(),
+		whenReturns,
+	)
 	if !hasUses(call) {
 		// Everything the assumption compares nil, through conversions and
 		// forwarded loads included, is assumed rather than checked.
 		before := maps.Clone(current.checkedNil)
+		wasAssumed := maps.Clone(current.assumed)
+		beforeOrigins := maps.Clone(current.conditioned)
 		f.untrusted = true
-		f.applyConditions(&call.Call, callee.Summary.AssumesOnlyIf, current, call.Pos())
+		f.applyConditions(
+			&call.Call,
+			callee.Summary.AssumesOnlyIf,
+			current,
+			call.Pos(),
+			whenAssumed,
+		)
 		f.untrusted = false
 		// A value checked before the assumption keeps its fact as it was:
 		// genuine if it was, assumed if an earlier assumption made it.
 		for value := range current.checkedNil {
-			if _, existed := before[value]; existed {
-				continue
+			if pos, existed := before[value]; existed {
+				// It keeps its explanation too.
+				current.checkedNil[value] = pos
+				if origin, conditioned := beforeOrigins[value]; conditioned {
+					current.conditioned[value] = origin
+				} else {
+					delete(current.conditioned, value)
+				}
+				// Restating the fact clears its mark, so an earlier
+				// assumption's is put back (DEVELOP-7367).
+				if _, assumed := wasAssumed[value]; !assumed {
+					continue
+				}
 			}
 			if current.assumed == nil {
 				current.assumed = make(map[ssa.Value]struct{})
@@ -1095,7 +1122,18 @@ func (f *flow) applyConditions(
 	conditions []Condition,
 	current *facts,
 	pos token.Pos,
+	when int,
 ) {
+	// A nil fact the conditions give explains with the callee and the
+	// condition, not as a nil comparison the caller never wrote.
+	previous := f.conditionOrigin
+	f.conditionOrigin = Origin{Kind: CalleeCondition, Index: when, Pos: pos}
+	if callee, known := f.resolver.Resolve(common); known {
+		f.conditionOrigin.Callee = callee.Object
+	}
+	defer func() {
+		f.conditionOrigin = previous
+	}()
 	for _, condition := range conditions {
 		argument := argumentFor(common, condition.Param)
 		if argument == nil {
@@ -1793,7 +1831,11 @@ func (f *flow) reachingState(load ssa.Instruction, reaching []reachingValue, cur
 			joined = Join(joined, fresh)
 			continue
 		}
-		if candidate.ahead {
+		// The read's facts describe the stored value only when nothing
+		// defines that value again on the way from the store to the read,
+		// as a loop that carries the store around to a later iteration's
+		// read does (DEVELOP-7351).
+		if candidate.ahead && !f.valueRedefined(candidate, load) {
 			if read := f.lookup(candidate.value, current); read.State < stored.State {
 				stored = read
 			}
@@ -1823,10 +1865,15 @@ func (f *flow) dropStaleGuards(
 	}
 	for _, guard := range stored.Guards {
 		definition, defined := guard.value.(ssa.Instruction)
-		if !defined || definition.Block() == nil {
+		if !defined || definition.Block() == nil || definition.Parent() != f.function {
 			continue
 		}
-		if f.redefinedBetween(definition, store, load, overwrites) {
+		// A guard not defined before the load on every path to it, as one
+		// a loop defines below a read that a later read forwards to, tests
+		// a later run where its check is seen, whatever the path from the
+		// store (DEVELOP-7352).
+		if !f.precedes(definition, load) ||
+			f.redefinedBetween(definition, store, load, overwrites) {
 			stored.State = MayNil
 			stored.Guards = nil
 			return stored, true
@@ -1835,7 +1882,21 @@ func (f *flow) dropStaleGuards(
 	return stored, false
 }
 
-// staleKey names a guard's definition on the way from a store to a read.
+// valueRedefined reports whether a store candidate's value is defined
+// again on a path from its store to the read that passes no overwrite.
+func (f *flow) valueRedefined(candidate reachingValue, load ssa.Instruction) bool {
+	// A load that reads a value defined before it, as `x := h` of a
+	// global nothing writes in the loop, gives that value however often
+	// it runs.
+	definition, defined := f.canonical(candidate.value).(ssa.Instruction)
+	if !defined || definition.Block() == nil {
+		return false
+	}
+	return f.redefinedBetween(definition, candidate.store, load, candidate.overwrites)
+}
+
+// staleKey names the definition of a guard or stored value on the way
+// from a store to a read.
 // Each store and read pair has one overwrites rule, so it is not part of
 // the key.
 type staleKey struct {
@@ -2251,7 +2312,12 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 			return
 		}
 		if operand := comparedWithNil(cond); operand != nil {
+			// The comparison is the caller's own, even inside a callee's
+			// argument, as `require.True(t, p == nil)`.
+			inherited := f.conditionOrigin
+			f.conditionOrigin = Origin{}
 			f.refineNil(operand, (cond.Op == token.EQL) == truth, current, pos, false)
+			f.conditionOrigin = inherited
 			return
 		}
 		// `ok == true`, `false != ok` and the like branch on ok itself.
@@ -2282,11 +2348,11 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 		// accepted(err)`, carries its callee's conditions too.
 		if call, isCall := cond.Tuple.(*ssa.Call); isCall && cond.Index == 0 {
 			if callee, known := f.resolver.Resolve(&call.Call); known {
-				conditions := callee.Summary.FalseOnlyIf
+				conditions, when := callee.Summary.FalseOnlyIf, whenFalse
 				if truth {
-					conditions = callee.Summary.TrueOnlyIf
+					conditions, when = callee.Summary.TrueOnlyIf, whenTrue
 				}
-				f.applyConditions(&call.Call, conditions, current, pos)
+				f.applyConditions(&call.Call, conditions, current, pos, when)
 				f.refineSiblingResults(call, current)
 			}
 		}
@@ -2298,6 +2364,7 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 					callee.Summary.TrueOnlyIf,
 					current,
 					pos,
+					whenTrue,
 				)
 			} else {
 				f.applyConditions(
@@ -2305,6 +2372,7 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 					callee.Summary.FalseOnlyIf,
 					current,
 					pos,
+					whenFalse,
 				)
 			}
 		}
@@ -2328,8 +2396,15 @@ func (f *flow) refineSiblingResults(call *ssa.Call, current *facts) {
 			current.setNonNil(sibling)
 			// A sibling made non-nil from an argument whose fact may not
 			// hold may be nil too.
+			// The receiver the conditions refine, as an interface method
+			// call's Value or a bound method value's binding, need not be
+			// among the arguments. An interface receiver is never sure.
+			arguments := call.Call.Args
+			if receiver := argumentFor(&call.Call, -1); receiver != nil {
+				arguments = append([]ssa.Value{receiver}, arguments...)
+			}
 			if slices.ContainsFunc(
-				call.Call.Args,
+				arguments,
 				func(argument ssa.Value) bool {
 					return !current.sure(argument)
 				},
@@ -2361,6 +2436,9 @@ func (f *flow) refineNil(
 		current.pass(operand)
 		if nilCapable(operand.Type()) {
 			current.setCheckedNil(operand, pos)
+			if f.conditionOrigin.Kind == CalleeCondition {
+				current.condition(operand, f.conditionOrigin)
+			}
 			if f.untrusted || throughInterface {
 				current.markUnsure(operand)
 			}
@@ -2440,7 +2518,7 @@ func (f *flow) applyNilErrorConditions(operand ssa.Value, current *facts, pos to
 	if !known || len(callee.Summary.NilErrorOnlyIf) == 0 {
 		return
 	}
-	f.applyConditions(&call.Call, callee.Summary.NilErrorOnlyIf, current, pos)
+	f.applyConditions(&call.Call, callee.Summary.NilErrorOnlyIf, current, pos, whenNilError)
 }
 
 // refineBool records a bool's value as a guard: an ok guard passes when true
@@ -2451,8 +2529,12 @@ func (f *flow) refineBool(value ssa.Value, truth bool, current *facts, pos token
 	if source, forwarded := f.forwardedSource(value); forwarded {
 		f.refineBool(source, truth, current, pos)
 	}
+	// An assumption that restates a sure fact, as assertTrue(c) inside
+	// `if c`, leaves it sure, as step keeps an earlier genuine nil check.
+	known, isKnown := current.boolValue(value)
+	restated := isKnown && known == truth && current.sure(value)
 	current.setTruth(value, truth, pos)
-	if f.untrusted {
+	if f.untrusted && !restated {
 		current.markUnsure(value)
 	}
 	if !truth {
@@ -3138,8 +3220,11 @@ func (f *flow) correlatedJoin(phi *ssa.Phi, current *facts) (Value, bool) {
 	}
 	block := phi.Block()
 	dominating := make(map[ssa.Value]truthFact)
+	// Only sure bools rule out an edge: one an assumption or an inferred or
+	// conditional condition set may not hold (DEVELOP-7363).
 	for value, fact := range current.truth {
-		if _, isConst := value.(*ssa.Const); !isConst && f.guardDominates(value, block) {
+		if _, isConst := value.(*ssa.Const);
+			!isConst && current.sure(value) && f.guardDominates(value, block) {
 			dominating[value] = fact
 		}
 	}
@@ -3149,7 +3234,7 @@ func (f *flow) correlatedJoin(phi *ssa.Phi, current *facts) (Value, bool) {
 		if !isPhi {
 			break
 		}
-		if _, observed := current.truth[flag]; observed {
+		if _, observed := current.truth[flag]; observed && current.sure(flag) {
 			flags = append(flags, flag)
 		}
 	}
@@ -3206,9 +3291,9 @@ func (f *flow) charge(cost int) bool {
 }
 
 // observe records a bool's observed value on an edge's facts, and reports
-// false when the edge already knows the other value, so it was not taken.
+// false when the edge surely knows the other value, so it was not taken.
 func observe(edge *facts, value ssa.Value, fact truthFact) bool {
-	if known, isKnown := edge.boolValue(value); isKnown {
+	if known, isKnown := edge.boolValue(value); isKnown && edge.sure(value) {
 		return known == fact.value
 	}
 	edge.setTruth(value, fact.value, fact.pos)

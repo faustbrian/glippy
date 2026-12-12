@@ -41,6 +41,9 @@ type facts struct {
 	// library condition. Such facts refine but rule out no edge when a
 	// branch correlates its merge (DEVELOP-7347).
 	unsure map[ssa.Value]struct{}
+	// conditioned holds, for a checkedNil fact a callee's condition gave,
+	// the origin that names that callee and condition.
+	conditioned map[ssa.Value]Origin
 	// narrowed holds, by merge block, which of its incoming edges the last
 	// run through it may have taken, when a branch since has ruled some
 	// out: a Phi of the merge is the join of those edges' operands alone
@@ -58,6 +61,7 @@ func (f *facts) clone() *facts {
 		assumed: maps.Clone(f.assumed),
 		unsure: maps.Clone(f.unsure),
 		narrowed: maps.Clone(f.narrowed),
+		conditioned: maps.Clone(f.conditioned),
 		dead: f.dead,
 	}
 }
@@ -131,6 +135,25 @@ func (f *facts) intersect(other *facts) {
 			f.assumed[value] = struct{}{}
 		}
 	}
+	// Where both sides refined a value by a callee's condition, one of
+	// them, chosen by position, explains it. Where only one did, the other
+	// side's own comparison does, at its position.
+	for value, origin := range f.conditioned {
+		if _, checked := f.checkedNil[value]; !checked {
+			delete(f.conditioned, value)
+			continue
+		}
+		theirs, conditioned := other.conditioned[value]
+		if !conditioned {
+			delete(f.conditioned, value)
+			f.checkedNil[value] = other.checkedNil[value]
+			continue
+		}
+		if theirs.Pos < origin.Pos ||
+			theirs.Pos == origin.Pos && theirs.Index < origin.Index {
+			f.conditioned[value] = theirs
+		}
+	}
 	// A fact either side is unsure of stays unsure.
 	for value := range other.unsure {
 		f.markUnsure(value)
@@ -161,6 +184,9 @@ func (f *facts) overlay(other *facts) {
 	}
 	for value, pos := range other.checkedNil {
 		f.setCheckedNil(value, pos)
+		if origin, conditioned := other.conditioned[value]; conditioned {
+			f.condition(value, origin)
+		}
 		if _, assumed := other.assumed[value]; assumed {
 			if f.assumed == nil {
 				f.assumed = make(map[ssa.Value]struct{})
@@ -216,6 +242,7 @@ func orEdges(one, other []bool) []bool {
 func (f *facts) setNonNil(value ssa.Value) {
 	delete(f.checkedNil, value)
 	delete(f.unsure, value)
+	delete(f.conditioned, value)
 	if f.nonNil == nil {
 		f.nonNil = make(map[ssa.Value]struct{})
 	}
@@ -226,6 +253,7 @@ func (f *facts) setCheckedNil(value ssa.Value, pos token.Pos) {
 	delete(f.nonNil, value)
 	delete(f.assumed, value)
 	delete(f.unsure, value)
+	delete(f.conditioned, value)
 	if f.checkedNil == nil {
 		f.checkedNil = make(map[ssa.Value]token.Pos)
 	}
@@ -329,6 +357,9 @@ func (f *facts) apply(value ssa.Value, state Value) Value {
 	if pos, checked := f.checkedNil[value]; checked {
 		state.State = MayNil
 		state.Guards = nil
+		if origin, conditioned := f.conditioned[value]; conditioned {
+			return state.withOrigin(origin)
+		}
 		return state.withOrigin(Origin{Kind: CheckedNil, Pos: pos})
 	}
 	return f.applyGuards(state)
@@ -361,4 +392,13 @@ func (f *facts) applyGuards(state Value) Value {
 	}
 	state.Guards = remaining
 	return state
+}
+
+// condition records the origin of value's checkedNil fact, which a
+// callee's condition gave.
+func (f *facts) condition(value ssa.Value, origin Origin) {
+	if f.conditioned == nil {
+		f.conditioned = make(map[ssa.Value]Origin)
+	}
+	f.conditioned[value] = origin
 }

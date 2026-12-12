@@ -571,6 +571,7 @@ var ruleWhy = map[string]string{
 	"test-never-reaches-package": "a test that uses nothing of its package passes whatever the package does",
 	"non-failing-assertion-helper": "every test that relies on an assertion helper which cannot fail passes whatever the code does",
 	"unconditionally-skipped-test": "a test that always skips never runs, so the code it covered goes untested without anyone noticing",
+	"error-path-silent-pass": "an error check that only returns, continues or logs lets an unexpected error pass the test",
 	"single-case-table": "a table with one case adds a loop without covering a second case, which usually means the other cases were never written",
 	"example-without-output": "an example without an Output comment is compiled but never run, so it can break without any test failing",
 	"unread-test-case-field": "an expected value that is set and never compared lets the test pass whatever the code does",
