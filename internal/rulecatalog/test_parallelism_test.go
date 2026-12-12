@@ -1,0 +1,187 @@
+package rulecatalog_test
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/rulecatalog"
+	"github.com/faustbrian/glippy/internal/rules"
+)
+
+const parallelismInput = `package sample
+
+import "testing"
+
+func TestSerialParent(t *testing.T) {
+	t.Run("a", func(t *testing.T) {
+		t.Parallel()
+	})
+}
+
+func TestParallelParent(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"a", "b"} {
+		t.Run(name, func(t *testing.T) {
+			_ = name
+			_ = func() { runCase(t) }
+		})
+	}
+	t.Run("unnamed", func(*testing.T) {})
+}
+
+func TestBoth(t *testing.T) {
+	t.Parallel()
+	t.Run("a", func(t *testing.T) {
+		t.Parallel()
+	})
+}
+
+func TestNoSubtests(t *testing.T) {
+	_ = 1
+}
+
+func TestEnvironment(t *testing.T) {
+	t.Setenv("KEY", "value")
+	t.Run("a", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+	})
+}
+
+func TestNested(t *testing.T) {
+	check := func() {
+		t.Run("hidden", func(t *testing.T) {})
+	}
+	_ = check
+	go func() { t.Parallel() }()
+}
+
+func TestOtherRun(t *testing.T) {
+	t.Parallel()
+	other := &testing.T{}
+	other.Run("x", func(t *testing.T) {})
+	t.Run("named", namedSubtest)
+	t.Run("literal", func(t *testing.T) {})
+}
+
+func namedSubtest(t *testing.T) {}
+
+func TestEnvironmentParallelSubtests(t *testing.T) {
+	t.Setenv("KEY", "value")
+	t.Run("a", func(t *testing.T) {
+		t.Parallel()
+	})
+}
+
+func TestHelperSubtests(t *testing.T) {
+	t.Parallel()
+	t.Run("a", func(t *testing.T) {
+		runCase(t)
+	})
+}
+
+func runCase(t *testing.T) { t.Parallel() }
+
+
+func TestUnnamed(*testing.T) {}
+
+func helper(t *testing.T) {
+	t.Run("a", func(t *testing.T) { t.Parallel() })
+}
+`
+
+func TestMissingParallelTestReportsSerialTestsAndSubtests(t *testing.T) {
+	t.Parallel()
+
+	diagnostics := runParallelismRule(t, "missing-parallel-test")
+	type expectation struct {
+		key string
+		start int
+	}
+	subtest := func(test string) int {
+		offset := strings.Index(parallelismInput, test)
+		return offset + strings.Index(parallelismInput[offset:], "func(t *testing.T)")
+	}
+	want := []expectation{
+		{"missing-parallel-test", strings.Index(parallelismInput, "TestSerialParent")},
+		{"missing-parallel-subtest", subtest("TestParallelParent")},
+		{
+			"missing-parallel-subtest",
+			strings.Index(parallelismInput, "func(*testing.T) {}"),
+		},
+		{"missing-parallel-test", strings.Index(parallelismInput, "TestNoSubtests")},
+		{"missing-parallel-test", strings.Index(parallelismInput, "TestNested")},
+		{
+			"missing-parallel-subtest",
+			strings.Index(parallelismInput, "func(t *testing.T) {})\n}"),
+		},
+		{"missing-parallel-subtest", subtest("TestHelperSubtests")},
+		{"missing-parallel-test", strings.Index(parallelismInput, "TestUnnamed")},
+	}
+	if len(diagnostics) != len(want) {
+		t.Fatalf("diagnostics = %#v", diagnostics)
+	}
+	for index, diagnostic := range diagnostics {
+		if diagnostic.MessageKey != want[index].key ||
+			diagnostic.Range.Start != want[index].start {
+			t.Fatalf("diagnostic[%d] = %#v, want %#v", index, diagnostic, want[index])
+		}
+	}
+	if diagnostics[0].Message !=
+		"TestSerialParent does not call t.Parallel, so it runs alone among the package's tests" ||
+		diagnostics[0].Help !=
+			"call t.Parallel at the start of the test, or suppress the finding with the reason it must run alone" ||
+		diagnostics[1].Message !=
+			"this subtest does not call t.Parallel, so it runs one after another with its siblings" ||
+		diagnostics[1].Help !=
+			"call t.Parallel at the start of the subtest, or suppress the finding with the reason it must run alone" {
+		t.Fatalf("diagnostics = %#v", diagnostics)
+	}
+}
+
+func TestMissingParallelTestRequiresTypes(t *testing.T) {
+	t.Parallel()
+
+	rule := rules.NewMissingParallelTestRule().(rules.TypesRule)
+	if _, err := rule.RunTypes(nil, nil); err == nil {
+		t.Fatal("RunTypes(nil, nil) error = nil")
+	}
+}
+
+func runParallelismRule(t *testing.T, ruleID string) []rules.Diagnostic {
+	t.Helper()
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/sample\n\ngo 1.25.0\n")
+	writeFixture(t, filepath.Join(root, "sample.go"), "package sample\n")
+	writeFixture(t, filepath.Join(root, "sample_test.go"), parallelismInput)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{ruleID: rules.SeverityWarn},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
+		},
+	)
+	if err != nil || len(result.LoadDiagnostics) != 0 {
+		t.Fatalf("fixture = %#v, %v", result, err)
+	}
+	for _, file := range result.Files {
+		if strings.HasSuffix(file.Path, "sample_test.go") {
+			return file.Diagnostics
+		}
+	}
+	return nil
+}
