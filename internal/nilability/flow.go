@@ -1398,10 +1398,10 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 			return source.initial
 		}
 		if reaching, reassigned := f.fieldReassigned[value]; reassigned {
-			return f.reachingState(reaching, current)
+			return f.reachingState(value, reaching, current)
 		}
 		if reaching, reassigned := f.globalReassigned[value]; reassigned {
-			return f.reachingState(reaching, current)
+			return f.reachingState(value, reaching, current)
 		}
 
 		if global, isGlobal := value.X.(*ssa.Global); isGlobal && value.Op == token.MUL {
@@ -1479,11 +1479,20 @@ type reachingValue struct {
 	ahead bool
 }
 
-// reachingState is the state of a read that gives one of the reaching
-// values: Unknown unless one of them may be nil.
-func (f *flow) reachingState(reaching []reachingValue, current *facts) Value {
+// reachingState is the state of load, a read that gives one of the
+// reaching values: Unknown unless one of them may be nil.
+func (f *flow) reachingState(load ssa.Instruction, reaching []reachingValue, current *facts) Value {
 	joined := Value{}
 	for _, candidate := range reaching {
+		if candidate.store != nil {
+			stored := f.at(candidate.value, candidate.store)
+			if fresh, stale := f.dropStaleGuards(stored, candidate.store, load); stale {
+				// The read's facts about a stale guard describe a later
+				// run of it, so they do not refine the stored value.
+				joined = Join(joined, fresh)
+				continue
+			}
+		}
 		switch {
 		case candidate.store == nil:
 			joined = Join(joined, f.lookup(candidate.value, current))
@@ -1501,6 +1510,29 @@ func (f *flow) reachingState(reaching []reachingValue, current *facts) Value {
 		return joined
 	}
 	return Value{State: Unknown}
+}
+
+// dropStaleGuards makes a NilWithError value stored at store MayNil when
+// one of its guards is defined on a path from store to load, as a guard
+// defined inside the loop that carries the store around to load is: at
+// load the guard holds the value of a later run, which says nothing about
+// the one that guarded the stored value (DEVELOP-7340).
+func (f *flow) dropStaleGuards(stored Value, store, load ssa.Instruction) (Value, bool) {
+	if stored.State != NilWithError {
+		return stored, false
+	}
+	for _, guard := range stored.Guards {
+		definition, defined := guard.value.(ssa.Instruction)
+		if !defined || definition.Block() == nil {
+			continue
+		}
+		if f.reaches(store, definition) && f.reaches(definition, load) {
+			stored.State = MayNil
+			stored.Guards = nil
+			return stored, true
+		}
+	}
+	return stored, false
 }
 
 func (f *flow) extract(value *ssa.Extract, current *facts) Value {
