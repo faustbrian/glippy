@@ -36,7 +36,7 @@ func (duplicateSubtestNameRule) Metadata() Metadata {
 			"Only a range with := over a slice or array literal, or over a local variable bound to one that is used only as a range operand or with len and cap, is checked. Map tables cannot repeat a key, and tables passed to helpers or changed before the loop are not checked.",
 			"The name must be a field of the case value, or of a local copy made with :=, passed unchanged as the first argument of a Run call that is a statement of the loop body itself, on a *testing.T or *testing.B declared outside the loop. Computed names, such as fmt.Sprintf results or concatenations, are not checked.",
 			"A loop body that can continue, break, return, jump, skip or fail the test, panic or exit before the Run call, that passes the test to a function, calls a local function value or a function literal in place before the call or in the Run arguments, that assigns the test anywhere, that assigns to the case or the test, also in a range clause, takes the case's address or uses it in a closure before the call, or whose Run call passes the case to a function, is not checked, since the repeated case may then run under another name or not at all.",
-			"A function that stops the test without being passed it, such as a method of a value that holds the test or a third-party logger's Fatal, is not recognized.",
+			"A loop body that can leave the loop or stop the test after the Run call, or that takes the test variable's address there, is not checked, and neither is a Run call on a package-level test variable. A function that stops the test without being passed it, such as a method of a value that holds the test or a third-party logger's Fatal, is not recognized.",
 			"A table of pointers ranged over by more than one loop is not checked, since an earlier loop can change a case through its pointer.",
 			"Cases whose name is not a constant, or is empty, are not compared; go test numbers empty names instead of repeating them.",
 			"No fix is offered, because which case to rename is a test decision.",
@@ -263,7 +263,11 @@ func (w subtestNameWalker) namedTable(statement *ast.RangeStmt) (*ast.CompositeL
 				}
 			}
 			if !w.inertArgument(call.Args[1], cases, receiver) ||
-				w.assignsAnywhere(statement.Body, receiver) {
+				w.assignsAnywhere(statement.Body, receiver) ||
+				!w.reachesNextIteration(
+					statement.Body.List[position + 1:],
+					receiver,
+				) {
 				return nil, 0
 			}
 			return table, field
@@ -391,7 +395,10 @@ func (w subtestNameWalker) runField(
 		return nil, nil, 0, false
 	}
 	parent := w.info.Uses[receiver]
-	if parent == nil || parent.Pos() >= loop.Pos() && parent.Pos() < loop.End() {
+	if parent == nil ||
+		parent.Pos() >= loop.Pos() && parent.Pos() < loop.End() ||
+		parent.Pkg() != nil && parent.Parent() == parent.Pkg().Scope() {
+		// A package variable may be reassigned by a subtest.
 		return nil, nil, 0, false
 	}
 	name, _ := ast.Unparen(call.Args[0]).(*ast.SelectorExpr)
@@ -552,6 +559,39 @@ func (w subtestNameWalker) mayEndTest(call *ast.CallExpr, receiver types.Object)
 		return variable
 	}
 	return false
+}
+
+// reachesNextIteration reports whether the statements after the Run call
+// always let the loop go on to the next case on the same test: outside
+// closures they have no break, goto or return and no call that may end
+// the test, and nothing in them takes the test variable's address.
+func (w subtestNameWalker) reachesNextIteration(statements []ast.Stmt, receiver types.Object) bool {
+	reaches := true
+	for _, statement := range statements {
+		ast.Inspect(
+			statement,
+			func(node ast.Node) bool {
+				switch value := node.(type) {
+				case *ast.FuncLit:
+					return false
+				case *ast.BranchStmt:
+					reaches = reaches &&
+						value.Tok == token.CONTINUE &&
+						value.Label == nil
+				case *ast.ReturnStmt:
+					reaches = false
+				case *ast.CallExpr:
+					reaches = reaches && !w.mayEndTest(value, receiver)
+				case *ast.UnaryExpr:
+					reaches = reaches &&
+						(value.Op != token.AND ||
+							!w.mentions(value.X, receiver))
+				}
+				return reaches
+			},
+		)
+	}
+	return reaches
 }
 
 // mentions reports whether an expression refers to the object.

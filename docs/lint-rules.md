@@ -7737,8 +7737,10 @@ None.
   assigns to the case or the test, also in a range clause, takes the case's address or uses it in a
   closure before the call, or whose Run call passes the case to a function, is not checked, since
   the repeated case may then run under another name or not at all.
-- A function that stops the test without being passed it, such as a method of a value that holds the
-  test or a third-party logger's Fatal, is not recognized.
+- A loop body that can leave the loop or stop the test after the Run call, or that takes the test
+  variable's address there, is not checked, and neither is a Run call on a package-level test
+  variable. A function that stops the test without being passed it, such as a method of a value that
+  holds the test or a third-party logger's Fatal, is not recognized.
 - A table of pointers ranged over by more than one loop is not checked, since an earlier loop can
   change a case through its pointer.
 - Cases whose name is not a constant, or is empty, are not compared; go test numbers empty names

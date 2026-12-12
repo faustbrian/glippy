@@ -55,8 +55,11 @@ when:
   makes none of those calls, outside the function literals it passes
   without calling them, since Go leaves the order of evaluating the name
   and that argument open;
-- the loop body never assigns the test variable, so every iteration runs
-  on the same parent;
+- the loop body never assigns the test variable, the variable is not
+  declared at package level, and the statements after the call can
+  neither leave the loop (`break`, `goto`, `return`, outside closures),
+  stop the test, nor take the variable's address, so every case reaches
+  its call on the same parent;
 - a table of pointers is ranged over by this loop only, since another
   loop could change a case through its pointer;
 - the case sets that field to a non-empty string constant that, after go
@@ -79,7 +82,9 @@ passed the test or a local function value called before the call, a
 name changed by a range clause, a name changed by a function literal
 called in the `t.Run` arguments, a helper in the `t.Run` arguments that
 is passed the test, a captured closure and a function literal called in
-place that skip, a test variable reassigned after the call, a table of
+place that skip, a test variable reassigned after the call, a `break`,
+`return` or `t.FailNow` after the call, the test's address passed to a helper, a
+package-level test variable, a table of
 pointers renamed by an earlier loop, a case
 shadowed by a new value, a case passed by address to the function
 argument of `t.Run`, a test variable reassigned before the call, a call
@@ -97,7 +102,8 @@ elements, a `tc := tc` copy, a closure before the call that does not use
 the case, a named constant equal to a literal, names equal after the space
 rewrite, unprintable characters, a `var`-bound table read with `len`, a
 table variable that spells its type, a table ranged over by two loops,
-and `b.Run`.
+an array table with a `continue` and a closure after the call, and
+`b.Run`.
 
 A helper that stops the test without being passed it, such as a method
 of a value that holds the test or a third-party logger's `Fatal`, is not

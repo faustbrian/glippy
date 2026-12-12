@@ -90,6 +90,10 @@ func TestArrayTable(t *testing.T) {
 	fixed := [2]namedCase{{name: "array"}, {name: "array"}}
 	for _, tc := range fixed {
 		t.Run(tc.name, nil)
+		if tc.in > 0 {
+			continue
+		}
+		_ = func() int { return -tc.in }
 	}
 }
 
@@ -265,6 +269,10 @@ func prepare(*namedCase) func(*testing.T) { return nil }
 
 func helperSkip(t *testing.T) { t.Skip("not here") }
 
+func swapParent(t **testing.T, other *testing.T) { *t = other }
+
+var current *testing.T
+
 func skipIf(t *testing.T, skip bool) func(*testing.T) {
 	if skip {
 		t.Skip("not here")
@@ -367,6 +375,33 @@ func TestShadowedAndEndedCases(t *testing.T) {
 		t.Run(tc.name, nil)
 		for _, t = range others[index:index + 1] {
 		}
+	}
+	for _, tc := range []namedCase{{name: "a"}, {name: "a", skip: true}} {
+		t.Run(tc.name, nil)
+		if !tc.skip {
+			break
+		}
+	}
+	for _, tc := range []namedCase{{name: "a"}, {name: "a", skip: true}} {
+		t.Run(tc.name, nil)
+		if !tc.skip {
+			t.FailNow()
+		}
+	}
+	func() {
+		for _, tc := range []namedCase{{name: "a"}, {name: "a", skip: true}} {
+			t.Run(tc.name, nil)
+			if !tc.skip {
+				return
+			}
+		}
+	}()
+	for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
+		t.Run(tc.name, nil)
+		swapParent(&t, others[index])
+	}
+	for _, tc := range []namedCase{{name: "a"}, {name: "a"}} {
+		current.Run(tc.name, nil)
 	}
 	parents := []*testing.T{t, t}
 	for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
