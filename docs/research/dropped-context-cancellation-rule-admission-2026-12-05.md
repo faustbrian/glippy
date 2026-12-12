@@ -178,9 +178,19 @@ reasoning resolves `c := ctx; ctx = context.WithValue(c, k, v)`, because
 the read of `ctx` in `c := ctx` comes before the reassignment. Inside a
 loop that encloses both, that cycle is not resolved and is missed.
 
-For the same reason, `r.Context()` now counts only when the function
-does not reassign the request parameter: `r = r.WithContext(other)` may
-attach a context that is not the caller's.
+For the same reason, `r.Context()` now counts only when the request
+parameter's type is exactly `*http.Request` and the function neither
+reassigns it, as in `r = r.WithContext(other)`, nor writes through
+`*X` of type `http.Request` or to a `Request` field, as in
+`*r = *r.WithContext(other)` or `w.Request = r.WithContext(other)`.
+Each may attach a context that is not the caller's. A callee that
+writes `*r` is out of reach, so such a request still counts.
+
+The rule follows a non-parameter variable only when the function
+declares it. A captured or package-level variable with one assignment
+in the body may be read before that assignment runs, as in a closure
+that checks `active.Err()` on a captured `active := s.lifetime` and
+only then assigns `active = inner`.
 
 A struct field stays excluded: it is a component's lifetime, as recorded
 above. The `Context` method of any type other than `*http.Request`, a
@@ -210,12 +220,23 @@ the branch as the budget's own expiry. `context.Cause(budget)` with a
 `WithTimeoutCause` cause would also tell them apart, but the rule does
 not read `Cause` conditions, and no report in the first run used one.
 
-The 2026-12-13 hit run dropped eight base reports. Seven are
-go-identity rate limiters that do
+`X.Err() == nil` as an operand marks the branch live for any
+`context.Context` X, not only the operation's. A function that turns
+its parameter into a budget with
+`ctx, cancel := context.WithTimeout(ctx, d)` and then checks
+`errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil` has
+said that its own budget is still running, so the deadline came from
+elsewhere and the rule cannot tell whose it was. The nil-default form,
+`ctx = context.Background()` when `ctx` is nil, is the same.
+
+The final 2026-12-13 hit run went from 23 base reports to 16. The seven
+dropped are go-identity rate limiters that do
 `ctx, cancel := context.WithTimeout(ctx, d)` and then return
 `ErrRateUnavailable` when `ctx.Err() != nil`. Their `ctx` is a budget,
-so dropping them is intended. The eighth was the handler literal
-described above, which the position check restores.
+so dropping them is intended.
+
+A draft of this change also lost an eighth report, the handler literal
+described above. The position check restored it.
 
 ### Evidence
 
@@ -230,5 +251,10 @@ closure, a parameter reassigned to a struct field, to
 `context.Background()` or to a `WithTimeout` budget, the alias cycle
 inside a loop, a non-request `Context` method and a reassigned request.
 A check before a later reassignment by a helper is reported, and the
-same shape inside a `for` loop, a `range` loop or a function with `goto`
-is not.
+same shape inside a `for` loop, a `range` loop, a range-over-func loop,
+nested loops left with a labeled `continue`, or a function with `goto`
+is not, and neither is a check after a deferred reassignment. A
+captured or package-level variable assigned once in the body, a budget
+or nil-defaulted parameter checked live with `ctx.Err() == nil`, a
+request overwritten through `*r` or a `Request` field, and a request
+reached through an embedded field do not report either.
