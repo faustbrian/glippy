@@ -30,6 +30,11 @@ type Statistics struct {
 	// worker, often once per syntax node.
 	callbacks sync.Map
 	cache StatisticsCache
+	// analysisLoads counts the loads an analysis ran on, as opposed to the
+	// whole-run cache's key listing.
+	analysisLoads uint64
+	runUnkeyed map[string]uint64
+	runSkipped map[string]uint64
 	packageIDs map[string]struct{}
 	filePaths map[string]struct{}
 }
@@ -57,12 +62,16 @@ type StatisticsTier struct {
 }
 
 // StatisticsCache records observable persistent analysis-cache outcomes.
+// WholeRunUnkeyed counts, by reason, runs the whole-run cache could not key,
+// and WholeRunSkipped results it did not store.
 type StatisticsCache struct {
 	Lookups uint64
 	Hits uint64
 	Misses uint64
 	Invalidations uint64
 	Writes uint64
+	WholeRunUnkeyed map[string]uint64
+	WholeRunSkipped map[string]uint64
 }
 
 // StatisticsSnapshot is one immutable, canonically ordered collector view.
@@ -75,6 +84,9 @@ type StatisticsSnapshot struct {
 	Tiers []StatisticsTier
 	Rules []StatisticsRule
 	Cache StatisticsCache
+	// AnalysisLoads counts the package loads an analysis ran on; a run the
+	// whole-run cache restored lists packages for its key but loads none.
+	AnalysisLoads uint64
 	Packages int
 	Files int
 }
@@ -325,6 +337,42 @@ func (s *Statistics) recordPlan(registry *rules.Registry, selection []rules.Sele
 	}
 }
 
+// recordAnalysisLoad counts a package load that an analysis runs on.
+func (s *Statistics) recordAnalysisLoad() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.analysisLoads++
+	s.mu.Unlock()
+}
+
+// recordRunUnkeyed counts a run the whole-run cache could not key.
+func (s *Statistics) recordRunUnkeyed(reason string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.runUnkeyed == nil {
+		s.runUnkeyed = make(map[string]uint64)
+	}
+	s.runUnkeyed[reason]++
+	s.mu.Unlock()
+}
+
+// recordRunSkipped counts a whole-run result the cache did not store.
+func (s *Statistics) recordRunSkipped(reason string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if s.runSkipped == nil {
+		s.runSkipped = make(map[string]uint64)
+	}
+	s.runSkipped[reason]++
+	s.mu.Unlock()
+}
+
 func (s *Statistics) recordCacheLookup(found, invalid bool) {
 	if s == nil {
 		return
@@ -405,7 +453,13 @@ func (s *Statistics) Snapshot() StatisticsSnapshot {
 		PackageLoads: s.packageLoads,
 		Tiers: tiers,
 		Rules: ruleStatistics,
-		Cache: s.cache,
+		Cache: func() StatisticsCache {
+			result := s.cache
+			result.WholeRunUnkeyed = maps.Clone(s.runUnkeyed)
+			result.WholeRunSkipped = maps.Clone(s.runSkipped)
+			return result
+		}(),
+		AnalysisLoads: s.analysisLoads,
 		Packages: len(s.packageIDs),
 		Files: len(s.filePaths),
 	}

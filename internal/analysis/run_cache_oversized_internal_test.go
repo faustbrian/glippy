@@ -31,7 +31,8 @@ func TestPackageRunCacheMarksAnOversizedRun(t *testing.T) {
 			}
 		},
 	)
-	ctx := context.Background()
+	statistics := NewStatistics()
+	ctx := withStatistics(context.Background(), statistics)
 	c := &packageRunCache{
 		plan: &packageCachePlan{options: PackageCacheOptions{Store: store}},
 		key: cache.Key(cache.DigestOf([]byte("oversized run"))),
@@ -78,6 +79,10 @@ func TestPackageRunCacheMarksAnOversizedRun(t *testing.T) {
 	}
 	if _, found, err := store.Get(ctx, c.key); err != nil || found {
 		t.Fatalf("a result was stored under the marked run key: %t, %v", found, err)
+	}
+	// --stats counts both skipped stores.
+	if skipped := statistics.Snapshot().Cache.WholeRunSkipped; skipped["oversized"] != 2 {
+		t.Fatalf("skipped stores = %v, want 2 oversized", skipped)
 	}
 	var result PackageResult
 	if _, hit, err := c.restore(ctx, nil, nil, nil, &result); err != nil || hit {

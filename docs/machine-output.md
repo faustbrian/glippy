@@ -37,8 +37,22 @@ The statistics document contains:
 - ordered tiers with the exact rule IDs that required each representation;
 - ordered per-rule callback cost plus findings, visible diagnostics,
   pre-existing findings, suppressions, and baselines;
-- cache lookups, hits, misses, semantic invalidations, and writes; and
-- dependency-syntax and effect-fact load decisions with rule reasons.
+- cache lookups, hits, misses, semantic invalidations, and writes, and under
+  `whole_run`, the reasons the whole-run cache could not key the run
+  (`unkeyed`) or did not store its result (`skipped_stores`), each a list of
+  `reason` and `count` ordered by reason; and
+- dependency-syntax and effect-fact load decisions with rule reasons. A run
+  the whole-run cache restores lists packages for its key but loads none for
+  analysis, so it reports neither as loaded.
+
+The whole-run reasons are `listing-failed`, `go-env-failed`,
+`build-facts-failed`, `recent-or-unreadable-source`, `environment-unreadable`
+and `recent-module-file` for an unkeyed run, and `source-changed`,
+`load-diagnostics`, `embed-changed`, `mixed-listings`, `unlisted-reads`,
+`listing-changed`, `oversized`, `manifest-conflict`, `result-conflict`,
+`manifest-unreadable` and `manifest-chain-full` for a skipped store. A source
+modified less than two seconds before the run's listing is too recent to key,
+since a later edit might keep the same stamp.
 
 Every cost metric contains `calls`, `duration_ns`, `allocations`, and
 `allocated_bytes`. Durations and allocations are observations and therefore

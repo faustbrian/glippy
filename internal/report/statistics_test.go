@@ -63,7 +63,15 @@ func TestLintStatisticsOrdersRulesAndCountsFinalDispositions(t *testing.T) {
 				Hits: 1,
 				Invalidations: 1,
 				Writes: 1,
+				WholeRunUnkeyed: map[string]uint64{
+					"recent-or-unreadable-source": 2,
+				},
+				WholeRunSkipped: map[string]uint64{
+					"source-changed": 1,
+					"oversized": 3,
+				},
 			},
+			AnalysisLoads: 1,
 			DependencySyntaxReasons: []string{"alpha"},
 			EffectFactReasons: []string{"beta"},
 			Packages: 2,
@@ -115,7 +123,19 @@ func TestLintStatisticsOrdersRulesAndCountsFinalDispositions(t *testing.T) {
 		statistics.Cache.Invalidations != 1 ||
 		statistics.Cache.Writes != 1 ||
 		!statistics.DependencySyntax.Loaded ||
-		!statistics.EffectFacts.Loaded {
+		!statistics.EffectFacts.Loaded ||
+		!reflect.DeepEqual(
+			statistics.Cache.WholeRun,
+			report.LintStatisticsWholeRun{
+				Unkeyed: []report.LintStatisticsReason{
+					{Reason: "recent-or-unreadable-source", Count: 2},
+				},
+				SkippedStores: []report.LintStatisticsReason{
+					{Reason: "oversized", Count: 3},
+					{Reason: "source-changed", Count: 1},
+				},
+			},
+		) {
 		t.Fatalf("load and cache statistics = %#v", statistics)
 	}
 

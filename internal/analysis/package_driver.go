@@ -212,6 +212,7 @@ func RunPackages(
 		return result, err
 	}
 	statistics.recordPackageLoad(loadStarted, loaded)
+	statistics.recordAnalysisLoad()
 	// Which local packages the effect layers load follows from every
 	// root's direct imports, so it keys the roots' results too.
 	effectLayers := cache.DigestOf(nil)
