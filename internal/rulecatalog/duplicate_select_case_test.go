@@ -49,13 +49,37 @@ func wait(done, work chan int, p pipes, v int) int {
 		_ = ok
 		return got + 1
 	}
+	select {
+	case <-p.done:
+		return 6
+	case <-p.done:
+		return 6
+	case <-p.done:
+		return 7
+	case <-p.done:
+		return 8
+	}
 	return 0
 }
 `
 	result := runDuplicateSelectCase(t, input)
-	want := []string{"<-done", "p.work <- v", "got := <-work", "got, ok := <-(work)"}
+	want := []string{
+		"<-done",
+		"p.work <- v",
+		"got := <-work",
+		"got, ok := <-(work)",
+		"<-p.done",
+	}
 	if got := diagnosticNames(input, result); !reflect.DeepEqual(got, want) {
 		t.Fatalf("duplicate-select-case ranges = %#v, want %#v", got, want)
+	}
+	if third := strings.Index(input, "case <-p.done:\n\t\treturn 7") + len("case ");
+		result.Diagnostics[4].Range.Start != third {
+		t.Fatalf(
+			"later repeat reported at %d, want %d",
+			result.Diagnostics[4].Range.Start,
+			third,
+		)
 	}
 	first := result.Diagnostics[0]
 	earlier := strings.Index(input, "case <-done:") + len("case ")
@@ -79,7 +103,7 @@ func TestDuplicateSelectCaseIgnoresDistinctOrDeliberateCases(t *testing.T) {
 
 func next() chan int { return nil }
 
-func wait(done, work, high, low chan int, v int, list []chan int) int {
+func wait(done, work, high, low chan int, v int, list []chan int, chans chan chan int, pointers chan *int) int {
 	select {
 	case <-done:
 	case <-work:
@@ -119,6 +143,31 @@ func wait(done, work, high, low chan int, v int, list []chan int) int {
 	case <-list[1]:
 		return 8
 	}
+	select {
+	case <-<-chans:
+		return 9
+	case <-<-chans:
+		return 10
+	}
+	select {
+	case work <- <-done:
+		return 11
+	case work <- <-done:
+		return 12
+	}
+	select {
+	case pointers <- &v:
+		return 13
+	case pointers <- &v:
+		return 14
+	}
+	var got int
+	select {
+	case got = <-work:
+		return got
+	case got := <-work:
+		return -got
+	}
 	switch v {
 	case 1:
 	}
@@ -134,6 +183,33 @@ func next2() int { return 0 }
 	rule := rules.NewDuplicateSelectCaseRule().(rules.SyntaxRule)
 	if findings, err := rule.RunSyntax(nil, nil); err == nil || findings != nil {
 		t.Fatalf("RunSyntax(nil, nil) = %#v, %v", findings, err)
+	}
+}
+
+func TestDuplicateSelectCaseSkipsCasesOnlyTheTypeCheckerRejects(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+func wait(ch chan int, a bool) int {
+	select {
+	case v := ch:
+		return v
+	case v := ch:
+		return -v
+	case ch:
+	case ch:
+		return 1
+	case !a:
+	case !a:
+		return 2
+	}
+	return 0
+}
+`
+	result := runDuplicateSelectCase(t, input)
+	if len(result.Diagnostics) != 0 {
+		t.Fatalf("duplicate-select-case diagnostics = %#v", result.Diagnostics)
 	}
 }
 

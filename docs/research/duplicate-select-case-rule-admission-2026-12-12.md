@@ -47,20 +47,37 @@ a different body, with the earlier case as the related span.
 Repeating a case with the same body is a known way to make a select
 favour one channel: with the case listed twice, a ready channel is chosen
 about twice as often as another ready channel. That is deliberate, and
-the two bodies do the same thing, so the rule leaves it alone. gocritic
-reports it; this is the one deliberate difference in what is reported.
+the two bodies do the same thing, so the rule leaves it alone.
+
+Deliberate differences from gocritic v0.15.0, which compares every
+communication and warns at every repetition:
+
+- a repeat with the same body is not reported, as above;
+- a communication whose channel or value contains a call, receive or
+  address operation is not compared, which also skips `<-ctx.Done()`
+  written twice, since syntax alone cannot tell that `Done` returns the
+  same channel each time;
+- each repeated communication is reported once, at its first repetition
+  with a different body.
+
+The parser accepts any expression in a select case and only the type
+checker rejects one that is not a send or receive; such cases are not
+compared, so a file being edited never makes the rule fail.
 
 ## Near Misses
 
 Each has a fixture: different channels, a receive and a send on the same
 channel, a default case, a repeat with the same body, receives that bind
-differently named variables, channels from a call, sent values from a
-call, different index expressions, a suppressed repeat and a generated
-file.
+differently named variables, a `=` and a `:=` receive, channels from a
+call, sent values from a call, a channel received from a channel, a sent
+value received from a channel, a sent address, different index
+expressions, cases the type checker rejects (`case v := ch:`, `case ch:`,
+`case !a:`), a suppressed repeat and a generated file.
 
 Positive fixtures cover a repeated receive, a repeated send on a field
-selection, a repeated receive assigned with `:=`, and a two-value receive
-with a parenthesized channel.
+selection, a repeated receive assigned with `:=`, a two-value receive
+with a parenthesized channel, and a communication listed four times,
+reported once at the first repeat whose body differs.
 
 ## False-Positive Boundary
 
@@ -78,8 +95,10 @@ it is not dead code, so the default preset is not changed.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
-The rule is syntax-only and reads only the file it reports on. It reuses
-`duplicate-condition`'s side-effect check. It skips generated files,
+The rule is syntax-only and reads only the file it reports on, so it also
+runs on files with type errors, where it skips cases that are not sends
+or receives. It reuses `duplicate-condition`'s side-effect check. It
+skips generated files,
 supports Go 1.25 and later, and honors ordinary suppressions.
 
 ## Fix

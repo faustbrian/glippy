@@ -7732,7 +7732,9 @@ None.
 - A repeat whose body is printed the same as the earlier case's is not reported, since repeating a
   case is a known way to make select favour a channel.
 - A communication whose channel or sent value contains a call, a channel receive or an address
-  operation is not compared, since its two evaluations can differ.
+  operation is not compared, since its two evaluations can differ; this includes <-ctx.Done(),
+  although Done returns the same channel each time.
+- Each repeated communication is reported once, at its first repetition with a different body.
 
 ### Example: Wait on the intended channel
 

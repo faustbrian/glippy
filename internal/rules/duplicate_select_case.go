@@ -34,7 +34,8 @@ func (duplicateSelectCaseRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Cases are compared by the printed form of their whole communication, including the variables a receive assigns, so a repeat that binds differently named variables is not reported.",
 			"A repeat whose body is printed the same as the earlier case's is not reported, since repeating a case is a known way to make select favour a channel.",
-			"A communication whose channel or sent value contains a call, a channel receive or an address operation is not compared, since its two evaluations can differ.",
+			"A communication whose channel or sent value contains a call, a channel receive or an address operation is not compared, since its two evaluations can differ; this includes <-ctx.Done(), although Done returns the same channel each time.",
+			"Each repeated communication is reported once, at its first repetition with a different body.",
 		},
 		Examples: []Example{
 			{
@@ -108,18 +109,24 @@ func (duplicateSelectCaseRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding
 	return findings, nil
 }
 
-// communicationIsSideEffectFree reports whether a select case's channel
-// and sent value can be evaluated twice with the same result. The parser
-// accepts only a send, a receive, or an assignment of one receive.
+// communicationIsSideEffectFree reports whether a select case is a send or
+// a receive whose channel and sent value can be evaluated twice with the
+// same result. The parser also accepts other expressions in a case, which
+// only the type checker rejects; those are not compared.
 func communicationIsSideEffectFree(communication ast.Stmt) bool {
 	var operands []ast.Expr
 	switch value := communication.(type) {
 	case *ast.SendStmt:
 		operands = []ast.Expr{value.Chan, value.Value}
 	case *ast.ExprStmt:
-		operands = []ast.Expr{receiveChannel(value.X)}
+		operands = receiveChannel(value.X)
 	case *ast.AssignStmt:
-		operands = []ast.Expr{receiveChannel(value.Rhs[0])}
+		if len(value.Rhs) == 1 {
+			operands = receiveChannel(value.Rhs[0])
+		}
+	}
+	if len(operands) == 0 {
+		return false
 	}
 	for _, operand := range operands {
 		if !conditionIsSideEffectFree(operand) {
@@ -129,9 +136,14 @@ func communicationIsSideEffectFree(communication ast.Stmt) bool {
 	return true
 }
 
-// receiveChannel returns the channel operand of a receive expression.
-func receiveChannel(expression ast.Expr) ast.Expr {
-	return ast.Unparen(expression).(*ast.UnaryExpr).X
+// receiveChannel returns the channel operand of a receive expression, or
+// nothing for any other expression.
+func receiveChannel(expression ast.Expr) []ast.Expr {
+	receive, ok := ast.Unparen(expression).(*ast.UnaryExpr)
+	if !ok || receive.Op != token.ARROW {
+		return nil
+	}
+	return []ast.Expr{receive.X}
 }
 
 // statementsFingerprint returns the printed form of statements, such as a
