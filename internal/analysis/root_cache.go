@@ -170,8 +170,28 @@ type packageRootReuse struct {
 	reused map[string]bool
 	misses []packageRootGroup
 	// entries holds the stored results, decoded only once the run has
-	// released its load.
+	// released its load, with the group each belongs to and the key it was
+	// found under.
 	entries [][]byte
+	entryGroups []packageRootGroup
+	entryKeys []cache.Key
+}
+
+// rejectedRootEntry names a root group the run that analyzes every root
+// stores again: one whose stored result no longer decodes, with the key it
+// was found under, or one the failed attempt analyzed, with no found key.
+type rejectedRootEntry struct {
+	group cache.Key
+	found cache.Key
+}
+
+// rootDecodeError reports the reused root results that no longer decode.
+type rootDecodeError struct {
+	rejected []rejectedRootEntry
+}
+
+func (e *rootDecodeError) Error() string {
+	return "a reused root result no longer decodes"
 }
 
 // reuseRoots looks up every root group of a run that missed the whole-run
@@ -194,15 +214,17 @@ func (c *packageRunCache) reuseRoots(
 		return nil, err
 	}
 	found := make([][]byte, len(c.roots.groups))
+	foundKeys := make([]cache.Key, len(c.roots.groups))
 	misses := 0
 	listings := make(map[string]cache.Digest)
 	for index, group := range c.roots.groups {
-		encoded, err := c.lookupRoot(ctx, group, listings)
+		encoded, key, err := c.lookupManifestChain(ctx, group.key, listings)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("read package root cache: %w", err)
 		}
 		if encoded != nil {
 			found[index] = encoded
+			foundKeys[index] = key
 		} else {
 			misses++
 		}
@@ -225,6 +247,8 @@ func (c *packageRunCache) reuseRoots(
 		statistics.recordCacheLookup(found[index] != nil, false)
 		if found[index] != nil {
 			reuse.entries = append(reuse.entries, found[index])
+			reuse.entryGroups = append(reuse.entryGroups, group)
+			reuse.entryKeys = append(reuse.entryKeys, foundKeys[index])
 			for _, id := range group.members {
 				reuse.reused[id] = true
 			}
@@ -272,11 +296,7 @@ func (r *packageRootReuse) merge(
 		return errors.New("a listed source changed during the run")
 	}
 	restored := make(map[string]bool)
-	for _, entry := range r.entries {
-		cached, _, stored, ok := c.decode(registry, selection, overlay, entry)
-		if !ok {
-			return errors.New("a reused root result no longer decodes")
-		}
+	merge := func(cached packageRunCore, stored packageRunCacheEntry) error {
 		// The entry was found under its listings as they are now; the
 		// run's result keeps them for the whole-run key.
 		for ruleID, listings := range stored.DirectoryReads {
@@ -313,6 +333,39 @@ func (r *packageRootReuse) merge(
 			restored[file.Path()] = true
 		}
 		core.abstentions = append(core.abstentions, cached.abstentions...)
+		return nil
+	}
+	// Every entry that no longer decodes is named, so the run that analyzes
+	// every root replaces each one; each entry is decoded once.
+	var rejected []rejectedRootEntry
+	var failed error
+	for index, entry := range r.entries {
+		cached, _, stored, ok := c.decode(registry, selection, overlay, entry)
+		if !ok {
+			rejected = append(
+				rejected,
+				rejectedRootEntry{
+					group: r.entryGroups[index].key,
+					found: r.entryKeys[index],
+				},
+			)
+			continue
+		}
+		if len(rejected) > 0 || failed != nil {
+			continue
+		}
+		failed = merge(cached, stored)
+	}
+	if len(rejected) > 0 {
+		// The groups the run analyzed are stored too, as they would have
+		// been.
+		for _, group := range r.misses {
+			rejected = append(rejected, rejectedRootEntry{group: group.key})
+		}
+		return &rootDecodeError{rejected: rejected}
+	}
+	if failed != nil {
+		return failed
 	}
 	// A file added to a reused root after the run was listed has no stored
 	// result.
@@ -455,7 +508,7 @@ func (c *packageRunCache) lookupRoot(
 	group packageRootGroup,
 	listings map[string]cache.Digest,
 ) ([]byte, error) {
-	encoded, err := c.lookupManifestChain(ctx, group.key, listings)
+	encoded, _, err := c.lookupManifestChain(ctx, group.key, listings)
 	if err != nil {
 		return nil, fmt.Errorf("read package root cache: %w", err)
 	}
@@ -488,29 +541,29 @@ func (c *packageRunCache) lookupManifestChain(
 	ctx context.Context,
 	base cache.Key,
 	listings map[string]cache.Digest,
-) ([]byte, error) {
+) ([]byte, cache.Key, error) {
 	key := base
 	for range maxRootManifests {
 		payload, found, err := c.plan.options.Store.Get(ctx, key)
 		if err != nil {
-			return nil, err
+			return nil, cache.Key{}, err
 		}
 		if !found {
-			return nil, nil
+			return nil, cache.Key{}, nil
 		}
 		var manifest rootManifest
 		if json.Unmarshal(payload, &manifest) != nil || manifest.Directories == nil {
-			return payload, nil
+			return payload, key, nil
 		}
 		reads, ok := listManifest(manifest, listings)
 		if !ok {
-			return nil, nil
+			return nil, cache.Key{}, nil
 		}
 		if key, ok = readsKey(base, reads); !ok {
-			return nil, nil
+			return nil, cache.Key{}, nil
 		}
 	}
-	return nil, nil
+	return nil, cache.Key{}, nil
 }
 
 // storeManifestChain stores a result under the listings it read, following
@@ -535,7 +588,13 @@ func (c *packageRunCache) storeManifestChain(
 	// entry under a key, and a different one means the same inputs produced
 	// another manifest or result, which is left uncached.
 	put := func(key cache.Key, payload []byte, conflict string) (string, error) {
-		if err := c.plan.options.Store.Put(ctx, key, payload); err != nil {
+		// An entry that failed to restore is replaced, or it would miss on
+		// every run.
+		write := c.plan.options.Store.Put
+		if c.rejected[key] {
+			write = c.plan.options.Store.Replace
+		}
+		if err := write(ctx, key, payload); err != nil {
 			if errors.Is(err, cache.ErrConflict) {
 				return conflict, nil
 			}
@@ -561,7 +620,9 @@ func (c *packageRunCache) storeManifestChain(
 		if err != nil {
 			return "", err
 		}
-		if !found {
+		// A rejected entry at a manifest's place, which no manifest
+		// replaced, counts as free.
+		if !found || c.rejected[key] {
 			manifest, err := json.Marshal(rootManifest{Directories: directories})
 			if err != nil {
 				return "", fmt.Errorf("encode cache manifest: %w", err)
@@ -628,4 +689,30 @@ func listManifest(
 		}
 	}
 	return reads, true
+}
+
+// rejectedGroups returns the root groups whose stored results an earlier
+// attempt of this run could not decode, and marks those results for
+// replacement.
+func (c *packageRunCache) rejectedGroups(
+	rejected []rejectedRootEntry,
+	effectLayers cache.Digest,
+) ([]packageRootGroup, error) {
+	if err := c.roots.index(effectLayers); err != nil {
+		return nil, err
+	}
+	groups := make(map[cache.Key]bool, len(rejected))
+	for _, entry := range rejected {
+		groups[entry.group] = true
+		if entry.found != (cache.Key{}) {
+			c.reject(entry.found)
+		}
+	}
+	var result []packageRootGroup
+	for _, group := range c.roots.groups {
+		if groups[group.key] {
+			result = append(result, group)
+		}
+	}
+	return result, nil
 }

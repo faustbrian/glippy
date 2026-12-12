@@ -61,6 +61,9 @@ type packageRunEmbeds struct {
 type packageRunCache struct {
 	plan *packageCachePlan
 	key cache.Key
+	// rejected holds the keys of entries a lookup found but could not
+	// restore; a store replaces them.
+	rejected map[cache.Key]bool
 	stamps []packageFactSourceStamp
 	embeds []packageRunEmbeds
 	roots packageRootIndex
@@ -570,7 +573,7 @@ func (c *packageRunCache) restore(
 	result *PackageResult,
 ) (packageRunCore, bool, error) {
 	statistics := statisticsFromContext(ctx)
-	encoded, err := c.lookupManifestChain(ctx, c.key, map[string]cache.Digest{})
+	encoded, found, err := c.lookupManifestChain(ctx, c.key, map[string]cache.Digest{})
 	if err != nil {
 		return packageRunCore{}, false, fmt.Errorf("read package run cache: %w", err)
 	}
@@ -581,6 +584,7 @@ func (c *packageRunCache) restore(
 	core, sources, entry, ok := c.decode(registry, selection, overlay, encoded)
 	if !ok {
 		statistics.recordCacheLookup(false, true)
+		c.reject(found)
 		return packageRunCore{}, false, nil
 	}
 	statistics.recordCacheLookup(true, false)
@@ -790,4 +794,13 @@ func restoreValidatedDiagnostic(
 		return rules.Diagnostic{}, false
 	}
 	return diagnostic, true
+}
+
+// reject marks a found entry that could not be restored, so a store
+// replaces it.
+func (c *packageRunCache) reject(key cache.Key) {
+	if c.rejected == nil {
+		c.rejected = make(map[cache.Key]bool)
+	}
+	c.rejected[key] = true
 }

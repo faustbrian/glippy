@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"errors"
 	"github.com/faustbrian/glippy/internal/cache"
 	"context"
 	"fmt"
@@ -419,6 +420,12 @@ func RunPackages(
 	if reuse != nil {
 		storedGroups = reuse.misses
 	}
+	if runCache != nil && reuse == nil && len(options.rejectedRoots) > 0 {
+		storedGroups, err = runCache.rejectedGroups(options.rejectedRoots, effectLayers)
+		if err != nil {
+			return result, err
+		}
+	}
 	if reuse != nil && reuse.analyze != nil {
 		if err := reuse.merge(
 			runCache,
@@ -431,6 +438,10 @@ func RunPackages(
 			err != nil {
 			releasePrefetch()
 			options.analyzeEveryRoot = true
+			var decodeErr *rootDecodeError
+			if errors.As(err, &decodeErr) {
+				options.rejectedRoots = decodeErr.rejected
+			}
 			return RunPackages(ctx, registry, options, loadOptions)
 		}
 	}
