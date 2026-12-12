@@ -274,15 +274,13 @@ func (f *flow) effectAt(
 	if found.call == nil {
 		return Value{}, false
 	}
+	// The resolver's object names the method of a call devirtualized
+	// through an interface, which has no static callee (DEVELOP-7337).
 	origin := Origin{
 		Kind: ArgumentField,
 		Pos: found.call.Pos(),
 		Reason: found.effect.Result.Reason,
-	}
-	if callee := found.call.Call.StaticCallee(); callee != nil {
-		if object, isFunc := callee.Object().(*types.Func); isFunc {
-			origin.Callee = object
-		}
+		Callee: found.method,
 	}
 	return f.instantiate(found.call, found.effect.Result, origin, current), true
 }
@@ -297,6 +295,7 @@ type effectKey struct {
 // foundEffect is the call whose field effect a load reads, nil for none.
 type foundEffect struct {
 	call *ssa.Call
+	method *types.Func
 	effect FieldEffect
 }
 
@@ -335,7 +334,11 @@ func (f *flow) findEffect(root ssa.Value, path FieldPath, at ssa.Instruction) fo
 				}
 			}
 			if found.call == nil || f.dominatesInstruction(found.call, call.call) {
-				found = foundEffect{call: call.call, effect: candidate.effect}
+				found = foundEffect{
+					call: call.call,
+					method: call.method,
+					effect: candidate.effect,
+				}
 			}
 		}
 	}
@@ -349,6 +352,7 @@ func (f *flow) findEffect(root ssa.Value, path FieldPath, at ssa.Instruction) fo
 // each effect's argument and the field chain that argument is.
 type effectCall struct {
 	call *ssa.Call
+	method *types.Func
 	effects []FieldEffect
 	arguments []effectArgument
 }
@@ -379,7 +383,11 @@ func (f *flow) effectCalls() []effectCall {
 			if !known || len(callee.Summary.FieldEffects) == 0 {
 				continue
 			}
-			entry := effectCall{call: call, effects: callee.Summary.FieldEffects}
+			entry := effectCall{
+				call: call,
+				method: callee.Object,
+				effects: callee.Summary.FieldEffects,
+			}
 			for _, effect := range callee.Summary.FieldEffects {
 				argument := argumentFor(&call.Call, effect.Param)
 				if argument == nil {
