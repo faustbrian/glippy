@@ -290,6 +290,7 @@ var ruleWhy = map[string]string{
 	"missing-sum-type-case": "an unhandled variant falls through silently, so new variants of the sum type are processed incorrectly",
 	"missing-tzdata": "minimal images lack the zoneinfo database, so `time.LoadLocation` fails or code silently falls back to UTC",
 	"misspelled-word": "misspellings in docs and messages reach readers and users and make searching for the text fail",
+	"duplicate-word": "a word written twice in a row is a slip that reaches every reader of the comment or message",
 	"mixed-atomic-access": "a plain read or write beside atomic ones is a data race that can observe torn or stale values",
 	"mixed-receiver-type": "mixed receivers obscure mutation, copying and method sets, and can break interface satisfaction",
 	"modernize": "older forms are longer and harder to read than the equivalents the target Go version provides",

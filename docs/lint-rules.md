@@ -123,6 +123,7 @@ the documented compatibility policy.
 - [duplicate-select-case](#duplicate-select-case)
 - [duplicate-subtest-name](#duplicate-subtest-name)
 - [duplicate-switch-case](#duplicate-switch-case)
+- [duplicate-word](#duplicate-word)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
 - [duration-times-duration](#duration-times-duration)
 - [duration-unit-suffix](#duration-unit-suffix)
@@ -8051,6 +8052,66 @@ case cfg.active:
 case cfg.retired:
 	retire()
 }
+```
+
+## duplicate-word
+
+detects words repeated next to each other in comments and string literals
+
+Why it matters: a word written twice in a row is a slip that reaches every reader of the comment or
+message.
+
+A word written twice in a row, such as "the the", is almost always a slip made while editing a
+sentence, and in a doc comment or a message it reaches every reader. The rule is adapted from
+golangci-lint's dupword. It reports a word of letters immediately repeated in a comment, across at
+most one line break, or on one line of a string literal, at the second occurrence; both words must
+stand alone between whitespace, the second optionally followed by punctuation, so code such as
+`findings=%d` or `read:user` does not pair. Like misspelled-word it skips example output, cgo
+preambles, directives, import paths, struct tags, URLs, file paths, code spans and doc links.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+- `remove-duplicate-word` (`safe`): remove the repeated word in a comment
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Words are compared exactly, case included, as dupword does, so "The the" is not reported.
+- A word repeated on purpose, such as "bye bye", a grammatical double such as "had had" or "that
+  that", or a repeated test value, is reported; suppress it with the reason.
+- In a string literal only words on the same line pair, because a multi-line string is usually SQL,
+  Lua or shell text where a keyword ends one line and starts the next. A comment repeat may span
+  consecutive lines of a block comment or consecutive // lines of one comment group.
+- Repeated words in a string literal get no fix, because the string may be data that other code
+  matches.
+
+### Example: Remove the repeated word
+
+**Incorrect**
+
+```go
+// Load reads the the configuration.
+```
+
+**Correct**
+
+```go
+// Load reads the configuration.
 ```
 
 ## duplicated-sentinel-error

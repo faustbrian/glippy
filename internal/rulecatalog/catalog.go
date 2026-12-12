@@ -387,6 +387,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewValueSignalChannelRule(),
 		rules.NewCommentSentenceEndRule(),
 		rules.NewMisspelledWordRule(),
+		rules.NewDuplicateWordRule(),
 		rules.NewFlagDereferencedAtDefinitionRule(),
 		rules.NewVerboseAssignmentRule(),
 		rules.NewNestedElseIfRule(),
