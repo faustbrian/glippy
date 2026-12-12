@@ -321,3 +321,29 @@ func appendModuleFileResults(
 	result.Sources = merged
 	return nil
 }
+
+// RunModuleFile analyzes one go.mod file with the go.mod rules of selection,
+// as a package run analyzes the go.mod file of a main module, with text in
+// place of the file on disk. Without a selected go.mod rule the result has no
+// files.
+func RunModuleFile(
+	ctx context.Context,
+	registry *rules.Registry,
+	options RunOptions,
+	selection []rules.Selection,
+	path string,
+	text []byte,
+) (PackageResult, error) {
+	_, moduleFileSelection := partitionModuleFileRules(registry, selection)
+	result := PackageResult{Files: []Result{}}
+	err := appendModuleFileResults(
+		ctx,
+		&result,
+		registry,
+		options,
+		moduleFileSelection,
+		[]string{path},
+		map[string][]byte{path: text},
+	)
+	return result, err
+}
