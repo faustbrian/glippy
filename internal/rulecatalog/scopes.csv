@@ -256,6 +256,7 @@ loop-capture,package,reads its own package and the exported API of its imports
 loop-condition-unchanged,closure,control flow or SSA can use what callees in dependencies do
 loopback-listen-address,package,reads its own package and the exported API of its imports
 lost-map-value-update,package,reads its own package and the exported API of its imports
+malformed-deprecation-notice,file,reads only the file it reports on
 malformed-generated-header,file,reads only the file it reports on
 manual-append-loop,package,reads its own package and the exported API of its imports
 manual-bit-length,package,reads its own package and the exported API of its imports
