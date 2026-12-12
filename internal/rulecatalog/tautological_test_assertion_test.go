@@ -78,6 +78,10 @@ func TestJustAssigned(t *testing.T) {
 	if complement != -8 {
 		t.Fatal(complement)
 	}
+	ratio := float64(1) / 4
+	if ratio != 0.25 {
+		t.Fatal(ratio)
+	}
 	timeout := time.Duration(2)
 	if timeout != time.Duration(2)*1 {
 		t.Fatalf("timeout %v", timeout)
@@ -134,6 +138,7 @@ func BenchmarkFixed(b *testing.B) {
 		`name == "z"`,
 		"3 > 4",
 		"complement != -8",
+		"ratio != 0.25",
 		"timeout != time.Duration(2)*1",
 		"got != same",
 		"assert.Equal(t, 5, 5)",
@@ -183,12 +188,12 @@ func BenchmarkFixed(b *testing.B) {
 		len(constant.Fixes) != 0 {
 		t.Fatalf("constant diagnostic = %#v", constant)
 	}
-	if same := diagnostics[7].Message;
+	if same := diagnostics[8].Message;
 		same !=
 			"both sides of this check are the same value, so its outcome never depends on the code under test" {
 		t.Fatalf("same-value message = %q", same)
 	}
-	if fixed := diagnostics[10].Message;
+	if fixed := diagnostics[11].Message;
 		fixed !=
 			"the value this assertion checks is fixed before the test runs, so its outcome never depends on the code under test" {
 		t.Fatalf("boolean message = %q", fixed)
@@ -295,6 +300,8 @@ func TestCanFail(t *testing.T) {
 
 type limb = uint32
 
+type real float32
+
 type word uint16
 
 type counter int
@@ -340,6 +347,15 @@ func TestOnlySSAProvesChanged(t *testing.T) {
 	}
 	if ^uintptr(0) == 1 << 32 - 1 {
 		t.Fatal("32-bit target")
+	}
+	parenthesized := ""
+	(parenthesized) = runtime.GOOS
+	if parenthesized == "windows" {
+		t.Fatal("unsupported")
+	}
+	sum := real(0.1) + real(0.2)
+	if sum != 0.3 {
+		t.Fatal(sum)
 	}
 	if ^limb(0) != 0xFFFFFFFF {
 		t.Fatal("64-bit limb")

@@ -60,6 +60,9 @@ assigned from them. A constant any part of which is an `int`, `uint` or
 either, since its value differs between 32-bit and 64-bit targets, or
 between build-constrained declarations of the type; the complement is
 checked itself because on a 32-bit target its value stays in range.
+A conversion to a named or alias float or complex type is not fixed,
+since build-constrained files may declare it as `float32` in one build
+and `float64` in another, and constant arithmetic rounds to the type.
 `EqualValues` and `NotEqualValues` on two fixed operands of different
 types are not reported, since testify converts between them by type
 size, which depends on the target.
@@ -80,7 +83,9 @@ by a closure, a variable a closure sets to a literal, which only SSA
 rejects, a variable a loop sets to another literal after the check, one
 whose address is passed to a function or taken by a pointer-method call,
 `^uint(0)` directly and through a variable, `^uintptr(0)` compared with
-the 32-bit maximum, the complement of an alias and of a named type,
+the 32-bit maximum, the complement of an alias and of a named type, a sum of a named float
+type's constants, a variable assigned `runtime.GOOS` through a
+parenthesized target,
 `EqualValues` on an integer and a float, a method expression on a nil
 `Assertions`, `for` and range loop variables compared with their first
 value, an `any` value compared with
@@ -96,7 +101,8 @@ function without arguments, and a non-test file.
 
 Positive fixtures cover a just-assigned literal, a zero `var error`, a
 variable reassigned to another literal, an `else if` between literals,
-the complement of an untyped integer, a conversion of a literal, a `var` with a literal value, a copy compared
+the complement of an untyped integer, a predeclared float conversion, a
+conversion of a literal, a `var` with a literal value, a copy compared
 with its source, testify `Equal`, `EqualValues`, `True`, `False`,
 `Exactly`, `Assertions` methods, the same argument twice, a channel, an
 array and a struct of integers compared with copies, a method

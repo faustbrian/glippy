@@ -59,7 +59,7 @@ func (tautologicalTestAssertionRule) Metadata() Metadata {
 		Requirement: RequireSSA,
 		Categories: []Category{CategorySuspicious},
 		KnownLimitations: []string{
-			"A constant counts only when it is written with literals, true, false, nil and conversions of them, and no part of it depends on the target's word size: an int, uint or uintptr outside the 32-bit range, or the complement of a uint, a uintptr or a named or alias type, such as ^uint(0). Named constants, such as runtime.GOOS or a package's own constants, are not treated as fixed, since they may differ between builds; a conversion to a named or alias type whose underlying type differs between build-constrained files is not detected except in a complement, and testify EqualValues on two constants of different types is not reported, since it converts by type size.",
+			"A constant counts only when it is written with literals, true, false, nil and conversions of them, and no part of it depends on the target's word size: an int, uint or uintptr outside the 32-bit range, or the complement of a uint, a uintptr or a named or alias type, such as ^uint(0). Named constants, such as runtime.GOOS or a package's own constants, are not treated as fixed, since they may differ between builds; a conversion to a named or alias integer type whose underlying type differs between build-constrained files is not detected except in a complement, conversions to named or alias float and complex types are not fixed, and testify EqualValues on two constants of different types is not reported, since it converts by type size.",
 			"A local variable counts only when every assignment to it in the function stores such a constant and SSA proves the check reads one of them: a variable whose address is taken, that a closure writes, or that a loop changes is not reported.",
 			"A comparison whose two operands are spelled the same is left to identical-operands; a testify assertion with the same argument twice is reported. Two operands that are the same value are reported only for types whose values always equal themselves: booleans, integers, strings, pointers, channels, and structs and arrays of them. Floats, complex numbers, interfaces and type parameters are not, since NaN is unequal to itself and an interface may hold an uncomparable value.",
 			"Only the then-branch of an if statement is checked for a failure call, and a failure call inside a closure does not count. Testify assertions are recognized by package path and name, as package functions or Assertions methods.",
@@ -293,7 +293,7 @@ func (c fixedCheck) literalAssignments(body ast.Node, variable *types.Var) bool 
 
 // names reports whether an expression is an identifier for the variable.
 func (c fixedCheck) names(expression ast.Expr, variable *types.Var) bool {
-	identifier, _ := expression.(*ast.Ident)
+	identifier, _ := ast.Unparen(expression).(*ast.Ident)
 	return identifier != nil &&
 		(c.info.Defs[identifier] == variable || c.info.Uses[identifier] == variable)
 }
@@ -387,10 +387,14 @@ func buildIndependentConstant(info *types.Info, expression ast.Expr) bool {
 					object.Parent() == types.Universe &&
 					!isTypeName(object)
 			case *ast.CallExpr:
-				// A conversion: its type is fixed, so only the operand is checked.
+				// A conversion: only the operand is checked, except that a
+				// named or alias float or complex type, which build-constrained
+				// files may declare with different precisions, rounds
+				// differently between builds.
 				literal = literal &&
 					info.Types[value.Fun].IsType() &&
 					len(value.Args) == 1 &&
+					!buildDependentPrecision(info.TypeOf(value.Fun)) &&
 					buildIndependentConstant(info, ast.Unparen(value.Args[0]))
 				return false
 			default:
@@ -417,6 +421,16 @@ func targetSizedConstant(info *types.Info, expression ast.Expr) bool {
 		}
 	}
 	return architectureSizedConstantValue(info.TypeOf(expression), info.Types[expression].Value)
+}
+
+// buildDependentPrecision reports whether a conversion's type is a named or
+// alias type whose underlying type is a float or complex type.
+func buildDependentPrecision(type_ types.Type) bool {
+	if _, predeclared := type_.(*types.Basic); predeclared {
+		return false
+	}
+	basic, _ := types.Unalias(type_).Underlying().(*types.Basic)
+	return basic != nil && basic.Info() & (types.IsFloat | types.IsComplex) != 0
 }
 
 func isTypeName(object types.Object) bool {
