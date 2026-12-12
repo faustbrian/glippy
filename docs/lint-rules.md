@@ -32034,16 +32034,16 @@ Why it matters: a test that uses nothing of its package passes whatever the pack
 A test that never calls, references or builds anything declared in the non-test files of its package
 exercises only literals, test doubles and other packages, so it passes whatever the package does; it
 is often a test left behind after the code it covered moved, or a check of the standard library. The
-rule follows each Test function through its typed reference graph, which contains its call graph:
-every function, method, method value and generic function declared in the package's _test.go files
-that it names, directly or through other test helpers, every method of a test-file type it has a
-value of, since an interface call may run it, and the initializers of the test files' package-level
-variables it reads. The test reaches its package when anything it follows references a function,
-method, variable or type declared in the package's non-test files, or, from an external _test
-package, anything of the package it tests, when any expression it follows has a type that mentions a
-type declared there, or when it names anything of another package that imports the package under
-test, such as a shared test helper. Testing the standard library or a dependency is sometimes the
-point, so the rule is in the restriction preset.
+rule follows each Test function through its typed reference graph, which contains its call graph
+apart from the limits below: every function, method, method value and generic function declared in
+the package's _test.go files that it names, directly or through other test helpers, every method of
+a test-file type it has a value of, since an interface call may run it, and the initializers of the
+test files' package-level variables it reads. The test reaches its package when anything it follows
+references a function, method, variable or type declared in the package's non-test files, or, from
+an external _test package, anything of the package it tests, when any expression it follows has a
+type that mentions a type declared there, or when it names anything of another package that imports
+the package under test, such as a shared test helper. Testing the standard library or a dependency
+is sometimes the point, so the rule is in the restriction preset.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -32070,7 +32070,9 @@ None.
 - Only Test functions in _test.go files are checked, in a package that has non-test files without an
   init function, or in an external _test package that imports its package by name; an init function
   may register the package's code in a registry, such as a database driver or an image format, that
-  a test reaches without naming the package.
+  a test reaches without naming the package. An external test package that imports its package by
+  name is checked even when the package declares init, so a test in it that reaches the package only
+  through what init registers is reported.
 - A test that reaches the package only through a registry filled by a package-level variable
   initializer of a non-test file, or through a test-file variable that TestMain or an init function
   assigns, is reported.

@@ -30,7 +30,7 @@ or from external test packages.
 ## What Counts As Reaching The Package
 
 The rule follows each `Test` function through its typed reference graph,
-which contains its call graph. Every identifier is resolved through
+which contains its call graph apart from the limits below. Every identifier is resolved through
 go/types to the object it names, and every expression has its type
 checked. The test reaches its package when anything it follows:
 
@@ -117,8 +117,10 @@ an `init` function, and an external test package that imports its
 package only for its side effects, are not checked, because `init` may
 register the package's code, such as a database driver or an image
 format, where a test reaches it through another package without naming
-it. A registry filled by a package-level variable initializer is not
-seen, and a test-file variable or constant is followed through its
+it. An external test package that imports its package by name is
+checked even when the package declares `init`, so a test in it that
+reaches the package only through what `init` registers is reported. A
+registry filled by a package-level variable initializer is not seen, and a test-file variable or constant is followed through its
 initializer only, not through values `init`, `TestMain` or another test
 store in it later. Whether that is a
 defect is not exact: many such tests check repository files, architecture
