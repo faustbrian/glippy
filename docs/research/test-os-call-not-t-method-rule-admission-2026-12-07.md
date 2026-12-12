@@ -78,3 +78,13 @@ code has to be removed with judgment.
 
 The rule is a new opt-in rule. It changes no profile, so this is a minor
 change.
+
+## Temporary Files And Directory, 2026-12-12
+
+DEVELOP-7393 adds the rest of usetesting's default checks. In the same
+scope the rule now reports `os.CreateTemp` and `ioutil.TempFile` whose
+directory argument is the constant empty string, suggesting
+`os.CreateTemp(t.TempDir(), pattern)`, and `os.TempDir()`, suggesting
+`t.TempDir()`. `os.CreateTemp` with a directory, such as one from
+`t.TempDir()`, is not reported. The same read-only run still reports 7
+calls, none of them the new ones.

@@ -37,6 +37,11 @@ func TestEnvironment(t *testing.T) {
 	dir, _ := os.MkdirTemp("", "case") //@ diag
 	legacy, _ := ioutil.TempDir("", "case") //@ diag
 	_, _ = os.MkdirTemp("/var/data", "case")
+	file, _ := os.CreateTemp("", "case") //@ diag
+	_, _ = os.CreateTemp(dir, "case")
+	_ = os.TempDir() //@ diag
+	legacyFile, _ := ioutil.TempFile("", "case") //@ diag
+	_, _ = file, legacyFile
 	_, _ = dir, legacy
 	_ = len(dir)
 	t.Run("sub", func(t *testing.T) {
@@ -106,10 +111,32 @@ func TestParallelParent(t *testing.T) {
 	requireToolingFinding(
 		t,
 		findings,
-		"sample/env_test.go:36",
+		"sample/env_test.go:41",
 		"os.Chdir changes the working directory for the rest of the process; tb.Chdir restores it when the test ends",
 		`os.Chdir("/")`,
 	)
+	requireToolingFinding(
+		t,
+		findings,
+		"sample/env_test.go:15",
+		"os.CreateTemp leaves the file behind in the shared temporary directory unless the test removes it; t.TempDir gives a directory for it that is removed when the test ends",
+		`os.CreateTemp("", "case")`,
+	)
+	requireToolingFinding(
+		t,
+		findings,
+		"sample/env_test.go:17",
+		"os.TempDir returns the temporary directory every test and process shares; t.TempDir gives the test its own directory and removes it when the test ends",
+		`os.TempDir()`,
+	)
+	if help := findings["sample/env_test.go:15"].diagnostic.Help;
+		help != "create the file with os.CreateTemp(t.TempDir(), pattern)" {
+		t.Fatalf("test-os-call-not-t-method help = %q", help)
+	}
+	if help := findings["sample/env_test.go:18"].diagnostic.Help;
+		help != "create the file with os.CreateTemp(t.TempDir(), pattern)" {
+		t.Fatalf("test-os-call-not-t-method help = %q", help)
+	}
 	if help := findings["sample/env_test.go:12"].diagnostic.Help; help != "use t.TempDir()" {
 		t.Fatalf("test-os-call-not-t-method help = %q", help)
 	}

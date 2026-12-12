@@ -19,6 +19,11 @@ type testOSReplacement struct {
 	// parallelSafe reports whether the testing method may be called after
 	// t.Parallel; Setenv and Chdir panic there.
 	parallelSafe bool
+	// parent reports whether the first argument is a parent directory, which
+	// must be the empty string for the default location to be replaced.
+	parent bool
+	// help replaces the default "use t.Method()" help.
+	help string
 }
 
 var testOSReplacements = map[string]testOSReplacement{
@@ -37,11 +42,35 @@ var testOSReplacements = map[string]testOSReplacement{
 		effect: "leaves the directory behind unless the test removes it",
 		undo: "removes it when the test ends",
 		parallelSafe: true,
+		parent: true,
 	},
 	"io/ioutil.TempDir": {
 		method: "TempDir",
 		effect: "leaves the directory behind unless the test removes it",
 		undo: "removes it when the test ends",
+		parallelSafe: true,
+		parent: true,
+	},
+	"os.CreateTemp": {
+		method: "TempDir",
+		effect: "leaves the file behind in the shared temporary directory unless the test removes it",
+		undo: "gives a directory for it that is removed when the test ends",
+		parallelSafe: true,
+		parent: true,
+		help: "create the file with os.CreateTemp(%s.TempDir(), pattern)",
+	},
+	"io/ioutil.TempFile": {
+		method: "TempDir",
+		effect: "leaves the file behind in the shared temporary directory unless the test removes it",
+		undo: "gives a directory for it that is removed when the test ends",
+		parallelSafe: true,
+		parent: true,
+		help: "create the file with os.CreateTemp(%s.TempDir(), pattern)",
+	},
+	"os.TempDir": {
+		method: "TempDir",
+		effect: "returns the temporary directory every test and process shares",
+		undo: "gives the test its own directory and removes it when the test ends",
 		parallelSafe: true,
 	},
 }
@@ -57,8 +86,8 @@ func NewTestOSCallNotTMethodRule() Rule {
 func (testOSCallNotTMethodRule) Metadata() Metadata {
 	return Metadata{
 		ID: testOSCallNotTMethodID,
-		Summary: "detects os.Setenv, os.Chdir and os.MkdirTemp in tests that can use t.Setenv, t.Chdir and t.TempDir",
-		Documentation: "os.Setenv and os.Chdir change the whole process, and os.MkdirTemp creates a directory that stays until something removes it. A test that calls them has to restore the state or remove the directory itself, in every path out of the test, or the change leaks into later tests and the directory into the disk. testing.T, B, F and TB provide Setenv, Chdir (Go 1.24) and TempDir, which undo the change when the test and its subtests end. go-skills' testing and Cobra references and the usetesting linter ask tests to use them. This restriction rule reports the os call, and ioutil.TempDir, in a _test.go file inside a function or function literal that can see a named testing parameter.",
+		Summary: "detects os.Setenv, os.Chdir, os.MkdirTemp, os.CreateTemp and os.TempDir in tests that can use t.Setenv, t.Chdir and t.TempDir",
+		Documentation: "os.Setenv and os.Chdir change the whole process, os.MkdirTemp and os.CreateTemp create a directory or file that stays until something removes it, and os.TempDir returns the directory every test shares. A test that calls them has to restore the state or remove the directory itself, in every path out of the test, or the change leaks into later tests and the directory into the disk. testing.T, B, F and TB provide Setenv, Chdir (Go 1.24) and TempDir, which undo the change when the test and its subtests end. go-skills' testing and Cobra references and the usetesting linter ask tests to use them. This restriction rule reports the os call, and ioutil.TempDir and ioutil.TempFile, in a _test.go file inside a function or function literal that can see a named testing parameter.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -68,7 +97,7 @@ func (testOSCallNotTMethodRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only _test.go files are checked, and only calls that can see a named *testing.T, *testing.B, *testing.F or testing.TB parameter, as test-context-not-t-context finds it; TestMain and functions without one are not reported, nor are calls inside a cleanup callback or a fuzz target.",
 			"os.Setenv and os.Chdir are not reported in a function, or a subtest of a function, that calls Parallel on its testing parameter, because t.Setenv and t.Chdir panic there; the suspicious rule parallel-test-mutates-process-state reports those calls.",
-			"os.MkdirTemp and ioutil.TempDir are reported only when the parent directory argument is the constant empty string, because t.TempDir always uses the default location.",
+			"os.MkdirTemp, os.CreateTemp, ioutil.TempDir and ioutil.TempFile are reported only when the parent directory argument is the constant empty string, because t.TempDir always uses the default location; os.TempDir is always reported where a testing parameter is in scope.",
 			"The name pattern of os.MkdirTemp is not considered: t.TempDir chooses its own names, so code that finds directories by their pattern needs a reasoned suppression.",
 			"os.Unsetenv has no testing counterpart and is not reported.",
 			"No fix is offered: the testing methods also undo the change, which tests that restore the state by hand would now do twice.",
@@ -140,11 +169,7 @@ func (testOSCallNotTMethodRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 						replacement.undo,
 					),
 					Range: range_,
-					Help: fmt.Sprintf(
-						"use %s.%s()",
-						testing,
-						replacement.method,
-					),
+					Help: testOSHelp(replacement, testing),
 				},
 			)
 			return true
@@ -172,7 +197,7 @@ func testOSCall(info *types.Info, call *ast.CallExpr) (string, testOSReplacement
 	if !found || signature.Recv() != nil {
 		return "", testOSReplacement{}, false
 	}
-	if replacement.method == "TempDir" {
+	if replacement.parent {
 		parent := info.Types[call.Args[0]].Value
 		if parent == nil ||
 			parent.Kind() != constant.String ||
@@ -232,4 +257,12 @@ func callsTestingParallel(info *types.Info, function ast.Node, testing string) b
 		},
 	)
 	return parallel
+}
+
+// testOSHelp tells how to replace the call with the testing method.
+func testOSHelp(replacement testOSReplacement, testing string) string {
+	if replacement.help != "" {
+		return fmt.Sprintf(replacement.help, testing)
+	}
+	return fmt.Sprintf("use %s.%s()", testing, replacement.method)
 }
