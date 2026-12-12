@@ -1047,11 +1047,11 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 			// comparison or model found nil panics, so nothing after it
 			// runs. An interface is left out: one holding a typed nil
 			// pointer is not nil, yet its refinement reaches the pointer.
-			if _, checked := current.checkedNil[sink.operand];
-				checked && !types.IsInterface(sink.operand.Type()) {
-				if _, assumed := current.assumed[sink.operand]; !assumed {
-					current.dead = true
-				}
+			if fact, checked := current.checkedNil[sink.operand];
+				checked &&
+					!types.IsInterface(sink.operand.Type()) &&
+					!fact.assumed {
+				current.dead = true
 			}
 			current.setNonNil(sink.operand)
 		}
@@ -1075,8 +1075,6 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 		// Everything the assumption compares nil, through conversions and
 		// forwarded loads included, is assumed rather than checked.
 		before := maps.Clone(current.checkedNil)
-		wasAssumed := maps.Clone(current.assumed)
-		beforeOrigins := maps.Clone(current.conditioned)
 		f.untrusted = true
 		f.applyConditions(
 			&call.Call,
@@ -1086,27 +1084,16 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 			whenAssumed,
 		)
 		f.untrusted = false
-		// A value checked before the assumption keeps its fact as it was:
-		// genuine if it was, assumed if an earlier assumption made it.
-		for value := range current.checkedNil {
-			if pos, existed := before[value]; existed {
-				// It keeps its explanation too.
-				current.checkedNil[value] = pos
-				if origin, conditioned := beforeOrigins[value]; conditioned {
-					current.conditioned[value] = origin
-				} else {
-					delete(current.conditioned, value)
-				}
-				// Restating the fact clears its mark, so an earlier
-				// assumption's is put back (DEVELOP-7367).
-				if _, assumed := wasAssumed[value]; !assumed {
-					continue
-				}
+		// A value checked before the assumption keeps its record as it
+		// was: genuine if it was, assumed if an earlier assumption made
+		// it, with its explanation (DEVELOP-7367).
+		for value, fact := range current.checkedNil {
+			if earlier, existed := before[value]; existed {
+				fact = earlier
+			} else {
+				fact.assumed = true
 			}
-			if current.assumed == nil {
-				current.assumed = make(map[ssa.Value]struct{})
-			}
-			current.assumed[value] = struct{}{}
+			current.checkedNil[value] = fact
 		}
 	}
 }

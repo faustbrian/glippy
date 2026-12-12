@@ -142,6 +142,7 @@ the documented compatibility policy.
 - [error-path-silent-pass](#error-path-silent-pass)
 - [error-string-format](#error-string-format)
 - [error-type-assertion](#error-type-assertion)
+- [error-type-name](#error-type-name)
 - [error-variable-prefix](#error-variable-prefix)
 - [errors-as-target](#errors-as-target)
 - [errors-is-arguments](#errors-is-arguments)
@@ -295,6 +296,7 @@ the documented compatibility policy.
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
+- [missing-parallel-test](#missing-parallel-test)
 - [missing-root-cas](#missing-root-cas)
 - [missing-sum-type-case](#missing-sum-type-case)
 - [missing-test-helper-call](#missing-test-helper-call)
@@ -9292,6 +9294,71 @@ var notFound *NotFoundError
 if errors.As(err, &notFound) {
 	return notFound.ID
 }
+```
+
+## error-type-name
+
+detects error types whose names do not end in Error
+
+Why it matters: an Error suffix lets readers recognize an error type in errors.As and in signatures.
+
+Go names error types with an Error suffix, such as os.PathError and json.SyntaxError, so a reader
+recognizes an error type in errors.As(err, &target) and in signatures. A type named Timeout or
+BadInput that implements error hides that it is one. The convention is style, so the rule is in the
+restriction preset. It is adapted from golangci-lint's errname check for types;
+error-variable-prefix covers its check of sentinel variables. The rule reports a package-level named
+type, other than an interface or an alias, whose value or pointer has an Error() string method
+declared on it, unless Error is the last camel-case word of its name and appears nowhere else in it,
+or, for a slice or array type, its last word is Error or Errors and either error or errors appears
+exactly once, or the name is all lower case or all upper case, which errname accepts as an
+initialism.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `gen-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only types with an Error method of their own, value or pointer receiver, count; unlike errname, a
+  type that gets Error by embedding, and an alias of an error type, are not reported.
+- As in errname, a slice or array type may end in Errors instead, a map type may not, and an
+  all-lower-case or all-upper-case name, such as timeout or EOF, is accepted. Unlike errname, which
+  reads the declared type expression, a slice or array is recognized by its underlying type, so a
+  type declared from another slice type counts as one.
+- No fix is offered, because renaming an exported type breaks callers.
+
+### Example: Name an error type with an Error suffix
+
+**Incorrect**
+
+```go
+type BadInput struct{ Field string }
+
+func (e *BadInput) Error() string { return "bad " + e.Field }
+```
+
+**Correct**
+
+```go
+type BadInputError struct{ Field string }
+
+func (e *BadInputError) Error() string { return "bad " + e.Field }
 ```
 
 ## error-variable-prefix
@@ -19087,6 +19154,72 @@ default:
 switch direction {
 case North, South:
 case East, West:
+}
+```
+
+## missing-parallel-test
+
+detects tests and subtests that do not call t.Parallel
+
+Why it matters: tests that never call t.Parallel run one after another, so the suite is slower and
+races between tests stay hidden.
+
+go test runs a package's tests one after another unless they call t.Parallel, so a large suite of
+independent tests takes far longer than it needs to, and tests that would race when run together are
+never found out. Many tests must stay serial, such as ones that change process state, so the rule is
+in the restriction preset. It is adapted from golangci-lint's paralleltest check. It reports a Test
+function that does not call t.Parallel, and, under the message key missing-parallel-subtest, a
+function literal it passes to its own t.Run that does not, unless that function calls t.Setenv or
+t.Chdir, which cannot be combined with t.Parallel.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only Test functions in _test.go files and the function literals they pass directly to their own
+  t.Run are checked; a named subtest function or a helper that runs subtests is not followed.
+- A call to t.Parallel, t.Setenv or t.Chdir counts anywhere in the function's own body, outside
+  nested function literals; one made through a helper or a method value does not, so such a test is
+  reported. os.Setenv, cryptotest.SetGlobalRandom and other process-state changes do not exempt a
+  test, see parallel-test-mutates-process-state.
+- paralleltest's ignore-missing-subtests option has no counterpart; subtest findings have their own
+  message key for suppressions.
+- No fix is offered, because whether a test can run in parallel is a test decision.
+
+### Example: Run independent tests in parallel
+
+**Incorrect**
+
+```go
+func TestParse(t *testing.T) {
+	check(t, Parse("a"))
+}
+```
+
+**Correct**
+
+```go
+func TestParse(t *testing.T) {
+	t.Parallel()
+	check(t, Parse("a"))
 }
 ```
 

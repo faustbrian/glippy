@@ -1057,10 +1057,16 @@ func physicalTokenEnd(input []byte, start int, kind token.Token, literal string)
 }
 
 func commentEnd(input []byte, start int) (int, error) {
+	// As in the Go scanner, a line comment runs to the newline, and the
+	// carriage returns that end it, before the newline or the end of the
+	// input, stay out of it; any other carriage return is part of it.
 	if bytes.HasPrefix(input[start:], []byte("//")) {
 		end := start + 2
-		for end < len(input) && input[end] != '\r' && input[end] != '\n' {
+		for end < len(input) && input[end] != '\n' {
 			end++
+		}
+		for end > start + 2 && input[end - 1] == '\r' {
+			end--
 		}
 		return end, nil
 	}
@@ -1336,6 +1342,11 @@ func cgoDirectives(
 }
 
 func directiveKind(raw string) (DirectiveKind, bool) {
+	// The Go scanner strips carriage returns from a line comment's text, so
+	// a directive reads the same with them as go/ast reads it.
+	if strings.HasPrefix(raw, "//") {
+		raw = strings.ReplaceAll(raw, "\r", "")
+	}
 	switch {
 	case constraint.IsGoBuild(raw), constraint.IsPlusBuild(raw):
 		return DirectiveBuildConstraint, true

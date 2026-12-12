@@ -1,8 +1,10 @@
 package analysis
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os/exec"
@@ -161,6 +163,11 @@ func preparePackageRunCache(
 		loaded,
 		nil,
 		func(pkg *packages.Package) {
+			// One file too recent or unreadable leaves the run unkeyed, so
+			// nothing after it is hashed or built.
+			if !keyable {
+				return
+			}
 			graph = append(graph, pkg)
 			start := len(encoded)
 			defer func() {
@@ -224,6 +231,7 @@ func preparePackageRunCache(
 			if len(pkg.GoFiles) > 0 && !generated(pkg.GoFiles[0]) {
 				if _, ok := stamp(filepath.Dir(pkg.GoFiles[0]), true); !ok {
 					keyable = false
+					return
 				}
 			}
 			for _, path := range paths {
@@ -239,7 +247,7 @@ func preparePackageRunCache(
 				current, ok := stamp(path, true)
 				if !ok {
 					keyable = false
-					continue
+					return
 				}
 				if immutable(path) {
 					encoded = fmt.Appendf(
@@ -253,7 +261,7 @@ func preparePackageRunCache(
 				digest, err := digestPackageCacheFile(path)
 				if err != nil {
 					keyable = false
-					continue
+					return
 				}
 				encoded = append(encoded, digest[:]...)
 			}
@@ -360,9 +368,34 @@ func (c *packageRunCache) store(
 	if !c.storable(result) || !consistentDirectoryReads(core.directoryReads) {
 		return nil
 	}
+	// A run whose entry was too large once is too large again for the same
+	// key and directory listings, so it is not encoded again. The marker
+	// sits under the key its result would have, so a run with other
+	// listings, whose entry may fit, is still stored.
+	markerKey, ok := readsKey(c.key, result.DirectoryReads)
+	if !ok {
+		return nil
+	}
+	marked, found, err := c.plan.options.Store.Get(ctx, markerKey)
+	if err != nil {
+		return fmt.Errorf("read package run cache: %w", err)
+	}
+	if found && bytes.Equal(marked, packageRunOversizedMarker) {
+		return nil
+	}
 	encoded, err := encodePackageRunEntry(result, core)
-	if err != nil || encoded == nil {
+	if err != nil {
 		return err
+	}
+	if encoded == nil {
+		err := c.plan.options.Store.Put(ctx, markerKey, packageRunOversizedMarker)
+		if err != nil && !errors.Is(err, cache.ErrConflict) {
+			return fmt.Errorf("write package run cache: %w", err)
+		}
+		if err == nil {
+			statisticsFromContext(ctx).recordCacheWrite()
+		}
+		return nil
 	}
 	// The result is stored under the listings it read, behind the run key's
 	// chain of manifests, so a run that reads other directories with no Go
@@ -379,6 +412,12 @@ func (c *packageRunCache) store(
 	}
 	return nil
 }
+
+// packageRunOversizedMarker is stored, in place of an entry that exceeds the
+// store's size limit, under the key that entry would have: the run key with
+// the listings it read. It is not JSON, so it is never read as a manifest or
+// a result.
+var packageRunOversizedMarker = []byte("glippy-package-run-oversized-v1")
 
 // consistentDirectoryReads reports whether every package that read a
 // directory saw the same listing. Packages that saw one directory list
@@ -499,7 +538,7 @@ func (c *packageRunCache) restore(
 	if err != nil {
 		return packageRunCore{}, false, fmt.Errorf("read package run cache: %w", err)
 	}
-	if encoded == nil {
+	if encoded == nil || bytes.Equal(encoded, packageRunOversizedMarker) {
 		statistics.recordCacheLookup(false, false)
 		return packageRunCore{}, false, nil
 	}

@@ -249,6 +249,16 @@ func reportedUnsafeFreshStoreKeepsNil(x *T) int {
 	return x.next.f
 }
 
+// p may be x, so the store through it may replace x's nil next
+// (DEVELOP-7108).
+func silentGenericAliasStore[P interface {
+	*T
+}](x, p P) int {
+	(*x).next = nil
+	(*p).next = &T{}
+	return (*x).next.f
+}
+
 func reportedLoopCarriedStore(values []*T) int {
 	var holder struct {
 		last *T

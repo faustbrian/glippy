@@ -8,6 +8,8 @@ import (
 	"go/types"
 
 	"golang.org/x/tools/go/ssa"
+
+	"github.com/faustbrian/glippy/internal/typeset"
 )
 
 // localFieldSources finds, for each load of a struct field, the value it
@@ -577,8 +579,10 @@ func mayWriteField(
 // structs with identical fields, ignoring tags, so a conversion between
 // them shares the fields' memory.
 func sameStructUnderlying(left, right types.Type) bool {
-	leftPointer, leftIsPointer := left.Underlying().(*types.Pointer)
-	rightPointer, rightIsPointer := right.Underlying().(*types.Pointer)
+	// A type parameter's core type, as *T for P interface{ *T }, is the
+	// pointer (*p).f goes through (DEVELOP-7108).
+	leftPointer, leftIsPointer := typeset.CoreType(left).(*types.Pointer)
+	rightPointer, rightIsPointer := typeset.CoreType(right).(*types.Pointer)
 	return leftIsPointer &&
 		rightIsPointer &&
 		types.IdenticalIgnoreTags(
