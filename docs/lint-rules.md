@@ -124,6 +124,7 @@ the documented compatibility policy.
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
 - [duration-times-duration](#duration-times-duration)
 - [duration-unit-suffix](#duration-unit-suffix)
+- [dynamic-error-return](#dynamic-error-return)
 - [dynamic-regexp](#dynamic-regexp)
 - [elaborate-sleep](#elaborate-sleep)
 - [embed-drops-dotfiles](#embed-drops-dotfiles)
@@ -247,6 +248,7 @@ the documented compatibility policy.
 - [invalid-url](#invalid-url)
 - [invalid-utf8-cutset](#invalid-utf8-cutset)
 - [invisible-character-literal](#invisible-character-literal)
+- [iota-mixed-const-group](#iota-mixed-const-group)
 - [json-number-precision-loss](#json-number-precision-loss)
 - [large-value-copy](#large-value-copy)
 - [leaked-guarded-state](#leaked-guarded-state)
@@ -443,6 +445,7 @@ the documented compatibility policy.
 - [sleep-in-test](#sleep-in-test)
 - [slog-mixed-arguments](#slog-mixed-arguments)
 - [sort-wrapper-call](#sort-wrapper-call)
+- [span-not-ended](#span-not-ended)
 - [split-declaration-assignment](#split-declaration-assignment)
 - [sprint-of-literal](#sprint-of-literal)
 - [sprintf-concatenation](#sprintf-concatenation)
@@ -487,6 +490,8 @@ the documented compatibility policy.
 - [test-never-reaches-package](#test-never-reaches-package)
 - [test-os-call-not-t-method](#test-os-call-not-t-method)
 - [test-pairing](#test-pairing)
+- [testify-error-equality](#testify-error-equality)
+- [testify-expected-actual](#testify-expected-actual)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [text-template-response](#text-template-response)
 - [time-after-in-loop](#time-after-in-loop)
@@ -8100,6 +8105,78 @@ var timeoutSecs = 30 * time.Second
 var timeout = 30 * time.Second
 ```
 
+## dynamic-error-return
+
+detects errors created inline in the returns of exported functions
+
+Why it matters: an error created inline gives callers nothing stable to match with errors.Is.
+
+An exported function that returns errors.New("not found") or fmt.Errorf("no user %d", id) gives
+callers no stable value to match: errors.Is fails, and callers end up comparing error strings, which
+breaks when the wording changes. A package-level sentinel such as ErrNotFound, returned directly or
+wrapped with fmt.Errorf("...: %w", ErrNotFound), or an error type, lets callers decide. Many
+packages return descriptive errors that no caller needs to tell apart, so the rule is in the
+restriction preset. It is adapted from golangci-lint's err113 dynamic-error check, narrowed to
+returns of exported functions. The rule reports, outside _test.go files and main packages, in the
+body of an exported function or of an exported method of an exported type, outside nested function
+literals, a return operand that is a call to errors.New or to fmt.Errorf whose constant format has
+no %w verb.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only an error that is itself a return operand is reported; an error assigned to a variable first,
+  created in an unexported helper, returned from a function literal, or created inside a return
+  operand, such as fmt.Errorf("load: %w", errors.New("boom")) or errors.Join, is not.
+- Exported methods of unexported types are not checked, although an exported constructor may return
+  one behind an interface.
+- fmt.Errorf with a format that is not a constant, or that fmt cannot parse, or a call that spreads
+  its arguments, is not reported, since it may wrap.
+- _test.go files are not checked, since the errors of test fakes are no API that callers match
+  against.
+- err113 also reports dynamic errors outside returns and in unexported functions, and comparisons
+  with ==, which sentinel-error-comparison covers; those are not ported here.
+- No fix is offered, because naming the sentinel or error type is an API decision.
+
+### Example: Return a sentinel callers can match
+
+**Incorrect**
+
+```go
+func Find(id int) (*User, error) {
+	return nil, errors.New("user not found")
+}
+```
+
+**Correct**
+
+```go
+var ErrNotFound = errors.New("user not found")
+
+func Find(id int) (*User, error) {
+	return nil, ErrNotFound
+}
+```
+
 ## dynamic-regexp
 
 detects regular expressions compiled from patterns taken from requests
@@ -11370,17 +11447,20 @@ _ = New(1)
 
 ## goroutine-test-termination
 
-detects FailNow, Fatal, and Skip calls in goroutines started by any function
+detects FailNow, Fatal, Skip and testify require calls in goroutines started by any function
 
-Why it matters: `Fatal` and `Skip` stop only the calling goroutine, so the test runs on with invalid
-state.
+Why it matters: `Fatal`, `Skip` and testify `require` stop only the calling goroutine, so the test
+runs on with invalid state.
 
 FailNow, Fatal, Fatalf, SkipNow, Skip, and Skipf on testing.T, testing.B, and testing.F stop only
 the goroutine that calls them, so calling them from a goroutine lets the test run on with invalid
 state. The go vet analyzer behind testing-goroutine-call only looks at goroutines started in
 functions that declare a *testing.T or *testing.B parameter. This rule reports the rest, as
 Staticcheck SA2002 does: goroutines started in helpers, methods, and fuzz targets, and calls through
-a receiver such as s.t.Fatal().
+a receiver such as s.t.Fatal(). It also reports calls to testify's require package and
+require.Assertions methods in any goroutine, since they call FailNow when the assertion fails, as
+golangci-lint's testifylint go-require check does, together with assert's FailNow and FailNowf, a go
+statement that starts such a call directly, and goroutines started with sync.WaitGroup.Go.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -11414,10 +11494,20 @@ None.
   declaration, whose function the go vet analyzer resolves from syntax. With testing-goroutine-call
   turned off, those calls are not reported.
 - A go statement inside a function that a test starts with go, such as go s.run() where run starts
-  its own goroutine, can be reported by both rules, because the go vet analyzer also reads nested
-  goroutines of the function it follows.
+  its own goroutine, a WaitGroup.Go call inside a declared function a test starts with go, such as
+  go helper(), and one inside a function literal passed to a function of another package that a go
+  statement starts, such as go otherpkg.Run(func() { wg.Go(...) }), can be reported by both rules,
+  because the go vet analyzer also reads nested goroutines and function literals of the function it
+  follows. A WaitGroup.Go call nested in a function literal the analyzer follows is left to it,
+  unless a testing Run lies in between, where the analyzer stops.
 - Calls through the testing.TB interface are not reported, because the callee is not static.
-- Each goroutine is reported once per method name, at the go statement.
+- Any exported function of github.com/stretchr/testify/require other than New, any method of
+  require.Assertions, including those a testify suite's Require() returns, and assert's FailNow and
+  FailNowf, as functions or as methods of assert.Assertions, including a suite's promoted
+  s.FailNow(), count as calling FailNow; other assertion packages are not recognized.
+- Goroutines started with (*sync.WaitGroup).Go are followed like go statements; testifylint's check
+  of HTTP handler functions is not ported.
+- Each goroutine is reported once per method name, at the go statement or WaitGroup.Go call.
 
 ### Example: Report failures back to the test goroutine
 
@@ -15828,6 +15918,77 @@ separator := "​" // holds an invisible U+200B
 separator := "\u200b"
 ```
 
+## iota-mixed-const-group
+
+detects constants with explicit values in a const group that counts with iota
+
+Why it matters: a constant with an explicit value in an iota group breaks the count, and the
+constants after it repeat that value.
+
+A const group that counts with iota reads as a sequence, but a constant in it with an explicit value
+that does not use iota breaks the sequence. Every constant after it without a value repeats that
+explicit value instead of counting: in const ( A = iota; B = 5; C ), C is 5, not 6. One placed
+before the counted constants shifts them, since iota counts every specification of the group. Even
+when neither happens, the explicit value hides among the counted ones. The rule is adapted from
+golangci-lint's iotamixing check. In a const group in which some constant's value uses the
+predeclared iota, anywhere in its expression, it reports each constant whose value does not use
+iota, at its name. A value built only from other constants of the group with operators, conversions
+and literals, such as a mask of counted flags, an alias or a count sentinel, belongs to the sequence
+and is not reported unless a constant after it repeats it or it comes before the first counted
+constant. Unlike iotamixing, it accepts expressions such as 1 << iota as counting, reports each
+constant rather than the group, and exempts such derived values.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `gen-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A value that names a constant of the group and adds a literal, such as FlagA + 100, counts as
+  derived from the group and is not reported unless a constant after it repeats it or it comes
+  before the first counted constant.
+- No fix is offered, because whether the constant belongs in its own block or should count is a
+  design decision.
+
+### Example: Keep explicit constants out of an iota group
+
+**Incorrect**
+
+```go
+const (
+	Red = iota
+	Green
+	MaxColors = 8
+)
+```
+
+**Correct**
+
+```go
+const (
+	Red = iota
+	Green
+)
+
+const MaxColors = 8
+```
+
 ## json-number-precision-loss
 
 detects JSON decoded into interface values without UseNumber in functions that convert the numbers to integers
@@ -16136,8 +16297,8 @@ Calls to the exact package functions or Type.Method symbols listed in resource-c
 reported when their zero-based cleanup-result position is blank or all results are discarded,
 outside the reviewed allowed-packages. Messages number results from 1.
 
-http-response-body-not-closed owns HTTP response bodies and golangci-lint sqlclosecheck remains
-authoritative for database/sql resources; do not configure those contracts here.
+http-response-body-not-closed owns HTTP response bodies and Glippy's resource-not-closed owns
+database/sql rows and statements; do not configure those contracts here.
 
 Configured by [lint.policy] `resource-constructors`. Owner: platform-runtime.
 
@@ -16516,10 +16677,10 @@ _ = tx.Rollback(ctx) }(), and the constructor's := declared the transaction vari
 the function assigns it again, ranges into it, increments it, or takes its address. Returning the
 transaction at once transfers ownership to the caller.
 
-golangci-lint sqlclosecheck remains authoritative for database/sql rows, statements, and named
-statements; Glippy's pgx-rows-not-closed covers pgx query results. Glippy's
-sql-transaction-not-completed proves pgx and database/sql completion on every path; this rule owns
-the configured immediate-defer contract, so enabling both can report one missing rollback twice.
+Glippy's resource-not-closed covers database/sql rows and statements, and pgx-rows-not-closed covers
+pgx query results. Glippy's sql-transaction-not-completed proves pgx and database/sql completion on
+every path; this rule owns the configured immediate-defer contract, so enabling both can report one
+missing rollback twice.
 
 Configured by [lint.policy] `transactions`. Owner: platform-runtime.
 
@@ -29313,6 +29474,84 @@ sort.Sort(sort.StringSlice(names))
 sort.Strings(names)
 ```
 
+## span-not-ended
+
+detects OpenTelemetry spans not ended on a returning path
+
+Why it matters: a span that is never ended is never exported, so its trace has a gap and a processor
+may keep it in memory.
+
+An OpenTelemetry span is recorded and exported only when End runs. A path that returns without
+ending a span it started loses the span and its timing, and a span processor that holds unended
+spans keeps them in memory. The rule is adapted from golangci-lint's spancheck. It follows the
+trace.Span that a Start method returns, such as tracer.Start(ctx, name) on a trace.Tracer, through
+the shared control-flow graph, and reports when a normally returning path reaches neither End nor an
+ownership hand-off. It also reports a span that Start returns into the blank identifier or a Start
+call whose results are discarded, since nothing can end that span. A deferred End covers every path.
+Returning the span, storing it, sending it, capturing it in a function literal, taking its End
+method value, or passing it to a call other than a formatting or logging call hands it off, since
+the receiver may end it.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Candidates are identifier-backed local assignments or one-spec initialized local var declarations
+  of the trace.Span result of a method named Start whose results are a context.Context and a
+  go.opentelemetry.io/otel/trace.Span; spans from trace.SpanFromContext, which the caller does not
+  own, and from a struct field of function type named Start are not candidates.
+- Passing the span to any call other than the formatting calls below, including a helper in the same
+  module, hands it off without checking that the helper ends it, and a function literal that
+  captures the span, such as a deferred closure, hands it off whatever its paths do.
+- Passing the span to a fmt function, or as an any-typed argument of a log or log/slog function or
+  method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
+  obligation open.
+- A span whose address is passed to a call, such as defer finish(&span, &err), and a span ended by a
+  deferred function declared before Start assigns it are reported.
+- Spans started in a switch or select case body or in an if statement's init statement are not
+  tracked.
+- spancheck's other checks, RecordError and SetStatus on error paths, are not ported.
+- Generated files and packages with type errors are excluded.
+
+### Example: End the span on every path
+
+**Incorrect**
+
+```go
+ctx, span := tracer.Start(ctx, "load")
+if err := load(ctx); err != nil {
+	return err
+}
+span.End()
+return nil
+```
+
+**Correct**
+
+```go
+ctx, span := tracer.Start(ctx, "load")
+defer span.End()
+return load(ctx)
+```
+
 ## split-declaration-assignment
 
 detects a var declaration directly followed by the variable's only assignment
@@ -31271,8 +31510,8 @@ None.
 - The parent is a local variable or parameter of type *testing.T, *testing.B, or testing.TB declared
   outside the literal; a testing value reached through a struct field, such as a suite's s.t, is not
   reported.
-- Calls inside a function literal started by a go statement are left to goroutine-test-termination,
-  which reports them for any test value.
+- Calls inside a function literal started by a go statement or passed directly to WaitGroup.Go are
+  left to goroutine-test-termination, which reports them for any test value.
 - Helpers that receive the parent and call FailNow are not followed, except testify's require
   package functions with the parent as their first argument, and methods of *require.Assertions
   values declared outside the subtest and not assigned inside it, which always do.
@@ -31347,8 +31586,8 @@ None.
   output.
 - Any call that takes the parent as an argument is reported, including a helper that only reads its
   name; other uses, such as storing the parent in a variable, are not.
-- Uses inside a function literal started by a go statement or passed to the parent's Cleanup are not
-  reported.
+- Uses inside a function literal started by a go statement or WaitGroup.Go, or passed to the
+  parent's Cleanup, are not reported.
 - No fix is offered.
 
 ### Example: Report through the subtest
@@ -32325,6 +32564,131 @@ func Parse(input string) (Value, error) { ... }
 func Parse(input string) (Value, error) { ... }
 // parse_test.go
 func TestParse(t *testing.T) { ... }
+```
+
+## testify-error-equality
+
+detects testify equality assertions on errors
+
+Why it matters: comparing errors by value fails once the code wraps them, while ErrorIs follows the
+chain.
+
+assert.Equal(t, ErrNotFound, err) compares errors with ObjectsAreEqual, which fails as soon as the
+code wraps the error with fmt.Errorf("load: %w", err), although the test means to check that the
+error is ErrNotFound. assert.ErrorIs follows the wrap chain. Comparing an error with nil through
+Equal also prints a less useful message than NoError or Error. The rule is adapted from
+golangci-lint's testifylint error-is-as and error-nil checks, for equality assertions. It reports a
+call to Equal, EqualValues, Exactly, NotEqual or NotEqualValues, or their f variants, of testify's
+assert or require package or of their Assertions, whose two compared values both have interface
+types that implement error, such as error itself, or one of which is nil and the other such an
+error. Only the equality form of testifylint's error-nil check is ported, and the check of two
+errors compared by value is glippy's own: testifylint's error-is-as reports misuse of Error, NoError
+and True with errors.Is instead.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Errors compared as any or another interface that does not implement error, values of concrete
+  error types, which cannot hold a wrapped error, and values of type parameters constrained by
+  error, which may be instantiated with one, are not reported.
+- testifylint's other error checks, such as Nil(t, err), Error(t, err, target), True(t,
+  errors.Is(err, target)) and ErrorIs(t, err, nil), are not ported.
+- No fix is offered, because ErrorIs and Equal differ for errors that are equal but not in each
+  other's chain, such as two values of a comparable struct error type.
+
+### Example: Check the error chain
+
+**Incorrect**
+
+```go
+assert.Equal(t, ErrNotFound, err)
+```
+
+**Correct**
+
+```go
+assert.ErrorIs(t, err, ErrNotFound)
+```
+
+## testify-expected-actual
+
+detects testify comparisons with the expected and actual values swapped
+
+Why it matters: testify labels its arguments as expected then actual, so swapped arguments print a
+misleading failure.
+
+testify's comparisons, such as assert.Equal(t, expected, actual), take the expected value first, and
+the failure message labels the two values that way. Passing a literal or constant as the actual
+value and the computed value as the expected one makes Equal and its relatives print a misleading
+failure, expected: <the result>, actual: <the literal>, and makes InEpsilon measure the relative
+error against the wrong value. The rule is adapted from golangci-lint's testifylint expected-actual
+check. It reports a call to Equal, EqualValues, Exactly, EqualExportedValues, NotEqual,
+NotEqualValues, Same, NotSame, InDelta, InDeltaSlice, InDeltaMapValues, InEpsilon, InEpsilonSlice,
+IsType, IsNotType, WithinDuration, JSONEq or YAMLEq, or their f variants, of testify's assert or
+require package or of their Assertions, whose actual argument is a constant, nil, or a composite
+literal or conversion built only from them, and whose expected argument is not.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constants, nil, and composite literals, address-taken composite literals and conversions
+  built from them, including map keys, count as expected values. testifylint also counts any
+  composite literal, time.Date, and a value, its dereference or its len whose name matches its
+  expected-name pattern such as want; in turn this rule counts conversions to any type and constant
+  builtin calls, which testifylint does not.
+- No fix is offered, although swapping the arguments is usually right, because the arguments may
+  have side effects whose order the swap changes.
+
+### Example: Pass the expected value first
+
+**Incorrect**
+
+```go
+assert.Equal(t, got, 3)
+```
+
+**Correct**
+
+```go
+assert.Equal(t, 3, got)
 ```
 
 ## testing-goroutine-call

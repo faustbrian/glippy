@@ -2,7 +2,6 @@ package analysis
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"go/types"
 	"slices"
@@ -29,7 +28,6 @@ const packageFactWaveBytes int64 = 32 << 20
 type packageFactPlan struct {
 	dependencies []string
 	roots []string
-	rootPaths map[string]bool
 	owners map[string]string
 	// reporting holds the owners of the files whose findings the run
 	// reports: those of the roots whose results are not reused.
@@ -62,16 +60,9 @@ func preparePackageFactPlan(loaded PackageLoadResult) (packageFactPlan, error) {
 			reporting[owned.file.path] = owned.package_.ID
 		}
 	}
-	rootPaths := make(map[string]bool, len(loaded.Packages))
-	for _, root := range loaded.Packages {
-		if root != nil && root.Types != nil {
-			rootPaths[root.Types.Path()] = true
-		}
-	}
 	return packageFactPlan{
 		dependencies: dependencies,
 		roots: roots,
-		rootPaths: rootPaths,
 		owners: owners,
 		reporting: reporting,
 	}, nil
@@ -336,6 +327,24 @@ func (s *retainedPackageFactStore) put(entry *retainedPackageFact) error {
 	return nil
 }
 
+// remove drops the facts kept under id, if any.
+func (s *retainedPackageFactStore) remove(id string) {
+	entry := s.byID[id]
+	if entry == nil {
+		return
+	}
+	delete(s.byID, id)
+	s.byPath[entry.path] = slices.DeleteFunc(
+		s.byPath[entry.path],
+		func(kept *retainedPackageFact) bool {
+			return kept == entry
+		},
+	)
+	if len(s.byPath[entry.path]) == 0 {
+		delete(s.byPath, entry.path)
+	}
+}
+
 func (s *retainedPackageFactStore) lookup(id, path string) (*retainedPackageFact, error) {
 	if s == nil {
 		return nil, nil
@@ -511,14 +520,13 @@ func (r *packageAnalyzerRule) runRetainedFactPackage(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// As go vet skips an analysis of a package with errors, an ill-typed
+	// package yields no facts and no findings unless every step runs
+	// despite errors; its load errors are reported on their own.
 	if pkg.IllTyped {
 		for _, step := range r.steps {
 			if !step.original.RunDespiteErrors {
-				return nil, fmt.Errorf(
-					"analyzer %q cannot produce facts for ill-typed package %q",
-					step.original.Name,
-					pkg.ID,
-				)
+				return []rules.Diagnostic{}, nil
 			}
 		}
 	}
@@ -589,17 +597,19 @@ func (r *packageAnalyzerRule) runRetainedFactPackage(
 		if packageCacheable {
 			encoded, encodeErr := r.encodePackageCacheEntry(pkg, produced, facts)
 			if encodeErr == nil {
-				if err := cachePlan.options.Store.Put(ctx, key, encoded);
-					err != nil {
-					if !invalidHit || !errors.Is(err, cache.ErrConflict) {
-						return nil, fmt.Errorf(
-							"write package analyzer cache: %w",
-							err,
-						)
-					}
-				} else {
-					statistics.recordCacheWrite()
+				// An entry that failed to restore is replaced, or it
+				// would miss on every run.
+				write := cachePlan.options.Store.Put
+				if invalidHit {
+					write = cachePlan.options.Store.Replace
 				}
+				if err := write(ctx, key, encoded); err != nil {
+					return nil, fmt.Errorf(
+						"write package analyzer cache: %w",
+						err,
+					)
+				}
+				statistics.recordCacheWrite()
 			}
 		}
 	}

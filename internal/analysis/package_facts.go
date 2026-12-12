@@ -198,7 +198,10 @@ func runPackageFactGraphs(
 						err,
 					)
 				}
-				if _, keyed := run.cacheKeys[path]; keyed {
+				// A skipped ill-typed dependency keeps no facts, so there is
+				// nothing to store.
+				if _, keyed := run.cacheKeys[path];
+					keyed && len(run.store.byPath[path]) > 0 {
 					run.computed = append(run.computed, path)
 				}
 			}
@@ -294,6 +297,9 @@ func (r *packageAnalyzerRule) runPackageFactRoots(
 		if root == nil {
 			return nil, fmt.Errorf("package fact schedule omitted root %q", id)
 		}
+		// A root a dependency imports already ran as a dependency, so its
+		// importers had its facts; the root run produces them again.
+		store.remove(root.ID)
 		files, err := packageSyntaxFiles(root, loaded.Sources)
 		if err != nil {
 			return nil, err

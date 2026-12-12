@@ -336,11 +336,18 @@ func (c fixedCheck) failsTest(block *ast.BlockStmt) bool {
 // as a package function or an Assertions method, and its arguments after
 // the testing value, or "".
 func (c fixedCheck) testifyAssertion(call *ast.CallExpr) (string, []ast.Expr) {
+	return testifyAssertionCall(c.info, call)
+}
+
+// testifyAssertionCall returns the name of a testify assert or require
+// call, as a package function or an Assertions method, and its arguments
+// after the testing value, or "".
+func testifyAssertionCall(info *types.Info, call *ast.CallExpr) (string, []ast.Expr) {
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if selector == nil {
 		return "", nil
 	}
-	function, _ := c.info.Uses[selector.Sel].(*types.Func)
+	function, _ := info.Uses[selector.Sel].(*types.Func)
 	if function == nil || function.Pkg() == nil {
 		return "", nil
 	}
@@ -349,7 +356,7 @@ func (c fixedCheck) testifyAssertion(call *ast.CallExpr) (string, []ast.Expr) {
 		return "", nil
 	}
 	if function.Type().(*types.Signature).Recv() != nil {
-		if selection := c.info.Selections[selector];
+		if selection := info.Selections[selector];
 			selection != nil &&
 				selection.Kind() == types.MethodExpr &&
 				len(call.Args) != 0 {

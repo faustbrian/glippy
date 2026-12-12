@@ -52,10 +52,15 @@ reported separately; they MUST NOT become cached success.
 
 One decoded entry MUST NOT exceed 16 MiB. Writers MUST create a mode `0600`
 temporary file in the final shard, write and sync the complete entry, and
-publish it only through an atomic create-if-absent operation. Temporary entries
+publish it only through an atomic create-if-absent operation, except for the
+replacement below. Temporary entries
 MUST be removed after success or failure. Concurrent writers of equal values
 MAY converge successfully. Different valid values for one key MUST produce a
-conflict and MUST NOT overwrite the existing value.
+conflict and MUST NOT overwrite the existing value, with one exception: a
+caller that read the stored value and could not restore it, because it no
+longer decodes or fails the caller's validation, MAY replace it through an
+atomic rename, so the entry does not miss on every later run. A different
+value that does restore still conflicts.
 
 Corrupt entries MAY be removed when a recomputed value is ready to publish.
 Cache content MUST remain safe to delete and MUST NOT be the only source of
@@ -67,10 +72,13 @@ count, encoded-byte count, or both. Pruning MUST first check the limits from
 directory listings and file sizes alone, and MUST NOT read any entry when they
 already hold; a corrupt entry left in place remains a miss. When a limit does
 not hold, pruning MUST remove canonical corrupt entries first, then evict valid
-entries by oldest publication modification time with canonical key order as
-the tie-breaker until every supplied limit holds with a tenth of it, rounded
+entries by oldest modification time with canonical key order as the
+tie-breaker until every supplied limit holds with a tenth of it, rounded
 down, to spare, so a full cache that one later write takes over its limit is
-not read in full again on the next run.
+not read in full again on the next run. A read hit, or a write of the value
+already stored, MUST refresh an entry's modification time when it is more than
+an hour old, so eviction follows last use rather than publication and keeps
+the entries runs still read.
 Zero leaves one dimension unlimited; negative limits and a request with no
 positive limit MUST fail. Counts and byte totals cover only canonical entry
 files, including their storage headers. A caller MAY also supply an explicit
@@ -115,9 +123,10 @@ cannot be built, for example in vendor mode without a main module, the
 dependency fact cache is off for the run; the run itself does not fail.
 
 Only a complete dependency is restored or stored: one whose every import
-has complete facts in the store when it runs. An import that is a root, is
-missing from the fact schedule, or is scheduled after its importer makes the
-importer incomplete, because the importer's facts would then depend on the
+has complete facts in the store when it runs. A root that a dependency imports
+runs as a dependency first, so it counts like any other import. An import that
+is missing from the fact schedule, or is scheduled after its importer, makes
+the importer incomplete, because the importer's facts would then depend on the
 run's schedule and not only on the sources its key covers. An import that the
 analyzer's dependency filter rules out is complete only when its own imports
 are, since importers still see those facts through it.
@@ -133,8 +142,8 @@ one in the future, is too recent for its stamp to show a later change: its
 package, or for an environment file the whole run, is not keyed. Fact values
 are re-encoded on restore, because gob numbers types in the order a process
 first uses them. A write that conflicts with an existing entry leaves it in
-place when the entry holds the same facts or does not decode, and fails the
-run when it holds different facts. A dependency restored for every analyzer
+place when the entry holds the same facts, replaces it when it does not decode
+or fails restore's checks, and fails the run when it holds different facts. A dependency restored for every analyzer
 that admits it is not loaded, so per-wave source limits do not count it.
 
 Native types, control-flow, and SSA execution MAY use the same explicit cache

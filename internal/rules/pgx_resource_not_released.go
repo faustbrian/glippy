@@ -26,6 +26,9 @@ type pgxResourceSpec struct {
 	// drainsOnFalseNext marks pgx rows, which close themselves when Next
 	// returns false and when Scan or Values fails.
 	drainsOnFalseNext bool
+	// opaqueHelpers treats every call the value is passed to as taking
+	// ownership, for resources whose release no helper summary records.
+	opaqueHelpers bool
 	messageKey string
 	message string
 	help string
@@ -151,6 +154,12 @@ func runPGXResourceNotReleased(ctx *ControlFlowContext, spec pgxResourceSpec) ([
 		return nil, fmt.Errorf("%s requires a complete control-flow context", spec.ruleID)
 	}
 	info := ctx.Info()
+	parameterEffect := ctx.ParameterEffect
+	if spec.opaqueHelpers {
+		parameterEffect = func(*ast.CallExpr, int) ParameterEffectSummary {
+			return ParameterEffectSummary{}
+		}
+	}
 	findings := make([]Finding, 0)
 	for _, candidate := range pgxResourceCandidates(ctx, spec) {
 		start, found := localCloserObligationStart(ctx.Graph(), info, candidate)
@@ -183,7 +192,7 @@ func runPGXResourceNotReleased(ctx *ControlFlowContext, spec pgxResourceSpec) ([
 							)
 						},
 						ctx.ReceiverEffect,
-						ctx.ParameterEffect,
+						parameterEffect,
 						spec.acceptedEffects,
 						ctx.ReturnAliasesArgument,
 					)

@@ -105,6 +105,14 @@ Dependency and ineligible generated-file diagnostics remain hidden, duplicate
 test variants collapse deterministically, and suggested edits remain subject to
 the declared Glippy safety class and complete fix coordinator. Internal callers
 without the executable runner retain the bounded in-process fact scheduler.
+
+`go vet` vets nothing when any package in the run fails to load, for example
+an import whose module is not yet in go.mod, and vets only the test variant
+of a package whose test files fail. When the load reported package errors and
+`go vet` fails, `printf-arguments` therefore runs in process for that run
+instead, so healthy packages keep their findings. As in `go vet`, a package
+with type errors is skipped and exports no facts; its load errors are reported
+on their own.
 This is not a generic vettool, runtime plugin, or external-analyzer API. The
 decision and resource evidence are in
 [`research/v0.5-printf-fact-execution-2026-08-19.md`](research/v0.5-printf-fact-execution-2026-08-19.md).

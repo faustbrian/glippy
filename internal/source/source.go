@@ -225,10 +225,8 @@ func Load(path string, input []byte) (*File, error) {
 // For input without a carriage return that the parser accepted, Load can
 // report an error only for an invalid build constraint: every scan and syntax
 // error is a parse error too. LoadParsed therefore returns Load's result
-// directly for an invalid build constraint and for any carriage return. A
-// carriage return can make Load fail where the parser succeeds, inside an
-// interpreted string or rune literal, and the parser strips it from comment
-// text that Load reads raw.
+// directly for an invalid build constraint and for any carriage return,
+// which the parser strips from comment text that Load reads raw.
 func LoadParsed(path string, input []byte, parsed *ast.File) (*File, error) {
 	if parsed == nil {
 		return nil, errors.New("deferred source loading requires parsed syntax")
@@ -1084,14 +1082,20 @@ func rawStringEnd(input []byte, start int) (int, error) {
 	return start + 1 + closing + 1, nil
 }
 
+// quotedEnd returns the end of an interpreted string or rune literal. As
+// in the Go scanner, only a newline ends one early: a raw carriage return is
+// part of the literal.
 func quotedEnd(input []byte, start int, quote byte) (int, error) {
 	for offset := start + 1; offset < len(input); offset++ {
 		switch input[offset] {
 		case '\\':
-			offset++
+			// An escape never takes the newline that ends the literal.
+			if offset + 1 < len(input) && input[offset + 1] != '\n' {
+				offset++
+			}
 		case quote:
 			return offset + 1, nil
-		case '\r', '\n':
+		case '\n':
 			return offset, errors.New("unterminated quoted literal")
 		}
 	}

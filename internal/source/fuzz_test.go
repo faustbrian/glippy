@@ -18,6 +18,7 @@ func FuzzSourceLedgerReconstruction(f *testing.F) {
 			),
 			[]byte("package cgo\n/*\n#cgo CFLAGS: -DVALUE=1\n*/\nimport \"C\"\n"),
 			[]byte("package invalid\nfunc broken( {\n"),
+			[]byte("package literal\nvar value = \"a\rb\"\nvar char = '\r'\n"),
 		} {
 		f.Add(seed)
 	}
@@ -27,7 +28,7 @@ func FuzzSourceLedgerReconstruction(f *testing.F) {
 			if len(input) > 256 << 10 {
 				t.Skip()
 			}
-			file, _ := source.Load("fuzz.go", input)
+			file, loadErr := source.Load("fuzz.go", input)
 			if file == nil {
 				t.Fatal("Load() returned no diagnostic source unit")
 			}
@@ -63,6 +64,12 @@ func FuzzSourceLedgerReconstruction(f *testing.F) {
 			)
 			if parseErr != nil {
 				return
+			}
+			// Without build constraints, Load accepts what the parser accepts.
+			if loadErr != nil &&
+				!bytes.Contains(input, []byte("go:build")) &&
+				!bytes.Contains(input, []byte("+build")) {
+				t.Fatalf("Load() rejected input the parser accepts: %v", loadErr)
 			}
 			deferred, err := source.LoadParsed("fuzz.go", input, parsed)
 			if deferred == nil {

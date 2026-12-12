@@ -378,6 +378,7 @@ rule invalid-unmarshal-target: warn (profile strict)
 rule invalid-url: warn (profile strict)
 rule invalid-utf8-cutset: warn (profile strict)
 rule invisible-character-literal: warn (profile strict)
+rule iota-mixed-const-group: warn (profile strict)
 rule legacy-octal-literal: warn (profile strict)
 rule literal-division-truncates-to-zero: warn (profile strict)
 rule lock-held-across-blocking-call: warn (profile strict)
@@ -486,6 +487,7 @@ rule single-case-switch: warn (profile strict)
 rule single-iteration-loop: warn (profile strict)
 rule slog-mixed-arguments: warn (profile strict)
 rule sort-wrapper-call: warn (profile strict)
+rule span-not-ended: warn (profile strict)
 rule split-declaration-assignment: warn (profile strict)
 rule sprint-of-literal: warn (profile strict)
 rule sprintf-for-conversion: warn (profile strict)
@@ -515,6 +517,8 @@ rule sync-pool-non-pointer: warn (profile strict)
 rule tautological-comparison: warn (profile strict)
 rule tautological-test-assertion: warn (profile strict)
 rule temporary-variable-swap: warn (profile strict)
+rule testify-error-equality: warn (profile strict)
+rule testify-expected-actual: warn (profile strict)
 rule testing-goroutine-call: warn (profile strict)
 rule text-template-response: warn (profile strict)
 rule time-after-in-loop: warn (profile strict)
@@ -579,8 +583,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/326
-type errors: enabled rules eligible=5/326
+generated files: readable; writes refused; enabled rules eligible=6/330
+type errors: enabled rules eligible=5/330
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -759,6 +763,7 @@ rule invalid-unmarshal-target: warn (profile pedantic)
 rule invalid-url: warn (profile pedantic)
 rule invalid-utf8-cutset: warn (profile pedantic)
 rule invisible-character-literal: warn (profile pedantic)
+rule iota-mixed-const-group: warn (profile pedantic)
 rule large-value-copy: warn (profile pedantic)
   option parameter-size=80
   option range-size=128
@@ -882,6 +887,7 @@ rule single-iteration-loop: warn (profile pedantic)
 rule sleep-in-test: warn (profile pedantic)
 rule slog-mixed-arguments: warn (profile pedantic)
 rule sort-wrapper-call: warn (profile pedantic)
+rule span-not-ended: warn (profile pedantic)
 rule split-declaration-assignment: warn (profile pedantic)
 rule sprint-of-literal: warn (profile pedantic)
 rule sprintf-for-conversion: warn (profile pedantic)
@@ -917,6 +923,8 @@ rule tautological-test-assertion: warn (profile pedantic)
 rule temporary-variable-swap: warn (profile pedantic)
 rule test-context-not-t-context: warn (profile pedantic)
 rule test-failure-omits-value: warn (profile pedantic)
+rule testify-error-equality: warn (profile pedantic)
+rule testify-expected-actual: warn (profile pedantic)
 rule testing-goroutine-call: warn (profile pedantic)
 rule text-template-response: warn (profile pedantic)
 rule time-after-in-loop: warn (profile pedantic)
@@ -986,8 +994,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/359
-type errors: enabled rules eligible=5/359
+generated files: readable; writes refused; enabled rules eligible=6/363
+type errors: enabled rules eligible=5/363
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

@@ -114,6 +114,7 @@ duplicate-switch-case,file,reads only the file it reports on
 duplicated-sentinel-error,package,reads its own package and the exported API of its imports
 duration-times-duration,package,reads its own package and the exported API of its imports
 duration-unit-suffix,package,reads its own package and the exported API of its imports
+dynamic-error-return,package,reads its own package and the exported API of its imports
 dynamic-regexp,package,reads its own package and the exported API of its imports
 elaborate-sleep,package,reads its own package and the exported API of its imports
 embed-drops-dotfiles,package,lists the directories its embed patterns match
@@ -237,6 +238,7 @@ invalid-unmarshal-target,package,reads its own package and the exported API of i
 invalid-url,package,reads its own package and the exported API of its imports
 invalid-utf8-cutset,package,reads its own package and the exported API of its imports
 invisible-character-literal,file,reads only the file it reports on
+iota-mixed-const-group,package,reads its own package and the exported API of its imports
 json-number-precision-loss,package,reads its own package and the exported API of its imports
 large-value-copy,package,reads its own package and the exported API of its imports
 leaked-guarded-state,package,reads its own package and the exported API of its imports
@@ -433,6 +435,7 @@ single-product-factory,package,reads its own package and the exported API of its
 sleep-in-test,package,reads its own package and the exported API of its imports
 slog-mixed-arguments,package,reads its own package and the exported API of its imports
 sort-wrapper-call,package,reads its own package and the exported API of its imports
+span-not-ended,closure,reads dependency syntax or effect facts
 split-declaration-assignment,package,reads its own package and the exported API of its imports
 sprint-of-literal,package,reads its own package and the exported API of its imports
 sprintf-concatenation,package,reads its own package and the exported API of its imports
@@ -477,6 +480,8 @@ test-failure-omits-value,package,reads its own package and the exported API of i
 test-never-reaches-package,package,reads its own package and the exported API of its imports
 test-os-call-not-t-method,package,reads its own package and the exported API of its imports
 test-pairing,package,reads its own package and the exported API of its imports
+testify-error-equality,package,reads its own package and the exported API of its imports
+testify-expected-actual,package,reads its own package and the exported API of its imports
 testing-goroutine-call,package,reads its own package and the exported API of its imports
 text-template-response,package,reads its own package and the exported API of its imports
 time-after-in-loop,package,reads its own package and the exported API of its imports
