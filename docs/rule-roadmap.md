@@ -512,7 +512,7 @@ admitted, and the survey's syntax estimates before.
 | 4 | `error-path-silent-pass` | restriction | 55 |
 | 5 | `example-without-output` | restriction | 32 |
 | 6 | `non-failing-assertion-helper` | suspicious | 0; admitted, see [record](research/non-failing-assertion-helper-rule-admission-2026-12-09.md) |
-| 7 | `duplicate-subtest-name` | suspicious | 0 |
+| 7 | `duplicate-subtest-name` | suspicious | 2, both real repeated names; admitted, see [record](research/duplicate-subtest-name-rule-admission-2026-12-12.md) |
 | 8 | `single-case-table` | restriction | 4 |
 | 9 | `test-never-reaches-package` | restriction | not measured |
 | 10 | `unconditionally-skipped-test` | restriction | 0; admitted, see [record](research/unconditionally-skipped-test-rule-admission-2026-12-09.md) |
