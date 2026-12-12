@@ -26,29 +26,22 @@ results.
 
 ## Contracts
 
-Both rules measure each function declaration and function literal on
-its own, outside nested function literals, skip `_test.go` files unless
-`include-tests` is set, and report at the function name or `func`
-keyword when the value exceeds the `maximum` option, 30 by default as in
-golangci-lint's defaults for gocyclo and gocognit.
-
-`cyclomatic-complexity` counts one, plus one for each `if`, `for` and
-`range` loop, each non-default `case` and `select` clause, and each `&&`
-and `||`, as gocyclo does.
-
-`cognitive-complexity` follows Sonar's definition as gocognit does: each
-`if`, `else if`, `else`, `switch`, type switch, `select`, `for` and
-`range` adds one, the nesting structures add one more per enclosing
-level, each `goto` and labeled `break` or `continue` adds one, each run
-of like boolean operators adds one, and a recursive call adds one,
-recognized as gocognit does: a function's call of its own bare name, or
-a method's call of its own name on one of its receiver names.
+Both rules measure each function declaration and literal on its own,
+skip `_test.go` files unless `include-tests` is set, and report when the
+value exceeds `maximum`, 30 by default as in golangci-lint.
+`cyclomatic-complexity` counts one plus each `if`, `for`, `range`,
+non-default `case` and `select` clause, `&&` and `||`, as gocyclo does.
+`cognitive-complexity` follows Sonar's definition as gocognit does:
+each `if`, `else if`, `else`, `switch`, type switch, `select`, `for` and
+`range` adds one, nesting structures one more per enclosing level, each
+`goto` and labeled `break` or `continue` one, each run of like boolean
+operators one, and a recursive call one, recognized as gocognit does: a
+function calling its own bare name, or a method its own name on one of
+its receiver names.
 
 Unlike gocyclo and gocognit, which count a closure in its enclosing
-function, gocognit with an extra nesting level, both rules measure a
-closure on its own, as `excessive-nesting` does. cyclop's package-average
-limit is not ported, and the rule follows gocyclo rather than cyclop,
-which counts `default` clauses and defaults to a maximum of 10.
+function, both rules measure it on its own. cyclop's package average is
+not ported, and unlike cyclop the rule does not count `default` clauses.
 
 ## Near Misses
 
