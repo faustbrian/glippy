@@ -3,7 +3,6 @@ package analysis
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"os/exec"
@@ -333,7 +332,7 @@ func preparePackageRunCache(
 		)
 	}
 	runKey := keyInput
-	runKey.Namespace = "package-run-v1"
+	runKey.Namespace = "package-run-v2"
 	runKey.Components = []cache.Component{
 		{
 			Kind: cache.ComponentSource,
@@ -365,38 +364,18 @@ func (c *packageRunCache) store(
 	if err != nil || encoded == nil {
 		return err
 	}
-	// The run key names the directories the result read; the result itself
-	// is stored under a key that adds their current listings, so a changed
-	// listing gets a new entry instead of meeting the old one.
-	directories := make(map[string][]string, len(result.DirectoryReads))
-	for ruleID, reads := range result.DirectoryReads {
-		directories[ruleID] = slices.Sorted(maps.Keys(reads))
-	}
-	manifest, err := json.Marshal(directories)
-	if err != nil {
-		return fmt.Errorf("encode package run cache manifest: %w", err)
-	}
-	// The result is stored under the listings it actually read, so it is
-	// found only when the directories look the same again.
-	resultKey, ok := c.resultKey(result.DirectoryReads)
-	if !ok {
-		return nil
-	}
-	for _, write := range
-		[]struct {
-			key cache.Key
-			payload []byte
-		}{{c.key, manifest}, {resultKey, encoded}} {
-		if err := c.plan.options.Store.Put(ctx, write.key, write.payload); err != nil {
-			// The store keeps the first entry under a key. A different one
-			// means the run read other directories or produced another
-			// result from the same inputs; the run is then left uncached.
-			if errors.Is(err, cache.ErrConflict) {
-				return nil
-			}
-			return fmt.Errorf("write package run cache: %w", err)
-		}
-		statisticsFromContext(ctx).recordCacheWrite()
+	// The result is stored under the listings it read, behind the run key's
+	// chain of manifests, so a run that reads other directories with no Go
+	// file changed stores its own result instead of meeting the old one.
+	if err := c.storeManifestChain(
+		ctx,
+		c.key,
+		result.DirectoryReads,
+		encoded,
+		map[string]cache.Digest{},
+	);
+		err != nil {
+		return fmt.Errorf("write package run cache: %w", err)
 	}
 	return nil
 }
@@ -521,35 +500,11 @@ func (c *packageRunCache) restore(
 	result *PackageResult,
 ) (packageRunCore, bool, error) {
 	statistics := statisticsFromContext(ctx)
-	manifest, found, err := c.plan.options.Store.Get(ctx, c.key)
+	encoded, err := c.lookupManifestChain(ctx, c.key, map[string]cache.Digest{})
 	if err != nil {
 		return packageRunCore{}, false, fmt.Errorf("read package run cache: %w", err)
 	}
-	var directories map[string][]string
-	if found && json.Unmarshal(manifest, &directories) != nil {
-		statistics.recordCacheLookup(false, true)
-		return packageRunCore{}, false, nil
-	}
-	var encoded []byte
-	if found {
-		reads, ok := currentListings(directories)
-		var resultKey cache.Key
-		if ok {
-			resultKey, ok = c.resultKey(reads)
-		}
-		if !ok {
-			statistics.recordCacheLookup(false, true)
-			return packageRunCore{}, false, nil
-		}
-		encoded, found, err = c.plan.options.Store.Get(ctx, resultKey)
-		if err != nil {
-			return packageRunCore{}, false, fmt.Errorf(
-				"read package run cache: %w",
-				err,
-			)
-		}
-	}
-	if !found {
+	if encoded == nil {
 		statistics.recordCacheLookup(false, false)
 		return packageRunCore{}, false, nil
 	}

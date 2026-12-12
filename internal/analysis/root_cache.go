@@ -445,49 +445,77 @@ type rootManifest struct {
 	Directories map[string][]string `json:"directories"`
 }
 
-// lookupRoot returns a root group's stored result, or nil. As for the whole
-// run, the group key holds a manifest of the directories its result read,
-// and the result is stored under a key that adds their listings, so a
-// changed listing is a miss that stores a new entry. When the directories
-// themselves change, the new manifest is stored under the key the old one
-// leads to, so a lookup follows the chain. listings memoizes each
-// directory's listing for the run.
+// lookupRoot returns a root group's stored result, or nil; see
+// lookupManifestChain.
 func (c *packageRunCache) lookupRoot(
 	ctx context.Context,
 	group packageRootGroup,
 	listings map[string]cache.Digest,
 ) ([]byte, error) {
-	key := group.key
+	encoded, err := c.lookupManifestChain(ctx, group.key, listings)
+	if err != nil {
+		return nil, fmt.Errorf("read package root cache: %w", err)
+	}
+	return encoded, nil
+}
+
+// storeRoot stores a root group's result; see storeManifestChain.
+func (c *packageRunCache) storeRoot(
+	ctx context.Context,
+	group packageRootGroup,
+	reads map[string]map[string]cache.Digest,
+	encoded []byte,
+	listings map[string]cache.Digest,
+) error {
+	if err := c.storeManifestChain(ctx, group.key, reads, encoded, listings); err != nil {
+		return fmt.Errorf("write package root cache: %w", err)
+	}
+	return nil
+}
+
+// lookupManifestChain returns the result stored under base, or nil. The base
+// key holds a manifest of the directories the stored result read, and the
+// result is stored under a key that adds their listings, so a changed
+// listing is a miss that stores a new entry. When the directories
+// themselves change, the new manifest is stored under the key the old one
+// leads to, so a lookup follows the chain. A result that read no directory
+// is stored at the base key itself. listings memoizes each directory's
+// listing for the run.
+func (c *packageRunCache) lookupManifestChain(
+	ctx context.Context,
+	base cache.Key,
+	listings map[string]cache.Digest,
+) ([]byte, error) {
+	key := base
 	for range maxRootManifests {
 		payload, found, err := c.plan.options.Store.Get(ctx, key)
 		if err != nil {
-			return nil, fmt.Errorf("read package root cache: %w", err)
+			return nil, err
 		}
 		if !found {
 			return nil, nil
 		}
 		var manifest rootManifest
 		if json.Unmarshal(payload, &manifest) != nil || manifest.Directories == nil {
-			// A result that read no directory is stored at the group key.
 			return payload, nil
 		}
 		reads, ok := listManifest(manifest, listings)
 		if !ok {
 			return nil, nil
 		}
-		if key, ok = readsKey(group.key, reads); !ok {
+		if key, ok = readsKey(base, reads); !ok {
 			return nil, nil
 		}
 	}
 	return nil, nil
 }
 
-// storeRoot stores a root group's result under the listings it read,
-// following the group's chain of manifests to one naming the same
-// directories, or to the first free key, where it stores its own.
-func (c *packageRunCache) storeRoot(
+// storeManifestChain stores a result under the listings it read, following
+// base's chain of manifests to one naming the same directories, or to the
+// first free key, where it stores its own.
+func (c *packageRunCache) storeManifestChain(
 	ctx context.Context,
-	group packageRootGroup,
+	base cache.Key,
 	reads map[string]map[string]cache.Digest,
 	encoded []byte,
 	listings map[string]cache.Digest,
@@ -496,41 +524,44 @@ func (c *packageRunCache) storeRoot(
 	for ruleID, listed := range reads {
 		directories[ruleID] = slices.Sorted(maps.Keys(listed))
 	}
-	resultKey, ok := readsKey(group.key, reads)
+	resultKey, ok := readsKey(base, reads)
 	if !ok {
 		return nil
 	}
 	put := func(key cache.Key, payload []byte) error {
 		if err := c.plan.options.Store.Put(ctx, key, payload); err != nil {
+			// The store keeps the first entry under a key. A different one
+			// means the same inputs produced another result; it is left
+			// uncached.
 			if errors.Is(err, cache.ErrConflict) {
 				return nil
 			}
-			return fmt.Errorf("write package root cache: %w", err)
+			return err
 		}
 		statisticsFromContext(ctx).recordCacheWrite()
 		return nil
 	}
-	// A directory that changed since the root read it would file the result
-	// under listings it did not see.
+	// A directory that changed since the result read it would file the
+	// result under listings it did not see.
 	current, ok := listManifest(rootManifest{Directories: directories}, listings)
 	if !ok || !maps.EqualFunc(current, reads, maps.Equal) {
 		return nil
 	}
-	// Whether a root reads any directory follows from what its key covers,
-	// so a result that read none is stored at the key itself.
+	// Whether a result reads any directory follows from what its key
+	// covers, so a result that read none is stored at the key itself.
 	if len(directories) == 0 {
-		return put(group.key, encoded)
+		return put(base, encoded)
 	}
-	key := group.key
+	key := base
 	for range maxRootManifests {
 		payload, found, err := c.plan.options.Store.Get(ctx, key)
 		if err != nil {
-			return fmt.Errorf("read package root cache: %w", err)
+			return err
 		}
 		if !found {
 			manifest, err := json.Marshal(rootManifest{Directories: directories})
 			if err != nil {
-				return fmt.Errorf("encode package root cache manifest: %w", err)
+				return fmt.Errorf("encode cache manifest: %w", err)
 			}
 			if err := put(key, manifest); err != nil {
 				return err
@@ -548,7 +579,7 @@ func (c *packageRunCache) storeRoot(
 		if !ok {
 			return nil
 		}
-		if key, ok = readsKey(group.key, current); !ok {
+		if key, ok = readsKey(base, current); !ok {
 			return nil
 		}
 	}
