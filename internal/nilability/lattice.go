@@ -88,7 +88,21 @@ const (
 	// ArgumentField is a field of an argument's object that a callee may
 	// leave nil, as `x.f = nil` in the callee does.
 	ArgumentField
+	// CalleeCondition is a value a callee's condition refined to nil: the
+	// call returned, returned true or false, or returned a nil error, which
+	// the callee does only when this argument is nil. Index names which
+	// (DEVELOP-7335).
+	CalleeCondition
 	maxOriginKind
+)
+
+// The conditions a CalleeCondition origin's Index names.
+const (
+	whenReturns = iota
+	whenTrue
+	whenFalse
+	whenNilError
+	whenAssumed
 )
 
 // Value.kinds is a 32-bit set of origin kinds.
