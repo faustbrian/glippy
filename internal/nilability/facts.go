@@ -232,8 +232,9 @@ func (f *facts) setChecked(value ssa.Value, fact checkedFact) {
 type checkedFact struct {
 	pos token.Pos
 	assumed bool
-	conditioned bool
-	origin Origin
+	// origin is shared between clones and never changed in place; it is
+	// a pointer so the many facts without one stay small.
+	origin *Origin
 }
 
 // intersect joins the records two paths into a merge hold for the same
@@ -244,9 +245,9 @@ type checkedFact struct {
 func (fact checkedFact) intersect(other checkedFact) checkedFact {
 	fact.assumed = fact.assumed || other.assumed
 	switch {
-	case !fact.conditioned:
-	case !other.conditioned:
-		fact.conditioned, fact.origin, fact.pos = false, Origin{}, other.pos
+	case fact.origin == nil:
+	case other.origin == nil:
+		fact.origin, fact.pos = nil, other.pos
 	case other.origin.Pos < fact.origin.Pos ||
 		other.origin.Pos == fact.origin.Pos && other.origin.Index < fact.origin.Index:
 		fact.origin = other.origin
@@ -357,8 +358,8 @@ func (f *facts) apply(value ssa.Value, state Value) Value {
 	if fact, checked := f.checkedNil[value]; checked {
 		state.State = MayNil
 		state.Guards = nil
-		if fact.conditioned {
-			return state.withOrigin(fact.origin)
+		if fact.origin != nil {
+			return state.withOrigin(*fact.origin)
 		}
 		return state.withOrigin(Origin{Kind: CheckedNil, Pos: fact.pos})
 	}
@@ -401,6 +402,6 @@ func (f *facts) condition(value ssa.Value, origin Origin) {
 	if !checked {
 		panic("nilability: a condition's origin for a value not checked nil")
 	}
-	fact.conditioned, fact.origin = true, origin
+	fact.origin = &origin
 	f.checkedNil[value] = fact
 }
