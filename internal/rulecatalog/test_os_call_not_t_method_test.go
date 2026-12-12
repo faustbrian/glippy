@@ -116,7 +116,7 @@ func TestParallelParent(t *testing.T) {
 	requireToolingFinding(
 		t,
 		findings,
-		"sample/env_test.go:41",
+		"sample/env_test.go:46",
 		"os.Chdir changes the working directory for the rest of the process; tb.Chdir restores it when the test ends",
 		`os.Chdir("/")`,
 	)
