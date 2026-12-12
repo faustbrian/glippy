@@ -55,6 +55,10 @@ type RunOptions struct {
 	PackageSession *PackageSession
 	// analyzeEveryRoot keeps a run from reusing cached roots.
 	analyzeEveryRoot bool
+	// rejectedRoots names stored root group results an earlier attempt of
+	// this run could not decode; the run stores those groups again in their
+	// place.
+	rejectedRoots []rejectedRootEntry
 }
 
 // Result is one reporter-ready syntax analysis result over one source version.
