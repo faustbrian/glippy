@@ -189,6 +189,22 @@ func reportedEdgeAssumedBool(c, d bool) int {
 	return 0
 }
 
+func silentAfterRestatedBool(c, d bool) int {
+	var p *T
+	if c {
+		p = &T{}
+	}
+	n := 0
+	if d {
+		n = 1
+	}
+	if c {
+		assertTrue(c)
+		return p.f + n
+	}
+	return 0
+}
+
 func reportedFlagAfterAssumedBool(c bool) int {
 	var ok bool
 	var p *T
@@ -278,6 +294,7 @@ func callSwitch() int { return silentSwitchGuardInBool(1, nil) }
 			"reportedPhiAfterAssumedBool": true,
 			"reportedFlagAfterAssumedBool": true,
 			"reportedEdgeAssumedBool": true,
+			"silentAfterRestatedBool": false,
 			"reportedLoopCarriedPhi": true,
 			"callSwitch": false,
 		} {

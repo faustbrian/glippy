@@ -2458,8 +2458,12 @@ func (f *flow) refineBool(value ssa.Value, truth bool, current *facts, pos token
 	if source, forwarded := f.forwardedSource(value); forwarded {
 		f.refineBool(source, truth, current, pos)
 	}
+	// An assumption that restates a sure fact, as assertTrue(c) inside
+	// `if c`, leaves it sure, as step keeps an earlier genuine nil check.
+	known, isKnown := current.boolValue(value)
+	restated := isKnown && known == truth && current.sure(value)
 	current.setTruth(value, truth, pos)
-	if f.untrusted {
+	if f.untrusted && !restated {
 		current.markUnsure(value)
 	}
 	if !truth {
