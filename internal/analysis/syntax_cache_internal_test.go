@@ -140,10 +140,10 @@ func (r countingFileRule) RunSyntaxFile(*rules.Context) ([]rules.Finding, error)
 	return nil, nil
 }
 
-// TestSyntaxResultCacheKeepsCheckingAChunkWhoseEntryDoesNotRestore covers an
-// entry under a chunk's key that no longer restores: the store keeps it, so
-// each run counts it invalid, checks the chunk again and still succeeds.
-func TestSyntaxResultCacheKeepsCheckingAChunkWhoseEntryDoesNotRestore(t *testing.T) {
+// TestSyntaxResultCacheReplacesAChunkEntryThatDoesNotRestore covers an entry
+// under a chunk's key that no longer restores: the run counts it invalid,
+// checks the chunk and replaces the entry, so the next run restores it.
+func TestSyntaxResultCacheReplacesAChunkEntryThatDoesNotRestore(t *testing.T) {
 	t.Parallel()
 
 	file, err := source.Load("/m/a/a.go", []byte("package a\n"))
@@ -214,10 +214,12 @@ func TestSyntaxResultCacheKeepsCheckingAChunkWhoseEntryDoesNotRestore(t *testing
 			t.Fatal(err)
 		}
 	}
+	// The first run checks the chunk and replaces the entry; the second
+	// restores it.
 	counts := statistics.Snapshot().Cache
-	if checked != 2 || counts.Invalidations != 2 || counts.Writes != 0 {
+	if checked != 1 || counts.Invalidations != 1 || counts.Writes != 1 || counts.Hits != 1 {
 		t.Fatalf(
-			"runs over an unrestorable entry checked %d times with %+v, want 2 checks, 2 invalidations and no writes",
+			"runs over an unrestorable entry checked %d times with %+v, want 1 check, 1 invalidation, 1 write and 1 hit",
 			checked,
 			counts,
 		)

@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"errors"
 	"context"
 	"fmt"
 	"go/ast"
@@ -203,7 +204,7 @@ func runPackageAnalyzers(
 			) {
 				continue
 			}
-			ruleStarted := beginStatisticsMeasurement(statistics)
+			ruleStarted := beginRuleMeasurement(statistics)
 			produced, err := analyzer.rule.runPackage(
 				ctx,
 				pkg,
@@ -279,7 +280,7 @@ func runPackageFactAnalyzers(
 			inProcess = append(inProcess, analyzer)
 			continue
 		}
-		ruleStarted := beginStatisticsMeasurement(statistics)
+		ruleStarted := beginRuleMeasurement(statistics)
 		produced, err := analyzer.rule.runExternalFactAnalyzer(
 			ctx,
 			runner,
@@ -294,6 +295,10 @@ func runPackageFactAnalyzers(
 			analyzer.metadata.Requirement,
 			ruleStarted,
 		)
+		if errors.Is(err, ErrPackageFactAnalyzerIncomplete) {
+			inProcess = append(inProcess, analyzer)
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", analyzer.metadata.ID, err)
 		}

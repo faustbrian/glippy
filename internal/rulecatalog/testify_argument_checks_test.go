@@ -149,6 +149,7 @@ func TestOrdered(t *testing.T) {
 	assert.Equal(t, int64(got), int64(1)+int64(got))
 	key := "a"
 	assert.Equal(t, got, map[string]int{key: 1})
+	assert.Equal(t, got, []*map[string]int{{key: 1}})
 	_ = fmtLike(got, 3)
 }
 

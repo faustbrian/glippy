@@ -3775,3 +3775,22 @@ func TestFormatPreservesExplicitSingleResultList(t *testing.T) {
 		t.Fatalf("File() = %q, want explicit single result list preserved", got)
 	}
 }
+
+func TestFormatKeepsCarriageReturnInLiterals(t *testing.T) {
+	t.Parallel()
+
+	input := []byte("package sample\n\nvar value=\"a\rb\"\n\nvar char='\r'\n")
+	file, err := source.Load("literal.go", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	options := glippyformat.Options{Width: 80, TabWidth: 8, FitBudget: 1_000}
+	got, err := glippyformat.File(file, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "package sample\n\nvar value = \"a\rb\"\n\nvar char = '\r'\n"
+	if !bytes.Equal(got, []byte(want)) {
+		t.Fatalf("File() = %q, want %q", got, want)
+	}
+}

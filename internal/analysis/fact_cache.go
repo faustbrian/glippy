@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	goanalysis "golang.org/x/tools/go/analysis"
@@ -55,9 +56,9 @@ type packageFactMetadata struct {
 	stamps map[string][]packageFactSourceStamp
 	moduleStamps []packageFactSourceStamp
 	// environment digests what every dependency's facts share: the go
-	// command environment, the overlay, the build request, the main
-	// modules' metadata, go.mod and go.sum, and the workspace and vendor
-	// files. A dependency's own module is part of its source digest.
+	// command environment, the build request, the workspace and vendor
+	// files, and the overlay entries no package's source digest covers.
+	// Each package's own module, main or not, is part of its source digest.
 	// cacheable is false when that identity cannot be built, which turns
 	// the dependency fact cache off.
 	environment cache.Digest
@@ -151,11 +152,11 @@ func loadPackageFactMetadata(
 		)
 		return metadata, sizeErr
 	}
-	// A dependency's own module, with its go.mod and go.sum, is part of its
+	// A package's own module, with its go.mod and go.sum, is part of its
 	// source digest rather than of the digest every key shares, so a run
-	// whose graph holds other modules still meets the same keys.
-	// go/packages decodes a module once per package, so modules are
-	// memoized by what identifies them.
+	// whose graph holds other modules, or fewer main modules of a
+	// workspace, still meets the same keys. go/packages decodes a module
+	// once per package, so modules are memoized by what identifies them.
 	type moduleDigestResult struct {
 		digest cache.Digest
 		err error
@@ -163,10 +164,18 @@ func loadPackageFactMetadata(
 	moduleDigests := make(map[string]moduleDigestResult)
 	var moduleFiles []string
 	moduleDigest := func(module *packages.Module) (cache.Digest, error) {
-		if module == nil || module.Main {
+		if module == nil {
 			return cache.Digest{}, nil
 		}
-		identity := fmt.Sprint(module.Path, "@", module.Version, "|", module.GoMod)
+		identity := fmt.Sprint(
+			module.Path,
+			"@",
+			module.Version,
+			"|",
+			module.GoMod,
+			"|",
+			module.Main,
+		)
 		for replace := module.Replace; replace != nil; replace = replace.Replace {
 			identity += fmt.Sprint(
 				"=>",
@@ -191,7 +200,7 @@ func loadPackageFactMetadata(
 				return nil
 			},
 			module,
-			make(map[*packages.Module]struct{}),
+			make(map[string]struct{}),
 		)
 		moduleDigests[identity] = moduleDigestResult{cache.DigestOf(encoded), err}
 		return cache.DigestOf(encoded), err
@@ -326,12 +335,16 @@ func loadPackageFactMetadata(
 		}
 	}
 	graph := make([]*packages.Package, 0, len(digests))
+	compiled := make(map[string]struct{})
 	for pkg := range digests {
 		if pkg.Module == nil || pkg.Module.Main {
 			graph = append(graph, pkg)
 		}
+		for _, path := range pkg.CompiledGoFiles {
+			compiled[path] = struct{}{}
+		}
 	}
-	environment, files, err := packageFactEnvironmentDigest(options, graph)
+	environment, files, err := packageFactEnvironmentDigest(options, graph, compiled)
 	if err != nil {
 		return metadata, nil
 	}
@@ -367,10 +380,54 @@ func loadPackageFactMetadata(
 }
 
 // packageFactEnvironmentDigest digests what every dependency's facts share
-// and returns the module, workspace and vendor files it read.
+// and returns the workspace and vendor files it read. It holds only inputs
+// of the whole process: the build request, the environment, the workspace
+// and vendor selection, and the overlay entries no package's source digest
+// covers. The main modules and the overlaid compiled files of listed
+// packages reach a key through the source digests of the packages they
+// belong to, so editing a root or narrowing the patterns keeps the keys of
+// the dependencies that did not change.
 func packageFactEnvironmentDigest(
 	options PackageLoadOptions,
 	graph []*packages.Package,
+	compiled map[string]struct{},
+) (cache.Digest, []string, error) {
+	// The directory only selects the workspace and main modules, which the
+	// workspace components and the source digests cover, unless GOFLAGS
+	// holds a flag whose relative path resolves against it.
+	dir := ""
+	if environmentValue(packageLoadEnvironment(options), "GOFLAGS") != "" {
+		dir = options.Dir
+	}
+	// A test file never builds into a dependency, which the listing loads
+	// without tests.
+	overlay := make(map[string][]byte, len(options.Overlay))
+	for path, contents := range options.Overlay {
+		if _, found := compiled[path]; !found && !strings.HasSuffix(path, "_test.go") {
+			overlay[path] = contents
+		}
+	}
+	return packageEnvironmentDigest(options, dir, overlay, graph, false)
+}
+
+// packageRunEnvironmentDigest digests what a whole run's result shares
+// beyond its packages' sources: the request with its directory, the
+// environment, every overlay entry, and the main modules, workspace and
+// vendor manifest. It returns the module, workspace and vendor files it
+// read.
+func packageRunEnvironmentDigest(
+	options PackageLoadOptions,
+	graph []*packages.Package,
+) (cache.Digest, []string, error) {
+	return packageEnvironmentDigest(options, options.Dir, options.Overlay, graph, true)
+}
+
+func packageEnvironmentDigest(
+	options PackageLoadOptions,
+	dir string,
+	overlay map[string][]byte,
+	graph []*packages.Package,
+	modules bool,
 ) (cache.Digest, []string, error) {
 	components := make(map[string]cache.Component)
 	var files []string
@@ -393,7 +450,7 @@ func packageFactEnvironmentDigest(
 			ModuleMode ModuleMode
 			AllowNetwork bool
 		}{
-			Dir: options.Dir,
+			Dir: dir,
 			Requirement: options.Requirement.String(),
 			LoadDependencySyntax: options.LoadDependencySyntax,
 			LoadEffectFacts: options.LoadEffectFacts,
@@ -418,10 +475,14 @@ func packageFactEnvironmentDigest(
 	if err := addPackageEnvironmentComponent(add, options); err != nil {
 		return cache.Digest{}, nil, err
 	}
-	if err := addPackageOverlayComponents(add, options.Overlay); err != nil {
+	if err := addPackageOverlayComponents(add, overlay); err != nil {
 		return cache.Digest{}, nil, err
 	}
-	if err := addPackageModuleComponents(add, options, graph); err != nil {
+	addModules := addPackageWorkspaceComponents
+	if modules {
+		addModules = addPackageModuleComponents
+	}
+	if err := addModules(add, options, graph); err != nil {
 		return cache.Digest{}, nil, err
 	}
 	var encoded []byte
@@ -873,17 +934,31 @@ func (r *packageAnalyzerRule) storeDependencyFacts(
 			return fmt.Errorf("write dependency fact cache: %w", err)
 		}
 		// The store keeps the first entry under a key. Equal facts written
-		// by another process, or an undecodable entry, stay; different
-		// facts mean the key misses an input.
+		// by another process stay; different facts mean the key misses an
+		// input. An entry that no longer decodes is replaced, or it would
+		// miss on every run.
 		existing, found, getErr := plan.options.Store.Get(ctx, key)
 		if getErr != nil {
 			return fmt.Errorf("write dependency fact cache: %w", getErr)
 		}
-		var entry dependencyFactCacheEntry
-		if !found ||
-			json.Unmarshal(existing, &entry) != nil ||
-			len(entry.Snapshots) != len(r.steps) {
+		replace := func() error {
+			if err := plan.options.Store.Replace(ctx, key, encoded); err != nil {
+				return fmt.Errorf("write dependency fact cache: %w", err)
+			}
+			statisticsFromContext(ctx).recordCacheWrite()
 			return nil
+		}
+		var entry dependencyFactCacheEntry
+		if !found {
+			return nil
+		}
+		if json.Unmarshal(existing, &entry) != nil ||
+			entry.Version != dependencyFactCacheVersion ||
+			entry.RuleID != r.metadata.ID ||
+			entry.PackagePath != path ||
+			entry.PackageID != retained.id ||
+			len(entry.Snapshots) != len(r.steps) {
+			return replace()
 		}
 		for index, step := range r.steps {
 			canonical, canonicalErr := canonicalDependencyFactSnapshot(
@@ -892,7 +967,7 @@ func (r *packageAnalyzerRule) storeDependencyFacts(
 				entry.Snapshots[index],
 			)
 			if canonicalErr != nil {
-				return nil
+				return replace()
 			}
 			if !bytes.Equal(canonical, retained.snapshots[index]) {
 				return fmt.Errorf(

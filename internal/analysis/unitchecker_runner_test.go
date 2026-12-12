@@ -131,7 +131,12 @@ func TestUnitcheckerFactAnalyzerRunnerUsesBoundedExactGoInvocation(t *testing.T)
 		t.Skip("Glippy does not support Windows runtime execution")
 	}
 
-	root := t.TempDir()
+	// The root is reached through a symlink on every platform, so the PWD
+	// check below fails if the run inherits the caller's directory.
+	root := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(t.TempDir(), root); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(root, "sample.go")
 	input := []byte("package sample\nfunc run() {}\n")
 	file, err := source.Load(path, input)
@@ -146,7 +151,7 @@ func TestUnitcheckerFactAnalyzerRunnerUsesBoundedExactGoInvocation(t *testing.T)
 		"printf '%s\\n' \"$@\" > \"$GLIPPY_TEST_ARGUMENTS\"\n" +
 		"printf '%s\\n' \"$" +
 		UnitcheckerModeEnvironment +
-		"\" > \"$GLIPPY_TEST_ENVIRONMENT\"\n" +
+		"\" \"$PWD\" > \"$GLIPPY_TEST_ENVIRONMENT\"\n" +
 		"printf '{\"example.com/sample\":{\"printf\":[{\"posn\":\"%s:2:6\",\"end\":\"%s:2:9\",\"message\":\"external diagnostic\"}]}}' \"$GLIPPY_TEST_SOURCE\" \"$GLIPPY_TEST_SOURCE\"\n" +
 		"exit 1\n"
 	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
@@ -205,7 +210,8 @@ func TestUnitcheckerFactAnalyzerRunnerUsesBoundedExactGoInvocation(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(environment) != UnitcheckerPrintfIdentity + "\n" {
+	// PWD names the load directory, as go/packages sets it.
+	if string(environment) != UnitcheckerPrintfIdentity + "\n" + root + "\n" {
 		t.Fatalf("unitchecker environment = %q", environment)
 	}
 }
@@ -304,8 +310,69 @@ func TestUnitcheckerFactAnalyzerRunnerDefersKnownPackageErrors(t *testing.T) {
 			},
 		},
 	)
-	if err != nil || len(diagnostics) != 0 {
-		t.Fatalf("known package failure = %#v, %v", diagnostics, err)
+	if !errors.Is(err, ErrPackageFactAnalyzerIncomplete) || diagnostics != nil {
+		t.Fatalf(
+			"known package failure = %#v, %v, want an incomplete run",
+			diagnostics,
+			err,
+		)
+	}
+}
+
+// TestUnitcheckerFactAnalyzerRunnerReportsPartialVetAsIncomplete covers go
+// vet failing one package's test variant after a load with package errors:
+// its findings for the other packages leave that package's own files
+// unvetted, so the run is incomplete rather than a partial result.
+func TestUnitcheckerFactAnalyzerRunnerReportsPartialVetAsIncomplete(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Glippy does not support Windows runtime execution")
+	}
+
+	root := t.TempDir()
+	path := filepath.Join(root, "sample.go")
+	input := []byte("package sample\nfunc run() {}\n")
+	file, err := source.Load(path, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goBinary := filepath.Join(root, "go")
+	script := "#!/bin/sh\n" +
+		"printf '{\"example.com/sample\":{\"printf\":[{\"posn\":\"%s:2:6\",\"end\":\"%s:2:9\",\"message\":\"external diagnostic\"}]}}' \"$GLIPPY_TEST_SOURCE\" \"$GLIPPY_TEST_SOURCE\"\n" +
+		"printf '%s\\n' 'c_test.go: type error' >&2\n" +
+		"exit 1\n"
+	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := NewUnitcheckerFactAnalyzerRunner(
+		UnitcheckerFactAnalyzerRunnerOptions{Executable: "/opt/glippy", GoBinary: goBinary},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := PackageFactAnalyzerRequest{
+		Identity: UnitcheckerPrintfIdentity,
+		Analyzer: "printf",
+		PackageErrors: true,
+		LoadOptions: PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			Tests: true,
+			Env: append(os.Environ(), "GLIPPY_TEST_SOURCE=" + path),
+		},
+		Sources: PackageSourceSet{
+			paths: []string{path},
+			files: map[string]*source.File{path: file},
+		},
+	}
+	if _, err := runner.RunPackageFactAnalyzer(context.Background(), request);
+		!errors.Is(err, ErrPackageFactAnalyzerIncomplete) {
+		t.Fatalf("partial vet after package errors = %v, want an incomplete run", err)
+	}
+	// Without package errors the same output is go vet's answer.
+	request.PackageErrors = false
+	diagnostics, err := runner.RunPackageFactAnalyzer(context.Background(), request)
+	if err != nil || len(diagnostics) != 1 {
+		t.Fatalf("vet findings without package errors = %#v, %v", diagnostics, err)
 	}
 }
 
@@ -408,10 +475,47 @@ func TestUnitcheckerFactAnalyzerRunnerExecutesExactPrintfFacts(t *testing.T) {
 		t.Skip("Glippy does not support Windows runtime execution")
 	}
 
-	root, err := filepath.EvalSymlinks(t.TempDir())
+	workingDirectory, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
+	executable := filepath.Join(t.TempDir(), "glippy")
+	build := exec.Command("go", "build", "-o", executable, "./cmd/glippy")
+	build.Dir = filepath.Clean(filepath.Join(workingDirectory, "..", ".."))
+	build.Env = append(os.Environ(), "GOWORK=off")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build Glippy vettool: %v: %s", err, output)
+	}
+	t.Run(
+		"real directory",
+		func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertExactPrintfFacts(t, executable, root)
+		},
+	)
+	// The root is reached through a symlink, so the go command must not
+	// report its real path.
+	t.Run(
+		"symlinked directory",
+		func(t *testing.T) {
+			real, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := filepath.Join(t.TempDir(), "link")
+			if err := os.Symlink(real, root); err != nil {
+				t.Fatal(err)
+			}
+			assertExactPrintfFacts(t, executable, root)
+		},
+	)
+}
+
+func assertExactPrintfFacts(t *testing.T, executable, root string) {
+	t.Helper()
 	write := func(path, contents string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -432,17 +536,6 @@ func TestUnitcheckerFactAnalyzerRunnerExecutesExactPrintfFacts(t *testing.T) {
 	file, err := source.Load(path, []byte(input))
 	if err != nil {
 		t.Fatal(err)
-	}
-	workingDirectory, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	executable := filepath.Join(t.TempDir(), "glippy")
-	build := exec.Command("go", "build", "-o", executable, "./cmd/glippy")
-	build.Dir = filepath.Clean(filepath.Join(workingDirectory, "..", ".."))
-	build.Env = append(os.Environ(), "GOWORK=off")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build Glippy vettool: %v: %s", err, output)
 	}
 	runner, err := NewUnitcheckerFactAnalyzerRunner(
 		UnitcheckerFactAnalyzerRunnerOptions{Executable: executable},

@@ -214,6 +214,84 @@ func consume(*os.File) {}
 	}
 }
 
+func TestResourceNotClosedReportsDatabaseSQLRowsAndStatements(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"database/sql"
+)
+
+func rowsNotClosed(ctx context.Context, db *sql.DB) error {
+	rows, err := db.QueryContext(ctx, "SELECT 1")
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
+func statementNotClosed(ctx context.Context, db *sql.DB) error {
+	stmt, err := db.PrepareContext(ctx, "SELECT 1")
+	if err != nil {
+		return err
+	}
+	_, err = stmt.ExecContext(ctx)
+	return err
+}
+
+func closed(ctx context.Context, db *sql.DB) error {
+	rows, err := db.QueryContext(ctx, "SELECT 1")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	return rows.Err()
+}
+`
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/sample\n\ngo 1.25.0\n")
+	writeFixture(t, filepath.Join(root, "sample.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"resource-not-closed": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil || len(result.Files) != 1 {
+		t.Fatalf("resource-not-closed result = %#v, %v", result, err)
+	}
+	diagnostics := result.Files[0].Diagnostics
+	rows := strings.Index(input, "rows, err := db.QueryContext")
+	stmt := strings.Index(input, "stmt, err := db.PrepareContext")
+	if len(diagnostics) != 2 ||
+		diagnostics[0].Range.Start != rows ||
+		diagnostics[1].Range.Start != stmt {
+		t.Fatalf("resource-not-closed diagnostics = %#v", diagnostics)
+	}
+}
+
 func TestResourceNotClosedAcceptsDogfoodOwnershipPatterns(t *testing.T) {
 	t.Parallel()
 

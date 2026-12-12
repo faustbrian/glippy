@@ -149,7 +149,9 @@ it.
 
 Glippy refuses a cache inside the project, and a run fails when its cache
 directory cannot be created or written, for example when `HOME` is unset or
-read-only in a container. The error says to set `GLIPPY_CACHE_DIR` to a
+read-only in a container. A warm cache must stay writable too: a run that
+restores an entry refreshes its modification time, at most once an hour, so
+pruning keeps what runs still read. The error says to set `GLIPPY_CACHE_DIR` to a
 writable directory outside the project, or to turn the cache off with
 `[cache]` `enabled = false`, which a job that must always analyze from scratch
 also does.

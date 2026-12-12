@@ -53,7 +53,7 @@ func (testifyExpectedActualRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeCallExpr},
 		Categories: []Category{CategorySuspicious, CategoryMaintainability},
 		KnownLimitations: []string{
-			"Only constants, nil, and composite literals, address-taken composite literals and conversions built from them, including map keys, count as expected values. testifylint also counts any composite literal, a dereference, len of a value, time.Date and values whose names match its expected-name pattern, such as want or expected; those are not reported here.",
+			"Only constants, nil, and composite literals, address-taken composite literals and conversions built from them, including map keys, count as expected values. testifylint also counts any composite literal, time.Date, and a value, its dereference or its len whose name matches its expected-name pattern such as want; in turn this rule counts conversions to any type and constant builtin calls, which testifylint does not.",
 			"No fix is offered, although swapping the arguments is usually right, because the arguments may have side effects whose order the swap changes.",
 		},
 		Examples: []Example{
@@ -114,7 +114,12 @@ func expectedLikeValue(info *types.Info, expression ast.Expr) bool {
 		literal, ok := ast.Unparen(expression.X).(*ast.CompositeLit)
 		return ok && expression.Op == token.AND && expectedLikeValue(info, literal)
 	case *ast.CompositeLit:
-		_, isMap := info.TypeOf(expression).Underlying().(*types.Map)
+		type_ := info.TypeOf(expression)
+		// An elided literal in []*map[K]V{{...}} has the pointer type.
+		if pointer, ok := type_.Underlying().(*types.Pointer); ok {
+			type_ = pointer.Elem()
+		}
+		_, isMap := type_.Underlying().(*types.Map)
 		for _, element := range expression.Elts {
 			if pair, ok := element.(*ast.KeyValueExpr); ok {
 				// A struct literal's keys are field names.

@@ -247,6 +247,7 @@ the documented compatibility policy.
 - [invalid-url](#invalid-url)
 - [invalid-utf8-cutset](#invalid-utf8-cutset)
 - [invisible-character-literal](#invisible-character-literal)
+- [iota-mixed-const-group](#iota-mixed-const-group)
 - [json-number-precision-loss](#json-number-precision-loss)
 - [large-value-copy](#large-value-copy)
 - [leaked-guarded-state](#leaked-guarded-state)
@@ -443,6 +444,7 @@ the documented compatibility policy.
 - [sleep-in-test](#sleep-in-test)
 - [slog-mixed-arguments](#slog-mixed-arguments)
 - [sort-wrapper-call](#sort-wrapper-call)
+- [span-not-ended](#span-not-ended)
 - [split-declaration-assignment](#split-declaration-assignment)
 - [sprint-of-literal](#sprint-of-literal)
 - [sprintf-concatenation](#sprintf-concatenation)
@@ -15830,6 +15832,77 @@ separator := "​" // holds an invisible U+200B
 separator := "\u200b"
 ```
 
+## iota-mixed-const-group
+
+detects constants with explicit values in a const group that counts with iota
+
+Why it matters: a constant with an explicit value in an iota group breaks the count, and the
+constants after it repeat that value.
+
+A const group that counts with iota reads as a sequence, but a constant in it with an explicit value
+that does not use iota breaks the sequence. Every constant after it without a value repeats that
+explicit value instead of counting: in const ( A = iota; B = 5; C ), C is 5, not 6. One placed
+before the counted constants shifts them, since iota counts every specification of the group. Even
+when neither happens, the explicit value hides among the counted ones. The rule is adapted from
+golangci-lint's iotamixing check. In a const group in which some constant's value uses the
+predeclared iota, anywhere in its expression, it reports each constant whose value does not use
+iota, at its name. A value built only from other constants of the group with operators, conversions
+and literals, such as a mask of counted flags, an alias or a count sentinel, belongs to the sequence
+and is not reported unless a constant after it repeats it or it comes before the first counted
+constant. Unlike iotamixing, it accepts expressions such as 1 << iota as counting, reports each
+constant rather than the group, and exempts such derived values.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `gen-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A value that names a constant of the group and adds a literal, such as FlagA + 100, counts as
+  derived from the group and is not reported unless a constant after it repeats it or it comes
+  before the first counted constant.
+- No fix is offered, because whether the constant belongs in its own block or should count is a
+  design decision.
+
+### Example: Keep explicit constants out of an iota group
+
+**Incorrect**
+
+```go
+const (
+	Red = iota
+	Green
+	MaxColors = 8
+)
+```
+
+**Correct**
+
+```go
+const (
+	Red = iota
+	Green
+)
+
+const MaxColors = 8
+```
+
 ## json-number-precision-loss
 
 detects JSON decoded into interface values without UseNumber in functions that convert the numbers to integers
@@ -16138,8 +16211,8 @@ Calls to the exact package functions or Type.Method symbols listed in resource-c
 reported when their zero-based cleanup-result position is blank or all results are discarded,
 outside the reviewed allowed-packages. Messages number results from 1.
 
-http-response-body-not-closed owns HTTP response bodies and golangci-lint sqlclosecheck remains
-authoritative for database/sql resources; do not configure those contracts here.
+http-response-body-not-closed owns HTTP response bodies and Glippy's resource-not-closed owns
+database/sql rows and statements; do not configure those contracts here.
 
 Configured by [lint.policy] `resource-constructors`. Owner: platform-runtime.
 
@@ -16518,10 +16591,10 @@ _ = tx.Rollback(ctx) }(), and the constructor's := declared the transaction vari
 the function assigns it again, ranges into it, increments it, or takes its address. Returning the
 transaction at once transfers ownership to the caller.
 
-golangci-lint sqlclosecheck remains authoritative for database/sql rows, statements, and named
-statements; Glippy's pgx-rows-not-closed covers pgx query results. Glippy's
-sql-transaction-not-completed proves pgx and database/sql completion on every path; this rule owns
-the configured immediate-defer contract, so enabling both can report one missing rollback twice.
+Glippy's resource-not-closed covers database/sql rows and statements, and pgx-rows-not-closed covers
+pgx query results. Glippy's sql-transaction-not-completed proves pgx and database/sql completion on
+every path; this rule owns the configured immediate-defer contract, so enabling both can report one
+missing rollback twice.
 
 Configured by [lint.policy] `transactions`. Owner: platform-runtime.
 
@@ -29315,6 +29388,84 @@ sort.Sort(sort.StringSlice(names))
 sort.Strings(names)
 ```
 
+## span-not-ended
+
+detects OpenTelemetry spans not ended on a returning path
+
+Why it matters: a span that is never ended is never exported, so its trace has a gap and a processor
+may keep it in memory.
+
+An OpenTelemetry span is recorded and exported only when End runs. A path that returns without
+ending a span it started loses the span and its timing, and a span processor that holds unended
+spans keeps them in memory. The rule is adapted from golangci-lint's spancheck. It follows the
+trace.Span that a Start method returns, such as tracer.Start(ctx, name) on a trace.Tracer, through
+the shared control-flow graph, and reports when a normally returning path reaches neither End nor an
+ownership hand-off. It also reports a span that Start returns into the blank identifier or a Start
+call whose results are discarded, since nothing can end that span. A deferred End covers every path.
+Returning the span, storing it, sending it, capturing it in a function literal, taking its End
+method value, or passing it to a call other than a formatting or logging call hands it off, since
+the receiver may end it.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: control flow
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `correctness`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Candidates are identifier-backed local assignments or one-spec initialized local var declarations
+  of the trace.Span result of a method named Start whose results are a context.Context and a
+  go.opentelemetry.io/otel/trace.Span; spans from trace.SpanFromContext, which the caller does not
+  own, and from a struct field of function type named Start are not candidates.
+- Passing the span to any call other than the formatting calls below, including a helper in the same
+  module, hands it off without checking that the helper ends it, and a function literal that
+  captures the span, such as a deferred closure, hands it off whatever its paths do.
+- Passing the span to a fmt function, or as an any-typed argument of a log or log/slog function or
+  method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
+  obligation open.
+- A span whose address is passed to a call, such as defer finish(&span, &err), and a span ended by a
+  deferred function declared before Start assigns it are reported.
+- Spans started in a switch or select case body or in an if statement's init statement are not
+  tracked.
+- spancheck's other checks, RecordError and SetStatus on error paths, are not ported.
+- Generated files and packages with type errors are excluded.
+
+### Example: End the span on every path
+
+**Incorrect**
+
+```go
+ctx, span := tracer.Start(ctx, "load")
+if err := load(ctx); err != nil {
+	return err
+}
+span.End()
+return nil
+```
+
+**Correct**
+
+```go
+ctx, span := tracer.Start(ctx, "load")
+defer span.End()
+return load(ctx)
+```
+
 ## split-declaration-assignment
 
 detects a var declaration directly followed by the variable's only assignment
@@ -32434,8 +32585,9 @@ None.
 
 - Only constants, nil, and composite literals, address-taken composite literals and conversions
   built from them, including map keys, count as expected values. testifylint also counts any
-  composite literal, a dereference, len of a value, time.Date and values whose names match its
-  expected-name pattern, such as want or expected; those are not reported here.
+  composite literal, time.Date, and a value, its dereference or its len whose name matches its
+  expected-name pattern such as want; in turn this rule counts conversions to any type and constant
+  builtin calls, which testifylint does not.
 - No fix is offered, although swapping the arguments is usually right, because the arguments may
   have side effects whose order the swap changes.
 
