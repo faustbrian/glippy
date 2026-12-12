@@ -6,8 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/packages"
 
 	"github.com/faustbrian/glippy/internal/rules"
 )
@@ -55,6 +58,11 @@ func Add(a, b int) int { return a + b }
 			"c/c.go": "package c\n\nimport \"example.com/m/b\"\n\nfunc Halt() { b.Stop() }\n",
 			"a/a.go": "package a\n\nimport \"example.com/m/c\"\n\nfunc End() { c.Halt() }\n",
 			"r/r.go": "package r\n\nimport (\n\t\"example.com/m/a\"\n\t_ \"example.com/m/b\"\n\t\"example.com/m/d\"\n)\n\nfunc Run() { d.Wrap(); a.End() }\n",
+			// g imports r and only r's internal test imports g, so with tests
+			// the graph holds only g recompiled for r's test, and dependency
+			// syntax cannot supply g as a layer.
+			"g/g.go": "package g\n\nimport _ \"example.com/m/r\"\n",
+			"r/r_internal_test.go": "package r\n\nimport _ \"example.com/m/g\"\n",
 		} {
 		full := filepath.Join(root, path)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -64,7 +72,7 @@ func Add(a, b int) int { return a + b }
 			t.Fatal(err)
 		}
 	}
-	facts := func(tests bool, patterns ...string) map[string]map[string]string {
+	facts := func(tests, syntax bool, patterns ...string) map[string]map[string]string {
 		t.Helper()
 		loaded, err := LoadPackages(
 			context.Background(),
@@ -72,6 +80,7 @@ func Add(a, b int) int { return a + b }
 				Dir: root,
 				Patterns: patterns,
 				Tests: tests,
+				LoadDependencySyntax: syntax,
 				Requirement: rules.RequireSSA,
 				LoadEffectFacts: true,
 				LoadPurityFacts: true,
@@ -120,7 +129,7 @@ func Add(a, b int) int { return a + b }
 		}
 		return of
 	}
-	want := facts(false, "./r")
+	want := facts(false, false, "./r")
 	for kind, minimum := range
 		map[string]int{"noReturns": 5, "parameters": 1, "results": 1, "pure": 1} {
 		if len(want[kind]) < minimum {
@@ -139,12 +148,39 @@ func Add(a, b int) int { return a + b }
 			"the diamond's middle as a root": {"./r", "./c"},
 			"every package as a root": {"./..."},
 		} {
-		if got := facts(false, roots...); !reflect.DeepEqual(got, want) {
-			t.Errorf("%s:\n%#v\nwant\n%#v", name, got, want)
+		// With dependency syntax the main load's own packages serve as the
+		// layers; the facts must not change.
+		for _, syntax := range []bool{false, true} {
+			if got := facts(false, syntax, roots...); !reflect.DeepEqual(got, want) {
+				t.Errorf(
+					"%s, dependency syntax %t:\n%#v\nwant\n%#v",
+					name,
+					syntax,
+					got,
+					want,
+				)
+			}
 		}
 	}
-	if got := facts(true, "./..."); !reflect.DeepEqual(got, want) {
-		t.Errorf("every package as a root with tests:\n%#v\nwant\n%#v", got, want)
+	for _, syntax := range []bool{false, true} {
+		if got := facts(true, syntax, "./..."); !reflect.DeepEqual(got, want) {
+			t.Errorf(
+				"every package as a root with tests, dependency syntax %t:\n%#v\nwant\n%#v",
+				syntax,
+				got,
+				want,
+			)
+		}
+		// Only g recompiled for r's test is in the graph, so g loads as a
+		// layer of its own.
+		if got := facts(true, syntax, "./r"); !reflect.DeepEqual(got, want) {
+			t.Errorf(
+				"r with tests, dependency syntax %t:\n%#v\nwant\n%#v",
+				syntax,
+				got,
+				want,
+			)
+		}
 	}
 }
 
@@ -189,5 +225,51 @@ func TestEffectFactsCoverRootsOutsideAModule(t *testing.T) {
 			loaded.rootEffects,
 			loaded.effectFacts.noReturns,
 		)
+	}
+}
+
+// TestLocalEffectClosureFollowsOnlyLocalImports covers a local package
+// reached only through a third-party one: as the breadth-first rounds over
+// each layer's imports, the closure does not make it a layer.
+func TestLocalEffectClosureFollowsOnlyLocalImports(t *testing.T) {
+	t.Parallel()
+
+	node := func(path string, imports ...*packages.Package) *packages.Package {
+		pkg := &packages.Package{
+			ID: path,
+			PkgPath: path,
+			Imports: map[string]*packages.Package{},
+		}
+		for _, imported := range imports {
+			pkg.Imports[imported.PkgPath] = imported
+		}
+		return pkg
+	}
+	hidden := node("example.com/r/hidden")
+	third := node("example.org/third", hidden)
+	deep := node("example.com/m/deep")
+	mid := node("example.com/m/mid", deep)
+	root := node("example.com/m/root", mid, third)
+	seen := map[string]struct{}{"example.com/m/root": {}}
+	got, err := localEffectClosure(
+		[]*packages.Package{root},
+		[]string{"example.com/m", "example.com/r"},
+		seen,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"example.com/m/deep", "example.com/m/mid"}; !slices.Equal(got, want) {
+		t.Fatalf("closure = %v, want %v", got, want)
+	}
+	missing := node("example.com/m/broken")
+	missing.Imports["x"] = &packages.Package{ID: "x"}
+	if _, err := localEffectClosure(
+		[]*packages.Package{missing},
+		[]string{"example.com/m"},
+		map[string]struct{}{},
+	);
+		err == nil {
+		t.Fatal("an import without a package path was accepted")
 	}
 }
