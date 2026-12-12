@@ -1842,14 +1842,18 @@ func (f *flow) dropStaleGuards(
 // valueRedefined reports whether a store candidate's value is defined
 // again on a path from its store to the read that passes no overwrite.
 func (f *flow) valueRedefined(candidate reachingValue, load ssa.Instruction) bool {
-	definition, defined := candidate.value.(ssa.Instruction)
+	// A load that reads a value defined before it, as `x := h` of a
+	// global nothing writes in the loop, gives that value however often
+	// it runs.
+	definition, defined := f.canonical(candidate.value).(ssa.Instruction)
 	if !defined || definition.Block() == nil {
 		return false
 	}
 	return f.redefinedBetween(definition, candidate.store, load, candidate.overwrites)
 }
 
-// staleKey names a guard's definition on the way from a store to a read.
+// staleKey names the definition of a guard or stored value on the way
+// from a store to a read.
 // Each store and read pair has one overwrites rule, so it is not part of
 // the key.
 type staleKey struct {
