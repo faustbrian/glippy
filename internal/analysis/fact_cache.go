@@ -546,12 +546,16 @@ func packageFactImportPaths(pkg *packages.Package) []string {
 // the go list graph shows a scheduled dependency importing, in dependency
 // order. Export data lists only the packages its types mention, so a
 // schedule read from it alone misses imports whose facts still flow on.
+// A root that a dependency imports, as when a root's external test imports
+// a helper that imports the root, runs as a dependency first, as go vet
+// analyzes it before its importers; its root run comes later and replaces
+// those facts with its own.
 func expandPackageFactSchedule(plan packageFactPlan, metadata packageFactMetadata) []string {
 	order := make([]string, 0, len(plan.dependencies))
 	state := make(map[string]bool)
 	var visit func(string)
 	visit = func(path string) {
-		if path == "C" || plan.rootPaths[path] {
+		if path == "C" {
 			return
 		}
 		if _, seen := state[path]; seen {

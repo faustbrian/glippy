@@ -335,6 +335,24 @@ func (s *retainedPackageFactStore) put(entry *retainedPackageFact) error {
 	return nil
 }
 
+// remove drops the facts kept under id, if any.
+func (s *retainedPackageFactStore) remove(id string) {
+	entry := s.byID[id]
+	if entry == nil {
+		return
+	}
+	delete(s.byID, id)
+	s.byPath[entry.path] = slices.DeleteFunc(
+		s.byPath[entry.path],
+		func(kept *retainedPackageFact) bool {
+			return kept == entry
+		},
+	)
+	if len(s.byPath[entry.path]) == 0 {
+		delete(s.byPath, entry.path)
+	}
+}
+
 func (s *retainedPackageFactStore) lookup(id, path string) (*retainedPackageFact, error) {
 	if s == nil {
 		return nil, nil
