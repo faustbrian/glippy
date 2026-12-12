@@ -620,7 +620,7 @@ func joinSummaries(left, right Summary) Summary {
 	return joined
 }
 
-// intersectConditions returns the conditions in both sorted lists.
+// intersectConditions returns the conditions in both lists.
 func intersectConditions(left, right []Condition) []Condition {
 	var both []Condition
 	for _, condition := range left {
