@@ -132,6 +132,7 @@ error-not-last-result,package,reads its own package and the exported API of its 
 error-path-silent-pass,package,reads its own package and the exported API of its imports
 error-string-format,package,reads its own package and the exported API of its imports
 error-type-assertion,package,reads its own package and the exported API of its imports
+error-type-name,package,reads its own package and the exported API of its imports
 error-variable-prefix,package,reads its own package and the exported API of its imports
 errors-as-target,package,reads its own package and the exported API of its imports
 errors-is-arguments,package,reads its own package and the exported API of its imports

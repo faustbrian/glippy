@@ -13,6 +13,7 @@ import (
 	"golang.org/x/mod/sumdb/dirhash"
 
 	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -57,14 +58,57 @@ func provenNil(logger *zap.Logger) int {
 }
 `
 
-// TestNilnessIgnoresModeledNoReturn pins divergence N16 on the real zap
-// import path, loaded at a version the zap model covers: nil-flow honors
-// the model's no-return Fatal, as the modeled and unmodeled pair shows, but
-// nilness reads only the no-return effects of project contracts and code,
-// so it still reports a dereference of a value proven nil after Fatal.
-// DEVELOP-7069 closes the gap; this test then flips.
-func TestNilnessIgnoresModeledNoReturn(t *testing.T) {
+// TestNilnessHonorsModeledNoReturn checks, on the real zap import path
+// loaded at a version the zap model covers, that both nil-flow and nilness
+// honor the model's no-return Fatal (DEVELOP-7069, formerly divergence
+// N16): nil-flow's modeled and unmodeled pair differ, and nilness reports
+// no dereference of a value proven nil after Fatal, also when it runs
+// without nil-flow and so without nilability facts.
+func TestNilnessHonorsModeledNoReturn(t *testing.T) {
 	t.Parallel()
+
+	for name, test := range
+		map[string]struct {
+			nilFlow bool
+			returns bool
+			want []string
+		}{
+			"with nil-flow": {
+				true,
+				false,
+				[]string{"nil-flow return *p /* unmodeled */"},
+			},
+			"nilness alone": {false, false, nil},
+			// A contract that declares Fatal returns retracts the model's
+			// noreturn for both rules.
+			"returns contract": {
+				true,
+				true,
+				[]string{
+					"nil-flow return *p",
+					"nil-flow return *p /* unmodeled */",
+					"nilness return *nilable /* proven */",
+				},
+			},
+		} {
+		t.Run(
+			name,
+			func(t *testing.T) {
+				t.Parallel()
+				if got := n16Diagnostics(t, test.nilFlow, test.returns);
+					!slices.Equal(got, test.want) {
+					t.Fatalf("diagnostics %q, want %q", got, test.want)
+				}
+			},
+		)
+	}
+}
+
+// n16Diagnostics lints the zap app with nilness, and nil-flow when asked,
+// with a contract declaring that zap's Logger.Fatal returns when asked, and
+// returns each diagnostic's rule and source line.
+func n16Diagnostics(t *testing.T, nilFlow, returns bool) []string {
+	t.Helper()
 
 	root := t.TempDir()
 	stub, err := os.ReadFile(
@@ -121,7 +165,10 @@ func TestNilnessIgnoresModeledNoReturn(t *testing.T) {
 		},
 	)
 
-	ruleset := []rules.Rule{rules.NewNilFlowRule()}
+	var ruleset []rules.Rule
+	if nilFlow {
+		ruleset = append(ruleset, rules.NewNilFlowRule())
+	}
 	for _, rule := range rules.DefaultRules() {
 		if rule.Metadata().ID == "nilness" {
 			ruleset = append(ruleset, rule)
@@ -130,6 +177,22 @@ func TestNilnessIgnoresModeledNoReturn(t *testing.T) {
 	registry, err := rules.NewRegistry(ruleset...)
 	if err != nil {
 		t.Fatal(err)
+	}
+	var contractSet contracts.Set
+	if returns {
+		contractSet, err = contracts.ParseFiles(
+			[]contracts.File{
+				{
+					Path: "contracts.toml",
+					Bytes: []byte(
+						"version = 1\n[[functions]]\nsymbol = \"go.uber.org/zap.Logger.Fatal\"\nreturns = true\n",
+					),
+				},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	result, err := analysis.RunPackages(
 		context.Background(),
@@ -147,6 +210,7 @@ func TestNilnessIgnoresModeledNoReturn(t *testing.T) {
 				"GOSUMDB=off",
 				"GOWORK=off",
 			),
+			Contracts: contractSet,
 		},
 	)
 	if err != nil {
@@ -165,13 +229,7 @@ func TestNilnessIgnoresModeledNoReturn(t *testing.T) {
 		}
 	}
 	slices.Sort(reported)
-	want := []string{
-		"nil-flow return *p /* unmodeled */",
-		"nilness return *nilable /* proven */",
-	}
-	if !slices.Equal(reported, want) {
-		t.Fatalf("diagnostics %q, want %q", reported, want)
-	}
+	return reported
 }
 
 func writeN16Files(t *testing.T, root string, files map[string]string) {

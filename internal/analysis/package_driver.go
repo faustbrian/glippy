@@ -220,11 +220,13 @@ func RunPackages(
 	}
 	// With load problems, analyzers that vet the whole run report as a
 	// whole, such as the external vet run, which then reports nothing, so
-	// such a run analyzes every root.
+	// such a run analyzes every root. A cgo boundary does not stop them:
+	// the go command builds cgo packages itself, so go vet still vets every
+	// package, though the vet request is still told the load had problems.
 	var reuse *packageRootReuse
 	if runCache != nil &&
 		!options.analyzeEveryRoot &&
-		len(loaded.Diagnostics) == 0 &&
+		onlyCgoBoundaries(loaded.Diagnostics) &&
 		len(loaded.Sources.Problems()) == 0 {
 		reuse, err = runCache.reuseRoots(
 			ctx,
@@ -827,4 +829,15 @@ var (
 // the system, given its soft memory limit and whether go vet already runs.
 func returnsFreedPages(limit int64, goVetRunning bool) bool {
 	return limit < math.MaxInt64 || !goVetRunning
+}
+
+// onlyCgoBoundaries reports whether every load diagnostic is a cgo
+// boundary.
+func onlyCgoBoundaries(diagnostics []PackageDiagnostic) bool {
+	for _, diagnostic := range diagnostics {
+		if !diagnostic.IsCgoBoundary() {
+			return false
+		}
+	}
+	return true
 }
