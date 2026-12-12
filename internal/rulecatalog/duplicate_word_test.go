@@ -66,6 +66,18 @@ func messages() {
 	// A block comment follows again
 	/* block */
 	// again it is a new comment.
+	// A doc link ends the [Config]
+	// the caller reads.
+	// A code span follows the
+	// ` +
+	"`x`" +
+	` the rest.
+	// Parse loads the
+	// the [Config] file.
+	// A wide gap ends the
+	// the  wide gap.
+	// Then ends the
+	// the the end.
 }
 
 func ExampleLoad() {
@@ -93,6 +105,9 @@ func TestDuplicateWordReportsRepeatedWords(t *testing.T) {
 		{"reads the\n\t// ", "the", true},
 		{"word\n\t// ", "word", false},
 		{"with stop\n\t// ", "stop", false},
+		{"loads the\n\t// ", "the", true},
+		{"gap ends the\n\t// ", "the", true},
+		{"Then ends the\n\t// ", "the", true},
 		{"\"done ", "done", false},
 	}
 	if len(result.Diagnostics) != len(want) {
@@ -110,9 +125,11 @@ func TestDuplicateWordReportsRepeatedWords(t *testing.T) {
 			t.Fatalf("diagnostic[%d] = %#v, want start %d", index, diagnostic, start)
 		}
 	}
-	wrapped := result.Diagnostics[7].Fixes[0].Edits[0].Range
-	if duplicateWordInput[wrapped.Start:wrapped.End] != "the " {
-		t.Fatalf("wrapped fix range = %#v", wrapped)
+	for index, removed := range map[int]string{7: "the ", 10: "the ", 11: "the  ", 12: "the "} {
+		wrapped := result.Diagnostics[index].Fixes[0].Edits[0].Range
+		if duplicateWordInput[wrapped.Start:wrapped.End] != removed {
+			t.Fatalf("diagnostic[%d] fix range = %#v", index, wrapped)
+		}
 	}
 	fix := result.Diagnostics[0].Fixes[0]
 	if fix.Name != "remove-duplicate-word" ||

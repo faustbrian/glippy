@@ -98,19 +98,21 @@ func (duplicateWordRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, erro
 				continue
 			}
 			redacted := withoutDocReferences(withoutMisspellNonWords(raw.Raw))
-			findings = append(
-				findings,
-				duplicateWords(raw.Raw, redacted, raw.Range.Start, true)...,
-			)
+			line := duplicateWords(raw.Raw, redacted, raw.Range.Start, true)
 			if !strings.HasPrefix(raw.Raw, "//") {
+				findings = append(findings, line...)
 				previous = nil
 				continue
 			}
 			if previous != nil {
 				if finding, ok := duplicateWordAcrossLines(*previous, raw); ok {
 					findings = append(findings, finding)
+					// A pair on this line that starts with the reported word
+					// overlaps it and is left for the next run.
+					line = withoutPairStartingAt(line, finding.Range.End)
 				}
 			}
+			findings = append(findings, line...)
 			previous = &raw
 		}
 	}
@@ -237,10 +239,17 @@ func duplicateWordAcrossLines(previous, current source.Comment) (Finding, bool) 
 	if len(last) == 0 || len(fields) == 0 {
 		return Finding{}, false
 	}
-	first := previous.Raw[2 + last[len(last) - 1][0]:2 + last[len(last) - 1][1]]
+	end := 2 + last[len(last) - 1][1]
+	first := previous.Raw[2 + last[len(last) - 1][0]:end]
 	word := fields[0]
 	second := duplicateWordSecond.FindStringSubmatch(current.Raw[2 + word[0]:2 + word[1]])
-	if second == nil || second[1] != first {
+	// Text blanked out after the last word or before the first one, such
+	// as a doc link or a word joined to the comment marker, keeps them
+	// apart.
+	if second == nil ||
+		second[1] != first ||
+		strings.TrimSpace(previous.Raw[end:]) != "" ||
+		strings.TrimSpace(current.Raw[2:2 + word[0]]) != "" {
 		return Finding{}, false
 	}
 	start := current.Range.Start + 2 + word[0]
@@ -250,7 +259,9 @@ func duplicateWordAcrossLines(previous, current source.Comment) (Finding, bool) 
 		Range: source.Range{Start: start, End: start + len(first)},
 		Help: "remove one `" + first + "`",
 	}
-	if len(second[0]) == len(first) && len(fields) > 1 {
+	rest := current.Raw[2 + word[1]:]
+	trimmed := strings.TrimLeft(rest, " \t")
+	if len(second[0]) == len(first) && strings.TrimSpace(trimmed) != "" {
 		finding.Fixes = []Fix{
 			{
 				Name: "remove-duplicate-word",
@@ -259,7 +270,8 @@ func duplicateWordAcrossLines(previous, current source.Comment) (Finding, bool) 
 					{
 						Range: source.Range{
 							Start: start,
-							End: current.Range.Start + 2 + fields[1][0],
+							End: start + len(first) + len(rest) -
+								len(trimmed),
 						},
 					},
 				},
@@ -267,6 +279,18 @@ func duplicateWordAcrossLines(previous, current source.Comment) (Finding, bool) 
 		}
 	}
 	return finding, true
+}
+
+// withoutPairStartingAt drops the line finding whose repeat follows the
+// word ending at end, which its fix edit starts from.
+func withoutPairStartingAt(findings []Finding, end int) []Finding {
+	kept := findings[:0]
+	for _, finding := range findings {
+		if finding.Fixes[0].Edits[0].Range.Start != end {
+			kept = append(kept, finding)
+		}
+	}
+	return kept
 }
 
 // withoutQuotes blanks out the delimiters of a string literal, keeping its
