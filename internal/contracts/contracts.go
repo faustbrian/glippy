@@ -198,6 +198,9 @@ type Function struct {
 	// WritesNothing states that the call writes no memory its caller can
 	// reach, as for an assertion that only reads its arguments.
 	WritesNothing bool
+	// Returns states that the call returns normally, overriding a library
+	// model's noreturn, as for zap's Fatal with a hook that returns.
+	Returns bool
 	Source Source
 }
 
@@ -206,6 +209,7 @@ type Function struct {
 // writes-nothing.
 func (f Function) HasNilability() bool {
 	return f.NoReturn ||
+		f.Returns ||
 		len(f.NilError) != 0 ||
 		len(f.NilResults) != 0 ||
 		len(f.RequiresNonNil) != 0 ||
@@ -299,6 +303,7 @@ type wireFieldDocument struct {
 type functionDocument struct {
 	Symbol string `toml:"symbol"`
 	NoReturn bool `toml:"noreturn"`
+	Returns bool `toml:"returns"`
 	WritesNothing bool `toml:"writes-nothing"`
 	MustUse []int `toml:"must-use"`
 	Closes []int `toml:"closes"`
@@ -660,9 +665,17 @@ func normalizeFunction(raw functionDocument, source Source) (Function, error) {
 	if !validSymbol(raw.Symbol) {
 		return Function{}, sourceError(source, "invalid function symbol %q", raw.Symbol)
 	}
+	if raw.NoReturn && raw.Returns {
+		return Function{}, sourceError(
+			source,
+			"function %q cannot declare both noreturn and returns",
+			raw.Symbol,
+		)
+	}
 	function := Function{
 		Symbol: raw.Symbol,
 		NoReturn: raw.NoReturn,
+		Returns: raw.Returns,
 		Blocking: raw.Blocking,
 		Source: source,
 	}

@@ -119,6 +119,7 @@ returns-alias = [{ result = 0, argument = 0 }]
 | Field | Contract |
 | --- | --- |
 | `noreturn` | The call has no normal continuation when `true` |
+| `returns` | The call returns normally when `true`, which retracts an embedded library model's `noreturn` for it, as for a logger whose fatal hook returns. A function MUST NOT declare both `noreturn` and `returns` |
 | `must-use` | Each listed zero-based result must be consumed; `must-use-result` diagnoses an exact discarded result |
 | `closes` | Every normally returning path closes the listed zero-based parameter |
 | `takes-ownership` | Every normally returning path transfers ownership of the listed parameter away from the caller |

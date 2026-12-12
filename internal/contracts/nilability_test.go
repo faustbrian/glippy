@@ -213,6 +213,36 @@ symbol = "example.com/project/config.Lookup"
 		err == nil {
 		t.Fatal("a contract stating only writes-nothing = false was accepted")
 	}
+	returns := parse(nilabilityContract + "returns = true\n")
+	if !bytes.Contains(returns, []byte("nilability-v6")) || bytes.Equal(base, returns) {
+		t.Fatal("returns is not bound into a version 6 identity")
+	}
+	onlyReturns, err := ParseFiles(
+		[]File{
+			{
+				Path: "r.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"example.com/p.F\"\nreturns = true\n",
+				),
+			},
+		},
+	)
+	if err != nil || len(onlyReturns.Functions()) != 1 || !onlyReturns.Functions()[0].Returns {
+		t.Fatalf("a returns-only contract parsed to %v, %v", onlyReturns, err)
+	}
+	if _, err := ParseFiles(
+		[]File{
+			{
+				Path: "r.toml",
+				Bytes: []byte(
+					"version = 1\n[[functions]]\nsymbol = \"example.com/p.F\"\nnoreturn = true\nreturns = true\n",
+				),
+			},
+		},
+	);
+		err == nil {
+		t.Fatal("a contract stating both noreturn and returns was accepted")
+	}
 	plain := `version = 1
 [[functions]]
 symbol = "example.com/project/config.Lookup"
