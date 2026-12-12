@@ -3,11 +3,13 @@ package analysis
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/cache"
+	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
@@ -76,8 +78,31 @@ func TestReuseRootsReusesEveryCachedGroup(t *testing.T) {
 		)
 	}
 
+	// The marker sits under the key the group's result would have: its key
+	// with the listings it read, which its manifest names.
 	marked := group("d")
-	if err := store.Put(ctx, marked.key, packageRunOversizedMarker); err != nil {
+	directory := t.TempDir()
+	listed, err := packagelayout.ListingDigest(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := json.Marshal(
+		rootManifest{Directories: map[string][]string{packagelayout.Rule.ID: {directory}}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(ctx, marked.key, manifest); err != nil {
+		t.Fatal(err)
+	}
+	markerKey, ok := readsKey(
+		marked.key,
+		map[string]map[string]cache.Digest{packagelayout.Rule.ID: {directory: listed}},
+	)
+	if !ok {
+		t.Fatal("readsKey() refused package-layout reads")
+	}
+	if err := store.Put(ctx, markerKey, packageRunOversizedMarker); err != nil {
 		t.Fatal(err)
 	}
 	c.roots.groups = append(groups, marked)

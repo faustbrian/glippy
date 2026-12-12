@@ -272,11 +272,16 @@ func RunPackages(
 	// the new run's request never takes a process started before that run
 	// began. The process travels in this run's context, so no other run's
 	// request can claim it.
+	// A run that reuses every root, as an unchanged run whose whole-run
+	// entry is too large to store does, runs no rule on any package; the
+	// stored results are merged in.
+	reusesEveryRoot := reuse != nil && reuse.analyze != nil && len(reuse.analyze) == 0
 	releasePrefetch := func() {}
 	prefetched := false
 	if runner, ok := packageFactAnalyzerRunnerFromContext(ctx).(*unitcheckerFactAnalyzerRunner);
 		ok &&
 			runCache != nil &&
+			!reusesEveryRoot &&
 			selectsExternalFactAnalyzer(registry, packageAnalyzerSelection) {
 		ctx, releasePrefetch, prefetched = runner.prefetchPackageFactAnalyzer(
 			ctx,
@@ -329,18 +334,22 @@ func RunPackages(
 	}
 	controlFlowSelection := selectRequirement(selection, rules.RequireControlFlow)
 	ssaSelection := selectRequirement(selection, rules.RequireSSA)
-	nativeDiagnostics, abstentions, err := runNativePackageAnalysis(
-		ctx,
-		loaded,
-		loadOptions,
-		cachePlan,
-		registry,
-		nativeTypesSelection,
-		controlFlowSelection,
-		ssaSelection,
-	)
-	if err != nil {
-		return result, err
+	var nativeDiagnostics []rules.Diagnostic
+	var abstentions []packageAbstention
+	if !reusesEveryRoot {
+		nativeDiagnostics, abstentions, err = runNativePackageAnalysis(
+			ctx,
+			loaded,
+			loadOptions,
+			cachePlan,
+			registry,
+			nativeTypesSelection,
+			controlFlowSelection,
+			ssaSelection,
+		)
+		if err != nil {
+			return result, err
+		}
 	}
 	nativeByPath := make(map[string][]rules.Diagnostic)
 	for _, diagnostic := range nativeDiagnostics {
@@ -348,19 +357,22 @@ func RunPackages(
 	}
 	readsRecorder := &directoryReadsRecorder{}
 	ctx = withDirectoryReads(ctx, readsRecorder)
-	packageAnalyzerDiagnostics, err := runPackageAnalyzers(
-		ctx,
-		loaded,
-		loadOptions,
-		cachePlan,
-		registry,
-		ordinaryPackageAnalyzers,
-		options.Policy,
-	)
-	if err != nil {
-		return result, err
+	var packageAnalyzerDiagnostics []rules.Diagnostic
+	if !reusesEveryRoot {
+		packageAnalyzerDiagnostics, err = runPackageAnalyzers(
+			ctx,
+			loaded,
+			loadOptions,
+			cachePlan,
+			registry,
+			ordinaryPackageAnalyzers,
+			options.Policy,
+		)
+		if err != nil {
+			return result, err
+		}
 	}
-	if len(factPackageAnalyzers) > 0 {
+	if len(factPackageAnalyzers) > 0 && !reusesEveryRoot {
 		packageErrors := len(result.LoadDiagnostics) > 0 || len(result.SourceProblems) > 0
 		factPlan, err := preparePackageFactPlan(loaded)
 		if err != nil {
