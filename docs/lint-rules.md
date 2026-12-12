@@ -33288,6 +33288,8 @@ None.
 - Unlike thelper, which checks the first parameter of each testing type, only the first testing
   parameter of any type is checked, and Helper must be called on that parameter, not on another
   testing value.
+- Unlike thelper, which counts fields, parameters are counted one by one, so in func(a, b
+  context.Context, t *testing.T) the testing parameter is third and reported.
 - Unlike thelper, which skips functions, methods and literals named with a Test, Benchmark or Fuzz
   prefix, only test entry points that go test runs and named subtest bodies are skipped, as
   missing-test-helper-call skips them; function literals are not checked.
@@ -33407,18 +33409,20 @@ func TestNormalize(t *testing.T) {
 
 ## test-os-call-not-t-method
 
-detects os.Setenv, os.Chdir and os.MkdirTemp in tests that can use t.Setenv, t.Chdir and t.TempDir
+detects os.Setenv, os.Chdir, os.MkdirTemp, os.CreateTemp and os.TempDir in tests that can use t.Setenv, t.Chdir and t.TempDir
 
 Why it matters: the os call leaks environment, directory or temp files into later tests unless the
 test undoes it on every path.
 
-os.Setenv and os.Chdir change the whole process, and os.MkdirTemp creates a directory that stays
-until something removes it. A test that calls them has to restore the state or remove the directory
-itself, in every path out of the test, or the change leaks into later tests and the directory into
-the disk. testing.T, B, F and TB provide Setenv, Chdir (Go 1.24) and TempDir, which undo the change
-when the test and its subtests end. go-skills' testing and Cobra references and the usetesting
-linter ask tests to use them. This restriction rule reports the os call, and ioutil.TempDir, in a
-_test.go file inside a function or function literal that can see a named testing parameter.
+os.Setenv and os.Chdir change the whole process, os.MkdirTemp and os.CreateTemp create a directory
+or file that stays until something removes it, and os.TempDir returns the directory every test
+shares. A test that calls them has to restore the state or remove what it created itself, in every
+path out of the test, or the change leaks into later tests and the directory or file stays on disk;
+files written to os.TempDir stay in the shared directory. testing.T, B, F and TB provide Setenv,
+Chdir (Go 1.24) and TempDir, which undo the change when the test and its subtests end. go-skills'
+testing and Cobra references and the usetesting linter ask tests to use them. This restriction rule
+reports the os call, and ioutil.TempDir and ioutil.TempFile, in a _test.go file inside a function or
+function literal that can see a named testing parameter.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -33448,8 +33452,11 @@ None.
 - os.Setenv and os.Chdir are not reported in a function, or a subtest of a function, that calls
   Parallel on its testing parameter, because t.Setenv and t.Chdir panic there; the suspicious rule
   parallel-test-mutates-process-state reports those calls.
-- os.MkdirTemp and ioutil.TempDir are reported only when the parent directory argument is the
-  constant empty string, because t.TempDir always uses the default location.
+- os.MkdirTemp, os.CreateTemp, ioutil.TempDir and ioutil.TempFile are reported only when the parent
+  directory argument is the constant empty string, because t.TempDir always uses the default
+  location; os.TempDir is always reported where a testing parameter is in scope.
+- A test that needs the shared temporary directory itself, such as one computing where the code
+  under test writes with os.TempDir, is reported too and needs a reasoned suppression.
 - The name pattern of os.MkdirTemp is not considered: t.TempDir chooses its own names, so code that
   finds directories by their pattern needs a reasoned suppression.
 - os.Unsetenv has no testing counterpart and is not reported.

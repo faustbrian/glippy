@@ -593,7 +593,7 @@ rule by its ID in `[lint.rules]`.
 | [`swallowed-error`](lint-rules.md#swallowed-error) | none | none | detects returns of a nil error from the branch that found an error |
 | [`test-helper-shape`](lint-rules.md#test-helper-shape) | none | none | detects test helpers whose Helper call is not first or whose testing parameter is out of place or misnamed |
 | [`test-never-reaches-package`](lint-rules.md#test-never-reaches-package) | none | none | detects tests that use nothing of the package under test |
-| [`test-os-call-not-t-method`](lint-rules.md#test-os-call-not-t-method) | none | none | detects os.Setenv, os.Chdir and os.MkdirTemp in tests that can use t.Setenv, t.Chdir and t.TempDir |
+| [`test-os-call-not-t-method`](lint-rules.md#test-os-call-not-t-method) | none | none | detects os.Setenv, os.Chdir, os.MkdirTemp, os.CreateTemp and os.TempDir in tests that can use t.Setenv, t.Chdir and t.TempDir |
 | [`test-pairing`](lint-rules.md#test-pairing) | none | none | requires each source file with functions to have a test file of the same name |
 | [`time-equality`](lint-rules.md#time-equality) | none | suggestion | detects == and != on time.Time values |
 | [`time-key-or-struct-equality`](lint-rules.md#time-key-or-struct-equality) | none | none | detects map keys and struct or array comparisons that contain a time.Time |

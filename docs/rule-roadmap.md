@@ -988,7 +988,7 @@ Glippy rule that already covers it.
 | DEVELOP-6751 | dupl | `duplicate-code-block` | restriction | admitted, see [record](research/duplicate-code-block-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | loggercheck for logr | `invalid-logr-arguments` | restriction | admitted, see [record](research/invalid-logr-arguments-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | thelper | `missing-test-helper-call`, `test-helper-shape` | restriction | covered: helpers of any name that never call `Helper`, see [record](research/missing-test-helper-call-rule-admission-2026-12-07.md), and a late `Helper` call or a misplaced or misnamed testing parameter, see [record](research/test-helper-shape-rule-admission-2026-12-12.md) |
-| DEVELOP-6751 | usetesting | `test-os-call-not-t-method`, `test-context-not-t-context` | restriction, pedantic | partly covered: Setenv, Chdir and MkdirTemp, see [record](research/test-os-call-not-t-method-rule-admission-2026-12-07.md), and context.Background and TODO, see [record](research/test-context-not-t-context-rule-admission-2026-12-04.md); os.CreateTemp and os.TempDir are not ported |
+| DEVELOP-6751 | usetesting | `test-os-call-not-t-method`, `test-context-not-t-context` | restriction, pedantic | covered: Setenv, Chdir, MkdirTemp, CreateTemp and TempDir, see [record](research/test-os-call-not-t-method-rule-admission-2026-12-07.md), and context.Background and TODO, see [record](research/test-context-not-t-context-rule-admission-2026-12-04.md) |
 
 ## Admission Evidence
 
