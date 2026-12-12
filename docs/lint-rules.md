@@ -8884,15 +8884,18 @@ update()
 
 ## empty-deprecation-notice
 
-detects deprecation paragraphs with no explanation
+detects deprecation notices with no text on the Deprecated: line
 
-Why it matters: an empty notice tells readers and tools nothing about why or what to use instead.
+Why it matters: an empty notice, or one whose text starts on the next line, gives Staticcheck and
+gopls nothing to warn callers with.
 
 A doc comment paragraph that begins with Deprecated: is Go's deprecation notice. pkgsite shows its
 text to readers, and Staticcheck SA1019 and gopls report uses of the identifier with that text. A
 paragraph that holds only Deprecated: says nothing about what to use instead or why; Staticcheck and
 gopls do not recognize it as a notice at all, so callers are never warned, and pkgsite marks the
-identifier deprecated with no explanation.
+identifier deprecated with no explanation. A notice whose text starts on the line after Deprecated:
+is reported too: Staticcheck and gopls look for a paragraph that starts with Deprecated: and a
+space, so they miss it.
 
 - Default severity: `warn`
 - Presets: `pedantic`
@@ -8919,8 +8922,6 @@ None.
 - Only doc comments of the package clause, package-level declarations, type and value
   specifications, and struct fields and interface methods are inspected; local declarations inside
   function bodies are not.
-- A notice whose text starts on the line after Deprecated: is not reported, although deprecation
-  tooling expects the text on the same line.
 - No fix is offered because the replacement or reason is a maintainer decision.
 
 ### Example: Name the replacement
