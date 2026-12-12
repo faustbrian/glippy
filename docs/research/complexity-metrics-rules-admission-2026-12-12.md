@@ -41,10 +41,10 @@ not ported, and unlike cyclop the rule does not count `default` clauses.
 ## Near Misses
 
 Fixtures pin exact values for functions that combine every counted
-construct, two self-calls through type arguments counted once, and calls that only share
-the function's name, such as `json.Marshal` in `Marshal` and `w.f.Close`
-in `Close`, which do not count. Closures are measured alone, bodyless
-declarations and test files skipped.
+construct, two self-calls through type arguments counted once, and calls
+that only share the function's name, such as `json.Marshal` in `Marshal`
+and `w.f.Close` in `Close`, which do not count. Closures are measured
+alone; bodyless declarations and test files are skipped.
 
 ## Boundaries, Presets, Tier And Fix
 

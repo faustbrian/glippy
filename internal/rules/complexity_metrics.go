@@ -177,7 +177,6 @@ func cognitiveComplexity(body *ast.BlockStmt, declaration *ast.FuncDecl) int {
 	visitor := &cognitiveVisitor{declaration: declaration, counted: make(map[ast.Expr]bool)}
 	visitor.statements(body.List, 0)
 	if visitor.recursive {
-		// Sonar and gocognit count recursion once per function.
 		visitor.complexity++
 	}
 	return visitor.complexity
@@ -186,7 +185,6 @@ func cognitiveComplexity(body *ast.BlockStmt, declaration *ast.FuncDecl) int {
 type cognitiveVisitor struct {
 	declaration *ast.FuncDecl
 	complexity int
-	// recursive records whether the function calls itself.
 	recursive bool
 	counted map[ast.Expr]bool
 }
