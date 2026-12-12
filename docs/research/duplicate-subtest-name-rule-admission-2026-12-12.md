@@ -44,14 +44,15 @@ when:
 - every statement before that call can neither leave the iteration
   (`continue`, `break`, `goto`, `return`, or a call to `panic`,
   `runtime.Goexit`, `os.Exit`, the log package's `Fatal` and `Panic`
-  functions or the testing package's `Skip`, `Fatal` and `FailNow`, all
-  outside closures) nor change a case variable or the test the call runs
-  on: it uses the case only to read fields, never assigns to one,
+  functions or the testing package's `Skip`, `Fatal` and `FailNow`, a
+  call that is passed the test, which a helper may skip, or a call of a
+  local function value, all outside closures) nor change a case variable
+  or the test the call runs on, also through a range clause with `=`: it uses the case only to read fields, never assigns to one,
   increments one, takes its address, calls a method on one, or uses it in
   a closure, and never assigns the test variable;
 - the call's function argument uses the case only to read fields outside
-  the function literals it passes, since Go leaves the order of evaluating
-  the name and that argument open;
+  the function literals it passes without calling them, since Go leaves
+  the order of evaluating the name and that argument open;
 - the case sets that field to a non-empty string constant that, after go
   test's rewrite of spaces to underscores and of unprintable characters to
   escapes, equals the name of an earlier case.
@@ -67,7 +68,10 @@ spells its type. Map tables cannot repeat a key and are not checked.
 Each has a fixture: distinct names, empty and omitted names, names built
 with `fmt.Sprintf` or concatenation, a repeated value in a field other than
 the one passed to `t.Run`, a `continue`, `t.Skip`, `panic`,
-`runtime.Goexit`, `os.Exit` or `log.Fatal` before the call, a case
+`runtime.Goexit`, `os.Exit` or `log.Fatal` before the call, a helper
+passed the test or a local function value called before the call, a
+name changed by a range clause, a name changed by a function literal
+called in the `t.Run` arguments, a case
 shadowed by a new value, a case passed by address to the function
 argument of `t.Run`, a test variable reassigned before the call, a call
 inside an `if`, a nested `t.Run` inside a per-case parent, a parent declared inside
@@ -91,7 +95,7 @@ and `b.Run`.
 Each reported case runs `t.Run` with its constant name, because nothing
 before the call can skip the iteration or change the name, and the table
 the loop iterates is the literal the rule reads. Two cases with the same
-rewritten name therefore run as the same subtest name with a suffix. A
+rewritten name therefore run under that name and a numbered suffix. A
 reported case is either a copied row whose name was not updated or a
 redundant row; both are worth fixing.
 

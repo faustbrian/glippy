@@ -35,7 +35,7 @@ func (duplicateSubtestNameRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only a range with := over a slice or array literal, or over a local variable bound to one that is used only as a range operand or with len and cap, is checked. Map tables cannot repeat a key, and tables passed to helpers or changed before the loop are not checked.",
 			"The name must be a field of the case value, or of a local copy made with :=, passed unchanged as the first argument of a Run call that is a statement of the loop body itself, on a *testing.T or *testing.B declared outside the loop. Computed names, such as fmt.Sprintf results or concatenations, are not checked.",
-			"A loop body that can continue, break, return, jump, skip or fail the test, panic or exit before the Run call, that assigns to the case or the test, takes the case's address or uses it in a closure before the call, or whose Run call passes the case to a function, is not checked, since the repeated case may then run under another name or not at all.",
+			"A loop body that can continue, break, return, jump, skip or fail the test, panic or exit before the Run call, that passes the test to a function or calls a local function value before the call, that assigns to the case or the test, also in a range clause, takes the case's address or uses it in a closure before the call, or whose Run call passes the case to a function, is not checked, since the repeated case may then run under another name or not at all.",
 			"Cases whose name is not a constant, or is empty, are not compared; go test numbers empty names instead of repeating them.",
 			"No fix is offered, because which case to rename is a test decision.",
 		},
@@ -137,7 +137,7 @@ func duplicateNameFindings(
 			Finding{
 				MessageKey: duplicateSubtestNameID,
 				Message: fmt.Sprintf(
-					"subtest name %q is already used by an earlier case in this table, so go test tells the two apart only by a #01 suffix",
+					"subtest name %q is already used by an earlier case in this table, so go test tells them apart only by a numbered suffix such as #01",
 					rewritten,
 				),
 				Range: at,
@@ -444,7 +444,14 @@ func (w subtestNameWalker) inertBefore(
 			case *ast.BranchStmt, *ast.ReturnStmt:
 				inert = inert && closures != 0
 			case *ast.CallExpr:
-				inert = inert && (closures != 0 || !w.endsTest(value))
+				inert = inert && (closures != 0 || !w.mayEndTest(value, receiver))
+			case *ast.RangeStmt:
+				if value.Tok == token.ASSIGN {
+					for _, target := range []ast.Expr{value.Key, value.Value} {
+						inert = inert &&
+							!w.namesAny(target, cases, receiver)
+					}
+				}
 			case *ast.AssignStmt:
 				for _, target := range value.Lhs {
 					identifier, _ := target.(*ast.Ident)
@@ -475,12 +482,20 @@ func (w subtestNameWalker) caseCopyOf(statement ast.Stmt, cases []types.Object) 
 // since Go leaves the order of evaluating the name and that argument open.
 func (w subtestNameWalker) inertArgument(argument ast.Expr, cases []types.Object) bool {
 	inert := true
+	called := make(map[*ast.FuncLit]bool)
 	ast.Inspect(
 		argument,
 		func(node ast.Node) bool {
+			if call, ok := node.(*ast.CallExpr); ok {
+				if literal, ok := ast.Unparen(call.Fun).(*ast.FuncLit); ok {
+					called[literal] = true
+				}
+			}
 			switch value := node.(type) {
 			case *ast.FuncLit:
-				return false
+				// A literal that is only passed runs after the name is read;
+				// one called here runs before Run.
+				return called[value]
 			case *ast.Ident:
 				if containsObject(cases, w.info.Uses[value]) {
 					inert = inert && w.fieldRead(value)
@@ -490,6 +505,49 @@ func (w subtestNameWalker) inertArgument(argument ast.Expr, cases []types.Object
 		},
 	)
 	return inert
+}
+
+// mayEndTest reports whether a call may stop the test before the Run call:
+// one that endsTest names, one that is passed the test, which a helper
+// such as skipOnWindows(t) may skip, and a call of a local function value,
+// whose body the rule does not follow.
+func (w subtestNameWalker) mayEndTest(call *ast.CallExpr, receiver types.Object) bool {
+	if w.endsTest(call) {
+		return true
+	}
+	for _, argument := range call.Args {
+		if identifier, ok := ast.Unparen(argument).(*ast.Ident);
+			ok && w.info.Uses[identifier] == receiver {
+			return true
+		}
+	}
+	identifier, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	_, variable := w.info.Uses[identifier].(*types.Var)
+	return variable
+}
+
+// namesAny reports whether a range target is a case variable, a field of
+// one, or the test.
+func (w subtestNameWalker) namesAny(
+	target ast.Expr,
+	cases []types.Object,
+	receiver types.Object,
+) bool {
+	found := false
+	ast.Inspect(
+		target,
+		func(node ast.Node) bool {
+			if identifier, ok := node.(*ast.Ident); ok {
+				object := w.info.Uses[identifier]
+				found = found || object == receiver || containsObject(cases, object)
+			}
+			return !found
+		},
+	)
+	return found
 }
 
 // endsTest reports whether a call stops the test or the process, so that

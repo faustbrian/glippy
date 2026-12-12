@@ -114,10 +114,8 @@ func BenchmarkTable(b *testing.B) {
 	for index, diagnostic := range diagnostics {
 		start := searchFrom + strings.Index(input[searchFrom:], want[index])
 		text := input[diagnostic.Range.Start:diagnostic.Range.End]
-		if diagnostic.Range.Start != start ||
-			!strings.HasPrefix(want[index], text) ||
-			!strings.HasPrefix(text, `"`) ||
-			!strings.HasSuffix(text, `"`) {
+		quoted := want[index][:strings.Index(want[index][1:], `"`) + 2]
+		if diagnostic.Range.Start != start || text != quoted {
 			t.Fatalf(
 				"diagnostic[%d] = %q at %d, want %q at %d",
 				index,
@@ -131,7 +129,7 @@ func BenchmarkTable(b *testing.B) {
 	}
 	first := diagnostics[0]
 	if first.Message !=
-		`subtest name "first" is already used by an earlier case in this table, so go test tells the two apart only by a #01 suffix` ||
+		`subtest name "first" is already used by an earlier case in this table, so go test tells them apart only by a numbered suffix such as #01` ||
 		first.Label != "repeated name" ||
 		first.Help != "give each case a distinct name" ||
 		len(first.Related) != 1 ||
@@ -257,6 +255,8 @@ func TestRenamedBeforeRun(t *testing.T) {
 
 func prepare(*namedCase) func(*testing.T) { return nil }
 
+func helperSkip(t *testing.T) { t.Skip("not here") }
+
 func TestShadowedAndEndedCases(t *testing.T) {
 	for _, tc := range []namedCase{{name: "a", group: "x"}, {name: "a", group: "y"}} {
 		tc := namedCase{name: tc.group}
@@ -294,6 +294,27 @@ func TestShadowedAndEndedCases(t *testing.T) {
 	}
 	for _, tc := range []namedCase{{name: "a", group: "x"}, {name: "a", group: "y"}} {
 		t.Run(tc.name, prepare(&tc))
+	}
+	skipSome := func(*testing.T) {}
+	for _, tc := range []namedCase{{name: "a"}, {name: "a", skip: true}} {
+		if tc.skip {
+			skipSome(t)
+		}
+		t.Run(tc.name, nil)
+	}
+	for _, tc := range []namedCase{{name: "a"}, {name: "a", skip: true}} {
+		if tc.skip {
+			helperSkip(t)
+		}
+		t.Run(tc.name, nil)
+	}
+	for _, tc := range []namedCase{{name: "a", group: "x"}, {name: "a", group: "y"}} {
+		for _, tc.name = range []string{tc.group} {
+		}
+		t.Run(tc.name, nil)
+	}
+	for _, tc := range []namedCase{{name: "a", group: "x"}, {name: "a", group: "y"}} {
+		t.Run(tc.name, func() func(*testing.T) { tc.name += tc.group; return nil }())
 	}
 	parents := []*testing.T{t, t}
 	for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
