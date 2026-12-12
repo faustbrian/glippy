@@ -1803,12 +1803,11 @@ func TestAdaptAnalyzerFactWavesHonorRetainedSourceByteLimit(t *testing.T) {
 			MaxSourceBytes: maximum,
 		},
 	)
-	remaining := int64(len(dependencyInput) - 1)
 	if err == nil ||
 		!strings.Contains(err.Error(), "after retained roots") ||
 		!strings.Contains(
 			err.Error(),
-			fmt.Sprintf("typed source set exceeds %d-byte limit", remaining),
+			fmt.Sprintf("typed source set exceeds %d-byte limit", maximum),
 		) {
 		t.Fatalf("RunPackages() error = %v, want combined source-byte refusal", err)
 	}
@@ -1825,7 +1824,7 @@ func TestAdaptAnalyzerFactWavesHonorRetainedSourceByteLimit(t *testing.T) {
 	)
 	if err == nil ||
 		!strings.Contains(err.Error(), "after retained roots") ||
-		!strings.Contains(err.Error(), "package fact source set exceeds 1-file limit") {
+		!strings.Contains(err.Error(), "typed source set exceeds 1-file limit") {
 		t.Fatalf("RunPackages() error = %v, want combined source-file refusal", err)
 	}
 }

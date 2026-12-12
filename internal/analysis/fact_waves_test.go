@@ -3,6 +3,8 @@ package analysis
 import (
 	"fmt"
 	"go/types"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -170,5 +172,66 @@ func TestPackageFactWavesAreBoundedBySourceBytes(t *testing.T) {
 	want := [][]string{{"a", "b"}, {"c"}, {"huge"}, {"d"}}
 	if got := packageFactWaves(dependencies, sizes); !reflect.DeepEqual(got, want) {
 		t.Fatalf("package fact waves = %q, want %q", got, want)
+	}
+}
+
+// TestFactSourceLimitsCountRetainedSourcesOnce covers a wave and a fact
+// candidate that read a source the retained set already holds: the limits
+// count unique physical sources, so the shared source takes room once.
+func TestFactSourceLimitsCountRetainedSourcesOnce(t *testing.T) {
+	t.Parallel()
+
+	directory := t.TempDir()
+	rootPath := filepath.Join(directory, "root.go")
+	rootInput := []byte("package root\n")
+	if err := os.WriteFile(rootPath, rootInput, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := loadPackageAnalyzerCacheBytes(t, rootPath, rootInput)
+	dependency := loadPackageAnalyzerCacheBytes(t, "/m/dep/dep.go", []byte("package dep\n"))
+	retained := PackageSourceSet{
+		paths: []string{rootPath},
+		files: map[string]*source.File{rootPath: root},
+	}
+	wave := PackageSourceSet{
+		paths: []string{"/m/dep/dep.go", rootPath},
+		files: map[string]*source.File{"/m/dep/dep.go": dependency, rootPath: root},
+	}
+	unique := packageResourceLimits{
+		maxSourceFiles: 2,
+		maxSourceBytes: root.ByteSize() + dependency.ByteSize(),
+	}
+	if err := validatePackageFactWaveSources(retained, wave, unique); err != nil {
+		t.Fatalf("wave within the unique limits = %v", err)
+	}
+	below := unique
+	below.maxSourceBytes--
+	if err := validatePackageFactWaveSources(retained, wave, below); err == nil {
+		t.Fatal("wave above the byte limit passed")
+	}
+
+	rule := &packageAnalyzerRule{
+		dependencyFactFilter: &AnalyzerDependencyFactFilter{
+			Identity: "fixture",
+			PackageMayExport: func([]AnalyzerDependencyFactSource) (bool, error) {
+				return true, nil
+			},
+		},
+	}
+	candidate := &packages.Package{
+		PkgPath: "example.com/root",
+		CompiledGoFiles: []string{rootPath},
+	}
+	exact := packageResourceLimits{maxSourceFiles: 1, maxSourceBytes: root.ByteSize()}
+	if _, _, _, err := rule.inspectDependencyFactCandidate(
+		candidate,
+		retained,
+		retained,
+		PackageLoadOptions{},
+		exact,
+		nil,
+	);
+		err != nil {
+		t.Fatalf("candidate already retained = %v", err)
 	}
 }

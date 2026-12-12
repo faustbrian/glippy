@@ -77,6 +77,11 @@ type PackageLoadOptions struct {
 	// so they do not depend on which packages are roots. A package session
 	// keeps facts across edits to its roots and leaves roots to the tiers.
 	rootEffectLayer bool
+	// retainedSources are the sources an earlier load of the run still
+	// holds. The source limits count unique physical sources across the run,
+	// so the load starts with them counted, and a source it reads again with
+	// the same contents is not counted twice.
+	retainedSources PackageSourceSet
 }
 
 // PackageDiagnostic is one canonical package-loading or type-checking error.
@@ -336,6 +341,9 @@ func LoadPackages(ctx context.Context, options PackageLoadOptions) (PackageLoadR
 		return PackageLoadResult{}, err
 	}
 	sourceCollector := newPackageSourceCollector(limits, options.compactDependencySource)
+	if err := sourceCollector.reserveRetained(options.retainedSources); err != nil {
+		return PackageLoadResult{}, err
+	}
 
 	loaded, err := packages.Load(
 		&packages.Config{
@@ -731,6 +739,35 @@ func (c *packageSourceCollector) admit(filename string, input []byte) error {
 	}
 	c.seen[path] = reservation
 	c.bytes += int64(len(input))
+	return nil
+}
+
+// reserveRetained counts the sources an earlier load retains against the
+// limits before this load admits any source. A retained source this load
+// reads again must have the same contents, as any source read twice must.
+func (c *packageSourceCollector) reserveRetained(retained PackageSourceSet) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, path := range retained.paths {
+		file := retained.files[path]
+		if file == nil {
+			continue
+		}
+		if len(c.seen) + 1 > c.limits.maxSourceFiles {
+			return fmt.Errorf(
+				"retained source set exceeds %d-file limit",
+				c.limits.maxSourceFiles,
+			)
+		}
+		if file.ByteSize() > c.limits.maxSourceBytes - c.bytes {
+			return fmt.Errorf(
+				"retained source set exceeds %d-byte limit",
+				c.limits.maxSourceBytes,
+			)
+		}
+		c.seen[path] = sourceReservation{digest: file.Digest(), size: file.ByteSize()}
+		c.bytes += file.ByteSize()
+	}
 	return nil
 }
 
