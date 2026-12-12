@@ -382,3 +382,50 @@ func TestRunModuleFileChecksOnlyGoModRules(t *testing.T) {
 		t.Fatalf("RunModuleFile() sources = %#v", result.Sources.Paths())
 	}
 }
+
+func TestRunModuleFileWithoutGoModRulesOrWithBrokenText(t *testing.T) {
+	t.Parallel()
+
+	registry := moduleFileRegistry(t)
+	run := func(
+		overrides map[string]rules.Severity,
+		text string,
+	) (analysis.PackageResult, *source.File, error) {
+		options := analysis.RunOptions{Presets: []rules.Preset{}, Overrides: overrides}
+		resolution, err := options.RuleResolution()
+		if err != nil {
+			t.Fatal(err)
+		}
+		selection, err := registry.ResolveOptions(resolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return analysis.RunModuleFile(
+			context.Background(),
+			registry,
+			options,
+			selection,
+			filepath.Join(t.TempDir(), "go.mod"),
+			[]byte(text),
+		)
+	}
+	result, file, err := run(
+		map[string]rules.Severity{"lifecycle/no-init": rules.SeverityWarn},
+		moduleFileFixture,
+	)
+	if err != nil || file != nil || len(result.Files) != 0 {
+		t.Fatalf(
+			"RunModuleFile() without go.mod rules = %#v, %v, %v",
+			result.Files,
+			file,
+			err,
+		)
+	}
+	_, file, err = run(
+		map[string]rules.Severity{"architecture/require-line": rules.SeverityWarn},
+		"module (\n",
+	)
+	if err == nil || file != nil || !strings.Contains(err.Error(), "parse go.mod") {
+		t.Fatalf("RunModuleFile() with broken text = %v, %v", file, err)
+	}
+}
