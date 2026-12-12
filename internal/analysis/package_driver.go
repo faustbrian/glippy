@@ -350,6 +350,10 @@ func RunPackages(
 	if err != nil {
 		return result, err
 	}
+	// The whole-run cache's key listing serves only the fact metadata.
+	if len(factPackageAnalyzers) == 0 && cachePlan != nil {
+		cachePlan.listing = nil
+	}
 	if len(factPackageAnalyzers) > 0 {
 		packageErrors := len(result.LoadDiagnostics) > 0 || len(result.SourceProblems) > 0
 		factPlan, err := preparePackageFactPlan(loaded)

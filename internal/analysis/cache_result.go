@@ -55,37 +55,60 @@ type packageCacheListing struct {
 	listed time.Time
 }
 
-// reusableListing returns the packages of the key listing that are not test
-// variants, and when it was listed, if that listing was of the same load and
-// holds every dependency. The fact metadata reads the graph without tests,
-// and a non-test package imports only non-test packages, so those packages
-// are the graph a listing without tests would give.
+// reusableListing returns the packages a listing without tests of the
+// dependencies and the load's patterns would have as roots, and when the
+// key listing started, if that listing was of the same load and holds every
+// dependency. A non-test package imports only non-test packages, so these
+// roots reach the same graph that listing would. The listing is released
+// either way, since nothing else reads it.
 func (p *packageCachePlan) reusableListing(
 	options PackageLoadOptions,
 	dependencies []string,
 ) (time.Time, []*packages.Package, bool) {
-	if p == nil || p.listing == nil || !samePackageListing(p.listing.options, options) {
+	if p == nil || p.listing == nil {
 		return time.Time{}, nil, false
 	}
-	var result []*packages.Package
-	paths := make(map[string]bool)
+	listing := p.listing
+	p.listing = nil
+	if !samePackageListing(listing.options, options) {
+		return time.Time{}, nil, false
+	}
+	plain := make(map[string]*packages.Package)
+	testMains := make(map[string]bool)
 	packages.Visit(
-		p.listing.packages,
+		listing.packages,
 		nil,
 		func(pkg *packages.Package) {
-			if pkg.ForTest != "" || strings.HasSuffix(pkg.ID, ".test") {
+			if pkg.ForTest != "" {
+				testMains[pkg.ForTest + ".test"] = true
 				return
 			}
-			result = append(result, pkg)
-			paths[pkg.PkgPath] = true
+			plain[pkg.ID] = pkg
 		},
 	)
-	for _, path := range dependencies {
-		if !paths[path] {
-			return time.Time{}, nil, false
+	isTestMain := func(pkg *packages.Package) bool {
+		return testMains[pkg.ID] && pkg.ID == pkg.PkgPath && pkg.Name == "main"
+	}
+	byPath := make(map[string]*packages.Package, len(plain))
+	for _, pkg := range plain {
+		if !isTestMain(pkg) {
+			byPath[pkg.PkgPath] = pkg
 		}
 	}
-	return p.listing.listed, result, true
+	roots := make([]*packages.Package, 0, len(dependencies) + len(listing.packages))
+	for _, path := range dependencies {
+		pkg, found := byPath[path]
+		if !found {
+			return time.Time{}, nil, false
+		}
+		roots = append(roots, pkg)
+	}
+	for _, root := range listing.packages {
+		if root.ForTest == "" && !isTestMain(root) {
+			roots = append(roots, root)
+		}
+	}
+	return listing.listed, roots, true
 }
 
 // samePackageListing reports whether two loads give go list the same
