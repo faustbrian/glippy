@@ -41,13 +41,14 @@ to a code block. For each line of at least twelve characters it reports
 the first that:
 
 - begins with a case variant of `Deprecated: ` other than exactly that,
-  or with `Deprecated, ` in any case;
+  or with `Deprecated, ` exactly, or in any case where the line starts a
+  paragraph;
 - begins, in any case, with one of gocritic's prose openings:
   `this type is deprecated`, `this function is deprecated`,
   `[[deprecated]]`, `note: deprecated`, `deprecated in`,
   `deprecated. use`, `deprecated! use` or `deprecated use`;
-- begins, in any case, with one of gocritic's thirteen misspellings,
-  each missing or swapping a letter, of `Deprecated: `;
+- begins, in any case, with one of gocritic's thirteen misspellings of
+  `Deprecated: `, such as `Depreacted: ` or `Deprcated: `;
 - begins with `Deprecated: ` but does not start a paragraph.
 
 The finding is at the matched opening, and only the first match in a doc
@@ -116,7 +117,9 @@ The rule is syntax-only and reads only the file it reports on. It skips
 generated files, supports Go 1.25 and later, and honors ordinary
 suppressions. It shares the doc comment normalization of
 `empty-deprecation-notice`, which this change moves into helpers both
-rules use without changing that rule's behavior.
+rules use without changing that rule's behavior, except that a marker
+with a stray carriage return inside is now reported instead of failing
+the file's analysis.
 
 ## Fix
 
