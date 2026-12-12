@@ -49,6 +49,10 @@ type packageRootIndex struct {
 	// source, such as a GOPATH package, which the effect layers do not
 	// reach when it loads as a dependency.
 	outsideModules bool
+	// cgo records a listed root that cgo builds. Its load reports a cgo
+	// boundary that no root group stores, so a load that leaves the root
+	// out would leave the boundary out too.
+	cgo bool
 	// crossesIntoLocal records that a listed package outside the run's own
 	// source imports a package inside it. The effect layers reach such a
 	// local package only through a root that imports it directly, so which
@@ -902,6 +906,9 @@ func (c *packageRunCache) rejectedGroups(rejected []rejectedRootEntry) ([]packag
 //     effect layers reach only through a root that imports it directly;
 //   - project contracts are configured, since they skip symbols of packages
 //     that did not load;
+//   - a root is built with cgo, whose load reports a cgo boundary that no
+//     root group stores;
+//   - every root is reused, so there is no root to load;
 //   - a root lies outside a module that provides local source, such as a
 //     GOPATH package, whose facts the effect layers reach only as a root;
 //   - the run has an overlay, which makes the load parse every dependency
@@ -925,6 +932,7 @@ func (c *packageRunCache) partialPatterns(
 		reuse == nil ||
 		reuse.analyze == nil ||
 		c.roots.crossesIntoLocal ||
+		c.roots.cgo ||
 		c.roots.unmeasured ||
 		c.roots.outsideModules ||
 		len(options.Overlay) > 0 ||
@@ -960,6 +968,11 @@ func (c *packageRunCache) partialPatterns(
 	if c.roots.packages > cmp.Or(options.MaxPackages, DefaultMaxPackages) ||
 		len(c.roots.sources) > cmp.Or(options.MaxSourceFiles, DefaultMaxSourceFiles) ||
 		total > cmp.Or(options.MaxSourceBytes, DefaultMaxSourceBytes) {
+		return nil, false
+	}
+	// A run that reuses every root loads none of them; the run that does
+	// so needs every root loaded.
+	if len(reuse.misses) == 0 {
 		return nil, false
 	}
 	patterns := make([]string, 0, len(reuse.misses))

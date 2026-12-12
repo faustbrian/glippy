@@ -398,6 +398,9 @@ func preparePackageRunCache(
 		if !effectModuleProvidesLocalSource(root.Module) {
 			run.roots.outsideModules = true
 		}
+		if root.Imports["runtime/cgo"] != nil {
+			run.roots.cgo = true
+		}
 	}
 	// The go command generates some roots' sources into the build cache,
 	// such as a test binary's main, which belongs to the group of the

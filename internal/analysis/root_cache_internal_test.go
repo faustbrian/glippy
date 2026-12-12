@@ -129,6 +129,8 @@ func TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer(t *testing.T) {
 	type state struct {
 		partialRoots bool
 		crossesIntoLocal bool
+		cgo bool
+		noMisses bool
 		unmeasured bool
 		outsideModules bool
 		sources map[string]int64
@@ -168,6 +170,20 @@ func TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer(t *testing.T) {
 				"a non-local package imports a local one",
 				func(s *state) {
 					s.crossesIntoLocal = true
+				},
+				false,
+			},
+			{
+				"a cgo root",
+				func(s *state) {
+					s.cgo = true
+				},
+				false,
+			},
+			{
+				"every root reused",
+				func(s *state) {
+					s.noMisses = true
 				},
 				false,
 			},
@@ -287,6 +303,7 @@ func TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer(t *testing.T) {
 			},
 			roots: packageRootIndex{
 				crossesIntoLocal: current.crossesIntoLocal,
+				cgo: current.cgo,
 				unmeasured: current.unmeasured,
 				outsideModules: current.outsideModules,
 				sources: current.sources,
@@ -298,6 +315,10 @@ func TestPartialPatternsFallBackWhereALoadOfSomeRootsCouldDiffer(t *testing.T) {
 			misses: []packageRootGroup{
 				{path: "example.com/a", pattern: current.pattern},
 			},
+		}
+		if current.noMisses {
+			reuse.analyze = map[string]bool{}
+			reuse.misses = nil
 		}
 		patterns, partial := run.partialPatterns(
 			reuse,
