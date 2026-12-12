@@ -3,9 +3,12 @@ package analysis
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/parser"
 	"go/token"
 	"io"
 	"os"
@@ -172,7 +175,9 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 	}
 	owned := run == nil
 	if owned {
-		run = r.start(ctx, arguments, flags, request.LoadOptions)
+		options := request.LoadOptions
+		options.Overlay = unitcheckerOverlay(options.Overlay, request.Sources)
+		run = r.start(ctx, arguments, flags, options)
 	}
 	select {
 	case <-run.done:
@@ -485,6 +490,73 @@ func unitcheckerEnvironment(options PackageLoadOptions) []string {
 	return result
 }
 
+// unitcheckerOverlayFile is the overlay file shape the go command reads; it
+// silently ignores any other.
+type unitcheckerOverlayFile struct {
+	Replace map[string]string
+}
+
+// unitcheckerReplacementPrefix starts the name of every overlay replacement
+// file, which then holds a digest of the original path. The go build cache
+// keys a vet result on file contents and original names, not replacement
+// names, so a later run can replay output that names an earlier run's
+// replacement; the digest still maps it back.
+const unitcheckerReplacementPrefix = "glippy-overlay-"
+
+func unitcheckerReplacementName(path string) string {
+	digest := sha256.Sum256([]byte(path))
+	return unitcheckerReplacementPrefix + hex.EncodeToString(digest[:]) + ".go"
+}
+
+// unitcheckerReplacements maps the replacement file name each retained
+// source would have back to that source.
+func unitcheckerReplacements(sources PackageSourceSet) map[string]string {
+	result := make(map[string]string, len(sources.paths))
+	for _, path := range sources.paths {
+		result[unitcheckerReplacementName(path)] = path
+	}
+	return result
+}
+
+// unitcheckerSourcePath maps a path vet reports, which names a replacement
+// file for an overlaid source, back to the retained source it stands for.
+func unitcheckerSourcePath(path string, replacements map[string]string) string {
+	path = filepath.Clean(path)
+	name := filepath.Base(path)
+	if !strings.HasPrefix(name, unitcheckerReplacementPrefix) {
+		return path
+	}
+	if original, found := replacements[name]; found {
+		return original
+	}
+	return path
+}
+
+// unitcheckerOverlay returns the overlay entries go vet receives. go vet
+// vets whole directories, so it would also compile an unsaved external
+// test file beside a queried file that the load never saw; such a file of
+// a package named <name>_test is left out, and every other entry, such as
+// an unsaved dependency the load built from its buffer, is kept.
+func unitcheckerOverlay(overlay map[string][]byte, sources PackageSourceSet) map[string][]byte {
+	result := make(map[string][]byte, len(overlay))
+	for path, contents := range overlay {
+		if _, retained := sources.Lookup(path);
+			!retained && strings.HasSuffix(path, "_test.go") {
+			parsed, err := parser.ParseFile(
+				token.NewFileSet(),
+				path,
+				contents,
+				parser.PackageClauseOnly,
+			)
+			if err == nil && strings.HasSuffix(parsed.Name.Name, "_test") {
+				continue
+			}
+		}
+		result[path] = contents
+	}
+	return result
+}
+
 func writeUnitcheckerOverlay(overlay map[string][]byte) (string, func(), error) {
 	if len(overlay) == 0 {
 		return "", func() {}, nil
@@ -502,15 +574,15 @@ func writeUnitcheckerOverlay(overlay map[string][]byte) (string, func(), error) 
 	}
 	sort.Strings(paths)
 	replacements := make(map[string]string, len(paths))
-	for index, path := range paths {
-		replacement := filepath.Join(root, strconv.Itoa(index) + ".go")
+	for _, path := range paths {
+		replacement := filepath.Join(root, unitcheckerReplacementName(path))
 		if err := os.WriteFile(replacement, overlay[path], 0o600); err != nil {
 			cleanup()
 			return "", nil, fmt.Errorf("write unitchecker overlay source: %w", err)
 		}
 		replacements[path] = replacement
 	}
-	encoded, err := json.Marshal(replacements)
+	encoded, err := json.Marshal(unitcheckerOverlayFile{Replace: replacements})
 	if err != nil {
 		cleanup()
 		return "", nil, fmt.Errorf("encode unitchecker overlay: %w", err)
@@ -563,6 +635,7 @@ func decodeUnitcheckerDiagnostics(
 	)
 	result := make([]PackageFactAnalyzerDiagnostic, 0)
 	seen := make(map[string]struct{})
+	replacements := unitcheckerReplacements(sources)
 	for _, output := range outputs {
 		var failure struct {
 			Error string `json:"error"`
@@ -586,6 +659,7 @@ func decodeUnitcheckerDiagnostics(
 		}
 		for index, diagnostic := range diagnostics {
 			mapped, found, err := mapUnitcheckerDiagnostic(
+				replacements,
 				analyzer,
 				diagnostic,
 				sources,
@@ -633,17 +707,22 @@ func decodeUnitcheckerDiagnostics(
 }
 
 func mapUnitcheckerDiagnostic(
+	replacements map[string]string,
 	analyzer string,
 	diagnostic unitcheckerJSONDiagnostic,
 	sources PackageSourceSet,
 ) (PackageFactAnalyzerDiagnostic, bool, error) {
-	path, start, found, err := unitcheckerPosition(diagnostic.Posn, sources)
+	path, start, found, err := unitcheckerPosition(diagnostic.Posn, sources, replacements)
 	if err != nil || !found {
 		return PackageFactAnalyzerDiagnostic{}, found, err
 	}
 	end := start
 	if diagnostic.End != "" {
-		endPath, resolved, endFound, err := unitcheckerPosition(diagnostic.End, sources)
+		endPath, resolved, endFound, err := unitcheckerPosition(
+			diagnostic.End,
+			sources,
+			replacements,
+		)
 		if err != nil {
 			return PackageFactAnalyzerDiagnostic{}, false, err
 		}
@@ -665,7 +744,7 @@ func mapUnitcheckerDiagnostic(
 	for fixIndex, suggested := range diagnostic.SuggestedFixes {
 		edits := make([]PackageFactAnalyzerEdit, len(suggested.Edits))
 		for editIndex, edit := range suggested.Edits {
-			editPath := filepath.Clean(edit.Filename)
+			editPath := unitcheckerSourcePath(edit.Filename, replacements)
 			if editPath != path {
 				return PackageFactAnalyzerDiagnostic{}, false, fmt.Errorf(
 					"suggested fix %q edit %d belongs to another source file",
@@ -701,7 +780,11 @@ func mapUnitcheckerDiagnostic(
 	}, true, nil
 }
 
-func unitcheckerPosition(position string, sources PackageSourceSet) (string, int, bool, error) {
+func unitcheckerPosition(
+	position string,
+	sources PackageSourceSet,
+	replacements map[string]string,
+) (string, int, bool, error) {
 	lastColon := strings.LastIndexByte(position, ':')
 	if lastColon <= 0 {
 		return "", 0, false, fmt.Errorf("invalid position %q", position)
@@ -718,7 +801,7 @@ func unitcheckerPosition(position string, sources PackageSourceSet) (string, int
 	if err != nil || column < 1 {
 		return "", 0, false, fmt.Errorf("invalid position column in %q", position)
 	}
-	path := filepath.Clean(position[:previousColon])
+	path := unitcheckerSourcePath(position[:previousColon], replacements)
 	file, found := sources.Lookup(path)
 	if !found {
 		return path, 0, false, nil
