@@ -142,6 +142,7 @@ func TestRunPackagesKeepsDependencyFactsAcrossRootOverlays(t *testing.T) {
 			"go.mod": "module example.com/app\n\ngo 1.26.0\n\nrequire example.com/one v0.0.0\n\nreplace example.com/one => ./one\n",
 			"one/go.mod": "module example.com/one\n\ngo 1.26.0\n",
 			"one/one.go": "package one\nconst _greeting_ = \"one\"\n",
+			"one/ignored.go": "//go:build ignore\n\npackage one\n",
 			"a/a.go": "package a\nimport _ \"example.com/one\"\n",
 			"a/a_test.go": "package a\n",
 		},
@@ -190,7 +191,7 @@ func TestRunPackagesKeepsDependencyFactsAcrossRootOverlays(t *testing.T) {
 		},
 		"ignored file": {
 			filepath.Join(root, "one", "ignored.go"): []byte(
-				"//go:build ignore\n\npackage one\n",
+				"//go:build ignore\n\npackage one\n\n// edited\n",
 			),
 		},
 	} {
