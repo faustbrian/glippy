@@ -435,12 +435,12 @@ func (c *packageRunCache) storeRoots(
 // exists.
 var absentDirectory = cache.DigestOf([]byte("absent directory"))
 
-// maxRootManifests bounds the chain of manifests a root group's key leads
-// to.
+// maxRootManifests bounds the chain of manifests a root group's key, or a
+// whole run's, leads to.
 const maxRootManifests = 8
 
-// rootManifest names, by rule, the directories a root group's stored result
-// read.
+// rootManifest names, by rule, the directories the result stored behind a
+// root group's key, or a whole run's, read.
 type rootManifest struct {
 	Directories map[string][]string `json:"directories"`
 }

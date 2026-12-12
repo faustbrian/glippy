@@ -357,7 +357,7 @@ func (c *packageRunCache) store(
 	result PackageResult,
 	core packageRunCore,
 ) error {
-	if !c.storable(result) {
+	if !c.storable(result) || !consistentDirectoryReads(core.directoryReads) {
 		return nil
 	}
 	encoded, err := encodePackageRunEntry(result, core)
@@ -378,6 +378,27 @@ func (c *packageRunCache) store(
 		return fmt.Errorf("write package run cache: %w", err)
 	}
 	return nil
+}
+
+// consistentDirectoryReads reports whether every package that read a
+// directory saw the same listing. Packages that saw one directory list
+// differently read it at different times, and no listing keys both.
+func consistentDirectoryReads(reads map[string]map[string]map[string]cache.Digest) bool {
+	seen := make(map[string]map[string]cache.Digest)
+	for _, byRule := range reads {
+		for ruleID, listed := range byRule {
+			if seen[ruleID] == nil {
+				seen[ruleID] = make(map[string]cache.Digest)
+			}
+			for directory, digest := range listed {
+				if read, found := seen[ruleID][directory]; found && read != digest {
+					return false
+				}
+				seen[ruleID][directory] = digest
+			}
+		}
+	}
+	return true
 }
 
 // storable reports whether a run's result may be stored under keys built
@@ -446,13 +467,6 @@ func encodePackageRunEntry(result PackageResult, core packageRunCore) ([]byte, e
 	return encoded, nil
 }
 
-// resultKey adds the listing digest of each directory a run read to the
-// run key. Only package-layout's listings are known; any other read makes
-// the run uncacheable.
-func (c *packageRunCache) resultKey(reads map[string]map[string]cache.Digest) (cache.Key, bool) {
-	return readsKey(c.key, reads)
-}
-
 // readsKey adds the listing digest of each directory a result read to a
 // key.
 func readsKey(base cache.Key, reads map[string]map[string]cache.Digest) (cache.Key, bool) {
@@ -468,25 +482,6 @@ func readsKey(base cache.Key, reads map[string]map[string]cache.Digest) (cache.K
 		}
 	}
 	return cache.Key(cache.DigestOf(encoded)), true
-}
-
-// currentListings lists again each directory a manifest names.
-func currentListings(directories map[string][]string) (map[string]map[string]cache.Digest, bool) {
-	reads := make(map[string]map[string]cache.Digest, len(directories))
-	for ruleID, paths := range directories {
-		if ruleID != packagelayout.Rule.ID {
-			return nil, false
-		}
-		reads[ruleID] = make(map[string]cache.Digest, len(paths))
-		for _, directory := range paths {
-			digest, err := packagelayout.ListingDigest(directory)
-			if err != nil {
-				return nil, false
-			}
-			reads[ruleID][directory] = digest
-		}
-	}
-	return reads, true
 }
 
 // restore returns the cached core and fills the load-derived fields of
