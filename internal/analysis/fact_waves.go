@@ -2,7 +2,6 @@ package analysis
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"go/types"
 	"slices"
@@ -589,17 +588,16 @@ func (r *packageAnalyzerRule) runRetainedFactPackage(
 		if packageCacheable {
 			encoded, encodeErr := r.encodePackageCacheEntry(pkg, produced, facts)
 			if encodeErr == nil {
-				if err := cachePlan.options.Store.Put(ctx, key, encoded);
-					err != nil {
-					if !invalidHit || !errors.Is(err, cache.ErrConflict) {
-						return nil, fmt.Errorf(
-							"write package analyzer cache: %w",
-							err,
-						)
-					}
-				} else {
-					statistics.recordCacheWrite()
+				// An entry that failed to restore is replaced, or it
+				// would miss on every run.
+				write := cachePlan.options.Store.Put
+				if invalidHit {
+					write = cachePlan.options.Store.Replace
 				}
+				if err := write(ctx, key, encoded); err != nil {
+					return nil, fmt.Errorf("write package analyzer cache: %w", err)
+				}
+				statistics.recordCacheWrite()
 			}
 		}
 	}

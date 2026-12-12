@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 const (
@@ -187,8 +188,14 @@ func (s *Store) Close() error {
 	return s.root.Close()
 }
 
+// refreshInterval bounds how often a hit refreshes an entry's modification
+// time, which Prune reads as its age, so a read stays a read nearly always.
+const refreshInterval = time.Hour
+
 // Get returns an independently owned verified payload. Missing and corrupt
-// entries are cache misses so callers can recompute them.
+// entries are cache misses so callers can recompute them. A hit on an entry
+// older than an hour refreshes its modification time, so Prune keeps the
+// entries runs still read.
 func (s *Store) Get(ctx context.Context, key Key) (payload []byte, found bool, resultErr error) {
 	defer func() {
 		resultErr = markStorage(resultErr)
@@ -210,19 +217,49 @@ func (s *Store) Get(ctx context.Context, key Key) (payload []byte, found bool, r
 	if s.closed {
 		return nil, false, fmt.Errorf("cache store is closed")
 	}
-	payload, state, err := s.load(key)
+	payload, state, modified, err := s.load(key)
 	if err != nil {
 		return nil, false, err
 	}
 	if state != entryValid {
 		return nil, false, nil
 	}
+	if err := s.refresh(key, modified); err != nil {
+		return nil, false, err
+	}
 	return payload, true, nil
 }
 
+// refresh sets an entry's modification time to now when it is older than
+// refreshInterval. An entry removed meanwhile needs no refresh.
+func (s *Store) refresh(key Key, modified time.Time) error {
+	now := time.Now()
+	if now.Sub(modified) < refreshInterval {
+		return nil
+	}
+	err := s.root.Chtimes(entryName(key), now, now)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("refresh cache entry: %w", err)
+	}
+	return nil
+}
+
 // Put atomically publishes one verified payload. A valid different value for
-// the same key fails instead of hiding nondeterministic computation.
+// the same key fails instead of hiding nondeterministic computation. Writing
+// the value already stored refreshes it as a hit does.
 func (s *Store) Put(ctx context.Context, key Key, payload []byte) (resultErr error) {
+	return s.publish(ctx, key, payload, false)
+}
+
+// Replace atomically publishes one verified payload in place of whatever the
+// key holds. It is for a caller that read the stored value and found it
+// unusable, such as one that no longer decodes; without it such an entry
+// would conflict with every later Put and miss on every run.
+func (s *Store) Replace(ctx context.Context, key Key, payload []byte) (resultErr error) {
+	return s.publish(ctx, key, payload, true)
+}
+
+func (s *Store) publish(ctx context.Context, key Key, payload []byte, replace bool) (resultErr error) {
 	defer func() {
 		resultErr = markStorage(resultErr)
 	}()
@@ -250,16 +287,18 @@ func (s *Store) Put(ctx context.Context, key Key, payload []byte) (resultErr err
 	if s.closed {
 		return fmt.Errorf("cache store is closed")
 	}
-	existing, state, err := s.load(key)
+	existing, state, modified, err := s.load(key)
 	if err != nil {
 		return err
 	}
 	switch state {
 	case entryValid:
 		if bytes.Equal(existing, payload) {
-			return nil
+			return s.refresh(key, modified)
 		}
-		return fmt.Errorf("%w for key %s", ErrConflict, key)
+		if !replace {
+			return fmt.Errorf("%w for key %s", ErrConflict, key)
+		}
 	case entryCorrupt:
 		if err := s.root.Remove(entryName(key));
 			err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -304,8 +343,16 @@ func (s *Store) Put(ctx context.Context, key Key, payload []byte) (resultErr err
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if replace {
+		// Rename replaces the entry atomically, so a concurrent reader sees
+		// either the old entry or the new one.
+		if err := s.root.Rename(temporary, entryName(key)); err != nil {
+			return fmt.Errorf("publish cache entry: %w", err)
+		}
+		return nil
+	}
 	if err := s.root.Link(temporary, entryName(key)); err != nil {
-		current, currentState, loadErr := s.load(key)
+		current, currentState, _, loadErr := s.load(key)
 		if loadErr == nil && currentState == entryValid && bytes.Equal(current, payload) {
 			return nil
 		}
@@ -317,33 +364,33 @@ func (s *Store) Put(ctx context.Context, key Key, payload []byte) (resultErr err
 	return nil
 }
 
-func (s *Store) load(key Key) ([]byte, entryState, error) {
+func (s *Store) load(key Key) ([]byte, entryState, time.Time, error) {
 	file, err := s.root.Open(entryName(key))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, entryMissing, nil
+		return nil, entryMissing, time.Time{}, nil
 	}
 	if err != nil {
-		return nil, entryMissing, fmt.Errorf("open cache entry: %w", err)
+		return nil, entryMissing, time.Time{}, fmt.Errorf("open cache entry: %w", err)
 	}
 	defer file.Close()
 	information, err := file.Stat()
 	if err != nil {
-		return nil, entryMissing, fmt.Errorf("stat cache entry: %w", err)
+		return nil, entryMissing, time.Time{}, fmt.Errorf("stat cache entry: %w", err)
 	}
 	if !information.Mode().IsRegular() ||
 		information.Size() < int64(headerSize) ||
 		information.Size() > int64(headerSize + MaxEntrySize) {
-		return nil, entryCorrupt, nil
+		return nil, entryCorrupt, time.Time{}, nil
 	}
 	encoded, err := io.ReadAll(io.LimitReader(file, int64(headerSize + MaxEntrySize + 1)))
 	if err != nil {
-		return nil, entryMissing, fmt.Errorf("read cache entry: %w", err)
+		return nil, entryMissing, time.Time{}, fmt.Errorf("read cache entry: %w", err)
 	}
 	payload, valid := decodeEntry(key, encoded)
 	if !valid {
-		return nil, entryCorrupt, nil
+		return nil, entryCorrupt, time.Time{}, nil
 	}
-	return payload, entryValid, nil
+	return payload, entryValid, information.ModTime(), nil
 }
 
 func encodeEntry(key Key, payload []byte) []byte {

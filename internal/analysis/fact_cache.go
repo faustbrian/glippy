@@ -191,7 +191,7 @@ func loadPackageFactMetadata(
 				return nil
 			},
 			module,
-			make(map[*packages.Module]struct{}),
+			make(map[string]struct{}),
 		)
 		moduleDigests[identity] = moduleDigestResult{cache.DigestOf(encoded), err}
 		return cache.DigestOf(encoded), err
@@ -873,17 +873,31 @@ func (r *packageAnalyzerRule) storeDependencyFacts(
 			return fmt.Errorf("write dependency fact cache: %w", err)
 		}
 		// The store keeps the first entry under a key. Equal facts written
-		// by another process, or an undecodable entry, stay; different
-		// facts mean the key misses an input.
+		// by another process stay; different facts mean the key misses an
+		// input. An entry that no longer decodes is replaced, or it would
+		// miss on every run.
 		existing, found, getErr := plan.options.Store.Get(ctx, key)
 		if getErr != nil {
 			return fmt.Errorf("write dependency fact cache: %w", getErr)
 		}
-		var entry dependencyFactCacheEntry
-		if !found ||
-			json.Unmarshal(existing, &entry) != nil ||
-			len(entry.Snapshots) != len(r.steps) {
+		replace := func() error {
+			if err := plan.options.Store.Replace(ctx, key, encoded); err != nil {
+				return fmt.Errorf("write dependency fact cache: %w", err)
+			}
+			statisticsFromContext(ctx).recordCacheWrite()
 			return nil
+		}
+		var entry dependencyFactCacheEntry
+		if !found {
+			return nil
+		}
+		if json.Unmarshal(existing, &entry) != nil ||
+			entry.Version != dependencyFactCacheVersion ||
+			entry.RuleID != r.metadata.ID ||
+			entry.PackagePath != path ||
+			entry.PackageID != retained.id ||
+			len(entry.Snapshots) != len(r.steps) {
+			return replace()
 		}
 		for index, step := range r.steps {
 			canonical, canonicalErr := canonicalDependencyFactSnapshot(
@@ -892,7 +906,7 @@ func (r *packageAnalyzerRule) storeDependencyFacts(
 				entry.Snapshots[index],
 			)
 			if canonicalErr != nil {
-				return nil
+				return replace()
 			}
 			if !bytes.Equal(canonical, retained.snapshots[index]) {
 				return fmt.Errorf(

@@ -45,8 +45,8 @@ type pruneCandidate struct {
 // Prune removes eligible stale publication temporaries and, when the entries
 // exceed a configured limit, canonical corrupt entries and then the oldest
 // valid entries until every limit holds with a tenth of it, rounded down,
-// to spare. Publication time is represented by file modification time;
-// equal times are ordered by key.
+// to spare. An entry's age is its file modification time, which a hit
+// refreshes at most once an hour; equal times are ordered by key.
 //
 // Limits are first checked from directory listings and file sizes alone, so
 // a cache within its limits is pruned without reading any entry. A corrupt
@@ -217,7 +217,7 @@ func (s *Store) pruneCandidates(
 			}
 			state := entryValid
 			if validate {
-				_, state, err = s.load(key)
+				_, state, _, err = s.load(key)
 				if err != nil {
 					return nil, err
 				}
