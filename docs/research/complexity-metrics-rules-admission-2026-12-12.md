@@ -14,9 +14,9 @@ contract beyond a weighted syntax score. Sonar's published cognitive
 complexity specification, which gocognit implements and golangci-lint
 ships, now supplies that contract: each increment is defined, so a
 reported value can be checked by hand, and users migrating from
-golangci-lint get the same threshold semantics. maintidx, a weighted
-blend of Halstead volume, cyclomatic complexity and line count with no
-observable meaning of its own, stays declined for that reason.
+golangci-lint get the same threshold semantics. maintidx, a fixed
+formula over Halstead volume, cyclomatic complexity and line count,
+follows in its own change in the same opt-in preset.
 
 ## Existing Coverage
 
@@ -35,9 +35,10 @@ non-default `case` and `select` clause, `&&` and `||`, as gocyclo does.
 each `if`, `else if`, `else`, `switch`, type switch, `select`, `for` and
 `range` adds one, nesting structures one more per enclosing level, each
 `goto` and labeled `break` or `continue` one, each run of like boolean
-operators one, and a recursive call one, recognized as gocognit does: a
-function calling its own bare name, or a method its own name on one of
-its receiver names.
+operators one, and recursion one per function however many self-calls
+it makes, recognized as gocognit does: a function calling its own bare
+name, or a method its own name on one of its receiver names. Indirect or
+mutual recursion is not recognized.
 
 Unlike gocyclo and gocognit, which count a closure in its enclosing
 function, both rules measure it on its own. cyclop's package average is
@@ -46,7 +47,7 @@ not ported, and unlike cyclop the rule does not count `default` clauses.
 ## Near Misses
 
 Fixtures pin exact values for functions that combine every counted
-construct, recursion through type arguments, and calls that only share
+construct, two self-calls through type arguments counted once, and calls that only share
 the function's name, such as `json.Marshal` in `Marshal` and `w.f.Close`
 in `Close`, which do not count. Closures are measured alone, bodyless
 declarations and test files skipped.
@@ -64,7 +65,7 @@ and later, honor ordinary suppressions, and offer no fix.
 At the default maximum of 30, a read-only run over 248 Golib modules,
 seven of which did not load, and nine private application modules
 reports 2,276 functions for `cyclomatic-complexity` (99 private, 1,623
-in go-identity, median 39, maximum 348) and 1,816 for
+in go-identity, median 39, maximum 348) and 1,813 for
 `cognitive-complexity` (115 private, 1,024 in go-identity, median 41,
 maximum 442). The rest are long configuration loaders and analyzers,
 such as go-analysis's configuration validation at 61. The rules add

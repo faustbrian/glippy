@@ -97,6 +97,7 @@ func (w *wrapper) Close() error {
 func Walk[T any](v T) {
 	if true {
 		Walk[T](v)
+		Walk[T](v)
 	}
 }
 

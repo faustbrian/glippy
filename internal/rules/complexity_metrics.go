@@ -36,7 +36,7 @@ func (cyclomaticComplexityRule) Metadata() Metadata {
 		Options: complexityOptions(30, 1000, "maximum permitted cyclomatic complexity"),
 		KnownLimitations: []string{
 			"Closures are measured on their own and do not add to their enclosing function, unlike gocyclo, which counts them in the enclosing function.",
-			"cyclop's package-average limit is not ported, and unlike cyclop, which counts default clauses and defaults to a maximum of 10, the rule follows gocyclo, which counts neither.",
+			"cyclop's package-average limit is not ported; like gocyclo, the rule does not count default clauses, which cyclop counts, and cyclop defaults to a maximum of 10.",
 		},
 		Examples: []Example{
 			{
@@ -62,7 +62,7 @@ func (cognitiveComplexityRule) Metadata() Metadata {
 		Options: complexityOptions(30, 1000, "maximum permitted cognitive complexity"),
 		KnownLimitations: []string{
 			"Closures are measured on their own and do not add to their enclosing function, unlike gocognit, which counts them with an extra level of nesting.",
-			"Recursion is recognized syntactically, as gocognit does: a function's call of its own bare name, or a method's call of its own name on one of its receiver names.",
+			"Recursion adds one per function, however many self-calls it makes, and is recognized syntactically, as gocognit does: a function's call of its own bare name, or a method's call of its own name on one of its receiver names. Indirect or mutual recursion is not recognized.",
 		},
 		Examples: []Example{
 			{
@@ -176,12 +176,18 @@ func cyclomaticComplexity(body *ast.BlockStmt) int {
 func cognitiveComplexity(body *ast.BlockStmt, declaration *ast.FuncDecl) int {
 	visitor := &cognitiveVisitor{declaration: declaration, counted: make(map[ast.Expr]bool)}
 	visitor.statements(body.List, 0)
+	if visitor.recursive {
+		// Sonar and gocognit count recursion once per function.
+		visitor.complexity++
+	}
 	return visitor.complexity
 }
 
 type cognitiveVisitor struct {
 	declaration *ast.FuncDecl
 	complexity int
+	// recursive records whether the function calls itself.
+	recursive bool
 	counted map[ast.Expr]bool
 }
 
@@ -281,7 +287,7 @@ func (v *cognitiveVisitor) expressions(_ int, nodes ...ast.Node) {
 					}
 				case *ast.CallExpr:
 					if recursiveCall(v.declaration, value) {
-						v.complexity++
+						v.recursive = true
 					}
 				}
 				return true
