@@ -47,8 +47,9 @@ func TestStatisticsMeasurementCountsTinyAllocations(t *testing.T) {
 	}
 }
 
-// Rule callbacks are measured once per node, millions of times in a large
-// repository, so a measurement must neither stop the world nor allocate.
+// Tiers, phases, package loads and fact passes are measured many times in a
+// large repository, so a measurement must neither stop the world nor
+// allocate.
 func TestStatisticsMeasurementDoesNotStopTheWorldOrAllocate(t *testing.T) {
 	statistics := NewStatistics()
 	before := stopTheWorldPauses(t)

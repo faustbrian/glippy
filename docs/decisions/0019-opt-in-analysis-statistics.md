@@ -30,7 +30,10 @@ One invocation-owned collector aggregates file or package work. It records:
 
 - package loading separately from in-process analysis tiers;
 - the complete diagnostic outcome category and exit code;
-- callback time and process-local allocation deltas by rule and tier;
+- callback time by rule, and process-local allocation deltas by tier,
+  phase and in-process fact rule pass (since DEVELOP-7158, rule callbacks
+  are timed without reading the allocation counters, whose reads contended
+  on every worker and could not tell concurrent callbacks apart);
 - selected rule reasons for each representation;
 - final visible, pre-existing, suppressed, and baselined findings by rule;
 - cache lookups, hits, misses, semantic invalidations, and writes; and

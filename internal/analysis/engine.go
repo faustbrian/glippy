@@ -171,7 +171,7 @@ func RunSyntax(
 							return true
 						}
 						for _, active := range dispatch[kind] {
-							ruleStarted := beginStatisticsMeasurement(
+							ruleStarted := beginRuleMeasurement(
 								statistics,
 							)
 							findings, err := active.rule.RunSyntax(
@@ -232,7 +232,7 @@ func RunSyntax(
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		ruleStarted := beginStatisticsMeasurement(statistics)
+		ruleStarted := beginRuleMeasurement(statistics)
 		findings, err := active.rule.RunSyntaxFile(active.context)
 		statistics.recordRule(active.metadata.ID, active.metadata.Requirement, ruleStarted)
 		if contextErr := ctx.Err(); contextErr != nil {

@@ -183,7 +183,7 @@ func runTypes(
 						)
 						ruleContexts[active.metadata.ID] = ruleContext
 					}
-					ruleStarted := beginStatisticsMeasurement(statistics)
+					ruleStarted := beginRuleMeasurement(statistics)
 					findings, err := active.rule.RunTypes(ruleContext, node)
 					statistics.recordRule(
 						active.metadata.ID,
@@ -529,7 +529,7 @@ func runNativePackageRules(
 				}
 				ruleContext = ruleContext.WithTestVariant(view)
 			}
-			ruleStarted := beginStatisticsMeasurement(statisticsFromContext(ctx))
+			ruleStarted := beginRuleMeasurement(statisticsFromContext(ctx))
 			findings, err := active.rule.RunPackage(ruleContext)
 			statisticsFromContext(
 				ctx,

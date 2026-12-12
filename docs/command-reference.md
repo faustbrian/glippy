@@ -339,7 +339,10 @@ deterministic for the same inputs.
 A run restored from the analysis cache runs no rule callbacks, so its rule
 cost is near zero; profile rules with the cache off, or with
 `GLIPPY_CACHE_DIR` pointing at an empty directory. Allocation counts exclude the Go command and other
-package-loading subprocesses. Cache invalidations count entries found under the current key but
+package-loading subprocesses. Rule callbacks are timed without counting their
+allocations, so per-rule allocation counts are zero except for in-process fact
+rules, whose dependency and root passes are measured as a whole; totals, phases
+and tiers count every allocation. Cache invalidations count entries found under the current key but
 rejected by semantic validation; ordinary key changes are misses. Failed or
 canceled incomplete runs do not emit a statistics document.
 
