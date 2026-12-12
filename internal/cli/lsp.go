@@ -1111,6 +1111,8 @@ func (b *lspBackend) analyzeModuleFileDocument(
 	ctx context.Context,
 	document lsp.Document,
 ) (lsp.Analysis, error) {
+	// Like glippy check, the task resolves the source Go version from the go.mod
+	// on disk, not from the buffer.
 	task, selected, err := b.task(document.Path)
 	if err != nil {
 		return lsp.Analysis{}, err
@@ -1139,7 +1141,10 @@ func (b *lspBackend) analyzeModuleFileDocument(
 		return editorAnalysis(file, analysis.Result{}, &lspAnalysisState{task: task}), nil
 	}
 	result := packageResult.Files[0]
-	file, _ := packageResult.Sources.Lookup(result.Path)
+	file, found := packageResult.Sources.Lookup(result.Path)
+	if !found {
+		return lsp.Analysis{}, fmt.Errorf("go.mod analysis did not retain %q", result.Path)
+	}
 	return editorAnalysis(file, result, &lspAnalysisState{task: task, result: result}), nil
 }
 
@@ -1340,6 +1345,10 @@ func (b *lspBackend) coordinateEditorFixes(
 func (b *lspBackend) Format(ctx context.Context, document lsp.Document) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	// Glippy reports diagnostics for a go.mod buffer but never formats it.
+	if lspModuleFileDocument(document.Path) {
+		return slices.Clone(document.Text), nil
 	}
 	selection, err := config.DiscoverFileContext(document.Path, b.invocation.configPath)
 	if err != nil {

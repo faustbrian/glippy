@@ -109,6 +109,13 @@ current buffer as an overlay and uses the configured persistent cache. Invalid
 source or project state is a document diagnostic rather than a fallback to a
 different policy. Closing the buffer clears its diagnostics.
 
+Clients may also send `go.mod` buffers. Glippy only reports diagnostics for
+them: the enabled go.mod rules check the current buffer with the same
+suppressions and baseline as `glippy check`, a formatting request returns no
+edits, and no code actions are offered. The buffer never replaces the go.mod on
+disk in the package loads of open Go documents, so an unsaved go.mod edit does
+not change their analysis.
+
 Analysis runs asynchronously from protocol message handling. Full-document
 changes are briefly debounced, supersede and cancel older analysis, and can
 publish only the exact current workspace versions. A code-action request that

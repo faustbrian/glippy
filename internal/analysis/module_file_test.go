@@ -330,3 +330,54 @@ func TestPolicyValidatorConstructsGoModRules(t *testing.T) {
 		t.Fatalf("invalid policy error = %v", err)
 	}
 }
+
+// TestRunModuleFileChecksOnlyGoModRules covers a selection that also holds a
+// Go rule: the go.mod buffer gets only the go.mod rule's findings, with its
+// suppressions.
+func TestRunModuleFileChecksOnlyGoModRules(t *testing.T) {
+	t.Parallel()
+
+	registry := moduleFileRegistry(t)
+	options := analysis.RunOptions{
+		Presets: []rules.Preset{},
+		Overrides: map[string]rules.Severity{
+			"architecture/require-line": rules.SeverityWarn,
+			"lifecycle/no-init": rules.SeverityWarn,
+		},
+	}
+	resolution, err := options.RuleResolution()
+	if err != nil {
+		t.Fatal(err)
+	}
+	selection, err := registry.ResolveOptions(resolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selection) != 2 {
+		t.Fatalf("selection = %#v", selection)
+	}
+	path := filepath.Join(t.TempDir(), "go.mod")
+	result, err := analysis.RunModuleFile(
+		context.Background(),
+		registry,
+		options,
+		selection,
+		path,
+		[]byte(moduleFileFixture),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files) != 1 ||
+		!result.Files[0].ModuleFile ||
+		result.Files[0].Path != path ||
+		len(result.Files[0].Diagnostics) != 1 ||
+		result.Files[0].Diagnostics[0].RuleID != "architecture/require-line" ||
+		!strings.Contains(result.Files[0].Diagnostics[0].Message, "example.com/legacy") ||
+		len(result.Files[0].Suppressed) != 1 {
+		t.Fatalf("RunModuleFile() = %#v", result.Files)
+	}
+	if _, found := result.Sources.Lookup(path); !found {
+		t.Fatalf("RunModuleFile() sources = %#v", result.Sources.Paths())
+	}
+}

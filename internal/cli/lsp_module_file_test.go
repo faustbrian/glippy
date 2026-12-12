@@ -194,6 +194,28 @@ func lastLSPPublication(
 	return lspPublication{}, false
 }
 
+// lspPublishedAfter reports whether a notification for later follows the
+// last notification for uri at version.
+func lspPublishedAfter(publications []lspPublication, uri string, version int, later string) bool {
+	last := -1
+	for index, publication := range publications {
+		if publication.URI == uri &&
+			publication.Version != nil &&
+			*publication.Version == version {
+			last = index
+		}
+	}
+	if last < 0 {
+		return false
+	}
+	for _, publication := range publications[last + 1:] {
+		if publication.URI == later {
+			return true
+		}
+	}
+	return false
+}
+
 // runCLILSPSteps sends each batch of client messages once the output that
 // the previous batch waits for has appeared, and returns the output.
 func runCLILSPSteps(
@@ -330,7 +352,14 @@ func TestRunLSPPublishesGoModDiagnosticsLikeCheck(t *testing.T) {
 						goModURI,
 						2,
 					)
-					return found && cleanSample(publications)
+					// The Go document's analysis of the same cycle follows.
+					return found &&
+						lspPublishedAfter(
+							publications,
+							goModURI,
+							2,
+							sampleURI,
+						)
 				},
 			},
 			{
@@ -376,6 +405,11 @@ func TestRunLSPPublishesGoModDiagnosticsLikeCheck(t *testing.T) {
 			stdout,
 			stderr,
 		)
+	}
+	for _, publication := range lspPublications(t, stdout) {
+		if publication.URI == sampleURI && len(publication.Diagnostics) != 0 {
+			t.Fatalf("Go document diagnostics = %+v", publication.Diagnostics)
+		}
 	}
 	if len(opened.Diagnostics) != 1 ||
 		opened.Diagnostics[0].Code != "architecture/module-require" ||
@@ -530,6 +564,10 @@ func TestLSPGoModDocumentAnalysis(t *testing.T) {
 				)
 				if err != nil || len(actions) != 0 {
 					t.Fatalf("CodeActions() = %v, %v", actions, err)
+				}
+				formatted, err := backend.Format(context.Background(), document)
+				if err != nil || !bytes.Equal(formatted, test.text) {
+					t.Fatalf("Format() = %q, %v", formatted, err)
 				}
 			},
 		)
