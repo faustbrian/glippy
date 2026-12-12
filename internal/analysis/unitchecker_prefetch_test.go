@@ -276,12 +276,16 @@ func TestRunPackagesKeepsEachRunsPrefetchedGoVet(t *testing.T) {
 		}
 		return strings.Count(string(contents), "start")
 	}
-	waitForStarts := func(starts int) {
-		for deadline := time.Now().Add(10 * time.Second);
-			count() < starts && time.Now().Before(deadline); {
+	waitForStarts := func(starts int) bool {
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+			if count() >= starts {
+				return true
+			}
 			time.Sleep(10 * time.Millisecond)
 		}
+		return false
 	}
+
 	// The typed rule runs after a run's prefetch and before its fact phase.
 	// It holds the first run until the second has started its go vet, and
 	// lets the second run straight through, so the second run asks for go
@@ -290,8 +294,8 @@ func TestRunPackagesKeepsEachRunsPrefetchedGoVet(t *testing.T) {
 	holdTheFirstRun := typesRule{
 		metadata: typesMetadata("holds-the-first-run", rules.NodeFile),
 		run: func(*rules.TypesContext, ast.Node) ([]rules.Finding, error) {
-			if typedRuns.Add(1) == 1 {
-				waitForStarts(2)
+			if typedRuns.Add(1) == 1 && !waitForStarts(2) {
+				return nil, errors.New("the second run never started its go vet")
 			}
 			return nil, nil
 		},
@@ -362,7 +366,9 @@ func TestRunPackagesKeepsEachRunsPrefetchedGoVet(t *testing.T) {
 	}()
 	// The second run starts only once the first run's go vet has, so the
 	// first run's process is go vet 1.
-	waitForStarts(1)
+	if !waitForStarts(1) {
+		t.Fatal("the first run never started its go vet")
+	}
 	second, secondErr := run()
 	firstOutcome := <-first
 	if firstOutcome.err != nil || secondErr != nil {
