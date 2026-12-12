@@ -35,7 +35,7 @@ func (duplicateSubtestNameRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only a range with := over a slice or array literal, or over a local variable bound to one that is used only as a range operand or with len and cap, is checked. Map tables cannot repeat a key, and tables passed to helpers or changed before the loop are not checked.",
 			"The name must be a field of the case value, or of a local copy made with :=, passed unchanged as the first argument of a Run call that is a statement of the loop body itself, on a *testing.T or *testing.B declared outside the loop. Computed names, such as fmt.Sprintf results or concatenations, are not checked.",
-			"A loop body that can continue, break, return or jump before the Run call, or that assigns to the case, takes its address, or uses it in a closure before the call, is not checked, since the repeated case may then run under another name or not at all.",
+			"A loop body that can continue, break, return, jump, skip or fail the test, panic or exit before the Run call, that assigns to the case or the test, takes the case's address or uses it in a closure before the call, or whose Run call passes the case to a function, is not checked, since the repeated case may then run under another name or not at all.",
 			"Cases whose name is not a constant, or is empty, are not compared; go test numbers empty names instead of repeating them.",
 			"No fix is offered, because which case to rename is a test decision.",
 		},
@@ -68,6 +68,12 @@ func (duplicateSubtestNameRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 	}
 	walker.index()
 	findings := make([]Finding, 0)
+	// Two loops over one table would otherwise report each case twice.
+	type checkedTable struct {
+		table *ast.CompositeLit
+		field int
+	}
+	checked := make(map[checkedTable]bool)
 	var findingErr error
 	ast.Inspect(
 		declaration.Body,
@@ -77,9 +83,10 @@ func (duplicateSubtestNameRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 				return findingErr == nil
 			}
 			table, field := walker.namedTable(statement)
-			if table == nil {
+			if table == nil || checked[checkedTable{table, field}] {
 				return true
 			}
+			checked[checkedTable{table, field}] = true
 			found, err := duplicateNameFindings(ctx, table, field)
 			findings = append(findings, found...)
 			findingErr = err
@@ -94,16 +101,12 @@ func (duplicateSubtestNameRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fi
 func duplicateNameFindings(
 	ctx *TypesContext,
 	table *ast.CompositeLit,
-	field *types.Var,
+	index int,
 ) ([]Finding, error) {
 	info := ctx.Info()
+	// The case type and the table's element type are identical, so the
+	// field index is valid for both.
 	structure := tableCaseStruct(info.TypeOf(table)).Underlying().(*types.Struct)
-	index := -1
-	for position := range structure.NumFields() {
-		if structure.Field(position) == field {
-			index = position
-		}
-	}
 	first := make(map[string]ast.Expr)
 	findings := make([]Finding, 0)
 	for _, element := range table.Elts {
@@ -134,7 +137,7 @@ func duplicateNameFindings(
 			Finding{
 				MessageKey: duplicateSubtestNameID,
 				Message: fmt.Sprintf(
-					"subtest name %q is already used by an earlier case in this table, so go test runs both as the same subtest",
+					"subtest name %q is already used by an earlier case in this table, so go test tells the two apart only by a #01 suffix",
 					rewritten,
 				),
 				Range: at,
@@ -173,7 +176,7 @@ func caseFieldValue(
 		if !keyed && position == index {
 			return item
 		}
-		if keyed && info.Uses[pair.Key.(*ast.Ident)] == structure.Field(index) {
+		if keyed && pair.Key.(*ast.Ident).Name == structure.Field(index).Name() {
 			return pair.Value
 		}
 	}
@@ -233,34 +236,40 @@ func (w subtestNameWalker) index() {
 	)
 }
 
-// namedTable returns the table literal a range iterates and the case field
-// its body passes to Run, or nil when the range does not have that shape.
-func (w subtestNameWalker) namedTable(statement *ast.RangeStmt) (*ast.CompositeLit, *types.Var) {
+// namedTable returns the table literal a range iterates and the index of
+// the case field its body passes to Run, or nil when the range does not
+// have that shape.
+func (w subtestNameWalker) namedTable(statement *ast.RangeStmt) (*ast.CompositeLit, int) {
 	caseValue, _ := statement.Value.(*ast.Ident)
 	if caseValue == nil || statement.Tok != token.DEFINE {
-		return nil, nil
+		return nil, 0
 	}
 	table := w.tableLiteral(statement)
 	if table == nil {
-		return nil, nil
+		return nil, 0
 	}
 	if _, ok := types.Unalias(w.info.TypeOf(table)).Underlying().(*types.Map); ok {
-		return nil, nil
+		return nil, 0
 	}
 	cases := []types.Object{w.info.Defs[caseValue]}
-	for _, item := range statement.Body.List {
-		if field := w.runField(statement, item, cases); field != nil {
+	for position, item := range statement.Body.List {
+		call, receiver, field, found := w.runField(statement, item, cases)
+		if found {
+			for _, before := range statement.Body.List[:position] {
+				if !w.inertBefore(before, cases, receiver) {
+					return nil, 0
+				}
+			}
+			if !w.inertArgument(call.Args[1], cases) {
+				return nil, 0
+			}
 			return table, field
 		}
 		if copied := w.caseCopy(item, cases); copied != nil {
 			cases = append(cases, copied)
-			continue
-		}
-		if !w.inertBefore(item, cases) {
-			return nil, nil
 		}
 	}
-	return nil, nil
+	return nil, 0
 }
 
 // tableLiteral returns the slice or array literal a range iterates
@@ -336,40 +345,41 @@ func casesLiteral(info *types.Info, literal *ast.CompositeLit) *ast.CompositeLit
 	return literal
 }
 
-// runField returns the case field passed unchanged as the name of a Run
-// call that the statement makes on a test declared outside the loop.
+// runField returns a Run call that the statement makes on a test declared
+// outside the loop, its receiver and the index of the case field passed
+// unchanged as its name.
 func (w subtestNameWalker) runField(
 	loop *ast.RangeStmt,
 	statement ast.Stmt,
 	cases []types.Object,
-) *types.Var {
+) (*ast.CallExpr, types.Object, int, bool) {
 	expression, _ := statement.(*ast.ExprStmt)
 	if expression == nil {
-		return nil
+		return nil, nil, 0, false
 	}
 	call, _ := ast.Unparen(expression.X).(*ast.CallExpr)
 	if call == nil || len(call.Args) != 2 {
-		return nil
+		return nil, nil, 0, false
 	}
 	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if selector == nil || selector.Sel.Name != "Run" {
-		return nil
+		return nil, nil, 0, false
 	}
 	method, _ := w.info.Uses[selector.Sel].(*types.Func)
 	if method == nil || method.Pkg() == nil || method.Pkg().Path() != "testing" {
-		return nil
+		return nil, nil, 0, false
 	}
 	receiver, _ := ast.Unparen(selector.X).(*ast.Ident)
 	if receiver == nil {
-		return nil
+		return nil, nil, 0, false
 	}
 	parent := w.info.Uses[receiver]
 	if parent == nil || parent.Pos() >= loop.Pos() && parent.Pos() < loop.End() {
-		return nil
+		return nil, nil, 0, false
 	}
 	name, _ := ast.Unparen(call.Args[0]).(*ast.SelectorExpr)
 	if name == nil {
-		return nil
+		return nil, nil, 0, false
 	}
 	base, _ := ast.Unparen(name.X).(*ast.Ident)
 	selection := w.info.Selections[name]
@@ -378,10 +388,9 @@ func (w subtestNameWalker) runField(
 		selection == nil ||
 		selection.Kind() != types.FieldVal ||
 		len(selection.Index()) != 1 {
-		return nil
+		return nil, nil, 0, false
 	}
-	field, _ := selection.Obj().(*types.Var)
-	return field
+	return call, parent, selection.Index()[0], true
 }
 
 // caseCopy returns the variable a statement such as tc := tc copies a case
@@ -403,10 +412,18 @@ func (w subtestNameWalker) caseCopy(statement ast.Stmt, cases []types.Object) ty
 }
 
 // inertBefore reports whether a statement before the Run call always lets
-// the loop reach it and leaves every case variable's fields unchanged:
-// it has no branch or return outside closures, and it uses a case only by
-// reading a field outside closures.
-func (w subtestNameWalker) inertBefore(statement ast.Stmt, cases []types.Object) bool {
+// the loop reach it with the same receiver and leaves every case
+// variable's fields unchanged: outside closures it has no branch, return
+// or call that ends the test, does not assign the receiver, and uses a case
+// only by reading a field.
+func (w subtestNameWalker) inertBefore(
+	statement ast.Stmt,
+	cases []types.Object,
+	receiver types.Object,
+) bool {
+	if w.caseCopyOf(statement, cases) {
+		return true
+	}
 	inert := true
 	var closures int
 	var stack []ast.Node
@@ -426,6 +443,16 @@ func (w subtestNameWalker) inertBefore(statement ast.Stmt, cases []types.Object)
 				closures++
 			case *ast.BranchStmt, *ast.ReturnStmt:
 				inert = inert && closures != 0
+			case *ast.CallExpr:
+				inert = inert && (closures != 0 || !w.endsTest(value))
+			case *ast.AssignStmt:
+				for _, target := range value.Lhs {
+					identifier, _ := target.(*ast.Ident)
+					inert = inert &&
+						(identifier == nil ||
+							w.info.Uses[identifier] != receiver &&
+								w.info.Defs[identifier] != receiver)
+				}
 			case *ast.Ident:
 				if containsObject(cases, w.info.Uses[value]) {
 					inert = inert && closures == 0 && w.fieldRead(value)
@@ -435,6 +462,70 @@ func (w subtestNameWalker) inertBefore(statement ast.Stmt, cases []types.Object)
 		},
 	)
 	return inert
+}
+
+// caseCopyOf reports whether the statement is a copy such as tc := tc of
+// one of the case variables.
+func (w subtestNameWalker) caseCopyOf(statement ast.Stmt, cases []types.Object) bool {
+	return w.caseCopy(statement, cases) != nil
+}
+
+// inertArgument reports whether the Run call's function argument uses a
+// case only by reading its fields, outside the function literals it passes,
+// since Go leaves the order of evaluating the name and that argument open.
+func (w subtestNameWalker) inertArgument(argument ast.Expr, cases []types.Object) bool {
+	inert := true
+	ast.Inspect(
+		argument,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.Ident:
+				if containsObject(cases, w.info.Uses[value]) {
+					inert = inert && w.fieldRead(value)
+				}
+			}
+			return inert
+		},
+	)
+	return inert
+}
+
+// endsTest reports whether a call stops the test or the process, so that
+// the Run call after it is not reached: panic, runtime.Goexit, os.Exit, the
+// log package's Fatal and Panic functions and methods, and the testing
+// package's Skip and Fatal methods and FailNow.
+func (w subtestNameWalker) endsTest(call *ast.CallExpr) bool {
+	var identifier *ast.Ident
+	switch function := ast.Unparen(call.Fun).(type) {
+	case *ast.Ident:
+		identifier = function
+	case *ast.SelectorExpr:
+		identifier = function.Sel
+	}
+	switch callee := w.info.Uses[identifier].(type) {
+	case *types.Builtin:
+		return callee.Name() == "panic"
+	case *types.Func:
+		if callee.Pkg() == nil {
+			return false
+		}
+		name := callee.Name()
+		switch callee.Pkg().Path() {
+		case "runtime":
+			return name == "Goexit"
+		case "os":
+			return name == "Exit"
+		case "log":
+			return strings.HasPrefix(name, "Fatal") || strings.HasPrefix(name, "Panic")
+		case "testing":
+			return strings.HasPrefix(name, "Skip") ||
+				strings.HasPrefix(name, "Fatal") ||
+				name == "FailNow"
+		}
+	}
+	return false
 }
 
 // fieldRead reports whether a case identifier is the base of a field

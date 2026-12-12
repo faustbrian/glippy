@@ -48,7 +48,11 @@ func TestRangedDirectly(t *testing.T) {
 		&namedCase{name: "alpha", in: 2},
 	} {
 		tc := tc
-		t.Logf("case %d", tc.in)
+		t.Logf("case %d", -tc.in)
+		var failure error
+		if failure != nil {
+			t.Log(failure.Error())
+		}
 		t.Run(tc.name, func(t *testing.T) {})
 	}
 }
@@ -68,6 +72,20 @@ func TestConstantsAndRewrite(t *testing.T) {
 	}
 }
 
+func TestTypedTables(t *testing.T) {
+	var typed []struct{ name string } = []struct{ name string }{{name: "typed"}, {name: "typed"}}
+	for _, tc := range typed {
+		t.Run(tc.name, nil)
+	}
+	shared := []namedCase{{name: "twice"}, {name: "twice"}}
+	for _, tc := range shared {
+		t.Run(tc.name, nil)
+	}
+	for _, tc := range shared {
+		t.Run(tc.name, nil)
+	}
+}
+
 func BenchmarkTable(b *testing.B) {
 	var cases = []namedCase{{name: "same"}, {name: "same"}}
 	for _, c := range cases {
@@ -84,6 +102,8 @@ func BenchmarkTable(b *testing.B) {
 		`"has_space"}`,
 		`"bell\a"},
 	}`,
+		`"typed"}}`,
+		`"twice"}}`,
 		`"same"}}`,
 	}
 	diagnostics := result.Files[0].Diagnostics
@@ -94,7 +114,10 @@ func BenchmarkTable(b *testing.B) {
 	for index, diagnostic := range diagnostics {
 		start := searchFrom + strings.Index(input[searchFrom:], want[index])
 		text := input[diagnostic.Range.Start:diagnostic.Range.End]
-		if diagnostic.Range.Start != start || !strings.HasPrefix(want[index], text) {
+		if diagnostic.Range.Start != start ||
+			!strings.HasPrefix(want[index], text) ||
+			!strings.HasPrefix(text, `"`) ||
+			!strings.HasSuffix(text, `"`) {
 			t.Fatalf(
 				"diagnostic[%d] = %q at %d, want %q at %d",
 				index,
@@ -108,7 +131,7 @@ func BenchmarkTable(b *testing.B) {
 	}
 	first := diagnostics[0]
 	if first.Message !=
-		`subtest name "first" is already used by an earlier case in this table, so go test runs both as the same subtest` ||
+		`subtest name "first" is already used by an earlier case in this table, so go test tells the two apart only by a #01 suffix` ||
 		first.Label != "repeated name" ||
 		first.Help != "give each case a distinct name" ||
 		len(first.Related) != 1 ||
@@ -140,6 +163,9 @@ func TestDuplicateSubtestNameIgnoresNamesItCannotProve(t *testing.T) {
 
 import (
 	"fmt"
+	"log"
+	"os"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -226,6 +252,53 @@ func TestRenamedBeforeRun(t *testing.T) {
 		copied := tc
 		copied.name += copied.group
 		t.Run(copied.name, nil)
+	}
+}
+
+func prepare(*namedCase) func(*testing.T) { return nil }
+
+func TestShadowedAndEndedCases(t *testing.T) {
+	for _, tc := range []namedCase{{name: "a", group: "x"}, {name: "a", group: "y"}} {
+		tc := namedCase{name: tc.group}
+		t.Run(tc.name, nil)
+	}
+	for _, tc := range []namedCase{{name: "a"}, {name: "a", skip: true}} {
+		if tc.skip {
+			t.Skip("not yet")
+		}
+		t.Run(tc.name, nil)
+	}
+	for _, tc := range []namedCase{{name: "a"}, {name: "a", skip: true}} {
+		if tc.skip {
+			panic("unsupported")
+		}
+		t.Run(tc.name, nil)
+	}
+	for _, tc := range []namedCase{{name: "a"}, {name: "a", skip: true}} {
+		if tc.skip {
+			runtime.Goexit()
+		}
+		t.Run(tc.name, nil)
+	}
+	for _, tc := range []namedCase{{name: "a"}, {name: "a", skip: true}} {
+		if tc.skip {
+			os.Exit(1)
+		}
+		t.Run(tc.name, nil)
+	}
+	for _, tc := range []namedCase{{name: "a"}, {name: "a", skip: true}} {
+		if tc.skip {
+			log.Fatal("unsupported")
+		}
+		t.Run(tc.name, nil)
+	}
+	for _, tc := range []namedCase{{name: "a", group: "x"}, {name: "a", group: "y"}} {
+		t.Run(tc.name, prepare(&tc))
+	}
+	parents := []*testing.T{t, t}
+	for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
+		t = parents[index]
+		t.Run(tc.name, nil)
 	}
 }
 
