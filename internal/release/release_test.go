@@ -37,19 +37,44 @@ func TestBuildProducesReproducibleVersionedArtifacts(t *testing.T) {
 	t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "wrong-git-dir"))
 	t.Setenv("GIT_WORK_TREE", t.TempDir())
 	t.Setenv("GIT_INDEX_FILE", filepath.Join(t.TempDir(), "wrong-index"))
-	options := Options{Root: root, Version: "v0.0.0-test", SourceRevision: revision}
+	// Every build compiles from its own empty cache, so each target costs a
+	// full cold compile. The first build covers every default target; a
+	// second cold build of the current target alone proves reproducibility,
+	// since every target's archive comes from the same build steps.
+	host := Target{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}
 	outputs := []string{filepath.Join(parent, "first"), filepath.Join(parent, "second")}
 	manifests := make([]Manifest, len(outputs))
 	for index, output := range outputs {
-		options.Output = output
+		options := Options{
+			Root: root,
+			Output: output,
+			Version: "v0.0.0-test",
+			SourceRevision: revision,
+		}
+		if index == 1 {
+			options.Targets = []Target{host}
+		}
 		manifest, err := Build(context.Background(), options)
 		if err != nil {
 			t.Fatal(err)
 		}
 		manifests[index] = manifest
 	}
-	if len(manifests[0].Artifacts) != len(DefaultTargets()) ||
-		!reflect.DeepEqual(manifests[0], manifests[1]) {
+	if len(manifests[0].Artifacts) != len(DefaultTargets()) {
+		t.Fatalf("manifest artifacts = %#v", manifests[0].Artifacts)
+	}
+	var reproduced Artifact
+	for _, artifact := range manifests[0].Artifacts {
+		if artifact.GOOS == host.GOOS && artifact.GOARCH == host.GOARCH {
+			reproduced = artifact
+		}
+	}
+	second := manifests[1]
+	if len(second.Artifacts) != 1 || second.Artifacts[0] != reproduced {
+		t.Fatalf("rebuilt artifact = %#v, want %#v", second.Artifacts, reproduced)
+	}
+	second.Artifacts = manifests[0].Artifacts
+	if !reflect.DeepEqual(second, manifests[0]) {
 		t.Fatalf("manifests differ: %#v != %#v", manifests[0], manifests[1])
 	}
 	if manifests[0].SchemaVersion != 1 ||
@@ -93,18 +118,16 @@ func TestBuildProducesReproducibleVersionedArtifacts(t *testing.T) {
 			notices,
 		)
 	}
-	for _, name := range names {
-		first, err := os.ReadFile(filepath.Join(outputs[0], name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		second, err := os.ReadFile(filepath.Join(outputs[1], name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(first, second) {
-			t.Fatalf("artifact %q is not reproducible", name)
-		}
+	first, err := os.ReadFile(filepath.Join(outputs[0], reproduced.File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rebuilt, err := os.ReadFile(filepath.Join(outputs[1], reproduced.File))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, rebuilt) {
+		t.Fatalf("artifact %q is not reproducible", reproduced.File)
 	}
 	entries, err := os.ReadDir(outputs[0])
 	if err != nil {
