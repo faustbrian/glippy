@@ -400,7 +400,7 @@ whole group. The `recommended` and `strict` profiles enable some of its rules.
 | [`duplicated-sentinel-error`](lint-rules.md#duplicated-sentinel-error) | `pedantic` | none | detects errors.New calls that recreate a package sentinel error |
 | [`embedded-mutex`](lint-rules.md#embedded-mutex) | `pedantic` | none | detects structs that embed a mutex or hold one by pointer |
 | [`empty-branch`](lint-rules.md#empty-branch) | `pedantic` | none | detects uncommented empty if and else branches, loop bodies, switch bodies, and plain blocks |
-| [`empty-deprecation-notice`](lint-rules.md#empty-deprecation-notice) | `pedantic` | none | detects deprecation paragraphs with no explanation |
+| [`empty-deprecation-notice`](lint-rules.md#empty-deprecation-notice) | `pedantic` | none | detects deprecation notices with no text on the Deprecated: line |
 | [`error-message-match`](lint-rules.md#error-message-match) | `pedantic` | none | detects tests that identify an error by comparing or searching its message |
 | [`identical-branches`](lint-rules.md#identical-branches) | `recommended`, `strict`, `pedantic` | none | detects identical if and else branches |
 | [`if-as-logical-operator`](lint-rules.md#if-as-logical-operator) | `pedantic` | none | detects if statements that return a boolean the condition already expresses |

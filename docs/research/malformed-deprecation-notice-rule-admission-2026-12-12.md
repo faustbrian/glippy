@@ -25,9 +25,11 @@ of DEVELOP-6738.
 
 ## Existing Coverage
 
-`empty-deprecation-notice` reports a `Deprecated:` paragraph with no text.
-`deprecated-identifier-use` reports uses of identifiers that do have a
-notice. Nothing reports a notice that is not recognized.
+`empty-deprecation-notice` reports a `Deprecated:` paragraph with no
+text. `deprecated-identifier-use` reports uses of identifiers that do
+have a notice. Since 2026-12-12 `empty-deprecation-notice` also reports
+a notice whose text starts on the line after `Deprecated:`, which tools
+do not recognize. Nothing else reports a notice that is not recognized.
 
 ## Contract
 

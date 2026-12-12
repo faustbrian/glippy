@@ -146,7 +146,7 @@ func (malformedDeprecationNoticeRule) RunSyntax(ctx *Context, node ast.Node) ([]
 func malformedDeprecation(group *ast.CommentGroup) (deprecationLine, string, string, bool) {
 	previous := ""
 	inNotice := false
-	for _, line := range docCommentLines(group, true) {
+	for _, line := range docCommentLines(group) {
 		text := line.text
 		switch {
 		case strings.TrimSpace(text) == "":

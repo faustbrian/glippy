@@ -20,8 +20,8 @@ func NewEmptyDeprecationNoticeRule() Rule {
 func (emptyDeprecationNoticeRule) Metadata() Metadata {
 	return Metadata{
 		ID: "empty-deprecation-notice",
-		Summary: "detects deprecation paragraphs with no explanation",
-		Documentation: "A doc comment paragraph that begins with Deprecated: is Go's deprecation notice. pkgsite shows its text to readers, and Staticcheck SA1019 and gopls report uses of the identifier with that text. A paragraph that holds only Deprecated: says nothing about what to use instead or why; Staticcheck and gopls do not recognize it as a notice at all, so callers are never warned, and pkgsite marks the identifier deprecated with no explanation.",
+		Summary: "detects deprecation notices with no text on the Deprecated: line",
+		Documentation: "A doc comment paragraph that begins with Deprecated: is Go's deprecation notice. pkgsite shows its text to readers, and Staticcheck SA1019 and gopls report uses of the identifier with that text. A paragraph that holds only Deprecated: says nothing about what to use instead or why; Staticcheck and gopls do not recognize it as a notice at all, so callers are never warned, and pkgsite marks the identifier deprecated with no explanation. A notice whose text starts on the line after Deprecated: is reported too: Staticcheck and gopls look for a paragraph that starts with Deprecated: and a space, so they miss it.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetPedantic},
 		MinimumGoVersion: "1.25",
@@ -30,7 +30,6 @@ func (emptyDeprecationNoticeRule) Metadata() Metadata {
 		Categories: []Category{CategoryStyle, CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only doc comments of the package clause, package-level declarations, type and value specifications, and struct fields and interface methods are inspected; local declarations inside function bodies are not.",
-			"A notice whose text starts on the line after Deprecated: is not reported, although deprecation tooling expects the text on the same line.",
 			"No fix is offered because the replacement or reason is a maintainer decision.",
 		},
 		Examples: []Example{
@@ -68,7 +67,7 @@ func (emptyDeprecationNoticeRule) RunSyntax(ctx *Context, node ast.Node) ([]Find
 			if group == nil {
 				return true
 			}
-			marker, found := emptyDeprecationMarker(group)
+			marker, nextLine, found := emptyDeprecationMarker(group)
 			if !found {
 				return true
 			}
@@ -77,15 +76,21 @@ func (emptyDeprecationNoticeRule) RunSyntax(ctx *Context, node ast.Node) ([]Find
 				walkErr = err
 				return false
 			}
-			findings = append(
-				findings,
-				Finding{
-					MessageKey: "empty-deprecation-notice",
-					Message: "deprecation notice gives no replacement or reason",
+			finding := Finding{
+				MessageKey: "empty-deprecation-notice",
+				Message: "deprecation notice gives no replacement or reason",
+				Range: range_,
+				Help: "say what to use instead, or why the identifier should no longer be used, after Deprecated:",
+			}
+			if nextLine {
+				finding = Finding{
+					MessageKey: "deprecation-text-on-next-line",
+					Message: "deprecation notice text starts on the next line, so Staticcheck and gopls do not recognize the notice",
 					Range: range_,
-					Help: "say what to use instead, or why the identifier should no longer be used, after Deprecated:",
-				},
-			)
+					Help: "start the text on the same line, after Deprecated: and a space",
+				}
+			}
+			findings = append(findings, finding)
 			return true
 		},
 	)
@@ -124,35 +129,34 @@ type deprecationLine struct {
 	line int
 }
 
-// emptyDeprecationMarker returns the line holding a paragraph that is exactly
-// "Deprecated:".
-func emptyDeprecationMarker(group *ast.CommentGroup) (deprecationLine, bool) {
-	lines := docCommentLines(group, false)
+// emptyDeprecationMarker returns the line holding a paragraph whose first
+// line is exactly "Deprecated:", and whether the paragraph continues on the
+// next line. Staticcheck and gopls recognize a notice only by a paragraph
+// that starts with "Deprecated: " followed by text.
+func emptyDeprecationMarker(group *ast.CommentGroup) (deprecationLine, bool, bool) {
+	lines := docCommentLines(group)
 	for index, current := range lines {
-		if strings.TrimRight(current.text, " \t") != "Deprecated:" {
+		if strings.TrimRight(current.text, " \t") != "Deprecated:" ||
+			!startsCommentParagraph(lines, index) {
 			continue
 		}
 		endsParagraph := index == len(lines) - 1 || blankCommentLine(lines[index + 1].text)
-		if startsCommentParagraph(lines, index) && endsParagraph {
-			return current, true
-		}
+		return current, !endsParagraph, true
 	}
-	return deprecationLine{}, false
+	return deprecationLine{}, false, false
 }
 
 // docCommentLines returns the text lines of a doc comment following the
 // go/doc/comment rules: directive lines are removed and the common
 // indentation is stripped, so a line that is still indented belongs to a
-// code block rather than a paragraph. With dropSpace, one space after the
-// slashes of a line comment is dropped first, as go/ast does.
-func docCommentLines(group *ast.CommentGroup, dropSpace bool) []deprecationLine {
+// code block rather than a paragraph. One space after the slashes of a
+// line comment is dropped first, as go/ast does.
+func docCommentLines(group *ast.CommentGroup) []deprecationLine {
 	var lines []deprecationLine
 	for _, comment := range group.List {
 		if text, found := strings.CutPrefix(comment.Text, "//"); found {
 			if !goCommentDirective(text) {
-				if dropSpace {
-					text = strings.TrimPrefix(text, " ")
-				}
+				text = strings.TrimPrefix(text, " ")
 				lines = append(lines, deprecationLine{text: text, comment: comment})
 			}
 			continue
