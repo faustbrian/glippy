@@ -475,6 +475,7 @@ tautological-test-assertion,closure,control flow or SSA can use what callees in 
 temporary-variable-swap,package,reads its own package and the exported API of its imports
 test-context-not-t-context,package,reads its own package and the exported API of its imports
 test-failure-omits-value,package,reads its own package and the exported API of its imports
+test-never-reaches-package,package,reads its own package and the exported API of its imports
 test-os-call-not-t-method,package,reads its own package and the exported API of its imports
 test-pairing,package,reads its own package and the exported API of its imports
 testing-goroutine-call,package,reads its own package and the exported API of its imports
