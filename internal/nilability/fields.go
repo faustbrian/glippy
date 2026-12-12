@@ -22,8 +22,7 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 	sources := make(map[*ssa.UnOp]ssa.Value)
 	f.zeroFields = make(map[*ssa.UnOp]*ssa.Alloc)
 	f.fieldReassigned = make(map[*ssa.UnOp][]reachingValue)
-	escaped := newEscapeMemo(false)
-	escaped.flow = f
+	escaped := f.fieldEscapes()
 	f.globalReassigned = make(map[*ssa.UnOp][]reachingValue)
 	var accesses, globalAccesses []ssa.Instruction
 	resolve := func(value ssa.Value) ssa.Value {
@@ -81,16 +80,7 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 					}
 					// Only the nearest such access is tried, as for map reads.
 					found = true
-					writes := func(instruction ssa.Instruction) bool {
-						return mayWriteField(
-							instruction,
-							address.Field,
-							address.X.Type(),
-							base,
-							resolve,
-							escaped,
-						)
-					}
+					writes := f.fieldWrites(address, base, resolve)
 					var source ssa.Value
 					if store, isStore := earlier.(*ssa.Store); isStore {
 						source = store.Val
@@ -420,20 +410,7 @@ func (f *flow) globalSource(
 		if target != global || !f.dominates(earlier.Block(), load.Block()) {
 			continue
 		}
-		writes := func(instruction ssa.Instruction) bool {
-			store, isStore := instruction.(*ssa.Store)
-			if !isStore {
-				_, isMapUpdate := instruction.(*ssa.MapUpdate)
-				return !isMapUpdate && mayWrite(instruction)
-			}
-			switch store.Addr.(type) {
-			case *ssa.FieldAddr, *ssa.IndexAddr, *ssa.Alloc:
-				return false
-			case *ssa.Global:
-				return store.Addr == global
-			}
-			return true
-		}
+		writes := f.globalWrites(global)
 		if f.writesBetweenBy(earlier, load, writes) {
 			// Only stores to the variable itself may have run between, as
 			// in a lazy initialization: the read gives one of their values
@@ -882,4 +859,82 @@ func (f *flow) precedesInOrder(instruction, other ssa.Instruction) bool {
 		}
 	}
 	return false
+}
+
+// globalWrites reports the instructions that may change a package
+// variable's value, the one predicate behind load forwarding and the
+// repeat of a load (DEVELOP-7341). A store to the variable writes it, and
+// so does a store into a field or element of a struct or array variable
+// made through its own address; a store whose address is rooted at
+// another variable or a local allocation does not. A store through any
+// other pointer may reach a variable of a struct or array type, whose
+// address can be taken apart, or any variable through a pointer to it.
+// A map update changes no variable; anything else counts as mayWriteAcross
+// does.
+func (f *flow) globalWrites(global *ssa.Global) func(ssa.Instruction) bool {
+	aggregate := false
+	switch global.Type().(*types.Pointer).Elem().Underlying().(type) {
+	case *types.Struct, *types.Array:
+		aggregate = true
+	}
+	return func(instruction ssa.Instruction) bool {
+		store, isStore := instruction.(*ssa.Store)
+		if !isStore {
+			if _, isMapUpdate := instruction.(*ssa.MapUpdate); isMapUpdate {
+				return false
+			}
+			return f.mayWriteAcross(instruction)
+		}
+		address := store.Addr
+		projected := false
+		for {
+			switch step := address.(type) {
+			case *ssa.FieldAddr:
+				address, projected = step.X, true
+				continue
+			case *ssa.IndexAddr:
+				address, projected = step.X, true
+				continue
+			}
+			break
+		}
+		switch root := address.(type) {
+		case *ssa.Global:
+			return root == global
+		case *ssa.Alloc:
+			return false
+		}
+		return !projected || aggregate
+	}
+}
+
+// fieldWrites reports the instructions that may change the field address
+// selects on base, the one predicate behind field load forwarding and the
+// repeat of a field load (DEVELOP-7341).
+func (f *flow) fieldWrites(
+	address *ssa.FieldAddr,
+	base ssa.Value,
+	resolve func(ssa.Value) ssa.Value,
+) func(ssa.Instruction) bool {
+	escaped := f.fieldEscapes()
+	return func(instruction ssa.Instruction) bool {
+		return mayWriteField(
+			instruction,
+			address.Field,
+			address.X.Type(),
+			base,
+			resolve,
+			escaped,
+		)
+	}
+}
+
+// fieldEscapes returns the function's memo of allocations that escape
+// other than by being returned, shared by every field write question.
+func (f *flow) fieldEscapes() *escapeMemo {
+	if f.escapes == nil {
+		f.escapes = newEscapeMemo(false)
+		f.escapes.flow = f
+	}
+	return f.escapes
 }
