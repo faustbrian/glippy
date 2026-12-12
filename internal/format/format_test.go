@@ -3794,3 +3794,52 @@ func TestFormatKeepsCarriageReturnInLiterals(t *testing.T) {
 		t.Fatalf("File() = %q, want %q", got, want)
 	}
 }
+
+// TestFormatKeepsLineCommentsAroundCarriageReturns covers carriage returns
+// in and after line comments: a lone one inside a comment is kept, and the
+// ones that end a line, as in a doubled CRLF or at the end of the file, stay
+// out of the comment, as the Go scanner reads them.
+func TestFormatKeepsLineCommentsAroundCarriageReturns(t *testing.T) {
+	t.Parallel()
+
+	options := glippyformat.Options{Width: 80, TabWidth: 8, FitBudget: 1_000}
+	for _, test := range
+		[]struct {
+			name, input, want string
+		}{
+			{
+				name: "inside",
+				input: "package sample\n\n//one\rtwo\nvar x = 1\n",
+				want: "package sample\n\n//one\rtwo\nvar x = 1\n",
+			},
+			{
+				name: "doubled CRLF",
+				input: "package sample\n\n//one\r\r\nvar x = 1\n",
+				want: "package sample\n\n//one\nvar x = 1\n",
+			},
+			{
+				name: "end of file",
+				input: "package sample\n\nvar x = 1 // c\r",
+				want: "package sample\n\nvar x = 1 // c\n",
+			},
+		} {
+		t.Run(
+			test.name,
+			func(t *testing.T) {
+				t.Parallel()
+
+				file, err := source.Load("comment.go", []byte(test.input))
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := glippyformat.File(file, options)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(got) != test.want {
+					t.Fatalf("File() = %q, want %q", got, test.want)
+				}
+			},
+		)
+	}
+}

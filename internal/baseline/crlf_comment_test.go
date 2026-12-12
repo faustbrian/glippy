@@ -218,3 +218,47 @@ func TestApplyCountsOnlyTheCarriageReturnsTheScannerStrips(t *testing.T) {
 		t.Fatalf("Apply() = %#v", result)
 	}
 }
+
+// TestApplyMatchesBaselinesWhoseLineCommentRangeEndedAtACarriageReturn covers
+// a line comment holding a lone carriage return. Before DEVELOP-7371 the
+// comment ended at that carriage return, so a baseline generated then holds
+// the shorter range.
+func TestApplyMatchesBaselinesWhoseLineCommentRangeEndedAtACarriageReturn(t *testing.T) {
+	t.Parallel()
+
+	const input = "package sample\n\n//one\rtwo\nfunc run() {}\n"
+	root := t.TempDir()
+	file := loadBaselineFileWithSource(t, filepath.Join(root, "file.go"), input)
+	start := strings.Index(input, "//one")
+	diagnostic := func(end int) rules.Diagnostic {
+		return baselineDiagnostic(
+			file,
+			"comment-sentence-end",
+			"comment-sentence-end",
+			source.Range{Start: start, End: end},
+		)
+	}
+	short := diagnostic(start + len("//one"))
+	full := diagnostic(start + len("//one\rtwo"))
+	document, err := baseline.Generate(
+		root,
+		[]baseline.InputFile{{File: file, Diagnostics: []rules.Diagnostic{short}}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := baseline.Apply(
+		root,
+		document,
+		[]baseline.InputFile{{File: file, Diagnostics: []rules.Diagnostic{full}}},
+		baseline.ApplyOptions{ReportStale: true},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Files[0].Baselined) != 1 ||
+		len(result.Files[0].Diagnostics) != 0 ||
+		len(result.Problems) != 0 {
+		t.Fatalf("Apply() = %#v", result)
+	}
+}

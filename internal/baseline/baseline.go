@@ -489,8 +489,9 @@ func strippedCarriageReturns(raw string) int {
 	return len(raw) - len(kept)
 }
 
-// shortCommentSpan returns the span a range had in releases before
-// DEVELOP-6805 when it ends at a block comment holding carriage returns.
+// shortCommentSpan returns the span a range had in older releases when it
+// ends at a comment holding carriage returns: before DEVELOP-6805 for a block
+// comment, and before DEVELOP-7371 for a line comment.
 // go/ast measures ast.Comment.End from the comment text, from which the
 // scanner strips every \r, so such a range ended one byte short per \r in
 // its last comment.
@@ -505,8 +506,19 @@ func shortCommentSpan(file *source.File, range_ source.Range, span string) (stri
 	comment := last[0]
 	if comment.Kind != token.COMMENT ||
 		comment.Range.End != range_.End ||
-		comment.Range.Start < range_.Start ||
-		!strings.HasPrefix(comment.Raw, "/*") {
+		comment.Range.Start < range_.Start {
+		return "", false
+	}
+	// Before DEVELOP-7371 a line comment ended at its first carriage
+	// return, so a range ending at it stopped there.
+	if strings.HasPrefix(comment.Raw, "//") {
+		index := strings.IndexByte(comment.Raw, '\r')
+		if index < 0 {
+			return "", false
+		}
+		return span[:len(span) - (len(comment.Raw) - index)], true
+	}
+	if !strings.HasPrefix(comment.Raw, "/*") {
 		return "", false
 	}
 	carriageReturns := strippedCarriageReturns(comment.Raw)

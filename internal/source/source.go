@@ -1057,15 +1057,15 @@ func physicalTokenEnd(input []byte, start int, kind token.Token, literal string)
 }
 
 func commentEnd(input []byte, start int) (int, error) {
-	// As in the Go scanner, a line comment runs to the newline; a carriage
-	// return right before it belongs to a CRLF line ending, and any other
-	// carriage return is part of the comment.
+	// As in the Go scanner, a line comment runs to the newline, and the
+	// carriage returns that end it, before the newline or the end of the
+	// input, stay out of it; any other carriage return is part of it.
 	if bytes.HasPrefix(input[start:], []byte("//")) {
 		end := start + 2
 		for end < len(input) && input[end] != '\n' {
 			end++
 		}
-		if end < len(input) && end > start + 2 && input[end - 1] == '\r' {
+		for end > start + 2 && input[end - 1] == '\r' {
 			end--
 		}
 		return end, nil
