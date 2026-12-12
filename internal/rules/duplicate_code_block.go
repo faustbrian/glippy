@@ -138,9 +138,8 @@ func (duplicateCodeBlockRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 	if !found {
 		return nil, fmt.Errorf("%s requires the threshold option", duplicateCodeBlockID)
 	}
-	// Each sibling list yields, from every start, the shortest run that
-	// reaches the threshold. Runs with the same rolling key are compared
-	// in full, so a hash collision only splits a key into groups.
+	// Each sibling list yields, per start, the shortest run reaching the
+	// threshold; runs with one rolling key are compared in full.
 	keyed := make(map[uint64][]int)
 	var groups [][]shapeRun
 	type groupList struct {
@@ -157,7 +156,6 @@ func (duplicateCodeBlockRule) RunPackage(ctx *PackageContext) ([]PackageFinding,
 		}
 		var visit func(*shapeNode)
 		visit = func(parent *shapeNode) {
-			// No list below a subtree smaller than the threshold reaches it.
 			if int64(parent.size) < threshold {
 				return
 			}
@@ -387,7 +385,6 @@ func syntaxShape(root ast.Node) *shapeNode {
 			case *ast.Comment, *ast.CommentGroup:
 				return false
 			case *ast.Ident:
-				// The package clause is no code to copy.
 				if file, ok := root.(*ast.File); ok && value == file.Name {
 					return false
 				}
