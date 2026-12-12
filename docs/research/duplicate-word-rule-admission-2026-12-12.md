@@ -49,11 +49,11 @@ period on the next line. A third repeat is reported once.
 
 A reported word is repeated, but the repeat may be on purpose:
 grammatical doubles such as "had had" or "that that", test data such as
-BIP-39 vectors (`abandon abandon`), formatted type lists (`[string
-string]`), SQL (`REPEATABLE READ READ ONLY`, `ARRAY ARRAY`), Lua (`end
-end`) or prose about a value (`page after after`, `and or or`). Repeats
-in a different case, across lines of a string literal, or across
-separate comment groups are missed.
+BIP-39 vectors (`abandon abandon`), formatted type lists
+(`[string string]`), SQL (`REPEATABLE READ READ ONLY`, `ARRAY ARRAY`),
+Lua (`end end`) or prose about a value (`page after after`,
+`and or or`). Repeats in a different case, across lines of a string
+literal, or across separate comment groups are missed.
 
 ## Preset, Tier And Fix
 
