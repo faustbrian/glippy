@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"go/ast"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -142,4 +143,130 @@ func TestRunPackagesReplacesCachedEntriesThatFailToRestore(t *testing.T) {
 	if gotOne, gotA := counts(); gotOne != one || gotA != a {
 		t.Fatalf("the run after a recompute analyzed again: one %d, a %d", gotOne - one, gotA - a)
 	}
+}
+
+// TestRunPackagesReplacesNativeEntriesThatFailToRestore covers the native
+// typed tiers' cache the same way: an entry with a valid envelope that no
+// longer restores is replaced once, and the next run restores it.
+func TestRunPackagesReplacesNativeEntriesThatFailToRestore(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(t, filepath.Join(root, "go.mod"), "module example.com/nativereplace\n\ngo 1.26.0\n")
+	writeTypesFixture(t, filepath.Join(root, "native.go"), "package nativereplace\nfunc run(){target()}\nfunc target(){}\n")
+	backdate(t, root)
+	var mu sync.Mutex
+	runs := 0
+	registry, err := rules.NewRegistry(
+		typesRule{
+			metadata: typesMetadata("native-replace", rules.NodeCallExpr),
+			run: func(ctx *rules.TypesContext, node ast.Node) ([]rules.Finding, error) {
+				mu.Lock()
+				runs++
+				mu.Unlock()
+				return nil, nil
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cacheRoot := filepath.Join(t.TempDir(), "cache")
+	store, err := cache.Open(cacheRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	lint := func() analysis.StatisticsCache {
+		t.Helper()
+		statistics := analysis.NewStatistics()
+		if _, err := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Preset: rules.PresetCorrectness,
+				Cache: packageAnalyzerCacheOptions(store),
+				Statistics: statistics,
+			},
+			packageAnalyzerCacheLoadOptions(root),
+		);
+			err != nil {
+			t.Fatal(err)
+		}
+		return statistics.Snapshot().Cache
+	}
+	count := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return runs
+	}
+	lint()
+	if replaced := replaceCachedEntries(t, store, cacheRoot, `"requirement"`); replaced != 1 {
+		t.Fatalf("rewrote %d native entries, want 1", replaced)
+	}
+	before := count()
+	if counts := lint(); count() == before || counts.Invalidations != 1 || counts.Writes != 1 {
+		t.Fatalf("the unrestorable entry: rule ran again = %t, cache = %+v", count() != before, counts)
+	}
+	before = count()
+	if counts := lint(); count() != before || counts.Hits != 1 {
+		t.Fatalf("the run after the replace: rule ran again = %t, cache = %+v", count() != before, counts)
+	}
+}
+
+// replaceCachedEntries gives every entry whose payload contains marker a
+// shape restore rejects and returns how many it rewrote.
+func replaceCachedEntries(t *testing.T, store *cache.Store, cacheRoot, marker string) int {
+	t.Helper()
+	return replaceCachedPayloads(
+		t,
+		store,
+		cacheRoot,
+		func(payload []byte) bool { return bytes.Contains(payload, []byte(marker)) },
+		[]byte(`{"version":-1}`),
+	)
+}
+
+// replaceCachedPayloads replaces every entry whose payload matches with
+// replacement, keeping a valid envelope, and returns how many it rewrote.
+func replaceCachedPayloads(
+	t *testing.T,
+	store *cache.Store,
+	cacheRoot string,
+	matches func([]byte) bool,
+	replacement []byte,
+) int {
+	t.Helper()
+	replaced := 0
+	if err := filepath.WalkDir(
+		cacheRoot,
+		func(path string, entry os.DirEntry, err error) error {
+			if err != nil || !entry.Type().IsRegular() ||
+				!strings.HasSuffix(path, ".cache") {
+				return err
+			}
+			decoded, err := hex.DecodeString(strings.TrimSuffix(entry.Name(), ".cache"))
+			if err != nil {
+				return err
+			}
+			var key cache.Key
+			copy(key[:], decoded)
+			payload, found, err := store.Get(context.Background(), key)
+			if err != nil || !found || !matches(payload) {
+				return err
+			}
+			replaced++
+			return store.Replace(context.Background(), key, replacement)
+		},
+	);
+		err != nil {
+		t.Fatal(err)
+	}
+	return replaced
 }

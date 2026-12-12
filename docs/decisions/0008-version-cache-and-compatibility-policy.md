@@ -154,10 +154,12 @@ SHA-256 digest. Reads are bounded to 16 MiB, and corruption is a cache miss.
 Writers create and sync a same-shard temporary file, then publish it with an
 atomic create-if-absent hard link. Equal concurrent values converge; different
 valid values for one key fail as nondeterministic instead of overwriting one
-another. Rooted filesystem operations refuse symlink traversal outside the
+another, except that a caller that could not restore the stored value may
+replace it through an atomic rename. A hit refreshes an entry's modification
+time at most once an hour, so pruning evicts by last use. Rooted filesystem operations refuse symlink traversal outside the
 cache. Explicit pruning checks the limits from listings and file sizes; only
-when they do not hold does it remove canonical corruption and then the oldest
-canonical entries until caller-supplied count and encoded-byte limits hold
+when they do not hold does it remove canonical corruption and then the least
+recently used canonical entries until caller-supplied count and encoded-byte limits hold
 with a tenth of each, rounded down, to spare;
 unknown and temporary files remain untouched. Concurrent eviction can cause a
 miss but cannot supply invalid bytes. Cache data remains disposable and is never

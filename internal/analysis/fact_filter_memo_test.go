@@ -53,7 +53,8 @@ func TestRunPackagesKeepsDependencyFactFilterAnswers(t *testing.T) {
 	backdate(t, root)
 	analyzer, filtered := memoExportsAnalyzer()
 	registry := memoExportsRegistry(t, analyzer, filtered)
-	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	cacheRoot := filepath.Join(t.TempDir(), "cache")
+	store, err := cache.Open(cacheRoot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +93,24 @@ func TestRunPackagesKeepsDependencyFactFilterAnswers(t *testing.T) {
 	}
 	if messages, calls := run(); messages != "" || calls != 0 {
 		t.Fatalf("warm run: messages %q, filter calls %d, want none", messages, calls)
+	}
+	// An answer of the wrong shape, with a valid envelope, is filtered anew
+	// and replaced rather than failing the run as a conflict.
+	if replaced := replaceCachedPayloads(
+		t,
+		store,
+		cacheRoot,
+		func(payload []byte) bool { return len(payload) == 1 },
+		[]byte("xx"),
+	);
+		replaced == 0 {
+		t.Fatal("no filter answer to rewrite")
+	}
+	if messages, calls := run(); messages != "" || calls == 0 {
+		t.Fatalf("over malformed answers: messages %q, filter calls %d", messages, calls)
+	}
+	if messages, calls := run(); messages != "" || calls != 0 {
+		t.Fatalf("after replacing answers: messages %q, filter calls %d, want none", messages, calls)
 	}
 	writeTypesFixture(
 		t,
