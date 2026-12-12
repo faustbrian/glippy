@@ -25,6 +25,7 @@ func TestComplexityPresetRegistersCalibratedRules(t *testing.T) {
 		"too-many-results": 3,
 		"cyclomatic-complexity": 30,
 		"cognitive-complexity": 30,
+		"interface-method-count": 10,
 	}
 	for id, defaultValue := range wantDefaults {
 		metadata, found := registry.Metadata(id)
