@@ -151,6 +151,26 @@ func reachedAfterInferredSibling(p *T, c bool) {
 	}
 }
 
+type receiverCheck struct{}
+
+func (*receiverCheck) self() (bool, *receiverCheck) { return true, nil }
+
+type selfChecker interface{ self() (bool, *receiverCheck) }
+
+func reachedAfterInferredReceiverSibling(r *receiverCheck, c bool) {
+	var checker selfChecker = r
+	ok, s := checker.self()
+	if s != nil {
+		return
+	}
+	if c {
+		touch()
+	}
+	if ok {
+		use(1)
+	}
+}
+
 func reachedAfterInferredPointerMerged(p *T, c bool) {
 	if p != nil {
 		return
@@ -256,6 +276,21 @@ func reachedAfterConditional(target error) {
 							},
 						},
 					}, true
+				case "self":
+					// An inferred condition on the receiver that does not
+					// hold, with the second result passing the receiver.
+					return Declared{
+						TrueOnlyIf: []Condition{
+							{
+								Param: -1,
+								Holds: ConditionNonNil,
+								Inferred: true,
+							},
+						},
+						Results: map[int]Result{
+							1: {State: ResultFromParams, Params: 1},
+						},
+					}, true
 				case "checkPassthrough":
 					// An inferred condition that does not hold: the body
 					// returns true for a nil p.
@@ -304,6 +339,7 @@ func reachedAfterConditional(target error) {
 			"reachedAfterConditionalMerged": true,
 			"reachedAfterInferredSibling": true,
 			"reachedAfterInferredPointerMerged": true,
+			"reachedAfterInferredReceiverSibling": true,
 		} {
 		function := pkg.Func(name)
 		analyzed := Analyze(function, solved)

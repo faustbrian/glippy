@@ -165,6 +165,41 @@ func TestCorrelatedMergeUnsureFacts(t *testing.T) {
 	body := `
 func assertNotNil(v any) bool { return v != nil }
 
+func assertTrue(v bool) bool { return v }
+
+func reportedPhiAfterAssumedBool(c bool) int {
+	var p *T
+	if c {
+		p = &T{}
+	}
+	assertTrue(c)
+	return p.f
+}
+
+func reportedEdgeAssumedBool(c, d bool) int {
+	var p *T
+	if c {
+		assertTrue(!d)
+	} else {
+		p = &T{}
+	}
+	if d {
+		return p.f
+	}
+	return 0
+}
+
+func reportedFlagAfterAssumedBool(c bool) int {
+	var ok bool
+	var p *T
+	if c {
+		p = &T{}
+		ok = true
+	}
+	assertTrue(ok)
+	return p.f
+}
+
 func reportedAfterAssertedEdge(p *T, c bool) int {
 	var q *T
 	if c {
@@ -213,21 +248,36 @@ func callSwitch() int { return silentSwitchGuardInBool(1, nil) }
 		body,
 		Config{
 			Declared: func(function *types.Func) (Declared, bool) {
-				if function.Name() != "assertNotNil" {
-					return Declared{}, false
+				switch function.Name() {
+				case "assertNotNil":
+					return Declared{
+						TrueOnlyIf: []Condition{
+							{Param: 0, Holds: ConditionNonNil},
+						},
+						AssumesOnlyIf: []Condition{
+							{Param: 0, Holds: ConditionNonNil},
+						},
+					}, true
+				case "assertTrue":
+					return Declared{
+						TrueOnlyIf: []Condition{
+							{Param: 0, Holds: ConditionTrue},
+						},
+						AssumesOnlyIf: []Condition{
+							{Param: 0, Holds: ConditionTrue},
+						},
+					}, true
 				}
-				return Declared{
-					TrueOnlyIf: []Condition{{Param: 0, Holds: ConditionNonNil}},
-					AssumesOnlyIf: []Condition{
-						{Param: 0, Holds: ConditionNonNil},
-					},
-				}, true
+				return Declared{}, false
 			},
 		},
 	)
 	for name, reported := range
 		map[string]bool{
 			"reportedAfterAssertedEdge": true,
+			"reportedPhiAfterAssumedBool": true,
+			"reportedFlagAfterAssumedBool": true,
+			"reportedEdgeAssumedBool": true,
 			"reportedLoopCarriedPhi": true,
 			"callSwitch": false,
 		} {
