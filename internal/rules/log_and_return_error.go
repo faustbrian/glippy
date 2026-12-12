@@ -11,7 +11,7 @@ import (
 type logAndReturnErrorRule struct{}
 
 // NewLogAndReturnErrorRule constructs the rule for errors that are both
-// logged and returned from the same block.
+// logged and returned on the same path.
 func NewLogAndReturnErrorRule() Rule {
 	return logAndReturnErrorRule{}
 }
@@ -78,8 +78,8 @@ var logAndReturnLoggerMethods = []string{
 func (logAndReturnErrorRule) Metadata() Metadata {
 	return Metadata{
 		ID: "log-and-return-error",
-		Summary: "detects errors that are logged and then returned from the same block",
-		Documentation: "An error should be handled once. Logging an error and then returning it, wrapped or not, hands the same failure to a caller that will usually log it again, so one fault produces several log entries at different layers and the logs no longer say where it was handled. Either handle the error where it is logged, or return it with context and let the caller decide. The Uber and Google style guides, Dave Cheney, Ardan Labs, and 100 Go Mistakes #52 all give this guidance.",
+		Summary: "detects errors that are logged and then returned",
+		Documentation: "An error should be handled once. Logging an error and then returning it, wrapped or not, hands the same failure to a caller that will usually log it again, so one fault produces several log entries at different layers and the logs no longer say where it was handled. Either handle the error where it is logged, or return it with context and let the caller decide. The rule reports a logging call followed by a return of the error in the same block, and a logging call inside an if, switch, select, or nested block when every path from it leaves that statement and reaches a later return of the error in the enclosing block. The Uber and Google style guides, Dave Cheney, Ardan Labs, and 100 Go Mistakes #52 all give this guidance.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -87,7 +87,10 @@ func (logAndReturnErrorRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeBlockStmt, NodeCaseClause, NodeCommClause},
 		Categories: []Category{CategorySuspicious, CategoryMaintainability},
 		KnownLimitations: []string{
-			"Only a logging call statement followed by a return statement in the same block is reported; a return after the block, a bare return of named results, or a log call in a helper is not followed.",
+			"A logging call is followed to a return in the same block, or out of if, switch, select, and nested blocks to a return in an enclosing block; a log inside a loop or a labeled statement is not followed out of it, a bare return of named results is not followed, and a log call in a helper is not recognized.",
+			"A log in a branch is reported only when no path from it to the later return contains a return, break, continue, goto, or fallthrough statement, a call to panic or a selector call named Exit, Fatal*, Panic*, FailNow, Skip*, or Goexit, a loop without a condition, an empty select, or a write to the variable outside function literals; any of these suppresses the report even when it cannot change the outcome.",
+			"A log in a branch is never followed for a variable that may change out of sight: a package-level variable, a variable whose address is taken anywhere in the file, or a variable that a function literal in the file assigns.",
+			"Logs in the init statement or condition of an if or switch, and logs in defer or go statements, are not followed out of a branch.",
 			"Logging calls are the log and log/slog functions, the log.Logger and slog.Logger methods, and leveled methods such as Error, Errorf, Errorln, Errorw, Warn, Info, Debug, and Trace on types or interfaces named Logger, SugaredLogger, or Entry, including an error passed earlier in the chain as in logger.With(\"err\", err).Error(...); third-party package-level functions such as logrus.Errorf, interfaces that only embed another logger interface, and builders such as zerolog events are not recognized.",
 			"Any statement list is checked, not only an if err != nil body, so logging a possibly nil error and then returning it is reported too.",
 			"Error-typed struct fields are not followed, and an error variable that is reassigned or has its address taken between the logging call and the return is treated as a different error.",
@@ -126,8 +129,25 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 	}
 	loggedErrors := make(map[types.Object]logged)
 	var order []types.Object
+	// branchLogs holds logging calls nested in an earlier if, switch,
+	// select, or block statement of this list from which every path falls
+	// out of that statement and reaches the current one.
+	var branchLogs []logAndReturnBranchLog
 	findings := make([]Finding, 0)
 	for _, statement := range statements {
+		_, returns := statement.(*ast.ReturnStmt)
+		branchLogs = slices.DeleteFunc(
+			branchLogs,
+			func(entry logAndReturnBranchLog) bool {
+				if returns {
+					return slices.Contains(
+						errorVariablesWritten(info, statement),
+						entry.object,
+					)
+				}
+				return !logAndReturnPassesThrough(info, statement, entry.object)
+			},
+		)
 		for _, object := range errorVariablesWritten(info, statement) {
 			if _, seen := loggedErrors[object]; seen {
 				delete(loggedErrors, object)
@@ -140,6 +160,16 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 			}
 		}
 		switch value := statement.(type) {
+		case *ast.IfStmt,
+			*ast.SwitchStmt,
+			*ast.TypeSwitchStmt,
+			*ast.SelectStmt,
+			*ast.BlockStmt:
+			for _, entry := range logAndReturnFallingOut(info, value) {
+				if !logAndReturnOutOfSight(ctx, entry.object) {
+					branchLogs = append(branchLogs, entry)
+				}
+			}
 		case *ast.ExprStmt:
 			call, _ := ast.Unparen(value.X).(*ast.CallExpr)
 			if call == nil || !logAndReturnLoggingCall(info, call) {
@@ -167,10 +197,22 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 					returned[info.Uses[identifier]] = true
 				}
 			}
-			reported := make(map[*ast.CallExpr]bool)
+			candidates := make([]logAndReturnBranchLog, 0, len(order) + len(branchLogs))
 			for _, object := range order {
 				entry := loggedErrors[object]
-				if !returned[object] || reported[entry.call] {
+				candidates = append(
+					candidates,
+					logAndReturnBranchLog{
+						call: entry.call,
+						object: object,
+						name: entry.name,
+					},
+				)
+			}
+			candidates = append(candidates, branchLogs...)
+			reported := make(map[*ast.CallExpr]bool)
+			for _, entry := range candidates {
+				if !returned[entry.object] || reported[entry.call] {
 					continue
 				}
 				reported[entry.call] = true
@@ -195,6 +237,172 @@ func (logAndReturnErrorRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findi
 		}
 	}
 	return findings, nil
+}
+
+// logAndReturnBranchLog is a logging call of an error variable.
+type logAndReturnBranchLog struct {
+	call *ast.CallExpr
+	object types.Object
+	name string
+}
+
+// logAndReturnFallingOut returns the logging calls of error variables
+// nested in an if, switch, select, or block statement from which every
+// path completes the statement without writing the logged variable or
+// leaving by a return, a branch, or a call that does not return. Loops and
+// labeled statements are not entered.
+func logAndReturnFallingOut(info *types.Info, statement ast.Stmt) []logAndReturnBranchLog {
+	var lists [][]ast.Stmt
+	switch value := statement.(type) {
+	case *ast.IfStmt:
+		lists = append(lists, value.Body.List)
+		if value.Else != nil {
+			lists = append(lists, []ast.Stmt{value.Else})
+		}
+	case *ast.SwitchStmt:
+		lists = logAndReturnClauseBodies(value.Body)
+	case *ast.TypeSwitchStmt:
+		lists = logAndReturnClauseBodies(value.Body)
+	case *ast.SelectStmt:
+		lists = logAndReturnClauseBodies(value.Body)
+	case *ast.BlockStmt:
+		lists = append(lists, value.List)
+	}
+	var falling []logAndReturnBranchLog
+	for _, list := range lists {
+		var pending []logAndReturnBranchLog
+		for _, nested := range list {
+			pending = slices.DeleteFunc(
+				pending,
+				func(entry logAndReturnBranchLog) bool {
+					return !logAndReturnPassesThrough(
+						info,
+						nested,
+						entry.object,
+					)
+				},
+			)
+			pending = append(pending, logAndReturnFallingOut(info, nested)...)
+			pending = append(pending, logAndReturnLoggedErrors(info, nested)...)
+		}
+		falling = append(falling, pending...)
+	}
+	return falling
+}
+
+func logAndReturnClauseBodies(body *ast.BlockStmt) [][]ast.Stmt {
+	lists := make([][]ast.Stmt, 0, len(body.List))
+	for _, clause := range body.List {
+		switch value := clause.(type) {
+		case *ast.CaseClause:
+			lists = append(lists, value.Body)
+		case *ast.CommClause:
+			lists = append(lists, value.Body)
+		}
+	}
+	return lists
+}
+
+// logAndReturnLoggedErrors returns the error variables that a logging call
+// statement logs.
+func logAndReturnLoggedErrors(info *types.Info, statement ast.Stmt) []logAndReturnBranchLog {
+	expression, _ := statement.(*ast.ExprStmt)
+	if expression == nil {
+		return nil
+	}
+	call, _ := ast.Unparen(expression.X).(*ast.CallExpr)
+	if call == nil || !logAndReturnLoggingCall(info, call) {
+		return nil
+	}
+	var logged []logAndReturnBranchLog
+	for _, argument := range append([]ast.Expr{call.Fun}, call.Args...) {
+		for _, identifier := range errorVariablesIn(info, argument) {
+			logged = append(
+				logged,
+				logAndReturnBranchLog{
+					call: call,
+					object: info.Uses[identifier],
+					name: identifier.Name,
+				},
+			)
+		}
+	}
+	return logged
+}
+
+// logAndReturnPassesThrough reports whether every path through the
+// statement completes it with the variable unchanged: the statement has no
+// return or branch statement, no call that does not return, no loop
+// without a condition, no empty select, and does not assign the variable or
+// take its address outside function literals.
+func logAndReturnPassesThrough(info *types.Info, statement ast.Stmt, object types.Object) bool {
+	passes := true
+	ast.Inspect(
+		statement,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.FuncLit:
+				// Writes in function literals are excluded file-wide by
+				// logAndReturnOutOfSight, and their returns and branches
+				// are their own.
+				return false
+			case *ast.ReturnStmt, *ast.BranchStmt:
+				passes = false
+			case *ast.ForStmt:
+				passes = passes && value.Cond != nil
+			case *ast.SelectStmt:
+				passes = passes && len(value.Body.List) != 0
+			case *ast.CallExpr:
+				passes = passes && !callEndsControl(info, value)
+			}
+			return passes
+		},
+	)
+	return passes && !slices.Contains(errorVariablesWritten(info, statement), object)
+}
+
+// logAndReturnOutOfSight reports whether a call between a log and a later
+// return may change the variable without a visible write: a package-level
+// variable, which any function may assign, a variable whose address is
+// taken anywhere in the file, which a callee may write through, or a
+// variable that a function literal of the file assigns, which a call may
+// run. A log in a branch of such a variable is not followed.
+func logAndReturnOutOfSight(ctx *TypesContext, object types.Object) bool {
+	if object.Pkg() != nil && object.Parent() == object.Pkg().Scope() {
+		return true
+	}
+	return ctx.memoized(
+		"log-and-return-error-out-of-sight",
+		func() any {
+			changed := make(map[types.Object]bool)
+			ast.Inspect(
+				ctx.Syntax(),
+				func(node ast.Node) bool {
+					switch value := node.(type) {
+					case *ast.FuncLit:
+						// errorVariablesWritten stops at nested literals,
+						// which this walk visits in turn.
+						for _, written := range
+							errorVariablesWritten(
+								ctx.Info(),
+								value.Body,
+							) {
+							changed[written] = true
+						}
+					case *ast.UnaryExpr:
+						identifier, _ := ast.Unparen(value.X).(*ast.Ident)
+						if value.Op == token.AND && identifier != nil {
+							changed[ctx.Info().ObjectOf(
+								identifier,
+							)] = true
+						}
+					}
+					return true
+				},
+			)
+			return changed
+		},
+	).(map[types.Object]bool)[object]
 }
 
 // errorVariablesIn returns the identifiers in the expression that use a

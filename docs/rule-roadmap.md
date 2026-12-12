@@ -967,6 +967,7 @@ migration guidance in its release notes, under the
 | Ticket | Change | Migration guidance |
 | --- | --- | --- |
 | DEVELOP-6724 | `pooled-value-escape`, `shutdown-with-done-context`, `ineffective-recover` and `case-folded-literal-mismatch` join `correctness`, staying in `suspicious` | The `default` and `recommended` profiles report them; allow a rule with `-A <rule>` while fixing its findings, see each record's promotion section |
+| DEVELOP-6723 | `log-and-return-error` also reports an error logged in a branch and returned after it, and its summary changes to "detects errors that are logged and then returned" | Existing configurations may gain findings; remove the log or the return, or suppress a deliberate one with a reason, see the record's 2026-12-12 update |
 
 ## Sound Linter Port Queue
 
