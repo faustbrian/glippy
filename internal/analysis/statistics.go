@@ -223,11 +223,7 @@ func beginRuleMeasurement(statistics *Statistics) time.Time {
 }
 
 // recordRule adds one timed callback to a rule.
-func (s *Statistics) recordRule(
-	id string,
-	requirement rules.Requirement,
-	started time.Time,
-) {
+func (s *Statistics) recordRule(id string, requirement rules.Requirement, started time.Time) {
 	if s == nil || started.IsZero() {
 		return
 	}

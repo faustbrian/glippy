@@ -23,7 +23,11 @@ func TestStatisticsRuleCallbacksAccumulateAcrossWorkers(t *testing.T) {
 				// Each callback started a millisecond ago.
 				for range calls {
 					started := time.Now().Add(-time.Millisecond)
-					statistics.recordRule("callback", rules.RequireSyntax, started)
+					statistics.recordRule(
+						"callback",
+						rules.RequireSyntax,
+						started,
+					)
 				}
 			},
 		)
@@ -32,7 +36,12 @@ func TestStatisticsRuleCallbacksAccumulateAcrossWorkers(t *testing.T) {
 	statistics.recordRuleMetric(
 		"callback",
 		rules.RequireSyntax,
-		StatisticsMetric{Calls: 1, Duration: time.Second, Allocations: 7, AllocatedBytes: 70},
+		StatisticsMetric{
+			Calls: 1,
+			Duration: time.Second,
+			Allocations: 7,
+			AllocatedBytes: 70,
+		},
 	)
 	statistics.recordRuleMetric(
 		"facts",
@@ -57,7 +66,11 @@ func TestStatisticsRuleCallbacksAccumulateAcrossWorkers(t *testing.T) {
 	}
 	// A snapshot does not move the counts, so a second one agrees.
 	if again := statistics.Snapshot(); again.Rules[0].Metric.Calls != callback.Metric.Calls {
-		t.Fatalf("second snapshot calls = %d, want %d", again.Rules[0].Metric.Calls, callback.Metric.Calls)
+		t.Fatalf(
+			"second snapshot calls = %d, want %d",
+			again.Rules[0].Metric.Calls,
+			callback.Metric.Calls,
+		)
 	}
 }
 
@@ -70,7 +83,11 @@ func TestStatisticsRuleCallbackDoesNotAllocate(t *testing.T) {
 	allocations := testing.AllocsPerRun(
 		100,
 		func() {
-			statistics.recordRule("known", rules.RequireSyntax, beginRuleMeasurement(statistics))
+			statistics.recordRule(
+				"known",
+				rules.RequireSyntax,
+				beginRuleMeasurement(statistics),
+			)
 		},
 	)
 	if allocations != 0 {
