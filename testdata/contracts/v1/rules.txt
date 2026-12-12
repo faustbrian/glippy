@@ -423,6 +423,7 @@ shutdown-with-done-context	default=warn	presets=suspicious	tier=types	fixes=none
 single-argument-path-join	default=warn	presets=suspicious	tier=types	fixes=none
 single-case-select	default=warn	presets=style	tier=types	fixes=safe
 single-case-switch	default=warn	presets=style	tier=syntax	fixes=none
+single-case-table	default=warn	presets=restriction	tier=types	fixes=none
 single-implementation-interface	default=warn	presets=restriction	tier=types	fixes=none
 single-instantiation-generic	default=warn	presets=restriction	tier=types	fixes=none
 single-iteration-loop	default=warn	presets=suspicious	tier=types	fixes=none
