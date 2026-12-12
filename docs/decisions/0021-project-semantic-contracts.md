@@ -39,8 +39,11 @@ Configuration loading captures and canonicalizes exact contract bytes. Typed
 effect consumers resolve symbols against loaded `go/types` package graphs and
 validate all referenced parameter and result indexes plus required type
 relationships. Packages absent from a partial load remain deferred; symbols
-missing from a present package fail. This keeps file and editor selections
-usable without weakening validation of the graph that was actually loaded.
+missing from a present and complete package fail. Declarations in an
+incomplete package, which an import's export data filled in only part way,
+also remain deferred and bind in the load that type-checks that package.
+This keeps file and editor selections usable without weakening validation
+of the graph that was actually loaded.
 
 Configured records seed native effects before source inference and win for the
 same exact parameter or result relationship. The schema advances to native

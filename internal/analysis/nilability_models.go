@@ -23,13 +23,22 @@ func resolveNilabilityModels(
 	options PackageLoadOptions,
 	roots []*packages.Package,
 ) (models.Resolved, error) {
-	library, err := models.Embedded()
-	if err != nil {
-		return models.Resolved{}, fmt.Errorf("load nilability models: %w", err)
-	}
 	goVersion, err := goCommandVersion(ctx, options)
 	if err != nil {
 		return models.Resolved{}, err
+	}
+	return resolveNilabilityModelsFor(goVersion, roots)
+}
+
+// resolveNilabilityModelsFor binds the embedded library models to the
+// packages reachable from roots, with goVersion as the go command's version.
+func resolveNilabilityModelsFor(
+	goVersion string,
+	roots []*packages.Package,
+) (models.Resolved, error) {
+	library, err := models.Embedded()
+	if err != nil {
+		return models.Resolved{}, fmt.Errorf("load nilability models: %w", err)
 	}
 	environment := models.Environment{GoVersion: goVersion}
 	seen := make(map[*packages.Package]bool)

@@ -1368,7 +1368,11 @@ func loadNativeEffectFacts(
 		return nil, fmt.Errorf("resolve project semantic contracts: %w", err)
 	}
 	facts.addContracts(resolved)
-	modelSet, err := resolveNilabilityModels(ctx, options, roots)
+	goVersion, err := goCommandVersion(ctx, options)
+	if err != nil {
+		return nil, err
+	}
+	modelSet, err := resolveNilabilityModelsFor(goVersion, roots)
 	if err != nil {
 		return nil, err
 	}
@@ -1462,6 +1466,27 @@ func loadNativeEffectFacts(
 		}
 		layers = append(layers, loaded.Packages)
 		current = localEffectImports(loaded.Packages, prefixes, seen)
+	}
+	// The roots' types reach only what their imports' export data names, so
+	// a package that only an effect layer's source uses, such as a
+	// third-party logger behind a local wrapper that is not inlined, is
+	// bound to its contracts and models through the layer's own load.
+	// Otherwise what an effect layer's functions are known to do would
+	// depend on which packages are roots.
+	for _, layer := range layers {
+		layerContracts, err := contracts.Resolve(
+			options.Contracts,
+			effectTypePackages(layer),
+		)
+		if err != nil {
+			return nil, fmt.Errorf("resolve project semantic contracts: %w", err)
+		}
+		facts.addContracts(layerContracts)
+		layerModels, err := resolveNilabilityModelsFor(goVersion, layer)
+		if err != nil {
+			return nil, err
+		}
+		facts.addModelNoReturns(layerModels, layerContracts)
 	}
 	var layerPaths []string
 	for _, layer := range layers {
