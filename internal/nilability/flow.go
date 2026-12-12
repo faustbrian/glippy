@@ -37,8 +37,10 @@ const maxSolvePasses = 128
 // point through those facts, from Bottom. The shared SSA function is never
 // changed.
 type flow struct {
-	// fieldEffectCalls caches the calls whose callee has field effects.
-	fieldEffectCalls *[]*ssa.Call
+	// fieldEffectCalls caches the calls whose callee has field effects,
+	// each resolved once, and effectsAt the call each load reads.
+	fieldEffectCalls *[]effectCall
+	effectsAt map[effectKey]foundEffect
 	// alwaysReachedBlocks caches alwaysReached by block index.
 	alwaysReachedBlocks map[int]bool
 	// copies caches, by local, the whole store that makes it a copy of a
