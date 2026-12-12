@@ -3,6 +3,7 @@ package rulecatalog_test
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
@@ -176,6 +177,12 @@ func Status() {}
 // Deprecated:use Other.
 func Note() {}
 
+// Wrapped is old.
+//
+// Deprecated: Use Bar, added when Wrapped was
+// deprecated in v2.
+func Wrapped() {}
+
 func local() {
 	// deprecated: use other.
 	var value = 1
@@ -192,6 +199,47 @@ var Block = 2
 	result := runMalformedDeprecationNotice(t, "sample.go", input)
 	if len(result.Diagnostics) != 0 {
 		t.Fatalf("malformed-deprecation-notice diagnostics = %#v", result.Diagnostics)
+	}
+}
+
+func TestMalformedDeprecationNoticeReportsEveryGocriticForm(t *testing.T) {
+	t.Parallel()
+
+	openings := []string{
+		"Dprecated: ",
+		"Derecated: ",
+		"Depecated: ",
+		"Depekated: ",
+		"Deprcated: ",
+		"Depreated: ",
+		"Deprected: ",
+		"Deprecaed: ",
+		"Deprecatd: ",
+		"Deprecate: ",
+		"Derpecate: ",
+		"Derpecated: ",
+		"Depreacted: ",
+		"this type is deprecated",
+		"this function is deprecated",
+		"[[deprecated]]",
+		"note: deprecated",
+		"deprecated in",
+		"deprecated. use",
+		"deprecated! use",
+		"deprecated use",
+	}
+	for _, opening := range openings {
+		for _, written := range
+			[]string{opening, strings.ToLower(opening), strings.ToUpper(opening)} {
+			input := "package sample\n\n// Old is old.\n//\n// " +
+				written +
+				" the replacement here.\nfunc Old() {}\n"
+			result := runMalformedDeprecationNotice(t, "sample.go", input)
+			if got := diagnosticNames(input, result);
+				!reflect.DeepEqual(got, []string{written}) {
+				t.Fatalf("malformed-deprecation-notice for %q = %#v", written, got)
+			}
+		}
 	}
 }
 

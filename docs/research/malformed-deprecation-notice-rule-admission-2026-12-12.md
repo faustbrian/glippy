@@ -53,10 +53,22 @@ the first that:
 The finding is at the matched opening, and only the first match in a doc
 comment is reported, as in gocritic.
 
-Deliberate differences from gocritic: lines in code blocks are skipped,
-since they are example code; block comments are checked, which gocritic
-skips; and the comma variant is matched in any case, so gocritic's own
-example `deprecated, use FuncNew instead` is reported.
+Deliberate differences from gocritic:
+
+- lines in code blocks are skipped, since they are example code;
+- the wrapped lines of a recognized `Deprecated:` paragraph are skipped,
+  since they are the notice's text, so a continuation line that begins
+  "deprecated in v2" is not reported;
+- directive lines such as `//go:noinline` are dropped before paragraphs
+  are found, as go/doc drops them, so a notice after one still starts a
+  paragraph;
+- block comments are checked, which gocritic skips;
+- the doc comments gocritic does not visit are checked too: the package
+  clause and struct fields outside type declarations; import
+  specifications, which gocritic visits, are not, since go/doc does not
+  render their comments;
+- the comma variant is matched in any case, so gocritic's own example
+  `deprecated, use FuncNew instead` is reported.
 
 ## Near Misses
 
@@ -67,11 +79,11 @@ indented with a tab and with spaces, `[[deprecated]]`, "this type is
 deprecated" and "note: deprecated" in the middle of a line, a wrapped
 sentence whose second line begins "deprecated. It", `Deprecated:use`
 without a space, a line too short for a prefix, a local declaration, a
-recognized notice in a block comment, a suppressed notice and a generated
-file.
+recognized notice in a block comment, a recognized notice whose wrapped
+line begins "deprecated in", a suppressed notice and a generated file.
 
-Positive fixtures cover each case, comma and misspelling form, including
-lower-case misspellings, each prose opening, a block comment, an indented
+Positive fixtures cover each case and comma form, each of the thirteen
+misspellings in its own case and in lower case, each prose opening, a block comment, an indented
 comment, a notice inside the first paragraph, and a CRLF block comment.
 
 ## False-Positive Boundary

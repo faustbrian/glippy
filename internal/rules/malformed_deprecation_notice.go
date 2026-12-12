@@ -71,7 +71,7 @@ func (malformedDeprecationNoticeRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only doc comments of the package clause, package-level declarations, type and value specifications, and struct fields and interface methods are inspected; local declarations inside function bodies are not.",
 			"A line is checked only at its start, for gocritic's prefixes: a case or comma variant of Deprecated:, one of its thirteen one-letter misspellings, and the prose openings this type is deprecated, this function is deprecated, [[deprecated]], note: deprecated, deprecated in, and deprecated use with an optional period or exclamation mark. Prose elsewhere in a line is not reported.",
-			"Unlike gocritic, lines in code blocks are skipped, block comments are checked, and the comma variant is matched without regard to case.",
+			"Unlike gocritic, lines in code blocks and the wrapped lines of a recognized notice are skipped, directive lines do not end a paragraph, block comments and the doc comments of the package clause and of struct fields outside type declarations are checked, import specifications are not, and the comma variant is matched without regard to case.",
 			"No fix is offered because the notice's wording is a maintainer decision.",
 		},
 		Examples: []Example{
@@ -145,10 +145,18 @@ func (malformedDeprecationNoticeRule) RunSyntax(ctx *Context, node ast.Node) ([]
 // text to report and its message, checking each line as gocritic does.
 func malformedDeprecation(group *ast.CommentGroup) (deprecationLine, string, string, bool) {
 	previous := ""
+	inNotice := false
 	for _, line := range docCommentLines(group, true) {
 		text := line.text
-		if strings.HasPrefix(text, " ") || strings.HasPrefix(text, "\t") {
-			// A code block line.
+		switch {
+		case strings.TrimSpace(text) == "":
+			inNotice = false
+		case previous == "" && strings.HasPrefix(text, deprecationNoticePrefix):
+			// A recognized notice: its wrapped lines are its text.
+			inNotice = true
+		}
+		if inNotice || strings.HasPrefix(text, " ") || strings.HasPrefix(text, "\t") {
+			// A recognized notice's paragraph or a code block line.
 			previous = strings.TrimSpace(text)
 			continue
 		}
