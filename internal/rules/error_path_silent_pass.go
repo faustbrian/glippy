@@ -30,7 +30,8 @@ func (errorPathSilentPassRule) Metadata() Metadata {
 		Categories: []Category{CategorySuspicious},
 		KnownLimitations: []string{
 			"Only the if statement's own body is checked; its else branch and later uses of the error do not change the report.",
-			"A body that skips with t.Skip or fails the test is not reported, and neither is one that returns a value, breaks out of a loop, or calls anything other than Log or Logf.",
+			"A body that skips with t.Skip or fails the test is not reported, and neither is one that returns a value, including a bare return from a function with results, breaks out of a loop, or calls anything other than Log or Logf.",
+			"Function literals passed to (*testing.F).Fuzz are not checked, because a fuzz target returns to reject an input it cannot use.",
 			"Error checks in closures that take no test, such as goroutine bodies, are not checked.",
 			"No fix is offered, because whether the error is expected or should fail the test is a test decision.",
 		},
@@ -58,8 +59,12 @@ func (errorPathSilentPassRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 	info := ctx.Info()
 	findings := make([]Finding, 0)
 	var findingErr error
-	var visit func(body *ast.BlockStmt, testing bool)
-	visit = func(body *ast.BlockStmt, testing bool) {
+	fuzzTargets := make(map[*ast.FuncLit]bool)
+	var visit func(body *ast.BlockStmt, function *ast.FuncType)
+	visit = func(body *ast.BlockStmt, function *ast.FuncType) {
+		testing := functionTestingParameter(info, function) != nil
+		// A bare return in a function with results returns them.
+		returnsValues := function.Results != nil && function.Results.NumFields() > 0
 		ast.Inspect(
 			body,
 			func(node ast.Node) bool {
@@ -67,14 +72,28 @@ func (errorPathSilentPassRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 					return false
 				}
 				switch value := node.(type) {
+				case *ast.CallExpr:
+					if testingCallTo(info, value, "Fuzz") {
+						for _, argument := range value.Args {
+							if literal, ok := ast.Unparen(
+								argument,
+							).(*ast.FuncLit);
+								ok {
+								fuzzTargets[literal] = true
+							}
+						}
+					}
 				case *ast.FuncLit:
-					visit(
-						value.Body,
-						functionTestingParameter(info, value.Type) != nil,
-					)
+					// A fuzz target returns to reject an input it cannot use,
+					// as the Go fuzzing tutorial does.
+					if !fuzzTargets[value] {
+						visit(value.Body, value.Type)
+					}
 					return false
 				case *ast.IfStmt:
-					if !testing || !silentErrorCheck(info, value) {
+					if !testing ||
+						returnsValues && blockHasBareReturn(value.Body) ||
+						!silentErrorCheck(info, value) {
 						return true
 					}
 					range_, err := ctx.Range(value.Cond)
@@ -86,7 +105,7 @@ func (errorPathSilentPassRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 						findings,
 						Finding{
 							MessageKey: errorPathSilentPassID,
-							Message: "a non-nil error here ends the test or its case without failing it",
+							Message: "a non-nil error here is never reported as a test failure",
 							Range: range_,
 							Help: "fail with t.Fatal or t.Error, skip with t.Skip when the case cannot run, or say in a comment why the error is expected",
 						},
@@ -96,7 +115,7 @@ func (errorPathSilentPassRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 			},
 		)
 	}
-	visit(declaration.Body, functionTestingParameter(info, declaration.Type) != nil)
+	visit(declaration.Body, declaration.Type)
 	return findings, findingErr
 }
 
@@ -138,6 +157,31 @@ func silentErrorCheck(info *types.Info, statement *ast.IfStmt) bool {
 	return true
 }
 
+// blockHasBareReturn reports whether a block holds a return without results.
+func blockHasBareReturn(body *ast.BlockStmt) bool {
+	for _, statement := range body.List {
+		if value, ok := statement.(*ast.ReturnStmt); ok && len(value.Results) == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// testingCallTo reports whether a call calls the named method of the
+// testing package.
+func testingCallTo(info *types.Info, call *ast.CallExpr, name string) bool {
+	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if selector == nil {
+		return false
+	}
+	method, _ := info.Uses[selector.Sel].(*types.Func)
+	if method == nil {
+		return false
+	}
+	called, ok := testingMethod(method)
+	return ok && called == name
+}
+
 // implementsError reports whether a type is, or implements, error.
 func implementsError(type_ types.Type) bool {
 	errorInterface := errorType.Underlying().(*types.Interface)
@@ -148,17 +192,6 @@ func implementsError(type_ types.Type) bool {
 // testing package.
 func testingLogCall(info *types.Info, expression ast.Expr) bool {
 	call, _ := ast.Unparen(expression).(*ast.CallExpr)
-	if call == nil {
-		return false
-	}
-	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
-	if selector == nil {
-		return false
-	}
-	method, _ := info.Uses[selector.Sel].(*types.Func)
-	if method == nil {
-		return false
-	}
-	name, ok := testingMethod(method)
-	return ok && (name == "Log" || name == "Logf")
+	return call != nil &&
+		(testingCallTo(info, call, "Log") || testingCallTo(info, call, "Logf"))
 }

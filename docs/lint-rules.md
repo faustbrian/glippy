@@ -9056,7 +9056,10 @@ None.
 - Only the if statement's own body is checked; its else branch and later uses of the error do not
   change the report.
 - A body that skips with t.Skip or fails the test is not reported, and neither is one that returns a
-  value, breaks out of a loop, or calls anything other than Log or Logf.
+  value, including a bare return from a function with results, breaks out of a loop, or calls
+  anything other than Log or Logf.
+- Function literals passed to (*testing.F).Fuzz are not checked, because a fuzz target returns to
+  reject an input it cannot use.
 - Error checks in closures that take no test, such as goroutine bodies, are not checked.
 - No fix is offered, because whether the error is expected or should fail the test is a test
   decision.

@@ -68,9 +68,31 @@ func BenchmarkParse(b *testing.B) {
 		return
 	}
 }
+
+func check(tb testing.TB, s string) {
+	if _, err := parse(s); err != nil {
+		return
+	}
+}
+
+func TestContinue(t *testing.T) {
+	for _, s := range []string{"a"} {
+		if _, err := parse(s); err != nil {
+			continue
+		}
+	}
+}
 `
 	result := runErrorPathSilentPass(t, map[string]string{"sample_test.go": input})
-	want := []string{"err != nil", "nil != err", "err != nil", "err != nil", "(err != nil)"}
+	want := []string{
+		"err != nil",
+		"nil != err",
+		"err != nil",
+		"err != nil",
+		"(err != nil)",
+		"err != nil",
+		"err != nil",
+	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
 		t.Fatalf("error-path-silent-pass diagnostics = %#v", diagnostics)
@@ -92,7 +114,7 @@ func BenchmarkParse(b *testing.B) {
 		searchFrom = diagnostic.Range.End
 	}
 	first := diagnostics[0]
-	if first.Message != "a non-nil error here ends the test or its case without failing it" ||
+	if first.Message != "a non-nil error here is never reported as a test failure" ||
 		first.Help !=
 			"fail with t.Fatal or t.Error, skip with t.Skip when the case cannot run, or say in a comment why the error is expected" ||
 		len(first.Fixes) != 0 {
@@ -115,6 +137,22 @@ func helper() error {
 		return err
 	}
 	return nil
+}
+
+func open(t *testing.T) (n int, err error) {
+	n, err = parse("a")
+	if err != nil {
+		return
+	}
+	return n, nil
+}
+
+func FuzzParse(f *testing.F) {
+	f.Fuzz(func(t *testing.T, s string) {
+		if _, err := parse(s); err != nil {
+			return
+		}
+	})
 }
 
 func TestOutcomes(t *testing.T) {
