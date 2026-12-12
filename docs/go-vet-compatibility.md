@@ -140,11 +140,12 @@ decision and resource evidence are in
   analyzes it again against the package recompiled with its internal test
   files, so the dependency's facts can differ from `go vet`'s wherever those
   test files change what it sees:
-  - In a go1.26 or later module, an internal test file whose type implements
-    one of the package's interfaces with a printf wrapper makes that
-    interface method a wrapper too, and with it a dependency function that
-    forwards to it. `printf-arguments` running in process then misses that
-    function's format errors in the external test.
+  - An internal test file that assigns a type whose method is a printf
+    wrapper to one of the package's interfaces makes that interface method
+    a wrapper too, when the file declaring the interface is go1.26 or
+    later, and with it a dependency function that forwards to it.
+    `printf-arguments` running in process then misses that function's
+    format errors in the external test.
   - A method an internal test file adds at a shallower embedding depth
     shadows a promoted method, which can change the wrapper facts of
     `printf` and the never-returning functions of `ctrlflow`, which
