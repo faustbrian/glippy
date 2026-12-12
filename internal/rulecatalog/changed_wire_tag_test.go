@@ -98,6 +98,15 @@ type Order struct {
 	Plain string
 	Untagged string
 	hidden string
+	Loose any ` +
+	"`json:\"loose\"`" +
+	`
+	Attrs map[string]any ` +
+	"`json:\"attrs\"`" +
+	`
+	Extra map[string]any ` +
+	"`yaml:\",inline\"`" +
+	`
 }
 
 // Bare lost its last tag.
@@ -179,6 +188,18 @@ type Envelope[T any] struct {
 	Note struct{ V T } ` +
 	"`json:\"note\"`" +
 	`
+	Meta map[string]any ` +
+	"`json:\"meta\"`" +
+	`
+	Pair struct{ N int } ` +
+	"`json:\"pair\"`" +
+	`
+	Hook func(int) T ` +
+	"`json:\"hook\"`" +
+	`
+	Getter interface{ Get() T } ` +
+	"`json:\"getter\"`" +
+	`
 	Extra T ` +
 	"`yaml:\",inline\"`" +
 	`
@@ -211,6 +232,9 @@ type Generated struct {
 	Name string ` +
 	"`json:\"name\"`" +
 	`
+	Count int64 ` +
+	"`json:\"count\"`" +
+	`
 }
 `
 
@@ -238,6 +262,10 @@ fields = [
   { field = "Plain", key = "json", name = "Plain", type = "string" },
   { field = "Plain", key = "xml", name = "plain", type = "string" },
   { field = "Untagged", key = "json", name = "untagged", type = "string" },
+  { field = "Loose", key = "json", name = "loose", type = "string" },
+  { field = "Attrs", key = "json", name = "attrs", options = ["omitempty"], type = "map[string]any" },
+  { field = "Extra", key = "json", name = "Extra", type = "map[string]any" },
+  { field = "Label", key = "yaml", name = "label", type = "string" },
 ]
 
 [[wire-types]]
@@ -268,6 +296,10 @@ fields = [
   { field = "Fixed", key = "json", name = "fixed", type = "example.com/wire.Box[string]" },
   { field = "Wrapped", key = "json", name = "wrapped", type = "example.com/wire.Box[string]" },
   { field = "Note", key = "json", name = "note", type = "struct{V string}" },
+  { field = "Meta", key = "json", name = "meta", type = "map[string]int" },
+  { field = "Pair", key = "json", name = "pair", type = "struct{N int}" },
+  { field = "Hook", key = "json", name = "hook", type = "func(int) string" },
+  { field = "Getter", key = "json", name = "getter", type = "interface{Get() string}" },
   { field = "Extra.Name", key = "yaml", name = "name", type = "string" },
   { field = "Lost", key = "json", name = "lost", type = "string" },
 ]
@@ -293,7 +325,10 @@ fields = [{ field = "Name", key = "json", name = "name", type = "string" }]
 
 [[wire-types]]
 symbol = "example.com/wire.Generated"
-fields = [{ field = "Name", key = "json", name = "old", type = "string" }]
+fields = [
+  { field = "Name", key = "json", name = "old", type = "string" },
+  { field = "Count", key = "json", name = "count", type = "int32" },
+]
 
 [[wire-types]]
 symbol = "example.com/wire.Mirror"
@@ -353,7 +388,10 @@ func runWireRule(
 		filepath.Join(root, "generate.go"),
 		"//go:build ignore\n\npackage main\n\ntype Deleted struct{}\n",
 	)
-	// A package of generated files only still reports its removed type.
+	// generated.go sorts before wire.go, so the removed type Deleted lands
+	// in wire.go only because hand-written files are preferred, whatever
+	// the order. A package of generated files only still reports its
+	// removed type.
 	writeFixture(
 		t,
 		filepath.Join(root, "gen", "gen.go"),
@@ -572,7 +610,7 @@ func TestChangedWireTypeReportsChangedFieldTypes(t *testing.T) {
 	t.Parallel()
 
 	diagnostics, others := runWireRule(t, "changed-wire-type", rules.OptionSet{})
-	if len(others) != 0 {
+	if strings.Join(others, " ") != "generated.go:changed-wire-type:Count" {
 		t.Fatalf("generated diagnostics = %v", others)
 	}
 	assertWireDiagnostics(
@@ -582,6 +620,11 @@ func TestChangedWireTypeReportsChangedFieldTypes(t *testing.T) {
 		[]struct {
 			key, text, message string
 		}{
+			{
+				"removed-wire-field",
+				"Order",
+				`field Label, encoded under its yaml key as "label" in the wire contract, was removed from Order`,
+			},
 			{
 				"renamed-wire-field",
 				"Total",
@@ -604,6 +647,16 @@ func TestChangedWireTypeReportsChangedFieldTypes(t *testing.T) {
 			},
 			{
 				"changed-wire-type",
+				"Loose",
+				"field Loose has type any, but the wire contract records string",
+			},
+			{
+				"changed-wire-options",
+				"Attrs",
+				"field Attrs has json tag options [], but the wire contract records [omitempty]",
+			},
+			{
+				"changed-wire-type",
 				"Kind",
 				"field Kind has type string, but the wire contract records int",
 			},
@@ -611,6 +664,11 @@ func TestChangedWireTypeReportsChangedFieldTypes(t *testing.T) {
 				"changed-wire-type",
 				"Fixed",
 				"field Fixed has type example.com/wire.Box[int], but the wire contract records example.com/wire.Box[string]",
+			},
+			{
+				"changed-wire-type",
+				"Meta",
+				"field Meta has type map[string]any, but the wire contract records map[string]int",
 			},
 		},
 	)

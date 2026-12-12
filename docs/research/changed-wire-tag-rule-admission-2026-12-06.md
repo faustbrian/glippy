@@ -49,14 +49,17 @@ Four parts deliver it.
 - Each recorded entry is matched to the current shape by key and encoded name
   first, then by key and field, so renaming only a Go field keeps the wire
   shape. The rules compare every file of the package, generated ones
-  included, report only in files the lint run targets, report a field
+  included, report only in files the lint run targets (generated files
+  among them since 2026-12-13), report a field
   declared outside the type's own declaration (as in `type Order api.Order`)
   at the type's name, and do not report a type that is missing only because
   the build selection excludes its file.
 - Three rules split the differences:
   - `changed-wire-tag` (correctness): exact breaks only, a removed type, a
-    recorded type that is no longer a non-generic struct, and a `json` field
-    that was removed, is no longer encoded or encodes under another name.
+    recorded type that is no longer a struct, and a `json` field that was
+    removed, is no longer encoded or encodes under another name. Until
+    2026-12-13 a type that became generic was also reported as removed;
+    the update below compares it by encoded name instead.
   - `changed-wire-type` (suspicious): a changed field type, compared after
     resolving a top-level alias and writing `interface{}` as `any`, changed
     options after normalization, and a renamed or removed field under a key
@@ -89,9 +92,10 @@ name.
 Every `changed-wire-tag` report is a break of the project's own snapshot. A
 type change can keep the encoded form, such as widening an int within its
 range, which is why `changed-wire-type` is suspicious rather than
-correctness. Named types nested inside a field type, such as the element of
-`[]pkg.Item`, are compared by name only, so a change inside them is not seen
-and moving them to another package is reported as a type change. Custom
+correctness. A named type nested inside a field type, such as the element
+of `[]pkg.Item`, has its own shape compared only when the contract records
+it too; otherwise a change inside it is not seen, and moving it to another
+package is reported as a type change. Custom
 marshalers and xml's attribute and nesting rules are not modeled.
 
 ## Frequency And Classification
@@ -120,9 +124,10 @@ that keeps the snapshot complete.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
-The rules are types-tier package rules. They read generated files but report
-only in target files, skip test files and packages with type errors, support
-Go 1.25 and later, and honor ordinary suppressions.
+The rules are types-tier package rules. They read generated files and,
+since 2026-12-13, report in them too, report only in target files, skip
+test files and packages with type errors, support Go 1.25 and later, and
+honor ordinary suppressions.
 
 ## Fix
 
@@ -161,12 +166,16 @@ with fixtures and one is a sound boundary.
   no longer a non-generic struct, a false positive when every
   instantiation keeps the encoded shape. Encoded names cannot depend on
   a type argument, because a type parameter cannot be embedded, so the
-  rules now compare names and report removals and renames. They skip the
-  type and options of a field whose type holds a type parameter, with
-  struct, function and interface literals assumed to, and removals under
-  a key where a field tagged `,inline` holds one.
-  `wire-contract-out-of-date` reports that the contract no longer
-  records the type, since `glippy wire` drops it. Near misses cover
+  rules now compare names and report removals and renames. In a
+  generic type only, they skip the type and options of a field whose
+  type holds a type parameter anywhere, including inside struct,
+  function and interface literals, and removals under a key where a
+  field tagged `,inline` holds one. Non-generic types are compared as
+  before, which fixtures for `any`, `map[string]any` and an inlined
+  `map[string]any` confirm.
+  `wire-contract-out-of-date` reports that the type is now generic and
+  the contract records only non-generic types, since `glippy wire` drops
+  it. Near misses cover
   fields of type `T`, `[]T`, `map[string]T`, `Box[T]`,
   `struct{ V T }`, a promoted `Box[T]` field and an inlined `T`;
   positives cover a renamed and a removed field, and changed
@@ -180,3 +189,18 @@ with fixtures and one is a sound boundary.
   a nested type to another package changes the Go type, which
   `changed-wire-type` reports in the suspicious preset like any type
   change that may keep the encoding.
+
+### Compatibility
+
+Reporting in generated files is a minor-release change: a project with a
+wire contract can gain `changed-wire-tag` findings, which the `default`
+profile enables, in generated files. Comparing types that became
+generic by encoded name removes false positives and is patch-eligible
+on its own.
+The new findings need a wire contract, and no project in the 263-module
+survey above has one or a `//glippy:wire` marker, so existing users see
+no new diagnostics; a project that adopts contracts sees only real
+breaks of its own snapshot. To migrate, regenerate the contract with
+`glippy wire` to accept a deliberate change, record existing findings in
+a baseline, or turn the rules off for generated paths with a
+`[[lint.overrides]]` entry.

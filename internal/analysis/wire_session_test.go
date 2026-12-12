@@ -138,7 +138,7 @@ func TestRunPackagesInvalidatesNativeCacheWhenAnExcludedFileChanges(t *testing.T
 			}
 		},
 	)
-	run := func(declared string) int {
+	run := func(declared string) (int, analysis.StatisticsCache) {
 		t.Helper()
 		writeTypesFixture(
 			t,
@@ -147,6 +147,7 @@ func TestRunPackagesInvalidatesNativeCacheWhenAnExcludedFileChanges(t *testing.T
 		)
 		loadOptions := packageAnalyzerCacheLoadOptions(root)
 		loadOptions.Contracts = set
+		statistics := analysis.NewStatistics()
 		result, runErr := analysis.RunPackages(
 			context.Background(),
 			registry,
@@ -156,6 +157,7 @@ func TestRunPackagesInvalidatesNativeCacheWhenAnExcludedFileChanges(t *testing.T
 					"changed-wire-tag": rules.SeverityWarn,
 				},
 				Cache: packageAnalyzerCacheOptions(store),
+				Statistics: statistics,
 			},
 			loadOptions,
 		)
@@ -166,18 +168,24 @@ func TestRunPackagesInvalidatesNativeCacheWhenAnExcludedFileChanges(t *testing.T
 		for _, file := range result.Files {
 			count += len(file.Diagnostics)
 		}
-		return count
+		return count, statistics.Snapshot().Cache
 	}
 	// Another target's declaration of Order makes it defined per target,
 	// so it is not compared; once the excluded file stops declaring it,
-	// the cached empty result is stale.
-	if got := run("Order"); got != 0 {
+	// the cached empty result is stale and must miss, and declaring it
+	// again hits the first run's entry.
+	if got, _ := run("Order"); got != 0 {
 		t.Fatalf("diagnostics with a per-target Order = %d, want 0", got)
 	}
-	if got := run("Other"); got != 1 {
-		t.Fatalf("diagnostics after the excluded file changed = %d, want 1", got)
+	if got, statistics := run("Other");
+		got != 1 || statistics.Hits != 0 || statistics.Misses == 0 {
+		t.Fatalf(
+			"after the excluded file changed: diagnostics = %d, cache = %#v",
+			got,
+			statistics,
+		)
 	}
-	if got := run("Order"); got != 0 {
-		t.Fatalf("diagnostics after Order returned = %d, want 0", got)
+	if got, statistics := run("Order"); got != 0 || statistics.Hits == 0 {
+		t.Fatalf("after Order returned: diagnostics = %d, cache = %#v", got, statistics)
 	}
 }

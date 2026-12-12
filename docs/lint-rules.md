@@ -3116,9 +3116,10 @@ None.
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
 - A recorded type that becomes generic is compared by encoded name, which every instantiation
-  shares; the type and options of a field that holds a type parameter, and fields under a key where
-  a type parameter is inlined, are not compared, and wire-contract-out-of-date reports that the
-  contract no longer records the type.
+  shares; in a generic type only, the type and options of a field whose type holds a type parameter
+  anywhere, and fields under a key where a type parameter is inlined, are not compared, and
+  wire-contract-out-of-date reports that the type is now generic and the contract records only
+  non-generic types.
 - A type with another declaration in a file the build selection excludes is defined per target, so
   its fields are not compared.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
@@ -3207,9 +3208,10 @@ None.
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
 - A recorded type that becomes generic is compared by encoded name, which every instantiation
-  shares; the type and options of a field that holds a type parameter, and fields under a key where
-  a type parameter is inlined, are not compared, and wire-contract-out-of-date reports that the
-  contract no longer records the type.
+  shares; in a generic type only, the type and options of a field whose type holds a type parameter
+  anywhere, and fields under a key where a type parameter is inlined, are not compared, and
+  wire-contract-out-of-date reports that the type is now generic and the contract records only
+  non-generic types.
 - A type with another declaration in a file the build selection excludes is defined per target, so
   its fields are not compared.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
@@ -39580,9 +39582,10 @@ None.
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
 - A recorded type that becomes generic is compared by encoded name, which every instantiation
-  shares; the type and options of a field that holds a type parameter, and fields under a key where
-  a type parameter is inlined, are not compared, and wire-contract-out-of-date reports that the
-  contract no longer records the type.
+  shares; in a generic type only, the type and options of a field whose type holds a type parameter
+  anywhere, and fields under a key where a type parameter is inlined, are not compared, and
+  wire-contract-out-of-date reports that the type is now generic and the contract records only
+  non-generic types.
 - A type with another declaration in a file the build selection excludes is defined per target, so
   its fields are not compared.
 - A field's type is compared by name with package paths, after resolving an alias at the top level

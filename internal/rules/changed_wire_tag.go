@@ -57,7 +57,7 @@ func NewWireContractOutOfDateRule() Rule {
 var wireCommonLimitations = []string{
 	"The rules do nothing until a contract file selected in analysis.contract-files records wire types, and wire-contract-out-of-date also reports types marked //glippy:wire or matched by its packages option.",
 	"Under json the recorded fields follow encoding/json: exported fields under their tag name, or their Go name when the tag gives none or an invalid one, fields promoted from untagged embedded structs by their path such as Base.ID, an embedded struct with a tag name as a named field even when its type is unexported, and the shallowest or only tagged field of a name. Under xml, yaml, toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded, and a field tagged \",inline\" contributes its struct's fields by path instead of a key of its own. Custom marshalers, and xml's attribute and nesting rules, are not modeled.",
-	"A recorded type that becomes generic is compared by encoded name, which every instantiation shares; the type and options of a field that holds a type parameter, and fields under a key where a type parameter is inlined, are not compared, and wire-contract-out-of-date reports that the contract no longer records the type.",
+	"A recorded type that becomes generic is compared by encoded name, which every instantiation shares; in a generic type only, the type and options of a field whose type holds a type parameter anywhere, and fields under a key where a type parameter is inlined, are not compared, and wire-contract-out-of-date reports that the type is now generic and the contract records only non-generic types.",
 	"A type with another declaration in a file the build selection excludes is defined per target, so its fields are not compared.",
 	"A field's type is compared by name with package paths, after resolving an alias at the top level and writing interface{} as any. A named type nested inside it, such as the element of []pkg.Item, has its own shape compared only when the contract records it too, so mark such types //glippy:wire; moving one to another package is reported as a type change.",
 	"A contract type is compared only when its package is loaded and type-checks; a type the contract lists in a package outside the load is not checked, and a type declared only in a file the build selection excludes is not reported as removed. glippy wire records the union of every analysis target. Types in generated files are compared and reported there, and findings go only to the files the lint run targets; a field declared outside the type's own declaration, as in type Order api.Order, is reported at the type's name.",
@@ -307,6 +307,7 @@ func (rule wireContractRule) RunPackage(ctx *PackageContext) ([]PackageFinding, 
 					found,
 					structure,
 					contracted[name],
+					generic,
 				)
 			}
 		}
@@ -332,19 +333,23 @@ func compareWireType(
 	found wireSpec,
 	structure *types.Struct,
 	wire contracts.WireType,
+	generic bool,
 ) {
 	current := contracts.WireEntries(structure)
 	used := make([]bool, len(current))
-	// variable lists the keys under which a field tagged ",inline" holds
-	// a type parameter, so the encoded names depend on the instantiation.
+	// variable lists the keys under which a field of a generic type
+	// tagged ",inline" holds a type parameter, so the encoded names depend
+	// on the instantiation.
 	variable := make([]string, 0)
 	for index := range structure.NumFields() {
+		if !generic || !variesByInstantiation(structure.Field(index).Type()) {
+			continue
+		}
 		tag := reflect.StructTag(structure.Tag(index))
 		for _, key := range contracts.WireKeys[1:] {
 			value, _ := tag.Lookup(key)
 			_, options, _ := strings.Cut(value, ",")
-			if slices.Contains(strings.Split(options, ","), "inline") &&
-				variesByInstantiation(structure.Field(index).Type()) {
+			if slices.Contains(strings.Split(options, ","), "inline") {
 				variable = append(variable, key)
 			}
 		}
@@ -397,9 +402,9 @@ func compareWireType(
 				),
 			)
 		}
-		// The type and options of a field that holds a type parameter
-		// depend on the instantiation.
-		if mode != wireTypes || variesByInstantiation(got.Var.Type()) {
+		// The type and options of a generic type's field that holds a type
+		// parameter depend on the instantiation.
+		if mode != wireTypes || generic && variesByInstantiation(got.Var.Type()) {
 			continue
 		}
 		recorded := contracts.NormalizeWireOptions(want.Key, want.Options, got.Var.Type())
@@ -452,32 +457,46 @@ func compareWireType(
 	}
 }
 
-// variesByInstantiation reports whether a field type holds a type
-// parameter, so its encoding depends on the instantiation. Aliases are
-// resolved at every level, and struct, function and interface literals are
-// assumed to vary.
+// variesByInstantiation reports whether a field type of a generic struct
+// holds a type parameter anywhere, so its encoding depends on the
+// instantiation. Aliases are resolved at every level, and named types are
+// followed through their type arguments only.
 func variesByInstantiation(type_ types.Type) bool {
+	var parts []types.Type
 	switch value := types.Unalias(type_).(type) {
 	case *types.TypeParam:
 		return true
-	case *types.Basic:
-		return false
 	case *types.Named:
-		arguments := value.TypeArgs()
-		for index := range arguments.Len() {
-			if variesByInstantiation(arguments.At(index)) {
-				return true
-			}
+		for index := range value.TypeArgs().Len() {
+			parts = append(parts, value.TypeArgs().At(index))
 		}
-		return false
 	case *types.Map:
-		return variesByInstantiation(value.Key()) || variesByInstantiation(value.Elem())
+		parts = []types.Type{value.Key(), value.Elem()}
 	case interface {
 		Elem() types.Type
 	}:
-		return variesByInstantiation(value.Elem())
+		parts = []types.Type{value.Elem()}
+	case *types.Struct:
+		for field := range value.Fields() {
+			parts = append(parts, field.Type())
+		}
+	case *types.Signature:
+		for _, tuple := range []*types.Tuple{value.Params(), value.Results()} {
+			for variable := range tuple.Variables() {
+				parts = append(parts, variable.Type())
+			}
+		}
+	case *types.Interface:
+		for method := range value.Methods() {
+			parts = append(parts, method.Type())
+		}
+		parts = slices.AppendSeq(parts, value.EmbeddedTypes())
+	case *types.Union:
+		for index := range value.Len() {
+			parts = append(parts, value.Term(index).Type())
+		}
 	}
-	return true
+	return slices.ContainsFunc(parts, variesByInstantiation)
 }
 
 // reportRemovedWireField reports a recorded entry that no current field

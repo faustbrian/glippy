@@ -405,19 +405,14 @@ func addPackageSelectionComponents(
 	return nil
 }
 
-// constrainedTypeSelections returns, when the run has wire types, the
-// sorted type names each loaded package declares in the files its build
-// excludes, by package ID. The wire rules read them, and those files are
-// otherwise keyed only by path, so editing one alone must change the key.
+// constrainedTypeSelections returns the sorted type names that each
+// loaded package declares in the files its build excludes, by package ID.
+// The wire rules read them, and those files are otherwise keyed only by
+// path, so editing one alone must change the key.
 func constrainedTypeSelections(loaded PackageLoadResult) map[string][]string {
-	selections := make(map[string][]string)
-	if len(loaded.wireTypes) == 0 {
-		return selections
-	}
-	for _, pkg := range loaded.Packages {
-		selections[pkg.ID] = slices.Sorted(
-			maps.Keys(constrainedTypeNames(pkg.Name, pkg.IgnoredFiles)),
-		)
+	selections := make(map[string][]string, len(loaded.constrainedTypes))
+	for id, names := range loaded.constrainedTypes {
+		selections[id] = slices.Sorted(maps.Keys(names))
 	}
 	return selections
 }
