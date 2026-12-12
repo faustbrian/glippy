@@ -131,7 +131,12 @@ func TestUnitcheckerFactAnalyzerRunnerUsesBoundedExactGoInvocation(t *testing.T)
 		t.Skip("Glippy does not support Windows runtime execution")
 	}
 
-	root := t.TempDir()
+	// The root is reached through a symlink on every platform, so the PWD
+	// check below fails if the run inherits the caller's directory.
+	root := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(t.TempDir(), root); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(root, "sample.go")
 	input := []byte("package sample\nfunc run() {}\n")
 	file, err := source.Load(path, input)
