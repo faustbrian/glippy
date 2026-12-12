@@ -20,7 +20,7 @@ func NewErrorPathSilentPassRule() Rule {
 func (errorPathSilentPassRule) Metadata() Metadata {
 	return Metadata{
 		ID: errorPathSilentPassID,
-		Summary: "detects test error checks that end the test or case without failing",
+		Summary: "detects test error checks that never report a non-nil error as a failure",
 		Documentation: "In a test, if err != nil { return } ends the test, or the subtest, as a pass, and continue moves a table loop to the next case, so an unexpected error is never reported; t.Log records it where nobody looks. Some tests do this on purpose, such as a case that either of two layers may reject, so the rule is in the restriction preset. It reports, in a function or function literal in a _test.go file that takes a *testing.T, *testing.B or testing.TB, an if statement whose condition compares a value of an error type with nil using != and whose body holds only bare returns, continue statements and calls to the test's Log or Logf.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
@@ -30,8 +30,8 @@ func (errorPathSilentPassRule) Metadata() Metadata {
 		Categories: []Category{CategorySuspicious},
 		KnownLimitations: []string{
 			"Only the if statement's own body is checked; its else branch and later uses of the error do not change the report.",
-			"A body that skips with t.Skip or fails the test is not reported, and neither is one that returns a value, including a bare return from a function with results, breaks out of a loop, or calls anything other than Log or Logf.",
-			"Function literals passed to (*testing.F).Fuzz are not checked, because a fuzz target returns to reject an input it cannot use.",
+			"A body that skips with t.Skip or fails the test is not reported, and neither is one that returns a value, including a bare return from a function with an error result, breaks out of a loop, or calls anything other than Log or Logf.",
+			"Function literals passed to (*testing.F).Fuzz are not checked, because a fuzz target returns to reject an input it cannot use. Named functions passed to Fuzz, and helpers a fuzz target calls, are still checked.",
 			"Error checks in closures that take no test, such as goroutine bodies, are not checked.",
 			"No fix is offered, because whether the error is expected or should fail the test is a test decision.",
 		},
@@ -63,8 +63,15 @@ func (errorPathSilentPassRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 	var visit func(body *ast.BlockStmt, function *ast.FuncType)
 	visit = func(body *ast.BlockStmt, function *ast.FuncType) {
 		testing := functionTestingParameter(info, function) != nil
-		// A bare return in a function with results returns them.
-		returnsValues := function.Results != nil && function.Results.NumFields() > 0
+		// A bare return in a function with a named error result returns
+		// the error to the caller.
+		returnsError := false
+		if function.Results != nil {
+			for _, field := range function.Results.List {
+				returnsError = returnsError ||
+					implementsError(info.TypeOf(field.Type))
+			}
+		}
 		ast.Inspect(
 			body,
 			func(node ast.Node) bool {
@@ -92,7 +99,7 @@ func (errorPathSilentPassRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 					return false
 				case *ast.IfStmt:
 					if !testing ||
-						returnsValues && blockHasBareReturn(value.Body) ||
+						returnsError && blockHasBareReturn(value.Body) ||
 						!silentErrorCheck(info, value) {
 						return true
 					}

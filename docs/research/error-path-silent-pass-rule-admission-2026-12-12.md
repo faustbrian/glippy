@@ -30,14 +30,14 @@ In a `_test.go` file, in a function or function literal that takes a
 `*testing.T`, `*testing.B` or `testing.TB`, the rule reports an `if`
 statement whose condition, parentheses aside, compares a value of a type
 that implements `error` with the predeclared `nil` using `!=`, on either
-side, and whose body is not empty and holds only bare returns, unlabeled
+side, and whose body is not empty and holds only bare returns,
 `continue` statements and calls to the test's `Log` or `Logf`. It reports
 at the condition. Function literals inside are checked by their own
 parameters, so a closure that takes no test is not checked and a subtest
 literal is.
 
-The rule leaves alone a bare return from a function with results, which
-returns the error to its caller, and function literals passed to
+The rule leaves alone a bare return from a function with an error result,
+which returns the error to its caller, and function literals passed to
 `(*testing.F).Fuzz`, because a fuzz target returns to reject an input it
 cannot use, as the Go fuzzing tutorial does. The else branch and later
 uses of the error do not change the report.
@@ -50,13 +50,14 @@ Each has a fixture: `return err` in a helper, `t.Fatal`, `t.Skip` and
 `p != nil`, `return err` in a closure, `break`, `t.Logf` followed by
 another call, a channel receive, an assignment, a call through a struct
 field, a function in a test file without a testing parameter, a bare
-return from a helper with named results, a fuzz target, and a non-test
+return from a helper with a named error result, a fuzz target, and a non-test
 file.
 
 Positive fixtures cover a bare return, `nil != err` with `t.Logf` and an
 else branch, `t.Log` with `continue`, a bare return in a subtest with a
 concrete error type, a benchmark with `b.Log`, a return and a
-parenthesized condition, a `testing.TB` helper, and a plain `continue`.
+parenthesized condition, a `testing.TB` helper, a plain `continue`, and a bare return from a
+helper whose only named result is an int.
 
 ## False-Positive Boundary
 

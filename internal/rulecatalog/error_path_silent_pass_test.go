@@ -75,6 +75,13 @@ func check(tb testing.TB, s string) {
 	}
 }
 
+func count(t *testing.T) (n int) {
+	if _, err := parse("a"); err != nil {
+		return
+	}
+	return 1
+}
+
 func TestContinue(t *testing.T) {
 	for _, s := range []string{"a"} {
 		if _, err := parse(s); err != nil {
@@ -90,6 +97,7 @@ func TestContinue(t *testing.T) {
 		"err != nil",
 		"err != nil",
 		"(err != nil)",
+		"err != nil",
 		"err != nil",
 		"err != nil",
 	}
