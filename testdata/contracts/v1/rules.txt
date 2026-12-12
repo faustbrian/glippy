@@ -473,6 +473,7 @@ tautological-test-assertion	default=warn	presets=suspicious	tier=ssa	fixes=none
 temporary-variable-swap	default=warn	presets=style	tier=types	fixes=safe
 test-context-not-t-context	default=warn	presets=pedantic	tier=types	fixes=none
 test-failure-omits-value	default=warn	presets=pedantic	tier=types	fixes=none
+test-never-reaches-package	default=warn	presets=restriction	tier=types	fixes=none
 test-os-call-not-t-method	default=warn	presets=restriction	tier=types	fixes=none
 test-pairing	default=warn	presets=restriction	tier=types	fixes=none
 testing-goroutine-call	default=warn	presets=correctness	tier=types	fixes=none
