@@ -37,7 +37,7 @@ func (goroutineTestTerminationRule) Metadata() Metadata {
 			"Calls through the testing.TB interface are not reported, because the callee is not static.",
 			"Any exported function of github.com/stretchr/testify/require other than New, any method of require.Assertions, including those a testify suite's Require() returns, and assert's FailNow and FailNowf, as functions or as methods of assert.Assertions, including a suite's promoted s.FailNow(), count as calling FailNow; other assertion packages are not recognized.",
 			"Goroutines started with (*sync.WaitGroup).Go are followed like go statements; testifylint's check of HTTP handler functions is not ported.",
-			"Each goroutine is reported once per method name, at the go statement.",
+			"Each goroutine is reported once per method name, at the go statement or WaitGroup.Go call.",
 		},
 		Examples: []Example{
 			{
@@ -103,7 +103,19 @@ func (goroutineTestTerminationRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 				}
 				syntax = call
 				function = goroutineFunction(argument, ctx.SSAPackage())
-				names = terminatingCallNames(ctx.Info(), function, false)
+				// testing-goroutine-call reads the function literals nested
+				// in a goroutine it follows, so it reports this one too.
+				vetFollows := false
+				if outer, started := enclosingGoStatement(ctx.Function());
+					outer != nil {
+					vetFollows = vetScans &&
+						testingGoroutineVetFollows(
+							ctx.Info(),
+							outer,
+							started,
+						)
+				}
+				names = terminatingCallNames(ctx.Info(), function, vetFollows)
 			default:
 				continue
 			}
@@ -131,7 +143,7 @@ func goroutineTerminationFinding(name string, range_ source.Range) Finding {
 	switch {
 	case strings.HasPrefix(name, "require."):
 		return Finding{
-			MessageKey: "goroutine-test-require",
+			MessageKey: "goroutine-test-testify",
 			Message: fmt.Sprintf(
 				"the goroutine calls %s, which calls T.FailNow when the assertion fails and must be called in the same goroutine as the test",
 				name,
@@ -141,7 +153,7 @@ func goroutineTerminationFinding(name string, range_ source.Range) Finding {
 		}
 	case strings.HasPrefix(name, "assert."):
 		return Finding{
-			MessageKey: "goroutine-test-require",
+			MessageKey: "goroutine-test-testify",
 			Message: fmt.Sprintf(
 				"the goroutine calls %s, which calls T.FailNow and must be called in the same goroutine as the test",
 				name,
@@ -161,6 +173,33 @@ func goroutineTerminationFinding(name string, range_ source.Range) Finding {
 			name +
 			" there, or use t.Error, which is safe in any goroutine",
 	}
+}
+
+// enclosingGoStatement returns the go statement that starts the function or
+// one of the function literals around it, and the function it starts.
+func enclosingGoStatement(function *ssa.Function) (*ast.GoStmt, *ssa.Function) {
+	for ; function.Parent() != nil; function = function.Parent() {
+		// A range-over-func body has no function literal and never
+		// matches.
+		literal, _ := function.Syntax().(*ast.FuncLit)
+		var found *ast.GoStmt
+		ast.Inspect(
+			function.Parent().Syntax(),
+			func(node ast.Node) bool {
+				if statement, ok := node.(*ast.GoStmt);
+					ok &&
+						literal != nil &&
+						ast.Unparen(statement.Call.Fun) == literal {
+					found = statement
+				}
+				return found == nil
+			},
+		)
+		if found != nil {
+			return found, function
+		}
+	}
+	return nil, nil
 }
 
 // waitGroupGoArgument returns the function a (*sync.WaitGroup).Go call

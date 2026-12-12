@@ -11426,7 +11426,7 @@ None.
   s.FailNow(), count as calling FailNow; other assertion packages are not recognized.
 - Goroutines started with (*sync.WaitGroup).Go are followed like go statements; testifylint's check
   of HTTP handler functions is not ported.
-- Each goroutine is reported once per method name, at the go statement.
+- Each goroutine is reported once per method name, at the go statement or WaitGroup.Go call.
 
 ### Example: Report failures back to the test goroutine
 
@@ -31280,8 +31280,8 @@ None.
 - The parent is a local variable or parameter of type *testing.T, *testing.B, or testing.TB declared
   outside the literal; a testing value reached through a struct field, such as a suite's s.t, is not
   reported.
-- Calls inside a function literal started by a go statement are left to goroutine-test-termination,
-  which reports them for any test value.
+- Calls inside a function literal started by a go statement or WaitGroup.Go are left to
+  goroutine-test-termination, which reports them for any test value.
 - Helpers that receive the parent and call FailNow are not followed, except testify's require
   package functions with the parent as their first argument, and methods of *require.Assertions
   values declared outside the subtest and not assigned inside it, which always do.
@@ -31356,8 +31356,8 @@ None.
   output.
 - Any call that takes the parent as an argument is reported, including a helper that only reads its
   name; other uses, such as storing the parent in a variable, are not.
-- Uses inside a function literal started by a go statement or passed to the parent's Cleanup are not
-  reported.
+- Uses inside a function literal started by a go statement or WaitGroup.Go, or passed to the
+  parent's Cleanup, are not reported.
 - No fix is offered.
 
 ### Example: Report through the subtest

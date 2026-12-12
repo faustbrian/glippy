@@ -428,7 +428,7 @@ func BenchmarkGoroutineTestTerminationPackageAnalysis(b *testing.B) {
 func TestGoroutineTestTerminationAndVetReportEachMistakeOnce(t *testing.T) {
 	t.Parallel()
 
-	header := "package sample\n\nimport \"testing\"\n\nfunc fn4(t *testing.T) { t.Fatal() }\n\ntype suite struct{ t *testing.T }\n"
+	header := "package sample\n\nimport (\n\t\"sync\"\n\t\"testing\"\n)\n\nvar _ sync.Mutex\n\nfunc fn4(t *testing.T) { t.Fatal() }\n\ntype suite struct{ t *testing.T }\n"
 	cases := map[string]struct {
 		body string
 		rule string
@@ -487,6 +487,14 @@ func TestGoroutineTestTerminationAndVetReportEachMistakeOnce(t *testing.T) {
 		},
 		"package": {
 			"var start = func(t *testing.T) {\n\tgo func() { t.Fatal() }()\n}\n",
+			"testing-goroutine-call",
+		},
+		"waitgroup": {
+			"func TestA(t *testing.T) {\n\tvar wg sync.WaitGroup\n\twg.Go(func() { t.Fatal() })\n\twg.Wait()\n}\n",
+			"goroutine-test-termination",
+		},
+		"waitgroupNested": {
+			"func TestA(t *testing.T) {\n\tgo func() {\n\t\tvar wg sync.WaitGroup\n\t\twg.Go(func() { t.Fatal() })\n\t\twg.Wait()\n\t}()\n}\n",
 			"testing-goroutine-call",
 		},
 	}
@@ -630,6 +638,8 @@ func FailNow(t TestingT, _ string, _ ...any) bool {
 	return false
 }
 
+func FailNowf(t TestingT, _ string, _ ...any) bool { return FailNow(t, "") }
+
 type Assertions struct{ t TestingT }
 
 func (a *Assertions) FailNow(_ string, _ ...any) bool { return FailNow(a.t, "") }
@@ -670,9 +680,9 @@ type runner struct{}
 
 func (runner) Go(run func()) { run() }
 
-func helper(t *testing.T, done chan struct{}) {
+func helper(tb testing.TB, done chan struct{}) {
 	go func() {
-		require.NoError(t, work())
+		require.NoError(tb, work())
 		done <- struct{}{}
 	}()
 }
@@ -696,6 +706,9 @@ func TestMore(t *testing.T) {
 	go require.NoError(t, work())
 	go func() {
 		assert.FailNow(t, "stop")
+	}()
+	go func() {
+		assert.FailNowf(t, "stop %d", 1)
 	}()
 	go func() {
 		check := func() { require.NoError(t, work()) }
@@ -782,15 +795,13 @@ func TestRequire(t *testing.T) {
 	want := []struct {
 		name, at string
 	}{
-		{
-			"require.NoError",
-			"go func() {\n\t\trequire.NoError(t, work())\n\t\tdone <- struct{}{}\n\t}()\n}",
-		},
+		{"require.NoError", "go func() {\n\t\trequire.NoError(tb, work())"},
 		{"require.NoError", "go func() {\n\t\ts.Require()"},
 		{"assert.FailNow", "go func() {\n\t\ts.FailNow"},
 		{"require.NoError", "group.Go(func() {"},
 		{"require.NoError", "go require.NoError"},
-		{"assert.FailNow", "go func() {\n\t\tassert.FailNow"},
+		{"assert.FailNow", "go func() {\n\t\tassert.FailNow(t"},
+		{"assert.FailNowf", "go func() {\n\t\tassert.FailNowf"},
 		{
 			"require.NoError",
 			"go func() {\n\t\trequire.NoError(t, work())\n\t\tdone <- struct{}{}\n\t}()\n\tr :=",
@@ -814,12 +825,75 @@ func TestRequire(t *testing.T) {
 			help = "send the failure back to the test goroutine and fail there, or use Fail, which is safe in any goroutine, and return"
 		}
 		if diagnostic.RuleID != "goroutine-test-termination" ||
-			diagnostic.MessageKey != "goroutine-test-require" ||
+			diagnostic.MessageKey != "goroutine-test-testify" ||
 			start < 0 ||
 			diagnostic.Range.Start != start ||
 			diagnostic.Message != message ||
 			diagnostic.Help != help {
 			t.Fatalf("diagnostic[%d] = %#v, want start %d", index, diagnostic, start)
 		}
+	}
+}
+
+func TestGoroutineTestTerminationAndSubtestStopsParentReportWaitGroupGoOnce(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"sync"
+	"testing"
+)
+
+type runner struct{ Go func(func()) }
+
+func TestParent(t *testing.T) {
+	t.Run("child", func(st *testing.T) {
+		inline := runner{Go: func(run func()) { run() }}
+		inline.Go(func() {})
+		var wg sync.WaitGroup
+		wg.Go(func() { t.Fatal() })
+		wg.Wait()
+		_ = st
+	})
+}
+`
+	root := t.TempDir()
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example.com/sample\n\ngo 1.25.0\n")
+	writeFixture(t, filepath.Join(root, "sample_test.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"goroutine-test-termination": rules.SeverityWarn,
+				"subtest-stops-parent": rules.SeverityWarn,
+				"testing-goroutine-call": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
+		},
+	)
+	if err != nil || len(result.LoadDiagnostics) != 0 {
+		t.Fatalf("fixture = %#v, %v", result, err)
+	}
+	var diagnostics []rules.Diagnostic
+	for _, file := range result.Files {
+		diagnostics = append(diagnostics, file.Diagnostics...)
+	}
+	if len(diagnostics) != 1 ||
+		diagnostics[0].RuleID != "goroutine-test-termination" ||
+		diagnostics[0].Range.Start != strings.Index(input, "wg.Go(") {
+		t.Fatalf("diagnostics = %#v", diagnostics)
 	}
 }

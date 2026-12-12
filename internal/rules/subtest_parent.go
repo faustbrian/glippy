@@ -38,7 +38,7 @@ func (subtestStopsParentRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Only _test.go files are checked, and only function literals passed directly as the second argument of testing.T.Run or testing.B.Run; a named function or a function value is not followed.",
 			"The parent is a local variable or parameter of type *testing.T, *testing.B, or testing.TB declared outside the literal; a testing value reached through a struct field, such as a suite's s.t, is not reported.",
-			"Calls inside a function literal started by a go statement are left to goroutine-test-termination, which reports them for any test value.",
+			"Calls inside a function literal started by a go statement or WaitGroup.Go are left to goroutine-test-termination, which reports them for any test value.",
 			"Helpers that receive the parent and call FailNow are not followed, except testify's require package functions with the parent as their first argument, and methods of *require.Assertions values declared outside the subtest and not assigned inside it, which always do.",
 			"Function literals passed to the parent's Cleanup run on the parent's goroutine at its end and are not walked.",
 			"No fix is offered, because the subtest's own parameter may be blank or named differently.",
@@ -68,7 +68,7 @@ func (subtestUsesParentTestRule) Metadata() Metadata {
 			"Only _test.go files are checked, and only function literals passed directly as the second argument of testing.T.Run or testing.B.Run.",
 			"The read-only methods Name, Failed, Skipped, Deadline, and Context are not reported, nor are the calls subtest-stops-parent reports. Helper, TempDir, ArtifactDir, and Output are reported: they mark the parent's frames, tie a directory to the parent's lifetime, or write to the parent's output.",
 			"Any call that takes the parent as an argument is reported, including a helper that only reads its name; other uses, such as storing the parent in a variable, are not.",
-			"Uses inside a function literal started by a go statement or passed to the parent's Cleanup are not reported.",
+			"Uses inside a function literal started by a go statement or WaitGroup.Go, or passed to the parent's Cleanup, are not reported.",
 			"No fix is offered.",
 		},
 		Examples: []Example{
@@ -161,7 +161,7 @@ func subtestParentUses(info *types.Info, file *ast.File) []subtestParentUse {
 }
 
 // parentUsesIn walks a subtest literal, skipping function literals started
-// by a go statement and those registered with the parent's Cleanup, which
+// by a go statement or sync.WaitGroup.Go and those registered with the parent's Cleanup, which
 // run on the parent's goroutine, and classifies every call that uses a
 // testing value or require assertions declared outside the literal.
 func parentUsesIn(info *types.Info, literal *ast.FuncLit, own types.Object) []subtestParentUse {
@@ -202,6 +202,11 @@ func parentUsesIn(info *types.Info, literal *ast.FuncLit, own types.Object) []su
 					return false
 				}
 			case *ast.CallExpr:
+				// A function wg.Go starts runs in its own goroutine, which
+				// goroutine-test-termination checks.
+				if waitGroupGoSyntax(info, typed) {
+					return false
+				}
 				if selector, _ := ast.Unparen(typed.Fun).(*ast.SelectorExpr);
 					selector != nil {
 					if parent := testing(selector.X); parent != nil {
@@ -369,6 +374,21 @@ func testingRunLiteral(info *types.Info, call *ast.CallExpr) *ast.FuncLit {
 	}
 	literal, _ := ast.Unparen(call.Args[1]).(*ast.FuncLit)
 	return literal
+}
+
+// waitGroupGoSyntax reports whether a call is a static call of
+// (*sync.WaitGroup).Go.
+func waitGroupGoSyntax(info *types.Info, call *ast.CallExpr) bool {
+	selector, _ := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if selector == nil || selector.Sel.Name != "Go" {
+		return false
+	}
+	method, _ := info.Uses[selector.Sel].(*types.Func)
+	if method == nil {
+		return false
+	}
+	receiver := method.Signature().Recv()
+	return receiver != nil && namedReceiver(receiver.Type(), "sync", "WaitGroup")
 }
 
 // functionTestingParameter returns the object of the first parameter of

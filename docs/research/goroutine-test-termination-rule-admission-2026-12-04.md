@@ -152,12 +152,16 @@ than `New`, including a generic one, or to a method of
 `require.Assertions`, including the ones a testify suite's `Require()`
 returns, and testify's `assert.FailNow` and `FailNowf`, as functions or
 as methods of `assert.Assertions`, which a suite promotes as
-`s.FailNow()`, under the message key `goroutine-test-require`. A go
+`s.FailNow()`, under the message key `goroutine-test-testify`. A go
 statement that starts such a call directly, such as
 `go require.NoError(t, err)`, is reported, and goroutines started with
 `(*sync.WaitGroup).Go`, added in Go 1.25, are followed like go
 statements. `testing-goroutine-call` does not know testify, so these calls
-are reported even where that analyzer covers the goroutine. The help no
+are reported even where that analyzer covers the goroutine. A testing
+method called in a `WaitGroup.Go` function that is nested in a goroutine
+the analyzer follows is left to it, since it reads nested function
+literals, and `subtest-stops-parent` leaves function literals passed to
+`WaitGroup.Go` to this rule, so each mistake is reported once. The help no
 longer suggests switching to `assert`, which testifylint calls masking
 the problem; it asks to assert in the test goroutine.
 
@@ -167,9 +171,11 @@ goroutine calls and in nested function literals are not followed, as for
 the rule's other calls.
 
 Fixtures cover `require.NoError` in a goroutine started by a test and by
-a helper, `require.New(t).NoError` in a test function, a generic
+a helper taking `testing.TB`, which the analyzer does not scan, `require.New(t).NoError` in a test function, a generic
 `require.Equalf`, a suite's `s.Require().NoError` and `s.FailNow`,
-`assert.FailNow`, `go require.NoError(...)` and `WaitGroup.Go`, and leave
+`assert.FailNow` and `FailNowf`, `go require.NoError(...)` and
+`WaitGroup.Go`, a `t.Fatal` in `WaitGroup.Go` reported once at top level,
+inside a go statement and inside a subtest, and leave
 alone `assert.NoError` and `require.New` in a goroutine, a `require` call
 in a nested function literal, a `Go` method of another type that runs its
 function in place, and a `require` call in the test goroutine.
