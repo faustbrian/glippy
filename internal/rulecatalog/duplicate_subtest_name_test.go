@@ -366,16 +366,6 @@ func TestShadowedAndEndedCases(t *testing.T) {
 		}()
 		t.Run(tc.name, nil)
 	}
-	others := []*testing.T{t, t}
-	for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
-		t.Run(tc.name, nil)
-		t = others[index]
-	}
-	for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
-		t.Run(tc.name, nil)
-		for _, t = range others[index:index + 1] {
-		}
-	}
 	for _, tc := range []namedCase{{name: "a"}, {name: "a", skip: true}} {
 		t.Run(tc.name, nil)
 		if !tc.skip {
@@ -400,15 +390,29 @@ func TestShadowedAndEndedCases(t *testing.T) {
 		current.Run(tc.name, nil)
 	}
 
-	parents := []*testing.T{t, t}
-	for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
-		t = parents[index]
-		t.Run(tc.name, nil)
-	}
 }
 
-func TestAddressedParent(t *testing.T) {
+func TestChangedParent(t *testing.T) {
 	others := []*testing.T{t, t}
+	func(t *testing.T) {
+		for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
+			t.Run(tc.name, nil)
+			t = others[index]
+		}
+	}(t)
+	func(t *testing.T) {
+		for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
+			t.Run(tc.name, nil)
+			for _, t = range others[index:index + 1] {
+			}
+		}
+	}(t)
+	func(t *testing.T) {
+		for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
+			t = others[index]
+			t.Run(tc.name, nil)
+		}
+	}(t)
 	for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
 		t.Run(tc.name, nil)
 		swapParent(&t, others[index])
@@ -423,6 +427,19 @@ func TestAddressedParent(t *testing.T) {
 	func(t *testing.T) {
 		for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
 			t.Run(tc.name, func(*testing.T) { swapParent(&t, others[index]) })
+		}
+	}(t)
+	func(t *testing.T) {
+		for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
+			alias := &(t)
+			t.Run(tc.name, nil)
+			*alias = others[index]
+		}
+	}(t)
+	func(t *testing.T) {
+		swap := func(sub *testing.T) { t = sub }
+		for _, tc := range []namedCase{{name: "a"}, {name: "a"}} {
+			t.Run(tc.name, swap)
 		}
 	}(t)
 }

@@ -7733,10 +7733,10 @@ None.
   concatenations, are not checked.
 - A loop body that can continue, break, return, jump, skip or fail the test, panic or exit before
   the Run call, that passes the test to a function, calls a local function value or a function
-  literal in place before the call or in the Run arguments, that assigns the test anywhere, that
-  assigns to the case or the test, also in a range clause, takes the case's address or uses it in a
-  closure before the call, or whose Run call passes the case to a function, is not checked, since
-  the repeated case may then run under another name or not at all.
+  literal in place before the call or in the Run arguments, in a function that assigns the test
+  anywhere, that assigns to the case or the test, also in a range clause, takes the case's address
+  or uses it in a closure before the call, or whose Run call passes the case to a function, is not
+  checked, since the repeated case may then run under another name or not at all.
 - A loop body that can leave the loop after the Run call, or make a call there that the rule treats
   as one that may stop the test (the calls listed above, a call passed the test, a local function
   value, or a function literal called in place, including in defer and go), is not checked, and

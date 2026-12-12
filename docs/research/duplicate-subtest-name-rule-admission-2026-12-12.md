@@ -55,8 +55,9 @@ when:
   makes none of those calls, outside the function literals it passes
   without calling them, since Go leaves the order of evaluating the name
   and that argument open;
-- the loop body never assigns the test variable, the variable is not
-  declared at package level, the function never takes its address, and
+- the function never assigns the test variable, also not in a closure a
+  subtest may call, nor takes its address, the variable is not declared
+  at package level, and
   the statements after the call can neither leave the loop (`break`,
   `goto`, `return`, outside closures) nor make a call that may stop the
   test as above, so every case reaches its call on the same parent;
@@ -85,7 +86,8 @@ is passed the test, a captured closure and a function literal called in
 place that skip, a test variable reassigned after the call, a `break`,
 `return` or `t.FailNow` after the call, the test's address passed to a helper
 after the call or inside the subtest body, an alias of the test's
-address written after the call, a package-level test variable, a table of
+address, parenthesized or not, written after the call, a closure passed
+to `t.Run` that reassigns the test, a package-level test variable, a table of
 pointers renamed by an earlier loop, a case
 shadowed by a new value, a case passed by address to the function
 argument of `t.Run`, a test variable reassigned before the call, a call
