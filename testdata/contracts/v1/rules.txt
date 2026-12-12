@@ -107,6 +107,7 @@ duplicate-call-argument	default=warn	presets=suspicious	tier=types	fixes=none
 duplicate-condition	default=warn	presets=correctness	tier=syntax	fixes=none
 duplicate-cutset-character	default=warn	presets=suspicious	tier=types	fixes=none
 duplicate-import	default=warn	presets=restriction	tier=syntax	fixes=none
+duplicate-subtest-name	default=warn	presets=suspicious	tier=types	fixes=none
 duplicate-switch-case	default=warn	presets=suspicious	tier=syntax	fixes=none
 duplicated-sentinel-error	default=warn	presets=pedantic	tier=types	fixes=none
 duration-times-duration	default=warn	presets=suspicious	tier=types	fixes=none

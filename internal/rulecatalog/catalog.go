@@ -421,6 +421,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewNonFailingAssertionHelperRule(),
 		rules.NewUnconditionallySkippedTestRule(),
 		rules.NewUnreadTestCaseFieldRule(),
+		rules.NewDuplicateSubtestNameRule(),
 		rules.NewTautologicalTestAssertionRule(),
 		rules.NewSubsumedConditionRule(),
 		rules.NewTautologicalComparisonRule(),

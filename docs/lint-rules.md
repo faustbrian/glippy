@@ -118,6 +118,7 @@ the documented compatibility policy.
 - [duplicate-condition](#duplicate-condition)
 - [duplicate-cutset-character](#duplicate-cutset-character)
 - [duplicate-import](#duplicate-import)
+- [duplicate-subtest-name](#duplicate-subtest-name)
 - [duplicate-switch-case](#duplicate-switch-case)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
 - [duration-times-duration](#duration-times-duration)
@@ -7688,6 +7689,100 @@ import (
 
 ```go
 import "fmt"
+```
+
+## duplicate-subtest-name
+
+detects case tables in which two cases pass the same name to t.Run
+
+Why it matters: two cases with one name differ only by a numbered suffix, so a failure does not say
+which case failed.
+
+A table-driven test that names each subtest after a case field relies on the names being distinct.
+When two cases set that field to the same constant, go test gives the second one the same name with
+a #01 suffix: a failure no longer says which case failed, and go test -run selects both. The rule
+reports a case whose constant name, after go test's rewrite of spaces to underscores and of
+unprintable characters to escapes, equals an earlier case's, when a range over a slice or array
+literal passes the case field itself to t.Run or b.Run on a test declared outside the loop.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only a range with := over a slice or array literal, or over a local variable bound to one that is
+  used only as a range operand or with len and cap, is checked. Map tables cannot repeat a key, and
+  tables passed to helpers or changed before the loop are not checked.
+- The name must be a field of the case value, or of a local copy made with :=, passed unchanged as
+  the first argument of a Run call that is a statement of the loop body itself, directly on a
+  *testing.T or *testing.B variable declared outside the loop, not through a struct that embeds one.
+  Computed names, such as fmt.Sprintf results or concatenations, are not checked.
+- A loop body that can continue, break, return, jump, skip or fail the test, panic or exit before
+  the Run call, that passes the test to a function, calls a local function value or a function
+  literal in place before the call or in the Run arguments, in a function that assigns the test
+  anywhere, that assigns to the case or the test, also in a range clause, takes the case's address
+  or uses it in a closure before the call, or whose Run call passes the case to a function, is not
+  checked, since the repeated case may then run under another name or not at all.
+- A loop body that can leave the loop after the Run call, or make a call there that the rule treats
+  as one that may stop the test (the calls listed above, a call passed the test, a local function
+  value, or a function literal called in place, including in defer and go), is not checked, and
+  neither is a Run call on a package-level test variable or on one whose address the function takes.
+  A function that stops the test without being passed it, such as a method of a value that holds the
+  test or a third-party logger's Fatal, is not recognized, and neither is a subtest body that stops
+  the parent test.
+- A table of pointers ranged over by more than one loop is not checked, since an earlier loop can
+  change a case through its pointer.
+- Cases whose name is not a constant, or is empty, are not compared; go test numbers empty names
+  instead of repeating them.
+- No fix is offered, because which case to rename is a test decision.
+
+### Example: Name each case distinctly
+
+**Incorrect**
+
+```go
+tests := []struct {
+	name string
+	in   string
+}{
+	{name: "empty", in: ""},
+	{name: "empty", in: " "},
+}
+for _, tt := range tests {
+	t.Run(tt.name, func(t *testing.T) { check(t, tt.in) })
+}
+```
+
+**Correct**
+
+```go
+tests := []struct {
+	name string
+	in   string
+}{
+	{name: "empty", in: ""},
+	{name: "blank", in: " "},
+}
+for _, tt := range tests {
+	t.Run(tt.name, func(t *testing.T) { check(t, tt.in) })
+}
 ```
 
 ## duplicate-switch-case
