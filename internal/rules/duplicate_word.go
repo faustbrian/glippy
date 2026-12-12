@@ -15,9 +15,8 @@ const duplicateWordID = "duplicate-word"
 var (
 	// duplicateWordField matches a run of text between whitespace.
 	duplicateWordField = regexp.MustCompile(`\S+`)
-	// duplicateWordFirst matches a field that is a plain word, and
-	// duplicateWordSecond one that may end a sentence or a clause.
-	duplicateWordFirst = regexp.MustCompile(`^[A-Za-z]+$`)
+	// duplicateWordSecond matches a word that may end a sentence or a
+	// clause; the word before it must equal its letters exactly.
 	duplicateWordSecond = regexp.MustCompile(`^([A-Za-z]+)[.,;:!?)]*$`)
 )
 
@@ -49,8 +48,8 @@ func (duplicateWordRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"Words are compared exactly, case included, as dupword does, so \"The the\" is not reported.",
-			"A word repeated on purpose, such as \"bye bye\" or a repeated test value, is reported; suppress it with the reason.",
-			"In a string literal only words on the same line pair, because a multi-line string is usually SQL, Lua or shell text where a keyword ends one line and starts the next; a repeat across two // comment lines is not seen either, since each line is checked alone.",
+			"A word repeated on purpose, such as \"bye bye\", a grammatical double such as \"had had\" or \"that that\", or a repeated test value, is reported; suppress it with the reason.",
+			"In a string literal only words on the same line pair, because a multi-line string is usually SQL, Lua or shell text where a keyword ends one line and starts the next. A comment repeat may span consecutive lines of a block comment or consecutive // lines of one comment group.",
 			"Repeated words in a string literal get no fix, because the string may be data that other code matches.",
 		},
 		Examples: []Example{
@@ -78,6 +77,9 @@ func (duplicateWordRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, erro
 		if skipped[group] {
 			continue
 		}
+		// previous is the last line comment of the group, when the comment
+		// before this one is a line comment.
+		var previous *source.Comment
 		for _, comment := range group.List {
 			start, err := ctx.PositionRange(comment.Pos(), comment.Pos())
 			if err != nil {
@@ -92,6 +94,7 @@ func (duplicateWordRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, erro
 				)
 			}
 			if isGoDirective(raw.Raw) {
+				previous = nil
 				continue
 			}
 			redacted := withoutDocReferences(withoutMisspellNonWords(raw.Raw))
@@ -99,6 +102,16 @@ func (duplicateWordRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding, erro
 				findings,
 				duplicateWords(raw.Raw, redacted, raw.Range.Start, true)...,
 			)
+			if !strings.HasPrefix(raw.Raw, "//") {
+				previous = nil
+				continue
+			}
+			if previous != nil {
+				if finding, ok := duplicateWordAcrossLines(*previous, raw); ok {
+					findings = append(findings, finding)
+				}
+			}
+			previous = &raw
 		}
 	}
 	data := make(map[*ast.BasicLit]bool)
@@ -167,7 +180,7 @@ func duplicateWords(text, redacted string, offset int, comment bool) []Finding {
 		previous, current := fields[index - 1], fields[index]
 		first := text[previous[0]:previous[1]]
 		second := duplicateWordSecond.FindStringSubmatch(text[current[0]:current[1]])
-		if !duplicateWordFirst.MatchString(first) || second == nil || second[1] != first {
+		if second == nil || second[1] != first {
 			continue
 		}
 		// Text blanked out between the words, such as a URL or an escape
@@ -209,6 +222,51 @@ func duplicateWords(text, redacted string, offset int, comment bool) []Finding {
 		index++
 	}
 	return findings
+}
+
+// duplicateWordAcrossLines reports the first word of the line comment
+// current when it repeats the last word of the line comment previous, the
+// line above it in the same group. The fix removes the word and the space
+// after it, and is offered only when more text follows on the line, since
+// an emptied line would split the comment into paragraphs.
+func duplicateWordAcrossLines(previous, current source.Comment) (Finding, bool) {
+	before := withoutDocReferences(withoutMisspellNonWords(previous.Raw))
+	after := withoutDocReferences(withoutMisspellNonWords(current.Raw))
+	last := duplicateWordField.FindAllStringIndex(before[2:], -1)
+	fields := duplicateWordField.FindAllStringIndex(after[2:], -1)
+	if len(last) == 0 || len(fields) == 0 {
+		return Finding{}, false
+	}
+	first := previous.Raw[2 + last[len(last) - 1][0]:2 + last[len(last) - 1][1]]
+	word := fields[0]
+	second := duplicateWordSecond.FindStringSubmatch(current.Raw[2 + word[0]:2 + word[1]])
+	if second == nil || second[1] != first {
+		return Finding{}, false
+	}
+	start := current.Range.Start + 2 + word[0]
+	finding := Finding{
+		MessageKey: duplicateWordID,
+		Message: fmt.Sprintf("`%s` is repeated", first),
+		Range: source.Range{Start: start, End: start + len(first)},
+		Help: "remove one `" + first + "`",
+	}
+	if len(second[0]) == len(first) && len(fields) > 1 {
+		finding.Fixes = []Fix{
+			{
+				Name: "remove-duplicate-word",
+				Safety: FixSafe,
+				Edits: []Edit{
+					{
+						Range: source.Range{
+							Start: start,
+							End: current.Range.Start + 2 + fields[1][0],
+						},
+					},
+				},
+			},
+		}
+	}
+	return finding, true
 }
 
 // withoutQuotes blanks out the delimiters of a string literal, keeping its

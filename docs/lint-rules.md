@@ -7974,11 +7974,11 @@ None.
 ### Known limitations
 
 - Words are compared exactly, case included, as dupword does, so "The the" is not reported.
-- A word repeated on purpose, such as "bye bye" or a repeated test value, is reported; suppress it
-  with the reason.
+- A word repeated on purpose, such as "bye bye", a grammatical double such as "had had" or "that
+  that", or a repeated test value, is reported; suppress it with the reason.
 - In a string literal only words on the same line pair, because a multi-line string is usually SQL,
-  Lua or shell text where a keyword ends one line and starts the next; a repeat across two //
-  comment lines is not seen either, since each line is checked alone.
+  Lua or shell text where a keyword ends one line and starts the next. A comment repeat may span
+  consecutive lines of a block comment or consecutive // lines of one comment group.
 - Repeated words in a string literal get no fix, because the string may be data that other code
   matches.
 

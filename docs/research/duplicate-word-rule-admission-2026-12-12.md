@@ -17,46 +17,52 @@ literals, but not repeats.
 
 `duplicate-word` reports a word of letters immediately repeated, at the
 second occurrence. In a comment the two words may be on consecutive
-lines of a block comment; in a string literal they must be on the same
-line, because a multi-line string is usually SQL, Lua or shell text in
-which a keyword ends one line and starts the next. Both words must stand
-alone between whitespace, the second optionally followed by punctuation,
-so `findings=%d`, `read:user`, escape sequences such as `\xff\xff` and
-text that the redaction blanks out never pair. It reuses
-`misspelled-word`'s skipping of example output, cgo preambles,
-directives, import paths, struct tags, URLs, file paths, code spans and
-doc links. A comment finding carries a safe fix that removes the repeat.
+lines of a block comment or on consecutive `//` lines of one comment
+group; in a string literal they must be on the same line, because a
+multi-line string is usually SQL, Lua or shell text in which a keyword
+ends one line and starts the next. Both words must stand alone between
+whitespace, the second optionally followed by punctuation, so
+`findings=%d`, `read:user`, escape sequences such as `\xff\xff` and text
+that the redaction blanks out never pair. It reuses `misspelled-word`'s
+skipping of example output, cgo preambles, directives, import paths,
+struct tags, URLs, file paths, code spans and doc links. A comment
+finding carries a safe fix that removes the repeat; across `//` lines
+the fix is offered only when the repeated word has no punctuation and
+more text follows it, since an emptied line would split the comment into
+paragraphs.
 
 Differences from dupword: words are compared case-sensitively as dupword
-does, but dupword's `keywords` and `ignore` options have no counterpart,
-and a repeat across two `//` comment lines is not seen, since each line
-is checked alone.
+does, but dupword's `keywords` and `ignore` options have no counterpart.
 
 ## Near Misses
 
 Fixtures cover words that differ in case, a repeat across a blank line
-in a block comment, a repeat across lines of a raw string, a repeat in
-a struct tag, a URL, a code span, a directive and an example's output,
-fields joined to other text such as `findings=1` and `read:user`, and
-words split by an escape sequence, a slash or a dotted name. A third
-repeat is reported once.
+in a block comment and across an empty `//` line, a repeat across lines
+of a raw string, plain repeated words inside a struct tag, a code span
+and a doc link, a URL, a directive between two `//` lines, a block
+comment between two `//` lines, an example's output, fields joined to
+other text such as `findings=1` and `read:user`, words split by an
+escape sequence, a slash or a dotted name, and a word followed by a
+period on the next line. A third repeat is reported once.
 
 ## False-Positive And False-Negative Boundaries
 
-A reported word is repeated, but the repeat may be on purpose: test
-data such as BIP-39 vectors (`abandon abandon`), formatted type lists
-(`[string string]`), SQL (`REPEATABLE READ READ ONLY`, `ARRAY ARRAY`),
-Lua (`end end`) or prose about a value (`page after after`, `and or
-or`). Repeats across two `//` lines or in a different case are missed.
+A reported word is repeated, but the repeat may be on purpose:
+grammatical doubles such as "had had" or "that that", test data such as
+BIP-39 vectors (`abandon abandon`), formatted type lists (`[string
+string]`), SQL (`REPEATABLE READ READ ONLY`, `ARRAY ARRAY`), Lua (`end
+end`) or prose about a value (`page after after`, `and or or`). Repeats
+in a different case, across lines of a string literal, or across
+separate comment groups are missed.
 
 ## Preset, Tier And Fix
 
-The rule joins `restriction`, rather than `pedantic` where
-`misspelled-word` sits, because most repeats in the corpus are
-deliberate. It is syntax-only, reads each file once, supports Go 1.25
-and later, and honors ordinary suppressions. The comment fix is safe; a
-string literal gets no fix, because the string may be data that other
-code matches.
+The rule joins `restriction`, rather than `pedantic` where `misspelled-
+word` sits, because most repeats in the corpus are deliberate. It is
+syntax-only, so it runs on packages with type errors, reads each file
+once, skips generated files, supports Go 1.25 and later, and honors
+ordinary suppressions. The comment fix is safe; a string literal gets no
+fix, because the string may be data that other code matches.
 
 ## Frequency, Cost, And Dogfood
 
@@ -66,7 +72,7 @@ monorepo and 45 in test files, almost all deliberate test data. The
 only clear defect is a carrier status text in the private monorepo that
 repeats "the". Before the same-line and whitespace-gap limits the run
 reported 272, mostly SQL `AND` keywords split by a line break or a
-dotted column name.
+dotted column name. Pairing across `//` lines added no reports.
 
 ## Compatibility
 

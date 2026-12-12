@@ -24,7 +24,7 @@ func Save() {}
 
 type options struct {
 	Name string ` +
-	"`json:\"name name\"`" +
+	"`json:\"name\" desc:\"show the the value\"`" +
 	`
 }
 
@@ -34,7 +34,7 @@ func messages() {
 	// See https://example.com/the the docs.
 	// The the capitals differ, and is is repeated.
 	// Example: ` +
-	"`a a`" +
+	"`x a a y`" +
 	` in code.
 	//go:generate echo echo
 	_ = "ok"
@@ -44,11 +44,28 @@ func messages() {
 	`
 	// end of the the.
 	// Done done.
+	// See [the the Load].
 	/* paragraph the
 
 	   the next. */
 	_ = "very very very"
 	_ = "\xff\xff, No / No, AND i.kind AND, FuzzParse\nFuzzParse"
+	// Wrap reads the
+	// the wrapped line.
+	// Close ends with word
+	// word
+	// A blank line follows this
+	//
+	// this paragraph, and the.
+	// the punctuation keeps them apart.
+	// A sentence ends with stop
+	// stop. Then another starts.
+	// A directive follows go
+	//go:noinline
+	// go on.
+	// A block comment follows again
+	/* block */
+	// again it is a new comment.
 }
 
 func ExampleLoad() {
@@ -73,6 +90,9 @@ func TestDuplicateWordReportsRepeatedWords(t *testing.T) {
 		{"and is ", "is", true},
 		{"of the ", "the", true},
 		{"\"very ", "very", false},
+		{"reads the\n\t// ", "the", true},
+		{"word\n\t// ", "word", false},
+		{"with stop\n\t// ", "stop", false},
 		{"\"done ", "done", false},
 	}
 	if len(result.Diagnostics) != len(want) {
@@ -89,6 +109,10 @@ func TestDuplicateWordReportsRepeatedWords(t *testing.T) {
 			(len(diagnostic.Fixes) == 1) != want[index].fix {
 			t.Fatalf("diagnostic[%d] = %#v, want start %d", index, diagnostic, start)
 		}
+	}
+	wrapped := result.Diagnostics[7].Fixes[0].Edits[0].Range
+	if duplicateWordInput[wrapped.Start:wrapped.End] != "the " {
+		t.Fatalf("wrapped fix range = %#v", wrapped)
 	}
 	fix := result.Diagnostics[0].Fixes[0]
 	if fix.Name != "remove-duplicate-word" ||
