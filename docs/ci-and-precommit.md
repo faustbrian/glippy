@@ -96,10 +96,10 @@ with `complete: false` is not a successful partial check.
 
 ## Keeping The Analysis Cache Between Runs
 
-From the first release with the cache on by default, Glippy keeps typed
-analysis results in a cache. A run whose sources did not change restores its
-findings instead of analyzing again, and a run after an edit reuses the rule
-results of the packages the edit did not reach. Every entry is keyed by the
+From v1.11.0, Glippy keeps typed analysis results in a cache. A run whose
+sources did not change restores its findings instead of analyzing again, and
+a run after an edit reuses the rule results of the packages the edit did not
+reach. Every entry is keyed by the
 Glippy build, the Go toolchain, the configuration and the exact sources it
 describes, and each read is checked against a digest, so a stale or damaged
 entry is only a miss. Releases before it, such as the `v1.2.0` pinned above,
