@@ -55,11 +55,11 @@ Fixtures cover a parallel test with parallel subtests, `t.Setenv` with a
 parallel subtest, a parallel test that runs a named subtest beside a
 serial literal, a subtest that passes `t` to a `*testing.T` helper and
 to a variadic `...*testing.T` helper and to a helper called through a
-named function type, a named subtest run on another testing value, a test without subtests, and a
-helper that is not a Test function. Positive fixtures cover a serial
-test with a parallel subtest, a parallel test with serial and
-unnamed-parameter subtests, and a subtest that passes `t` only to a
-`testing.TB` helper.
+named function type, a parallel test that runs a named subtest only on
+another testing value, a test without subtests, and a helper that is not
+a Test function. Positive fixtures cover a serial test with a parallel
+subtest, a parallel test with serial and unnamed-parameter subtests, and
+a subtest that passes `t` only to a `testing.TB` helper.
 
 ## False-Positive And False-Negative Boundaries
 

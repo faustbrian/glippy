@@ -62,12 +62,18 @@ func TestOtherRun(t *testing.T) {
 	t.Parallel()
 	other := &testing.T{}
 	other.Run("x", func(t *testing.T) {})
-	other.Run("y", namedSubtest)
 	t.Run("named", namedSubtest)
 	t.Run("literal", func(t *testing.T) {})
 }
 
 func namedSubtest(t *testing.T) {}
+
+func TestOtherNamedRun(t *testing.T) {
+	t.Parallel()
+	other := &testing.T{}
+	other.Run("y", namedSubtest)
+	t.Run("serial", func(t *testing.T) {})
+}
 
 func TestEnvironmentParallelSubtests(t *testing.T) {
 	t.Setenv("KEY", "value")
@@ -142,6 +148,12 @@ func TestParallelSubtestsWithoutParallelParentReportsMismatches(t *testing.T) {
 		},
 		{
 			"parallel-parent-without-parallel-subtests",
+			"TestOtherNamedRun",
+			"TestOtherNamedRun calls t.Parallel but none of its subtests does, so they run one after another",
+			"call t.Parallel at the start of each subtest that can run in parallel",
+		},
+		{
+			"parallel-parent-without-parallel-subtests",
 			"TestTBHelper",
 			"TestTBHelper calls t.Parallel but none of its subtests does, so they run one after another",
 			"call t.Parallel at the start of each subtest that can run in parallel",
@@ -187,6 +199,7 @@ func TestMissingParallelTestReportsSerialTestsAndSubtests(t *testing.T) {
 			"missing-parallel-subtest",
 			strings.Index(parallelismInput, "func(t *testing.T) {})\n}"),
 		},
+		{"missing-parallel-subtest", subtest("TestOtherNamedRun")},
 		{"missing-parallel-subtest", subtest("TestHelperSubtests")},
 		{"missing-parallel-subtest", subtest("TestTBHelper")},
 		{"missing-parallel-subtest", subtest("TestVariadicHelper")},
