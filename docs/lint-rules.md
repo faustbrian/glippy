@@ -20673,13 +20673,16 @@ None.
 ### Known limitations
 
 - Only struct fields locked through a sync.Mutex or sync.RWMutex field, named or embedded, of the
-  same struct value path are tracked, not mutexes held as a sync.Locker. A field is filled by field
-  = append(field, ...) on a slice or field[key] = value on a map, and drained by assigning it nil,
-  an empty literal, make, or a slice of itself, or, for a map, by clear, in a function that also
-  reads it, as in batch := field or field[0]. The lock is followed in source order within one
-  function: Lock or RLock marks the mutex held and a call to Unlock or RUnlock that is not deferred
-  releases it, so branches and early unlocks are approximated. When several mutexes of the same path
-  are held, the first one locked is the queue's mutex.
+  same struct value path are tracked, not mutexes held as a sync.Locker or reached through an index
+  expression or a call. A field is filled by field = append(field, ...) on a slice or field[key] =
+  value on a map, and drained by assigning it nil, an empty literal, make, or a slice of itself, or,
+  for a map, by clear, in a function that also reads it, as in batch := field or field[0]. The lock
+  is followed through the branches of one function: a mutex counts as held only when every path to
+  the operation holds it, so an unlock in a branch that returns or continues keeps it held after the
+  branch, while a lock taken in only one branch, or released by a loop before it loops back, does
+  not. A function that uses goto or fallthrough is skipped. When two values of one type are locked
+  at once, only the one locked first counts as held, and when several mutexes of the same path are
+  held, the first one locked is the queue's mutex.
 - The filling and draining functions must differ, and at least one must be started by a go statement
   in the package, as a function literal or a function or method declared in the package, or be
   called directly from such a function. The drain must repeat: it sits inside a for or range loop,

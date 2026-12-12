@@ -329,6 +329,384 @@ func (o *owner) close() { go o.shutdown() }
 	}
 }
 
+func TestMutexAsQueueFollowsLockStateAcrossBranches(t *testing.T) {
+	t.Parallel()
+
+	// Source-order lock tracking missed these drains: an unlock in a branch
+	// that leaves the function or loop does not release the lock for the
+	// code after it, and a lock taken in a branch that returns is not held
+	// after it.
+	input := `package sample
+
+import (
+	"sync"
+	"time"
+)
+
+type item struct{ id int }
+
+func send([]item) {}
+
+type flusher struct {
+	mu sync.Mutex
+	lines []item
+}
+
+func (f *flusher) Write(value item) {
+	f.mu.Lock()
+	f.lines = append(f.lines, value)
+	f.mu.Unlock()
+}
+
+func (f *flusher) flush() {
+	f.mu.Lock()
+	if len(f.lines) == 0 {
+		f.mu.Unlock()
+		return
+	}
+	batch := f.lines
+	f.lines = nil
+	f.mu.Unlock()
+	send(batch)
+}
+
+func (f *flusher) run() {
+	for range time.Tick(time.Second) {
+		f.flush()
+	}
+}
+
+func (f *flusher) Start() { go f.run() }
+
+type poller struct {
+	mu sync.Mutex
+	jobs []item
+}
+
+func (p *poller) Submit(value item) {
+	p.mu.Lock()
+	p.jobs = append(p.jobs, value)
+	p.mu.Unlock()
+}
+
+func (p *poller) Start() {
+	go func() {
+	poll:
+		for {
+			p.mu.Lock()
+			for len(p.jobs) == 0 {
+				p.mu.Unlock()
+				time.Sleep(time.Millisecond)
+				continue poll
+			}
+			next := p.jobs[0]
+			p.jobs = p.jobs[1:]
+			p.mu.Unlock()
+			_ = next
+		}
+	}()
+}
+
+type closer struct {
+	mu sync.Mutex
+	flushMu sync.Mutex
+	closed bool
+	events []item
+}
+
+func (c *closer) Record(value item) {
+	c.flushMu.Lock()
+	c.events = append(c.events, value)
+	c.flushMu.Unlock()
+}
+
+func (c *closer) run(stop <-chan struct{}) {
+	for {
+		select {
+		case <-stop:
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.closed = true
+			return
+		case <-time.After(time.Second):
+		}
+		c.flushMu.Lock()
+		batch := c.events
+		c.events = nil
+		c.flushMu.Unlock()
+		send(batch)
+	}
+}
+
+func (c *closer) Start(stop <-chan struct{}) { go c.run(stop) }
+
+type inbox struct {
+	mu sync.Mutex
+	messages []item
+}
+
+type server struct{ inbox inbox }
+
+func (s *server) Deliver(value item) {
+	s.inbox.mu.Lock()
+	s.inbox.messages = append(s.inbox.messages, value)
+	s.inbox.mu.Unlock()
+}
+
+func (s *server) serve() {
+	for {
+		s.inbox.mu.Lock()
+		if len(s.inbox.messages) == 0 {
+			s.inbox.mu.Unlock()
+			continue
+		}
+		next := s.inbox.messages
+		s.inbox.messages = nil
+		s.inbox.mu.Unlock()
+		send(next)
+	}
+}
+
+func (s *server) Start() { go s.serve() }
+`
+	result := runOnePedanticRule(t, "mutex-as-queue", input)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"mutex-as-queue",
+		"mutex-as-queue",
+		[]string{
+			"f.lines = nil",
+			"p.jobs = p.jobs[1:]",
+			"c.events = nil",
+			"s.inbox.messages = nil",
+		},
+	)
+	messages := []string{
+		"lines is a queue built from a lock: Write appends to it under mu and this drains it",
+		"jobs is a queue built from a lock: Submit appends to it under mu and this drains it",
+		"events is a queue built from a lock: Record appends to it under flushMu and this drains it",
+		"messages is a queue built from a lock: Deliver appends to it under mu and this drains it",
+	}
+	for index, diagnostic := range result.Files[0].Diagnostics {
+		if diagnostic.Message != messages[index] {
+			t.Fatalf("mutex-as-queue diagnostic[%d] = %#v", index, diagnostic)
+		}
+	}
+}
+
+func TestMutexAsQueueIgnoresDrainsWithoutTheLockOnEveryPath(t *testing.T) {
+	t.Parallel()
+
+	// Each drain is reached on some path without the mutex the fill holds.
+	input := `package sample
+
+import (
+	"sync"
+	"time"
+)
+
+type item struct{ id int }
+
+func send([]item) {}
+
+type ticker struct {
+	mu sync.Mutex
+	stopped bool
+	ready []item
+}
+
+func (t *ticker) Push(value item) {
+	t.mu.Lock()
+	t.ready = append(t.ready, value)
+	t.mu.Unlock()
+}
+
+// The stop case returns holding the lock; the drain after the select
+// runs without it.
+func (t *ticker) run(stop <-chan struct{}) {
+	for {
+		select {
+		case <-stop:
+			t.mu.Lock()
+			defer t.mu.Unlock()
+			t.stopped = true
+			return
+		case <-time.After(time.Second):
+		}
+		batch := t.ready
+		t.ready = nil
+		send(batch)
+	}
+}
+
+func (t *ticker) Start(stop <-chan struct{}) { go t.run(stop) }
+
+type handoff struct {
+	mu sync.Mutex
+	items []item
+}
+
+func (h *handoff) Put(value item) {
+	h.mu.Lock()
+	h.items = append(h.items, value)
+	h.mu.Unlock()
+}
+
+// Only the first iteration holds the lock.
+func (h *handoff) run() {
+	h.mu.Lock()
+	locked := true
+	for {
+		batch := h.items
+		h.items = nil
+		if locked {
+			h.mu.Unlock()
+			locked = false
+		}
+		send(batch)
+	}
+}
+
+func (h *handoff) Start() { go h.run() }
+
+type resumer struct {
+	mu sync.Mutex
+	idle bool
+	work []item
+	shared bool
+	buf []item
+}
+
+func (r *resumer) Put(value item) {
+	r.mu.Lock()
+	r.work = append(r.work, value)
+	r.buf = append(r.buf, value)
+	r.mu.Unlock()
+}
+
+// Iterations after the continue run without the lock.
+func (r *resumer) run() {
+	r.mu.Lock()
+	for {
+		if r.idle {
+			r.mu.Unlock()
+			continue
+		}
+		batch := r.work
+		r.work = nil
+		send(batch)
+	}
+}
+
+// Only shared instances lock.
+func (r *resumer) loop() {
+	for {
+		if r.shared {
+			r.mu.Lock()
+		}
+		batch := r.buf
+		r.buf = nil
+		if r.shared {
+			r.mu.Unlock()
+		}
+		send(batch)
+	}
+}
+
+func (r *resumer) Start() {
+	go r.run()
+	go r.loop()
+}
+
+type jumper struct {
+	mu sync.Mutex
+	paused bool
+	queue []item
+	pending []item
+}
+
+func (j *jumper) Put(value item) {
+	j.mu.Lock()
+	j.queue = append(j.queue, value)
+	j.pending = append(j.pending, value)
+	j.mu.Unlock()
+}
+
+// The goto reaches the drain after the unlock.
+func (j *jumper) run() {
+	for {
+		j.mu.Lock()
+		if j.paused {
+			j.mu.Unlock()
+			goto reset
+		}
+		_ = j.queue[0]
+	reset:
+		j.queue = nil
+		if !j.paused {
+			j.mu.Unlock()
+		}
+	}
+}
+
+// The fallthrough reaches the drain after the unlock.
+func (j *jumper) loop() {
+	for {
+		j.mu.Lock()
+		switch {
+		case j.paused:
+			j.mu.Unlock()
+			fallthrough
+		default:
+			_ = j.pending[0]
+			j.pending = nil
+		}
+		if !j.paused {
+			j.mu.Unlock()
+		}
+	}
+}
+
+func (j *jumper) Start() {
+	go j.run()
+	go j.loop()
+}
+
+type shard struct {
+	mu sync.Mutex
+	queue []item
+}
+
+type pool struct{ shards []shard }
+
+func (p *pool) Put(value item) {
+	s := &p.shards[0]
+	s.mu.Lock()
+	s.queue = append(s.queue, value)
+	s.mu.Unlock()
+}
+
+// A mutex reached through an index expression is not tracked.
+func (p *pool) run() {
+	for {
+		p.shards[0].mu.Lock()
+		batch := p.shards[0].queue
+		p.shards[0].queue = nil
+		p.shards[0].mu.Unlock()
+		send(batch)
+	}
+}
+
+func (p *pool) Start() { go p.run() }
+`
+	result := runOnePedanticRule(t, "mutex-as-queue", input)
+	if len(result.Files) != 1 || len(result.Files[0].Diagnostics) != 0 {
+		t.Fatalf("mutex-as-queue negative result = %#v", result)
+	}
+}
+
 func TestMutexAsQueueAcrossFilesAndTests(t *testing.T) {
 	t.Parallel()
 
