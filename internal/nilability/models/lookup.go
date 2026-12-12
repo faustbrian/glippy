@@ -50,6 +50,9 @@ type Declared struct {
 	WritesNothing bool
 	NoReturn bool
 	NoReturnOrigin Origin
+	// Returns records that the project contract declares the call
+	// returns, so no later source's noreturn applies.
+	Returns bool
 	Results map[int]Result
 	Params map[int]Param
 }
@@ -75,8 +78,9 @@ func (d Declared) Empty() bool {
 // Lookup returns what the project contracts and library models declare
 // about one function. A contract replaces the whole result or parameter
 // entry it names and leaves the other indexes to the model. A contract
-// cannot retract a model's noreturn, and contracts do not resolve interface
-// methods, so a model entry on an interface method has no override yet.
+// that declares the call returns retracts a model's noreturn; contracts do
+// not resolve interface methods, so a model entry on an interface method
+// has no override yet.
 func Lookup(contractSet contracts.Resolved, modelSet Resolved, function *types.Func) Declared {
 	declared := Declared{Results: map[int]Result{}, Params: map[int]Param{}}
 	if function == nil {
@@ -94,7 +98,8 @@ func Lookup(contractSet contracts.Resolved, modelSet Resolved, function *types.F
 
 // add fills the results and parameters that no earlier source declared.
 func (d *Declared) add(function contracts.Function, origin Origin) {
-	if function.NoReturn && !d.NoReturn {
+	d.Returns = d.Returns || function.Returns
+	if function.NoReturn && !d.NoReturn && !d.Returns {
 		d.NoReturn, d.NoReturnOrigin = true, origin
 	}
 	d.WritesNothing = d.WritesNothing || function.WritesNothing

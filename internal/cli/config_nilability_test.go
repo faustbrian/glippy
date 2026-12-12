@@ -51,4 +51,7 @@ func TestContractEffectDescriptionListsNilabilityFields(t *testing.T) {
 	if got != want {
 		t.Fatalf("contractEffectDescription() =\n%s\nwant\n%s", got, want)
 	}
+	if got := contractEffectDescription(contracts.Function{Returns: true}); got != "returns" {
+		t.Errorf("contractEffectDescription(returns) = %q, want returns", got)
+	}
 }

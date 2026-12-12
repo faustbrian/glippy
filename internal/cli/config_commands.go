@@ -517,6 +517,9 @@ func contractEffectDescription(function contracts.Function) string {
 	if function.NoReturn {
 		effects = append(effects, "noreturn")
 	}
+	if function.Returns {
+		effects = append(effects, "returns")
+	}
 	effects = appendContractIndices(effects, "must-use", function.MustUse)
 	effects = appendContractIndices(effects, "closes", function.Closes)
 	effects = appendContractIndices(effects, "takes-ownership", function.TakesOwnership)

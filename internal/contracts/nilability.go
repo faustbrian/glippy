@@ -641,7 +641,8 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 			len(function.TrueOnlyIf) != 0 ||
 			len(function.NilErrorOnlyIf) != 0 ||
 			len(function.AssumesOnlyIf) != 0 ||
-			function.WritesNothing {
+			function.WritesNothing ||
+			function.Returns {
 			declaring = append(declaring, function)
 		}
 	}
@@ -651,7 +652,13 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 	// A snapshot without nil-error-only-if or when-non-nil keeps its
 	// version 1 identity, and one without a compared condition its version
 	// 2 identity.
-	version5 := slices.ContainsFunc(declaring, usesVersion5)
+	version6 := slices.ContainsFunc(
+		declaring,
+		func(function Function) bool {
+			return function.Returns
+		},
+	)
+	version5 := version6 || slices.ContainsFunc(declaring, usesVersion5)
 	version4 := version5 ||
 		slices.ContainsFunc(
 			declaring,
@@ -662,6 +669,8 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 	version3 := version4 || slices.ContainsFunc(declaring, usesVersion3)
 	version2 := version3 || slices.ContainsFunc(declaring, usesVersion2)
 	switch {
+	case version6:
+		encoded = append(encoded, "nilability-v6"...)
 	case version5:
 		encoded = append(encoded, "nilability-v5"...)
 	case version4:
@@ -686,6 +695,9 @@ func appendNilability(encoded []byte, functions []Function) []byte {
 		encoded = appendBool(encoded, function.ReceiverRequiresNonNil)
 		if version4 {
 			encoded = appendBool(encoded, function.WritesNothing)
+		}
+		if version6 {
+			encoded = appendBool(encoded, function.Returns)
 		}
 		lists := [][]ParamCondition{
 			function.ReturnsOnlyIf,

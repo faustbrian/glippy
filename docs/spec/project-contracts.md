@@ -119,6 +119,7 @@ returns-alias = [{ result = 0, argument = 0 }]
 | Field | Contract |
 | --- | --- |
 | `noreturn` | The call has no normal continuation when `true` |
+| `returns` | The call returns normally when `true`, which retracts an embedded library model's `noreturn` for it, as for a logger whose fatal hook returns. It does not change calls glippy treats as never returning by definition, such as `os.Exit`, `log.Fatal` and `runtime.Goexit`. A function MUST NOT declare both `noreturn` and `returns` |
 | `must-use` | Each listed zero-based result must be consumed; `must-use-result` diagnoses an exact discarded result |
 | `closes` | Every normally returning path closes the listed zero-based parameter |
 | `takes-ownership` | Every normally returning path transfers ownership of the listed parameter away from the caller |
@@ -142,7 +143,7 @@ be omitted for unknown or MUST be exactly `"nil"` or `"non-nil"`; at least one
 state is REQUIRED. Alias indexes MUST exist and their result and parameter
 types MUST be assignment-compatible.
 
-`noreturn = false` and `blocking = false` do not assert an effect. Glippy MUST
+`noreturn = false`, `returns = false` and `blocking = false` do not assert an effect. Glippy MUST
 NOT infer unstated effects from a configured symbol or combine separate
 declarations for the same symbol.
 
@@ -191,6 +192,11 @@ function whose final result is `error`. `nil` and `non-nil` conditions
 MUST name nil-capable parameters, `true` and `false` conditions `bool`
 parameters, and `pointee-non-nil` conditions, which say the value the
 parameter points to is not nil, pointer or empty interface parameters.
+A `pointee-non-nil` condition also states that the callee keeps no
+pointer to its target: nilability analysis treats a local whose address
+only such calls receive as written only at those calls, as for
+`errors.As`, so a contract on a function that stores the pointer would
+hide later writes through it.
 `pointee-non-nil` MAY appear only in `true-only-if` and `nil-error-only-if`,
 and `nil-error-only-if` MUST contain only `pointee-non-nil` and `non-nil`
 conditions.
