@@ -265,6 +265,7 @@ the documented compatibility policy.
 - [loop-condition-unchanged](#loop-condition-unchanged)
 - [loopback-listen-address](#loopback-listen-address)
 - [lost-map-value-update](#lost-map-value-update)
+- [malformed-deprecation-notice](#malformed-deprecation-notice)
 - [malformed-generated-header](#malformed-generated-header)
 - [manual-append-loop](#manual-append-loop)
 - [manual-bit-length](#manual-bit-length)
@@ -16991,6 +16992,73 @@ order.Status = "sent"
 order := orders[id]
 order.Status = "sent"
 orders[id] = order
+```
+
+## malformed-deprecation-notice
+
+detects deprecation notices that Go tooling does not recognize
+
+Why it matters: a misspelled or prose deprecation notice warns no caller, because tools only
+recognize Deprecated: paragraphs.
+
+Go recognizes a deprecation only in a doc comment paragraph that begins with Deprecated: and a
+space. pkgsite then marks the identifier deprecated, and Staticcheck SA1019 and gopls warn at every
+use. A notice spelled deprecated:, DEPRECATED:, Deprecated. or Deprecated, or misspelled as
+Depreacted:, and prose such as This function is deprecated or deprecated, use X instead, tell a
+reader but no tool, so callers are never warned. The rule reports, in a doc comment with no
+Deprecated: paragraph, a line that begins with such a prefix or contains such prose, as gocritic's
+deprecatedComment check does.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `file`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only doc comments of the package clause, package-level declarations, type and value
+  specifications, and struct fields and interface methods are inspected; local declarations inside
+  function bodies are not.
+- A doc comment that already has a Deprecated: paragraph is not checked further, and lines in code
+  blocks are skipped.
+- Only the misspellings and prose forms gocritic lists are recognized; a correctly spelled
+  Deprecated: that does not start a paragraph, or that lacks the space after the colon, is not
+  reported.
+- No fix is offered because the notice's wording is a maintainer decision.
+
+### Example: Start the notice with Deprecated:
+
+**Incorrect**
+
+```go
+// Open opens path.
+//
+// deprecated: use OpenFile.
+func Open(path string) (*File, error)
+```
+
+**Correct**
+
+```go
+// Open opens path.
+//
+// Deprecated: Use OpenFile.
+func Open(path string) (*File, error)
 ```
 
 ## malformed-generated-header

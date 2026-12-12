@@ -384,6 +384,7 @@ rule log-and-return-error: warn (profile strict)
 rule loop-capture: warn (profile strict)
 rule loop-condition-unchanged: warn (profile strict)
 rule lost-map-value-update: warn (profile strict)
+rule malformed-deprecation-notice: warn (profile strict)
 rule malformed-generated-header: warn (profile strict)
 rule manual-append-loop: warn (profile strict)
 rule manual-bit-length: warn (profile strict)
@@ -574,8 +575,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/321
-type errors: enabled rules eligible=5/321
+generated files: readable; writes refused; enabled rules eligible=6/322
+type errors: enabled rules eligible=5/322
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -763,6 +764,7 @@ rule log-and-return-error: warn (profile pedantic)
 rule loop-capture: warn (profile pedantic)
 rule loop-condition-unchanged: warn (profile pedantic)
 rule lost-map-value-update: warn (profile pedantic)
+rule malformed-deprecation-notice: warn (profile pedantic)
 rule malformed-generated-header: warn (profile pedantic)
 rule manual-append-loop: warn (profile pedantic)
 rule manual-bit-length: warn (profile pedantic)
@@ -976,8 +978,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/354
-type errors: enabled rules eligible=5/354
+generated files: readable; writes refused; enabled rules eligible=6/355
+type errors: enabled rules eligible=5/355
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

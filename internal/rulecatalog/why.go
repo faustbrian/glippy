@@ -127,6 +127,7 @@ var ruleWhy = map[string]string{
 	"empty-branch": "an empty block is easy to overlook and often marks logic that was removed by accident",
 	"empty-critical-section": "a Lock directly followed by Unlock protects nothing and is usually a missing `defer`",
 	"empty-deprecation-notice": "an empty notice tells readers and tools nothing about why or what to use instead",
+	"malformed-deprecation-notice": "a misspelled or prose deprecation notice warns no caller, because tools only recognize Deprecated: paragraphs",
 	"empty-spin-loop": "an empty loop spins as fast as it can and keeps a whole CPU core busy",
 	"encoding-tag-option": "the encoder ignores or rejects the option, so the field encodes differently from what the tag says",
 	"errgroup-parent-context": "the parent context is not canceled when another task fails, so the group keeps working needlessly",
