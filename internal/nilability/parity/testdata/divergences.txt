@@ -168,14 +168,14 @@ extra go.uber.org/maps/maps.go:932 nil-map-write N3: glippy reports the nil at t
 extra go.uber.org/maps/maps.go:1361 nil-dereference N19: the fixture marks this as a NilAway false negative; the key changed after the check
 extra go.uber.org/maps/maps.go:1351 nil-dereference N19: the fixture marks this as a NilAway false negative; the key changed after the check
 extra go.uber.org/maps/maps.go:45 nil-map-write N32: both writes read the same nil variable; glippy reports the first, NilAway the second
-missed go.uber.org/globalvars/globalvars.go:33#1 N29: the function returns a package variable, and summaries read package variables as Unknown
+missed go.uber.org/globalvars/globalvars.go:33#1 N29: writeToGlobals, outside initialization, is the only code that stores into the variable, so its zero value counts as Unknown, and the values it stores are its parameters, which a setter's stores count as Unknown; NilAway reads the uninitialized declaration as nil
 missed go.uber.org/globalvars/globalvars.go:45#1 N25: only a nilable annotation comment makes the stored parameter nilable
 missed go.uber.org/globalvars/globalvars.go:52#1 N25: the expectation checks a nonnil annotation comment
 missed go.uber.org/globalvars/globalvars.go:55#1 N25: the expectation checks a nonnil annotation comment
 missed go.uber.org/globalvars/globalvarinit.go:117#1 N25: only a nilable annotation comment makes field A nilable
 missed go.uber.org/globalvars/globalvarinit.go:145#1 N25: only a nilable annotation comment makes the result nilable; the function returns new(int)
 missed go.uber.org/globalvars/globalvars.go:66#1 N48: the value stored into the collection's elements is nil only through the storing function's parameter, which counts as Unknown
-missed go.uber.org/globalvars/globalvars.go:78#1 N48: the value stored into the collection's elements is nil only through the storing function's parameter, which counts as Unknown
+missed go.uber.org/globalvars/globalvars.go:78#1 N25: the element read just after the store reads parameter a itself, which only a nilable annotation comment makes nilable; glippy demands a non-nil a of callers instead, and there are none
 missed structinitv2/deep/deep.go:109#1 N35: giveNilWithFlag always returns false, so the line after the ok check cannot run
 missed structinitv2/limitations/caller_precluded_branch.go:46#1 N19: the fixture marks this as a NilAway false positive; the caller's check makes the unset branch dead
 missed structinitv2/limitations/correlated_guards.go:34#1 N19: the fixture marks this as a NilAway false positive; the earlier block always set Source
