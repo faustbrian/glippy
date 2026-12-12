@@ -3,6 +3,7 @@ package nilability
 import (
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -119,13 +120,7 @@ func (f *flow) lazyState(read *ssa.Lookup, lazy lazyRead, current *facts) (Value
 	joined := Value{}
 	for _, store := range lazy.stores {
 		stored := f.at(store.Value, store)
-		if fresh, stale := f.dropStaleGuards(
-			stored,
-			store,
-			read,
-			isInstruction(lazy.earlier),
-		);
-			stale {
+		if fresh, stale := f.dropStaleGuards(stored, store, read, lazy.overwrites); stale {
 			joined = Join(joined, fresh)
 			continue
 		}
@@ -268,4 +263,14 @@ func (f *flow) generic() bool {
 		}
 	}
 	return false
+}
+
+// overwrites reports the earlier access and the writes of the entry: a
+// path through one of them brings the read another value than a store's.
+func (lazy lazyRead) overwrites(instruction ssa.Instruction) bool {
+	if instruction == lazy.earlier {
+		return true
+	}
+	update, isUpdate := instruction.(*ssa.MapUpdate)
+	return isUpdate && slices.Contains(lazy.stores, update)
 }

@@ -97,6 +97,48 @@ func silentResetAndReadBeforeStore(m map[int]*T, ks []int) int {
 	return s
 }
 
+func silentFieldResetAfterStore(b *box, m map[int]*T, ks []int) int {
+	b.p = &T{}
+	s := 0
+	for _, k := range ks {
+		v, ok := m[k]
+		if ok {
+			s += b.p.f
+		}
+		if k > 0 {
+			var x *T
+			if ok {
+				x = v
+			}
+			b.p = x
+		}
+		b.p = &T{}
+	}
+	return s
+}
+
+func silentLazyMapResetAfterStore(lazy, m map[int]*T, ks []int) int {
+	if _, found := lazy[0]; !found {
+		lazy[0] = &T{}
+	}
+	s := 0
+	for _, k := range ks {
+		v, ok := m[k]
+		if ok {
+			s += lazy[0].f
+		}
+		if k > 0 {
+			var x *T
+			if ok {
+				x = v
+			}
+			lazy[0] = x
+		}
+		lazy[0] = &T{}
+	}
+	return s
+}
+
 func silentGuardDefinedBeforeLoop(m map[int]*T, ks []int) int {
 	v, ok := m[0]
 	g = &T{}
@@ -205,6 +247,8 @@ func silentResetInOuterLoop(m map[int]*T, ks [][]int) int {
 			"reportedFieldStoredInEarlierIteration": true,
 			"reportedGlobalCheckedBeforeStore": true,
 			"silentGuardDefinedBeforeLoop": false,
+			"silentFieldResetAfterStore": false,
+			"silentLazyMapResetAfterStore": false,
 			"silentResetAndReadBeforeStore": false,
 			"reportedLazyMapStoredInEarlierIteration": true,
 			"silentLazyMapGuardDefinedBeforeLoop": false,

@@ -133,10 +133,10 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 									reachingValue{
 										value: store.Val,
 										store: store,
-										overwrites: isInstruction(
-											storeOnly(
-												earlier,
-											),
+										overwrites: storeToField(
+											address,
+											base,
+											resolve,
 										),
 									},
 								)
@@ -880,30 +880,26 @@ func (f *flow) precedesInOrder(instruction, other ssa.Instruction) bool {
 	return false
 }
 
-// storeOnly returns an earlier access when it is a store, and nil for a
-// load: a load leaves what a loop-carried store put there in place, so a
-// path through it still brings the read the stored value.
-func storeOnly(access ssa.Instruction) ssa.Instruction {
-	if store, isStore := access.(*ssa.Store); isStore {
-		return store
-	}
-	return nil
-}
-
-// isInstruction reports exactly one instruction, none when it is nil.
-func isInstruction(target ssa.Instruction) func(ssa.Instruction) bool {
-	if target == nil {
-		return nil
-	}
-	return func(instruction ssa.Instruction) bool {
-		return instruction == target
-	}
-}
-
 // storeToGlobal reports the stores to a package variable.
 func storeToGlobal(global *ssa.Global) func(ssa.Instruction) bool {
 	return func(instruction ssa.Instruction) bool {
 		store, isStore := instruction.(*ssa.Store)
 		return isStore && store.Addr == global
+	}
+}
+
+// storeToField reports the stores to the field address selects on base.
+func storeToField(
+	address *ssa.FieldAddr,
+	base ssa.Value,
+	resolve func(ssa.Value) ssa.Value,
+) func(ssa.Instruction) bool {
+	return func(instruction ssa.Instruction) bool {
+		store, isStore := instruction.(*ssa.Store)
+		if !isStore {
+			return false
+		}
+		target, isField := store.Addr.(*ssa.FieldAddr)
+		return isField && sameField(target, address) && resolve(target.X) == base
 	}
 }
