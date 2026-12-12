@@ -31,6 +31,10 @@ var encodingTagMethods = map[string][]string{
 	"msgpack": {"MarshalMsgpack", "EncodeMsgpack", "MarshalBinary", "MarshalText"},
 }
 
+// jsonMapKeyMethods are the methods that make some encoding/json encoder
+// write a map key as text rather than as its number.
+var jsonMapKeyMethods = []string{"MarshalText", "AppendText", "MarshalJSON", "MarshalJSONTo"}
+
 // encodingTagKeys lists the keys of encodingTagMethods in a fixed order.
 var encodingTagKeys = []string{"json", "xml", "yaml", "toml", "db", "bson", "msgpack"}
 
@@ -47,7 +51,7 @@ func (persistedIotaEnumRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only struct tags count as evidence that a value is stored or sent: values passed to database/sql, encoders or caches directly, and untagged fields of encoded structs, are not seen.",
-			"The field's type counts after removing pointers, slices, arrays and map values. Map keys count only under a json tag, where encoding/json writes an integer key as its number unless the key type itself, not its pointer, has MarshalText; it ignores MarshalJSON on keys. Keys under the other tags, whose encoders treat them differently, and types nested inside other named types are not followed.",
+			"The field's type counts after removing pointers, slices, arrays and map values. Map keys count only under a json tag, where encoding/json writes an integer key as its number; a key type with MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported, because encoding/json/v2 writes it as text. The v1 API ignores MarshalJSON, MarshalJSONTo and a pointer MarshalText on keys and still writes those as numbers, which is a missed case. Keys under the other tags, whose encoders treat them differently, and types nested inside other named types are not followed.",
 			"The enum type must be declared in the field's own module, and its declaring package must be in the load with its syntax; enums from other modules are not checked.",
 			"A type is an iota enum when at least two of its constants are declared in its own package and at least one takes its value from an expression that uses iota, including implicit repetition of such a specification.",
 			"A type with a method that changes how the tag's encoder writes it, such as MarshalJSON or MarshalText for json, or Value for db, is not reported for that tag. The methods are matched by name, on the type or its pointer.",
@@ -156,17 +160,14 @@ func (f *iotaEnumFinder) check(file PackageFile, field *ast.Field) (PackageFindi
 		}
 	}
 	// encoding/json writes an integer map key as its decimal number unless
-	// the key's own method set has MarshalText: it ignores MarshalJSON and a
-	// MarshalText on the pointer for keys.
+	// the key type has a method that writes it as text. The v2 encoder, and
+	// v1 built on it, honor MarshalText, AppendText, MarshalJSON and
+	// MarshalJSONTo on the key or its pointer; the v1 API honors fewer, so
+	// such keys still reach v1 callers as numbers, a missed case.
 	if value, present := reflect.StructTag(tag).Lookup("json"); present && value != "-" {
 		for _, mapKey := range mapKeys {
 			constant := f.iotaConstant(mapKey)
-			if constant == nil ||
-				types.NewMethodSet(mapKey).Lookup(
-					mapKey.Obj().Pkg(),
-					"MarshalText",
-				) !=
-					nil {
+			if constant == nil || hasAnyMethod(mapKey, jsonMapKeyMethods) {
 				continue
 			}
 			return iotaEnumFinding(

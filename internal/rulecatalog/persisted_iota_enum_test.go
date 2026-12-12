@@ -99,6 +99,17 @@ const (
 
 func (*Texted) MarshalText() ([]byte, error) { return nil, nil }
 
+type Appended int
+
+const (
+	Opened Appended = iota
+	Closed
+)
+
+func (Appended) AppendText(b []byte) ([]byte, error) { return b, nil }
+
+type KindAlias = Kind
+
 type Single int
 
 const Only Single = iota
@@ -209,6 +220,18 @@ type Order struct {
 	PointerKeys map[*Kind]int ` +
 	"`json:\"pointer_keys\"`" +
 	`
+	AppendKeys map[Appended]int ` +
+	"`json:\"append_keys\"`" +
+	`
+	AliasKeys map[KindAlias]int ` +
+	"`json:\"alias_keys\"`" +
+	`
+	PointerMap *map[Kind]int ` +
+	"`json:\"pointer_map\"`" +
+	`
+	OmitKeys map[Kind]int ` +
+	"`json:\",omitempty\"`" +
+	`
 }
 `
 
@@ -279,9 +302,10 @@ func TestPersistedIotaEnumReportsEncodedIotaEnums(t *testing.T) {
 		{"Pair", "json", "Kind", "Small", false},
 		{"Packed", "msgpack", "Kind", "Small", false},
 		{"BinaryJSON", "json", "Binaried", "Zero", false},
-		{"JSONKeys", "json", "Jsoned", "Plain", true},
-		{"PointerTextKeys", "json", "Texted", "Draft", true},
 		{"NestedKeys", "json", "Status", "Pending", true},
+		{"AliasKeys", "json", "Kind", "Small", true},
+		{"PointerMap", "json", "Kind", "Small", true},
+		{"OmitKeys", "json", "Kind", "Small", true},
 	}
 	diagnostics := make([]rules.Diagnostic, 0)
 	var source string

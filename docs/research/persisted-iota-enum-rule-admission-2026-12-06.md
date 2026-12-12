@@ -143,31 +143,44 @@ stored keys change meaning when a constant is inserted or reordered. The
 message names the key: "field Counts is encoded under its json tag with
 Status map keys written as numbers".
 
-The exemption differs from field values. A probe built with Go 1.27.5,
-both by default and with `GOEXPERIMENT=nojsonv2`, marshalled maps keyed
-by four integer types and printed:
+The exemption differs from field values, and between the two
+`encoding/json` APIs. A probe built with Go 1.27.5 marshalled maps keyed
+by six integer types with `json.Marshal` from `encoding/json` (v1) and
+from `encoding/json/v2`, and printed:
 
-- a plain integer key: `{"1":1}`;
-- a key whose type has `MarshalJSON`: `{"1":1}`, because `encoding/json`
-  ignores `MarshalJSON` for keys;
-- a key whose type has `MarshalText` only on its pointer: `{"1":1}`,
-  because map keys are not addressable;
-- a key whose type has `MarshalText` on the value: `{"t":1}`.
+| Key type | v1 | v2 |
+| --- | --- | --- |
+| no methods | `{"1":1}` | `{"1":1}` |
+| `MarshalJSON` | `{"1":1}` | `{"j":1}` |
+| `MarshalJSONTo` | `{"1":1}` | `{"jt":1}` |
+| `MarshalText` on the pointer | `{"1":1}` | `{"p":1}` |
+| `MarshalText` on the value | `{"t":1}` | `{"t":1}` |
+| `AppendText` only | `{"a":1}` | `{"a":1}` |
 
-So only `MarshalText` in the key type's own method set exempts a key.
+`encoding/json/v2` is generally available in Go 1.27 and copies keys
+into addressable values, so it honors pointer methods. A build with
+`GOEXPERIMENT=nojsonv2` cannot import `encoding/json/v2`, and its v1
+output matched the v1 column. Since a type can be written through either
+API, a key type is not reported when the type or its pointer has
+`MarshalText`, `AppendText`, `MarshalJSON` or `MarshalJSONTo`. Through
+the v1 API, `MarshalJSON`, `MarshalJSONTo` and a pointer `MarshalText`
+still leave the key a number, which is a missed case.
+
 Keys are followed only under the `json` tag. The other encoders treat
 integer keys in their own ways, which this change does not verify. A key
 that is a pointer, a string kind, an enum from another module, a type
 with a single constant, or a type with explicit values is not reported,
 and neither is a field tagged `json:"-"`.
 
-Fixtures: positives for a key with no methods, a key with `MarshalJSON`
-(whose value field next to it is not reported), a key with `MarshalText`
-on the pointer, and a key of a map nested in a slice and a map value
-from another package of the module; near misses for a key with
-`MarshalText` on the value, the same key under a `yaml` tag, `json:"-"`,
-a string key, an explicit-value key, a single-constant key and a pointer
-key. The existing `map[Kind]string` fixture, which was a near miss
-before, is now a positive. Dropping key following, inverting or widening
-the `MarshalText` exemption, and ignoring `json:"-"` each fail the
-fixtures.
+Fixtures. Positives: a key with no methods; a key of a map nested in a
+slice and in a map value, from another package of the module; a key
+named through an alias; a pointer to a map; and a field tagged
+`json:",omitempty"`. Near misses: keys with `MarshalJSON` (whose value
+field next to it is not reported either), with `MarshalText` on the
+pointer, with `MarshalText` on the value and with `AppendText` only; the
+same enum key under a `yaml` tag; `json:"-"`; a string key; an
+explicit-value key; a single-constant key; and a pointer key. The
+existing `map[Kind]string` fixture, which was a near miss before, is now
+a positive. Dropping key following, narrowing the exemption to the v1
+`MarshalText` rule, dropping `AppendText` from it, and ignoring
+`json:"-"` each fail the fixtures.

@@ -173,46 +173,71 @@ last entry in iteration order, and sha256.Sum256 then digests it". The
 reset is a `Reset` of a builder or buffer, or an assignment to a
 `[]byte` of a value not built from it, such as `line = line[:0]`.
 
-Three conditions keep it free of false positives:
+It is reported only when what the buffer holds after the loop is
+decided by the entry the loop reached last. Each of these conditions
+removes a deterministic shape:
 
+- The last reset must be a statement of the loop body itself, not one
+  inside an `if`, `switch` or inner block. A reset under a condition
+  picks a chosen entry: a loop that runs `best.Reset()` and
+  `best.Write(data)` only under `if version > latest` keeps the entry
+  with the highest key whatever the order.
+- No `continue` aimed at this loop may come before that reset, and no
+  labeled `continue` may appear anywhere in the body. A guard such as
+  `if version <= top { continue }` before an unconditional reset picks
+  the same chosen entry, and a labeled `continue` to an outer loop
+  leaves the map loop at a chosen entry. A `continue` after the reset
+  still counts as a positive, because an entry that skips its write
+  leaves the buffer empty only when it comes last.
 - A write to the buffer must follow the last reset in the body. A loop
-  that writes and then resets leaves the buffer empty, which is
-  deterministic.
-- That write must mention the range's key or value, or a variable
-  declared in the range statement. A write of the same text for every
-  entry, such as a constant, gives the same buffer whichever entry is
-  last. A key or value assigned with `=` to an outer variable counts.
+  that writes and then resets leaves the buffer empty.
+- That write must mention the range's key or value, or a variable that
+  the loop defines from them with `:=`, `var` or a nested `range`. A
+  write of the same text for every entry, such as a local `sep := ","`,
+  gives the same buffer whichever entry is last. A key or value assigned
+  with `=` to an outer variable counts.
 - The body must not leave the loop early: no `goto`, no labeled `break`,
   and no unlabeled `break` outside a nested loop, `switch` or `select`.
   A loop that breaks at a chosen entry, such as
-  `if k == "id" { break }`, leaves that entry in the buffer, which does
-  not depend on the order when the map holds it. The rule cannot tell a
-  chosen entry from the first one reached, so it skips any early exit. A
-  `return` in the loop does not count, because the digest after the loop
-  runs only when the loop finished.
+  `if k == "id" { break }`, leaves that entry in the buffer. The rule
+  cannot tell a chosen entry from the first one reached, so it skips any
+  early exit. A `return` in the loop does not count, because the digest
+  after the loop runs only when the loop finished.
+
+These conditions accept some missed cases: a reset under a condition
+that holds for every entry, a `continue` guard that never fires, and a
+write of a value derived from the entry through an assignment rather
+than a definition are not reported.
 
 The existing rules still apply: the digest must come after the loop with
 no intervening `Reset` or replacing assignment, and a digest taken
-inside the loop, once per entry, is not reported. Each case has a
-fixture: positives for a buffer, a `[]byte` truncated with `x[:0]`, a
-range over `maps.Keys` whose write uses a variable declared in the loop
-beside nested loops, switches, a type switch, a select and a function
-literal that all break, and a key assigned to an outer variable; near
-misses for a digest inside the loop, a reset after the write, a range
-over a slice, a conditional `break`, a labeled `break` from an inner
-loop, a `goto` out of the loop, a `Reset` and a replacing assignment
-between the loop and the digest, a constant write, and a write of a
-variable declared before the loop. Each condition was removed in turn
-and the fixtures failed every time.
+inside the loop, once per entry, is not reported.
+
+Fixtures. Positives: a `bytes.Buffer`; a `strings.Builder` written from
+a `var` defined from the key; a `[]byte` reset with `x[:0]`, with `nil`
+and with `make`; a range over `maps.Keys` whose write uses a variable
+defined in the loop beside nested loops, switches, a type switch, a
+select and a function literal that all break; runes from a nested range
+over the key; a key assigned to an outer variable; and a `continue`
+after the reset, with a `continue` in an inner loop before it. Near
+misses: a digest inside the loop, a reset after the write, a range over
+a slice, a conditional `break`, a labeled `break` from an inner loop, a
+`goto` out of the loop, a `Reset` and a replacing assignment between the
+loop and the digest, a constant write, a write of a variable declared
+before the loop, the pick-the-best reset inside an `if`, a `continue`
+guard before the reset, a `continue` from a `switch` before the reset, a
+labeled `continue` to an outer loop, and a local constant separator.
+Each condition was removed or widened in turn and the fixtures failed
+every time.
 
 ### JSON map keys
 
 No map-order record or roadmap entry describes a JSON map key case. The
 only recorded JSON map key limitation from DEVELOP-6607 is in the
-[persisted-iota-enum
-record](persisted-iota-enum-rule-admission-2026-12-06.md), the other
-rule that ticket shipped: `encoding/json` writes an integer map key as
-its number. That item is closed there; see its 2026-12-13 section.
+[persisted-iota-enum](persisted-iota-enum-rule-admission-2026-12-06.md)
+record, the other rule that ticket shipped: `encoding/json` writes an
+integer map key as its number. That item is closed there; see its
+2026-12-13 section.
 
 For the map-order rules there is nothing to add, for these reasons:
 

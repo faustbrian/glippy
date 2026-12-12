@@ -504,6 +504,96 @@ done:
 		assigned.WriteString(k)
 	}
 	_ = sha256.Sum256(assigned.Bytes())
+	var text strings.Builder
+	for k := range m {
+		var label = k + ":"
+		text.Reset()
+		text.WriteString(label)
+	}
+	_ = ed25519.Sign(key, []byte(text.String()))
+	var dropped []byte
+	for k := range m {
+		dropped = nil
+		dropped = append(dropped, k...)
+	}
+	_ = sha256.Sum256(dropped)
+	var fresh []byte
+	for k := range m {
+		fresh = make([]byte, 0, len(k))
+		fresh = append(fresh, k...)
+	}
+	_ = sha256.Sum256(fresh)
+	var skipped bytes.Buffer
+	for k := range m {
+		for range k {
+			continue
+		}
+		skipped.Reset()
+		if k == "" {
+			continue
+		}
+		skipped.WriteString(k)
+	}
+	_ = sha256.Sum256(skipped.Bytes())
+	var runes bytes.Buffer
+	for k := range m {
+		runes.Reset()
+		for _, r := range k {
+			runes.WriteRune(r)
+		}
+	}
+	_ = sha256.Sum256(runes.Bytes())
+	var best bytes.Buffer
+	latest := ""
+	for version, data := range m {
+		if version > latest {
+			latest = version
+			best.Reset()
+			best.WriteString(data)
+		}
+	}
+	_ = sha256.Sum256(best.Bytes())
+	var guarded bytes.Buffer
+	top := ""
+	for version, data := range m {
+		if version <= top {
+			continue
+		}
+		top = version
+		guarded.Reset()
+		guarded.WriteString(data)
+	}
+	_ = sha256.Sum256(guarded.Bytes())
+	var switched bytes.Buffer
+	for k := range m {
+		switch k {
+		case "skip":
+			continue
+		}
+		switched.Reset()
+		switched.WriteString(k)
+	}
+	_ = sha256.Sum256(switched.Bytes())
+	var crossed bytes.Buffer
+groups:
+	for range values {
+		for k := range m {
+			crossed.Reset()
+			crossed.WriteString(k)
+			if k == "id" {
+				continue groups
+			}
+		}
+		_ = sha256.Sum256(crossed.Bytes())
+	}
+	var separated bytes.Buffer
+	for k := range m {
+		sep := ","
+		_ = k
+		separated.Reset()
+		separated.WriteString(sep)
+	}
+	_ = sha256.Sum256(separated.Bytes())
 }
 `
 
@@ -548,6 +638,11 @@ func TestMapOrderHashReportsEntriesThatReachDigestsInMapOrder(t *testing.T) {
 		{"m", last("line", "ed25519.Sign")},
 		{"maps.Keys(m)", last("nested", "sha256.Sum256")},
 		{"m", last("assigned", "sha256.Sum256")},
+		{"m", last("text", "ed25519.Sign")},
+		{"m", last("dropped", "sha256.Sum256")},
+		{"m", last("fresh", "sha256.Sum256")},
+		{"m", last("skipped", "sha256.Sum256")},
+		{"m", last("runes", "sha256.Sum256")},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {

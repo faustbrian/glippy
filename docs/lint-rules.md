@@ -18906,15 +18906,18 @@ None.
   strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a
   Reset of the buffer, or an assignment of x[:0] or of a value that does not mention the []byte,
   such as nil, a fresh literal or make, builds each entry on its own. Such a buffer digested after
-  the loop holds only the last entry, and is reported when a write that mentions the range's key or
-  value, or a variable declared in the loop, follows the last reset in the body, and the body has no
-  goto, no labeled break and no break that ends the range itself, since breaking at a chosen entry
-  would be deterministic. Sinks are identified by their full path, such as s.log, not only their
-  root variable. It is reported when a call after the loop in the same function, before any Reset of
-  the buffer or assignment to it of a value not built from it, passes an expression that mentions it
-  to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to
-  Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1.
-  Flows through other functions, fields, channels or later copies are not followed.
+  the loop holds only the last entry, and is reported only when the last reset is a statement of the
+  loop body itself rather than inside a condition, a write that mentions the range's key or value,
+  or a variable the loop defines from them, follows that reset, and the body has no goto, no labeled
+  break or continue, no break that ends the range itself and no continue to it before the reset: a
+  reset under a condition or after a continue guard picks a chosen entry, such as the highest key,
+  and breaking at a chosen entry would be deterministic too. Sinks are identified by their full
+  path, such as s.log, not only their root variable. It is reported when a call after the loop in
+  the same function, before any Reset of the buffer or assignment to it of a value not built from
+  it, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1,
+  crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign,
+  rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other functions,
+  fields, channels or later copies are not followed.
 - A map range is a range over a value whose type is a map, or over maps.All, maps.Keys or
   maps.Values of one. A range over a type parameter whose type set holds only maps is not
   recognized.
@@ -24383,10 +24386,12 @@ None.
 - Only struct tags count as evidence that a value is stored or sent: values passed to database/sql,
   encoders or caches directly, and untagged fields of encoded structs, are not seen.
 - The field's type counts after removing pointers, slices, arrays and map values. Map keys count
-  only under a json tag, where encoding/json writes an integer key as its number unless the key type
-  itself, not its pointer, has MarshalText; it ignores MarshalJSON on keys. Keys under the other
-  tags, whose encoders treat them differently, and types nested inside other named types are not
-  followed.
+  only under a json tag, where encoding/json writes an integer key as its number; a key type with
+  MarshalText, AppendText, MarshalJSON or MarshalJSONTo on the type or its pointer is not reported,
+  because encoding/json/v2 writes it as text. The v1 API ignores MarshalJSON, MarshalJSONTo and a
+  pointer MarshalText on keys and still writes those as numbers, which is a missed case. Keys under
+  the other tags, whose encoders treat them differently, and types nested inside other named types
+  are not followed.
 - The enum type must be declared in the field's own module, and its declaring package must be in the
   load with its syntax; enums from other modules are not checked.
 - A type is an iota enum when at least two of its constants are declared in its own package and at
