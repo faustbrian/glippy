@@ -23,7 +23,7 @@ func (errorTypeNameRule) Metadata() Metadata {
 	return Metadata{
 		ID: errorTypeNameID,
 		Summary: "detects error types whose names do not end in Error",
-		Documentation: "Go names error types with an Error suffix, such as os.PathError and json.SyntaxError, so a reader recognizes an error type in errors.As(err, &target) and in signatures. A type named Timeout or BadInput that implements error hides that it is one. The convention is style, so the rule is in the restriction preset. It is adapted from golangci-lint's errname check for types; error-variable-prefix covers its check of sentinel variables. The rule reports a package-level named type, other than an interface or an alias, whose value or pointer has an Error() string method declared on it, unless Error is the last camel-case word of its name and appears nowhere else in it, Errors is for a slice or array type, or the name is all lower case or all upper case, which errname accepts as an initialism.",
+		Documentation: "Go names error types with an Error suffix, such as os.PathError and json.SyntaxError, so a reader recognizes an error type in errors.As(err, &target) and in signatures. A type named Timeout or BadInput that implements error hides that it is one. The convention is style, so the rule is in the restriction preset. It is adapted from golangci-lint's errname check for types; error-variable-prefix covers its check of sentinel variables. The rule reports a package-level named type, other than an interface or an alias, whose value or pointer has an Error() string method declared on it, unless Error is the last camel-case word of its name and appears nowhere else in it, or, for a slice or array type, its last word is Error or Errors and neither appears elsewhere, or the name is all lower case or all upper case, which errname accepts as an initialism.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -116,21 +116,24 @@ func errorTypeNamed(object *types.TypeName) bool {
 	if name == strings.ToLower(name) || name == strings.ToUpper(name) {
 		return true
 	}
-	suffix := "Error"
+	words := camelWords(name)
+	last := words[len(words) - 1]
+	count := 0
 	switch object.Type().Underlying().(type) {
 	case *types.Slice, *types.Array:
-		if strings.HasSuffix(name, "Errors") {
-			suffix = "Errors"
+		for _, word := range words {
+			if lower := strings.ToLower(word); lower == "error" || lower == "errors" {
+				count++
+			}
 		}
+		return count == 1 && (last == "Error" || last == "Errors")
 	}
-	words := camelWords(name)
-	count := 0
 	for _, word := range words {
-		if strings.EqualFold(word, "error") || strings.EqualFold(word, "errors") {
+		if strings.ToLower(word) == "error" {
 			count++
 		}
 	}
-	return count == 1 && words[len(words) - 1] == suffix
+	return count == 1 && last == "Error"
 }
 
 // camelWords splits a Go identifier into its camel-case words.
@@ -156,20 +159,28 @@ func camelWords(name string) []string {
 func suggestedErrorTypeName(name string) string {
 	words := camelWords(name)
 	exported := unicode.IsUpper([]rune(name)[0])
-	switch last := strings.ToLower(words[len(words) - 1]); {
-	case len(words) > 1 && (last == "err" || last == "error" || last == "errors"):
+	errorWord := func(word string) bool {
+		switch strings.ToLower(word) {
+		case "err", "error", "errors":
+			return true
+		}
+		return false
+	}
+	if len(words) > 1 && errorWord(words[len(words) - 1]) {
 		words = words[:len(words) - 1]
 	}
-	if len(words) > 1 &&
-		(strings.EqualFold(words[0], "err") || strings.EqualFold(words[0], "error")) {
+	if len(words) > 1 && errorWord(words[0]) {
 		words = words[1:]
 	}
-	base := strings.Join(words, "")
-	first := []rune(base)
-	if exported {
-		first[0] = unicode.ToUpper(first[0])
-	} else {
-		first[0] = unicode.ToLower(first[0])
+	// Only an error word is left, as in Err or Errors.
+	if len(words) == 1 && errorWord(words[0]) {
+		words = []string{"Xxx"}
 	}
-	return string(first) + "Error"
+	base := []rune(strings.Join(words, ""))
+	if exported {
+		base[0] = unicode.ToUpper(base[0])
+	} else {
+		base[0] = unicode.ToLower(base[0])
+	}
+	return string(base) + "Error"
 }

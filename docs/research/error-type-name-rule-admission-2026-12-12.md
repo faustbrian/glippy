@@ -32,13 +32,16 @@ prefix; Staticcheck's ST1012 is the same variable check.
 The rule reports a package-level named type, other than an interface or
 an alias, whose value or pointer has an `Error() string` method declared
 on it, unless its name follows errname: `Error` as its last camel-case
-word and nowhere else, `Errors` instead for a slice or array type, or a
+word and no other word `error`; for a slice or array type, `Error` or
+`Errors` as its last word and no other word `error` or `errors`; or a
 name all in lower case or all in upper case, such as `timeout` or `EOF`,
 which errname accepts as an initialism. It reports at the type name and
-suggests a name with the suffix, dropping a leading `Err` or `Error`
-word and a trailing `Err`, `Error` or `Errors` word, and keeping the
-first letter's case, so `ErrMissing` becomes `MissingError`,
-`ErrorResponse` `ResponseError` and `errTimeout` `timeoutError`.
+suggests a name with the suffix, dropping a leading and a trailing
+`Err`, `Error` or `Errors` word, using `Xxx` when only such a word is
+left, and keeping the first letter's case, so `ErrMissing` becomes
+`MissingError`, `ErrorResponse` `ResponseError`, `errTimeout`
+`timeoutError` and `Errors` `XxxError`. A test checks that every
+suggestion passes the rule's own name check for each kind of type.
 
 Unlike errname, a type that gets `Error` by embedding, and an alias of
 an error type, are not reported.
@@ -88,8 +91,8 @@ No fix is offered, because renaming an exported type breaks callers.
 
 A read-only run over 248 Golib modules and the nine modules of the
 private application monorepo, apart from two applications under rework,
-reports 120 types, 24 in the private application monorepo and 62 in
-`_test.go` files, where test doubles such as `panicErrorOnly` are named
+reports 120 types, 24 of them in the private application monorepo, and
+62 in `_test.go` files, 11 of those in the private monorepo, where test doubles such as `panicErrorOnly` are named
 for what they do. The rest are error types named for the condition, such
 as `Violations`, `Failure` or `discoveryRateDenial`. errname reports test
 files too. Seven go-identity and go-passkey modules did not load because

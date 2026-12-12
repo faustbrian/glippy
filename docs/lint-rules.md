@@ -9235,8 +9235,8 @@ restriction preset. It is adapted from golangci-lint's errname check for types;
 error-variable-prefix covers its check of sentinel variables. The rule reports a package-level named
 type, other than an interface or an alias, whose value or pointer has an Error() string method
 declared on it, unless Error is the last camel-case word of its name and appears nowhere else in it,
-Errors is for a slice or array type, or the name is all lower case or all upper case, which errname
-accepts as an initialism.
+or, for a slice or array type, its last word is Error or Errors and neither appears elsewhere, or
+the name is all lower case or all upper case, which errname accepts as an initialism.
 
 - Default severity: `warn`
 - Presets: `restriction`
