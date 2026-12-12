@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"go/token"
 	"go/types"
 
 	"golang.org/x/tools/go/ssa"
@@ -29,8 +30,8 @@ func (f *flow) lazyAccess(access *ssa.Lookup, accesses []ssa.Instruction) (lazyR
 	for index := len(accesses) - 1; index >= 0; index-- {
 		earlier := accesses[index]
 		map_, key := mapAccess(earlier)
-		if !stableKey(key, access.Index) ||
-			!f.dominates(earlier.Block(), access.Block()) ||
+		if !f.dominates(earlier.Block(), access.Block()) ||
+			!f.sameKeyAt(key, access.Index) ||
 			!f.sameMap(map_, access.X) {
 			continue
 		}
@@ -47,7 +48,9 @@ func (f *flow) lazyAccess(access *ssa.Lookup, accesses []ssa.Instruction) (lazyR
 			if !f.mayAliasMap(update.Map, access.X) {
 				return false
 			}
-			if stableKey(update.Key, access.Index) && f.sameMap(map_, update.Map) {
+			// The written key is compared with the earlier access's, which
+			// precedes it, since the write need not precede the read.
+			if f.sameKeyAt(key, update.Key) && f.sameMap(map_, update.Map) {
 				stores = append(stores, update)
 				return false
 			}
@@ -198,12 +201,17 @@ func (f *flow) definedBefore(value ssa.Value, earlier ssa.Instruction) bool {
 }
 
 // sameMap reports whether two map values are the same map: one SSA value,
-// or plain reads of the same entry of the same map, the earlier preceding
-// the later, with nothing between that could change that entry.
+// loads of the same field of the same object or of the same global, or
+// plain reads of the same entry of the same map, the earlier preceding the
+// later, with nothing between that could change that field, global or
+// entry (divergence N24).
 func (f *flow) sameMap(earlier, later ssa.Value) bool {
 	for range maxForwarding {
 		if earlier == later {
 			return true
+		}
+		if load, isLoad := earlier.(*ssa.UnOp); isLoad && load.Op == token.MUL {
+			return f.sameExpression(earlier, later, maxForwarding)
 		}
 		left, leftIsLookup := earlier.(*ssa.Lookup)
 		right, rightIsLookup := later.(*ssa.Lookup)
@@ -213,7 +221,7 @@ func (f *flow) sameMap(earlier, later ssa.Value) bool {
 		if _, isMap := left.X.Type().Underlying().(*types.Map); !isMap {
 			return false
 		}
-		if !stableKey(left.Index, right.Index) || !f.precedes(left, right) {
+		if !f.precedes(left, right) || !f.sameKeyAt(left.Index, right.Index) {
 			return false
 		}
 		writes := func(instruction ssa.Instruction) bool {
@@ -250,19 +258,4 @@ func (f *flow) generic() bool {
 		}
 	}
 	return false
-}
-
-// stableKey reports whether two map keys are the same key without a load
-// between them: sameKey, leaving out separate loads of one global, which
-// a write between could change.
-func stableKey(left, right ssa.Value) bool {
-	if !sameKey(left, right) {
-		return false
-	}
-	if left == right {
-		return true
-	}
-	_, leftIsLoad := left.(*ssa.UnOp)
-	_, rightIsLoad := right.(*ssa.UnOp)
-	return !leftIsLoad && !rightIsLoad
 }
