@@ -434,6 +434,25 @@ func (f *nativeEffectFacts) Typedness(function *types.Func) (rules.TypednessSumm
 	return summary, found
 }
 
+// addModelNoReturns records the functions a library model marks as never
+// returning, unless a project contract declares that the function returns,
+// so every SSA rule's no-return predicate honors them, with or without
+// nilability facts (DEVELOP-7069).
+func (f *nativeEffectFacts) addModelNoReturns(
+	modelSet models.Resolved,
+	contractSet contracts.Resolved,
+) {
+	for _, function := range modelSet.NoReturnFunctions() {
+		if contract, found := contractSet.Lookup(function.Origin());
+			found && contract.Returns {
+			continue
+		}
+		if identity := stableFunctionIdentity(function); identity != "" {
+			f.noReturns[identity] = struct{}{}
+		}
+	}
+}
+
 func (f *nativeEffectFacts) addContracts(resolved contracts.Resolved) {
 	if f == nil {
 		return
@@ -1340,11 +1359,14 @@ func loadNativeEffectFacts(
 		return nil, fmt.Errorf("resolve project semantic contracts: %w", err)
 	}
 	facts.addContracts(resolved)
+	modelSet, err := resolveNilabilityModels(ctx, options, roots)
+	if err != nil {
+		return nil, err
+	}
+	facts.addModelNoReturns(modelSet, resolved)
 	if options.LoadNilabilityFacts {
 		facts.contracts = resolved
-		if facts.models, err = resolveNilabilityModels(ctx, options, roots); err != nil {
-			return nil, err
-		}
+		facts.models = modelSet
 	}
 	prefixes := effectModulePrefixes(roots)
 	// Roots outside any module, such as a file the go command builds as
