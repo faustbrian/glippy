@@ -15,9 +15,10 @@ case active: // copied, never matches
 }
 ```
 
-The compiler rejects repeated constants but not repeated variables, field
-selections, index expressions, or conditions such as `case x > y` in a
-switch without a tag.
+The compiler rejects repeated integer, float and string constants but not
+repeated boolean constants, variables, field selections, index
+expressions, or conditions such as `case x > y` in a switch without a
+tag.
 
 gocritic reports this as `dupCase`, one of its default checks, which the
 private application monorepo ran through golangci-lint before it switched

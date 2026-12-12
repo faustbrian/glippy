@@ -7696,11 +7696,12 @@ Why it matters: a repeated case expression never matches, which usually hides a 
 not updated.
 
 A switch compares its tag with the case expressions in order and runs the first case that matches.
-When a side-effect-free case expression repeats an earlier one, the later case can never match,
-which usually means a copied case was not updated. The compiler rejects repeated constants, but not
-repeated variables, field selections, index expressions or conditions such as case x > y in a switch
-without a tag. duplicate-condition reports the same mistake in if/else-if chains, and gocritic
-reports it as dupCase.
+When a side-effect-free case expression repeats an earlier one, and no case between them has a call,
+receive or address operation, the later case can never match, which usually means a copied case was
+not updated. The compiler rejects repeated integer, float and string constants, but not repeated
+boolean constants, variables, field selections, index expressions or conditions such as case x > y
+in a switch without a tag. duplicate-condition reports the same mistake in if/else-if chains, and
+gocritic reports it as dupCase.
 
 - Default severity: `warn`
 - Presets: `suspicious`

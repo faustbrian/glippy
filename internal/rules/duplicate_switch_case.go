@@ -21,7 +21,7 @@ func (duplicateSwitchCaseRule) Metadata() Metadata {
 	return Metadata{
 		ID: duplicateSwitchCaseID,
 		Summary: "detects case expressions repeated in one switch",
-		Documentation: "A switch compares its tag with the case expressions in order and runs the first case that matches. When a side-effect-free case expression repeats an earlier one, the later case can never match, which usually means a copied case was not updated. The compiler rejects repeated constants, but not repeated variables, field selections, index expressions or conditions such as case x > y in a switch without a tag. duplicate-condition reports the same mistake in if/else-if chains, and gocritic reports it as dupCase.",
+		Documentation: "A switch compares its tag with the case expressions in order and runs the first case that matches. When a side-effect-free case expression repeats an earlier one, and no case between them has a call, receive or address operation, the later case can never match, which usually means a copied case was not updated. The compiler rejects repeated integer, float and string constants, but not repeated boolean constants, variables, field selections, index expressions or conditions such as case x > y in a switch without a tag. duplicate-condition reports the same mistake in if/else-if chains, and gocritic reports it as dupCase.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -93,7 +93,7 @@ func (duplicateSwitchCaseRule) RunSyntax(ctx *Context, node ast.Node) ([]Finding
 							Label: "first matched here",
 						},
 					},
-					Help: "change the repeated case or remove it, since the later one never matches",
+					Help: "change the repeated case expression, since it never matches",
 				},
 			)
 		}
