@@ -540,7 +540,7 @@ rule by its ID in `[lint.rules]`.
 | [`missing-parallel-test`](lint-rules.md#missing-parallel-test) | none | none | detects tests and subtests that do not call t.Parallel |
 | [`missing-root-cas`](lint-rules.md#missing-root-cas) | none | none | detects main programs that make TLS client connections without embedding root certificates |
 | [`missing-sum-type-case`](lint-rules.md#missing-sum-type-case) | none | none | detects type switches that do not name every variant of a sealed sum type |
-| [`missing-test-helper-call`](lint-rules.md#missing-test-helper-call) | none | suggestion | detects assertion helpers that report test failures without calling t.Helper |
+| [`missing-test-helper-call`](lint-rules.md#missing-test-helper-call) | none | suggestion | detects test helpers that report test failures without calling t.Helper |
 | [`missing-tzdata`](lint-rules.md#missing-tzdata) | none | none | detects main programs that reach time.LoadLocation without embedding time/tzdata |
 | [`narrowing-integer-conversion`](lint-rules.md#narrowing-integer-conversion) | none | none | detects integer conversions that can wrap because nothing proves the value fits |
 | [`negative-modulo-index`](lint-rules.md#negative-modulo-index) | none | none | detects x % n used as an index or slice bound where the signed x is not known to be non-negative |

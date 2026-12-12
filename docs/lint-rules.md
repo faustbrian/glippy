@@ -19895,7 +19895,7 @@ case Square:
 
 ## missing-test-helper-call
 
-detects assertion helpers that report test failures without calling t.Helper
+detects test helpers that report test failures without calling t.Helper
 
 Why it matters: without t.Helper a failure names the helper's line, not the test case that failed.
 
@@ -19903,10 +19903,12 @@ A test failure is reported at the line that called Error, Fatal or Fail. Inside 
 is the same for every caller, so the failure message points at the helper instead of the test case
 that failed. Calling t.Helper() marks the function as a helper, and the testing package then reports
 the caller's line. go-skills' testing reference asks helpers to call it, as the thelper linter does.
-This restriction rule uses the narrow form the expert guidance survey measured: a function or method
-whose name starts with assert, require, must, check, expect or verify, followed by an upper-case
-letter or nothing, that takes a *testing.T, *testing.B, *testing.F or testing.TB parameter, reports
-a failure through it, and never calls Helper on it.
+This restriction rule, adapted from thelper, reports a function or method that takes a *testing.T,
+*testing.B, *testing.F or testing.TB parameter, is not a test entry point that go test runs or a
+named subtest body, reports a failure through the parameter, and never calls Helper on it. With
+prefixed-names-only it uses the narrow form the expert guidance survey measured: only names that
+start with assert, require, must, check, expect or verify, followed by an upper-case letter or
+nothing.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -19927,13 +19929,24 @@ a failure through it, and never calls Helper on it.
 
 ### Configuration
 
-None.
+- `prefixed-names-only` (`boolean`; optional, default `false`): check only functions whose names
+  start with assert, require, must, check, expect or verify
 
 ### Known limitations
 
-- Only the six name prefixes are checked. Other helpers, such as delegated test bodies, are left
-  alone, because Helper would hide the line that failed inside them.
-- Test, Benchmark, Fuzz and Example functions are never helpers. Function literals are not checked.
+- By default every function with a testing parameter is checked, as in thelper, including delegated
+  test bodies such as a runCase function a table test calls, where Helper hides the line that failed
+  inside them; prefixed-names-only leaves those alone.
+- Top-level Test, Benchmark and Fuzz functions, and Example functions without parameters, in
+  _test.go files are never helpers, as go test runs them; a method or a function in another file
+  with such a name, or a name such as Testing where a lower-case letter follows, is checked, unlike
+  thelper, which skips every Test name. A function passed by name to t.Run, b.Run, f.Fuzz or
+  synctest.Test and never called directly is a subtest body and is not checked, as in thelper; a
+  body passed through a variable or a struct field, such as a table field, is still reported.
+  Function literals are not checked.
+- Unlike thelper, a helper is reported only when it reports a failure through its testing parameter,
+  and a Helper call anywhere in the body counts; thelper's checks that Helper comes first and of the
+  parameter's name and position are not ported.
 - A failure counts when Error, Errorf, Fail, FailNow, Fatal or Fatalf is called on the parameter
   anywhere in the body, including nested function literals that use it; a failure reported through
   another helper the function calls is not seen.
@@ -33326,13 +33339,13 @@ test undoes it on every path.
 
 os.Setenv and os.Chdir change the whole process, os.MkdirTemp and os.CreateTemp create a directory
 or file that stays until something removes it, and os.TempDir returns the directory every test
-shares. A test that calls them has to restore the state or remove the directory itself, in every
-path out of the test, or the change leaks into later tests and the directory into the disk.
-testing.T, B, F and TB provide Setenv, Chdir (Go 1.24) and TempDir, which undo the change when the
-test and its subtests end. go-skills' testing and Cobra references and the usetesting linter ask
-tests to use them. This restriction rule reports the os call, and ioutil.TempDir and
-ioutil.TempFile, in a _test.go file inside a function or function literal that can see a named
-testing parameter.
+shares. A test that calls them has to restore the state or remove what it created itself, in every
+path out of the test, or the change leaks into later tests and the directory or file stays on disk;
+files written to os.TempDir stay in the shared directory. testing.T, B, F and TB provide Setenv,
+Chdir (Go 1.24) and TempDir, which undo the change when the test and its subtests end. go-skills'
+testing and Cobra references and the usetesting linter ask tests to use them. This restriction rule
+reports the os call, and ioutil.TempDir and ioutil.TempFile, in a _test.go file inside a function or
+function literal that can see a named testing parameter.
 
 - Default severity: `warn`
 - Presets: `restriction`
