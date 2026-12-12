@@ -586,6 +586,8 @@ type packageSourceCollector struct {
 	problems map[string]PackageSourceProblem
 	errors map[string]map[string]error
 	seen map[string]sourceReservation
+	// retained holds the paths reserveRetained counted for an earlier load.
+	retained map[string]bool
 	limits packageResourceLimits
 	bytes int64
 	deferSourceIndexing bool
@@ -717,6 +719,14 @@ func (c *packageSourceCollector) admit(filename string, input []byte) error {
 	}
 	reservation := sourceReservation{digest: sha256.Sum256(input), size: int64(len(input))}
 	if previous, found := c.seen[path]; found {
+		if previous != reservation && c.retained[path] {
+			err := fmt.Errorf(
+				"source %q changed since an earlier load of the run",
+				path,
+			)
+			c.addError(path, err)
+			return err
+		}
 		if previous != reservation {
 			err := fmt.Errorf(
 				"package parser returned incompatible source versions for %q",
@@ -767,6 +777,10 @@ func (c *packageSourceCollector) reserveRetained(retained PackageSourceSet) erro
 		}
 		c.seen[path] = sourceReservation{digest: file.Digest(), size: file.ByteSize()}
 		c.bytes += file.ByteSize()
+		if c.retained == nil {
+			c.retained = make(map[string]bool)
+		}
+		c.retained[path] = true
 	}
 	return nil
 }

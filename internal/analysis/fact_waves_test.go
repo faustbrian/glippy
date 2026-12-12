@@ -235,3 +235,42 @@ func TestFactSourceLimitsCountRetainedSourcesOnce(t *testing.T) {
 		t.Fatalf("candidate already retained = %v", err)
 	}
 }
+
+// TestRetainedSourcesAreReservedOnce covers the wave load's collector: a
+// retained source read again with the same contents takes no further room
+// under limits equal to the unique total, and one read with other contents
+// is refused as changed since the earlier load.
+func TestRetainedSourcesAreReservedOnce(t *testing.T) {
+	t.Parallel()
+
+	rootInput := []byte("package root\n")
+	dependencyInput := []byte("package dep\n")
+	root := loadPackageAnalyzerCacheBytes(t, "/m/root.go", rootInput)
+	retained := PackageSourceSet{
+		paths: []string{"/m/root.go"},
+		files: map[string]*source.File{"/m/root.go": root},
+	}
+	collector := newPackageSourceCollector(
+		packageResourceLimits{
+			maxSourceFiles: 2,
+			maxSourceBytes: int64(len(rootInput) + len(dependencyInput)),
+		},
+		false,
+	)
+	if err := collector.reserveRetained(retained); err != nil {
+		t.Fatal(err)
+	}
+	if err := collector.admit("/m/root.go", rootInput); err != nil {
+		t.Fatalf("retained source read again = %v", err)
+	}
+	if err := collector.admit("/m/dep/dep.go", dependencyInput); err != nil {
+		t.Fatalf("new source within the unique limits = %v", err)
+	}
+	if err := collector.admit("/m/other.go", []byte("x")); err == nil {
+		t.Fatal("source above the unique limits was admitted")
+	}
+	err := collector.admit("/m/root.go", []byte("package root\n\nvar x int\n"))
+	if err == nil || !strings.Contains(err.Error(), "changed since an earlier load") {
+		t.Fatalf("changed retained source = %v", err)
+	}
+}
