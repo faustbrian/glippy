@@ -29,10 +29,9 @@ non-default `case` and `select` clause, `&&` and `||`, as gocyclo does.
 each `if`, `else if`, `else`, `switch`, type switch, `select`, `for` and
 `range` adds one, nesting structures one more per enclosing level, each
 `goto` and labeled `break` or `continue` one, each run of like boolean
-operators one, and recursion one per function however many self-calls
-it makes, recognized as gocognit does: a function calling its own bare
-name, or a method its own name on one of its receiver names. Indirect or
-mutual recursion is not recognized.
+operators one, and direct recursion one per function, recognized as
+gocognit does: a function calling its own bare name, or a method its
+own name on one of its receiver names.
 
 Unlike gocyclo and gocognit, which count a closure in its enclosing
 function, both rules measure it on its own. cyclop's package average is
