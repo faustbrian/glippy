@@ -223,6 +223,22 @@ func silentRestatedGenuineNil(a, b *T) int {
 	return 0
 }
 
+func silentRestatedGenuineNonNil(a, b *T) int {
+	var x *T
+	if a != nil {
+		if b == nil {
+			return 0
+		}
+		assertNotNil(a)
+	} else {
+		x = &T{}
+	}
+	if a == nil {
+		return x.f
+	}
+	return 0
+}
+
 func reportedFlagAfterAssumedBool(c bool) int {
 	var ok bool
 	var p *T
@@ -320,6 +336,7 @@ func callSwitch() int { return silentSwitchGuardInBool(1, nil) }
 			"reportedEdgeAssumedBool": true,
 			"silentAfterRestatedBool": false,
 			"silentRestatedGenuineNil": false,
+			"silentRestatedGenuineNonNil": false,
 			"reportedLoopCarriedPhi": true,
 			"callSwitch": false,
 		} {
