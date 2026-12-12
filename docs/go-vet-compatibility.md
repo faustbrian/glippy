@@ -133,6 +133,16 @@ decision and resource evidence are in
   interface.
 - `printf` uses the upstream default formatting-function set; Glippy does not
   expose `-printf.funcs`.
+- When an analyzer runs in process, a dependency that a test recompiles, such
+  as a helper that imports the package under test and that its external test
+  imports, is analyzed once against the package's non-test build. `go vet`
+  analyzes it again against the package recompiled with its internal test
+  files. The dependency's facts therefore leave out what those test files
+  add, such as a method on one of the package's types, or package facts an
+  analyzer collects from imports. The facts of the admitted analyzers,
+  `printf`'s formatting wrappers, `inline`'s inlinable declarations,
+  `newexpr`'s value-pointer constructors and `ctrlflow`'s functions that
+  never return, depend on neither.
 - `unused-result` uses the upstream default function and string-method sets;
   Glippy does not expose `-unusedresult.funcs` or
   `-unusedresult.stringmethods`.
