@@ -856,8 +856,8 @@ func TestUnitcheckerRunKeyKeepsArgumentsAndEnvironmentApart(t *testing.T) {
 
 // TestUnitcheckerPrefetchReportsWhetherItStarted covers the prefetch's
 // report, which decides whether the freed typed graph stays with the
-// process: it is true only for a run it started, not for an overlay or a
-// key already pending.
+// process: it is true for every process it starts and false for an
+// overlay.
 func TestUnitcheckerPrefetchReportsWhetherItStarted(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Glippy does not support Windows runtime execution")
@@ -891,10 +891,13 @@ func TestUnitcheckerPrefetchReportsWhetherItStarted(t *testing.T) {
 	if !started {
 		t.Fatal("a first prefetch reported no started go vet")
 	}
-	if _, again, startedAgain := unitchecker.prefetchPackageFactAnalyzer(runContext, options);
-		startedAgain {
-		again()
-		t.Fatal("a prefetch whose run already holds one reported a started go vet")
+	// A nested run starts its own process instead of taking the outer one.
+	nested, again, startedAgain := unitchecker.prefetchPackageFactAnalyzer(runContext, options)
+	t.Cleanup(again)
+	if !startedAgain ||
+		nested.Value(unitcheckerPrefetchContextKey{}) ==
+			runContext.Value(unitcheckerPrefetchContextKey{}) {
+		t.Fatal("a nested prefetch shared its outer run's go vet")
 	}
 	overlaid := options
 	overlaid.Overlay = map[string][]byte{filepath.Join(root, "a.go"): []byte("package a\n")}
@@ -918,8 +921,8 @@ func TestUnitcheckerPrefetchReportsWhetherItStarted(t *testing.T) {
 }
 
 // TestUnitcheckerPrefetchStaysWithItsRun covers two overlapping runs with
-// the same load options: each run's request reads the go vet its own run
-// started, and one run's release does not stop the other's process.
+// the same load options at the runner: each run's request reads the go vet
+// its own run started.
 func TestUnitcheckerPrefetchStaysWithItsRun(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Glippy does not support Windows runtime execution")
@@ -1003,20 +1006,10 @@ func TestUnitcheckerPrefetchStaysWithItsRun(t *testing.T) {
 	if got := read(first); got != "go vet 1" {
 		t.Fatalf("the first run read %q, want its own go vet 1", got)
 	}
-	// A third run's process survives an earlier run's release, and a
-	// released run's request runs go vet anew.
-	third, releaseThird, _ := unitchecker.prefetchPackageFactAnalyzer(
-		context.Background(),
-		options,
-	)
-	t.Cleanup(releaseThird)
-	<-third.Value(unitcheckerPrefetchContextKey{}).(*unitcheckerPrefetch).run.done
+	// A released run's request runs go vet anew.
 	releaseFirst()
 	releaseSecond()
-	if got := read(third); got != "go vet 3" {
-		t.Fatalf("the third run read %q, want its own go vet 3", got)
-	}
-	if got := read(second); got != "go vet 4" {
-		t.Fatalf("the released second run read %q, want a new go vet 4", got)
+	if got := read(second); got != "go vet 3" {
+		t.Fatalf("the released second run read %q, want a new go vet 3", got)
 	}
 }

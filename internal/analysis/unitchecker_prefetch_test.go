@@ -211,3 +211,168 @@ func TestRunPackagesPrefetchesGoVetOnlyForRunsThatAnalyze(t *testing.T) {
 		t.Fatal("go vet kept running after a run that failed had returned")
 	}
 }
+
+// TestRunPackagesKeepsEachRunsPrefetchedGoVet covers two overlapping
+// RunPackages calls with the same load options and one runner: the second
+// run starts while the first run's go vet is still pending, and each run
+// reads the go vet it started, not the other's.
+func TestRunPackagesKeepsEachRunsPrefetchedGoVet(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Glippy does not support Windows runtime execution")
+	}
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(t, filepath.Join(root, "go.mod"), "module example.com/vet\n\ngo 1.26.0\n")
+	source := filepath.Join(root, "a", "a.go")
+	writeTypesFixture(t, source, "package a\n\nfunc A() {}\n")
+	backdate(t, root)
+	invocations := filepath.Join(t.TempDir(), "invocations")
+	goBinary := filepath.Join(t.TempDir(), "go")
+	// Each go vet takes the next number and reports it, so a run's finding
+	// names the go vet it read.
+	script := "#!/bin/sh\n" +
+		"echo start >> \"$GLIPPY_TEST_INVOCATIONS\"\n" +
+		"n=$(grep -c start \"$GLIPPY_TEST_INVOCATIONS\")\n" +
+		"sleep 1\n" +
+		"printf '{\"example.com/vet/a\":{\"printf\":[{\"posn\":\"%s:3:6\",\"end\":\"%s:3:7\",\"message\":\"go vet %s\"}]}}' \"$GLIPPY_TEST_SOURCE\" \"$GLIPPY_TEST_SOURCE\" \"$n\"\n" +
+		"exit 1\n"
+	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := analysis.NewUnitcheckerFactAnalyzerRunner(
+		analysis.UnitcheckerFactAnalyzerRunnerOptions{
+			Executable: "/opt/glippy",
+			GoBinary: goBinary,
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	analyzer := &goanalysis.Analyzer{
+		Name: "printf",
+		Doc: "runs through go vet",
+		Run: func(*goanalysis.Pass) (any, error) {
+			return nil, errors.New("in-process fact analyzer executed")
+		},
+		FactTypes: []goanalysis.Fact{new(adapterFact)},
+	}
+	options := adapterOptions("vet-printf")
+	options.Metadata.Requirement = rules.RequireTypes
+	options.ReadOnlyAudited = true
+	options.ExternalFactExecution = &analysis.AnalyzerExternalFactExecution{
+		Identity: analysis.UnitcheckerPrintfIdentity,
+		Analyzer: "printf",
+		Audited: true,
+	}
+	adapted, err := analysis.AdaptAnalyzer(analyzer, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		contents, err := os.ReadFile(invocations)
+		if err != nil {
+			return 0
+		}
+		return strings.Count(string(contents), "start")
+	}
+	waitForStarts := func(starts int) {
+		for deadline := time.Now().Add(10 * time.Second);
+			count() < starts && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	// The typed rule runs after a run's prefetch and before its fact phase.
+	// It holds the first run until the second has started its go vet, and
+	// lets the second run straight through, so the second run asks for go
+	// vet while the first run's process is still unclaimed.
+	var typedRuns atomic.Int64
+	holdTheFirstRun := typesRule{
+		metadata: typesMetadata("holds-the-first-run", rules.NodeFile),
+		run: func(*rules.TypesContext, ast.Node) ([]rules.Finding, error) {
+			if typedRuns.Add(1) == 1 {
+				waitForStarts(2)
+			}
+			return nil, nil
+		},
+	}
+	registry, err := rules.NewRegistry(adapted, holdTheFirstRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func() (string, error) {
+		store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+		if err != nil {
+			return "", err
+		}
+		defer func() {
+			_ = store.Close()
+		}()
+		result, err := analysis.RunPackages(
+			analysis.WithPackageFactAnalyzerRunner(context.Background(), runner),
+			registry,
+			analysis.RunOptions{
+				Preset: rules.PresetCorrectness,
+				Cache: &analysis.PackageCacheOptions{
+					Store: store,
+					ToolVersion: "v0.1.0",
+					BuildGoVersion: "go1.27",
+					SourceGoVersion: "1.26",
+					Configuration: cache.DigestOf([]byte("configuration")),
+					FormatterMode: "glippy-v1",
+					WholeRun: true,
+				},
+			},
+			analysis.PackageLoadOptions{
+				Dir: root,
+				Patterns: []string{"./..."},
+				Tests: true,
+				ModuleMode: analysis.ModuleReadonly,
+				Env: append(
+					os.Environ(),
+					"CGO_ENABLED=0",
+					"GOENV=off",
+					"GLIPPY_TEST_INVOCATIONS=" + invocations,
+					"GLIPPY_TEST_SOURCE=" + source,
+				),
+				GOOS: "linux",
+				GOARCH: "amd64",
+			},
+		)
+		if err != nil {
+			return "", err
+		}
+		for _, file := range result.Files {
+			for _, diagnostic := range file.Diagnostics {
+				if diagnostic.RuleID == "vet-printf" {
+					return diagnostic.Message, nil
+				}
+			}
+		}
+		return "", errors.New("no go vet finding")
+	}
+	type outcome struct {
+		message string
+		err error
+	}
+	first := make(chan outcome, 1)
+	go func() {
+		message, err := run()
+		first <- outcome{message, err}
+	}()
+	// The second run starts only once the first run's go vet has, so the
+	// first run's process is go vet 1.
+	waitForStarts(1)
+	second, secondErr := run()
+	firstOutcome := <-first
+	if firstOutcome.err != nil || secondErr != nil {
+		t.Fatalf("overlapping runs failed: %v, %v", firstOutcome.err, secondErr)
+	}
+	if firstOutcome.message != "go vet 1" || second != "go vet 2" {
+		t.Fatalf(
+			"the first run read %q and the second %q, want each its own go vet 1 and 2",
+			firstOutcome.message,
+			second,
+		)
+	}
+}

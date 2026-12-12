@@ -248,8 +248,9 @@ type unitcheckerPrefetchContextKey struct{}
 // with it, or with a context derived from it, claims the output. The
 // returned release, called when the run ends, stops an unclaimed process
 // and waits for it to exit, so a run whose analyzer never asks leaves no
-// go vet behind. It also reports whether it started a process; a context
-// that already carries a live process for the same load options gets none.
+// go vet behind. It also reports whether it started a process. A process
+// always belongs to the run that started it: a prefetch on a context that
+// already carries one starts its own, which shadows the earlier one.
 func (r *unitcheckerFactAnalyzerRunner) prefetchPackageFactAnalyzer(
 	ctx context.Context,
 	options PackageLoadOptions,
@@ -262,15 +263,6 @@ func (r *unitcheckerFactAnalyzerRunner) prefetchPackageFactAnalyzer(
 		return ctx, func() {}, false
 	}
 	key := unitcheckerRunKey(arguments, options)
-	if existing, _ := ctx.Value(unitcheckerPrefetchContextKey{}).(*unitcheckerPrefetch);
-		existing != nil {
-		existing.mu.Lock()
-		live := existing.key == key && existing.run != nil
-		existing.mu.Unlock()
-		if live {
-			return ctx, func() {}, false
-		}
-	}
 	runContext, cancel := context.WithCancel(ctx)
 	run := r.start(runContext, arguments, flags, options)
 	prefetch := &unitcheckerPrefetch{key: key, run: run}
