@@ -150,16 +150,19 @@ func TestLoadParsedKeepsInvalidBuildConstraintProblem(t *testing.T) {
 	}
 }
 
-func TestLoadParsedKeepsLoadErrorForCarriageReturnInLiteral(t *testing.T) {
+func TestLoadParsedAcceptsCarriageReturnInLiteral(t *testing.T) {
 	t.Parallel()
 
 	// The Go scanner accepts a raw carriage return inside an interpreted
-	// string, but Load's quoted-literal scan does not.
-	input := []byte("package project\n\nvar value = \"a\rb\"\n")
-	want, wantErr := source.Load("/project/source.go", input)
+	// string or rune literal.
+	input := []byte("package project\n\nvar value = \"a\rb\"\n\nvar char = '\r'\n")
+	want, err := source.Load("/project/source.go", input)
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
 	got, err := source.LoadParsed("/project/source.go", input, parseForPackages(t, input))
-	if err == nil || wantErr == nil || err.Error() != wantErr.Error() {
-		t.Fatalf("LoadParsed() error = %v, want Load() error %v", err, wantErr)
+	if err != nil {
+		t.Fatalf("LoadParsed() error = %v", err)
 	}
 	assertSameSourceUnit(t, got, want)
 }
