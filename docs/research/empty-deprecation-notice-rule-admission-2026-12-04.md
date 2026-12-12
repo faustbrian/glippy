@@ -67,12 +67,11 @@ space, and a block comment in a file with CRLF line endings.
 
 ## False-Positive Boundary
 
-A report is a deprecation paragraph with no text, which pkgsite displays as
-an empty notice and Staticcheck and gopls ignore. A deliberate empty notice, for example while the
-replacement is not yet public, needs a reasoned suppression. A notice whose
-text starts on the following line is not reported. Staticcheck looks for
-`Deprecated: ` with a space and text after it, so it may not recognize that
-form at all; that is a separate defect left for a later contract.
+A report is a deprecation paragraph with no text, which pkgsite displays
+as an empty notice and Staticcheck and gopls ignore, or, since
+2026-12-12, a notice whose text starts on the line after `Deprecated:`.
+A deliberate empty notice, for example while the replacement is not yet
+public, needs a reasoned suppression.
 
 ## Preset
 
@@ -107,3 +106,27 @@ comment's lines. The focused benchmark is
 
 This is a new opt-in rule in the pedantic preset and does not change the
 default preset or any existing rule, so it is a minor change.
+
+## Text On The Next Line, 2026-12-12
+
+DEVELOP-6723 closed the limitation that a notice whose text starts on the
+following line was not reported. Staticcheck's deprecated facts and the
+gopls `astutil.Deprecation` helper both split `doc.Text()` into
+paragraphs and accept only a paragraph that starts with `Deprecated: `,
+a space included. `doc.Text()` trims trailing space from each line, so a
+paragraph whose first line is `Deprecated:` and whose text continues on
+the next line is never recognized, and callers are not warned. The rule
+reports it under the message key `deprecation-text-on-next-line`.
+
+Lines are now read as `go/ast` reads them, with one space after `//`
+dropped, so a URL or other text written right after `//` on the next line
+counts as notice text rather than making the marker line look indented.
+Fixtures move the three former near misses with text on the next line,
+one after a dropped directive, to positives and add a block comment with
+trailing space after the marker; a notice with text on the marker line
+that wraps onto the next line stays clean.
+
+A read-only run over the Golib modules and the private application
+modules reports the same 19 findings for this rule and
+`malformed-deprecation-notice` before and after the change; no notice in
+that code puts its text on the next line.

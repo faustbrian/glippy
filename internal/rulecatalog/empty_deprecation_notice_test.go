@@ -1,6 +1,7 @@
 package rulecatalog_test
 
 import (
+	"strings"
 	"context"
 	"reflect"
 	"testing"
@@ -112,12 +113,6 @@ package sample
 // Deprecated: Use OpenFile.
 func Open() {}
 
-// Close closes.
-//
-// Deprecated:
-// Use Shutdown.
-func Close() {}
-
 // Remove removes. Deprecated:
 func Remove() {}
 
@@ -163,19 +158,6 @@ Package legacy shows the notice format:
 	Deprecated:
 */
 var BlockCode = 5
-
-// Link has a URL after the marker.
-//
-// Deprecated:
-//https://example.com/v2
-func Link() {}
-
-// Noinline keeps a directive inside the paragraph.
-//
-// Deprecated:
-//go:noinline
-// Use New.
-func Noinline() {}
 
 func localDeclarations() {
 	// Deprecated:
@@ -234,6 +216,63 @@ func Open() {}
 	)
 	if len(generated.Diagnostics) != 0 || len(generated.Suppressed) != 0 {
 		t.Fatalf("generated empty-deprecation-notice result = %#v", generated)
+	}
+}
+
+func TestEmptyDeprecationNoticeReportsTextOnTheNextLine(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+// Close closes.
+//
+// Deprecated:
+// Use Shutdown.
+func Close() {}
+
+// Link has a URL after the marker.
+//
+// Deprecated:
+//https://example.com/v2
+func Link() {}
+
+// Noinline keeps a directive inside the paragraph.
+//
+// Deprecated:
+//go:noinline
+// Use New.
+func Noinline() {}
+
+/*
+Spaced has trailing space after the marker.
+
+Deprecated:` +
+		"  " +
+		`
+Use Other.
+*/
+var Spaced = 1
+
+// Same has its text on the marker line.
+//
+// Deprecated: Use Other,
+// which is faster.
+var Same = 2
+`
+	result := runEmptyDeprecationNotice(t, "sample.go", input)
+	lines := make([]int, 0, len(result.Diagnostics))
+	for _, diagnostic := range result.Diagnostics {
+		if diagnostic.MessageKey != "deprecation-text-on-next-line" ||
+			diagnostic.Message !=
+				"deprecation notice text starts on the next line, so Staticcheck and gopls do not recognize the notice" ||
+			diagnostic.Help !=
+				"start the text on the same line, after Deprecated: and a space" {
+			t.Fatalf("diagnostic = %#v", diagnostic)
+		}
+		lines = append(lines, strings.Count(input[:diagnostic.Range.Start], "\n") + 1)
+	}
+	if !reflect.DeepEqual(lines, []int{5, 11, 17, 25}) {
+		t.Fatalf("lines = %v, want [5 11 17 25]", lines)
 	}
 }
 
