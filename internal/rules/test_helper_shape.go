@@ -34,6 +34,7 @@ func (testHelperShapeRule) Metadata() Metadata {
 		KnownLimitations: []string{
 			"Unlike thelper, which reports any helper that does not start with Helper, a helper that never calls Helper outside its function literals is left to missing-test-helper-call, which reports it when it fails the test.",
 			"Unlike thelper, which checks the first parameter of each testing type, only the first testing parameter of any type is checked, and Helper must be called on that parameter, not on another testing value.",
+			"Unlike thelper, which counts fields, parameters are counted one by one, so in func(a, b context.Context, t *testing.T) the testing parameter is third and reported.",
 			"Unlike thelper, which skips functions, methods and literals named with a Test, Benchmark or Fuzz prefix, only test entry points that go test runs and named subtest bodies are skipped, as missing-test-helper-call skips them; function literals are not checked.",
 			"As in thelper, an unnamed or blank testing parameter is checked only for its position, and a variadic testing parameter is not checked.",
 		},

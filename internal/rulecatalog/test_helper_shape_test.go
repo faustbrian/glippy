@@ -15,6 +15,7 @@ func TestTestHelperShapeReportsMisplacedHelperAndParameters(t *testing.T) {
 		map[string]string{
 			"go.mod": "module example.com/helpers\n\ngo 1.25.0\n",
 			"sample/sample.go": "package sample\n",
+			"sample/stub.s": "",
 			"sample/helpers_test.go": `package sample
 
 import (
@@ -119,6 +120,8 @@ func newCheck(t *testing.T) func(int) {
 }
 
 func variadic(ts ...*testing.T) {}
+
+func bodyless(test *testing.T)
 
 func receiveFirst(t *testing.T, done chan int) { //@ diag
 	<-done

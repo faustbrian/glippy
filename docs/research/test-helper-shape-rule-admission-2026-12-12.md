@@ -35,11 +35,11 @@ testing parameter of any type is checked, where thelper checks the first
 of each type; `Helper` must be called on that parameter, where thelper
 accepts any testing value's `Helper`; only test entry points that go
 test runs and named subtest bodies are skipped, where thelper skips
-every name with a Test, Benchmark or Fuzz prefix; a pointer to a
-`context.Context` does not count as a context, as in thelper; and
-grouped parameters count one each. As in thelper, unnamed and blank
-parameters are checked only for position, and a variadic testing
-parameter is not checked.
+every name with a Test, Benchmark or Fuzz prefix; and grouped
+parameters count one each, where thelper counts fields. As in thelper,
+a pointer to a `context.Context` does not count as a context, unnamed
+and blank parameters are checked only for position, and a variadic
+testing parameter is not checked.
 
 ## Near Misses
 
@@ -71,10 +71,14 @@ later, honors ordinary suppressions, and offers no fix.
 
 A read-only run over 248 Golib modules, seven of which did not load, and
 nine private application modules reports 580 findings on 580 helpers, 36
-in the private monorepo: 547 `testing.TB` parameters named `t`, 32 other
-names such as `testingContext`, and one misplaced parameter. No helper
-calls `Helper` late; the one late call an earlier draft reported was
-inside a returned closure.
+in the private monorepo: 547 `testing.TB` parameters named `t`, 27
+`testing.TB` parameters with other names such as `testingContext`, five
+`*testing.B` parameters not named `b`, and one misplaced parameter. No
+helper calls `Helper` late; the one late call an earlier draft reported
+was inside a returned closure, which the rule now treats as a helper of
+its own. The earlier draft also split the misnamed parameters by whether
+the name was lowercase, not by type, so its 552 and 22 are these 547,
+27 and five plus the late call.
 
 ## Compatibility
 
