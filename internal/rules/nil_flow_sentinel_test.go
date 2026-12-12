@@ -89,6 +89,19 @@ func use(r *R) int {
 func TestResetInTests(t *testing.T) {
 	_ = use(nil) /* reset in tests */
 }
+
+// An external test's write into the sentinel runs only in the test binary.
+func TestWriteInTests(t *testing.T) {
+	dep.ErrResetInTests = nil
+}
+`,
+		"user/user_internal_test.go": `package user
+
+import "example.com/m/dep"
+
+// A test of user that writes another package's sentinel runs only in
+// user's test binary, so production code keeps trusting it.
+func init() { dep.ErrSentinel = nil }
 `,
 		"user/user.go": `package user
 

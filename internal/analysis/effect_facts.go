@@ -55,10 +55,15 @@ type nativeEffectFacts struct {
 	// and nilabilityPaths the package paths that have any.
 	nilability map[string]nilability.FunctionNilability
 	nilabilityPaths map[string]bool
-	// nonNilGlobals holds, by package path and objectpath, whether each
-	// exported package variable with a fact is non-nil after its
-	// package's initialization in every variant.
-	nonNilGlobals map[string]bool
+	// globalStates holds, by package path and objectpath, the state each
+	// exported package variable has after its package's initialization,
+	// NonNil or MayNil, or Unknown where variants solved it differently.
+	globalStates map[string]nilability.State
+	// foreignWrittenGlobals holds, by the same identities, the exported
+	// package variables a loaded package other than their own stores into
+	// or takes the address of, as main setting a library's default; their
+	// recorded state does not apply (DEVELOP-7150).
+	foreignWrittenGlobals map[string]bool
 	// contracts and models are the declarations that take precedence over
 	// inferred nilability summaries.
 	contracts contracts.Resolved
@@ -100,7 +105,8 @@ func newNativeEffectFacts() *nativeEffectFacts {
 		typedness: make(map[string]rules.TypednessSummary),
 		nilability: make(map[string]nilability.FunctionNilability),
 		nilabilityPaths: make(map[string]bool),
-		nonNilGlobals: make(map[string]bool),
+		globalStates: make(map[string]nilability.State),
+		foreignWrittenGlobals: make(map[string]bool),
 		nilabilityIdentities: make(map[*types.Func]string),
 		testVariants: make(map[*types.Package]string),
 		nilabilityDeclared: make(map[*types.Func]declaredEntry),
@@ -201,8 +207,11 @@ func cloneNativeEffectFacts(facts *nativeEffectFacts) *nativeEffectFacts {
 	for path := range facts.nilabilityPaths {
 		result.nilabilityPaths[path] = true
 	}
-	for identity, nonNil := range facts.nonNilGlobals {
-		result.nonNilGlobals[identity] = nonNil
+	for identity, state := range facts.globalStates {
+		result.globalStates[identity] = state
+	}
+	for identity := range facts.foreignWrittenGlobals {
+		result.foreignWrittenGlobals[identity] = true
 	}
 	for types_, forTest := range facts.testVariants {
 		result.testVariants[types_] = forTest
@@ -1476,6 +1485,17 @@ func loadNativeEffectFacts(
 			return nil, err
 		}
 		facts.layerNilability = make(map[string]bool)
+	}
+	if options.LoadNilabilityFacts {
+		// Every loaded writer of another package's variable is known
+		// before any reader is solved, whatever layer it is in
+		// (DEVELOP-7150).
+		scanned := slices.Clone(roots)
+		for _, layer := range layers {
+			scanned = append(scanned, layer...)
+		}
+		facts.noteTestVariants(scanned)
+		facts.noteForeignGlobalWrites(scanned)
 	}
 	for _, group := range groups {
 		var nilabilityGroup []*packages.Package
