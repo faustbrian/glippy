@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -23,8 +24,12 @@ import (
 func TestRunPackagesReusesRootsBesideACgoRoot(t *testing.T) {
 	t.Parallel()
 
-	if _, err := exec.LookPath("cc"); err != nil {
-		t.Skip("cgo needs a C compiler")
+	compiler, err := exec.Command("go", "env", "CC").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.LookPath(strings.TrimSpace(string(compiler))); err != nil {
+		t.Skip("cgo needs the go command's C compiler")
 	}
 	const module = "example.com/cgoroots"
 	root := t.TempDir()
@@ -43,6 +48,9 @@ func TestRunPackagesReusesRootsBesideACgoRoot(t *testing.T) {
 		"native/native.go",
 		"package native\n\n// int answer(void) { return 42; }\nimport \"C\"\n\nfunc Answer() int { return int(C.answer()) }\n",
 	)
+	// The cgo root's plain file is analyzed as typed source, so the probe
+	// sees whether the root is analyzed or reused.
+	write("native/plain.go", "package native\n\nfunc G() {}\n")
 	for _, name := range []string{"b", "c", "d"} {
 		write(name + "/" + name + ".go", "package " + name + "\nfunc F() {}\n")
 	}
@@ -56,7 +64,17 @@ func TestRunPackagesReusesRootsBesideACgoRoot(t *testing.T) {
 				mu.Lock()
 				ran[ctx.Package().Path()] = true
 				mu.Unlock()
-				return nil, nil
+				range_, err := ctx.Range(ctx.Syntax())
+				if err != nil {
+					return nil, err
+				}
+				return []rules.Finding{
+					{
+						MessageKey: "function",
+						Message: ctx.Function().Name(),
+						Range: range_,
+					},
+				}, nil
 			},
 		},
 	)
@@ -118,7 +136,11 @@ func TestRunPackagesReusesRootsBesideACgoRoot(t *testing.T) {
 		defer mu.Unlock()
 		return result, slices.Sorted(maps.Keys(ran))
 	}
-	first, _ := lint(true)
+	first, analyzed := lint(true)
+	every := []string{module + "/b", module + "/c", module + "/d", module + "/native"}
+	if !slices.Equal(analyzed, every) {
+		t.Fatalf("the first run analyzed %v, want %v", analyzed, every)
+	}
 	boundary := false
 	for _, diagnostic := range first.LoadDiagnostics {
 		boundary = boundary || diagnostic.IsCgoBoundary()
@@ -129,6 +151,9 @@ func TestRunPackagesReusesRootsBesideACgoRoot(t *testing.T) {
 	write("d/d.go", "package d\nfunc F() { _ = 1 }\n")
 	backdate(t, root)
 	partial, analyzed := lint(true)
+	if len(partial.Files) == 0 {
+		t.Fatal("the run reported no findings to compare")
+	}
 	if want := []string{module + "/d"}; !slices.Equal(analyzed, want) {
 		t.Fatalf("an edit of d analyzed %v, want %v", analyzed, want)
 	}
