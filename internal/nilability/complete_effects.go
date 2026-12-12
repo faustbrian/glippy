@@ -13,9 +13,14 @@ import (
 // chains, the function writes only at the field paths its effects list:
 // every use of the parameter and of each pointer loaded along a field
 // chain from it is a field load or store, a comparison, a return, or an
-// argument to a complete parameter of a resolved callee. A function that
+// argument to a complete parameter of a resolved callee, or a store into
+// a field of a fresh result that aliases it there. A function that
 // defers, or whose effects may have been cut at their bound, has none.
-func (f *flow) completeEffects(written []FieldDemand, effects []FieldEffect) uint64 {
+func (f *flow) completeEffects(
+	written []FieldDemand,
+	effects []FieldEffect,
+	aliases []ResultAlias,
+) uint64 {
 	if hasDefer(f.function) || f.exceeded || len(written) >= maxFieldEffects {
 		return 0
 	}
@@ -44,6 +49,8 @@ func (f *flow) completeEffects(written []FieldDemand, effects []FieldEffect) uin
 			continue
 		}
 		walk := newConfinement(f, true)
+		walk.param = index
+		walk.aliases = aliases
 		if walk.value(parameter, FieldPath{}, true) {
 			complete |= bit
 		}
@@ -53,7 +60,8 @@ func (f *flow) completeEffects(written []FieldDemand, effects []FieldEffect) uin
 
 // confinement walks the values derived from one object: the object's
 // address, the pointers loaded along field chains from it, and the
-// results of calls it is passed to, which may be any of them. It records
+// results of calls it is passed to, which may be any of them or a fresh
+// container that holds one in a field. It records
 // each derived value's field path from the object, or that the path is
 // unknown, and fails on any use that lets code elsewhere reach the
 // object or that writes it in a way no field effect lists.
@@ -72,6 +80,10 @@ type confinement struct {
 	members map[ssa.Value]*ssa.Store
 	// root is the local allocation a non-strict walk confines.
 	root ssa.Value
+	// param is the parameter a strict walk confines, and aliases its
+	// function's result aliases.
+	param int
+	aliases []ResultAlias
 	// replaced is set when a whole object is stored over a derived
 	// value, or a container field that holds a member is stored more
 	// than once, so a member may not be at its path any more.
@@ -124,6 +136,9 @@ func (c *confinement) value(value ssa.Value, path FieldPath, known bool) bool {
 			}
 		case *ssa.Store:
 			if user.Val == value {
+				if c.strict && known && c.intoResult(user, path) {
+					continue
+				}
 				if container := c.members[value];
 					container != user || user.Addr == value {
 					return false
@@ -144,6 +159,84 @@ func (c *confinement) value(value ssa.Value, path FieldPath, known bool) bool {
 			if !c.call(user, value, path, known) {
 				return false
 			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// intoResult reports whether a store puts a derived value at path into
+// a field of a fresh allocation the function only fills and returns
+// from one result. Soundness rests on that: the allocation is never
+// loaded from, stored anywhere or captured, so code elsewhere reaches
+// the value only through the result, and a caller walks every
+// pointer-to-struct result of a complete call as derived from its
+// argument at an unknown path. The result alias at that field and path,
+// which every return must agree on, is not needed for soundness: it is
+// deliberate extra strictness that keeps the store to the shape a
+// caller can read back through the alias.
+func (c *confinement) intoResult(store *ssa.Store, path FieldPath) bool {
+	address, isField := store.Addr.(*ssa.FieldAddr)
+	if !isField {
+		return false
+	}
+	allocation, isAlloc := address.X.(*ssa.Alloc)
+	if !isAlloc || allocation.Referrers() == nil {
+		return false
+	}
+	if _, isStruct := pointedStruct(allocation.Type()); !isStruct {
+		return false
+	}
+	result := -1
+	for _, user := range *allocation.Referrers() {
+		switch user := user.(type) {
+		case *ssa.FieldAddr:
+			if !onlyStoredInto(user) {
+				return false
+			}
+		case *ssa.Return:
+			for index, returned := range user.Results {
+				if returned != allocation {
+					continue
+				}
+				if result != -1 && result != index {
+					return false
+				}
+				result = index
+			}
+		case *ssa.DebugRef:
+		default:
+			return false
+		}
+	}
+	if result == -1 {
+		return false
+	}
+	return slices.Contains(
+		c.aliases,
+		ResultAlias{
+			Result: result,
+			ResultPath: FieldPath{}.with(address.Field),
+			Param: c.param,
+			Path: path,
+		},
+	)
+}
+
+// onlyStoredInto reports whether a field address is used only to store
+// into it.
+func onlyStoredInto(address *ssa.FieldAddr) bool {
+	if address.Referrers() == nil {
+		return false
+	}
+	for _, user := range *address.Referrers() {
+		switch user := user.(type) {
+		case *ssa.Store:
+			if user.Addr != address || user.Val == address {
+				return false
+			}
+		case *ssa.DebugRef:
 		default:
 			return false
 		}
@@ -244,8 +337,11 @@ func (c *confinement) admit(store *ssa.Store, path FieldPath) bool {
 // call checks a call that a derived value is an argument of: each
 // parameter it is passed to must be complete in the resolved callee,
 // with its effects within the path bound, and the call's results, which
-// may be the object or one reached from it, are derived values of
-// unknown path.
+// may be the object, one reached from it, or a fresh container that
+// holds one in a field, are derived values of unknown path. Walking the
+// container as the object itself is safe only because the path is
+// unknown: every use of it, a field reached from it or a store into one
+// is then treated as a use of the object, and no path is claimed.
 func (c *confinement) call(call *ssa.Call, value ssa.Value, path FieldPath, known bool) bool {
 	common := call.Common()
 	if !known || common.Value == value || common.IsInvoke() || common.StaticCallee() == nil {
@@ -284,7 +380,8 @@ func (c *confinement) call(call *ssa.Call, value ssa.Value, path FieldPath, know
 }
 
 // results walks the pointer-to-struct results of a call as derived values
-// of unknown path.
+// of unknown path, which covers a result that is a fresh container
+// holding the object: escaping it escapes the object.
 func (c *confinement) results(call *ssa.Call) bool {
 	if _, isTuple := call.Type().(*types.Tuple); !isTuple {
 		if _, isStruct := pointedStruct(call.Type()); isStruct {
