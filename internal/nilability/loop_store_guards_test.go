@@ -1,10 +1,16 @@
 package nilability
 
-import "testing"
+import (
+	"go/types"
+	"testing"
+
+	"golang.org/x/tools/go/ssa"
+)
 
 // TestLoopStoreGuards checks that a value a loop-carried store put in a
-// global, field or lazily initialized map entry keeps no guard from an earlier iteration: the guard's
-// value in this iteration says nothing about the stored one (DEVELOP-7340).
+// global, field or lazily initialized map entry keeps no guard from an
+// earlier iteration: the guard's value in this iteration says nothing about
+// the stored one (DEVELOP-7340).
 func TestLoopStoreGuards(t *testing.T) {
 	body := `
 var g *T
@@ -44,6 +50,28 @@ func reportedFieldStoredInEarlierIteration(b *box, m map[int]*T, ks []int) int {
 				x = v
 			}
 			b.p = x
+		}
+	}
+	return s
+}
+
+func reportedGlobalCheckedBeforeStore(m map[int]*T, ks []int) int {
+	g = &T{}
+	s := 0
+	for _, k := range ks {
+		v, ok := m[k]
+		if g == nil {
+			s--
+		}
+		if k > 0 {
+			var x *T
+			if ok {
+				x = v
+			}
+			g = x
+		}
+		if ok {
+			s += g.f
 		}
 	}
 	return s
@@ -155,6 +183,7 @@ func silentResetInOuterLoop(m map[int]*T, ks [][]int) int {
 		map[string]bool{
 			"reportedGlobalStoredInEarlierIteration": true,
 			"reportedFieldStoredInEarlierIteration": true,
+			"reportedGlobalCheckedBeforeStore": true,
 			"silentGuardDefinedBeforeLoop": false,
 			"reportedLazyMapStoredInEarlierIteration": true,
 			"silentLazyMapGuardDefinedBeforeLoop": false,
@@ -165,8 +194,27 @@ func silentResetInOuterLoop(m map[int]*T, ks [][]int) int {
 		if function == nil {
 			t.Fatalf("no function %s", name)
 		}
-		if got := len(solved.Function(function).Sinks()) > 0; got != reported {
-			t.Errorf("%s reports %v, want %v", name, got, reported)
+		sinks := solved.Function(function).Sinks()
+		if !reported {
+			if len(sinks) > 0 {
+				t.Errorf("%s reports %d sinks, want none", name, len(sinks))
+			}
+			continue
+		}
+		// The one finding is the read of field f through the stored value.
+		if len(sinks) != 1 {
+			t.Errorf("%s reports %d sinks, want 1", name, len(sinks))
+			continue
+		}
+		address, isField := sinks[0].Instr.(*ssa.FieldAddr)
+		if !isField || fieldName(address) != "f" {
+			t.Errorf("%s reports at %v, want the read of f", name, sinks[0].Instr)
 		}
 	}
+}
+
+// fieldName names the field a field address selects.
+func fieldName(address *ssa.FieldAddr) string {
+	pointer := address.X.Type().Underlying().(*types.Pointer)
+	return pointer.Elem().Underlying().(*types.Struct).Field(address.Field).Name()
 }

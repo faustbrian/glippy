@@ -133,7 +133,9 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 									reachingValue{
 										value: store.Val,
 										store: store,
-										after: earlier,
+										after: storeOnly(
+											earlier,
+										),
 									},
 								)
 								return false
@@ -444,7 +446,7 @@ func (f *flow) globalSource(
 						reachingValue{
 							value: store.Val,
 							store: store,
-							after: earlier,
+							after: storeOnly(earlier),
 							ahead: f.precedesInOrder(store, load),
 						},
 					)
@@ -874,4 +876,14 @@ func (f *flow) precedesInOrder(instruction, other ssa.Instruction) bool {
 		}
 	}
 	return false
+}
+
+// storeOnly returns an earlier access when it is a store, and nil for a
+// load: a load leaves what a loop-carried store put there in place, so a
+// path through it still brings the read the stored value.
+func storeOnly(access ssa.Instruction) ssa.Instruction {
+	if store, isStore := access.(*ssa.Store); isStore {
+		return store
+	}
+	return nil
 }

@@ -1475,8 +1475,9 @@ func (f *flow) define(value ssa.Value, current *facts) Value {
 type reachingValue struct {
 	value ssa.Value
 	store ssa.Instruction
-	// after is the earlier access the read follows: a path that passes it
-	// again brings the read that access's value, not the store's.
+	// after is the earlier store the read follows, nil when the earlier
+	// access is a load: a path that passes the store again brings the read
+	// its value, not this one's.
 	after ssa.Instruction
 	// ahead marks a store that reaches the read without going around a
 	// loop, so the read's facts about its value hold too and the more
