@@ -531,7 +531,7 @@ func (r *packageAnalyzerRule) runRetainedFactPackage(
 		}
 	}
 	facts := newAnalyzerFactSet()
-	if err := r.restoreImportedFactClosure(pkg, facts, store); err != nil {
+	if err := r.restoreImportedFactClosure(pkg, loaded.Packages, facts, store); err != nil {
 		return nil, err
 	}
 	files, err := packageSyntaxFiles(pkg, loaded.Sources)
@@ -658,11 +658,21 @@ func retainedDependencyCacheKeys(
 	return result, true, nil
 }
 
+// restoreImportedFactClosure attaches the retained facts of every package
+// pkg imports, directly or not, to its types. An import is looked up by the
+// ID of the loaded package whose types it is, so a package that has a test
+// variant, such as a root's `p [p.test]` reached through another import,
+// gets its own variant's facts rather than the facts of the first package
+// stored under its path.
 func (r *packageAnalyzerRule) restoreImportedFactClosure(
 	pkg *packages.Package,
+	loaded []*packages.Package,
 	facts *analyzerFactSet,
 	store *retainedPackageFactStore,
 ) error {
+	// The IDs are needed only where two variants share a path, so they are
+	// collected the first time one is reached.
+	var ids map[*types.Package]string
 	visited := make(map[*types.Package]struct{})
 	var restore func(*types.Package, string) error
 	restore = func(current *types.Package, id string) error {
@@ -673,6 +683,12 @@ func (r *packageAnalyzerRule) restoreImportedFactClosure(
 			return nil
 		}
 		visited[current] = struct{}{}
+		if id == "" && len(store.byPath[current.Path()]) > 1 {
+			if ids == nil {
+				ids = packageIDsByTypes(loaded)
+			}
+			id = ids[current]
+		}
 		imports := slices.Clone(current.Imports())
 		sort.Slice(
 			imports,
@@ -732,6 +748,22 @@ func (r *packageAnalyzerRule) restoreImportedFactClosure(
 		}
 	}
 	return nil
+}
+
+// packageIDsByTypes returns the ID of every package in the loaded graph that
+// has types, keyed by those types.
+func packageIDsByTypes(loaded []*packages.Package) map[*types.Package]string {
+	ids := make(map[*types.Package]string)
+	packages.Visit(
+		loaded,
+		nil,
+		func(pkg *packages.Package) {
+			if pkg.Types != nil && pkg.ID != "" {
+				ids[pkg.Types] = pkg.ID
+			}
+		},
+	)
+	return ids
 }
 
 func importedPackageID(pkg *packages.Package, path string) string {
