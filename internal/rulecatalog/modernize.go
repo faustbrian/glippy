@@ -42,6 +42,20 @@ func modernizeRule() (rules.Rule, error) {
 				Safety: rules.FixSuggestion,
 			},
 		)
+		for index, alternative := range modernizeAlternativeFixes[analyzer.Name] {
+			fixes = append(
+				fixes,
+				analysis.AnalyzerFixMapping{
+					Message: modernizeFixMessage(analyzer.Name, index + 1),
+					Name: "modernize-" +
+						analyzer.Name +
+						"-" +
+						alternative.suffix,
+					Description: alternative.description,
+					Safety: alternative.safety,
+				},
+			)
+		}
 	}
 	every := rules.StringsOption(names)
 	none := rules.StringsOption([]string{})
@@ -81,9 +95,9 @@ func modernizeRule() (rules.Rule, error) {
 				},
 				KnownLimitations: []string{
 					"The rule runs the upstream modernize suite pinned by Glippy's golang.org/x/tools version, which leaves out bloop, fmtappendf, appendclipped, and slicesdelete because they can change behavior or results.",
-					"Each fix is the upstream suggested edit, offered as a suggestion. Only the first upstream fix of a diagnostic is offered, so omitzero offers removing omitempty and not its alternative of switching to omitzero, which changes JSON encoding.",
+					"Each fix is the upstream suggested edit, offered as a suggestion, and every upstream alternative is offered too, in upstream order. omitzero's alternative, modernize-omitzero-replace, switches the tag to omitzero and changes JSON encoding, so it is unsafe; when unsafe fixes are enabled the two omitzero fixes are ambiguous and a batch run applies neither, while an editor offers both.",
 					"A fix whose edits reach another file, such as an atomictypes change whose uses sit in other files, is dropped and the diagnostic is kept.",
-					"An atomictypes fix for a package-level variable or struct field is dropped, because files excluded by build constraints or a test variant may use the variable in ways the conversion breaks; the diagnostic is kept.",
+					"An atomictypes fix for a package-level variable or struct field is dropped, because files excluded by build constraints or the package's in-package test files are outside the pass and may use the variable in ways the conversion breaks; the diagnostic is kept.",
 					"Upstream fixes add imports with their own text edits, so two fixes in one file that each add an import insert at the same offset and conflict, so neither applies until one is applied by hand.",
 					"Dependency packages run the suite only when their source may declare a new-like function, the one shape whose facts the newexpr analyzer exports.",
 					"An analyzer left out by the analyzers or exclude-analyzers option still runs when it exports facts, as newexpr does, so dependency facts do not depend on the selection; only its findings are dropped.",
@@ -216,6 +230,29 @@ func modernizeEditsStayIn(
 	return true
 }
 
+// modernizeAlternative declares an upstream fix after a diagnostic's first,
+// in upstream order. Every alternative an upstream analyzer offers must be
+// declared here; an undeclared one fails the run.
+type modernizeAlternative struct {
+	suffix string
+	description string
+	safety rules.FixSafety
+}
+
+// modernizeAlternativeFixes holds the pinned suite's alternative fixes.
+// omitzero's second fix switches the tag to omitzero, which upstream marks
+// as a behavior change: encoding/json then omits zero values it used to
+// encode, so the fix is unsafe.
+var modernizeAlternativeFixes = map[string][]modernizeAlternative{
+	"omitzero": {
+		{
+			suffix: "replace",
+			description: "replace omitempty with omitzero, which changes JSON encoding by omitting zero values",
+			safety: rules.FixUnsafe,
+		},
+	},
+}
+
 func modernizeFixMessage(analyzer string, index int) string {
 	return fmt.Sprintf("modernize:%s:%d", analyzer, index)
 }
@@ -262,8 +299,9 @@ func modernizeComposite(suite []*goanalysis.Analyzer) (*goanalysis.Analyzer, err
 
 // modernizeRun runs every selected suite analyzer on the same pass. Each
 // diagnostic carries its analyzer's name as the category, and each
-// suggested fix gets a stable message the adapter maps, because upstream fix
-// messages embed identifiers. An analyzer that is not selected still runs
+// suggested fix, in upstream order, gets a stable message from its analyzer
+// and upstream index that the adapter maps, because upstream fix messages
+// embed identifiers. An analyzer that is not selected still runs
 // when it exports facts, so the facts never depend on the selection, but its
 // diagnostics are dropped.
 func modernizeRun(
@@ -297,14 +335,13 @@ func modernizeRun(
 				if name == "atomictypes" &&
 					!modernizeLocalVariable(pass, diagnostic.Pos) {
 					// Upstream skips non-local variables when the package
-					// has ignored files; the adapter cannot see those, so it
-					// never offers the conversion for package state.
+					// has ignored files. The pass sees neither those nor
+					// the package's in-package test files, either of which
+					// may use the variable in a way the conversion breaks,
+					// so the conversion is never offered for package state.
 					diagnostic.SuggestedFixes = nil
 				}
 				for index, fix := range diagnostic.SuggestedFixes {
-					if index >= 1 {
-						break
-					}
 					if !modernizeEditsStayIn(pass, home, fix) {
 						// Native fixes edit one file; keep the
 						// diagnostic without this fix.

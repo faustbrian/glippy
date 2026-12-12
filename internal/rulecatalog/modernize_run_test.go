@@ -57,6 +57,52 @@ func TestModernizeRunDropsFixesThatEditAnotherFile(t *testing.T) {
 	}
 }
 
+func TestModernizeRunPassesEveryFixInUpstreamOrder(t *testing.T) {
+	t.Parallel()
+
+	files := token.NewFileSet()
+	home := files.AddFile("home.go", -1, 10)
+	other := files.AddFile("other.go", -1, 10)
+	edit := func(file *token.File) []goanalysis.TextEdit {
+		return []goanalysis.TextEdit{{Pos: file.Pos(1), End: file.Pos(2)}}
+	}
+	analyzer := &goanalysis.Analyzer{
+		Name: "alternatives",
+		Doc: "reports three alternative fixes",
+		Run: func(pass *goanalysis.Pass) (any, error) {
+			pass.Report(
+				goanalysis.Diagnostic{
+					Pos: home.Pos(1),
+					Message: "alternatives",
+					SuggestedFixes: []goanalysis.SuggestedFix{
+						{Message: "first", TextEdits: edit(home)},
+						{Message: "second", TextEdits: edit(other)},
+						{Message: "third", TextEdits: edit(home)},
+					},
+				},
+			)
+			return nil, nil
+		},
+	}
+	reported := make([]goanalysis.Diagnostic, 0)
+	pass := &goanalysis.Pass{
+		Fset: files,
+		Report: func(diagnostic goanalysis.Diagnostic) {
+			reported = append(reported, diagnostic)
+		},
+	}
+	run := modernizeRun([]*goanalysis.Analyzer{analyzer}, map[string]bool{"alternatives": true})
+	if _, err := run(pass); err != nil {
+		t.Fatal(err)
+	}
+	if len(reported) != 1 ||
+		len(reported[0].SuggestedFixes) != 2 ||
+		reported[0].SuggestedFixes[0].Message != "modernize:alternatives:0" ||
+		reported[0].SuggestedFixes[1].Message != "modernize:alternatives:2" {
+		t.Fatalf("alternative diagnostics = %#v", reported)
+	}
+}
+
 func TestModernizeRunWrapsAnalyzerErrors(t *testing.T) {
 	t.Parallel()
 
