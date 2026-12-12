@@ -479,6 +479,7 @@ test-failure-omits-value,package,reads its own package and the exported API of i
 test-never-reaches-package,package,reads its own package and the exported API of its imports
 test-os-call-not-t-method,package,reads its own package and the exported API of its imports
 test-pairing,package,reads its own package and the exported API of its imports
+testify-expected-actual,package,reads its own package and the exported API of its imports
 testing-goroutine-call,package,reads its own package and the exported API of its imports
 text-template-response,package,reads its own package and the exported API of its imports
 time-after-in-loop,package,reads its own package and the exported API of its imports

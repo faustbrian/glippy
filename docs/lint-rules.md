@@ -489,6 +489,7 @@ the documented compatibility policy.
 - [test-never-reaches-package](#test-never-reaches-package)
 - [test-os-call-not-t-method](#test-os-call-not-t-method)
 - [test-pairing](#test-pairing)
+- [testify-expected-actual](#testify-expected-actual)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [text-template-response](#text-template-response)
 - [time-after-in-loop](#time-after-in-loop)
@@ -32476,6 +32477,68 @@ func Parse(input string) (Value, error) { ... }
 func Parse(input string) (Value, error) { ... }
 // parse_test.go
 func TestParse(t *testing.T) { ... }
+```
+
+## testify-expected-actual
+
+detects testify comparisons with the expected and actual values swapped
+
+Why it matters: testify labels its arguments as expected then actual, so swapped arguments print a
+misleading failure.
+
+testify's comparisons, such as assert.Equal(t, expected, actual), take the expected value first, and
+the failure message labels the two values that way. Passing a literal or constant as the actual
+value and the computed value as the expected one makes Equal and its relatives print a misleading
+failure, expected: <the result>, actual: <the literal>, and makes InEpsilon measure the relative
+error against the wrong value. The rule is adapted from golangci-lint's testifylint expected-actual
+check. It reports a call to Equal, EqualValues, Exactly, EqualExportedValues, NotEqual,
+NotEqualValues, Same, NotSame, InDelta, InDeltaSlice, InDeltaMapValues, InEpsilon, InEpsilonSlice,
+IsType, IsNotType, WithinDuration, JSONEq or YAMLEq, or their f variants, of testify's assert or
+require package or of their Assertions, whose actual argument is a constant, nil, or a composite
+literal or conversion built only from them, and whose expected argument is not.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only constants, nil, and composite literals, address-taken composite literals and conversions
+  built from them, including map keys, count as expected values. testifylint also counts any
+  composite literal, time.Date, and a value, its dereference or its len whose name matches its
+  expected-name pattern such as want; in turn this rule counts conversions to any type and constant
+  builtin calls, which testifylint does not.
+- No fix is offered, although swapping the arguments is usually right, because the arguments may
+  have side effects whose order the swap changes.
+
+### Example: Pass the expected value first
+
+**Incorrect**
+
+```go
+assert.Equal(t, got, 3)
+```
+
+**Correct**
+
+```go
+assert.Equal(t, 3, got)
 ```
 
 ## testing-goroutine-call

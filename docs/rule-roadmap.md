@@ -969,6 +969,7 @@ Glippy rule that already covers it.
 | DEVELOP-6751 | spancheck (End) | `span-not-ended` | suspicious | admitted, see [record](research/span-not-ended-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | sqlclosecheck | `resource-not-closed` | suspicious | already covered: it reports `database/sql` Rows and Stmt not closed on every path, see [record](research/iota-mixed-const-group-rule-admission-2026-12-12.md#sqlclosecheck) |
 | DEVELOP-6751 | iotamixing | `iota-mixed-const-group` | suspicious | admitted, see [record](research/iota-mixed-const-group-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | testifylint expected-actual | `testify-expected-actual` | suspicious | admitted, see [record](research/testify-expected-actual-rule-admission-2026-12-12.md) |
 
 ## Admission Evidence
 
