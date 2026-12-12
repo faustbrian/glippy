@@ -16,9 +16,15 @@ const returnsInterfaceInput = `package sample
 import (
 	"fmt"
 	"io"
+	. "io/fs"
 
 	"example.com/sample/store"
+	. "example.com/sample/store"
 )
+
+type Dotted = FileInfo
+
+func Dot() Reader { return nil }
 
 type Store interface{ Get() string }
 
@@ -47,6 +53,24 @@ func Generic[T Store](value T) T { return value }
 func NoResults() {}
 
 func Two() (Store, Alias) { return nil, nil }
+
+type Generic2[T any] interface{ Get() T }
+
+func Instances() (Generic2[int], Generic2[string], Generic2[int]) { return nil, nil, nil }
+
+type Value interface{}
+
+func Named() Value { return nil }
+
+type errorReporter interface{ Report() }
+
+func Reporter() errorReporter { return nil }
+
+type StdAlias = io.Reader
+
+type AnonAlias = interface{ Get() string }
+
+func Aliases() (StdAlias, AnonAlias, Dotted) { return nil, nil, nil }
 `
 
 func TestReturnsInterfaceReportsNamedInterfaces(t *testing.T) {
@@ -56,6 +80,11 @@ func TestReturnsInterfaceReportsNamedInterfaces(t *testing.T) {
 	want := []struct {
 		after, typ, message string
 	}{
+		{
+			"func Dot() ",
+			"Reader",
+			"Dot returns interface example.com/sample/store.Reader instead of a concrete type",
+		},
 		{
 			"func NewStore() ",
 			"Store",
@@ -82,6 +111,26 @@ func TestReturnsInterfaceReportsNamedInterfaces(t *testing.T) {
 			"Reader returns interface example.com/sample/store.Reader instead of a concrete type",
 		},
 		{"func Two() (", "Store", "Two returns interface Store instead of a concrete type"},
+		{
+			"func Instances() (",
+			"Generic2[int]",
+			"Instances returns interface Generic2[int] instead of a concrete type",
+		},
+		{
+			"Generic2[int], ",
+			"Generic2[string]",
+			"Instances returns interface Generic2[string] instead of a concrete type",
+		},
+		{
+			"func Named() ",
+			"Value",
+			"Named returns interface Value instead of a concrete type",
+		},
+		{
+			"func Reporter() ",
+			"errorReporter",
+			"Reporter returns interface errorReporter instead of a concrete type",
+		},
 	}
 	if len(diagnostics) != len(want) {
 		t.Fatalf("diagnostics = %#v", diagnostics)
