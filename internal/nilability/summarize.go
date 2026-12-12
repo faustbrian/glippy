@@ -104,8 +104,12 @@ func summarize(result *analyzed) Summary {
 		}
 	}
 	summary.FieldDemands = fieldDemandsOf(result.fieldDemands)
-	summary.CompleteEffects = result.flow.completeEffects(written, summary.FieldEffects)
 	summary.ResultAliases = summarizeAliases(aliases, returns)
+	summary.CompleteEffects = result.flow.completeEffects(
+		written,
+		summary.FieldEffects,
+		summary.ResultAliases,
+	)
 	for param, demands := range result.demands {
 		reason := PassesToDemandedParameter
 		if result.direct[param] {
