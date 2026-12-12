@@ -55,7 +55,7 @@ const (
 	R, S
 )
 
-const DerivedEarly, Plain = 1, iota
+const Literal, Plain = 1, iota
 
 const (
 	Default = KindLater
@@ -87,7 +87,7 @@ const A, B = iota, 5
 		{"BitAll", "BitAll" + plain + repeat},
 		{"Typed", "Typed" + plain},
 		{"Q", "Q" + plain + repeat},
-		{"DerivedEarly", "DerivedEarly" + plain},
+		{"Literal", "Literal" + plain},
 		{"Default", "Default" + plain + shifted},
 		{"B", "B" + plain},
 	}
@@ -100,8 +100,8 @@ const A, B = iota, 5
 		switch want[index].name {
 		case "Ceiling", "Q", "B":
 			start = strings.Index(input, ", " + want[index].name + " =") + 2
-		case "DerivedEarly":
-			start = strings.Index(input, "const DerivedEarly") + len("const ")
+		case "Literal":
+			start = strings.Index(input, "const Literal") + len("const ")
 		}
 		if diagnostic.Range.Start != start ||
 			diagnostic.Range.End != start + len(want[index].name) ||
@@ -162,6 +162,11 @@ const iota2 = 0
 type (
 	First int
 	Second string
+)
+
+const (
+	Base, BaseAlias = iota, Base
+	AfterBase = iota
 )
 
 type Flag uint8

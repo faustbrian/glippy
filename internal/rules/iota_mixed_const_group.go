@@ -29,7 +29,7 @@ func (iotaMixedConstGroupRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeGenDecl},
 		Categories: []Category{CategorySuspicious, CategoryMaintainability},
 		KnownLimitations: []string{
-			"A value that names a constant of the group and adds a literal, such as FlagA + 100, counts as derived from the group and is not reported unless a constant after it repeats it.",
+			"A value that names a constant of the group and adds a literal, such as FlagA + 100, counts as derived from the group and is not reported unless a constant after it repeats it or it comes before the first counted constant.",
 			"No fix is offered, because whether the constant belongs in its own block or should count is a design decision.",
 		},
 		Examples: []Example{
@@ -81,7 +81,7 @@ func (iotaMixedConstGroupRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 			// the count.
 			if usesIota(info, expression) ||
 				!repeated &&
-					index > firstCounted &&
+					index >= firstCounted &&
 					derivedFromMembers(info, expression, members) {
 				continue
 			}

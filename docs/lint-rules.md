@@ -15871,7 +15871,8 @@ None.
 ### Known limitations
 
 - A value that names a constant of the group and adds a literal, such as FlagA + 100, counts as
-  derived from the group and is not reported unless a constant after it repeats it.
+  derived from the group and is not reported unless a constant after it repeats it or it comes
+  before the first counted constant.
 - No fix is offered, because whether the constant belongs in its own block or should count is a
   design decision.
 
