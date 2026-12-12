@@ -35,8 +35,8 @@ Fixtures cover even lists with string, named string and interface keys,
 an `error` in key position, a spread list, a call without pairs, an
 `Error` call with pairs, a method that is not in the list, and a
 same-named method on another type. Positive fixtures cover odd lists on
-`Info`, `Error` and `WithValues` through `V`, and an integer and a struct
-key.
+`Info`, `Error` and `WithValues` through `V`, and an integer and a
+struct key.
 
 ## False-Positive And False-Negative Boundaries
 
