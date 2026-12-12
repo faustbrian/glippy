@@ -150,18 +150,10 @@ func TestSummariesOnlyExtend(t *testing.T) {
 
 // fixedFalsePositives holds summaries that changed from a nil the function
 // never returns to what it does return, each with the exact change.
-var fixedFalsePositives = map[string][2]string{
-	// v is returned only where ok1 is true, so v is the first read, which
-	// ok1 checks, or the second, which the function returned past when ok2
-	// was false; without either read ok1 is false and it returns new(int).
-	// NilAway expects no report at its caller (contracts.go:655), and
-	// correlating the merge's edges with the checked ok1 shows it
-	// (DEVELOP-7022).
-	"go.uber.org/contracts.testCheckOnlyInRightThenLeftSeries": {
-		"may-nil/-/returns-map-miss",
-		"unknown/-/none",
-	},
-}
+// The golden file records each fixed summary once it is regenerated, so an
+// entry is needed only until then; DEVELOP-7022's entry went when the file
+// was regenerated for DEVELOP-7144.
+var fixedFalsePositives = map[string][2]string{}
 
 // extends reports whether each result of after equals the one in before,
 // or turned from may-nil into nil-with-error.
