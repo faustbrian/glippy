@@ -95,6 +95,14 @@ func TestWriteInTests(t *testing.T) {
 	dep.ErrResetInTests = nil
 }
 `,
+		"user/user_internal_test.go": `package user
+
+import "example.com/m/dep"
+
+// A test of user that writes another package's sentinel runs only in
+// user's test binary, so production code keeps trusting it.
+func init() { dep.ErrSentinel = nil }
+`,
 		"user/user.go": `package user
 
 import (
