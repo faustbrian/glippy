@@ -56,6 +56,11 @@ func TestParallel(t *testing.T) {
 	_ = os.Chdir("/")
 	dir, _ := os.MkdirTemp("", "case") //@ diag
 	_ = dir
+	_, _ = os.CreateTemp("", "case") //@ diag
+	_ = os.TempDir() //@ diag
+	_, _ = ioutil.TempFile("", "case") //@ diag
+	_, _ = ioutil.TempFile(dir, "case")
+	_, _ = ioutil.TempDir(dir, "case")
 }
 
 func BenchmarkEnvironment(b *testing.B) {
@@ -119,7 +124,7 @@ func TestParallelParent(t *testing.T) {
 		t,
 		findings,
 		"sample/env_test.go:15",
-		"os.CreateTemp leaves the file behind in the shared temporary directory unless the test removes it; t.TempDir gives a directory for it that is removed when the test ends",
+		"os.CreateTemp leaves the file behind in the shared temporary directory unless the test removes it; t.TempDir gives it a directory that is removed when the test ends",
 		`os.CreateTemp("", "case")`,
 	)
 	requireToolingFinding(

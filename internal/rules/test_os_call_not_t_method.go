@@ -54,7 +54,7 @@ var testOSReplacements = map[string]testOSReplacement{
 	"os.CreateTemp": {
 		method: "TempDir",
 		effect: "leaves the file behind in the shared temporary directory unless the test removes it",
-		undo: "gives a directory for it that is removed when the test ends",
+		undo: "gives it a directory that is removed when the test ends",
 		parallelSafe: true,
 		parent: true,
 		help: "create the file with os.CreateTemp(%s.TempDir(), pattern)",
@@ -62,7 +62,7 @@ var testOSReplacements = map[string]testOSReplacement{
 	"io/ioutil.TempFile": {
 		method: "TempDir",
 		effect: "leaves the file behind in the shared temporary directory unless the test removes it",
-		undo: "gives a directory for it that is removed when the test ends",
+		undo: "gives it a directory that is removed when the test ends",
 		parallelSafe: true,
 		parent: true,
 		help: "create the file with os.CreateTemp(%s.TempDir(), pattern)",
@@ -98,6 +98,7 @@ func (testOSCallNotTMethodRule) Metadata() Metadata {
 			"Only _test.go files are checked, and only calls that can see a named *testing.T, *testing.B, *testing.F or testing.TB parameter, as test-context-not-t-context finds it; TestMain and functions without one are not reported, nor are calls inside a cleanup callback or a fuzz target.",
 			"os.Setenv and os.Chdir are not reported in a function, or a subtest of a function, that calls Parallel on its testing parameter, because t.Setenv and t.Chdir panic there; the suspicious rule parallel-test-mutates-process-state reports those calls.",
 			"os.MkdirTemp, os.CreateTemp, ioutil.TempDir and ioutil.TempFile are reported only when the parent directory argument is the constant empty string, because t.TempDir always uses the default location; os.TempDir is always reported where a testing parameter is in scope.",
+			"A test that needs the shared temporary directory itself, such as one computing where the code under test writes with os.TempDir, is reported too and needs a reasoned suppression.",
 			"The name pattern of os.MkdirTemp is not considered: t.TempDir chooses its own names, so code that finds directories by their pattern needs a reasoned suppression.",
 			"os.Unsetenv has no testing counterpart and is not reported.",
 			"No fix is offered: the testing methods also undo the change, which tests that restore the state by hand would now do twice.",

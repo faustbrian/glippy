@@ -81,10 +81,14 @@ change.
 
 ## Temporary Files And Directory, 2026-12-12
 
-DEVELOP-7393 adds the rest of usetesting's default checks. In the same
-scope the rule now reports `os.CreateTemp` and `ioutil.TempFile` whose
-directory argument is the constant empty string, suggesting
+DEVELOP-7393 adds usetesting's default `os.CreateTemp("", ...)` check
+and its opt-in `os.TempDir` check. In the same scope the rule now
+reports `os.CreateTemp` and `ioutil.TempFile` whose directory argument
+is the constant empty string, suggesting
 `os.CreateTemp(t.TempDir(), pattern)`, and `os.TempDir()`, suggesting
-`t.TempDir()`. `os.CreateTemp` with a directory, such as one from
-`t.TempDir()`, is not reported. The same read-only run still reports 7
-calls, none of them the new ones.
+`t.TempDir()`. The rule includes the opt-in check because it is itself
+in the opt-in `restriction` preset; a test that needs the shared
+directory, for example to compute where the code under test writes,
+needs a reasoned suppression. `os.CreateTemp` with a directory, such as
+one from `t.TempDir()`, is not reported. The same read-only run still
+reports 7 calls, none of them the new ones.

@@ -33365,6 +33365,8 @@ None.
 - os.MkdirTemp, os.CreateTemp, ioutil.TempDir and ioutil.TempFile are reported only when the parent
   directory argument is the constant empty string, because t.TempDir always uses the default
   location; os.TempDir is always reported where a testing parameter is in scope.
+- A test that needs the shared temporary directory itself, such as one computing where the code
+  under test writes with os.TempDir, is reported too and needs a reasoned suppression.
 - The name pattern of os.MkdirTemp is not considered: t.TempDir chooses its own names, so code that
   finds directories by their pattern needs a reasoned suppression.
 - os.Unsetenv has no testing counterpart and is not reported.
