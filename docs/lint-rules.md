@@ -117,6 +117,7 @@ the documented compatibility policy.
 - [dropped-context-cancellation](#dropped-context-cancellation)
 - [duplicate-build-constraint](#duplicate-build-constraint)
 - [duplicate-call-argument](#duplicate-call-argument)
+- [duplicate-code-block](#duplicate-code-block)
 - [duplicate-condition](#duplicate-condition)
 - [duplicate-cutset-character](#duplicate-cutset-character)
 - [duplicate-import](#duplicate-import)
@@ -7645,6 +7646,69 @@ if strings.HasPrefix(name, name) {
 
 ```go
 if strings.HasPrefix(name, prefix) {
+```
+
+## duplicate-code-block
+
+detects blocks of code a package repeats with the same syntax shape
+
+Why it matters: copied code has to be fixed in every copy, and the copies drift apart.
+
+Copied code has to be fixed in every copy, and the copies drift apart. The rule is adapted from
+golangci-lint's dupl: it compares the shape of syntax trees, the kinds of their nodes in order while
+ignoring names, literal values and operators, and reports each run of consecutive sibling nodes,
+such as statements in a block or declarations in a file, whose subtrees together hold at least
+threshold nodes, 150 by default as in dupl, and whose shape another run in the package's non-test
+files repeats. Matches are reported largest first, naming another copy; a copy inside an already
+reported match is not reported again.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `threshold` (`integer`; optional, default `150`, range `10..100000`): minimum number of syntax
+  nodes in a reported block
+
+### Known limitations
+
+- Each package is compared on its own, and test files and generated files are not compared.
+- Copies that differ in a single node kind, such as a call where the other has a conversion, are not
+  matched, while code with the same shape but different meaning is.
+- Literal values, and entries, rows and signs made only of them, do not count toward the threshold,
+  unlike dupl's token count, so lookup tables are not reported.
+- A run made of one repeating pattern, such as a list of similar registration calls, also after one
+  leading sibling such as a setup line or a map literal's type, or whose copies directly follow each
+  other in one block, is not reported, much as dupl leaves out repetitive matches.
+
+### Example: Extract the repeated steps
+
+**Incorrect**
+
+```go
+func a() { /* twenty statements */ }
+func b() { /* the same twenty statements */ }
+```
+
+**Correct**
+
+```go
+func steps() { /* twenty statements */ }
+func a() { steps() }
+func b() { steps() }
 ```
 
 ## duplicate-condition

@@ -985,6 +985,7 @@ Glippy rule that already covers it.
 | DEVELOP-6751 | goconst | `repeated-string-literal` | restriction | admitted, see [record](research/repeated-string-literal-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | ireturn | `returns-interface` | restriction | admitted, see [record](research/returns-interface-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | errchkjson check-error-free-encoding | `json-error-check-unneeded` | restriction | admitted, see [record](research/json-error-check-unneeded-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | dupl | `duplicate-code-block` | restriction | admitted, see [record](research/duplicate-code-block-rule-admission-2026-12-12.md) |
 
 ## Admission Evidence
 

@@ -536,6 +536,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewUnreachableFromMainRule(),
 		rules.NewUnusedIdentifierRule(),
 		rules.NewRepeatedStringLiteralRule(),
+		rules.NewDuplicateCodeBlockRule(),
 		rules.NewUnusedInterfaceOrGenericRule(),
 		rules.NewSingleInstantiationGenericRule(),
 		rules.NewSingleImplementationInterfaceRule(),
