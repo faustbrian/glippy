@@ -8881,9 +8881,10 @@ update()
 
 ## empty-deprecation-notice
 
-detects deprecation paragraphs with no explanation
+detects deprecation notices with no text on the Deprecated: line
 
-Why it matters: an empty notice tells readers and tools nothing about why or what to use instead.
+Why it matters: an empty notice, or one whose text starts on the next line, gives Staticcheck and
+gopls nothing to warn callers with.
 
 A doc comment paragraph that begins with Deprecated: is Go's deprecation notice. pkgsite shows its
 text to readers, and Staticcheck SA1019 and gopls report uses of the identifier with that text. A

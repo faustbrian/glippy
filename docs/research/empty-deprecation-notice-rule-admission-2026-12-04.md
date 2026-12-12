@@ -38,8 +38,10 @@ doc comment holds a paragraph that is exactly `Deprecated:`:
   method; local declarations in function bodies are not inspected;
 - the `Deprecated:` line starts a paragraph, so it is the first line or
   follows a blank line; and
-- nothing but spaces follows the colon, and the paragraph ends there, at a
-  blank line or the end of the comment.
+- nothing but spaces or tabs follows the colon. When the paragraph ends
+  there, at a blank line or the end of the comment, the notice is empty;
+  when it continues on the next line, the notice has text that
+  Staticcheck and gopls do not see.
 
 Line comments and block comments are both read, following the
 go/doc/comment rules. Directive lines, by the go/ast rule such as
@@ -52,18 +54,20 @@ comment text.
 
 ## Near Misses
 
-These do not report, and each has a fixture: a notice with text on the same
-line, a notice whose text starts on the next line, `Deprecated:` in the
-middle of a sentence or a paragraph, `Deprecated` without a colon, lowercase
-`deprecated:`, a non-doc comment inside a function body, trailing line
-comments on values and fields, a block comment with notice text, indented
-code block lines in line and block comments, a line such as
-`//https://example.com/v2` that looks like a directive but is not one, a
-directive followed by notice text, and local declarations in function bodies
-and function literals. Positive fixtures cover the package clause, functions,
-types, struct fields, interface methods, grouped constants, block comments,
-a notice before `//go:generate` or `//export`, `//Deprecated:` without a
-space, and a block comment in a file with CRLF line endings.
+These do not report, and each has a fixture: a notice with text on the
+same line, including one that wraps onto the next line, `Deprecated:` in
+the middle of a sentence or a paragraph, `Deprecated` without a colon,
+lowercase `deprecated:`, a non-doc comment inside a function body,
+trailing line comments on values and fields, a block comment with notice
+text, indented code block lines in line and block comments, and local
+declarations in function bodies and function literals. Positive fixtures
+cover the package clause, functions, types, struct fields, interface
+methods, grouped constants, block comments, a notice before
+`//go:generate` or `//export`, `//Deprecated:` without a space, a block
+comment in a file with CRLF line endings, and notices whose text starts
+on the next line, including after a trailing space or tab, after a
+dropped directive, and in a line such as `//https://example.com/v2` that
+looks like a directive but is not one.
 
 ## False-Positive Boundary
 
@@ -80,6 +84,13 @@ joins the opt-in `pedantic` preset with the style and maintainability
 categories, as the catch-up queue planned. Clippy places the source lint in
 restriction, but this check has no false-positive cost that would justify
 enabling it only by exact rule ID.
+
+A notice whose text starts on the next line is a recognition failure,
+the contract of `malformed-deprecation-notice` in `suspicious`. It stays
+in this opt-in rule because the notice still reads correctly to people
+and the harm is the one an empty notice causes, tools that cannot warn
+callers; moving it into a default-enabled rule would add findings to
+existing configurations, which only a minor release may do.
 
 ## Tier, Generated Files, Versions, And Suppressions
 

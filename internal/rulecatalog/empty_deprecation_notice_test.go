@@ -253,6 +253,22 @@ Use Other.
 */
 var Spaced = 1
 
+// Tabbed has a trailing tab after the marker.
+//
+// Deprecated:` +
+		"\t" +
+		`
+// Use Other.
+var Tabbed = 3
+
+// Trailing has a trailing space after the marker.
+//
+// Deprecated:` +
+		" " +
+		`
+// Use Other.
+var Trailing = 4
+
 // Same has its text on the marker line.
 //
 // Deprecated: Use Other,
@@ -271,8 +287,8 @@ var Same = 2
 		}
 		lines = append(lines, strings.Count(input[:diagnostic.Range.Start], "\n") + 1)
 	}
-	if !reflect.DeepEqual(lines, []int{5, 11, 17, 25}) {
-		t.Fatalf("lines = %v, want [5 11 17 25]", lines)
+	if !reflect.DeepEqual(lines, []int{5, 11, 17, 25, 32, 38}) {
+		t.Fatalf("lines = %v, want [5 11 17 25 32 38]", lines)
 	}
 }
 

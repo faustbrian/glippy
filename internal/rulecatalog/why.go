@@ -130,7 +130,7 @@ var ruleWhy = map[string]string{
 	"embedded-mutex": "an embedded mutex exposes locking to every caller, and a mutex pointer lets copies share one lock or panic when nil",
 	"empty-branch": "an empty block is easy to overlook and often marks logic that was removed by accident",
 	"empty-critical-section": "a Lock directly followed by Unlock protects nothing and is usually a missing `defer`",
-	"empty-deprecation-notice": "an empty notice tells readers and tools nothing about why or what to use instead",
+	"empty-deprecation-notice": "an empty notice, or one whose text starts on the next line, gives Staticcheck and gopls nothing to warn callers with",
 	"malformed-deprecation-notice": "a misspelled or prose deprecation notice warns no caller, because tools only recognize Deprecated: paragraphs",
 	"empty-spin-loop": "an empty loop spins as fast as it can and keeps a whole CPU core busy",
 	"encoding-tag-option": "the encoder ignores or rejects the option, so the field encodes differently from what the tag says",
