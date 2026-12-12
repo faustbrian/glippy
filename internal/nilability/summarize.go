@@ -20,6 +20,8 @@ func summarize(result *analyzed) Summary {
 		Params: make([]Param, signature.Params().Len()),
 	}
 	written := result.flow.writtenParamPaths()
+	aliases := make(map[aliasKey][]ResultAlias)
+	returns := 0
 	var valueShapes []valueShape
 	for _, block := range result.flow.order {
 		instructions := result.flow.instructions(block)
@@ -42,6 +44,13 @@ func summarize(result *analyzed) Summary {
 			summary.FieldEffects,
 			result.flow.returnEffects(ret, written, current),
 		)
+		returns++
+		for index := range summary.Results {
+			for _, alias := range result.flow.returnAliases(ret, index) {
+				key := aliasKey{result: index, path: alias.ResultPath}
+				aliases[key] = append(aliases[key], alias)
+			}
+		}
 		for index := range summary.Results {
 			contribution := result.flow.returnContribution(ret, index, current)
 			summary.Results[index] = JoinResult(summary.Results[index], contribution)
@@ -96,6 +105,7 @@ func summarize(result *analyzed) Summary {
 	}
 	summary.FieldDemands = fieldDemandsOf(result.fieldDemands)
 	summary.CompleteEffects = result.flow.completeEffects(written, summary.FieldEffects)
+	summary.ResultAliases = summarizeAliases(aliases, returns)
 	for param, demands := range result.demands {
 		reason := PassesToDemandedParameter
 		if result.direct[param] {
@@ -579,6 +589,16 @@ func joinSummaries(left, right Summary) Summary {
 	if len(joined.FieldEffects) >= maxFieldEffects {
 		joined.CompleteEffects = 0
 	}
+	// An alias holds only where every analysis agrees, as an inferred
+	// condition does.
+	if left.analyzed {
+		joined.ResultAliases = intersectResultAliases(
+			left.ResultAliases,
+			right.ResultAliases,
+		)
+	} else {
+		joined.ResultAliases = right.ResultAliases
+	}
 	joined.analyzed = left.analyzed || right.analyzed
 	if left.analyzed {
 		joined.TrueOnlyIf = intersectConditions(left.TrueOnlyIf, right.TrueOnlyIf)
@@ -631,7 +651,8 @@ func summariesEqual(left, right Summary) bool {
 		shapesEqual(left.Shapes, right.Shapes) &&
 		slices.Equal(left.FieldDemands, right.FieldDemands) &&
 		slices.Equal(left.FieldEffects, right.FieldEffects) &&
-		left.CompleteEffects == right.CompleteEffects
+		left.CompleteEffects == right.CompleteEffects &&
+		slices.Equal(left.ResultAliases, right.ResultAliases)
 }
 
 // pickReasons sets each result's reason code from the evidence seen while

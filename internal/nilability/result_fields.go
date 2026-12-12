@@ -236,6 +236,17 @@ func (f *flow) pathValue(base ssa.Value, path FieldPath, at ssa.Instruction, cur
 				for _, step := range path.Fields[:path.Len] {
 					prefix = prefix.with(int(step))
 				}
+				if state, aliased := f.aliasPathState(
+					call,
+					index,
+					root,
+					prefix,
+					at,
+					current,
+				);
+					aliased {
+					return state
+				}
 				return current.applyGuards(
 					f.resultPathState(call, index, root, prefix, at, current),
 				)
@@ -491,7 +502,11 @@ func (f *flow) resultFieldState(load *ssa.UnOp, current *facts) (Value, bool) {
 	if !isCall {
 		return Value{}, false
 	}
-	return f.resultPathState(call, index, base, prefix.with(address.Field), load, current), true
+	path := prefix.with(address.Field)
+	if state, aliased := f.aliasPathState(call, index, base, path, load, current); aliased {
+		return state, true
+	}
+	return f.resultPathState(call, index, base, path, load, current), true
 }
 
 // valueFieldState returns the state a field read decided by the struct
@@ -561,6 +576,27 @@ func (f *flow) resultPathState(
 	if !found {
 		return Value{State: Unknown}
 	}
+	if f.resultPathWritten(call, root, path, at) {
+		return Value{State: Unknown}
+	}
+	origin := Origin{
+		Kind: ResultField,
+		Callee: callee.Object,
+		Index: index,
+		Reason: entry.Reason,
+		Pos: call.Pos(),
+	}
+	return f.instantiate(call, entry, origin, current)
+}
+
+// resultPathWritten reports whether something between a call and at may
+// change a field on path from root, the call's result.
+func (f *flow) resultPathWritten(
+	call *ssa.Call,
+	root ssa.Value,
+	path FieldPath,
+	at ssa.Instruction,
+) bool {
 	types_ := make([]types.Type, path.Len)
 	structPointer := root.Type()
 	// Nothing can change a field of a struct value itself.
@@ -568,7 +604,7 @@ func (f *flow) resultPathState(
 	for step := range path.Len {
 		if _, isStruct := pointedStruct(structPointer);
 			!isStruct && !(step == 0 && valueRoot) {
-			return Value{State: Unknown}
+			return true
 		}
 		types_[step] = structPointer
 		structPointer = fieldType(structPointer, int(path.Fields[step]))
@@ -597,17 +633,7 @@ func (f *flow) resultPathState(
 		}
 		return false
 	}
-	if f.writesBetweenBy(call, at, writes) {
-		return Value{State: Unknown}
-	}
-	origin := Origin{
-		Kind: ResultField,
-		Callee: callee.Object,
-		Index: index,
-		Reason: entry.Reason,
-		Pos: call.Pos(),
-	}
-	return f.instantiate(call, entry, origin, current)
+	return f.writesBetweenBy(call, at, writes)
 }
 
 // resultElementState instantiates the callee's shape entry for the

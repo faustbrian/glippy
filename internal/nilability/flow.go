@@ -1422,6 +1422,11 @@ func (f *flow) callResult(call *ssa.Call, index int, current *facts) Value {
 		return Value{State: Unknown}
 	}
 	result := callee.Summary.Results[index]
+	if result.State == ResultUnknown {
+		if state, aliased := f.aliasedResult(call, index, current); aliased {
+			return state
+		}
+	}
 	origin := Origin{
 		Kind: CalleeResult,
 		Callee: callee.Object,
