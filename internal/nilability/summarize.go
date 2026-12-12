@@ -300,13 +300,13 @@ func (f *flow) stateContribution(ret *ssa.Return, index int, state Value, curren
 func (f *flow) nilForNilParameter(current *facts) (Result, bool) {
 	best, found := 0, false
 	for param, index := range f.params {
-		pos, checked := current.checkedNil[param]
+		fact, checked := current.checkedNil[param]
 		// An assumption, as a discarded testify assertion gives, may not
 		// hold, even where a comparison on another path set the same fact.
-		if _, assumed := current.assumed[param]; assumed {
+		if fact.assumed {
 			continue
 		}
-		if !checked || !comparedWithNilAt(param, pos) {
+		if !checked || !comparedWithNilAt(param, fact.pos) {
 			continue
 		}
 		if !found || index < best {
@@ -880,9 +880,8 @@ func (f *flow) returnConditions() []Condition {
 		for param := range checkedNil {
 			// A fact assumed from a discarded library-model assertion may
 			// not hold; a comparison or a callee's returns-only-if does.
-			_, checked := current.checkedNil[param]
-			_, assumed := current.assumed[param]
-			if !checked || assumed {
+			fact, checked := current.checkedNil[param]
+			if !checked || fact.assumed {
 				delete(checkedNil, param)
 			}
 		}
@@ -1016,9 +1015,8 @@ func (f *flow) nilErrorConditions() []Condition {
 			// discarded assertion, is nil there, as the error that
 			// `if err != nil { return nil, err }` passes on.
 			for param := range checkedNil {
-				_, checked := outcome.checkedNil[param]
-				_, assumed := outcome.assumed[param]
-				if !checked || assumed {
+				fact, checked := outcome.checkedNil[param]
+				if !checked || fact.assumed {
 					delete(checkedNil, param)
 				}
 			}

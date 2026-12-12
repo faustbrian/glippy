@@ -239,6 +239,21 @@ func silentRestatedGenuineNonNil(a, b *T) int {
 	return 0
 }
 
+// A genuine non-nil fact after an assumed nil is sure, so the merge's
+// p == nil edge is ruled out and q is non-nil (DEVELOP-7369).
+func silentGenuineNonNilAfterAssumedNil(p *T) int {
+	var q *T
+	if p == nil {
+	} else {
+		q = &T{}
+	}
+	assertNilPointer(p)
+	if p != nil {
+		return q.f
+	}
+	return 0
+}
+
 func reportedFlagAfterAssumedBool(c bool) int {
 	var ok bool
 	var p *T
@@ -337,6 +352,7 @@ func callSwitch() int { return silentSwitchGuardInBool(1, nil) }
 			"silentAfterRestatedBool": false,
 			"silentRestatedGenuineNil": false,
 			"silentRestatedGenuineNonNil": false,
+			"silentGenuineNonNilAfterAssumedNil": false,
 			"reportedLoopCarriedPhi": true,
 			"callSwitch": false,
 		} {
