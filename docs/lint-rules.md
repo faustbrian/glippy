@@ -32337,12 +32337,14 @@ misleading failure.
 
 testify's comparisons, such as assert.Equal(t, expected, actual), take the expected value first, and
 the failure message labels the two values that way. Passing a literal or constant as the actual
-value and the computed value as the expected one prints a misleading failure: expected: <the
-result>, actual: <the literal>. This is golangci-lint's testifylint expected-actual check. The rule
-reports a call to Equal, EqualValues, Exactly, EqualExportedValues, NotEqual, NotEqualValues, Same,
-NotSame, InDelta, InEpsilon, JSONEq or YAMLEq, or their f variants, of testify's assert or require
-package or of their Assertions, whose actual argument is a constant, nil, or a composite literal or
-conversion built only from them, and whose expected argument is not.
+value and the computed value as the expected one makes Equal and its relatives print a misleading
+failure, expected: <the result>, actual: <the literal>, and makes InEpsilon measure the relative
+error against the wrong value. The rule is adapted from golangci-lint's testifylint expected-actual
+check. It reports a call to Equal, EqualValues, Exactly, EqualExportedValues, NotEqual,
+NotEqualValues, Same, NotSame, InDelta, InDeltaSlice, InDeltaMapValues, InEpsilon, InEpsilonSlice,
+IsType, IsNotType, WithinDuration, JSONEq or YAMLEq, or their f variants, of testify's assert or
+require package or of their Assertions, whose actual argument is a constant, nil, or a composite
+literal or conversion built only from them, and whose expected argument is not.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -32367,7 +32369,9 @@ None.
 ### Known limitations
 
 - Only constants, nil, and composite literals, address-taken composite literals and conversions
-  built from them count as expected values; a variable named want or expected does not.
+  built from them, including map keys, count as expected values. testifylint also counts any
+  composite literal, a dereference, len of a value, time.Date and values whose names match its
+  expected-name pattern, such as want or expected; those are not reported here.
 - No fix is offered, although swapping the arguments is usually right, because the arguments may
   have side effects whose order the swap changes.
 

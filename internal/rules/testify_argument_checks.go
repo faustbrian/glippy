@@ -18,12 +18,18 @@ var testifyExpectedFirst = map[string]bool{
 	"EqualValues": true,
 	"Exactly": true,
 	"InDelta": true,
+	"InDeltaMapValues": true,
+	"InDeltaSlice": true,
 	"InEpsilon": true,
+	"InEpsilonSlice": true,
+	"IsNotType": true,
+	"IsType": true,
 	"JSONEq": true,
 	"NotEqual": true,
 	"NotEqualValues": true,
 	"NotSame": true,
 	"Same": true,
+	"WithinDuration": true,
 	"YAMLEq": true,
 }
 
@@ -39,7 +45,7 @@ func (testifyExpectedActualRule) Metadata() Metadata {
 	return Metadata{
 		ID: testifyExpectedActualID,
 		Summary: "detects testify comparisons with the expected and actual values swapped",
-		Documentation: "testify's comparisons, such as assert.Equal(t, expected, actual), take the expected value first, and the failure message labels the two values that way. Passing a literal or constant as the actual value and the computed value as the expected one prints a misleading failure: expected: <the result>, actual: <the literal>. This is golangci-lint's testifylint expected-actual check. The rule reports a call to Equal, EqualValues, Exactly, EqualExportedValues, NotEqual, NotEqualValues, Same, NotSame, InDelta, InEpsilon, JSONEq or YAMLEq, or their f variants, of testify's assert or require package or of their Assertions, whose actual argument is a constant, nil, or a composite literal or conversion built only from them, and whose expected argument is not.",
+		Documentation: "testify's comparisons, such as assert.Equal(t, expected, actual), take the expected value first, and the failure message labels the two values that way. Passing a literal or constant as the actual value and the computed value as the expected one makes Equal and its relatives print a misleading failure, expected: <the result>, actual: <the literal>, and makes InEpsilon measure the relative error against the wrong value. The rule is adapted from golangci-lint's testifylint expected-actual check. It reports a call to Equal, EqualValues, Exactly, EqualExportedValues, NotEqual, NotEqualValues, Same, NotSame, InDelta, InDeltaSlice, InDeltaMapValues, InEpsilon, InEpsilonSlice, IsType, IsNotType, WithinDuration, JSONEq or YAMLEq, or their f variants, of testify's assert or require package or of their Assertions, whose actual argument is a constant, nil, or a composite literal or conversion built only from them, and whose expected argument is not.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -47,7 +53,7 @@ func (testifyExpectedActualRule) Metadata() Metadata {
 		NodeInterests: []NodeKind{NodeCallExpr},
 		Categories: []Category{CategorySuspicious, CategoryMaintainability},
 		KnownLimitations: []string{
-			"Only constants, nil, and composite literals, address-taken composite literals and conversions built from them count as expected values; a variable named want or expected does not.",
+			"Only constants, nil, and composite literals, address-taken composite literals and conversions built from them, including map keys, count as expected values. testifylint also counts any composite literal, a dereference, len of a value, time.Date and values whose names match its expected-name pattern, such as want or expected; those are not reported here.",
 			"No fix is offered, although swapping the arguments is usually right, because the arguments may have side effects whose order the swap changes.",
 		},
 		Examples: []Example{
@@ -61,10 +67,14 @@ func (testifyExpectedActualRule) Metadata() Metadata {
 }
 
 func (testifyExpectedActualRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Finding, error) {
-	call, info, err := testifyCallContext(ctx, node, testifyExpectedActualID)
-	if err != nil || call == nil {
-		return nil, err
+	call, _ := node.(*ast.CallExpr)
+	if call == nil || ctx == nil || ctx.Info() == nil {
+		return nil, fmt.Errorf(
+			"%s requires a call expression and type information",
+			testifyExpectedActualID,
+		)
 	}
+	info := ctx.Info()
 	name, arguments := testifyAssertionCall(info, call)
 	base := strings.TrimSuffix(name, "f")
 	if !testifyExpectedFirst[base] ||
@@ -81,30 +91,13 @@ func (testifyExpectedActualRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 		{
 			MessageKey: testifyExpectedActualID,
 			Message: fmt.Sprintf(
-				"%s takes the expected value first, but the constant is passed as the actual value, so a failure labels the two values the wrong way round",
+				"%s takes the expected value first, but a fixed value is passed as the actual one",
 				name,
 			),
 			Range: range_,
-			Help: "swap the arguments so the expected value comes before the actual one",
+			Help: "swap the arguments so the expected value comes before the actual one, as testify's failure messages and tolerances assume",
 		},
 	}, nil
-}
-
-// testifyCallContext validates a types context for the testify rules and
-// returns the call node.
-func testifyCallContext(
-	ctx *TypesContext,
-	node ast.Node,
-	id string,
-) (*ast.CallExpr, *types.Info, error) {
-	call, _ := node.(*ast.CallExpr)
-	if call == nil || ctx == nil || ctx.Info() == nil {
-		return nil, nil, fmt.Errorf(
-			"%s requires a call expression and type information",
-			id,
-		)
-	}
-	return call, ctx.Info(), nil
 }
 
 // expectedLikeValue reports whether an expression reads as an expected
@@ -121,8 +114,13 @@ func expectedLikeValue(info *types.Info, expression ast.Expr) bool {
 		literal, ok := ast.Unparen(expression.X).(*ast.CompositeLit)
 		return ok && expression.Op == token.AND && expectedLikeValue(info, literal)
 	case *ast.CompositeLit:
+		_, isMap := info.TypeOf(expression).Underlying().(*types.Map)
 		for _, element := range expression.Elts {
 			if pair, ok := element.(*ast.KeyValueExpr); ok {
+				// A struct literal's keys are field names.
+				if isMap && !expectedLikeValue(info, pair.Key) {
+					return false
+				}
 				element = pair.Value
 			}
 			if !expectedLikeValue(info, element) {

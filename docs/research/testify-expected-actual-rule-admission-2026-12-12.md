@@ -10,9 +10,11 @@ assert.Equal(t, got, 3) // expected and actual swapped
 
 When the assertion fails it prints `expected: <the result>, actual: 3`,
 the wrong way round, which sends whoever reads the failure after the
-wrong value. This is golangci-lint's testifylint expected-actual check,
-part of the defect subset of testifylint that DEVELOP-6751 ports. The
-`require` form of testifylint's checks, go-require, is covered by
+wrong value, and `InEpsilon` measures the relative error against the
+wrong value. The rule is adapted from golangci-lint's testifylint
+expected-actual check, part of the defect subset of testifylint that
+DEVELOP-6751 ports. testifylint's go-require check, `require` calls in
+goroutines, is ported separately as an extension of
 `goroutine-test-termination`.
 
 ## Existing Coverage
@@ -28,11 +30,18 @@ The rule recognizes calls of testify's `assert` and `require` packages
 and of their `Assertions`, as methods or method expressions, and their
 `f` variants. It reports a call to `Equal`, `EqualValues`, `Exactly`,
 `EqualExportedValues`, `NotEqual`, `NotEqualValues`, `Same`, `NotSame`,
-`InDelta`, `InEpsilon`, `JSONEq` or `YAMLEq` whose actual argument reads
+`InDelta`, `InDeltaSlice`, `InDeltaMapValues`, `InEpsilon`,
+`InEpsilonSlice`, `IsType`, `IsNotType`, `WithinDuration`, `JSONEq` or
+`YAMLEq`, the functions testifylint checks, whose actual argument reads
 as an expected value and whose expected argument does not, at the actual
 argument. A constant, `nil`, and a composite literal, an address-taken
-composite literal or a conversion built only from them read as expected
-values. The recognition of testify calls is shared with
+composite literal or a conversion built only from them, map keys
+included, read as expected values.
+
+Unlike testifylint, the rule does not count any composite literal, a
+dereference, `len` of a value, `time.Date`, or a value whose name
+matches an expected-name pattern such as `want` as an expected value, so
+it reports fewer calls. The recognition of testify calls is shared with
 `tautological-test-assertion`.
 
 ## Near Misses
@@ -40,12 +49,14 @@ values. The recognition of testify calls is shared with
 Each has a fixture: the expected value first, two variables, two
 constants, a literal expected value with a variable inside the actual
 one, two address-taken variables, `Contains`, a conversion of a variable
-added to a constant, and a non-testify function with the same shape.
+added to a constant, a map literal with a variable key, and a
+non-testify function with the same shape.
 
 Positive fixtures cover `Equal`, `Equalf` with a named constant,
 `require.EqualValues` with a conversion, `Same` with an address-taken
 literal, `InDelta`, `JSONEq`, an `Assertions` method with `nil`, a slice
-literal, and a method expression.
+literal, a method expression, `IsType`, `NotSame`, `InEpsilon`, and
+`require.Exactly` with a map literal.
 
 ## False-Positive Boundary
 

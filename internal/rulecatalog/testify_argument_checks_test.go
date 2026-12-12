@@ -21,6 +21,9 @@ func NotEqual(t TestingT, expected, actual any, _ ...any) bool { return true }
 func Same(t TestingT, expected, actual any, _ ...any) bool { return true }
 func InDelta(t TestingT, expected, actual any, _ float64, _ ...any) bool { return true }
 func JSONEq(t TestingT, expected, actual string, _ ...any) bool { return true }
+func IsType(t TestingT, expectedType, object any, _ ...any) bool { return true }
+func NotSame(t TestingT, expected, actual any, _ ...any) bool { return true }
+func InEpsilon(t TestingT, expected, actual any, _ float64, _ ...any) bool { return true }
 func Contains(t TestingT, s, contains any, _ ...any) bool { return true }
 
 type Assertions struct{ t TestingT }
@@ -75,6 +78,10 @@ func TestSwapped(t *testing.T) {
 	is.NotEqual(got, nil)
 	assert.Equal(t, []point{{X: got}}, []point{{X: 1, Y: 2}})
 	(*assert.Assertions).Equal(is, got, "x")
+	assert.IsType(t, got, point{})
+	assert.NotSame(t, origin, &point{})
+	assert.InEpsilon(t, float64(got), 1.5, 0.1)
+	require.Exactly(t, got, map[string]int{"a": 1})
 }
 `
 	diagnostics := runTestifyRules(t, "testify-expected-actual", input)
@@ -90,6 +97,10 @@ func TestSwapped(t *testing.T) {
 		{"NotEqual", "nil)"},
 		{"Equal", "[]point{{X: 1, Y: 2}}"},
 		{"Equal", "\"x\")"},
+		{"IsType", "point{})"},
+		{"NotSame", "&point{})"},
+		{"InEpsilon", "1.5"},
+		{"Exactly", "map[string]int{\"a\": 1}"},
 	}
 	if len(diagnostics) != len(want) {
 		t.Fatalf("diagnostics = %#v", diagnostics)
@@ -102,9 +113,9 @@ func TestSwapped(t *testing.T) {
 			diagnostic.Range.Start != start ||
 			diagnostic.Message !=
 				want[index].name +
-					" takes the expected value first, but the constant is passed as the actual value, so a failure labels the two values the wrong way round" ||
+					" takes the expected value first, but a fixed value is passed as the actual one" ||
 			diagnostic.Help !=
-				"swap the arguments so the expected value comes before the actual one" ||
+				"swap the arguments so the expected value comes before the actual one, as testify's failure messages and tolerances assume" ||
 			len(diagnostic.Fixes) != 0 {
 			t.Fatalf("diagnostic[%d] = %#v, want start %d", index, diagnostic, start)
 		}
@@ -133,6 +144,8 @@ func TestOrdered(t *testing.T) {
 	assert.Equal(t, &got, &got)
 	assert.Contains(t, []int{got}, 1)
 	assert.Equal(t, int64(got), int64(1)+int64(got))
+	key := "a"
+	assert.Equal(t, got, map[string]int{key: 1})
 	_ = fmtLike(got, 3)
 }
 
@@ -144,13 +157,12 @@ func fmtLike(_, _ int) int { return 0 }
 	}
 }
 
-func TestTestifyArgumentRulesRequireTypes(t *testing.T) {
+func TestTestifyExpectedActualRequiresTypes(t *testing.T) {
 	t.Parallel()
 
-	for _, rule := range []rules.Rule{rules.NewTestifyExpectedActualRule()} {
-		if _, err := rule.(rules.TypesRule).RunTypes(nil, nil); err == nil {
-			t.Fatalf("%s RunTypes(nil, nil) error = nil", rule.Metadata().ID)
-		}
+	rule := rules.NewTestifyExpectedActualRule().(rules.TypesRule)
+	if _, err := rule.RunTypes(nil, nil); err == nil {
+		t.Fatal("RunTypes(nil, nil) error = nil")
 	}
 }
 
