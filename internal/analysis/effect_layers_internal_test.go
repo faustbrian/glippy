@@ -47,57 +47,71 @@ func TestListedEffectLayersMatchALoadsLayers(t *testing.T) {
 	write("lib/c/c.go", "package c\n\nfunc C() {}\n")
 	directory := filepath.Join(root, "app")
 	environment := append(os.Environ(), "GOFLAGS=-mod=readonly", "GOENV=off", "CGO_ENABLED=0")
-	listed, err := packages.Load(
-		&packages.Config{
-			Mode: packageFactGraphLoadMode | packages.NeedForTest,
-			Dir: directory,
-			Env: environment,
-			Tests: true,
-		},
-		"./...",
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	listedRoots, err := canonicalPackages(listed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	loaded, err := LoadPackages(
-		context.Background(),
-		PackageLoadOptions{
-			Dir: directory,
-			Patterns: []string{"./..."},
-			Tests: true,
-			ModuleMode: ModuleReadonly,
-			Env: environment,
-			Requirement: rules.RequireTypes,
-			LoadEffectFacts: true,
-			rootEffectLayer: true,
-		},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if loaded.effectFacts == nil {
-		t.Fatal("the load derived no effect facts")
-	}
-	listedLayers, err := listedEffectLayers(listedRoots, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	none, err := listedEffectLayers(listedRoots[:0], true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if listedLayers != loaded.effectFacts.layers {
-		t.Fatalf(
-			"listed effect layers %x, a full load's %x",
-			listed,
-			loaded.effectFacts.layers,
+	// Each combination of tests and dependency syntax must list the layers
+	// its full load loads.
+	for _, variant := range
+		[]struct {
+			tests, syntax bool
+		}{
+			{tests: false, syntax: false},
+			{tests: true, syntax: false},
+			{tests: false, syntax: true},
+			{tests: true, syntax: true},
+		} {
+		listed, err := packages.Load(
+			&packages.Config{
+				Mode: packageFactGraphLoadMode | packages.NeedForTest,
+				Dir: directory,
+				Env: environment,
+				Tests: variant.tests,
+			},
+			"./...",
 		)
-	}
-	if listedLayers == none {
-		t.Fatal("the fixture has no effect layers to compare")
+		if err != nil {
+			t.Fatal(err)
+		}
+		listedRoots, err := canonicalPackages(listed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		loaded, err := LoadPackages(
+			context.Background(),
+			PackageLoadOptions{
+				Dir: directory,
+				Patterns: []string{"./..."},
+				Tests: variant.tests,
+				LoadDependencySyntax: variant.syntax,
+				ModuleMode: ModuleReadonly,
+				Env: environment,
+				Requirement: rules.RequireTypes,
+				LoadEffectFacts: true,
+				rootEffectLayer: true,
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if loaded.effectFacts == nil {
+			t.Fatalf("%+v: the load derived no effect facts", variant)
+		}
+		listedLayers, err := listedEffectLayers(listedRoots, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		none, err := listedEffectLayers(listedRoots[:0], true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if listedLayers != loaded.effectFacts.layers {
+			t.Fatalf(
+				"%+v: listed effect layers %x, a full load's %x",
+				variant,
+				listedLayers,
+				loaded.effectFacts.layers,
+			)
+		}
+		if listedLayers == none {
+			t.Fatalf("%+v: the fixture has no effect layers to compare", variant)
+		}
 	}
 }

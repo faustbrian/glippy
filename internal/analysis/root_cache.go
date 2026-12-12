@@ -321,8 +321,8 @@ func (r *packageRootReuse) merge(
 				result.DirectoryReads[ruleID][directory] = digest
 			}
 		}
-		// Which local packages the effect layers load follows from every
-		// root's direct imports, not from one root's closure.
+		// Which local packages the effect layers load follows from the
+		// roots' local imports, not from one root's closure.
 		if cached.effectLayers != core.effectLayers {
 			return errors.New("the effect layers loaded other packages")
 		}

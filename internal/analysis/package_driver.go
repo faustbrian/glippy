@@ -223,12 +223,17 @@ func RunPackages(
 	}
 	statistics.recordPackageLoad(loadStarted, loaded)
 	statistics.recordAnalysisLoad()
-	// Which local packages the effect layers load follows from every
-	// root's direct imports, so it keys the roots' results too. It comes
-	// from the listing, so it does not depend on which roots were loaded.
+	// Which local packages the effect layers load follows from the roots'
+	// local imports, so it keys the roots' results too. It comes from the
+	// listing, so it does not depend on which roots were loaded. A load
+	// whose layers differ from the listing's would key results by facts
+	// they were not computed with, so it neither reuses nor stores them.
 	effectLayers := cache.DigestOf(nil)
+	layersAsListed := true
 	if runCache != nil {
 		effectLayers = runCache.effectLayers
+		layersAsListed = loaded.effectFacts == nil ||
+			loaded.effectFacts.layers == effectLayers
 	}
 	// With load problems, analyzers that vet the whole run report as a
 	// whole, such as the external vet run, which then reports nothing, so
@@ -237,6 +242,7 @@ func RunPackages(
 	// package, though the vet request is still told the load had problems.
 	var reuse *packageRootReuse
 	if runCache != nil &&
+		layersAsListed &&
 		!options.analyzeEveryRoot &&
 		onlyCgoBoundaries(loaded.Diagnostics) &&
 		len(loaded.Sources.Problems()) == 0 {
@@ -473,8 +479,11 @@ func RunPackages(
 		if err := runCache.store(ctx, analyzed, core); err != nil {
 			return result, err
 		}
-		if err := runCache.storeRoots(ctx, analyzed, core, storedGroups); err != nil {
-			return result, err
+		if layersAsListed {
+			if err := runCache.storeRoots(ctx, analyzed, core, storedGroups);
+				err != nil {
+				return result, err
+			}
 		}
 	}
 	return result, nil
