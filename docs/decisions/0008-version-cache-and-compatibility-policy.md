@@ -226,7 +226,9 @@ before external integrations are advertised.
   semantic version enforcement are different boundaries.
 - Persistent caching in Phase 0: no stable semantic key or corruption suite.
 - Rename-over-existing publication: concurrent processes could silently replace
-  different values for one supposedly deterministic key.
+  different values for one supposedly deterministic key. The exception is
+  replacement of an entry the caller could not restore, which keeps the
+  conflict for any value that restores.
 - Filename-only integrity: a misplaced or partially written entry could be
   accepted without binding its embedded key and complete payload.
 - Treat formatter output or new default findings as invisible compatibility

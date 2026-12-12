@@ -52,7 +52,8 @@ reported separately; they MUST NOT become cached success.
 
 One decoded entry MUST NOT exceed 16 MiB. Writers MUST create a mode `0600`
 temporary file in the final shard, write and sync the complete entry, and
-publish it only through an atomic create-if-absent operation. Temporary entries
+publish it only through an atomic create-if-absent operation, except for the
+replacement below. Temporary entries
 MUST be removed after success or failure. Concurrent writers of equal values
 MAY converge successfully. Different valid values for one key MUST produce a
 conflict and MUST NOT overwrite the existing value, with one exception: a
@@ -72,12 +73,12 @@ directory listings and file sizes alone, and MUST NOT read any entry when they
 already hold; a corrupt entry left in place remains a miss. When a limit does
 not hold, pruning MUST remove canonical corrupt entries first, then evict valid
 entries by oldest modification time with canonical key order as the
-tie-breaker. A read hit, or a write of the value already stored, MUST refresh
-an entry's modification time when it is more than an hour old, so eviction
-follows last use rather than publication and keeps the entries runs still
-read until every supplied limit holds with a tenth of it, rounded
+tie-breaker until every supplied limit holds with a tenth of it, rounded
 down, to spare, so a full cache that one later write takes over its limit is
-not read in full again on the next run.
+not read in full again on the next run. A read hit, or a write of the value
+already stored, MUST refresh an entry's modification time when it is more than
+an hour old, so eviction follows last use rather than publication and keeps
+the entries runs still read.
 Zero leaves one dimension unlimited; negative limits and a request with no
 positive limit MUST fail. Counts and byte totals cover only canonical entry
 files, including their storage headers. A caller MAY also supply an explicit
