@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -99,7 +100,13 @@ func buildPackageCacheKey(input packageCacheKeyInput) (cache.Key, error) {
 			builds = newPackageBuildMemo()
 		}
 	}
-	if err := addPackageSelectionComponents(add, input.LoadOptions, packages_, builds);
+	if err := addPackageSelectionComponents(
+		add,
+		input.LoadOptions,
+		packages_,
+		builds,
+		constrainedTypeSelections(input.Loaded),
+	);
 		err != nil {
 		return cache.Key{}, err
 	}
@@ -284,6 +291,7 @@ func addPackageSelectionComponents(
 	options PackageLoadOptions,
 	packages_ []*packages.Package,
 	builds *packageBuildMemo,
+	constrainedTypes map[string][]string,
 ) error {
 	patterns := slices.Clone(options.Patterns)
 	sort.Strings(patterns)
@@ -361,6 +369,9 @@ func addPackageSelectionComponents(
 			EmbedPatterns, IgnoredFiles []string
 			Imports []string
 			Build rules.PackageBuild
+			// ConstrainedTypes is left out when empty, so runs without
+			// wire types keep their keys.
+			ConstrainedTypes []string `json:",omitempty"`
 		}{
 			ID: pkg.ID,
 			Name: pkg.Name,
@@ -374,6 +385,7 @@ func addPackageSelectionComponents(
 			IgnoredFiles: sortedStrings(pkg.IgnoredFiles),
 			Imports: imports,
 			Build: build,
+			ConstrainedTypes: constrainedTypes[pkg.ID],
 		}
 		digest, err := digestPackageCacheJSON(selection)
 		if err != nil {
@@ -391,6 +403,23 @@ func addPackageSelectionComponents(
 		}
 	}
 	return nil
+}
+
+// constrainedTypeSelections returns, when the run has wire types, the
+// sorted type names each loaded package declares in the files its build
+// excludes, by package ID. The wire rules read them, and those files are
+// otherwise keyed only by path, so editing one alone must change the key.
+func constrainedTypeSelections(loaded PackageLoadResult) map[string][]string {
+	selections := make(map[string][]string)
+	if len(loaded.wireTypes) == 0 {
+		return selections
+	}
+	for _, pkg := range loaded.Packages {
+		selections[pkg.ID] = slices.Sorted(
+			maps.Keys(constrainedTypeNames(pkg.Name, pkg.IgnoredFiles)),
+		)
+	}
+	return selections
 }
 
 func addPackageEnvironmentComponent(

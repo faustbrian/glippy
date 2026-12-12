@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/cache"
 	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/rules"
 )
@@ -90,5 +91,93 @@ func TestPackageSessionReloadKeepsWireTypes(t *testing.T) {
 			"session statistics = %#v, want an incremental reload",
 			session.Statistics(),
 		)
+	}
+}
+
+func TestRunPackagesInvalidatesNativeCacheWhenAnExcludedFileChanges(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/wirecache\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "wire.go"),
+		"package wirecache\n\n//glippy:wire\ntype Order struct {\n\tID string `json:\"id\"`\n}\n",
+	)
+	excluded := filepath.Join(root, "order_other.go")
+	set, err := contracts.ParseFiles(
+		[]contracts.File{
+			{
+				Path: "wire.toml",
+				Bytes: []byte(
+					"version = 1\n\n[[wire-types]]\nsymbol = \"example.com/wirecache.Order\"\n" +
+						"fields = [{ field = \"ID\", key = \"json\", name = \"order_id\", type = \"string\" }]\n",
+				),
+			},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registry, err := rules.NewRegistry(rules.NewChangedWireTagRule())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	run := func(declared string) int {
+		t.Helper()
+		writeTypesFixture(
+			t,
+			excluded,
+			"//go:build never\n\npackage wirecache\n\ntype " + declared + " struct{}\n",
+		)
+		loadOptions := packageAnalyzerCacheLoadOptions(root)
+		loadOptions.Contracts = set
+		result, runErr := analysis.RunPackages(
+			context.Background(),
+			registry,
+			analysis.RunOptions{
+				Presets: []rules.Preset{},
+				Overrides: map[string]rules.Severity{
+					"changed-wire-tag": rules.SeverityWarn,
+				},
+				Cache: packageAnalyzerCacheOptions(store),
+			},
+			loadOptions,
+		)
+		if runErr != nil {
+			t.Fatal(runErr)
+		}
+		count := 0
+		for _, file := range result.Files {
+			count += len(file.Diagnostics)
+		}
+		return count
+	}
+	// Another target's declaration of Order makes it defined per target,
+	// so it is not compared; once the excluded file stops declaring it,
+	// the cached empty result is stale.
+	if got := run("Order"); got != 0 {
+		t.Fatalf("diagnostics with a per-target Order = %d, want 0", got)
+	}
+	if got := run("Other"); got != 1 {
+		t.Fatalf("diagnostics after the excluded file changed = %d, want 1", got)
+	}
+	if got := run("Order"); got != 0 {
+		t.Fatalf("diagnostics after Order returned = %d, want 0", got)
 	}
 }

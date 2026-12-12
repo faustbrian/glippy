@@ -136,3 +136,47 @@ optional `[[wire-types]]` table in contract files and a wire-type count in
 `glippy config show`. Projects without wire types or markers see no new diagnostics, and
 existing contract snapshots keep their canonical identity, so this is a minor
 change.
+
+## Recorded Limitations Revisited, 2026-12-13
+
+DEVELOP-6723 item C16 revisited four recorded gaps. Three are closed
+with fixtures and one is a sound boundary.
+
+- Excluded files in the result cache. The wire rules do not compare a
+  type that a file excluded by the build selection also declares. The
+  persistent native analysis cache keyed those files by path only, so
+  editing one alone served a stale result: a cached empty result after
+  the other declaration was removed, or a cached finding after one was
+  added. This was a correctness defect. When a run has wire types, the
+  cache key now includes, per loaded package, the type names its
+  excluded files declare. A regression test failed before the change,
+  and the whole-run cache already digested those files by content.
+- Generated files. The rules compared types in generated files but did
+  not report there, so a break in a generated type went unreported. They
+  now opt in to generated files, as the sqlc-reading rules do, and a
+  package of generated files only still reports a removed type. A
+  removed type is reported in the first hand-written target file of the
+  package, or in a generated one when there is no other.
+- Types that become generic. `changed-wire-tag` reported such a type as
+  no longer a non-generic struct, a false positive when every
+  instantiation keeps the encoded shape. Encoded names cannot depend on
+  a type argument, because a type parameter cannot be embedded, so the
+  rules now compare names and report removals and renames. They skip the
+  type and options of a field whose type holds a type parameter, with
+  struct, function and interface literals assumed to, and removals under
+  a key where a field tagged `,inline` holds one.
+  `wire-contract-out-of-date` reports that the contract no longer
+  records the type, since `glippy wire` drops it. Near misses cover
+  fields of type `T`, `[]T`, `map[string]T`, `Box[T]`,
+  `struct{ V T }`, a promoted `Box[T]` field and an inlined `T`;
+  positives cover a renamed and a removed field, and changed
+  `string` and `Box[int]` types.
+- Nested named types are a sound boundary. A contract records each field
+  type as a name, and a nested type's own shape is protected only when
+  the contract records that type too, which a fixture shows: a renamed
+  field of a recorded `Line` nested as `[]Line` is reported at `Line`,
+  and an unrecorded nested `Meta` is not. This is the selection boundary
+  every unmarked type already has, and it reports nothing false. Moving
+  a nested type to another package changes the Go type, which
+  `changed-wire-type` reports in the suspicious preset like any type
+  change that may keep the encoding.
