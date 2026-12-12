@@ -78,8 +78,8 @@ A read-only run over 248 Golib modules and the nine modules of the
 private application monorepo, apart from two applications under rework,
 reports 1 span, in a go-transactional-outbox test fake whose `Start`
 deliberately replaces the span it started with nil on one path. About 65
-files in the corpus start spans, and every other started span is ended
-on every path. Seven go-identity and go-passkey modules did not load
+files in the corpus start spans, and the rule finds every other started
+span ended or handed off on every path. Seven go-identity and go-passkey modules did not load
 because of in-progress work and were not analyzed.
 
 ## Compatibility
