@@ -412,6 +412,7 @@ the documented compatibility policy.
 - [regexp-compile-constant](#regexp-compile-constant)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [relative-path-in-service](#relative-path-in-service)
+- [repeated-string-literal](#repeated-string-literal)
 - [request-context-in-goroutine](#request-context-in-goroutine)
 - [request-csv-formula-injection](#request-csv-formula-injection)
 - [request-forgery](#request-forgery)
@@ -27056,6 +27057,72 @@ rates, err := os.ReadFile("config/rates.yaml")
 
 ```go
 rates, err := os.ReadFile(filepath.Join(config.Directory, "rates.yaml"))
+```
+
+## repeated-string-literal
+
+detects string literals a package repeats where a named constant would do
+
+Why it matters: a value written out in several places must change in all of them at once, and a typo
+in one copy goes unnoticed.
+
+A string written out in several places, such as a status, a key or a header name, has to be changed
+in every place at once, and a typo in one copy goes unnoticed. The rule is adapted from
+golangci-lint's goconst with golangci-lint's defaults, and reports the first occurrence of a string
+literal of at least min-length characters that the package's non-test files repeat at least
+min-occurrences times in assignments, == and != comparisons, case clauses, return statements and
+composite literals. When a constant with the same value already exists, the message names it.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `min-length` (`integer`; optional, default `3`, range `1..1000`): minimum number of characters in
+  a reported string
+- `min-occurrences` (`integer`; optional, default `3`, range `2..1000`): minimum number of
+  occurrences of a reported string
+
+### Known limitations
+
+- Literals passed as call arguments are not counted, as in goconst's default, nor are numbers, var
+  declarations and constant declarations.
+- Each package is counted on its own and reported once, at the first occurrence, where goconst
+  reports once per file; test files and generated files are not counted, and a constant in a
+  generated file is not named.
+- As with golangci-lint's default number range, a string that parses as an integer other than 3,
+  such as "200" or "0644", is not counted.
+- goconst's ignore lists, number options and constant-expression evaluation have no counterpart.
+
+### Example: Name the repeated value
+
+**Incorrect**
+
+```go
+if status == "pending" { ... }
+return "pending"
+job.Status = "pending"
+```
+
+**Correct**
+
+```go
+const statusPending = "pending"
+
+if status == statusPending { ... }
 ```
 
 ## request-context-in-goroutine

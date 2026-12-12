@@ -982,6 +982,7 @@ Glippy rule that already covers it.
 | DEVELOP-6751 | dupword | `duplicate-word` | restriction | admitted, see [record](research/duplicate-word-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | maintidx | `maintainability-index` | complexity | admitted, see [record](research/maintainability-index-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | interfacebloat | `interface-method-count` | complexity | admitted, see [record](research/interface-method-count-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | goconst | `repeated-string-literal` | restriction | admitted, see [record](research/repeated-string-literal-rule-admission-2026-12-12.md) |
 
 ## Admission Evidence
 
