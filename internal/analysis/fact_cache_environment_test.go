@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -25,6 +27,7 @@ type dependencyFactCounter struct {
 	store *cache.Store
 	mu sync.Mutex
 	analyzed map[string]int
+	goflags string
 }
 
 func newDependencyFactCounter(t *testing.T) *dependencyFactCounter {
@@ -84,7 +87,7 @@ func (c *dependencyFactCounter) lint(
 			Dir: dir,
 			Patterns: patterns,
 			ModuleMode: analysis.ModuleReadonly,
-			Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off", "GOFLAGS="),
+			Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off", "GOFLAGS="+c.goflags),
 			GOOS: runtime.GOOS,
 			GOARCH: runtime.GOARCH,
 			Overlay: overlay,
@@ -100,6 +103,20 @@ func (c *dependencyFactCounter) count(path string) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.analyzed[path]
+}
+
+// assertFinding fails unless some finding of result mentions want.
+func assertFinding(t *testing.T, result analysis.PackageResult, want string) {
+	t.Helper()
+	var messages []string
+	for _, file := range result.Files {
+		for _, diagnostic := range file.Diagnostics {
+			messages = append(messages, diagnostic.Message)
+		}
+	}
+	if !slices.ContainsFunc(messages, func(message string) bool { return strings.Contains(message, want) }) {
+		t.Fatalf("no finding mentions %q: %q", want, messages)
+	}
 }
 
 func writeDependencyFactFixture(t *testing.T, root string, files map[string]string) {
@@ -148,6 +165,7 @@ func TestRunPackagesKeepsDependencyFactsAcrossRootOverlays(t *testing.T) {
 		if got := counter.count("example.com/one"); got != before {
 			t.Fatalf("root overlay %d analyzed one again", i)
 		}
+		assertFinding(t, restored, `greeting="one"`)
 		uncached := counter.lint(root, overlay, true, "./...")
 		if !reflect.DeepEqual(restored.Files, uncached.Files) {
 			t.Fatalf(
@@ -157,19 +175,33 @@ func TestRunPackagesKeepsDependencyFactsAcrossRootOverlays(t *testing.T) {
 			)
 		}
 	}
-	before := counter.count("example.com/one")
-	counter.lint(
-		root,
-		map[string][]byte{
+	// An overlay of the dependency's own compiled file, of its go.mod, or of
+	// a file it does not compile still recomputes it.
+	for name, overlay := range map[string]map[string][]byte{
+		"compiled file": {
 			filepath.Join(root, "one", "one.go"): []byte(
 				"package one\nconst _greeting_ = \"edited\"\n",
 			),
 		},
-		false,
-		"./...",
-	)
-	if got := counter.count("example.com/one"); got != before+1 {
-		t.Fatalf("an overlay of one's own file ran it %d more times, want 1", got-before)
+		"go.mod": {
+			filepath.Join(root, "one", "go.mod"): []byte(
+				"module example.com/one\n\ngo 1.26.0\n\n// edited\n",
+			),
+		},
+		"ignored file": {
+			filepath.Join(root, "one", "ignored.go"): []byte(
+				"//go:build ignore\n\npackage one\n",
+			),
+		},
+	} {
+		before := counter.count("example.com/one")
+		result := counter.lint(root, overlay, false, "./...")
+		if got := counter.count("example.com/one"); got != before+1 {
+			t.Fatalf("an overlay of one's %s ran it %d more times, want 1", name, got-before)
+		}
+		if name == "compiled file" {
+			assertFinding(t, result, `greeting="edited"`)
+		}
 	}
 }
 
@@ -195,6 +227,7 @@ func TestRunPackagesKeepsDependencyFactsAcrossDirectories(t *testing.T) {
 	if got := counter.count("example.com/one"); got != 1 {
 		t.Fatalf("a run from another directory analyzed one %d times, want 1", got)
 	}
+	assertFinding(t, restored, `greeting="one"`)
 	uncached := counter.lint(filepath.Join(root, "a"), nil, true, ".")
 	if !reflect.DeepEqual(restored.Files, uncached.Files) {
 		t.Fatalf(
@@ -202,6 +235,15 @@ func TestRunPackagesKeepsDependencyFactsAcrossDirectories(t *testing.T) {
 			restored.Files,
 			uncached.Files,
 		)
+	}
+	// A relative path in GOFLAGS resolves against the directory, which
+	// then stays part of every key.
+	counter.goflags = "-mod=readonly"
+	counter.lint(root, nil, false, "./a")
+	before := counter.count("example.com/one")
+	counter.lint(filepath.Join(root, "a"), nil, false, ".")
+	if got := counter.count("example.com/one"); got != before+1 {
+		t.Fatalf("with GOFLAGS set, another directory ran one %d more times, want 1", got-before)
 	}
 }
 
@@ -236,6 +278,7 @@ func TestRunPackagesKeepsDependencyFactsAcrossWorkspaceModules(t *testing.T) {
 	if got := counter.count("example.com/m1/lib"); got != 1 {
 		t.Fatalf("the narrower run analyzed lib %d times, want 1", got)
 	}
+	assertFinding(t, restored, `greeting="one"`)
 	uncached := counter.lint(root, nil, true, "./m1/a")
 	if !reflect.DeepEqual(restored.Files, uncached.Files) {
 		t.Fatalf(

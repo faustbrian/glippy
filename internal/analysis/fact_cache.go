@@ -56,9 +56,9 @@ type packageFactMetadata struct {
 	stamps map[string][]packageFactSourceStamp
 	moduleStamps []packageFactSourceStamp
 	// environment digests what every dependency's facts share: the go
-	// command environment, the overlay, the build request, the main
-	// modules' metadata, go.mod and go.sum, and the workspace and vendor
-	// files. A dependency's own module is part of its source digest.
+	// command environment, the build request, the workspace and vendor
+	// files, and the overlay entries no package's source digest covers.
+	// Each package's own module, main or not, is part of its source digest.
 	// cacheable is false when that identity cannot be built, which turns
 	// the dependency fact cache off.
 	environment cache.Digest
