@@ -307,7 +307,10 @@ func TestCaseFoldedLiteralMismatchMetadata(t *testing.T) {
 	metadata, found := registry.Metadata("case-folded-literal-mismatch")
 	if !found ||
 		metadata.DefaultSeverity != rules.SeverityWarn ||
-		!reflect.DeepEqual(metadata.Presets, []rules.Preset{rules.PresetCorrectness, rules.PresetSuspicious}) ||
+		!reflect.DeepEqual(
+			metadata.Presets,
+			[]rules.Preset{rules.PresetCorrectness, rules.PresetSuspicious},
+		) ||
 		metadata.MinimumGoVersion != "1.25" ||
 		metadata.Requirement != rules.RequireTypes ||
 		!reflect.DeepEqual(
