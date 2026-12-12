@@ -25,13 +25,33 @@ func TestRunPackagesRunsExternalFactRuleInProcessWhenGoVetIsIncomplete(t *testin
 	t.Parallel()
 
 	root := t.TempDir()
-	writeTypesFixture(t, filepath.Join(root, "go.mod"), "module example.com/incomplete\n\ngo 1.26.0\n")
-	writeTypesFixture(t, filepath.Join(root, "broken", "broken.go"), "package broken\n\nimport _ \"example.com/missing/pkg\"\n")
-	writeTypesFixture(t, filepath.Join(root, "healthy", "healthy.go"), "package healthy\n\nfunc run() {}\n")
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/incomplete\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "broken", "broken.go"),
+		"package broken\n\nimport _ \"example.com/missing/pkg\"\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "healthy", "healthy.go"),
+		"package healthy\n\nfunc run() {}\n",
+	)
 	// go vet vets only the test variant of a package whose test file
 	// fails; its own files still keep their findings.
-	writeTypesFixture(t, filepath.Join(root, "tested", "tested.go"), "package tested\n\nfunc run() {}\n")
-	writeTypesFixture(t, filepath.Join(root, "tested", "tested_test.go"), "package tested\n\nvar _ int = \"text\"\n")
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "tested", "tested.go"),
+		"package tested\n\nfunc run() {}\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "tested", "tested_test.go"),
+		"package tested\n\nvar _ int = \"text\"\n",
+	)
 	_ = assertIncompleteVetFallsBackInProcess(
 		t,
 		root,
@@ -50,10 +70,26 @@ func TestRunPackagesSkipsIllTypedCachedDependencyInProcess(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	writeTypesFixture(t, filepath.Join(root, "go.mod"), "module example.com/incomplete\n\ngo 1.26.0\n")
-	writeTypesFixture(t, filepath.Join(root, "lib", "lib.go"), "package lib\n\nfunc F() {\n\tvar x int = \"text\"\n\t_ = x\n}\n")
-	writeTypesFixture(t, filepath.Join(root, "app", "app.go"), "package app\n\nimport _ \"example.com/incomplete/lib\"\n")
-	writeTypesFixture(t, filepath.Join(root, "healthy", "healthy.go"), "package healthy\n\nfunc run() {}\n")
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/incomplete\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "lib", "lib.go"),
+		"package lib\n\nfunc F() {\n\tvar x int = \"text\"\n\t_ = x\n}\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "app", "app.go"),
+		"package app\n\nimport _ \"example.com/incomplete/lib\"\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "healthy", "healthy.go"),
+		"package healthy\n\nfunc run() {}\n",
+	)
 	backdate(t, root)
 	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
 	if err != nil {
@@ -175,14 +211,21 @@ func assertIncompleteVetFallsBackInProcess(
 	for _, file := range result.Files {
 		for _, diagnostic := range file.Diagnostics {
 			if diagnostic.RuleID == "external-package-facts" {
-				found = append(found, filepath.Base(file.Path) + ": " + diagnostic.Message)
+				found = append(
+					found,
+					filepath.Base(file.Path) + ": " + diagnostic.Message,
+				)
 			}
 		}
 	}
 	slices.Sort(found)
 	found = slices.Compact(found)
 	if !slices.Equal(found, want) {
-		t.Fatalf("findings = %s, want %s", strings.Join(found, "; "), strings.Join(want, "; "))
+		t.Fatalf(
+			"findings = %s, want %s",
+			strings.Join(found, "; "),
+			strings.Join(want, "; "),
+		)
 	}
 	return statistics.Snapshot().Cache
 }

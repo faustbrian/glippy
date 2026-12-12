@@ -305,7 +305,11 @@ func TestUnitcheckerFactAnalyzerRunnerDefersKnownPackageErrors(t *testing.T) {
 		},
 	)
 	if !errors.Is(err, ErrPackageFactAnalyzerIncomplete) || diagnostics != nil {
-		t.Fatalf("known package failure = %#v, %v, want an incomplete run", diagnostics, err)
+		t.Fatalf(
+			"known package failure = %#v, %v, want an incomplete run",
+			diagnostics,
+			err,
+		)
 	}
 }
 

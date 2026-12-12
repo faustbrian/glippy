@@ -200,7 +200,8 @@ func runPackageFactGraphs(
 				}
 				// A skipped ill-typed dependency keeps no facts, so there is
 				// nothing to store.
-				if _, keyed := run.cacheKeys[path]; keyed && len(run.store.byPath[path]) > 0 {
+				if _, keyed := run.cacheKeys[path];
+					keyed && len(run.store.byPath[path]) > 0 {
 					run.computed = append(run.computed, path)
 				}
 			}
