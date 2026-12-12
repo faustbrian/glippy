@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -72,6 +73,9 @@ type packageRunCache struct {
 	// are not roots and that a full load reaches through the roots' local
 	// imports, which the effect layers load. It keys the roots' results.
 	effectLayers cache.Digest
+	// effectPrefixes are the local module paths the whole run's effect
+	// layers follow, which a load of only some roots follows too.
+	effectPrefixes []string
 }
 
 type packageRunCacheEntry struct {
@@ -168,6 +172,11 @@ func preparePackageRunCache(
 		return nil, nil
 	}
 	immutable, generated := locations.immutable, locations.generated
+	// A cache program names its outputs itself, so the listing cannot tell
+	// which sources the go command generated.
+	if len(locations.roots) == 4 && locations.roots[3] != "" {
+		run.roots.unmeasured = true
+	}
 	stamp := func(path string, required bool) (packageFactSourceStamp, bool) {
 		current, err := stampPackageFactSource(path)
 		if err != nil {
@@ -259,12 +268,23 @@ func preparePackageRunCache(
 			}
 			for _, path := range paths {
 				encoded = appendDigestField(encoded, path)
+				// The typed load's limits count overlays and generated test
+				// mains too, so a partial load's check counts them.
 				if contents, found := options.Overlay[path]; found {
 					digest := cache.DigestOf(contents)
 					encoded = append(encoded, digest[:]...)
+					run.roots.addSource(path, int64(len(contents)))
 					continue
 				}
 				if generated(path) {
+					info, err := os.Stat(path)
+					if err != nil {
+						// An unmeasured file keeps the run from loading
+						// only some roots.
+						run.roots.unmeasured = true
+						continue
+					}
+					run.roots.addSource(path, info.Size())
 					continue
 				}
 				current, ok := stamp(path, true)
@@ -272,6 +292,7 @@ func preparePackageRunCache(
 					unkey("recent-or-unreadable-source")
 					return
 				}
+				run.roots.addSource(path, current.size)
 				if immutable(path) {
 					encoded = fmt.Appendf(
 						encoded,
@@ -351,11 +372,69 @@ func preparePackageRunCache(
 	if err != nil {
 		return nil, err
 	}
+	run.roots.rootPaths, run.roots.dependencyPaths, err = packageGraphPaths(listedRoots)
+	if err != nil {
+		return nil, err
+	}
 	rootIdentities := make([]packageRootIdentity, len(listedRoots))
 	for index, pkg := range listedRoots {
-		rootIdentities[index] = packageRootIdentity{pkg.ID, pkg.PkgPath, pkg.ForTest}
+		identity := packageRootIdentity{
+			ID: pkg.ID,
+			PkgPath: pkg.PkgPath,
+			ForTest: pkg.ForTest,
+		}
+		// A directory that holds only tests lists a package with no files.
+		identity.Dir = pkg.Dir
+		if identity.Dir == "" && len(pkg.GoFiles) > 0 {
+			identity.Dir = filepath.Dir(pkg.GoFiles[0])
+		}
+		if module := pkg.Module; module != nil && module.Main {
+			identity.GoMod = module.GoMod
+		}
+		rootIdentities[index] = identity
 	}
-	run.effectLayers, err = listedEffectLayers(listedRoots, options.LoadEffectFacts)
+	run.effectPrefixes = effectModulePrefixes(listedRoots)
+	for _, root := range listedRoots {
+		if !effectModuleProvidesLocalSource(root.Module) {
+			run.roots.outsideModules = true
+		}
+		if root.Imports["runtime/cgo"] != nil {
+			run.roots.cgo = true
+		}
+	}
+	// The go command generates some roots' sources into the build cache,
+	// such as a test binary's main, which belongs to the group of the
+	// package it tests. The canonical roots leave test mains out.
+	for _, root := range loaded {
+		for _, path := range slices.Concat(root.GoFiles, root.CompiledGoFiles) {
+			if !generated(path) {
+				continue
+			}
+			group := root.PkgPath
+			if root.ForTest != "" {
+				group = root.ForTest
+			} else if root.Name == "main" &&
+				strings.HasSuffix(root.PkgPath, ".test") &&
+				len(root.GoFiles) > 0 &&
+				generated(root.GoFiles[0]) {
+				group = strings.TrimSuffix(root.PkgPath, ".test")
+			}
+			if run.roots.generatedSources == nil {
+				run.roots.generatedSources = make(map[string][]string)
+			}
+			if !slices.Contains(run.roots.generatedSources[group], path) {
+				run.roots.generatedSources[group] = append(
+					run.roots.generatedSources[group],
+					path,
+				)
+			}
+		}
+	}
+	run.effectLayers, err = listedEffectLayers(
+		listedRoots,
+		run.effectPrefixes,
+		options.LoadEffectFacts,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("list effect layers: %w", err)
 	}

@@ -196,3 +196,57 @@ func TestListedEffectLayersMatchALoadsLayers(t *testing.T) {
 		}
 	}
 }
+
+// TestListedEffectLayersFollowGivenPrefixes covers a load given the whole
+// run's module prefixes, as a load of only some roots is: it follows them
+// and still matches the listing computed with the same prefixes.
+func TestListedEffectLayersFollowGivenPrefixes(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeEffectLayerFixture(
+		t,
+		root,
+		map[string]string{
+			"go.mod": "module example.com/m\n\ngo 1.26.0\n",
+			"a/a.go": "package a\n\nimport \"strings\"\n\nfunc A() string { return strings.ToUpper(\"a\") }\n",
+		},
+	)
+	options := PackageLoadOptions{
+		Dir: root,
+		Patterns: []string{"./..."},
+		ModuleMode: ModuleReadonly,
+		Env: append(os.Environ(), "GOFLAGS=", "GOENV=off", "CGO_ENABLED=0"),
+		GOOS: runtime.GOOS,
+		GOARCH: runtime.GOARCH,
+		Requirement: rules.RequireTypes,
+		LoadEffectFacts: true,
+		rootEffectLayer: true,
+	}
+	plain, err := LoadPackages(context.Background(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listedRoots, err := canonicalPackages(plain.Packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prefixes := append(effectModulePrefixes(listedRoots), "strings")
+	options.effectPrefixes = prefixes
+	widened, err := LoadPackages(context.Background(), options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := listedEffectLayers(listedRoots, prefixes, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listed != widened.effectFacts.layers || listed == plain.effectFacts.layers {
+		t.Fatalf(
+			"widened listed layers %x, load's %x, unwidened %x",
+			listed,
+			widened.effectFacts.layers,
+			plain.effectFacts.layers,
+		)
+	}
+}
