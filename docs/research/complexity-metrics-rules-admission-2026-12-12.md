@@ -69,17 +69,11 @@ and later, honor ordinary suppressions, and offer no fix.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over 248 Golib modules, seven of which did not load, and
-nine private application modules, at the default maximum of 30,
-reports:
-
-- `cyclomatic-complexity`: 2,276 functions, 99 in the private
-  monorepo and 1,623 in go-identity, with a median of 39 and a maximum
-  of 348 for go-identity's generated-style feature reference table.
-- `cognitive-complexity`: 1,816 functions, 115 in the private monorepo
-  and 1,024 in go-identity, with a median of 41 and a maximum of 442.
-
-Outside go-identity the hits are long configuration loaders and
-analyzers, such as go-analysis's configuration validation at 61. The
-rules add findings to the `strict` profile, a minor change with release
-notes.
+At the default maximum of 30, a read-only run over 248 Golib modules,
+seven of which did not load, and nine private application modules
+reports 2,276 functions for `cyclomatic-complexity` (99 private, 1,623
+in go-identity, median 39, maximum 348) and 1,816 for
+`cognitive-complexity` (115 private, 1,024 in go-identity, median 41,
+maximum 442). The rest are long configuration loaders and analyzers,
+such as go-analysis's configuration validation at 61. The rules add
+findings to the `strict` profile, a minor change with release notes.
