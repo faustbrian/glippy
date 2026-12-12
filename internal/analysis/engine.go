@@ -433,7 +433,13 @@ func diagnosticForFinding(
 			return withheldFixes[left].Name < withheldFixes[right].Name
 		},
 	)
-	related := slices.Clone(finding.Related)
+	// A finding without related locations always carries a nil list, so
+	// the same finding compares equal whichever path built it, as target
+	// matrices compare them when merging.
+	var related []rules.Related
+	if len(finding.Related) > 0 {
+		related = slices.Clone(finding.Related)
+	}
 	notes := slices.Clone(finding.Notes)
 	return rules.Diagnostic{
 		RuleID: metadata.ID,

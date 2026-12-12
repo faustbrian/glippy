@@ -163,7 +163,7 @@ func complexityOptions(defaultMaximum, upperBound int64, summary string) []Optio
 		boundedMaximumOption(defaultMaximum, 1, upperBound, summary),
 		{
 			Name: "include-tests",
-			Summary: "analyze functions declared in _test.go files",
+			Summary: "analyze _test.go files",
 			Kind: OptionBoolean,
 			Default: &includeTests,
 		},

@@ -102,12 +102,19 @@ func runNativePackageAnalysis(
 	cacheable = cacheable && loaded.analyze == nil
 	statistics := statisticsFromContext(ctx)
 	invalidHit := false
+	// oversized reports that the key holds the marker of an entry too large
+	// to store; the same inputs give the same entry, so it is not encoded
+	// again.
+	oversized := false
 	if cacheable {
 		encoded, found, err := cachePlan.options.Store.Get(ctx, key)
 		if err != nil {
 			return nil, nil, fmt.Errorf("read native analysis cache: %w", err)
 		}
-		if found {
+		oversized = found && bytes.Equal(encoded, nativeAnalysisOversizedMarker)
+		if oversized {
+			statistics.recordCacheLookup(false, false)
+		} else if found {
 			diagnostics, abstentions, restoreErr := restoreNativePackageCacheEntry(
 				registry,
 				selection,
@@ -157,7 +164,7 @@ func runNativePackageAnalysis(
 	diagnostics = append(diagnostics, ssaDiagnostics...)
 	diagnostics = OrderDiagnostics(diagnostics)
 
-	if cacheable {
+	if cacheable && !oversized {
 		encoded, err := encodeNativePackageCacheEntry(
 			selection,
 			snapshots,
@@ -167,6 +174,10 @@ func runNativePackageAnalysis(
 		)
 		if err != nil {
 			return nil, nil, err
+		}
+		// An entry too large to store leaves the marker in its place.
+		if encoded == nil {
+			encoded = nativeAnalysisOversizedMarker
 		}
 		// An entry that failed to restore is replaced, or it would miss on
 		// every run.
@@ -181,6 +192,11 @@ func runNativePackageAnalysis(
 	}
 	return diagnostics, abstentions, nil
 }
+
+// nativeAnalysisOversizedMarker is stored, in place of a native analysis
+// entry that exceeds the store's size limit, under the key that entry
+// would have. It is not JSON, so it never restores as an entry.
+var nativeAnalysisOversizedMarker = []byte("glippy-native-analysis-oversized-v1")
 
 func nativePackageCacheKey(
 	loaded PackageLoadResult,
@@ -326,6 +342,8 @@ func nativeSourceOwners(loaded PackageLoadResult) (map[string]string, error) {
 	return owners, nil
 }
 
+// encodeNativePackageCacheEntry encodes a native analysis entry, or returns
+// nil when it exceeds the store's size limit.
 func encodeNativePackageCacheEntry(
 	selection []rules.Selection,
 	snapshots []nativeRuleSnapshot,
@@ -367,12 +385,10 @@ func encodeNativePackageCacheEntry(
 	if err != nil {
 		return nil, fmt.Errorf("encode native analysis cache entry: %w", err)
 	}
+	// An entry too large to store is not an error: the run keeps its
+	// findings and the caller stores a marker instead.
 	if len(encoded) > cache.MaxEntrySize {
-		return nil, fmt.Errorf(
-			"native analysis cache entry is %d bytes; maximum is %d",
-			len(encoded),
-			cache.MaxEntrySize,
-		)
+		return nil, nil
 	}
 	return encoded, nil
 }
