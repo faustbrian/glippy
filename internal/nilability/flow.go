@@ -1826,9 +1826,9 @@ func (f *flow) dropStaleGuards(
 		if !defined || definition.Block() == nil || definition.Parent() != f.function {
 			continue
 		}
-		// A guard defined after the load on some path, as one a loop
-		// defines below a read that a later read forwards to, tests a
-		// later run where its check is seen, whatever the path from the
+		// A guard not defined before the load on every path to it, as one
+		// a loop defines below a read that a later read forwards to, tests
+		// a later run where its check is seen, whatever the path from the
 		// store (DEVELOP-7352).
 		if !f.precedes(definition, load) ||
 			f.redefinedBetween(definition, store, load, overwrites) {
