@@ -940,7 +940,7 @@ func (f *flow) feasibleEdges(block *ssa.BasicBlock, current *facts) []bool {
 	}
 	for _, flag := range f.flagPhis()[block] {
 		fact, observed := current.truth[flag]
-		if !observed {
+		if !observed || !current.sure(flag) {
 			continue
 		}
 		for index, edge := range flag.Edges {
@@ -2348,8 +2348,15 @@ func (f *flow) refineSiblingResults(call *ssa.Call, current *facts) {
 			current.setNonNil(sibling)
 			// A sibling made non-nil from an argument whose fact may not
 			// hold may be nil too.
+			// The receiver the conditions refine, as an interface method
+			// call's Value or a bound method value's binding, need not be
+			// among the arguments. An interface receiver is never sure.
+			arguments := call.Call.Args
+			if receiver := argumentFor(&call.Call, -1); receiver != nil {
+				arguments = append([]ssa.Value{receiver}, arguments...)
+			}
 			if slices.ContainsFunc(
-				call.Call.Args,
+				arguments,
 				func(argument ssa.Value) bool {
 					return !current.sure(argument)
 				},
@@ -2471,8 +2478,12 @@ func (f *flow) refineBool(value ssa.Value, truth bool, current *facts, pos token
 	if source, forwarded := f.forwardedSource(value); forwarded {
 		f.refineBool(source, truth, current, pos)
 	}
+	// An assumption that restates a sure fact, as assertTrue(c) inside
+	// `if c`, leaves it sure, as step keeps an earlier genuine nil check.
+	known, isKnown := current.boolValue(value)
+	restated := isKnown && known == truth && current.sure(value)
 	current.setTruth(value, truth, pos)
-	if f.untrusted {
+	if f.untrusted && !restated {
 		current.markUnsure(value)
 	}
 	if !truth {
@@ -3158,8 +3169,11 @@ func (f *flow) correlatedJoin(phi *ssa.Phi, current *facts) (Value, bool) {
 	}
 	block := phi.Block()
 	dominating := make(map[ssa.Value]truthFact)
+	// Only sure bools rule out an edge: one an assumption or an inferred or
+	// conditional condition set may not hold (DEVELOP-7363).
 	for value, fact := range current.truth {
-		if _, isConst := value.(*ssa.Const); !isConst && f.guardDominates(value, block) {
+		if _, isConst := value.(*ssa.Const);
+			!isConst && current.sure(value) && f.guardDominates(value, block) {
 			dominating[value] = fact
 		}
 	}
@@ -3169,7 +3183,7 @@ func (f *flow) correlatedJoin(phi *ssa.Phi, current *facts) (Value, bool) {
 		if !isPhi {
 			break
 		}
-		if _, observed := current.truth[flag]; observed {
+		if _, observed := current.truth[flag]; observed && current.sure(flag) {
 			flags = append(flags, flag)
 		}
 	}
@@ -3226,9 +3240,9 @@ func (f *flow) charge(cost int) bool {
 }
 
 // observe records a bool's observed value on an edge's facts, and reports
-// false when the edge already knows the other value, so it was not taken.
+// false when the edge surely knows the other value, so it was not taken.
 func observe(edge *facts, value ssa.Value, fact truthFact) bool {
-	if known, isKnown := edge.boolValue(value); isKnown {
+	if known, isKnown := edge.boolValue(value); isKnown && edge.sure(value) {
 		return known == fact.value
 	}
 	edge.setTruth(value, fact.value, fact.pos)
