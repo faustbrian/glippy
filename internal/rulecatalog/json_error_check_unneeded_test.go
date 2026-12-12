@@ -22,7 +22,9 @@ import (
 type Leaf struct{ ID int }
 
 type Plain struct {
-	Name    string
+	Name    string ` +
+	"`json:\"name,omitempty,omitzero\"`" +
+	`
 	Count   int
 	Tags    []string
 	Meta    map[string]int
@@ -51,7 +53,7 @@ type Level int
 
 func (*Level) MarshalJSON() ([]byte, error) { return nil, nil }
 
-type Code string
+type Code int
 
 func (Code) MarshalText() ([]byte, error) { return nil, nil }
 
@@ -61,6 +63,31 @@ type Number struct{ N json.Number }
 
 func Marshal(any) ([]byte, error) { return nil, nil }
 
+type Byte uint8
+
+func (*Byte) MarshalJSON() ([]byte, error) { return nil, nil }
+
+type Appender struct{}
+
+func (Appender) AppendText(b []byte) ([]byte, error) { return b, nil }
+
+type Streamer struct{}
+
+func (Streamer) MarshalJSONTo(*struct{}) error { return nil }
+
+type Chain[T any] struct{ Next *Chain[T] }
+
+type ViaPointer struct{ *Leaf }
+
+type Inline struct {
+	Leaf ` +
+	"`json:\",inline\"`" +
+	`
+	Tagged string ` +
+	"`json:\"tagged,omitempty,omitzero,string\"`" +
+	`
+}
+
 func reports(p Plain) error {
 	b, err := json.Marshal(p)
 	_ = b
@@ -68,6 +95,9 @@ func reports(p Plain) error {
 	_, _ = indented, failure
 	b, err = json.Marshal(map[int]bool{1: true})
 	b, err = json.Marshal(Custom{})
+	b, err = json.Marshal(nil)
+	b, err = json.Marshal([2]Level{})
+	b, err = json.Marshal(ViaPointer{})
 	_ = b
 	return err
 }
@@ -85,7 +115,15 @@ func skips(w io.Writer, p Plain, value any, n *Node) ([]byte, error) {
 	_ = ok
 	_, err = json.Marshal(Keys{})
 	_, err = json.Marshal(Number{})
-	_, err = json.Marshal(Code("x"))
+	_, err = json.Marshal(Code(1))
+	_, err = json.Marshal([]Byte{})
+	_, err = json.Marshal(map[float64]int{})
+	_, err = json.Marshal(map[string]float64{})
+	_, err = json.Marshal(Appender{})
+	_, err = json.Marshal(Streamer{})
+	_, err = json.Marshal(Chain[int]{})
+	_, err = json.Marshal(map[json.Number]int{})
+	_, err = json.Marshal(Inline{})
 	_, err = json.Marshal(make(chan int))
 	_, err = Marshal(p)
 	err = json.NewEncoder(w).Encode(p)
@@ -110,6 +148,9 @@ func TestJSONErrorCheckUnneededReportsErrorFreeEncoding(t *testing.T) {
 		{"json.MarshalIndent(&p, \"\", \" \")", "json.MarshalIndent", "*Plain"},
 		{"json.Marshal(map[int]bool{1: true})", "json.Marshal", "map[int]bool"},
 		{"json.Marshal(Custom{})", "json.Marshal", "Custom"},
+		{"json.Marshal(nil)", "json.Marshal", "untyped nil"},
+		{"json.Marshal([2]Level{})", "json.Marshal", "[2]Level"},
+		{"json.Marshal(ViaPointer{})", "json.Marshal", "ViaPointer"},
 	}
 	if len(diagnostics) != len(want) {
 		t.Fatalf("diagnostics = %#v", diagnostics)

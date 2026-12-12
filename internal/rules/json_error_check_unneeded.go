@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"reflect"
+	"strings"
 
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -33,7 +35,8 @@ func (jsonErrorCheckUnneededRule) Metadata() Metadata {
 			"Only json.Marshal and json.MarshalIndent are checked; an Encoder's Encode can still fail when it writes.",
 			"Unlike errchkjson, a recursive type counts as able to fail, because encoding/json rejects cyclic values, and fields promoted from unexported embedded structs are followed, because encoding/json encodes them.",
 			"An argument of interface or type parameter type counts as able to fail, since its dynamic type is unknown.",
-			"Only an error result assigned to a named variable is reported; a returned error or one passed straight to a function is the caller's choice.",
+			"Only an error result assigned to anything other than _ is reported; a returned error or one passed straight to a function is the caller's choice.",
+			"A type with a MarshalJSON, MarshalText, MarshalJSONTo or AppendText method, or a field tag with an option other than omitempty, string and omitzero, counts as able to fail, covering the encoding/json/v2-based build that Go 1.27 uses by default; a string-kind map key with a MarshalText method, which the default build ignores, counts as able to fail as well.",
 		},
 		Examples: []Example{
 			{
@@ -108,7 +111,7 @@ func (jsonErrorCheckUnneededRule) RunTypes(ctx *TypesContext, node ast.Node) ([]
 // type without an error. A type already on the path, active, makes cyclic
 // values possible, which encoding/json rejects.
 func jsonErrorFree(t marshalType, active map[types.Type]bool) bool {
-	if active[t.typ] || t.marshals(jsonMarshaler) || t.marshals(textMarshaler) {
+	if active[t.typ] || jsonMarshalsItself(t) {
 		return false
 	}
 	active[t.typ] = true
@@ -122,7 +125,8 @@ func jsonErrorFree(t marshalType, active map[types.Type]bool) bool {
 	case *types.Struct:
 		for _, field := range jsonEncodedFields(t) {
 			fieldType, _ := fieldByIndex(t, field.index)
-			if !jsonErrorFree(fieldType, active) {
+			if !jsonLegacyTagOptions(t, field.index) ||
+				!jsonErrorFree(fieldType, active) {
 				return false
 			}
 		}
@@ -132,16 +136,13 @@ func jsonErrorFree(t marshalType, active map[types.Type]bool) bool {
 		basic, ok := key.underlying().(*types.Basic)
 		return ok &&
 			basic.Info() & (types.IsInteger | types.IsString) != 0 &&
-			!key.marshals(textMarshaler) &&
+			!jsonMarshalsItself(key) &&
 			jsonErrorFree(t.elem(), active)
 	case *types.Slice:
 		element := t.elem()
 		basic, ok := element.underlying().(*types.Basic)
 		pointer := marshalType{typ: types.NewPointer(element.typ)}
-		if ok &&
-			basic.Kind() == types.Uint8 &&
-			!pointer.marshals(jsonMarshaler) &&
-			!pointer.marshals(textMarshaler) {
+		if ok && basic.Kind() == types.Uint8 && !jsonMarshalsItself(pointer) {
 			return true
 		}
 		return jsonErrorFree(element, active)
@@ -149,4 +150,60 @@ func jsonErrorFree(t marshalType, active map[types.Type]bool) bool {
 		return jsonErrorFree(t.elem(), active)
 	}
 	return false
+}
+
+var (
+	// jsonV2Marshaler and appendTexter are the methods encoding/json calls
+	// when it is built on encoding/json/v2 with GOEXPERIMENT=jsonv2.
+	jsonV2Marshaler = marshalMethod{
+		name: "MarshalJSONTo",
+		parameters: []func(
+			types.Type,
+		) bool{
+			func(types.Type) bool {
+				return true
+			},
+		},
+		results: []func(types.Type) bool{identicalTo(errorInterface)},
+	}
+	appendTexter = marshalMethod{
+		name: "AppendText",
+		parameters: []func(types.Type) bool{identicalTo(byteSliceType)},
+		results: []func(
+			types.Type,
+		) bool{identicalTo(byteSliceType), identicalTo(errorInterface)},
+	}
+)
+
+// jsonMarshalsItself reports whether encoding/json, in either build, calls
+// a method of the type that can return an error.
+func jsonMarshalsItself(t marshalType) bool {
+	return t.marshals(jsonMarshaler) ||
+		t.marshals(textMarshaler) ||
+		t.marshals(jsonV2Marshaler) ||
+		t.marshals(appendTexter)
+}
+
+// jsonLegacyTagOptions reports whether every struct tag along a field index
+// uses only the options encoding/json has always had. Options such as
+// inline, unknown and format belong to encoding/json/v2, which can reject
+// them for a field's type.
+func jsonLegacyTagOptions(t marshalType, index []int) bool {
+	for _, position := range index {
+		if t.isPointer() {
+			t = t.elem()
+		}
+		_, tag, fieldType := t.field(position)
+		_, options, _ := strings.Cut(reflect.StructTag(tag).Get("json"), ",")
+		for option := range strings.SplitSeq(options, ",") {
+			if option != "" &&
+				option != "omitempty" &&
+				option != "string" &&
+				option != "omitzero" {
+				return false
+			}
+		}
+		t = fieldType
+	}
+	return true
 }

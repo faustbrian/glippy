@@ -20,23 +20,28 @@ discarded-error rule for bare calls. Nothing reported a needless check.
 ## Contract
 
 `json-error-check-unneeded` reports a `json.Marshal` or
-`json.MarshalIndent` call whose error result is assigned to a named
-variable, in an assignment or a `var` declaration, while the argument's
+`json.MarshalIndent` call whose error result is assigned to anything but
+`_`, in an assignment or a `var` declaration, while the argument's
 static type is error-free. Error-free types are booleans, integers,
 strings other than `json.Number`, byte slices, and arrays, slices,
 pointers, structs and maps with string or integer keys built only from
-error-free types, with no `MarshalJSON` or `MarshalText` method that
-applies, as `unsupported-marshal` decides it with addressability, and no
-recursion. Struct fields are the ones encoding/json encodes, found by
-the same walk `unsupported-marshal` uses, now shared.
+error-free types, with no `MarshalJSON`, `MarshalText`, `MarshalJSONTo`
+or `AppendText` method that applies, as `unsupported-marshal` decides it
+with addressability, and no recursion. The last two are the methods
+encoding/json calls when built on encoding/json/v2, which Go 1.27 does
+by default; for the same reason a field tag with an option other than
+`omitempty`, `string` and `omitzero`, such as v2's `inline` or `format`,
+makes the type count as able to fail. Struct fields are the ones
+encoding/json encodes, found by the same walk `unsupported-marshal`
+uses, now shared.
 
 Differences from errchkjson: a recursive type is not error-free, since
 encoding/json rejects cyclic values; fields promoted from unexported
 embedded structs are followed, since encoding/json encodes them; a
-pointer-receiver marshal method applies only to addressable values;
-`Encoder.Encode` is not checked, since it can fail when writing; and a
-`json.Number` map key counts as error-free, since keys are not
-validated.
+pointer-receiver marshal method applies only to addressable values; and
+map keys of `json.Number` or of a string kind with a `MarshalText`
+method conservatively count as able to fail, since the v2-based build
+calls their methods.
 
 ## Near Misses
 
@@ -44,12 +49,17 @@ Fixtures cover an error discarded into `_`, floats, interfaces, type
 parameters, a recursive pointer struct and a recursive slice type, an
 unexported embedded struct with a float field, `time.Time`, a
 pointer-receiver `MarshalJSON` reached through a pointer, a
-`MarshalText` value and map key, `json.Number`, channels, a same-named
-function in another package, `Encoder.Encode`, a returned call and a
-two-value type assertion. Positive fixtures cover a struct with every
-error-free field kind and an excluded float, a pointer argument in a
-`var` declaration, an integer-keyed map, and a pointer-receiver
-`MarshalJSON` that a non-addressable value does not reach.
+`MarshalText` value and integer map key, `AppendText` and
+`MarshalJSONTo` methods, a byte slice whose element pointer has
+`MarshalJSON`, float and bool-free map keys, a float map value, a
+recursive generic type, a v2 `inline` tag option, `json.Number` as a
+value and a map key, channels, a same-named function in another package,
+`Encoder.Encode`, a returned call and a two-value type assertion.
+Positive fixtures cover a struct with every error-free field kind and an
+excluded float, a pointer argument in a `var` declaration, an
+integer-keyed map, a struct promoting fields through an embedded
+pointer, `nil`, and a pointer-receiver `MarshalJSON` that a
+non-addressable struct or array does not reach.
 
 ## False-Positive And False-Negative Boundaries
 
