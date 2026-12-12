@@ -13,6 +13,7 @@ import (
 	"golang.org/x/mod/sumdb/dirhash"
 
 	"github.com/faustbrian/glippy/internal/analysis"
+	"github.com/faustbrian/glippy/internal/contracts"
 	"github.com/faustbrian/glippy/internal/rules"
 )
 
@@ -69,16 +70,32 @@ func TestNilnessHonorsModeledNoReturn(t *testing.T) {
 	for name, test := range
 		map[string]struct {
 			nilFlow bool
+			returns bool
 			want []string
 		}{
-			"with nil-flow": {true, []string{"nil-flow return *p /* unmodeled */"}},
-			"nilness alone": {false, nil},
+			"with nil-flow": {
+				true,
+				false,
+				[]string{"nil-flow return *p /* unmodeled */"},
+			},
+			"nilness alone": {false, false, nil},
+			// A contract that declares Fatal returns retracts the model's
+			// noreturn for both rules.
+			"returns contract": {
+				true,
+				true,
+				[]string{
+					"nil-flow return *p",
+					"nil-flow return *p /* unmodeled */",
+					"nilness return *nilable /* proven */",
+				},
+			},
 		} {
 		t.Run(
 			name,
 			func(t *testing.T) {
 				t.Parallel()
-				if got := n16Diagnostics(t, test.nilFlow);
+				if got := n16Diagnostics(t, test.nilFlow, test.returns);
 					!slices.Equal(got, test.want) {
 					t.Fatalf("diagnostics %q, want %q", got, test.want)
 				}
@@ -88,8 +105,9 @@ func TestNilnessHonorsModeledNoReturn(t *testing.T) {
 }
 
 // n16Diagnostics lints the zap app with nilness, and nil-flow when asked,
-// and returns each diagnostic's rule and source line.
-func n16Diagnostics(t *testing.T, nilFlow bool) []string {
+// with a contract declaring that zap's Logger.Fatal returns when asked, and
+// returns each diagnostic's rule and source line.
+func n16Diagnostics(t *testing.T, nilFlow, returns bool) []string {
 	t.Helper()
 
 	root := t.TempDir()
@@ -160,6 +178,22 @@ func n16Diagnostics(t *testing.T, nilFlow bool) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var contractSet contracts.Set
+	if returns {
+		contractSet, err = contracts.ParseFiles(
+			[]contracts.File{
+				{
+					Path: "contracts.toml",
+					Bytes: []byte(
+						"version = 1\n[[functions]]\nsymbol = \"go.uber.org/zap.Logger.Fatal\"\nreturns = true\n",
+					),
+				},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	result, err := analysis.RunPackages(
 		context.Background(),
 		registry,
@@ -176,6 +210,7 @@ func n16Diagnostics(t *testing.T, nilFlow bool) []string {
 				"GOSUMDB=off",
 				"GOWORK=off",
 			),
+			Contracts: contractSet,
 		},
 	)
 	if err != nil {
