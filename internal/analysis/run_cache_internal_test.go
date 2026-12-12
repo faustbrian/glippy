@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -315,27 +316,106 @@ func TestPackageRunCacheKeysEveryInputAndStoresUnderRecordedListings(t *testing.
 			packagelayout.Rule.ID: {root: cache.DigestOf([]byte("stale listing"))},
 		},
 	}
+	// A result whose directory no longer lists as it read it is not
+	// stored at all.
 	if err := runCache.store(context.Background(), stale, packageRunCore{}); err != nil {
 		t.Fatal(err)
+	}
+	if _, found, err := store.Get(context.Background(), runCache.key); err != nil || found {
+		t.Fatalf("a stale listing was stored: %t, %v", found, err)
 	}
 	var result PackageResult
 	if _, hit, err := runCache.restore(context.Background(), nil, nil, nil, &result);
 		err != nil || hit {
 		t.Fatalf("restore() hit = %t, err = %v, want a stale listing to miss", hit, err)
 	}
-	// The same result under the current listing is found, so the miss
-	// above came from the key and not from a skipped store.
 	current, err := packagelayout.ListingDigest(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	stale.DirectoryReads[packagelayout.Rule.ID][root] = current
+	// Packages that saw the directory list differently read it at
+	// different times, so the run is not stored either.
+	mixed := packageRunCore{
+		directoryReads: map[string]map[string]map[string]cache.Digest{
+			"example.com/limits": {packagelayout.Rule.ID: {root: current}},
+			"example.com/other": {
+				packagelayout.
+					Rule.
+					ID: {root: cache.DigestOf([]byte("earlier listing"))},
+			},
+		},
+	}
+	if err := runCache.store(context.Background(), stale, mixed); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := store.Get(context.Background(), runCache.key); err != nil || found {
+		t.Fatalf("a run with mixed listings was stored: %t, %v", found, err)
+	}
 	if err := runCache.store(context.Background(), stale, packageRunCore{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, hit, err := runCache.restore(context.Background(), nil, nil, nil, &result);
 		err != nil || !hit {
 		t.Fatalf("restore() hit = %t, err = %v, want the current listing to hit", hit, err)
+	}
+	// A directory change that touches no Go file can change which
+	// directories the run reads. The new result is stored behind the old
+	// manifest's chain and found again. A run key of its own keeps the
+	// results stored above out of the chain.
+	runCache = &packageRunCache{
+		plan: runCache.plan,
+		key: cache.Key(cache.DigestOf([]byte("layout run"))),
+		stamps: runCache.stamps,
+	}
+	layout := t.TempDir()
+	listing := func(directory string) cache.Digest {
+		t.Helper()
+		digest, err := packagelayout.ListingDigest(directory)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return digest
+	}
+	first := PackageResult{
+		DirectoryReads: map[string]map[string]cache.Digest{
+			packagelayout.Rule.ID: {layout: listing(layout)},
+		},
+		RootPackagePaths: []string{"first"},
+	}
+	if err := runCache.store(context.Background(), first, packageRunCore{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, hit, err := runCache.restore(context.Background(), nil, nil, nil, &result);
+		err != nil || !hit {
+		t.Fatalf("restore() hit = %t, err = %v, want the first result", hit, err)
+	}
+	nested := filepath.Join(layout, "nested")
+	if err := os.Mkdir(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, hit, err := runCache.restore(context.Background(), nil, nil, nil, &result);
+		err != nil || hit {
+		t.Fatalf("restore() hit = %t, err = %v, want a changed listing to miss", hit, err)
+	}
+	second := PackageResult{
+		DirectoryReads: map[string]map[string]cache.Digest{
+			packagelayout.Rule.ID: {layout: listing(layout), nested: listing(nested)},
+		},
+		RootPackagePaths: []string{"second"},
+	}
+	if err := runCache.store(context.Background(), second, packageRunCore{}); err != nil {
+		t.Fatal(err)
+	}
+	result = PackageResult{}
+	if _, hit, err := runCache.restore(context.Background(), nil, nil, nil, &result);
+		err != nil || !hit || !slices.Equal(result.RootPackagePaths, []string{"second"}) {
+		t.Fatalf(
+			"restore() after the read directories changed = %t, %v, %v, want the second result",
+			hit,
+			err,
+			result.RootPackagePaths,
+		)
 	}
 }
 

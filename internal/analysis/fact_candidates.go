@@ -227,6 +227,9 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 		)
 	}
 	var key cache.Key
+	// unusable reports a stored answer of the wrong shape, which the
+	// computed answer replaces.
+	unusable := false
 	if memo != nil && memo.plan != nil {
 		var err error
 		key, err = cache.BuildKey(
@@ -260,6 +263,7 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 		if hit && len(answer) == 1 {
 			return paths, components, answer[0] == 1, nil
 		}
+		unusable = hit
 	}
 	for index, source := range deferred {
 		input, err := os.ReadFile(sources[source].Path)
@@ -297,7 +301,11 @@ func (r *packageAnalyzerRule) inspectDependencyFactCandidate(
 		if mayExport {
 			answer[0] = 1
 		}
-		err := memo.plan.options.Store.Put(memo.ctx, key, answer)
+		write := memo.plan.options.Store.Put
+		if unusable {
+			write = memo.plan.options.Store.Replace
+		}
+		err := write(memo.ctx, key, answer)
 		if errors.Is(err, cache.ErrConflict) {
 			return nil, nil, false, fmt.Errorf(
 				"dependency fact filter %q answered differently for unchanged sources of %q",

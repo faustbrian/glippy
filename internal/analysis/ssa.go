@@ -292,6 +292,7 @@ func runSSAProgramPackage(
 	statistics := statisticsFromContext(ctx)
 	diagnostics := make([]rules.Diagnostic, 0)
 	packageSyntax := rules.NewPackageSyntax(pkg.Syntax)
+	importPaths := packageImportPaths(pkg)
 	for _, work := range files {
 		file := work.file
 		if pkg.IllTyped ||
@@ -299,7 +300,6 @@ func runSSAProgramPackage(
 				!anySSARuleRunsGenerated(activeRules)) {
 			continue
 		}
-		importPaths := packageImportPaths(pkg)
 		typesContexts := make(map[string]*rules.TypesContext, len(activeRules))
 		for _, active := range activeRules {
 			typesContexts[active.metadata.ID] = rules.
@@ -334,7 +334,7 @@ func runSSAProgramPackage(
 			)
 			ruleContext.UseNilability(nilabilityPackages)
 			ruleContext.UseNoReturn(noReturn)
-			ruleStarted := beginStatisticsMeasurement(statistics)
+			ruleStarted := beginRuleMeasurement(statistics)
 			findings, err := active.rule.RunSSA(ruleContext)
 			statistics.recordRule(
 				active.metadata.ID,
