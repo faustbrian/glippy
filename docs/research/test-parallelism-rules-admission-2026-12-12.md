@@ -78,9 +78,8 @@ offered, because whether a test can run in parallel is a test decision.
 
 ## Frequency, Cost, And Dogfood
 
-A read-only run over 248 Golib modules and the nine modules of the
-private application monorepo, apart from two applications under rework,
-reports:
+A read-only run over 248 Golib modules, seven of which did not load,
+and nine private application modules reports:
 
 - `parallel-subtests-without-parallel-parent`: 661 tests, 135 in the
   private monorepo. 640 call `t.Parallel` with serial subtests, often
@@ -93,12 +92,7 @@ reports:
   independent `TestSQLMoneyScanRejectsOversizedInputsWithoutCopying`.
   Much of the corpus runs serially by design, so the rule is opt-in.
 
-Seven go-identity and go-passkey modules did not load because of
-in-progress work and were not analyzed.
-
 ## Compatibility
 
-`parallel-subtests-without-parallel-parent` adds findings for the
-`pedantic` profile and any `lint.presets` that includes pedantic;
-`missing-parallel-test` needs exact rule selection. Neither changes an
-existing rule, so this is a minor change with release notes.
+The pedantic rule adds findings for presets that include pedantic; the
+restriction rule needs exact selection. This is a minor change.
