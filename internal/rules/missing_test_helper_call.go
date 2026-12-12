@@ -39,10 +39,11 @@ func NewMissingTestHelperCallRule() Rule {
 }
 
 func (missingTestHelperCallRule) Metadata() Metadata {
+	prefixedOnly := BooleanOption(false)
 	return Metadata{
 		ID: missingTestHelperCallID,
 		Summary: "detects assertion helpers that report test failures without calling t.Helper",
-		Documentation: "A test failure is reported at the line that called Error, Fatal or Fail. Inside a helper that line is the same for every caller, so the failure message points at the helper instead of the test case that failed. Calling t.Helper() marks the function as a helper, and the testing package then reports the caller's line. go-skills' testing reference asks helpers to call it, as the thelper linter does. This restriction rule uses the narrow form the expert guidance survey measured: a function or method whose name starts with assert, require, must, check, expect or verify, followed by an upper-case letter or nothing, that takes a *testing.T, *testing.B, *testing.F or testing.TB parameter, reports a failure through it, and never calls Helper on it.",
+		Documentation: "A test failure is reported at the line that called Error, Fatal or Fail. Inside a helper that line is the same for every caller, so the failure message points at the helper instead of the test case that failed. Calling t.Helper() marks the function as a helper, and the testing package then reports the caller's line. go-skills' testing reference asks helpers to call it, as the thelper linter does. This restriction rule reports, as thelper does, a function or method that takes a *testing.T, *testing.B, *testing.F or testing.TB parameter, is not a Test, Benchmark, Fuzz or Example function, reports a failure through the parameter, and never calls Helper on it. With prefixed-names-only it uses the narrow form the expert guidance survey measured: only names that start with assert, require, must, check, expect or verify, followed by an upper-case letter or nothing.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetRestriction},
 		MinimumGoVersion: "1.25",
@@ -56,8 +57,16 @@ func (missingTestHelperCallRule) Metadata() Metadata {
 				Safety: FixSuggestion,
 			},
 		},
+		Options: []OptionMetadata{
+			{
+				Name: "prefixed-names-only",
+				Summary: "check only functions whose names start with assert, require, must, check, expect or verify",
+				Kind: OptionBoolean,
+				Default: &prefixedOnly,
+			},
+		},
 		KnownLimitations: []string{
-			"Only the six name prefixes are checked. Other helpers, such as delegated test bodies, are left alone, because Helper would hide the line that failed inside them.",
+			"By default every function with a testing parameter is checked, as in thelper, including delegated test bodies such as a runCase function a table test calls, where Helper hides the line that failed inside them; prefixed-names-only leaves those alone.",
 			"Test, Benchmark, Fuzz and Example functions are never helpers. Function literals are not checked.",
 			"A failure counts when Error, Errorf, Fail, FailNow, Fatal or Fatalf is called on the parameter anywhere in the body, including nested function literals that use it; a failure reported through another helper the function calls is not seen.",
 			"Helpers in non-test files, such as a testutil package, are checked too.",
@@ -81,7 +90,16 @@ func (missingTestHelperCallRule) RunTypes(ctx *TypesContext, node ast.Node) ([]F
 			missingTestHelperCallID,
 		)
 	}
-	if declaration.Body == nil || !testHelperName(declaration.Name.Name) {
+	prefixedOnly, found := ctx.BooleanOption("prefixed-names-only")
+	if !found {
+		return nil, fmt.Errorf(
+			"%s requires the prefixed-names-only option",
+			missingTestHelperCallID,
+		)
+	}
+	if declaration.Body == nil ||
+		declaration.Recv == nil && testEntryPoint(declaration.Name.Name) ||
+		prefixedOnly && !testHelperName(declaration.Name.Name) {
 		return nil, nil
 	}
 	info := ctx.Info()
@@ -155,8 +173,7 @@ func missingHelperFinding(
 }
 
 // testHelperName reports whether a function name starts with one of the
-// helper prefixes followed by an upper-case letter or nothing. Test,
-// Benchmark, Fuzz and Example functions never match.
+// helper prefixes followed by an upper-case letter or nothing.
 func testHelperName(name string) bool {
 	lower := strings.ToLower(name)
 	for _, prefix := range testHelperPrefixes {

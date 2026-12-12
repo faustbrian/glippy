@@ -19903,10 +19903,11 @@ A test failure is reported at the line that called Error, Fatal or Fail. Inside 
 is the same for every caller, so the failure message points at the helper instead of the test case
 that failed. Calling t.Helper() marks the function as a helper, and the testing package then reports
 the caller's line. go-skills' testing reference asks helpers to call it, as the thelper linter does.
-This restriction rule uses the narrow form the expert guidance survey measured: a function or method
-whose name starts with assert, require, must, check, expect or verify, followed by an upper-case
-letter or nothing, that takes a *testing.T, *testing.B, *testing.F or testing.TB parameter, reports
-a failure through it, and never calls Helper on it.
+This restriction rule reports, as thelper does, a function or method that takes a *testing.T,
+*testing.B, *testing.F or testing.TB parameter, is not a Test, Benchmark, Fuzz or Example function,
+reports a failure through the parameter, and never calls Helper on it. With prefixed-names-only it
+uses the narrow form the expert guidance survey measured: only names that start with assert,
+require, must, check, expect or verify, followed by an upper-case letter or nothing.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -19927,12 +19928,14 @@ a failure through it, and never calls Helper on it.
 
 ### Configuration
 
-None.
+- `prefixed-names-only` (`boolean`; optional, default `false`): check only functions whose names
+  start with assert, require, must, check, expect or verify
 
 ### Known limitations
 
-- Only the six name prefixes are checked. Other helpers, such as delegated test bodies, are left
-  alone, because Helper would hide the line that failed inside them.
+- By default every function with a testing parameter is checked, as in thelper, including delegated
+  test bodies such as a runCase function a table test calls, where Helper hides the line that failed
+  inside them; prefixed-names-only leaves those alone.
 - Test, Benchmark, Fuzz and Example functions are never helpers. Function literals are not checked.
 - A failure counts when Error, Errorf, Fail, FailNow, Fatal or Fatalf is called on the parameter
   anywhere in the body, including nested function literals that use it; a failure reported through

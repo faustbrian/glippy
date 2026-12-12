@@ -75,3 +75,19 @@ does.
 
 The rule is a new opt-in rule. It changes no profile, so this is a minor
 change.
+
+## Any Helper Name, 2026-12-12
+
+DEVELOP-7391 widens the rule to thelper's scope. By default it now checks
+every function or method with a testing parameter that is not a Test,
+Benchmark, Fuzz or Example function, whatever its name; the new
+`prefixed-names-only` option restores the six name prefixes. A method
+named like a test and a function such as `Testing`, where a lower-case
+letter follows the prefix, are helpers.
+
+The same read-only run reports 34 functions, 5 in the private monorepo,
+up from 1. Most are delegated test bodies such as `testTimeParsing` that a
+table test calls, and benchmark bodies such as `benchmarkCacheMiss`, where
+Helper moves a failure's line to the caller; the rule stays in
+`restriction`, and codebases that keep delegated bodies can set
+`prefixed-names-only`.
