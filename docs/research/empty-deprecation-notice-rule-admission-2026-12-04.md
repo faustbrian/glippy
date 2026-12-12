@@ -87,10 +87,9 @@ enabling it only by exact rule ID.
 
 A notice whose text starts on the next line is a recognition failure,
 the contract of `malformed-deprecation-notice` in `suspicious`. It stays
-in this opt-in rule because the notice still reads correctly to people
-and the harm is the one an empty notice causes, tools that cannot warn
-callers; moving it into a default-enabled rule would add findings to
-existing configurations, which only a minor release may do.
+in this rule because DEVELOP-6723 closes this rule's own recorded
+limitation; moving the case to `malformed-deprecation-notice` and
+`suspicious` is a separate preset decision.
 
 ## Tier, Generated Files, Versions, And Suppressions
 
@@ -117,6 +116,10 @@ comment's lines. The focused benchmark is
 
 This is a new opt-in rule in the pedantic preset and does not change the
 default preset or any existing rule, so it is a minor change.
+
+The 2026-12-12 widening to notices whose text starts on the next line is
+a material change to this opt-in rule's reporting boundary, so under
+`compatibility-policy.md` it ships in a minor release, not a patch.
 
 ## Text On The Next Line, 2026-12-12
 
