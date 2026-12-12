@@ -166,6 +166,15 @@ func RunPackages(
 	// A package session keeps loaded packages between runs, so its runs
 	// always load.
 	if options.PackageSession == nil {
+		// The key listing is kept for the fact metadata only when an
+		// in-process fact analyzer will read it.
+		if cachePlan != nil {
+			cachePlan.keepListing = selectsInProcessFactAnalyzer(
+				registry,
+				selection,
+				packageFactAnalyzerRunnerFromContext(ctx) == nil,
+			)
+		}
 		runCache, err = preparePackageRunCache(
 			ctx,
 			cachePlan,
@@ -787,6 +796,27 @@ func dotImportExports(pkg *packages.Package) map[string][]string {
 		}
 	}
 	return result
+}
+
+// selectsInProcessFactAnalyzer reports whether a selected rule runs a fact
+// analyzer in this process, whose dependency metadata can reuse the
+// whole-run cache's key listing.
+// Without an external runner, every fact analyzer runs in this process.
+func selectsInProcessFactAnalyzer(
+	registry *rules.Registry,
+	selection []rules.Selection,
+	noRunner bool,
+) bool {
+	return slices.ContainsFunc(
+		selection,
+		func(selected rules.Selection) bool {
+			rule, _ := registry.Lookup(selected.ID)
+			adapted, ok := rule.(*packageAnalyzerRule)
+			return ok &&
+				adapted.usesFacts() &&
+				(adapted.externalFactExecution == nil || noRunner)
+		},
+	)
 }
 
 // selectsExternalFactAnalyzer reports whether a selected rule runs its

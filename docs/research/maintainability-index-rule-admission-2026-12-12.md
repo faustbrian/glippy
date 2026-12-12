@@ -44,10 +44,10 @@ The fixture's six functions cover the counted constructs: receivers,
 variadic parameters and spread calls, grouped constants, `for` and
 `range` loops with and without keys, `if`/`else`, expression `switch`
 with a default, `select` with a send, `go`, `defer`, closures, type
-assertions, slices, index expressions, composite literals, channel
-types with and without an arrow, an interface method, a type switch and
-a generic instantiation. The expected index, volume and complexity of each are the
-values the maintidx command prints for the same source, and the
+assertions, slices, index expressions, composite literals, channel types
+with and without an arrow, an interface method, a type switch and a
+generic instantiation. The expected index, volume and complexity of each
+are the values the maintidx command prints for the same source, and the
 minimum's boundary is pinned on both sides. On go-cli the rule and
 maintidx report the same function with the same values.
 
