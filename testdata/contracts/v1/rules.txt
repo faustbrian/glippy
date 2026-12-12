@@ -113,6 +113,7 @@ duplicate-switch-case	default=warn	presets=suspicious	tier=syntax	fixes=none
 duplicated-sentinel-error	default=warn	presets=pedantic	tier=types	fixes=none
 duration-times-duration	default=warn	presets=suspicious	tier=types	fixes=none
 duration-unit-suffix	default=warn	presets=style	tier=types	fixes=none
+dynamic-error-return	default=warn	presets=restriction	tier=types	fixes=none
 dynamic-regexp	default=warn	presets=suspicious	tier=types	fixes=none
 elaborate-sleep	default=warn	presets=style	tier=types	fixes=safe
 embed-drops-dotfiles	default=warn	presets=restriction	tier=types	fixes=none

@@ -114,6 +114,7 @@ duplicate-switch-case,file,reads only the file it reports on
 duplicated-sentinel-error,package,reads its own package and the exported API of its imports
 duration-times-duration,package,reads its own package and the exported API of its imports
 duration-unit-suffix,package,reads its own package and the exported API of its imports
+dynamic-error-return,package,reads its own package and the exported API of its imports
 dynamic-regexp,package,reads its own package and the exported API of its imports
 elaborate-sleep,package,reads its own package and the exported API of its imports
 embed-drops-dotfiles,package,lists the directories its embed patterns match

@@ -124,6 +124,7 @@ the documented compatibility policy.
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
 - [duration-times-duration](#duration-times-duration)
 - [duration-unit-suffix](#duration-unit-suffix)
+- [dynamic-error-return](#dynamic-error-return)
 - [dynamic-regexp](#dynamic-regexp)
 - [elaborate-sleep](#elaborate-sleep)
 - [embed-drops-dotfiles](#embed-drops-dotfiles)
@@ -8103,6 +8104,78 @@ var timeoutSecs = 30 * time.Second
 
 ```go
 var timeout = 30 * time.Second
+```
+
+## dynamic-error-return
+
+detects errors created inline in the returns of exported functions
+
+Why it matters: an error created inline gives callers nothing stable to match with errors.Is.
+
+An exported function that returns errors.New("not found") or fmt.Errorf("no user %d", id) gives
+callers no stable value to match: errors.Is fails, and callers end up comparing error strings, which
+breaks when the wording changes. A package-level sentinel such as ErrNotFound, returned directly or
+wrapped with fmt.Errorf("...: %w", ErrNotFound), or an error type, lets callers decide. Many
+packages return descriptive errors that no caller needs to tell apart, so the rule is in the
+restriction preset. It is adapted from golangci-lint's err113 dynamic-error check, narrowed to
+returns of exported functions. The rule reports, outside _test.go files and main packages, in the
+body of an exported function or of an exported method of an exported type, outside nested function
+literals, a return operand that is a call to errors.New or to fmt.Errorf whose constant format has
+no %w verb.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only an error that is itself a return operand is reported; an error assigned to a variable first,
+  created in an unexported helper, returned from a function literal, or created inside a return
+  operand, such as fmt.Errorf("load: %w", errors.New("boom")) or errors.Join, is not.
+- Exported methods of unexported types are not checked, although an exported constructor may return
+  one behind an interface.
+- fmt.Errorf with a format that is not a constant, or that fmt cannot parse, or a call that spreads
+  its arguments, is not reported, since it may wrap.
+- _test.go files are not checked, since the errors of test fakes are no API that callers match
+  against.
+- err113 also reports dynamic errors outside returns and in unexported functions, and comparisons
+  with ==, which sentinel-error-comparison covers; those are not ported here.
+- No fix is offered, because naming the sentinel or error type is an API decision.
+
+### Example: Return a sentinel callers can match
+
+**Incorrect**
+
+```go
+func Find(id int) (*User, error) {
+	return nil, errors.New("user not found")
+}
+```
+
+**Correct**
+
+```go
+var ErrNotFound = errors.New("user not found")
+
+func Find(id int) (*User, error) {
+	return nil, ErrNotFound
+}
 ```
 
 ## dynamic-regexp

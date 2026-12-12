@@ -621,7 +621,12 @@ from running.
 When any analyzer step declares facts, the scheduler MUST load dependency
 syntax and type information and execute the complete analyzer DAG in sorted
 import dependency order before each selected root. One analyzer step MUST run
-at most once for one package across shared roots. Only selected physical root
+at most once for one package across shared roots, with one exception: the
+non-test variant of a root that a dependency imports, as when a root's
+external test imports a helper that imports the root, MUST also run
+facts-only in the dependency order before that dependency, as go vet does,
+with its diagnostics discarded; its root run later replaces those facts.
+Only selected physical root
 sources MAY produce reporter-visible diagnostics; diagnostics produced while
 running the adapted root analyzer on dependencies MUST be discarded, while a
 diagnostic from a metadata-less prerequisite MUST fail the run.

@@ -90,9 +90,13 @@ func silentWholeStructCopy(value, other *T) int {
 	return value.next.f
 }
 
-type Box struct{ t *T }
+type Box struct {
+	t *T
+}
 
-func change(t *T) { t.next = &T{} }
+func change(t *T) {
+	t.next = &T{}
+}
 
 func silentEscapesThroughContainer() int {
 	inner := &T{}
@@ -166,7 +170,9 @@ func silentBranchStore(c bool) int {
 
 func silentClosureStore() int {
 	var value T
-	func() { value.next = &T{} }()
+	func() {
+		value.next = &T{}
+	}()
 	return value.next.f
 }
 
@@ -194,8 +200,59 @@ func silentUnsafeStore() int {
 	return fresh.next.f
 }
 
+// The second read of fresh.next may see the store through the punned
+// type, so it does not reuse the first read's nil (DEVELOP-7142).
+func silentUnsafeStoreAfterRead() int {
+	fresh := &T{}
+	if fresh.next != nil {
+		return 0
+	}
+	raw := (*punned)(unsafe.Pointer(fresh))
+	raw.p = unsafe.Pointer(&T{})
+	return fresh.next.f
+}
+
+// The same for a parameter's field, which no zero value covers.
+func silentUnsafeParamStoreAfterRead(x *T) int {
+	if x.next != nil {
+		return 0
+	}
+	raw := (*punned)(unsafe.Pointer(x))
+	raw.p = unsafe.Pointer(&T{})
+	return x.next.f
+}
+
+type punnedNext struct {
+	n int
+	next *T
+}
+
+// Read through the punned type and store through the original one.
+func silentOriginalStoreAfterPunnedRead(x *T) int {
+	raw := (*punnedNext)(unsafe.Pointer(x))
+	if raw.next != nil {
+		return 0
+	}
+	x.next = &T{}
+	return raw.next.f
+}
+
+// A store into a fresh allocation of another type cannot write x, so the
+// checked nil is still forwarded.
+func reportedUnsafeFreshStoreKeepsNil(x *T) int {
+	if x.next != nil {
+		return 0
+	}
+	tmp := &punnedNext{}
+	tmp.n = 1
+	_ = unsafe.Pointer(&tmp.n)
+	return x.next.f
+}
+
 func reportedLoopCarriedStore(values []*T) int {
-	var holder struct{ last *T }
+	var holder struct {
+		last *T
+	}
 	holder.last = &T{}
 	seen := false
 	total := 0
@@ -213,7 +270,9 @@ func reportedLoopCarriedStore(values []*T) int {
 }
 
 func silentLoopCarriedNonNil(values []*T) int {
-	var holder struct{ last *T }
+	var holder struct {
+		last *T
+	}
 	holder.last = &T{}
 	total := 0
 	for range values {
@@ -224,7 +283,9 @@ func silentLoopCarriedNonNil(values []*T) int {
 	return total
 }
 
-type holderT struct{ last *T }
+type holderT struct {
+	last *T
+}
 
 func silentLoopCarriedEscaped(values []*T, refill func(*holderT)) int {
 	var holder holderT
@@ -302,4 +363,3 @@ func reportedLoopCarriedExplicitNil(values []*T) int {
 	}
 	return total
 }
-
