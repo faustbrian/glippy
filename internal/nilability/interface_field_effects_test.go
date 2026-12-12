@@ -1,6 +1,9 @@
 package nilability
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestInterfaceFieldEffects checks that a field effect of a method called
 // through an interface the resolver devirtualizes names the method in its
@@ -25,33 +28,25 @@ func reportedNamedMethodEffect() *int {
 }
 `
 	solved, pkg := solveTest(t, body, Config{})
-	for name, method := range map[string]string{"reportedNamedMethodEffect": "clear"} {
-		function := pkg.Func(name)
-		if function == nil {
-			t.Fatalf("no function %s", name)
+	function := pkg.Func("reportedNamedMethodEffect")
+	analyzed := solved.Function(function)
+	sinks := analyzed.Sinks()
+	if len(sinks) == 0 {
+		t.Fatal("reportedNamedMethodEffect reports nothing")
+	}
+	named := false
+	for _, origin := range sinks[0].Value.Origins {
+		if origin.Callee != nil && origin.Callee.Name() == "clear" {
+			named = true
 		}
-		sinks := solved.Function(function).Sinks()
-		if len(sinks) == 0 {
-			t.Errorf("%s reports nothing", name)
-			continue
-		}
-		if method == "" {
-			continue
-		}
-		named := false
-		for _, origin := range sinks[0].Value.Origins {
-			if origin.Callee != nil && origin.Callee.Name() == method {
-				named = true
-			}
-		}
-		if !named {
-			t.Errorf(
-				"%s origins %v do not name %s",
-				name,
-				sinks[0].Value.Origins,
-				method,
-			)
-		}
+	}
+	if !named {
+		t.Errorf("origins %v do not name clear", sinks[0].Value.Origins)
+	}
+	steps := analyzed.Explain(sinks[0]).Steps
+	if len(steps) == 0 ||
+		!strings.Contains(steps[0].Text, "wiper).clear may leave the field nil") {
+		t.Errorf("explanation = %v, want it to name the method", steps)
 	}
 }
 
