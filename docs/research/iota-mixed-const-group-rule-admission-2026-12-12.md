@@ -16,9 +16,9 @@ const (
 ```
 
 Even when nothing follows, an unrelated explicit value, such as a size
-limit kept in an enum's group, hides among the counted constants. This is
-golangci-lint's iotamixing check, one of the sound checks DEVELOP-6751
-ports.
+limit kept in an enum's group, hides among the counted constants. The rule
+is adapted from golangci-lint's iotamixing check, one of the sound checks
+DEVELOP-6751 ports.
 
 ## Existing Coverage
 
@@ -36,14 +36,16 @@ specification that names several constants is checked value by value.
 The message says when the next specification has no value, so the
 constants after it repeat the explicit value instead of counting, and
 when the constant comes before the first counted one, so iota counts it
-and the counted constants start above zero.
+and the counted constants are shifted by one per constant before them.
 
 A value built only from other constants of the same group, with
 operators, conversions and literals, such as a mask of counted flags, an
 alias of a counted value or a count sentinel such as `NumKinds = KindC +
 1`, belongs to the sequence and is not reported, unless the next
-specification has no value and so repeats it. A value that also names a
-constant outside the group, a function or a builtin is reported.
+specification has no value and so repeats it, or it comes before the
+first counted constant and so shifts the count, as in `Default = KindB`
+ahead of `KindA Kind = iota`. A value that also names a constant outside
+the group, a function or a builtin is reported.
 
 Unlike iotamixing, which counts only a bare `iota` value and reports once
 per group by default, the rule accepts expressions such as `1 << iota`
@@ -63,8 +65,9 @@ repeats it, a typed explicit value, a value before the first iota, a
 specification with two fixed names, a string constant after shifted iota
 values, a value mixing a member with an outside constant, one using
 `len`, a mask of the group's flags followed by a constant that repeats
-it, and a two-name specification mixing iota with a fixed value followed
-by a specification that repeats it.
+it, a two-name specification mixing iota with a fixed value followed
+by a specification that repeats it, a derived alias before the first
+counted constant, and a single declaration `const A, B = iota, 5`.
 
 ## False-Positive Boundary
 
@@ -77,8 +80,8 @@ shift, which the message states.
 
 A value that names a constant of the group and adds a literal, such as
 `FlagA + 100`, counts as derived and is not reported unless a constant
-after it repeats it. Single-specification declarations cannot mix and are
-not checked.
+after it repeats it. A single declaration of several names, such as
+`const A, B = iota, 5`, is checked like a group, so `B` is reported.
 
 ## Preset
 

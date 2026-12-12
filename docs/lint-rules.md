@@ -15844,9 +15844,9 @@ golangci-lint's iotamixing check. In a const group in which some constant's valu
 predeclared iota, anywhere in its expression, it reports each constant whose value does not use
 iota, at its name. A value built only from other constants of the group with operators, conversions
 and literals, such as a mask of counted flags, an alias or a count sentinel, belongs to the sequence
-and is not reported unless a constant after it repeats it. Unlike iotamixing, it accepts expressions
-such as 1 << iota as counting, reports each constant rather than the group, and exempts such derived
-values.
+and is not reported unless a constant after it repeats it or it comes before the first counted
+constant. Unlike iotamixing, it accepts expressions such as 1 << iota as counting, reports each
+constant rather than the group, and exempts such derived values.
 
 - Default severity: `warn`
 - Presets: `suspicious`

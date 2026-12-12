@@ -21,7 +21,7 @@ func (iotaMixedConstGroupRule) Metadata() Metadata {
 	return Metadata{
 		ID: iotaMixedConstGroupID,
 		Summary: "detects constants with explicit values in a const group that counts with iota",
-		Documentation: "A const group that counts with iota reads as a sequence, but a constant in it with an explicit value that does not use iota breaks the sequence. Every constant after it without a value repeats that explicit value instead of counting: in const ( A = iota; B = 5; C ), C is 5, not 6. One placed before the counted constants shifts them, since iota counts every specification of the group. Even when neither happens, the explicit value hides among the counted ones. The rule is adapted from golangci-lint's iotamixing check. In a const group in which some constant's value uses the predeclared iota, anywhere in its expression, it reports each constant whose value does not use iota, at its name. A value built only from other constants of the group with operators, conversions and literals, such as a mask of counted flags, an alias or a count sentinel, belongs to the sequence and is not reported unless a constant after it repeats it. Unlike iotamixing, it accepts expressions such as 1 << iota as counting, reports each constant rather than the group, and exempts such derived values.",
+		Documentation: "A const group that counts with iota reads as a sequence, but a constant in it with an explicit value that does not use iota breaks the sequence. Every constant after it without a value repeats that explicit value instead of counting: in const ( A = iota; B = 5; C ), C is 5, not 6. One placed before the counted constants shifts them, since iota counts every specification of the group. Even when neither happens, the explicit value hides among the counted ones. The rule is adapted from golangci-lint's iotamixing check. In a const group in which some constant's value uses the predeclared iota, anywhere in its expression, it reports each constant whose value does not use iota, at its name. A value built only from other constants of the group with operators, conversions and literals, such as a mask of counted flags, an alias or a count sentinel, belongs to the sequence and is not reported unless a constant after it repeats it or it comes before the first counted constant. Unlike iotamixing, it accepts expressions such as 1 << iota as counting, reports each constant rather than the group, and exempts such derived values.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -77,8 +77,12 @@ func (iotaMixedConstGroupRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 		repeated := index + 1 < len(declaration.Specs) &&
 			len(declaration.Specs[index + 1].(*ast.ValueSpec).Values) == 0
 		for position, expression := range value.Values {
+			// A derived value before the first counted one still shifts
+			// the count.
 			if usesIota(info, expression) ||
-				!repeated && derivedFromMembers(info, expression, members) {
+				!repeated &&
+					index > firstCounted &&
+					derivedFromMembers(info, expression, members) {
 				continue
 			}
 			name := value.Names[position]
@@ -92,7 +96,7 @@ func (iotaMixedConstGroupRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Fin
 			case repeated:
 				message += ", so the constants after it repeat that value instead of counting"
 			case index < firstCounted:
-				message += ", and iota counts it, so the counted constants start above zero"
+				message += ", and iota counts it, so the counted constants are shifted by one per constant before them"
 			}
 			findings = append(
 				findings,

@@ -54,10 +54,21 @@ const (
 	P, Q = iota, 5
 	R, S
 )
+
+const DerivedEarly, Plain = 1, iota
+
+const (
+	Default = KindLater
+	KindEarlier Kind = iota
+	KindLater
+)
+
+const A, B = iota, 5
 `
 	result := runIotaMixedConstGroup(t, input)
 	repeat := ", so the constants after it repeat that value instead of counting"
 	plain := " has an explicit value in a const group that counts with iota"
+	shifted := ", and iota counts it, so the counted constants are shifted by one per constant before them"
 	want := []struct {
 		name, message string
 	}{
@@ -66,7 +77,7 @@ const (
 			"Unknown",
 			"Unknown" +
 				plain +
-				", and iota counts it, so the counted constants start above zero",
+				", and iota counts it, so the counted constants are shifted by one per constant before them",
 		},
 		{"Limit", "Limit" + plain},
 		{"Ceiling", "Ceiling" + plain},
@@ -76,6 +87,9 @@ const (
 		{"BitAll", "BitAll" + plain + repeat},
 		{"Typed", "Typed" + plain},
 		{"Q", "Q" + plain + repeat},
+		{"DerivedEarly", "DerivedEarly" + plain},
+		{"Default", "Default" + plain + shifted},
+		{"B", "B" + plain},
 	}
 	diagnostics := result.Files[0].Diagnostics
 	if len(diagnostics) != len(want) {
@@ -83,8 +97,11 @@ const (
 	}
 	for index, diagnostic := range diagnostics {
 		start := strings.Index(input, "\n\t" + want[index].name) + 2
-		if want[index].name == "Ceiling" || want[index].name == "Q" {
+		switch want[index].name {
+		case "Ceiling", "Q", "B":
 			start = strings.Index(input, ", " + want[index].name + " =") + 2
+		case "DerivedEarly":
+			start = strings.Index(input, "const DerivedEarly") + len("const ")
 		}
 		if diagnostic.Range.Start != start ||
 			diagnostic.Range.End != start + len(want[index].name) ||
