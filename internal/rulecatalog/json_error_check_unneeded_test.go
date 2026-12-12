@@ -105,8 +105,8 @@ type Euro struct {
 }
 
 type Inline struct {
-	Leaf ` +
-	"`json:\",format:x\"`" +
+	Value string ` +
+	"`json:\"value,format:x\"`" +
 	`
 	Tagged string ` +
 	"`json:\"tagged,omitempty,omitzero,string\"`" +
