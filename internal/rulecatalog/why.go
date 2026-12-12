@@ -532,6 +532,7 @@ var ruleWhy = map[string]string{
 	"unsafe-template-conversion": "marking non-constant values as trusted template content bypasses escaping and enables injection",
 	"unscoped-delete-update": "a DELETE or UPDATE without WHERE changes every row in the table",
 	"unsupported-marshal": "encoding an unsupported type fails at run time every time",
+	"json-error-check-unneeded": "an error branch for an encoding that cannot fail is dead code that suggests a failure mode that does not exist",
 	"unsynchronized-goroutine-read": "the read races with the goroutine's write, so it may see the old value or a torn one",
 	"unsynchronized-shared-state": "accesses that nothing orders race, so updates can be lost and reads can see stale or torn values",
 	"untagged-marshaled-field": "an untagged field takes its encoded name from Go, so renaming the field silently changes the format",
