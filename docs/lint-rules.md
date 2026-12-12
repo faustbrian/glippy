@@ -8115,9 +8115,10 @@ breaks when the wording changes. A package-level sentinel such as ErrNotFound, r
 wrapped with fmt.Errorf("...: %w", ErrNotFound), or an error type, lets callers decide. Many
 packages return descriptive errors that no caller needs to tell apart, so the rule is in the
 restriction preset. It is adapted from golangci-lint's err113 dynamic-error check, narrowed to
-returns of exported functions. The rule reports, outside _test.go files, in the body of an exported
-function or of an exported method, outside nested function literals, a return operand that is a call
-to errors.New or to fmt.Errorf whose constant format has no %w verb.
+returns of exported functions. The rule reports, outside _test.go files and main packages, in the
+body of an exported function or of an exported method of an exported type, outside nested function
+literals, a return operand that is a call to errors.New or to fmt.Errorf whose constant format has
+no %w verb.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -8141,9 +8142,13 @@ None.
 
 ### Known limitations
 
-- Only errors created in the return statement itself are reported; an error assigned to a variable
-  first, created in an unexported helper, or returned from a function literal is not.
-- fmt.Errorf with a format that is not a constant is not reported, since it may contain %w.
+- Only an error that is itself a return operand is reported; an error assigned to a variable first,
+  created in an unexported helper, returned from a function literal, or created inside a return
+  operand, such as fmt.Errorf("load: %w", errors.New("boom")) or errors.Join, is not.
+- Exported methods of unexported types are not checked, although an exported constructor may return
+  one behind an interface.
+- fmt.Errorf with a format that is not a constant, or that fmt cannot parse, is not reported, since
+  it may wrap.
 - _test.go files are not checked, since the errors of test fakes are no API that callers match
   against.
 - err113 also reports dynamic errors outside returns and in unexported functions, and comparisons

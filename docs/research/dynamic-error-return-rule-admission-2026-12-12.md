@@ -28,24 +28,33 @@ None reports an inline error in a return.
 
 ## Contract
 
-The rule reports, outside `_test.go` files, in the body of an exported
-function or of an exported method, outside nested function literals, a
-return operand that is a call to `errors.New`, or to `fmt.Errorf` whose
-format is a constant without a `%w` verb, at the call. err113 reports
+The rule reports, outside `_test.go` files and main packages, which
+nothing imports, in the body of an exported function or of an exported
+method of an exported type, outside nested function literals, a return
+operand that is a call to `errors.New`, under any import name, or to
+`fmt.Errorf` whose constant format, parsed as fmt parses it, has no `%w`
+verb that formats an argument, at the call. An error created inside a
+return operand, such as `fmt.Errorf("load: %w", errors.New("boom"))` or
+an `errors.Join` operand, is not reported, and neither are exported
+methods of unexported types, although an exported constructor may return
+one behind an interface. err113 reports
 such errors anywhere in a function body; the gap analysis narrowed the
 port to returns of exported functions, where callers see the error.
 
 ## Near Misses
 
-Each has a fixture: a wrap with `%w` and with `%+w`, a returned
+Each has a fixture: a wrap with `%w`, `%+w` and `%[1]w`, a returned
 sentinel, an error type, an unexported function, an error assigned to a
 variable first, a function literal, a format that is not a constant, a
-conversion `error(nil)`, a call that does not create an error, and an
-exported fake's method in a `_test.go` file.
+format fmt cannot parse, a conversion `error(nil)`, a call that does not
+create an error, an inline error inside a wrap, an exported method of an
+unexported type, an exported fake's method in a `_test.go` file, and an
+exported function in a main package.
 
-Positive fixtures cover `errors.New`, `fmt.Errorf` without a wrap verb,
-an exported method with a parenthesized call whose format has an escaped
-`%%w`, and a format with flags on its verbs.
+Positive fixtures cover `errors.New` under an import alias and a dot
+import, `fmt.Errorf` without a wrap verb and with a named constant
+format, a generic function, an exported method with a parenthesized call
+whose format has an escaped `%%w`, and a format with flags on its verbs.
 
 ## False-Positive Boundary
 
@@ -74,9 +83,10 @@ No fix is offered. Naming the sentinel or error type is an API decision.
 
 A read-only run over 248 Golib modules and the nine modules of the
 private application monorepo, apart from two applications under rework,
-reports 699 returns, 45 of them in the private application monorepo.
-Before `_test.go` files were left out it reported 1,359, the rest from
-test fakes. A sample shows validation and configuration errors, such as
+reports 653 returns, 30 of them in the private application monorepo.
+Leaving out `_test.go` files took it from 1,359 to 699, the rest from
+test fakes, and leaving out main packages and methods of unexported
+types to 653. A sample shows validation and configuration errors, such as
 an invalid limit, an unsupported archive entry or a malformed tag, which
 callers report rather than match. Seven go-identity and go-passkey
 modules did not load because of in-progress work and were not analyzed.

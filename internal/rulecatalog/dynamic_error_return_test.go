@@ -17,17 +17,28 @@ func TestDynamicErrorReturnReportsInlineErrors(t *testing.T) {
 	input := `package sample
 
 import (
-	"errors"
+	. "errors"
+	e "errors"
 	"fmt"
 )
+
+const userFormat = "no user %d"
 
 type User struct{}
 
 type Store struct{}
 
+func Aliased() error { return e.New("aliased") }
+
+func Dotted() error { return New("dotted") }
+
+func Named(id int) error { return fmt.Errorf(userFormat+"!", id) }
+
+func Generic[T any](value T) error { return fmt.Errorf("bad %v", value) }
+
 func Find(id int) (*User, error) {
 	if id < 0 {
-		return nil, errors.New("negative id")
+		return nil, e.New("negative id")
 	}
 	return nil, fmt.Errorf("no user %d", id)
 }
@@ -44,7 +55,11 @@ func Parse(s string) error {
 	want := []struct {
 		function, call string
 	}{
-		{"Find", "errors.New(\"negative id\")"},
+		{"Aliased", "e.New(\"aliased\")"},
+		{"Dotted", "New(\"dotted\")"},
+		{"Named", "fmt.Errorf(userFormat+\"!\", id)"},
+		{"Generic", "fmt.Errorf(\"bad %v\", value)"},
+		{"Find", "e.New(\"negative id\")"},
 		{"Find", "fmt.Errorf(\"no user %d\", id)"},
 		{"Save", "fmt.Errorf(\"save %v failed: %%w is not a verb here\", u)"},
 		{"Parse", "fmt.Errorf(\"parse %q: %-5d\", s, 1)"},
@@ -107,14 +122,18 @@ func Literal() func() error {
 
 func Dynamic(format string) error { return fmt.Errorf(format) }
 
-func Other() error { return fmt.Errorf("%s", errors.New("x").Error()) == nil }
+func Other() string { return fmt.Sprintf("%d", 1) }
+
+func Indexed(err error) error { return fmt.Errorf("load %[1]w", err) }
+
+func Unparsed(err error) error { return fmt.Errorf("load %", err) }
+
+func Nested() error { return fmt.Errorf("load: %w", errors.New("boom")) }
+
+type store struct{}
+
+func (store) Save() error { return errors.New("hidden") }
 `
-	input = strings.Replace(
-		input,
-		"func Other() error { return fmt.Errorf(\"%s\", errors.New(\"x\").Error()) == nil }\n",
-		"func Other() string { return fmt.Sprintf(\"%d\", 1) }\n",
-		1,
-	)
 	if diagnostics := runDynamicErrorReturn(t, input); len(diagnostics) != 0 {
 		t.Fatalf("diagnostics = %#v", diagnostics)
 	}
@@ -155,10 +174,24 @@ func TestDynamicErrorReturnIgnoresTestFiles(t *testing.T) {
 	if err != nil || len(result.LoadDiagnostics) != 0 {
 		t.Fatalf("fixture = %#v, %v", result, err)
 	}
+	sawTest := false
 	for _, file := range result.Files {
+		sawTest = sawTest || strings.HasSuffix(file.Path, "fake_test.go")
 		if len(file.Diagnostics) != 0 {
 			t.Fatalf("%s diagnostics = %#v", file.Path, file.Diagnostics)
 		}
+	}
+	if len(result.Files) != 2 || !sawTest {
+		t.Fatalf("files = %#v", result.Files)
+	}
+}
+
+func TestDynamicErrorReturnIgnoresMainPackages(t *testing.T) {
+	t.Parallel()
+
+	input := "package main\n\nimport \"errors\"\n\nfunc Run() error { return errors.New(\"bad flag\") }\n\nfunc main() { _ = Run() }\n"
+	if diagnostics := runDynamicErrorReturn(t, input); len(diagnostics) != 0 {
+		t.Fatalf("diagnostics = %#v", diagnostics)
 	}
 }
 
