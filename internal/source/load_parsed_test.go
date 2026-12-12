@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -165,6 +166,27 @@ func TestLoadParsedAcceptsCarriageReturnInLiteral(t *testing.T) {
 		t.Fatalf("LoadParsed() error = %v", err)
 	}
 	assertSameSourceUnit(t, got, want)
+	if !got.CanFormat() {
+		t.Fatal("CanFormat() = false for valid Go")
+	}
+	var literals []string
+	for _, item := range got.Tokens() {
+		if item.Kind == token.STRING || item.Kind == token.CHAR {
+			literals = append(literals, item.Raw)
+		}
+	}
+	if wantLiterals := []string{"\"a\rb\"", "'\r'"}; !slices.Equal(literals, wantLiterals) {
+		t.Fatalf("literal tokens = %q, want %q", literals, wantLiterals)
+	}
+}
+
+func TestLoadRejectsEscapedNewlineInLiteral(t *testing.T) {
+	t.Parallel()
+
+	input := []byte("package project\n\nvar value = \"a\\\nb\"\n")
+	if _, err := source.Load("/project/source.go", input); err == nil {
+		t.Fatal("Load() accepted a newline after an escape inside a string")
+	}
 }
 
 func TestLoadParsedRejectsMissingSyntaxAndOversizedInput(t *testing.T) {

@@ -1089,7 +1089,10 @@ func quotedEnd(input []byte, start int, quote byte) (int, error) {
 	for offset := start + 1; offset < len(input); offset++ {
 		switch input[offset] {
 		case '\\':
-			offset++
+			// An escape never takes the newline that ends the literal.
+			if offset + 1 < len(input) && input[offset + 1] != '\n' {
+				offset++
+			}
 		case quote:
 			return offset + 1, nil
 		case '\n':
