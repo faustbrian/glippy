@@ -285,6 +285,7 @@ misaligned-atomic-field,package,reads its own package and the exported API of it
 mismatched-bit-width,package,reads its own package and the exported API of its imports
 missing-enum-map-key,package,reads its own package and the exported API of its imports
 missing-enum-switch-case,package,reads its own package and the exported API of its imports
+missing-parallel-test,package,reads its own package and the exported API of its imports
 missing-root-cas,run,turns itself off when any package of the run has type errors
 missing-sum-type-case,closure,policy analyzer built from configuration; may follow imports
 missing-test-helper-call,package,reads its own package and the exported API of its imports

@@ -295,6 +295,7 @@ the documented compatibility policy.
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
+- [missing-parallel-test](#missing-parallel-test)
 - [missing-root-cas](#missing-root-cas)
 - [missing-sum-type-case](#missing-sum-type-case)
 - [missing-test-helper-call](#missing-test-helper-call)
@@ -19087,6 +19088,72 @@ default:
 switch direction {
 case North, South:
 case East, West:
+}
+```
+
+## missing-parallel-test
+
+detects tests and subtests that do not call t.Parallel
+
+Why it matters: tests that never call t.Parallel run one after another, so the suite is slower and
+races between tests stay hidden.
+
+go test runs a package's tests one after another unless they call t.Parallel, so a large suite of
+independent tests takes far longer than it needs to, and tests that would race when run together are
+never found out. Many tests must stay serial, such as ones that change process state, so the rule is
+in the restriction preset. It is adapted from golangci-lint's paralleltest check. It reports a Test
+function that does not call t.Parallel, and, under the message key missing-parallel-subtest, a
+function literal it passes to its own t.Run that does not, unless that function calls t.Setenv or
+t.Chdir, which cannot be combined with t.Parallel.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only Test functions in _test.go files and the function literals they pass directly to their own
+  t.Run are checked; a named subtest function or a helper that runs subtests is not followed.
+- A call to t.Parallel, t.Setenv or t.Chdir counts anywhere in the function's own body, outside
+  nested function literals; one made through a helper or a method value does not, so such a test is
+  reported. os.Setenv, cryptotest.SetGlobalRandom and other process-state changes do not exempt a
+  test, see parallel-test-mutates-process-state.
+- paralleltest's ignore-missing-subtests option has no counterpart; subtest findings have their own
+  message key for suppressions.
+- No fix is offered, because whether a test can run in parallel is a test decision.
+
+### Example: Run independent tests in parallel
+
+**Incorrect**
+
+```go
+func TestParse(t *testing.T) {
+	check(t, Parse("a"))
+}
+```
+
+**Correct**
+
+```go
+func TestParse(t *testing.T) {
+	t.Parallel()
+	check(t, Parse("a"))
 }
 ```
 
