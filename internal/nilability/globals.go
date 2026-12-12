@@ -3,6 +3,7 @@ package nilability
 import (
 	"go/token"
 	"go/types"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -114,6 +115,46 @@ func (p *Package) GlobalState(global *ssa.Global) (Value, bool) {
 	return Value{}, false
 }
 
+// testOnly reports whether an instruction comes from a _test.go file and
+// touches a variable a non-test file declares. The state of such a
+// variable is solved as the ordinary variant, which has no test files,
+// solves it, so a test that stores into it, takes its address or sets it
+// during initialization does not change what production or test code
+// reads from it in the test variant (DEVELOP-7174).
+func (p *Package) testOnly(instruction ssa.Instruction, global *ssa.Global) bool {
+	return p.fromTest(instruction) && !p.inTestFile(global.Pos())
+}
+
+// fromTest reports whether an instruction comes from a _test.go file: by
+// its own position, which a variable initializer's store in the generated
+// init function also carries. An instruction without one, as the implicit
+// conversion of an argument to an interface or the call a range over a
+// function makes, goes by a referrer that has one, as the call the
+// conversion feeds, and otherwise by its function.
+func (p *Package) fromTest(instruction ssa.Instruction) bool {
+	if position := instruction.Pos(); position.IsValid() {
+		return p.inTestFile(position)
+	}
+	if value, isValue := instruction.(ssa.Value); isValue {
+		for _, referrer := range *value.Referrers() {
+			if position := referrer.Pos(); position.IsValid() {
+				return p.inTestFile(position)
+			}
+		}
+	}
+	return p.inTestFile(instruction.Parent().Pos())
+}
+
+// inTestFile reports whether a position lies in a _test.go file, by the
+// file's own name rather than one a //line directive gives.
+func (p *Package) inTestFile(position token.Pos) bool {
+	if !position.IsValid() {
+		return false
+	}
+	file := p.pkg.Prog.Fset.File(position)
+	return file != nil && strings.HasSuffix(file.Name(), "_test.go")
+}
+
 // writtenForeignGlobals finds the variables of other packages that this
 // package stores into or uses other than by loading them.
 func (p *Package) writtenForeignGlobals() map[*ssa.Global]bool {
@@ -162,6 +203,8 @@ func (p *Package) solveGlobals() {
 		stores []*ssa.Store
 		readers []*ssa.Function
 		escaped bool
+		// testStored records that only test files' stores were left out.
+		testStored bool
 	}
 	byGlobal := make(map[*ssa.Global]*uses)
 	use := func(global *ssa.Global) *uses {
@@ -178,14 +221,19 @@ func (p *Package) solveGlobals() {
 				case *ssa.Store:
 					if global, isGlobal := instruction.Addr.(*ssa.Global);
 						isGlobal {
+						if stored, isGlobal := instruction.Val.(*ssa.Global);
+							isGlobal &&
+								!p.testOnly(instruction, stored) {
+							use(stored).escaped = true
+						}
+						if p.testOnly(instruction, global) {
+							use(global).testStored = true
+							continue
+						}
 						use(global).stores = append(
 							use(global).stores,
 							instruction,
 						)
-						if stored, isGlobal := instruction.Val.(*ssa.Global);
-							isGlobal {
-							use(stored).escaped = true
-						}
 						continue
 					}
 				case *ssa.UnOp:
@@ -205,7 +253,8 @@ func (p *Package) solveGlobals() {
 					if operand == nil {
 						continue
 					}
-					if global, isGlobal := (*operand).(*ssa.Global); isGlobal {
+					if global, isGlobal := (*operand).(*ssa.Global);
+						isGlobal && !p.testOnly(instruction, global) {
 						use(global).escaped = true
 					}
 				}
@@ -238,6 +287,12 @@ func (p *Package) solveGlobals() {
 				// A function variable is left Unknown, as NilAway leaves
 				// function values: a hook such as `var now func() time.Time`
 				// is often set by a test or another package.
+				continue
+			}
+			if len(uses.stores) == 0 && uses.testStored {
+				// Only a test sets it, as a seam TestMain fills; production
+				// code never reads it set, and test code reads it after.
+				next[global] = Value{State: Unknown}
 				continue
 			}
 			if state, known := p.globalState(uses.stores, initialized[global]); known {
@@ -418,6 +473,23 @@ func (p *Package) globalState(stores []*ssa.Store, initialized bool) (Value, boo
 // variable initializers, and every function of the package it reaches
 // through static calls, which includes the init functions.
 func (p *Package) initializedGlobals() map[*ssa.Global]bool {
+	// A variable a non-test file declares counts as initialized only by
+	// initialization the ordinary variant also runs, so the reach for it
+	// leaves out test files' init functions and stores (DEVELOP-7174).
+	ordinary := p.initializationStores(true)
+	initialized := p.initializationStores(false)
+	for global := range initialized {
+		if !p.inTestFile(global.Pos()) && !ordinary[global] {
+			delete(initialized, global)
+		}
+	}
+	return initialized
+}
+
+// initializationStores lists the package variables that initialization
+// stores into, leaving out test files' functions and stores when
+// withoutTests is set.
+func (p *Package) initializationStores(withoutTests bool) map[*ssa.Global]bool {
 	initialized := make(map[*ssa.Global]bool)
 	start := p.pkg.Func("init")
 	if start == nil {
@@ -430,6 +502,9 @@ func (p *Package) initializedGlobals() map[*ssa.Global]bool {
 		pending = pending[:len(pending) - 1]
 		for _, block := range function.Blocks {
 			for _, instruction := range block.Instrs {
+				if withoutTests && p.fromTest(instruction) {
+					continue
+				}
 				switch instruction := instruction.(type) {
 				case *ssa.Store:
 					if global, isGlobal := instruction.Addr.(*ssa.Global);
