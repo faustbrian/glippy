@@ -20,10 +20,9 @@ observable meaning of its own, stays declined for that reason.
 
 ## Existing Coverage
 
-No compiler, `go vet` or Staticcheck check measures complexity. Glippy's
-complexity preset has `excessive-nesting`, `too-many-lines`,
-`too-many-parameters` and `too-many-results`, which bound one structural
-dimension each.
+No compiler, `go vet` or Staticcheck check measures complexity; the
+complexity preset's other rules bound nesting, lines, parameters and
+results.
 
 ## Contracts
 
@@ -54,16 +53,11 @@ which counts `default` clauses and defaults to a maximum of 10.
 ## Near Misses
 
 Fixtures pin exact values for functions that combine every counted
-construct: `&&` and `||`, a three-clause loop, a range loop, a switch
-with a multi-value case and a default, a select with a default, a type
-switch, a select with a plain `break`, a block with `continue`, a
-labeled `break`, `goto`, an else-if chain, a recursive call, a recursive
-method call and recursive calls through one and two type arguments.
-Calls that only share the name, such as `json.Marshal` in `Marshal`,
-`w.f.Close` in a method `Close` and a bare `Run` in a method `Run`, do
-not count as recursion, and a bodyless declaration is skipped. A closure is measured on its own and not counted
-in its enclosing function, the maximum is exclusive, and test files are
-skipped by default.
+construct, recursion through type arguments, and calls that only share
+the function's name, such as `json.Marshal` in `Marshal` and `w.f.Close`
+in `Close`, which do not count. A closure is measured on its own, a
+bodyless declaration and test files are skipped, and the maximum is
+exclusive.
 
 ## Boundaries, Presets, Tier And Fix
 
