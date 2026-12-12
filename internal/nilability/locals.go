@@ -202,10 +202,10 @@ func (f *flow) localState(load *ssa.UnOp, source localSource, current *facts) Va
 	call := source.call
 	guard := source.guard()
 	origin := Origin{Kind: OutParameter, Pos: call.Pos()}
-	if callee := call.Call.StaticCallee(); callee != nil {
-		if object, isFunc := callee.Object().(*types.Func); isFunc {
-			origin.Callee = object
-		}
+	// The resolver's object names the method of a call devirtualized
+	// through an interface, which has no static callee (DEVELOP-7366).
+	if callee, known := f.resolver.Resolve(&call.Call); known {
+		origin.Callee = callee.Object
 	}
 	if guard == nil || !hasUses(guard) {
 		return Value{State: MayNil}.withOrigin(origin).withOrigin(
