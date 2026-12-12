@@ -756,6 +756,16 @@ func (f *flow) boolConditions() (trueOnlyIf, falseOnlyIf []Condition) {
 				nonNil[param] = true
 			}
 		}
+		// A bool parameter whose value every such return knows, as exists
+		// in `return exists && v.Content != nil`, gives a condition too
+		// (DEVELOP-7338).
+		flags := make(map[*ssa.Parameter]bool)
+		agreed := make(map[*ssa.Parameter]bool)
+		for param, index := range f.params {
+			if isBoolean(param.Type()) && conditionParam(index) {
+				agreed[param] = true
+			}
+		}
 		returns := 0
 		for _, block := range f.order {
 			instructions := f.instructions(block)
@@ -773,12 +783,25 @@ func (f *flow) boolConditions() (trueOnlyIf, falseOnlyIf []Condition) {
 						delete(nonNil, param)
 					}
 				}
+				for param := range agreed {
+					value, known := outcome.boolValue(param)
+					if !known {
+						delete(agreed, param)
+						continue
+					}
+					if previous, seen := flags[param];
+						seen && previous != value {
+						delete(agreed, param)
+						continue
+					}
+					flags[param] = value
+				}
 			}
 		}
 		if returns == 0 {
 			continue
 		}
-		conditions := make([]Condition, 0, len(nonNil))
+		conditions := make([]Condition, 0, len(nonNil) + len(agreed))
 		for param := range nonNil {
 			conditions = append(
 				conditions,
@@ -787,6 +810,16 @@ func (f *flow) boolConditions() (trueOnlyIf, falseOnlyIf []Condition) {
 					Holds: ConditionNonNil,
 					Inferred: true,
 				},
+			)
+		}
+		for param := range agreed {
+			holds := ConditionFalse
+			if flags[param] {
+				holds = ConditionTrue
+			}
+			conditions = append(
+				conditions,
+				Condition{Param: f.params[param], Holds: holds, Inferred: true},
 			)
 		}
 		slices.SortFunc(

@@ -1,6 +1,7 @@
 package nilability
 
 import (
+	"slices"
 	"go/types"
 	"testing"
 )
@@ -196,6 +197,10 @@ func reportedSometimes() {
 			"ready": {1, 1},
 		} {
 		summary := summaryOf(t, solved, pkg, name)
+		// Conditions on bool parameters are checked below; these count
+		// only the non-nil ones.
+		summary.TrueOnlyIf = nilConditions(summary.TrueOnlyIf)
+		summary.FalseOnlyIf = nilConditions(summary.FalseOnlyIf)
 		for _, condition := range append(summary.TrueOnlyIf, summary.FalseOnlyIf...) {
 			if condition !=
 				(Condition{Param: 0, Holds: ConditionNonNil, Inferred: true}) {
@@ -230,6 +235,8 @@ func reportedSometimes() {
 			t.Fatal(err)
 		}
 		round := decoded.Summary()
+		round.TrueOnlyIf = nilConditions(round.TrueOnlyIf)
+		round.FalseOnlyIf = nilConditions(round.FalseOnlyIf)
 		if len(round.TrueOnlyIf) != want.trueOnlyIf ||
 			len(round.FalseOnlyIf) != want.falseOnlyIf {
 			t.Errorf(
@@ -440,6 +447,83 @@ func mixed(fail bool) *T {
 		} {
 		if got := summaryOf(t, solved, pkg, name).Results[0].Reason; got != want {
 			t.Errorf("%s reason = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// nilConditions keeps the conditions on a parameter's nilness.
+func nilConditions(conditions []Condition) []Condition {
+	var kept []Condition
+	for _, condition := range conditions {
+		if condition.Holds == ConditionNil || condition.Holds == ConditionNonNil {
+			kept = append(kept, condition)
+		}
+	}
+	return kept
+}
+
+// TestBoolParameterConditions checks the inferred conditions on bool
+// parameters and that they survive a fact (DEVELOP-7338).
+func TestBoolParameterConditions(t *testing.T) {
+	body := `
+func both(a, b bool) bool { return a && b }
+func notA(a bool, p *T) bool { return !a }
+func either(a, b bool) bool { return a || b }
+func sometimes(p *T, c bool) bool {
+	if c {
+		return true
+	}
+	return p != nil
+}
+`
+	solved, pkg := solveTest(t, body, Config{})
+	want := map[string][2][]Condition{
+		"both": {
+			{
+				{Param: 0, Holds: ConditionTrue, Inferred: true},
+				{Param: 1, Holds: ConditionTrue, Inferred: true},
+			},
+			nil,
+		},
+		"notA": {
+			{{Param: 0, Holds: ConditionFalse, Inferred: true}},
+			{{Param: 0, Holds: ConditionTrue, Inferred: true}},
+		},
+		"either": {
+			nil,
+			{
+				{Param: 0, Holds: ConditionFalse, Inferred: true},
+				{Param: 1, Holds: ConditionFalse, Inferred: true},
+			},
+		},
+		"sometimes": {nil, {{Param: 1, Holds: ConditionFalse, Inferred: true}}},
+	}
+	for name, conditions := range want {
+		summary := summaryOf(t, solved, pkg, name)
+		fact, err := NewFact(summary)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		encoded, err := fact.MarshalBinary()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded FunctionNilability
+		if err := decoded.UnmarshalBinary(encoded); err != nil {
+			t.Fatal(err)
+		}
+		for _, got := range []Summary{summary, decoded.Summary()} {
+			if !slices.Equal(got.TrueOnlyIf, conditions[0]) ||
+				!slices.Equal(got.FalseOnlyIf, conditions[1]) {
+				t.Errorf(
+					"%s conditions = %v / %v, want %v / %v",
+					name,
+					got.TrueOnlyIf,
+					got.FalseOnlyIf,
+					conditions[0],
+					conditions[1],
+				)
+			}
 		}
 	}
 }
