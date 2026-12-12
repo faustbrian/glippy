@@ -109,6 +109,7 @@ duplicate-condition,file,reads only the file it reports on
 duplicate-cutset-character,package,reads its own package and the exported API of its imports
 duplicate-import,file,reads only the file it reports on
 duplicate-subtest-name,package,reads its own package and the exported API of its imports
+duplicate-switch-case,file,reads only the file it reports on
 duplicated-sentinel-error,package,reads its own package and the exported API of its imports
 duration-times-duration,package,reads its own package and the exported API of its imports
 duration-unit-suffix,package,reads its own package and the exported API of its imports
@@ -256,6 +257,7 @@ loop-capture,package,reads its own package and the exported API of its imports
 loop-condition-unchanged,closure,control flow or SSA can use what callees in dependencies do
 loopback-listen-address,package,reads its own package and the exported API of its imports
 lost-map-value-update,package,reads its own package and the exported API of its imports
+malformed-deprecation-notice,file,reads only the file it reports on
 malformed-generated-header,file,reads only the file it reports on
 manual-append-loop,package,reads its own package and the exported API of its imports
 manual-bit-length,package,reads its own package and the exported API of its imports
@@ -464,6 +466,7 @@ swapped-seek-arguments,package,reads its own package and the exported API of its
 switch-true,package,reads its own package and the exported API of its imports
 sync-pool-non-pointer,package,reads its own package and the exported API of its imports
 tautological-comparison,package,reads its own package and the exported API of its imports
+tautological-test-assertion,closure,control flow or SSA can use what callees in dependencies do
 temporary-variable-swap,package,reads its own package and the exported API of its imports
 test-context-not-t-context,package,reads its own package and the exported API of its imports
 test-failure-omits-value,package,reads its own package and the exported API of its imports

@@ -295,6 +295,7 @@ rule duplicate-call-argument: warn (profile strict)
 rule duplicate-condition: warn (profile strict)
 rule duplicate-cutset-character: warn (profile strict)
 rule duplicate-subtest-name: warn (profile strict)
+rule duplicate-switch-case: warn (profile strict)
 rule duration-times-duration: warn (profile strict)
 rule duration-unit-suffix: warn (profile strict)
 rule dynamic-regexp: warn (profile strict)
@@ -385,6 +386,7 @@ rule log-and-return-error: warn (profile strict)
 rule loop-capture: warn (profile strict)
 rule loop-condition-unchanged: warn (profile strict)
 rule lost-map-value-update: warn (profile strict)
+rule malformed-deprecation-notice: warn (profile strict)
 rule malformed-generated-header: warn (profile strict)
 rule manual-append-loop: warn (profile strict)
 rule manual-bit-length: warn (profile strict)
@@ -510,6 +512,7 @@ rule swapped-seek-arguments: warn (profile strict)
 rule switch-true: warn (profile strict)
 rule sync-pool-non-pointer: warn (profile strict)
 rule tautological-comparison: warn (profile strict)
+rule tautological-test-assertion: warn (profile strict)
 rule temporary-variable-swap: warn (profile strict)
 rule testing-goroutine-call: warn (profile strict)
 rule text-template-response: warn (profile strict)
@@ -575,8 +578,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/322
-type errors: enabled rules eligible=5/322
+generated files: readable; writes refused; enabled rules eligible=6/325
+type errors: enabled rules eligible=5/325
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -663,6 +666,7 @@ rule duplicate-call-argument: warn (profile pedantic)
 rule duplicate-condition: warn (profile pedantic)
 rule duplicate-cutset-character: warn (profile pedantic)
 rule duplicate-subtest-name: warn (profile pedantic)
+rule duplicate-switch-case: warn (profile pedantic)
 rule duplicated-sentinel-error: warn (profile pedantic)
 rule duration-times-duration: warn (profile pedantic)
 rule duration-unit-suffix: warn (profile pedantic)
@@ -765,6 +769,7 @@ rule log-and-return-error: warn (profile pedantic)
 rule loop-capture: warn (profile pedantic)
 rule loop-condition-unchanged: warn (profile pedantic)
 rule lost-map-value-update: warn (profile pedantic)
+rule malformed-deprecation-notice: warn (profile pedantic)
 rule malformed-generated-header: warn (profile pedantic)
 rule manual-append-loop: warn (profile pedantic)
 rule manual-bit-length: warn (profile pedantic)
@@ -906,6 +911,7 @@ rule swapped-seek-arguments: warn (profile pedantic)
 rule switch-true: warn (profile pedantic)
 rule sync-pool-non-pointer: warn (profile pedantic)
 rule tautological-comparison: warn (profile pedantic)
+rule tautological-test-assertion: warn (profile pedantic)
 rule temporary-variable-swap: warn (profile pedantic)
 rule test-context-not-t-context: warn (profile pedantic)
 rule test-failure-omits-value: warn (profile pedantic)
@@ -978,8 +984,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/355
-type errors: enabled rules eligible=5/355
+generated files: readable; writes refused; enabled rules eligible=6/358
+type errors: enabled rules eligible=5/358
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery

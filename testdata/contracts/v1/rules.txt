@@ -108,6 +108,7 @@ duplicate-condition	default=warn	presets=correctness	tier=syntax	fixes=none
 duplicate-cutset-character	default=warn	presets=suspicious	tier=types	fixes=none
 duplicate-import	default=warn	presets=restriction	tier=syntax	fixes=none
 duplicate-subtest-name	default=warn	presets=suspicious	tier=types	fixes=none
+duplicate-switch-case	default=warn	presets=suspicious	tier=syntax	fixes=none
 duplicated-sentinel-error	default=warn	presets=pedantic	tier=types	fixes=none
 duration-times-duration	default=warn	presets=suspicious	tier=types	fixes=none
 duration-unit-suffix	default=warn	presets=style	tier=types	fixes=none
@@ -255,6 +256,7 @@ loop-capture	default=warn	presets=correctness	tier=types	fixes=none
 loop-condition-unchanged	default=warn	presets=suspicious	tier=ssa	fixes=none
 loopback-listen-address	default=warn	presets=restriction	tier=types	fixes=none
 lost-map-value-update	default=warn	presets=suspicious	tier=types	fixes=none
+malformed-deprecation-notice	default=warn	presets=suspicious	tier=syntax	fixes=none
 malformed-generated-header	default=warn	presets=suspicious	tier=syntax	fixes=none
 manual-append-loop	default=warn	presets=style	tier=types	fixes=suggestion
 manual-bit-length	default=warn	presets=style	tier=types	fixes=safe
@@ -463,6 +465,7 @@ swapped-seek-arguments	default=warn	presets=suspicious	tier=types	fixes=suggesti
 switch-true	default=warn	presets=style	tier=types	fixes=safe
 sync-pool-non-pointer	default=warn	presets=performance	tier=types	fixes=none
 tautological-comparison	default=warn	presets=suspicious	tier=types	fixes=none
+tautological-test-assertion	default=warn	presets=suspicious	tier=ssa	fixes=none
 temporary-variable-swap	default=warn	presets=style	tier=types	fixes=safe
 test-context-not-t-context	default=warn	presets=pedantic	tier=types	fixes=none
 test-failure-omits-value	default=warn	presets=pedantic	tier=types	fixes=none

@@ -133,6 +133,15 @@ func (f *flow) localFieldSources() map[*ssa.UnOp]ssa.Value {
 									reachingValue{
 										value: store.Val,
 										store: store,
+										overwrites: func(
+											instruction ssa.Instruction,
+										) bool {
+											return instruction ==
+												earlier ||
+												writes(
+													instruction,
+												)
+										},
 									},
 								)
 								return false
@@ -443,6 +452,7 @@ func (f *flow) globalSource(
 						reachingValue{
 							value: store.Val,
 							store: store,
+							overwrites: writes,
 							ahead: f.precedesInOrder(store, load),
 						},
 					)
