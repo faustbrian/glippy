@@ -99,32 +99,40 @@ func loadPackageFactMetadata(
 	if cachePlan != nil {
 		patterns = append(slices.Clone(dependencies), options.Patterns...)
 	}
-	listed := time.Now()
-	started := beginStatisticsMeasurement(statisticsFromContext(ctx))
-	loaded, err := packages.Load(
-		&packages.Config{
-			Context: ctx,
-			Mode: mode,
-			Dir: options.Dir,
-			Env: packageLoadEnvironment(options),
-			BuildFlags: buildFlags,
-			Tests: false,
-			Overlay: cloneOverlay(options.Overlay),
-		},
-		patterns...,
-	)
-	if contextErr := ctx.Err(); contextErr != nil {
-		return packageFactMetadata{}, contextErr
+	// The whole-run cache's key listing of the same load already holds this
+	// graph, so a run with one does not list it again.
+	listed, loaded, reused := cachePlan.reusableListing(options, dependencies)
+	if !reused {
+		listed = time.Now()
+		started := beginStatisticsMeasurement(statisticsFromContext(ctx))
+		loaded, err = packages.Load(
+			&packages.Config{
+				Context: ctx,
+				Mode: mode,
+				Dir: options.Dir,
+				Env: packageLoadEnvironment(options),
+				BuildFlags: buildFlags,
+				Tests: false,
+				Overlay: cloneOverlay(options.Overlay),
+			},
+			patterns...,
+		)
+		if contextErr := ctx.Err(); contextErr != nil {
+			return packageFactMetadata{}, contextErr
+		}
+		if err != nil {
+			return packageFactMetadata{}, fmt.Errorf(
+				"load package fact wave metadata: %w",
+				err,
+			)
+		}
+		statisticsFromContext(
+			ctx,
+		).recordPackageLoad(
+			started,
+			PackageLoadResult{Requirement: rules.RequireTypes, Packages: loaded},
+		)
 	}
-	if err != nil {
-		return packageFactMetadata{}, fmt.Errorf("load package fact wave metadata: %w", err)
-	}
-	statisticsFromContext(
-		ctx,
-	).recordPackageLoad(
-		started,
-		PackageLoadResult{Requirement: rules.RequireTypes, Packages: loaded},
-	)
 	if cachePlan == nil {
 		var sizeErr error
 		packages.Visit(

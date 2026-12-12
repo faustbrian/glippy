@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/tools/go/packages"
 
@@ -41,6 +42,65 @@ type PackageCacheOptions struct {
 type packageCachePlan struct {
 	options PackageCacheOptions
 	rules []cache.RuleInput
+	// listing is the whole-run cache's key listing of this run's load, when
+	// it made one.
+	listing *packageCacheListing
+}
+
+// packageCacheListing is one go list run of a load's patterns with every
+// package's dependencies, and the time it started.
+type packageCacheListing struct {
+	options PackageLoadOptions
+	packages []*packages.Package
+	listed time.Time
+}
+
+// reusableListing returns the packages of the key listing that are not test
+// variants, and when it was listed, if that listing was of the same load and
+// holds every dependency. The fact metadata reads the graph without tests,
+// and a non-test package imports only non-test packages, so those packages
+// are the graph a listing without tests would give.
+func (p *packageCachePlan) reusableListing(
+	options PackageLoadOptions,
+	dependencies []string,
+) (time.Time, []*packages.Package, bool) {
+	if p == nil || p.listing == nil || !samePackageListing(p.listing.options, options) {
+		return time.Time{}, nil, false
+	}
+	var result []*packages.Package
+	paths := make(map[string]bool)
+	packages.Visit(
+		p.listing.packages,
+		nil,
+		func(pkg *packages.Package) {
+			if pkg.ForTest != "" || strings.HasSuffix(pkg.ID, ".test") {
+				return
+			}
+			result = append(result, pkg)
+			paths[pkg.PkgPath] = true
+		},
+	)
+	for _, path := range dependencies {
+		if !paths[path] {
+			return time.Time{}, nil, false
+		}
+	}
+	return p.listing.listed, result, true
+}
+
+// samePackageListing reports whether two loads give go list the same
+// directory, patterns, environment, build flags and overlay, so it lists the
+// same packages for both, apart from whether tests are included.
+func samePackageListing(left, right PackageLoadOptions) bool {
+	return left.Dir == right.Dir &&
+		slices.Equal(left.Patterns, right.Patterns) &&
+		slices.Equal(left.Env, right.Env) &&
+		slices.Equal(left.BuildTags, right.BuildTags) &&
+		left.ModuleMode == right.ModuleMode &&
+		left.AllowNetwork == right.AllowNetwork &&
+		left.GOOS == right.GOOS &&
+		left.GOARCH == right.GOARCH &&
+		reflect.DeepEqual(left.Overlay, right.Overlay)
 }
 
 // keyInput returns the identity a run's cache keys share: the tool, its
