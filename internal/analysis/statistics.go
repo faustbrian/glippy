@@ -2,7 +2,7 @@ package analysis
 
 import (
 	"context"
-	"runtime"
+	"runtime/metrics"
 	"slices"
 	"sort"
 	"sync"
@@ -115,13 +115,8 @@ func beginStatisticsMeasurement(statistics *Statistics) statisticsMeasurement {
 	if statistics == nil {
 		return statisticsMeasurement{}
 	}
-	var memory runtime.MemStats
-	runtime.ReadMemStats(&memory)
-	return statisticsMeasurement{
-		started: time.Now(),
-		mallocs: memory.Mallocs,
-		totalAlloc: memory.TotalAlloc,
-	}
+	mallocs, totalAlloc := readAllocationCounters()
+	return statisticsMeasurement{started: time.Now(), mallocs: mallocs, totalAlloc: totalAlloc}
 }
 
 func finishStatisticsMeasurement(started statisticsMeasurement) StatisticsMetric {
@@ -129,14 +124,34 @@ func finishStatisticsMeasurement(started statisticsMeasurement) StatisticsMetric
 		return StatisticsMetric{}
 	}
 	finished := time.Now()
-	var memory runtime.MemStats
-	runtime.ReadMemStats(&memory)
+	mallocs, totalAlloc := readAllocationCounters()
 	return StatisticsMetric{
 		Calls: 1,
 		Duration: finished.Sub(started.started),
-		Allocations: positiveDelta(memory.Mallocs, started.mallocs),
-		AllocatedBytes: positiveDelta(memory.TotalAlloc, started.totalAlloc),
+		Allocations: positiveDelta(mallocs, started.mallocs),
+		AllocatedBytes: positiveDelta(totalAlloc, started.totalAlloc),
 	}
+}
+
+// allocationMetrics are the runtime/metrics counters behind
+// runtime.MemStats.Mallocs and TotalAlloc. Reading them does not stop the
+// world, as runtime.ReadMemStats does: every rule callback is measured, and
+// stopping every worker twice per callback dominated a large run.
+var allocationMetrics = [...]string{
+	"/gc/heap/allocs:objects",
+	"/gc/heap/tiny/allocs:objects",
+	"/gc/heap/allocs:bytes",
+}
+
+// readAllocationCounters returns the process's cumulative heap allocation
+// count, tiny allocations included, and allocated bytes.
+func readAllocationCounters() (mallocs, totalAlloc uint64) {
+	var samples [len(allocationMetrics)]metrics.Sample
+	for index, name := range allocationMetrics {
+		samples[index].Name = name
+	}
+	metrics.Read(samples[:])
+	return samples[0].Value.Uint64() + samples[1].Value.Uint64(), samples[2].Value.Uint64()
 }
 
 func positiveDelta(after, before uint64) uint64 {
