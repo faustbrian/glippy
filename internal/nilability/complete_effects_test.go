@@ -315,10 +315,220 @@ func TestCompleteEffectFacts(t *testing.T) {
 	if _, err := invalid.MarshalBinary(); err == nil {
 		t.Error("MarshalBinary() accepted a complete parameter the function lacks")
 	}
-	// The encoding ends with the complete effects, so a bit past the
-	// parameters there is rejected on decoding too.
-	forged := append(slices.Clone(encoded[:len(encoded) - 1]), byte(second))
+	// The encoding ends with the complete effects and an empty result
+	// alias count, so a bit past the parameters there is rejected on
+	// decoding too.
+	forged := append(slices.Clone(encoded[:len(encoded) - 2]), byte(second), 0)
 	if err := decoded.UnmarshalBinary(forged); err == nil {
 		t.Errorf("UnmarshalBinary() accepted %x", forged)
+	}
+}
+
+// TestCompleteEffectsIntoResult covers a parameter stored only into a
+// field of a fresh result aliased to it there: the callee writes no
+// field of it, so a caller that keeps the result to itself still reads
+// the object's zero values. A caller that lets the result escape, or
+// writes the object through it, reads nothing.
+func TestCompleteEffectsIntoResult(t *testing.T) {
+	solved, pkg := solveTest(
+		t,
+		`
+type leaf struct{ p *int }
+
+type node struct{ child *leaf }
+
+type pair struct {
+	held *node
+	other *node
+}
+
+func wrap(n *node) *pair { return &pair{held: n} }
+
+func wrapVia(n *node) *pair { return wrap(n) }
+
+var keptPair *pair
+
+func wrapKept(n *node) *pair {
+	p := &pair{held: n}
+	keptPair = p
+	return p
+}
+
+var hook func(*node)
+
+func wrapLoaded(n *node) *pair {
+	p := &pair{held: n}
+	hook(p.held)
+	return p
+}
+
+func wrapReplaced(n *node) *pair {
+	p := &pair{held: n}
+	p.held = &node{}
+	return p
+}
+
+func wrapElsewhere(n *node) *pair {
+	p := &pair{held: n}
+	_ = p
+	return &pair{held: n, other: &node{}}
+}
+
+type box struct{ l *leaf }
+
+func boxChild(n *node) *box { return &box{l: n.child} }
+
+func (n *node) wrapSelf() *pair { return &pair{held: n} }
+
+func wrapEither(n *node, k bool) *pair {
+	if k {
+		return &pair{held: n}
+	}
+	return &pair{held: n, other: &node{}}
+}
+
+func wrapSwapped(n *node, k bool) *pair {
+	if k {
+		return &pair{held: n}
+	}
+	return &pair{other: n}
+}
+
+func reportedWrapped() *int {
+	n := &node{}
+	w := wrap(n)
+	_ = w.other
+	return n.child.p
+}
+
+func reportedWrappedVia() *int {
+	n := &node{}
+	wrapVia(n)
+	return n.child.p
+}
+
+var hookPair func(*pair)
+
+func touchKept() { keptPair.held.child = &leaf{} }
+
+func silentResultStored() *int {
+	n := &node{}
+	keptPair = wrap(n)
+	touchKept()
+	return n.child.p
+}
+
+func silentResultPassed() *int {
+	n := &node{}
+	hookPair(wrap(n))
+	return n.child.p
+}
+
+func silentWrittenThroughResult() *int {
+	n := &node{}
+	w := wrap(n)
+	w.held.child = &leaf{}
+	return n.child.p
+}
+
+func silentWrittenThroughVia() *int {
+	n := &node{}
+	w := wrapVia(n)
+	w.held.child = &leaf{}
+	return n.child.p
+}
+
+func silentReplacedThenWritten() *int {
+	n := &node{}
+	w := wrap(n)
+	w.held = n
+	w.held.child = &leaf{}
+	return n.child.p
+}
+
+func reportedResultReturned() (*int, *pair) {
+	n := &node{}
+	w := wrap(n)
+	return n.child.p, w
+}
+
+var pairs []*pair
+
+func touchPairs() { pairs[0].held.child = &leaf{} }
+
+func silentResultAppended() *int {
+	n := &node{}
+	pairs = append(pairs, wrap(n))
+	touchPairs()
+	return n.child.p
+}
+`,
+		Config{},
+	)
+	checked := 0
+	for name := range pkg.Members {
+		function := pkg.Func(name)
+		if function == nil {
+			continue
+		}
+		sinks := Analyze(function, solved).Sinks()
+		switch {
+		case strings.HasPrefix(name, "silent"):
+			checked++
+			if len(sinks) != 0 {
+				t.Errorf("%s: %v", name, sinkLabels(sinks))
+			}
+		case strings.HasPrefix(name, "reported"):
+			checked++
+			if len(sinks) != 1 || sinks[0].Kind != SinkFieldAddr {
+				t.Errorf("%s: %v, want one field access", name, sinkLabels(sinks))
+			}
+		}
+	}
+	if checked != 9 {
+		t.Errorf("checked %d probes, want 9", checked)
+	}
+	first, _ := paramBit(0)
+	receiver, _ := paramBit(-1)
+	method, _, _ := types.LookupFieldOrMethod(
+		types.NewPointer(pkg.Pkg.Scope().Lookup("node").Type()),
+		true,
+		pkg.Pkg,
+		"wrapSelf",
+	)
+	self, found := solved.Summary(method.(*types.Func))
+	if !found {
+		t.Fatal("wrapSelf: no summary")
+	}
+	if self.CompleteEffects != receiver {
+		t.Errorf("wrapSelf: complete effects %b, want %b", self.CompleteEffects, receiver)
+	}
+	for name, want := range
+		map[string]uint64{
+			"wrap": first,
+			"wrapVia": first,
+			"wrapKept": 0,
+			"wrapLoaded": 0,
+			"wrapReplaced": 0,
+			"wrapElsewhere": 0,
+			"boxChild": first,
+			"wrapEither": first,
+			// Each return stores n into its own fresh result, which is
+			// sound, but the returns alias different fields, so no alias
+			// holds and the stricter rule leaves n incomplete.
+			"wrapSwapped": 0,
+		} {
+		summary, found := solved.Summary(pkg.Func(name).Object().(*types.Func))
+		if !found {
+			t.Fatalf("%s: no summary", name)
+		}
+		if summary.CompleteEffects != want {
+			t.Errorf(
+				"%s: complete effects %b, want %b",
+				name,
+				summary.CompleteEffects,
+				want,
+			)
+		}
 	}
 }

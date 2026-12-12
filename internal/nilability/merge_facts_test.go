@@ -243,10 +243,10 @@ func TestFactsHoldingOnEveryEdge(t *testing.T) {
 		case name == "probeLoopContinueKeepsValue":
 			// A Phi that is its own operand on a feasible back edge is
 			// joined without narrowing again, so solving ends. The value
-			// kept across continue has no settled guard (DEVELOP-7022).
+			// kept across continue is the one the loop's ok checked.
 			checked++
-			if len(sinks) != 1 {
-				t.Errorf("%s: %v, want one finding", name, sinkLabels(sinks))
+			if len(sinks) != 0 {
+				t.Errorf("%s: %v", name, sinkLabels(sinks))
 			}
 		case strings.HasPrefix(name, "oneFinding"):
 			// The dereference of the nil p reports; nothing after it runs.

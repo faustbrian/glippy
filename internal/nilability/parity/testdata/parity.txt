@@ -21,3 +21,5 @@ loopflow
 templ
 multifilepackage
 arrays
+structinit
+structinitv2

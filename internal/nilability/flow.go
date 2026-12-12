@@ -72,6 +72,9 @@ type flow struct {
 	// its operands, which may be the Phi itself on a back edge, are looked
 	// up without narrowing again.
 	narrowing bool
+	// correlating counts the nested correlated joins of the use being
+	// answered, and correlations what is left of that use's budget.
+	correlating, correlations int
 	// copying holds the arrays whose copied elements are being read, so a
 	// cycle of whole-array copies ends.
 	copying map[deepKey]bool
@@ -1264,8 +1267,12 @@ func (f *flow) successorFacts(block *ssa.BasicBlock, end *facts) []*facts {
 }
 
 // solve iterates definitions over the reachable blocks until none changes.
-// Definitions only rise, and every lookup and Phi join is monotone in them,
-// so the result does not depend on the visiting order.
+// Each pass joins a definition's new state into its old one, so
+// definitions only rise and solving ends at a post-fixpoint. Lookups and
+// Phi joins are monotone in the definitions, except a correlated lookup
+// at a stored value's use, which may give a non-nilable state that the
+// plain lookup would not. Every state it gives is sound, so the result is
+// sound in any visiting order; only its precision may depend on the order.
 func (f *flow) solve() {
 	for pass := 0; ; pass++ {
 		if pass == maxSolvePasses {
@@ -1561,6 +1568,11 @@ func (f *flow) callResult(call *ssa.Call, index int, current *facts) Value {
 		return Value{State: Unknown}
 	}
 	result := callee.Summary.Results[index]
+	if result.State == ResultUnknown {
+		if state, aliased := f.aliasedResult(call, index, current); aliased {
+			return state
+		}
+	}
 	origin := Origin{
 		Kind: CalleeResult,
 		Callee: callee.Object,
@@ -2531,7 +2543,7 @@ func (f *flow) at(value ssa.Value, at ssa.Instruction) Value {
 	current := f.entry[block.Index].clone()
 	for _, instruction := range f.instructions(block) {
 		if instruction == at {
-			return f.lookup(value, current)
+			return f.lookupAt(value, at, current)
 		}
 		f.step(instruction, current)
 	}
@@ -2664,3 +2676,153 @@ func (f *flow) findValueReceiver(call ssa.CallInstruction) ssa.Value {
 
 // errorInterface is the error interface's method set.
 var errorInterface = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+
+// lookupAt returns value's state just before use, where current holds. A
+// Phi that is nilable there may still be checked on every edge once the
+// bools observed at use are carried back onto its edges, as an ok checked
+// after a later merge checks the read it guards. That needs the Phi to be
+// defined before use on every path, so the bools observed at use are
+// about the same execution as the Phi's edges; any other value is looked
+// up without correlation. Each use gets its own budget.
+func (f *flow) lookupAt(value ssa.Value, use ssa.Instruction, current *facts) Value {
+	definition, isInstruction := value.(ssa.Instruction)
+	if !isInstruction ||
+		definition.Block() == nil ||
+		definition.Parent() != f.function ||
+		use.Block() == nil ||
+		use.Parent() != f.function ||
+		!f.precedes(definition, use) {
+		return f.lookup(value, current)
+	}
+	if f.correlating == 0 {
+		// A use reached inside a correlated join, through a stored value's
+		// state, shares that join's budget.
+		f.correlations = maxCorrelations
+	}
+	return f.correlatedLookup(value, current)
+}
+
+// correlatedLookup is lookup that, for a Phi still nilable where current
+// holds, tries the correlated join. The Phi must be defined before the
+// point where current holds on every path to it.
+func (f *flow) correlatedLookup(value ssa.Value, current *facts) Value {
+	result := f.lookup(value, current)
+	phi, isPhi := value.(*ssa.Phi)
+	if !isPhi ||
+		!result.Nilable() ||
+		len(current.truth) == 0 ||
+		f.correlating == maxCorrelatingDepth ||
+		len(phi.Edges) > maxCorrelatedEdges {
+		return result
+	}
+	if joined, correlated := f.correlatedJoin(phi, current); correlated {
+		if state := current.apply(value, joined); !state.Nilable() {
+			return state
+		}
+	}
+	return result
+}
+
+// maxCorrelatingDepth bounds the Phis a correlated join looks through and
+// maxCorrelatedEdges the edges of a Phi it joins. maxCorrelations is one
+// use's budget: each observed bool a join scans and each edge whose facts
+// it copies costs one. Past them the plain lookup answers, which is sound,
+// only less precise.
+const (
+	maxCorrelatingDepth = 3
+	maxCorrelatedEdges = 16
+	maxCorrelations = 256
+)
+
+// correlatedJoin joins a Phi's operands, each under the facts on its edge
+// together with the bools observed where the Phi is used that hold on
+// that edge too: a bool defined in a block that strictly dominates the
+// merge has the same value on every edge into it, and a bool Phi of the
+// merge is, on each edge, the operand it takes there. Both hold only when
+// the Phi is defined before the point where current holds on every path to
+// it, so that point sees the same execution of the merge. An edge whose
+// constant flag contradicts an observed value was not taken. Each operand
+// keeps its own guards, so no Phi guard is needed. It reports false when
+// nothing observed reaches the edges, or the budget ran out.
+func (f *flow) correlatedJoin(phi *ssa.Phi, current *facts) (Value, bool) {
+	if !f.charge(len(current.truth)) {
+		return Value{}, false
+	}
+	block := phi.Block()
+	dominating := make(map[ssa.Value]truthFact)
+	for value, fact := range current.truth {
+		if _, isConst := value.(*ssa.Const); !isConst && f.guardDominates(value, block) {
+			dominating[value] = fact
+		}
+	}
+	var flags []*ssa.Phi
+	for _, instruction := range block.Instrs {
+		flag, isPhi := instruction.(*ssa.Phi)
+		if !isPhi {
+			break
+		}
+		if _, observed := current.truth[flag]; observed {
+			flags = append(flags, flag)
+		}
+	}
+	if len(dominating) == 0 && len(flags) == 0 {
+		return Value{}, false
+	}
+	f.correlating++
+	defer func() {
+		f.correlating--
+	}()
+	joined := Value{}
+	seen := make(map[*ssa.BasicBlock]int)
+	for index, edge := range phi.Edges {
+		pred := block.Preds[index]
+		occurrence := seen[pred]
+		seen[pred]++
+		edgeFacts := f.nthEdgeFacts(pred, block, occurrence)
+		if edgeFacts == nil || edgeFacts.dead {
+			continue
+		}
+		if !f.charge(1) {
+			return Value{}, false
+		}
+		observed := edgeFacts.clone()
+		taken := true
+		for value, fact := range dominating {
+			taken = observe(observed, value, fact) && taken
+		}
+		for _, flag := range flags {
+			taken = observe(
+				observed,
+				f.canonical(flag.Edges[index]),
+				current.truth[flag],
+			) &&
+				taken
+		}
+		if !taken {
+			continue
+		}
+		joined = Join(joined, f.correlatedLookup(edge, observed))
+	}
+	return joined, true
+}
+
+// charge spends cost from the current use's correlation budget, and
+// reports false when not enough is left.
+func (f *flow) charge(cost int) bool {
+	if cost > f.correlations {
+		f.correlations = 0
+		return false
+	}
+	f.correlations -= cost
+	return true
+}
+
+// observe records a bool's observed value on an edge's facts, and reports
+// false when the edge already knows the other value, so it was not taken.
+func observe(edge *facts, value ssa.Value, fact truthFact) bool {
+	if known, isKnown := edge.boolValue(value); isKnown {
+		return known == fact.value
+	}
+	edge.setTruth(value, fact.value, fact.pos)
+	return true
+}
