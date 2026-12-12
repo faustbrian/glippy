@@ -111,7 +111,25 @@ least upper bound:
   or a guard that maps to neither, leaves the value with no guard for good,
   so it stays nilable after a check. Sets are disjunctive: every guard must
   pass. Alternative guards, where any one passing clears the value, are not
-  modeled.
+  modeled in the set.
+- A `Phi` that is still nilable where it is used is joined once more with
+  each operand under its edge's facts and the bools observed at the use
+  that hold on that edge too (DEVELOP-7022): a bool defined in a block that
+  strictly dominates the merge, and each bool `Phi` of the merge as the
+  operand it takes on that edge. This applies only where the `Phi` is
+  defined before the use on every path, at a sink, a return or a stored
+  value's store, so the use sees the same execution of the merge; a value
+  forwarded from a store, field or element elsewhere is looked up plainly.
+  An edge whose constant flag contradicts an observed value is skipped.
+  Each operand keeps its own guards, so this needs no guard `Phi`; it
+  decides only when it shows the value is not nilable. It looks through at
+  most three `Phis` of at most 16 edges, and each use has a budget of 256,
+  one per observed bool scanned and per edge whose facts are copied; past
+  any of these the plain join answers. So
+  `if d1 { v, ok1 = m[0] }; if d2 { v, ok2 = m[0]; if !ok2 { return } };
+  if !ok1 { return }; return v` returns a checked value, as do loops that
+  clear or set their ok on one branch and a read whose ok a later
+  assignment shares.
 - Two limits of guard sets are accepted. A bool's value that a discarded
   library-model assertion assumes, such as `assert.True(t, ok)`, counts as
   observed when a return's bool marks the nil, as it already did for the
