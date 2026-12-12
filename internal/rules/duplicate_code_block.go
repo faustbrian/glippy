@@ -50,7 +50,6 @@ func (duplicateCodeBlockRule) Metadata() Metadata {
 			"Copies that differ in a single node kind, such as a call where the other has a conversion, are not matched, while code with the same shape but different meaning is.",
 			"Literal values, and entries, rows and signs made only of them, do not count toward the threshold, unlike dupl's token count, so lookup tables are not reported.",
 			"A run made of one repeating pattern, such as a list of similar registration calls, or whose copies directly follow each other in one block, is not reported, much as dupl leaves out repetitive matches.",
-			"Unlike dupl, which finds repeated runs with a suffix tree over the whole token stream, the rule compares runs of siblings, so the node counts and the extent of a match can differ from dupl's.",
 		},
 		Examples: []Example{
 			{
