@@ -136,3 +136,26 @@ This is a new rule in the `suspicious` preset. It does not change the
 `default` preset, the `default` or `recommended` profiles, or
 `testing-goroutine-call`, so it is a minor change. The `strict` and
 `pedantic` profiles now include it.
+
+## Testify Require In Goroutines (2026-12-12)
+
+DEVELOP-6751 ports the defect subset of golangci-lint's testifylint. Its
+`go-require` check reports testify `require` assertions in goroutines:
+each calls `FailNow` when the assertion fails, so it stops only the
+goroutine and the test runs on, the same defect as a direct `t.FailNow`.
+The rule's call through the `TestingT` interface is not static, so the
+existing check did not see it.
+
+The rule now also reports, in every goroutine it follows, a static call
+to an exported function of `github.com/stretchr/testify/require` other
+than `New`, including a generic one, or to a method of
+`require.Assertions`, under the message key `goroutine-test-require`.
+`testing-goroutine-call` does not know testify, so these calls are
+reported even where that analyzer covers the goroutine. Fixtures cover
+`require.NoError`, `require.New(t).NoError` in a test function, and a
+generic `require.Equalf`, and leave alone `assert.NoError` and
+`require.New` in a goroutine and a `require` call in the test goroutine.
+
+A read-only run over 248 Golib modules and the nine modules of the
+private application monorepo, about 41 of whose test files import
+testify's `require`, reports nothing with or without the extension.

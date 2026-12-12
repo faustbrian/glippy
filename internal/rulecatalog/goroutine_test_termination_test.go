@@ -584,3 +584,145 @@ func TestGoroutineTestTerminationAndVetReportEachMistakeOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestGoroutineTestTerminationReportsRequireInGoroutines(t *testing.T) {
+	t.Parallel()
+
+	require := `package require
+
+type TestingT interface {
+	Errorf(string, ...any)
+	FailNow()
+}
+
+type Assertions struct{ t TestingT }
+
+func New(t TestingT) *Assertions { return &Assertions{t} }
+
+func (a *Assertions) NoError(err error, _ ...any) {
+	if err != nil {
+		a.t.FailNow()
+	}
+}
+
+func NoError(t TestingT, err error, _ ...any) {
+	if err != nil {
+		t.FailNow()
+	}
+}
+
+func Equalf[T comparable](t TestingT, expected, actual T, _ string, _ ...any) {
+	if expected != actual {
+		t.FailNow()
+	}
+}
+`
+	assert := `package assert
+
+type TestingT interface{ Errorf(string, ...any) }
+
+func NoError(t TestingT, err error, _ ...any) bool { return err == nil }
+`
+	input := `package sample
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func work() error { return nil }
+
+func TestRequire(t *testing.T) {
+	done := make(chan struct{}, 4)
+	go func() {
+		require.NoError(t, work())
+		done <- struct{}{}
+	}()
+	r := require.New(t)
+	go func() {
+		r.NoError(work())
+		done <- struct{}{}
+	}()
+	go func() {
+		require.Equalf(t, 1, 1, "same")
+		done <- struct{}{}
+	}()
+	go func() {
+		assert.NoError(t, work())
+		_ = require.New(t)
+		done <- struct{}{}
+	}()
+	for range 4 {
+		<-done
+	}
+	require.NoError(t, work())
+}
+`
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/sample\n\ngo 1.25.0\n\nrequire github.com/stretchr/testify v1.0.0\n\nreplace github.com/stretchr/testify => ./testify\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "testify", "go.mod"),
+		"module github.com/stretchr/testify\n\ngo 1.25.0\n",
+	)
+	writeFixture(t, filepath.Join(root, "testify", "require", "require.go"), require)
+	writeFixture(t, filepath.Join(root, "testify", "assert", "assert.go"), assert)
+	writeFixture(t, filepath.Join(root, "sample_test.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"goroutine-test-termination": rules.SeverityWarn,
+				"testing-goroutine-call": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
+		},
+	)
+	if err != nil || len(result.LoadDiagnostics) != 0 {
+		t.Fatalf("fixture = %#v, %v", result, err)
+	}
+	var diagnostics []rules.Diagnostic
+	for _, file := range result.Files {
+		if strings.HasSuffix(file.Path, "sample_test.go") {
+			diagnostics = file.Diagnostics
+		}
+	}
+	want := []string{"require.NoError", "require.NoError", "require.Equalf"}
+	if len(diagnostics) != len(want) {
+		t.Fatalf("diagnostics = %#v", diagnostics)
+	}
+	searchFrom := 0
+	for index, diagnostic := range diagnostics {
+		start := searchFrom + strings.Index(input[searchFrom:], "go func() {")
+		searchFrom = start + 1
+		if diagnostic.RuleID != "goroutine-test-termination" ||
+			diagnostic.MessageKey != "goroutine-test-require" ||
+			diagnostic.Range.Start != start ||
+			diagnostic.Message !=
+				"the goroutine calls " +
+					want[index] +
+					", which calls T.FailNow when the assertion fails and must be called in the same goroutine as the test" ||
+			diagnostic.Help !=
+				"send the result back to the test goroutine and assert there, or use the assert package, which is safe in any goroutine" {
+			t.Fatalf("diagnostic[%d] = %#v, want start %d", index, diagnostic, start)
+		}
+	}
+}

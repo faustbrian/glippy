@@ -11370,7 +11370,7 @@ _ = New(1)
 
 ## goroutine-test-termination
 
-detects FailNow, Fatal, and Skip calls in goroutines started by any function
+detects FailNow, Fatal, Skip and testify require calls in goroutines started by any function
 
 Why it matters: `Fatal` and `Skip` stop only the calling goroutine, so the test runs on with invalid
 state.
@@ -11380,7 +11380,9 @@ the goroutine that calls them, so calling them from a goroutine lets the test ru
 state. The go vet analyzer behind testing-goroutine-call only looks at goroutines started in
 functions that declare a *testing.T or *testing.B parameter. This rule reports the rest, as
 Staticcheck SA2002 does: goroutines started in helpers, methods, and fuzz targets, and calls through
-a receiver such as s.t.Fatal().
+a receiver such as s.t.Fatal(). It also reports calls to testify's require package and
+require.Assertions methods in any goroutine, since they call FailNow when the assertion fails, as
+golangci-lint's testifylint go-require check does.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -11417,6 +11419,9 @@ None.
   its own goroutine, can be reported by both rules, because the go vet analyzer also reads nested
   goroutines of the function it follows.
 - Calls through the testing.TB interface are not reported, because the callee is not static.
+- Any exported function of github.com/stretchr/testify/require other than New, and any method of
+  require.Assertions, counts as able to call FailNow; testify's suite and other assertion packages
+  are not recognized.
 - Each goroutine is reported once per method name, at the go statement.
 
 ### Example: Report failures back to the test goroutine

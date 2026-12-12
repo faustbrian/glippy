@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 	"golang.org/x/tools/go/types/typeutil"
@@ -21,8 +22,8 @@ func NewGoroutineTestTerminationRule() Rule {
 func (goroutineTestTerminationRule) Metadata() Metadata {
 	return Metadata{
 		ID: "goroutine-test-termination",
-		Summary: "detects FailNow, Fatal, and Skip calls in goroutines started by any function",
-		Documentation: "FailNow, Fatal, Fatalf, SkipNow, Skip, and Skipf on testing.T, testing.B, and testing.F stop only the goroutine that calls them, so calling them from a goroutine lets the test run on with invalid state. The go vet analyzer behind testing-goroutine-call only looks at goroutines started in functions that declare a *testing.T or *testing.B parameter. This rule reports the rest, as Staticcheck SA2002 does: goroutines started in helpers, methods, and fuzz targets, and calls through a receiver such as s.t.Fatal().",
+		Summary: "detects FailNow, Fatal, Skip and testify require calls in goroutines started by any function",
+		Documentation: "FailNow, Fatal, Fatalf, SkipNow, Skip, and Skipf on testing.T, testing.B, and testing.F stop only the goroutine that calls them, so calling them from a goroutine lets the test run on with invalid state. The go vet analyzer behind testing-goroutine-call only looks at goroutines started in functions that declare a *testing.T or *testing.B parameter. This rule reports the rest, as Staticcheck SA2002 does: goroutines started in helpers, methods, and fuzz targets, and calls through a receiver such as s.t.Fatal(). It also reports calls to testify's require package and require.Assertions methods in any goroutine, since they call FailNow when the assertion fails, as golangci-lint's testifylint go-require check does.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -33,6 +34,7 @@ func (goroutineTestTerminationRule) Metadata() Metadata {
 			"A call testing-goroutine-call reports is left to it, so the two rules report each mistake once: a call x.Method() with x a variable, in a package that imports testing, in a goroutine started inside a function declaring a *testing.T or *testing.B parameter or outside any function declaration, whose function the go vet analyzer resolves from syntax. With testing-goroutine-call turned off, those calls are not reported.",
 			"A go statement inside a function that a test starts with go, such as go s.run() where run starts its own goroutine, can be reported by both rules, because the go vet analyzer also reads nested goroutines of the function it follows.",
 			"Calls through the testing.TB interface are not reported, because the callee is not static.",
+			"Any exported function of github.com/stretchr/testify/require other than New, and any method of require.Assertions, counts as able to call FailNow; testify's suite and other assertion packages are not recognized.",
 			"Each goroutine is reported once per method name, at the go statement.",
 		},
 		Examples: []Example{
@@ -81,20 +83,26 @@ func (goroutineTestTerminationRule) RunSSA(ctx *SSAContext) ([]Finding, error) {
 				return nil, err
 			}
 			for _, name := range names {
-				findings = append(
-					findings,
-					Finding{
-						MessageKey: "goroutine-test-termination",
-						Message: fmt.Sprintf(
-							"the goroutine calls T.%s, which must be called in the same goroutine as the test",
-							name,
-						),
-						Range: statementRange,
-						Help: "send the failure back to the test goroutine and call " +
-							name +
-							" there, or use t.Error, which is safe in any goroutine",
-					},
-				)
+				finding := Finding{
+					MessageKey: "goroutine-test-termination",
+					Message: fmt.Sprintf(
+						"the goroutine calls T.%s, which must be called in the same goroutine as the test",
+						name,
+					),
+					Range: statementRange,
+					Help: "send the failure back to the test goroutine and call " +
+						name +
+						" there, or use t.Error, which is safe in any goroutine",
+				}
+				if strings.HasPrefix(name, "require.") {
+					finding.MessageKey = "goroutine-test-require"
+					finding.Message = fmt.Sprintf(
+						"the goroutine calls %s, which calls T.FailNow when the assertion fails and must be called in the same goroutine as the test",
+						name,
+					)
+					finding.Help = "send the result back to the test goroutine and assert there, or use the assert package, which is safe in any goroutine"
+				}
+				findings = append(findings, finding)
 			}
 		}
 	}
@@ -137,9 +145,16 @@ func terminatingCallNames(info *types.Info, function *ssa.Function, vetFollows b
 				continue
 			}
 			name := terminatingMethodName(call.Common())
+			require := false
+			if name == "" {
+				name = requireCallName(call.Common())
+				require = name != ""
+			}
+			// testing-goroutine-call does not know testify's require.
 			if name == "" ||
 				seen[name] ||
-				vetFollows &&
+				!require &&
+					vetFollows &&
 					plainVariableReceiver(info, function.Syntax(), call.Pos()) {
 				continue
 			}
@@ -174,6 +189,28 @@ func terminatingMethodName(call *ssa.CallCommon) string {
 		return callee.Name()
 	}
 	return ""
+}
+
+// requireCallName returns "require.Name" when the call statically calls a
+// function of testify's require package or a method of its Assertions,
+// which call FailNow when the assertion fails.
+func requireCallName(call *ssa.CallCommon) string {
+	callee := call.StaticCallee()
+	if call.IsInvoke() || callee == nil {
+		return ""
+	}
+	if origin := callee.Origin(); origin != nil {
+		callee = origin
+	}
+	object := callee.Object()
+	if object == nil ||
+		object.Pkg() == nil ||
+		object.Pkg().Path() != testifyRequirePath ||
+		!object.Exported() ||
+		object.Name() == "New" {
+		return ""
+	}
+	return "require." + object.Name()
 }
 
 // testingGoroutineVetScans reports whether the go vet testinggoroutine
