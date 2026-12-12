@@ -321,6 +321,223 @@ func main() {
 	}
 }
 
+func TestExecStartNotWaitedFollowsCommandHelpers(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+	"os"
+	"os/exec"
+)
+
+func build(name string) *exec.Cmd { return exec.Command(name) }
+
+func buildContext(ctx context.Context) *exec.Cmd {
+	command := exec.CommandContext(ctx, "worker")
+	return command
+}
+
+func either(fast bool) *exec.Cmd {
+	command := exec.Command("slow")
+	if fast {
+		command = exec.Command("fast")
+		return command
+	}
+	return exec.Command("other")
+}
+
+type builder struct{}
+
+func (builder) command() *exec.Cmd { return exec.Command("worker") }
+
+func generic[T any](T) *exec.Cmd { return exec.Command("worker") }
+
+func direct() error {
+	a := build("worker")
+	return a.Start()
+}
+
+func contextual(ctx context.Context) error {
+	b := buildContext(ctx)
+	return b.Start()
+}
+
+func branched(fast bool) error {
+	c := either(fast)
+	return c.Start()
+}
+
+func method() error {
+	d := builder{}.command()
+	return d.Start()
+}
+
+func instantiated() error {
+	e := generic(1)
+	return e.Start()
+}
+
+var cached = exec.Command("cached")
+
+func mixed(fresh bool) *exec.Cmd {
+	if fresh { return exec.Command("worker") }
+	return cached
+}
+
+func nilPath(fresh bool) *exec.Cmd {
+	if fresh { return exec.Command("worker") }
+	return nil
+}
+
+func mutated() *exec.Cmd {
+	command := exec.Command("worker")
+	command.Stdout = os.Stdout
+	return command
+}
+
+func recursive(depth int) *exec.Cmd {
+	if depth == 0 { return exec.Command("worker") }
+	return recursive(depth - 1)
+}
+
+func chained() *exec.Cmd { return build("worker") }
+
+func withError() (*exec.Cmd, error) { return exec.Command("worker"), nil }
+
+func named() (command *exec.Cmd) {
+	command = exec.Command("worker")
+	return command
+}
+
+func literal() *exec.Cmd { return &exec.Cmd{Path: "/bin/true"} }
+
+func passedThrough(command *exec.Cmd) *exec.Cmd { return command }
+
+func declaredLater() *exec.Cmd {
+	var command *exec.Cmd
+	command = exec.Command("worker")
+	return command
+}
+
+var later func() *exec.Cmd
+
+func captured() *exec.Cmd {
+	command := exec.Command("worker")
+	later = func() *exec.Cmd { return command }
+	return command
+}
+
+func inLiteral() *exec.Cmd {
+	factory := func() *exec.Cmd { return exec.Command("worker") }
+	return factory()
+}
+
+func handedOn(keep func(*exec.Cmd)) *exec.Cmd {
+	command := exec.Command("worker")
+	keep(command)
+	return command
+}
+
+func pair() *exec.Cmd { command, _ := withError(); return command }
+
+func reset() *exec.Cmd {
+	command := exec.Command("worker")
+	command = cached
+	return command
+}
+
+func usesMixed(fresh bool) error { n := mixed(fresh); return n.Start() }
+func usesNil(fresh bool) error { n := nilPath(fresh); return n.Start() }
+func usesMutated() error { n := mutated(); return n.Start() }
+func usesRecursive() error { n := recursive(2); return n.Start() }
+func usesChained() error { n := chained(); return n.Start() }
+func usesWithError() error { n, _ := withError(); return n.Start() }
+func usesNamed() error { n := named(); return n.Start() }
+func usesLiteral() error { n := literal(); return n.Start() }
+func usesPassed() error { n := passedThrough(cached); return n.Start() }
+func usesDeclared() error { n := declaredLater(); return n.Start() }
+func usesCaptured() error { n := captured(); return n.Start() }
+func usesInLiteral() error { n := inLiteral(); return n.Start() }
+func usesHandedOn(keep func(*exec.Cmd)) error { n := handedOn(keep); return n.Start() }
+func usesPair() error { n := pair(); return n.Start() }
+func usesReset() error { n := reset(); return n.Start() }
+`
+	result := runOnePedanticRule(t, "exec-start-not-waited", input)
+	assertRuleRanges(
+		t,
+		input,
+		result,
+		"exec-start-not-waited",
+		"start-not-waited",
+		[]string{"a.Start()", "b.Start()", "c.Start()", "d.Start()", "e.Start()"},
+	)
+}
+
+func TestExecHelpersInOtherPackagesAreNotFollowed(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/exechelpers\n\ngo 1.25.0\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "helper", "helper.go"),
+		"package helper\n\nimport \"os/exec\"\n\nfunc Build() *exec.Cmd { return exec.Command(\"worker\") }\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "sample.go"),
+		`package sample
+
+import (
+	"os"
+
+	"example.com/exechelpers/helper"
+)
+
+func started() error { command := helper.Build(); return command.Start() }
+
+func redirected() ([]byte, error) {
+	command := helper.Build()
+	command.Stdout = os.Stdout
+	return command.Output()
+}
+`,
+	)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				"exec-start-not-waited": rules.SeverityWarn,
+				"exec-output-after-redirect": rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"./..."},
+			ModuleMode: analysis.ModuleReadonly,
+		},
+	)
+	if err != nil ||
+		len(result.LoadDiagnostics) != 0 ||
+		len(result.Files) != 2 ||
+		len(result.Files[0].Diagnostics) + len(result.Files[1].Diagnostics) != 0 {
+		t.Fatalf("cross-package helper result = %v, %#v", err, result)
+	}
+}
+
 func TestExecCmdReusedReportsSecondStarts(t *testing.T) {
 	t.Parallel()
 

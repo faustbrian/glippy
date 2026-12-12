@@ -100,3 +100,15 @@ release, never a patch.
 
 One pass over the graph nodes for starting calls, and one forward walk
 of the graph per call. No SSA.
+
+## Commands Built By Helpers, 2026-12-13
+
+The "commands built by helpers" limitation recorded for the `os/exec`
+rules does not apply here. The rule follows any local variable or
+parameter whatever built its value, so a `Cmd` returned by a helper is
+already followed; the parameter fixture above is the evidence. The
+recorded miss is a helper that runs a `Cmd` it receives, which needs
+callee summaries and stays a boundary. A `*exec.Cmd` parameter that
+shares its command with another name is also not a miss here: the
+report is about a second run on the same variable, which the other
+name cannot undo, apart from overwriting the whole struct through it.

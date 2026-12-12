@@ -1,0 +1,150 @@
+package rules
+
+import (
+	"go/ast"
+	"go/types"
+
+	"golang.org/x/tools/go/types/typeutil"
+)
+
+// execHelperCommandCall reports whether call statically invokes a function
+// or method declared in the analysed package whose only result is a
+// *exec.Cmd that every return statement builds with exec.Command or
+// exec.CommandContext and hands back unchanged, so the caller holds a new
+// command that nothing else references.
+func execHelperCommandCall(info *types.Info, syntax *PackageSyntax, call *ast.CallExpr) bool {
+	function := typeutil.StaticCallee(info, call)
+	if function == nil {
+		return false
+	}
+	helpers, _ := syntax.memoized(
+		"exec/helper-commands-v1",
+		func() any {
+			return execHelperCommands(info, syntax)
+		},
+	).(map[types.Object]bool)
+	return helpers[function.Origin()]
+}
+
+// execHelperCommands returns the functions and methods in syntax that
+// return a new, unchanged command on every return statement.
+func execHelperCommands(info *types.Info, syntax *PackageSyntax) map[types.Object]bool {
+	helpers := make(map[types.Object]bool)
+	for index := 0; index < syntax.Len(); index++ {
+		for _, declaration := range syntax.At(index).Decls {
+			function, _ := declaration.(*ast.FuncDecl)
+			if function == nil ||
+				function.Body == nil ||
+				!execSingleCommandResult(info, function.Type) {
+				continue
+			}
+			if execReturnsNewCommand(info, function.Body) {
+				helpers[info.Defs[function.Name]] = true
+			}
+		}
+	}
+	return helpers
+}
+
+// execSingleCommandResult reports whether function has exactly one unnamed
+// result of type *exec.Cmd. A named result is left out, since a bare return
+// may hand back whatever it holds.
+func execSingleCommandResult(info *types.Info, function *ast.FuncType) bool {
+	if function.Results == nil ||
+		len(function.Results.List) != 1 ||
+		len(function.Results.List[0].Names) != 0 {
+		return false
+	}
+	pointer, _ := info.TypeOf(function.Results.List[0].Type).(*types.Pointer)
+	return pointer != nil && execCommandType(pointer)
+}
+
+// execReturnsNewCommand reports whether every return statement in body,
+// outside function literals, yields a call to exec.Command or
+// exec.CommandContext, or a local variable of body that holds only such
+// calls and is used for nothing but being returned.
+func execReturnsNewCommand(info *types.Info, body *ast.BlockStmt) bool {
+	fresh := true
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ReturnStmt:
+				// The function has one unnamed result, so every return
+				// statement holds exactly one value.
+				result := node.Results[0]
+				if execCommandConstructor(info, result) {
+					return true
+				}
+				object := directObject(info, result)
+				fresh = object != nil &&
+					object.Pos() >= body.Pos() &&
+					object.Pos() < body.End() &&
+					execOnlyReturned(info, body, object)
+			}
+			return fresh
+		},
+	)
+	return fresh
+}
+
+// execCommandConstructor reports whether expression calls exec.Command or
+// exec.CommandContext.
+func execCommandConstructor(info *types.Info, expression ast.Expr) bool {
+	call, _ := ast.Unparen(expression).(*ast.CallExpr)
+	if call == nil {
+		return false
+	}
+	function := typeutil.StaticCallee(info, call)
+	return function != nil &&
+		function.Pkg() != nil &&
+		function.Pkg().Path() == "os/exec" &&
+		(function.Name() == "Command" || function.Name() == "CommandContext")
+}
+
+// execOnlyReturned reports whether every use of object in body assigns it
+// a call to exec.Command or exec.CommandContext, declares it with one, or
+// returns it from the function itself.
+func execOnlyReturned(info *types.Info, body *ast.BlockStmt, object types.Object) bool {
+	only := true
+	ast.PreorderStack(
+		body,
+		nil,
+		func(node ast.Node, stack []ast.Node) bool {
+			identifier, _ := node.(*ast.Ident)
+			if !only || identifier == nil || info.ObjectOf(identifier) != object {
+				return only
+			}
+			only = !execInFunctionLiteral(stack) &&
+				execReturnedOrConstructed(info, identifier, stack[len(stack) - 1])
+			return false
+		},
+	)
+	return only
+}
+
+// execReturnedOrConstructed reports whether identifier, under parent, is a
+// return value or the target of a new command.
+func execReturnedOrConstructed(info *types.Info, identifier *ast.Ident, parent ast.Node) bool {
+	switch parent := parent.(type) {
+	case *ast.ReturnStmt:
+		return true
+	case *ast.AssignStmt:
+		for index, target := range parent.Lhs {
+			if target == identifier {
+				return len(parent.Lhs) == len(parent.Rhs) &&
+					execCommandConstructor(info, parent.Rhs[index])
+			}
+		}
+	case *ast.ValueSpec:
+		for index, name := range parent.Names {
+			if name == identifier {
+				return len(parent.Names) == len(parent.Values) &&
+					execCommandConstructor(info, parent.Values[index])
+			}
+		}
+	}
+	return false
+}

@@ -133,3 +133,39 @@ control-flow graph or SSA.
 
 Revisit if `os/exec` stops rejecting a set `Stdout` or `Stderr`, or if a
 report turns out to be reachable without the redirect.
+
+## Helpers And Aliasing Parameters, 2026-12-13
+
+A `*exec.Cmd` variable assigned from a helper declared in the same
+package is now tracked like one assigned from `exec.Command`, when the
+helper has one unnamed `*exec.Cmd` result and every return statement
+yields an `exec.Command` or `exec.CommandContext` call, or a local
+used for nothing but being returned. Such a command cannot alias
+another one, so the earlier reason for dropping helper results does
+not apply. A helper with two results, one that changes the command,
+may return another command, or lives in another package is still not
+followed; the types tier has no cross-package facts.
+
+The parameter assumption was unsound. With `func f(a, b *exec.Cmd)`,
+`a.Stdout = os.Stdout` followed by `b.Stdout = nil` and `a.Output()`
+was reported, but the caller may pass the same command twice and the
+call then runs. The same holds for a receiver field, a package
+variable, a local copied from a field, and any call that can reach
+the command another way. A `*exec.Cmd` parameter's redirect is now
+forgotten at any call other than an `os/exec` function, a conversion
+or a builtin other than `copy` and `clear`, and at any write to a
+command, its `Stdout` or `Stderr`, or the address of either field,
+through a name other than the parameter or a local command the rule
+tracks. This also applies inside an `if` condition, a switch tag and a
+type switch guard before their bodies, and within the statement that
+holds the call.
+
+The other direction stays a deliberate boundary. A redirect set
+through `b` is never carried to `a`, because the two need not point to
+the same command and the report would then flag working code.
+Proving that two pointers must alias needs whole-program points-to
+analysis, which the rule tier does not have.
+
+`internal/rulecatalog/exec_output_after_redirect_test.go` now reports
+commands from a helper and a parameter followed only by safe steps.
+Near misses cover each aliasing name and call position listed above.

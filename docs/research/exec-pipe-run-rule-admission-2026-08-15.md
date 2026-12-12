@@ -54,3 +54,12 @@ Broaden beyond direct local identifiers only when SSA or another shared value
 representation can prove receiver identity without loading a more expensive
 tier solely for this rule. Add a fix only when an exact error-ordering and read
 completion contract is available.
+
+## Commands Built By Helpers, 2026-12-13
+
+The "commands built by helpers" limitation recorded for the `os/exec`
+rules does not apply here. The rule tracks any local `Cmd` identifier
+whatever built its value, so a command returned by a helper is already
+followed. The helper case it misses is a helper that creates the pipe
+on a command it receives, which needs callee summaries and stays a
+boundary.

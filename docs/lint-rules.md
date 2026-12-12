@@ -10255,8 +10255,12 @@ starting the command when Cmd.Stdout is not nil. Cmd.CombinedOutput does the sam
 also returns "exec: Stderr already set" when Cmd.Stderr is not nil. StdoutPipe and StderrPipe set
 those fields too. This rule reports Output after Stdout or StdoutPipe, and CombinedOutput after
 Stdout, Stderr or either pipe, on the same local Cmd variable when the redirect runs on every path
-to the call. Only values that are never nil count as a redirect: a nil assignment, or a value of
-interface type that may hold nil, does not.
+to the call. A command returned by a same-package helper whose every return statement hands back a
+new command from exec.Command or exec.CommandContext unchanged counts as a new command. A *exec.Cmd
+parameter may point to the same command as another parameter, a field or a package variable, so its
+redirect holds only until a call or a write to a command through another name. Only values that are
+never nil count as a redirect: a nil assignment, or a value of interface type that may hold nil,
+does not.
 
 - Default severity: `warn`
 - Presets: `correctness`
@@ -10294,11 +10298,16 @@ None.
   copying it to an alias or using it as a range variable; when it is named inside a nested function
   literal or, for a function literal, declared outside it; when the address of its Stdout or Stderr
   field is taken; or when a *exec.Cmd variable is assigned anything but exec.Command,
-  exec.CommandContext or the address of an exec.Cmd literal, since it may then alias a command held
-  in a field.
-- A *exec.Cmd parameter is assumed not to alias any other command the function can reach, such as
-  another parameter, a receiver field or a package variable; a caller that passes such a command can
-  make a redirect changed through the other name invisible to the rule.
+  exec.CommandContext, the address of an exec.Cmd literal or a same-package helper that returns a
+  new command from the first two unchanged, since it may then alias a command held in a field. A
+  helper in another package, or one that changes the command or may return another command, is not
+  followed.
+- A *exec.Cmd parameter may point to the same command as another parameter, a receiver field or a
+  package variable, so its redirect is forgotten at any call other than an os/exec function, a
+  conversion or a builtin other than copy and clear, and at any write to a command, its Stdout or
+  Stderr, or the address of either field, through a name other than the parameter or a local command
+  the rule tracks. A redirect set through such another name is never carried to the parameter,
+  because the two need not point to the same command.
 - Assigning to or taking the address of the Stdout or Stderr field inside a branch or loop forgets
   that redirect after the statement.
 - A value of interface type assigned to Stdout or Stderr may be nil and is not treated as a
@@ -10389,11 +10398,12 @@ open.
 After a successful Cmd.Start, the os/exec documentation requires Cmd.Wait to release the command's
 resources. Until Wait runs, the exited child stays a zombie in the process table and the pipes and
 copying goroutines that Start created stay open. This rule follows an exec.Cmd created in the
-function with exec.Command, exec.CommandContext or an exec.Cmd literal, and reports its Start call
-when a normally returning path after a successful Start reaches neither Cmd.Wait, Cmd.Process.Wait
-nor Cmd.Process.Release. A Cmd that leaves the function, by being returned, stored, passed to a
-call, sent, captured by a function literal or having its Process handed on, belongs to its new owner
-and is not followed.
+function with exec.Command, exec.CommandContext, an exec.Cmd literal or a same-package helper whose
+every return statement hands back a new command from exec.Command or exec.CommandContext unchanged,
+and reports its Start call when a normally returning path after a successful Start reaches neither
+Cmd.Wait, Cmd.Process.Wait nor Cmd.Process.Release. A Cmd that leaves the function, by being
+returned, stored, passed to a call, sent, captured by a function literal or having its Process
+handed on, belongs to its new owner and is not followed.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -10417,9 +10427,14 @@ None.
 
 ### Known limitations
 
-- Only a Cmd declared in the function and assigned only from exec.Command, exec.CommandContext or an
-  exec.Cmd literal is followed; one received as a parameter, built by a helper, taken from a range
-  loop or held in a field or container is not.
+- Only a Cmd declared in the function and assigned only from exec.Command, exec.CommandContext, an
+  exec.Cmd literal or a same-package helper is followed; one received as a parameter, taken from a
+  range loop or held in a field or container is not.
+- A helper counts only when it has one unnamed *exec.Cmd result and every return statement yields an
+  exec.Command or exec.CommandContext call, or a local that holds only such calls and is used for
+  nothing but being returned; a helper in another package, one that changes or hands on the command
+  before returning it, returns it with an error, through a named result or from another helper, or
+  may return another command or nil is not followed, so recursion is not followed either.
 - Any use of the Cmd other than calling its methods, reading its fields, reading through
   cmd.Process, or comparing it with nil counts as a hand-off, so the whole function is skipped.
 - A path on which Start failed is recognized only through an err != nil or err == nil comparison of
