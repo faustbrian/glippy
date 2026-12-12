@@ -416,6 +416,7 @@ retained-subslice	default=warn	presets=performance	tier=types	fixes=none
 retried-request-body-reused	default=warn	presets=suspicious	tier=types	fixes=none
 retry-on-client-error	default=warn	presets=restriction	tier=types	fixes=none
 retry-without-backoff	default=warn	presets=restriction	tier=types	fixes=none
+returns-interface	default=warn	presets=restriction	tier=types	fixes=none
 reversed-search-arguments	default=warn	presets=restriction	tier=types	fixes=none
 safety/no-mutable-global	default=warn	presets=policy	tier=types	fixes=none
 security/no-unsafe	default=warn	presets=policy	tier=types	fixes=none

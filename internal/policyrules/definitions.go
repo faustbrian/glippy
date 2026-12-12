@@ -162,7 +162,7 @@ var definitions = []definition{
 		},
 		policyKeys: []string{"interface-provider-packages"},
 		owner: "platform-architecture",
-		overlaps: "golangci-lint ireturn keeps return-site interface policy, and " +
+		overlaps: "returns-interface owns return-site interface policy and " +
 			"interface-method-count owns method-count thresholds; this rule owns configured " +
 			"declaration placement.",
 		documentation: "Exported package-scope interfaces usable as runtime values are reported in " +

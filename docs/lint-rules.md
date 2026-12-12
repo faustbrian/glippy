@@ -427,6 +427,7 @@ the documented compatibility policy.
 - [retried-request-body-reused](#retried-request-body-reused)
 - [retry-on-client-error](#retry-on-client-error)
 - [retry-without-backoff](#retry-without-backoff)
+- [returns-interface](#returns-interface)
 - [reversed-search-arguments](#reversed-search-arguments)
 - [safety/no-mutable-global](#safetyno-mutable-global)
 - [security/no-unsafe](#securityno-unsafe)
@@ -1129,8 +1130,8 @@ Exported package-scope interfaces usable as runtime values are reported in the e
 trailing /... trees listed in interface-provider-packages. Overlapping entries are rejected. Move
 the smallest required interface to its consumer.
 
-golangci-lint ireturn keeps return-site interface policy, and interface-method-count owns
-method-count thresholds; this rule owns configured declaration placement.
+returns-interface owns return-site interface policy and interface-method-count owns method-count
+thresholds; this rule owns configured declaration placement.
 
 Configured by [lint.policy] `interface-provider-packages`. Owner: platform-architecture.
 
@@ -28249,6 +28250,72 @@ for attempt := 0; attempt < 5; attempt++ {
 	delay := time.Duration(1<<attempt) * 100 * time.Millisecond
 	time.Sleep(delay/2 + rand.N(delay/2))
 }
+```
+
+## returns-interface
+
+detects functions that return a named interface instead of a concrete type
+
+Why it matters: returning an interface hides the concrete methods and keeps consumers from declaring
+the small interface they need.
+
+Go code review guidance is to accept interfaces and return concrete types: a constructor that
+returns an interface hides the methods the caller could use, forces every new method into the
+interface, and keeps the consumer from declaring the small interface it needs. The rule is adapted
+from golangci-lint's ireturn with its default allow list, and reports each named interface, or
+instance of a generic one, that a function declaration returns, other than error and interfaces from
+the standard library. any, interface{}, anonymous interfaces and type parameters are not reported; a
+named empty interface is.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A package counts as standard library when the first element of its import path has no dot and
+  differs from that of the package being checked, so a module without a dot in its path is treated
+  as the standard library when imported from another module.
+- Unlike ireturn, a result whose type is a type parameter is not reported, since each instantiation
+  returns a concrete type.
+- A method whose signature must return an interface to satisfy another interface is reported too;
+  suppress it with the reason.
+- ireturn's allow and reject lists have no counterpart. ireturn matches its default allow keywords
+  as regular expressions against the qualified name, so it also allows any interface whose name
+  contains error, empty, anon or stdlib; the rule does not.
+- Types are resolved: an instance of a generic interface such as I[int] is reported, which ireturn
+  never does, and an alias is followed to the type it names, so an alias to a standard-library or
+  anonymous interface is not reported, while ireturn reports it under the alias name. The finding is
+  on the result type rather than the function.
+
+### Example: Return the concrete type
+
+**Incorrect**
+
+```go
+func NewStore(db *sql.DB) Store { return &sqlStore{db: db} }
+```
+
+**Correct**
+
+```go
+func NewStore(db *sql.DB) *SQLStore { return &SQLStore{db: db} }
 ```
 
 ## reversed-search-arguments

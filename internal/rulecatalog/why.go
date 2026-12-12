@@ -146,6 +146,7 @@ var ruleWhy = map[string]string{
 	"errors-is-arguments": "reversed arguments make wrapped errors fail to match the sentinel",
 	"errors-new-sprintf": "`fmt.Errorf` does the same in one call and reads more plainly",
 	"dynamic-error-return": "an error created inline gives callers nothing stable to match with errors.Is",
+	"returns-interface": "returning an interface hides the concrete methods and keeps consumers from declaring the small interface they need",
 	"escaped-regexp-literal": "double-escaped backslashes make the pattern hard to read, and a raw string literal states it directly",
 	"exact-suffix-as-cutset": "`strings.TrimRight` removes a character set, so it can strip more than the intended suffix",
 	"excessive-nesting": "deep nesting makes it hard to track which conditions are active at each point",
