@@ -69,6 +69,7 @@ func (statementOutsideTransactionRule) Metadata() Metadata {
 		RequiresEffectFacts: true,
 		Categories: []Category{CategoryCorrectness, CategorySuspicious},
 		KnownLimitations: []string{
+			"Taking the transaction's address, as in run(&tx), ends the window in which statements outside it are reported, since the callee may complete it.",
 			"On an *sqlx.DB, the statement methods are the promoted database/sql ones and sqlx Get, Select, Queryx, QueryRowx, NamedExec, NamedQuery and MustExec with their Context variants; package-level sqlx functions that receive the pool, such as sqlx.Get(db, &value, query), are not reported.",
 			"The pool is matched by the identifier or field-selector path used to begin the transaction, such as pool or s.pool; a copy of the pool in another variable, a pool passed to a helper, and wrappers around the pool are not followed.",
 			"Transactions are the ones sql-transaction-not-completed tracks: calls returning (pgx.Tx, error), database/sql Begin methods and sqlx Beginx and BeginTxx, followed by a returning error guard, and sqlx MustBegin and MustBeginTx; only a Begin made directly on a *pgxpool.Pool, *sql.DB or *sqlx.DB names the pool to watch.",

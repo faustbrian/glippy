@@ -66,6 +66,7 @@ func (pgxRowsNotClosedRule) Metadata() Metadata {
 			"A statically resolved helper in a selected local-source module that calls Next on its pgx.Rows parameter takes ownership, because pgx closes the rows once Next returns false; one that provably borrows the rows without iterating them leaves the obligation open; helpers outside those modules, dynamic calls, and function literals that capture the rows transfer ownership conservatively.",
 			"A helper that calls Next on its pgx.Rows parameter is treated as the owner even when it reads only some rows, for example one Next check followed by Scan and a return, or a return inside the Next loop; the leak is then in the helper and its caller is not reported.",
 			"Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept and transfers ownership.",
+			"Taking the rows' address, as in defer cleanup(&rows) or p := &rows, hands them off; a deferred function literal declared before the acquisition, in a block or case body that encloses it and is not inside a loop that the variable is declared outside of, counts as closing the rows on every return when it calls Close on them anywhere in its body, even conditionally, though overwriting the rows still reports; rows acquired in case bodies and if init statements are followed too.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -94,6 +95,7 @@ func (pgxConnNotReleasedRule) Metadata() Metadata {
 			"Helper summaries record Release with the signature func() and Hijack with the signature func() *pgx.Conn as a release when the method is declared by pgxpool or on an interface; the effect is a separate kind that only this rule accepts. On a value whose type also has Close, Release is recorded without ending the summary, so a later Close still counts.",
 			"A statically resolved helper in a selected local-source module that provably borrows the connection leaves the obligation open; helpers outside those modules, dynamic calls, and function literals that capture the connection transfer ownership conservatively.",
 			"Passing the value to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept and transfers ownership.",
+			"Taking the connection's address, as in defer cleanup(&conn) or p := &conn, hands it off; a deferred function literal declared before Acquire, in a block or case body that encloses it and is not inside a loop that the variable is declared outside of, counts as releasing it on every return when it calls Release or Hijack on it anywhere in its body, even conditionally, though overwriting the connection still reports; connections acquired in case bodies and if init statements are followed too.",
 			"Generated files and packages with type errors are excluded.",
 		},
 		Examples: []Example{
@@ -162,13 +164,14 @@ func runPGXResourceNotReleased(ctx *ControlFlowContext, spec pgxResourceSpec) ([
 	}
 	findings := make([]Finding, 0)
 	for _, candidate := range pgxResourceCandidates(ctx, spec) {
+		returnsLeak := !releasedByEarlierDefer(info, ctx.Body(), candidate, spec)
 		start, found := localCloserObligationStart(ctx.Graph(), info, candidate)
 		errorObject := acquisitionErrorObject(info, candidate.acquisition)
 		errorAssignments := objectAssignments(info, ctx.Body(), errorObject)
 		nextResults := storedNextResults(info, ctx.Body(), candidate.object)
 		rowsAssignments := objectAssignments(info, ctx.Body(), candidate.object)
 		if !found ||
-			!obligationReachesOpenReturnWithEdgeDischarge(
+			!obligationReachesLeak(
 				start,
 				func(node ast.Node) obligationEffect {
 					if pgxOwnershipHandedOff(
@@ -228,6 +231,7 @@ func runPGXResourceNotReleased(ctx *ControlFlowContext, spec pgxResourceSpec) ([
 									candidate.object,
 								))
 				},
+				returnsLeak,
 			) {
 			continue
 		}
@@ -288,11 +292,26 @@ func pgxResourceCandidates(ctx *ControlFlowContext, spec pgxResourceSpec) []loca
 			if _, nested := node.(*ast.FuncLit); nested {
 				return false
 			}
-			block, ok := node.(*ast.BlockStmt)
-			if !ok {
-				return true
+			// Statements come from blocks, case and comm clause bodies and
+			// if init statements; only a block's statements may continue
+			// past the end of an enclosing branch.
+			var (
+				statements []ast.Stmt
+				block *ast.BlockStmt
+			)
+			switch value := node.(type) {
+			case *ast.BlockStmt:
+				statements, block = value.List, value
+			case *ast.CaseClause:
+				statements = value.Body
+			case *ast.CommClause:
+				statements = value.Body
+			case *ast.IfStmt:
+				if value.Init != nil {
+					statements = []ast.Stmt{value.Init}
+				}
 			}
-			for statementIndex, statement := range block.List {
+			for statementIndex, statement := range statements {
 				acquisition, found := localCallAcquisitionAtStatement(statement)
 				if !found {
 					continue
@@ -304,12 +323,15 @@ func pgxResourceCandidates(ctx *ControlFlowContext, spec pgxResourceSpec) []loca
 					signature.Results().Len() != len(acquisition.identifiers) {
 					continue
 				}
-				following := followingStatements(
-					positions,
-					parents,
-					block,
-					statementIndex,
-				)
+				following := statements[statementIndex + 1:]
+				if block != nil {
+					following = followingStatements(
+						positions,
+						parents,
+						block,
+						statementIndex,
+					)
+				}
 				for index, identifier := range acquisition.identifiers {
 					if identifier == nil ||
 						identifier.Name == "_" ||
@@ -810,4 +832,86 @@ func usedOnlyInReturns(info *types.Info, body *ast.BlockStmt, acquired map[types
 		},
 	)
 	return only
+}
+
+// releasedByEarlierDefer reports whether a deferred function literal that
+// releases the candidate anywhere in its body, even conditionally, is
+// declared before its acquisition in a statement list that encloses the
+// acquisition, so the deferred call runs on every return after it, as in
+// var span trace.Span; defer func() { span.End() }(); _, span = tracer.Start(ctx, "x").
+func releasedByEarlierDefer(
+	info *types.Info,
+	body *ast.BlockStmt,
+	candidate localCloserCandidate,
+	spec pgxResourceSpec,
+) bool {
+	acquisition := candidate.acquisition
+	declared := candidate.object.Pos()
+	released := false
+	// Below a loop body that does not contain the declaration, a deferred
+	// release runs once per iteration but only for the last value, so the
+	// values of earlier iterations still leak. The walk follows only the
+	// nodes enclosing the acquisition, so once set the flag holds for every
+	// statement list it visits next.
+	insideOuterLoop := false
+	ast.Inspect(
+		body,
+		func(node ast.Node) bool {
+			// Only nodes that enclose the acquisition, outside function
+			// literals, can hold a block whose defers run after it.
+			if _, nested := node.(*ast.FuncLit);
+				nested ||
+					node == nil ||
+					released ||
+					acquisition.Pos() < node.Pos() ||
+					node.End() < acquisition.End() {
+				return false
+			}
+			var statements []ast.Stmt
+			switch value := node.(type) {
+			case *ast.ForStmt:
+				insideOuterLoop = insideOuterLoop ||
+					!containsPosition(value.Body, declared)
+			case *ast.RangeStmt:
+				insideOuterLoop = insideOuterLoop ||
+					!containsPosition(value.Body, declared)
+			case *ast.BlockStmt:
+				statements = value.List
+			case *ast.CaseClause:
+				statements = value.Body
+			case *ast.CommClause:
+				statements = value.Body
+			}
+			if insideOuterLoop {
+				return true
+			}
+			for _, statement := range statements {
+				deferred, ok := statement.(*ast.DeferStmt)
+				if !ok || deferred.Pos() > acquisition.Pos() {
+					continue
+				}
+				literal, ok := ast.Unparen(deferred.Call.Fun).(*ast.FuncLit)
+				if !ok {
+					continue
+				}
+				ast.Inspect(
+					literal.Body,
+					func(inner ast.Node) bool {
+						if call, ok := inner.(*ast.CallExpr);
+							ok &&
+								spec.released(
+									info,
+									call,
+									candidate.object,
+								) {
+							released = true
+						}
+						return !released
+					},
+				)
+			}
+			return !released
+		},
+	)
+	return released
 }
