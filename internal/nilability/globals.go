@@ -3,6 +3,7 @@ package nilability
 import (
 	"go/token"
 	"go/types"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -114,6 +115,23 @@ func (p *Package) GlobalState(global *ssa.Global) (Value, bool) {
 	return Value{}, false
 }
 
+// testStore reports whether a store comes from a _test.go file into a
+// variable a non-test file declares. Its state is solved from the non-test
+// files only, as the deep states of variables are, so a test that sets a
+// variable to nil does not change what production or test code reads
+// from it in the test variant (DEVELOP-7174). A store without a position
+// counts, as before.
+func (p *Package) testStore(store *ssa.Store, global *ssa.Global) bool {
+	return isTestFile(p.pkg.Prog.Fset, store.Pos()) &&
+		!isTestFile(p.pkg.Prog.Fset, global.Pos())
+}
+
+// isTestFile reports whether a position lies in a _test.go file.
+func isTestFile(fileSet *token.FileSet, position token.Pos) bool {
+	return position.IsValid() &&
+		strings.HasSuffix(fileSet.Position(position).Filename, "_test.go")
+}
+
 // writtenForeignGlobals finds the variables of other packages that this
 // package stores into or uses other than by loading them.
 func (p *Package) writtenForeignGlobals() map[*ssa.Global]bool {
@@ -178,6 +196,9 @@ func (p *Package) solveGlobals() {
 				case *ssa.Store:
 					if global, isGlobal := instruction.Addr.(*ssa.Global);
 						isGlobal {
+						if p.testStore(instruction, global) {
+							continue
+						}
 						use(global).stores = append(
 							use(global).stores,
 							instruction,
