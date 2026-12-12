@@ -816,6 +816,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"example.com/subtests/counters"
 	"github.com/stretchr/testify/require"
 )
 
@@ -910,6 +911,8 @@ func TestCaptures(t *testing.T) {
 	t.Run("array slice", func(t *testing.T) { copy(buffer[:], []int{1}) })
 	var pending stack[int]
 	t.Run("generic test method", func(t *testing.T) { pending.push() })
+	t.Run("package write", func(t *testing.T) { counters.Count = 1 })
+	t.Run("package pointer method", func(t *testing.T) { counters.Hits.Add(1) })
 	if hits.Load() != 1 || buffer[0] != 1 {
 		t.Fatal(hits.Load(), buffer)
 	}
@@ -982,6 +985,11 @@ func (a *Assertions) True(value bool, _ ...any) {
 		"package sample\n\nfunc ExportedCheck(n int) { _ = n }\n",
 	)
 	writeFixture(t, filepath.Join(root, "external_test.go"), external)
+	writeFixture(
+		t,
+		filepath.Join(root, "counters", "counters.go"),
+		"package counters\n\nimport \"sync/atomic\"\n\nvar Count int\n\nvar Hits atomic.Int64\n",
+	)
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)

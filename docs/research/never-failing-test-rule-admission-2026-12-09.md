@@ -146,7 +146,8 @@ index-assign, take the address of or write through a dereference of an
 outer variable; subtests that call a pointer method on an outer atomic
 counter, take it as a method value or copy into a slice of an outer
 array; a subtest that calls a method of a generic type declared in a test
-file; an external test's subtest that calls a helper from the package's
+file; subtests that assign to another package's plain variable or call a
+pointer method on one; an external test's subtest that calls a helper from the package's
 `export_test.go`, beside a reported external subtest; a subtest that uses the parent's `t` under another
 parameter name; a subtest that fails itself; the subtest of a skipped
 subtest; and a test that cannot fail, which is reported once as a test.

@@ -155,28 +155,28 @@ func usesOnlyPlainOuterValues(
 			case *ast.AssignStmt:
 				if value.Tok != token.DEFINE {
 					for _, target := range value.Lhs {
-						written[writtenVariable(target)] = true
+						written[writtenVariable(paths.info, target)] = true
 					}
 				}
 			case *ast.IncDecStmt:
-				written[writtenVariable(value.X)] = true
+				written[writtenVariable(paths.info, value.X)] = true
 			case *ast.RangeStmt:
 				if value.Tok == token.ASSIGN {
-					written[writtenVariable(value.Key)] = true
-					written[writtenVariable(value.Value)] = true
+					written[writtenVariable(paths.info, value.Key)] = true
+					written[writtenVariable(paths.info, value.Value)] = true
 				}
 			case *ast.UnaryExpr:
 				if value.Op == token.AND {
-					written[writtenVariable(value.X)] = true
+					written[writtenVariable(paths.info, value.X)] = true
 				}
 			case *ast.SelectorExpr:
 				if pointerMethodOnValue(paths.info, value) {
-					written[writtenVariable(value.X)] = true
+					written[writtenVariable(paths.info, value.X)] = true
 				}
 			case *ast.SliceExpr:
 				if _, array := paths.info.TypeOf(value.X).Underlying().(*types.Array);
 					array {
-					written[writtenVariable(value.X)] = true
+					written[writtenVariable(paths.info, value.X)] = true
 				}
 			}
 			return true
@@ -230,8 +230,9 @@ func pointerMethodOnValue(info *types.Info, selector *ast.SelectorExpr) bool {
 }
 
 // writtenVariable returns the variable an assigned or addressed expression
-// writes through, such as rows for rows[i].n, or nil.
-func writtenVariable(expression ast.Expr) *ast.Ident {
+// writes through, such as rows for rows[i].n or Hits for counters.Hits.n,
+// or nil.
+func writtenVariable(info *types.Info, expression ast.Expr) *ast.Ident {
 	for {
 		switch value := expression.(type) {
 		case *ast.Ident:
@@ -239,6 +240,12 @@ func writtenVariable(expression ast.Expr) *ast.Ident {
 		case *ast.IndexExpr:
 			expression = value.X
 		case *ast.SelectorExpr:
+			// counters.Hits names another package's variable.
+			if identifier, ok := value.X.(*ast.Ident); ok {
+				if _, imported := info.Uses[identifier].(*types.PkgName); imported {
+					return value.Sel
+				}
+			}
 			expression = value.X
 		case *ast.StarExpr:
 			expression = value.X
