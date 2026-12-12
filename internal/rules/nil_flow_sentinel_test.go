@@ -16,7 +16,10 @@ import (
 // exported error sentinel counts as non-nil through its facts: a method
 // that returns it for a nil receiver proves the receiver non-nil when its
 // error is nil, so a caller that checks the error demands nothing, unless
-// this package writes the sentinel or takes its address.
+// this package writes the sentinel or takes its address. A test file of the
+// sentinel's package that resets it changes only what that package's test
+// variant exports to its external test package, not what production code
+// or a non-test importer reads (DEVELOP-7174).
 func TestNilFlowTrustsDependencySentinels(t *testing.T) {
 	t.Parallel()
 
@@ -34,6 +37,26 @@ var ErrOverwritten = errors.New("overwritten")
 var ErrAddressed = errors.New("addressed")
 
 var ErrResetInTests = errors.New("reset in tests")
+
+type D struct{ f int }
+
+func (d *D) check() error {
+	if d == nil {
+		return ErrResetInTests
+	}
+	return nil
+}
+
+func load(d *D) int {
+	if err := d.check(); err != nil {
+		return 0
+	}
+	return d.f
+}
+
+// Run reads the sentinel the tests reset in production code, which sees
+// the ordinary package's state, where it is non-nil.
+func Run() int { return load(nil) }
 `,
 		"dep/dep_internal_test.go": `package dep
 
@@ -91,6 +114,20 @@ func (r *R) overwritten() error {
 	return nil
 }
 
+func (r *R) resetInTests() error {
+	if r == nil {
+		return dep.ErrResetInTests
+	}
+	return nil
+}
+
+func resetInTests(r *R) int {
+	if err := r.resetInTests(); err != nil {
+		return 0
+	}
+	return r.f
+}
+
 func (r *R) addressed() error {
 	if r == nil {
 		return dep.ErrAddressed
@@ -121,6 +158,7 @@ func addressed(r *R) int {
 
 func Use() int {
 	return trusted(nil) +
+		resetInTests(nil) +
 		overwritten(nil) /* overwritten */ +
 		addressed(nil) /* addressed */
 }
