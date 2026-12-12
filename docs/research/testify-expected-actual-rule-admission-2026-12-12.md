@@ -39,9 +39,10 @@ composite literal or a conversion built only from them, map keys
 included, read as expected values.
 
 testifylint also counts any composite literal, `time.Date`, and a
-value, its dereference or its `len` whose name matches its expected-name
-pattern, such as `want`; in turn this rule counts conversions to any type
-and constant builtin calls, which testifylint does not. The recognition of testify calls is shared with
+value, its dereference or its `len` whose name matches its
+expected-name pattern, such as `want`; in turn this rule counts
+conversions to any type and constant builtin calls, which testifylint
+does not. The recognition of testify calls is shared with
 `tautological-test-assertion`.
 
 ## Near Misses
