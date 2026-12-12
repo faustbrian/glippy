@@ -28,7 +28,7 @@ func (spanNotEndedRule) Metadata() Metadata {
 		Categories: []Category{CategoryCorrectness, CategoryMaintainability},
 		KnownLimitations: []string{
 			"Candidates are identifier-backed local assignments or one-spec initialized local var declarations of the trace.Span result of a method named Start whose results are a context.Context and a go.opentelemetry.io/otel/trace.Span; spans from trace.SpanFromContext, which the caller does not own, and from a struct field of function type named Start are not candidates.",
-			"Passing the span to any call, including a helper in the same module, hands it off without checking that the helper ends it, and a function literal that captures the span, such as a deferred closure, hands it off whatever its paths do.",
+			"Passing the span to any call other than the formatting calls below, including a helper in the same module, hands it off without checking that the helper ends it, and a function literal that captures the span, such as a deferred closure, hands it off whatever its paths do.",
 			"Passing the span to a fmt function, or as an any-typed argument of a log or log/slog function or method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the obligation open.",
 			"A span whose address is passed to a call, such as defer finish(&span, &err), and a span ended by a deferred function declared before Start assigns it are reported.",
 			"Spans started in a switch or select case body or in an if statement's init statement are not tracked.",
