@@ -224,6 +224,7 @@ inefficient-string-comparison,package,reads its own package and the exported API
 infinite-recursion,closure,control flow or SSA can use what callees in dependencies do
 insecure-cookie,package,reads its own package and the exported API of its imports
 integer-division-before-conversion,package,reads its own package and the exported API of its imports
+interface-method-count,file,reads only the file it reports on
 interrupt-without-sigterm,package,reads its own package and the exported API of its imports
 invalid-binary-write,package,reads its own package and the exported API of its imports
 invalid-build-constraint,file,reads only the file it reports on
@@ -401,6 +402,7 @@ reflect-value-compare,package,reads its own package and the exported API of its 
 regexp-compile-constant,package,reads its own package and the exported API of its imports
 regexp-compile-in-loop,package,reads its own package and the exported API of its imports
 relative-path-in-service,package,reads its own package and the exported API of its imports
+repeated-string-literal,package,reads only the non-test files of its own package
 request-context-in-goroutine,package,reads its own package and the exported API of its imports
 request-csv-formula-injection,package,reads its own package and the exported API of its imports
 request-forgery,package,reads its own package and the exported API of its imports

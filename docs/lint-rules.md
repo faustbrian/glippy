@@ -234,6 +234,7 @@ the documented compatibility policy.
 - [infinite-recursion](#infinite-recursion)
 - [insecure-cookie](#insecure-cookie)
 - [integer-division-before-conversion](#integer-division-before-conversion)
+- [interface-method-count](#interface-method-count)
 - [interrupt-without-sigterm](#interrupt-without-sigterm)
 - [invalid-binary-write](#invalid-binary-write)
 - [invalid-build-constraint](#invalid-build-constraint)
@@ -411,6 +412,7 @@ the documented compatibility policy.
 - [regexp-compile-constant](#regexp-compile-constant)
 - [regexp-compile-in-loop](#regexp-compile-in-loop)
 - [relative-path-in-service](#relative-path-in-service)
+- [repeated-string-literal](#repeated-string-literal)
 - [request-context-in-goroutine](#request-context-in-goroutine)
 - [request-csv-formula-injection](#request-csv-formula-injection)
 - [request-forgery](#request-forgery)
@@ -1128,7 +1130,7 @@ Exported package-scope interfaces usable as runtime values are reported in the e
 trailing /... trees listed in interface-provider-packages. Overlapping entries are rejected. Move
 the smallest required interface to its consumer.
 
-returns-interface owns return-site interface policy and golangci-lint interfacebloat method-count
+returns-interface owns return-site interface policy and interface-method-count owns method-count
 thresholds; this rule owns configured declaration placement.
 
 Configured by [lint.policy] `interface-provider-packages`. Owner: platform-architecture.
@@ -3675,8 +3677,7 @@ None.
 
 - `maximum` (`integer`; optional, default `30`, range `1..1000`): maximum permitted cognitive
   complexity
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -5213,8 +5214,7 @@ None.
 
 - `maximum` (`integer`; optional, default `30`, range `1..1000`): maximum permitted cyclomatic
   complexity
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -9966,8 +9966,7 @@ None.
 
 - `maximum` (`integer`; optional, default `5`, range `1..100`): maximum permitted control-flow
   nesting depth
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -15161,6 +15160,67 @@ float64(total / count)
 
 ```go
 float64(total) / float64(count)
+```
+
+## interface-method-count
+
+detects interfaces that declare too many methods
+
+Why it matters: a large interface is hard to implement and fake, and most consumers need only a few
+of its methods.
+
+An interface with many methods is hard to implement and to fake in tests, and it usually serves
+several consumers that each need only a few of its methods. The rule is adapted from golangci-lint's
+interfacebloat, and reports an interface type that declares more methods than the maximum, 10 by
+default as in interfacebloat. Embedded interfaces and type-set terms are not counted, since
+composing small interfaces is the remedy.
+
+- Default severity: `warn`
+- Presets: `complexity`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `interface-type`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `complexity`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `maximum` (`integer`; optional, default `10`, range `1..1000`): maximum permitted methods declared
+  in one interface
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
+
+### Known limitations
+
+- Unlike interfacebloat, which counts every element of the interface body, embedded interfaces and
+  type-set terms are not counted, and an embedded interface's methods are not added.
+- Each interface type is measured where it is written, including anonymous interfaces in signatures
+  and type parameter constraints.
+
+### Example: Split a large interface by consumer
+
+**Incorrect**
+
+```go
+type Store interface {
+	Get(id string) (Item, error)
+	Put(item Item) error
+	/* nine more methods */
+}
+```
+
+**Correct**
+
+```go
+type Getter interface{ Get(id string) (Item, error) }
+type Putter interface{ Put(item Item) error }
 ```
 
 ## interrupt-without-sigterm
@@ -25154,6 +25214,10 @@ None.
   wrappers.
 - The CLI isolates the exact upstream fact graph in one serialized same-binary unitchecker process;
   internal callers without that runner use the bounded in-process fact scheduler.
+- The in-process fact scheduler, which a run whose packages failed to load also falls back to,
+  analyzes a dependency that a test recompiles once, against the non-test package, so findings
+  through a wrapper that only an internal test file makes one can differ from go vet's in the
+  external test.
 - The configurable upstream funcs flag is not exposed as a Glippy rule option in this release.
 - The non-constant-format repair is suggestion-only because adding %s may not reflect the caller's
   intended formatting contract.
@@ -26994,6 +27058,72 @@ rates, err := os.ReadFile("config/rates.yaml")
 
 ```go
 rates, err := os.ReadFile(filepath.Join(config.Directory, "rates.yaml"))
+```
+
+## repeated-string-literal
+
+detects string literals a package repeats where a named constant would do
+
+Why it matters: a value written out in several places must change in all of them at once, and a typo
+in one copy goes unnoticed.
+
+A string written out in several places, such as a status, a key or a header name, has to be changed
+in every place at once, and a typo in one copy goes unnoticed. The rule is adapted from
+golangci-lint's goconst with golangci-lint's defaults, and reports the first occurrence of a string
+literal of at least min-length characters that the package's non-test files repeat at least
+min-occurrences times in assignments, == and != comparisons, case clauses, return statements and
+composite literals. When a constant with the same value already exists, the message names it.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `min-length` (`integer`; optional, default `3`, range `1..1000`): minimum number of characters in
+  a reported string
+- `min-occurrences` (`integer`; optional, default `3`, range `2..1000`): minimum number of
+  occurrences of a reported string
+
+### Known limitations
+
+- Literals passed as call arguments are not counted, as in goconst's default, nor are numbers, var
+  declarations and constant declarations.
+- Each package is counted on its own and reported once, at the first occurrence, where goconst
+  reports once per file; test files and generated files are not counted, and a constant in a
+  generated file is not named.
+- As with golangci-lint's default number range, a string that parses as an integer other than 3,
+  such as "200" or "0644", is not counted.
+- goconst's ignore lists, number options and constant-expression evaluation have no counterpart.
+
+### Example: Name the repeated value
+
+**Incorrect**
+
+```go
+if status == "pending" { ... }
+return "pending"
+job.Status = "pending"
+```
+
+**Correct**
+
+```go
+const statusPending = "pending"
+
+if status == statusPending { ... }
 ```
 
 ## request-context-in-goroutine
@@ -34280,8 +34410,7 @@ None.
 
 - `maximum` (`integer`; optional, default `100`, range `1..10000`): maximum permitted logical source
   lines
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -34333,8 +34462,7 @@ None.
 ### Configuration
 
 - `maximum` (`integer`; optional, default `7`, range `1..100`): maximum permitted parameters
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -34385,8 +34513,7 @@ None.
 ### Configuration
 
 - `maximum` (`integer`; optional, default `3`, range `1..100`): maximum permitted results
-- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
-  files
+- `include-tests` (`boolean`; optional, default `false`): analyze _test.go files
 
 ### Known limitations
 
@@ -37795,6 +37922,9 @@ None.
   and the = form.
 - As upstream, any other read or write of the same field anywhere in the function counts as a use,
   so two dead writes to one field hide each other.
+- A dependency that a test recompiles is analyzed against the non-test package, so whether one of
+  its functions never returns can differ from go vet's when an internal test file adds a method that
+  shadows a promoted one.
 
 ### Example: Update the element, not a copy
 
