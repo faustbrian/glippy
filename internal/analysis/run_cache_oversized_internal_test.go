@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/faustbrian/glippy/internal/cache"
+	"github.com/faustbrian/glippy/internal/policy/analyzers/packagelayout"
 	"github.com/faustbrian/glippy/internal/rules"
 	"github.com/faustbrian/glippy/internal/source"
 )
@@ -81,5 +82,58 @@ func TestPackageRunCacheMarksAnOversizedRun(t *testing.T) {
 	var result PackageResult
 	if _, hit, err := c.restore(ctx, nil, nil, nil, &result); err != nil || hit {
 		t.Fatalf("restore() over the marker = %t, %v, want a miss", hit, err)
+	}
+}
+
+// TestPackageRunCacheStoresOtherListingsBesideAnOversizedMarker covers a
+// marker left by a run that read some directories: a run with the same key
+// but other listings, whose entry fits, is still stored behind the run key's
+// manifest.
+func TestPackageRunCacheStoresOtherListingsBesideAnOversizedMarker(t *testing.T) {
+	t.Parallel()
+
+	store, err := cache.Open(filepath.Join(t.TempDir(), "cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(
+		func() {
+			if err := store.Close(); err != nil {
+				t.Error(err)
+			}
+		},
+	)
+	ctx := context.Background()
+	c := &packageRunCache{
+		plan: &packageCachePlan{options: PackageCacheOptions{Store: store}},
+		key: cache.Key(cache.DigestOf([]byte("listed run"))),
+	}
+	directory := t.TempDir()
+	earlier := map[string]map[string]cache.Digest{
+		packagelayout.Rule.ID: {directory: cache.DigestOf([]byte("an earlier listing"))},
+	}
+	markerKey, _ := readsKey(c.key, earlier)
+	if err := store.Put(ctx, markerKey, packageRunOversizedMarker); err != nil {
+		t.Fatal(err)
+	}
+	current, err := packagelayout.ListingDigest(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := map[string]map[string]cache.Digest{packagelayout.Rule.ID: {directory: current}}
+	file, err := source.Load("/m/small.go", []byte("package small\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	core := packageRunCore{files: []*source.File{file}, byPath: map[string][]rules.Diagnostic{}}
+	if err := c.store(ctx, PackageResult{DirectoryReads: reads}, core); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := store.Get(ctx, c.key); err != nil || !found {
+		t.Fatalf("no manifest under the run key: %t, %v", found, err)
+	}
+	resultKey, _ := readsKey(c.key, reads)
+	if _, found, err := store.Get(ctx, resultKey); err != nil || !found {
+		t.Fatalf("no result under the current listing: %t, %v", found, err)
 	}
 }

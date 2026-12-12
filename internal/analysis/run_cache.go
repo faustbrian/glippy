@@ -413,9 +413,10 @@ func (c *packageRunCache) store(
 	return nil
 }
 
-// packageRunOversizedMarker is stored under a run key whose entry exceeds
-// the store's size limit. It is not JSON, so it is never read as a manifest
-// or a result.
+// packageRunOversizedMarker is stored, in place of an entry that exceeds the
+// store's size limit, under the key that entry would have: the run key with
+// the listings it read. It is not JSON, so it is never read as a manifest or
+// a result.
 var packageRunOversizedMarker = []byte("glippy-package-run-oversized-v1")
 
 // consistentDirectoryReads reports whether every package that read a
