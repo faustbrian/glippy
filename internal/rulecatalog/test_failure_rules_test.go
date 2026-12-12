@@ -804,6 +804,8 @@ func TestNeverFailingTestReportsSubtestsThatCaptureNothingThatCanFail(t *testing
 
 func compute() (int, error) { return 1, nil }
 
+func Compute() (int, error) { return compute() }
+
 type options struct{ onErr func(error) }
 
 func process(o options) { _ = o }
@@ -811,10 +813,15 @@ func process(o options) { _ = o }
 	input := `package sample
 
 import (
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+type stack[T any] struct{}
+
+func (stack[T]) push() {}
 
 type plainRow struct {
 	name string
@@ -896,6 +903,16 @@ func TestCaptures(t *testing.T) {
 	})
 	t.Run("array write", func(t *testing.T) { grid[1] = 2 })
 	t.Run("deref write", func(t *testing.T) { (*&row).n = 2 })
+	var hits atomic.Int64
+	t.Run("pointer method", func(t *testing.T) { hits.Add(1) })
+	t.Run("pointer method value", func(t *testing.T) { add := hits.Add; _ = add })
+	var buffer [4]int
+	t.Run("array slice", func(t *testing.T) { copy(buffer[:], []int{1}) })
+	var pending stack[int]
+	t.Run("generic test method", func(t *testing.T) { pending.push() })
+	if hits.Load() != 1 || buffer[0] != 1 {
+		t.Fatal(hits.Load(), buffer)
+	}
 	results := make([]int, 1)
 	t.Run("slice", func(t *testing.T) { results[0] = 1 })
 	t.Run("reference", func(t *testing.T) { _ = caseRow{}.in; _ = (&node{}).next; _ = len(results) })
@@ -910,6 +927,22 @@ func TestCaptures(t *testing.T) {
 
 func TestCannotFail(t *testing.T) {
 	t.Run("only", func(t *testing.T) {})
+}
+`
+	external := `package sample_test
+
+import (
+	"testing"
+
+	"example.com/subtests"
+)
+
+func TestExternal(t *testing.T) {
+	if _, err := sample.Compute(); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("export helper", func(t *testing.T) { sample.ExportedCheck(1) })
+	t.Run("external free", func(t *testing.T) { _, _ = sample.Compute() })
 }
 `
 	testify := `package require
@@ -943,6 +976,12 @@ func (a *Assertions) True(value bool, _ ...any) {
 	writeFixture(t, filepath.Join(root, "testify", "require", "require.go"), testify)
 	writeFixture(t, filepath.Join(root, "sample.go"), library)
 	writeFixture(t, filepath.Join(root, "sample_test.go"), input)
+	writeFixture(
+		t,
+		filepath.Join(root, "export_test.go"),
+		"package sample\n\nfunc ExportedCheck(n int) { _ = n }\n",
+	)
+	writeFixture(t, filepath.Join(root, "external_test.go"), external)
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
 		t.Fatal(err)
@@ -967,11 +1006,20 @@ func (a *Assertions) True(value bool, _ ...any) {
 	if err != nil || len(result.LoadDiagnostics) != 0 {
 		t.Fatalf("fixture = %#v, %v", result, err)
 	}
-	var diagnostics []rules.Diagnostic
+	var diagnostics, externalDiagnostics []rules.Diagnostic
 	for _, file := range result.Files {
-		if strings.HasSuffix(file.Path, "sample_test.go") {
+		switch filepath.Base(file.Path) {
+		case "sample_test.go":
 			diagnostics = file.Diagnostics
+		case "external_test.go":
+			externalDiagnostics = file.Diagnostics
 		}
+	}
+	if len(externalDiagnostics) != 1 ||
+		externalDiagnostics[0].MessageKey != "never-failing-subtest" ||
+		externalDiagnostics[0].Range.Start !=
+			strings.Index(external, "func(t *testing.T) { _, _ = sample.Compute()") {
+		t.Fatalf("external diagnostics = %#v", externalDiagnostics)
 	}
 	if len(diagnostics) != 2 {
 		t.Fatalf("never-failing-test diagnostics = %#v", diagnostics)

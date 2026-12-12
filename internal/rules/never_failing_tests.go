@@ -105,7 +105,7 @@ func neverFailingSubtests(
 					return false
 				}
 				if paths.body(literal.Body).fails ||
-					!usesOnlyPlainOuterValues(paths, literal) {
+					!usesOnlyPlainOuterValues(ctx, paths, literal) {
 					visit(literal.Body)
 					return false
 				}
@@ -136,8 +136,14 @@ func neverFailingSubtests(
 // variable it uses from outside, including package variables, has a plain
 // type, holding no testing value, function, interface or reference, and
 // is only read, and it calls no function declared in a _test.go file,
-// which may read package state the test set up.
-func usesOnlyPlainOuterValues(paths *testFailureAnalysis, literal *ast.FuncLit) bool {
+// which may read package state the test set up. Calling a pointer method
+// on an outer variable or slicing an outer array counts as a write, since
+// both take its address.
+func usesOnlyPlainOuterValues(
+	ctx *TypesContext,
+	paths *testFailureAnalysis,
+	literal *ast.FuncLit,
+) bool {
 	outside := func(object types.Object) bool {
 		return object.Pos() < literal.Pos() || object.Pos() >= literal.End()
 	}
@@ -163,6 +169,15 @@ func usesOnlyPlainOuterValues(paths *testFailureAnalysis, literal *ast.FuncLit) 
 				if value.Op == token.AND {
 					written[writtenVariable(value.X)] = true
 				}
+			case *ast.SelectorExpr:
+				if pointerMethodOnValue(paths.info, value) {
+					written[writtenVariable(value.X)] = true
+				}
+			case *ast.SliceExpr:
+				if _, array := paths.info.TypeOf(value.X).Underlying().(*types.Array);
+					array {
+					written[writtenVariable(value.X)] = true
+				}
 			}
 			return true
 		},
@@ -177,7 +192,14 @@ func usesOnlyPlainOuterValues(paths *testFailureAnalysis, literal *ast.FuncLit) 
 			}
 			switch object := paths.info.Uses[identifier].(type) {
 			case *types.Func:
-				plain = !paths.declarations.inTests[object]
+				// Methods of generic types and helpers in another package's
+				// export_test.go count by the file that declares them.
+				plain = !isTestFilePath(
+					ctx.
+						fileSet.
+						PositionFor(object.Origin().Pos(), false).
+						Filename,
+				)
 			case *types.Var:
 				if !object.IsField() && object.Parent() != nil && outside(object) {
 					plain = !written[identifier] &&
@@ -191,6 +213,20 @@ func usesOnlyPlainOuterValues(paths *testFailureAnalysis, literal *ast.FuncLit) 
 		},
 	)
 	return plain
+}
+
+// pointerMethodOnValue reports whether a selector calls, or takes as a
+// method value, a pointer-receiver method on an addressable value, which
+// takes the value's address.
+func pointerMethodOnValue(info *types.Info, selector *ast.SelectorExpr) bool {
+	selection := info.Selections[selector]
+	if selection == nil || selection.Kind() != types.MethodVal {
+		return false
+	}
+	signature := selection.Obj().Type().(*types.Signature)
+	_, pointerReceiver := signature.Recv().Type().(*types.Pointer)
+	_, pointerValue := selection.Recv().Underlying().(*types.Pointer)
+	return pointerReceiver && !pointerValue
 }
 
 // writtenVariable returns the variable an assigned or addressed expression

@@ -71,7 +71,8 @@ the rule reports a subtest on its own, in a test that can fail, by the
 opposite test: a function literal passed to `Run` that has no failure path,
 calls no function declared in a `_test.go` file, which may read state the
 test set up, and only reads, without assigning to, incrementing or taking
-the address of, variables declared outside it whose types are plain
+the address of, explicitly or by calling a pointer method on it or slicing
+it as an array, variables declared outside it whose types are plain
 values: numbers, booleans, strings, and arrays and structs of them.
 Package variables count like local ones. A subtest that uses anything
 else, a testing value, an interface, a function, a pointer, slice, map or
@@ -142,7 +143,11 @@ function field passed to a non-test function, a package variable holding
 an assertion object, a test helper that reads one, a slice, a pointer and
 a struct holding a slice; subtests that assign, increment, range-assign,
 index-assign, take the address of or write through a dereference of an
-outer variable; a subtest that uses the parent's `t` under another
+outer variable; subtests that call a pointer method on an outer atomic
+counter, take it as a method value or copy into a slice of an outer
+array; a subtest that calls a method of a generic type declared in a test
+file; an external test's subtest that calls a helper from the package's
+`export_test.go`, beside a reported external subtest; a subtest that uses the parent's `t` under another
 parameter name; a subtest that fails itself; the subtest of a skipped
 subtest; and a test that cannot fail, which is reported once as a test.
 
