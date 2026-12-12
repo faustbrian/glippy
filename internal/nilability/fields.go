@@ -342,17 +342,6 @@ func (f *flow) zeroAt(
 				return false
 			}
 		}
-		// In a function that converts pointers to unsafe.Pointer, a field
-		// store on an object of another struct type may be this escaped
-		// one seen through that type, as layout punning does.
-		if store, isStore := instruction.(*ssa.Store); isStore && f.convertsToUnsafe() {
-			if target, isField := store.Addr.(*ssa.FieldAddr);
-				isField &&
-					!types.Identical(target.X.Type(), allocation.Type()) &&
-					escapes(allocation, 0, escaped) {
-				return true
-			}
-		}
 		return mayWriteField(
 			instruction,
 			field,
@@ -508,8 +497,9 @@ func sameField(left, right *ssa.FieldAddr) bool {
 // mayWriteField reports whether an instruction could change the field that
 // address selects on base: a store to the same field of an object that may
 // be base, a store through a pointer of the field's type that is not a
-// field address, a call other than len and cap, or a goroutine, defer or
-// channel operation.
+// field address, in a function that converts to unsafe.Pointer a field
+// store on another struct type that may view base, a call other than len
+// and cap, or a goroutine, defer or channel operation.
 func mayWriteField(
 	instruction ssa.Instruction,
 	field int,
@@ -558,6 +548,14 @@ func mayWriteField(
 		return true
 	}
 	if target.Field != field || !sameStructUnderlying(target.X.Type(), structPointer) {
+		// In a function that converts pointers to unsafe.Pointer, a field
+		// store on an object of another struct type may write this one
+		// seen through that type, as layout punning does (DEVELOP-7142).
+		if escaped.flow.convertsToUnsafe() &&
+			!sameStructUnderlying(target.X.Type(), structPointer) &&
+			mayView(base, resolve(target.X), escaped) {
+			return true
+		}
 		// A store to a field that holds a struct or an array by value may
 		// hold the tracked object.
 		switch store.Val.Type().Underlying().(type) {
@@ -587,6 +585,21 @@ func sameStructUnderlying(left, right types.Type) bool {
 			leftPointer.Elem().Underlying(),
 			rightPointer.Elem().Underlying(),
 		)
+}
+
+// mayView reports whether an object of another struct type, reached
+// through other, may be base seen through a punned type. A fresh local
+// allocation is only itself, so it views no parameter or other allocation,
+// and an allocation whose address stays local is viewed by none.
+func mayView(base, other ssa.Value, escaped *escapeMemo) bool {
+	if _, fresh := other.(*ssa.Alloc); fresh && other != base {
+		switch base.(type) {
+		case *ssa.Alloc, *ssa.Parameter:
+			return false
+		}
+	}
+	allocation, isAlloc := base.(*ssa.Alloc)
+	return !isAlloc || escapes(allocation, 0, escaped)
 }
 
 // maxEscapeDepth bounds how deep escapes follows addresses stored into and
