@@ -3,18 +3,18 @@
 ## Defect
 
 golangci-lint's thelper asks a test helper to call `Helper` as its first
-statement, so a failure in any statement names the caller's line, to take
-its testing parameter first or right after a `context.Context`, and to
-name it `t`, `b`, `f` or `tb` for `*testing.T`, `*testing.B`,
+statement, so a failure in any statement names the caller's line, to
+take its testing parameter first or right after a `context.Context`, and
+to name it `t`, `b`, `f` or `tb` for `*testing.T`, `*testing.B`,
 `*testing.F` and `testing.TB`. DEVELOP-7392 ports these checks, which
 DEVELOP-6751 recorded as not ported.
 
 ## Existing Coverage
 
 `missing-test-helper-call` reports a helper that fails the test without
-ever calling `Helper`. No compiler, `go vet`, Staticcheck or Glippy check
-looks at where `Helper` is called or at the testing parameter's position
-or name.
+ever calling `Helper`. No compiler, `go vet`, Staticcheck or Glippy
+check looks at where `Helper` is called or at the testing parameter's
+position or name.
 
 ## Contract
 
