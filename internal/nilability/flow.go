@@ -1075,6 +1075,7 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 		// Everything the assumption compares nil, through conversions and
 		// forwarded loads included, is assumed rather than checked.
 		before := maps.Clone(current.checkedNil)
+		wasAssumed := maps.Clone(current.assumed)
 		beforeOrigins := maps.Clone(current.conditioned)
 		f.untrusted = true
 		f.applyConditions(
@@ -1096,7 +1097,11 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 				} else {
 					delete(current.conditioned, value)
 				}
-				continue
+				// Restating the fact clears its mark, so an earlier
+				// assumption's is put back (DEVELOP-7367).
+				if _, assumed := wasAssumed[value]; !assumed {
+					continue
+				}
 			}
 			if current.assumed == nil {
 				current.assumed = make(map[ssa.Value]struct{})
@@ -2430,11 +2435,16 @@ func (f *flow) refineNil(
 	if isNil {
 		current.pass(operand)
 		if nilCapable(operand.Type()) {
+			// An untrusted refinement that restates a sure fact, as
+			// assert.Nil(t, p) inside `if p == nil`, leaves it sure
+			// (DEVELOP-7368), as refineBool does for a bool.
+			_, checked := current.checkedNil[operand]
+			restated := checked && current.sure(operand)
 			current.setCheckedNil(operand, pos)
 			if f.conditionOrigin.Kind == CalleeCondition {
 				current.condition(operand, f.conditionOrigin)
 			}
-			if f.untrusted || throughInterface {
+			if (f.untrusted || throughInterface) && !restated {
 				current.markUnsure(operand)
 			}
 		}
@@ -2442,8 +2452,10 @@ func (f *flow) refineNil(
 	} else {
 		current.fail(operand, Origin{Kind: GuardFailed, Pos: pos})
 		if nilCapable(operand.Type()) {
+			_, known := current.nonNil[operand]
+			restated := known && current.sure(operand)
 			current.setNonNil(operand)
-			if f.untrusted || throughInterface {
+			if (f.untrusted || throughInterface) && !restated {
 				current.markUnsure(operand)
 			}
 		}
