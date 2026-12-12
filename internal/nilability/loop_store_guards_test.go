@@ -215,6 +215,84 @@ func reportedFieldStoredInEarlierOuterIteration(b *box, m map[int]*T, kss [][]in
 	return s
 }
 
+func reportedReadBeforeGuardForwarded(m map[int]*T, ks []int) int {
+	g = &T{}
+	s := 0
+	for _, k := range ks {
+		if g == nil {
+			s--
+		}
+		v, ok := m[k]
+		if ok {
+			s += g.f
+		}
+		var x *T
+		if ok {
+			x = v
+		}
+		g = x
+	}
+	return s
+}
+
+func silentGuardBeforeConditionalStore(m map[int]*T, k int, c bool) int {
+	g = &T{}
+	v, ok := m[k]
+	var x *T
+	if ok {
+		x = v
+	}
+	if c {
+		g = x
+	}
+	if ok {
+		return g.f
+	}
+	return 0
+}
+
+func reportedFieldReadBeforeGuardForwarded(b *box, m map[int]*T, ks []int) int {
+	b.p = &T{}
+	s := 0
+	for _, k := range ks {
+		if b.p == nil {
+			s--
+		}
+		v, ok := m[k]
+		if ok {
+			s += b.p.f
+		}
+		var x *T
+		if ok {
+			x = v
+		}
+		b.p = x
+	}
+	return s
+}
+
+func reportedLazyMapReadBeforeGuardForwarded(lazy, m map[int]*T, ks []int) int {
+	if _, found := lazy[0]; !found {
+		lazy[0] = &T{}
+	}
+	s := 0
+	for _, k := range ks {
+		if lazy[0] == nil {
+			s--
+		}
+		v, ok := m[k]
+		if ok {
+			s += lazy[0].f
+		}
+		var x *T
+		if ok {
+			x = v
+		}
+		lazy[0] = x
+	}
+	return s
+}
+
 func reportedAheadStoreCheckedInLaterIteration(ks []int, y *T) int {
 	g = &T{}
 	s := 0
@@ -395,6 +473,10 @@ func silentResetInOuterLoop(m map[int]*T, ks [][]int) int {
 			"reportedFieldStoredInEarlierIteration": true,
 			"reportedGlobalCheckedBeforeStore": true,
 			"silentGuardDefinedBeforeLoop": false,
+			"reportedReadBeforeGuardForwarded": true,
+			"silentGuardBeforeConditionalStore": false,
+			"reportedFieldReadBeforeGuardForwarded": true,
+			"reportedLazyMapReadBeforeGuardForwarded": true,
 			"reportedAheadStoreCheckedInLaterIteration": true,
 			"silentAheadStoreOfValueFromBeforeLoop": false,
 			"silentAheadStoreOfForwardedGlobal": false,
