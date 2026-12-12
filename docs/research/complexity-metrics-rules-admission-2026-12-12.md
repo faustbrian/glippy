@@ -14,10 +14,9 @@ contract beyond a weighted syntax score. Sonar's published cognitive
 complexity specification, which gocognit implements and golangci-lint
 ships, now supplies that contract: each increment is defined, so a
 reported value can be checked by hand, and users migrating from
-golangci-lint get the same threshold semantics. maintidx is declined for
-the reason that admission gave: the maintainability index is a weighted
+golangci-lint get the same threshold semantics. maintidx, a weighted
 blend of Halstead volume, cyclomatic complexity and line count with no
-observable meaning of its own.
+observable meaning of its own, stays declined for that reason.
 
 ## Existing Coverage
 
@@ -66,18 +65,13 @@ not count as recursion, and a bodyless declaration is skipped. A closure is meas
 in its enclosing function, the maximum is exclusive, and test files are
 skipped by default.
 
-## False-Positive Boundary
+## Boundaries, Presets, Tier And Fix
 
-Both values are exact for their definitions. Whether a function above
-the threshold should be split is a design judgement; long table-driven
-dispatch functions score high and are often clearest as they are.
-
-## Presets, Tier And Fix
-
-Both rules join `complexity`, as the gap analysis proposed, which the
-`strict` profile includes. They are syntax rules, read each function
-once, skip generated files, support Go 1.25 and later, and honor ordinary
-suppressions. No fix is offered.
+Both values are exact for their definitions; whether a function above
+the threshold should be split is a design judgement. Both rules join
+`complexity`, as the gap analysis proposed, which the `strict` profile
+includes. They are syntax rules, skip generated files, support Go 1.25
+and later, honor ordinary suppressions, and offer no fix.
 
 ## Frequency, Cost, And Dogfood
 
@@ -92,9 +86,6 @@ reports:
   and 1,024 in go-identity, with a median of 41 and a maximum of 442.
 
 Outside go-identity the hits are long configuration loaders and
-analyzers, such as go-analysis's configuration validation at 61.
-
-## Compatibility
-
-Both rules join `complexity`, which the `strict` profile enables, so
-they add findings there; this is a minor change with release notes.
+analyzers, such as go-analysis's configuration validation at 61. The
+rules add findings to the `strict` profile, a minor change with release
+notes.
