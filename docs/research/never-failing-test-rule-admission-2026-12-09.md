@@ -62,12 +62,28 @@ functions passed to `Run`, `Cleanup` and `Fuzz` are followed. A function
 without a body, from another package, or already on the current chain of
 followed calls counts as able to fail.
 
-Subtests are not reported on their own. A test that runs a subtest can
-fail when the subtest can, and the subtest literal is part of the walked
-body. Three review rounds found that whether a subtest fails through state
-it captures from its parent test, such as an assertion object, a suite
-accessor or a harness reached through an alias, cannot be decided reliably
-from types, so reporting subtests is left to a follow-up.
+A test that runs a subtest can fail when the subtest can, and the subtest
+literal is part of the walked body. Three review rounds found that whether
+a subtest fails through state it captures from its parent test, such as an
+assertion object, a suite accessor or a harness reached through an alias,
+cannot be decided reliably by following each shape. Since DEVELOP-7029
+the rule reports a subtest on its own, in a test that can fail, by the
+opposite test: a function literal passed to `Run` that has no failure path,
+calls no function declared in a `_test.go` file, which may read state the
+test set up, and only reads, without assigning to, incrementing or taking
+the address of, explicitly or by calling a pointer method on it or slicing
+it as an array, variables declared outside it whose types are plain
+values: numbers, booleans, strings, and arrays and structs of them.
+Package variables count like local ones. A subtest that uses anything
+else, a testing value, an interface, a function, a pointer, slice, map or
+channel, or a struct holding one, is not reported, because it may fail
+through it or hand a result back to the parent test, which may check it.
+Of nested reportable subtests only the outermost is reported, at its
+`func` keyword. Subtests that start with an unconditional skip are not
+reported, and neither are the subtests inside them;
+`unconditionally-skipped-test` checks only `Test` functions. Code outside
+the test files that stores a testing value in its own package state is
+not seen.
 
 The rule leaves alone a test whose first statement, after any
 `t.Parallel()`, is a skip; `unconditionally-skipped-test` reports it.
@@ -115,7 +131,26 @@ function field in a struct literal, reads a testing field and runs a
 logging subtest; a goroutine race-only test and a timeout-only test; a
 test whose only subtest is a named non-failing function; and local
 declarations and loops. A test whose subtests include one that fails is
-not reported, whatever its other subtests do.
+not reported as a test, whatever its other subtests do.
+
+Subtest fixtures report a subtest that reads a plain struct, an int, a
+plain package variable and an array, and compile-only and empty subtests
+of a test that can fail. They leave alone subtests that use an assertion
+object, a suite whose accessor builds one, an alias of the assertion
+object, a harness one field deeper, through a method and through its
+testing field, a closure, a method value, an interface, a struct with a
+function field passed to a non-test function, a package variable holding
+an assertion object, a test helper that reads one, a slice, a pointer and
+a struct holding a slice; subtests that assign, increment, range-assign,
+index-assign, take the address of or write through a dereference of an
+outer variable; subtests that call a pointer method on an outer atomic
+counter, take it as a method value or copy into a slice of an outer
+array; a subtest that calls a method of a generic type declared in a test
+file; subtests that assign to another package's plain variable or call a
+pointer method on one; an external test's subtest that calls a helper from the package's
+`export_test.go`, beside a reported external subtest; a subtest that uses the parent's `t` under another
+parameter name; a subtest that fails itself; the subtest of a skipped
+subtest; and a test that cannot fail, which is reported once as a test.
 
 ## False-Positive Boundary
 
@@ -153,6 +188,14 @@ modules of the private application monorepo, at the reviewed head,
 reports 44 tests, one fewer than the survey's syntax prototype, which also
 reported one subtest, with no new false-positive class. Seven Golib
 modules did not load because of unresolved local dependencies.
+
+With subtest reporting (DEVELOP-7029), a run over 248 Golib modules and
+nine private application modules reports the same 42 tests as the
+current rule and no subtest. A diagnostic build that reported every
+subtest without a failure path of its own, whatever it used from outside,
+also reported none, so the rule cannot report a subtest there at all and
+the outer-value check, which only removes reports, adds no false one. Seven go-identity and
+go-passkey modules did not load because of in-progress work.
 
 Of the 31 Golib reports:
 
