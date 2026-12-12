@@ -1394,7 +1394,10 @@ func loadNativeEffectFacts(
 			seen[root.PkgPath] = struct{}{}
 		}
 	}
-	current := localEffectImports(roots, prefixes, seen)
+	// The package graph lists every local package the roots import,
+	// directly or not, so the layers load in one call. A later round loads
+	// only what that graph left out.
+	current := localEffectClosure(roots, prefixes, seen)
 	layers := make([][]*packages.Package, 0)
 	maximumPackages := options.MaxPackages
 	if maximumPackages == 0 {
@@ -1418,6 +1421,14 @@ func loadNativeEffectFacts(
 		}
 		loadedSources[path] = struct{}{}
 		loadedBytes += int64(len(file.Bytes()))
+	}
+	// With dependency syntax the load already type-checked every local
+	// import from source, so those packages are the layers as they are.
+	if options.LoadDependencySyntax {
+		if typed, ok := typedLocalImports(roots, current); ok {
+			layers = append(layers, typed)
+			current = localEffectImports(typed, prefixes, seen)
+		}
 	}
 	for len(current) != 0 {
 		if err := ctx.Err(); err != nil {
@@ -1793,6 +1804,70 @@ func effectModuleProvidesLocalSource(module *packages.Module) bool {
 		return true
 	}
 	return module.Replace != nil && module.Replace.Dir != "" && module.Replace.Version == ""
+}
+
+// typedLocalImports returns the packages at paths in the roots' package
+// graph, each loaded from source with its syntax and type information, or
+// false when any of them was not.
+func typedLocalImports(roots []*packages.Package, paths []string) ([]*packages.Package, bool) {
+	wanted := make(map[string]bool, len(paths))
+	for _, path := range paths {
+		wanted[path] = true
+	}
+	found := make(map[string]*packages.Package, len(paths))
+	packages.Visit(
+		roots,
+		nil,
+		func(pkg *packages.Package) {
+			if wanted[pkg.PkgPath] && pkg.ID == pkg.PkgPath {
+				found[pkg.PkgPath] = pkg
+			}
+		},
+	)
+	result := make([]*packages.Package, 0, len(paths))
+	for _, path := range paths {
+		pkg := found[path]
+		if pkg == nil || pkg.Types == nil || pkg.TypesInfo == nil || len(pkg.Syntax) == 0 {
+			return nil, false
+		}
+		result = append(result, pkg)
+	}
+	return result, true
+}
+
+// localEffectClosure returns the paths of the local packages that roots
+// import, directly or not, by the package graph, marking each seen.
+func localEffectClosure(
+	roots []*packages.Package,
+	prefixes []string,
+	seen map[string]struct{},
+) []string {
+	imports := make(map[string]struct{})
+	visited := make(map[*packages.Package]bool)
+	var visit func(*packages.Package)
+	visit = func(pkg *packages.Package) {
+		if pkg == nil || visited[pkg] {
+			return
+		}
+		visited[pkg] = true
+		for _, path := range sortedImportPaths(pkg) {
+			imported := pkg.Imports[path]
+			if imported == nil {
+				continue
+			}
+			if effectPathWithinModules(imported.PkgPath, prefixes) {
+				if _, found := seen[imported.PkgPath]; !found {
+					seen[imported.PkgPath] = struct{}{}
+					imports[imported.PkgPath] = struct{}{}
+				}
+			}
+			visit(imported)
+		}
+	}
+	for _, root := range roots {
+		visit(root)
+	}
+	return slices.Sorted(maps.Keys(imports))
 }
 
 func localEffectImports(
