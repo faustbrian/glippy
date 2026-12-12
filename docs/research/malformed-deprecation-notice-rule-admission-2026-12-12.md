@@ -14,9 +14,9 @@ can read but no tool recognizes warns no caller:
 func Open(path string) (*File, error)
 ```
 
-The same holds for `DEPRECATED:`, `Deprecated.`, `Deprecated,`, a
-misspelling such as `Depreacted:`, and prose such as "This function is
-deprecated" or "deprecated, use X instead".
+The same holds for `DEPRECATED:`, `Deprecated,`, a misspelling such as
+`Depreacted:`, a `Deprecated:` line inside another paragraph, and prose
+such as "This function is deprecated" or "Deprecated! Use X".
 
 gocritic reports these as `deprecatedComment`, one of its default checks,
 which the private application monorepo ran through golangci-lint before
@@ -31,49 +31,56 @@ notice. Nothing reports a notice that is not recognized.
 
 ## Contract
 
-The rule inspects the doc comments that `empty-deprecation-notice`
+The rule follows gocritic v0.15.0's `deprecatedComment` check line by
+line. It inspects the doc comments that `empty-deprecation-notice`
 inspects: the package clause, package-level declarations, type and value
-specifications, struct fields and interface methods. A doc comment with a
-paragraph that begins with `Deprecated: ` is skipped. In any other, it
-reports the first line outside a code block that:
+specifications, struct fields and interface methods. Lines are normalized
+as go/doc does: directives are dropped, one space after `//` is dropped,
+and the common indentation is removed, so a line still indented belongs
+to a code block. For each line of at least twelve characters it reports
+the first that:
 
-- begins with `Deprecated: `, `Deprecated. ` or `Deprecated, ` in any
-  case other than exactly `Deprecated: `, or with one of gocritic's eleven
-  one-letter misspellings of `Deprecated: `; or
-- contains one of gocritic's prose patterns, case-insensitively:
-  `this function is deprecated` or `this type is deprecated`,
-  `deprecated use X instead` with an optional `.` or `!` after
-  `deprecated`, `[[deprecated]]`, or `note: deprecated`.
+- begins with a case variant of `Deprecated: ` other than exactly that,
+  or with `Deprecated, ` in any case;
+- begins, in any case, with one of gocritic's prose openings:
+  `this type is deprecated`, `this function is deprecated`,
+  `[[deprecated]]`, `note: deprecated`, `deprecated in`,
+  `deprecated. use`, `deprecated! use` or `deprecated use`;
+- begins, in any case, with one of gocritic's thirteen one-letter
+  misspellings of `Deprecated: `;
+- begins with `Deprecated: ` but does not start a paragraph.
 
-Lines are normalized as go/doc does: directives are dropped, the common
-indentation is removed and one space after `//` is ignored, so a line
-still indented belongs to a code block. The finding is at the prefix or
-the matched prose.
+The finding is at the matched opening, and only the first match in a doc
+comment is reported, as in gocritic.
 
-Deliberate differences from gocritic: a doc comment that already has a
-`Deprecated:` paragraph is not checked further, since a tool already
-recognizes it, and block comments are checked, which gocritic skips.
+Deliberate differences from gocritic: lines in code blocks are skipped,
+since they are example code; block comments are checked, which gocritic
+skips; and the comma variant is matched in any case, so gocritic's own
+example `deprecated, use FuncNew instead` is reported.
 
 ## Near Misses
 
 Each has a fixture: a recognized notice whose text also says "this
-function is deprecated", an empty `Deprecated:`, "is deprecated:" in
-prose, "deprecated:" in the middle of a line, a code block line, prose
-with "deprecated, use X" but no "instead", `Deprecated:use` without a
-space, a correctly spelled notice inside the first paragraph, a line too
-short for a prefix, a local declaration, and a recognized notice in a
-block comment.
+function is deprecated", an empty `Deprecated:`, "is deprecated:" at the
+end of a line, "deprecated:" in the middle of a line, code block lines
+indented with a tab and with spaces, `[[deprecated]]`, "this type is
+deprecated" and "note: deprecated" in the middle of a line, a wrapped
+sentence whose second line begins "deprecated. It", `Deprecated:use`
+without a space, a line too short for a prefix, a local declaration, a
+recognized notice in a block comment, a suppressed notice and a generated
+file.
 
-Positive fixtures cover each prefix form on a package clause, functions, a
-type, a struct field, an interface method, a constant, a block comment
-with prose, `[[deprecated]]`, an indented comment and a CRLF block
-comment.
+Positive fixtures cover each case, comma and misspelling form, including
+lower-case misspellings, each prose opening, a block comment, an indented
+comment, a notice inside the first paragraph, and a CRLF block comment.
 
 ## False-Positive Boundary
 
-A reported comment has no paragraph that tools recognize as a notice, and
-either begins a line as a malformed notice or says in gocritic's phrasing
-that the identifier is deprecated. Either way callers are not warned.
+A reported line opens like a deprecation notice that tools do not
+recognize: a malformed prefix, a prose opening gocritic lists, or a
+correct prefix that does not start a paragraph. Prose elsewhere in a line
+is not reported, so descriptions such as "reports whether this type is
+deprecated" are left alone.
 
 ## Preset
 
@@ -95,8 +102,13 @@ No fix is offered. The notice's wording is a maintainer decision.
 ## Frequency, Cost, And Dogfood
 
 A read-only run over 248 Golib modules and the nine modules of the private
-application monorepo, apart from two applications under rework, reports
-nothing. The rule guards the convention those modules already follow.
+application monorepo, apart from two applications under rework, reports 19
+notices, all in Golib and all real: a `Deprecated:` line directly after
+the summary line, with no blank line between, in go-postgres (8),
+go-queue (5), go-queue-control-plane (2), go-rabbitmq-queues (2),
+go-http-client (1) and go-math (1). None of those identifiers is shown as
+deprecated by pkgsite or gopls. They are filed as DEVELOP-7359. The private
+application monorepo reports none.
 
 ## Compatibility
 

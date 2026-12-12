@@ -3,7 +3,6 @@ package rules
 import (
 	"fmt"
 	"go/ast"
-	"regexp"
 	"strings"
 )
 
@@ -12,14 +11,16 @@ const malformedDeprecationNoticeID = "malformed-deprecation-notice"
 const deprecationNoticePrefix = "Deprecated: "
 
 // misspelledDeprecationPrefixes are the misspellings of the notice prefix
-// that gocritic's deprecatedComment check reports, each missing or swapping
-// one letter.
+// that gocritic's deprecatedComment check reports, compared without regard
+// to case.
 var misspelledDeprecationPrefixes = []string{
 	"Dprecated: ",
 	"Derecated: ",
 	"Depecated: ",
+	"Depekated: ",
 	"Deprcated: ",
 	"Depreated: ",
+	"Deprected: ",
 	"Deprecaed: ",
 	"Deprecatd: ",
 	"Deprecate: ",
@@ -28,14 +29,25 @@ var misspelledDeprecationPrefixes = []string{
 	"Depreacted: ",
 }
 
-// deprecationProse matches the prose forms of a deprecation that gocritic's
-// deprecatedComment check reports.
-var deprecationProse = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)this (?:function|type) is deprecated`),
-	regexp.MustCompile(`(?i)deprecated[.!]? use \S* instead`),
-	regexp.MustCompile(`(?i)\[\[deprecated\]\].*`),
-	regexp.MustCompile(`(?i)note: deprecated\b.*`),
+// deprecationProsePrefixes are the line openings that gocritic's
+// deprecatedComment check reports as a deprecation in prose, compared
+// without regard to case.
+var deprecationProsePrefixes = []string{
+	"this type is deprecated",
+	"this function is deprecated",
+	"[[deprecated]]",
+	"note: deprecated",
+	"deprecated in",
+	"deprecated. use",
+	"deprecated! use",
+	"deprecated use",
 }
+
+const (
+	malformedPrefixMessage = `deprecation notice starts with %q instead of "Deprecated: ", so pkgsite, gopls and Staticcheck do not recognize it`
+	deprecationProseMessage = `this line describes a deprecation in a form that pkgsite, gopls and Staticcheck do not recognize`
+	deprecationParagraphMessage = `"Deprecated: " does not start a paragraph, so pkgsite, gopls and Staticcheck do not recognize the notice`
+)
 
 type malformedDeprecationNoticeRule struct{}
 
@@ -49,7 +61,7 @@ func (malformedDeprecationNoticeRule) Metadata() Metadata {
 	return Metadata{
 		ID: malformedDeprecationNoticeID,
 		Summary: "detects deprecation notices that Go tooling does not recognize",
-		Documentation: "Go recognizes a deprecation only in a doc comment paragraph that begins with Deprecated: and a space. pkgsite then marks the identifier deprecated, and Staticcheck SA1019 and gopls warn at every use. A notice spelled deprecated:, DEPRECATED:, Deprecated. or Deprecated, or misspelled as Depreacted:, and prose such as This function is deprecated or deprecated, use X instead, tell a reader but no tool, so callers are never warned. The rule reports, in a doc comment with no Deprecated: paragraph, a line that begins with such a prefix or contains such prose, as gocritic's deprecatedComment check does.",
+		Documentation: "Go recognizes a deprecation only in a doc comment paragraph that begins with Deprecated: and a space. pkgsite then marks the identifier deprecated, and Staticcheck SA1019 and gopls warn at every use. A notice spelled deprecated: or DEPRECATED:, written Deprecated, with a comma, misspelled as Depreacted:, placed inside another paragraph, or written as prose such as This function is deprecated or Deprecated! Use X tells a reader but no tool, so callers are never warned. The rule reports the first such line of a doc comment, as gocritic's deprecatedComment check does.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -58,8 +70,8 @@ func (malformedDeprecationNoticeRule) Metadata() Metadata {
 		Categories: []Category{CategorySuspicious, CategoryMaintainability},
 		KnownLimitations: []string{
 			"Only doc comments of the package clause, package-level declarations, type and value specifications, and struct fields and interface methods are inspected; local declarations inside function bodies are not.",
-			"A doc comment that already has a Deprecated: paragraph is not checked further, and lines in code blocks are skipped.",
-			"Only the misspellings and prose forms gocritic lists are recognized; a correctly spelled Deprecated: that does not start a paragraph, or that lacks the space after the colon, is not reported.",
+			"A line is checked only at its start, for gocritic's prefixes: a case or comma variant of Deprecated:, one of its thirteen one-letter misspellings, and the prose openings this type is deprecated, this function is deprecated, [[deprecated]], note: deprecated, deprecated in, and deprecated use with an optional period or exclamation mark. Prose elsewhere in a line is not reported.",
+			"Unlike gocritic, lines in code blocks are skipped, block comments are checked, and the comma variant is matched without regard to case.",
 			"No fix is offered because the notice's wording is a maintainer decision.",
 		},
 		Examples: []Example{
@@ -128,62 +140,55 @@ func (malformedDeprecationNoticeRule) RunSyntax(ctx *Context, node ast.Node) ([]
 	return findings, nil
 }
 
-// malformedDeprecation returns the first line of a doc comment without a
-// Deprecated: paragraph that begins with a malformed notice prefix or holds
-// deprecation prose, with the text to report and its message.
+// malformedDeprecation returns the first line of a doc comment, outside
+// code blocks, that opens like a malformed deprecation notice, with the
+// text to report and its message, checking each line as gocritic does.
 func malformedDeprecation(group *ast.CommentGroup) (deprecationLine, string, string, bool) {
-	lines := docCommentLines(group)
-	texts := make([]string, len(lines))
-	for index, line := range lines {
-		texts[index] = line.text
-		if strings.HasPrefix(line.comment.Text, "//") {
-			// go/doc drops one space after the slashes.
-			texts[index] = strings.TrimPrefix(line.text, " ")
-		}
-		if startsCommentParagraph(lines, index) &&
-			strings.HasPrefix(texts[index], deprecationNoticePrefix) {
-			return deprecationLine{}, "", "", false
-		}
-	}
-	for index, line := range lines {
-		text := texts[index]
+	previous := ""
+	for _, line := range docCommentLines(group, true) {
+		text := line.text
 		if strings.HasPrefix(text, " ") || strings.HasPrefix(text, "\t") {
 			// A code block line.
+			previous = strings.TrimSpace(text)
 			continue
 		}
-		if prefix, found := malformedDeprecationPrefix(text); found {
-			return line, prefix, fmt.Sprintf(
-				`deprecation notice starts with %q instead of %q, so pkgsite, gopls and Staticcheck do not recognize it`,
-				prefix,
-				deprecationNoticePrefix,
-			), true
+		if prefix, message, found := malformedDeprecationLine(text, previous); found {
+			return line, prefix, message, true
 		}
-		for _, pattern := range deprecationProse {
-			if prose := pattern.FindString(text); prose != "" {
-				return line, prose, `comment says the identifier is deprecated without a "Deprecated: " paragraph, so pkgsite, gopls and Staticcheck do not recognize it`, true
-			}
-		}
+		previous = strings.TrimSpace(text)
 	}
 	return deprecationLine{}, "", "", false
 }
 
-// malformedDeprecationPrefix returns the prefix of a line that begins like a
-// deprecation notice with the wrong case, punctuation or spelling.
-func malformedDeprecationPrefix(text string) (string, bool) {
+// malformedDeprecationLine returns the opening of a line that is a
+// malformed deprecation notice and its message. previous is the line
+// before it, empty when it starts a paragraph.
+func malformedDeprecationLine(text, previous string) (string, string, bool) {
+	text = strings.TrimRight(text, " \t")
 	if len(text) < len(deprecationNoticePrefix) {
-		return "", false
+		return "", "", false
 	}
-	prefix := text[:len(deprecationNoticePrefix)]
-	switch upper := strings.ToUpper(prefix); {
-	case prefix == deprecationNoticePrefix:
-		return "", false
-	case upper == "DEPRECATED: ", upper == "DEPRECATED. ", prefix == "Deprecated, ":
-		return prefix, true
+	opening := text[:len(deprecationNoticePrefix)]
+	if opening != deprecationNoticePrefix &&
+		strings.EqualFold(opening, deprecationNoticePrefix) ||
+		strings.EqualFold(opening, "Deprecated, ") {
+		return opening, fmt.Sprintf(malformedPrefixMessage, opening), true
 	}
-	for _, misspelled := range misspelledDeprecationPrefixes {
-		if strings.HasPrefix(text, misspelled) {
-			return misspelled, true
+	for _, prose := range deprecationProsePrefixes {
+		if len(text) >= len(prose) && strings.EqualFold(text[:len(prose)], prose) {
+			return text[:len(prose)], deprecationProseMessage, true
 		}
 	}
-	return "", false
+	for _, misspelled := range misspelledDeprecationPrefixes {
+		if len(text) >= len(misspelled) &&
+			strings.EqualFold(text[:len(misspelled)], misspelled) {
+			return text[:len(
+				misspelled,
+			)], fmt.Sprintf(malformedPrefixMessage, text[:len(misspelled)]), true
+		}
+	}
+	if opening == deprecationNoticePrefix && previous != "" {
+		return "Deprecated:", deprecationParagraphMessage, true
+	}
+	return "", "", false
 }

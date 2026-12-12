@@ -17003,11 +17003,10 @@ recognize Deprecated: paragraphs.
 
 Go recognizes a deprecation only in a doc comment paragraph that begins with Deprecated: and a
 space. pkgsite then marks the identifier deprecated, and Staticcheck SA1019 and gopls warn at every
-use. A notice spelled deprecated:, DEPRECATED:, Deprecated. or Deprecated, or misspelled as
-Depreacted:, and prose such as This function is deprecated or deprecated, use X instead, tell a
-reader but no tool, so callers are never warned. The rule reports, in a doc comment with no
-Deprecated: paragraph, a line that begins with such a prefix or contains such prose, as gocritic's
-deprecatedComment check does.
+use. A notice spelled deprecated: or DEPRECATED:, written Deprecated, with a comma, misspelled as
+Depreacted:, placed inside another paragraph, or written as prose such as This function is
+deprecated or Deprecated! Use X tells a reader but no tool, so callers are never warned. The rule
+reports the first such line of a doc comment, as gocritic's deprecatedComment check does.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -17034,11 +17033,13 @@ None.
 - Only doc comments of the package clause, package-level declarations, type and value
   specifications, and struct fields and interface methods are inspected; local declarations inside
   function bodies are not.
-- A doc comment that already has a Deprecated: paragraph is not checked further, and lines in code
-  blocks are skipped.
-- Only the misspellings and prose forms gocritic lists are recognized; a correctly spelled
-  Deprecated: that does not start a paragraph, or that lacks the space after the colon, is not
+- A line is checked only at its start, for gocritic's prefixes: a case or comma variant of
+  Deprecated:, one of its thirteen one-letter misspellings, and the prose openings this type is
+  deprecated, this function is deprecated, [[deprecated]], note: deprecated, deprecated in, and
+  deprecated use with an optional period or exclamation mark. Prose elsewhere in a line is not
   reported.
+- Unlike gocritic, lines in code blocks are skipped, block comments are checked, and the comma
+  variant is matched without regard to case.
 - No fix is offered because the notice's wording is a maintainer decision.
 
 ### Example: Start the notice with Deprecated:

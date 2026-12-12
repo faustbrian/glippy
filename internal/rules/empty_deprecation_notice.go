@@ -127,7 +127,7 @@ type deprecationLine struct {
 // emptyDeprecationMarker returns the line holding a paragraph that is exactly
 // "Deprecated:".
 func emptyDeprecationMarker(group *ast.CommentGroup) (deprecationLine, bool) {
-	lines := docCommentLines(group)
+	lines := docCommentLines(group, false)
 	for index, current := range lines {
 		if strings.TrimRight(current.text, " \t") != "Deprecated:" {
 			continue
@@ -143,12 +143,16 @@ func emptyDeprecationMarker(group *ast.CommentGroup) (deprecationLine, bool) {
 // docCommentLines returns the text lines of a doc comment following the
 // go/doc/comment rules: directive lines are removed and the common
 // indentation is stripped, so a line that is still indented belongs to a
-// code block rather than a paragraph.
-func docCommentLines(group *ast.CommentGroup) []deprecationLine {
+// code block rather than a paragraph. With dropSpace, one space after the
+// slashes of a line comment is dropped first, as go/ast does.
+func docCommentLines(group *ast.CommentGroup, dropSpace bool) []deprecationLine {
 	var lines []deprecationLine
 	for _, comment := range group.List {
 		if text, found := strings.CutPrefix(comment.Text, "//"); found {
 			if !goCommentDirective(text) {
+				if dropSpace {
+					text = strings.TrimPrefix(text, " ")
+				}
 				lines = append(lines, deprecationLine{text: text, comment: comment})
 			}
 			continue
