@@ -23,7 +23,7 @@ func (caseFoldedLiteralMismatchRule) Metadata() Metadata {
 		Summary: "detects constant strings compared with a case-folded value they can never equal",
 		Documentation: "The result of strings.ToLower never contains an ASCII uppercase letter, and the result of strings.ToUpper never contains an ASCII lowercase letter. A switch case or equality comparison that tests such a result against a constant string containing an ASCII letter of the other case can never match, so the branch is dead and the intended input is silently unhandled.",
 		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetSuspicious},
+		Presets: []Preset{PresetCorrectness, PresetSuspicious},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		NodeInterests: []NodeKind{NodeSwitchStmt, NodeBinaryExpr},

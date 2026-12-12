@@ -21,7 +21,7 @@ func (pooledValueEscapeRule) Metadata() Metadata {
 		Summary: "detects values used or returned after they are put back into a sync.Pool",
 		Documentation: "A value passed to (*sync.Pool).Put belongs to the pool: any goroutine may take it with Get, reset it, and overwrite it. Returning the pooled value, a slice of it, or the bytes of a pooled bytes.Buffer from a function that defers the Put hands the caller memory the pool already owns, and so does using the value after an immediate Put. The caller then reads data that a concurrent user of the pool can change at any moment, which is a use-after-free in all but name. Copy the data before the Put, for example with bytes.Clone or buf.String(), or return the value to the pool only after its last use.",
 		DefaultSeverity: SeverityWarn,
-		Presets: []Preset{PresetSuspicious},
+		Presets: []Preset{PresetCorrectness, PresetSuspicious},
 		MinimumGoVersion: "1.25",
 		Requirement: RequireTypes,
 		NodeInterests: []NodeKind{NodeFuncDecl, NodeFuncLit},

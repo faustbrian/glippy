@@ -500,6 +500,7 @@ the documented compatibility policy.
 - [temporary-variable-swap](#temporary-variable-swap)
 - [test-context-not-t-context](#test-context-not-t-context)
 - [test-failure-omits-value](#test-failure-omits-value)
+- [test-helper-shape](#test-helper-shape)
 - [test-never-reaches-package](#test-never-reaches-package)
 - [test-os-call-not-t-method](#test-os-call-not-t-method)
 - [test-pairing](#test-pairing)
@@ -3020,7 +3021,7 @@ tests such a result against a constant string containing an ASCII letter of the 
 match, so the branch is dead and the intended input is silently unhandled.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `correctness`, `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `switch-stmt`, `binary-expr`
@@ -14756,7 +14757,7 @@ inside deferred functions, and the specification makes the return value nil when
 called directly by a deferred function.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `correctness`, `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `file`
@@ -19948,7 +19949,7 @@ nothing.
   Function literals are not checked.
 - Unlike thelper, a helper is reported only when it reports a failure through its testing parameter,
   and a Helper call anywhere in the body counts; thelper's checks that Helper comes first and of the
-  parameter's name and position are not ported.
+  parameter's name and position are ported as test-helper-shape.
 - A failure counts when Error, Errorf, Fail, FailNow, Fatal or Fatalf is called on the parameter
   anywhere in the body, including nested function literals that use it; a failure reported through
   another helper the function calls is not seen.
@@ -25141,7 +25142,7 @@ the Put, for example with bytes.Clone or buf.String(), or return the value to th
 its last use.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `correctness`, `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `func-decl`, `func-lit`
@@ -29583,7 +29584,7 @@ similar methods return context.Canceled at once instead of draining in-flight wo
 shutdown context from context.Background or context.WithoutCancel with its own timeout.
 
 - Default severity: `warn`
-- Presets: `suspicious`
+- Presets: `correctness`, `suspicious`
 - Minimum Go: `1.25`
 - Analysis tier: types
 - Node interests: `file`
@@ -33245,6 +33246,82 @@ if len(items) != 0 { t.Fatal("unexpected items") }
 if len(items) != 0 { t.Fatalf("unexpected items: %v", items) }
 ```
 
+## test-helper-shape
+
+detects test helpers whose Helper call is not first or whose testing parameter is out of place or misnamed
+
+Why it matters: a late Helper call or a misplaced testing parameter makes failures name the wrong
+line and helpers inconsistent.
+
+golangci-lint's thelper asks a test helper to call Helper as its first statement, so a failure in
+any statement names the caller's line, to take its testing parameter first or right after a
+context.Context, and to name it t, b, f or tb for *testing.T, *testing.B, *testing.F and testing.TB.
+This restriction rule ports those three checks for the helpers missing-test-helper-call considers:
+functions and methods with a testing parameter that are not test entry points or named subtest
+bodies. It reports a helper that calls Helper on the parameter but not as its first statement, whose
+testing parameter is not first or second after a context.Context, or whose named testing parameter
+has another name.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `style`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Unlike thelper, which reports any helper that does not start with Helper, a helper that never
+  calls Helper outside its function literals is left to missing-test-helper-call, which reports it
+  when it fails the test.
+- Unlike thelper, which checks the first parameter of each testing type, only the first testing
+  parameter of any type is checked, and Helper must be called on that parameter, not on another
+  testing value.
+- Unlike thelper, which counts fields, parameters are counted one by one, so in func(a, b
+  context.Context, t *testing.T) the testing parameter is third and reported.
+- Unlike thelper, which skips functions, methods and literals named with a Test, Benchmark or Fuzz
+  prefix, only test entry points that go test runs and named subtest bodies are skipped, as
+  missing-test-helper-call skips them; function literals are not checked.
+- As in thelper, an unnamed or blank testing parameter is checked only for its position, and a
+  variadic testing parameter is not checked.
+
+### Example: Call Helper first
+
+**Incorrect**
+
+```go
+func assertEqual(got, want int, t *testing.T) {
+	if got != want {
+		t.Helper()
+		t.Fatalf("got %d, want %d", got, want)
+	}
+}
+```
+
+**Correct**
+
+```go
+func assertEqual(t *testing.T, got, want int) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("got %d, want %d", got, want)
+	}
+}
+```
+
 ## test-never-reaches-package
 
 detects tests that use nothing of the package under test
@@ -33334,18 +33411,20 @@ func TestNormalize(t *testing.T) {
 
 ## test-os-call-not-t-method
 
-detects os.Setenv, os.Chdir and os.MkdirTemp in tests that can use t.Setenv, t.Chdir and t.TempDir
+detects os.Setenv, os.Chdir, os.MkdirTemp, os.CreateTemp and os.TempDir in tests that can use t.Setenv, t.Chdir and t.TempDir
 
 Why it matters: the os call leaks environment, directory or temp files into later tests unless the
 test undoes it on every path.
 
-os.Setenv and os.Chdir change the whole process, and os.MkdirTemp creates a directory that stays
-until something removes it. A test that calls them has to restore the state or remove the directory
-itself, in every path out of the test, or the change leaks into later tests and the directory into
-the disk. testing.T, B, F and TB provide Setenv, Chdir (Go 1.24) and TempDir, which undo the change
-when the test and its subtests end. go-skills' testing and Cobra references and the usetesting
-linter ask tests to use them. This restriction rule reports the os call, and ioutil.TempDir, in a
-_test.go file inside a function or function literal that can see a named testing parameter.
+os.Setenv and os.Chdir change the whole process, os.MkdirTemp and os.CreateTemp create a directory
+or file that stays until something removes it, and os.TempDir returns the directory every test
+shares. A test that calls them has to restore the state or remove what it created itself, in every
+path out of the test, or the change leaks into later tests and the directory or file stays on disk;
+files written to os.TempDir stay in the shared directory. testing.T, B, F and TB provide Setenv,
+Chdir (Go 1.24) and TempDir, which undo the change when the test and its subtests end. go-skills'
+testing and Cobra references and the usetesting linter ask tests to use them. This restriction rule
+reports the os call, and ioutil.TempDir and ioutil.TempFile, in a _test.go file inside a function or
+function literal that can see a named testing parameter.
 
 - Default severity: `warn`
 - Presets: `restriction`
@@ -33375,8 +33454,11 @@ None.
 - os.Setenv and os.Chdir are not reported in a function, or a subtest of a function, that calls
   Parallel on its testing parameter, because t.Setenv and t.Chdir panic there; the suspicious rule
   parallel-test-mutates-process-state reports those calls.
-- os.MkdirTemp and ioutil.TempDir are reported only when the parent directory argument is the
-  constant empty string, because t.TempDir always uses the default location.
+- os.MkdirTemp, os.CreateTemp, ioutil.TempDir and ioutil.TempFile are reported only when the parent
+  directory argument is the constant empty string, because t.TempDir always uses the default
+  location; os.TempDir is always reported where a testing parameter is in scope.
+- A test that needs the shared temporary directory itself, such as one computing where the code
+  under test writes with os.TempDir, is reported too and needs a reasoned suppression.
 - The name pattern of os.MkdirTemp is not considered: t.TempDir chooses its own names, so code that
   finds directories by their pattern needs a reasoned suppression.
 - os.Unsetenv has no testing counterpart and is not reported.
