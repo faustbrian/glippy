@@ -24599,6 +24599,10 @@ None.
   method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
   obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
   and transfers ownership.
+- Taking the connection's address, as in defer cleanup(&conn) or p := &conn, hands it off; a
+  deferred function literal declared before Acquire, in a block that encloses it, counts as
+  releasing it when it calls Release on it; connections acquired in case bodies and if init
+  statements are followed too.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Release an acquired connection
@@ -24749,6 +24753,10 @@ None.
   method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
   obligation open; a writer or handler passed to log.New, slog.New or a handler constructor is kept
   and transfers ownership.
+- Taking the rows' address, as in defer cleanup(&rows) or p := &rows, hands them off; a deferred
+  function literal declared before the acquisition, in a block that encloses it, counts as closing
+  the rows when it calls Close on them; rows acquired in case bodies and if init statements are
+  followed too.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Close rows before an early return
@@ -30276,9 +30284,10 @@ trace.Span that a Start method returns, such as tracer.Start(ctx, name) on a tra
 the shared control-flow graph, and reports when a normally returning path reaches neither End nor an
 ownership hand-off. It also reports a span that Start returns into the blank identifier or a Start
 call whose results are discarded, since nothing can end that span. A deferred End covers every path.
-Returning the span, storing it, sending it, capturing it in a function literal, taking its End
-method value, or passing it to a call other than a formatting or logging call hands it off, since
-the receiver may end it.
+Returning the span, storing it, sending it, taking its address, capturing it in a function literal,
+taking its End method value, or passing it to a call other than a formatting or logging call hands
+it off, since the receiver may end it; spans started in case bodies and if init statements are
+followed too.
 
 - Default severity: `warn`
 - Presets: `suspicious`
@@ -30312,10 +30321,11 @@ None.
 - Passing the span to a fmt function, or as an any-typed argument of a log or log/slog function or
   method such as log.Printf, slog.Info or slog.Any, only lends it for formatting and leaves the
   obligation open.
-- A span whose address is passed to a call, such as defer finish(&span, &err), and a span ended by a
-  deferred function declared before Start assigns it are reported.
-- Spans started in a switch or select case body or in an if statement's init statement are not
-  tracked.
+- Taking the span's address, as in defer finish(&span, &err), p := &span or return &span, hands it
+  off without checking that the holder of the pointer ends it, except as a formatting argument.
+- A deferred function literal declared before Start assigns the span counts as ending it when it
+  calls End on the span anywhere in its body and its block encloses the Start call; a deferred
+  span.End() written before Start does not, since it captures the span's value at that point.
 - spancheck's other checks, RecordError and SetStatus on error paths, are not ported.
 - Generated files and packages with type errors are excluded.
 

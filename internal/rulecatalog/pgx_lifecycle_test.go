@@ -1703,3 +1703,109 @@ func TestPGXResourceRulesRejectIncompleteContext(t *testing.T) {
 		}
 	}
 }
+
+func TestPGXResourceRulesCoverAddressesEarlyDefersAndClauses(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func caseRows(ctx context.Context, pool *pgxpool.Pool, kind int) {
+	switch kind {
+	case 1:
+		rows, _ := pool.Query(ctx, "SELECT 1")
+		_ = rows.Scan()
+	}
+}
+
+func commRows(ctx context.Context, pool *pgxpool.Pool, ready chan int) {
+	select {
+	case <-ready:
+		rows, _ := pool.Query(ctx, "SELECT 2")
+		_ = rows.Scan()
+	}
+}
+
+func initRows(ctx context.Context, pool *pgxpool.Pool) {
+	if rows, err := pool.Query(ctx, "SELECT 3"); err == nil {
+		_ = rows.Scan()
+	}
+}
+
+func caseConn(ctx context.Context, pool *pgxpool.Pool, kind int) {
+	switch kind {
+	case 1:
+		conn, _ := pool.Acquire(ctx)
+		_ = conn
+	}
+}
+
+func closeRows(rows *pgx.Rows) {}
+
+func addressRows(ctx context.Context, pool *pgxpool.Pool) {
+	rows, _ := pool.Query(ctx, "SELECT 4")
+	defer closeRows(&rows)
+}
+
+func aliasRows(ctx context.Context, pool *pgxpool.Pool) *pgx.Rows {
+	rows, _ := pool.Query(ctx, "SELECT 5")
+	p := &rows
+	return p
+}
+
+func earlyRows(ctx context.Context, pool *pgxpool.Pool) {
+	var rows pgx.Rows
+	defer func() {
+		if rows != nil {
+			rows.Close()
+		}
+	}()
+	rows, _ = pool.Query(ctx, "SELECT 6")
+}
+
+func earlyConn(ctx context.Context, pool *pgxpool.Pool) {
+	var conn *pgxpool.Conn
+	defer func() { conn.Release() }()
+	conn, _ = pool.Acquire(ctx)
+}
+
+func caseClosed(ctx context.Context, pool *pgxpool.Pool, kind int) {
+	switch kind {
+	case 1:
+		rows, _ := pool.Query(ctx, "SELECT 7")
+		rows.Close()
+	}
+}
+`
+	root := pgxLifecycleModule(t, map[string]string{"sample/sample.go": input})
+	rows := runPGXLifecycleRule(t, root, "pgx-rows-not-closed")
+	want := []string{"SELECT 1", "SELECT 2", "SELECT 3"}
+	if len(rows.Files) != 1 || len(rows.Files[0].Diagnostics) != len(want) {
+		t.Fatalf("rows result = %#v", rows)
+	}
+	for index, diagnostic := range rows.Files[0].Diagnostics {
+		line := strings.LastIndex(input[:strings.Index(input, want[index])], "\n")
+		start := line + strings.Index(input[line:], "rows")
+		if diagnostic.Range.Start != start || diagnostic.Range.End != start + len("rows") {
+			t.Fatalf(
+				"rows diagnostic[%d] = %#v, want start %d",
+				index,
+				diagnostic,
+				start,
+			)
+		}
+	}
+	conns := runPGXLifecycleRule(t, root, "pgx-conn-not-released")
+	start := strings.Index(input, "conn, _ := pool.Acquire(ctx)")
+	if len(conns.Files) != 1 ||
+		len(conns.Files[0].Diagnostics) != 1 ||
+		conns.Files[0].Diagnostics[0].Range.Start != start {
+		t.Fatalf("conn result = %#v, want start %d", conns, start)
+	}
+}

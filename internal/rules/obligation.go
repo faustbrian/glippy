@@ -160,6 +160,12 @@ func objectObligationEffect(
 					}
 				}
 				for index, argument := range current.Args {
+					// A callee given the value's address may end it.
+					if addressOfObject(info, argument, object) &&
+						!FormattingBorrow(info, current, index) {
+						effect = obligationTransferred
+						return false
+					}
 					if OwnedValueObject(info, argument) == object {
 						if FormattingBorrow(info, current, index) ||
 							sqlxTransactionBorrow(
@@ -218,18 +224,26 @@ func objectObligationEffect(
 				}
 			case *ast.ReturnStmt:
 				for _, expression := range current.Results {
-					if OwnedValueObject(info, expression) == object {
+					if OwnedValueObject(info, expression) == object ||
+						addressOfObject(info, expression, object) {
 						effect = obligationTransferred
 						return false
 					}
 				}
 			case *ast.SendStmt:
-				if OwnedValueObject(info, current.Value) == object {
+				if OwnedValueObject(info, current.Value) == object ||
+					addressOfObject(info, current.Value, object) {
 					effect = obligationTransferred
 					return false
 				}
 			case *ast.AssignStmt:
 				for index, expression := range current.Rhs {
+					// A pointer to the value lets it be ended through
+					// the pointer.
+					if addressOfObject(info, expression, object) {
+						effect = obligationTransferred
+						return false
+					}
 					if OwnedValueObject(info, expression) != object &&
 						!methodValueUsesObject(info, expression, object) {
 						continue
@@ -469,4 +483,11 @@ func returningNonNilErrorGuard(info *types.Info, guard *ast.IfStmt, errorObject 
 		directObject(info, comparison.Y) == nilObject ||
 		directObject(info, comparison.Y) == errorObject &&
 			directObject(info, comparison.X) == nilObject
+}
+
+// addressOfObject reports whether an expression takes the address of the
+// variable object, as &span does.
+func addressOfObject(info *types.Info, expression ast.Expr, object types.Object) bool {
+	unary, ok := ast.Unparen(expression).(*ast.UnaryExpr)
+	return ok && unary.Op == token.AND && directObject(info, unary.X) == object
 }
