@@ -24460,7 +24460,7 @@ None.
   leaves the obligation open; helpers outside those modules, dynamic calls, and function literals
   that capture the results transfer ownership conservatively.
 - A deferred function literal declared before the acquisition, in a block or case body that encloses
-  it and is not a loop body reusing a variable declared outside the loop, counts as closing the
+  it and is not inside a loop that the variable is declared outside of, counts as closing the
   results on every return when it calls Close on them anywhere in its body, even conditionally,
   though overwriting the results still reports; results acquired in case bodies and if init
   statements are followed too.
@@ -24614,10 +24614,10 @@ None.
   and transfers ownership.
 - Taking the connection's address, as in defer cleanup(&conn) or p := &conn, hands it off; a
   deferred function literal declared before Acquire, in a block or case body that encloses it and is
-  not a loop body reusing a variable declared outside the loop, counts as releasing it on every
-  return when it calls Release or Hijack on it anywhere in its body, even conditionally, though
-  overwriting the connection still reports; connections acquired in case bodies and if init
-  statements are followed too.
+  not inside a loop that the variable is declared outside of, counts as releasing it on every return
+  when it calls Release or Hijack on it anywhere in its body, even conditionally, though overwriting
+  the connection still reports; connections acquired in case bodies and if init statements are
+  followed too.
 - Generated files and packages with type errors are excluded.
 
 ### Example: Release an acquired connection
@@ -24770,7 +24770,7 @@ None.
   and transfers ownership.
 - Taking the rows' address, as in defer cleanup(&rows) or p := &rows, hands them off; a deferred
   function literal declared before the acquisition, in a block or case body that encloses it and is
-  not a loop body reusing a variable declared outside the loop, counts as closing the rows on every
+  not inside a loop that the variable is declared outside of, counts as closing the rows on every
   return when it calls Close on them anywhere in its body, even conditionally, though overwriting
   the rows still reports; rows acquired in case bodies and if init statements are followed too.
 - Generated files and packages with type errors are excluded.
@@ -30345,7 +30345,7 @@ None.
   off without checking that the holder of the pointer ends it, except as a formatting argument.
 - A deferred function literal declared before Start assigns the span counts as ending it on every
   return when it calls End on the span anywhere in its body, even conditionally, and its block or
-  case body encloses the Start call and is not a loop body reusing a span declared outside the loop,
+  case body encloses the Start call and is not inside a loop that the span is declared outside of,
   though overwriting the span still reports; a deferred span.End() written before Start does not,
   since it captures the span's value at that point.
 - spancheck's other checks, RecordError and SetStatus on error paths, are not ported.

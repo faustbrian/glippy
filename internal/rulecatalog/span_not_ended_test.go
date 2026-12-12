@@ -172,6 +172,16 @@ func earlyLoopDefer(ctx context.Context, tracer trace.Tracer, n int) {
 	}
 }
 
+func earlyLoopNested(ctx context.Context, tracer trace.Tracer, n int, ok bool) {
+	var span trace.Span
+	for range n {
+		if ok {
+			defer func() { span.End() }()
+		}
+		ctx, span = tracer.Start(ctx, "loop-nested")
+	}
+}
+
 func earlyMethod(ctx context.Context, tracer trace.Tracer) {
 	var span trace.Span
 	defer span.End()
@@ -204,6 +214,7 @@ func discarded(ctx context.Context, tracer trace.Tracer) {
 		"_, span := tracer.Start(ctx, \"late\")",
 		"_, span := tracer.Start(ctx, \"shadow\")",
 		"ctx, span = tracer.Start(ctx, \"loop-defer\")",
+		"ctx, span = tracer.Start(ctx, \"loop-nested\")",
 		"ctx, span = tracer.Start(ctx, \"early-method\")",
 	}
 	discards := []struct {
