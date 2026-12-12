@@ -232,6 +232,7 @@ invalid-build-constraint,file,reads only the file it reports on
 invalid-directive,file,reads only the file it reports on
 invalid-flag-name,package,reads its own package and the exported API of its imports
 invalid-listen-address,package,reads its own package and the exported API of its imports
+invalid-logr-arguments,package,reads its own package and the exported API of its imports
 invalid-random-bound,package,reads its own package and the exported API of its imports
 invalid-regexp,package,reads its own package and the exported API of its imports
 invalid-slog-arguments,package,reads its own package and the exported API of its imports

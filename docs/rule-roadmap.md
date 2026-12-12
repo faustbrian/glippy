@@ -986,6 +986,9 @@ Glippy rule that already covers it.
 | DEVELOP-6751 | ireturn | `returns-interface` | restriction | admitted, see [record](research/returns-interface-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | errchkjson check-error-free-encoding | `json-error-check-unneeded` | restriction | admitted, see [record](research/json-error-check-unneeded-rule-admission-2026-12-12.md) |
 | DEVELOP-6751 | dupl | `duplicate-code-block` | restriction | admitted, see [record](research/duplicate-code-block-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | loggercheck for logr | `invalid-logr-arguments` | restriction | admitted, see [record](research/invalid-logr-arguments-rule-admission-2026-12-12.md) |
+| DEVELOP-6751 | thelper | `missing-test-helper-call` | restriction | already covered |
+| DEVELOP-6751 | usetesting | `test-os-call-not-t-method` | restriction | already covered |
 
 ## Admission Evidence
 
