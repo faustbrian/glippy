@@ -57,19 +57,20 @@ separate comment groups are missed.
 
 ## Preset, Tier And Fix
 
-The rule joins `restriction`, rather than `pedantic` where `misspelled-
-word` sits, because most repeats in the corpus are deliberate. It is
-syntax-only, so it runs on packages with type errors, reads each file
-once, skips generated files, supports Go 1.25 and later, and honors
-ordinary suppressions. The comment fix is safe; a string literal gets no
-fix, because the string may be data that other code matches.
+The rule joins `restriction`, rather than `pedantic` where
+`misspelled-word` sits, because most repeats in the corpus are
+deliberate. It is syntax-only, so it runs on packages with type errors,
+reads each file once, skips generated files, supports Go 1.25 and later,
+and honors ordinary suppressions. The comment fix is safe; a string
+literal gets no fix, because the string may be data that other code
+matches.
 
 ## Frequency, Cost, And Dogfood
 
 A read-only run over 248 Golib modules, seven of which did not load, and
 nine private application modules reports 50 repeats, 9 in the private
-monorepo and 45 in test files, almost all deliberate test data. The
-only clear defect is a carrier status text in the private monorepo that
+monorepo and 45 in test files, almost all deliberate test data. The only
+clear defect is a carrier status text in the private monorepo that
 repeats "the". Before the same-line and whitespace-gap limits the run
 reported 272, mostly SQL `AND` keywords split by a line break or a
 dotted column name. Pairing across `//` lines added no reports.
