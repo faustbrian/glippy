@@ -473,6 +473,7 @@ the documented compatibility policy.
 - [switch-true](#switch-true)
 - [sync-pool-non-pointer](#sync-pool-non-pointer)
 - [tautological-comparison](#tautological-comparison)
+- [tautological-test-assertion](#tautological-test-assertion)
 - [temporary-variable-swap](#temporary-variable-swap)
 - [test-context-not-t-context](#test-context-not-t-context)
 - [test-failure-omits-value](#test-failure-omits-value)
@@ -31316,6 +31317,79 @@ if len(items) < 0 { return errEmpty }
 
 ```go
 if len(items) == 0 { return errEmpty }
+```
+
+## tautological-test-assertion
+
+detects test assertions whose outcome is fixed before the test runs
+
+Why it matters: a check whose outcome is fixed before the test runs passes or fails whatever the
+code under test does.
+
+A test checks the code under test by comparing what it produced with what was expected. When both
+sides of the comparison are fixed before the test runs, as in a := 5; if a != 5 { t.Fatal() }, or
+are the same value, as in want := got; if got != want { t.Fatal() }, the check passes or fails
+whatever the code does. The rule reports, in a _test.go file, a comparison that guards a t.Error,
+t.Errorf, t.Fail, t.FailNow, t.Fatal or t.Fatalf call, and a testify Equal, EqualValues, Exactly,
+NotEqual, NotEqualValues, True or False assertion, whose operands are each a constant written with
+literals or a local variable that SSA proves holds such a constant at the check, or whose operands
+SSA proves are the same value.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: SSA
+- Node interests: none
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- A constant counts only when it is written with literals, true, false, nil and conversions of them.
+  Named constants, such as runtime.GOOS or a package's own constants, are not treated as fixed,
+  since they may differ between builds.
+- A local variable counts only when every assignment to it in the function stores such a constant
+  and SSA proves the check reads one of them: a variable whose address is taken, that a closure
+  writes, or that a loop changes is not reported.
+- A comparison whose two operands are spelled the same is left to identical-operands, and
+  floating-point and complex values compared with themselves are not reported, since x != x detects
+  NaN. A testify assertion with the same argument twice is reported.
+- Only the then-branch of an if statement is checked for a failure call, and a failure call inside a
+  closure does not count. Testify assertions are recognized by package path and name, as package
+  functions or Assertions methods.
+- No fix is offered, because what the check should compare is a test decision.
+
+### Example: Compare what the code produced
+
+**Incorrect**
+
+```go
+got := 5
+Parse("5")
+if got != 5 {
+	t.Fatalf("got %d", got)
+}
+```
+
+**Correct**
+
+```go
+got := Parse("5")
+if got != 5 {
+	t.Fatalf("got %d", got)
+}
 ```
 
 ## temporary-variable-swap

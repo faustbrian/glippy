@@ -509,6 +509,7 @@ rule swapped-seek-arguments: warn (profile strict)
 rule switch-true: warn (profile strict)
 rule sync-pool-non-pointer: warn (profile strict)
 rule tautological-comparison: warn (profile strict)
+rule tautological-test-assertion: warn (profile strict)
 rule temporary-variable-swap: warn (profile strict)
 rule testing-goroutine-call: warn (profile strict)
 rule text-template-response: warn (profile strict)
@@ -574,8 +575,8 @@ rule yoda-condition: warn (profile strict)
 rule zero-regexp-match-limit: warn (profile strict)
 rule zero-replace-count: warn (profile strict)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/321
-type errors: enabled rules eligible=5/321
+generated files: readable; writes refused; enabled rules eligible=6/322
+type errors: enabled rules eligible=5/322
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
@@ -904,6 +905,7 @@ rule swapped-seek-arguments: warn (profile pedantic)
 rule switch-true: warn (profile pedantic)
 rule sync-pool-non-pointer: warn (profile pedantic)
 rule tautological-comparison: warn (profile pedantic)
+rule tautological-test-assertion: warn (profile pedantic)
 rule temporary-variable-swap: warn (profile pedantic)
 rule test-context-not-t-context: warn (profile pedantic)
 rule test-failure-omits-value: warn (profile pedantic)
@@ -976,8 +978,8 @@ rule yoda-condition: warn (profile pedantic)
 rule zero-regexp-match-limit: warn (profile pedantic)
 rule zero-replace-count: warn (profile pedantic)
 maximum analysis tier: SSA
-generated files: readable; writes refused; enabled rules eligible=6/354
-type errors: enabled rules eligible=5/354
+generated files: readable; writes refused; enabled rules eligible=6/355
+type errors: enabled rules eligible=5/355
 test files: included through package selection
 testdata and fixtures: excluded unless explicitly selected
 vendor: excluded from recursive discovery
