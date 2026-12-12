@@ -56,7 +56,8 @@ func (maintainabilityIndexRule) Metadata() Metadata {
 		},
 		KnownLimitations: []string{
 			"Operators and operands are counted exactly as maintidx counts them, including its quirks: an index expression counts as braces, and an identifier that the parser does not resolve within the file, such as a package name, a field or method selected from a value, a builtin, or a declaration in another file, counts as an operator rather than an operand. The file is parsed a second time, with object resolution, to reproduce this.",
-			"Like maintidx, a declaration is measured with the closures inside it, function literals are not measured on their own, and lines are counted from the func keyword to the closing brace.",
+			"Like maintidx, a declaration is measured with the closures inside it, function literals are not measured on their own, and lines are counted from the func keyword to the closing brace as //line directives report them; a function whose directives put its end before its start is skipped.",
+			"In a cgo file the original source is measured, while golangci-lint measures the code the cgo tool generates, so a function that calls C gets a different score.",
 		},
 		Examples: []Example{
 			{
@@ -108,6 +109,11 @@ func (maintainabilityIndexRule) RunSyntax(ctx *Context, node ast.Node) ([]Findin
 		}
 		start := fileSet.Position(function.Pos()).Line
 		end := fileSet.Position(function.End()).Line
+		if end < start {
+			// A //line directive inside the function moved its end before
+			// its start, where maintidx's logarithm is undefined.
+			continue
+		}
 		index, volume, complexity := maintainabilityIndex(function, end - start + 1)
 		if int64(index) >= minimum {
 			continue

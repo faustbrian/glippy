@@ -72,6 +72,21 @@ func Loop(values ...int) int {
 	}
 	return total
 }
+
+func Kinds(value any) int {
+	type namer interface{ Name() string }
+	ch := make(chan int)
+	close(ch)
+	switch typed := value.(type) {
+	case namer:
+		return len(typed.Name())
+	case int:
+		return typed
+	}
+	return len(Pair[int, string](1, "x"))
+}
+
+func Pair[K comparable, V any](k K, v V) map[K]V { return map[K]V{k: v} }
 `
 
 func TestMaintainabilityIndexMatchesMaintidx(t *testing.T) {
@@ -84,6 +99,8 @@ func TestMaintainabilityIndexMatchesMaintidx(t *testing.T) {
 		"Describe": prefix + "(45/100; Halstead volume 952.93, cyclomatic complexity 9)",
 		"Generic": prefix + "(68/100; Halstead volume 96.00, cyclomatic complexity 2)",
 		"Loop": prefix + "(61/100; Halstead volume 169.46, cyclomatic complexity 2)",
+		"Kinds": prefix + "(59/100; Halstead volume 200.67, cyclomatic complexity 3)",
+		"Pair": prefix + "(86/100; Halstead volume 75.28, cyclomatic complexity 1)",
 	}
 	assertComplexityMessages(t, got, want)
 	if below := maintainabilityMessages(t, "sample.go", 46, false);
@@ -96,7 +113,7 @@ func TestMaintainabilityIndexMatchesMaintidx(t *testing.T) {
 	if tests := maintainabilityMessages(t, "sample_test.go", 100, false); len(tests) != 0 {
 		t.Fatalf("test file messages = %#v", tests)
 	}
-	if tests := maintainabilityMessages(t, "sample_test.go", 100, true); len(tests) != 4 {
+	if tests := maintainabilityMessages(t, "sample_test.go", 100, true); len(tests) != 6 {
 		t.Fatalf("included test file messages = %#v", tests)
 	}
 }
@@ -143,4 +160,30 @@ func maintainabilityMessages(
 		}
 	}
 	return messages
+}
+
+func TestMaintainabilityIndexSkipsAFunctionEndingBeforeItStarts(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\nfunc Kept() int { return 1 }\n\nfunc Jump() int {\n//line other.go:1\n\treturn 2\n}\n"
+	result := runCatalogComplexityFile(
+		t,
+		"sample.go",
+		input,
+		"go1.25",
+		map[string]rules.OptionSet{
+			"maintainability-index": rules.NewOptionSet(
+				map[string]rules.OptionValue{"minimum": rules.IntegerOption(100)},
+			),
+		},
+	)
+	var names []string
+	for _, diagnostic := range result.Diagnostics {
+		if diagnostic.RuleID == "maintainability-index" {
+			names = append(names, input[diagnostic.Range.Start:diagnostic.Range.End])
+		}
+	}
+	if len(names) != 1 || names[0] != "Kept" {
+		t.Fatalf("reported functions = %v", names)
+	}
 }
