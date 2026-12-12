@@ -135,12 +135,23 @@ func (f *facts) intersect(other *facts) {
 			f.assumed[value] = struct{}{}
 		}
 	}
-	// A conditioned origin stays only where both sides name the same one;
-	// otherwise the fact explains as a plain nil check.
+	// Where both sides refined a value by a callee's condition, one of
+	// them, chosen by position, explains it. Where only one did, the other
+	// side's own comparison does, at its position.
 	for value, origin := range f.conditioned {
-		if _, checked := f.checkedNil[value];
-			!checked || other.conditioned[value] != origin {
+		if _, checked := f.checkedNil[value]; !checked {
 			delete(f.conditioned, value)
+			continue
+		}
+		theirs, conditioned := other.conditioned[value]
+		if !conditioned {
+			delete(f.conditioned, value)
+			f.checkedNil[value] = other.checkedNil[value]
+			continue
+		}
+		if theirs.Pos < origin.Pos ||
+			theirs.Pos == origin.Pos && theirs.Index < origin.Index {
+			f.conditioned[value] = theirs
 		}
 	}
 	// A fact either side is unsure of stays unsure.

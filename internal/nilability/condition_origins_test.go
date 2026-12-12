@@ -2,7 +2,6 @@ package nilability
 
 import (
 	"go/types"
-	"strings"
 	"testing"
 )
 
@@ -50,6 +49,32 @@ func viaTrue(p *T) int {
 	return 0
 }
 
+func requireTrue(v bool) {}
+
+func assertNil(v *T) bool { return v == nil }
+
+func comparedInsideCondition(p *T) int {
+	requireTrue(p == nil)
+	return p.f
+}
+
+func viaMergedReturns(p *T, c bool) int {
+	if c {
+		mustBeNil(p)
+	} else {
+		mustBeNil(p)
+	}
+	return p.f
+}
+
+func comparedThenAssumed(p *T) int {
+	if p == nil {
+		assertNil(p)
+		return p.f
+	}
+	return 0
+}
+
 func viaComparison(p *T) int {
 	if p == nil {
 		return p.f
@@ -62,12 +87,27 @@ func viaComparison(p *T) int {
 		body,
 		Config{
 			Declared: func(function *types.Func) (Declared, bool) {
-				if function.Name() != "isMissing" {
-					return Declared{}, false
+				switch function.Name() {
+				case "isMissing":
+					return Declared{
+						TrueOnlyIf: []Condition{
+							{Param: 0, Holds: ConditionNil},
+						},
+					}, true
+				case "requireTrue":
+					return Declared{
+						ReturnsOnlyIf: []Condition{
+							{Param: 0, Holds: ConditionTrue},
+						},
+					}, true
+				case "assertNil":
+					return Declared{
+						AssumesOnlyIf: []Condition{
+							{Param: 0, Holds: ConditionNil},
+						},
+					}, true
 				}
-				return Declared{
-					TrueOnlyIf: []Condition{{Param: 0, Holds: ConditionNil}},
-				}, true
+				return Declared{}, false
 			},
 		},
 	)
@@ -77,6 +117,9 @@ func viaComparison(p *T) int {
 			"viaReturns": "example.com/p.mustBeNil returns only when this argument is nil",
 			"viaTrue": "example.com/p.isMissing returned true, which it does only when this argument is nil",
 			"viaComparison": "the value was compared equal to nil",
+			"comparedInsideCondition": "the value was compared equal to nil",
+			"viaMergedReturns": "example.com/p.mustBeNil returns only when this argument is nil",
+			"comparedThenAssumed": "the value was compared equal to nil",
 		} {
 		function := pkg.Func(name)
 		if function == nil {
@@ -93,7 +136,8 @@ func viaComparison(p *T) int {
 		for _, step := range steps {
 			texts = append(texts, step.Text)
 		}
-		if !strings.Contains(strings.Join(texts, "\n"), want) {
+		// The first step heads the finding's message.
+		if len(texts) == 0 || texts[0] != want {
 			t.Errorf("%s explains %q, want %q", name, texts, want)
 		}
 	}

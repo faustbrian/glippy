@@ -1078,6 +1078,7 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 		// Everything the assumption compares nil, through conversions and
 		// forwarded loads included, is assumed rather than checked.
 		before := maps.Clone(current.checkedNil)
+		beforeOrigins := maps.Clone(current.conditioned)
 		f.untrusted = true
 		f.applyConditions(
 			&call.Call,
@@ -1090,7 +1091,14 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 		// A value checked before the assumption keeps its fact as it was:
 		// genuine if it was, assumed if an earlier assumption made it.
 		for value := range current.checkedNil {
-			if _, existed := before[value]; existed {
+			if pos, existed := before[value]; existed {
+				// It keeps its explanation too.
+				current.checkedNil[value] = pos
+				if origin, conditioned := beforeOrigins[value]; conditioned {
+					current.conditioned[value] = origin
+				} else {
+					delete(current.conditioned, value)
+				}
 				continue
 			}
 			if current.assumed == nil {
@@ -2302,7 +2310,12 @@ func (f *flow) refineCondition(cond ssa.Value, truth bool, current *facts, pos t
 			return
 		}
 		if operand := comparedWithNil(cond); operand != nil {
+			// The comparison is the caller's own, even inside a callee's
+			// argument, as `require.True(t, p == nil)`.
+			inherited := f.conditionOrigin
+			f.conditionOrigin = Origin{}
 			f.refineNil(operand, (cond.Op == token.EQL) == truth, current, pos, false)
+			f.conditionOrigin = inherited
 			return
 		}
 		// `ok == true`, `false != ok` and the like branch on ok itself.
