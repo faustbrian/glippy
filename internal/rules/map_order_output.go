@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
 )
@@ -72,7 +73,7 @@ func mapOrderHashMetadata() Metadata {
 	return Metadata{
 		ID: "map-order-hash",
 		Summary: "detects map entries that reach a hash or signature in iteration order",
-		Documentation: "Go randomizes map iteration order on every range, and a digest depends on the order of everything written to it. A loop that writes every entry of a map into one hash declared outside the loop, or that builds a buffer in map order which the function then passes to sha256.Sum256, a hash's Write or ed25519.Sign, produces a different digest or signature on every run for the same map: a checksum or signature never matches, a content address changes, and a cache keyed by it misses. Collect and sort the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. Hashing each entry on its own, with a Reset of the hash in the loop or a hash per entry, does not depend on the order and is not reported; reading Sum without Reset digests everything written so far, so it is. map-order-output reports builders, buffers and encoders written in map order.",
+		Documentation: "Go randomizes map iteration order on every range, and a digest depends on the order of everything written to it. A loop that writes every entry of a map into one hash declared outside the loop, or that builds a buffer in map order which the function then passes to sha256.Sum256, a hash's Write or ed25519.Sign, produces a different digest or signature on every run for the same map: a checksum or signature never matches, a content address changes, and a cache keyed by it misses. Collect and sort the keys first, for example with slices.Sorted(maps.Keys(m)), and range over them. Hashing each entry on its own, with a Reset of the hash in the loop or a hash per entry, does not depend on the order and is not reported; reading Sum without Reset digests everything written so far, so it is. A buffer reset for each entry and digested after the loop holds only the last entry, which depends on the order, so it is reported too. map-order-output reports builders, buffers and encoders written in map order.",
 		DefaultSeverity: SeverityWarn,
 		Presets: []Preset{PresetSuspicious},
 		MinimumGoVersion: "1.25",
@@ -83,7 +84,7 @@ func mapOrderHashMetadata() Metadata {
 			[]string{
 				"A hash is a value with Sum, Reset and BlockSize methods, such as a hash.Hash. A write is its Write or WriteString method, or fmt.Fprint, Fprintf, Fprintln, io.WriteString or binary.Write to it. The hash must be a variable declared outside the range statement, or a field of one; an element of a slice or map of hashes, such as hashes[key], is a hash per entry and is not reported.",
 				"A loop that calls Reset on the same hash anywhere in its body hashes each entry on its own and is not reported, even when the per-entry digests are then combined in a way that depends on order. Sum, Sum32 and Sum64 without Reset read a digest of every entry written so far, so a loop that only reads them is reported.",
-				"A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x = strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a Reset of the buffer, or an assignment of x[:0] or of a value that does not mention the []byte, such as nil, a fresh literal or make, builds each entry on its own. A digest after the loop of a buffer reset per entry sees only the last entry, which depends on the order, and is a missed case. Sinks are identified by their full path, such as s.log, not only their root variable. It is reported when a call after the loop in the same function, before any Reset of the buffer or assignment to it of a value not built from it, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other functions, fields, channels or later copies are not followed.",
+				"A buffer built in map order is a *strings.Builder or *bytes.Buffer written in the loop, or a []byte variable that the loop assigns from its own contents, as in x = append(x, ...), x = strconv.AppendInt(x, ...) or x, err = encode(x), declared outside the loop and not reset in it: a Reset of the buffer, or an assignment of x[:0] or of a value that does not mention the []byte, such as nil, a fresh literal or make, builds each entry on its own. Such a buffer digested after the loop holds only the last entry, and is reported only when the last reset is a statement of the loop body itself rather than inside a condition, a write that mentions the range's key or value, or a variable the loop defines from them, follows that reset, and the body has no goto, no labeled break or continue, no break that ends the range itself and no continue to it before the reset: a reset under a condition or after a continue guard picks a chosen entry, such as the highest key, and breaking at a chosen entry would be deterministic too. Sinks are identified by their full path, such as s.log, not only their root variable. It is reported when a call after the loop in the same function, before any Reset of the buffer or assignment to it of a value not built from it, passes an expression that mentions it to a Sum function of crypto/md5, crypto/sha1, crypto/sha256, crypto/sha512 or crypto/sha3, to Write on a hash, or to ed25519.Sign, rsa.SignPKCS1v15, rsa.SignPSS, ecdsa.Sign or ecdsa.SignASN1. Flows through other functions, fields, channels or later copies are not followed.",
 			},
 			mapOrderCommonLimitations...,
 		),
@@ -100,7 +101,8 @@ func mapOrderHashMetadata() Metadata {
 // orderWrite is one write in a map range body to a sink declared outside
 // the range statement.
 type orderWrite struct {
-	call *ast.CallExpr
+	// node is the write: a call, or an assignment that extends a []byte.
+	node ast.Node
 	kind string
 	sink sinkPath
 	// name is the sink as written, such as s.log.
@@ -193,19 +195,175 @@ func hashOrderMessage(ctx *TypesContext, statement *ast.RangeStmt, writes []orde
 		if write.kind != builderSink &&
 			write.kind != bufferSink &&
 			write.kind != byteSliceSink ||
-			write.sink.indexed ||
-			resetPerEntry(info, statement.Body, write.sink) {
+			write.sink.indexed {
 			continue
 		}
-		if digest := laterDigest(ctx, statement, write.sink); digest != "" {
+		reset := lastPerEntryReset(info, statement.Body, write.sink)
+		// A buffer reset per entry holds only the entry written after its
+		// last reset. That entry depends on the order only when every entry
+		// reaches the reset, the write follows it and uses the entry, and
+		// the loop cannot stop at a chosen entry.
+		if reset != nil &&
+			(!resetsEveryEntry(statement.Body, reset) ||
+				write.node.Pos() < reset.Pos() ||
+				!usesEntry(info, statement, write.node) ||
+				leavesEarly(statement.Body, false, false, reset.Pos())) {
+			continue
+		}
+		digest := laterDigest(ctx, statement, write.sink)
+		if digest == "" {
+			continue
+		}
+		if reset != nil {
 			return fmt.Sprintf(
-				"this map range builds %s in iteration order, and %s then digests it, so the result differs between runs",
+				"this map range resets %s for each entry, so after the loop it holds only the last entry in iteration order, and %s then digests it, so the result differs between runs",
 				write.name,
 				digest,
 			)
 		}
+		return fmt.Sprintf(
+			"this map range builds %s in iteration order, and %s then digests it, so the result differs between runs",
+			write.name,
+			digest,
+		)
 	}
 	return ""
+}
+
+// usesEntry reports whether a write mentions the range's key or value, or a
+// variable that the loop defines from them, so what it writes can differ
+// between entries.
+func usesEntry(info *types.Info, statement *ast.RangeStmt, write ast.Node) bool {
+	entries := entryVariables(info, statement)
+	found := false
+	ast.Inspect(
+		write,
+		func(child ast.Node) bool {
+			identifier, ok := child.(*ast.Ident)
+			if found || !ok {
+				return !found
+			}
+			found = slices.Contains(entries, info.ObjectOf(identifier))
+			return !found
+		},
+	)
+	return found
+}
+
+// entryVariables returns the range's key and value variables and, in source
+// order, the variables the body defines from an expression that mentions
+// one of them, through :=, var or a nested range.
+func entryVariables(info *types.Info, statement *ast.RangeStmt) []types.Object {
+	entries := make([]types.Object, 0)
+	for _, variable := range []ast.Expr{statement.Key, statement.Value} {
+		if object := info.ObjectOf(identOf(variable)); object != nil {
+			entries = append(entries, object)
+		}
+	}
+	mentionsEntry := func(expressions ...ast.Expr) bool {
+		found := false
+		for _, expression := range expressions {
+			ast.Inspect(
+				expression,
+				func(child ast.Node) bool {
+					identifier, ok := child.(*ast.Ident)
+					found = found ||
+						ok &&
+							slices.Contains(
+								entries,
+								info.ObjectOf(identifier),
+							)
+					return !found
+				},
+			)
+		}
+		return found
+	}
+	define := func(names []ast.Expr, values ...ast.Expr) {
+		if !mentionsEntry(values...) {
+			return
+		}
+		for _, name := range names {
+			if object := info.Defs[identOf(name)]; object != nil {
+				entries = append(entries, object)
+			}
+		}
+	}
+	ast.Inspect(
+		statement.Body,
+		func(child ast.Node) bool {
+			switch child := child.(type) {
+			case *ast.AssignStmt:
+				if child.Tok == token.DEFINE {
+					define(child.Lhs, child.Rhs...)
+				}
+			case *ast.ValueSpec:
+				names := make([]ast.Expr, 0, len(child.Names))
+				for _, name := range child.Names {
+					names = append(names, name)
+				}
+				define(names, child.Values...)
+			case *ast.RangeStmt:
+				define([]ast.Expr{child.Key, child.Value}, child.X)
+			}
+			return true
+		},
+	)
+	return entries
+}
+
+// resetsEveryEntry reports whether the reset is a statement of the loop
+// body itself, not one nested in a condition or inner block, so every
+// entry that reaches it starts the buffer over.
+func resetsEveryEntry(body *ast.BlockStmt, reset ast.Node) bool {
+	return slices.ContainsFunc(
+		body.List,
+		func(statement ast.Stmt) bool {
+			expression, isExpression := statement.(*ast.ExprStmt)
+			return statement == reset || isExpression && expression.X == reset
+		},
+	)
+}
+
+// leavesEarly reports whether a loop body can leave the loop, or skip the
+// rest of an entry, so that a buffer reset per entry need not hold the last
+// entry: a goto, a labeled break or continue, an unlabeled break outside any
+// nested loop, switch or select, or an unlabeled continue outside any
+// nested loop that comes before the reset. A break after a chosen entry
+// leaves that entry, and a continue before the reset keeps the entry
+// chosen so far, neither of which depends on the order.
+func leavesEarly(body ast.Node, breakNested, loopNested bool, reset token.Pos) bool {
+	found := false
+	ast.Inspect(
+		body,
+		func(child ast.Node) bool {
+			if found || child == body {
+				return !found
+			}
+			switch child := child.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.BranchStmt:
+				switch child.Tok {
+				case token.GOTO:
+					found = true
+				case token.BREAK:
+					found = child.Label != nil || !breakNested
+				case token.CONTINUE:
+					found = child.Label != nil ||
+						!loopNested && child.Pos() < reset
+				}
+			case *ast.ForStmt, *ast.RangeStmt:
+				found = leavesEarly(child, true, true, reset)
+				return false
+			case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+				found = leavesEarly(child, true, loopNested, reset)
+				return false
+			}
+			return !found
+		},
+	)
+	return found
 }
 
 // isMapRange reports whether a range statement iterates a map, directly or
@@ -325,7 +483,7 @@ func writerSink(
 func outsideWrite(
 	info *types.Info,
 	statement *ast.RangeStmt,
-	call *ast.CallExpr,
+	node ast.Node,
 	expression ast.Expr,
 	kind string,
 ) (orderWrite, bool) {
@@ -334,7 +492,7 @@ func outsideWrite(
 		return orderWrite{}, false
 	}
 	return orderWrite{
-		call: call,
+		node: node,
 		kind: kind,
 		sink: sink,
 		name: types.ExprString(stripSinkExpression(expression)),
@@ -358,7 +516,7 @@ func appendedByteSlice(
 		if !ok || !rebuildsFrom(info, assign, index, sink) {
 			continue
 		}
-		return outsideWrite(info, statement, nil, target, byteSliceSink)
+		return outsideWrite(info, statement, assign, target, byteSliceSink)
 	}
 	return orderWrite{}, false
 }
@@ -449,32 +607,37 @@ func identOf(expression ast.Expr) *ast.Ident {
 // literal. Sum without Reset digests everything
 // written so far, so it does not count.
 func resetPerEntry(info *types.Info, body *ast.BlockStmt, sink sinkPath) bool {
-	found := false
+	return lastPerEntryReset(info, body, sink) != nil
+}
+
+// lastPerEntryReset returns the last call or assignment in the loop body
+// that starts the sink over, as resetPerEntry describes, or nil.
+func lastPerEntryReset(info *types.Info, body *ast.BlockStmt, sink sinkPath) ast.Node {
+	var last ast.Node
 	ast.Inspect(
 		body,
 		func(child ast.Node) bool {
-			if found {
-				return false
-			}
 			switch child := child.(type) {
 			case *ast.FuncLit:
 				return false
 			case *ast.CallExpr:
-				found = resetsSink(info, child, sink)
+				if resetsSink(info, child, sink) {
+					last = child
+				}
 			case *ast.AssignStmt:
 				for index, target := range child.Lhs {
 					path, ok := sinkPathOf(info, target)
 					if ok &&
 						path.same(sink) &&
 						!rebuildsFrom(info, child, index, sink) {
-						found = true
+						last = child
 					}
 				}
 			}
-			return !found
+			return true
 		},
 	)
-	return found
+	return last
 }
 
 // resetsSink reports whether a call is Reset on the sink.
