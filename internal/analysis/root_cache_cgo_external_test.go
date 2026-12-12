@@ -281,13 +281,18 @@ func assertCgoReuseWithExternalFactRule(t *testing.T, first, later bool) {
 		t.Fatalf("the partial run found %v, want %v", got, want)
 	}
 	fresh, _ := lint(false)
-	// go vet's diagnostics carry no related list where the in-process ones
-	// carry an empty one; reports print both alike.
-	for _, result := range []analysis.PackageResult{partial, fresh} {
-		for _, file := range result.Files {
-			for index := range file.Diagnostics {
-				if len(file.Diagnostics[index].Related) == 0 {
-					file.Diagnostics[index].Related = nil
+	// When go vet answered for the stored roots and the edited root ran in
+	// process, the reused findings carry no related list where the fresh
+	// in-process ones carry an empty one. Reports print both alike, but a
+	// target matrix compares them, which DEVELOP-7385 fixes; every other
+	// field must match.
+	if first != later {
+		for _, result := range []analysis.PackageResult{partial, fresh} {
+			for _, file := range result.Files {
+				for index := range file.Diagnostics {
+					if len(file.Diagnostics[index].Related) == 0 {
+						file.Diagnostics[index].Related = nil
+					}
 				}
 			}
 		}
