@@ -205,6 +205,24 @@ func silentAfterRestatedBool(c, d bool) int {
 	return 0
 }
 
+func assertNilPointer(p *T) bool { return p == nil }
+
+func silentRestatedGenuineNil(a, b *T) int {
+	var x *T
+	if a == nil {
+		if b == nil {
+			return 0
+		}
+		assertNilPointer(a)
+	} else {
+		x = &T{}
+	}
+	if a != nil {
+		return x.f
+	}
+	return 0
+}
+
 func reportedFlagAfterAssumedBool(c bool) int {
 	var ok bool
 	var p *T
@@ -274,6 +292,12 @@ func callSwitch() int { return silentSwitchGuardInBool(1, nil) }
 							{Param: 0, Holds: ConditionNonNil},
 						},
 					}, true
+				case "assertNilPointer":
+					return Declared{
+						AssumesOnlyIf: []Condition{
+							{Param: 0, Holds: ConditionNil},
+						},
+					}, true
 				case "assertTrue":
 					return Declared{
 						TrueOnlyIf: []Condition{
@@ -295,6 +319,7 @@ func callSwitch() int { return silentSwitchGuardInBool(1, nil) }
 			"reportedFlagAfterAssumedBool": true,
 			"reportedEdgeAssumedBool": true,
 			"silentAfterRestatedBool": false,
+			"silentRestatedGenuineNil": false,
 			"reportedLoopCarriedPhi": true,
 			"callSwitch": false,
 		} {
