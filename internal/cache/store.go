@@ -259,7 +259,12 @@ func (s *Store) Replace(ctx context.Context, key Key, payload []byte) (resultErr
 	return s.publish(ctx, key, payload, true)
 }
 
-func (s *Store) publish(ctx context.Context, key Key, payload []byte, replace bool) (resultErr error) {
+func (s *Store) publish(
+	ctx context.Context,
+	key Key,
+	payload []byte,
+	replace bool,
+) (resultErr error) {
 	defer func() {
 		resultErr = markStorage(resultErr)
 	}()

@@ -595,7 +595,10 @@ func (r *packageAnalyzerRule) runRetainedFactPackage(
 					write = cachePlan.options.Store.Replace
 				}
 				if err := write(ctx, key, encoded); err != nil {
-					return nil, fmt.Errorf("write package analyzer cache: %w", err)
+					return nil, fmt.Errorf(
+						"write package analyzer cache: %w",
+						err,
+					)
 				}
 				statistics.recordCacheWrite()
 			}

@@ -19,11 +19,17 @@ func TestAddPackageModuleComponentsReadsEachModuleOnce(t *testing.T) {
 
 	root := t.TempDir()
 	goMod := filepath.Join(root, "go.mod")
-	if err := os.WriteFile(goMod, []byte("module example.com/app\n\ngo 1.26.0\n"), 0o600); err != nil {
+	if err := os.WriteFile(goMod, []byte("module example.com/app\n\ngo 1.26.0\n"), 0o600);
+		err != nil {
 		t.Fatal(err)
 	}
 	module := func() *packages.Module {
-		return &packages.Module{Path: "example.com/app", Main: true, Dir: root, GoMod: goMod}
+		return &packages.Module{
+			Path: "example.com/app",
+			Main: true,
+			Dir: root,
+			GoMod: goMod,
+		}
 	}
 	added := map[string]int{}
 	err := addPackageModuleComponents(
@@ -39,7 +45,12 @@ func TestAddPackageModuleComponentsReadsEachModuleOnce(t *testing.T) {
 	}
 	for _, identity := range []string{"module:metadata:example.com/app@", "module:" + goMod} {
 		if added[identity] != 1 {
-			t.Fatalf("component %q added %d times, want 1: %v", identity, added[identity], added)
+			t.Fatalf(
+				"component %q added %d times, want 1: %v",
+				identity,
+				added[identity],
+				added,
+			)
 		}
 	}
 }

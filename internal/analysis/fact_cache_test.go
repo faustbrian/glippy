@@ -152,7 +152,11 @@ func TestStoreDependencyFactsComparesFactsOnAWriteConflict(t *testing.T) {
 			// Same facts in different bytes, as another process may write.
 			{name: "equal facts", existing: append(entry(path, empty), '\n')},
 			{name: "undecodable entry", existing: entry(path), wantReplaced: true},
-			{name: "stale identity", existing: entry("other-id", empty), wantReplaced: true},
+			{
+				name: "stale identity",
+				existing: entry("other-id", empty),
+				wantReplaced: true,
+			},
 			{name: "different facts", existing: entry(path, different), wantErr: true},
 		} {
 		t.Run(
@@ -207,11 +211,19 @@ func TestStoreDependencyFactsComparesFactsOnAWriteConflict(t *testing.T) {
 				if err != nil || !found {
 					t.Fatalf("Get() = %t, %v", found, err)
 				}
-				if replaced := !bytes.Equal(stored, test.existing); replaced != test.wantReplaced {
-					t.Fatalf("entry replaced = %t, want %t", replaced, test.wantReplaced)
+				if replaced := !bytes.Equal(stored, test.existing);
+					replaced != test.wantReplaced {
+					t.Fatalf(
+						"entry replaced = %t, want %t",
+						replaced,
+						test.wantReplaced,
+					)
 				}
 				if test.wantReplaced && !bytes.Equal(stored, entry(path, empty)) {
-					t.Fatalf("replaced entry = %s, want the computed one", stored)
+					t.Fatalf(
+						"replaced entry = %s, want the computed one",
+						stored,
+					)
 				}
 			},
 		)

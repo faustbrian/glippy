@@ -105,7 +105,8 @@ func TestRunPackagesReplacesCachedEntriesThatFailToRestore(t *testing.T) {
 	if err := filepath.WalkDir(
 		cacheRoot,
 		func(path string, entry os.DirEntry, err error) error {
-			if err != nil || !entry.Type().IsRegular() ||
+			if err != nil ||
+				!entry.Type().IsRegular() ||
 				!strings.HasSuffix(path, ".cache") {
 				return err
 			}
@@ -136,12 +137,20 @@ func TestRunPackagesReplacesCachedEntriesThatFailToRestore(t *testing.T) {
 	one, a := counts()
 	lint()
 	if gotOne, gotA := counts(); gotOne != one + 1 || gotA != a + 1 {
-		t.Fatalf("entries that fail to restore were not recomputed: one %d, a %d", gotOne - one, gotA - a)
+		t.Fatalf(
+			"entries that fail to restore were not recomputed: one %d, a %d",
+			gotOne - one,
+			gotA - a,
+		)
 	}
 	one, a = counts()
 	lint()
 	if gotOne, gotA := counts(); gotOne != one || gotA != a {
-		t.Fatalf("the run after a recompute analyzed again: one %d, a %d", gotOne - one, gotA - a)
+		t.Fatalf(
+			"the run after a recompute analyzed again: one %d, a %d",
+			gotOne - one,
+			gotA - a,
+		)
 	}
 }
 
@@ -152,8 +161,16 @@ func TestRunPackagesReplacesNativeEntriesThatFailToRestore(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	writeTypesFixture(t, filepath.Join(root, "go.mod"), "module example.com/nativereplace\n\ngo 1.26.0\n")
-	writeTypesFixture(t, filepath.Join(root, "native.go"), "package nativereplace\nfunc run(){target()}\nfunc target(){}\n")
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/nativereplace\n\ngo 1.26.0\n",
+	)
+	writeTypesFixture(
+		t,
+		filepath.Join(root, "native.go"),
+		"package nativereplace\nfunc run(){target()}\nfunc target(){}\n",
+	)
 	backdate(t, root)
 	var mu sync.Mutex
 	runs := 0
@@ -212,11 +229,19 @@ func TestRunPackagesReplacesNativeEntriesThatFailToRestore(t *testing.T) {
 	}
 	before := count()
 	if counts := lint(); count() == before || counts.Invalidations != 1 || counts.Writes != 1 {
-		t.Fatalf("the unrestorable entry: rule ran again = %t, cache = %+v", count() != before, counts)
+		t.Fatalf(
+			"the unrestorable entry: rule ran again = %t, cache = %+v",
+			count() != before,
+			counts,
+		)
 	}
 	before = count()
 	if counts := lint(); count() != before || counts.Hits != 1 {
-		t.Fatalf("the run after the replace: rule ran again = %t, cache = %+v", count() != before, counts)
+		t.Fatalf(
+			"the run after the replace: rule ran again = %t, cache = %+v",
+			count() != before,
+			counts,
+		)
 	}
 }
 
@@ -228,7 +253,9 @@ func replaceCachedEntries(t *testing.T, store *cache.Store, cacheRoot, marker st
 		t,
 		store,
 		cacheRoot,
-		func(payload []byte) bool { return bytes.Contains(payload, []byte(marker)) },
+		func(payload []byte) bool {
+			return bytes.Contains(payload, []byte(marker))
+		},
 		[]byte(`{"version":-1}`),
 	)
 }
@@ -247,7 +274,8 @@ func replaceCachedPayloads(
 	if err := filepath.WalkDir(
 		cacheRoot,
 		func(path string, entry os.DirEntry, err error) error {
-			if err != nil || !entry.Type().IsRegular() ||
+			if err != nil ||
+				!entry.Type().IsRegular() ||
 				!strings.HasSuffix(path, ".cache") {
 				return err
 			}

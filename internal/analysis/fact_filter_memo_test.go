@@ -100,7 +100,9 @@ func TestRunPackagesKeepsDependencyFactFilterAnswers(t *testing.T) {
 		t,
 		store,
 		cacheRoot,
-		func(payload []byte) bool { return len(payload) == 1 },
+		func(payload []byte) bool {
+			return len(payload) == 1
+		},
 		[]byte("xx"),
 	);
 		replaced == 0 {
@@ -110,7 +112,11 @@ func TestRunPackagesKeepsDependencyFactFilterAnswers(t *testing.T) {
 		t.Fatalf("over malformed answers: messages %q, filter calls %d", messages, calls)
 	}
 	if messages, calls := run(); messages != "" || calls != 0 {
-		t.Fatalf("after replacing answers: messages %q, filter calls %d, want none", messages, calls)
+		t.Fatalf(
+			"after replacing answers: messages %q, filter calls %d, want none",
+			messages,
+			calls,
+		)
 	}
 	writeTypesFixture(
 		t,
