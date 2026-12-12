@@ -118,6 +118,7 @@ the documented compatibility policy.
 - [duplicate-condition](#duplicate-condition)
 - [duplicate-cutset-character](#duplicate-cutset-character)
 - [duplicate-import](#duplicate-import)
+- [duplicate-switch-case](#duplicate-switch-case)
 - [duplicated-sentinel-error](#duplicated-sentinel-error)
 - [duration-times-duration](#duration-times-duration)
 - [duration-unit-suffix](#duration-unit-suffix)
@@ -7685,6 +7686,74 @@ import (
 
 ```go
 import "fmt"
+```
+
+## duplicate-switch-case
+
+detects case expressions repeated in one switch
+
+Why it matters: a repeated case never matches, so its body is dead and usually hides a copied case
+that was not updated.
+
+A switch compares its tag with the case expressions in order and runs the first case that matches.
+When a side-effect-free case expression repeats an earlier one, the later case can never match,
+which usually means a copied case was not updated. The compiler rejects repeated constants, but not
+repeated variables, field selections, index expressions or conditions such as case x > y in a switch
+without a tag. duplicate-condition reports the same mistake in if/else-if chains, and gocritic
+reports it as dupCase.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `switch-stmt`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `correctness`, `suspicious`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Case expressions are compared by their printed form after removing outer parentheses, so different
+  spellings of the same value are not reported.
+- A case expression that contains a call, a channel receive or an address operation is not compared,
+  because two evaluations can differ, and cases after it are not compared with cases before it,
+  because it may change what they read.
+- Type switches and select statements are not checked; the compiler rejects repeated types in a type
+  switch.
+
+### Example: Repeated case
+
+**Incorrect**
+
+```go
+switch status {
+case active:
+	serve()
+case active:
+	retire()
+}
+```
+
+**Correct**
+
+```go
+switch status {
+case active:
+	serve()
+case retired:
+	retire()
+}
 ```
 
 ## duplicated-sentinel-error
