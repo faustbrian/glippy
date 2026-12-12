@@ -24,6 +24,17 @@ private application monorepo ran through golangci-lint before it switched
 to Glippy. That switch documented the check as dropped. Part of
 DEVELOP-6738.
 
+Deliberate differences from gocritic v0.15.0's `dupCase`, which compares
+every case expression and also repeated `select` clauses: a case with a
+call, receive or address operation is not compared, since two
+evaluations can differ, and `select` is not checked, since both of two
+identical communication clauses can be chosen, so neither is dead. The
+select form is filed as a separate candidate, DEVELOP-7356.
+
+The race-free program the Go memory model assumes is part of the
+argument below: another goroutine writing a case operand between two
+case evaluations is a data race.
+
 ## Existing Coverage
 
 `duplicate-condition` reports repeated conditions in if/else-if chains,
@@ -50,12 +61,15 @@ never matches.
 
 Each has a fixture: repeated calls, repeated receives, repeated address
 operations, a repetition after a case that calls a function, distinct
-constants, a default case, a type switch and a select statement.
+constants, a default case, a type switch, a select statement, a
+suppressed repetition and a generated file.
 
 Positive fixtures cover a repeated variable in the same and in later
 clauses, a repeated condition in a switch without a tag, a repeated index
-expression in a list, and a parenthesized repetition in a switch with an
-initializer.
+expression in a list, a parenthesized repetition in a switch with an
+initializer, a repetition among the cases after a call, and a repeated
+case that a `fallthrough` still reaches. In that last shape the body
+runs, but the case expression still never matches.
 
 ## False-Positive Boundary
 

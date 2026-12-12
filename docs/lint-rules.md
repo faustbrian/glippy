@@ -7692,8 +7692,8 @@ import "fmt"
 
 detects case expressions repeated in one switch
 
-Why it matters: a repeated case never matches, so its body is dead and usually hides a copied case
-that was not updated.
+Why it matters: a repeated case expression never matches, which usually hides a copied case that was
+not updated.
 
 A switch compares its tag with the case expressions in order and runs the first case that matches.
 When a side-effect-free case expression repeats an earlier one, the later case can never match,
