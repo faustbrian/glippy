@@ -23,6 +23,7 @@ DEVELOP-6751 ports; its companion paralleltest is
 
 ## Existing Coverage
 
+No compiler, `go vet` or Staticcheck check looks at test parallelism.
 `missing-parallel-test` reports tests and subtests without `t.Parallel`,
 not a mismatch between a test and its subtests.
 `defer-before-parallel-subtests` reports cleanup that runs before
@@ -53,7 +54,8 @@ tparallel asks for panics. `cryptotest.SetGlobalRandom`, which also makes
 Fixtures cover a parallel test with parallel subtests, `t.Setenv` with a
 parallel subtest, a parallel test that runs a named subtest beside a
 serial literal, a subtest that passes `t` to a `*testing.T` helper and
-to a variadic `...*testing.T` helper, a test without subtests, and a
+to a variadic `...*testing.T` helper and to a helper called through a
+named function type, a named subtest run on another testing value, a test without subtests, and a
 helper that is not a Test function. Positive fixtures cover a serial
 test with a parallel subtest, a parallel test with serial and
 unnamed-parameter subtests, and a subtest that passes `t` only to a
@@ -64,8 +66,9 @@ unnamed-parameter subtests, and a subtest that passes `t` only to a
 A reported test's own body and its subtests' bodies do not call
 `t.Parallel` where the message says. A helper or method value may still
 call it, and many parallel tests keep their subtests serial on purpose,
-such as table tests that share a fixture. Subtests run by name or below
-the first level, and helpers taking `*testing.T`, silence the rule.
+such as table tests that share a fixture. Subtests run by name, and
+helpers taking `*testing.T`, called directly or through a named function
+type, silence the rule; subtests below the first level are not checked.
 
 ## Preset, Tier And Fix
 

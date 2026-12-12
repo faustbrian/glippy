@@ -243,7 +243,11 @@ func passesTestingValue(info *types.Info, body *ast.BlockStmt, test types.Object
 			case *ast.FuncLit:
 				return false
 			case *ast.CallExpr:
-				signature, _ := info.TypeOf(value.Fun).(*types.Signature)
+				var signature *types.Signature
+				// A helper may be called through a named function type.
+				if type_ := info.TypeOf(value.Fun); type_ != nil {
+					signature, _ = type_.Underlying().(*types.Signature)
+				}
 				for index, argument := range value.Args {
 					if signature == nil ||
 						directObject(info, argument) != test {
