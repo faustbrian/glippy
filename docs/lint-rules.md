@@ -7728,9 +7728,9 @@ None.
   used only as a range operand or with len and cap, is checked. Map tables cannot repeat a key, and
   tables passed to helpers or changed before the loop are not checked.
 - The name must be a field of the case value, or of a local copy made with :=, passed unchanged as
-  the first argument of a Run call that is a statement of the loop body itself, on a *testing.T or
-  *testing.B declared outside the loop. Computed names, such as fmt.Sprintf results or
-  concatenations, are not checked.
+  the first argument of a Run call that is a statement of the loop body itself, directly on a
+  *testing.T or *testing.B variable declared outside the loop, not through a struct that embeds one.
+  Computed names, such as fmt.Sprintf results or concatenations, are not checked.
 - A loop body that can continue, break, return, jump, skip or fail the test, panic or exit before
   the Run call, that passes the test to a function, calls a local function value or a function
   literal in place before the call or in the Run arguments, in a function that assigns the test

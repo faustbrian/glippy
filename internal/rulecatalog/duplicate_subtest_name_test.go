@@ -442,7 +442,20 @@ func TestChangedParent(t *testing.T) {
 			t.Run(tc.name, swap)
 		}
 	}(t)
+	func(t *testing.T) {
+		swap := func(sub *testing.T) { (t) = sub }
+		for _, tc := range []namedCase{{name: "a"}, {name: "a"}} {
+			t.Run(tc.name, swap)
+		}
+	}(t)
+	wrapped := embeddedTest{t}
+	for index, tc := range []namedCase{{name: "a"}, {name: "a"}} {
+		wrapped.Run(tc.name, nil)
+		wrapped.T = others[index]
+	}
 }
+
+type embeddedTest struct{ *testing.T }
 
 func TestTableChanged(t *testing.T) {
 	cases := []namedCase{{name: "a"}, {name: "a"}}

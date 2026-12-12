@@ -38,7 +38,8 @@ when:
   pointers to them, directly or through a local variable bound to it with
   `:=` or `var` and used only as a range operand or with `len` and `cap`;
 - a statement of the loop body itself calls `Run` from the testing package
-  on a `*testing.T` or `*testing.B` declared outside the loop, passing a
+  directly on a `*testing.T` or `*testing.B` variable, not through an
+  embedding struct, declared outside the loop, passing a
   field of the case value unchanged as the name; the case value may first
   be copied with `tc := tc`;
 - every statement before that call can neither leave the iteration
@@ -87,7 +88,8 @@ place that skip, a test variable reassigned after the call, a `break`,
 `return` or `t.FailNow` after the call, the test's address passed to a helper
 after the call or inside the subtest body, an alias of the test's
 address, parenthesized or not, written after the call, a closure passed
-to `t.Run` that reassigns the test, a package-level test variable, a table of
+to `t.Run` that reassigns the test, plainly or through parentheses, a
+`Run` promoted from a struct that embeds the test, a package-level test variable, a table of
 pointers renamed by an earlier loop, a case
 shadowed by a new value, a case passed by address to the function
 argument of `t.Run`, a test variable reassigned before the call, a call
