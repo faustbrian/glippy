@@ -133,25 +133,40 @@ func finishStatisticsMeasurement(started statisticsMeasurement) StatisticsMetric
 	}
 }
 
-// allocationMetrics are the runtime/metrics counters behind
+// allocationMetrics are the runtime/metrics counters that add up to
 // runtime.MemStats.Mallocs and TotalAlloc. Reading them does not stop the
 // world, as runtime.ReadMemStats does: every rule callback is measured, and
-// stopping every worker twice per callback dominated a large run.
+// stopping every worker twice per callback dominated a large run. Unlike
+// ReadMemStats, a read does not first flush each processor's cached span,
+// so allocations reach the counters a span at a time; a measurement can
+// miss the last few allocations it made and include a few made before it.
 var allocationMetrics = [...]string{
 	"/gc/heap/allocs:objects",
 	"/gc/heap/tiny/allocs:objects",
 	"/gc/heap/allocs:bytes",
 }
 
+// allocationSamples reuses sample buffers, because metrics.Read makes its
+// argument escape and a fresh buffer per read would itself be counted.
+var allocationSamples = sync.Pool{
+	New: func() any {
+		samples := new([len(allocationMetrics)]metrics.Sample)
+		for index, name := range allocationMetrics {
+			samples[index].Name = name
+		}
+		return samples
+	},
+}
+
 // readAllocationCounters returns the process's cumulative heap allocation
 // count, tiny allocations included, and allocated bytes.
 func readAllocationCounters() (mallocs, totalAlloc uint64) {
-	var samples [len(allocationMetrics)]metrics.Sample
-	for index, name := range allocationMetrics {
-		samples[index].Name = name
-	}
+	samples := allocationSamples.Get().(*[len(allocationMetrics)]metrics.Sample)
 	metrics.Read(samples[:])
-	return samples[0].Value.Uint64() + samples[1].Value.Uint64(), samples[2].Value.Uint64()
+	mallocs = samples[0].Value.Uint64() + samples[1].Value.Uint64()
+	totalAlloc = samples[2].Value.Uint64()
+	allocationSamples.Put(samples)
+	return mallocs, totalAlloc
 }
 
 func positiveDelta(after, before uint64) uint64 {
