@@ -153,9 +153,10 @@ func camelWords(name string) []string {
 }
 
 // suggestedErrorTypeName proposes a name with an Error suffix. A leading
-// Err or Error word, and a trailing Err, Error or Errors word, is dropped,
-// so ErrMissing becomes MissingError and ParseErr ParseError, and the first letter keeps
-// its case, so the name keeps its visibility.
+// and a trailing Err, Error or Errors word is dropped, so ErrMissing
+// becomes MissingError and ParseErr ParseError, Xxx stands in when only
+// such a word is left, and the first letter keeps its case, so the name
+// keeps its visibility.
 func suggestedErrorTypeName(name string) string {
 	words := camelWords(name)
 	exported := unicode.IsUpper([]rune(name)[0])
