@@ -18,6 +18,8 @@ type TestingT interface{ Errorf(string, ...any) }
 func Equal(t TestingT, expected, actual any, _ ...any) bool { return true }
 func Equalf(t TestingT, expected, actual any, _ string, _ ...any) bool { return true }
 func NotEqual(t TestingT, expected, actual any, _ ...any) bool { return true }
+func NotEqualf(t TestingT, expected, actual any, _ string, _ ...any) bool { return true }
+func NotEqualValues(t TestingT, expected, actual any, _ ...any) bool { return true }
 func Same(t TestingT, expected, actual any, _ ...any) bool { return true }
 func InDelta(t TestingT, expected, actual any, _ float64, _ ...any) bool { return true }
 func JSONEq(t TestingT, expected, actual string, _ ...any) bool { return true }
@@ -25,6 +27,7 @@ func IsType(t TestingT, expectedType, object any, _ ...any) bool { return true }
 func NotSame(t TestingT, expected, actual any, _ ...any) bool { return true }
 func InEpsilon(t TestingT, expected, actual any, _ float64, _ ...any) bool { return true }
 func Contains(t TestingT, s, contains any, _ ...any) bool { return true }
+func ErrorIs(t TestingT, err, target error, _ ...any) bool { return true }
 
 type Assertions struct{ t TestingT }
 

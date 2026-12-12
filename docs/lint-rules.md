@@ -489,6 +489,7 @@ the documented compatibility policy.
 - [test-never-reaches-package](#test-never-reaches-package)
 - [test-os-call-not-t-method](#test-os-call-not-t-method)
 - [test-pairing](#test-pairing)
+- [testify-error-equality](#testify-error-equality)
 - [testify-expected-actual](#testify-expected-actual)
 - [testing-goroutine-call](#testing-goroutine-call)
 - [text-template-response](#text-template-response)
@@ -32490,6 +32491,69 @@ func Parse(input string) (Value, error) { ... }
 func Parse(input string) (Value, error) { ... }
 // parse_test.go
 func TestParse(t *testing.T) { ... }
+```
+
+## testify-error-equality
+
+detects testify equality assertions on errors
+
+Why it matters: comparing errors by value fails once the code wraps them, while ErrorIs follows the
+chain.
+
+assert.Equal(t, ErrNotFound, err) compares errors with ObjectsAreEqual, which fails as soon as the
+code wraps the error with fmt.Errorf("load: %w", err), although the test means to check that the
+error is ErrNotFound. assert.ErrorIs follows the wrap chain. Comparing an error with nil through
+Equal also prints a less useful message than NoError or Error. The rule is adapted from
+golangci-lint's testifylint error-is-as and error-nil checks, for equality assertions. It reports a
+call to Equal, EqualValues, Exactly, NotEqual or NotEqualValues, or their f variants, of testify's
+assert or require package or of their Assertions, whose two compared values both have interface
+types that implement error, such as error itself, or one of which is nil and the other such an
+error. Only the equality form of testifylint's error-nil check is ported, and the check of two
+errors compared by value is glippy's own: testifylint's error-is-as reports misuse of Error, NoError
+and True with errors.Is instead.
+
+- Default severity: `warn`
+- Presets: `suspicious`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `call-expr`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `suspicious`, `correctness`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Errors compared as any or another interface that does not implement error, values of concrete
+  error types, which cannot hold a wrapped error, and values of type parameters constrained by
+  error, which may be instantiated with one, are not reported.
+- testifylint's other error checks, such as Nil(t, err), Error(t, err, target), True(t,
+  errors.Is(err, target)) and ErrorIs(t, err, nil), are not ported.
+- No fix is offered, because ErrorIs and Equal differ for errors that are equal but not in each
+  other's chain, such as two values of a comparable struct error type.
+
+### Example: Check the error chain
+
+**Incorrect**
+
+```go
+assert.Equal(t, ErrNotFound, err)
+```
+
+**Correct**
+
+```go
+assert.ErrorIs(t, err, ErrNotFound)
 ```
 
 ## testify-expected-actual
