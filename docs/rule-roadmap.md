@@ -510,7 +510,7 @@ admitted, and the survey's syntax estimates before.
 | 2 | `tautological-test-assertion` | suspicious | 1, a fixture guard that cannot fail; admitted, see [record](research/tautological-test-assertion-rule-admission-2026-12-12.md) |
 | 3 | `unread-test-case-field` | suspicious | 5, 2 real defects; admitted, see [record](research/unread-test-case-field-rule-admission-2026-12-09.md) |
 | 4 | `error-path-silent-pass` | restriction | 55 |
-| 5 | `example-without-output` | restriction | 32 |
+| 5 | `example-without-output` | restriction | 38, deliberate compile-only examples; admitted, see [record](research/example-without-output-rule-admission-2026-12-12.md) |
 | 6 | `non-failing-assertion-helper` | suspicious | 0; admitted, see [record](research/non-failing-assertion-helper-rule-admission-2026-12-09.md) |
 | 7 | `duplicate-subtest-name` | suspicious | 2, both real repeated names; admitted, see [record](research/duplicate-subtest-name-rule-admission-2026-12-12.md) |
 | 8 | `single-case-table` | restriction | 6, all correct one-case tables; admitted, see [record](research/single-case-table-rule-admission-2026-12-12.md) |
