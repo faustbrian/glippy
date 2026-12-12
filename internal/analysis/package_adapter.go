@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"errors"
 	"context"
 	"fmt"
 	"go/ast"
@@ -294,6 +295,10 @@ func runPackageFactAnalyzers(
 			analyzer.metadata.Requirement,
 			ruleStarted,
 		)
+		if errors.Is(err, ErrPackageFactAnalyzerIncomplete) {
+			inProcess = append(inProcess, analyzer)
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", analyzer.metadata.ID, err)
 		}

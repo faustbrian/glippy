@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"errors"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -61,6 +62,13 @@ type PackageFactAnalyzerRunner interface {
 		PackageFactAnalyzerRequest,
 	) ([]PackageFactAnalyzerDiagnostic, error)
 }
+
+// ErrPackageFactAnalyzerIncomplete reports an external analyzer run that
+// could not analyze every package because some failed to load. The rule
+// then runs in process, which keeps reporting the packages that loaded.
+var ErrPackageFactAnalyzerIncomplete = errors.New(
+	"external package fact analyzer could not analyze every package",
+)
 
 type packageFactAnalyzerRunnerContextKey struct{}
 
