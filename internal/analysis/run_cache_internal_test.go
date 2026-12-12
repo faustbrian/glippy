@@ -340,7 +340,9 @@ func TestPackageRunCacheKeysEveryInputAndStoresUnderRecordedListings(t *testing.
 		directoryReads: map[string]map[string]map[string]cache.Digest{
 			"example.com/limits": {packagelayout.Rule.ID: {root: current}},
 			"example.com/other": {
-				packagelayout.Rule.ID: {root: cache.DigestOf([]byte("earlier listing"))},
+				packagelayout.
+					Rule.
+					ID: {root: cache.DigestOf([]byte("earlier listing"))},
 			},
 		},
 	}
