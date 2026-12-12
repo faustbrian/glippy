@@ -1106,3 +1106,109 @@ func TestUnitcheckerPrefetchStaysWithItsRun(t *testing.T) {
 		t.Fatalf("the released second run read %q, want a new go vet 3", got)
 	}
 }
+
+// TestUnitcheckerFactAnalyzerRunnerVetsOverlays covers unsaved buffers:
+// go vet analyzes the overlay bytes, its findings map back to the overlaid
+// source, a later run without the overlay that the build cache replays still
+// maps them, and an unsaved external test file the load never saw is left
+// out of the vet run.
+func TestUnitcheckerFactAnalyzerRunnerVetsOverlays(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Glippy does not support Windows runtime execution")
+	}
+
+	workingDirectory, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable := filepath.Join(t.TempDir(), "glippy")
+	build := exec.Command("go", "build", "-o", executable, "./cmd/glippy")
+	build.Dir = filepath.Clean(filepath.Join(workingDirectory, "..", ".."))
+	build.Env = append(os.Environ(), "GOWORK=off")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build Glippy vettool: %v: %s", err, output)
+	}
+	runner, err := NewUnitcheckerFactAnalyzerRunner(
+		UnitcheckerFactAnalyzerRunnerOptions{Executable: executable},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, contents string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(root, "go.mod"), "module example.com/overlay\n\ngo 1.25\n")
+	path := filepath.Join(root, "app", "app.go")
+	write(path, "package app\n\nimport \"fmt\"\n\nfunc run() { fmt.Println(\"saved\") }\n")
+	unsaved := "package app\n\nimport \"fmt\"\n\nfunc run() { fmt.Printf(\"%d\\n\", \"unsaved\") }\n"
+	vet := func(overlay map[string][]byte, input string) []PackageFactAnalyzerDiagnostic {
+		t.Helper()
+		file, err := source.Load(path, []byte(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		diagnostics, err := runner.RunPackageFactAnalyzer(
+			context.Background(),
+			PackageFactAnalyzerRequest{
+				Identity: UnitcheckerPrintfIdentity,
+				Analyzer: "printf",
+				LoadOptions: PackageLoadOptions{
+					Dir: root,
+					Patterns: []string{"./app"},
+					Tests: true,
+					ModuleMode: ModuleReadonly,
+					Env: append(
+						os.Environ(),
+						"GOWORK=off",
+						"GOENV=off",
+						"CGO_ENABLED=0",
+					),
+					Overlay: overlay,
+				},
+				Sources: PackageSourceSet{
+					paths: []string{path},
+					files: map[string]*source.File{path: file},
+				},
+			},
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return diagnostics
+	}
+	assertUnsavedFinding := func(name string, diagnostics []PackageFactAnalyzerDiagnostic) {
+		t.Helper()
+		if len(diagnostics) != 1 ||
+			diagnostics[0].Path != path ||
+			unsaved[diagnostics[0].Range.Start:diagnostics[0].Range.End] != "%d" {
+			t.Fatalf("%s: diagnostics = %#v", name, diagnostics)
+		}
+	}
+	// A broken unsaved external test file beside the buffer would make go
+	// vet fail if it were compiled.
+	external := filepath.Join(root, "app", "app_external_test.go")
+	assertUnsavedFinding(
+		"overlay",
+		vet(
+			map[string][]byte{
+				path: []byte(unsaved),
+				external: []byte("package app_test\n\nfunc broken( {\n"),
+			},
+			unsaved,
+		),
+	)
+	// The same bytes saved: go vet replays its cached result, which names
+	// the earlier run's replacement file.
+	write(path, unsaved)
+	assertUnsavedFinding("replay", vet(nil, unsaved))
+}
