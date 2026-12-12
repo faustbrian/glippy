@@ -9558,9 +9558,10 @@ None.
   fmt.Errorf wraps the operand of %w and prints its message, while fmt.Sprintf prints %!w(...), so a
   format with %w, or one that is not constant, would change the error.
 - A diagnostic has no automatic fix when the fix would remove a comment, or when fmt.Sprintf is
-  reached through a dot import. When the fix leaves the errors import unused, the fix coordinator
-  removes it. When unnecessary-sprintf or unnecessary-format also reports the inner fmt.Sprintf
-  call, the two fixes overlap and the fix coordinator applies neither.
+  reached through a dot import where Errorf does not name fmt.Errorf at the call. When the fix
+  leaves the errors import unused, the fix coordinator removes it. When unnecessary-sprintf or
+  unnecessary-format also reports the inner fmt.Sprintf call, the two fixes overlap and the fix
+  coordinator applies neither.
 
 ### Example: Format the error with fmt.Errorf
 
@@ -24851,8 +24852,9 @@ None.
   testing method called on *testing.F inside a fuzz target panics with a message that names the
   method, which then names the formatting variant.
 - A diagnostic has no automatic fix when the fix would remove a comment, or when the function is
-  reached through a dot import. When unnecessary-sprintf or unnecessary-format also reports the
-  inner fmt.Sprintf call, the two fixes overlap and the fix coordinator applies neither.
+  reached through a dot import where its formatting variant does not name the same package's
+  function at the call. When unnecessary-sprintf or unnecessary-format also reports the inner
+  fmt.Sprintf call, the two fixes overlap and the fix coordinator applies neither.
 
 ### Example: Call the formatting variant
 

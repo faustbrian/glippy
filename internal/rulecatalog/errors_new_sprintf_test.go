@@ -228,9 +228,11 @@ func run(id int, text string, m maker) []error {
 	}
 }
 
-func TestErrorsNewSprintfReportsDotImportedSprintfWithoutFix(t *testing.T) {
+func TestErrorsNewSprintfFixesDotImportedSprintf(t *testing.T) {
 	t.Parallel()
 
+	// Errorf names fmt.Errorf through the dot import, so the fix renames
+	// Sprintf in place, and the errors import it leaves unused goes.
 	input := `package sample
 
 import (
@@ -241,12 +243,55 @@ import (
 func run(id int) error {
 	return errors.New(Sprintf("%d", id))
 }
+
+func label(id int) string { return Sprint(id) }
+`
+	applied := applyAllSafeFixes(t, runOnePedanticRule(t, "errors-new-sprintf", input))
+	want := `package sample
+
+import (
+	. "fmt"
+)
+
+func run(id int) error {
+	return Errorf("%d", id)
+}
+
+func label(id int) string {
+	return Sprint(id)
+}
+`
+	if applied != want {
+		t.Fatalf("errors-new-sprintf fixed source = %q", applied)
+	}
+	if second := runOnePedanticRule(t, "errors-new-sprintf", applied);
+		len(second.Files) != 1 || len(second.Files[0].Diagnostics) != 0 {
+		t.Fatalf("fixed errors-new-sprintf result = %#v", second)
+	}
+}
+
+func TestErrorsNewSprintfReportsShadowedDotImportWithoutFix(t *testing.T) {
+	t.Parallel()
+
+	// A local Errorf hides fmt.Errorf at the call, so no rename is safe.
+	input := `package sample
+
+import (
+	"errors"
+	. "fmt"
+)
+
+func run(id int) error {
+	Errorf := func(format string, arguments ...any) error { return nil }
+	_ = Errorf
+	return errors.New(Sprintf("%d", id))
+}
 `
 	result := runOnePedanticRule(t, "errors-new-sprintf", input)
 	if len(result.Files[0].Diagnostics) != 1 ||
 		len(result.Files[0].Diagnostics[0].Fixes) != 0 ||
 		len(result.Files[0].Diagnostics[0].WithheldFixes) != 0 {
-		t.Fatalf("errors-new-sprintf dot import result = %#v", result)
+		t.Fatalf("errors-new-sprintf shadowed dot import result = %#v", result)
 	}
 }
 

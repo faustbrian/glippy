@@ -248,7 +248,7 @@ func run(w io.Writer, t *testing.T, tb testing.TB, l *log.Logger, n int, s strin
 func TestPrintOfSprintfReportsWithoutFixWhenOutputCouldChange(t *testing.T) {
 	t.Parallel()
 
-	input := "package sample\n\nimport (\n\t\"fmt\"\n\t\"log\"\n\t\"testing\"\n\t. \"fmt\"\n)\n\n" +
+	input := "package sample\n\nimport (\n\t\"fmt\"\n\t\"log\"\n\t\"testing\"\n)\n\n" +
 		"const constant = \"constant %v\"\n\n" +
 		"func run(t *testing.T, n int, s string, format string, values []any) {\n" +
 		"\tfmt.Println(fmt.Sprintf(`raw %d`, n))\n" +
@@ -261,11 +261,10 @@ func TestPrintOfSprintfReportsWithoutFixWhenOutputCouldChange(t *testing.T) {
 		"\tlog.Println(fmt.Sprintf(constant, s))\n" +
 		"\tt.Log(fmt.Sprintf(\"spread %s\", values...))\n" +
 		"\tt.Log(fmt.Sprintf(`raw %v`, s))\n" +
-		"\tPrint(fmt.Sprintf(\"dot import %d\", n))\n" +
 		"}\n"
 	result := runOnePedanticRule(t, "print-of-sprintf", input)
 	diagnostics := result.Files[0].Diagnostics
-	if len(diagnostics) != 11 {
+	if len(diagnostics) != 10 {
 		t.Fatalf("print-of-sprintf unfixable result = %#v", result)
 	}
 	for index, diagnostic := range diagnostics {
@@ -277,9 +276,55 @@ func TestPrintOfSprintfReportsWithoutFixWhenOutputCouldChange(t *testing.T) {
 			)
 		}
 	}
-	if diagnostics[10].Message !=
-		"use Printf instead of formatting the text with fmt.Sprintf first" {
-		t.Fatalf("dot import message = %q", diagnostics[10].Message)
+}
+
+func TestPrintOfSprintfFixesDotImportedFunctions(t *testing.T) {
+	t.Parallel()
+
+	input := "package sample\n\nimport (\n\t\"fmt\"\n\t. \"fmt\"\n)\n\n" +
+		"func run(n int) {\n" +
+		"\tPrint(fmt.Sprintf(\"dot import %d\", n))\n" +
+		"\tPrint(Sprintf(\"both %d\", n))\n" +
+		"}\n"
+	result := runOnePedanticRule(t, "print-of-sprintf", input)
+	if diagnostics := result.Files[0].Diagnostics;
+		len(diagnostics) != 2 ||
+			diagnostics[0].Message !=
+				"use Printf instead of formatting the text with fmt.Sprintf first" {
+		t.Fatalf("print-of-sprintf dot import result = %#v", result)
+	}
+	applied := applyAllSafeFixes(t, result)
+	// The qualified import is left unused and goes; the dot import stays.
+	want := "package sample\n\nimport (\n\t. \"fmt\"\n)\n\n" +
+		"func run(n int) {\n" +
+		"\tPrintf(\"dot import %d\", n)\n" +
+		"\tPrintf(\"both %d\", n)\n" +
+		"}\n"
+	if applied != want {
+		t.Fatalf("print-of-sprintf fixed source = %q", applied)
+	}
+	// The fixed source loads, so it compiles, and reports nothing more.
+	if second := runOnePedanticRule(t, "print-of-sprintf", applied);
+		len(second.Files) != 1 || len(second.Files[0].Diagnostics) != 0 {
+		t.Fatalf("fixed print-of-sprintf result = %#v", second)
+	}
+}
+
+func TestPrintOfSprintfReportsShadowedDotImportWithoutFix(t *testing.T) {
+	t.Parallel()
+
+	// A local Printf hides fmt.Printf at the call, so no rename is safe.
+	input := "package sample\n\nimport . \"fmt\"\n\n" +
+		"func run(n int) {\n" +
+		"\tPrintf := func(format string, arguments ...any) {}\n" +
+		"\t_ = Printf\n" +
+		"\tPrint(Sprintf(\"shadowed %d\", n))\n}\n"
+	result := runOnePedanticRule(t, "print-of-sprintf", input)
+	if diagnostics := result.Files[0].Diagnostics;
+		len(diagnostics) != 1 ||
+			len(diagnostics[0].Fixes) != 0 ||
+			len(diagnostics[0].WithheldFixes) != 0 {
+		t.Fatalf("print-of-sprintf shadowed dot import result = %#v", result)
 	}
 }
 
