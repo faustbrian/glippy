@@ -205,8 +205,8 @@ type Function struct {
 }
 
 // HasNilability reports whether the declaration states any nilability
-// effect: nil-error, nil-results, a demand, a condition, noreturn or
-// writes-nothing.
+// effect: nil-error, nil-results, a demand, a condition, noreturn,
+// returns or writes-nothing.
 func (f Function) HasNilability() bool {
 	return f.NoReturn ||
 		f.Returns ||
