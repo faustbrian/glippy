@@ -1066,6 +1066,7 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 		// Everything the assumption compares nil, through conversions and
 		// forwarded loads included, is assumed rather than checked.
 		before := maps.Clone(current.checkedNil)
+		wasAssumed := maps.Clone(current.assumed)
 		f.untrusted = true
 		f.applyConditions(&call.Call, callee.Summary.AssumesOnlyIf, current, call.Pos())
 		f.untrusted = false
@@ -1073,7 +1074,11 @@ func (f *flow) step(instruction ssa.Instruction, current *facts) {
 		// genuine if it was, assumed if an earlier assumption made it.
 		for value := range current.checkedNil {
 			if _, existed := before[value]; existed {
-				continue
+				// Restating the fact clears its mark, so an earlier
+				// assumption's is put back (DEVELOP-7367).
+				if _, assumed := wasAssumed[value]; !assumed {
+					continue
+				}
 			}
 			if current.assumed == nil {
 				current.assumed = make(map[ssa.Value]struct{})

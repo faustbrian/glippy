@@ -136,6 +136,13 @@ func isLike(err, target error) bool { return err != nil }
 
 func touch() {}
 
+func reachedAfterRepeatedAssumption(p *T) {
+	assertNil(p)
+	assertNil(p)
+	_ = *p
+	use(1)
+}
+
 func checkPassthrough(p *T) (bool, *T) { return true, p }
 
 func reachedAfterInferredSibling(p *T, c bool) {
@@ -352,6 +359,7 @@ func reachedAfterConditional(target error) {
 			"reachedAfterInferredTrueMerged": true,
 			"reachedAfterConditionalMerged": true,
 			"reachedAfterInferredSibling": true,
+			"reachedAfterRepeatedAssumption": true,
 			"reachedAfterInferredPointerMerged": true,
 			"reachedAfterInferredReceiverSibling": true,
 			"reachedAfterInferredBoundReceiverSibling": true,
