@@ -408,10 +408,47 @@ func TestUnitcheckerFactAnalyzerRunnerExecutesExactPrintfFacts(t *testing.T) {
 		t.Skip("Glippy does not support Windows runtime execution")
 	}
 
-	root, err := filepath.EvalSymlinks(t.TempDir())
+	workingDirectory, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
+	executable := filepath.Join(t.TempDir(), "glippy")
+	build := exec.Command("go", "build", "-o", executable, "./cmd/glippy")
+	build.Dir = filepath.Clean(filepath.Join(workingDirectory, "..", ".."))
+	build.Env = append(os.Environ(), "GOWORK=off")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build Glippy vettool: %v: %s", err, output)
+	}
+	t.Run(
+		"real directory",
+		func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertExactPrintfFacts(t, executable, root)
+		},
+	)
+	// The root is reached through a symlink, so the go command must not
+	// report its real path.
+	t.Run(
+		"symlinked directory",
+		func(t *testing.T) {
+			real, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := filepath.Join(t.TempDir(), "link")
+			if err := os.Symlink(real, root); err != nil {
+				t.Fatal(err)
+			}
+			assertExactPrintfFacts(t, executable, root)
+		},
+	)
+}
+
+func assertExactPrintfFacts(t *testing.T, executable, root string) {
+	t.Helper()
 	write := func(path, contents string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -432,17 +469,6 @@ func TestUnitcheckerFactAnalyzerRunnerExecutesExactPrintfFacts(t *testing.T) {
 	file, err := source.Load(path, []byte(input))
 	if err != nil {
 		t.Fatal(err)
-	}
-	workingDirectory, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	executable := filepath.Join(t.TempDir(), "glippy")
-	build := exec.Command("go", "build", "-o", executable, "./cmd/glippy")
-	build.Dir = filepath.Clean(filepath.Join(workingDirectory, "..", ".."))
-	build.Env = append(os.Environ(), "GOWORK=off")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build Glippy vettool: %v: %s", err, output)
 	}
 	runner, err := NewUnitcheckerFactAnalyzerRunner(
 		UnitcheckerFactAnalyzerRunnerOptions{Executable: executable},
