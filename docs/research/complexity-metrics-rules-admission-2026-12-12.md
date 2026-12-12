@@ -48,9 +48,8 @@ not ported, and unlike cyclop the rule does not count `default` clauses.
 Fixtures pin exact values for functions that combine every counted
 construct, recursion through type arguments, and calls that only share
 the function's name, such as `json.Marshal` in `Marshal` and `w.f.Close`
-in `Close`, which do not count. A closure is measured on its own, a
-bodyless declaration and test files are skipped, and the maximum is
-exclusive.
+in `Close`, which do not count. Closures are measured alone, bodyless
+declarations and test files skipped.
 
 ## Boundaries, Presets, Tier And Fix
 
