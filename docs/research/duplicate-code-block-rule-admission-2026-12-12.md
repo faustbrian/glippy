@@ -42,14 +42,15 @@ kind, across packages or in test files are missed. The rule joins
 `restriction`, rather than `pedantic`, needs types as package rules do,
 skips packages with type errors, supports Go 1.25 and later, honors
 suppressions, and offers no fix. Subtrees below the threshold are
-skipped and each candidate run costs O(1) to measure and key; key
-matches are compared in full, and the containment check grows with the
-matches in a file.
+skipped and each candidate run costs O(1) to measure and key and time
+proportional to its length to check for repetition; key matches are
+compared in full, and the containment check grows with the matches in a
+file.
 
 ## Frequency, Cost, And Dogfood
 
 A read-only run over 248 Golib modules, seven of which did not load, and
-nine private application modules reports 1,130 blocks, 299 private and
+nine private application modules reports 1,120 blocks, 295 private and
 453 in go-identity, median 193 nodes, such as go-organization's
 redaction methods; counting literals and keeping repeating patterns gave
 1,376, including go-barcode's lookup tables. As a `restriction` rule

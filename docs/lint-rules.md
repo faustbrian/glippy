@@ -7688,9 +7688,9 @@ None.
   matched, while code with the same shape but different meaning is.
 - Literal values, and entries, rows and signs made only of them, do not count toward the threshold,
   unlike dupl's token count, so lookup tables are not reported.
-- A run made of one repeating pattern, such as a list of similar registration calls, or whose copies
-  directly follow each other in one block, is not reported, much as dupl leaves out repetitive
-  matches.
+- A run made of one repeating pattern, such as a list of similar registration calls, also after one
+  leading sibling such as a setup line or a map literal's type, or whose copies directly follow each
+  other in one block, is not reported, much as dupl leaves out repetitive matches.
 
 ### Example: Extract the repeated steps
 

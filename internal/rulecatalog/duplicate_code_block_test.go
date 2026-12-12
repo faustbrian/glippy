@@ -149,10 +149,10 @@ func runDuplicateCodeBlock(t *testing.T, threshold int64) map[string][]rules.Dia
 			setupCalls("setupSome", 8) +
 			setupCalls("setupMore", 9) +
 			"\nvar handlersSome = map[string]func(){" +
-			handlerEntries(7) +
+			handlerEntries(14) +
 			"}\n" +
 			"\nvar handlersMore = map[string]func(){" +
-			handlerEntries(9) +
+			handlerEntries(16) +
 			"}\n",
 	)
 	writeFixture(t, filepath.Join(root, "table.go"), duplicateCodeBlockTables())

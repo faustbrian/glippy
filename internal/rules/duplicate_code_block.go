@@ -49,7 +49,7 @@ func (duplicateCodeBlockRule) Metadata() Metadata {
 			"Each package is compared on its own, and test files and generated files are not compared.",
 			"Copies that differ in a single node kind, such as a call where the other has a conversion, are not matched, while code with the same shape but different meaning is.",
 			"Literal values, and entries, rows and signs made only of them, do not count toward the threshold, unlike dupl's token count, so lookup tables are not reported.",
-			"A run made of one repeating pattern, such as a list of similar registration calls, or whose copies directly follow each other in one block, is not reported, much as dupl leaves out repetitive matches.",
+			"A run made of one repeating pattern, such as a list of similar registration calls, also after one leading sibling such as a setup line or a map literal's type, or whose copies directly follow each other in one block, is not reported, much as dupl leaves out repetitive matches.",
 		},
 		Examples: []Example{
 			{
