@@ -115,6 +115,7 @@ var ruleWhy = map[string]string{
 	"duplicate-build-constraint": "a repeated build line adds nothing and suggests a constraint that was meant to differ",
 	"duplicate-call-argument": "passing the same expression twice gives a fixed result, which usually means one argument is wrong",
 	"duplicate-condition": "a repeated condition makes the later branch unreachable and usually hides a copied condition",
+	"duplicate-select-case": "two select cases on one communication run one of two bodies at random, which usually hides a copied case",
 	"duplicate-switch-case": "a repeated case expression never matches, which usually hides a copied case that was not updated",
 	"duplicate-cutset-character": "a repeated cutset character changes nothing and suggests the cutset was mistaken for a prefix",
 	"duplicate-import": "importing a package twice is rarely meant and makes readers work out which name to use",

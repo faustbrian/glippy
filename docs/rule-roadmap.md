@@ -934,6 +934,7 @@ It also admits SA4019 and covers SA9009 in `invalid-directive`.
 | DEVELOP-6746 | `single-argument-path-join` | suspicious | admitted, see [record](research/single-argument-path-join-rule-admission-2026-12-07.md) |
 | DEVELOP-6746 | `malformed-generated-header` | suspicious | admitted, see [record](research/malformed-generated-header-rule-admission-2026-12-07.md) |
 | DEVELOP-6738 | `duplicate-switch-case` (gocritic dupCase) | suspicious | admitted, see [record](research/duplicate-switch-case-rule-admission-2026-12-12.md) |
+| DEVELOP-7356 | `duplicate-select-case` (gocritic dupCase, select form) | suspicious | admitted, see [record](research/duplicate-select-case-rule-admission-2026-12-12.md) |
 | DEVELOP-6744 | `unused-struct-write` | suspicious | admitted, see [record](research/unused-struct-write-rule-admission-2026-12-07.md) |
 | DEVELOP-6744 | `go-fix-inline` | migration | admitted, see [record](research/go-fix-inline-rule-admission-2026-12-07.md) |
 | DEVELOP-6744 | `deep-equal-errors` | correctness | admitted, see [record](research/govet-extras-rule-admission-2026-12-07.md) |
