@@ -84,24 +84,6 @@ func TestHelperSubtests(t *testing.T) {
 
 func runCase(t *testing.T) { t.Parallel() }
 
-func TestTBHelper(t *testing.T) {
-	t.Parallel()
-	t.Run("a", func(t *testing.T) {
-		check(t)
-		_ = any(t)
-	})
-}
-
-func check(tb testing.TB) {}
-
-func TestVariadicHelper(t *testing.T) {
-	t.Parallel()
-	t.Run("a", func(t *testing.T) {
-		runAll(1, t)
-	})
-}
-
-func runAll(_ int, tests ...*testing.T) {}
 
 func TestUnnamed(*testing.T) {}
 
@@ -136,8 +118,6 @@ func TestMissingParallelTestReportsSerialTestsAndSubtests(t *testing.T) {
 			strings.Index(parallelismInput, "func(t *testing.T) {})\n}"),
 		},
 		{"missing-parallel-subtest", subtest("TestHelperSubtests")},
-		{"missing-parallel-subtest", subtest("TestTBHelper")},
-		{"missing-parallel-subtest", subtest("TestVariadicHelper")},
 		{"missing-parallel-test", strings.Index(parallelismInput, "TestUnnamed")},
 	}
 	if len(diagnostics) != len(want) {

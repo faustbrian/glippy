@@ -26,8 +26,8 @@ and, under `missing-parallel-subtest`, each subtest literal that does
 not, unless the function calls `t.Setenv` or `t.Chdir`, which panic in a
 parallel test.
 
-Differences from paralleltest: it follows subtests passed by name and
-descends below the first level, and its `ignore-missing-subtests` option
+Differences from paralleltest: paralleltest follows subtests passed by
+name and descends below the first level, and its `ignore-missing-subtests` option
 has no counterpart, but subtest findings have their own message key. Its
 loop-variable check is moot from Go 1.22, and its `check-cleanup` belongs
 to `defer-before-parallel-subtests`.
@@ -35,7 +35,7 @@ to `defer-before-parallel-subtests`.
 ## Near Misses
 
 Fixtures cover a parallel test, `t.Setenv` with a `t.Chdir` subtest and
-with a parallel subtest, a parallel subtest run on another testing
+with a parallel subtest, a serial subtest run on another testing
 value, a named subtest, and a helper that is not a Test function.
 Positive fixtures cover serial tests, a test without subtests, a test
 whose only `t.Parallel` is in a goroutine and only `t.Run` in a function
