@@ -29,6 +29,10 @@ func classify(value, low, high int, p point, s []int) string {
 	case low:
 		return "third"
 	}
+	switch value {
+	case p.y, p.y:
+		return "same clause"
+	}
 	switch {
 	case value > high:
 		return "above"
@@ -64,7 +68,7 @@ func classify(value, low, high int, p point, s []int) string {
 }
 `
 	result := runDuplicateSwitchCase(t, input)
-	want := []string{"low", "high", "value > high", "s[0]", "(v == low)", "high", "low"}
+	want := []string{"low", "high", "p.y", "value > high", "s[0]", "(v == low)", "high", "low"}
 	if got := diagnosticNames(input, result); !reflect.DeepEqual(got, want) {
 		t.Fatalf("duplicate-switch-case ranges = %#v, want %#v", got, want)
 	}

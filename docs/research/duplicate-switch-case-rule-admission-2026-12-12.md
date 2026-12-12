@@ -27,7 +27,10 @@ DEVELOP-6738.
 Deliberate differences from gocritic v0.15.0's `dupCase`, which compares
 every case expression and also repeated `select` clauses: a case with a
 call, receive or address operation is not compared, since two
-evaluations can differ, and `select` is not checked, since both of two
+evaluations can differ, a repetition separated from its first occurrence
+by such a case is not compared, since that case may change what it reads,
+each repeated expression is reported once rather than at every
+repetition, and `select` is not checked, since both of two
 identical communication clauses can be chosen, so neither is dead. The
 select form is filed as a separate candidate, DEVELOP-7356.
 
