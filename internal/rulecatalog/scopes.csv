@@ -45,6 +45,7 @@ channel-used-after-close,closure,control flow or SSA can use what callees in dep
 check-then-insert-race,closure,control flow or SSA can use what callees in dependencies do
 client-ip-header,package,reads its own package and the exported API of its imports
 closed-channel-spin,package,reads its own package and the exported API of its imports
+cognitive-complexity,file,reads only the file it reports on
 command-injection,package,reads its own package and the exported API of its imports
 comment-missing-space,file,reads only the file it reports on
 comment-sentence-end,file,reads only the file it reports on
@@ -69,6 +70,7 @@ copied-lock,package,reads its own package and the exported API of its imports
 copy-into-empty-slice,package,reads its own package and the exported API of its imports
 cross-origin-bypass-pattern,package,reads its own package and the exported API of its imports
 csv-formula-injection,package,reads its own package and the exported API of its imports
+cyclomatic-complexity,file,reads only the file it reports on
 dangerous-remove-all,closure,control flow or SSA can use what callees in dependencies do
 database-call-without-context,package,reads its own package and the exported API of its imports
 database-call-without-context-variant,package,reads its own package and the exported API of its imports

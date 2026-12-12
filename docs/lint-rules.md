@@ -55,6 +55,7 @@ the documented compatibility policy.
 - [check-then-insert-race](#check-then-insert-race)
 - [client-ip-header](#client-ip-header)
 - [closed-channel-spin](#closed-channel-spin)
+- [cognitive-complexity](#cognitive-complexity)
 - [command-injection](#command-injection)
 - [comment-missing-space](#comment-missing-space)
 - [comment-sentence-end](#comment-sentence-end)
@@ -79,6 +80,7 @@ the documented compatibility policy.
 - [copy-into-empty-slice](#copy-into-empty-slice)
 - [cross-origin-bypass-pattern](#cross-origin-bypass-pattern)
 - [csv-formula-injection](#csv-formula-injection)
+- [cyclomatic-complexity](#cyclomatic-complexity)
 - [dangerous-remove-all](#dangerous-remove-all)
 - [database-call-without-context](#database-call-without-context)
 - [database-call-without-context-variant](#database-call-without-context-variant)
@@ -3635,6 +3637,64 @@ for {
 }
 ```
 
+## cognitive-complexity
+
+detects functions that are hard to follow
+
+Why it matters: nested and interrupted control flow makes a function hard to follow and easy to
+break.
+
+Cognitive complexity, as Sonar defines it, measures how hard a function is to follow rather than how
+many paths it has: each if, else if, else, switch, select, for and range loop, goto and labeled
+break or continue adds one, nested control flow adds one more per level of nesting, each run of like
+boolean operators adds one, and a direct recursive call adds one. The rule is adapted from
+golangci-lint's gocognit, and reports a function declaration or literal whose cognitive complexity
+exceeds the maximum, 30 by default as in golangci-lint's gocognit default.
+
+- Default severity: `warn`
+- Presets: `complexity`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `complexity`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `maximum` (`integer`; optional, default `30`, range `1..1000`): maximum permitted cognitive
+  complexity
+- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
+  files
+
+### Known limitations
+
+- Closures are measured on their own and do not add to their enclosing function, unlike gocognit,
+  which counts them with an extra level of nesting.
+- Recursion is recognized syntactically, as a call of the function's own name or a method of the
+  same name on any receiver, as gocognit does.
+
+### Example: Flatten nested conditions
+
+**Incorrect**
+
+```go
+for _, item := range items { if item.Valid { if item.Ready { process(item) } } }
+```
+
+**Correct**
+
+```go
+for _, item := range items { if !item.Valid || !item.Ready { continue }; process(item) }
+```
+
 ## command-injection
 
 detects commands whose program or arguments come from request input
@@ -5113,6 +5173,62 @@ _ = w.Write([]string{shipment.Reference, shipment.Recipient})
 
 ```go
 _ = w.Write([]string{neutralizeCSV(shipment.Reference), neutralizeCSV(shipment.Recipient)})
+```
+
+## cyclomatic-complexity
+
+detects functions with too many independent paths
+
+Why it matters: each independent path is one more case to test and to keep in mind when changing the
+function.
+
+A function's cyclomatic complexity counts its independent paths: one, plus one for each if, for and
+range loop, each non-default case and select clause, and each && and ||. A high count means many
+paths to test and to keep in mind when changing the function. The rule is adapted from
+golangci-lint's gocyclo and cyclop, and reports a function declaration or literal whose complexity
+exceeds the maximum, 30 by default as in golangci-lint's gocyclo default.
+
+- Default severity: `warn`
+- Presets: `complexity`
+- Minimum Go: `1.25`
+- Analysis tier: syntax
+- Node interests: `func-decl`, `func-lit`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: not applicable
+- Target matrix: union
+- Categories: `complexity`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+- `maximum` (`integer`; optional, default `30`, range `1..1000`): maximum permitted cyclomatic
+  complexity
+- `include-tests` (`boolean`; optional, default `false`): analyze functions declared in _test.go
+  files
+
+### Known limitations
+
+- Closures are measured on their own and do not add to their enclosing function, unlike gocyclo,
+  which counts them in the enclosing function.
+- cyclop's package-average limit is not ported.
+
+### Example: Split a function with many paths
+
+**Incorrect**
+
+```go
+func route(r Request) Response { if ... { } else if ... { } /* dozens of branches */ }
+```
+
+**Correct**
+
+```go
+func route(r Request) Response { return handlers[r.Kind](r) }
 ```
 
 ## dangerous-remove-all

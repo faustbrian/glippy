@@ -480,6 +480,8 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewTooManyLinesRule(),
 		rules.NewTooManyParametersRule(),
 		rules.NewTooManyResultsRule(),
+		rules.NewCyclomaticComplexityRule(),
+		rules.NewCognitiveComplexityRule(),
 		rules.NewUndocumentedMustCallRule(),
 		rules.NewSQLTransactionNotCompletedRule(),
 		rules.NewSQLTransactionNotCommittedRule(),
