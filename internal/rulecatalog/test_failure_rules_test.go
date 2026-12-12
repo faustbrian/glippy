@@ -243,6 +243,9 @@ func TestSubtests(t *testing.T) {
 			{"never-failing-test", "TestRaceOnly", 0},
 			{"never-failing-test", "TestTimeoutOnly", 0},
 			{"never-failing-test", "TestNamedSmokeSubtest", 0},
+			{"never-failing-subtest", "func(t *testing.T) {\n\t\t_, _ = compute()", 18},
+			{"never-failing-subtest", "func(t *testing.T) { var _ Shape", 18},
+			{"never-failing-subtest", "func(t *testing.T) {})", 18},
 		},
 	)
 	diagnostics := result.Files[0].Diagnostics
@@ -792,6 +795,161 @@ func assertTestFailureDiagnostics(
 			)
 		}
 		searchFrom = start + length
+	}
+}
+
+func TestNeverFailingTestReportsSubtestsThatCaptureNothingThatCanFail(t *testing.T) {
+	t.Parallel()
+
+	input := `package sample
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+func compute() (int, error) { return 1, nil }
+
+type caseRow struct {
+	name string
+	in []int
+	limits map[string]*int
+}
+
+type node struct {
+	next *node
+	value int
+}
+
+type harness struct{ t *testing.T }
+
+func (h harness) check(ok bool) {
+	if !ok {
+		h.t.Fatal("check failed")
+	}
+}
+
+type deeper struct{ h harness }
+
+type suite struct{ t *testing.T }
+
+func (s *suite) Require() *require.Assertions { return require.New(s.t) }
+
+type checker interface{ Check() }
+
+func TestCaptures(t *testing.T) {
+	if _, err := compute(); err != nil {
+		t.Fatal(err)
+	}
+	row := caseRow{name: "a"}
+	count := 3
+	grid := [2]int{}
+	done := make(chan struct{}, 1)
+	list := &node{}
+	t.Run("free", func(t *testing.T) {
+		_, _ = compute()
+		_ = row.in
+		_ = count
+		_ = grid[0]
+		_ = len(done)
+		_ = list.next
+	})
+	is := require.New(t)
+	t.Run("assertion object", func(t *testing.T) { is.True(true) })
+	s := &suite{t: t}
+	t.Run("suite accessor", func(t *testing.T) { s.Require().True(true) })
+	alias := is
+	t.Run("alias", func(t *testing.T) { alias.True(true) })
+	h := deeper{h: harness{t: t}}
+	t.Run("nested harness", func(t *testing.T) { h.h.check(true) })
+	verify := func() { t.Error("x") }
+	t.Run("closure", func(t *testing.T) { verify() })
+	method := h.h.check
+	t.Run("method value", func(t *testing.T) { method(true) })
+	var c checker
+	t.Run("interface", func(t *testing.T) { c.Check() })
+	t.Run("parent test", func(t2 *testing.T) { t.Log("x") })
+	t.Run("own failure", func(t *testing.T) { t.Error("x") })
+}
+
+func TestCannotFail(t *testing.T) {
+	t.Run("only", func(t *testing.T) {})
+}
+`
+	testify := `package require
+
+type TestingT interface{ Errorf(string, ...any); FailNow() }
+
+type Assertions struct{ t TestingT }
+
+func New(t TestingT) *Assertions { return &Assertions{t} }
+
+func (a *Assertions) True(value bool, _ ...any) {
+	if !value {
+		a.t.FailNow()
+	}
+}
+`
+	root := t.TempDir()
+	writeFixture(
+		t,
+		filepath.Join(root, "go.mod"),
+		"module example.com/subtests\n\ngo 1.25.0\n\nrequire github.com/stretchr/testify v1.0.0\n\nreplace github.com/stretchr/testify => ./testify\n",
+	)
+	writeFixture(
+		t,
+		filepath.Join(root, "testify", "go.mod"),
+		"module github.com/stretchr/testify\n\ngo 1.25.0\n",
+	)
+	writeFixture(t, filepath.Join(root, "testify", "require", "require.go"), testify)
+	writeFixture(t, filepath.Join(root, "sample_test.go"), input)
+	registry, err := rulecatalog.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := runFixturePackages(
+		context.Background(),
+		registry,
+		analysis.RunOptions{
+			Presets: []rules.Preset{},
+			Overrides: map[string]rules.Severity{
+				neverFailingTestID: rules.SeverityWarn,
+			},
+			SourceGoVersion: "go1.25",
+		},
+		analysis.PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			ModuleMode: analysis.ModuleReadonly,
+			Tests: true,
+		},
+	)
+	if err != nil || len(result.LoadDiagnostics) != 0 {
+		t.Fatalf("fixture = %#v, %v", result, err)
+	}
+	var diagnostics []rules.Diagnostic
+	for _, file := range result.Files {
+		if strings.HasSuffix(file.Path, "sample_test.go") {
+			diagnostics = file.Diagnostics
+		}
+	}
+	if len(diagnostics) != 2 {
+		t.Fatalf("never-failing-test diagnostics = %#v", diagnostics)
+	}
+	free := strings.Index(input, "func(t *testing.T) {\n\t\t_, _ = compute()")
+	if diagnostics[0].MessageKey != "never-failing-subtest" ||
+		diagnostics[0].Range.Start != free ||
+		diagnostics[0].Message !=
+			"this subtest has no path to a failure: it never calls Error, Fatal or Fail, directly or through a helper, and captures nothing that could, so it passes unless the code panics" ||
+		diagnostics[0].Help !=
+			"check the results the subtest computes, or suppress the finding with the reason when the race detector, a panic or the timeout is its oracle" {
+		t.Fatalf("subtest diagnostic = %#v", diagnostics[0])
+	}
+	// A test that cannot fail is reported once, as a test.
+	if diagnostics[1].MessageKey != "never-failing-test" ||
+		diagnostics[1].Range.Start != strings.Index(input, "TestCannotFail") {
+		t.Fatalf("test diagnostic = %#v", diagnostics[1])
 	}
 }
 

@@ -62,12 +62,22 @@ functions passed to `Run`, `Cleanup` and `Fuzz` are followed. A function
 without a body, from another package, or already on the current chain of
 followed calls counts as able to fail.
 
-Subtests are not reported on their own. A test that runs a subtest can
-fail when the subtest can, and the subtest literal is part of the walked
-body. Three review rounds found that whether a subtest fails through state
-it captures from its parent test, such as an assertion object, a suite
-accessor or a harness reached through an alias, cannot be decided reliably
-from types, so reporting subtests is left to a follow-up.
+A test that runs a subtest can fail when the subtest can, and the subtest
+literal is part of the walked body. Three review rounds found that whether
+a subtest fails through state it captures from its parent test, such as an
+assertion object, a suite accessor or a harness reached through an alias,
+cannot be decided reliably by following each shape. Since DEVELOP-7029
+the rule reports a subtest on its own, in a test that can fail, by the
+opposite test: a function literal passed to `Run` that has no failure path
+and uses, from the code around it, only variables whose types cannot hold
+a testing value or a function. Those are numbers, strings, and pointers,
+slices, arrays, maps, channels and structs built only from them; package
+variables and struct fields read through such a variable count by the
+variable. A subtest that captures anything else, an interface, a function,
+a testing value or a struct holding one, is not reported, because it may
+fail through it. Only the outermost such subtest is reported, at its
+`func` keyword, and a subtest that starts with an unconditional skip is
+left to `unconditionally-skipped-test`.
 
 The rule leaves alone a test whose first statement, after any
 `t.Parallel()`, is a skip; `unconditionally-skipped-test` reports it.
@@ -115,7 +125,16 @@ function field in a struct literal, reads a testing field and runs a
 logging subtest; a goroutine race-only test and a timeout-only test; a
 test whose only subtest is a named non-failing function; and local
 declarations and loops. A test whose subtests include one that fails is
-not reported, whatever its other subtests do.
+not reported as a test, whatever its other subtests do.
+
+Subtest fixtures report a subtest that captures only a struct of strings,
+slices and maps, an int, an array, a channel and a self-referencing
+pointer type, and smoke, compile-only and empty subtests of a test that can
+fail. They leave alone subtests that capture an assertion object, a suite
+whose accessor builds one, an alias of the assertion object, a harness one
+field deeper, a closure, a method value and an interface, a subtest that
+uses the parent's `t` under another parameter name, a subtest that fails
+itself, and a test that cannot fail, which is reported once as a test.
 
 ## False-Positive Boundary
 
@@ -153,6 +172,13 @@ modules of the private application monorepo, at the reviewed head,
 reports 44 tests, one fewer than the survey's syntax prototype, which also
 reported one subtest, with no new false-positive class. Seven Golib
 modules did not load because of unresolved local dependencies.
+
+With subtest reporting (DEVELOP-7029), a run over 248 Golib modules and
+nine private application modules reports the same 42 tests as the
+current rule and no subtest. A diagnostic build that ignored captures
+also reported no subtest, so no subtest there lacks a failure path of
+its own and the capture check suppresses nothing. Seven go-identity and
+go-passkey modules did not load because of in-progress work.
 
 Of the 31 Golib reports:
 
