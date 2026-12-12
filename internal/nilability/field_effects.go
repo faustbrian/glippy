@@ -255,6 +255,9 @@ func (f *flow) effectAt(
 	at ssa.Instruction,
 	current *facts,
 ) (Value, bool) {
+	if len(f.effectCalls()) == 0 {
+		return Value{}, false
+	}
 	root = f.canonical(root)
 	// Which call's effect reaches at depends on the graph and summaries
 	// alone, so it is found once per load; only instantiate reads the
