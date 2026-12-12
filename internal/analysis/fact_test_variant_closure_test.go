@@ -72,7 +72,9 @@ func TestRunPackagesGivesATestVariantItsOwnFactsThroughAnotherImport(t *testing.
 	// The import of a reports a's facts, which leave out the internal test
 	// file's, since the in-process scheduler analyzes a against p's non-test
 	// build; the import of p reports p's test variant.
-	if len(messages) != 2 || messages[1] != `p="root" t="test"` {
+	if len(messages) != 2 ||
+		messages[0] != `a="a" p="root"` ||
+		messages[1] != `p="root" t="test"` {
 		t.Fatalf("p_test's imports = %q, want p's test variant facts for p", messages)
 	}
 }
