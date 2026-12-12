@@ -201,6 +201,14 @@ func (b *lspBackend) AnalyzeWorkspace(
 	orderedGroups := make([]lspPackageGroup, 0)
 	for index, document := range documents {
 		results[index].Document = document
+		if lspModuleFileDocument(document.Path) {
+			results[index].Analysis, results[index].Err = b.analyzeWorkspaceDocument(
+				ctx,
+				document,
+				documents,
+			)
+			continue
+		}
 		file, err := source.Load(document.Path, document.Text)
 		if err != nil {
 			results[index].Err = err
@@ -220,11 +228,12 @@ func (b *lspBackend) AnalyzeWorkspace(
 			results[index].Err = err
 			continue
 		}
-		task, requirement, err := b.task(document.Path)
+		task, selected, err := b.task(document.Path)
 		if err != nil {
 			results[index].Err = err
 			continue
 		}
+		requirement := rules.MaximumRequirement(selected)
 		if requirement < rules.RequireTypes {
 			analysis_, err := b.analyzeWorkspaceDocument(ctx, document, documents)
 			results[index].Analysis = analysis_
@@ -1010,15 +1019,18 @@ func (b *lspBackend) analyzeWorkspaceDocument(
 	document lsp.Document,
 	documents []lsp.Document,
 ) (lsp.Analysis, error) {
+	if lspModuleFileDocument(document.Path) {
+		return b.analyzeModuleFileDocument(ctx, document)
+	}
 	file, err := source.Load(document.Path, document.Text)
 	if err != nil {
 		return lsp.Analysis{}, err
 	}
-	task, requirement, err := b.task(document.Path)
+	task, selected, err := b.task(document.Path)
 	if err != nil {
 		return lsp.Analysis{}, err
 	}
-	if requirement < rules.RequireTypes {
+	if rules.MaximumRequirement(selected) < rules.RequireTypes {
 		result, err := analysis.Run(ctx, file, b.registry, task.options.analysis)
 		if err != nil {
 			return lsp.Analysis{}, err
@@ -1083,6 +1095,53 @@ func (b *lspBackend) analyzeWorkspaceDocument(
 		), nil
 	}
 	return lsp.Analysis{}, fmt.Errorf("typed editor analysis did not return %q", document.Path)
+}
+
+// lspModuleFileDocument reports whether an open document is a go.mod file,
+// which has go.mod diagnostics instead of Go analysis.
+func lspModuleFileDocument(path string) bool {
+	return filepath.Base(path) == "go.mod"
+}
+
+// analyzeModuleFileDocument reports the go.mod rules' findings in an open
+// go.mod buffer, with the suppressions and the baseline that glippy check
+// applies to the file. The buffer never reaches a package load, so an
+// unsaved go.mod edit cannot break the analysis of open Go documents.
+func (b *lspBackend) analyzeModuleFileDocument(
+	ctx context.Context,
+	document lsp.Document,
+) (lsp.Analysis, error) {
+	// Like glippy check, the task resolves the source Go version from the go.mod
+	// on disk, not from the buffer.
+	task, selected, err := b.task(document.Path)
+	if err != nil {
+		return lsp.Analysis{}, err
+	}
+	packageResult, file, err := analysis.RunModuleFile(
+		ctx,
+		b.registry,
+		task.options.analysis,
+		selected,
+		document.Path,
+		document.Text,
+	)
+	if err != nil {
+		return lsp.Analysis{}, err
+	}
+	packageTask := lintPackageTask{root: task.root, options: task.options}
+	if err := applyConfiguredPackageBaseline(packageTask, &packageResult, b.registry);
+		err != nil {
+		return lsp.Analysis{}, err
+	}
+	if file == nil {
+		file, err := source.LoadModuleFile(document.Path, document.Text, nil)
+		if err != nil {
+			return lsp.Analysis{}, err
+		}
+		return editorAnalysis(file, analysis.Result{}, &lspAnalysisState{task: task}), nil
+	}
+	result := packageResult.Files[0]
+	return editorAnalysis(file, result, &lspAnalysisState{task: task, result: result}), nil
 }
 
 func editorWorkspaceOverlay(
@@ -1283,6 +1342,10 @@ func (b *lspBackend) Format(ctx context.Context, document lsp.Document) ([]byte,
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// Glippy reports diagnostics for a go.mod buffer but never formats it.
+	if lspModuleFileDocument(document.Path) {
+		return slices.Clone(document.Text), nil
+	}
 	selection, err := config.DiscoverFileContext(document.Path, b.invocation.configPath)
 	if err != nil {
 		return nil, err
@@ -1308,14 +1371,15 @@ func (b *lspBackend) Format(ctx context.Context, document lsp.Document) ([]byte,
 	return formatted, nil
 }
 
-func (b *lspBackend) task(path string) (lintTask, rules.Requirement, error) {
+// task resolves the lint task of one document and the rules it selects.
+func (b *lspBackend) task(path string) (lintTask, []rules.Selection, error) {
 	selection, err := config.DiscoverFileContext(path, b.invocation.configPath)
 	if err != nil {
-		return lintTask{}, 0, err
+		return lintTask{}, nil, err
 	}
 	language, err := goversion.Resolve(path, selection.Root)
 	if err != nil {
-		return lintTask{}, 0, err
+		return lintTask{}, nil, err
 	}
 	options, _, err := lintOptionsForSelection(
 		selection,
@@ -1327,20 +1391,17 @@ func (b *lspBackend) task(path string) (lintTask, rules.Requirement, error) {
 		nil,
 	)
 	if err != nil {
-		return lintTask{}, 0, err
+		return lintTask{}, nil, err
 	}
 	resolution, err := options.analysis.RuleResolution()
 	if err != nil {
-		return lintTask{}, 0, err
+		return lintTask{}, nil, err
 	}
 	selected, err := b.registry.ResolveOptions(resolution)
 	if err != nil {
-		return lintTask{}, 0, err
+		return lintTask{}, nil, err
 	}
-	return lintTask{
-		root: selection.Root,
-		options: options,
-	}, rules.MaximumRequirement(selected), nil
+	return lintTask{root: selection.Root, options: options}, selected, nil
 }
 
 func (b *lspBackend) authorized(safety rules.FixSafety) bool {

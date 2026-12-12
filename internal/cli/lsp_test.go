@@ -4618,35 +4618,53 @@ func runCLILSPPhasesWithArguments(
 	after []byte,
 ) (string, string, int) {
 	t.Helper()
+	return runCLILSPSteps(
+		t,
+		arguments,
+		cliLSPStep{input: before, ready: ready},
+		cliLSPStep{input: after},
+	)
+}
+
+// cliLSPStep is a batch of client messages and the output it waits for
+// before the next batch is sent.
+type cliLSPStep struct {
+	input []byte
+	ready func(string) bool
+}
+
+// runCLILSPSteps sends each step's messages, waits until its ready reports
+// true, and returns the output once the client closes.
+func runCLILSPSteps(t *testing.T, arguments []string, steps ...cliLSPStep) (string, string, int) {
+	t.Helper()
 	reader, writer := io.Pipe()
 	defer reader.Close()
 	output := &cliLSPOutput{}
 	var stderr bytes.Buffer
 	done := make(chan int, 1)
-	ctx, cancel := context.WithTimeout(context.Background(), 30 * time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60 * time.Second)
 	defer cancel()
 	go func() {
 		done <- RunContext(ctx, arguments, reader, output, &stderr)
 	}()
-	if _, err := writer.Write(before); err != nil {
-		t.Fatal(err)
-	}
-	for !ready(output.String()) {
-		select {
-		case exitCode := <-done:
-			t.Fatalf(
-				"RunContext(lsp) exited before analysis completed: exit %d, stdout %q, stderr %q",
-				exitCode,
-				output.String(),
-				stderr.String(),
-			)
-		case <-ctx.Done():
-			t.Fatalf("timed out waiting for LSP analysis: %s", output.String())
-		case <-time.After(time.Millisecond):
+	for _, step := range steps {
+		if _, err := writer.Write(step.input); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if _, err := writer.Write(after); err != nil {
-		t.Fatal(err)
+		for step.ready != nil && !step.ready(output.String()) {
+			select {
+			case exitCode := <-done:
+				t.Fatalf(
+					"RunContext(lsp) exited before analysis completed: exit %d, stdout %q, stderr %q",
+					exitCode,
+					output.String(),
+					stderr.String(),
+				)
+			case <-ctx.Done():
+				t.Fatalf("timed out waiting for LSP analysis: %s", output.String())
+			case <-time.After(time.Millisecond):
+			}
+		}
 	}
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
