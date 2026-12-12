@@ -45,9 +45,9 @@ two more matching functions, so the match extends to both.
 
 ## False-Positive And False-Negative Boundaries
 
-A reported block has the same shape as another, which does not prove
-the same meaning: code with the same structure over different types or
-calls matches, and deliberate parallel code such as redaction methods on
+A reported block has the same shape as another, which does not prove the
+same meaning: code with the same structure over different types or calls
+matches, and deliberate parallel code such as redaction methods on
 several types is reported. Copies that differ in one node kind, copies
 in different packages and copies in test files are missed.
 
@@ -56,8 +56,8 @@ in different packages and copies in test files are missed.
 The rule joins `restriction`, rather than `pedantic` as the gap analysis
 proposed, because much parallel code is deliberate. It needs types, as
 package rules do, skips packages with type errors, supports Go 1.25 and
-later, honors ordinary suppressions, and offers no fix. Work is linear in
-the number of nodes apart from hashing each candidate run.
+later, honors ordinary suppressions, and offers no fix. Work is linear
+in the number of nodes apart from hashing each candidate run.
 
 ## Frequency, Cost, And Dogfood
 
