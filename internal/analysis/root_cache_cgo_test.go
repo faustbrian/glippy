@@ -151,8 +151,17 @@ func TestRunPackagesReusesRootsBesideACgoRoot(t *testing.T) {
 	write("d/d.go", "package d\nfunc F() { _ = 1 }\n")
 	backdate(t, root)
 	partial, analyzed := lint(true)
-	if len(partial.Files) == 0 {
-		t.Fatal("the run reported no findings to compare")
+	findings := 0
+	for _, file := range partial.Files {
+		for _, diagnostic := range file.Diagnostics {
+			if diagnostic.RuleID == "cgo-root-cache" {
+				findings++
+			}
+		}
+	}
+	// One finding per function of b, c, d and native's plain file.
+	if findings != 4 {
+		t.Fatalf("the run reported %d rule findings, want 4", findings)
 	}
 	if want := []string{module + "/d"}; !slices.Equal(analyzed, want) {
 		t.Fatalf("an edit of d analyzed %v, want %v", analyzed, want)
