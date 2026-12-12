@@ -93,6 +93,8 @@ var ruleWhy = map[string]string{
 	"default-case-position": "a default case in the middle is easy to miss and makes the cases after it look unreachable",
 	"defer-before-error-check": "the deferred cleanup can run on an invalid resource and hide the original acquisition error",
 	"defer-before-parallel-subtests": "deferred cleanup runs before the parallel subtests start, so they use already released state",
+	"parallel-subtests-without-parallel-parent": "parallel subtests of a serial test still run the test alone, and a parallel test with serial subtests runs them in turn",
+	"missing-parallel-test": "tests that never call t.Parallel run one after another, so the suite is slower and races between tests stay hidden",
 	"defer-in-infinite-loop": "the deferred call never runs because the function cannot return from the infinite loop",
 	"defer-in-loop": "each deferred call waits until the function returns, so resources pile up across iterations",
 	"deferred-function-not-called": "deferring the setup call discards the cleanup function it returns, so cleanup never runs",

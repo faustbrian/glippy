@@ -294,6 +294,7 @@ the documented compatibility policy.
 - [mismatched-bit-width](#mismatched-bit-width)
 - [missing-enum-map-key](#missing-enum-map-key)
 - [missing-enum-switch-case](#missing-enum-switch-case)
+- [missing-parallel-test](#missing-parallel-test)
 - [missing-root-cas](#missing-root-cas)
 - [missing-sum-type-case](#missing-sum-type-case)
 - [missing-test-helper-call](#missing-test-helper-call)
@@ -349,6 +350,7 @@ the documented compatibility policy.
 - [package-name-stutter](#package-name-stutter)
 - [paging-order-without-tiebreaker](#paging-order-without-tiebreaker)
 - [panicking-sync-once](#panicking-sync-once)
+- [parallel-subtests-without-parallel-parent](#parallel-subtests-without-parallel-parent)
 - [parallel-test-assigns-package-variable](#parallel-test-assigns-package-variable)
 - [parallel-test-mutates-process-state](#parallel-test-mutates-process-state)
 - [parse-without-location](#parse-without-location)
@@ -19017,6 +19019,69 @@ case East, West:
 }
 ```
 
+## missing-parallel-test
+
+detects tests and subtests that do not call t.Parallel
+
+Why it matters: tests that never call t.Parallel run one after another, so the suite is slower and
+races between tests stay hidden.
+
+go test runs a package's tests one after another unless they call t.Parallel, so a large suite of
+independent tests takes far longer than it needs to, and tests that would race when run together are
+never found out. Many tests must stay serial, such as ones that change process state, so the rule is
+in the restriction preset. It is adapted from golangci-lint's paralleltest check. It reports a Test
+function that does not call t.Parallel, and, under the message key missing-parallel-subtest, a
+function literal it passes to its own t.Run that does not, unless that function calls t.Setenv or
+t.Chdir, which cannot be combined with t.Parallel.
+
+- Default severity: `warn`
+- Presets: `restriction`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only Test functions in _test.go files and the function literals they pass directly to their own
+  t.Run are checked; a named subtest function or a helper that runs subtests is not followed.
+- A call to t.Parallel, t.Setenv or t.Chdir counts anywhere in the function's own body, outside
+  nested function literals; os.Setenv and other process-state changes do not exempt a test, see
+  parallel-test-mutates-process-state.
+- No fix is offered, because whether a test can run in parallel is a test decision.
+
+### Example: Run independent tests in parallel
+
+**Incorrect**
+
+```go
+func TestParse(t *testing.T) {
+	check(t, Parse("a"))
+}
+```
+
+**Correct**
+
+```go
+func TestParse(t *testing.T) {
+	t.Parallel()
+	check(t, Parse("a"))
+}
+```
+
 ## missing-root-cas
 
 detects main programs that make TLS client connections without embedding root certificates
@@ -22861,6 +22926,76 @@ once.Do(func() {
 loadConfig := sync.OnceValues(func() (*template.Template, error) {
 	return template.ParseFiles(path)
 })
+```
+
+## parallel-subtests-without-parallel-parent
+
+detects tests whose subtests run in parallel while the test itself does not, or the reverse
+
+Why it matters: parallel subtests of a serial test still run the test alone, and a parallel test
+with serial subtests runs them in turn.
+
+Subtests that call t.Parallel pause until their parent test's function returns, and run in parallel
+only with each other unless the parent also calls t.Parallel, so the top-level test still runs alone
+among the package's tests. A parent that calls t.Parallel while none of its subtests do runs its
+subtests one after another. Either way the test is slower than its author meant. The rule is adapted
+from golangci-lint's tparallel check. It reports a Test function whose t.Run function literals call
+t.Parallel when the test does not, and, under the message key
+parallel-parent-without-parallel-subtests, one that calls t.Parallel and has t.Run function literals
+none of which does.
+
+- Default severity: `warn`
+- Presets: `pedantic`
+- Minimum Go: `1.25`
+- Analysis tier: types
+- Node interests: `func-decl`
+- Dependency syntax: not required
+- Effect facts: not required
+- Generated files: excluded
+- Type-error packages: excluded
+- Target matrix: union
+- Categories: `performance`, `maintainability`
+
+### Fixes
+
+None.
+
+### Configuration
+
+None.
+
+### Known limitations
+
+- Only Test functions in _test.go files and the function literals they pass directly to their own
+  t.Run are checked; a named subtest function or a helper that runs subtests is not followed.
+- A call to t.Parallel counts anywhere in the function's own body, outside nested function literals.
+- No fix is offered, because a test may stay serial on purpose, such as one that uses t.Setenv.
+
+### Example: Run the parent in parallel as well
+
+**Incorrect**
+
+```go
+func TestParse(t *testing.T) {
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+		})
+	}
+}
+```
+
+**Correct**
+
+```go
+func TestParse(t *testing.T) {
+	t.Parallel()
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+		})
+	}
+}
 ```
 
 ## parallel-test-assigns-package-variable
