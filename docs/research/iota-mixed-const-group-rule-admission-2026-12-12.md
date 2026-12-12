@@ -57,7 +57,8 @@ group.
 Each has a fixture: a single `const x = iota`, a group without iota, a
 group where every value uses iota, including `iota + 1` and `iota * 2`, a
 group inside a function whose iota is a local constant, a `var` group, a
-parenthesized `type` group, and a flag group closed by a mask of its
+parenthesized `type` group, an alias of a counted constant in the same
+specification as the first counted one, and a flag group closed by a mask of its
 flags, a conversion of one of its constants and a count sentinel.
 
 Positive fixtures cover an explicit value followed by a constant that
