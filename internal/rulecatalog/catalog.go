@@ -429,6 +429,7 @@ func NewRegistry() (*rules.Registry, error) {
 		rules.NewUnreadTestCaseFieldRule(),
 		rules.NewDuplicateSubtestNameRule(),
 		rules.NewTautologicalTestAssertionRule(),
+		rules.NewTestifyExpectedActualRule(),
 		rules.NewSubsumedConditionRule(),
 		rules.NewTautologicalComparisonRule(),
 		rules.NewSuspiciousRangeRule(),
