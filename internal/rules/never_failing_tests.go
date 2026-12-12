@@ -3,6 +3,7 @@ package rules
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 )
 
@@ -35,7 +36,7 @@ func (neverFailingTestRule) Metadata() Metadata {
 			"A test can fail when its body, including function literals in it, calls Error, Errorf, Fail, FailNow, Fatal or Fatalf on a testing value, as a method or a method expression, calls panic, os.Exit, runtime.Goexit, log.Fatal or log.Panic, calls a function value, such as a table field, a closure assigned to a variable or a method value, or a method of an interface other than the testing package's, since which function runs is not known, reads a function-typed variable or field declared outside the body, such as a package-level hook, or passes a testing value anywhere other than to an in-package function whose declared parameter, before any instantiation, is a testing type and which cannot fail, such as an assertion library, a helper taking an interface, a mock controller, a struct, or a conversion. Functions and methods declared in _test.go files are followed whatever they receive, in-package functions in other files are followed when they receive a testing value, and named functions passed to Run, Cleanup and Fuzz are followed; a recursive helper is assumed to fail.",
 			"Code under test is not followed unless it receives a testing value, so a test whose only oracle is a panic in the code under test, a third-party logger's Fatal, the race detector or the timeout is reported; suppress it with the reason.",
 			"TempDir, Setenv, Chdir and ArtifactDir fail only when the environment does, so they do not count as a check.",
-			"Only Test functions in _test.go files are checked. A test counts as able to fail when any of its subtests can. In a test that can fail, a subtest function literal passed to Run is reported on its own when it has no failure path and every variable it uses from the code around it has a type that cannot hold a testing value or a function: numbers, strings, and pointers, slices, arrays, maps, channels and structs of them. A subtest that captures anything else, such as an assertion object, a suite, a harness or a closure, is not reported, since it may fail through it; only the outermost such subtest is reported. Tests and subtests that start with an unconditional skip are left to unconditionally-skipped-test.",
+			"Only Test functions in _test.go files are checked. A test counts as able to fail when any of its subtests can. In a test that can fail, a subtest function literal passed to Run is reported on its own when it has no failure path, calls no function declared in a _test.go file, and only reads, without assigning to or taking the address of, variables declared outside it whose types are numbers, booleans, strings, or arrays and structs of them; package variables count like local ones. A subtest that uses anything else, such as an assertion object, a suite, a harness, a closure, a pointer or a slice, is not reported, since it may fail or hand a result to the test through it. Of nested reportable subtests only the outermost is reported. A code path outside the test files that stores a testing value in its own package state is not seen. Tests that start with an unconditional skip are left to unconditionally-skipped-test, and subtests that do are not reported.",
 			"No fix is offered, because what the test should check is a test decision.",
 		},
 		Examples: []Example{
@@ -75,9 +76,9 @@ func (neverFailingTestRule) RunTypes(ctx *TypesContext, node ast.Node) ([]Findin
 }
 
 // neverFailingSubtests reports the outermost subtests of a test that can
-// fail which have no failure path of their own and capture nothing from
-// the code around them that could carry a testing value, through which
-// they could fail the test instead.
+// fail which have no failure path of their own and use nothing from the
+// code around them through which they could fail the test or hand a
+// result back to it.
 func neverFailingSubtests(
 	ctx *TypesContext,
 	paths *testFailureAnalysis,
@@ -99,9 +100,12 @@ func neverFailingSubtests(
 				if literal == nil {
 					return true
 				}
+				// A subtest that always skips never runs its own subtests.
+				if unconditionalSkip(info, literal.Body) != nil {
+					return false
+				}
 				if paths.body(literal.Body).fails ||
-					unconditionalSkip(info, literal.Body) != nil ||
-					!capturesOnlyTestingFreeValues(info, literal) {
+					!usesOnlyPlainOuterValues(paths, literal) {
 					visit(literal.Body)
 					return false
 				}
@@ -127,62 +131,105 @@ func neverFailingSubtests(
 	return findings, findingErr
 }
 
-// capturesOnlyTestingFreeValues reports whether every variable a function
-// literal uses from the function around it has a type that cannot hold a
-// testing value or a function, such as strings, numbers and structs,
-// slices and maps of them, so that nothing it captures can fail the test.
-func capturesOnlyTestingFreeValues(info *types.Info, literal *ast.FuncLit) bool {
-	free := true
+// usesOnlyPlainOuterValues reports whether a subtest can neither fail the
+// test nor hand it a result through anything declared outside it: every
+// variable it uses from outside, including package variables, has a plain
+// type, holding no testing value, function, interface or reference, and
+// is only read, and it calls no function declared in a _test.go file,
+// which may read package state the test set up.
+func usesOnlyPlainOuterValues(paths *testFailureAnalysis, literal *ast.FuncLit) bool {
+	outside := func(object types.Object) bool {
+		return object.Pos() < literal.Pos() || object.Pos() >= literal.End()
+	}
+	written := make(map[*ast.Ident]bool)
+	ast.Inspect(
+		literal.Body,
+		func(node ast.Node) bool {
+			switch value := node.(type) {
+			case *ast.AssignStmt:
+				if value.Tok != token.DEFINE {
+					for _, target := range value.Lhs {
+						written[writtenVariable(target)] = true
+					}
+				}
+			case *ast.IncDecStmt:
+				written[writtenVariable(value.X)] = true
+			case *ast.RangeStmt:
+				if value.Tok == token.ASSIGN {
+					written[writtenVariable(value.Key)] = true
+					written[writtenVariable(value.Value)] = true
+				}
+			case *ast.UnaryExpr:
+				if value.Op == token.AND {
+					written[writtenVariable(value.X)] = true
+				}
+			}
+			return true
+		},
+	)
+	plain := true
 	ast.Inspect(
 		literal.Body,
 		func(node ast.Node) bool {
 			identifier, _ := node.(*ast.Ident)
-			if identifier == nil || !free {
-				return free
+			if identifier == nil || !plain {
+				return plain
 			}
-			variable, _ := info.Uses[identifier].(*types.Var)
-			if variable == nil ||
-				variable.IsField() ||
-				variable.Parent() == nil ||
-				variable.Pos() >= literal.Pos() && variable.Pos() < literal.End() ||
-				variable.Pkg() != nil &&
-					variable.Parent() == variable.Pkg().Scope() {
-				return true
+			switch object := paths.info.Uses[identifier].(type) {
+			case *types.Func:
+				plain = !paths.declarations.inTests[object]
+			case *types.Var:
+				if !object.IsField() && object.Parent() != nil && outside(object) {
+					plain = !written[identifier] &&
+						plainValueType(
+							object.Type(),
+							make(map[types.Type]bool),
+						)
+				}
 			}
-			free = testingFreeType(variable.Type(), make(map[types.Type]bool))
-			return free
+			return plain
 		},
 	)
-	return free
+	return plain
 }
 
-// testingFreeType reports whether no value of the type can hold a testing
-// value, a function or anything whose dynamic type is unknown.
-func testingFreeType(type_ types.Type, seen map[types.Type]bool) bool {
+// writtenVariable returns the variable an assigned or addressed expression
+// writes through, such as rows for rows[i].n, or nil.
+func writtenVariable(expression ast.Expr) *ast.Ident {
+	for {
+		switch value := expression.(type) {
+		case *ast.Ident:
+			return value
+		case *ast.IndexExpr:
+			expression = value.X
+		case *ast.SelectorExpr:
+			expression = value.X
+		case *ast.StarExpr:
+			expression = value.X
+		case *ast.ParenExpr:
+			expression = value.X
+		default:
+			return nil
+		}
+	}
+}
+
+// plainValueType reports whether a value of the type is copied whole and
+// can hold no testing value, function, interface, pointer, slice, map or
+// channel: numbers, booleans, strings, and arrays and structs of them.
+func plainValueType(type_ types.Type, seen map[types.Type]bool) bool {
 	if seen[type_] {
 		return true
 	}
 	seen[type_] = true
-	if named, ok := types.Unalias(type_).(*types.Named);
-		ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "testing" {
-		return false
-	}
 	switch value := types.Unalias(type_).Underlying().(type) {
 	case *types.Basic:
 		return value.Kind() != types.UnsafePointer
-	case *types.Pointer:
-		return testingFreeType(value.Elem(), seen)
-	case *types.Slice:
-		return testingFreeType(value.Elem(), seen)
 	case *types.Array:
-		return testingFreeType(value.Elem(), seen)
-	case *types.Chan:
-		return testingFreeType(value.Elem(), seen)
-	case *types.Map:
-		return testingFreeType(value.Key(), seen) && testingFreeType(value.Elem(), seen)
+		return plainValueType(value.Elem(), seen)
 	case *types.Struct:
 		for index := range value.NumFields() {
-			if !testingFreeType(value.Field(index).Type(), seen) {
+			if !plainValueType(value.Field(index).Type(), seen) {
 				return false
 			}
 		}

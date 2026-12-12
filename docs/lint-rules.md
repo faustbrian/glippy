@@ -20483,12 +20483,15 @@ None.
   as a check.
 - Only Test functions in _test.go files are checked. A test counts as able to fail when any of its
   subtests can. In a test that can fail, a subtest function literal passed to Run is reported on its
-  own when it has no failure path and every variable it uses from the code around it has a type that
-  cannot hold a testing value or a function: numbers, strings, and pointers, slices, arrays, maps,
-  channels and structs of them. A subtest that captures anything else, such as an assertion object,
-  a suite, a harness or a closure, is not reported, since it may fail through it; only the outermost
-  such subtest is reported. Tests and subtests that start with an unconditional skip are left to
-  unconditionally-skipped-test.
+  own when it has no failure path, calls no function declared in a _test.go file, and only reads,
+  without assigning to or taking the address of, variables declared outside it whose types are
+  numbers, booleans, strings, or arrays and structs of them; package variables count like local
+  ones. A subtest that uses anything else, such as an assertion object, a suite, a harness, a
+  closure, a pointer or a slice, is not reported, since it may fail or hand a result to the test
+  through it. Of nested reportable subtests only the outermost is reported. A code path outside the
+  test files that stores a testing value in its own package state is not seen. Tests that start with
+  an unconditional skip are left to unconditionally-skipped-test, and subtests that do are not
+  reported.
 - No fix is offered, because what the test should check is a test decision.
 
 ### Example: Check the result the test computes

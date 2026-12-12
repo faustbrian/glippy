@@ -243,7 +243,6 @@ func TestSubtests(t *testing.T) {
 			{"never-failing-test", "TestRaceOnly", 0},
 			{"never-failing-test", "TestTimeoutOnly", 0},
 			{"never-failing-test", "TestNamedSmokeSubtest", 0},
-			{"never-failing-subtest", "func(t *testing.T) {\n\t\t_, _ = compute()", 18},
 			{"never-failing-subtest", "func(t *testing.T) { var _ Shape", 18},
 			{"never-failing-subtest", "func(t *testing.T) {})", 18},
 		},
@@ -801,6 +800,14 @@ func assertTestFailureDiagnostics(
 func TestNeverFailingTestReportsSubtestsThatCaptureNothingThatCanFail(t *testing.T) {
 	t.Parallel()
 
+	library := `package sample
+
+func compute() (int, error) { return 1, nil }
+
+type options struct{ onErr func(error) }
+
+func process(o options) { _ = o }
+`
 	input := `package sample
 
 import (
@@ -809,18 +816,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func compute() (int, error) { return 1, nil }
+type plainRow struct {
+	name string
+	n int
+	sizes [2]int
+}
 
 type caseRow struct {
 	name string
 	in []int
-	limits map[string]*int
 }
 
-type node struct {
-	next *node
-	value int
-}
+type node struct{ next *node }
 
 type harness struct{ t *testing.T }
 
@@ -838,22 +845,24 @@ func (s *suite) Require() *require.Assertions { return require.New(s.t) }
 
 type checker interface{ Check() }
 
+var shared *require.Assertions
+
+var limit = 3
+
+func checkShared(n int) { shared.True(n == 1) }
+
 func TestCaptures(t *testing.T) {
 	if _, err := compute(); err != nil {
 		t.Fatal(err)
 	}
-	row := caseRow{name: "a"}
+	row := plainRow{name: "a"}
 	count := 3
 	grid := [2]int{}
-	done := make(chan struct{}, 1)
-	list := &node{}
 	t.Run("free", func(t *testing.T) {
 		_, _ = compute()
-		_ = row.in
-		_ = count
+		_ = row.sizes[0]
+		_ = count + limit
 		_ = grid[0]
-		_ = len(done)
-		_ = list.next
 	})
 	is := require.New(t)
 	t.Run("assertion object", func(t *testing.T) { is.True(true) })
@@ -863,6 +872,7 @@ func TestCaptures(t *testing.T) {
 	t.Run("alias", func(t *testing.T) { alias.True(true) })
 	h := deeper{h: harness{t: t}}
 	t.Run("nested harness", func(t *testing.T) { h.h.check(true) })
+	t.Run("nested harness log", func(t *testing.T) { h.h.t.Log("x") })
 	verify := func() { t.Error("x") }
 	t.Run("closure", func(t *testing.T) { verify() })
 	method := h.h.check
@@ -871,6 +881,31 @@ func TestCaptures(t *testing.T) {
 	t.Run("interface", func(t *testing.T) { c.Check() })
 	t.Run("parent test", func(t2 *testing.T) { t.Log("x") })
 	t.Run("own failure", func(t *testing.T) { t.Error("x") })
+	opts := options{onErr: func(err error) { t.Error(err) }}
+	t.Run("function field", func(t *testing.T) { process(opts) })
+	shared = require.New(t)
+	t.Run("package assertion", func(t *testing.T) { shared.True(true) })
+	t.Run("test helper", func(t *testing.T) { checkShared(1) })
+	var id int
+	t.Run("writes", func(t *testing.T) { id, _ = compute() })
+	t.Run("increments", func(t *testing.T) { count++ })
+	t.Run("address", func(t *testing.T) { _ = &row })
+	t.Run("range assign", func(t *testing.T) {
+		for count = range 2 {
+		}
+	})
+	t.Run("array write", func(t *testing.T) { grid[1] = 2 })
+	t.Run("deref write", func(t *testing.T) { (*&row).n = 2 })
+	results := make([]int, 1)
+	t.Run("slice", func(t *testing.T) { results[0] = 1 })
+	t.Run("reference", func(t *testing.T) { _ = caseRow{}.in; _ = (&node{}).next; _ = len(results) })
+	if id != 1 || results[0] != 1 {
+		t.Fatal(id, results)
+	}
+	t.Run("skipped", func(t *testing.T) {
+		t.Skip("later")
+		t.Run("inner", func(t *testing.T) {})
+	})
 }
 
 func TestCannotFail(t *testing.T) {
@@ -879,7 +914,10 @@ func TestCannotFail(t *testing.T) {
 `
 	testify := `package require
 
-type TestingT interface{ Errorf(string, ...any); FailNow() }
+type TestingT interface {
+	Errorf(string, ...any)
+	FailNow()
+}
 
 type Assertions struct{ t TestingT }
 
@@ -903,6 +941,7 @@ func (a *Assertions) True(value bool, _ ...any) {
 		"module github.com/stretchr/testify\n\ngo 1.25.0\n",
 	)
 	writeFixture(t, filepath.Join(root, "testify", "require", "require.go"), testify)
+	writeFixture(t, filepath.Join(root, "sample.go"), library)
 	writeFixture(t, filepath.Join(root, "sample_test.go"), input)
 	registry, err := rulecatalog.NewRegistry()
 	if err != nil {
