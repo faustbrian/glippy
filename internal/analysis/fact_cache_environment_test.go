@@ -87,7 +87,12 @@ func (c *dependencyFactCounter) lint(
 			Dir: dir,
 			Patterns: patterns,
 			ModuleMode: analysis.ModuleReadonly,
-			Env: append(os.Environ(), "CGO_ENABLED=0", "GOENV=off", "GOFLAGS="+c.goflags),
+			Env: append(
+				os.Environ(),
+				"CGO_ENABLED=0",
+				"GOENV=off",
+				"GOFLAGS=" + c.goflags,
+			),
 			GOOS: runtime.GOOS,
 			GOARCH: runtime.GOARCH,
 			Overlay: overlay,
@@ -114,7 +119,12 @@ func assertFinding(t *testing.T, result analysis.PackageResult, want string) {
 			messages = append(messages, diagnostic.Message)
 		}
 	}
-	if !slices.ContainsFunc(messages, func(message string) bool { return strings.Contains(message, want) }) {
+	if !slices.ContainsFunc(
+		messages,
+		func(message string) bool {
+			return strings.Contains(message, want)
+		},
+	) {
 		t.Fatalf("no finding mentions %q: %q", want, messages)
 	}
 }
@@ -154,13 +164,16 @@ func TestRunPackagesKeepsDependencyFactsAcrossRootOverlays(t *testing.T) {
 	if got := counter.count("example.com/one"); got != 1 {
 		t.Fatalf("the first run analyzed one %d times, want 1", got)
 	}
-	for i, overlay := range []map[string][]byte{
-		{rootFile: []byte("package a\nimport _ \"example.com/one\"\nvar _ = 1\n")},
-		{
-			rootFile: []byte("package a\nimport _ \"example.com/one\"\nvar _ = 2\n"),
-			testFile: []byte("package a\nvar _ = 2\n"),
-		},
-	} {
+	for i, overlay := range
+		[]map[string][]byte{
+			{rootFile: []byte("package a\nimport _ \"example.com/one\"\nvar _ = 1\n")},
+			{
+				rootFile: []byte(
+					"package a\nimport _ \"example.com/one\"\nvar _ = 2\n",
+				),
+				testFile: []byte("package a\nvar _ = 2\n"),
+			},
+		} {
 		before := counter.count("example.com/one")
 		restored := counter.lint(root, overlay, false, "./...")
 		if got := counter.count("example.com/one"); got != before {
@@ -178,27 +191,38 @@ func TestRunPackagesKeepsDependencyFactsAcrossRootOverlays(t *testing.T) {
 	}
 	// An overlay of the dependency's own compiled file, of its go.mod, or of
 	// a file it does not compile still recomputes it.
-	for name, overlay := range map[string]map[string][]byte{
-		"compiled file": {
-			filepath.Join(root, "one", "one.go"): []byte(
-				"package one\nconst _greeting_ = \"edited\"\n",
-			),
-		},
-		"go.mod": {
-			filepath.Join(root, "one", "go.mod"): []byte(
-				"module example.com/one\n\ngo 1.26.0\n\n// edited\n",
-			),
-		},
-		"ignored file": {
-			filepath.Join(root, "one", "ignored.go"): []byte(
-				"//go:build ignore\n\npackage one\n\n// edited\n",
-			),
-		},
-	} {
+	for name, overlay := range
+		map[string]map[string][]byte{
+			"compiled file": {
+				filepath.Join(
+					root,
+					"one",
+					"one.go",
+				): []byte("package one\nconst _greeting_ = \"edited\"\n"),
+			},
+			"go.mod": {
+				filepath.Join(
+					root,
+					"one",
+					"go.mod",
+				): []byte("module example.com/one\n\ngo 1.26.0\n\n// edited\n"),
+			},
+			"ignored file": {
+				filepath.Join(
+					root,
+					"one",
+					"ignored.go",
+				): []byte("//go:build ignore\n\npackage one\n\n// edited\n"),
+			},
+		} {
 		before := counter.count("example.com/one")
 		result := counter.lint(root, overlay, false, "./...")
-		if got := counter.count("example.com/one"); got != before+1 {
-			t.Fatalf("an overlay of one's %s ran it %d more times, want 1", name, got-before)
+		if got := counter.count("example.com/one"); got != before + 1 {
+			t.Fatalf(
+				"an overlay of one's %s ran it %d more times, want 1",
+				name,
+				got - before,
+			)
 		}
 		if name == "compiled file" {
 			assertFinding(t, result, `greeting="edited"`)
@@ -243,8 +267,11 @@ func TestRunPackagesKeepsDependencyFactsAcrossDirectories(t *testing.T) {
 	counter.lint(root, nil, false, "./a")
 	before := counter.count("example.com/one")
 	counter.lint(filepath.Join(root, "a"), nil, false, ".")
-	if got := counter.count("example.com/one"); got != before+1 {
-		t.Fatalf("with GOFLAGS set, another directory ran one %d more times, want 1", got-before)
+	if got := counter.count("example.com/one"); got != before + 1 {
+		t.Fatalf(
+			"with GOFLAGS set, another directory ran one %d more times, want 1",
+			got - before,
+		)
 	}
 }
 
