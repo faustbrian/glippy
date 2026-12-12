@@ -63,3 +63,16 @@ reviewable, works without Git and records the decision.
 
 No rule is added in DEVELOP-6607. The design is filed as DEVELOP-6655
 under DEVELOP-6600.
+
+## Wire Contract Gaps Closed, 2026-12-13
+
+DEVELOP-6723 item C16 closed three gaps that the DEVELOP-6655
+admission record listed. The persistent result cache now keys the type
+names that build-excluded files declare, so editing such a file alone no
+longer serves a stale result. The rules now report breaks in generated
+files. A recorded type that becomes generic is compared by encoded name
+instead of being reported as removed. Nested named types remain a sound
+boundary: their shape is compared only when the contract records them.
+The
+[admission record](changed-wire-tag-rule-admission-2026-12-06.md)
+holds the evidence.

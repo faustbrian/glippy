@@ -3090,7 +3090,7 @@ reports a stale contract.
 - Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
-- Generated files: excluded
+- Generated files: included
 - Type-error packages: excluded
 - Target matrix: union
 - Categories: `correctness`
@@ -3115,21 +3115,23 @@ None.
   toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
-- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
-  instantiations keep the encoded shape.
+- A recorded type that becomes generic is compared by encoded name, which every instantiation
+  shares; in a generic type only, the type and options of a field whose type holds a type parameter
+  anywhere, and fields under a key where a type parameter is inlined, are not compared, and
+  wire-contract-out-of-date reports that the type is now generic and the contract records only
+  non-generic types.
 - A type with another declaration in a file the build selection excludes is defined per target, so
-  its fields are not compared; the persistent result cache keys those excluded files by path, so
-  editing one alone does not invalidate a cached result.
+  its fields are not compared.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
-  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
-  is compared by name only, so a change inside that type, or moving it to another package, is not
-  seen or is reported as a type change.
+  and writing interface{} as any. A named type nested inside it, such as the element of []pkg.Item,
+  has its own shape compared only when the contract records it too, so mark such types
+  //glippy:wire; moving one to another package is reported as a type change.
 - A contract type is compared only when its package is loaded and type-checks; a type the contract
   lists in a package outside the load is not checked, and a type declared only in a file the build
   selection excludes is not reported as removed. glippy wire records the union of every analysis
-  target. Types in generated files are compared, but findings are reported only in the files the
-  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
-  is reported at the type's name.
+  target. Types in generated files are compared and reported there, and findings go only to the
+  files the lint run targets; a field declared outside the type's own declaration, as in type Order
+  api.Order, is reported at the type's name.
 - Generic types and types declared inside functions are not recorded.
 - No fix is offered: whether to restore the old shape or accept the change by regenerating the
   contract with glippy wire is a decision.
@@ -3180,7 +3182,7 @@ contract.
 - Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
-- Generated files: excluded
+- Generated files: included
 - Type-error packages: excluded
 - Target matrix: union
 - Categories: `correctness`, `suspicious`
@@ -3205,21 +3207,23 @@ None.
   toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
-- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
-  instantiations keep the encoded shape.
+- A recorded type that becomes generic is compared by encoded name, which every instantiation
+  shares; in a generic type only, the type and options of a field whose type holds a type parameter
+  anywhere, and fields under a key where a type parameter is inlined, are not compared, and
+  wire-contract-out-of-date reports that the type is now generic and the contract records only
+  non-generic types.
 - A type with another declaration in a file the build selection excludes is defined per target, so
-  its fields are not compared; the persistent result cache keys those excluded files by path, so
-  editing one alone does not invalidate a cached result.
+  its fields are not compared.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
-  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
-  is compared by name only, so a change inside that type, or moving it to another package, is not
-  seen or is reported as a type change.
+  and writing interface{} as any. A named type nested inside it, such as the element of []pkg.Item,
+  has its own shape compared only when the contract records it too, so mark such types
+  //glippy:wire; moving one to another package is reported as a type change.
 - A contract type is compared only when its package is loaded and type-checks; a type the contract
   lists in a package outside the load is not checked, and a type declared only in a file the build
   selection excludes is not reported as removed. glippy wire records the union of every analysis
-  target. Types in generated files are compared, but findings are reported only in the files the
-  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
-  is reported at the type's name.
+  target. Types in generated files are compared and reported there, and findings go only to the
+  files the lint run targets; a field declared outside the type's own declaration, as in type Order
+  api.Order, is reported at the type's name.
 - Generic types and types declared inside functions are not recorded.
 - No fix is offered: whether to restore the old shape or accept the change by regenerating the
   contract with glippy wire is a decision.
@@ -39559,7 +39563,7 @@ changed-wire-tag and changed-wire-type report breaking differences.
 - Node interests: none
 - Dependency syntax: not required
 - Effect facts: not required
-- Generated files: excluded
+- Generated files: included
 - Type-error packages: excluded
 - Target matrix: union
 - Categories: `maintainability`
@@ -39587,21 +39591,23 @@ None.
   toml, db, bson and msgpack the struct's own exported fields with a tag for the key are recorded,
   and a field tagged ",inline" contributes its struct's fields by path instead of a key of its own.
   Custom marshalers, and xml's attribute and nesting rules, are not modeled.
-- A recorded type that becomes generic is reported as no longer a non-generic struct, even when its
-  instantiations keep the encoded shape.
+- A recorded type that becomes generic is compared by encoded name, which every instantiation
+  shares; in a generic type only, the type and options of a field whose type holds a type parameter
+  anywhere, and fields under a key where a type parameter is inlined, are not compared, and
+  wire-contract-out-of-date reports that the type is now generic and the contract records only
+  non-generic types.
 - A type with another declaration in a file the build selection excludes is defined per target, so
-  its fields are not compared; the persistent result cache keys those excluded files by path, so
-  editing one alone does not invalidate a cached result.
+  its fields are not compared.
 - A field's type is compared by name with package paths, after resolving an alias at the top level
-  and writing interface{} as any; a named type nested inside it, such as the element of []pkg.Item,
-  is compared by name only, so a change inside that type, or moving it to another package, is not
-  seen or is reported as a type change.
+  and writing interface{} as any. A named type nested inside it, such as the element of []pkg.Item,
+  has its own shape compared only when the contract records it too, so mark such types
+  //glippy:wire; moving one to another package is reported as a type change.
 - A contract type is compared only when its package is loaded and type-checks; a type the contract
   lists in a package outside the load is not checked, and a type declared only in a file the build
   selection excludes is not reported as removed. glippy wire records the union of every analysis
-  target. Types in generated files are compared, but findings are reported only in the files the
-  lint run targets; a field declared outside the type's own declaration, as in type Order api.Order,
-  is reported at the type's name.
+  target. Types in generated files are compared and reported there, and findings go only to the
+  files the lint run targets; a field declared outside the type's own declaration, as in type Order
+  api.Order, is reported at the type's name.
 - Generic types and types declared inside functions are not recorded.
 - No fix is offered: whether to restore the old shape or accept the change by regenerating the
   contract with glippy wire is a decision.
