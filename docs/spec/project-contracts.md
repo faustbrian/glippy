@@ -221,8 +221,11 @@ as goconvey's `So(actual, ShouldBeNil)` checks what its assertion
 argument says. Such a `true` or `false` entry MAY name an empty interface
 parameter holding a `bool`. A parameter MAY repeat within one field only
 in entries with distinct `when` symbols. `receiver-requires-non-nil` MUST name a method, and `true-only-if`
-a function returning exactly one `bool`. `receiver-requires-non-nil = false`
-does not assert an effect. Nor does `writes-nothing = false`: writes-nothing holds
+a function returning exactly one `bool`. Nilability analysis also infers
+`true-only-if` and false-only-if conditions for a function whose first
+result is a `bool` beside other results, such as a `(bool, error)` helper,
+but a contract or library model cannot declare them for such a function.
+`receiver-requires-non-nil = false` does not assert an effect. Nor does `writes-nothing = false`: writes-nothing holds
 when the contract or the model declares it, and a contract cannot retract a
 model's.
 
