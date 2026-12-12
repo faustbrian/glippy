@@ -511,14 +511,13 @@ func (r *packageAnalyzerRule) runRetainedFactPackage(
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	// As go vet skips an analysis of a package with errors, an ill-typed
+	// package yields no facts and no findings unless every step runs
+	// despite errors; its load errors are reported on their own.
 	if pkg.IllTyped {
 		for _, step := range r.steps {
 			if !step.original.RunDespiteErrors {
-				return nil, fmt.Errorf(
-					"analyzer %q cannot produce facts for ill-typed package %q",
-					step.original.Name,
-					pkg.ID,
-				)
+				return []rules.Diagnostic{}, nil
 			}
 		}
 	}

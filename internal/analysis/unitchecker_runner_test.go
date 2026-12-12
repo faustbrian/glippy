@@ -310,8 +310,69 @@ func TestUnitcheckerFactAnalyzerRunnerDefersKnownPackageErrors(t *testing.T) {
 			},
 		},
 	)
-	if err != nil || len(diagnostics) != 0 {
-		t.Fatalf("known package failure = %#v, %v", diagnostics, err)
+	if !errors.Is(err, ErrPackageFactAnalyzerIncomplete) || diagnostics != nil {
+		t.Fatalf(
+			"known package failure = %#v, %v, want an incomplete run",
+			diagnostics,
+			err,
+		)
+	}
+}
+
+// TestUnitcheckerFactAnalyzerRunnerReportsPartialVetAsIncomplete covers go
+// vet failing one package's test variant after a load with package errors:
+// its findings for the other packages leave that package's own files
+// unvetted, so the run is incomplete rather than a partial result.
+func TestUnitcheckerFactAnalyzerRunnerReportsPartialVetAsIncomplete(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Glippy does not support Windows runtime execution")
+	}
+
+	root := t.TempDir()
+	path := filepath.Join(root, "sample.go")
+	input := []byte("package sample\nfunc run() {}\n")
+	file, err := source.Load(path, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	goBinary := filepath.Join(root, "go")
+	script := "#!/bin/sh\n" +
+		"printf '{\"example.com/sample\":{\"printf\":[{\"posn\":\"%s:2:6\",\"end\":\"%s:2:9\",\"message\":\"external diagnostic\"}]}}' \"$GLIPPY_TEST_SOURCE\" \"$GLIPPY_TEST_SOURCE\"\n" +
+		"printf '%s\\n' 'c_test.go: type error' >&2\n" +
+		"exit 1\n"
+	if err := os.WriteFile(goBinary, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner, err := NewUnitcheckerFactAnalyzerRunner(
+		UnitcheckerFactAnalyzerRunnerOptions{Executable: "/opt/glippy", GoBinary: goBinary},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := PackageFactAnalyzerRequest{
+		Identity: UnitcheckerPrintfIdentity,
+		Analyzer: "printf",
+		PackageErrors: true,
+		LoadOptions: PackageLoadOptions{
+			Dir: root,
+			Patterns: []string{"."},
+			Tests: true,
+			Env: append(os.Environ(), "GLIPPY_TEST_SOURCE=" + path),
+		},
+		Sources: PackageSourceSet{
+			paths: []string{path},
+			files: map[string]*source.File{path: file},
+		},
+	}
+	if _, err := runner.RunPackageFactAnalyzer(context.Background(), request);
+		!errors.Is(err, ErrPackageFactAnalyzerIncomplete) {
+		t.Fatalf("partial vet after package errors = %v, want an incomplete run", err)
+	}
+	// Without package errors the same output is go vet's answer.
+	request.PackageErrors = false
+	diagnostics, err := runner.RunPackageFactAnalyzer(context.Background(), request)
+	if err != nil || len(diagnostics) != 1 {
+		t.Fatalf("vet findings without package errors = %#v, %v", diagnostics, err)
 	}
 }
 

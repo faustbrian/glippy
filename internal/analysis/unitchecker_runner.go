@@ -204,11 +204,14 @@ func (r *unitcheckerFactAnalyzerRunner) RunPackageFactAnalyzer(
 		return diagnostics, nil
 	}
 	var exitErr *exec.ExitError
+	// go vet vets nothing when any package fails to load, and vets only
+	// the test variant of a package whose test files fail, so after a
+	// load with package errors its output is incomplete.
+	if errors.As(runErr, &exitErr) && exitErr.ExitCode() == 1 && request.PackageErrors {
+		return nil, ErrPackageFactAnalyzerIncomplete
+	}
 	if errors.As(runErr, &exitErr) && exitErr.ExitCode() == 1 && len(diagnostics) > 0 {
 		return diagnostics, nil
-	}
-	if errors.As(runErr, &exitErr) && exitErr.ExitCode() == 1 && request.PackageErrors {
-		return []PackageFactAnalyzerDiagnostic{}, nil
 	}
 	message := strings.TrimSpace(string(stderr))
 	if message == "" {
