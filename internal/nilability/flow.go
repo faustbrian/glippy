@@ -1793,7 +1793,11 @@ func (f *flow) reachingState(load ssa.Instruction, reaching []reachingValue, cur
 			joined = Join(joined, fresh)
 			continue
 		}
-		if candidate.ahead {
+		// The read's facts describe the stored value only when nothing
+		// defines that value again on the way from the store to the read,
+		// as a loop that carries the store around to a later iteration's
+		// read does (DEVELOP-7351).
+		if candidate.ahead && !f.valueRedefined(candidate, load) {
 			if read := f.lookup(candidate.value, current); read.State < stored.State {
 				stored = read
 			}
@@ -1835,7 +1839,21 @@ func (f *flow) dropStaleGuards(
 	return stored, false
 }
 
-// staleKey names a guard's definition on the way from a store to a read.
+// valueRedefined reports whether a store candidate's value is defined
+// again on a path from its store to the read that passes no overwrite.
+func (f *flow) valueRedefined(candidate reachingValue, load ssa.Instruction) bool {
+	// A load that reads a value defined before it, as `x := h` of a
+	// global nothing writes in the loop, gives that value however often
+	// it runs.
+	definition, defined := f.canonical(candidate.value).(ssa.Instruction)
+	if !defined || definition.Block() == nil {
+		return false
+	}
+	return f.redefinedBetween(definition, candidate.store, load, candidate.overwrites)
+}
+
+// staleKey names the definition of a guard or stored value on the way
+// from a store to a read.
 // Each store and read pair has one overwrites rule, so it is not part of
 // the key.
 type staleKey struct {
